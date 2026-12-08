@@ -64,13 +64,9 @@ pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> (Ve
         } else if object.name.ends_with(')')
             && let Some((archive, member)) = object.name.rsplit_once('(')
         {
-            std::borrow::Cow::Owned(format!(
-                "{}({}",
-                archive.rsplit('/').next().unwrap_or(archive),
-                member.rsplit('/').next().unwrap_or(member)
-            ))
+            std::borrow::Cow::Owned(format!("{}({}", basename(archive), basename(member)))
         } else {
-            std::borrow::Cow::Borrowed(object.name.rsplit('/').next().unwrap_or(&object.name))
+            std::borrow::Cow::Borrowed(basename(&object.name))
         };
         let mut best: FxHashMap<InputSectionId, usize> = FxHashMap::default();
         for (symbol_index, symbol) in object.symbols.iter().enumerate() {
@@ -117,4 +113,10 @@ pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> (Ve
     }
     let prefix = ranked.len();
     (ranked.into_iter().map(|(_, atom)| atom).chain(rest).collect(), prefix)
+}
+
+/// The last component of `path`, as LLVM's `sys::path::filename` takes it:
+/// after the last `/`, or on Windows the last `/` or `\`.
+fn basename(path: &str) -> &str {
+    path.rsplit(|c| c == '/' || cfg!(windows) && c == '\\').next().unwrap_or(path)
 }

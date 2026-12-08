@@ -54,8 +54,8 @@ reference linkers and known limitations.
   it).
 - A PIE or shared library refuses an absolute `.eh_frame` pointer to anything
   that moves, and a shared library a PC-relative one to a preemptible symbol
-  ("recompile with -fPIC"), even under `-z notext`; GNU ld writes text
-  relocations instead.
+  ("recompile with -fPIC"). LLD mode refuses them even under `-z notext`; GNU
+  mode, like GNU ld, writes text relocations (DT_TEXTREL) under `-z notext`.
 - An executable's function pointer in writable data to an import stays a
   symbolic dynamic relocation on every target (except GNU mode's RISC-V
   position-dependent executable pointing at a library IFUNC, which takes a
@@ -72,6 +72,8 @@ reference linkers and known limitations.
 - `--emit-relocs` is refused with `-s`/`--strip-all` (outside `-r`), as by lld.
 - Under `-z start-stop-gc` marker references retain nothing (bald omits GNU
   ld's repeated-reference retention), but an explicit `-u` of a marker does.
+- Both ELF drivers define GNU ld's hidden `.startof.SEC` and `.sizeof.SEC`
+  for any output section a reference names (LLD leaves them undefined).
 
 ### Relocations and TLS (x86-64)
 
@@ -87,10 +89,14 @@ reference linkers and known limitations.
   ld: unsigned), and a size the loader binds becomes a dynamic SIZE32/SIZE64
   record, as in lld (GNU ld copies the value).
 - GNU mode links a few references GNU ld 2.44 refuses, writing LLD's value:
-  references to a global absolute symbol from a PIE, a position-dependent
-  executable's 32-bit absolute word naming a shared library's symbol, and
-  under `-z nodynamic-undefined-weak` a read-only PC-relative reference to an
-  undefined weak symbol from PIC output.
+  references to a global absolute symbol from a PIE, and a
+  position-dependent executable's 32-bit absolute word naming a shared
+  library's symbol.
+- An x86-64 PC-relative or GOT-relative reference (not a call) to an
+  undefined weak symbol bound locally (hidden, or no loader binds it) is
+  refused in PIC output, in both modes: the symbol is 0, which such a
+  reference cannot reach (it would read the load address). GNU ld refuses it
+  in a shared library; lld links it.
 - Local-exec TLS against a shared library's thread-local is refused on every
   target, as by lld; run as ld.lld, `--noinhibit-exec` only warns.
 - IE in a library uses TPOFF64 with DF_STATIC_TLS in both ELF drivers, as
@@ -114,6 +120,17 @@ reference linkers and known limitations.
   libraries gets no PT_INTERP, giving a static-PIE-shaped image the kernel
   loads directly. GNU ld 2.44 names `/lib/ld64.so.1`, which does not exist on
   Linux. With shared-library inputs bald names the target's glibc loader.
+- Symbol versions (both modes, where GNU ld 2.44 differs): a plain `foo` that
+  is `foo@@V`'s own definition folds into `foo@@V` whatever node the script
+  names it in (GNU ld refuses the link or exports a second default); a
+  separate plain `foo` the script puts in another node W is exported as the
+  non-default `foo@W`, so a name has one default version; in a node, an exact
+  `local:` name hides `foo@V` despite a `global: *`; an exact `--dynamic-list`
+  entry `foo` names `foo@@V`; and `.symver foo_base, foo@` is the hidden base
+  version (versym 1h), placed where glibc finds it before `foo@@V` for
+  unversioned references.
+- Under `--gc-sections` a `.gnu.warning.SYM` warning is given only for
+  references from kept sections (GNU ld 2.44 also warns for collected ones).
 - `-Bsymbolic-functions` and `-Bsymbolic-non-weak-functions` bind only
   STT_FUNC, as in lld: an IFUNC stays interposable (GNU ld binds it).
 - Under a dynamic list a library binds unlisted exports directly, including
@@ -129,6 +146,9 @@ reference linkers and known limitations.
 - Under `--gc-sections` a name only collected code referenced is no import,
   and an `--as-needed` library nothing live uses is not needed (lld; GNU ld
   keeps the library).
+- An undefined reference ignored with `--unresolved-symbols` or
+  `--noinhibit-exec` stays a dynamic import wherever a loader runs, so the
+  loader binds or reports it; GNU ld 2.44 resolves it to 0 outside RISC-V.
 - Undefined weak references stay in `.dynsym` and writable words naming them
   are symbolic relocations, except in i386, x86-64, RISC-V and LoongArch
   position-dependent executables (and GNU-mode x86 PIEs for data-only
@@ -191,6 +211,36 @@ reference linkers and known limitations.
   ELF `-m` emulations are errors on Mach-O or PE/COFF links.
 - With `--section-start` or `-T<section>`, two LOADs sharing a page are
   refused (GNU ld merges them into one RWX segment).
+- `--oformat binary` places sections by load address (`AT()`, `AT>`) in both
+  modes and ignores `-pie`, `-shared` and `--build-id` there (LLD lays the
+  image out by VMA and keeps the dynamic data).
+- A default non-PIE image base below `-z max-page-size` is raised to that
+  page, as in GNU ld 2.47 (PR 34184). A `-z max-page-size` above the
+  target's default page separates only code from other LOADs, and one
+  above 64 KiB ends RELRO on a 64 KiB boundary, so huge pages add no
+  megabytes of file padding.
+- LLD mode without `--image-base` moves the image base (and the headers)
+  just below the lowest `--section-start`/`-T<section>` address when that is
+  below the default base or more than 64 KiB above it; LLD refuses the
+  first and pads the file up to the second. `-Ttext-segment` is accepted as
+  `--image-base` in LLD mode.
+- `-n` gives one LOAD segment in both modes, as GNU ld does (LLD's separate
+  R, R E and RW LOADs share pages, so the code loses execute permission).
+  A `-n`/`-N` segment placed by address keeps its file offset congruent to
+  its address modulo 4 KiB so the kernel can map it.
+- GNU mode's `--rosegment` puts the headers and read-only data before the
+  code, as GNU ld 2.47 does (2.43 to 2.46 made the headers executable).
+- With `PHDRS`, sections before the first tagged output take that output's
+  segments for every declaration (GNU ld before 2.46 put them in the last
+  named LOAD, PR 33720), and an untagged section never inherits
+  `PT_GNU_EH_FRAME`.
+- A `PHDRS` segment without `FLAGS()` takes its permissions from the
+  members that hold bytes; LLD also counts empty ones (an empty orphan
+  `.data` makes a code segment RWE). Every personality warns, as GNU ld
+  does, when a member's address and file position disagree with its LOAD
+  (`AT()` load offsets that differ within one segment).
+- `NOLOAD` on a non-allocated section (`.debug_info 0 (NOLOAD)`) keeps its
+  relocated bytes; GNU ld fills it with zeros and LLD makes it NOBITS.
 
 ### mold output options
 
@@ -342,8 +392,9 @@ which plugin Bald selected.
   refused in both modes (LLD 23 accepts it). `R_386_TLS_LDO_32` against
   another module's thread-local is refused.
 - `R_386_SIZE32` works as on x86-64 (lld has no i386 SIZE32).
-- `R_386_GOT32`/`GOT32X` without a base register is refused in PIC output, as
-  by GNU ld (LLD 23 links it).
+- `R_386_GOT32`/`GOT32X` without a base register is refused in PIC output
+  (LLD 23 links it). GNU ld refuses it on a `mov` but takes `lea foo@GOT` as
+  the old GOT offset; Bald refuses both.
 - An `R_386_32` word naming an import is a symbolic dynamic relocation in PIC
   output and in an executable's writable data (an i386 PIC PLT entry needs
   %ebx, so its address is useless elsewhere); only an executable's read-only
@@ -433,7 +484,13 @@ which plugin Bald selected.
 - **Archives** are extracted lazily in every PE driver, as in lld-link: the
   first archive provider wins regardless of position (`rt.o -lf1 o2.o -lf2`
   takes `foo` from `f1`; GNU MinGW ld takes it from `f2`), an intentional
-  exception.
+  exception. lld-link links load the members lld-link 23 loads, in its
+  order of reading libraries, including where link.exe's library search
+  would choose others (LLD #193627, #31950; LLD PR #85290 would adopt
+  link.exe's order, not merged). As lld-link does, an import library never
+  provides `DllMain` (LLD #82050), with a warning `/IGNORE:importeddllmain`
+  silences. A chain of `/ALTERNATENAME`s lld-link leaves undefined (LLD
+  #159669) resolves, as in link.exe.
 - `.drectve` takes lld-link's image settings (`/SUBSYSTEM`, `/STACK`,
   `/ENTRY`, `/RELEASE`); `/HEAP`, `/GUARD` and `/OPT` there are refused.
   GNU-style links ignore these.
@@ -557,7 +614,10 @@ been run on a native Windows loader.
   ADD/SUB/SET fields naming an import are refused ("unresolvable", as GNU
   ld), as is one naming a shared library's preemptible IFUNC (LLD 23 writes a
   meaningless value), and a pointer word naming such an IFUNC with a non-zero
-  addend. R_RISCV_SET32 writes the low 32 bits (no LLD 23 signed check). In
+  addend. An unpaired R_RISCV_SET_ULEB128 is refused, as is an allocated
+  RV64 R_RISCV_32 whose value fits neither 32-bit form (GNU ld and LLD
+  truncate it; debug data still truncates). R_RISCV_SET32 writes the low
+  32 bits (no LLD 23 signed check). In
   PIC output R_RISCV_32 refuses an undefined weak and HI20 any global (GNU
   mode), or any loader-bound symbol (LLD mode). GNU mode applies
   `R_RISCV_TLS_DTPREL32`/`64` in allocated sections (lld refuses them).
@@ -566,6 +626,22 @@ been run on a native Windows loader.
   `.text` can be slightly longer than ld.lld's fixed point. Script-pinned,
   absolute and linker-defined targets are not relaxed.
 - TLS descriptors relax to IE or LE in executables (GNU ld 2.44 keeps them).
+- A TLS addend (`la.tls.ie a0, tls+4`) is kept in an initial-exec slot of
+  its own, in both personalities (GNU ld drops it, LLD adds it to the
+  slot's address). A general-dynamic `tls_index` or a library's TLS
+  descriptor cannot hold one, so a non-zero addend there is refused.
+- An executable does not export definitions it reaches through the GOT
+  (GNU ld's RISC-V backend does, PR 31398).
+- `-r` pads an aligned input placed after relaxable code with an
+  `R_RISCV_ALIGN` of NOPs (as ld.lld does, also on LoongArch), so a later
+  relaxing link keeps it aligned (GNU ld PR 34175).
+- A PC-relative address of an IFUNC in a library or PIE is its local stub,
+  which data words and the exported symbol share, in both personalities.
+  A shared library's preemptible IFUNC is refused there, as in LLD (GNU ld
+  gives the PLT entry and the loader's IFUNC result, PRs 34252, 34256).
+- In a position-dependent GNU-mode executable, an undefined weak whose
+  address code takes is zero in its GOT slot too, with no dynamic
+  relocation (GNU ld PR 32983).
 - RELA dynamic relocation places are left zero, as GNU ld and mold do;
   `--apply-dynamic-relocs` writes link-time values.
 - Static images carry module ID 1 in a GD `tls_index` instead of `DTPMOD`.

@@ -9,6 +9,17 @@ pub fn parse<'a>(name: String, bytes: &'a [u8]) -> Result<Object<'a>> {
 pub fn parse_for_link<'a>(opts: &crate::Options, name: String, bytes: &'a [u8]) -> Result<Object<'a>> {
     parse_checked(name.clone(), bytes, opts.sections.strips_debug()).with_context(|| member(&name).into_owned())
 }
+/// Check that a function body starts with a well-formed vector of local
+/// declarations, which an assembler-written body without `.functype` lacks
+/// (LLD #63811). Its instructions are left to the engine's validation.
+fn check_body(body: &[u8]) -> Result<()> {
+    let mut r = Reader::new(body);
+    for _ in 0..r.u32()? {
+        r.u32()?;
+        bald_wasm_value_types::read_value(&mut r)?;
+    }
+    Ok(())
+}
 /// Validate a memory type, returning whether it is 64-bit.
 fn memory_limits(s: &mut Reader<'_>, unsupported: &str) -> Result<bool> {
     let flags = s.u32()?;
@@ -137,10 +148,16 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
                                 for _ in 0..count {
                                     let index = sub.u32()?;
                                     let name = sub.name_ref()?;
-                                    ensure!(
-                                        debug_names.insert((kind, index), name).is_none(),
-                                        "duplicate debug name index"
-                                    );
+                                    if let Some(previous) = debug_names.insert((kind, index), name) {
+                                        let what = match kind {
+                                            1 => "function",
+                                            7 => "global",
+                                            _ => "data segment",
+                                        };
+                                        bail!(
+                                            "duplicate debug name index: {what} {index} is named both \"{previous}\" and \"{name}\""
+                                        );
+                                    }
                                 }
                                 sub.finish()?;
                             }
@@ -334,10 +351,11 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
             10 => {
                 let count = s.u32()? as usize;
                 o.code.reserve(count.min(s.bytes.len() - s.pos));
-                for _ in 0..count {
+                for index in 0..count {
                     let size = s.u32()?;
                     let start = s.pos;
                     let bytes = s.take(size as usize)?;
+                    check_body(bytes).with_context(|| format!("malformed body of function {index}"))?;
                     o.code.push(Chunk::new(bytes, start as u32));
                 }
                 s.finish()?;
@@ -609,7 +627,18 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     }
     o.runtime_data_segments =
         o.data_passive.iter().enumerate().map(|(di, &passive)| passive && (modern || !addressable[di])).collect();
-    if modern || o.code_ref_funcs || o.runtime_data_segments.contains(&true) || o.elements.iter().any(Option::is_some) {
+    // `data.drop` or `memory.init` of an active segment cannot be relinked:
+    // its index has no relocation, and wasm-ld writes a module that does not
+    // validate (LLD #54363). Scan code that may hold one, to reject it.
+    let data_instructions = || {
+        data_count.is_some() && o.code.iter().any(|c| c.bytes.windows(2).any(|w| w[0] == 0xfc && matches!(w[1], 8 | 9)))
+    };
+    if modern
+        || o.code_ref_funcs
+        || o.runtime_data_segments.contains(&true)
+        || o.elements.iter().any(Option::is_some)
+        || data_instructions()
+    {
         let mut element_symbols = hashbrown::HashMap::new();
         for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| matches!(s.kind, 0 | 2)) {
             element_symbols.entry((s.kind, s.index)).or_insert(si as u32);

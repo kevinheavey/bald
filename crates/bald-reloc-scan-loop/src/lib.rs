@@ -109,6 +109,12 @@ impl<'a> FileCx<'a> {
             has_ifuncs: common.has_ifuncs,
         }
     }
+    /// A strong undefined `--noinhibit-exec` or `--unresolved-symbols` let
+    /// through: already reported, so PIC advice about it is noise (GNU ld PR 17847).
+    #[cold]
+    pub fn ignored_undefined(&self, global: Option<GlobalId>) -> bool {
+        global.is_some_and(|g| self.common.resolution.globals.at(g.index()).strong_ref().is_some())
+    }
     /// The global symbol `si` names: `None` for a local or an out-of-range
     /// index.
     #[inline(always)]
@@ -617,9 +623,7 @@ fn scan_relocations<'a, A: RelocScan, const IFUNCS: bool>(
                                 || cx.obj.sections[shndx].sh_flags & bald_elf_types::SHF_WRITE == 0)
                             && (cx.common.lld
                                 || cx.obj.e_machine != bald_elf_types::EM_RISCV
-                                || matches!(rela.rtype(), bald_elf_types::R_RISCV_HI20 | 46)
-                                || !cx.common.pic
-                                    && matches!(rela.rtype(), bald_elf_types::R_RISCV_32 | bald_elf_types::R_RISCV_64))
+                                || bald_reloc_ifunc_address::gnu_riscv_canonical(cx.common.pic, rela.rtype()))
                         {
                             out.canonical_ifuncs.get_or_insert_with(Default::default).push(t);
                         }

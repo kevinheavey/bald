@@ -54,6 +54,9 @@ pub fn write(out: &mut [u8], arch: Arch, outsecs: &[OutputSection], pic: bool, l
     let plt = &outsecs[sections.code];
     let got_plt = &outsecs[sections.got];
     let rela_plt = &outsecs[sections.relocations];
+    if arch == Arch::X86_64 {
+        check_x86_64_reach(plt, sections.lazy.map(|lazy| &outsecs[lazy]), got_plt)?;
+    }
     if sections.tlsdesc {
         tlsdesc::write(out, outsecs, sections, layout.symbols.len(), layout.tlsdesc_got)?;
     }
@@ -73,6 +76,44 @@ pub fn write(out: &mut [u8], arch: Arch, outsecs: &[OutputSection], pic: bool, l
         return nobits::write(out, streams, emission);
     }
     write_payloads(out, streams, emission)
+}
+
+/// x86-64 PLT code reaches `.got.plt` with signed 32-bit RIP-relative
+/// displacements. Checking the sections' extremes once covers every entry:
+/// a layout out of that reach is an error, as ld.lld reports it, rather than
+/// truncated displacements (gold PRs 17593, 17619).
+fn check_x86_64_reach(plt: &OutputSection, lazy: Option<&OutputSection>, got_plt: &OutputSection) -> Result<()> {
+    for code in std::iter::once(plt).chain(lazy) {
+        let low = i128::from(got_plt.addr) - i128::from(code.addr) - i128::from(code.size);
+        let high = i128::from(got_plt.addr) + i128::from(got_plt.size) - i128::from(code.addr);
+        if low < i128::from(i32::MIN) || high > i128::from(i32::MAX) {
+            anyhow::bail!(
+                "relocation R_X86_64_PC32 out of range: {} at {:#x} cannot reach {} at {:#x} with a 32-bit \
+                 displacement",
+                String::from_utf8_lossy(&code.name),
+                code.addr,
+                String::from_utf8_lossy(&got_plt.name),
+                got_plt.addr
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Each RV64 PLT entry, and PLT0, reaches its `.got.plt` slot with an
+/// `auipc` pair (±2 GiB), which a linker script can exceed: refuse rather
+/// than wrap. RV32's auipc wraps with the address space.
+fn riscv_plt_reach(arch: Arch, plt: &OutputSection, got_plt: &OutputSection, entries: usize) -> Result<()> {
+    if arch.is_32bit()
+        || bald_riscv_encoding::stubs_reach(plt.addr, 0, got_plt.addr, 0, 1)
+            && bald_riscv_encoding::stubs_reach(plt.addr + 32, 16, got_plt.addr + 16, 8, entries as u64)
+    {
+        return Ok(());
+    }
+    Err(bald_error::unsupported(format!(
+        "the PLT at {:#x} cannot reach .got.plt at {:#x}: an auipc spans only +-2 GiB",
+        plt.addr, got_plt.addr
+    )))
 }
 
 #[inline]
@@ -113,6 +154,7 @@ fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3],
         Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => {
             // riscv .got.plt[0]/[1] are loader-filled (resolver, link_map),
             // left zero here; entry slots begin at [2].
+            riscv_plt_reach(arch, plt, got_plt, layout.symbols.len())?;
             write_plt_riscv64(out, arch, symbols, plt, got_plt, rela_plt)?;
         }
         Arch::LoongArch64 | Arch::LoongArch32 => {

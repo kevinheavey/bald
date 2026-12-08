@@ -428,6 +428,7 @@ unsafe extern "C" fn cb_message(level: c_int, format: *const c_char) -> c_int {
 /// process at once, since a plugin that reports one does not expect to
 /// continue (GCC's aborts, and LLVMgold carries on with an empty result).
 fn report_message(level: c_int, text: String) -> c_int {
+    let Some(text) = bald_lto_plugin_messages::explain(text) else { return LDPS_OK };
     match level {
         LDPL_FATAL => {
             eprintln!("bald: error: {text}");
@@ -538,7 +539,9 @@ impl<'link> LtoPlugin<'link> {
         // is immediately installed in `LtoPlugin` for teardown on every path.
         let dl = unsafe { libc::dlopen(cpath.as_ptr(), libc::RTLD_NOW) };
         if dl.is_null() {
-            bail!("cannot dlopen LTO plugin {path}");
+            // SAFETY: `dlerror` returns null or a loader-owned C string, read before any other `dl*` call.
+            let reason = unsafe { libc::dlerror().as_ref().map(|r| std::ffi::CStr::from_ptr(r).to_string_lossy()) };
+            bail!("cannot dlopen LTO plugin {path}{}", reason.map_or(String::new(), |r| format!(": {r}")));
         }
         let mut plugin = LtoPlugin {
             dl,

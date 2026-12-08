@@ -234,6 +234,10 @@ impl<'link> SharedObject<'link> {
     pub fn link_warnings(&self) -> &[(&'link [u8], &'link [u8])] {
         self.sections.warnings
     }
+    /// A ppc32 library's `.gnu.attributes` (GNU personality), else empty.
+    pub fn gnu_attributes(&self) -> &'link [u8] {
+        self.sections.gnu_attributes
+    }
     /// Source provenance survives moves and clones without growing this hot struct.
     pub fn source_identity(&self) -> usize {
         self.sections.headers.as_ptr() as usize

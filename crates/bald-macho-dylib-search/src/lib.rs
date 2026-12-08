@@ -90,6 +90,26 @@ pub fn find_reexport_search(
     None
 }
 
+/// Where a library a stub inlines is found outside the stub, by `-L`/`-F`
+/// or in the SDK, and whether by `-L`/`-F`: only that outranks the stub's
+/// own document. The probes run in search order: the `-L`/`-F`
+/// directories, the default ones, then the install name.
+pub fn find_outside_stub(
+    install: &str,
+    (libraries, frameworks): (&[PathBuf], &[PathBuf]),
+    search: &bald_macho_driver_paths::Search<'_>,
+    syslibroot: &[PathBuf],
+    mut exists: impl FnMut(&Path) -> bool,
+) -> (Option<PathBuf>, bool) {
+    let user = bald_macho_driver_paths::Search { no_defaults: true, ..*search };
+    if let Some(found) = find_reexport_search(install, libraries, frameworks, &user, &mut exists) {
+        return (Some(found), true);
+    }
+    let found = find_reexport_search(install, &[], &[], search, &mut exists)
+        .or_else(|| tbd_for_install_name(syslibroot, install, &mut exists));
+    (found, false)
+}
+
 /// Where ld64 looks for a re-exported library that is not under the SDK:
 /// at its install name itself, or with an `@executable_path`,
 /// `@loader_path` or `@rpath` prefix expanded, the last two relative to the

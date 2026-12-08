@@ -18,6 +18,7 @@ bald-input-format.workspace = true
 bald-error.workspace = true
 bald-macho-driver.workspace = true
 bald-pool.workspace = true
+bald-elf-estimate.workspace = true
 
 [lints]
 workspace = true

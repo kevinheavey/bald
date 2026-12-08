@@ -370,6 +370,58 @@ pub struct RelaxLayout<'a, 'link> {
     plt: Option<&'a (dyn Fn(usize, usize) -> Option<u64> + Sync)>,
     /// Each file's sections ICF folded away or kept as a representative.
     icf: &'a [Vec<usize>],
+    /// Each file's `$x<isa>` mapping symbols, built on its first compressible
+    /// call: where `.option norvc` turned compression off (see `IsaMap`).
+    isa: &'a [std::sync::OnceLock<IsaMap>],
+}
+
+/// An object's ISA mapping symbols as (section, offset, has C), sorted;
+/// empty when every one allows compressed instructions.
+type IsaMap = Box<[(u32, u64, bool)]>;
+
+#[cold]
+#[inline(never)]
+fn isa_map(obj: &FileRef<'_>) -> IsaMap {
+    // Most objects name no ISA at all: one search of the string table
+    // spares reading every local's name.
+    if memchr::memmem::find(obj.strtab, b"$xrv").is_none() {
+        return Box::default();
+    }
+    let mut map = Vec::new();
+    let mut restricted = false;
+    for (index, symbol) in obj.symbols.iter().enumerate().take(obj.first_global) {
+        let name = obj.sym_name(symbol);
+        // Plain `$x` (LLVM: `$x.N`) keeps the file's own ISA.
+        let Some(isa) = name.strip_prefix(b"$x").filter(|isa| isa.starts_with(b"rv")) else { continue };
+        let Some(section) = obj.sym_real_section(index) else { continue };
+        let rvc = isa_has_compressed(isa);
+        restricted |= !rvc;
+        map.push((section.index() as u32, symbol.st_value, rvc));
+    }
+    if !restricted {
+        return Box::default();
+    }
+    map.sort_unstable();
+    map.into_boxed_slice()
+}
+
+/// Whether an ISA string (`rv64i2p1_m2p0_a2p1_c2p0_zicsr2p0`) has the C
+/// extension or Zca, which holds `c.j`.
+fn isa_has_compressed(isa: &[u8]) -> bool {
+    let mut segments = isa.split(|&byte| byte == b'_');
+    let base = segments.next().unwrap_or_default();
+    let letters = base.get(4..).unwrap_or_default();
+    letters.iter().any(|&byte| byte == b'c')
+        || segments.any(|segment| {
+            let (name, rest) = if segment.first() == Some(&b'c') {
+                (&segment[..1], &segment[1..])
+            } else if segment.starts_with(b"zca") {
+                (&segment[..3], &segment[3..])
+            } else {
+                return false;
+            };
+            !name.is_empty() && rest.first().is_none_or(u8::is_ascii_digit)
+        })
 }
 
 /// Whether each global's address moves with the section it lies in, so that
@@ -428,6 +480,7 @@ pub fn plan_layout<'link>(
         drift: &drift,
         plt,
         icf: &icf,
+        isa: &(0..if relax { files.len() } else { 0 }).map(|_| std::sync::OnceLock::new()).collect::<Vec<_>>(),
     })
 }
 
@@ -577,6 +630,16 @@ struct Section<'s, 'a, 'link> {
 }
 
 impl Section<'_, '_, '_> {
+    /// Whether the code at `off` may be compressed: not under an
+    /// `.option norvc` its mapping symbols record (GNU ld PR 34174).
+    #[inline(never)]
+    fn compressible_at(&self, off: u64) -> bool {
+        let map = self.layout.isa[self.file_idx].get_or_init(|| isa_map(self.obj));
+        let key = (self.shndx as u32, off);
+        let at = map.partition_point(|&(section, offset, _)| (section, offset) <= key);
+        at.checked_sub(1).map(|index| map[index]).filter(|&(section, ..)| section == key.0).is_none_or(|(.., rvc)| rvc)
+    }
+
     /// See `movable_globals`.
     fn movable(&self, sym: usize) -> bool {
         let obj = self.obj;
@@ -678,7 +741,8 @@ impl Section<'_, '_, '_> {
                         && obj
                             .section_bytes(self.shndx)?
                             .get(off as usize + 4..off as usize + 8)
-                            .is_some_and(|b| u32::from_le_bytes(b.try_into().unwrap()) & 0xfff == 0x67);
+                            .is_some_and(|b| u32::from_le_bytes(b.try_into().unwrap()) & 0xfff == 0x67)
+                        && self.compressible_at(off);
                     if compressed_tail {
                         dels.push((off as u32 + 2, 6));
                         deleted += 6;

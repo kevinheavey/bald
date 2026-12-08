@@ -219,7 +219,7 @@ fn scan_sections<'link>(
                 scan.has_crel = true;
             }
             SHT_LLVM_CALL_GRAPH_PROFILE => scan.section_features.note_cg_profile(),
-            SHT_STRTAB if !options.lld && nm.starts_with(b".stabstr\0") => scan.has_rewrites = true,
+            SHT_STRTAB if nm.starts_with(b".stabstr\0") => scan.has_rewrites = true,
             SHT_LLVM_DEPENDENT_LIBRARIES => scan.has_deplibs = true,
             SHT_AARCH64_ATTRIBUTES if scan.attributes_section.is_none() => {
                 scan.attributes_section = u32::try_from(i).ok().and_then(NonZeroU32::new);
@@ -323,7 +323,18 @@ fn parse_symbol_tables<'link, const LLD: bool>(
             let section_out_of_range = if symbol.st_shndx == SHN_XINDEX {
                 shndx_ext.get(i).is_none_or(|&index| index as usize >= headers.sections.len())
             } else if symbol.st_shndx >= SHN_LORESERVE {
-                has_large_common |= symbol.st_shndx == 0xff02 && headers.ehdr.e_machine == bald_elf_types::EM_X86_64;
+                let large_common = symbol.st_shndx == 0xff02 && headers.ehdr.e_machine == bald_elf_types::EM_X86_64;
+                has_large_common |= large_common;
+                // A common symbol is a tentative definition the link
+                // allocates once per name; a local one has no name to merge
+                // under and would get no storage at all (gold PR 18614).
+                if local && i != 0 && (symbol.st_shndx == bald_elf_types::SHN_COMMON || large_common) {
+                    let symbol_name = String::from_utf8_lossy(bald_input_name::c_str(strtab, symbol.st_name));
+                    return Err(msg(format!(
+                        "{name}: local symbol `{symbol_name}' ({i}) is a common symbol: only global and weak \
+                         symbols may be SHN_COMMON"
+                    )));
+                }
                 false
             } else {
                 symbol.st_shndx != SHN_UNDEF && symbol.st_shndx as usize >= headers.sections.len()
@@ -705,7 +716,7 @@ fn object_parse_impl<'link>(
         .with_gnu_warnings(scan.may_have_gnu_warning)
         .with_gcc_ir(scan.has_lto)
         .union(classified.name_flags);
-    if scan.has_rewrites && !options.lld {
+    if scan.has_rewrites {
         copied_bytes =
             copied_bytes.saturating_add(SectionClass::mark_stabstr(sec_class, headers.sections, headers.shstrtab));
     }

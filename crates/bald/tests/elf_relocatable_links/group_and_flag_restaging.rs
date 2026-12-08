@@ -79,7 +79,11 @@ fn partial_links_union_section_flags_in_either_order() {
                 for order in [[&objects[0], &objects[1]], [&objects[1], &objects[0]]] {
                     let case = format!("{} {order:?} merge {merge}", linker.display());
                     let result = t.link_to(&linker, "partial1", &["-r", order[0], order[1]], false);
-                    if merge && (first.contains('w') || second.contains('w')) && linker.ends_with("ld.lld") {
+                    // Bald's ld.lld accepts them, as GNU ld does (LLD #211500).
+                    if merge
+                        && (first.contains('w') || second.contains('w'))
+                        && linker == bald_test_support_lld::reference_lld_path(bald_test_support_lld::Flavor::LdLld)
+                    {
                         assert!(!result.status.success(), "{case}");
                         assert!(String::from_utf8_lossy(&result.stderr).contains("writable SHF_MERGE"), "{case}");
                         continue;

@@ -39,6 +39,7 @@ pub fn target_section(
     Ok((Some(offset), (number != 0).then_some(number)))
 }
 
+#[inline]
 pub fn maybe_write_range_thunk(
     file: SharedMut<'_, u8>,
     prepared: &Prepared<'_>,

@@ -1,5 +1,7 @@
 //! Scratch links use the same file name as the relink: the ad-hoc signature
 //! names the file.
+// Mach-O patches are Unix-only (bald-macho-patch-proof).
+#![cfg(unix)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{c_str, chained_imports, load_commands};

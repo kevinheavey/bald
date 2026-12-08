@@ -264,7 +264,6 @@ pub fn finish_link_expanded<'link>(
                 no_undefined: args.elf.linking.no_undefined,
                 unresolved: args.elf.linking.unresolved,
                 symbols: bald_elf_common_policy::targets::symbol_policy(args.elf.linking.z_flags.symbols, arch),
-                moving_got: bald_elf_common_policy::targets::moving_got(arch, opts.dynamic.pack_relative_relocs),
                 undef_action: args.elf.linking.undef_action,
                 ignore_unresolved: &args.elf.linking.ignore_unresolved,
                 require_defined: &required,
@@ -494,10 +493,10 @@ pub fn finish_link_expanded<'link>(
             &discarded,
             None,
         )?;
-        let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch, args.elf.linking.ld_lld)?;
+        let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch)?;
         let script = args.elf.script.script_sections.as_deref();
         let script_reuse = bald_relink_reuse::ReuseStore::ElfPartialScript.open_derived(input_context.cache_read());
-        let policy = (arch, args.elf.linking.ld_lld, !args.common.strip_all, args.elf.linking.orphan_handling);
+        let policy = (arch, args.elf.linking.ld_lld, args.elf.linking.orphan_handling);
         script.map(|sc| report_orphans(diagnostics, sc, &bin.outsecs.secs, &bin.placements, policy)).transpose()?;
         let script_symbols = match script {
             Some(sc) => Some(bald_layout_script_relocatable::assign_reusing(

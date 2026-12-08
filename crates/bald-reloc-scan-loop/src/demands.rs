@@ -21,7 +21,8 @@ pub struct Demands {
     pub has_pc_relative_imports: bool,
     /// ppc64: a Power10 call goes through the PLT (`ScanResult::notoc_plt`).
     pub notoc_plt: bool,
-    /// ppc64: a TOC-relative reference (`ScanResult::toc_base`).
+    /// A reference relative to the GOT base: ppc64 TOC-relative, s390x
+    /// GOT- and PLT-offset (`ScanResult::toc_base`).
     pub toc_base: bool,
     /// Imports a relaxation consumed (`ScanResult::relaxed_imports`).
     pub relaxed_imports: Vec<GlobalId>,

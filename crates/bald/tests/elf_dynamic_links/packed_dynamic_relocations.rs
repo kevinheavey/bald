@@ -178,8 +178,10 @@ fn even_unaligned_relative_relocations_are_packed_as_relr() {
     }
 }
 
+/// An x86-64 GOT load relaxed to `lea` is emitted as R_X86_64_PC32, as GNU
+/// ld does (LLD #162610); AArch64's relaxed TLS sites keep their input types.
 #[test]
-fn lld_mode_emit_relocs_keeps_input_types_of_relaxed_sites() {
+fn lld_mode_emit_relocs_describes_relaxed_x86_sites() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path();
     assemble(
@@ -192,7 +194,7 @@ fn lld_mode_emit_relocs_keeps_input_types_of_relaxed_sites() {
     let x86 = relocations(&dir.join("x"));
     assert_eq!(
         x86.iter().find(|(section, _)| section == ".rela.text").map(|(_, kind)| kind.as_str()),
-        Some("R_X86_64_REX_GOTPCRELX"),
+        Some("R_X86_64_PC32"),
         "{x86:?}"
     );
     assemble(

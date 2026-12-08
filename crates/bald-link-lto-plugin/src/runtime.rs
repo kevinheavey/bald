@@ -2,7 +2,7 @@
 use anyhow::Result;
 use bald_dynamic_library::library::DynamicLibrary;
 use bald_input_load::{InputContext, mmap_input};
-use bald_input_types::{LazySym, RawInput};
+use bald_input_types::{GsymMeta, LazyKind, LazySym, RawInput};
 use bald_resolve_extract::select_raw_recorded_with_catalog;
 use bald_resolve_extract_demand::DemandCatalog;
 use bald_resolve_extract_types::Roots;
@@ -53,18 +53,57 @@ fn query(context: &InputContext<'_>, plugin: Option<&str>) -> Option<(FxHashSet<
         .collect();
     Some((symbols, library))
 }
+fn triple(raw: &[RawInput<'_>], live: &[bool]) -> Option<Vec<u8>> {
+    raw.iter().zip(live).find_map(|(unit, live)| match unit {
+        RawInput::Lto(input) if *live => bald_llvm_irsymtab::target_triple(input.data)
+            .map(<[u8]>::to_vec)
+            .or_else(|| bald_llvm_irsymtab::bitstream::module_triple(input.data).ok().flatten()),
+        RawInput::Object(_) | RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
+    })
+}
+/// GNU ld extracts a member for a libcall codegen adds too. Only members
+/// with a weak definition the IR also has need care, so find those first by
+/// the scan's name hashes, and read the target's libcalls only for them.
+fn gnu_call_members(raw: &[RawInput<'_>], live: &[bool]) -> Vec<bool> {
+    let hash = |meta: Option<&GsymMeta>, name| meta.map_or_else(|| bald_input_name::name_bytes_hash(name), |m| m.h);
+    let mut ir_weak = FxHashSet::default();
+    for (unit, live) in raw.iter().zip(live) {
+        let RawInput::Lto(input) = unit else { continue };
+        for (index, symbol) in input.syms.unwrap_or_default().iter().enumerate() {
+            if *live && let LazySym::Def(name) = symbol {
+                ir_weak.insert(hash(input.meta.get(index), name));
+            }
+        }
+    }
+    let (mut members, mut calls) = (Vec::new(), None);
+    for (index, unit) in raw.iter().enumerate() {
+        let RawInput::Member(member) = unit else { continue };
+        let shares = |(row, meta): (usize, &GsymMeta)| match meta.lazy_kind() {
+            Some(kind) => kind == LazyKind::Def && ir_weak.contains(&meta.h),
+            None => {
+                matches!(member.syms.rows().get(row), Some(LazySym::Def(name)) if ir_weak.contains(&hash(None, name)))
+            }
+        };
+        if ir_weak.is_empty() || !member.meta.iter().enumerate().any(shares) {
+            continue;
+        }
+        let calls = calls.get_or_insert_with(|| {
+            bald_lto_runtime_symbols::runtime_names(&triple(raw, live).unwrap_or_default(), None)
+        });
+        if member.syms.iter().filter_map(defined).any(|name| calls.contains(name)) {
+            members.resize(raw.len(), false);
+            members[index] = true;
+        }
+    }
+    members
+}
 fn membership(
     context: &InputContext<'_>,
     raw: &[RawInput<'_>],
     live: &[bool],
     plugin: Option<&str>,
 ) -> (FxHashSet<Vec<u8>>, Option<DynamicLibrary>) {
-    let triple = raw.iter().zip(live).find_map(|(unit, live)| match unit {
-        RawInput::Lto(input) if *live => bald_llvm_irsymtab::target_triple(input.data)
-            .map(<[u8]>::to_vec)
-            .or_else(|| bald_llvm_irsymtab::bitstream::module_triple(input.data).ok().flatten()),
-        RawInput::Object(_) | RawInput::Lto(_) | RawInput::Member(_) | RawInput::Dso(_) => None,
-    });
+    let triple = triple(raw, live);
     let (symbols, library) = query(context, plugin)
         .map_or_else(|| (None, None), |(symbols, library)| (Some(symbols.into_iter().collect()), Some(library)));
     let symbols = bald_lto_runtime_symbols::runtime_names(triple.as_deref().unwrap_or_default(), symbols);
@@ -80,6 +119,9 @@ fn defined<'a>(symbol: &LazySym<'a>) -> Option<&'a [u8]> {
 pub struct Runtime {
     pub names: Vec<Name>,
     pub _library: Option<DynamicLibrary>,
+    pub calls: FxHashSet<Vec<u8>>,
+    /// Raw inputs that are archive members defining a call LTO may extract.
+    pub call_members: Vec<bool>,
 }
 pub struct Selected<'link> {
     pub why: Vec<bald_resolve_extract_types::WhyExtract<'link>>,
@@ -225,8 +267,10 @@ pub fn select<'link>(
             weak.dedup();
         }
     }
-    if !roots.ld_lld || !raw.iter().zip(&selection.live).any(|(unit, live)| *live && matches!(unit, RawInput::Lto(_))) {
-        let runtime = Runtime::default();
+    let has_ir = raw.iter().zip(&selection.live).any(|(unit, live)| *live && matches!(unit, RawInput::Lto(_)));
+    if !roots.ld_lld || !has_ir {
+        let call_members = if has_ir { gnu_call_members(raw, &selection.live) } else { Vec::new() };
+        let runtime = Runtime { call_members, ..Runtime::default() };
         return Ok(Some(Selected { why, selection, catalog, runtime, after_plugin, initial_kept }));
     }
     let (calls, library) = membership(context, raw, &selection.live, plugin);
@@ -253,13 +297,15 @@ pub fn select<'link>(
         }
     }
     let mut libcalls = Vec::new();
-    for unit in raw {
+    let mut call_members = vec![false; raw.len()];
+    for (index, unit) in raw.iter().enumerate() {
         let (symbols, ir) = match unit {
             RawInput::Lto(input) if input.lazy => (input.syms.unwrap_or_default(), true),
             RawInput::Member(input) => (input.syms.rows(), false),
             RawInput::Object(_) | RawInput::Lto(_) | RawInput::Dso(_) => continue,
         };
         for name in symbols.iter().filter_map(defined).filter(|name| calls.contains(*name)) {
+            call_members[index] |= !ir;
             if defined_names.insert(name) && ir {
                 libcalls.push(Name::from(name));
             }
@@ -291,7 +337,7 @@ pub fn select<'link>(
         .filter(|name| calls.contains(*name) && retained.insert(*name))
         .map(Name::from)
         .collect();
-    let runtime = Runtime { names: runtime, _library: library };
+    let runtime = Runtime { names: runtime, _library: library, calls, call_members };
     Ok(Some(Selected { why, selection, catalog, runtime, after_plugin, initial_kept }))
 }
 /// The archive members selected before the plugin runs, by retained input.

@@ -94,6 +94,8 @@ pub(super) fn build(
         let start = if sysv_order { 0 } else { undefined_imports.len() };
         bald_layout_import_flags::order::dynsyms(&mut order[start..], ranks, dsos, resolution);
     }
+    let (sysv, hashed) = (policy.hash_style == HashStyle::Sysv, order.len() - (exports.len() - unhashed_exports));
+    bald_layout_import_flags::order::base_versions_first_found(&mut order[hashed..], inputs.explicit_versions, sysv);
     let cached_hashes =
         bald_performance_policy::symbols::PRODUCTION.cache_dynsym_hashes(inputs.copies.len(), exports.len());
     let mut symbols = BuiltSymbols {
@@ -265,7 +267,6 @@ fn insert_participating(
         symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
     }
 }
-
 /// Dense symbol IDs use four bytes per global instead of a hashed key/value.
 /// Keep sparse global namespaces and tiny tables on their existing path.
 fn reserve_map(map: &mut DynsymMap, entries: usize, globals: usize) {
@@ -275,7 +276,6 @@ fn reserve_map(map: &mut DynsymMap, entries: usize, globals: usize) {
         map.reserve(entries);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::reserve_map;

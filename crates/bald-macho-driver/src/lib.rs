@@ -211,6 +211,13 @@ fn link_inner(
         && !why_load
         && macho_args.why_live.is_empty()
     {
+        // A patch of an incremental image reads the previous output's
+        // link-edit data and unwind tables: have the system fetch them
+        // while the inputs are checked.
+        #[cfg(unix)]
+        if incremental {
+            bald_macho_incr::patch::read_tables_ahead(output);
+        }
         let verdict = cached_foreign_relink(input_context.cache_read(), inputs, !incremental);
         // A renamed input the debug map names needs its new path there, as
         // rustc renames its objects every build: a patch with no changed
@@ -536,9 +543,16 @@ fn link_inner(
             input_context.cache_read(),
             bald_relink_reuse::ReuseStore::MachoPartial,
         );
+        let platform_version = match macho_args.explicit_platform_version {
+            true => macho_args.platform_version,
+            false => objects
+                .iter()
+                .find_map(bald_macho_input::MachoObject::build_version)
+                .unwrap_or(macho_args.platform_version),
+        };
         let image = bald_macho_rel::build_reusing(
             &mut objects,
-            macho_args.platform_version,
+            platform_version,
             macho_args.demangle,
             discard_locals,
             macho_args.keep_private_externs,

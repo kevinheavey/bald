@@ -15,7 +15,8 @@ pub struct LoadedInputs<'link> {
     /// The bytes of each of `paths`.
     pub datas: Vec<&'link [u8]>,
     pub thin_paths: Vec<PathBuf>,
-    pub resource_paths: Vec<PathBuf>,
+    /// The `.res` inputs, archive members included, and their bytes.
+    pub resource_paths: Vec<(PathBuf, &'link [u8])>,
     pub type_server_inputs: Vec<([u8; 16], PathBuf)>,
     pub module_definition: Option<ModuleDefinition>,
     pub explicit_exports: Vec<bald_pe_export_request::ExportRequest>,

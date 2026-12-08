@@ -34,7 +34,7 @@ fn plan(gnu: bool, direct: bool, slot: bool, count: usize) -> anyhow::Result<usi
     };
     imports::plan(
         &[],
-        (&available, &[], 0x8664, false, false, Some(true), false, gnu),
+        (&available, (&[], false), 0x8664, false, false, Some(true), false, gnu),
         &mut sections,
         &defined,
         &FxHashMap::default(),

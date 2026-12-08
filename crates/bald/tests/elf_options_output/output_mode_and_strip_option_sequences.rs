@@ -75,6 +75,14 @@ fn output_mode_sequences_match_the_reference() {
             if error.contains("PHDR segment not covered by LOAD segment") {
                 observed = observe(&["-T", "modes.ld"]).0;
             }
+            // LLD gives a non-PIE executable without shared libraries a
+            // PT_INTERP but no PT_DYNAMIC, which ld.so cannot start; bald's
+            // ld.lld leaves it out, as GNU ld does (LLD #107749, #109896).
+            if pair[0] == bald_test_support_lld::reference_lld_path(bald_test_support_lld::Flavor::LdLld)
+                && let (true, Some((2, interp))) = &mut observed[0]
+            {
+                *interp = false;
+            }
             assert_eq!(observed[0], observed[1], "{}: {flags:?}", pair[0].display());
         }
     }

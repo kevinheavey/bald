@@ -294,14 +294,14 @@ fn sh4_data_word_to_a_library_function_uses_a_canonical_plt() {
     assert_eq!(relocs, [(R_SH_JMP_SLOT, "f".to_owned())], "GNU ld: canonical PLT (R_SH_JMP_SLOT), no R_SH_DIR32");
 }
 
-/// GNU ld's m68k and SH back ends ("Mark the symbol as undefined ... Leave the
-/// value alone", `elf_m68k_finish_dynamic_symbol` /
+/// GNU ld's m68k and SH back ends (`elf_m68k_finish_dynamic_symbol` /
 /// `sh_elf_finish_dynamic_symbol`) give the undefined `.dynsym` entry of a
 /// function a non-PIE executable only calls through its PLT the PLT entry's
-/// address, as on s390x and SPARC64. SH-4 likewise with `R_SH_PLT32`. (PIE: 0
-/// in both linkers.)
+/// address, as on s390x and RISC-V, which gives the function two addresses
+/// once its library compares a hidden alias (GNU ld PR 34151). Bald leaves
+/// a call-only import's value 0, as in a PIE.
 #[test]
-fn m68k_and_sh4_plt_calls_give_the_undefined_symbol_its_plt_address() {
+fn m68k_and_sh4_plt_calls_leave_the_undefined_symbol_zero() {
     if !tools() {
         return;
     }
@@ -316,7 +316,7 @@ fn m68k_and_sh4_plt_calls_give_the_undefined_symbol_its_plt_address() {
     for image in ["m68k.out", "sh4.out"] {
         let row = case.symbol(image, "--dyn-syms", "f").expect("f is imported");
         let value = u64::from_str_radix(&row[1], 16).unwrap();
-        assert_ne!(value, 0, "{image}: GNU ld gives the PLT-called import its PLT address: {row:?}");
+        assert_eq!(value, 0, "{image}: a PLT-called import needs no canonical address: {row:?}");
     }
 }
 

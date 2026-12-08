@@ -49,6 +49,7 @@ fn original(bytes: &mut [u8], big_endian: bool, relocations: &mut [u64]) -> bool
     let mut merged = vec![0; bytes.len()];
     let counts = [fdes.len() as u32, num_fres, fre_bytes as u32];
     header::<FDE>(&mut merged, big_endian, abi, frame_pointer, counts);
+    merged[3] &= !super::F_FDE_SORTED;
     let mut fre_at = 0;
     for (k, fde) in fdes.iter().enumerate() {
         let at = HEADER + k * FDE;

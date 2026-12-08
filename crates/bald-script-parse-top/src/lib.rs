@@ -351,6 +351,16 @@ impl<'a> TopParser for Parser<'a> {
                 return Err("unterminated SECTIONS block".into());
             }
             let save = self.pos;
+            let glued = bald_script_name_lex::dot_assignment_len(&self.src[save..]);
+            if !quoted && glued != 0 {
+                // GNU ld and LLD both read `.=` as one name; say what it is.
+                return Err(format!(
+                    "location counter assignment `{}` needs a space between `.` and its operator (write `. =`) {}",
+                    String::from_utf8_lossy(&self.src[save..save + glued]),
+                    self.here()
+                )
+                .into());
+            }
             let raw_word = self.command_bytes()?;
             let w = if quoted { "" } else { std::str::from_utf8(raw_word).unwrap_or("") };
             if !matches!(w, "ASSERT" | "OVERLAY" | "INCLUDE") {

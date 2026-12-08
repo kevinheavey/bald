@@ -16,6 +16,13 @@ pub fn phys_start_stop_target(name: &[u8]) -> Option<&[u8]> {
     c_identifier(sec)
 }
 
+/// `.startof.SECNAME` / `.sizeof.SECNAME` (GNU ld's `lang_init_startof_sizeof`):
+/// the address and size of the output section of any name, defined hidden.
+pub fn startof_sizeof_target(name: &[u8]) -> Option<&[u8]> {
+    let sec = name.strip_prefix(b".startof.").or_else(|| name.strip_prefix(b".sizeof."))?;
+    (!sec.is_empty()).then_some(sec)
+}
+
 fn c_identifier(sec: &[u8]) -> Option<&[u8]> {
     let mut bytes = sec.iter();
     let first = bytes.next()?;

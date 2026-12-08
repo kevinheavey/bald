@@ -349,6 +349,11 @@ pub struct ResolveMid<'link> {
     /// The globals of names the archive-name table holds; the shard maps
     /// hold the other names.
     pub keyed: Option<bald_resolve_names::KeyedNames<'link>>,
+    /// With `ResolvePolicy::def_sections`, per global: its section
+    /// definition's section index + 1, as the walk selected it with the
+    /// symbol at hand (GC's targets skip reading it again); 0 otherwise.
+    /// Empty when not recorded.
+    pub def_sections: Vec<u32>,
 }
 impl<'link> ResolveMid<'link> {
     /// The phase-2 definition of `symbols[first_global + local_idx]` of `file`.
@@ -404,6 +409,8 @@ pub struct ResolvePolicy<'a> {
     pub duplicate_warnings: Option<&'a bald_args_diagnostics::Diagnostics>,
     pub lld_duplicates: bool,
     pub demangle: bool,
+    /// Record each global's defining section (`ResolveMid::def_sections`).
+    pub def_sections: bool,
 }
 
 pub fn resolve_mid<'link>(
@@ -427,7 +434,14 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     phase1: Phase1<'link>,
     policy: ResolvePolicy<'_>,
 ) -> ResolveMid<'link> {
-    let ResolvePolicy { relocatable: _, allow_multiple_def, duplicate_warnings, lld_duplicates, demangle } = policy;
+    let ResolvePolicy {
+        relocatable: _,
+        allow_multiple_def,
+        duplicate_warnings,
+        lld_duplicates,
+        demangle,
+        def_sections,
+    } = policy;
     let name_hash_keys = storage.name_hash().keys();
     let Phase1 { per_file, slots: file_globals, wrapped, distinct, real_bindings, unkeyed, keyed } = phase1;
 
@@ -523,7 +537,19 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         let reserve = distinct.map_or(0, |distinct| distinct[s]);
         let mut extra: Shard = Shard::with_capacity_in(reserve, ArenaAlloc::new(storage));
         let mut unkeyed_count = 0u32;
+        let ahead = prefetch_ahead();
         for file_idx in 0..files.len() {
+            // Each file's offsets row and first occurrence are scattered.
+            if ahead {
+                if let Some((_, far)) = per_file.get(file_idx + 16) {
+                    bald_parallel_write::prefetch_read(&far[s]);
+                }
+                if let Some((occs, near)) = per_file.get(file_idx + 8)
+                    && let Some(first) = occs.get(near[s] as usize)
+                {
+                    bald_parallel_write::prefetch_read(first);
+                }
+            }
             if unkeyed[file_idx] & (1 << s) == 0 {
                 continue;
             }
@@ -584,7 +610,20 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let spare = globals.spare(total);
     let spare = &spare;
     let regions: Vec<usize> = numbered.iter().map(|(keyed, unkeyed, _)| (keyed + unkeyed) as usize).collect();
-    let resolve_shard = |(s, ((_, _, mut map), region_len)): (usize, ((u32, u32, Shard), usize))| {
+    let mut def_sections = vec![0u32; if def_sections { total } else { 0 }];
+    let mut section_regions: Vec<&mut [u32]> = Vec::with_capacity(NSHARDS);
+    {
+        let mut rest = def_sections.as_mut_slice();
+        for &len in &regions {
+            let len = if rest.is_empty() { 0 } else { len };
+            let (region, tail) = std::mem::take(&mut rest).split_at_mut(len);
+            section_regions.push(region);
+            rest = tail;
+        }
+    }
+    // A shard's names, its region's length and its region of `def_sections`.
+    type Work<'r> = (((u32, u32, Shard), usize), &'r mut [u32]);
+    let resolve_shard = |(s, (((_, _, mut map), region_len), sections)): (usize, Work<'_>)| {
         let base = bases[s];
         let region_at = base as usize;
         // The shard's map of unkeyed names, now by global.
@@ -757,6 +796,9 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                         _ => {
                             record_displaced(&mut positional_history, g.as_ref(), gidx);
                             g.set_def(Definition::Common { size: sym.st_size, align: common_align(sym.st_value) });
+                            if let Some(slot) = sections.get_mut(gidx.index()) {
+                                *slot = 0;
+                            }
                             g.set_unresolved_type(sym.sym_type());
                             g.set_rank(RANK_COMMON);
                         }
@@ -764,19 +806,29 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     continue;
                 }
 
-                if let Some(bald_resolve_binding::Collision { previous_unique }) = bald_resolve_binding::select(
+                let source = InputSymbolId::from_usize_unchecked(file_idx, sym_idx);
+                let collision = bald_resolve_binding::select(
                     g.reborrow(),
-                    InputSymbolId::from_usize_unchecked(file_idx, sym_idx),
+                    source,
                     sym.binding(),
                     bald_resolve_binding::DefinitionPolicy { lld_duplicates, allow_multiple_def },
                     obj.origin.extraction_order() != 0,
                     |previous| obj.origin.loaded_before(files[previous.file.index()].origin),
                     |old| record_displaced(&mut positional_history, old, gidx),
-                ) {
+                );
+                // The symbol is at hand: note the section a selection took.
+                if let Some(slot) = sections.get_mut(gidx.index())
+                    && matches!(g.def(), Definition::Section(selected) if selected == source)
+                {
+                    *slot = obj.sym_real_section(sym_idx).map_or(0, |section| section.get() + 1);
+                }
+                if let Some(bald_resolve_binding::Collision { previous_unique }) = collision {
                     if (lld_duplicates && real_bindings.get(g.name()) == Some(&false))
-                        || (!lld_duplicates
-                            && (just_section(obj, sym_idx)
-                                || matches!(g.def(), Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))))
+                        // A `--just-symbols` address of a section symbol
+                        // yields to (or is overridden by) a real definition,
+                        // as in GNU ld, under ld.lld too (LLD #86047).
+                        || just_section(obj, sym_idx)
+                        || matches!(g.def(), Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))
                         || same_absolute(files, g.def(), obj, sym_idx, lld_duplicates)
                         || lld_duplicates
                             && bald_resolve_shard_state::glibc_thunk_duplicate(files, g.def(), obj, sym_idx)
@@ -827,7 +879,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             .collect();
         tls_touched.sort_unstable();
         tls_touched.dedup();
-        tls_touched.retain(|&index| rank(index as usize) != RANK_UNDEF);
+        // An undefined name stays a candidate only when a TLS and a non-TLS
+        // reference disagree (Mold #1788); one a definition never binds
+        // has nothing else to mismatch.
+        tls_touched.retain(|&index| {
+            // SAFETY: as `rank` above.
+            let global = unsafe { spare.at(region_at + index as usize) };
+            global.rank() != RANK_UNDEF
+                || global.tls() & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE
+        });
         ShardOut {
             map,
             errors,
@@ -841,7 +901,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             marker: std::marker::PhantomData,
         }
     };
-    let work: Vec<_> = numbered.into_iter().zip(regions).enumerate().collect();
+    let work: Vec<_> = numbered.into_iter().zip(regions).zip(section_regions).enumerate().collect();
     let shard_out: Vec<ShardOut<'link>> = if serial {
         work.into_iter().map(resolve_shard).collect()
     } else {
@@ -854,7 +914,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let keyed = keyed
         .zip(bald_resolve_name_keys::table(storage))
         .map(|(_, table)| bald_resolve_names::KeyedNames::new(table, word_bases.clone(), word_bits.clone()));
-    ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new(), keyed }
+    ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new(), keyed, def_sections }
 }
 
 /// A second definition of an absolute symbol with the same value is not a

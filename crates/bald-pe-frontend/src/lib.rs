@@ -147,11 +147,11 @@ impl NativeBackend for Backend {
         request.retry_archive_selection = retry_selection;
         // Price only cold deferred Linux links: cache hits avoid metadata
         // probes and explicit worker settings remain authoritative.
-        if cfg!(target_os = "linux")
+        let estimate = (cfg!(target_os = "linux")
             && execution.defer_pool
-            && pool::allows_automatic_route(execution.runtime.workers, args.common.threads)
-        {
-            let estimate = bald_elf_estimate::input_bytes_estimate(&args.common.inputs, false);
+            && pool::allows_automatic_route(execution.runtime.workers, args.common.threads))
+        .then(|| bald_elf_estimate::input_bytes_estimate(&args.common.inputs, false));
+        if let Some(estimate) = &estimate {
             request.worker_route = pool::pe_small_route(
                 execution.runtime.workers,
                 args.common.threads,
@@ -166,6 +166,19 @@ impl NativeBackend for Backend {
             let requested = workers.or(args.common.threads);
             let initial = if one_shot && pool::threads(execution.runtime.workers, requested) == 1 {
                 pool::build_for_link(rayon::ThreadPoolBuilder::new().num_threads(1), true, None)
+            } else if let Some(estimate) = estimate.filter(|_| workers.is_none()) {
+                // Past the small route, size the pool to the inputs, as for
+                // ELF: a 6 MB SQLite link took 1.4 s of CPU for 49 ms with 48
+                // workers, and 44 ms of CPU for 34 ms with two.
+                let builder = pool::sized_builder(
+                    execution.runtime.workers,
+                    args.common.threads,
+                    args.common.inputs.len(),
+                    estimate.bytes,
+                    estimate.two_direct_files,
+                    estimate.small_dynamic_link,
+                );
+                pool::build_for_link(builder, one_shot, estimate.bytes)
             } else {
                 pool::build(execution.runtime.workers, requested)
             };

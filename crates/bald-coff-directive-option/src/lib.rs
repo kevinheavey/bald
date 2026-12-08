@@ -23,12 +23,15 @@ pub enum DirectiveOption {
     GuardSym,
     ThrowingNew,
     InferAsanLibs,
+    /// `/INCREMENTAL[:NO]` from `#pragma comment(linker, ...)`, which
+    /// link.exe accepts; the command line alone decides incremental linking.
+    Incremental,
     Heap,
     Attr,
 }
 
 impl DirectiveOption {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::Include,
         Self::Export,
         Self::AlternateName,
@@ -49,6 +52,7 @@ impl DirectiveOption {
         Self::GuardSym,
         Self::ThrowingNew,
         Self::InferAsanLibs,
+        Self::Incremental,
         Self::Heap,
         Self::Attr,
     ];
@@ -76,6 +80,7 @@ impl DirectiveOption {
             Self::GuardSym => b"guardsym",
             Self::ThrowingNew => b"throwingnew",
             Self::InferAsanLibs => b"inferasanlibs",
+            Self::Incremental => b"incremental",
             Self::Heap => b"heap",
             Self::Attr => b"attr",
         }
@@ -101,5 +106,38 @@ impl DirectiveOption {
     /// The option a directive's `name` spells, if it is one of these.
     pub fn of(name: &[u8]) -> Option<Self> {
         Self::ALL.into_iter().find(|option| option.is(name))
+    }
+
+    /// The options `names` give, as [`DirectiveOption::mask`] bits; a
+    /// name that is no option sets the top bit. A run of one name, as
+    /// rustc writes its `-exclude-symbols`, is matched once.
+    pub fn mask_of<'n>(names: impl IntoIterator<Item = &'n [u8]>) -> u32 {
+        let (mut mask, mut previous) = (0, None);
+        for name in names {
+            if previous != Some(name) {
+                mask |= Self::of(name).map_or(1 << 31, Self::mask);
+                previous = Some(name);
+            }
+        }
+        mask
+    }
+
+    /// This option's bit in [`DirectiveOption::mask_of`].
+    pub const fn mask(self) -> u32 {
+        1 << self as u32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DirectiveOption;
+
+    #[test]
+    fn mask_of_reads_each_name_in_any_case_and_marks_unknown_ones() {
+        let names = [&b"exclude-symbols"[..], b"exclude-symbols", b"DEFAULTLIB", b"exclude-symbols", b"bogus"];
+        let mask = DirectiveOption::mask_of(names);
+        assert_eq!(mask, DirectiveOption::ExcludeSymbols.mask() | DirectiveOption::DefaultLib.mask() | 1 << 31);
+        assert_eq!(mask & DirectiveOption::Include.mask(), 0);
+        assert_eq!(DirectiveOption::mask_of([]), 0);
     }
 }

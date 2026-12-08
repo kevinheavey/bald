@@ -140,6 +140,14 @@ pub fn apply_site<const BE: bool>(
     let mut tls_shared = layout.shared;
     let got_slot = match rtype {
         // The scan keeps no slot for a target it relaxed every pair of.
+        // The scan gave S + A its own slot (GDAT(S+A)).
+        R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC | R_AARCH64_LD64_GOTPAGE_LO15 | R_AARCH64_GOT_LD_PREL19
+            if rela.r_addend != 0 =>
+        {
+            addend = 0;
+            let target = got_target(obj, resolution, target_id)?;
+            Some(layout.got_addr + layout.got.address_offset(target, rela.r_addend)?)
+        }
         R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC | R_AARCH64_LD64_GOTPAGE_LO15 => {
             if !layout.lld {
                 addend = 0;

@@ -411,7 +411,13 @@ pub fn write_symbols<'link>(
                             .outsecs
                             .iter()
                             .position(|section| section.name.as_ref() == name)
-                            .map_or(SHN_ABS, |section| sec_shndx[section])
+                            .map(|section| sec_shndx[section])
+                            // Renamed on output (`data` in `.mbind.data`).
+                            .or_else(|| {
+                                let value = g.symbol_value().resolved_value();
+                                (value != 0).then(|| section_of_value(value)).flatten()
+                            })
+                            .unwrap_or(SHN_ABS)
                     }
                     // A script symbol whose value moves with the image (one
                     // assigned in an output section, or from an address)
@@ -749,6 +755,10 @@ fn validate_payload_range(
 }
 
 fn exports_ifunc_resolver(layout: &SymbolLayout<'_, '_>, visibility: u8, canonical: bool) -> bool {
+    // A RISC-V library's PC-relative IFUNC address is its stub (PR 34256).
+    if layout.pic && canonical && layout.arch.is_riscv() {
+        return false;
+    }
     layout.arch == Arch::X86_64 && !canonical
         || !layout.lld && layout.shared && visibility == 3
         || layout.arch == Arch::Ppc64V1

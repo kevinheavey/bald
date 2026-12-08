@@ -14,8 +14,6 @@ use bald_elf_types::{
 use bald_elf_x86_64::rtype_name;
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
-use bald_layout_placement::DROPPED;
-use bald_layout_placement::MERGE_SEC;
 use bald_layout_placement::Placement;
 use bald_layout_types::ImportKind;
 use bald_reloc_records::Relocations;
@@ -25,10 +23,11 @@ use bald_reloc_scan::x86_errors::{
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_INTERPOSABLE, GF_UNDEFINED_WEAK, ScanCommonInputs, ScanResult, X86ScanOptions,
     absolute_global, absolute_pc_error, dynamic_pc32, gotpcrel_relaxable, gottpoff_relaxable, ifunc_target,
-    nocopy_object_word, pic_error, target_of, tlsdesc_relaxable, tlsgd_form, tlsld_form,
+    local_zero_weak, nocopy_object_word, pic_error, target_of, tlsdesc_relaxable, tlsgd_form, tlsld_form,
 };
 use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{FileCx, RelocScan, Site, scan_sections};
+use bald_reloc_scan_split::split_sections;
 use bald_x86_got_relax::{GotUse, classify_gotpcrel_for};
 use rayon::prelude::*;
 const RC_KNOWN: u8 = 1 << 0;
@@ -158,7 +157,6 @@ impl RelocScan for X86<'_> {
             writable: cx.obj.sections[shndx].sh_flags & SHF_WRITE != 0 || cx.common.notext_words,
         })
     }
-
     #[inline(always)]
     fn classify<const IFUNCS: bool>(&self, cx: &FileCx<'_>, rela: &Rela, _: bool) -> Result<Option<u8>> {
         let rtype = rela.rtype();
@@ -168,18 +166,15 @@ impl RelocScan for X86<'_> {
         }
         Ok(Some(class))
     }
-
     #[inline(always)]
     fn absolute(&self, class: u8) -> bool {
         class & RC_ABS64 != 0
     }
-
     #[inline(always)]
     fn resolves(&self, cx: &FileCx<'_>, class: u8) -> bool {
         class & (RC_FULL | RC_PIE_ABS | RC_SYMBOL) != 0
             || cx.common.gnu_hidden_calls && (class >> RK_SHIFT) & RK_MASK == RK_PLTCALL
     }
-
     #[inline(always)]
     fn scan(&mut self, class: u8, s: &Site<'_>, section: &mut X86Section<'_>, out: &mut Demands) -> Result<usize> {
         if (class >> RK_SHIFT) & RK_MASK == RK_PLTCALL {
@@ -191,6 +186,7 @@ impl RelocScan for X86<'_> {
             && section.executable
             && matches!(s.rtype(), R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64)
             && s.flags() & GF_UNDEFINED_WEAK != 0
+            && !s.cx.ignored_undefined(s.gidx())
         {
             return Err(direct_binding_error(s.cx, s.rela));
         }
@@ -254,7 +250,8 @@ impl RelocScan for X86<'_> {
                         && matches!(
                             s.rtype(),
                             R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64
-                        ) =>
+                        )
+                        && (s.shared() || !s.cx.ignored_undefined(s.gidx())) =>
                 {
                     bald_elf_error_policy::report(
                         s.cx.common.report_errors.filter(|_| s.cx.common.lld),
@@ -341,7 +338,6 @@ impl RelocScan for X86<'_> {
         bald_reloc_scan_eh_x86_64::scan(cx, shndx, out, self.placements)
     }
 }
-
 /// GNU ld's read-only word naming a library's object under `-z nocopyreloc`
 /// ([`nocopy_object_word`]): a symbolic text relocation, not a copy.
 #[cold]
@@ -350,7 +346,6 @@ fn nocopy_word(out: &mut Demands, global: GlobalId) {
     out.import(global, ImportKind::AbsRef);
     out.import(global, ImportKind::TextWord);
 }
-
 /// A loader-bound SIZE field; keep the rare arm outside the scan loop.
 #[cold]
 #[inline(never)]
@@ -358,13 +353,11 @@ fn loader_site(out: &mut Demands, shndx: usize, index: usize, global: GlobalId, 
     out.absolute.push(SectionRelocationId::from_usize_unchecked(shndx, index));
     out.import(global, kind);
 }
-
 /// A PIE's unresolved weak reference may need loader lookup.
 #[inline(always)]
 fn loader_weak(cx: &FileCx<'_>, flags: u8) -> bool {
     cx.common.pic && flags & GF_UNDEFINED_WEAK != 0
 }
-
 #[cold]
 fn direct_binding_error(cx: &FileCx<'_>, relocation: &Rela) -> anyhow::Error {
     let si = SymbolId::from_u32(relocation.sym()).index();
@@ -380,14 +373,12 @@ fn direct_binding_error(cx: &FileCx<'_>, relocation: &Rela) -> anyhow::Error {
         },
     )
 }
-
 /// Provider-free weak imports retain link-time zero DTPOFF fields.
 #[inline]
 fn unresolved_weak(cx: &FileCx<'_>, global: GlobalId) -> bool {
     matches!(cx.common.resolution.globals.at(global.index()).def(),
         bald_global_record::Definition::Dynamic { source, weak: true, .. } if source.dso().is_none())
 }
-
 #[inline(always)]
 fn record_interposable_import(
     s: Full<'_>,
@@ -479,7 +470,6 @@ fn record_interposable_import(
     }
     Ok(())
 }
-
 /// Scan only calls that an executable's GD/LD relaxation will remove.
 /// Check the instruction sequence and the relocation that resolves its call.
 #[inline(never)]
@@ -637,14 +627,23 @@ impl X86<'_> {
                     | R_X86_64_PLTOFF64
             )
             && match s.gidx {
+                // Not calls: a guarded call takes the address some other way.
+                Some(_) if local_zero_weak(s.flags) => {
+                    !matches!(s.rtype, R_X86_64_PLT32 | R_X86_64_PLTOFF64) && !s.cx.ignored_undefined(s.gidx)
+                }
                 Some(_) => absolute_global(s.flags),
                 None => s.cx.obj.symbols.get(s.si).is_some_and(|sym| sym.is_abs()),
             }
         {
+            let error = if local_zero_weak(s.flags) {
+                pic_error(rtype_name, s.cx.obj, s.rtype, s.si, "(undefined weak, so 0) in PIC output")
+            } else {
+                absolute_pc_error(rtype_name, s.cx.obj, s.rtype, s.si)
+            };
             bald_elf_error_policy::report(
                 s.cx.common.report_errors.filter(|_| s.cx.common.lld),
                 s.cx.common.lld,
-                absolute_pc_error(rtype_name, s.cx.obj, s.rtype, s.si),
+                error,
             )?;
         }
         if s.rtype == R_X86_64_PC64
@@ -706,6 +705,14 @@ impl X86<'_> {
         let shared = s.shared();
         let interposable = s.interposable().is_some();
         let initial_exec = self.options.initial_exec.is_some_and(|targets| targets.contains(&s.got_target()));
+        if s.rtype != R_X86_64_TLSLD
+            && s.rtype != R_X86_64_TLSDESC_CALL
+            && let Some(symbol) = obj.symbols.get(s.si)
+            && symbol.sym_type() != bald_elf_types::STT_TLS
+            && !symbol.is_undef()
+        {
+            non_tls_target(obj, s.si, relocation)?;
+        }
         match s.rtype {
             // An executable's load of a local thread-local's TP offset needs
             // no slot: the apply pass writes the constant into the rewritten
@@ -752,11 +759,14 @@ impl X86<'_> {
                     out.got.push(GotEntry::TpOff(s.got_target()));
                 }
             }
+            // The descriptor's function takes its argument in %rax and
+            // returns there: a call through another register reads a
+            // stale %rax, relaxed or not. An x32 call may carry `addr32`.
             R_X86_64_TLSDESC_CALL => {
                 let offset = relocation.r_offset as usize;
-                if (!shared || initial_exec)
-                    && (offset + 2 > section.bytes.len() || section.bytes[offset..offset + 2] != [0xff, 0x10])
-                {
+                let call = section.bytes.get(offset..).unwrap_or_default();
+                let kept = shared && !initial_exec;
+                if !call.starts_with(&[0xff, 0x10]) && !(kept && call.starts_with(&[0x67, 0xff, 0x10])) {
                     bail!("{}: unrecognized TLSDESC call (expected `call *(%rax)`)", obj.name);
                 }
             }
@@ -912,42 +922,15 @@ pub fn scan_file_x86_64(
     Ok(demands.finish())
 }
 
-/// Section ranges of about 2 MiB of placed section bytes, for an object
-/// with at least 8 MiB of them; otherwise none, and the object scans whole.
-fn split_sections(object: &ObjectFile, placements: &[Placement]) -> Vec<std::ops::Range<usize>> {
-    const SPLIT: u64 = 8 << 20;
-    const PART: u64 = 2 << 20;
-    // Relocated section bytes live in the file: a smaller file cannot reach
-    // the split, so skip pricing its sections (most of a link's objects).
-    if (object.data.len() as u64) < SPLIT || rayon::current_num_threads() == 1 {
-        return Vec::new();
+/// A TLS access names a symbol this file defines as ordinary data: its
+/// "TP offset" would be meaningless (GNU ld PR 34444). An untyped label or
+/// section symbol in a TLS section is thread-local all the same.
+#[cold]
+fn non_tls_target(obj: &ObjectFile, si: usize, relocation: &Rela) -> Result<()> {
+    if obj.sym_real_section(si).is_some_and(|section| {
+        obj.sections.get(section.index()).is_some_and(|header| header.sh_flags & bald_elf_types::SHF_TLS != 0)
+    }) {
+        return Ok(());
     }
-    let weight = |index: usize, placement: &Placement| {
-        if placement.out_sec == DROPPED || placement.out_sec == MERGE_SEC {
-            0
-        } else {
-            object.sections.get(index).map_or(0, |shdr| shdr.sh_size)
-        }
-    };
-    // Saturating: a malformed object's section sizes may sum past u64.
-    let total = placements
-        .iter()
-        .enumerate()
-        .fold(0u64, |total, (index, placement)| total.saturating_add(weight(index, placement)));
-    if total < SPLIT {
-        return Vec::new();
-    }
-    let mut ranges = Vec::new();
-    let (mut start, mut bytes) = (0, 0);
-    for (index, placement) in placements.iter().enumerate() {
-        bytes = weight(index, placement).saturating_add(bytes);
-        if bytes >= PART {
-            ranges.push(start..index + 1);
-            (start, bytes) = (index + 1, 0);
-        }
-    }
-    if start < placements.len() {
-        ranges.push(start..placements.len());
-    }
-    ranges
+    bail!("{}: {} against non-TLS symbol `{}`", obj.name, rtype_name(relocation.rtype()), symbol_name(obj, relocation))
 }

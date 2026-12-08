@@ -2,9 +2,9 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, assert_windows_exit, bald_as_lld_link, contains_bytes, file_has_u64, has, header_field, hex,
-    lld_link, pe_command, pe_data_directory, pe_has_section, pe_section, pe_section_bytes, readobj, run, run_err,
-    stderr, tools,
+    P, assert_runs_42, assert_windows_exit, bald_as_lld_link, bald_msvc, contains_bytes, file_has_u64, has,
+    header_field, hex, lld_link, pe_command, pe_data_directory, pe_has_section, pe_section, pe_section_bytes, readobj,
+    run, run_err, stderr, tools,
 };
 use std::{
     path::{Path, PathBuf},
@@ -1027,7 +1027,8 @@ fn archive_members_load_in_symbol_table_order() {
 
 /// A name still undefined when its library is read pulls the member even
 /// though an object after the library defines it: a `selectany` copy there
-/// leaves the member's other contents in, and a plain one is a duplicate.
+/// leaves the member's other contents in. A plain one is a duplicate to
+/// lld-link; Bald, as link.exe does, leaves the member out (LLD #31950).
 #[test]
 fn a_later_definition_does_not_cancel_a_queued_member() {
     if !tools() || !has("llvm-lib") {
@@ -1064,6 +1065,46 @@ fn a_later_definition_does_not_cancel_a_queued_member() {
     let ours = link(&mut bald(), &plain, &image);
     let lld = link(&mut lld_link("entry", &reference), &plain, &reference);
     assert!(!lld.status.success() && stderr(&lld).contains("duplicate symbol"));
-    assert!(!ours.status.success(), "a plain later definition links");
-    assert!(stderr(&ours).contains("duplicate symbol"), "{}", stderr(&ours));
+    assert!(ours.status.success(), "{}", stderr(&ours));
+    let data = pe_section_bytes(&image, b".data");
+    assert!(!contains_bytes(&data, &0x5a5a_5a5au32.to_le_bytes()), "the member was loaded");
+    assert!(contains_bytes(&data, &7u32.to_le_bytes()));
+}
+
+/// An import library that exports `DllMain` never provides it: lld-link
+/// skips it, so a program's own `DllMain` in a later library binds instead.
+/// Xinput.lib exports one, and binding to it crashed XInput1_4.dll on load
+/// (LLD #82050, fixed by #146610).
+#[test]
+fn import_libraries_never_provide_dll_main() {
+    if !tools() || !has("llvm-lib") {
+        eprintln!("skipping: tools unavailable");
+        return;
+    }
+    let t = P::new();
+    let Some(xinput) = t.import_lib("xinput1_4.dll", &["DllMain", "XInputGetState"]) else {
+        eprintln!("skipping: llvm-dlltool unavailable");
+        return;
+    };
+    let own = t.cc("own.c", "int DllMain(void *h, unsigned long r, void *p) { return 42; }\n");
+    let user = t.llvm_lib("user.lib", &[&own]);
+    let entry = t.cc(
+        "entry.c",
+        "int DllMain(void *, unsigned long, void *); int XInputGetState(unsigned, void *);\n\
+         int mainCRTStartup(void) { return DllMain(0, 1, 0) + (XInputGetState(0, 0) & 0); }\n",
+    );
+    let inputs: [&Path; 3] = [&entry, &xinput, &user];
+    let bald = t.path("dllmain.exe");
+    let linked = bald_msvc("mainCRTStartup", &bald).args(inputs).output().unwrap();
+    assert!(linked.status.success(), "{}", stderr(&linked));
+    assert!(stderr(&linked).contains("skipping imported DllMain symbol [importeddllmain]"), "{}", stderr(&linked));
+    let quiet = bald_msvc("mainCRTStartup", &bald).arg("/ignore:importeddllmain").args(inputs).output().unwrap();
+    assert!(quiet.status.success() && !stderr(&quiet).contains("DllMain"), "{}", stderr(&quiet));
+    let lld = t.link_lld("dllmain_lld.exe", "mainCRTStartup", &inputs);
+    let imports = |image: &Path| readobj(&["--coff-imports"], image);
+    for image in [&bald, &lld] {
+        let listed = imports(image);
+        assert!(listed.contains("XInputGetState"), "{}: {listed}", image.display());
+        assert!(!listed.contains("DllMain"), "{} imports DllMain: {listed}", image.display());
+    }
 }

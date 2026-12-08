@@ -204,6 +204,9 @@ pub fn prepare_link_expanded<'link>(
                         kind: lto_output_kind,
                         save_temps: args.elf.diagnostics.save_temps,
                         lld: args.elf.linking.ld_lld,
+                        script: args.elf.script.script_sections.as_ref().is_some_and(|script| {
+                            script.insert().is_none() && script.commands().iter().any(|c| c.output().is_some())
+                        }),
                     },
                     symbols: lto::SymbolOptions {
                         duplicate_warnings: args.elf.linking.noinhibit_exec.then_some(diagnostics),
@@ -545,13 +548,6 @@ fn resume_output_preparation<'link>(
     {
         registers::validate(&prepared.files, args)?;
     }
-    // Split-stack callers of ordinary functions need prologue/call rewriting
-    // to be fully safe. GNU ld links these objects without that rewriting
-    // (calls into non-split code near a segment boundary can overrun), and
-    // the GNU personality follows it so gccgo and -fsplit-stack builds link.
-    // Partial links keep the notes for the final link. Final ld.lld-mode
-    // links still refuse them, selected archive members included.
-    let refuse_split_stack = args.elf.linking.ld_lld && !args.elf.output_kind.is_relocatable();
     for object in &prepared.files {
         if args.elf.layout.xosegment
             && !args.elf.output_kind.is_relocatable()
@@ -559,12 +555,6 @@ fn resume_output_preparation<'link>(
             && matches!(object.e_machine, bald_elf_types::EM_AARCH64)
         {
             return Err(bald_error::unsupported("--xosegment with execute-only inputs is not implemented"));
-        }
-        if refuse_split_stack && object.section_features.has_split_stack() {
-            return Err(bald_error::unsupported(format!(
-                "{}: ld.lld mode does not support split-stack objects; start with --flavor ld.bfd (or run as ld.bfd)",
-                object.name
-            )));
         }
     }
     if let Some(output) = &prepared.layout_prepopulate {

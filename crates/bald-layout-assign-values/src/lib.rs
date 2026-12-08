@@ -5,7 +5,6 @@ use bald_elf_types::{
     Arch, SHF_ALLOC, SHF_TLS, SHN_ABS, SHN_LORESERVE, SHN_UNDEF, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC,
     STT_GNU_IFUNC, STT_NOTYPE, STT_TLS, plain_binding,
 };
-use bald_folded_sections::FoldedSections;
 use bald_global_record::{Definition, LostCopy, StrongReference, TLS_COMMON};
 use bald_got_types::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolValue};
@@ -319,6 +318,11 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             name if name.starts_with(b"__stop_") => {
                 self.bounds(start_stop_section_name(self.start_stop_renamed, &name[b"__stop_".len()..]), false).1
+            }
+            name if let Some(section) = name.strip_prefix(b".startof.") => self.bounds(section, false).0,
+            name if let Some(section) = name.strip_prefix(b".sizeof.") => {
+                let (start, end) = self.bounds(section, false);
+                end - start
             }
             name if name.starts_with(b"__phys_start_") => self.bounds(&name[b"__phys_start_".len()..], true).0,
             name if name.starts_with(b"__phys_stop_") => self.bounds(&name[b"__phys_stop_".len()..], true).1,
@@ -975,7 +979,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         } else {
                             value
                         },
-                        st_size: self.deletions.remap_size(section, symbol.st_value, symbol.st_size),
+                        // Unrelaxed, no deletion moves or resizes a symbol.
+                        st_size: if RELAXED {
+                            self.deletions.remap_size(section, symbol.st_value, symbol.st_size)
+                        } else {
+                            symbol.st_size
+                        },
                     },
                     name: global.name(),
                 }));
@@ -984,15 +993,4 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         self.resolve_general(global_index, global)
             .map(|record| record.map(|record| FastGlobalOut { symbol: record.symbol, name: record.name }))
     }
-}
-#[inline]
-pub fn defined_in_folded(
-    files: &[FileRef],
-    global: bald_global_table::GlobalRef<'_, '_>,
-    folded: &FoldedSections,
-) -> bool {
-    let Definition::Section(origin) = global.def() else { return false };
-    files[origin.file.index()]
-        .sym_real_section(origin.sym.index())
-        .is_some_and(|section| folded.contains(&InputSectionId::new(origin.file, section)))
 }

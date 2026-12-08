@@ -257,13 +257,10 @@ fn bin_impl<'link, const COMMON: bool, const ROUTING: bool>(
                 .then(|| file_placements.get(shdr.sh_link as usize)?.out_sec.output_section())
                 .flatten();
             let idx = if !opts.mode.lld() && shdr.sh_flags & bald_layout_mbind::FLAG != 0 {
-                mbind.section(
-                    &mut outsecs,
-                    name,
-                    shdr,
-                    rank.spec().and_then(|spec| bindings.command(spec)),
-                    (unique, relocatable, linked),
-                )?
+                let command = rank.spec().and_then(|spec| bindings.command(spec));
+                let id = mbind.section(&mut outsecs, name, shdr, command, (unique, relocatable, linked))?;
+                bald_layout_mbind::name_marker(&mut outsecs, in_name, id);
+                id
             } else if unique {
                 let unique_name = if opts.mode.lld() { name } else { in_name };
                 let id = outsecs.add_unique(unique_name, shdr.sh_flags, shdr.sh_type);

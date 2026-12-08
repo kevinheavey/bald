@@ -85,9 +85,9 @@ impl Slots {
                     if !shared.blocking {
                         shared.take_available();
                     }
-                    if shared.gate.wanted() > 0 {
-                        shared.signal();
-                    }
+                    // Even if the worker met all demand itself, the helper must
+                    // start checking when the acquired tokens can go back.
+                    shared.signal();
                 }
             });
             let state = Mutex::new(State::default());
@@ -553,7 +553,8 @@ mod tests {
             assert!(peak.into_inner() <= 3);
             assert_eq!(slots.held(), 2, "{auth}");
             // Idle tokens go back to the build.
-            eventually(|| slots.shared.lock().tokens.is_empty());
+            // The helper releases its lock before writing the idle tokens back.
+            eventually(|| slots.shared.queued() == 2);
             let mut tokens = [0; 2];
             read.read_exact(&mut tokens).unwrap();
             tokens.sort();
@@ -561,6 +562,22 @@ mod tests {
             drop(pool);
             drop(slots);
         }
+    }
+
+    #[test]
+    fn an_external_lease_returns_its_token_without_further_demand() {
+        let (mut read, mut write) = std::io::pipe().unwrap();
+        let auth = format!("{},{}", read.as_raw_fd(), write.as_raw_fd());
+        let slots = Slots::start(&auth, true).unwrap();
+        // Let the helper go idle before a single caller takes the only token.
+        std::thread::sleep(Duration::from_millis(20));
+        write.write_all(b"z").unwrap();
+        assert!(slots.shared.gate.lease_for(Duration::from_secs(2)));
+        slots.shared.gate.release_lease();
+        eventually(|| slots.shared.queued() == 1);
+        let mut token = [0];
+        read.read_exact(&mut token).unwrap();
+        assert_eq!(&token, b"z");
     }
 
     /// The helper reads macOS's shared pipe blocking; a token another

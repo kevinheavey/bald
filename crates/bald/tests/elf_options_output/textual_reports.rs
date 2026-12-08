@@ -421,8 +421,9 @@ fn lld_map_lists_an_ifunc_at_its_symtab_value() {
 /// LLD 23 removes empty synthetic sections before assigning
 /// addresses, so they spend no MEMORY region: with a static TLS access
 /// (`tv@tpoff`) and the orphan `.tdata`/`.tbss` after a 100-byte NOLOAD
-/// `.ccm`, `CCM` ends at 0x1000006c and LLD prints `CCM: 108 B`; a region of
-/// exactly 108 bytes links.
+/// `.ccm`, `CCM` holds `.ccm` and the 4-byte `.tdata`; `.tbss` takes no
+/// address space after it, as in GNU ld (LLD #80336: LLD counted it too and
+/// printed 108 B), so Bald prints `CCM: 104 B` and a 104-byte region links.
 #[test]
 fn lld_memory_regions_do_not_spend_space_on_an_empty_got() {
     if !tools() {
@@ -444,8 +445,8 @@ fn lld_memory_regions_do_not_spend_space_on_an_empty_got() {
     case.write("big.ld", &script.replace("@SIZE@", "1M"));
     let usage = case.ok("ld.lld", &["-T", "big.ld", "-o", "a.out", "t.o", "--print-memory-usage"]);
     let ccm = usage.lines().find(|line| line.trim_start().starts_with("CCM:")).unwrap_or_default();
-    assert!(ccm.contains(" 108 B"), "CCM usage should be 108 B:\n{usage}");
-    case.write("exact.ld", &script.replace("@SIZE@", "108"));
+    assert!(ccm.contains(" 104 B"), "CCM usage should be 104 B:\n{usage}");
+    case.write("exact.ld", &script.replace("@SIZE@", "104"));
     case.ok("ld.lld", &["-T", "exact.ld", "-o", "b.out", "t.o"]);
 }
 

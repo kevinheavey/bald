@@ -373,11 +373,13 @@ impl RelocScan for Aarch64<'_> {
             }
             // Local-exec TLS: the thread pointer offset is fixed only in
             // the executable. The range is every MOVW, ADD and LDST form but
-            // the 128-bit loads, numbered apart.
+            // the 128-bit loads, numbered apart. GNU ld links these into a
+            // shared library, which then reads the executable's thread-locals
+            // (Mold #1765), so both personalities refuse them as LLD does.
             R_AARCH64_TLSLE_MOVW_TPREL_G2..=R_AARCH64_TLSLE_LDST64_TPREL_LO12_NC
             | R_AARCH64_TLSLE_LDST128_TPREL_LO12
             | R_AARCH64_TLSLE_LDST128_TPREL_LO12_NC
-                if shared && self.lld =>
+                if shared =>
             {
                 return Err(pic_error(rtype_name, s.cx.obj, rtype, s.si(), "cannot be used in a shared library"));
             }
@@ -495,6 +497,21 @@ impl RelocScan for Aarch64<'_> {
             // library's preemptible vtable's GOT slot goes unrelocated.
             // A literal load of the slot (`-mcmodel=tiny -fpic`): never
             // relaxed, as in GNU ld and lld.
+            // The slot holds S + A (GDAT(S+A)): an assembler names a local
+            // `:got:foo` as its section symbol plus foo's offset, which
+            // needs a slot of its own, not the section's.
+            R_AARCH64_GOT_LD_PREL19
+            | R_AARCH64_ADR_GOT_PAGE
+            | R_AARCH64_LD64_GOT_LO12_NC
+            | R_AARCH64_LD64_GOTPAGE_LO15
+                if s.rela.r_addend != 0 =>
+            {
+                out.got.push(GotEntry::AddrAt(
+                    s.cx.file,
+                    bald_input_types::SectionRelocationId::from_usize_unchecked(s.shndx, s.index),
+                ));
+                out.import_if(s.interposable(), ImportKind::Got);
+            }
             R_AARCH64_GOT_LD_PREL19 | R_AARCH64_GOTPCREL32 => out.got_address(s),
             R_AARCH64_ADR_GOT_PAGE | R_AARCH64_LD64_GOT_LO12_NC | R_AARCH64_LD64_GOTPAGE_LO15 => {
                 let target = s.got_target();

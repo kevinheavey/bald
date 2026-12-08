@@ -95,6 +95,19 @@ pub fn merge_attributes(
     Ok(write(file, big, vendors))
 }
 
+/// Check a shared library's float ABI against the output's merged
+/// attributes (`merged`, as [`merge_attributes`] wrote them): a hard-float
+/// program calling a soft-float library passes its arguments where the
+/// library does not look (GNU ld PR 25882). Either saying nothing agrees.
+pub fn check_library(merged: &[u8], library: &[u8], big: bool, name: &str) -> Result<()> {
+    let output = parse(merged, big, &mut BTreeMap::new())?;
+    let library = parse(library, big, &mut BTreeMap::new())?;
+    let fp = int(&library, TAG_FP) & 0xf;
+    let out = field(int(&output, TAG_FP), fp, 3, "floating-point", name)?;
+    field(out, fp, 0xc, "long double", name)?;
+    Ok(())
+}
+
 /// One input's file-scope "gnu" tags. Other vendors' subsections are kept
 /// whole, first seen wins.
 fn parse(data: &[u8], big: bool, vendors: &mut object_attributes::Vendors) -> Result<BTreeMap<u64, Value>> {

@@ -187,3 +187,48 @@ fn mingw_gc_sections_keeps_what_ld_lld_keeps() {
         assert_eq!(kept_sets[1], kept_sets[0], "{stem}: bald keeps what ld.lld keeps");
     }
 }
+
+/// lld-link lays its export directory out unaligned where `.edata` merges
+/// into `.rdata`, right after the data before it: whole maps match.
+#[test]
+fn export_directories_lay_out_as_lld_link_lays_them_out() {
+    if !ready() {
+        return;
+    }
+    let t = P::new();
+    let object = cc_for(
+        &t,
+        "x86_64-pc-windows-msvc",
+        "m.c",
+        "int fa(void) { return 1; }\nint fb(void) { return 2; }\n\
+         int fx(int x) { return x * 7 + 1; }\nint fy(int x) { return x * 7 + 1; }\n\
+         const char msg[] = \"hello\";\nint data_v = 3;\n\
+         __declspec(dllexport) int exported(void) { return data_v; }\n\
+         int main(void) { return fa() + fb() + fx(1) + fy(2) + msg[0]; }\n",
+        &["-O0", "-ffunction-sections", "-fdata-sections"],
+    );
+    for (stem, args) in
+        [("exe", &["/entry:main", "/opt:ref,icf"][..]), ("dll", &["/dll", "/noentry", "/opt:noref"][..])]
+    {
+        let maps = [(reference_lld(Flavor::LldLink), "ref"), (bald_as_lld_link(t.dir.path()), "bald")].map(
+            |(command, who)| {
+                // The same file name in each directory: the export directory names it.
+                let dir = t.path(who);
+                std::fs::create_dir_all(&dir).unwrap();
+                let line: Vec<String> = ["/nologo", "/nodefaultlib", "/subsystem:console"]
+                    .iter()
+                    .chain(args)
+                    .map(|arg| arg.to_string())
+                    .chain([
+                        format!("/lldmap:{}", dir.join(format!("{stem}.map")).display()),
+                        format!("/out:{}", dir.join(format!("{stem}.exe")).display()),
+                        object.display().to_string(),
+                    ])
+                    .collect();
+                run_link(command, stem, &line);
+                std::fs::read_to_string(dir.join(format!("{stem}.map"))).unwrap()
+            },
+        );
+        assert_eq!(maps[1], maps[0], "{stem}: bald's map is lld-link's");
+    }
+}

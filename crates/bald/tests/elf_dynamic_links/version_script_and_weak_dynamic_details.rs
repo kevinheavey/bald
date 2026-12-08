@@ -190,9 +190,13 @@ fn command_line_roots_find_an_as_needed_definition_an_object_needs() {
 }
 
 /// lld merges a shared library's reference into the executable's weak one,
-/// and reports only a strong undefined symbol; GNU ld reports it.
+/// and reports only a strong undefined symbol; GNU ld reports it. Bald
+/// reports it under every personality: nothing defines `foo`, so the
+/// library fails at run time (gold PR 15153). A library the output drops
+/// under `--as-needed` is never loaded, and then the weak reference still
+/// covers it as in LLD.
 #[test]
-fn lld_executable_weak_reference_covers_a_library_reference() {
+fn executable_weak_reference_does_not_cover_a_loaded_library_reference() {
     if !elf_x86_64_host() {
         return;
     }
@@ -206,13 +210,17 @@ fn lld_executable_weak_reference_covers_a_library_reference() {
         &[],
     );
     let none = t.obj("n.s", ".text\n.globl _start\n_start: call maybe@PLT\n ret\n", &[]);
-    success(&link(&t, true, "m", &["-pie"], &[&weak, &library]));
+    let error = failure(&link(&t, true, "m", &["-pie"], &[&weak, &library]));
+    assert!(error.contains("foo"), "{error}");
     let error = failure(&link(&t, false, "m", &["-pie"], &[&weak, &library]));
     assert!(error.contains("undefined reference to `foo`"), "{error}");
     for lld in [false, true] {
         let error = failure(&link(&t, lld, "m", &["-pie"], &[&none, &library]));
         assert!(error.contains("foo"), "lld={lld}: {error}");
     }
+    let unused = t.obj("u.s", ".weak foo\n.text\n.globl _start\n_start: movq foo@GOTPCREL(%rip), %rax\n ret\n", &[]);
+    let as_needed = [Path::new("--as-needed"), &library];
+    success(&link(&t, true, "m", &["-pie"], &[&unused, as_needed[0], as_needed[1]]));
 }
 
 #[test]
@@ -260,10 +268,12 @@ fn gnu_anonymous_script_hides_explicit_executable_versions() {
 }
 
 #[test]
-fn gnu_got_definitions_export_only_on_riscv_and_s390() {
+fn gnu_got_definitions_export_only_on_s390() {
+    // GNU's RISC-V backend exports them too, which leaks an executable's
+    // definitions to `dlsym` (GNU ld PR 31398); Bald does not.
     let t = TestDir::new();
     for (target, expected) in [
-        ("riscv64-linux-gnu", true),
+        ("riscv64-linux-gnu", false),
         ("s390x-linux-gnu", true),
         ("aarch64-linux-gnu", false),
         ("x86_64-linux-gnu", false),
@@ -463,7 +473,7 @@ fn aarch64_gnu_weak_tls_keeps_descriptor() {
 }
 
 #[test]
-fn riscv_got_exports_cover_tls_protected_and_script_definitions() {
+fn riscv_got_references_export_no_tls_protected_or_script_definitions() {
     let t = TestDir::new();
     let obj = compile_target(
         &t,
@@ -481,13 +491,13 @@ fn riscv_got_exports_cover_tls_protected_and_script_definitions() {
         success(&link(&t, false, "exports", &["-pie", "-e", "get", "--dynamic-linker=/lib/ld.so", &flag], &[&obj]));
         let syms = dynsym(&t, "exports");
         for name in ["tv", "ie", "gv", "al"] {
-            assert!(syms.lines().any(|l| l.split_whitespace().last() == Some(name)), "{alias} {name}: {syms}");
+            assert!(!syms.lines().any(|l| l.split_whitespace().last() == Some(name)), "{alias} {name}: {syms}");
         }
     }
 }
 
 #[test]
-fn riscv_got_exports_survive_as_needed_and_exclude_ifunc() {
+fn riscv_got_references_export_only_with_export_dynamic() {
     let t = TestDir::new();
     let libobj = compile_target(&t, "riscv64-linux-gnu", "int gv; int use(void){return gv;}");
     let lib = shared(&t, "unused.so", &libobj);
@@ -503,7 +513,7 @@ fn riscv_got_exports_survive_as_needed_and_exclude_ifunc() {
         }
         success(&link(&t, false, "got", &args, &[&obj, &lib]));
         let syms = dynsym(&t, "got");
-        assert!(syms.lines().any(|l| l.split_whitespace().last() == Some("gv")), "{syms}");
+        assert_eq!(syms.lines().any(|l| l.split_whitespace().last() == Some("gv")), export, "{syms}");
         assert_eq!(syms.lines().any(|l| l.split_whitespace().last() == Some("fun")), export, "{syms}");
         let dynamic = readelf_stdout(&["-dW"], &t.path("got"));
         assert!(!dynamic.contains("unused.so"), "{dynamic}");

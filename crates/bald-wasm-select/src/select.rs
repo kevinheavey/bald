@@ -470,11 +470,12 @@ pub fn recover_signature_mismatches<'a>(
         bald_wasm_resolution::link::check_data_tls(objects, (i, si), target)?;
         if s.kind == 0 && !same_function_type(objects, (i, si), target)? {
             // --wrap renames the wrapped definition, whose body its __real_
-            // alias keeps, after the wrapper; its signature can differ.
-            if !s.undefined() && s.name.starts_with("__wrap_") {
-                return Ok(());
-            }
-            ensure!(s.undefined() && !other.undefined(), "function signature mismatch for {}", s.name);
+            // alias keeps, after the wrapper; its signature can differ. Its
+            // own object's direct calls, now to the wrapper, get a trapping
+            // stub like any other mismatched call, where wasm-ld writes a
+            // call that does not validate (LLD #242316).
+            let wrapped = !s.undefined() && s.name.starts_with("__wrap_");
+            ensure!(wrapped || (s.undefined() && !other.undefined()), "function signature mismatch for {}", s.name);
             if !o.is_called_directly(si) {
                 return Ok(());
             }

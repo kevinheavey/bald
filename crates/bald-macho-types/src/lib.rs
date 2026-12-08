@@ -174,6 +174,7 @@ pub const N_UNDF: u8 = 0x0;
 pub const N_ABS: u8 = 0x2;
 pub const N_SECT: u8 = 0xe;
 pub const N_INDR: u8 = 0xa;
+pub const N_PBUD: u8 = 0xc;
 
 /// n_desc reference/weak bits.
 pub const N_WEAK_REF: u16 = 0x0040;

@@ -55,6 +55,9 @@ struct TransactionState {
     published: Vec<Effect>,
     /// Written outputs' views, still mapped (see `hold_mapping`).
     mappings: Vec<MmapMut>,
+    /// Keys of reports a failed link still leaves behind (see
+    /// `create_failure_report`).
+    kept_on_failure: Vec<PathBuf>,
 }
 
 type Effect = Box<dyn FnOnce() + Send>;
@@ -279,7 +282,7 @@ impl OutputTransaction {
     }
 
     fn roll_back(&mut self) -> Result<()> {
-        let TransactionState { touched, displaced, published, mappings, .. } =
+        let TransactionState { touched, mut displaced, published, mappings, kept_on_failure, .. } =
             std::mem::take(self.state.get_mut().unwrap_or_else(|p| p.into_inner()));
         // Unmapped first: a mapped file cannot be removed.
         drop(mappings);
@@ -289,10 +292,33 @@ impl OutputTransaction {
         }
 
         let mut failures = Vec::new();
+        let mut superseded = Vec::new();
         for output in touched.into_iter().rev() {
+            if kept_on_failure.contains(&output.key) {
+                // A report that explains the failure is published, and the
+                // file it replaced is not put back.
+                if let Location::Staged { working } = &output.location {
+                    self.staging.unstage(&output.path);
+                    match bald_output_stage::publish(working, &output.path) {
+                        Ok(aside) => superseded.extend(aside),
+                        Err(error) => failures.push(format!("cannot write {}: {error}", output.path.display())),
+                    }
+                }
+                displaced.retain(|old| {
+                    let kept = old.original == output.path;
+                    if kept {
+                        superseded.push(old.aside.clone());
+                    }
+                    !kept
+                });
+                continue;
+            }
             if let Err(error) = remove_tracked_output(&self.staging, &output) {
                 failures.push(error.to_string());
             }
+        }
+        for aside in superseded {
+            let _ = std::fs::remove_file(aside);
         }
         for old in displaced.into_iter().rev() {
             if old.identity.is_none() || bald_output_stage::entry_identity(&old.aside).ok() != old.identity {
@@ -403,9 +429,10 @@ pub enum OutputMode {
 /// Write a fully assembled output through the same ownership protocol as the
 /// mmap writer.
 ///
-/// Modern Windows copies large local outputs through a mapping in parallel. Other hosts keep one
-/// serial `write_all`: on macOS parallel `pwrite` was slower, and a writable output mmap was
-/// byte-correct but macOS refused to execute the signed vnode.
+/// Modern Windows and Linux copy large local outputs through a mapping in parallel. On Linux a
+/// buffered `write_all` fills the page cache under the inode lock, on one thread (24 ms of a 38 MB
+/// image; 16 ms mapped). macOS keeps one serial `write_all`: parallel `pwrite` was slower, and a
+/// writable output mmap was byte-correct but macOS refused to execute the signed vnode.
 pub fn write_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mode: OutputMode) -> Result<()> {
     write_file_mode(path, bytes, transaction, mode, true)
 }
@@ -443,6 +470,28 @@ fn write_file_mode(
         transaction.state().mappings.push(map);
         return Ok(());
     }
+    // Not for an image written beside PDB or record work: the copy would
+    // take the workers that work needs.
+    #[cfg(target_os = "linux")]
+    if reuse && bytes.len() >= 16 * 1024 * 1024 && rayon::current_num_threads() > 1 {
+        use rayon::prelude::*;
+        file.set_len(bytes.len() as u64)
+            .map_err(|error| io_msg(error, format!("cannot size output file {}", path.display())))?;
+        // SAFETY: a transaction-owned output file, sized before mapping, with
+        // no concurrent writers. Rayon splits the mapping into disjoint ranges.
+        let mut map = unsafe { MmapMut::map_mut(&file) }
+            .map_err(|error| io_msg(error, format!("cannot mmap output file {}", path.display())))?;
+        map.par_chunks_mut(1024 * 1024)
+            .zip(bytes.par_chunks(1024 * 1024))
+            .for_each(|(output, input)| output.copy_from_slice(input));
+        transaction.state().mappings.push(map);
+        if mode == OutputMode::Executable {
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
+                .map_err(|error| io_msg(error, format!("cannot set permissions on {}", path.display())))?;
+        }
+        return Ok(());
+    }
     // Write, then cut any older tail: on ext4 (auto_da_alloc), a file
     // truncated to zero flushes on close, synchronously (60 ms for 38 MB).
     file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())))?;
@@ -473,6 +522,17 @@ pub fn create_artifact(path: &Path, transaction: &OutputTransaction) -> Result<s
     }
     transaction.check_artifact(path)?;
     open_in_place(path, transaction, OutputMode::Regular, false).map(|(file, _)| file)
+}
+
+/// `create_artifact` for a report that helps explain a failed link
+/// (`--why-extract`): a rollback publishes it instead of removing it.
+pub fn create_failure_report(path: &Path, transaction: &OutputTransaction) -> Result<std::fs::File> {
+    let file = create_artifact(path, transaction)?;
+    if path.as_os_str() != "-" && !bald_special_output::is_special(path) {
+        let key = transaction.path_key(path)?;
+        transaction.state().kept_on_failure.push(key);
+    }
+    Ok(file)
 }
 
 /// This process's standard output as a file of its own. Whatever the

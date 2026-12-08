@@ -1,7 +1,9 @@
 #![cfg(target_os = "linux")]
 //! `.symtab` names of `.symver` definitions, cold and retained: GNU ld 2.44
-//! and bald keep `foo@V1` and `foo@@V2`, while LLD and bald's ld.lld write
-//! two plain `foo` entries; `.dynsym` exports `foo` from a shared object.
+//! and bald keep `foo@V1` and `foo@@V2`, while LLD writes two plain `foo`
+//! entries; bald's ld.lld writes `foo` for the default version but keeps
+//! `foo@V1`, so no two globals share a name (LLD #120192); `.dynsym` exports
+//! `foo` from a shared object.
 
 use bald_test_support_base::elf_core::elf_x86_64_host;
 use bald_test_support_host_tools::asm_links::AsmLinks;
@@ -31,12 +33,14 @@ fn symver_definitions_keep_versioned_symtab_names_only_under_gnu() {
                 let image = Image::read(&t.path("out"));
                 let symbols = image.symbol_records(false);
                 if *lld {
+                    let lld_itself = linker == reference;
                     assert!(symbols.contains_key("foo"), "{what}");
-                    assert!(!symbols.keys().any(|name| name.contains('@')), "{what}: {symbols:?}");
+                    assert!(!symbols.contains_key("foo@@V2"), "{what}: {symbols:?}");
+                    assert_eq!(symbols.contains_key("foo@V1"), !lld_itself, "{what}: {symbols:?}");
                     let readelf = t.readelf("-sW");
                     let symtab = readelf.split("Symbol table '.symtab'").nth(1).unwrap();
                     let rows = symtab.lines().filter(|row| row.split_whitespace().last() == Some("foo")).count();
-                    assert_eq!(rows, 2, "{what}: {symtab}");
+                    assert_eq!(rows, if lld_itself { 2 } else { 1 }, "{what}: {symtab}");
                 } else {
                     assert!(symbols.contains_key("foo@V1") && symbols.contains_key("foo@@V2"), "{what}: {symbols:?}");
                 }

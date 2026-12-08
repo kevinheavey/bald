@@ -18,7 +18,7 @@ pub fn find_file(path: &Path, dirs: &[PathBuf], overlay: &Overlay, recorder: Cac
     if path.is_absolute() {
         return resolve(path);
     }
-    let has_extension = path.to_string_lossy().contains('.');
+    let has_extension = path.file_name().is_none_or(|name| name.as_encoded_bytes().contains(&b'.'));
     for directory in std::iter::once(Path::new("")).chain(dirs.iter().map(PathBuf::as_path)) {
         let candidate = directory.join(path);
         let candidate = resolve(&candidate);

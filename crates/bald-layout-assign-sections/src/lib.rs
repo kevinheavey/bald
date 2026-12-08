@@ -285,6 +285,9 @@ pub fn prepare<'link>(
     if bald_layout_script_flags::invalid_name_table(opts.script, opts.lld) {
         anyhow::bail!("discarding .shstrtab section is not allowed");
     }
+    if bald_layout_script_flags::discards_needed_got(opts.script, !shape.got.entries.is_empty()) {
+        anyhow::bail!("discarding .got section is not allowed: the link needs GOT entries");
+    }
     let pic = pie || shared;
     let default_base = match opts.arch {
         Arch::X86_64 | Arch::Aarch64 | Arch::Aarch64Be if opts.lld && opts.headerless => 0x20_0000,
@@ -308,8 +311,9 @@ pub fn prepare<'link>(
     };
     let pic_base =
         pic && (opts.lld || opts.magic == Magic::Normal || opts.script.is_some_and(|script| script.insert().is_none()));
-    let base: u64 = opts.image_base.unwrap_or(if pic_base { 0 } else { default_base });
-    let requested_image_base = base;
+    // A default base below the maximum page size would round down to 0 (GNU ld PR 34184).
+    let base: u64 = opts.image_base.unwrap_or(if pic_base { 0 } else { default_base.max(page_size) });
+    let mut requested_image_base = base;
     let page = page_size;
     let Bin {
         mut outsecs,
@@ -328,6 +332,7 @@ pub fn prepare<'link>(
         script_data,
         script_fills,
         has_eh_frame: _,
+        arm_exidx_deletions: _,
         hosted,
         script_merge,
         metadata,
@@ -623,7 +628,7 @@ pub fn prepare<'link>(
                 &mut placements,
                 extra_phdrs,
                 arch,
-                (files, opts.arm_merge_exidx),
+                (files, opts.arm_merge_exidx, deletions),
             )?;
             for message in &assigned.warnings {
                 diagnostics.warn(format_args!("{message}"));
@@ -698,6 +703,18 @@ pub fn prepare<'link>(
         Some(p) => p.headers_size,
         None => ehdr_size(arch) + phnum * phdr_size(arch),
     };
+    if opts.lld
+        && opts.image_base.is_none()
+        && !pic_base
+        && opts.script.is_none()
+        && !opts.headerless
+        && opts.control.section_order.is_empty()
+        && let Some(lowered) =
+            user_placement::lld_placed_base(&outsecs, &order, opts.section_start, (base, page, headers_size))
+    {
+        requested_image_base = lowered;
+    }
+    let base = requested_image_base;
     let implicit_execute_only = opts.execute_only && ordered.is_none();
     let AssignedAddresses {
         headers_addr,

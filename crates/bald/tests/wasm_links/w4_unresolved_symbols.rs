@@ -32,9 +32,10 @@ fn unresolved_symbol_policies() {
     t.compare_with(&inputs, &[&flags[..], &[&file]].concat(), "[e.address(),e.call()]", json!([0, 42]), host);
 }
 
-/// As in wasm-ld, an ignored strong reference's address is a table slot
-/// holding a trap stub, one per symbol, shared by every object that refers to
-/// it, even weakly; a weak-only one stays null.
+/// An ignored missing function's address is null, strong or weak, as
+/// `--unresolved-symbols=ignore-all` promises; calls reach a trap stub, one
+/// per symbol. Wasm-ld gives a strong one a table slot holding the stub
+/// instead (LLD #60806).
 #[test]
 fn ignored_undefined_function_addresses() {
     let Some(t) = W::new() else { return };
@@ -59,16 +60,11 @@ fn ignored_undefined_function_addresses() {
         for inputs in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
             let mut flags: Vec<&str> = exports.iter().map(String::as_str).collect();
             flags.push(policy);
-            let results: Vec<Value> = LINKERS
-                .iter()
-                .map(|&linker| execute_with(&t.link(&inputs, &flags, linker), expression, "{}"))
-                .collect();
-            assert_eq!(results[0], results[1], "{policy} {inputs:?}");
-            let bald = results[0].as_array().unwrap();
-            assert_eq!(bald[1], 0);
-            assert!([0, 2, 3, 4, 5].iter().all(|&i| bald[i].as_i64().unwrap() > 0), "{bald:?}");
-            assert_eq!(bald[0], bald[2]);
-            assert_eq!(bald[6..], [json!(true), json!(true)]);
+            let bald = execute_with(&t.link(&inputs, &flags, Linker::Bald), expression, "{}");
+            assert_eq!(bald, json!([0, 0, 0, 0, 0, 0, true, true]), "{policy} {inputs:?}");
+            let lld = execute_with(&t.link(&inputs, &flags, Linker::Lld), expression, "{}");
+            let lld = lld.as_array().unwrap();
+            assert!([0, 2, 3, 4, 5].iter().all(|&i| lld[i].as_i64().unwrap() > 0), "{lld:?}");
         }
     }
     // Two strong references from different objects share one address.
@@ -91,10 +87,10 @@ fn ignored_undefined_function_addresses() {
 
 /// wasm-ld gives an ignored strong reference a table slot only when the first
 /// live relocation it scans against the symbol (each input's code, then its
-/// data) takes its address. Any other reference marks it a stub first, and
-/// its address is then null everywhere.
+/// data) takes its address, so the address depends on input order (LLD
+/// #60806). Bald's is null whatever the order, and calls trap.
 #[test]
-fn ignored_undefined_function_slot_follows_scan_order() {
+fn ignored_undefined_function_address_is_null_in_any_scan_order() {
     let Some(t) = W::new() else { return };
     let one = t.obj("scan_one", "int f(void); int cg(void){return f();} long pa(void){return (long)&f;}", &[]);
     let call = t.obj("scan_call", "int f(void); int cc(void){return f();}", &[]);
@@ -112,32 +108,28 @@ fn ignored_undefined_function_slot_follows_scan_order() {
         json!(names)
     );
     let exports: Vec<_> = names.iter().map(|n| format!("--export-if-defined={n}")).collect();
-    let cases: [(Vec<PathBuf>, Value); 7] = [
-        (vec![one.clone()], json!({"pa": 0})),
-        (vec![call.clone(), weak.clone()], json!({"cw": -1})),
-        (vec![weak.clone(), call.clone()], json!({"cw": "trap"})),
-        (vec![call.clone(), data.clone()], json!({"pd": 0})),
-        (vec![data.clone(), call.clone()], json!({})),
-        (vec![mixed], json!({"pd": 0})),
-        (vec![weak, one], json!({"pa": 1})),
+    let expected = json!({"cg": "trap", "pa": 0, "cc": "trap", "cw": -1, "pd": 0});
+    let cases: [Vec<PathBuf>; 7] = [
+        vec![one.clone()],
+        vec![call.clone(), weak.clone()],
+        vec![weak.clone(), call.clone()],
+        vec![call.clone(), data.clone()],
+        vec![data.clone(), call.clone()],
+        vec![mixed],
+        vec![weak, one],
     ];
-    let mut last = Value::Null;
     for policy in ["--unresolved-symbols=ignore-all", "--warn-unresolved-symbols"] {
-        for (inputs, expected) in &cases {
+        for inputs in &cases {
             let mut flags: Vec<&str> = exports.iter().map(String::as_str).collect();
             flags.push(policy);
-            let results: Vec<Value> = LINKERS
-                .iter()
-                .map(|&linker| execute_with(&t.link(inputs, &flags, linker), &expression, "{}"))
-                .collect();
-            assert_eq!(results[0], results[1], "{policy} {inputs:?}");
-            for (key, value) in expected.as_object().unwrap() {
-                assert_eq!(&results[0][key], value, "{policy} {inputs:?} {key}");
+            let result = execute_with(&t.link(inputs, &flags, Linker::Bald), &expression, "{}");
+            let result = result.as_object().unwrap();
+            assert!(!result.is_empty(), "{policy} {inputs:?}");
+            for (key, value) in result {
+                assert_eq!(value, &expected[key], "{policy} {inputs:?} {key}");
             }
-            last = results[0].clone();
         }
     }
-    assert!(last["pa"].as_i64().unwrap() > 0);
 }
 
 /// One strong reference makes a missing function strong, so a weak reference
@@ -185,6 +177,13 @@ fn dead_strong_reference_makes_symbol_strong() {
                 .iter()
                 .map(|&linker| execute_with(&t.link(&inputs, &flags, linker), expression, "{env:{f:()=>7}}"))
                 .collect();
+            if policy == "--unresolved-symbols=ignore-all" {
+                // A strong ignored function is still null (LLD #60806), so the
+                // weak reference's check sees it missing.
+                assert_eq!(results[0], json!([0, -1]), "{policy} {inputs:?}");
+                assert!(results[1][0].as_i64().unwrap() > 0, "{policy} {inputs:?}");
+                continue;
+            }
             assert_eq!(results[0], results[1], "{policy} {inputs:?}");
             assert!(results[0][0].as_i64().unwrap() > 0, "{policy} {inputs:?}");
         }
@@ -207,7 +206,9 @@ fn dead_strong_reference_makes_symbol_strong() {
 }
 
 /// Like wasm-ld, `--import-undefined` turns only undefined functions into
-/// imports; globals, tables and tags still follow the unresolved policy.
+/// imports; globals and tags still follow the unresolved policy. An undefined
+/// table is an import whatever the policy, as its explicitly named form is in
+/// wasm-ld too (LLD #198509), where wasm-ld reports it.
 #[test]
 fn import_undefined_covers_only_functions() {
     let Some(t) = W::new() else { return };
@@ -227,7 +228,10 @@ fn import_undefined_covers_only_functions() {
                 (&["--import-undefined", "--warn-unresolved-symbols"], true, true),
                 (&["--allow-undefined"], true, false),
             ];
-            for (flags, success, warning) in variants {
+            for (flags, mut success, mut warning) in variants {
+                if kind == "table" && linker == Linker::Bald {
+                    (success, warning) = (true, false);
+                }
                 let all = [&["--export=run"], flags].concat();
                 let result = t.try_link(linker, std::slice::from_ref(&obj), &all, &t.path("undefined.wasm"));
                 let text = &result.stderr;

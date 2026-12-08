@@ -77,9 +77,9 @@ impl SectionClass {
     #[cfg(test)]
     /// GNU stabs strings are owned debug payload, unlike linker string tables.
     #[inline]
-    fn for_input(shdr: &Shdr, names: &[u8], lld: bool) -> Self {
+    fn for_input(shdr: &Shdr, names: &[u8]) -> Self {
         let mut class = Self::of(shdr);
-        if stabs_strings(shdr, names, lld) {
+        if stabs_strings(shdr, names) {
             class.0 |= Self::NAMED | Self::COPIED;
         }
         class
@@ -225,6 +225,19 @@ pub fn keeps_pin_with_script(name: &[u8], shdr: &Shdr, lld: bool, builtin: bool)
             && shdr.sh_flags & (bald_elf_types::SHF_GROUP | bald_elf_types::SHF_LINK_ORDER) == 0
 }
 
+/// SystemTap/USDT probe notes (`<sys/sdt.h>`). Non-allocated, but they hold
+/// the probed code's and `.stapsdt.base`'s addresses: GNU ld and gold keep
+/// what any ungrouped note references, and so do the LLD personalities for
+/// this note, or `--gc-sections` would silently zero the probe addresses.
+pub const STAPSDT_NOTE: &[u8] = b".note.stapsdt";
+
+/// Whether the LLD personalities treat a non-allocated pin candidate as a
+/// GC root: only the probe note, checked once per candidate.
+#[inline]
+pub fn lld_non_alloc_root(name: &[u8], shdr: &Shdr) -> bool {
+    shdr.sh_type == bald_elf_types::SHT_NOTE && name == STAPSDT_NOTE
+}
+
 /// The cached classifier is a driver-independent candidate set. Apply
 /// the selected linker's KEEP rules only to those few candidates at marking.
 pub fn is_pinned_for(name: &[u8], shdr: &Shdr, lld: bool) -> bool {
@@ -237,7 +250,7 @@ pub fn is_pinned_for(name: &[u8], shdr: &Shdr, lld: bool) -> bool {
     if shdr.sh_flags & SHF_GNU_RETAIN != 0
         || (shdr.sh_type == SHT_NOTE
             && shdr.sh_flags & (SHF_GROUP | SHF_LINK_ORDER) == 0
-            && (!lld || shdr.sh_flags & SHF_ALLOC != 0))
+            && (!lld || shdr.sh_flags & SHF_ALLOC != 0 || name == STAPSDT_NOTE))
         || (lld && matches!(shdr.sh_type, SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY))
     {
         return true;
@@ -319,6 +332,12 @@ mod tests {
         assert!(is_pinned(b".mynote", &typed(SHT_NOTE, SHF_ALLOC)));
         assert!(!is_pinned(b".mynote", &typed(SHT_NOTE, SHF_ALLOC | SHF_GROUP)));
         assert!(is_pinned(b".myinit", &typed(SHT_INIT_ARRAY, SHF_ALLOC)));
+        // LLD personalities root the non-allocated probe note, not other notes.
+        assert!(is_pinned_for(STAPSDT_NOTE, &typed(SHT_NOTE, 0), true));
+        assert!(lld_non_alloc_root(STAPSDT_NOTE, &typed(SHT_NOTE, 0)));
+        assert!(!is_pinned_for(b".note.other", &typed(SHT_NOTE, 0), true));
+        assert!(!lld_non_alloc_root(b".note.other", &typed(SHT_NOTE, 0)));
+        assert!(!is_pinned_for(STAPSDT_NOTE, &typed(SHT_NOTE, SHF_GROUP), true));
         let class = SectionClass::of(&alloc);
         assert_eq!(class.gc_name(), None);
         assert_eq!(class.with_gc_name(b".init", &alloc).gc_name(), Some((true, false, false)));
@@ -332,9 +351,8 @@ mod tests {
 /// Exact-name exception to the structural SHT_STRTAB filter. Keep it on the
 /// string-table arm so ordinary PROGBITS sections never read their name here.
 #[inline]
-fn stabs_strings(header: &Shdr, names: &[u8], lld: bool) -> bool {
+fn stabs_strings(header: &Shdr, names: &[u8]) -> bool {
     header.sh_type == bald_elf_types::SHT_STRTAB
-        && !lld
         && names.get(header.sh_name as usize..).is_some_and(|tail| tail.starts_with(b".stabstr\0"))
 }
 
@@ -346,16 +364,16 @@ mod stabs_payload {
     use bytemuck::Zeroable;
 
     #[test]
-    fn only_gnu_object_owned_stabstr_is_payload() {
+    fn only_object_owned_stabstr_is_payload() {
+        // Kept in every personality, so `.stab` entries keep their names
+        // (gold PR 10219).
         let header = Shdr { sh_type: SHT_STRTAB, sh_name: 1, ..Shdr::zeroed() };
         for (name, exact) in
             [(b"\0.stabstr\0".as_slice(), true), (b"\0.stabstr.extra\0", false), (b"\0.strtab\0", false)]
         {
-            for lld in [false, true] {
-                let class = SectionClass::for_input(&header, name, lld);
-                assert_eq!(class.named(), exact && !lld);
-                assert_eq!(class.copied(), exact && !lld);
-            }
+            let class = SectionClass::for_input(&header, name);
+            assert_eq!(class.named(), exact);
+            assert_eq!(class.copied(), exact);
         }
     }
 }

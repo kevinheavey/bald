@@ -19,7 +19,9 @@ fn gnu_nops_match_original_sequence_for_every_tail_and_alignment() {
         for size in (0..256).chain(4090..4110).chain(65530..65550) {
             let mut expected = Vec::new();
             while expected.len() < size {
-                expected.extend_from_slice(nops[(size - expected.len()).min(10) - 1]);
+                // i386 takes only the no-ops every x86 decodes (GNU ld PR 13675).
+                let longest = if arch == Arch::X86 { 2 } else { 10 };
+                expected.extend_from_slice(nops[(size - expected.len()).min(longest) - 1]);
             }
             for at in 0..16 {
                 let mut actual = vec![0xa5; size + 2];

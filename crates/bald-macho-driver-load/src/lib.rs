@@ -21,7 +21,8 @@ pub fn load<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     phase: &mut dyn FnMut(&str),
 ) -> Result<LoadedInputs<'link>> {
-    if !request.options.explicit_platform_version {
+    // ld64 -r, as libtool and cctools run it, takes the target from the objects.
+    if !request.options.explicit_platform_version && !request.relocatable {
         anyhow::bail!("must specify -platform_version");
     }
     if request.options.dependency_info.is_some() {
@@ -208,19 +209,27 @@ pub fn load<'link>(
     if state.objects.is_empty() && Arch::from_cputype(target_cputype).is_some() {
         state.objects.push(macho_input::MachoObject::empty(target_cputype));
     }
-    // Personality checks walk every `__eh_frame`, so they run in parallel;
+    // Personality and FDE target checks walk every `__eh_frame`, so they run in parallel;
     // the ordered pass below still reports the first failure in its place.
-    let personality_failure = (state.objects.par_iter())
-        .position_first(|object| bald_macho_eh_prune::validate_personalities(object).is_err());
+    let frame_check = |object: &macho_input::MachoObject| {
+        bald_macho_eh_prune::validate_personalities(object)?;
+        bald_macho_eh_prune::implicit::validate_frame_targets(object)
+    };
+    let personality_failure = (state.objects.par_iter()).position_first(|object| frame_check(object).is_err());
+    let platform_version = match request.options.explicit_platform_version {
+        true => request.options.platform_version,
+        false => (state.objects.iter().find_map(macho_input::MachoObject::build_version))
+            .unwrap_or(request.options.platform_version),
+    };
     for (index, object) in state.objects.iter().enumerate() {
         if request.options.platform_variant.is_none_or(|variant| u32::from(object.platform) != variant.0) {
-            object.validate_platform(request.options.platform_version.0)?;
+            object.validate_platform(platform_version.0)?;
         }
         let target = request
             .options
             .platform_variant
             .filter(|variant| u32::from(object.platform) == variant.0)
-            .unwrap_or(request.options.platform_version);
+            .unwrap_or(platform_version);
         let minimum = object.minimum_os(target.0)?;
         if minimum > target.1 {
             let version = |value: u32| format!("{}.{}.{}", value >> 16, value >> 8 & 255, value & 255);
@@ -232,7 +241,7 @@ pub fn load<'link>(
             ));
         }
         if personality_failure == Some(index) {
-            bald_macho_eh_prune::validate_personalities(object)?;
+            frame_check(object)?;
         }
     }
     // -arch_errors_fatal: what ld64 would skip is an error instead.
@@ -572,7 +581,7 @@ fn load_resolved_input<'link>(
         return Ok(LoadedInput::Dylib(path.to_path_buf(), DylibKind::Binary, weak, data));
     }
     if data.starts_with(bald_ar::ARCHIVE_MAGIC) || data.starts_with(bald_ar::THIN_MAGIC) {
-        return load_archive(input_context, path, data, whole_archive, objc_load, diagnostics);
+        return load_archive(input_context, path, data, whole_archive, objc_load, Some(target_cputype), diagnostics);
     }
 
     Ok(LoadedInput::Object(

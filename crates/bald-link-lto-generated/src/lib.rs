@@ -11,7 +11,7 @@ use bald_input_parse::{parse_object, parse_relocatable_lto_object};
 use bald_input_types::RawInput;
 use bald_link_lto_plugin::OutputKind;
 use bald_lto::GeneratedInputs;
-use bald_lto_wrap::{redirect_wrapped_references, strengthen_references};
+use bald_lto_wrap::{redirect_wrapped_references, strengthen_definitions, strengthen_references};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use std::path::PathBuf;
@@ -29,8 +29,8 @@ pub fn integrate_generated<'link>(
     generated: GeneratedInputs,
     (output_kind, report): (OutputKind, Option<(&std::path::Path, &ReportNames)>),
     library_options: LibraryOptions<'_>,
-    (redirect_wrap, strong, gcc_objects, native_preempted): (
-        &[String],
+    ((redirect_wrap, ir), strong, gcc_objects, native_preempted): (
+        (&[String], Option<&bald_lto_abi::IrFacts>),
         &FxHashSet<&[u8]>,
         &FxHashSet<PathBuf>,
         Option<&FxHashSet<&[u8]>>,
@@ -38,6 +38,7 @@ pub fn integrate_generated<'link>(
 ) -> Result<Vec<RawInput<'link>>> {
     let GeneratedInputs { objects, libraries, library_paths: extra_paths } = generated;
     let storage = input_context.storage();
+    let strong_definitions = ir.map_or(&[][..], |ir| &ir.strong_wrapped_definitions[..]);
     let parse_generated = |(index, path): (usize, &PathBuf)| -> Result<RawInput<'link>> {
         let mut data = bald_input_load::mmap_host_input(input_context, path)
             .with_context(|| format!("reading LTO-generated object {}", path.display()))?;
@@ -48,6 +49,13 @@ pub fn integrate_generated<'link>(
         }
         if !strong.is_empty()
             && let Some(rewritten) = strengthen_references(data, |name| strong.contains(name))
+        {
+            data = storage.retain(rewritten).as_slice();
+        }
+        // The IR's strong binding of a wrapped definition, which LTO weakened.
+        if !strong_definitions.is_empty()
+            && let Some(rewritten) =
+                strengthen_definitions(data, |name| strong_definitions.iter().any(|strong| strong == name))
         {
             data = storage.retain(rewritten).as_slice();
         }

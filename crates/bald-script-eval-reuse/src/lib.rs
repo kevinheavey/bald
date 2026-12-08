@@ -267,10 +267,20 @@ pub fn eval_assignment(
     section: Option<&SectionRef>,
     reuse: Option<&bald_relink_reuse::Session>,
     dot: bool,
+    script: &bald_script_sections::Sections,
 ) -> bald_error_core::Result<(u64, SymbolSection)> {
     if dot && !env.lld() {
-        bald_script_expr::eval::eval_dot(e, env, section)
-    } else {
-        eval_in_section(e, env, section, reuse)
+        return bald_script_expr::eval::eval_dot(e, env, section);
     }
+    let result = eval_in_section(e, env, section, reuse)?;
+    // GNU ld: a number assigned to `.` inside an output section is an offset
+    // from the section's start (`.foo 0x10000 : { . = 4; }`), in every
+    // personality (gold PRs 13023, 13163).
+    if dot
+        && let Some(section @ (SectionRef::Output(_) | SectionRef::Name(_))) = section
+        && bald_script_dot_offset::is_offset(e, env, script, section)
+    {
+        return Ok((result.0.wrapping_add(bald_script_env::values::vma(env, section)), result.1));
+    }
+    Ok(result)
 }

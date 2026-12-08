@@ -82,7 +82,7 @@ pub struct UndefinedDiagnosticInputs<'a, 'link> {
 const SMALL_GLOBALS: usize = 1 << 16;
 /// Concatenate the shard-local tables and rebase every encoded global index.
 fn merge_mid<'link>(mid: ResolveMid<'link>, spare: usize) -> Result<MergedResolution<'link>> {
-    let ResolveMid { name_hash_keys, mut globals, shard_out, file_globals, mut errors, keyed } = mid;
+    let ResolveMid { name_hash_keys, mut globals, shard_out, file_globals, mut errors, keyed, def_sections: _ } = mid;
     // This may conservatively remain true when a later strong definition overrides every COMMON, which is harmless.
     let has_common = shard_out.iter().any(|out| out.saw_common);
     globals.reserve(spare);
@@ -510,8 +510,21 @@ pub fn resolve_finish<'link>(
                 && dsos.iter().any(|dso| dso.defs.contains_key(name))
         });
         let dso_names = bald_dynamic::export_candidate_names(dsos, needed);
-        let markers = section_names::dso_markers(files, dso_names.into_iter());
-        for name in standard.copied().chain(markers).collect::<Vec<_>>() {
+        // An executable defines the standard bounds a shared library merely
+        // references, as GNU ld's default script PROVIDEs them (gold PR
+        // 20963). Noted during the marker walk over the same names.
+        let referenced = standard_symbols && !shared;
+        let mut referenced_standard: Vec<&[u8]> = Vec::new();
+        let dso_names = dso_names.into_iter().inspect(|&name| {
+            if referenced
+                && bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS.contains(&name)
+                && !referenced_standard.contains(&name)
+            {
+                referenced_standard.push(name);
+            }
+        });
+        let markers = section_names::dso_markers(files, dso_names);
+        for name in standard.copied().chain(referenced_standard).chain(markers).collect::<Vec<_>>() {
             storage.with_arena(|arena| {
                 intern_extra(&mut shards, &mut globals, name_hash_keys, arena.aligned_copy(name));
             });
@@ -582,6 +595,7 @@ pub fn resolve_finish<'link>(
         mut strong_dynamic_references,
         start_stop_renamed,
         tls_candidates: dynamic_tls_candidates,
+        mut absolute_defined,
     } = bald_resolve_bind_undefined::classify::<true>(
         &mut globals,
         &undefined,
@@ -700,8 +714,11 @@ pub fn resolve_finish<'link>(
         undefined,
         positional_history,
         strong_dynamic_references,
-        absolute_assigned: Vec::new(),
-        fixed_assigned: Vec::new(),
+        absolute_assigned: {
+            absolute_defined.sort_unstable();
+            absolute_defined.clone()
+        },
+        fixed_assigned: absolute_defined,
         moving_absolute_assigned: Vec::new(),
         script_symbols: Vec::new(),
         dso_name_globals: Vec::new(),

@@ -35,7 +35,11 @@ pub fn build_load_segments(
     // LLD always honors an input's execute-only guarantee. Its legacy
     // --[no-]xosegment spelling does not change PURECODE permissions.
     let xosegment = xosegment || lld;
-    let one_segment = magic == bald_args_elf::Magic::OMagic || !lld && magic == bald_args_elf::Magic::NMagic;
+    // Without page alignment, sections of different permissions share
+    // pages, so one LOAD with their union holds them all, as GNU ld does.
+    // LLD gave each its own LOAD, and mapping a later one took execute
+    // permission from code on the shared page (LLD #248603).
+    let one_segment = magic == bald_args_elf::Magic::OMagic || magic == bald_args_elf::Magic::NMagic;
     let inherited = if !lld && scriptless && !section_start.is_empty() {
         bald_layout_builtin_segments::empty_starts(section_start, outsecs, order)
     } else {
@@ -464,6 +468,14 @@ pub fn validate_section_addresses(
             && allocated
             && let Some(script) = script
         {
+            // Only sign-extended 32-bit addresses fit in ELF32 (GNU ld PR 25784).
+            let representable = |address: u64| matches!(address >> 32, 0 | 0xffff_ffff);
+            anyhow::ensure!(
+                section.size == 0 || representable(section.addr) && representable(section.lma.get()),
+                "section {} address {:#x} exceeds the ELF32 address space",
+                String::from_utf8_lossy(&section.name),
+                if representable(section.addr) { section.lma.get() } else { section.addr }
+            );
             section.lma = Lma::new(section.lma.get() & u64::from(u32::MAX));
             if !script.lld {
                 section.addr &= u64::from(u32::MAX);
@@ -537,10 +549,10 @@ pub fn validate_section_addresses(
         placed.retain(|&id| outsecs[id].flags & SHF_TLS == 0);
     }
     placed.sort_by_key(|section| outsecs[*section].addr);
-    // Two sections starting at one address are overlays, hand-written or
-    // not, and ld then checks no addresses at all.
+    // Two sections starting at one address are overlays, hand-written or not,
+    // and ld then checks no addresses at all (gold PR 25253).
     let addr = |section: &OutputSectionId| outsecs[*section].addr;
-    if !lld && placed.windows(2).any(|pair| addr(&pair[0]) == addr(&pair[1])) {
+    if placed.windows(2).any(|pair| addr(&pair[0]) == addr(&pair[1])) {
         return Ok(());
     }
     let overlay_of = |section: OutputSectionId| -> Option<u32> {

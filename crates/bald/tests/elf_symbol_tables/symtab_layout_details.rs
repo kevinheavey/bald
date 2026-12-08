@@ -113,10 +113,11 @@ fn gnu_x86_64_plt_and_got_record_entry_sizes() {
     assert_eq!(entsize(".plt"), Some(16));
     assert_eq!(entsize(".got"), Some(8));
     assert_eq!(entsize(".got.plt"), Some(8));
-    // lld records none.
+    // ld.lld records none of the GOTs' but, unlike LLD (LLD #168720), the
+    // PLT's entry size.
     d.link("lld", &["-pie", "-z", "lazy", "m.o", "./libf.so", "-o", "out"]);
     let sections = d.sections("out");
-    assert!(
-        sections.iter().filter(|(name, ..)| name.starts_with(".plt") || name.starts_with(".got")).all(|s| s.3 == 0)
-    );
+    let entsize = |wanted: &str| sections.iter().find(|(name, ..)| name == wanted).map(|(.., entsize)| *entsize);
+    assert_eq!(entsize(".plt"), Some(16));
+    assert!(sections.iter().filter(|(name, ..)| name.starts_with(".got")).all(|s| s.3 == 0));
 }

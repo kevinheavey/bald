@@ -1,5 +1,11 @@
 //! CLI sidecar threads become scoped work on the current embedded executor.
 //! Their stages run in order; parallel iterators still use the call's pool.
+//!
+//! A native stage thread is outside every pool: its parallel calls run in
+//! Rayon's global pool, which [`crate::build`] keeps no wider than the
+//! link's widest pool. The Mach-O link-edit writers hash pages that way,
+//! beside the link's pool: as jobs in that pool instead, a ripgrep link on
+//! an idle 96-CPU host took 6.7% longer (tiny links ran 10% faster).
 
 pub struct Threads<'scope, 'env: 'scope> {
     native: &'scope std::thread::Scope<'scope, 'env>,

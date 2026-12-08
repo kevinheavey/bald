@@ -1,0 +1,20 @@
+[package]
+name = "bald-output-gdb-nested"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+gimli.workspace = true
+bald-binary-read.workspace = true
+bald-output-gdb-units.workspace = true
+rustc-hash.workspace = true
+rayon.workspace = true
+
+[lints]
+workspace = true

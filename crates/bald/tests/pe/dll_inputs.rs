@@ -446,9 +446,11 @@ fn library_search_prefers_import_libraries_then_dlls() {
         let search = format!("-L{}", dir.display());
         let args = [main.as_os_str(), search.as_ref(), "-lfoo".as_ref()];
         let (image, gnu, bald) = mingw.link_both(&t, &args);
+        // GNU ld joins a search directory and name with `/`; bald uses the
+        // host's separator.
         let warning = format!("skipping incompatible {}/libfoo.dll", dir.display());
         assert!(gnu.contains(&warning), "{gnu}");
-        assert!(bald.contains(&warning), "{bald}");
+        assert!(bald.replace('\\', "/").contains(&warning.replace('\\', "/")), "{bald}");
         assert_eq!(providers(&image), vec!["foo.dll".to_owned()]);
     }
 }

@@ -352,7 +352,7 @@ pub fn section_sym_value(
     // deleted before it (identity for every non-relaxed section).
     // A malformed st_value wraps.
     let value = osec.addr.wrapping_add(p.offset).wrapping_add(
-        deletions.remap(InputSectionId::new(origin.file, SectionId::from_usize_unchecked(shndx)), sym.st_value),
+        deletions.remap_symbol(InputSectionId::new(origin.file, SectionId::from_usize_unchecked(shndx)), sym.st_value),
     );
     Ok(if obj.elf32 { value as u32 as u64 } else { value })
 }

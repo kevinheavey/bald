@@ -14,7 +14,7 @@
 //! libraries walk the map.
 use bald_dso_gnu_hash::Lookup;
 use bald_elf_abi::{Shdr, Sym};
-use bald_elf_types::{STB_WEAK, STT_FUNC, STT_GNU_IFUNC, VER_NDX_GLOBAL, VERSYM_HIDDEN};
+use bald_elf_types::{STB_WEAK, STT_COMMON, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, VER_NDX_GLOBAL, VERSYM_HIDDEN};
 use bald_input_storage::LinkStorage;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 use rayon::slice::ParallelSlice;
@@ -51,7 +51,9 @@ impl<'link> DsoSym<'link> {
             weak: sym.binding() == STB_WEAK,
             protected: sym.st_other & 3 == 3,
             readonly,
-            sym_type: sym.sym_type(),
+            // A library's STT_COMMON definition is data, as STT_OBJECT is
+            // (gABI): reading it as a function would route it through a PLT.
+            sym_type: if sym.sym_type() == STT_COMMON { STT_OBJECT } else { sym.sym_type() },
             first_version: vndx <= 2,
             shndx: sym.st_shndx,
             size: sym.st_size,

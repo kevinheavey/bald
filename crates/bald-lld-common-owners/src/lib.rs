@@ -121,7 +121,6 @@ pub fn exclusions(
     ranks: Option<&[usize]>,
     claimed: &[ClaimedFile<'_>],
     libraries: &[String],
-    overrides: impl Fn(&[u8]) -> bool,
 ) -> Vec<(Vec<u8>, bool)> {
     if libraries.is_empty() {
         return Vec::new();
@@ -139,10 +138,7 @@ pub fn exclusions(
         for symbol in &file.symbols {
             let Some(rows) = events.get_mut(symbol.name.as_slice()) else { continue };
             let event = match symbol.kind {
-                LDPK_COMMON => Event::Common(
-                    file.excluded && (symbol.name.contains(&b'@') || !overrides(&symbol.name)),
-                    symbol.size,
-                ),
+                LDPK_COMMON => Event::Common(file.excluded, symbol.size),
                 LDPK_WEAKDEF => Event::Weak,
                 _ => continue,
             };
@@ -248,10 +244,10 @@ mod tests {
         };
         let libraries = ["ALL".to_string()];
         let claims = [file(9, true, 32), file(3, false, 32)];
-        assert_eq!(super::exclusions(&[], &[], None, &claims, &libraries, |_| false), vec![(b"s0".to_vec(), false)]);
+        assert_eq!(super::exclusions(&[], &[], None, &claims, &libraries), vec![(b"s0".to_vec(), false)]);
         let claims = [file(3, true, 8), file(9, false, 16)];
-        assert_eq!(super::exclusions(&[], &[], None, &claims, &libraries, |_| false), vec![(b"s0".to_vec(), false)]);
+        assert_eq!(super::exclusions(&[], &[], None, &claims, &libraries), vec![(b"s0".to_vec(), false)]);
         let claims = [file(3, true, 32)];
-        assert_eq!(super::exclusions(&[], &[], None, &claims, &libraries, |_| true), vec![(b"s0".to_vec(), false)]);
+        assert_eq!(super::exclusions(&[], &[], None, &claims, &libraries), vec![(b"s0".to_vec(), true)]);
     }
 }

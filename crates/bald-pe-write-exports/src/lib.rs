@@ -184,7 +184,9 @@ pub fn plan(
 /// does. A `.drectve` export identical to an earlier one is dropped, and an
 /// ordinal requested twice is then an error even if both requests name one
 /// export. A later request for another target, or identical to the kept one,
-/// is ignored silently. Otherwise a command-line or `.def` request of the
+/// is ignored silently, except that a forwarder (`name=DLL.name`, as a `.def`
+/// file gives) replaces a plain export, which link.exe keeps the forwarder
+/// over in either order (LLD #247446 lets the plain one win). Otherwise a command-line or `.def` request of the
 /// same target replaces a kept `.drectve` one silently, and anything else,
 /// two directives included, keeps the first and warns, as link.exe documents
 /// for LNK4197. (lld-link 22 and older let the last directive win.) A
@@ -224,6 +226,12 @@ fn merge_requests(
         };
         if previous.target != request.target && !request.forwarder {
             dropped.push((request.name, request.target));
+            continue;
+        }
+        if request.forwarder && !previous.forwarder {
+            // The forwarder leaves the plain export's target unused.
+            *previous = request;
+            *previous_directive = directive;
             continue;
         }
         if *previous == request || previous.target != request.target {

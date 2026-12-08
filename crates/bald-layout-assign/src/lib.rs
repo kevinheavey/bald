@@ -20,7 +20,7 @@ use bald_layout_assign_symbols::prep::{GlobalPrepRequest, prepare_globals};
 use bald_layout_assign_symbols::{
     collect_global_records, compact_global_records, gc_relocation_candidates, relocation_globals,
 };
-use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext, GlobalResolvePolicy, defined_in_folded};
+use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext, GlobalResolvePolicy};
 use bald_layout_bin_types::Bin;
 use bald_layout_dyn::DynShape;
 use bald_layout_placement::Deletions;
@@ -175,7 +175,11 @@ pub fn assign_addresses<'link>(
     .then(|| {
         let arch = options.sections.arch;
         let base = options.sections.image_base.unwrap_or_else(|| {
-            if options.sections.pie || options.sections.shared { 0 } else { arch.default_image_base() }
+            if options.sections.pie || options.sections.shared {
+                0
+            } else {
+                arch.default_image_base().max(options.sections.page_size)
+            }
         });
         base + if options.sections.headerless {
             0
@@ -183,7 +187,14 @@ pub fn assign_addresses<'link>(
             bald_layout_placement::ehdr_size(arch) + layout.image.phnum * bald_layout_placement::phdr_size(arch)
         }
     });
+    let data_start = resolution.lookup_idx(b"__data_start").map(|id| resolution.globals.at(id.index()).def());
+    let placed_data = bald_layout_symbol_range::placed_empty_data(
+        (options.sections.lld || options.sections.script.is_some(), options.sections.arch),
+        options.sections.section_start,
+    )
+    .filter(|_| matches!(data_start, Some(Definition::LinkerDefined)));
     let prep = prepare_globals(GlobalPrepRequest {
+        placed_data,
         crossrefs: options.no_cross_refs,
         script: options.sections.script,
         vaddr: symbols.vaddr,
@@ -381,24 +392,16 @@ pub fn assign_addresses<'link>(
         && (relaxing
             || ((static_records
                 || bald_performance_policy::symbols::PRODUCTION.fast_global_records(resolution.globals.len()))
-                && deletions.is_empty()));
+                && !deletions.moves_symbols()));
     // Resolving a small run of RISC-V or LoongArch globals is cheaper than
     // scheduling a separate task for each subdivision, especially after GC
     // discards most definitions and relaxation repeats this pass.
     let symbols_per_task =
         if relaxing && resolution.globals.len() / rayon::current_num_threads() >= 128 { 128 } else { 1 };
     let folded = (prep.emit_symtab && !options.emit_relocs && !icf_folded.is_empty()).then_some(&icf_folded);
-    let aliases: FxHashSet<usize> = if folded.is_some() {
-        resolution.defsym_aliases.iter().map(|id| id.index()).collect()
-    } else {
-        FxHashSet::default()
-    };
-    let keep_record = |index, global: bald_global_table::GlobalRef<'_, 'link>| {
-        !global.version_alias()
-            && folded.is_none_or(|folded| {
-                !defined_in_folded(files, global, folded) || (!aliases.is_empty() && aliases.contains(&index))
-            })
-    };
+    // A global defined in a folded section keeps its `.symtab` entry at the
+    // kept copy's address, as in LLD and gold (Mold #1762).
+    let keep_record = |_index, global: bald_global_table::GlobalRef<'_, 'link>| !global.version_alias();
     let lazy_versions = !resolution.lazy_default_versions.is_empty();
     let versions = options.sections.lld && (lazy_versions || files.iter().any(|file| file.versioned_globals));
     // LLD lists a defined global under its name before any default version.
@@ -758,13 +761,13 @@ pub fn assign_addresses<'link>(
         metadata_locals.retain(|(_, name)| retain.contains(name));
     }
     // End the last FILE scope before the linker's locals and demoted globals,
-    // when there is one (GNU ld: only after some FILE symbol); a file's FILE
-    // record leads its chunk.
+    // when there is one (GNU ld: only after some FILE symbol), so they do not
+    // seem to come from the last file, under ld.lld too (LLD #191478); a
+    // file's FILE record leads its chunk.
     let file_scope = || {
         local_chunks.iter().any(|chunk| chunk.first().is_some_and(|(s, _)| s.sym_type() == bald_elf_types::STT_FILE))
     };
-    if prep.emit_symtab && (local_globals != 0 || !metadata_locals.is_empty()) && !options.sections.lld && file_scope()
-    {
+    if prep.emit_symtab && (local_globals != 0 || !metadata_locals.is_empty()) && file_scope() {
         let boundary = vec![(
             Sym {
                 st_info: bald_elf_types::STT_FILE,

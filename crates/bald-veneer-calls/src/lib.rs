@@ -370,8 +370,13 @@ pub fn file_calls(
                         .map(|caller| {
                             let bytes = obj.section_bytes(shndx).unwrap_or_default();
                             let at = rela.r_offset as usize;
+                            let mapped = caller
+                                .then(|| bald_arm_symbol_state::mapped_thumb(files, layout.resolution, file_idx, sym))
+                                .flatten();
                             caller
-                                && if obj.big_endian {
+                                && if let Some(thumb) = mapped {
+                                    thumb
+                                } else if obj.big_endian {
                                     place_state::<true>(bytes, at, rela.rtype())
                                 } else {
                                     place_state::<false>(bytes, at, rela.rtype())

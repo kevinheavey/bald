@@ -1,3 +1,5 @@
+// Mach-O patches are Unix-only (bald-macho-patch-proof).
+#![cfg(unix)]
 use bald_test_support_macho::macho::{Md, assert_success, have_tools};
 use std::process::Command;
 

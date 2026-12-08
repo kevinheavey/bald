@@ -91,3 +91,10 @@ owner/start tests cover narrow and wide pool sizes.
 
 The manifest excludes `Cargo.toml.orig` from the published package, since
 Cargo reserves that name for the manifest it writes.
+
+`set_default_num_threads` sets the width of pools built without
+`num_threads`, ahead of `RAYON_NUM_THREADS` and the CPU count. Bald sets it to
+each pool it builds, so a parallel call from a thread outside them (a stage
+thread writing the output) starts a global pool no wider than the link's
+instead of one thread per CPU: a 1 MB Mach-O link on a 96-CPU host ran 148
+threads and 0.5 s of CPU for 15 ms of wall time.

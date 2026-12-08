@@ -245,11 +245,8 @@ impl<'a> BindingPolicy<'a> {
                 return false;
             }
         }
-        self.lld
-            && matches!(global.def(), Definition::LinkerDefined)
-            && bald_resolve_name_rules::start_stop_suffix(global.name()).is_some()
-            || !self.version_script.is_some_and(|script| {
-                script.classify_global(resolution.globals.memo_identity(), id, global.name(), false).is_none()
-            })
+        !self.version_script.is_some_and(|script| {
+            script.classify_global(resolution.globals.memo_identity(), id, global.name(), false).is_none()
+        })
     }
 }

@@ -149,15 +149,27 @@ fn strong_wrapper_demand_survives_a_weak_real_probe() {
     compare(&t, &[&main, "-Wl,--as-needed", &library, "-Wl,--wrap=x"]);
 }
 
+/// LLD 23 lets the executable's weak `x` answer the loaded library's strong
+/// use, which nothing defines; bald's ld.lld reports it as GNU ld does
+/// (gold PR 15153).
 #[test]
-fn weak_original_satisfies_the_shared_undefined_check() {
+fn weak_original_does_not_satisfy_the_shared_undefined_check() {
     if !ready() {
         return;
     }
     let t = GccLinks::new();
     let main = t.obj("m", "__attribute__((weak)) int x(void); int main(void){return x ? 1 : 0;}", &[]);
     let library = t.dso("libu", "int x(void); int use(void){return x();}");
-    compare(&t, &[&main, "-Wl,--no-as-needed", &library, "-Wl,--wrap=x"]);
+    let (_, folder) = &modes(&t)[1];
+    let out = std::process::Command::new("gcc")
+        .arg(format!("-B{}/", folder.display()))
+        .args(["-fuse-ld=lld", &main, "-Wl,--no-as-needed", &library, "-Wl,--wrap=x", "-o", "bald.out"])
+        .current_dir(t.path(""))
+        .env("BALD_CACHE", "0")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success() && stderr.contains("undefined reference: x"), "{stderr}");
 }
 
 #[test]

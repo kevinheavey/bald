@@ -28,11 +28,11 @@ fn exports(module: &[u8]) -> Vec<(String, u8)> {
 
 /// Wasm-ld exports only symbols of its global symbol table
 /// (`Writer::calculateExports` walks `symtab->symbols()`), so an `export_name`
-/// on a local (static) function is ignored: the function is neither exported
-/// nor kept alive by it. LLD 23.1.1 links the repro below to a module exporting
-/// only `memory` and `gx`.
+/// on a local (static) function is ignored: LLD 23.1.1 links the repro below
+/// to a module exporting only `memory` and `gx` (LLD #44867). Bald honours the
+/// object's export: `sx` is exported too, after LLD's exports.
 #[test]
-fn lld_local_export_name_is_not_exported() {
+fn local_export_name_is_exported() {
     let Some(dir) = wasm_setup() else { return };
     let object = compile(
         dir.path(),
@@ -43,7 +43,8 @@ fn lld_local_export_name_is_not_exported() {
     );
     let args = [object.as_os_str(), OsStr::new("--no-entry")];
     let reference = exports(&wasm_link(true, &args, &dir.path().join("lld.wasm")));
-    let ours = exports(&wasm_link(false, &args, &dir.path().join("bald.wasm")));
+    let mut ours = exports(&wasm_link(false, &args, &dir.path().join("bald.wasm")));
     assert_eq!(reference, [("memory".to_owned(), 2), ("gx".to_owned(), 0)]);
-    assert_eq!(ours, reference);
+    ours.sort();
+    assert_eq!(ours, [("gx".to_owned(), 0), ("memory".to_owned(), 2), ("sx".to_owned(), 0)]);
 }

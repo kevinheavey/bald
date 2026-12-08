@@ -8,10 +8,9 @@ use std::path::Path;
 /// `R_ARM_THM_TLS_CALL` (or `R_ARM_TLS_CALL` in ARM state). In a shared library
 /// the call must reach a descriptor trampoline (`add r0, lr, r0; ldr r1, [r0,
 /// #4]; bx r1`), as bald's GNU personality and GNU ld write it. LLD 23 refuses
-/// these relocations outright ("unknown relocation (93)"). Found linking
-/// gcc-built libraries for armhf with `-fuse-ld=lld`. Either refusal (as LLD)
-/// or a working trampoline is acceptable; this test asserts the link is not a
-/// silently broken library.
+/// these relocations outright ("unknown relocation (93)", LLD #155215); Bald
+/// links them under both personalities. Found linking gcc-built libraries for
+/// armhf with `-fuse-ld=lld`. The library must work.
 #[test]
 fn lld_arm_tls_descriptor_call_in_shared_library_is_not_a_plain_branch() {
     let gcc = "arm-linux-gnueabihf-gcc";
@@ -24,10 +23,7 @@ fn lld_arm_tls_descriptor_call_in_shared_library_is_not_a_plain_branch() {
     w.ok(gcc, &["-O2", "-fPIC", "-mtls-dialect=gnu2", "-c", "bump.c", "def.c"]);
     let b = format!("-B{}", w.bald_dir("ld.lld").display());
     let lib = w.run(Path::new(gcc), &["-fuse-ld=lld", &b, "-shared", "bump.o", "def.o", "-o", "libbump.so"]);
-    if !lib.status.success() {
-        // Refused, as LLD 23 refuses it: acceptable.
-        return;
-    }
+    assert!(lib.status.success(), "bald ld.lld refused ARM TLS descriptors: {}", String::from_utf8_lossy(&lib.stderr));
     // The program itself is linked by GNU ld, so only bald's library is under test.
     w.ok(gcc, &["-O2", "main.c", "-L.", "-lbump", "-o", "prog"]);
     let out =
@@ -68,8 +64,10 @@ fn lld_full_lto_emit_asm_and_emit_llvm_links_succeed() {
 }
 
 /// Exercise both descriptor call relocations without a cross GCC or runtime.
+/// LLD refuses them (LLD #155215); both Bald personalities link them into an
+/// R_ARM_TLS_DESC dynamic relocation.
 #[test]
-fn lld_arm_tls_descriptor_calls_are_refused_in_arm_and_thumb_objects() {
+fn lld_arm_tls_descriptor_calls_link_in_arm_and_thumb_objects() {
     let Some(w) = Work::new(&["llvm-mc", "llvm-readelf"]) else { return };
     let gnu = w.bald_dir("ld").join("ld");
     for (state, mode, instruction, relocation, number) in [
@@ -91,20 +89,17 @@ fn lld_arm_tls_descriptor_calls_are_refused_in_arm_and_thumb_objects() {
             "unexpected LLD refusal: {}",
             String::from_utf8_lossy(&reference.stderr)
         );
-        let linked = w.run(&w.ld_path(Linker::Bald), &["-shared", "desc.o", "-o", "candidate.so"]);
-        assert!(!linked.status.success(), "LLD personality accepted {state} {relocation}");
-        assert!(
-            String::from_utf8_lossy(&linked.stderr).contains(relocation),
-            "unexpected refusal: {}",
-            String::from_utf8_lossy(&linked.stderr)
-        );
-        let linked = w.run(&gnu, &["-shared", "desc.o", "-o", "gnu.so"]);
-        assert!(
-            linked.status.success(),
-            "GNU personality rejected {state}: {}",
-            String::from_utf8_lossy(&linked.stderr)
-        );
-        let relocations = w.ok("llvm-readelf", &["-r", "gnu.so"]);
-        assert!(String::from_utf8_lossy(&relocations.stdout).contains("R_ARM_TLS_DESC"));
+        for (personality, linker, out) in
+            [("LLD", w.ld_path(Linker::Bald), "candidate.so"), ("GNU", gnu.clone(), "gnu.so")]
+        {
+            let linked = w.run(&linker, &["-shared", "desc.o", "-o", out]);
+            assert!(
+                linked.status.success(),
+                "{personality} personality rejected {state} {relocation}: {}",
+                String::from_utf8_lossy(&linked.stderr)
+            );
+            let relocations = w.ok("llvm-readelf", &["-r", out]);
+            assert!(String::from_utf8_lossy(&relocations.stdout).contains("R_ARM_TLS_DESC"), "{personality} {state}");
+        }
     }
 }

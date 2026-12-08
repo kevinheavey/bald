@@ -133,9 +133,48 @@ fn sort_hash_records(order: &mut [(u32, &Entry<'_>, bool)]) {
     });
 }
 
+/// `order` sorted by `compare_hash_records`: scattered to its buckets in
+/// parallel, then each bucket sorted (a comparison sort of millions of
+/// records took Chromium's globals 50 ms, much of it serial).
+fn bucket_sort<'e>(order: &[(u32, &'e Entry<'e>, bool)]) -> Vec<(u32, &'e Entry<'e>, bool)> {
+    let chunk = order.len().div_ceil(4 * rayon::current_num_threads()).max(1 << 14);
+    let counts: Vec<Vec<usize>> = (order.par_chunks(chunk))
+        .map(|part| {
+            let mut counts = vec![0; 4096];
+            part.iter().for_each(|&(bucket, _, _)| counts[bucket as usize] += 1);
+            counts
+        })
+        .collect();
+    let mut starts = vec![vec![0; 4096]; counts.len()];
+    let mut total = 0;
+    for bucket in 0..4096 {
+        for (part, counts) in counts.iter().enumerate() {
+            starts[part][bucket] = total;
+            total += counts[bucket];
+        }
+    }
+    let mut sorted = order.to_vec();
+    let shared = SharedMut::new(&mut sorted);
+    order.par_chunks(chunk).zip(starts).for_each(|(part, mut next)| {
+        for &record in part {
+            let at = &mut next[record.0 as usize];
+            // SAFETY: the prefix sums give each part's records of a bucket
+            // their own slots; every slot is written once.
+            unsafe { shared.write(*at, record) };
+            *at += 1;
+        }
+    });
+    sorted.par_chunk_by_mut(|a, b| a.0 == b.0).for_each(|bucket| bucket.sort_unstable_by(compare_hash_records));
+    sorted
+}
+
 pub fn hash_stream(entries: &[Entry<'_>]) -> Result<Vec<u8>> {
     let mut order: Vec<_> = entries.par_iter().map(|e| (hash_string_v1(e.name) % 4096, e, e.name.is_ascii())).collect();
-    sort_hash_records(&mut order);
+    if order.len() >= 1 << 16 && rayon::current_num_threads() > 1 {
+        order = bucket_sort(&order);
+    } else {
+        sort_hash_records(&mut order);
+    }
     let mut bitmap = [0u32; 129]; // 4096 buckets and the reserved free-chain bit
     let mut buckets = Vec::new();
     // The fixed header/bitmap and at most one start per occupied bucket
@@ -146,16 +185,20 @@ pub fn hash_stream(entries: &[Entry<'_>]) -> Result<Vec<u8>> {
         .and_then(|bytes| bytes.checked_add(532 + entries.len().min(4096) * 4))
         .context("PDB hash stream size overflow")?;
     let mut out = Vec::with_capacity(capacity);
-    out.resize(16, 0);
+    out.resize(16 + order.len() * 8, 0);
+    // Each record's slot is fixed: filled in parallel.
+    (out[16..].par_chunks_mut(8).zip(&order)).try_for_each(|(slot, (_, entry, _))| -> Result<()> {
+        let offset = entry.offset.checked_add(1).context("PDB symbol offset overflow")?;
+        slot.copy_from_slice(&(u64::from(offset) | (1u64 << 32)).to_le_bytes());
+        Ok(())
+    })?;
     let mut previous = None;
-    for (i, (bucket, entry, _)) in order.iter().enumerate() {
+    for (i, (bucket, _, _)) in order.iter().enumerate() {
         if previous != Some(*bucket) {
             bitmap[*bucket as usize / 32] |= 1 << (*bucket % 32);
             push32(&mut buckets, u32::try_from(i.checked_mul(12).context("PDB hash bucket overflow")?)?);
             previous = Some(*bucket);
         }
-        let offset = entry.offset.checked_add(1).context("PDB symbol offset overflow")?;
-        out.extend_from_slice(&(u64::from(offset) | (1u64 << 32)).to_le_bytes());
     }
     finish_hash_stream(out, bitmap, buckets)
 }
@@ -471,9 +514,10 @@ pub fn build(
     );
     psi.extend(hash);
     address_map.par_sort_unstable();
-    for (_, _, _, offset) in address_map {
-        push32(&mut psi, offset);
-    }
+    let start = psi.len();
+    psi.resize(start + address_map.len() * 4, 0);
+    (psi[start..].par_chunks_mut(4).zip(&address_map))
+        .for_each(|(slot, &(_, _, _, offset))| slot.copy_from_slice(&offset.to_le_bytes()));
     phase("pe-pdb-address-index");
     let globals = hash_stream(&globals)?;
     phase("pe-pdb-global-index");
@@ -562,6 +606,27 @@ pub fn patch_procedures(
 mod tests {
     use super::*;
     use crate::types::records;
+
+    #[test]
+    fn bucket_sort_matches_the_comparison_sort() {
+        // Repeated names, mixed case and non-ASCII spellings, in no order.
+        let names: Vec<Vec<u8>> = (0..100_000u32)
+            .map(|i| match i % 3 {
+                0 => format!("name{}", i.wrapping_mul(2_654_435_761) % 30_000).into_bytes(),
+                1 => format!("Name{}", i % 7_000).into_bytes(),
+                _ => format!("n\u{e9}{}", i % 500).into_bytes(),
+            })
+            .collect();
+        let entries: Vec<Entry<'_>> =
+            names.iter().enumerate().map(|(i, name)| Entry { name, offset: (i as u32).wrapping_mul(7) }).collect();
+        let order: Vec<_> = entries.iter().map(|e| (hash_string_v1(e.name) % 4096, e, e.name.is_ascii())).collect();
+        let mut expected = order.clone();
+        expected.sort_unstable_by(compare_hash_records);
+        fn key<'a>(records: &[(u32, &Entry<'a>, bool)]) -> Vec<(&'a [u8], u32)> {
+            records.iter().map(|(_, e, _)| (e.name, e.offset)).collect()
+        }
+        assert_eq!(key(&bucket_sort(&order)), key(&expected));
+    }
     fn fixture_record(kind: u16, prefix: usize, name: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         let start = begin_symbol_record(&mut out, kind);

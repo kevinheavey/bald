@@ -183,7 +183,9 @@ class Tables:
         if self.image.machine == pe_verify.AMD64:
             for i in range(size // 12):
                 begin, end, unwind = self.u32s(rva + 12 * i, 3)
-                found[self.symbol(begin)] = {"end": self.symbol(end), **self.x64_unwind(unwind)}
+                # A length, not the symbol at the end: what follows a function
+                # is layout, which the real runtime's archive members leave open.
+                found[self.symbol(begin)] = {"length": end - begin, **self.x64_unwind(unwind)}
         else:
             for i in range(size // 8):
                 begin, word = self.u32s(rva + 8 * i, 2)
@@ -227,14 +229,21 @@ class Tables:
         return described
 
 
-def compare(case, images):
-    """What differs between the images' exception data, or None."""
+def compare(case, images, inputs):
+    """What differs between the images' exception data for the case's own
+    functions, or None. The MSVC runtime's archive members are another
+    matter: which copy of a duplicate function a link keeps follows the order
+    it extracts them in, a difference of its own (see the GNU-mode notes)."""
+    own = {line.split(maxsplit=2)[2] for line in run(["llvm-nm", "--defined-only", *inputs], case).stdout.splitlines()
+           if len(line.split(maxsplit=2)) == 3}
     listings = {label: run(["llvm-nm", "--defined-only", image], case).stdout for label, image in images.items()}
     common = set.intersection(*({line.split(maxsplit=2)[2] for line in listing.splitlines()
                                  if len(line.split(maxsplit=2)) == 3} for listing in listings.values()))
     tables = {label: Tables(case / image, common).entries() for label, image in images.items()}
     reference, candidate = tables["lld"], tables["bald"]
     for function in sorted(set(reference) | set(candidate)):
+        if not own.intersection(function.split("+")[0].split("/")):
+            continue
         if reference.get(function) != candidate.get(function):
             return (f"exception data for {function}: lld-link {json.dumps(reference.get(function))[:400]}, "
                     f"bald {json.dumps(candidate.get(function))[:400]}")
@@ -264,7 +273,7 @@ def fuzz_case(case, bald, rng, target, native):
                         raise Failure(f"lld-link's {variant} image exited {status}, the model {expected}")
                     return f"bald's {variant} image exited {status}, the model {expected}"
             images[label] = out
-        difference = compare(case, images)
+        difference = compare(case, images, inputs)
         if difference:
             return f"{variant}: {difference}"
     return None

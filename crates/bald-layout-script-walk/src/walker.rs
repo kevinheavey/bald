@@ -69,7 +69,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         let (symbols, symbol_sections) = provide::initial(inputs, default_cursor.as_ref());
         Ok(Self {
             load_lmas: Lmas::for_pass(inputs, outsecs)?,
-            loads: LoadTracking::new(regions.len(), inputs.lld && sections.insert().is_some()),
+            loads: LoadTracking::new(regions.len(), bald_layout_script_regions::tracks_loads(inputs, outsecs)),
             regions,
             region_checks: RegionChecks::default(),
             body_assignments: body,
@@ -89,7 +89,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             commons_base: None,
             effects,
             placed: vec![false; outsecs.len()],
-            dot: bald_layout_script_defaults::starting_dot(inputs)?,
+            dot: bald_layout_script_defaults::starting_dot(inputs, outsecs)?,
             current_region: None,
             overlay: Overlay::default(),
             empty: EmptySections::new(inputs.layout.always_made),
@@ -489,7 +489,11 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             .script_name_primary
             .then(|| script.overrides().section(&self.outsecs[section].name))
             .flatten();
-        if inputs.lld && self.outsecs[section].flags & SHF_ALLOC == 0 {
+        // A non-SHF_ALLOC section counts from 0 unless the script gives it an
+        // address, as GNU ld does (LLD #202266: LLD counted from 0 anyway).
+        let addressed = start.is_some()
+            || matches!(cmd.and_then(|index| script.commands().get(index)), Some(Command::Output(o)) if o.addr.is_some());
+        if inputs.lld && self.outsecs[section].flags & SHF_ALLOC == 0 && !addressed {
             self.dot = 0;
             vma_region = None;
         } else if let Some(Command::Output(output)) = cmd.and_then(|index| script.commands().get(index)) {
@@ -667,6 +671,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     Some(&SectionRef::Output(section as u32)),
                     inputs.reuse,
                     name.is_none(),
+                    inputs.layout.sections,
                 );
                 let result =
                     match result.or_else(|error| bald_layout_script_early::defer(expression, &environment, error)) {
@@ -695,7 +700,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         if let Some(message) = eval_error {
             return Err(invalid(format!("linker script: {message}")));
         }
-        if let Some((_, from, to)) = output.moved_back {
+        if let Some((_, from, to)) = output.moved_back.filter(|_| inputs.previous_symbols.is_some()) {
             return Err(invalid(format!(
                 "linker script: {}: `.` moved backwards, from {from:#x} to {to:#x}",
                 String::from_utf8_lossy(&self.outsecs[section].name)
@@ -829,11 +834,11 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             self.outsecs[section].lma = Lma::new(lma);
             return Ok(());
         }
-        self.outsecs[section].lma = Lma::new(if inputs.lld && inputs.layout.headerless {
-            address
-        } else {
-            (self.load_lmas.as_mut()).filter(|_| size != 0).map_or(lma, |groups| groups.place(section, address, lma))
-        });
+        // A raw image keeps load addresses too, as GNU ld lays it out: LLD
+        // used addresses there (LLD #62728, #114141).
+        self.outsecs[section].lma = Lma::new(
+            (self.load_lmas.as_mut()).filter(|_| size != 0).map_or(lma, |groups| groups.place(section, address, lma)),
+        );
         let outsec = &self.outsecs[section];
         pass::note_input_load(
             (script, plan),

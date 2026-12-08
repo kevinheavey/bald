@@ -683,15 +683,10 @@ fn resolve_one(
             Some(Winner::Dynamic) => LDPR_RESOLVED_DYN,
             Some(Winner::Ir(winning_claim, winning_index)) if (winning_claim, winning_index) == (claim, index) => {
                 // Native references, a losing native copy (which must not outlive an internalized winner) and partial
-                // links need the original symbol. Dynamic roots apply only to symbols the output can export. LLD lets a
-                // matching version-script global override --exclude-libs. GNU keeps the archive localized.
-                let explicit_export = excluded
-                    && (!options.lld
-                        || options.exports_all
-                        || options.dynamic_list.is_some_and(|list| list.matches(name, symbol.kind == LDPK_COMMON)))
-                    && !name.contains(&b'@')
-                    && options.version_script.is_some_and(|script| script.overrides_archive_exclusion(name));
-                let exportable = (!excluded || explicit_export)
+                // links need the original symbol. Dynamic roots apply only to symbols the output can export. An
+                // --exclude-libs member stays local even when a version-script global names it, as without LTO
+                // (LLD #91460 exported it).
+                let exportable = !excluded
                     && !matches!(visibility.get(name).copied().unwrap_or(symbol.visibility), 1 | 2)
                     && options.version_script.is_none_or(|script| script.classify(name).is_some());
                 if options.preserve_all && options.lld

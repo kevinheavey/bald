@@ -308,6 +308,8 @@ pub struct PeOptions {
     pub guard_longjmp: bool,
     pub guard_ehcont: bool,
     pub delay_load: Vec<String>,
+    /// `/DELAY:UNLOAD`.
+    pub delay_unload: bool,
     pub timestamp: u32,
     pub pdb_page_size: Option<u32>,
     pub pdb_source_path: Option<String>,
@@ -453,6 +455,7 @@ impl Default for PeOptions {
             guard_longjmp: false,
             guard_ehcont: false,
             delay_load: Vec::new(),
+            delay_unload: false,
             timestamp: 0,
             pdb_page_size: None,
             pdb_environment: None,

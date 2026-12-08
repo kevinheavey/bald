@@ -32,7 +32,7 @@ impl<'link> JobWriter<'_, 'link> {
     /// A supplied source must be this job's unrelaxed section bytes.
     /// A reused output's gaps are cleared, or given `code_fill`'s padding in
     /// executable sections.
-    unsafe fn run(&self, job: &Job, gap: Option<(JobGap, Option<Arch>)>, source: Option<&'link [u8]>) {
+    unsafe fn run(&self, job: &Job, gap: Option<(JobGap, Option<(Arch, bool)>)>, source: Option<&'link [u8]>) {
         let start = job.output.start();
         let end = job.output.end();
         let object = self.context.files[job.section.file().index()];
@@ -57,7 +57,7 @@ impl<'link> JobWriter<'_, 'link> {
         };
         if let Some((gap, code)) = gap {
             let fill = |range: &mut [u8], at: usize| match code {
-                Some(arch) => bald_elf_code_fill::code_fill_for(arch, self.context.layout.lld, range, at as u64),
+                Some((arch, traps)) => bald_elf_code_fill::code_fill_for(arch, traps, range, at as u64),
                 None => range.fill(0),
             };
             // SAFETY: validated jobs and their recorded gaps form disjoint,
@@ -333,7 +333,8 @@ pub(super) fn run<'a>(
         let arch = layout.relocation.arch;
         request.plan.spans.par_iter().for_each(|span| {
             let section = &layout.relocation.outsecs[span.output_section];
-            let code = (section.flags & SHF_EXECINSTR != 0).then_some(arch);
+            let code = (section.flags & SHF_EXECINSTR != 0)
+                .then(|| (arch, bald_elf_code_fill::traps(layout.relocation.lld, &section.name)));
             let range = span.range();
             let jobs = &request.plan.jobs[range.clone()];
             jobs.par_iter().enumerate().for_each(|(index, job)| {

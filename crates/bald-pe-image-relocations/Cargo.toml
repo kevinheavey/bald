@@ -14,11 +14,6 @@ bald-pe-names.workspace = true
 bald-pe-resolve-target.workspace = true
 bald-error.workspace = true
 bald-pe-relocation-routing.workspace = true
-bstr.workspace = true
-bald-pe-auto-import-loader.workspace = true
-bald-pe-incr-pseudo-state.workspace = true
-bald-pe-incr-model.workspace = true
-bald-pe-incr-ordered-state.workspace = true
 bald-pe-incr-refs.workspace = true
 bald-coff-types.workspace = true
 bald-output-bytes.workspace = true
@@ -33,10 +28,7 @@ rayon.workspace = true
 bald-pe-write-prepare.workspace = true
 bald-pe-write-reloc.workspace = true
 bald-pe-gnu-reach.workspace = true
+bald-pe-pseudo-reloc.workspace = true
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-bald-pe-directory-merge = { path = "../bald-pe-directory-merge" }
-bald-test-support-pe-prepared = { path = "../bald-test-support-pe-prepared" }

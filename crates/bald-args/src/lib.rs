@@ -480,8 +480,10 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         bail!("unknown --orphan-handling mode: discard");
     }
     state.finish_output_format()?;
-    if !state.common.mode.lld() && state.optimization.oformat.is_some() {
-        // Keep the requested address origin while suppressing ELF-only tables.
+    if state.optimization.oformat.is_some() {
+        // A raw image has no loader: -pie and -shared cannot apply (gold PR
+        // 21518), so keep the requested address origin while suppressing
+        // ELF-only tables such as .interp and .dynamic.
         if state.common.mode.shared() || state.common.mode.pie() {
             state.common.image_base.get_or_insert(0);
         }
@@ -506,9 +508,6 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
             || state.script.script_sections.as_ref().is_some_and(|sc| sc.insert().is_none()))
     {
         state.elf_layout.eh_frame_hdr = false;
-    }
-    if state.macho.ld64_syntax && state.macho.arch.is_none() {
-        bail!("must specify -arch");
     }
     if state.macho.icf_safe_thunks && state.macho.arch.is_some_and(|arch| !arch.is_arm64()) {
         bail!("--icf=safe_thunks is only supported on arm64 targets");

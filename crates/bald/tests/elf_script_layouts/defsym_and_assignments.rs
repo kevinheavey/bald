@@ -162,13 +162,13 @@ fn defined_is_false_for_unassigned_reserved_symbols() {
     }
 }
 
-/// LLD computes a PHDRS segment's `p_flags` (when the PHDRS entry has
-/// no FLAGS) as PF_R plus the flags of every output section assigned to it,
-/// including empty ones it keeps: an assembler object's empty `.data`/`.bss`
-/// (SHF_WRITE) placed in a segment, explicitly or as orphans inheriting the
-/// previous section's `:phdr`, make that segment RW (ld.lld 18 and 23).
+/// A PHDRS segment without FLAGS takes PF_R plus the flags of the output
+/// sections assigned to it that hold something. LLD also counts empty ones
+/// (an assembler object's empty `.data`/`.bss` placed as orphans after `.d`,
+/// inheriting its `:phdr`) and makes the segment RW, although there is
+/// nothing in it to write; Bald gives it the read-only `.d`'s R.
 #[test]
-fn lld_phdrs_flags_include_empty_sections() {
+fn lld_phdrs_flags_ignore_empty_sections() {
     let case = Case::new();
     case.write(
         "phdrs.ld",
@@ -180,7 +180,7 @@ fn lld_phdrs_flags_include_empty_sections() {
     let text = String::from_utf8(out.stdout).unwrap();
     let loads: Vec<&str> = text.lines().filter(|line| line.trim_start().starts_with("LOAD")).collect();
     assert_eq!(loads.len(), 2, "{text}");
-    assert!(loads[1].contains(" RW "), "second LOAD must be RW like ld.lld:\n{text}");
+    assert!(loads[1].contains(" R   "), "empty writable sections must not make the LOAD RW:\n{text}");
 }
 
 /// MEMORY `ORIGIN`/`LENGTH` expressions see what the reference linker

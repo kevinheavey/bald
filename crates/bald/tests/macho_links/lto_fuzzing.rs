@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", windows))]
 use std::path::Path;
 
 use crate::support::{binds_of, ld64, sdk_with_stubs};

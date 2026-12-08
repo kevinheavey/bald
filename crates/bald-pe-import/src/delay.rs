@@ -22,6 +22,8 @@ pub struct Dll {
     module: u64,
     iat: u64,
     int: u64,
+    /// `/DELAY:UNLOAD`'s copy of the IAT in the read-only data, if any.
+    unload: Option<u64>,
     resolver: u64,
     name: BString,
     name_off: u64,
@@ -97,6 +99,7 @@ pub fn plan_with_guard(needed: &[Needed], arm64: bool, i386: bool, guard_cf: boo
             module,
             iat,
             int,
+            unload: None,
             resolver,
             name: name.to_owned(),
             name_off,
@@ -120,6 +123,19 @@ pub struct CodeChunks {
     pub pdata: Vec<(u64, u64)>,
 }
 impl Plan {
+    /// link.exe's `/DELAY:UNLOAD`: give each DLL an unload IAT, the copy of
+    /// its delay IAT that `__FUnloadDelayLoadedDLL2` restores, which
+    /// lld-link silently left out (LLD #40927).
+    pub fn with_unload(mut self) -> Result<Self> {
+        let word = if self.i386 { 4 } else { 8 };
+        for dll in &mut self.dlls {
+            self.size = bald_arithmetic::checked_align_up_pow2(self.size, word).context("unload IAT overflow")?;
+            dll.unload = Some(self.size);
+            self.size += dll.imports.len() as u64 * word + word;
+        }
+        ensure!(self.size <= u32::MAX as u64, "delay import table exceeds PE limits");
+        Ok(self)
+    }
     pub fn code_chunks(&self) -> CodeChunks {
         let resolver = if self.arm64 {
             arm64::resolver()
@@ -206,7 +222,7 @@ pub fn write(
             writable_rva + dll.iat,
             data_rva + dll.int,
             0,
-            0,
+            dll.unload.map_or(0, |unload| data_rva + unload),
             0,
         ];
         for (i, value) in fields.into_iter().enumerate() {
@@ -241,6 +257,11 @@ pub fn write(
             writable[slot as usize..slot as usize + word].copy_from_slice(&ptr.to_le_bytes()[..word]);
             // IMAGE_REL_BASED_HIGHLOW, or DIR64.
             base_relocations.push((writable_rva + slot, if plan.i386 { 3 } else { 10 }));
+            if let Some(unload) = dll.unload {
+                let copy = unload as usize + i * word;
+                data[copy..copy + word].copy_from_slice(&ptr.to_le_bytes()[..word]);
+                base_relocations.push((data_rva + copy as u64, if plan.i386 { 3 } else { 10 }));
+            }
             let lookup = if import.entry.by_ordinal {
                 1u64 << (word * 8 - 1) | u64::from(import.entry.hint)
             } else {

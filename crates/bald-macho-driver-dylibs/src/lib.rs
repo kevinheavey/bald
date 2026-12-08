@@ -12,7 +12,9 @@ use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 
 mod cache;
-use bald_macho_dylib_search::{find_reexport_fallback, find_reexport_search, is_public_location, tbd_for_install_name};
+use bald_macho_dylib_search::{
+    find_outside_stub, find_reexport_fallback, find_reexport_search, is_public_location, tbd_for_install_name,
+};
 mod cache_source;
 use bald_macho_dylib_directives as directives;
 
@@ -179,14 +181,12 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
         no_defaults: no_default_search,
         print: false,
     };
-    // Whether a library a stub inlines is found outside it, by `-L`/`-F` or the SDK.
     let outside = |name: &str, exists: &dyn Fn(&Path) -> bool| {
-        find_reexport_search(name, library_paths, framework_paths, &search, exists)
-            .or_else(|| tbd_for_install_name(syslibroot, name, exists))
+        find_outside_stub(name, (library_paths, framework_paths), &search, syslibroot, exists)
     };
     let external_search = |name: &str| {
-        let (found, misses) = bald_macho_reexport_memo::noting(|exists| outside(name, exists));
-        bald_macho_reexport_memo::External { misses, found }
+        let ((found, searched), misses) = bald_macho_reexport_memo::noting(|exists| outside(name, exists));
+        bald_macho_reexport_memo::External { misses, found, searched }
     };
     // A stub parses alike as an input and as a re-export, whose parse only
     // matches more targets for Mac Catalyst: elsewhere one parse serves both.
@@ -296,13 +296,16 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
             (names.par_iter())
                 .filter(|name| !name.starts_with('@') && !overrides.iter().any(|(install, _)| install == *name))
                 .for_each(|name| {
-                    if reexports.external(&memo_context, name, || external_search(name)).found.is_some() {
+                    if reexports.external(&memo_context, name, || external_search(name)).searched {
                         located(name);
                     }
                 });
         };
         let mut dylib = rayon::join(|| parse_bytes(path, data, false), guess).0?;
         let directive_target = directives::Target { platform, min_os };
+        // As ld64 does, a library the stub inlines is taken from its own
+        // document unless `-dylib_file` or a `-L`/`-F` directory supplies it:
+        // a copy in the SDK does not replace it (LLD #193646).
         let external_inline = |name: &str| {
             // Inline resolution now observes live search paths; such a row
             // cannot use the self-contained-stub resolved cache.
@@ -313,11 +316,11 @@ fn parse_inner<const EARLY: bool>(request: DylibRequest<'_, '_>, closed: &Atomic
             if name.starts_with('@') {
                 let external = external_search(name);
                 replay(&external.misses);
-                return external.found.is_some();
+                return external.searched;
             }
             let external = reexports.external(&memo_context, name, || external_search(name));
             replay(&external.misses);
-            external.found.is_some()
+            external.searched
         };
         // Search for every library the stub inlines at once; the walk
         // through them below replays each answer in order.

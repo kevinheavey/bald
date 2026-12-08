@@ -23,3 +23,6 @@ bald-pe-write-types.workspace = true
 
 [lints]
 workspace = true
+
+[target.'cfg(windows)'.dependencies]
+bald-test-support-pe-run.workspace = true

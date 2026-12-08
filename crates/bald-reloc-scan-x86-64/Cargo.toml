@@ -21,6 +21,7 @@ rayon.workspace = true
 rustc-hash.workspace = true
 bald-elf-x86-64.workspace = true
 bald-layout-placement.workspace = true
+bald-reloc-scan-split.workspace = true
 anyhow.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true

@@ -465,6 +465,18 @@ impl RelocScan for I386<'_, '_> {
                 }
                 return Ok(1);
             }
+            // `@tlsgd` names the tls_index for `leal` to pass by address.
+            // Any other instruction (`movl x@tlsgd(,%ebx,1), %eax`) passes
+            // its contents: neither relaxable nor correct as it stands.
+            R_386_TLS_GD if !tlsgd_lea(s.section_bytes()?, s.rela.r_offset) => {
+                anyhow::bail!(
+                    "{}: R_386_TLS_GD against `{}` at offset {:#x} is not in a `leal` instruction, \
+                     which the general-dynamic sequence needs",
+                    s.cx.obj.name,
+                    String::from_utf8_lossy(s.cx.obj.sym_name(&s.cx.obj.symbols[s.si()])),
+                    { s.rela.r_offset }
+                );
+            }
             R_386_TLS_GD | R_386_TLS_GD_32 => {
                 self.3 |= 2;
                 out.tls_index(s);
@@ -524,4 +536,14 @@ impl RelocScan for I386<'_, '_> {
             &mut out.imports,
         )
     }
+}
+
+/// Whether the field at `offset` is the displacement of a `leal`: after
+/// its ModRM byte, or after a SIB byte (`x@tlsgd(,%ebx,1)`).
+#[cold]
+fn tlsgd_lea(section: &[u8], offset: u64) -> bool {
+    let Ok(offset) = usize::try_from(offset) else { return false };
+    let byte = |back: usize| offset.checked_sub(back).and_then(|at| section.get(at).copied());
+    byte(2) == Some(0x8d) && byte(1).is_some_and(|modrm| modrm & 7 != 4)
+        || byte(3) == Some(0x8d) && byte(2).is_some_and(|modrm| modrm & 0xc7 != 0xc4 && modrm & 7 == 4)
 }

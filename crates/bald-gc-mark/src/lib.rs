@@ -25,7 +25,6 @@ pub struct GcEarly<'link> {
     targets: Vec<&'link [GcTarget]>,
     rings: Vec<Vec<u32>>,
     fdes: ArmedFdes,
-    lld: bool,
     /// Each global's definition section, where a reference resolved it.
     cache: TargetCache<'link>,
 }
@@ -205,13 +204,15 @@ impl DefSource<'_> {
 
 /// `key_of` names a referenced global symbol's cache slot and its definition
 /// (not read on a cache hit); `None` leaves the symbol without a target.
+/// `recorded[key]`, when present and nonzero, is a section definition's
+/// section index + 1 (`ResolveMid::def_sections`): its symbol is not read.
 fn prepare_gc<'link, 'd, F>(
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     pre: GcPre<'link>,
     keys: usize,
     (lld, replacing, relocatable, record): (bool, bool, bool, bool),
-    key_of: F,
+    (key_of, recorded): (F, &[u32]),
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link>
 where
@@ -265,7 +266,15 @@ where
             for _ in referenced() {
                 let next = ahead.next().and_then(lookup);
                 if let Some((key, def)) = std::mem::replace(&mut ring[di % AHEAD], next) {
-                    t[di] = cache.get(key, || definition_section(files, def.def()));
+                    t[di] = cache.get(key, || {
+                        let def = def.def();
+                        match (recorded.get(key), def) {
+                            (Some(&section), Definition::Section(r)) if section != 0 => {
+                                Some(InputSectionId::new(r.file, SectionId::from_u32(section - 1)))
+                            }
+                            _ => definition_section(files, def),
+                        }
+                    });
                 }
                 di += 1;
             }
@@ -273,24 +282,8 @@ where
             &*t
         })
         .collect();
-    if lld {
-        for &(file, symbol) in &pre.personalities {
-            let object = &files[file.index()];
-            let section = if symbol.index() < object.first_global {
-                object.sym_real_section(symbol.index()).map(|section| InputSectionId::new(file, section))
-            } else {
-                let index =
-                    bald_gc_pre::dense_idx(pre.referenced[file.index()], pre.rank[file.index()], symbol.index());
-                targets[file.index()].get(index as usize).and_then(|target| target.section())
-            };
-            // Any file that names it keeps it: the first is one that does.
-            if let Some(section) = section
-                && live.mark_for(section, file.index())
-            {
-                worklist.push(section);
-            }
-        }
-    }
+    // A CIE's personality lives only through a live FDE, as in GNU ld;
+    // LLD rooted every CIE's personality (LLD #165097).
     if !lld {
         bald_gc_state::gnu_frame_roots(&pre, files, &live, &mut worklist, |file, index| {
             targets[file].get(index).and_then(|target| target.section())
@@ -304,7 +297,9 @@ where
         let object = &files[section.file().index()];
         let header = &object.sections[section.section().index()];
         if !relocatable && header.sh_flags & bald_elf_types::SHF_EXCLUDE != 0
-            || lld && !object.sec_class[section.section().index()].alloc()
+            || lld
+                && !object.sec_class[section.section().index()].alloc()
+                && !bald_section_class::lld_non_alloc_root(object.section_name(header), header)
         {
             continue;
         }
@@ -340,7 +335,7 @@ where
             worklist.push(section);
         }
     }
-    GcEarly { storage, pre, live, worklist, targets, rings, fdes: ArmedFdes::default(), lld, cache }
+    GcEarly { storage, pre, live, worklist, targets, rings, fdes: ArmedFdes::default(), cache }
 }
 
 /// Stage 1 of the staged gc, between resolve's phase 2 and its merge:
@@ -367,11 +362,14 @@ pub fn gc_early<'link>(
         pre,
         keys,
         policy,
-        |file, symbol| {
-            let obj = &files[file.index()];
-            let local = symbol.index().checked_sub(obj.first_global)?;
-            Some((mid.def_slot(file.index(), local), DefSource::Global(mid.peek_global(file.index(), local))))
-        },
+        (
+            |file, symbol| {
+                let obj = &files[file.index()];
+                let local = symbol.index().checked_sub(obj.first_global)?;
+                Some((mid.def_slot(file.index(), local), DefSource::Global(mid.peek_global(file.index(), local))))
+            },
+            &mid.def_sections,
+        ),
         discarded,
     );
     if let Some(Definition::Section(r)) = mid.lookup_def(entry)
@@ -502,17 +500,15 @@ fn fde_fixpoint(graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes, workl
 
 /// Run the FDE fixpoint on GC-owned targets, concurrently with resolution finish.
 pub fn gc_drain(early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
-    let GcEarly { storage: _, pre, live, worklist, targets, rings, fdes, lld, cache: _ } = early;
+    let GcEarly { storage: _, pre, live, worklist, targets, rings, fdes, cache: _ } = early;
     let pre: &GcPre = pre;
     let graph = GcGraphView::new(pre, targets, rings, files);
-    let (armed, ()) = rayon::join(|| arm(pre, targets, files, *lld), || drain_pre(graph, live, worklist));
-    let kept = |&(file, root): &(FileId, InputSectionId)| live.mark_for(root, file.index()).then_some(root);
-    worklist.extend(armed.roots.iter().filter_map(kept));
+    let (armed, ()) = rayon::join(|| arm(pre, targets, files), || drain_pre(graph, live, worklist));
     *fdes = armed;
     fde_fixpoint(graph, live, fdes, worklist);
 }
 
-fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>], lld: bool) -> ArmedFdes {
+fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>]) -> ArmedFdes {
     let tof = |file: FileId, symbol: SymbolId| -> Option<InputSectionId> {
         let obj = &files[file.index()];
         let i = symbol.index();
@@ -526,7 +522,7 @@ fn arm(pre: &GcPre<'_>, targets: &[&[GcTarget]], files: &[FileRef<'_>], lld: boo
         let di = dense_idx(pre.referenced[f], pre.rank[f], i) as usize;
         targets[f].get(di).and_then(|target| target.section())
     };
-    let mut armed = arm_fdes(pre, files, &tof, lld);
+    let mut armed = arm_fdes(pre, files, &tof);
     append_link_order_edges(files, &mut armed.groups);
     armed
 }
@@ -587,20 +583,23 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
         pre,
         keys,
         (lld, replacing, inputs.relocatable, record),
-        |file, symbol| {
-            let obj = &files[file.index()];
-            let global = symbol.index().checked_sub(obj.first_global)?;
-            let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
-            let global = resolution.globals.get(global_index.index())?;
-            let def = if CONDITIONAL && matches!(global.def(), Definition::LinkerDefined) {
-                DefSource::Known(
-                    resolution.rejected_symbols.get(&global_index).and_then(|s| s.original).unwrap_or(global.def()),
-                )
-            } else {
-                DefSource::Global(global)
-            };
-            Some((global_index.index(), def))
-        },
+        (
+            |file, symbol| {
+                let obj = &files[file.index()];
+                let global = symbol.index().checked_sub(obj.first_global)?;
+                let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
+                let global = resolution.globals.get(global_index.index())?;
+                let def = if CONDITIONAL && matches!(global.def(), Definition::LinkerDefined) {
+                    DefSource::Known(
+                        resolution.rejected_symbols.get(&global_index).and_then(|s| s.original).unwrap_or(global.def()),
+                    )
+                } else {
+                    DefSource::Global(global)
+                };
+                Some((global_index.index(), def))
+            },
+            &[],
+        ),
         inputs.discarded,
     );
     gc_drain(&mut early, files);
@@ -702,7 +701,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
             late_roots.extend(&markers.targets[at as usize]);
         }
     }
-    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, lld: _, cache } = early;
+    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, cache } = early;
     let alias_edges = bald_script_gc_roots::edges(script, resolution, files);
     for name in std::iter::once(entry)
         .chain(undefined.iter().map(|name| name.as_bytes()))

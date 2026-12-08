@@ -1,5 +1,4 @@
-#![cfg(target_os = "linux")]
-
+#![cfg(any(target_os = "linux", windows))]
 use bald_binary_read::endian::{ByteOrder, Le};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

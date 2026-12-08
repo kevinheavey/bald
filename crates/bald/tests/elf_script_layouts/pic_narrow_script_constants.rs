@@ -119,15 +119,24 @@ fn moving_and_preemptible_narrow_script_values_are_refused() {
     }
 }
 
+/// x86-64 GNU ld refuses a narrow script constant under `-Bsymbolic`, as it
+/// moves the constant with the load address (GNU ld PR 32443). Bald keeps the
+/// constant fixed, so it stores it without a dynamic relocation.
 #[test]
-fn x86_64_gnu_still_refuses_a_narrow_script_constant() {
+fn x86_64_gnu_narrow_script_constant_is_stored_unmoved() {
     if !have(&["clang"]) {
         return;
     }
     let t = AsmLinks::new();
     let source = ".text\n.globl _start\n_start: ret\n.data\n.long sz_lo\n";
     let script = format!("{SCRIPT_HEAD} sz_lo = 0x1234; }}");
-    links(&t, "x86_64", false, &["-shared", "-Bsymbolic"], source, &script, &Expect::Fails);
+    let object = t.obj_for("a", "x86_64-linux-gnu", &[], &source);
+    t.write("s.ld", &script);
+    let output = t.link(&t.bald("ld"), &["-shared", "-Bsymbolic", "-T", "s.ld", &object]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let image = Image::read(&t.path("out"));
+    assert_eq!(image.contents(image.expect(".data"))[..4], 0x1234u32.to_le_bytes());
+    assert!(!image.has(".rela.dyn") || image.expect(".rela.dyn").size == 0);
 }
 
 /// A field in a section `--gc-sections` drops does not trigger a late refusal.

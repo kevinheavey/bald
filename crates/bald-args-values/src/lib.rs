@@ -153,7 +153,7 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         "nosectionheader" => z.no_section_headers = true,
         "sectionheader" => z.no_section_headers = false,
         s if s.starts_with("max-page-size=") => {
-            let v = number(&s["max-page-size=".len()..]).ok_or_else(|| msg(format!("-z {s}: bad value")))?;
+            let v = number(&s["max-page-size=".len()..]).ok_or_else(|| msg(format!("-z '{s}': bad value")))?;
             // Any power of two, as in GNU ld: glibc's tests ask for 0x100 to
             // check that the loader refuses segments aligned below a page.
             if !v.is_power_of_two() && (lld || v != 0) {
@@ -206,7 +206,7 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             z.flags.stack_size = Some(
                 number(&s["stack-size=".len()..])
                     .filter(|value| lld || *value <= i64::MAX as u64)
-                    .ok_or_else(|| msg(format!("-z {s}: bad value")))?,
+                    .ok_or_else(|| msg(format!("-z '{s}': bad value")))?,
             );
         }
         "ibt" | "force-ibt" => {
@@ -367,7 +367,7 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
             z.flags.dead_reloc.push((glob.to_string(), value));
         }
         s if s.starts_with("common-page-size=") => {
-            let v = number(&s["common-page-size=".len()..]).ok_or_else(|| msg(format!("-z {s}: bad value")))?;
+            let v = number(&s["common-page-size=".len()..]).ok_or_else(|| msg(format!("-z '{s}': bad value")))?;
             if !v.is_power_of_two() && (lld || v != 0) {
                 return Err(msg(format!("-z common-page-size={v:#x}: must be a power of two")));
             }

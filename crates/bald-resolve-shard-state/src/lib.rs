@@ -147,6 +147,9 @@ pub struct UndefinedClassification<'link> {
     pub strong_dynamic_references: Vec<GlobalId>,
     pub start_stop_renamed: Vec<(&'link [u8], &'link [u8])>,
     pub tls_candidates: Vec<GlobalId>,
+    /// Linker definitions whose value is a number, not an address
+    /// (`.sizeof.SECNAME`).
+    pub absolute_defined: Vec<GlobalId>,
 }
 
 /// `--just-symbols` names, values and whether each is absolute, and

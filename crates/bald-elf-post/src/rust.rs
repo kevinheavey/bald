@@ -32,6 +32,17 @@ fn output_units(section: &[u8], endian: Endian) -> Result<Vec<PubUnit<'_>>> {
         .collect()
 }
 
+/// The index's GNU pubnames/pubtypes units, from the inputs or the output.
+pub(super) fn pubs<'a>(sections: &DebugSections<'a>, input: Option<&InputPubs<'a>>) -> Result<InputPubs<'a>> {
+    Ok(match input {
+        Some(input) => InputPubs { names: input.names.clone(), types: input.types.clone() },
+        None => InputPubs {
+            names: output_units(sections.pubnames, sections.endian)?,
+            types: output_units(sections.pubtypes, sections.endian)?,
+        },
+    })
+}
+
 pub(super) fn supplement<'a>(
     sections: &DebugSections<'a>,
     missing: &[Unit],
@@ -64,16 +75,13 @@ pub(super) fn supplement<'a>(
     // The link owner keeps these names alive through direct serialization to
     // the output mapping. No self-reference or leaked allocation is needed.
     let extra = storage.retain(extra);
-    let mut pubs = match input {
-        Some(input) => InputPubs { names: input.names.clone(), types: input.types.clone() },
-        None => InputPubs {
-            names: output_units(sections.pubnames, sections.endian)?,
-            types: output_units(sections.pubtypes, sections.endian)?,
-        },
-    };
+    let mut pubs = pubs(sections, input)?;
     for unit in extra {
         pubs.names.push(PubUnit { bytes: &unit.names, unit_offset: unit.unit_offset });
         pubs.types.push(PubUnit { bytes: &unit.types, unit_offset: unit.unit_offset });
+    }
+    if let Some(nested) = super::nested(sections, image, storage)? {
+        super::push_nested(&mut pubs, nested);
     }
     // No retained plan can omit these additional string-section dependencies.
     let mut index = bald_output_gdb_index::prepare(sections, Some(&pubs), hint)?

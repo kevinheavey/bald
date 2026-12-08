@@ -320,7 +320,9 @@ const _: [(); 56] = [(); std::mem::size_of::<LinkerMade>()];
 pub struct ReplayOut {
     /// A `. = <expr>` that tried to move the counter backwards, as
     /// (assignment id, from, to). ld refuses this and so does layout; the
-    /// replay only reports it.
+    /// replay only reports it. Layout ignores it on a first pass, which reads
+    /// symbols assigned later (`--defsym` after `-T`) as 0; every walk has a
+    /// second pass, as in ld and LLD, which refuse it only when settled.
     pub moved_back: Option<(AssignId, u64, u64)>,
     /// (assignment id, output section, offset).
     pub dots: Vec<ScriptDot>,
@@ -820,6 +822,10 @@ pub fn update_output_size(
     output.flags = bald_elf_types::SHF_WRITE
         | if !script.lld && output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 }
         | if size == 0 || description.nonalloc { 0 } else { bald_elf_types::SHF_ALLOC };
+    // The declared READONLY type still applies (GNU ld PR 30875).
+    if description.readonly {
+        output.flags &= !SHF_WRITE;
+    }
     if size == 0 && !description.nonalloc {
         let named = bald_gnu_section_policy::name_flags(&output.name, script.lld, false);
         if named != 0 {
@@ -918,7 +924,13 @@ pub fn lld_empty_header(
     (order, by_command): (&[OutputSectionId], &[(usize, OutputSectionId)]),
 ) {
     let output = &outsecs[plan.out_sec];
-    if output.inputs.any()
+    // Space made by moving `.` alone is NOBITS, as in GNU ld: LLD wrote it
+    // as PROGBITS zeros (LLD #108482, #81657).
+    let reserved_only = output.size != 0
+        && output.sh_type == bald_elf_types::SHT_NOBITS
+        && plan.items.iter().all(|item| item.assignment_only_or_absent(made));
+    if reserved_only
+        || output.inputs.any()
         || output.backend_metadata.produced()
         || plan
             .items

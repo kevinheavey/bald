@@ -495,14 +495,9 @@ pub fn build_dynamic_shape(
     if !deferred_discard && let Some(info) = dyn_info.as_mut() {
         bald_layout_dynamic_discard::apply(opts.script, &mut outsecs.secs, &mut info.layout);
     }
-    if dyn_info.is_none() {
-        bald_layout_dyn_init::configure_static_interpreter(
-            outsecs,
-            opts.output.lld && opts.output.interp_given && !opts.output.shared,
-            opts.output.interp,
-            opts.script,
-        );
-    }
+    // An executable without dynamic metadata gets no PT_INTERP either, even
+    // with `-dynamic-linker` (LLD #107749, #109896): the loader cannot start
+    // a program without PT_DYNAMIC, and GNU ld writes neither.
     if let Some(info) = dyn_info.as_mut() {
         bald_pauth_relr::configure(
             outsecs,

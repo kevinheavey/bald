@@ -28,9 +28,11 @@ fn dependency_info_records_library_and_framework_search_misses() {
             records.push((data[at], String::from_utf8_lossy(&data[at + 1..end]).into_owned()));
             at = end + 1;
         }
-        let misses: Vec<&str> = records.iter().filter(|(kind, _)| *kind == 0x11).map(|(_, p)| p.as_str()).collect();
+        // Paths join with the host's separator.
+        let misses: Vec<String> =
+            records.iter().filter(|(kind, _)| *kind == 0x11).map(|(_, p)| p.replace('\\', "/")).collect();
         for miss in ["missing/libf.tbd", "missing/Good.framework/Good.tbd"] {
-            assert!(misses.contains(&miss), "reference={reference}: {misses:?}");
+            assert!(misses.iter().any(|m| m == miss), "reference={reference}: {misses:?}");
         }
         for kind in [0x10, 0x40] {
             assert!(records.iter().any(|(k, _)| *k == kind), "reference={reference}: {records:?}");

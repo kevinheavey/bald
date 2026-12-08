@@ -58,6 +58,8 @@ pub struct PeArgs {
     pub pdb_source_path: Option<PathBuf>,
     pub natvis: Vec<PathBuf>,
     pub delay_load: Vec<String>,
+    /// `/DELAY:UNLOAD`: write unload copies of the delay IATs.
+    pub delay_unload: bool,
     pub call_graph_profile_sort: bool,
     pub call_graph_order_file: bool,
     pub call_graph_order: Vec<bald_call_graph_types::NamedCallGraphEdge>,
@@ -257,8 +259,14 @@ impl PeArgs {
             "4037" => 1,
             "4099" => 2,
             "4217" => 16,
+            "importeddllmain" => 32,
             _ => 0,
         };
+    }
+    /// `/IGNORE:importeddllmain`: no warning for a skipped imported `DllMain`.
+    #[inline]
+    pub fn ignore_imported_dll_main(&self) -> bool {
+        self.warning_flags & 32 != 0
     }
     #[inline]
     pub fn ignore_local_imports(&self) -> bool {
@@ -362,6 +370,7 @@ impl Default for PeArgs {
             pdb_source_path: None,
             natvis: Vec::new(),
             delay_load: Vec::new(),
+            delay_unload: false,
             call_graph_profile_sort: true,
             call_graph_order_file: false,
             call_graph_order: Vec::new(),

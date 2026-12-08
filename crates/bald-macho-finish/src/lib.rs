@@ -197,9 +197,14 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
             reexport: Some(if name == target { b"" } else { &context.link.names[target] }),
         });
     }
-    let (export, dyld) = bald_execution::threads::scope(|scope| {
-        let export = scope.spawn(|| bald_macho_dyld::encode_exports_reusing(exports, context.replan));
-        let dyld = (|| -> Result<_> {
+    // A pool job, not a stage thread: the encoder's parallel calls would
+    // otherwise start Rayon's global pool, a thread per CPU.
+    let mut export = None;
+    let dyld = rayon::in_place_scope(|scope| {
+        let replan = context.replan;
+        let export = &mut export;
+        scope.spawn(move |_| *export = Some(bald_macho_dyld::encode_exports_reusing(exports, replan)));
+        (|| -> Result<_> {
             // Planning the dyld blobs reads only the layout, so it runs while
             // the image is relocated and its unwind info written; only the
             // chained fixups wait for the relocated image.
@@ -285,9 +290,9 @@ pub fn finish(input: FinishInput<'_>) -> Result<EmitOutput> {
             let dyld = plan?.apply(&mut image.out)?;
             (context.phase)("macho-blobs");
             Ok(dyld)
-        })();
-        (export.join().expect("export trie encoding panicked"), dyld)
+        })()
     });
+    let export = export.expect("the scope ran the export trie encoding");
     let mut dyld = dyld?;
     // An import nothing binds, which the command line asked for (`-u`, a
     // re-export), is still an undefined symbol, as in ld64 and ld64.lld.

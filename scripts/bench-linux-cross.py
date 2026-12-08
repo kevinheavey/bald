@@ -84,6 +84,8 @@ def bench(workload: Path, linkers: dict, environment: dict, runs: int, tools) ->
         arm = case['arms'][name]
         out = workload / arm['output']
         out.unlink(missing_ok=True)
+        # A /debug link's PDB too: each sample writes a fresh one.
+        out.with_suffix('.pdb').unlink(missing_ok=True)
         elapsed, code, drained, diagnostic = bench_exec.run(arm['command'], cwd=workload, environment=environment)
         if code or not drained:
             raise RuntimeError(f'{workload.name}/{name}: {diagnostic}')
@@ -108,6 +110,7 @@ def bench(workload: Path, linkers: dict, environment: dict, runs: int, tools) ->
         arm['median_ms'] = statistics.median(arm['samples_ms'])
         arm['best_ms'] = min(arm['samples_ms'])
         (workload / arm['output']).unlink()
+        (workload / arm['output']).with_suffix('.pdb').unlink(missing_ok=True)
     case['lld_over_bald_median'] = case['arms']['lld']['median_ms'] / case['arms']['bald']['median_ms']
     return case
 

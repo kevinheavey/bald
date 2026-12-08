@@ -73,10 +73,15 @@ fn retained_got_relocations_describe_the_relaxed_instruction_and_addend() {
                     assert!(result.status.success(), "{command:?}: {}", String::from_utf8_lossy(&result.stderr));
                     let rows = readelf_stdout(&["-rW"], &image);
                     let code = read_at_va(&image, sym_addr(&image, "_start"), 7);
-                    // GNU rewrites the emitted relocation when relaxing to an
-                    // immediate; LLD retains the input relocation and addend.
-                    let expected = if relax && !lld { "R_X86_64_32S" } else { "R_X86_64_REX_GOTPCRELX" };
-                    let addend = if relax && !lld { "target + 0" } else { "target - 4" };
+                    // GNU rewrites the emitted relocation to match the relaxed
+                    // instruction, and so does Bald's ld.lld (LLD #162610);
+                    // LLD retains the input relocation and addend.
+                    let (expected, addend) = match code[1] {
+                        _ if !relax || lld && reference => ("R_X86_64_REX_GOTPCRELX", "target - 4"),
+                        0xc7 => ("R_X86_64_32S", "target + 0"),
+                        0x8d => ("R_X86_64_PC32", "target - 4"),
+                        _ => ("R_X86_64_REX_GOTPCRELX", "target - 4"),
+                    };
                     assert!(
                         rows.lines().any(|line| line.contains(expected) && line.ends_with(addend)),
                         "{command:?}: {rows}"

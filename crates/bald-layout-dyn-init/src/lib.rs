@@ -104,7 +104,10 @@ pub fn configure_dynamic_flags(
     if (shared || pie && gnu_pic)
         && (lld || !arch.is_aarch64())
         && !got.only_indexed_addresses()
-        && got.entries.iter().any(|(entry, _)| matches!(entry, GotEntry::TpOff(_) | GotEntry::NegTpOff(_)))
+        && got
+            .entries
+            .iter()
+            .any(|(entry, _)| matches!(entry, GotEntry::TpOff(_) | GotEntry::TpOffAt(..) | GotEntry::NegTpOff(_)))
     {
         flags |= DF_STATIC_TLS;
     }
@@ -133,23 +136,6 @@ pub fn configure_interpreter(
         Some(section)
     } else {
         None
-    }
-}
-
-/// LLD's explicit interpreter is retained even without dynamic symbols.
-pub fn configure_static_interpreter(
-    outsecs: &mut bald_layout_script_types::OutSecs,
-    requested: bool,
-    interp: &str,
-    script: Option<&bald_script_sections::Sections>,
-) {
-    if requested
-        && !script.is_some_and(|script| {
-            script.place(script.linker_file(), b".interp", bald_elf_types::SHF_ALLOC)
-                == Some(bald_script_sections::Place::Discard)
-        })
-    {
-        configure_interpreter(outsecs, true, false, interp);
     }
 }
 

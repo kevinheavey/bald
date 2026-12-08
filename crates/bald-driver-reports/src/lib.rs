@@ -235,7 +235,7 @@ fn write_reproduction(
             && !args.pe.ignore_env
             && let Some(lib) = bald_env::get(bald_env::Var::Lib)
         {
-            directories.extend(bald_input_file_name::split_paths(&lib, b';'));
+            directories.extend(bald_input_file_name::split_windows_list(&lib));
         }
         replay_args.extend(directories.iter().map(|path| format!("/libpath:{}", bald_input_file_name::of_path(path))));
     }

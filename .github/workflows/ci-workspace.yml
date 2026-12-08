@@ -44,12 +44,22 @@ jobs:
       run:
         shell: bash
     timeout-minutes: 90
+    env:
+      # The linker suite and its portability checks reuse the same library build.
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
+      SCCACHE_SUBDIR: ${{ matrix.suite == 'workspace' && 'bald-workspace-sccache' || 'bald-sccache' }}
+      SCCACHE_CACHE_SIZE: 2G
+      SCCACHE_IDLE_TIMEOUT: '0'
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-macos
         if: runner.os == 'macOS'
       - uses: ./.github/actions/pinned-ubuntu
         if: matrix.os == 'ubuntu-24.04'
+        with:
+          # The i386 driver-link tests need 32-bit libc startup files and libstdc++.
+          packages: ${{ matrix.suite == 'linker' && 'libc6-dev-i386 lib32stdc++-13-dev' || '' }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
@@ -64,6 +74,20 @@ jobs:
       - name: macOS LLVM tools
         if: runner.os == 'macOS'
         run: echo "$(brew --prefix llvm@18)/bin" >> "$GITHUB_PATH"
+      - name: macOS ELF LTO plugin
+        if: runner.os == 'macOS' && matrix.suite == 'linker'
+        run: |
+          # Homebrew builds LLVMgold only on Linux. Use the same LLVM release as clang.
+          work=$(mktemp -d)
+          cd "$work"
+          curl -fsSL --retry 3 -o gold-plugin.cpp https://raw.githubusercontent.com/llvm/llvm-project/3b5b5c1ec4a3095ab096dd780e84d7ab81f3d7ff/llvm/tools/gold/gold-plugin.cpp
+          curl -fsSL --retry 3 -o plugin-api.h https://raw.githubusercontent.com/gcc-mirror/gcc/b71f1de6e9cf7181a288c0f39f9b1ef6580cf5c8/include/plugin-api.h
+          # LLVMgold includes LLVM's private config.h for plugin-api.h's stdint.h check.
+          mkdir -p llvm/Config
+          echo '#define HAVE_STDINT_H 1' > llvm/Config/config.h
+          clang++ -bundle -I. $(llvm-config --cxxflags) -DNDEBUG gold-plugin.cpp \
+            $(llvm-config --link-shared --ldflags --libs --system-libs) \
+            -Wl,-exported_symbol,_onload -o "$(llvm-config --libdir)/LLVMgold.so"
       - name: macOS compiler cache tool
         if: runner.os == 'macOS'
         run: |
@@ -75,61 +99,36 @@ jobs:
           node-version: '24.19.0'
       - uses: ./.github/actions/gnu-binutils
         if: runner.os == 'Linux'
-      - name: Restore workspace compiler cache
-        if: matrix.suite == 'workspace'
-        id: workspace-cache
+      - name: Restore compiler cache
+        id: compiler-cache
         uses: actions/cache/restore@v5
         with:
-          path: ${{ runner.temp }}/bald-workspace-sccache
-          key: bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
+          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
           restore-keys: |
-            bald-workspace-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            ${{ matrix.suite == 'linker' && format('bald-linker-sccache-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          # Use the runner's path inside the container and start outside the test subreaper.
+          export SCCACHE_DIR="$RUNNER_TEMP/$SCCACHE_SUBDIR"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Workspace crates
         if: matrix.suite == 'workspace'
         env:
-          CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
-          CARGO_PROFILE_CI_TEST_DEBUG: '0'
+          # Building thousands of test harnesses dominates this step on both hosts.
+          CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
         run: |
-          export SCCACHE_DIR="$RUNNER_TEMP/bald-workspace-sccache"
-          export SCCACHE_CACHE_SIZE=2G
-          export SCCACHE_IDLE_TIMEOUT=0
-          # Start the server outside the Linux test subreaper.
-          sccache --start-server
-          trap 'sccache --stop-server || true' EXIT
           # SDK tests launch their own Cargo with a restricted PATH.
           scripts/test-all.sh --workspace-tests --workspace --exclude bald --config 'build.rustc-wrapper="sccache"'
-      - name: Save workspace compiler cache
-        if: matrix.suite == 'workspace' && steps.workspace-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/bald-workspace-sccache
-          key: ${{ steps.workspace-cache.outputs.cache-primary-key }}
-      - name: Restore linker compiler cache
-        if: matrix.suite == 'linker'
-        id: linker-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
-          restore-keys: |
-            bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
-            bald-linker-sccache-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Linker executable and integration tests
         if: matrix.suite == 'linker'
         env:
           LINKER_SHARD: ${{ matrix.shard }}
         run: |
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            export CARGO_PROFILE_CI_TEST_OPT_LEVEL=1
-            export CARGO_PROFILE_CI_TEST_DEBUG=0
-          fi
           export RUSTC_WRAPPER=sccache
-          export SCCACHE_DIR="$RUNNER_TEMP/bald-sccache"
-          export SCCACHE_CACHE_SIZE=2G
-          export SCCACHE_IDLE_TIMEOUT=0
-          trap 'sccache --show-stats || true; sccache --stop-server || true' EXIT
-          # Start the server outside the Linux test subreaper.
-          sccache --start-server
           targets=()
           if [[ -n "$LINKER_SHARD" ]]; then
             selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
@@ -153,17 +152,32 @@ jobs:
             fi
             mapfile -t targets <<< "$selection"
           fi
-          scripts/test-all.sh --workspace-tests -p bald "${targets[@]}"
-      - name: Save linker compiler cache
-        if: matrix.suite == 'linker' && matrix.shard != '2' && steps.linker-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ runner.temp }}/bald-sccache
-          key: ${{ steps.linker-cache.outputs.cache-primary-key }}
+          # The bald package contains the test harnesses and a thin driver. Its linker libraries
+          # keep their own optimization levels.
+          scripts/test-all.sh --workspace-tests -p bald \
+            --config 'profile.ci-test.package.bald.opt-level=0' \
+            --config 'profile.ci-test.package.bald.debug=0' "${targets[@]}"
       - name: Linux portability regressions
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
         env:
           RUSTC_WRAPPER: sccache
-          SCCACHE_DIR: ${{ runner.temp }}/bald-sccache
-          SCCACHE_CACHE_SIZE: 2G
         run: uv run --managed-python --script scripts/test-linux-portability.py
+      - name: Stop compiler cache and report statistics
+        id: compiler-stats
+        if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}
+        env:
+          RESTORED_CACHE: ${{ steps.compiler-cache.outputs.cache-matched-key }}
+        run: |
+          # A failed test still leaves reusable compiler outputs. Refresh an existing
+          # snapshot after a minute of new compiler work, summed across workers.
+          if sccache --show-stats --stats-format=json |
+              jq -e --arg restored "$RESTORED_CACHE" '.stats | .cache_writes > 0 and ($restored == "" or .compiler_write_duration.secs >= 60)' >/dev/null; then
+            echo "refresh=true" >> "$GITHUB_OUTPUT"
+          fi
+          sccache --stop-server || true
+      - name: Save compiler cache
+        if: ${{ !cancelled() && matrix.shard != '2' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}

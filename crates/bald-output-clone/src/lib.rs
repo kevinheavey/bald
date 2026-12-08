@@ -429,3 +429,81 @@ pub fn rewrite_with_zeros(
     }
     file.set_len(len)
 }
+
+/// Replace `path`, whose bytes are `old`, with `new`: on macOS a clone of it
+/// with only the blocks that differ written, renamed over it as an atomic
+/// replacement would be. A cache file rewritten after every link (a UUID and
+/// a checksum changed) then costs a few blocks, not its whole length.
+/// Elsewhere, or when cloning fails, the whole of `new` is written.
+pub fn replace_changed(path: &Path, old: &[u8], new: &[u8]) -> io::Result<()> {
+    #[cfg(target_os = "macos")]
+    if let Some(result) = changed::replace(path, old, new) {
+        return result;
+    }
+    let _ = old;
+    bald_atomic_write::replace(path, new)
+}
+
+#[cfg(target_os = "macos")]
+mod changed {
+    use std::io;
+    use std::os::unix::fs::FileExt as _;
+    use std::path::Path;
+
+    /// Blocks compared and written whole: APFS copies a cloned file's
+    /// blocks at this size on write.
+    const BLOCK: usize = 16 << 10;
+
+    /// None when the file cannot be cloned as `old`; the caller writes it whole.
+    pub(super) fn replace(path: &Path, old: &[u8], new: &[u8]) -> Option<io::Result<()>> {
+        use std::os::unix::ffi::OsStrExt as _;
+        let source = std::fs::File::open(path).ok()?;
+        if source.metadata().ok()?.len() != old.len() as u64 {
+            return None;
+        }
+        let mut name = path.as_os_str().to_owned();
+        name.push(format!(".{}.{}.clone", std::process::id(), unique()));
+        let temporary = std::path::PathBuf::from(name);
+        let c_name = std::ffi::CString::new(temporary.as_os_str().as_bytes()).ok()?;
+        // SAFETY: an owned source descriptor and a NUL-terminated destination.
+        if unsafe { libc::fclonefileat(std::os::fd::AsRawFd::as_raw_fd(&source), libc::AT_FDCWD, c_name.as_ptr(), 0) }
+            != 0
+        {
+            return None;
+        }
+        let result = write_changed(&temporary, old, new).and_then(|()| std::fs::rename(&temporary, path));
+        if result.is_err() {
+            let _ = std::fs::remove_file(&temporary);
+        }
+        Some(result)
+    }
+
+    fn write_changed(temporary: &Path, old: &[u8], new: &[u8]) -> io::Result<()> {
+        let file = std::fs::File::options().write(true).open(temporary)?;
+        let common = old.len().min(new.len());
+        let mut at = 0;
+        while at < common {
+            let end = (at + BLOCK).min(common);
+            if old[at..end] != new[at..end] {
+                // Runs of differing blocks go in one write.
+                let mut run = end;
+                while run < common && old[run..(run + BLOCK).min(common)] != new[run..(run + BLOCK).min(common)] {
+                    run = (run + BLOCK).min(common);
+                }
+                file.write_all_at(&new[at..run], at as u64)?;
+                at = run;
+            } else {
+                at = end;
+            }
+        }
+        if new.len() > common {
+            file.write_all_at(&new[common..], common as u64)?;
+        }
+        file.set_len(new.len() as u64)
+    }
+
+    fn unique() -> u64 {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    }
+}

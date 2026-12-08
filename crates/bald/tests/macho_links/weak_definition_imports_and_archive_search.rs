@@ -1,8 +1,8 @@
-#![cfg(target_os = "linux")]
 //! Weak definitions a dylib or bundle loader exports: the archive search
 //! they leave open and the weak binds they need, classic and chained,
 //! compared with ld64.lld; each bald link also matches its fresh
 //! incremental twin.
+#![cfg(any(target_os = "linux", windows))]
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_lld::Flavor;

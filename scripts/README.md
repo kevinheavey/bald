@@ -57,7 +57,7 @@ Each script's `--help` (or docstring) has its options.
 | Qualify a build on one host | `scripts/bench-qualify.sh OUT BALD MOLD INPUTS REFERENCE` | |
 | Diagnose a candidate on large C++ | `scripts/bench-article.py` | |
 | Cross-target ELF screens | `scripts/generate-cross-elf-corpus.py`, `scripts/bench-cross-elf.py` | |
-| Mach-O and PE links on Linux | `scripts/prepare-linux-cross.py WORK`, then `scripts/bench-linux-cross.py WORK/* --result R.json` | Synthetic dylibs/DLLs, ripgrep cross-compiled to arm64 macOS (stub libSystem, no SDK) and MinGW x86-64, and seven real macOS links fetched from `captures-macos-arm64` (see [SDK-free Mach-O workloads](#sdk-free-mach-o-workloads)). Each workload is a self-contained directory; replays against the pinned LLD and checks exports/imports, without running the output. |
+| Mach-O and PE links on Linux | `scripts/prepare-linux-cross.py WORK`, then `scripts/bench-linux-cross.py WORK/* --result R.json` | Synthetic dylibs/DLLs, ripgrep cross-compiled to arm64 macOS (stub libSystem, no SDK) and MinGW x86-64, seven real macOS links fetched from `captures-macos-arm64` (see [SDK-free Mach-O workloads](#sdk-free-mach-o-workloads)), and MSVC-target SQLite and zstd built against Wine's runtime libraries (no Microsoft files). Each workload is a self-contained directory; replays against the pinned LLD and checks exports/imports, without running the output. |
 | Synthetic benchmark | `scripts/bench.sh` | |
 | Section-ordering effects | `scripts/bench-section-ordering.py` | |
 | Real linked programs | `scripts/corpus-check.sh` | |
@@ -185,8 +185,11 @@ versions already on crates.io, so it can be rerun after an interruption. Each
 crate gets the checks above; binary-only crates are accepted for their first
 release, which has no API baseline. A dry run can only check crates whose
 dependencies are already published, and reports how many wait. With
-`--publish`, a crates.io rate limit is waited out and the upload retried;
-any other failure stops the batch. `--limit N` stops after releasing N crates; a
+`--publish`, a crate that crates.io refuses for its rate limit waits, with
+the crates that depend on it, while the rest go ahead. crates.io limits new
+crates and new versions of existing ones separately, so version bumps keep
+going up while new crates wait. The batch sleeps only when nothing else can
+go, then retries. Any other failure stops the batch. `--limit N` stops after releasing N crates; a
 rerun with a larger limit, or none, continues from there. Install the toolchain for every declared
 `rust-version` first (1.85.0, 1.87.0, 1.88.0 and 1.97.0).
 

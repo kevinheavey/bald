@@ -110,7 +110,8 @@ pub fn may_discard_relocations(script: &Sections) -> bool {
             .any(|(index, command)| !script.dropped(index) && matches!(command, Command::Discard(_)))
 }
 
-/// Does the script suppress the relocations in this input section?
+/// Does the script suppress the relocations in this input section? NOLOAD
+/// only does for allocated inputs, whose bytes it removes.
 pub fn input_relocations_discarded(
     script: &Sections,
     file: bald_input_origin::Source<'_>,
@@ -118,7 +119,8 @@ pub fn input_relocations_discarded(
     flags: u64,
 ) -> bool {
     match script.place(file, name, flags) {
-        Some(Place::Into { rank, .. }) => script.commands().iter().enumerate().any(|(index, command)| {
+        // A non-allocated input keeps its bytes under NOLOAD, relocated.
+        Some(Place::Into { rank, .. }) => flags & SHF_ALLOC != 0 && script.commands().iter().enumerate().any(|(index, command)| {
             matches!(command, Command::Output(output) if !script.dropped(index) && output.noload && output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
         }),
         Some(Place::Discard) => true,
@@ -159,10 +161,25 @@ pub fn addressed_outputs(script: &Sections) -> Vec<&[u8]> {
     names
 }
 
-/// LLD's generated name table participates in script discard matching.
+/// A `/DISCARD/` that names `.shstrtab` explicitly, which LLD refuses. A
+/// wildcard such as `*(*)` or `*(.*)` never reaches the linker's own tables,
+/// as in GNU ld (gold PRs 10887, 16781, 25253).
 pub fn invalid_name_table(script: Option<&Sections>, lld: bool) -> bool {
-    lld && script
-        .is_some_and(|script| matches!(script.place(script.linker_file(), b".shstrtab", 0), Some(Place::Discard)))
+    lld && script.is_some_and(|script| {
+        matches!(script.place(script.linker_file(), b".shstrtab", 0), Some(Place::Discard))
+            && script.commands().iter().any(|command| {
+                matches!(command, Command::Discard(specs) if specs.iter().any(|spec| {
+                    spec.sections.iter().any(|pattern| pattern.exact_name() == Some(b".shstrtab".as_slice()))
+                }))
+            })
+    })
+}
+
+/// A script discards `.got` although the link made GOT entries: code would
+/// address slots that are not in the image (LLD #62292 wrote a broken PIE).
+pub fn discards_needed_got(script: Option<&Sections>, entries: bool) -> bool {
+    entries
+        && script.is_some_and(|script| matches!(script.place(script.linker_file(), b".got", 0), Some(Place::Discard)))
 }
 
 /// INSERT data-only descriptions take the anchor's allocation/write policy.

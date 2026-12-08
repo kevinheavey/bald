@@ -366,3 +366,13 @@ pub const SH4_ABSOLUTE_PLT0_SIZE: u64 = 28;
 pub const fn plt_entry_size(arch: Arch) -> u64 {
     dynamic(arch).plt_entry_size
 }
+/// A base-relative site whose record keeps its own type, naming no symbol,
+/// rather than a word-sized RELATIVE one: GNU ppc64's narrow absolute
+/// fields, and a sparc64 `R_SPARC_32`/`R_SPARC_UA32` in a PIC image, which
+/// GNU ld writes as a dynamic `R_SPARC_32` (gold PR 20441). The loader
+/// adds the load base to the addend either way. Never packed into RELR.
+#[inline]
+pub fn typed_relative_site(arch: Arch, lld: bool, rtype: u32) -> bool {
+    arch == Arch::Sparc64 && matches!(sparc::r_type(rtype), sparc::R_SPARC_32 | sparc::R_SPARC_UA32)
+        || !lld && arch.is_ppc64() && ppc64::absolute_field(rtype)
+}

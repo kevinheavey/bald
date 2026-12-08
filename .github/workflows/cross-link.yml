@@ -1,0 +1,70 @@
+name: Linux cross links
+
+# Nightly: every Mach-O and PE workload scripts/prepare-linux-cross.py builds
+# or fetches, linked by bald and the pinned LLD. A smoke run, not a
+# performance gate (shared runners are too noisy for one): it fails if a
+# workload no longer prepares, a link fails, or bald's output stops matching
+# the architecture, exports and imports the workload records. The timings
+# are kept as an artifact.
+on:
+  schedule:
+    - cron: '37 1 * * *' # 05:37 in Asia/Dubai, after the COFF grid starts
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    # Pinned: see .github/actions/pinned-ubuntu.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Install uv-managed Python
+        run: uv python install
+      - name: Prepare the universal release linker
+        uses: ./.github/actions/linux-release-linker
+      - name: Install workload toolchains
+        run: |
+          sudo apt-get update && sudo apt-get install --no-install-recommends -y clang mingw-w64 strace
+          # rust-toolchain.toml's: it builds the ripgrep workloads and holds the reference LLD.
+          rustup toolchain install
+      - name: Prepare the workloads
+        run: uv run --managed-python --script scripts/prepare-linux-cross.py "$RUNNER_TEMP/cross"
+      - name: Link them with bald and LLD
+        run: |
+          workloads=()
+          for record in "$RUNNER_TEMP"/cross/*/workload.json; do
+            workloads+=("$(dirname "$record")")
+          done
+          uv run --managed-python --script scripts/bench-linux-cross.py "${workloads[@]}" \
+            --bald target/release/bald --runs 5 --result "$RUNNER_TEMP/cross-link.json"
+      - name: Keep the timings
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: cross-link
+          path: ${{ runner.temp }}/cross-link.json
+          if-no-files-found: ignore

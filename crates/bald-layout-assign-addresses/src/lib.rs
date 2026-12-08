@@ -206,10 +206,13 @@ pub fn assign_addresses(
             }
             let (next, planned_headers) = if let Some(original) = &original {
                 let next = unpaged::groups(original, outsecs, order, page, section_start);
-                let count = (headers_size - bald_layout_placement::ehdr_size(arch))
+                // The reserved headers count only non-empty LOADs, so an
+                // empty one (-N with an empty .text) is in `original_count`
+                // but not in the total: add before subtracting.
+                let count = ((headers_size - bald_layout_placement::ehdr_size(arch))
                     / bald_layout_placement::phdr_size(arch)
-                    - original_count as u64
-                    + next.len() as u64;
+                    + next.len() as u64)
+                    .saturating_sub(original_count as u64);
                 let planned_headers =
                     bald_layout_placement::ehdr_size(arch) + count * bald_layout_placement::phdr_size(arch);
                 adjusted_phnum = Some(count);
@@ -316,7 +319,7 @@ pub fn assign_addresses(
     let (relro_addr, relro_size) = match (script_relro, relro_start) {
         (Some(region), _) if relro_enabled => region,
         (Some(_), _) => (0, 0),
-        (None, Some(start)) if relro_enabled => (start, align_up(relro_end, page) - start),
+        (None, Some(start)) if relro_enabled => (start, align_up(relro_end, control.relro_page(arch, page)) - start),
         (None, _) => (0, 0),
     };
     let relro_offset = outsecs

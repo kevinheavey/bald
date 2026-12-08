@@ -61,6 +61,21 @@ impl NativeBackend for Backend {
             let workers = execution.runtime.workers;
             let initial = if one_shot && pool::threads(workers, args.common.threads) == 1 {
                 pool::build_for_link(rayon::ThreadPoolBuilder::new().num_threads(1), true, None)
+            } else if pool::allows_automatic_route(workers, args.common.threads) {
+                // Size the pool to the inputs, as for ELF. On a 96-CPU Linux
+                // host a 1 MB link with 48 workers spent 0.3 s of CPU for
+                // 11 ms; with 4, 16 ms of CPU for 6.5 ms. A 4+6-core M4 picks
+                // the same 4 performance cores either way.
+                let estimate = bald_elf_estimate::input_bytes_estimate(&args.common.inputs, false);
+                let builder = pool::sized_builder(
+                    workers,
+                    args.common.threads,
+                    args.common.inputs.len(),
+                    estimate.bytes,
+                    estimate.two_direct_files,
+                    estimate.small_dynamic_link,
+                );
+                pool::build_for_link(builder, one_shot, estimate.bytes)
             } else {
                 pool::build(workers, args.common.threads)
             };

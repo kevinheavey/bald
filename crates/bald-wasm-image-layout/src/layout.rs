@@ -302,9 +302,8 @@ pub fn prepare<'ctx, 'a>(mut input: Image<'ctx, 'a>) -> Result<(Image<'ctx, 'a>,
     })
     .chain(live_globals.iter().map(|&(oi, gi)| (oi, &objects[oi].defined_globals[gi])));
     let signature_stub_ids: HashSet<_> = signature_stubs.iter().filter_map(|r| values.get(r).copied()).collect();
-    // As in wasm-ld, a missing function's address is null unless its stub
-    // has a table slot (see bald-wasm-imports).
-    let weak_end = weak_start + weak_functions.partition_point(|stub| !stub.slot) as u32;
+    // A missing function's address is null (see bald-wasm-stubs).
+    let weak_end = weak_start + weak_functions.len() as u32;
     let is_stub = |value: u64| {
         (u64::from(weak_start)..u64::from(weak_end)).contains(&value) || signature_stub_ids.contains(&value)
     };

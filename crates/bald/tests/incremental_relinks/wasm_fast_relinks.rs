@@ -120,7 +120,9 @@ fn verdict(out: &Output) -> Verdict {
 /// scratch link of the same inputs.
 #[track_caller]
 fn relink(t: &Relink, extra: &[&str], want: Verdict) {
-    assert_eq!(verdict(&t.link("out.wasm", extra)), want);
+    let out = t.link("out.wasm", extra);
+    // The link's --stats lines say why it chose its strategy; keep them in a failure.
+    assert_eq!(verdict(&out), want, "{}", String::from_utf8_lossy(&out.stderr));
     let scratch_map = format!("--Map={}", t.path("scratch/map.txt").display());
     let scratch_args: Vec<_> =
         extra.iter().map(|&arg| if arg.starts_with("--Map=") { scratch_map.as_str() } else { arg }).collect();

@@ -246,7 +246,8 @@ pub fn write_code_fill(out: &mut [u8], files: &[FileRef], layout: CodeFillLayout
                 let slice = unsafe { output.range(from..to) };
                 bald_elf_code_fill::code_fill_for(
                     arch,
-                    layout.lld && fallthrough.binary_search(&(sec, offset)).is_err(),
+                    bald_elf_code_fill::traps(layout.lld, &osec.name)
+                        && fallthrough.binary_search(&(sec, offset)).is_err(),
                     slice,
                     from as u64,
                 );

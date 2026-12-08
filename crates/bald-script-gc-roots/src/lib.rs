@@ -71,6 +71,8 @@ fn assignment_refs<'a>(a: &'a bald_script_expr::Assign, resolution: &Resolution<
 type Value = Option<(u64, SymbolSection)>;
 struct AliasEnv<'a, 'link> {
     assignments: FxHashMap<&'a [u8], &'a Expr>,
+    /// `ORIGIN()`/`LENGTH()` are known before layout (GNU ld PR 23648).
+    script: &'a Sections,
     resolution: &'a Resolution<'link>,
     files: &'a [FileRef<'link>],
     memo: RefCell<FxHashMap<Vec<u8>, Value>>,
@@ -139,6 +141,11 @@ impl BaseEnv for AliasEnv<'_, '_> {
     fn section(&self, _: &[u8]) -> Option<(u64, u64)> {
         Some((0, 0))
     }
+    fn region(&self, name: &[u8]) -> Option<(u64, u64)> {
+        let region = self.script.regions().iter().find(|region| region.name.as_bytes() == name)?;
+        let origin = bald_script_expr::eval(&region.origin, self).ok()?;
+        Some((origin, bald_script_expr::eval(&region.length, self).ok()?))
+    }
     fn headers_size(&self) -> u64 {
         0
     }
@@ -165,7 +172,7 @@ pub fn edges(
         .filter(|a| resolution.lookup(&a.name).is_some_and(|g| matches!(g.def(), Definition::LinkerDefined)))
         .map(|a| (a.name.as_bytes(), &a.expr))
         .collect();
-    let env = AliasEnv { assignments, resolution, files, memo: RefCell::default() };
+    let env = AliasEnv { assignments, script, resolution, files, memo: RefCell::default() };
     env.assignments
         .keys()
         .filter_map(|&name| {

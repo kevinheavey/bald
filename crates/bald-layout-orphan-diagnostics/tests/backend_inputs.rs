@@ -7,15 +7,7 @@ use bald_output_section_bits::{BackendMetadata, HostedInputs};
 use bald_script_sections::Sections;
 
 fn options(arch: Arch, pic: bool) -> Options {
-    Options {
-        arch,
-        pic,
-        lld: false,
-        symbol_tables: false,
-        section_headers: true,
-        handling: OrphanHandling::Warn,
-        relocatable: false,
-    }
+    Options { arch, pic, lld: false, handling: OrphanHandling::Warn, relocatable: false }
 }
 
 fn empty_backend_names(arch: Arch, pic: bool) -> Vec<String> {

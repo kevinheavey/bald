@@ -70,8 +70,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         | "--no-enum-size-warning"
         | "--no-wchar-size-warning"
         | "-p"
-        | "--no-pipeline-knowledge"
-        | "--ctors-in-init-array" => {}
+        | "--no-pipeline-knowledge" => {}
+        // Every ELF personality folds legacy .ctors/.dtors into
+        // .init_array/.fini_array in a final link it lays out itself (with
+        // no linker script; ld.bfd also under GNU's default script), as
+        // gold's default --ctors-in-init-array does.
+        "--ctors-in-init-array" => {}
         // gold's debug-output selection, and the compiler driver's linker
         // choice: each takes a value, which is not an input file.
         "--debug" | "-fuse-ld" => {
@@ -85,8 +89,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             bail!("gold's {s} mode is not supported; use --incremental for Bald's incremental linking")
         }
         "--no-ctors-in-init-array" => bail!(
-            "--no-ctors-in-init-array is not implemented: bald folds legacy .ctors \
-                 into .init_array, which is what the positive form asks for"
+            "--no-ctors-in-init-array is not implemented: bald folds legacy .ctors/.dtors into \
+                 .init_array/.fini_array when it lays out a final link itself, which is what the \
+                 positive form asks for"
         ),
         // Only the DWARF sections gdb 7.4 read (gold's list): the rest of a
         // `.debug_*` family is dropped as --strip-debug drops it all.

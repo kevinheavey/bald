@@ -237,8 +237,9 @@ pub fn lexical(
         let closed = (0..open).all(|_| parser.eat(")"));
         parser.skip_ws();
         let suffix = parser.src.get(parser.pos).is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_');
-        if !parser.st.lld
-            && digits > 0
+        // GNU ld's rule, for LLD mode too (LLD #63919): a bare hex literal
+        // is its own byte pattern, so `=0xFF` fills with ff bytes.
+        if digits > 0
             && closed
             && !parser.src.get(parser.pos).is_some_and(|b| {
                 matches!(b, b'+' | b'-' | b'*' | b'/' | b'%' | b'<' | b'>' | b'&' | b'|' | b'^' | b'=' | b'!')

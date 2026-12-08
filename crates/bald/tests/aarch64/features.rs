@@ -37,11 +37,11 @@ int use(int x){ return call_a(x)+call_b(x)+call_c(x)+leaf_a(x)+leaf_b(x)+leaf_d(
     let dis = Command::new("llvm-objdump").arg("-d").arg(&so).output().unwrap();
     assert!(dis.status.success(), "folded aarch64 .so did not disassemble");
 
-    // Folded copies leave .symtab: exactly one name per folded pair stays,
-    // and functions that stay distinct keep different addresses.
+    // Folded copies keep their names at the kept copy's address (Mold
+    // #1762), and functions that stay distinct keep different addresses.
     let a = |n: &str| sym_addr_opt(&so, n);
     let survivor = |x: &str, y: &str, what: &str| match (a(x), a(y)) {
-        (Some(addr), None) | (None, Some(addr)) => addr,
+        (Some(addr), Some(other)) if addr == other => addr,
         other => panic!("{what}: {x}/{y} -> {other:x?}"),
     };
     let kept = |n: &str| a(n).unwrap_or_else(|| panic!("unfolded {n} lost its name"));

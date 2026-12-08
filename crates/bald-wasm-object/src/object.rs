@@ -16,9 +16,6 @@ pub struct Stub {
     pub ty: u32,
     /// Whether every reference to its symbol is weak.
     pub weak: bool,
-    /// Whether its address is a table slot rather than null. Stubs with
-    /// slots follow the rest.
-    pub slot: bool,
 }
 
 #[derive(Clone, Debug)]

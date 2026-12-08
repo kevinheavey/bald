@@ -21,11 +21,13 @@ fn gxx_icf(t: &TestDir, name: &str, source: &str) -> PathBuf {
     exe
 }
 
-/// Address of the one symbol of an ICF-folded group still in `.symtab`:
-/// symbols of a folded-away copy are omitted, the kept copy's remain.
+/// The one address an ICF-folded group shares in `.symtab`. Globals of a
+/// folded-away copy stay at the kept copy's address (Mold #1762), as do
+/// LLD-personality locals; GNU-personality locals are omitted, as in gold.
 #[track_caller]
 fn sole_survivor(addrs: &[Option<u64>], group: &[usize], what: &str) -> u64 {
-    let present: Vec<u64> = group.iter().filter_map(|&i| addrs[i]).collect();
+    let mut present: Vec<u64> = group.iter().filter_map(|&i| addrs[i]).collect();
+    present.dedup();
     assert_eq!(present.len(), 1, "{what}: {group:?} -> {addrs:x?}");
     present[0]
 }
@@ -539,13 +541,13 @@ void _start(void) {{ exit(caller_a(1) + caller_b(2) + differ_a(3) + differ_b(4))
 }
 
 #[test]
-fn icf_drops_folded_symbols_from_symtab_unless_emit_relocs() {
+fn icf_keeps_folded_symbols_in_symtab_at_the_kept_address() {
     if !x86_64_host() {
         return;
     }
-    // Folding twin_b into twin_a omits twin_b's .symtab record (the kept
-    // copy still names the address). --emit-relocs keeps it: emitted
-    // relocations reference .symtab indices.
+    // Folding twin_b into twin_a keeps twin_b's .symtab record at twin_a's
+    // address, as LLD and gold do (Mold #1762), with or without
+    // --emit-relocs.
     let flags = plain_with(&["-O1", "-ffunction-sections"]);
     let mut t = TestDir::new();
     t.compile("a.c", "int twin_a(int x) { return x * 3 + 4; }", &flags);
@@ -561,15 +563,12 @@ void _start(void) {{ exit(twin_a(5) + twin_b(6)); }}"
     );
     let names = ["twin_a", "twin_b"];
     // twin_a(5)=19, twin_b(6)=22 -> 41
-    let exe = t.link_ok(&["--icf=all"]);
-    assert_eq!(run(&exe).status.code(), Some(41));
-    let a = sym_addrs_opt(&exe, &names);
-    assert!(a[0].is_some(), "kept twin_a lost its name: {a:x?}");
-    assert_eq!(a[1], None, "folded twin_b still in .symtab");
-    let exe = t.link_ok(&["--icf=all", "--emit-relocs"]);
-    assert_eq!(run(&exe).status.code(), Some(41));
-    let a = sym_addrs(&exe, &names);
-    assert_eq!(a[0], a[1], "--emit-relocs: twins not folded to one address");
+    for extra in [&[][..], &["--emit-relocs"]] {
+        let exe = t.link_ok(&[&["--icf=all"][..], extra].concat());
+        assert_eq!(run(&exe).status.code(), Some(41));
+        let a = sym_addrs(&exe, &names);
+        assert_eq!(a[0], a[1], "{extra:?}: twins not folded to one address");
+    }
 }
 
 /// --emit-relocs describes each byte of the output once: a folded copy's

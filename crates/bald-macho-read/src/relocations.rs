@@ -65,8 +65,10 @@ const fn shapes(arm64: bool) -> [u8; 256] {
         let kind = bits >> 4;
         let length = (bits >> 1) & 3;
         let attr = attributes[kind];
-        table[bits] = if attr.pcrel >= 0
-            && ((bits & 1) as i8 != attr.pcrel || attr.external && bits & 8 == 0 || attr.widths & (1 << length) == 0)
+        table[bits] = if attr.pcrel < 0
+            || (bits & 1) as i8 != attr.pcrel
+            || attr.external && bits & 8 == 0
+            || attr.widths & (1 << length) == 0
         {
             255
         } else if arm64 && kind == ARM64_RELOC_ADDEND as usize {
@@ -95,6 +97,9 @@ fn invalid_shape(is_arm64: bool, relocation: RelocationInfo) -> Result<u64> {
     let attributes = if is_arm64 { &ARM_ATTRIBUTES } else { &X86_ATTRIBUTES };
     let attr = attributes[kind as usize];
     let name = attr.name;
+    if attr.pcrel < 0 {
+        return Err(message(format!("unknown relocation type {kind}")));
+    }
     if relocation.pcrel() != (attr.pcrel != 0) {
         return Err(message(format!(
             "{name} relocation must {}be PC-relative",

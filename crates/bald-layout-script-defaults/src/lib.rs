@@ -414,9 +414,15 @@ fn inserted_image(
 mod tests;
 
 /// Initial statement cursor with the output format's header reservation.
-pub fn starting_dot(inputs: &bald_layout_script_state::PassInputs<'_>) -> anyhow::Result<u64> {
+pub fn starting_dot(
+    inputs: &bald_layout_script_state::PassInputs<'_>,
+    outputs: &[OutputSection],
+) -> anyhow::Result<u64> {
     use anyhow::Context;
     let sections = inputs.layout.sections;
+    if interpreter_headers(inputs, outputs) {
+        return inputs.layout.base.checked_add(inputs.headers_size).context("default address overflows");
+    }
     if !inputs.relocatable && sections.insert().is_some() && sections.regions().is_empty() {
         // INSERT augments the built-in script, whose initial cursor already
         // passed the ELF headers before the first output statement.
@@ -435,6 +441,40 @@ pub fn starting_dot(inputs: &bald_layout_script_state::PassInputs<'_>) -> anyhow
             inputs.layout.page * u64::from(!inputs.layout.headerless),
         )
         .context("positional default address overflows")
+}
+
+/// LLD starts a `SECTIONS` script's location counter at the image base, so
+/// with no room below the first section the headers are not loaded. A
+/// dynamically linked executable needs them in memory: the kernel's
+/// `AT_PHDR` then points at whatever the first section holds and ld.so
+/// fails. When the script leaves the first placement to the counter (no
+/// `.` assignment, address, region or `AT` before its first output, no
+/// `MEMORY`, `PHDRS` or `--section-start`), start after the headers, as LLD
+/// does without a script.
+fn interpreter_headers(inputs: &bald_layout_script_state::PassInputs<'_>, outputs: &[OutputSection]) -> bool {
+    use bald_script_sections::Command;
+    let script = inputs.layout.sections;
+    inputs.lld
+        && inputs.assign_addresses
+        && inputs.layout.load_headers
+        && !inputs.relocatable
+        && !inputs.layout.headerless
+        && !script.default_precedes
+        && script.insert().is_none()
+        && script.regions().is_empty()
+        && script.phdrs().is_empty()
+        && script.overrides().sections.is_empty()
+        && outputs.iter().any(|o| o.name.as_ref() == b".interp" && o.flags & bald_elf_types::SHF_ALLOC != 0)
+        && script
+            .commands()
+            .iter()
+            .take_while(|command| !matches!(command, Command::Output(_)))
+            .all(|command| !matches!(command, Command::Assign(a) if a.name.as_bytes() == b"."))
+        && script
+            .commands()
+            .iter()
+            .find_map(Command::output)
+            .is_none_or(|o| o.addr.is_none() && o.region.is_none() && o.at.is_none() && o.lma_region.is_none())
 }
 
 /// Built-in assignments following an inserted group's final dot statement.

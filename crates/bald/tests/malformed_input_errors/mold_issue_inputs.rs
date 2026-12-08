@@ -255,3 +255,20 @@ fn mold_1772_arm_relocation_offset_past_the_section() {
         &[&["-r"], &["-static", "-e", "_start"], &["-shared"]],
     );
 }
+
+/// Mold #1741: as above, with a relocation that still names the SHN_ABS
+/// section symbol. GNU ld 2.44 links it with `-r` too (writing the
+/// relocation against symbol 0, the symbol's value being 0), and the output
+/// relinks and runs. LLD 23 crashes on it; Bald must link it in both
+/// personalities.
+#[test]
+fn mold_1741_relocatable_link_of_a_relocation_against_an_absolute_section_symbol() {
+    let dir = tempfile::tempdir().unwrap();
+    let object = absolute_section_symbol_object(dir.path(), true);
+    let (partial, program) = (dir.path().join("absref-r.o"), dir.path().join("absref"));
+    for flavor in ["ld.bfd", "ld.lld"] {
+        bald_ok(bald(flavor).args(["-r", "-o"]).arg(&partial).arg(&object));
+        bald_ok(bald(flavor).args(["-static", "-e", "_start", "-o"]).arg(&program).arg(&partial));
+        assert_eq!(Command::new(&program).status().unwrap().code(), Some(0), "{flavor}");
+    }
+}

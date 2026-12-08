@@ -106,7 +106,7 @@ pub fn select_archive_ir<'link>(
     let mut kept = Vec::with_capacity(raw.len());
     let mut kept_selection = ArchiveSelection {
         index_order: index_order.as_ref().map(|_| Vec::new()),
-        runtime: selected.runtime,
+        runtime: wrapping::keep_libcall_wrappers(selected.runtime, roots.wrap),
         catalog: None,
         script_positions: None,
         script_provided: selection.script_provided,

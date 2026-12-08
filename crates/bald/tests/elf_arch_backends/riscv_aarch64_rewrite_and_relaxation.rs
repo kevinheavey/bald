@@ -240,7 +240,7 @@ fn aarch64_ie_relaxes_only_a_local_standard_pair() {
 }
 
 #[test]
-fn aarch64_gnu_shared_le_fields_match_fixed_tls_offsets() {
+fn aarch64_gnu_le_fields_match_fixed_tls_offsets() {
     let Some(t) = T::new("aarch64-linux-gnu") else {
         return;
     };
@@ -248,9 +248,13 @@ fn aarch64_gnu_shared_le_fields_match_fixed_tls_offsets() {
         "le.s",
         ".globl f\nf: movz x0,#:tprel_g1:x\nmovk x0,#:tprel_g0_nc:x\nret\n.section .tbss,\"awT\",@nobits\nx: .zero 4\n",
     );
-    let exe = t.ok("shared", &["-shared"], &[&obj]);
+    let exe = t.ok("exe", &["-e", "f"], &[&obj]);
     assert_eq!(t.word(&exe, "f", 4), 0xf2800200);
-    assert!(!t.link("ld.lld", "bad", &["-shared"], &[&obj]).status.success());
+    // GNU ld 2.44 links these into a library that then reads the
+    // executable's thread-locals (Mold #1765); both personalities refuse.
+    for mode in ["ld", "ld.lld"] {
+        assert!(!t.link(mode, "bad", &["-shared"], &[&obj]).status.success(), "{mode}");
+    }
 }
 
 #[test]
@@ -283,8 +287,10 @@ fn aarch64_literal_got_load_reaches_slot_after_reserved_word() {
     assert_eq!(t.word(&exe, "_start", 4), 0x58800000); // loads .got + 8.
 }
 
+/// The high image base is kept; the interpreter is not, since the program has
+/// no shared libraries and so no PT_DYNAMIC (LLD #107749, #109896).
 #[test]
-fn lld_explicit_interpreter_and_high_image_base_are_both_preserved() {
+fn lld_high_image_base_is_preserved_and_a_static_program_gets_no_interpreter() {
     let Some(t) = T::new("aarch64-linux-gnu") else {
         return;
     };
@@ -294,7 +300,8 @@ fn lld_explicit_interpreter_and_high_image_base_are_both_preserved() {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let exe = t.path("exe");
     assert!(sym_addr(&exe, "_start") >= 0xffffffff80000000);
-    assert!(readelf_stdout(&["-Wl"], &exe).contains("/lib/test-loader"));
+    let headers = readelf_stdout(&["-Wl"], &exe);
+    assert!(!headers.contains("INTERP") && !headers.contains("/lib/test-loader"), "{headers}");
 }
 
 #[test]

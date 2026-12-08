@@ -9,7 +9,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from fuzz_probes import reference_lld
+from fuzz_probes import driver_dir, reference_lld
 from script_support import load_script
 
 
@@ -109,7 +109,13 @@ def archive(case, name, members, gnu=False):
 def link_gnu(case, linker, out, arguments):
     """Link x64 MinGW with GNU ld 2.44 or with bald as ld; GNU ld keeps a COFF
     symbol table by default."""
-    command = [mingw_ld()] if linker == "gnu" else [linker, "-flavor", "gnu", "--no-fork"]
+    # `-flavor gnu` is ld.lld's personality, whose MinGW mode is lld-link's
+    # (it walks an MSVC-format archive's index by name): name bald as GNU ld.
+    if linker == "gnu":
+        command = [mingw_ld()]
+    else:
+        driver_dir(case, linker, ["x86_64-w64-mingw32-ld"])
+        command = [str(Path(case) / "x86_64-w64-mingw32-ld"), "--no-fork"]
     return run([*command, "-m", "i386pep", "-e", "mainCRTStartup", "--subsystem", "console", "-o", out, *arguments],
                case, check=False)
 
@@ -139,9 +145,18 @@ def symbols(case, image, pattern):
     return found
 
 
-def execute(case, image, output=False):
-    """(exit code, fault) of the image under the emulator, and what it wrote
-    when `output`."""
+def execute(case, image, output=False, native=False):
+    """(exit code, fault) of the image under the emulator, or run by Windows
+    itself when `native`, and what it wrote when `output`."""
+    if native:
+        try:
+            ran = subprocess.run([str(case / image)], cwd=case, capture_output=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            return (None, "timed out", "") if output else (None, "timed out")
+        code = ran.returncode & 0xFFFFFFFF
+        # An NTSTATUS error code (an access violation is 0xC0000005) is a fault.
+        fault = f"status {code:#x}" if code >= 0xC0000000 else None
+        return (code, fault, ran.stdout.decode("latin-1")) if output else (code, fault)
     # Loaded on first use: only the fuzzers that run images need unicorn.
     global emulator
     if emulator is None:

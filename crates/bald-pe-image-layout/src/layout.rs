@@ -101,22 +101,16 @@ fn place_sections_impl<const EXPLICIT: bool>(
     ids: &[(bald_pe_write_types::OutputSectionId, u64)],
     image_base: u64,
 ) -> Result<ImageLayout> {
-    // LLD sizes headers before removing sections holding only empty chunks.
-    // Merged shadows have already joined their destination and do not count.
+    // Only the sections the image keeps have headers. LLD sized the headers
+    // before removing sections holding only empty chunks (LLD #39727), which
+    // link.exe does not. Merged shadows have already joined their destination
+    // and do not count.
     let section_count = if prepared.gnu_ld {
         prepared.order.len()
     } else {
-        let mut chunks = vec![false; prepared.outsecs.len()];
-        for placement in prepared.placements.iter().flatten().filter(|p| !p.dropped && !p.folded) {
-            chunks[prepared.canonical(placement.out).index()] = true;
-        }
-        prepared
-            .outsecs
-            .iter()
-            .enumerate()
+        (prepared.outsecs.iter().enumerate())
             .filter(|(i, section)| {
-                prepared.canonical(OutputSectionId::from_usize_unchecked(*i)).index() == *i
-                    && (chunks[*i] || section.size != 0)
+                prepared.canonical(OutputSectionId::from_usize_unchecked(*i)).index() == *i && section.size != 0
             })
             .count()
     };
@@ -143,6 +137,7 @@ fn place_sections_impl<const EXPLICIT: bool>(
         by_id[id.index()] = Some(address);
     }
     let mut rva = checked_align_up(headers_size, prepared.sect_align)?;
+    let first_rva = rva;
     let mut file_offset = headers_size;
     let mut image_end = rva;
     let mut file_end = headers_size;
@@ -183,7 +178,9 @@ fn place_sections_impl<const EXPLICIT: bool>(
                 if explicit.is_some() {
                     1
                 } else {
-                    if prepared.gnu_ld { prepared.sect_align.max(section.align) } else { prepared.sect_align }
+                    // An input section aligned past /ALIGN (COFF allows 8192)
+                    // keeps its alignment; LLD #137043 ignores it.
+                    prepared.sect_align.max(section.align)
                 },
                 section.size,
             )],
@@ -224,6 +221,12 @@ fn place_sections_impl<const EXPLICIT: bool>(
         }
     }
     let image_end = checked_align_up(if EXPLICIT { image_end } else { rva }, prepared.sect_align)?;
+    // An empty output section left out of the image may still hold a
+    // referenced zero-sized object (LLD #65855): give its symbols the first
+    // section's address, aligned, nonzero and stable across relinks.
+    for section in prepared.outsecs.iter_mut().filter(|section| section.size == 0 && section.rva == 0) {
+        section.rva = first_rva;
+    }
     checked_pe_size(headers_size, "header size")?;
     checked_pe_size(image_end, "image size")?;
     checked_pe_size(file_offset, "file size")?;

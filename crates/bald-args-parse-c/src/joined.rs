@@ -114,7 +114,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             let lowered = (!state.common.mode.lld()).then(|| value.to_ascii_lowercase());
             state.elf_layout.compress_debug = match lowered.as_deref().unwrap_or(value) {
                 "zlib" => DebugCompress::Zlib,
-                "zlib-gabi" if !state.common.mode.lld() => DebugCompress::Zlib,
+                // gold and GNU ld spell gABI zlib `zlib-gabi`, and the GNU-style
+                // --help lists it; only the ld.lld name rejects it, as LLD does.
+                "zlib-gabi" if !state.common.llvm_grammar => DebugCompress::Zlib,
                 "zlib-gnu" if !state.common.mode.lld() => {
                     diagnostics.warn(format_args!("--compress-debug-sections=zlib-gnu: writing zlib-gabi sections"));
                     DebugCompress::Zlib
@@ -152,7 +154,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_dynamic.rpath_link.push(s.split_once('=').unwrap().1.to_string());
         }
         s if s.starts_with("-soname=") => state.common.soname = Some(s["-soname=".len()..].to_string()),
-        s if state.common.mode.lld() && (s == "-Ttext-segment" || s.starts_with("-Ttext-segment=")) => {
+        // Under the ld.lld name LLD's grammar holds, which refuses it; the
+        // GNU-style names take it as --image-base (gold PR 13162).
+        s if state.common.llvm_grammar && (s == "-Ttext-segment" || s.starts_with("-Ttext-segment=")) => {
             bail!("-Ttext-segment is not supported. Use --image-base if you intend to set the base address");
         }
         "-Ttext-segment" => {

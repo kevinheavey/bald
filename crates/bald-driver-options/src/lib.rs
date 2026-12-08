@@ -138,7 +138,7 @@ fn extension(driver: Driver, arg: &str) -> bool {
             | "--mmap-output-file"
             | "--no-mmap-output-file"
     ) || name.starts_with("--bald-")
-        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O"))
+        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O") || link_exe_option(arg))
         // Documented native layout/report controls extend only the ELF driver.
         || driver == Driver::Elf
             && matches!(
@@ -159,6 +159,29 @@ fn extension(driver: Driver, arg: &str) -> bool {
             )
 }
 
+/// link.exe options lld-link lacks, which the PE parser ignores: `/CLR...`,
+/// for CLR images only (LLD #35687), and `/WINMD:NO` (LLD #58445).
+fn link_exe_option(arg: &str) -> bool {
+    let option = arg.get(1..).unwrap_or_default();
+    let (name, value) = option.split_once(':').unwrap_or((option, ""));
+    ["clrthreadattribute", "clrimagetype", "clrsupportlasterror", "clrunmanagedcodecheck"]
+        .iter()
+        .any(|option| option.eq_ignore_ascii_case(name))
+        || name.eq_ignore_ascii_case("winmd") && value.eq_ignore_ascii_case("no")
+}
+
+/// GNU ld's `-T FILE`, `-TFILE` and `--script[=]FILE` (not `-Ttext`, `-Tdata`
+/// or `-Tbss`), which LLD's MinGW driver lacks (LLD #185312), for PE scripts.
+fn mingw_script(driver: Driver, arg: &str) -> Option<Matched> {
+    let separate = matches!(arg, "-T" | "--script" | "-script") || arg.starts_with("--script=");
+    if driver != Driver::Mingw || separate || arg.starts_with("-script=") {
+        return (driver == Driver::Mingw).then_some(Matched { short_joined: false });
+    }
+    let file = arg.strip_prefix("-T").filter(|file| !file.is_empty())?;
+    let address = ["text", "data", "bss"].iter().any(|section| file.starts_with(section));
+    (!address).then_some(Matched { short_joined: true })
+}
+
 /// `None` means a token is outside this driver's prefix/arity table.
 pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
     if driver == Driver::Native || extension(driver, arg) {
@@ -170,6 +193,23 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
             || arg.starts_with("--demangle="))
     {
         return Some(Matched { short_joined: false });
+    }
+    // GNU ld switches that GCC drivers pass and LLD lacks (LLD #155116,
+    // #59071): the Cortex-A53 835769 fix, which Bald implements, and Arm's
+    // build-attribute size warnings, which Bald does not emit.
+    if driver == Driver::Elf
+        && matches!(
+            arg,
+            "--fix-cortex-a53-835769"
+                | "--no-fix-cortex-a53-835769"
+                | "--no-enum-size-warning"
+                | "--no-wchar-size-warning"
+        )
+    {
+        return Some(Matched { short_joined: false });
+    }
+    if let Some(matched) = mingw_script(driver, arg) {
+        return Some(matched);
     }
     if matches!(driver, Driver::Gnu | Driver::GnuPe) {
         if !arg.starts_with('-') {

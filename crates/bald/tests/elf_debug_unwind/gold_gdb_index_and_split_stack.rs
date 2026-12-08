@@ -46,11 +46,11 @@ fn gdb_index_preserves_lookup_when_only_some_units_have_pubnames() {
 }
 
 /// GNU ld links `-fsplit-stack` objects without rewriting callers of
-/// non-split code, and partial links keep the split-stack notes. The GNU
-/// personality follows it (so gccgo and `-fsplit-stack` builds link); final
-/// ld.lld-mode links refuse these objects, selected archive members included.
+/// non-split code, and partial links keep the split-stack notes. Both
+/// personalities follow it (so gccgo and `-fsplit-stack` builds link), ld.lld
+/// included (LLD #85616), selected archive members included.
 #[test]
-fn split_stack_objects_link_in_gnu_mode_and_are_rejected_by_lld_final_links() {
+fn split_stack_objects_link_in_both_personalities() {
     if !elf_x86_64_host() {
         return;
     }
@@ -88,20 +88,10 @@ fn split_stack_objects_link_in_gnu_mode_and_are_rejected_by_lld_final_links() {
                     .output()
                     .unwrap();
                 let stderr = String::from_utf8_lossy(&output.stderr);
-                if lld_mode && !flags.contains(&"-r") {
-                    assert!(!output.status.success(), "ld.lld {flags:?} accepted split-stack input");
-                    assert!(stderr.contains("error[unsupported-feature]"), "{stderr}");
-                    assert!(
-                        stderr.contains("does not support split-stack objects; start with --flavor ld.bfd"),
-                        "{stderr}"
-                    );
-                    assert!(!image.exists(), "unsupported link published an output");
-                } else {
-                    assert!(output.status.success(), "lld={lld_mode} {flags:?}: {stderr}");
-                    if flags.contains(&"-r") {
-                        let sections = readelf_stdout(&["-SW"], &image);
-                        assert!(sections.contains(" .note.GNU-split-stack "), "{sections}");
-                    }
+                assert!(output.status.success(), "lld={lld_mode} {flags:?}: {stderr}");
+                if flags.contains(&"-r") {
+                    let sections = readelf_stdout(&["-SW"], &image);
+                    assert!(sections.contains(" .note.GNU-split-stack "), "{sections}");
                 }
             }
         }

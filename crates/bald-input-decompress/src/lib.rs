@@ -28,9 +28,8 @@ pub fn decompress_section<'link>(
         (header.u32_le::<0>(), u64::from(header.u32_le::<4>()), u64::from(header.u32_le::<8>()), &raw[12..])
     } else if shdr.sh_flags & SHF_COMPRESSED != 0 {
         let header = bald_binary_read::FixedRecord::<24>::at(raw, 0).context("truncated compression header")?;
-        if header.u32_le::<4>() != 0 {
-            return Err(literal("nonzero reserved compression-header field"));
-        }
+        // ch_reserved (bytes 4..8) is ignored, as LLD and GNU ld ignore it:
+        // some producers leave it nonzero (gold PR 19060).
         (header.u32_le::<0>(), header.u64_le::<8>(), header.u64_le::<16>(), &raw[24..])
     } else {
         debug_assert!(legacy_zdebug);

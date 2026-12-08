@@ -33,8 +33,13 @@ fn section() -> Shdr {
     section
 }
 #[test]
-fn compression_reserved_field_must_be_zero() {
-    rejected(&raw(0, 1, 1), section());
+fn compression_reserved_field_is_ignored() {
+    // LLD and GNU ld ignore ch_reserved; some producers leave it nonzero
+    // (gold PR 19060).
+    let storage = LinkStorage::new();
+    let (data, align) = decompress_section(&storage, &raw(0, 1, 1), &section(), false, false, true).unwrap();
+    assert!(data.is_empty());
+    assert_eq!(align, 1);
 }
 #[test]
 fn decompressed_alignment_must_be_a_power_of_two() {

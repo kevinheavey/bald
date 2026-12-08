@@ -78,7 +78,8 @@ pub fn collect(
     let pic = scan_options.pie || scan_options.prepare.shared;
     let gnu_canonical = !scan_options.prepare.lld_exports
         && (scan_options.arch == bald_elf_types::Arch::Ppc64V1
-            || !pic && (scan_options.arch.is_aarch64() || scan_options.arch.is_riscv()));
+            || scan_options.arch.is_riscv()
+            || !pic && scan_options.arch.is_aarch64());
     // ELFv1 direct references keep descriptors; data-only words retain resolver values.
     let descriptor_direct = !pic && scan_options.arch == bald_elf_types::Arch::Ppc64V1;
     let separate_direct = !pic

@@ -98,7 +98,8 @@ if ($msys2Root) {
     $mingwBin = Join-Path $msys2Root 'mingw64\bin'
     if (Test-Path -LiteralPath $mingwBin -PathType Container) {
         $runtimeDlls = @('libintl-8.dll', 'libiconv-2.dll', 'zlib1.dll', 'libzstd.dll', 'libwinpthread-1.dll', 'libgcc_s_seh-1.dll', 'libstdc++-6.dll')
-        $entries = @($env:PATH -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -ne $mingwBin })
+        $mingw32Bin = Join-Path $msys2Root 'mingw32\bin'
+        $entries = @($env:PATH -split ';' | Where-Object { $_ -and $_.TrimEnd('\') -notin @($mingwBin, $mingw32Bin) })
         $at = $entries.Count
         for ($i = 0; $i -lt $entries.Count; $i++) {
             $entry = $entries[$i]
@@ -107,7 +108,10 @@ if ($msys2Root) {
                 break
             }
         }
-        $env:PATH = (@($entries | Select-Object -First $at) + $mingwBin + @($entries | Select-Object -Skip $at)) -join ';'
+        # The i686 toolchain follows, for its i686-w64-mingw32-* names: its
+        # unprefixed tools and 32-bit runtime DLLs stay behind the x86-64 ones.
+        $mingwBins = @($mingwBin) + @(if (Test-Path -LiteralPath $mingw32Bin -PathType Container) { $mingw32Bin })
+        $env:PATH = (@($entries | Select-Object -First $at) + $mingwBins + @($entries | Select-Object -Skip $at)) -join ';'
         # The PE suites compare MinGW links with this GNU ld unless a pinned
         # one is configured.
         $mingwLd = Join-Path $mingwBin 'x86_64-w64-mingw32-ld.exe'

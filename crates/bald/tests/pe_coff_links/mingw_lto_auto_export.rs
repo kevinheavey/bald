@@ -1,5 +1,4 @@
 use crate::support::{bald_as, exports};
-use bald_test_support_base::bald_executable;
 use bald_test_support_lld::{Flavor, reference_lld_path};
 use bald_test_support_pe::pe::{P, has, pe_command, reference_mingw_ld, run};
 use std::path::{Path, PathBuf};
@@ -207,6 +206,7 @@ fn lld_lto_later_bitcode_weak_default_prevails_over_earlier_one_next_to_a_native
 }
 
 /// The dylib load commands of a 64-bit Mach-O image, as `(weak, install name)`.
+#[cfg(unix)]
 fn macho_dylib_loads(image: &Path) -> Vec<(bool, String)> {
     let data = std::fs::read(image).unwrap();
     let u32_at = |at: usize| u32::from_le_bytes(data[at..at + 4].try_into().unwrap());
@@ -225,7 +225,8 @@ fn macho_dylib_loads(image: &Path) -> Vec<(bool, String)> {
     loads
 }
 
-/// Without `-dead_strip` the patch is right.
+/// Without `-dead_strip` the patch is right. (Mach-O patches are Unix-only.)
+#[cfg(unix)]
 #[test]
 fn macho_incremental_patch_recomputes_library_weakness_for_new_dead_only_references() {
     if !bald_test_support_macho::macho::have_tools() {
@@ -257,7 +258,7 @@ fn macho_incremental_patch_recomputes_library_weakness_for_new_dead_only_referen
     )
     .unwrap();
     let reference = reference_lld_path(Flavor::Ld64Lld);
-    let bald = bald_executable();
+    let bald = bald_test_support_base::bald_executable();
     // (label, main.c, the helper the edit adds, Foo weak before, Foo weak after)
     let cases = [
         (

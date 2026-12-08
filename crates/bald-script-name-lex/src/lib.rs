@@ -181,6 +181,19 @@ pub fn lld_assignment_len(source: &[u8]) -> usize {
     }
 }
 
+/// Length of `.` glued to an assignment operator (`.=`, `.+=`, ...), which
+/// the script lexers read as one name; 0 if `source` does not start so.
+pub fn dot_assignment_len(source: &[u8]) -> usize {
+    let Some(rest) = source.strip_prefix(b".") else { return 0 };
+    if rest.starts_with(b"=") && !rest.starts_with(b"==") {
+        2
+    } else if rest.starts_with(b"!=") {
+        0
+    } else {
+        lld_assignment_len(rest).checked_add(1).filter(|&len| len > 1).unwrap_or(0)
+    }
+}
+
 /// Formatting is only needed after an actual ignored byte, never for a NAME.
 #[cold]
 #[inline(never)]
