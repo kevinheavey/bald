@@ -7,8 +7,8 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shards::ResolvePolicy;
 use bald_resolve_types::{
-    Definition, Global, LostCopy, PositionalHistory, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK,
-    StrongReference, TLS_COMMON, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility,
+    Definition, Global, LostCopy, PositionalHistory, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference,
+    TLS_COMMON, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility,
 };
 
 pub(crate) fn replay<'link>(
@@ -35,24 +35,24 @@ pub(crate) fn replay<'link>(
         let sym = &obj.symbols[sym_idx];
         let comdat_mask = discarded.get(file_idx).and_then(Option::as_deref);
         let excluded = excludes(obj, policy.relocatable, lld)
-            && obj.sym_real_section(sym_idx).is_some_and(|section| {
-                obj.sections[section.index()].sh_flags & SHF_EXCLUDE != 0
-            });
+            && obj
+                .sym_real_section(sym_idx)
+                .is_some_and(|section| obj.sections[section.index()].sh_flags & SHF_EXCLUDE != 0);
         if sym.st_other & 0x80 != 0 && matches!(obj.e_machine, EM_AARCH64 | EM_RISCV) {
-            g.variant_cc = true;
+            g.set_variant_cc(true);
         }
         let discarded_copy = excluded || dropped(obj, sym_idx, comdat_mask, false);
         let visibility = sym.st_other & 0x3;
         if visibility != 0
             && !(!lld
                 && !discarded_copy
-                && (allow_multiple_def || same_absolute(files, g.def, obj, sym_idx, false))
-                && g.rank == RANK_STRONG
+                && (allow_multiple_def || same_absolute(files, g.def(), obj, sym_idx, false))
+                && g.rank() == RANK_STRONG
                 && !sym.is_undef()
                 && !sym.is_common()
                 && sym.binding() != STB_WEAK)
         {
-            g.visibility = merge_visibility(g.visibility, visibility);
+            g.set_visibility(merge_visibility(g.visibility(), visibility));
         }
         if sym.is_undef() {
             let declaration = Declaration {
@@ -60,64 +60,63 @@ pub(crate) fn replay<'link>(
                 symbol_type: sym.sym_type(),
                 weak: sym.binding() == STB_WEAK,
             };
-            if declaration.symbol_type == STT_NOTYPE
-                && g.strong_ref().is_some()
-                && g.tls & TLS_PLAIN_REFERENCE != 0
-            {
+            if declaration.symbol_type == STT_NOTYPE && g.strong_ref().is_some() && g.tls() & TLS_PLAIN_REFERENCE != 0 {
                 continue;
             }
             if declaration.symbol_type == STT_TLS {
-                g.tls |= TLS_REFERENCE;
+                g.set_tls(g.tls() | TLS_REFERENCE);
                 touched = true;
             } else {
-                g.tls |= TLS_PLAIN_REFERENCE;
+                g.set_tls(g.tls() | TLS_PLAIN_REFERENCE);
             }
             undefined_types.observe(lld, 0, &mut g, declaration);
             continue;
         }
         if excluded && sym.binding() == STB_WEAK {
             if lld || g.strong_ref().is_none() {
-                g.lost_copy = LostCopy::Weak;
+                g.set_lost_copy(LostCopy::Weak);
             }
             continue;
         }
         if discarded_copy {
-            if g.lost_copy == LostCopy::None {
-                g.lost_copy = LostCopy::Strong;
+            if g.lost_copy() == LostCopy::None {
+                g.set_lost_copy(LostCopy::Strong);
             }
             if sym.binding() == STB_WEAK {
-                g.lost_copy = LostCopy::Weak;
+                g.set_lost_copy(LostCopy::Weak);
             } else if (lld || excluded) && g.strong_ref().is_none() {
                 g.set_strong_ref(Some(StrongReference::File(FileId::from_usize_unchecked(file_idx))));
                 g.set_unresolved_type(sym.sym_type());
             }
             if lld && sym.binding() == STB_GNU_UNIQUE {
-                g.lost_copy = LostCopy::Unique;
+                g.set_lost_copy(LostCopy::Unique);
             }
             if g.unresolved_type() == STT_NOTYPE {
                 g.set_unresolved_type(sym.sym_type());
             }
             continue;
         }
-        if sym.sym_type() == STT_TLS || g.tls & TLS_REFERENCE != 0 {
+        if sym.sym_type() == STT_TLS || g.tls() & TLS_REFERENCE != 0 {
             touched |= record_tls_definition(files, file_idx, sym_idx, &mut g);
         }
         if sym.is_common() {
             saw_common = true;
-            match g.rank {
+            match g.rank() {
                 RANK_STRONG => {}
-                RANK_WEAK if g.unique == UniqueState::SELECTED => {}
+                RANK_WEAK if g.unique() == UniqueState::SELECTED => {}
                 RANK_COMMON => {
-                    if let Definition::Common { size, align } = &mut g.def {
-                        *size = (*size).max(sym.st_size);
-                        *align = (*align).max(common_align(sym.st_value));
+                    if let Definition::Common { size, align } = g.def() {
+                        g.set_def(Definition::Common {
+                            size: size.max(sym.st_size),
+                            align: align.max(common_align(sym.st_value)),
+                        });
                     }
                 }
                 _ => {
                     displaced(&mut history, &g);
-                    g.def = Definition::Common { size: sym.st_size, align: common_align(sym.st_value) };
+                    g.set_def(Definition::Common { size: sym.st_size, align: common_align(sym.st_value) });
                     g.set_unresolved_type(sym.sym_type());
-                    g.rank = RANK_COMMON;
+                    g.set_rank(RANK_COMMON);
                 }
             }
             continue;
@@ -136,18 +135,16 @@ pub(crate) fn replay<'link>(
         };
         if (!lld
             && (just_section(obj, sym_idx)
-                || matches!(g.def, Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))))
-            || same_absolute(files, g.def, obj, sym_idx, lld)
-            || lld && bald_resolve_shard_state::glibc_thunk_duplicate(files, g.def, &obj, sym_idx)
+                || matches!(g.def(), Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))))
+            || same_absolute(files, g.def(), obj, sym_idx, lld)
+            || lld && bald_resolve_shard_state::glibc_thunk_duplicate(files, g.def(), &obj, sym_idx)
         {
             continue;
         }
-        let prev = if previous_unique && g.unique.is_lost() {
-            g.unique
-                .lost_file()
-                .map_or_else(|| unique_source(files, discarded, occurrences), |file| files[file].name)
+        let prev = if previous_unique && g.unique().is_lost() {
+            g.unique().lost_file().map_or_else(|| unique_source(files, discarded, occurrences), |file| files[file].name)
         } else {
-            g.def.section().map_or("<internal>", |r| files[r.file.index()].name)
+            g.def().section().map_or("<internal>", |r| files[r.file.index()].name)
         };
         let report = format!(
             "duplicate symbol: {}\n>>> defined in {}\n>>> defined in {}",
@@ -164,7 +161,7 @@ pub(crate) fn replay<'link>(
             ));
         }
     }
-    let tls_candidate = touched && g.rank != RANK_UNDEF;
+    let tls_candidate = touched && g.rank() != RANK_UNDEF;
     Replayed { global: g, errors, history, tls_candidate, saw_common }
 }
 
@@ -187,14 +184,14 @@ fn unique_source<'a>(files: &[FileRef<'a>], discarded: &[Option<Vec<bool>>], occ
 
 fn record_displaced(history: &mut Vec<PositionalHistory>, g: &Global<'_>, global: u32) {
     let global = GlobalId::from_u32(global);
-    match g.rank {
+    match g.rank() {
         RANK_UNDEF => {
             if let Some(StrongReference::File(file)) = g.strong_ref() {
                 history.push(PositionalHistory::Demand { global, file });
             }
         }
         RANK_WEAK => {
-            let Definition::Section(definition) = g.def else { unreachable!("weak winner is a section definition") };
+            let Definition::Section(definition) = g.def() else { unreachable!("weak winner is a section definition") };
             history.push(PositionalHistory::WeakDefinition { global, file: definition.file });
         }
         RANK_COMMON => history.push(PositionalHistory::CommonDefinition { global, copy_alignment: 0 }),
@@ -217,15 +214,15 @@ fn same_absolute(files: &[FileRef<'_>], previous: Definition, file: FileRef<'_>,
 
 /// Returns whether the walk would list the name as a TLS candidate.
 fn record_tls_definition(files: &[FileRef<'_>], file: usize, symbol: usize, global: &mut Global<'_>) -> bool {
-    let plain_common = matches!(global.def, Definition::Common { .. }) && global.tls & TLS_COMMON == 0;
+    let plain_common = matches!(global.def(), Definition::Common { .. }) && global.tls() & TLS_COMMON == 0;
     if files[file].symbols[symbol].is_common() {
         if files[file].symbols[symbol].sym_type() == STT_TLS {
-            global.tls |= TLS_REFERENCE | TLS_COMMON;
+            global.set_tls(global.tls() | TLS_REFERENCE | TLS_COMMON);
             if plain_common {
-                global.tls |= TLS_PLAIN_REFERENCE;
+                global.set_tls(global.tls() | TLS_PLAIN_REFERENCE);
             }
         } else {
-            global.tls |= TLS_PLAIN_REFERENCE;
+            global.set_tls(global.tls() | TLS_PLAIN_REFERENCE);
         }
         return true;
     }
@@ -238,8 +235,8 @@ fn record_tls_definition(files: &[FileRef<'_>], file: usize, symbol: usize, glob
                     .is_some_and(|section| file.sections[section.index()].sh_flags & SHF_TLS != 0))
     };
     if is_tls(files[file], symbol) {
-        global.tls |= TLS_REFERENCE;
-        let plain = match global.def {
+        global.set_tls(global.tls() | TLS_REFERENCE);
+        let plain = match global.def() {
             Definition::Section(previous) => !is_tls(files[previous.file.index()], previous.sym.index()),
             Definition::Common { .. } => plain_common,
             Definition::LinkerDefined
@@ -250,11 +247,11 @@ fn record_tls_definition(files: &[FileRef<'_>], file: usize, symbol: usize, glob
             | Definition::DiscardedCommon { .. } => false,
         };
         if plain {
-            global.tls |= TLS_PLAIN_REFERENCE;
+            global.set_tls(global.tls() | TLS_PLAIN_REFERENCE);
         }
         true
     } else {
-        global.tls |= TLS_PLAIN_REFERENCE;
+        global.set_tls(global.tls() | TLS_PLAIN_REFERENCE);
         false
     }
 }

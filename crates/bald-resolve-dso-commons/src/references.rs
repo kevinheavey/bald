@@ -111,7 +111,7 @@ pub fn after_gc(
             continue;
         }
         let symbol = &resolution.globals[global.index()];
-        let Definition::Dynamic { source, size, .. } = symbol.def else {
+        let Definition::Dynamic { source, size, .. } = symbol.def() else {
             continue;
         };
         let Some(provider) = source.dso() else {
@@ -133,8 +133,8 @@ pub fn after_gc(
             continue;
         }
         let symbol = &mut resolution.globals[global.index()];
-        symbol.def = Definition::Common { size, align: 1u64 << (copy_alignment - 1) };
-        symbol.rank = RANK_COMMON;
+        symbol.set_def(Definition::Common { size, align: 1u64 << (copy_alignment - 1) });
+        symbol.set_rank(RANK_COMMON);
         restored.insert(global);
     }
     resolution.strong_dynamic_references.retain(|id| !restored.contains(id));

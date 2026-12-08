@@ -14,7 +14,7 @@ fn forced_archive_root(global: &Global<'_>, order: order::InputOrder<'_>, dso: u
     if !matches!(global.strong_reference(), Some(bald_resolve_types::StrongReference::Forced)) {
         return false;
     }
-    match global.def {
+    match global.def() {
         Definition::Dynamic { .. } => true,
         Definition::Section(origin) => {
             let definition = order.file_positions.get(origin.file.index()).copied().unwrap_or(origin.file.index());
@@ -36,7 +36,7 @@ pub fn selected_metadata(
     retained: &[DsoId],
     lld: bool,
 ) -> (DynamicSource, u8, u64) {
-    if let Definition::Dynamic { source, sym_type, size, .. } = global.def {
+    if let Definition::Dynamic { source, sym_type, size, .. } = global.def() {
         if !lld && source.dso().is_some_and(|id| retained.contains(&id)) {
             return (source, sym_type, size);
         }
@@ -155,7 +155,7 @@ pub fn collect_nonpositional_common<'link>(
     for history in &resolution.positional_history {
         if let bald_resolve_types::PositionalHistory::CommonDefinition { global, .. } = *history {
             let global = &resolution.globals[global.index()];
-            if let Definition::Dynamic { source, .. } = global.def
+            if let Definition::Dynamic { source, .. } = global.def()
                 && let Some(provider) = source.dso()
             {
                 state.common_providers.insert(global.name(), provider);
@@ -168,7 +168,7 @@ pub fn collect_nonpositional_common<'link>(
                 && dso.displaces_common(symbol)
                 && resolution
                     .lookup(name)
-                    .is_some_and(|global| global.visibility() == 0 && matches!(global.def, Definition::Common { .. }))
+                    .is_some_and(|global| global.visibility() == 0 && matches!(global.def(), Definition::Common { .. }))
             {
                 state.unresolved.entry(name).or_default().common = true;
                 state.available_regular_defs.insert(name);
@@ -179,7 +179,7 @@ pub fn collect_nonpositional_common<'link>(
 
 /// Undefined TLS definitions must never satisfy a loader hash lookup.
 pub fn unhashed_tls(global: &bald_resolve_types::Global<'_>) -> bool {
-    global.is_undefined_weak() && global.tls & bald_resolve_types::TLS_REFERENCE != 0
+    global.is_undefined_weak() && global.tls() & bald_resolve_types::TLS_REFERENCE != 0
 }
 
 /// Check the representable dynamic-symbol count before allocating the tables.

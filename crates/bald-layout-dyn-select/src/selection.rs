@@ -107,7 +107,7 @@ fn collect_initial_demands<'link>(
     for &global_index in import_order {
         let global = &resolution.globals[global_index.index()];
         collect_common_provider(global, state);
-        if let Definition::Dynamic { source, weak, .. } = global.def
+        if let Definition::Dynamic { source, weak, .. } = global.def()
             && source.dso().is_some()
             && !weak
         {
@@ -154,15 +154,16 @@ fn collect_initial_demands<'link>(
     for &global_index in naked_dynamic_imports {
         let global = &resolution.globals[global_index.index()];
         collect_common_provider(global, state);
-        if lld && (global.strong_reference().is_none() || matches!(global.def, Definition::Dynamic { weak: true, .. }))
+        if lld
+            && (global.strong_reference().is_none() || matches!(global.def(), Definition::Dynamic { weak: true, .. }))
         {
             continue;
         }
         // Ignoring regular undefined references may have downgraded a
         // dropped DSO import to WeakUndef. Its original strong declaration
         // still diagnoses a provider available only through DT_NEEDED.
-        let provider_import = matches!(global.def, Definition::Dynamic { source, .. } if source.dso().is_some())
-            || (!lld && matches!(global.def, Definition::WeakUndef) && global.strong_reference().is_some());
+        let provider_import = matches!(global.def(), Definition::Dynamic { source, .. } if source.dso().is_some())
+            || (!lld && matches!(global.def(), Definition::WeakUndef) && global.strong_reference().is_some());
         if !provider_import {
             continue;
         }
@@ -193,8 +194,8 @@ fn collect_initial_demands<'link>(
     }
 }
 fn collect_common_provider<'link>(global: &bald_resolve_types::Global<'link>, state: &mut DemandState<'link>) {
-    if global.undef_type & bald_resolve_types::IR_COMMON_PROVIDER != 0
-        && let Definition::Dynamic { source, .. } = global.def
+    if global.undef_type() & bald_resolve_types::IR_COMMON_PROVIDER != 0
+        && let Definition::Dynamic { source, .. } = global.def()
         && let Some(provider) = source.dso()
     {
         // Codegen may emit only undefined uses of a displaced IR COMMON.
@@ -235,7 +236,7 @@ fn collect_history_events<'link>(
         }
         if resolution.has_common {
             for global in &resolution.globals {
-                if matches!(global.def, Definition::Common { .. }) {
+                if matches!(global.def(), Definition::Common { .. }) {
                     filter.insert(global.name());
                 }
             }
@@ -245,7 +246,7 @@ fn collect_history_events<'link>(
                 return None;
             }
             let global_index = resolution.lookup_idx(name)?;
-            let final_common = matches!(resolution.globals[global_index.index()].def, Definition::Common { .. });
+            let final_common = matches!(resolution.globals[global_index.index()].def(), Definition::Common { .. });
             let relevant = final_common || historical_globals.contains(&global_index);
             let common = final_common || prior_common_globals.contains(&global_index);
             (relevant || common).then_some((global_index, relevant, common))
@@ -314,7 +315,7 @@ fn collect_history_events<'link>(
             continue;
         }
         let global = &resolution.globals[global_index.index()];
-        if let Definition::Section(definition) = global.def {
+        if let Definition::Section(definition) = global.def() {
             if resolution.defsym_aliases.binary_search(&global_index).is_ok()
                 && matches!(resolution.original_script_defs.get(&global_index), Some(Definition::Common { .. }))
             {
@@ -337,7 +338,7 @@ fn mark_referenced_dso_definitions(
 ) {
     let mut unproven = Vec::new();
     for &(global_index, file) in after_reference {
-        match resolution.globals[global_index.index()].def {
+        match resolution.globals[global_index.index()].def() {
             Definition::Dynamic { source, .. } if source.dso().is_some() => {
                 relevant.insert(global_index);
             }
@@ -538,7 +539,7 @@ fn apply_definitions_before<'link>(
         // The non-empty PeekMut guard makes pop valid.
         let Reverse((_, global_index)) = std::collections::binary_heap::PeekMut::pop(first);
         let global = &resolution.globals[global_index.index()];
-        let event = if matches!(global.def, Definition::Common { .. }) {
+        let event = if matches!(global.def(), Definition::Common { .. }) {
             RegularEvent::CommonDefinition(global.name())
         } else {
             RegularEvent::Definition(global.name())
@@ -606,7 +607,7 @@ fn regular_definition_available<'link>(
     if !order.positional {
         return resolution.lookup(name).is_some_and(|global| {
             matches!(
-                global.def,
+                global.def(),
                 Definition::Section(_)
                     | Definition::Common { .. }
                     | Definition::LinkerDefined
@@ -619,7 +620,7 @@ fn regular_definition_available<'link>(
     };
     let global = &resolution.globals[global_index.index()];
     let original = resolution.original_script_defs.get(&global_index);
-    match original.copied().unwrap_or(global.def) {
+    match original.copied().unwrap_or(global.def()) {
         Definition::Section(definition) => {
             if state.available_regular_defs.contains(name) {
                 return true;

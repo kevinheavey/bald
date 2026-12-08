@@ -85,7 +85,7 @@ pub fn add_common_symbols(
         .into_iter()
         .filter_map(|name| {
             let id = resolution.lookup_idx(name)?;
-            matches!(resolution.globals[id.index()].def, Definition::Common { .. }).then_some((name, id))
+            matches!(resolution.globals[id.index()].def(), Definition::Common { .. }).then_some((name, id))
         })
         .collect();
     if referenced.is_empty() {
@@ -740,7 +740,7 @@ pub fn add_backend_symbols(
 ) {
     for (name, section) in [(b"_GLOBAL_OFFSET_TABLE_".as_slice(), got_base), (b"_DYNAMIC".as_slice(), dynamic)] {
         if let Some(section) = section
-            && resolution.lookup(name).is_none_or(|global| matches!(global.def, Definition::LinkerDefined))
+            && resolution.lookup(name).is_none_or(|global| matches!(global.def(), Definition::LinkerDefined))
         {
             symbols.insert(name.to_vec(), ObjSym::Output(section, 0));
         }

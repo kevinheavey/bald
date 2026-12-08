@@ -52,9 +52,9 @@ pub fn configure_init_fini(
         let global = &resolution.globals[id.index()];
         // Script assignments and --defsym aliases receive their addresses
         // during layout. Their ranked definitions already have stable IDs.
-        (match global.def {
+        (match global.def() {
             Definition::Section(_) | Definition::Absolute { .. } => true,
-            Definition::LinkerDefined => global.rank != RANK_UNDEF,
+            Definition::LinkerDefined => global.rank() != RANK_UNDEF,
             Definition::Common { .. }
             | Definition::WeakUndef
             | Definition::DeferredUndef

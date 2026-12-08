@@ -76,8 +76,8 @@ pub fn default_bounds<'link>(
             .into_iter()
             .map(|name| {
                 let id = intern_extra(shards, globals, keys, name);
-                globals[id.index()].def = Definition::LinkerDefined;
-                globals[id.index()].rank = RANK_STRONG;
+                globals[id.index()].set_def(Definition::LinkerDefined);
+                globals[id.index()].set_rank(RANK_STRONG);
                 id
             })
             .collect(),
@@ -90,8 +90,8 @@ impl DefaultBounds {
     pub fn restore(self, globals: &mut [Global<'_>], aliases: &mut LinkerAliases<'_>) {
         aliases.retain(|(name, _)| !self.0.iter().any(|id| globals[id.index()].name() == *name));
         for id in self.0 {
-            globals[id.index()].def = Definition::LinkerDefined;
-            globals[id.index()].rank = RANK_STRONG;
+            globals[id.index()].set_def(Definition::LinkerDefined);
+            globals[id.index()].set_rank(RANK_STRONG);
         }
     }
 }
@@ -183,7 +183,7 @@ pub fn resolve_defsym_aliases<'link>(
                 let (alias, target) = &aliases[index];
                 let found = lookup_gidx(shards, name_hash_keys, target.as_bytes()).map(|target| {
                     let global = &globals[target.index()];
-                    (global.def, global.value, global.rank, global.visibility())
+                    (global.def(), global.symbol_value(), global.rank(), global.visibility())
                 });
                 let Some((mut definition, mut value, mut rank, visibility)) = found else {
                     unresolved.push(index);
@@ -225,17 +225,16 @@ pub fn resolve_defsym_aliases<'link>(
                     linker_aliases.push((name, arena.aligned_copy(target.as_bytes())));
                 }
                 let global = &mut globals[index.index()];
-                global.def = if common || imported { Definition::LinkerDefined } else { definition };
-                if let Definition::Absolute { size, version_name, .. } = &mut global.def {
+                global.set_def(if common || imported { Definition::LinkerDefined } else { definition });
+                if let Definition::Absolute { value, sym_type, .. } = global.def() {
                     // An alias inherits type and address, not the source's
                     // extent. Keep dynsym and symtab consistent.
-                    *size = 0;
-                    *version_name = false;
+                    global.set_def(Definition::Absolute { value, size: 0, sym_type, version_name: false });
                 }
-                global.value = value;
-                global.rank = RANK_STRONG;
+                global.set_symbol_value(value);
+                global.set_rank(RANK_STRONG);
                 if inherit_visibility {
-                    global.visibility = merge_visibility(global.visibility(), visibility);
+                    global.set_visibility(merge_visibility(global.visibility(), visibility));
                 }
                 if matches!(definition, Definition::LinkerDefined) && start_stop_target(name).is_some() {
                     start_stop_defined.push(index);
@@ -269,9 +268,9 @@ pub fn bind_just_symbol(
     gnu: bool,
 ) -> Option<String> {
     let (value, absolute) = (borrowed.value, borrowed.absolute);
-    let replace = global.rank == RANK_UNDEF || gnu && global.rank < RANK_STRONG;
+    let replace = global.rank() == RANK_UNDEF || gnu && global.rank() < RANK_STRONG;
     if !replace {
-        let Definition::Section(reference) = global.def else {
+        let Definition::Section(reference) = global.def() else {
             return None;
         };
         let file = &files[reference.file.index()];
@@ -285,11 +284,11 @@ pub fn bind_just_symbol(
             )
         });
     }
-    global.def = Definition::Absolute { value, size: borrowed.size, sym_type: borrowed.sym_type, version_name: false };
-    global.value = bald_input_types::SymbolValue::resolved(value);
-    global.rank = RANK_STRONG;
+    let absolute =
+        Definition::Absolute { value, size: borrowed.size, sym_type: borrowed.sym_type, version_name: false };
+    global.set_resolution(absolute, bald_input_types::SymbolValue::resolved(value), RANK_STRONG);
     if borrowed.visibility != 0 {
-        global.visibility = merge_visibility(global.visibility(), borrowed.visibility);
+        global.set_visibility(merge_visibility(global.visibility(), borrowed.visibility));
     }
     None
 }
@@ -306,7 +305,7 @@ fn force_names<'link>(
         let name = arena.aligned_copy(name.as_bytes());
         let index = intern_extra(shards, globals, keys, name);
         let global = &mut globals[index.index()];
-        if global.strong_ref().is_none() || global.rank == RANK_UNDEF {
+        if global.strong_ref().is_none() || global.rank() == RANK_UNDEF {
             global.set_strong_ref(Some(bald_resolve_types::StrongReference::Forced));
         }
     }
@@ -335,8 +334,8 @@ fn version_nodes<'link>(
                 error.replace("a --just-symbols file", "the version script"),
                 false,
             );
-        } else if let Definition::Absolute { version_name, .. } = &mut global.def {
-            *version_name = true;
+        } else if let Definition::Absolute { value, size, sym_type, .. } = global.def() {
+            global.set_def(Definition::Absolute { value, size, sym_type, version_name: true });
         }
     }
 }
@@ -351,7 +350,7 @@ pub fn check_undefined_alias_target(
     lld: bool,
 ) -> anyhow::Result<()> {
     let global = &resolution.globals[id.index()];
-    if !matches!(global.def, Definition::WeakUndef) {
+    if !matches!(global.def(), Definition::WeakUndef) {
         return Ok(());
     }
     let weak_input = files.iter().enumerate().any(|(file, object)| {

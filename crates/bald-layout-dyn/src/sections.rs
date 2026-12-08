@@ -184,7 +184,7 @@ pub(super) fn configure_dynamic_sections(
             + metadata.sparc_registers.len() as u64
             + u64::from(
                 matches!(opts.arch, Arch::Aarch64 | Arch::Aarch64Be | Arch::Riscv64 | Arch::Riscv32)
-                    && metadata.plt_syms.iter().any(|id| resolution.globals[id.index()].variant_cc),
+                    && metadata.plt_syms.iter().any(|id| resolution.globals[id.index()].variant_cc()),
             )
             + u64::from(opts.gnu_flags_1 != 0)
             + 3 * u64::from(opts.memtag.is_some())

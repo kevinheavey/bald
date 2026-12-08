@@ -136,24 +136,24 @@ pub struct Global<'link> {
     /// Origin of a non-weak undefined reference, if one was seen, as
     /// `strong_ref()` encodes it: 0 none, 1 forced, 2 expression, else file + 3.
     strong: u32,
-    pub def: Definition,
+    def: Definition,
     /// Absolute address, filled in after layout.
-    pub value: SymbolValue,
-    pub rank: u8,
+    value: SymbolValue,
+    rank: u8,
     /// Low nibble: ELF type. Bits 4–6: archive visibility; bit 7: settled IR COMMON provider.
-    pub undef_type: u8,
+    undef_type: u8,
     /// Merged ELF visibility; non-default undefined symbols cannot bind dynamically.
-    pub visibility: u8,
+    visibility: u8,
     /// `TLS_*` reference/definition bits used to refuse mismatched addressing models.
-    pub tls: u8,
+    tls: u8,
     /// Definition discarded with COMDAT; weak losses affect only their own references.
-    pub lost_copy: LostCopy,
+    lost_copy: LostCopy,
     /// Redundant spelling folded into a canonical version.
-    pub version_alias: bool,
+    version_alias: bool,
     /// AArch64 variant PCS / RISC-V variant calling convention.
-    pub variant_cc: bool,
+    variant_cc: bool,
     /// LLD UNIQUE winner or losing-definition history.
-    pub unique: UniqueState,
+    unique: UniqueState,
 }
 
 /// One-byte UNIQUE history: selected, absent, or the first losing file. Large file ordinals use the diagnostic-only provenance map.
@@ -239,6 +239,102 @@ pub enum PositionalHistory {
 const _: () = assert!(std::mem::size_of::<PositionalHistory>() == 12);
 
 impl<'link> Global<'link> {
+    #[inline]
+    pub fn def(&self) -> Definition {
+        self.def
+    }
+    /// Where `def` reads from, as a prefetch target only.
+    #[inline]
+    pub fn def_for_prefetch(&self) -> &impl Sized {
+        &self.def
+    }
+    /// Where `symbol_value` reads from, as a prefetch target only.
+    #[inline]
+    pub fn value_for_prefetch(&self) -> &impl Sized {
+        &self.value
+    }
+    #[inline]
+    pub fn set_def(&mut self, def: Definition) {
+        self.def = def;
+    }
+    /// The definition, value and rank an alias of this global takes.
+    #[inline]
+    pub fn resolution(&self) -> (Definition, SymbolValue, u8) {
+        (self.def, self.value, self.rank)
+    }
+    /// Take another global's definition, value and rank (an alias's binding).
+    #[inline]
+    pub fn set_resolution(&mut self, def: Definition, value: SymbolValue, rank: u8) {
+        (self.def, self.value, self.rank) = (def, value, rank);
+    }
+    #[inline]
+    pub fn symbol_value(&self) -> SymbolValue {
+        self.value
+    }
+    #[inline]
+    pub fn set_symbol_value(&mut self, value: SymbolValue) {
+        self.value = value;
+    }
+    #[inline]
+    pub fn rank(&self) -> u8 {
+        self.rank
+    }
+    #[inline]
+    pub fn set_rank(&mut self, rank: u8) {
+        self.rank = rank;
+    }
+    #[inline]
+    pub fn undef_type(&self) -> u8 {
+        self.undef_type
+    }
+    #[inline]
+    pub fn set_undef_type(&mut self, undef_type: u8) {
+        self.undef_type = undef_type;
+    }
+    #[inline]
+    pub fn set_visibility(&mut self, visibility: u8) {
+        self.visibility = visibility;
+    }
+    #[inline]
+    pub fn tls(&self) -> u8 {
+        self.tls
+    }
+    #[inline]
+    pub fn set_tls(&mut self, tls: u8) {
+        self.tls = tls;
+    }
+    #[inline]
+    pub fn lost_copy(&self) -> LostCopy {
+        self.lost_copy
+    }
+    #[inline]
+    pub fn set_lost_copy(&mut self, lost_copy: LostCopy) {
+        self.lost_copy = lost_copy;
+    }
+    #[inline]
+    pub fn version_alias(&self) -> bool {
+        self.version_alias
+    }
+    #[inline]
+    pub fn set_version_alias(&mut self, version_alias: bool) {
+        self.version_alias = version_alias;
+    }
+    #[inline]
+    pub fn variant_cc(&self) -> bool {
+        self.variant_cc
+    }
+    #[inline]
+    pub fn set_variant_cc(&mut self, variant_cc: bool) {
+        self.variant_cc = variant_cc;
+    }
+    #[inline]
+    pub fn unique(&self) -> UniqueState {
+        self.unique
+    }
+    #[inline]
+    pub fn set_unique(&mut self, unique: UniqueState) {
+        self.unique = unique;
+    }
     #[inline]
     pub fn value(&self) -> Option<u64> {
         (!matches!(self.def, Definition::DeferredUndef)).then(|| self.value.resolved_value())

@@ -15,7 +15,7 @@ pub(crate) fn candidates(resolution: &Resolution<'_>, elf: &ElfArgs) -> Vec<Glob
             let global = &resolution.globals[id.index()];
             global.strong_reference().is_none()
                 && !elf.linking.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name())
-                && matches!(global.def, Definition::WeakUndef | Definition::Dynamic { weak: true, .. })
+                && matches!(global.def(), Definition::WeakUndef | Definition::Dynamic { weak: true, .. })
         })
         .collect()
 }
@@ -62,7 +62,7 @@ pub(crate) fn check_imports(
 ) -> anyhow::Result<()> {
     for &id in imports {
         let global = &resolution.globals[id.index()];
-        let (source, required) = match global.def {
+        let (source, required) = match global.def() {
             Definition::Dynamic { source, weak, .. } => (source, !weak || global.strong_reference().is_some()),
             Definition::WeakUndef | Definition::DeferredUndef => {
                 (bald_resolve_types::DynamicSource::UNRESOLVED, global.strong_reference().is_some())

@@ -66,7 +66,7 @@ impl Calls<'_, '_, '_> {
                 let g = self.globals[sym - self.first_global];
                 self.cached.1 = if dynamic.shared {
                     dynamic.preemptible_plt(self.layout.outsecs, g)
-                } else if matches!(self.resolution.globals[g.index()].def, Definition::Dynamic { .. })
+                } else if matches!(self.resolution.globals[g.index()].def(), Definition::Dynamic { .. })
                     || self.resolution.globals[g.index()].is_unbound_weak()
                 {
                     dynamic.plt_addr(self.layout.outsecs, g)
@@ -82,7 +82,7 @@ impl Calls<'_, '_, '_> {
     #[inline(never)]
     fn ifunc_plt(&mut self, sym: usize, sa: u64, a: i64) -> u64 {
         let g = self.globals[sym - self.first_global];
-        if matches!(self.resolution.globals[g.index()].def, Definition::Section(r)
+        if matches!(self.resolution.globals[g.index()].def(), Definition::Section(r)
             if self.layout.files[r.file.index()].symbols[r.sym.index()].sym_type() == STT_GNU_IFUNC)
         {
             self.address(sym, sa, a)

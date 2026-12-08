@@ -114,8 +114,8 @@ fn excluded_only_definition_retains_strong_discarded_demand() {
             },
         );
         let global = mid.globals.iter().find(|global| global.name() == b"foo").unwrap();
-        assert!(global.lost_copy == bald_resolve_types::LostCopy::Strong);
+        assert!(global.lost_copy() == bald_resolve_types::LostCopy::Strong);
         assert!(global.strong_reference().is_some());
-        assert!(matches!(global.def, Definition::WeakUndef));
+        assert!(matches!(global.def(), Definition::WeakUndef));
     }
 }

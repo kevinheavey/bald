@@ -24,16 +24,17 @@ pub fn grow(
     let mut interrupted: FxHashMap<GlobalId, Vec<(usize, usize, Event)>> = FxHashMap::default();
     for history in &resolution.positional_history {
         if let PositionalHistory::WeakDefinition { global, .. } = *history
-            && matches!(resolution.globals[global.index()].def, Definition::Common { .. })
+            && matches!(resolution.globals[global.index()].def(), Definition::Common { .. })
         {
             interrupted.entry(global).or_default();
         }
     }
     for (index, global) in resolution.globals.iter_mut().enumerate() {
         let name = global.name();
-        let Definition::Common { size, .. } = &mut global.def else {
+        let Definition::Common { size: common_size, align } = global.def() else {
             continue;
         };
+        let mut size = common_size;
         let events = interrupted.get_mut(&GlobalId::from_usize_unchecked(index));
         if let Some(events) = events {
             for (index, dso) in dsos.iter().enumerate() {
@@ -48,9 +49,10 @@ pub fn grow(
         } else {
             for dso in dsos {
                 if let Some(symbol) = dso.definition(name) {
-                    *size = (*size).max(symbol.size);
+                    size = size.max(symbol.size);
                 }
             }
+            global.set_def(Definition::Common { size, align });
         }
     }
     if interrupted.is_empty() {
@@ -83,9 +85,9 @@ pub fn grow(
             };
         }
         if let State::Common(size) = state
-            && let Definition::Common { size: output, .. } = &mut resolution.globals[id.index()].def
+            && let Definition::Common { align, .. } = resolution.globals[id.index()].def()
         {
-            *output = size;
+            resolution.globals[id.index()].set_def(Definition::Common { size, align });
         }
     }
 }

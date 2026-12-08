@@ -19,7 +19,7 @@ pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &
     }
     let mut deferred = false;
     for (index, global) in resolution.globals.iter_mut().enumerate() {
-        if !matches!(global.def, Definition::Common { .. }) {
+        if !matches!(global.def(), Definition::Common { .. }) {
             continue;
         }
         let Some(symbol) = provider.definition(global.name()) else {
@@ -30,13 +30,13 @@ pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &
             continue;
         }
         let id = GlobalId::from_usize_unchecked(index);
-        global.def = Definition::Dynamic {
+        global.set_def(Definition::Dynamic {
             source: DynamicSource::provider(DsoId::from_usize_unchecked(0)),
             sym_type: if symbol.sym_type == STT_NOTYPE { STT_OBJECT } else { symbol.import_type() },
             size: symbol.size,
             weak: false,
-        };
-        global.rank = RANK_UNDEF;
+        });
+        global.set_rank(RANK_UNDEF);
         resolution.positional_history.push(PositionalHistory::CommonDefinition { global: id, copy_alignment: 0 });
         resolution.strong_dynamic_references.push(id);
     }

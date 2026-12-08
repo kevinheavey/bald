@@ -69,7 +69,7 @@ pub fn print_dependencies(inputs: DependencyInputs<'_, '_>) -> Result<()> {
     // one nothing binds to is dropped, although it may still provide.
     let mut live_dsos: Vec<bool> = dsos.iter().map(|dso| !dso.as_needed).collect();
     for global in &resolution.globals {
-        if let Definition::Dynamic { source, .. } = global.def
+        if let Definition::Dynamic { source, .. } = global.def()
             && let Some(live) = source.dso().and_then(|dso| live_dsos.get_mut(dso.index()))
         {
             *live = true;
@@ -217,7 +217,7 @@ impl<'a, 'link> Owners<'a, 'link> {
                 let Some(symbol) = object.symbols.get(object.first_global + offset) else {
                     continue;
                 };
-                match resolution.globals[global.index()].def {
+                match resolution.globals[global.index()].def() {
                     // The largest tentative definition is the one allocated.
                     Definition::Common { .. } if symbol.is_common() => {
                         let entry = commons.entry(global).or_insert((file, symbol.st_size));
@@ -246,7 +246,7 @@ impl<'a, 'link> Owners<'a, 'link> {
     }
 
     fn provider(&self, global: GlobalId, dsos: &[bald_dynamic::SharedObject<'_>]) -> Option<Provider> {
-        Some(match self.resolution.globals[global.index()].def {
+        Some(match self.resolution.globals[global.index()].def() {
             Definition::Section(symbol) => {
                 let object = self.files[symbol.file.index()];
                 // A mergeable string or constant has no section of its own

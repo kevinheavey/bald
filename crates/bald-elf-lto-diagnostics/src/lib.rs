@@ -27,8 +27,8 @@ pub fn check(
     }
     let live_sources = if let Some(discarded) = discarded.filter(|_| !policy.lld) {
         let wanted: rustc_hash::FxHashSet<_> = names.iter().filter_map(|name| resolution.lookup_idx(name.as_bytes()))
-            .filter(|id| matches!(resolution.globals[id.index()].def, Definition::WeakUndef | Definition::DeferredUndef)
-                || matches!(resolution.globals[id.index()].def, Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)).collect();
+            .filter(|id| matches!(resolution.globals[id.index()].def(), Definition::WeakUndef | Definition::DeferredUndef)
+                || matches!(resolution.globals[id.index()].def(), Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)).collect();
         if wanted.is_empty() {
             return Ok(());
         }
@@ -65,8 +65,8 @@ pub fn check(
             continue;
         };
         let global = &resolution.globals[id.index()];
-        if !matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef)
-            && !matches!(global.def, Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
+        if !matches!(global.def(), Definition::WeakUndef | Definition::DeferredUndef)
+            && !matches!(global.def(), Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
         {
             continue;
         }

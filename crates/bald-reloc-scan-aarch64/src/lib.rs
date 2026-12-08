@@ -279,11 +279,11 @@ impl RelocScan for Aarch64<'_> {
                     )
                     && s.gidx().is_some_and(|g| {
                         matches!(
-                            s.cx.common.resolution.globals[g.index()].def,
+                            s.cx.common.resolution.globals[g.index()].def(),
                             bald_resolve_types::Definition::LinkerDefined
                         ) || !self.lld
                             && matches!(
-                                s.cx.common.resolution.globals[g.index()].def,
+                                s.cx.common.resolution.globals[g.index()].def(),
                                 bald_resolve_types::Definition::Absolute { .. }
                             )
                     });
@@ -306,7 +306,7 @@ impl RelocScan for Aarch64<'_> {
                         || !(target_is_absolute(s.cx.obj, s.cx.common.resolution, s.flags(), s.gidx(), s.si())
                             || s.gidx().is_some_and(|g| {
                                 matches!(
-                                    s.cx.common.resolution.globals[g.index()].def,
+                                    s.cx.common.resolution.globals[g.index()].def(),
                                     bald_resolve_types::Definition::Absolute { .. }
                                         | bald_resolve_types::Definition::LinkerDefined
                                 )
@@ -340,7 +340,7 @@ impl RelocScan for Aarch64<'_> {
                             && s.gidx().is_some_and(|g| {
                                 let resolution = s.cx.common.resolution;
                                 matches!(
-                                    resolution.globals[g.index()].def,
+                                    resolution.globals[g.index()].def(),
                                     bald_resolve_types::Definition::Section(_)
                                         | bald_resolve_types::Definition::Common { .. }
                                 ) && (!s.cx.has_ifuncs || !resolution.defined_ifunc(self.files, g))
@@ -670,7 +670,7 @@ fn mixed_ie(s: &Site<'_>, targets: Option<&FxHashSet<GotTarget>>) -> bool {
 fn conditional_branch_target(s: &Site<'_>) -> Result<()> {
     let Some(id) = s.gidx() else { return Ok(()) };
     let global = &s.cx.common.resolution.globals[id.index()];
-    let undefined = match global.def {
+    let undefined = match global.def() {
         bald_resolve_types::Definition::WeakUndef | bald_resolve_types::Definition::DeferredUndef => true,
         bald_resolve_types::Definition::Dynamic { source, .. } => source.dso().is_none(),
         bald_resolve_types::Definition::Section(_)

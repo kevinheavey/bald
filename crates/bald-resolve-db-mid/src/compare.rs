@@ -14,31 +14,31 @@ fn same_definition(a: &Definition, b: &Definition) -> bool {
 fn describe(g: &Global<'_>) -> String {
     format!(
         "def {:?} rank {} vis {} tls {} lost {} strong {:?} type {:#x} unique {} variant {} alias {}",
-        g.def,
-        g.rank,
-        g.visibility,
-        g.tls,
-        g.lost_copy as u8,
+        g.def(),
+        g.rank(),
+        g.visibility(),
+        g.tls(),
+        g.lost_copy() as u8,
         g.strong_ref(),
-        g.undef_type,
-        g.unique.encode(),
-        g.variant_cc,
-        g.version_alias
+        g.undef_type(),
+        g.unique().encode(),
+        g.variant_cc(),
+        g.version_alias()
     )
 }
 
 fn same(a: &Global<'_>, b: &Global<'_>) -> bool {
     a.name() == b.name()
-        && same_definition(&a.def, &b.def)
-        && a.rank == b.rank
-        && a.visibility == b.visibility
-        && a.tls == b.tls
-        && a.lost_copy == b.lost_copy
+        && same_definition(&a.def(), &b.def())
+        && a.rank() == b.rank()
+        && a.visibility() == b.visibility()
+        && a.tls() == b.tls()
+        && a.lost_copy() == b.lost_copy()
         && a.strong_ref() == b.strong_ref()
-        && a.undef_type == b.undef_type
-        && a.unique.encode() == b.unique.encode()
-        && a.variant_cc == b.variant_cc
-        && a.version_alias == b.version_alias
+        && a.undef_type() == b.undef_type()
+        && a.unique().encode() == b.unique().encode()
+        && a.variant_cc() == b.variant_cc()
+        && a.version_alias() == b.version_alias()
 }
 
 /// Differences between `old` and `new`, as lines; empty when they agree.
@@ -68,7 +68,8 @@ pub fn differences(files: &[FileRef<'_>], old: &ResolveMid<'_>, new: &ResolveMid
     if wrong != 0 {
         lines.push(format!("{wrong} rows differ"));
     }
-    let name = |mid: &ResolveMid<'_>, id: GlobalId| String::from_utf8_lossy(mid.globals[id.index()].name()).into_owned();
+    let name =
+        |mid: &ResolveMid<'_>, id: GlobalId| String::from_utf8_lossy(mid.globals[id.index()].name()).into_owned();
     let summary = |mid: &ResolveMid<'_>| {
         let mut errors: Vec<String> =
             mid.shard_out.iter().flat_map(|out| out.errors.iter().map(|e| e.message.clone())).collect();

@@ -32,11 +32,11 @@ pub fn collect(
     let mut ranked: Vec<(usize, InputSectionId)> = Vec::with_capacity(names.len());
     let mut found = vec![false; names.len()];
     for (at, &name) in names.iter().enumerate() {
-        if lld && resolution.lookup(name).is_some_and(|g| matches!(g.def, Definition::Common { .. })) {
+        if lld && resolution.lookup(name).is_some_and(|g| matches!(g.def(), Definition::Common { .. })) {
             found[at] = true;
         }
         if let Some(g) = resolution.lookup(name)
-            && let Definition::Section(r) = g.def
+            && let Definition::Section(r) = g.def()
             && let Some(shndx) = files[r.file.index()].sym_real_section(r.sym.index())
         {
             let input = InputSectionId::new(r.file, shndx);

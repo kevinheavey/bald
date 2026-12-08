@@ -51,8 +51,8 @@ pub fn bind(
     let mut copy_references = None;
     let mut by_global = FxHashMap::default();
     for (index, global) in resolution.globals.iter().enumerate() {
-        if !matches!(global.def, Definition::Common { .. })
-            && !(global.rank <= RANK_COMMON && original.contains_key(global.name()))
+        if !matches!(global.def(), Definition::Common { .. })
+            && !(global.rank() <= RANK_COMMON && original.contains_key(global.name()))
         {
             continue;
         }
@@ -419,19 +419,19 @@ pub fn bind(
         let global = &mut resolution.globals[candidate.global.index()];
         match state {
             Binding::Common { size, align, .. } => {
-                global.def = Definition::Common { size, align };
-                global.rank = RANK_COMMON;
+                global.set_def(Definition::Common { size, align });
+                global.set_rank(RANK_COMMON);
             }
             Binding::Weak(reference) => {
-                global.def = Definition::Section(reference);
-                global.rank = RANK_WEAK;
+                global.set_def(Definition::Section(reference));
+                global.set_rank(RANK_WEAK);
             }
             Binding::Dynamic { binding: source, .. } => {
                 if matches!(preferred, Some(CommonProvider::Dynamic { .. })) {
-                    global.undef_type |= bald_resolve_types::IR_COMMON_PROVIDER;
+                    global.set_undef_type(global.undef_type() | bald_resolve_types::IR_COMMON_PROVIDER);
                 }
                 let symbol = dsos[source].defs[name];
-                global.def = Definition::Dynamic {
+                global.set_def(Definition::Dynamic {
                     source: DynamicSource::provider(DsoId::from_usize_unchecked(source)),
                     sym_type: if symbol.sym_type == STT_NOTYPE { STT_OBJECT } else { symbol.import_type() },
                     size: if !symbol.weak && dsos[source].displaces_common(symbol) && symbol.size != 0 {
@@ -440,15 +440,15 @@ pub fn bind(
                         copy_size
                     },
                     weak: false,
-                };
-                global.rank = RANK_UNDEF;
+                });
+                global.set_rank(RANK_UNDEF);
                 resolution.strong_dynamic_references.push(candidate.global);
             }
             Binding::Empty => {}
         }
     }
     resolution.strong_dynamic_references.retain(|id| {
-        !by_global.contains_key(id) || matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. })
+        !by_global.contains_key(id) || matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. })
     });
     Ok(())
 }

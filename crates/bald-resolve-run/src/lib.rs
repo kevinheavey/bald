@@ -145,7 +145,7 @@ fn diagnose_undefined<'link>(
     for &(index, reference, _) in &candidates {
         let global = &globals[index.index()];
         candidate[index.index()] =
-            if reference.is_none() && global.lost_copy == bald_resolve_types::LostCopy::Weak { 2 } else { 1 };
+            if reference.is_none() && global.lost_copy() == bald_resolve_types::LostCopy::Weak { 2 } else { 1 };
     }
     let (referenced, discarded_references, locations) =
         bald_undefined_references::collect(bald_undefined_references::Inputs {
@@ -166,7 +166,7 @@ fn diagnose_undefined<'link>(
     for (index, reference, visibility) in candidates {
         let global = &globals[index.index()];
         // A --defsym alias may have defined this name after classification.
-        if global.rank != RANK_UNDEF {
+        if global.rank() != RANK_UNDEF {
             continue;
         }
         let Some(reference) = reference else {
@@ -191,7 +191,7 @@ fn diagnose_undefined<'link>(
             && !referenced.contains_key(&index)
             && (visibility == 0 || inputs.ld_lld || inputs.gc_sections || discarded_references.contains(&index))
         {
-            strong_dynamic_references.extend(matches!(global.def, Definition::WeakUndef).then_some(index));
+            strong_dynamic_references.extend(matches!(global.def(), Definition::WeakUndef).then_some(index));
             continue;
         }
         if visibility != 0 {
@@ -526,7 +526,7 @@ pub fn resolve_finish<'link>(
         let references = dso.refs.iter().filter_map(|symbol| symbol.variant_cc.then_some(symbol.name));
         for name in definitions.chain(references) {
             if let Some(global) = lookup_gidx(&shards, name_hash_keys, name) {
-                globals[global.index()].variant_cc = true;
+                globals[global.index()].set_variant_cc(true);
             }
         }
     }
@@ -580,7 +580,7 @@ pub fn resolve_finish<'link>(
         && defsym_aliases.iter().any(|(name, _)| name.as_bytes() == b"__ehdr_start"))
     .then(|| lookup_gidx(&shards, name_hash_keys, b"__ehdr_start"))
     .flatten()
-    .map(|index| (index, globals[index.index()].visibility));
+    .map(|index| (index, globals[index.index()].visibility()));
     let UndefinedClassification {
         mut start_stop_defined,
         mut strong_dynamic_references,
@@ -609,7 +609,7 @@ pub fn resolve_finish<'link>(
         },
     );
     if let Some((index, visibility)) = header_alias_visibility {
-        globals[index.index()].visibility = visibility;
+        globals[index.index()].set_visibility(visibility);
     }
     let (mut linker_aliases, alias_globals) = bald_resolve_defsym::resolve_defsym_aliases(
         storage,
@@ -730,16 +730,16 @@ pub fn diagnose_live_undefined<'link>(
             if inputs.relocatable && resolution.start_stop_defined.contains(&GlobalId::from_usize_unchecked(index)) {
                 return None;
             }
-            if global.lost_copy == bald_resolve_types::LostCopy::Weak
+            if global.lost_copy() == bald_resolve_types::LostCopy::Weak
                 && (inputs.ld_lld || global.strong_ref().is_none())
             {
                 return None;
             }
             // Shared output may retain an ordinary import while reporting it as a warning.
-            let import = matches!(global.def,
+            let import = matches!(global.def(),
                 Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED);
             let reported_import = import && warn && global.strong_ref().is_some();
-            if global.rank != RANK_UNDEF || !(matches!(global.def, Definition::WeakUndef) || reported_import) {
+            if global.rank() != RANK_UNDEF || !(matches!(global.def(), Definition::WeakUndef) || reported_import) {
                 return None;
             }
             // GNU non-PIE executables may resolve an unprovided weak version to zero.
@@ -753,10 +753,10 @@ pub fn diagnose_live_undefined<'link>(
                 }
                 // Only the lost copy's own references: the relocation scan
                 // counts just those made through a defined symbol.
-                None if !inputs.ld_lld && global.lost_copy == bald_resolve_types::LostCopy::Weak => None,
+                None if !inputs.ld_lld && global.lost_copy() == bald_resolve_types::LostCopy::Weak => None,
                 None => return None,
             };
-            Some((GlobalId::from_usize_unchecked(index), reference, global.visibility))
+            Some((GlobalId::from_usize_unchecked(index), reference, global.visibility()))
         })
         .collect();
     let mut errors = Vec::new();

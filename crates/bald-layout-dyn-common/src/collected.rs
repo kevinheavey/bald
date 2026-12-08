@@ -19,7 +19,7 @@ pub fn check(
         let before_libraries = index < *library_exports;
         index += 1;
         let g = &resolution.globals[id.index()];
-        let Definition::Section(r) = g.def else {
+        let Definition::Section(r) = g.def() else {
             return true;
         };
         let obj = &files[r.file.index()];

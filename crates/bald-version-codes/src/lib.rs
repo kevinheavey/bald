@@ -9,7 +9,7 @@ use bald_version_script::{ExportVersion, VersionScript};
 /// object without versioned names whose own global it is. The caller checks
 /// that the codes are still current (`LinkStorage::name_classes_current`).
 pub fn parsed(files: &[FileRef<'_>], resolution: &Resolution<'_>, index: usize, name: &[u8]) -> Option<u32> {
-    let Definition::Section(origin) = resolution.globals[index].def else {
+    let Definition::Section(origin) = resolution.globals[index].def() else {
         return None;
     };
     let file = &files[origin.file.index()];

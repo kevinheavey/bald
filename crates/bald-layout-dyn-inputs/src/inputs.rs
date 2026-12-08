@@ -128,7 +128,7 @@ pub fn collect(
                     resolution.script_symbol(id).and_then(|symbol| symbol.alias)
                 })
                 .take(resolution.script_symbols.len() + 1)
-                .find_map(|id| resolution.globals[id.index()].def.section())
+                .find_map(|id| resolution.globals[id.index()].def().section())
             {
                 let object = &files[reference.file.index()];
                 let symbol = &object.symbols[reference.sym.index()];
@@ -344,10 +344,10 @@ pub fn collect(
             .copied()
             .filter(|id| {
                 let global = &resolution.globals[id.index()];
-                !global.version_alias
+                !global.version_alias()
                     && global.visibility() == 0
                     && matches!(
-                        global.def,
+                        global.def(),
                         Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { weak: true, .. }
                     )
             })
@@ -362,14 +362,14 @@ pub fn collect(
         naked_dynamic_imports.extend(resolution.strong_dynamic_references.iter().copied().filter(|id| {
             let global = &resolution.globals[id.index()];
             global.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                && matches!(global.def, Definition::Dynamic { source, .. } if source.dso().is_some())
+                && matches!(global.def(), Definition::Dynamic { source, .. } if source.dso().is_some())
                 && !import_flags.contains_key(id)
                 && seen.insert(*id)
         }));
     }
     if !resolution.defsym_aliases.is_empty() {
         naked_dynamic_imports.retain(|id| {
-            matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. } | Definition::WeakUndef)
+            matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. } | Definition::WeakUndef)
         });
     }
     let x86 = matches!(scan_options.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86);

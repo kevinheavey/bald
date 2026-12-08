@@ -448,8 +448,10 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
                     || self.global_flags[global.index()]
                         & (bald_reloc_scan::GF_IFUNC | bald_reloc_scan::GF_INTERPOSABLE)
                         == (bald_reloc_scan::GF_IFUNC | bald_reloc_scan::GF_INTERPOSABLE)
-                    || matches!(resolution.globals[global.index()].def, bald_resolve_types::Definition::Dynamic { .. })
-                        && (dynamic.shared || symbol == 0)
+                    || matches!(
+                        resolution.globals[global.index()].def(),
+                        bald_resolve_types::Definition::Dynamic { .. }
+                    ) && (dynamic.shared || symbol == 0)
             })
     }
 
@@ -550,7 +552,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             if copied {
                 if self.lld
                     && matches!(
-                        resolution.globals[global.index()].def,
+                        resolution.globals[global.index()].def(),
                         bald_resolve_types::Definition::Dynamic {
                             sym_type: bald_elf_types::STT_FUNC | bald_elf_types::STT_GNU_IFUNC,
                             ..

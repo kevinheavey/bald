@@ -49,7 +49,7 @@ pub fn numeric_assignments(
     }
     for (name, value) in numbers {
         if let Some(id) = resolution.lookup_idx(name.as_bytes())
-            && matches!(resolution.globals[id.index()].def, Definition::Absolute { value: actual, .. } if actual == *value)
+            && matches!(resolution.globals[id.index()].def(), Definition::Absolute { value: actual, .. } if actual == *value)
         {
             resolution.absolute_assigned.push(id);
             if constants_move {
@@ -72,7 +72,7 @@ pub fn absolute_assignments(
     let effective: FxHashSet<_> = script
         .effective_assignments()
         .filter(|a| a.provide)
-        .filter(|a| resolution.lookup(a.name.as_bytes()).is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))
+        .filter(|a| resolution.lookup(a.name.as_bytes()).is_some_and(|g| matches!(g.def(), Definition::LinkerDefined)))
         .map(|a| a.id)
         .collect();
     let mut assigned: FxHashMap<&[u8], &Expr> = FxHashMap::default();
@@ -220,7 +220,7 @@ pub fn absolute_assignments(
                 )
             })
             .filter_map(|name| resolution.lookup_idx(name))
-            .filter(|g| matches!(resolution.globals[g.index()].def, Definition::LinkerDefined))
+            .filter(|g| matches!(resolution.globals[g.index()].def(), Definition::LinkerDefined))
             .collect();
         if !absolute.is_empty() && !resolution.linker_aliases.is_empty() {
             let mut fixed: FxHashSet<_> = absolute.iter().copied().collect();
@@ -406,7 +406,7 @@ impl BaseEnv for At<'_, '_, '_> {
                 (last != index).then(|| self.probe.read(last)).flatten()
             });
         }
-        self.probe.definition_value(self.probe.resolution.lookup(name)?.def)
+        self.probe.definition_value(self.probe.resolution.lookup(name)?.def())
     }
     fn symbol_section(&self, name: &[u8]) -> Option<SectionRef> {
         if let Some(index) = self.probe.symbol_index(name, self.index) {
@@ -424,7 +424,7 @@ impl BaseEnv for At<'_, '_, '_> {
             return section.clone();
         }
         let global = &self.probe.resolution.globals[id.index()];
-        let section = match global.def {
+        let section = match global.def() {
             Definition::Section(reference) => {
                 let object = self.probe.files[reference.file.index()];
                 object.sym_real_section(reference.sym.index()).map(|index| {
@@ -469,7 +469,7 @@ impl BaseEnv for At<'_, '_, '_> {
         self.probe
             .resolution
             .lookup(name)
-            .is_some_and(|g| !matches!(g.def, Definition::WeakUndef | Definition::DeferredUndef))
+            .is_some_and(|g| !matches!(g.def(), Definition::WeakUndef | Definition::DeferredUndef))
     }
     fn section(&self, _: &[u8]) -> Option<(u64, u64)> {
         Some((self.probe.base, PROBE))

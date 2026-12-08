@@ -86,7 +86,7 @@ pub fn classify<'link, const HEADER_START: bool>(
     let undefined: Vec<usize> = candidates
         .iter()
         .map(|global| global.index())
-        .filter(|&index| globals[index].rank == RANK_UNDEF && !globals[index].version_alias)
+        .filter(|&index| globals[index].rank() == RANK_UNDEF && !globals[index].version_alias())
         .inspect(|&index| {
             let name = globals[index].name();
             let physical = inputs.phys_start_stop.then(|| phys_start_stop_target(name)).flatten();
@@ -143,7 +143,7 @@ pub fn classify<'link, const HEADER_START: bool>(
     for (index, found) in undefined.into_iter().zip(providers) {
         let global = &mut globals[index];
         if inputs.symbols.ld_lld
-            && global.lost_copy == bald_resolve_types::LostCopy::Weak
+            && global.lost_copy() == bald_resolve_types::LostCopy::Weak
             && !matches!(global.strong_ref(), Some(StrongReference::Forced | StrongReference::Expression))
         {
             global.set_strong_ref(None);
@@ -154,12 +154,13 @@ pub fn classify<'link, const HEADER_START: bool>(
         if reserved.defines_image(global.name(), inputs.dynamic, inputs.shared, inputs.pic)
             && (HEADER_START || global.name() != b"__ehdr_start")
         {
-            global.def = if inputs.symbols.ld_lld && global.name() == b"_SDA_BASE_" {
-                global.visibility = 2;
+            let def = if inputs.symbols.ld_lld && global.name() == b"_SDA_BASE_" {
+                global.set_visibility(2);
                 Definition::Absolute { value: 0, size: 0, sym_type: bald_elf_types::STT_NOTYPE, version_name: false }
             } else {
                 Definition::LinkerDefined
             };
+            global.set_def(def);
             if global.name() == b"_DYNAMIC"
                 || !inputs.symbols.ld_lld
                     && matches!(
@@ -177,10 +178,10 @@ pub fn classify<'link, const HEADER_START: bool>(
                             | b"__rela_iplt_start"
                             | b"__rela_iplt_end"
                     )
-                || global.name() == b"__tdata_start" && global.visibility == 0
-                || inputs.symbols.ld_lld && global.name() == b"__ehdr_start" && matches!(global.visibility, 0 | 3)
+                || global.name() == b"__tdata_start" && global.visibility() == 0
+                || inputs.symbols.ld_lld && global.name() == b"__ehdr_start" && matches!(global.visibility(), 0 | 3)
             {
-                global.visibility = 2;
+                global.set_visibility(2);
             }
         } else if start_stop_target(global.name()).is_some_and(|name| {
             let found = have_section(name);
@@ -189,15 +190,15 @@ pub fn classify<'link, const HEADER_START: bool>(
                 && inputs.script_layout.is_some()
                 && section_names::present(inputs.files, &[name]).contains(name)
             {
-                global.visibility = marker_visibility(global.visibility);
+                global.set_visibility(marker_visibility(global.visibility()));
             }
             found
         }) && !(inputs.symbols.ld_lld
             && inputs.script_symbols.iter().any(|&(name, _, _)| name == global.name()))
         {
-            global.def = Definition::LinkerDefined;
+            global.set_def(Definition::LinkerDefined);
             if !inputs.relocatable {
-                global.visibility = marker_visibility(global.visibility);
+                global.set_visibility(marker_visibility(global.visibility()));
             }
             start_stop_defined.push(index);
         } else if inputs.symbols.start_stop_all
@@ -209,9 +210,9 @@ pub fn classify<'link, const HEADER_START: bool>(
                 .find(|&&section| start_stop_spells(section, suffix))
         {
             // Diagnose collected markers too; only identifier sections are GC roots.
-            global.def = Definition::LinkerDefined;
+            global.set_def(Definition::LinkerDefined);
             if !inputs.relocatable {
-                global.visibility = marker_visibility(global.visibility);
+                global.set_visibility(marker_visibility(global.visibility()));
             }
             start_stop_defined.push(index);
             if section != suffix {
@@ -220,24 +221,24 @@ pub fn classify<'link, const HEADER_START: bool>(
         } else if inputs.phys_start_stop && phys_start_stop_target(global.name()).is_some_and(&mut have_section) {
             // Bounds like `__start_`, but of the load image; nothing for the
             // collector to keep alive through them.
-            global.def = Definition::LinkerDefined;
-            if global.visibility == 0 {
-                global.visibility = 3;
+            global.set_def(Definition::LinkerDefined);
+            if global.visibility() == 0 {
+                global.set_visibility(3);
             }
-        } else if (global.visibility == 0 || inputs.relocatable)
+        } else if (global.visibility() == 0 || inputs.relocatable)
             && let Some(dynamic) =
                 dso_lookup(global.name(), found, weak_ref, global.strong_ref() == Some(StrongReference::Forced))
         {
             if let Definition::Dynamic { sym_type, .. } = dynamic
-                && tls_mismatch(global.tls, sym_type == STT_TLS)
+                && tls_mismatch(global.tls(), sym_type == STT_TLS)
             {
                 tls_candidates.push(index);
             }
-            global.def = dynamic;
+            global.set_def(dynamic);
             if global.strong_ref().is_some() {
                 strong_dynamic_references.push(index);
             }
-        } else if (global.visibility == 0 || inputs.relocatable)
+        } else if (global.visibility() == 0 || inputs.relocatable)
             // i386 spells it with three underscores; s390x calls `__tls_get_offset`.
             && (matches!(global.name(), b"__tls_get_addr" | b"___tls_get_addr")
                 || (global.name() == b"__tls_get_offset" && arch == Some(Arch::S390x)))
@@ -247,11 +248,11 @@ pub fn classify<'link, const HEADER_START: bool>(
             && !(inputs.symbols.ld_lld && (inputs.undef_action != UndefAction::Fail
                 || matches!(inputs.unresolved, Unresolved::IgnoreAll | Unresolved::IgnoreInObjectFiles)))
         {
-            global.def = Definition::DeferredUndef;
-        } else if (global.visibility == 0 || inputs.relocatable)
+            global.set_def(Definition::DeferredUndef);
+        } else if (global.visibility() == 0 || inputs.relocatable)
             && inputs.shared
             && (inputs.script_layout.is_none() || inputs.symbols.ld_lld || weak_ref || start_stop_target(global.name()).is_none_or(|name| !section_names::renamed(inputs.files, inputs.script_layout, name)))
-            && (inputs.symbols.ld_lld || global.lost_copy != bald_resolve_types::LostCopy::Strong || global.strong_ref().is_some())
+            && (inputs.symbols.ld_lld || global.lost_copy() != bald_resolve_types::LostCopy::Strong || global.strong_ref().is_some())
             // A versioned reference names a version no provider defined,
             // so it cannot become an import (its verneed has no file). A
             // relocatable output keeps it undefined, versioned, as ld does.
@@ -266,15 +267,15 @@ pub fn classify<'link, const HEADER_START: bool>(
             // defines is settled to zero here, not left for the loader.
             && !(weak_ref && inputs.symbols.dynamic_undefined_weak == Some(false))
         {
-            global.def = Definition::Dynamic {
+            global.set_def(Definition::Dynamic {
                 source: DynamicSource::UNRESOLVED,
                 sym_type: global.unresolved_type(),
                 size: 0,
                 weak: weak_ref || weak_unresolved,
-            };
+            });
             if weak_unresolved {
                 global.set_strong_ref(None);
-            } else if global.strong_ref().is_some() || global.lost_copy == bald_resolve_types::LostCopy::Weak {
+            } else if global.strong_ref().is_some() || global.lost_copy() == bald_resolve_types::LostCopy::Weak {
                 strong_dynamic_references.push(index);
             }
         } else if weak_unresolved {
@@ -297,7 +298,9 @@ fn reference_lost_strong<'link>(
     let wanted: rustc_hash::FxHashMap<&'link [u8], usize> = undefined
         .iter()
         .copied()
-        .filter(|&i| globals[i].lost_copy == bald_resolve_types::LostCopy::Strong && globals[i].strong_ref().is_none())
+        .filter(|&i| {
+            globals[i].lost_copy() == bald_resolve_types::LostCopy::Strong && globals[i].strong_ref().is_none()
+        })
         .map(|i| (globals[i].name(), i))
         .collect();
     if wanted.is_empty() {

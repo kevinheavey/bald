@@ -150,7 +150,7 @@ pub fn check_shlib_undefined_with_action<'link>(
             .iter()
             .filter_map(|id| {
                 let global = &resolution.globals[id.index()];
-                matches!(global.def, resolve::Definition::WeakUndef).then_some(global.name())
+                matches!(global.def(), resolve::Definition::WeakUndef).then_some(global.name())
             })
             .collect()
     } else {
@@ -162,7 +162,7 @@ pub fn check_shlib_undefined_with_action<'link>(
     let is_satisfied = |name: &[u8]| {
         resolution.lookup(name).is_some_and(|g| {
             !matches!(
-                g.def,
+                g.def(),
                 resolve::Definition::WeakUndef
                     | resolve::Definition::DeferredUndef
                     | resolve::Definition::Dynamic { source: resolve::DynamicSource::UNRESOLVED, .. }
@@ -206,7 +206,7 @@ pub fn check_shlib_undefined_with_action<'link>(
                 | resolve::Definition::Absolute { .. }
         )
     };
-    let defined = |name: &[u8]| resolution.lookup(name).is_some_and(|g| regular(&g.def));
+    let defined = |name: &[u8]| resolution.lookup(name).is_some_and(|g| regular(&g.def()));
     let versioned = |name: &[u8], version: &[u8]| -> Option<Vec<u8>> {
         let default = |dso: &&&bald_dynamic::SharedObject| match name.windows(2).any(|pair| pair == b"@@") {
             true => (dso.definition(name)).is_some_and(|symbol| symbol.version == Some(version)),

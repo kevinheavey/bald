@@ -380,7 +380,7 @@ fn movable_globals(layout: &RelaxLayout<'_, '_>) -> Vec<bool> {
         .resolution
         .globals
         .par_iter()
-        .map(|global| match global.def {
+        .map(|global| match global.def() {
             Definition::Section(r) => !layout.files[r.file.index()].symbols[r.sym.index()].is_abs(),
             Definition::Common { .. } | Definition::Dynamic { .. } => true,
             Definition::LinkerDefined

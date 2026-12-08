@@ -26,7 +26,7 @@ pub fn required(
             return false;
         }
         let position = order.file_positions[file.index()];
-        match global.def {
+        match global.def() {
             Definition::Section(origin) => order.file_positions[origin.file.index()] > position,
             Definition::Dynamic { source, .. } => {
                 source.dso().is_none_or(|id| dsos[id.index()].as_needed || order.dso_positions[id.index()] > position)

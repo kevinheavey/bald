@@ -183,6 +183,25 @@ impl<'link> TargetCache<'link> {
     }
 }
 
+/// Where a referenced global's definition is read from: its record (read only
+/// on a target-cache miss, and prefetched before), or a definition known
+/// already.
+#[derive(Clone, Copy)]
+enum DefSource<'d> {
+    Global(&'d bald_resolve_types::Global<'d>),
+    Known(Definition),
+}
+
+impl DefSource<'_> {
+    #[inline]
+    fn def(self) -> Definition {
+        match self {
+            DefSource::Global(global) => global.def(),
+            DefSource::Known(def) => def,
+        }
+    }
+}
+
 /// `key_of` names a referenced global symbol's cache slot and its definition
 /// (not read on a cache hit); `None` leaves the symbol without a target.
 fn prepare_gc<'link, 'd, F>(
@@ -195,7 +214,7 @@ fn prepare_gc<'link, 'd, F>(
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link>
 where
-    F: Fn(FileId, SymbolId) -> Option<(usize, &'d Definition)> + Sync,
+    F: Fn(FileId, SymbolId) -> Option<(usize, DefSource<'d>)> + Sync,
 {
     let live = Live::recording(files, record);
     let mut worklist = Vec::new();
@@ -231,7 +250,9 @@ where
                 if let Some(slot) = cache.0.get(key) {
                     prefetch_read(slot);
                 }
-                prefetch_read(def);
+                if let DefSource::Global(global) = def {
+                    prefetch_read(global.def_for_prefetch());
+                }
                 Some((key, def))
             };
             let mut ahead = referenced();
@@ -243,7 +264,7 @@ where
             for _ in referenced() {
                 let next = ahead.next().and_then(lookup);
                 if let Some((key, def)) = std::mem::replace(&mut ring[di % AHEAD], next) {
-                    t[di] = cache.get(key, || definition_section(files, *def));
+                    t[di] = cache.get(key, || definition_section(files, def.def()));
                 }
                 di += 1;
             }
@@ -348,11 +369,11 @@ pub fn gc_early<'link>(
         |file, symbol| {
             let obj = &files[file.index()];
             let local = symbol.index().checked_sub(obj.first_global)?;
-            Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
+            Some((mid.def_slot(file.index(), local), DefSource::Global(mid.peek_global(file.index(), local))))
         },
         discarded,
     );
-    if let Some(&Definition::Section(r)) = mid.lookup_def(entry)
+    if let Some(Definition::Section(r)) = mid.lookup_def(entry)
         && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
         && early.live.mark_root(InputSectionId::new(r.file, x))
     {
@@ -570,10 +591,12 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
             let global = symbol.index().checked_sub(obj.first_global)?;
             let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
             let global = resolution.globals.get(global_index.index())?;
-            let def = if CONDITIONAL && matches!(global.def, Definition::LinkerDefined) {
-                resolution.rejected_symbols.get(&global_index).and_then(|s| s.original.as_ref()).unwrap_or(&global.def)
+            let def = if CONDITIONAL && matches!(global.def(), Definition::LinkerDefined) {
+                DefSource::Known(
+                    resolution.rejected_symbols.get(&global_index).and_then(|s| s.original).unwrap_or(global.def()),
+                )
             } else {
-                &global.def
+                DefSource::Global(global)
             };
             Some((global_index.index(), def))
         },
@@ -666,7 +689,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
         .chain(header_roots.iter().map(|name| name.as_bytes()))
     {
         if let Some(g) = resolution.lookup(name)
-            && let Definition::Section(r) = g.def
+            && let Definition::Section(r) = g.def()
             && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
         {
             late_roots.push(InputSectionId::new(r.file, x));

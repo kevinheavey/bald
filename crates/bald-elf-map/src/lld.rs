@@ -139,7 +139,14 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     if let Some(script) = layout.script {
         for assign in script.symbol_assignments() {
             let Some(global) = resolution.lookup(assign.name.as_bytes()) else { continue };
-            prefix(&mut out, width, global.value.resolved_value(), global.value.resolved_value(), 0, 1);
+            prefix(
+                &mut out,
+                width,
+                global.symbol_value().resolved_value(),
+                global.symbol_value().resolved_value(),
+                0,
+                1,
+            );
             out.extend_from_slice(b"                ");
             out.extend_from_slice(&symbol_name(global.name(), demangle, true));
             out.push(b'\n');
@@ -186,7 +193,7 @@ fn symbols<'a>(
         }
     }
     for global in &resolution.globals {
-        let Definition::Section(origin) = global.def else { continue };
+        let Definition::Section(origin) = global.def() else { continue };
         if canonical_ifunc(files, layout, global) {
             continue;
         }
@@ -199,11 +206,11 @@ fn symbols<'a>(
             row,
             value: if symbol.sym_type() == STT_TLS {
                 global
-                    .value
+                    .symbol_value()
                     .resolved_value()
                     .wrapping_sub(layout.full.and_then(|full| full.synthetic.tls).map_or(0, |tls| tls.vaddr))
             } else {
-                global.value.resolved_value()
+                global.symbol_value().resolved_value()
             },
             size: symbol_size(layout, id, symbol.st_value, symbol.st_size),
             name: global.name(),

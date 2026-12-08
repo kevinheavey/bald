@@ -21,7 +21,7 @@ impl NativeTypes {
         }
         let source = resolution.lookup(name).and_then(|global| {
             let visibility = global.visibility();
-            Some(match global.def {
+            Some(match global.def() {
                 Definition::Section(origin) => {
                     Native::Value((files[origin.file.index()].symbols[origin.sym.index()].sym_type(), visibility))
                 }

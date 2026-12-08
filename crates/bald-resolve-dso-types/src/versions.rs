@@ -23,7 +23,7 @@ pub(super) fn filter(
                 continue;
             };
             let global = &resolution.globals[id.index()];
-            let Definition::Section(reference) = global.def else {
+            let Definition::Section(reference) = global.def() else {
                 continue;
             };
             let file = reference.file.index();

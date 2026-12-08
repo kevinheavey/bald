@@ -384,7 +384,7 @@ fn direct_binding_error(cx: &FileCx<'_>, relocation: &Rela) -> anyhow::Error {
 /// Provider-free weak imports retain link-time zero DTPOFF fields.
 #[inline]
 fn unresolved_weak(cx: &FileCx<'_>, global: GlobalId) -> bool {
-    matches!(cx.common.resolution.globals[global.index()].def,
+    matches!(cx.common.resolution.globals[global.index()].def(),
         bald_resolve_types::Definition::Dynamic { source, weak: true, .. } if source.dso().is_none())
 }
 

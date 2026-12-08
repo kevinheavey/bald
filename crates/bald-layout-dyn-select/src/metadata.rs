@@ -21,14 +21,14 @@ pub(super) fn effective_dynamic(
         .with_min_len(256)
         .map(|&global_index| {
             let global = &resolution.globals[global_index.index()];
-            if !matches!(global.def, Definition::Dynamic { .. } | Definition::WeakUndef | Definition::DeferredUndef) {
+            if !matches!(global.def(), Definition::Dynamic { .. } | Definition::WeakUndef | Definition::DeferredUndef) {
                 return None;
             }
             let original = original_metadata(global);
             // LLD binds a weak reference once: one whose library was dropped
             // stays undefined rather than bind a later library's definition.
             let demoted = options.lld
-                && matches!(global.def, Definition::WeakUndef)
+                && matches!(global.def(), Definition::WeakUndef)
                 && resolution.discarded_dynamic_sizes.contains_key(&global_index);
             let (source, sym_type, size) = if demoted {
                 (DynamicSource::UNRESOLVED, global.unresolved_type(), 0)
@@ -59,7 +59,7 @@ pub(super) fn effective_dynamic(
 }
 #[expect(clippy::wildcard_enum_match_arm)]
 fn original_metadata(global: &Global) -> EffectiveDynamic {
-    match global.def {
+    match global.def() {
         Definition::Dynamic { source, sym_type, size, .. } => EffectiveDynamic { source, sym_type, size },
         Definition::WeakUndef | Definition::DeferredUndef => {
             EffectiveDynamic { source: DynamicSource::UNRESOLVED, sym_type: global.unresolved_type(), size: 0 }

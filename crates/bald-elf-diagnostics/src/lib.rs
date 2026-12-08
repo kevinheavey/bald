@@ -271,7 +271,7 @@ fn check_tls_symbols(
         .any(|(symbol, _)| is_tls(symbol));
     let dynamic_tls = dynamic.is_some_and(|info| {
         info.metadata.dynsyms.iter().any(|&index| {
-            if let bald_resolve_types::Definition::Section(origin) = resolution.globals[index.index()].def {
+            if let bald_resolve_types::Definition::Section(origin) = resolution.globals[index.index()].def() {
                 is_tls(&files[origin.file.index()].symbols[origin.sym.index()])
             } else {
                 false
@@ -568,7 +568,7 @@ fn report_dso_link_warnings(dsos: &[SharedObject<'_>], resolution: &Resolution<'
             // A weak reference does not trigger GNU's warning. Neither does
             // a warning in a library whose definition lost to another input.
             if global.strong_reference().is_some()
-                && matches!(global.def, Definition::Dynamic { source, .. }
+                && matches!(global.def(), Definition::Dynamic { source, .. }
                     if source.dso().is_some_and(|id| id.index() == index))
             {
                 diagnostics.warn(format_args!("{}", String::from_utf8_lossy(text).trim_end_matches('\0')));

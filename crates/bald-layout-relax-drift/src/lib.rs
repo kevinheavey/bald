@@ -188,7 +188,7 @@ pub fn fixed_target(
         return obj.symbols.get(sym).is_some_and(|s| s.is_abs());
     };
     let global = resolution.file_globals[file][index];
-    match resolution.globals[global.index()].def {
+    match resolution.globals[global.index()].def() {
         Definition::Absolute { .. } => true,
         Definition::Section(r) => files[r.file.index()].symbols[r.sym.index()].is_abs(),
         Definition::LinkerDefined => resolution.fixed_assigned.binary_search(&global).is_ok(),

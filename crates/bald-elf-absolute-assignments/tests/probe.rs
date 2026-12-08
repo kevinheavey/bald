@@ -25,7 +25,7 @@ fn probes_cache_final_values_and_leave_unseeded_cycles_unknown() {
         ("constant", Expr::Num(42)),
     ] {
         let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name.as_bytes());
-        resolution.globals[id.index()].def = Definition::LinkerDefined;
+        resolution.globals[id.index()].set_def(Definition::LinkerDefined);
         script.edit_commands(|commands| {
             commands.push(Command::Assign(Assign {
                 expr,

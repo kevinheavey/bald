@@ -60,7 +60,7 @@ pub fn order(input: Input<'_, '_>) -> Result<Vec<InputSectionId>> {
             if si >= file.first_global {
                 let global = input.resolution.file_globals[fi][si - file.first_global];
                 let this = InputSymbolId::from_usize_unchecked(fi, si);
-                if !matches!(input.resolution.globals[global.index()].def,
+                if !matches!(input.resolution.globals[global.index()].def(),
                     Definition::Section(origin) if origin == this)
                 {
                     continue;

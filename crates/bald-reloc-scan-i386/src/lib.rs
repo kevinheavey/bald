@@ -162,7 +162,7 @@ impl RelocScan for I386<'_, '_> {
             // module's thread-local (GNU ld: "unresolvable").
             R_386_TLS_LDO_32 => {
                 let unresolved_weak = s.gidx().is_some_and(|g| {
-                    matches!(s.cx.common.resolution.globals[g.index()].def,
+                    matches!(s.cx.common.resolution.globals[g.index()].def(),
                         bald_resolve_types::Definition::Dynamic { source, weak: true, .. }
                             if source.dso().is_none())
                 });
@@ -274,7 +274,7 @@ impl RelocScan for I386<'_, '_> {
                 if !s.cx.common.lld
                     && s.gidx().is_some_and(|g| {
                         let global = &s.cx.common.resolution.globals[g.index()];
-                        match global.def {
+                        match global.def() {
                             bald_resolve_types::Definition::Section(origin) => {
                                 // The scan flags already distinguish SHN_ABS from
                                 // section-relative definitions without reading the file.
@@ -344,7 +344,7 @@ impl RelocScan for I386<'_, '_> {
                     && !(!s.cx.common.lld
                         && s.gidx().is_some_and(|g| {
                             matches!(
-                                s.cx.common.resolution.globals[g.index()].def,
+                                s.cx.common.resolution.globals[g.index()].def(),
                                 bald_resolve_types::Definition::LinkerDefined
                                     | bald_resolve_types::Definition::Absolute { .. }
                             )

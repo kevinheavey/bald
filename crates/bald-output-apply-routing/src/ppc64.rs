@@ -94,6 +94,6 @@ pub fn same_file_call(
         return !obj.symbols[sym].is_undef();
     }
     let global = resolution.file_globals[job.section.file().index()][sym - obj.first_global];
-    matches!(resolution.globals[global.index()].def,
+    matches!(resolution.globals[global.index()].def(),
         bald_resolve_types::Definition::Section(target) if target.file == job.section.file())
 }

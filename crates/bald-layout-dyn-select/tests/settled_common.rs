@@ -26,12 +26,12 @@ fn settled_ir_common_keeps_its_strong_provider_without_retaining_an_earlier_weak
     let mut resolution = resolution(&storage);
     let id = intern_extra(&mut resolution.shards, &mut resolution.globals, storage.name_hash().keys(), b"f3");
     let symbol = &mut resolution.globals[id.index()];
-    symbol.def = Definition::Dynamic {
+    symbol.set_def(Definition::Dynamic {
         source: DynamicSource::provider(DsoId::from_usize_unchecked(1)),
         sym_type: 1,
         size: 1,
         weak: false,
-    };
+    });
     symbol.set_strong_ref(Some(StrongReference::Expression));
     resolution.positional_history.push(PositionalHistory::CommonDefinition { global: id, copy_alignment: 0 });
     let strong_image = shared_image(0x11);
@@ -45,7 +45,7 @@ fn settled_ir_common_keeps_its_strong_provider_without_retaining_an_earlier_weak
         SharedObject::parse(&storage, "strong.so".into(), "strong.so", &strong_image, false).unwrap(),
     ];
     for settled_ir in [false, true] {
-        resolution.globals[id.index()].undef_type = if settled_ir { IR_COMMON_PROVIDER } else { 0 };
+        resolution.globals[id.index()].set_undef_type(if settled_ir { IR_COMMON_PROVIDER } else { 0 });
         let selected = select_needed(
             &[],
             &dsos,
@@ -123,12 +123,12 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
         let mut resolution = resolution(&storage);
         let id = intern_extra(&mut resolution.shards, &mut resolution.globals, storage.name_hash().keys(), b"f3");
         // The plugin omitted COMMON storage; generated code has only an import.
-        resolution.globals[id.index()].def = Definition::Dynamic {
+        resolution.globals[id.index()].set_def(Definition::Dynamic {
             source: DynamicSource::provider(DsoId::from_usize_unchecked(0)),
             sym_type: 1,
             size: 1,
             weak: false,
-        };
+        });
         resolution.globals[id.index()].set_strong_ref(Some(StrongReference::Expression));
         bald_resolve_dso_commons::bind(
             &mut resolution,
@@ -145,7 +145,7 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
         .unwrap();
         assert!(!resolution.has_common, "there was no generated COMMON storage");
         assert!(
-            matches!(resolution.globals[id.index()].def, Definition::Dynamic { source, .. } if source.dso() == Some(DsoId::from_usize_unchecked(1)))
+            matches!(resolution.globals[id.index()].def(), Definition::Dynamic { source, .. } if source.dso() == Some(DsoId::from_usize_unchecked(1)))
         );
         let selected = select_needed(
             &[],
@@ -185,11 +185,11 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
             let mut resolution = resolution(&storage);
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, storage.name_hash().keys(), b"f3");
             let global = &mut resolution.globals[id.index()];
-            global.def = Definition::Common { size: 4, align: 4 };
-            global.rank = bald_resolve_types::RANK_COMMON;
+            global.set_def(Definition::Common { size: 4, align: 4 });
+            global.set_rank(bald_resolve_types::RANK_COMMON);
             // Archive exclusion can constrain the merged symbol after codegen,
             // without changing any original object's visibility declaration.
-            global.visibility = visibility;
+            global.set_visibility(visibility);
             resolution.has_common = true;
             let bindings = [bald_lto_abi::CommonBinding {
                 name: b"f3".to_vec(),
@@ -209,10 +209,10 @@ fn original_dynamic_common_binding_cannot_restore_a_late_local_import() {
             )
             .unwrap();
             if visibility == 0 {
-                assert!(matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. }));
+                assert!(matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. }));
             } else {
                 assert!(
-                    matches!(resolution.globals[id.index()].def, Definition::Common { size: 4, align: 4 }),
+                    matches!(resolution.globals[id.index()].def(), Definition::Common { size: 4, align: 4 }),
                     "visibility={visibility} provider_at={provider_at}"
                 );
             }

@@ -166,7 +166,7 @@ pub fn write_symbols<'link>(
         // LLD copies an alias's export metadata after choosing the native
         // target's canonical address. An alias-only demand cannot change it.
         let alias_owner = (inspect_ifunc_aliases
-            && match g.def {
+            && match g.def() {
                 Definition::Section(origin) => {
                     files[origin.file.index()].symbols[origin.sym.index()].sym_type() == STT_GNU_IFUNC
                 }
@@ -195,7 +195,7 @@ pub fn write_symbols<'link>(
                 || dynamic.iplt.resolver_words.contains(&GotTarget::global(gidx))
                 || matches!(layout.arch, Arch::X86 | Arch::X86_64)
                 || !layout.lld && (layout.arch.is_aarch64() || layout.arch.is_riscv()))
-            && matches!(g.def, Definition::LinkerDefined)
+            && matches!(g.def(), Definition::LinkerDefined)
             && alias_resolver.unwrap_or_else(|| !dynamic.iplt.canonical.contains(&GotTarget::global(gidx))))
         .then(|| {
             dynamic
@@ -207,7 +207,7 @@ pub fn write_symbols<'link>(
         })
         .flatten();
         let mut defined = None;
-        let (mut st_info, shndx, mut size, value) = match g.def {
+        let (mut st_info, shndx, mut size, value) = match g.def() {
             Definition::Dynamic { sym_type: resolved_type, size, weak, .. } => {
                 let (sym_type, size) =
                     dynamic.dynsym_undef_overrides.get(&gidx).copied().unwrap_or((u16::from(resolved_type), size));
@@ -219,7 +219,7 @@ pub fn write_symbols<'link>(
                     // A canonical PLT address is published only for imports
                     // whose address is taken in a dynamic executable.
                     None if plt && !layout.shared && dynamic.canonical_plts.contains(&gidx) => {
-                        (SHN_UNDEF, g.value.resolved_value(), 0)
+                        (SHN_UNDEF, g.symbol_value().resolved_value(), 0)
                     }
                     None => (SHN_UNDEF, 0, 0),
                 };
@@ -230,7 +230,7 @@ pub fn write_symbols<'link>(
                 } else {
                     weak
                 };
-                let bind = if g.lost_copy == bald_resolve_types::LostCopy::Unique && layout.gnu_unique {
+                let bind = if g.lost_copy() == bald_resolve_types::LostCopy::Unique && layout.gnu_unique {
                     bald_elf_types::STB_GNU_UNIQUE
                 } else if weak {
                     STB_WEAK
@@ -303,13 +303,13 @@ pub fn write_symbols<'link>(
                     resolver
                 } else if sym.sym_type() == STT_TLS && sym.is_abs() {
                     // An absolute TLS value is already a module-relative offset.
-                    g.value.resolved_value()
+                    g.symbol_value().resolved_value()
                 } else if sym.sym_type() == STT_TLS {
                     // TLS offsets are ELF-width modular differences, including
                     // unusual STT_TLS definitions outside a TLS input section.
-                    g.value.resolved_value().wrapping_sub(layout.tls_vaddr)
+                    g.symbol_value().resolved_value().wrapping_sub(layout.tls_vaddr)
                 } else {
-                    g.value.resolved_value()
+                    g.symbol_value().resolved_value()
                 };
                 let mut info = g.defined_info(plain_binding(sym.st_info, layout.gnu_unique));
                 if !layout.lld
@@ -342,15 +342,15 @@ pub fn write_symbols<'link>(
                 (info, shndx, size, value)
             }
             Definition::Common { size, .. } => {
-                let tls = g.tls & bald_resolve_types::TLS_COMMON != 0;
+                let tls = g.tls() & bald_resolve_types::TLS_COMMON != 0;
                 let section = if tls {
                     layout
                         .outsecs
                         .iter()
                         .position(|s| {
                             s.flags & bald_elf_types::SHF_TLS != 0
-                                && g.value.resolved_value() >= s.addr
-                                && g.value.resolved_value() < s.addr + s.size
+                                && g.symbol_value().resolved_value() >= s.addr
+                                && g.symbol_value().resolved_value() < s.addr + s.size
                         })
                         .map(|i| sec_shndx[i])
                         .unwrap_or(0)
@@ -361,7 +361,7 @@ pub fn write_symbols<'link>(
                     (STB_GLOBAL << 4) | g.common_type(layout.lld),
                     section,
                     size,
-                    g.value.resolved_value().wrapping_sub(if tls { layout.tls_vaddr } else { 0 }),
+                    g.symbol_value().resolved_value().wrapping_sub(if tls { layout.tls_vaddr } else { 0 }),
                 )
             }
             Definition::LinkerDefined => (
@@ -382,7 +382,7 @@ pub fn write_symbols<'link>(
                         kind
                     } else if let Some(target) = resolution.aliased_layout_target(g.name())
                     {
-                        match resolution.globals[target.index()].def {
+                        match resolution.globals[target.index()].def() {
                             Definition::Dynamic { sym_type, .. } => sym_type,
                             Definition::Section(_) | Definition::Common { .. } | Definition::LinkerDefined | Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef | Definition::DiscardedCommon { .. } => STT_OBJECT,
                         }
@@ -419,7 +419,8 @@ pub fn write_symbols<'link>(
                     None if resolution.script_symbol(gidx).is_some_and(|s| s.sym_type == STT_GNU_IFUNC)
                         && dynamic.iplt.slots.contains_key(&GotTarget::global(gidx)) =>
                     {
-                        section_of_value(script_resolver.unwrap_or_else(|| g.value.resolved_value())).unwrap_or(SHN_ABS)
+                        section_of_value(script_resolver.unwrap_or_else(|| g.symbol_value().resolved_value()))
+                            .unwrap_or(SHN_ABS)
                     }
                     None if layout.lld
                         && g.name() == b"__global_pointer$"
@@ -467,7 +468,9 @@ pub fn write_symbols<'link>(
                                 .as_deref()
                                 .and_then(|sections| sections.get(&gidx))
                                 .and_then(|&index| sec_shndx.get(index as usize).copied())
-                                .or_else(|| section_of_value(resolution.globals[base.index()].value.resolved_value()))
+                                .or_else(|| {
+                                    section_of_value(resolution.globals[base.index()].symbol_value().resolved_value())
+                                })
                                 .unwrap_or(SHN_ABS),
                             ScriptSection::Evaluated | ScriptSection::Absolute => SHN_ABS,
                         }
@@ -485,7 +488,7 @@ pub fn write_symbols<'link>(
                         .or_else(|| {
                             section_of_value(bald_layout_symbol_range::lookup_address(
                                 bald_layout_symbol_range::array_lookup_name(g.name(), layout.outsecs),
-                                g.value.resolved_value(),
+                                g.symbol_value().resolved_value(),
                                 image_end,
                                 layout.arch.word_size(),
                                 !layout.lld,
@@ -498,9 +501,9 @@ pub fn write_symbols<'link>(
                 // A thread-local's value is its offset in the TLS segment.
                 match resolution.script_symbol(gidx) {
                     Some(script) if script.sym_type == STT_TLS => {
-                        g.value.resolved_value().wrapping_sub(layout.tls_vaddr)
+                        g.symbol_value().resolved_value().wrapping_sub(layout.tls_vaddr)
                     }
-                    _ => script_resolver.unwrap_or_else(|| g.value.resolved_value()),
+                    _ => script_resolver.unwrap_or_else(|| g.symbol_value().resolved_value()),
                 },
             ),
             Definition::DiscardedCommon { size } => ((STB_GLOBAL << 4) | STT_OBJECT, SHN_ABS, size, 0),
@@ -527,13 +530,13 @@ pub fn write_symbols<'link>(
         // Resolution already merged declaration visibility at the winner.
         // ppc64 also publishes where the definition's local entry point is.
         let mut st_other = g.visibility();
-        if matches!(layout.arch, Arch::Aarch64 | Arch::Aarch64Be | Arch::Riscv64 | Arch::Riscv32) && g.variant_cc {
+        if matches!(layout.arch, Arch::Aarch64 | Arch::Aarch64Be | Arch::Riscv64 | Arch::Riscv32) && g.variant_cc() {
             st_other |= 0x80;
         }
         if matches!(layout.arch, Arch::Ppc64 | Arch::Ppc64Be)
             && !dynamic.iplt.canonical.contains(&GotTarget::global(gidx))
         {
-            st_other |= if let Definition::Section(r) = g.def {
+            st_other |= if let Definition::Section(r) = g.def() {
                 files[r.file.index()].symbols[r.sym.index()].st_other & 0xe0
             } else {
                 dynamic.dynsym_undef_overrides.get(&gidx).map_or(0, |&(attributes, _)| (attributes >> 8) as u8)

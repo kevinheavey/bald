@@ -78,10 +78,10 @@ fn incompatible_types(native: u16, mut shared: impl Iterator<Item = u8>) -> bool
 }
 fn kind(files: &[FileRef<'_>], resolution: &Resolution<'_>, id: GlobalId) -> Option<u8> {
     let global = &resolution.globals[id.index()];
-    match global.def {
+    match global.def() {
         Definition::Section(r) => Some(files[r.file.index()].symbols[r.sym.index()].sym_type()),
         Definition::Common { .. } => {
-            Some(if global.tls & bald_resolve_types::TLS_COMMON != 0 { STT_TLS } else { STT_OBJECT })
+            Some(if global.tls() & bald_resolve_types::TLS_COMMON != 0 { STT_TLS } else { STT_OBJECT })
         }
         Definition::Absolute { sym_type, .. } => Some(sym_type),
         Definition::LinkerDefined
@@ -153,15 +153,15 @@ fn allocate_shared_commons(resolution: &mut Resolution<'_>, dsos: &[SharedObject
         for (&name, symbol) in dso.defs.iter().filter(|(_, symbol)| symbol.is_common()) {
             let Some(id) = resolution.lookup_idx(name) else { continue };
             let global = &mut resolution.globals[id.index()];
-            if matches!(global.def, Definition::Dynamic { source, .. } if source.dso().is_some_and(|source| source.index() == index))
+            if matches!(global.def(), Definition::Dynamic { source, .. } if source.dso().is_some_and(|source| source.index() == index))
             {
-                global.def = Definition::Common {
+                global.set_def(Definition::Common {
                     size: symbol.size,
                     align: symbol.value.max(1).checked_next_power_of_two().unwrap_or(1 << 63),
-                };
-                global.rank = RANK_COMMON;
+                });
+                global.set_rank(RANK_COMMON);
                 if symbol.sym_type == STT_TLS {
-                    global.tls |= bald_resolve_types::TLS_COMMON;
+                    global.set_tls(global.tls() | bald_resolve_types::TLS_COMMON);
                 }
                 resolution.has_common = true;
                 allocated = true;
@@ -170,7 +170,8 @@ fn allocate_shared_commons(resolution: &mut Resolution<'_>, dsos: &[SharedObject
     }
     if allocated {
         let globals = &resolution.globals;
-        resolution.strong_dynamic_references.retain(|id| !matches!(globals[id.index()].def, Definition::Common { .. }));
+        let common = |id: &GlobalId| matches!(globals[id.index()].def(), Definition::Common { .. });
+        resolution.strong_dynamic_references.retain(|id| !common(id));
     }
 }
 
@@ -190,7 +191,7 @@ fn apply(
     // Shared output exports all its definitions; only TLS collisions
     // between native or shared definitions need this policy pass there.
     let native_tls =
-        shared && resolution.globals.iter().any(|global| global.tls & bald_resolve_types::TLS_REFERENCE != 0);
+        shared && resolution.globals.iter().any(|global| global.tls() & bald_resolve_types::TLS_REFERENCE != 0);
     let diagnostic_replay = shared && warning.is_some() && {
         let last = file_positions.iter().copied().map(|at| position(at, arrivals)).max().unwrap_or(0);
         dsos.iter()
@@ -207,7 +208,7 @@ fn apply(
     let mut default_names = FxHashMap::default();
     if versioned {
         for (index, global) in resolution.globals.iter().enumerate() {
-            if let Definition::Section(origin) = global.def
+            if let Definition::Section(origin) = global.def()
                 && files[origin.file.index()].versioned_globals
                 && let Some(at) = global.name().windows(2).position(|pair| pair == b"@@")
             {
@@ -229,7 +230,7 @@ fn apply(
             }),
             |id| {
                 matches!(
-                    resolution.globals[id.index()].def,
+                    resolution.globals[id.index()].def(),
                     Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
                 )
             },
@@ -260,8 +261,8 @@ fn apply(
             };
             let native_tls_collision = global.is_some_and(|id| {
                 let global = &resolution.globals[id.index()];
-                matches!(global.def, Definition::Section(_))
-                    && (shared && global.tls & bald_resolve_types::TLS_REFERENCE != 0
+                matches!(global.def(), Definition::Section(_))
+                    && (shared && global.tls() & bald_resolve_types::TLS_REFERENCE != 0
                         || kind(files, resolution, id)
                             .is_some_and(|kind| (kind == STT_TLS) != (symbol.sym_type == STT_TLS)))
             });
@@ -388,7 +389,7 @@ fn apply(
         candidate.events.sort_by_key(|event| (event.0, event.1));
         let final_native = candidate.global.and_then(|id| {
             let global = &resolution.globals[id.index()];
-            let at = match global.def {
+            let at = match global.def() {
                 Definition::Section(reference) => position(
                     file_positions.get(reference.file.index()).copied().unwrap_or(reference.file.index()),
                     arrivals,
@@ -422,7 +423,7 @@ fn apply(
                         && before > at
                     {
                         let global = &resolution.globals[id.index()];
-                        let late_common = matches!(global.def, Definition::Common { .. })
+                        let late_common = matches!(global.def(), Definition::Common { .. })
                             && matches!(incoming.sym_type, STT_FUNC | STT_GNU_IFUNC)
                             && global.strong_reference().is_none()
                             && !common_references
@@ -569,7 +570,7 @@ pub fn apply_common_provides(result: &mut Resolution<'_>, script_symbols: &[(&[u
         let Some(id) = result.lookup_idx(name) else {
             continue;
         };
-        if !matches!(result.globals[id.index()].def, Definition::Dynamic { .. }) {
+        if !matches!(result.globals[id.index()].def(), Definition::Dynamic { .. }) {
             continue;
         }
         let displaced = commons.get_or_init(|| {
@@ -587,9 +588,9 @@ pub fn apply_common_provides(result: &mut Resolution<'_>, script_symbols: &[(&[u
         });
         if displaced.contains(&id) {
             let global = &mut result.globals[id.index()];
-            result.original_script_defs.entry(id).or_insert(global.def);
-            global.def = Definition::LinkerDefined;
-            global.rank = RANK_STRONG;
+            result.original_script_defs.entry(id).or_insert(global.def());
+            global.set_def(Definition::LinkerDefined);
+            global.set_rank(RANK_STRONG);
         }
     }
 }

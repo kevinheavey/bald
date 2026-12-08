@@ -78,12 +78,12 @@ fn main() {
         .iter()
         .map(|name| {
             let mut global = Global::undefined(name);
-            global.def = Definition::Dynamic {
+            global.set_def(Definition::Dynamic {
                 source: DynamicSource::provider(DsoId::from_u32(0)),
                 sym_type: STT_OBJECT,
                 size: dsos[0].defs.get(name.as_slice()).map_or(8, |symbol| symbol.size),
                 weak: false,
-            };
+            });
             global
         })
         .collect();

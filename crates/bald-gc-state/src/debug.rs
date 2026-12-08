@@ -42,7 +42,7 @@ pub(super) fn sweep(
     // non-allocated section a local symbol names is already reached or
     // discarded can mark nothing: leave its sections out of the walk.
     let local_only = !resolution.globals.par_iter().any(|global| {
-        definition_section(files, global.def)
+        definition_section(files, global.def())
             .is_some_and(|t| !files[t.file().index()].sec_class[t.section().index()].alloc())
     });
     if local_only {
@@ -83,7 +83,7 @@ pub(super) fn sweep(
                     } else {
                         resolution.file_globals[source.file().index()]
                             .get(symbol - object.first_global)
-                            .and_then(|id| definition_section(files, resolution.globals[id.index()].def))
+                            .and_then(|id| definition_section(files, resolution.globals[id.index()].def()))
                     }?;
                     (!files[target.file().index()].sec_class[target.section().index()].alloc()
                         && !discarded_view[target.file().index()]

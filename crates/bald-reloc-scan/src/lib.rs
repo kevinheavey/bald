@@ -119,7 +119,7 @@ pub fn target_is_absolute(
     match gidx {
         Some(g) => {
             flags & (GF_BASE_REL | GF_DYNAMIC) == 0
-                && matches!(resolution.globals[g.index()].def, Definition::Section(_))
+                && matches!(resolution.globals[g.index()].def(), Definition::Section(_))
         }
         None => obj.symbols.get(si).is_some_and(|s| s.is_abs()),
     }
@@ -772,14 +772,14 @@ pub fn absolute_pc_error(name: fn(u32) -> String, obj: &ObjectFile, rtype: u32, 
 /// only under `-z notext` in code).
 #[inline]
 pub fn dynamic_pc32(resolution: &Resolution, global: GlobalId) -> bool {
-    matches!(resolution.globals[global.index()].def, Definition::Dynamic { sym_type: STT_FUNC | STT_GNU_IFUNC, .. })
+    matches!(resolution.globals[global.index()].def(), Definition::Dynamic { sym_type: STT_FUNC | STT_GNU_IFUNC, .. })
 }
 
 /// A normal imported function, independently of mutable IFUNC scan flags.
 /// Resolver definitions retain their canonical-address policy.
 #[inline]
 pub fn dynamic_function(resolution: &Resolution, global: GlobalId) -> bool {
-    matches!(resolution.globals[global.index()].def, Definition::Dynamic { sym_type: STT_FUNC, .. })
+    matches!(resolution.globals[global.index()].def(), Definition::Dynamic { sym_type: STT_FUNC, .. })
 }
 
 #[cold]
@@ -821,7 +821,7 @@ pub fn record_hidden_call(
         && let Some(id) = target.0
     {
         let global = &cx.resolution.globals[id.index()];
-        if matches!(global.visibility(), 1 | 2) && matches!(global.def, Definition::Section(_)) {
+        if matches!(global.visibility(), 1 | 2) && matches!(global.def(), Definition::Section(_)) {
             calls.get_or_insert_with(Default::default).push((id, target.1, false));
         }
     }

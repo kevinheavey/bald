@@ -350,7 +350,7 @@ fn plan_for<'link, const LLD: bool>(
         && resolution.globals.iter().any(|global| {
             global.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
                 && matches!(
-                    global.def,
+                    global.def(),
                     Definition::WeakUndef
                         | Definition::DeferredUndef
                         | Definition::Dynamic { source: bald_resolve_types::DynamicSource::UNRESOLVED, .. }
@@ -386,10 +386,10 @@ fn plan_for<'link, const LLD: bool>(
                 // Defined inputs need no name decoding for this retention rule.
                 if symbol.is_undef()
                     || matches!(
-                        resolution.globals[index].def,
+                        resolution.globals[index].def(),
                         Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }
                     ) && (resolution.globals[index].name() != obj.sym_name(symbol)
-                        || resolution.globals[index].lost_copy != bald_resolve_types::LostCopy::None)
+                        || resolution.globals[index].lost_copy() != bald_resolve_types::LostCopy::None)
                 {
                     object_references[index] = true;
                 }
@@ -409,15 +409,15 @@ fn plan_for<'link, const LLD: bool>(
         let index = if LLD { input_order[position] } else { position };
         let g = &resolution.globals[index];
         if !LLD
-            && g.lost_copy == bald_resolve_types::LostCopy::Strong
-            && !matches!(g.def, Definition::Section(_) | Definition::Absolute { .. })
+            && g.lost_copy() == bald_resolve_types::LostCopy::Strong
+            && !matches!(g.def(), Definition::Section(_) | Definition::Absolute { .. })
             && g.strong_ref().is_none()
             || retained.get(index) == Some(&false)
             || omitted[index]
-                && !(g.lost_copy != bald_resolve_types::LostCopy::None
-                    && (LLD || g.lost_copy == bald_resolve_types::LostCopy::Weak))
+                && !(g.lost_copy() != bald_resolve_types::LostCopy::None
+                    && (LLD || g.lost_copy() == bald_resolve_types::LostCopy::Weak))
             || (LLD && !object_references[index] || needed.get(index) == Some(&false))
-                && matches!(g.def, Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
+                && matches!(g.def(), Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
         {
             if LLD {
                 global_map[index] = 0;
@@ -432,12 +432,12 @@ fn plan_for<'link, const LLD: bool>(
                 .filter(|&&binding| {
                     binding != 0
                         && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                        && g.lost_copy == bald_resolve_types::LostCopy::None
+                        && g.lost_copy() == bald_resolve_types::LostCopy::None
                 })
                 .copied()
                 .unwrap_or_else(|| g.unresolved_binding())
         };
-        let (st_info, st_other, shndx, value, size) = match g.def {
+        let (st_info, st_other, shndx, value, size) = match g.def() {
             Definition::DiscardedCommon { .. } => {
                 if LLD {
                     global_map[index] = 0;
@@ -533,7 +533,7 @@ fn plan_for<'link, const LLD: bool>(
                     && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
                 {
                     unresolved_binding()
-                } else if g.lost_copy == bald_resolve_types::LostCopy::Unique {
+                } else if g.lost_copy() == bald_resolve_types::LostCopy::Unique {
                     bald_elf_types::STB_GNU_UNIQUE
                 } else if weak {
                     STB_WEAK
@@ -598,7 +598,7 @@ fn plan_for<'link, const LLD: bool>(
             global_map.push(output_index);
         }
         sym_sec.push(shndx);
-        let st_other = st_other | if g.variant_cc { 0x80 } else { 0 };
+        let st_other = st_other | if g.variant_cc() { 0x80 } else { 0 };
         syms.push(Sym {
             st_name: push_name(&mut strtab, g.name())?,
             st_info,

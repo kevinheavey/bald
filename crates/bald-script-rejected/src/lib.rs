@@ -41,11 +41,11 @@ pub fn retain_actual(script: &Sections, resolution: &mut Resolution<'_>) {
                     if matches!(original.original, Some(Definition::Common { .. }))
                         && let Some(id) = resolution.lookup_idx(name)
                         && matches!(
-                            resolution.globals[id.index()].def,
+                            resolution.globals[id.index()].def(),
                             Definition::Common { .. } | Definition::DiscardedCommon { .. }
                         )
                     {
-                        original.original = Some(resolution.globals[id.index()].def);
+                        original.original = Some(resolution.globals[id.index()].def());
                     }
                     original
                 })
@@ -54,9 +54,9 @@ pub fn retain_actual(script: &Sections, resolution: &mut Resolution<'_>) {
     );
     for id in resolution.rejected_symbols.keys() {
         let global = &mut resolution.globals[id.index()];
-        if matches!(global.def, Definition::Common { .. } | Definition::DiscardedCommon { .. }) {
-            global.def = Definition::LinkerDefined;
-            global.rank = RANK_STRONG;
+        if matches!(global.def(), Definition::Common { .. } | Definition::DiscardedCommon { .. }) {
+            global.set_def(Definition::LinkerDefined);
+            global.set_rank(RANK_STRONG);
         }
     }
     resolution.rejected_symbols = Default::default();
@@ -66,9 +66,9 @@ pub fn retain_actual(script: &Sections, resolution: &mut Resolution<'_>) {
 fn snapshot(mid: &ResolveMid<'_>, name: &[u8]) -> RejectedSymbol {
     mid.lookup_global(name)
         .map(|g| RejectedSymbol {
-            original: Some(g.def),
+            original: Some(g.def()),
             hidden: false,
-            original_rank: g.rank,
+            original_rank: g.rank(),
             original_visibility: g.visibility(),
         })
         .unwrap_or_default()
@@ -109,7 +109,7 @@ fn capture_where(
 pub fn install(names: Vec<(Vec<u8>, RejectedSymbol)>, resolution: &mut Resolution<'_>) {
     for (name, original) in names {
         if let Some(id) = resolution.lookup_idx(&name)
-            && matches!(resolution.globals[id.index()].def, Definition::LinkerDefined)
+            && matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined)
         {
             resolution.rejected_symbols.insert(id, original);
         }
@@ -120,7 +120,7 @@ pub fn install(names: Vec<(Vec<u8>, RejectedSymbol)>, resolution: &mut Resolutio
 pub fn install_potential(names: Vec<(Vec<u8>, RejectedSymbol)>, resolution: &mut Resolution<'_>) {
     for (name, mut original) in names {
         if let Some(id) = resolution.lookup_idx(&name)
-            && matches!(resolution.globals[id.index()].def, Definition::LinkerDefined)
+            && matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined)
         {
             if let Some(&definition) = resolution.original_script_defs.get(&id) {
                 original.original = Some(definition);
@@ -137,7 +137,7 @@ pub fn install_potential(names: Vec<(Vec<u8>, RejectedSymbol)>, resolution: &mut
 pub fn prepare_common(resolution: &mut Resolution<'_>) {
     for (&id, original) in &*resolution.rejected_symbols {
         if let Some(definition @ Definition::Common { .. }) = original.original {
-            resolution.globals[id.index()].def = definition;
+            resolution.globals[id.index()].set_def(definition);
             resolution.has_common = true;
         }
     }
@@ -147,44 +147,44 @@ pub fn prepare_common(resolution: &mut Resolution<'_>) {
 pub fn restore_late(resolution: &mut Resolution<'_>, dsos: &[bald_dynamic::SharedObject<'_>], shared: bool) {
     for (&id, original) in &*resolution.rejected_symbols {
         let global = &mut resolution.globals[id.index()];
-        global.def = original.original.unwrap_or(Definition::WeakUndef);
-        global.rank = original.original_rank;
-        global.visibility = original.original_visibility;
-        global.value = SymbolValue::ZERO;
-        if matches!(global.def, Definition::Common { .. }) {
+        global.set_def(original.original.unwrap_or(Definition::WeakUndef));
+        global.set_rank(original.original_rank);
+        global.set_visibility(original.original_visibility);
+        global.set_symbol_value(SymbolValue::ZERO);
+        if matches!(global.def(), Definition::Common { .. }) {
             resolution.has_common = true;
         }
-        if global.rank != RANK_UNDEF {
+        if global.rank() != RANK_UNDEF {
             continue;
         }
         // The script override prevented the ordinary DSO classification.
-        if global.visibility() == 0 && matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef) {
+        if global.visibility() == 0 && matches!(global.def(), Definition::WeakUndef | Definition::DeferredUndef) {
             let weak = global.strong_ref().is_none();
             if let Some((source, symbol)) =
                 dsos.iter().enumerate().find_map(|(i, d)| d.definition(global.name()).map(|s| (i, s)))
             {
-                global.def = Definition::Dynamic {
+                global.set_def(Definition::Dynamic {
                     source: DynamicSource::provider(DsoId::from_usize_unchecked(source)),
                     sym_type: symbol.import_type(),
                     size: symbol.size,
                     weak,
-                };
+                });
             } else if shared {
-                global.def = Definition::Dynamic {
+                global.set_def(Definition::Dynamic {
                     source: DynamicSource::UNRESOLVED,
                     sym_type: global.unresolved_type(),
                     size: 0,
                     weak,
-                };
+                });
             }
-            if matches!(global.def, Definition::Dynamic { .. })
+            if matches!(global.def(), Definition::Dynamic { .. })
                 && matches!(global.strong_ref(), Some(StrongReference::File(_)))
             {
                 resolution.strong_dynamic_references.push(id);
             }
         }
-        if matches!(global.def, Definition::DeferredUndef) {
-            global.def = Definition::WeakUndef;
+        if matches!(global.def(), Definition::DeferredUndef) {
+            global.set_def(Definition::WeakUndef);
         }
     }
 }

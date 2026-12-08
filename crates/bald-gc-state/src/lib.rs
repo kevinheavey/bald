@@ -315,7 +315,7 @@ fn relocation_target(
     } else {
         resolution.file_globals[file]
             .get(symbol - object.first_global)
-            .and_then(|id| definition_section(files, resolution.globals[id.index()].def))
+            .and_then(|id| definition_section(files, resolution.globals[id.index()].def()))
     }
 }
 

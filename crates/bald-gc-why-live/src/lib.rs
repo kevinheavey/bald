@@ -46,7 +46,7 @@ pub fn why_live(
     let target_of = |fi: usize, obj: &FileRef, sym: usize| -> Option<InputSectionId> {
         let r = if sym >= obj.first_global {
             let gidx = *resolution.file_globals.get(fi)?.get(sym - obj.first_global)?;
-            resolution.globals.get(gidx.index())?.def.section()?
+            resolution.globals.get(gidx.index())?.def().section()?
         } else {
             InputSymbolId::from_usize_unchecked(fi, sym)
         };
@@ -120,7 +120,7 @@ pub fn why_live(
     }
 
     let entry_section = resolution.lookup(entry).and_then(|g| {
-        g.def
+        g.def()
             .section()
             .and_then(|r| files[r.file.index()].sym_real_section(r.sym.index()).map(|s| InputSectionId::new(r.file, s)))
     });
@@ -131,7 +131,7 @@ pub fn why_live(
             if global.strong_ref() != Some(bald_resolve_types::StrongReference::Forced) {
                 return None;
             }
-            let Definition::Section(origin) = global.def else { return None };
+            let Definition::Section(origin) = global.def() else { return None };
             files[origin.file.index()]
                 .sym_real_section(origin.sym.index())
                 .map(|section| InputSectionId::new(origin.file, section))
@@ -155,7 +155,7 @@ pub fn why_live(
     let patterns: Vec<Pattern> = patterns.iter().map(|p| Pattern::parse(p)).collect();
     let mut out = Vec::new();
     let globals = resolution.globals.iter().filter_map(|global| {
-        let Definition::Section(origin) = global.def else { return None };
+        let Definition::Section(origin) = global.def() else { return None };
         Some((global.name(), origin))
     });
     let locals = files.iter().enumerate().flat_map(|(fi, object)| {

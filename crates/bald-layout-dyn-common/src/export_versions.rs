@@ -12,12 +12,12 @@ pub fn exported_spelling(files: &[FileRef], resolution: &Resolution, gidx: Globa
     if resolution.is_defsym_alias(gidx) {
         return gidx;
     }
-    if let Definition::Section(r) = resolution.globals[gidx.index()].def
-        && (resolution.globals[gidx.index()].version_alias || files[r.file.index()].versioned_globals)
+    if let Definition::Section(r) = resolution.globals[gidx.index()].def()
+        && (resolution.globals[gidx.index()].version_alias() || files[r.file.index()].versioned_globals)
         && let Some(&canonical) = (r.sym.index())
             .checked_sub(files[r.file.index()].first_global)
             .and_then(|index| resolution.file_globals[r.file.index()].get(index))
-        && matches!(resolution.globals[canonical.index()].def, Definition::Section(other) if other == r)
+        && matches!(resolution.globals[canonical.index()].def(), Definition::Section(other) if other == r)
         && resolution.globals[canonical.index()].name().split(|&b| b == b'@').next()
             == resolution.globals[gidx.index()].name().split(|&b| b == b'@').next()
     {
@@ -88,7 +88,7 @@ pub fn finish(
             .copied()
             .filter(|id| {
                 let global = &resolution.globals[id.index()];
-                matches!(global.def, Definition::LinkerDefined)
+                matches!(global.def(), Definition::LinkerDefined)
                     && global.strong_reference().is_none()
                     && provides.contains(global.name())
                     && versioned_only(dsos, global.name())

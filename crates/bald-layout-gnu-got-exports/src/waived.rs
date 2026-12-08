@@ -27,7 +27,7 @@ pub fn mark(
         .chain((resolution.undefined_tail..resolution.globals.len()).map(GlobalId::from_usize_unchecked))
     {
         let global = &resolution.globals[id.index()];
-        if matches!(global.def, Definition::WeakUndef)
+        if matches!(global.def(), Definition::WeakUndef)
             && global.strong_ref().is_some()
             && global.visibility() == 0
             && (export

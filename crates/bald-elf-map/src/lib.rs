@@ -32,7 +32,7 @@ pub fn render_map(
 /// The value `.symtab` gives a global, which GNU ld's map lists: an IFUNC's
 /// is its resolver, where references (and `Global::value`) use its stub.
 fn symtab_value(files: &[input::FileRef], layout: MapLayout<'_, '_>, global: &bald_resolve_types::Global<'_>) -> u64 {
-    if let Definition::Section(origin) = global.def
+    if let Definition::Section(origin) = global.def()
         && let Some(sym) = files[origin.file.index()].symbols.get(origin.sym.index())
         && sym.sym_type() == bald_elf_types::STT_GNU_IFUNC
         && let Some(section) = files[origin.file.index()].sym_real_section(origin.sym.index())
@@ -43,7 +43,7 @@ fn symtab_value(files: &[input::FileRef], layout: MapLayout<'_, '_>, global: &ba
         let value = layout.deletions.map_or(sym.st_value, |d| d.remap(id, sym.st_value));
         return layout.outsecs[p.out_sec.output_index()].addr + p.offset + value;
     }
-    global.value.resolved_value()
+    global.symbol_value().resolved_value()
 }
 
 /// Rebuilt input sections retain their ownership through their fragment maps.
@@ -121,7 +121,7 @@ fn extra_symbols<'a>(
         .iter()
         .enumerate()
         .filter_map(|(index, global)| {
-            let (size, align, file) = match global.def {
+            let (size, align, file) = match global.def() {
                 Definition::Common { size, align, .. } => {
                     (size, align, commons.get(&input::GlobalId::from_usize_unchecked(index)).copied())
                 }
@@ -137,7 +137,7 @@ fn extra_symbols<'a>(
                 | Definition::Dynamic { .. }
                 | Definition::DiscardedCommon { .. } => return None,
             };
-            let value = global.value.resolved_value();
+            let value = global.symbol_value().resolved_value();
             Some(ExtraSymbol { output: address_output(layout, value)?, value, size, align, file, name: global.name() })
         })
         .collect()
@@ -159,9 +159,9 @@ fn canonical_ifunc(
     layout: MapLayout<'_, '_>,
     global: &bald_resolve_types::Global<'_>,
 ) -> bool {
-    let Definition::Section(origin) = global.def else { return false };
+    let Definition::Section(origin) = global.def() else { return false };
     files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
-        && global.value.resolved_value() != symtab_value(files, layout, global)
+        && global.symbol_value().resolved_value() != symtab_value(files, layout, global)
 }
 
 fn thunks(layout: MapLayout<'_, '_>) -> Vec<(OutputSectionId, u64, u64)> {

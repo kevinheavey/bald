@@ -44,13 +44,13 @@ impl DynShape {
                 names.insert(global.name(), decision.active);
                 if decision.conditional {
                     use bald_resolve_types::{Definition, RANK_STRONG, RANK_UNDEF};
-                    if decision.active && matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef) {
-                        global.def = Definition::LinkerDefined;
-                        global.rank = RANK_STRONG;
-                    } else if !decision.active && matches!(global.def, Definition::LinkerDefined) {
-                        global.def = Definition::WeakUndef;
-                        global.rank = RANK_UNDEF;
-                        global.value = bald_input_types::SymbolValue::ZERO;
+                    if decision.active && matches!(global.def(), Definition::WeakUndef | Definition::DeferredUndef) {
+                        global.set_def(Definition::LinkerDefined);
+                        global.set_rank(RANK_STRONG);
+                    } else if !decision.active && matches!(global.def(), Definition::LinkerDefined) {
+                        global.set_def(Definition::WeakUndef);
+                        global.set_rank(RANK_UNDEF);
+                        global.set_symbol_value(bald_input_types::SymbolValue::ZERO);
                     }
                 }
             }

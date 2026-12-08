@@ -66,13 +66,13 @@ pub fn apply(diagnostics: &Diagnostics, request: PostResolutionRequest<'_, '_>) 
     } = request;
     if options.no_define_common {
         for global in &mut resolution.globals {
-            if matches!(global.def, resolve::Definition::Common { .. }) {
-                global.def = resolve::Definition::Dynamic {
+            if matches!(global.def(), resolve::Definition::Common { .. }) {
+                global.set_def(resolve::Definition::Dynamic {
                     source: resolve::DynamicSource::UNRESOLVED,
                     sym_type: bald_elf_types::STT_OBJECT,
                     size: 0,
                     weak: false,
-                };
+                });
             }
         }
     }
@@ -146,7 +146,7 @@ fn compute_icf(
         .iter()
         .filter_map(|name| {
             let global = resolution.lookup(name.as_bytes())?;
-            let resolve::Definition::Section(reference) = global.def else {
+            let resolve::Definition::Section(reference) = global.def() else {
                 return None;
             };
             Some(InputSectionId::new(
@@ -247,7 +247,7 @@ fn exported_sections(
         {
             return None;
         }
-        let resolve::Definition::Section(reference) = global.def else {
+        let resolve::Definition::Section(reference) = global.def() else {
             return None;
         };
         let object = &files[reference.file.index()];

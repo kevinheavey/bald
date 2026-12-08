@@ -19,8 +19,8 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
             ids[ordinal] = GlobalId::from_usize_unchecked(globals.len());
             let mut global = Global::undefined(names[ordinal].as_bytes());
             if ordinal % 2 != 0 {
-                global.rank = RANK_COMMON;
-                global.def = Definition::Common { size: ordinal as u64, align: 8 };
+                global.set_rank(RANK_COMMON);
+                global.set_def(Definition::Common { size: ordinal as u64, align: 8 });
             }
             globals.push(global);
         }
@@ -44,7 +44,7 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
                 }
                 ShardOut {
                     map,
-                    undefined: mine.iter().copied().filter(|id| globals[id.index()].rank == RANK_UNDEF).collect(),
+                    undefined: mine.iter().copied().filter(|id| globals[id.index()].rank() == RANK_UNDEF).collect(),
                     tls_candidates: mine.clone(),
                     positional_history: (mine.iter())
                         .map(|&global| PositionalHistory::Demand {
@@ -81,7 +81,7 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
             assert_eq!(merged.file_globals[1][names.len() - 1 - index], global);
         }
         assert_eq!(merged.undefined.len(), 32);
-        assert!(merged.undefined.iter().all(|global| merged.globals[global.index()].rank == RANK_UNDEF));
+        assert!(merged.undefined.iter().all(|global| merged.globals[global.index()].rank() == RANK_UNDEF));
         assert_eq!(merged.tls_candidates.len(), names.len());
         let mut snapshot: Vec<String> = merged.errors.into_iter().map(|error| error.message).collect();
         for (shard, map) in merged.shards.maps.iter().enumerate() {
@@ -90,7 +90,7 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
             snapshot.push(format!("shard {shard}: {indices:?}"));
         }
         snapshot.extend(
-            merged.globals.iter().map(|global| format!("{:?} {} {:?}", global.name(), global.rank, global.def)),
+            merged.globals.iter().map(|global| format!("{:?} {} {:?}", global.name(), global.rank(), global.def())),
         );
         snapshot.push(format!("{:?}", merged.undefined));
         snapshot.push(format!("{:?}", merged.tls_candidates));

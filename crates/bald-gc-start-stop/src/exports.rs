@@ -30,7 +30,7 @@ fn export_root(
     g: &bald_resolve_types::Global,
     list: Option<(&bald_version_script::DynamicList, bool)>,
 ) -> Option<InputSectionId> {
-    let Definition::Section(r) = g.def else {
+    let Definition::Section(r) = g.def() else {
         return None;
     };
     if !matches!(g.visibility(), 0 | 3) {
@@ -60,7 +60,7 @@ pub fn exported_section_roots(
         .par_iter()
         .enumerate()
         .filter_map(|(index, g)| {
-            let Definition::Section(r) = g.def else {
+            let Definition::Section(r) = g.def() else {
                 return None;
             };
             // The row's own facts first: hidden definitions (most of a

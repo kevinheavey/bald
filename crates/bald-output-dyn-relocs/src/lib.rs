@@ -700,7 +700,7 @@ fn write_pie_relative<C: Capture, const INPUT_ONLY: bool>(
                 {
                     continue;
                 }
-                resolution.globals[global_index.index()].value.resolved_value()
+                resolution.globals[global_index.index()].symbol_value().resolved_value()
             }
             GotTarget::Local(file, symbol) => {
                 let input_symbol = &files[file.index()].symbols[symbol.index()];

@@ -353,9 +353,9 @@ pub fn front<'link>(
                     let local = match names.table.find(m.c, |entry| entry.matches(m.c, m.len as usize)) {
                         Some(entry) => entry.global_index(),
                         None => {
-                            names.table.insert_unique(m.c, ShardEntry::new(m.c, m.len, next), |entry| {
-                                entry.table_hash()
-                            });
+                            names
+                                .table
+                                .insert_unique(m.c, ShardEntry::new(m.c, m.len, next), |entry| entry.table_hash());
                             next += 1;
                             next - 1
                         }
@@ -465,7 +465,7 @@ pub fn finish<'link>(
     }
     globals.extend(undefined_globals.into_iter().map(|global| global.expect("every undefined name occurs")));
     let undefined: Vec<GlobalId> = (globals.iter().enumerate())
-        .filter(|(_, global)| global.rank == bald_resolve_types::RANK_UNDEF)
+        .filter(|(_, global)| global.rank() == bald_resolve_types::RANK_UNDEF)
         .map(|(index, _)| GlobalId::from_u32(index as u32))
         .collect();
     let mut shard_out: Vec<ShardOut<'link>> = shards
@@ -535,9 +535,9 @@ fn plain(
     let symbol_idx = file.first_global + row;
     let symbol = &file.symbols[symbol_idx];
     let index = global as usize;
-    g.def = Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, symbol_idx));
-    g.rank = if symbol.binding() == STB_WEAK { RANK_WEAK } else { RANK_STRONG };
-    g.visibility = symbol.st_other & 3;
+    g.set_def(Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, symbol_idx)));
+    g.set_rank(if symbol.binding() == STB_WEAK { RANK_WEAK } else { RANK_STRONG });
+    g.set_visibility(symbol.st_other & 3);
     let Some(first) = least(&facts.pairs[2 * index + 1]) else {
         return;
     };
@@ -550,8 +550,8 @@ fn plain(
         g.set_strong_ref(Some(StrongReference::File(first)));
     }
     let visibility = strength(symbol.st_other & 3).max(facts.visibility[index].load(Ordering::Relaxed));
-    g.visibility = visibility_of(visibility);
-    g.tls |= TLS_PLAIN_REFERENCE;
+    g.set_visibility(visibility_of(visibility));
+    g.set_tls(g.tls() | TLS_PLAIN_REFERENCE);
     let typed = if lld { Some(first) } else { least(&facts.typed[index]) };
     if let Some(typed) = typed {
         g.set_unresolved_type((typed & 15) as u8);
@@ -609,4 +609,3 @@ pub fn resolve<'link>(
 pub fn db_path(wrap_empty: bool, discard_sections_empty: bool) -> bool {
     wrap_empty && discard_sections_empty && bald_env::db_mid() == Some(false)
 }
-

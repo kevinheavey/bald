@@ -64,7 +64,7 @@ fn script_symbols_observed(
     let effective: rustc_hash::FxHashSet<_> = script
         .effective_assignments()
         .filter(|a| a.provide)
-        .filter(|a| resolution.lookup(a.name.as_bytes()).is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))
+        .filter(|a| resolution.lookup(a.name.as_bytes()).is_some_and(|g| matches!(g.def(), Definition::LinkerDefined)))
         .map(|a| a.id)
         .collect();
     let mut assigned: Vec<(&[u8], &Expr)> = Vec::new();
@@ -98,11 +98,11 @@ fn script_symbols_observed(
         let Some(global) = resolution.lookup_idx(name) else {
             continue;
         };
-        if !matches!(resolution.globals[global.index()].def, Definition::LinkerDefined) {
+        if !matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined) {
             continue;
         }
         if name == b"_DYNAMIC" {
-            resolution.globals[global.index()].visibility = 2;
+            resolution.globals[global.index()].set_visibility(2);
         }
         let section = if ld_lld {
             match lld_base(expr, name, resolution, files) {
@@ -116,7 +116,7 @@ fn script_symbols_observed(
         let (sym_type, visibility, thumb) = types[index];
         if !ld_lld && last[name] == index {
             let symbol = &mut resolution.globals[global.index()];
-            symbol.visibility = bald_resolve_types::merge_visibility(symbol.visibility(), visibility);
+            symbol.set_visibility(bald_resolve_types::merge_visibility(symbol.visibility(), visibility));
         }
         if last[name] == index
             && (sym_type != STT_NOTYPE
@@ -161,7 +161,7 @@ fn script_symbols_observed(
             }
             if let Some(mut symbol) = inherited.get(target).copied()
                 && let Some(global) = resolution.lookup_idx(alias)
-                && matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
+                && matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined)
             {
                 symbol.global = global;
                 inherited.insert(alias, symbol);
@@ -206,7 +206,7 @@ fn assignment_types(
                     let thumb = !ld_lld
                         && files.first().is_some_and(|f| f.e_machine == bald_elf_types::EM_ARM)
                         && resolution.lookup(name).is_some_and(|g| {
-                            g.def.section().is_some_and(|r| {
+                            g.def().section().is_some_and(|r| {
                                 let file = &files[r.file.index()];
                                 file.e_machine == bald_elf_types::EM_ARM
                                     && file.symbols[r.sym.index()].st_value & 1 != 0
@@ -231,7 +231,7 @@ fn assignment_types(
             }
             resolution
                 .lookup(name)
-                .is_some_and(|global| !matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef))
+                .is_some_and(|global| !matches!(global.def(), Definition::WeakUndef | Definition::DeferredUndef))
         };
         let value = |name: &[u8]| {
             condition_values
@@ -421,7 +421,7 @@ fn lld_base(expr: &Expr, assigned: &[u8], resolution: &Resolution<'_>, files: &[
             let Some(global) = resolution.lookup_idx(name) else {
                 return Base::Unknown;
             };
-            match resolution.globals[global.index()].def {
+            match resolution.globals[global.index()].def() {
                 Definition::Section(r) if files[r.file.index()].symbols[r.sym.index()].is_abs() => Base::Absolute,
                 Definition::Section(_) => Base::Relative(global),
                 Definition::Absolute { .. } => Base::Absolute,

@@ -117,7 +117,7 @@ fn is_object(
 
 fn object_definition(files: &[FileRef], resolution: &Resolution<'_>, id: GlobalId) -> bool {
     let global = &resolution.globals[id.index()];
-    match global.def {
+    match global.def() {
         Definition::Section(origin) => files[origin.file.index()].symbols[origin.sym.index()].sym_type() == STT_OBJECT,
         Definition::Common { .. } => global.common_type(false) == STT_OBJECT,
         Definition::Absolute { sym_type, .. } => sym_type == STT_OBJECT,
@@ -140,7 +140,7 @@ fn object_aliases(files: &[FileRef], resolution: &Resolution<'_>) -> Option<FxHa
         .iter()
         .filter(|symbol| {
             symbol.sym_type == STT_OBJECT
-                && matches!(resolution.globals[symbol.global.index()].def, Definition::LinkerDefined)
+                && matches!(resolution.globals[symbol.global.index()].def(), Definition::LinkerDefined)
         })
         .map(|symbol| symbol.global)
         .collect();
@@ -148,7 +148,7 @@ fn object_aliases(files: &[FileRef], resolution: &Resolution<'_>) -> Option<FxHa
         let Some(target) = resolution.lookup_idx(target) else { continue };
         if (objects.contains(&target) || object_definition(files, resolution, target))
             && let Some(alias) = resolution.lookup_idx(alias)
-            && matches!(resolution.globals[alias.index()].def, Definition::LinkerDefined)
+            && matches!(resolution.globals[alias.index()].def(), Definition::LinkerDefined)
         {
             objects.insert(alias);
         }

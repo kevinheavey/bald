@@ -25,6 +25,6 @@ fn gnu_seeds_an_alias_cycle_only_when_it_precedes_its_external_user() {
             &mut errors,
         );
         assert_eq!(errors.is_empty(), seeded);
-        assert_eq!(globals.iter().all(|g| matches!(g.def, Definition::Absolute { value: 0, .. })), seeded);
+        assert_eq!(globals.iter().all(|g| matches!(g.def(), Definition::Absolute { value: 0, .. })), seeded);
     }
 }

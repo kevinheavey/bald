@@ -52,7 +52,7 @@ pub fn prepare(
             } else {
                 let global = resolution.file_globals[fi][si - file.first_global];
                 if !local(global)
-                    || !matches!(resolution.globals[global.index()].def, Definition::Section(r) if r == input)
+                    || !matches!(resolution.globals[global.index()].def(), Definition::Section(r) if r == input)
                 {
                     continue;
                 }
@@ -63,10 +63,10 @@ pub fn prepare(
     }
     if tls_commons {
         for (index, global) in resolution.globals.iter().enumerate() {
-            if global.tls & TLS_COMMON == 0 {
+            if global.tls() & TLS_COMMON == 0 {
                 continue;
             }
-            if let Definition::Common { size, align, .. } = global.def {
+            if let Definition::Common { size, align, .. } = global.def() {
                 bound = bound.checked_add(size)?.checked_add(align.max(1))?;
                 if bound > limit {
                     return None;

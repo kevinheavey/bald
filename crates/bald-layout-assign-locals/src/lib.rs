@@ -157,7 +157,7 @@ fn global_merge_sections<'link>(context: &FileSymbolContext<'_, 'link, '_>, resu
         .iter()
         .enumerate()
         .filter_map(|(index, global)| {
-            let bald_resolve_types::Definition::Section(reference) = global.def else {
+            let bald_resolve_types::Definition::Section(reference) = global.def() else {
                 return None;
             };
             let object = context.files[reference.file.index()];
@@ -557,7 +557,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
     {
         let global = context.resolution.file_globals[file_index][0];
         let global = &context.resolution.globals[global.index()];
-        let value = global.value;
+        let value = global.symbol_value();
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
         if global.value().is_some_and(|value| value != 0) {
             let mut file_value = SymbolValue::ZERO;
@@ -779,7 +779,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
             && !dead.get(global.index() / 64).is_some_and(|word| word & (1 << (global.index() % 64)) != 0)
             && let Some(global) = context.resolution.globals.get(global.index())
         {
-            prefetch_read(&global.value);
+            prefetch_read(global.value_for_prefetch());
         }
     };
     for offset in 0..AHEAD {
@@ -813,19 +813,19 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
             let global = &context.resolution.globals[global_index.index()];
             // A surviving definition at address zero is not a discarded target.
             let discarded =
-                global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def);
+                global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def());
             use bald_input_types::symbol_flags::{DEFERRED, UNBOUND_IMPORT};
             // Value assignment leaves every unbound/deferred import at zero.
-            let import_flags = if global.value.resolved_value() != 0 {
+            let import_flags = if global.symbol_value().resolved_value() != 0 {
                 0
             } else {
-                match global.def {
+                match global.def() {
                     bald_resolve_types::Definition::WeakUndef => UNBOUND_IMPORT,
                     bald_resolve_types::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
                     bald_resolve_types::Definition::Dynamic { .. } => {
                         u8::from(context.layout.synthetic.dyn_info.as_ref().is_none_or(|dynamic| {
                             dynamic.metadata.shared
-                                || (global.value.resolved_value() == 0
+                                || (global.symbol_value().resolved_value() == 0
                                     && !dynamic.metadata.canonical_plts.contains(&global_index)
                                     && !dynamic.metadata.copies.iter().any(|copy| copy.global == global_index))
                         })) * UNBOUND_IMPORT
@@ -837,7 +837,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
                     | bald_resolve_types::Definition::DiscardedCommon { .. } => 0,
                 }
             };
-            (global.value, discarded, import_flags)
+            (global.symbol_value(), discarded, import_flags)
         };
         values[index] = value;
         symbol_flags[index].write(

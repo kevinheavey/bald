@@ -32,7 +32,7 @@ pub fn dynamic_metadata(
 ) -> Option<EffectiveDynamic> {
     effective.get(&global_index).copied().or_else(|| {
         let global = &resolution.globals[global_index.index()];
-        match global.def {
+        match global.def() {
             Definition::Dynamic { source, sym_type, size, .. } => Some(EffectiveDynamic { source, sym_type, size }),
             Definition::WeakUndef | Definition::DeferredUndef => Some(EffectiveDynamic {
                 source: DynamicSource::UNRESOLVED,
@@ -54,7 +54,7 @@ pub fn undef_overrides(
 ) -> FxHashMap<GlobalId, (u16, u64)> {
     let mut overrides = FxHashMap::default();
     for (&global_index, metadata) in effective {
-        let original = match resolution.globals[global_index.index()].def {
+        let original = match resolution.globals[global_index.index()].def() {
             Definition::Dynamic { sym_type, size, .. } => (sym_type, size),
             Definition::WeakUndef | Definition::DeferredUndef => {
                 (resolution.globals[global_index.index()].unresolved_type(), 0)
@@ -84,7 +84,7 @@ pub fn gnu_export_overrides(
 ) {
     for &id in exports {
         let global = &resolution.globals[id.index()];
-        let bald_resolve_types::Definition::Section(origin) = global.def else { continue };
+        let bald_resolve_types::Definition::Section(origin) = global.def() else { continue };
         let file = &files[origin.file.index()];
         let symbol = &file.symbols[origin.sym.index()];
         if symbol.st_size != 0 && symbol.binding() != bald_elf_types::STB_WEAK {
@@ -134,7 +134,8 @@ pub fn gnu_common_overrides(
         return;
     }
     for &id in exports {
-        let (Some(&common), Definition::Section(origin)) = (sizes.get(&id), resolution.globals[id.index()].def) else {
+        let (Some(&common), Definition::Section(origin)) = (sizes.get(&id), resolution.globals[id.index()].def())
+        else {
             continue;
         };
         let symbol = &files[origin.file.index()].symbols[origin.sym.index()];

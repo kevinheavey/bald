@@ -7,8 +7,8 @@ fn excluded_archive_provenance_preserves_every_elf_type_and_visibility() {
         for visibility in 0..4 {
             for reserved in [0, 0x80] {
                 let mut global = Global::undefined(b"member");
-                global.undef_type = kind | reserved;
-                global.visibility = visibility;
+                global.set_undef_type(kind | reserved);
+                global.set_visibility(visibility);
                 global.hide_archive();
                 assert_eq!(global.unresolved_type(), kind);
                 assert_eq!(global.archive_visibility(), Some(visibility));
@@ -18,7 +18,7 @@ fn excluded_archive_provenance_preserves_every_elf_type_and_visibility() {
                 global.set_unresolved_type(STT_FUNC);
                 assert_eq!(global.unresolved_type(), STT_FUNC);
                 assert_eq!(global.archive_visibility(), Some(visibility));
-                assert_eq!(global.undef_type & 0x80, reserved);
+                assert_eq!(global.undef_type() & 0x80, reserved);
             }
         }
     }
@@ -28,11 +28,11 @@ fn excluded_archive_provenance_preserves_every_elf_type_and_visibility() {
 fn excluded_archive_common_types_keep_their_personality_and_tls_rules() {
     let mut global = Global::undefined(b"common");
     global.set_unresolved_type(STT_COMMON);
-    global.visibility = 3;
+    global.set_visibility(3);
     global.hide_archive();
     assert_eq!(global.common_type(true), STT_COMMON);
     assert_eq!(global.common_type(false), STT_OBJECT);
-    global.tls |= TLS_COMMON;
+    global.set_tls(global.tls() | TLS_COMMON);
     assert_eq!(global.common_type(true), STT_TLS);
     assert_eq!(global.common_type(false), STT_TLS);
     assert_eq!(global.archive_visibility(), Some(3));

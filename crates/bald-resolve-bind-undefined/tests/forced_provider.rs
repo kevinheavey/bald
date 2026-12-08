@@ -61,7 +61,7 @@ fn explicit_undefined_strengthens_a_weak_dso_import_but_lld_globs_do_not() {
                     standard_symbols: true,
                 },
             );
-            assert!(matches!(globals[0].def, Definition::Dynamic { weak, .. } if weak == (lld && !explicit)));
+            assert!(matches!(globals[0].def(), Definition::Dynamic { weak, .. } if weak == (lld && !explicit)));
         }
     }
 }

@@ -48,7 +48,7 @@ pub fn redefined(
             && !matches!(resolution.original_script_defs.get(&id), Some(Definition::Dynamic { .. }))
             && let Some(target) = resolution.lookup_idx(target)
             && let Some((kind, _)) =
-                result.get(&target).copied().or_else(|| metadata(resolution.globals[target.index()].def))
+                result.get(&target).copied().or_else(|| metadata(resolution.globals[target.index()].def()))
         {
             result.get_mut(&id).unwrap().0 = kind;
         }

@@ -355,7 +355,7 @@ fn global_section_value(
     addend: i64,
 ) -> Result<u64> {
     let global = resolution.files[job.section.file().index()][sym - obj.first_global];
-    let bald_resolve_types::Definition::Section(reference) = resolution.globals[global.index()].def else {
+    let bald_resolve_types::Definition::Section(reference) = resolution.globals[global.index()].def() else {
         anyhow::bail!("merge section symbol has no selected definition");
     };
     let target = layout.files[reference.file.index()];

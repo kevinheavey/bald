@@ -20,7 +20,7 @@ pub fn check(
             let Some(global) = resolution.lookup(reference.name) else {
                 continue;
             };
-            let (is_tls, origin) = match global.def {
+            let (is_tls, origin) = match global.def() {
                 Definition::Section(id) => {
                     let file = &files[id.file.index()];
                     let symbol = &file.symbols[id.sym.index()];
@@ -33,7 +33,7 @@ pub fn check(
                             && section.is_some_and(|section| file.sections[section.index()].sh_flags & SHF_TLS != 0));
                     (tls, file.name)
                 }
-                Definition::Common { .. } => (global.tls & bald_resolve_types::TLS_COMMON != 0, "COMMON"),
+                Definition::Common { .. } => (global.tls() & bald_resolve_types::TLS_COMMON != 0, "COMMON"),
                 Definition::Absolute { sym_type, .. } => (sym_type == STT_TLS, "absolute definition"),
                 Definition::LinkerDefined
                 | Definition::WeakUndef

@@ -282,7 +282,7 @@ pub fn omitted_globals(
         }
     }
     for (index, global) in resolution.globals.iter().enumerate() {
-        if let Definition::Section(definition) = global.def
+        if let Definition::Section(definition) = global.def()
             && files[definition.file.index()]
                 .sym_real_section(definition.sym.index())
                 .is_none_or(|section| bin.placements[definition.file.index()][section.index()].out_sec != DROPPED)
@@ -361,10 +361,10 @@ pub fn common_symbol(
     common_type: Option<bool>,
     large: bool,
 ) -> Result<(u8, u8, SymbolSection, u64, u64)> {
-    let bald_resolve_types::Definition::Common { size, align } = g.def else {
+    let bald_resolve_types::Definition::Common { size, align } = g.def() else {
         anyhow::bail!("expected common symbol");
     };
-    let tls = g.tls & bald_resolve_types::TLS_COMMON != 0;
+    let tls = g.tls() & bald_resolve_types::TLS_COMMON != 0;
     let section = if tls { bin.tls_common_sec } else { bin.common_sec };
     let ty = if tls {
         bald_elf_types::STT_TLS

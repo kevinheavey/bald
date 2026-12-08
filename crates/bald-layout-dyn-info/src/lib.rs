@@ -149,7 +149,7 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
             script,
             resolution.globals.iter().filter_map(|global| {
                 matches!(
-                    global.def,
+                    global.def(),
                     bald_resolve_types::Definition::Section(_)
                         | bald_resolve_types::Definition::Common { .. }
                         | bald_resolve_types::Definition::Absolute { .. }

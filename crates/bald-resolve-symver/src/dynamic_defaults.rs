@@ -36,7 +36,7 @@ impl Pending {
         let mut aliases = Aliases::default();
         for (source, target) in self.0 {
             let (Definition::Dynamic { source: versioned, .. }, Definition::Dynamic { source: plain, .. }) =
-                (globals[source.index()].def, globals[target.index()].def)
+                (globals[source.index()].def(), globals[target.index()].def())
             else {
                 continue;
             };
@@ -64,13 +64,13 @@ impl Pending {
                     (present, _) => present,
                 };
                 globals[target.index()].set_strong_ref(merged);
-                if let Definition::Dynamic { weak, .. } = &mut globals[target.index()].def {
-                    *weak = false;
+                if let Definition::Dynamic { source, sym_type, size, .. } = globals[target.index()].def() {
+                    globals[target.index()].set_def(Definition::Dynamic { source, sym_type, size, weak: false });
                 }
             }
             globals[source.index()].set_strong_ref(None);
             aliases.insert(source, target, globals, files);
-            globals[source.index()].version_alias = true;
+            globals[source.index()].set_version_alias(true);
             intern_alias(shards, name_hash_keys, globals[source.index()].name(), target);
         }
         if aliases.targets.is_empty() {

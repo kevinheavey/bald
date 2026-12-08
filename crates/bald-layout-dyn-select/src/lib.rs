@@ -204,7 +204,7 @@ pub fn settled_without_selection(
     options.unresolved.undef_action == bald_args_elf::UndefAction::Fail
         && candidates.iter().all(|id| {
             let global = &resolution.globals[id.index()];
-            let bald_resolve_types::Definition::Dynamic { source, sym_type, size, weak } = global.def else {
+            let bald_resolve_types::Definition::Dynamic { source, sym_type, size, weak } = global.def() else {
                 return false;
             };
             match source.dso() {

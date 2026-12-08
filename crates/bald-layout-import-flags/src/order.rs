@@ -94,7 +94,7 @@ fn file_ranks_parallel(resolution: &Resolution<'_>) -> Vec<usize> {
         .collect()
 }
 pub fn gnu_ifuncs_last(files: &[FileRef<'_>], resolution: &Resolution<'_>, import_order: &mut [GlobalId]) {
-    import_order.sort_by_key(|id| match resolution.globals[id.index()].def {
+    import_order.sort_by_key(|id| match resolution.globals[id.index()].def() {
         Definition::Section(origin) => {
             files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
         }
@@ -152,7 +152,7 @@ pub fn imported_ifuncs_last(
 /// Whether global `id` binds to a shared library's IFUNC definition.
 fn imported_ifunc(dsos: &[bald_dynamic::SharedObject], resolution: &Resolution<'_>, id: GlobalId) -> bool {
     let global = &resolution.globals[id.index()];
-    let bald_resolve_types::Definition::Dynamic { source, .. } = global.def else {
+    let bald_resolve_types::Definition::Dynamic { source, .. } = global.def() else {
         return false;
     };
     // Import types normalize IFUNC to FUNC; the chosen provider keeps it.

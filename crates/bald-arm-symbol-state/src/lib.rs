@@ -27,7 +27,7 @@ pub fn place_policy(
     if let Some(symbol) = resolution.script_symbol(global) {
         return non_function(symbol.sym_type).then_some(lld);
     }
-    match resolution.globals[global.index()].def {
+    match resolution.globals[global.index()].def() {
         bald_resolve_types::Definition::Section(id) => {
             non_function(files[id.file.index()].symbols[id.sym.index()].sym_type()).then_some(true)
         }

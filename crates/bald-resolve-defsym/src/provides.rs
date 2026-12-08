@@ -22,7 +22,7 @@ pub fn inactive(resolution: &Resolution<'_>) -> Option<Box<FxHashSet<GlobalId>>>
         .filter_map(|(name, _)| {
             resolution
                 .lookup_idx(name)
-                .filter(|id| matches!(resolution.globals[id.index()].def, bald_resolve_types::Definition::WeakUndef))
+                .filter(|id| matches!(resolution.globals[id.index()].def(), bald_resolve_types::Definition::WeakUndef))
         })
         .collect();
     (!names.is_empty()).then(|| Box::new(names))

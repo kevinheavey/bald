@@ -67,7 +67,7 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
             if layout.shared
                 || (!layout.lld
                     && global.is_some_and(|id| {
-                        !matches!(resolution.globals[id.index()].def, Definition::Dynamic { source, .. } if source.dso().is_some())
+                        !matches!(resolution.globals[id.index()].def(), Definition::Dynamic { source, .. } if source.dso().is_some())
                             && resolution.globals[id.index()].is_undefined_weak()
                             && layout.got.get(&GotEntry::TlsDesc(GotTarget::Global(id))).is_some()
                     })) =>

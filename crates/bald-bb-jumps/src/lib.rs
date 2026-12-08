@@ -81,7 +81,7 @@ pub fn plan<'link>(
                         (fi, index)
                     } else {
                         let global = resolution.file_globals[fi][index - file.first_global];
-                        let Definition::Section(origin) = resolution.globals[global.index()].def else {
+                        let Definition::Section(origin) = resolution.globals[global.index()].def() else {
                             continue;
                         };
                         (origin.file.index(), origin.sym.index())
