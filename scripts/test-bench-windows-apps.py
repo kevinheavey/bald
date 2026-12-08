@@ -175,24 +175,26 @@ class CorpusTests(unittest.TestCase):
             self.assertNotEqual(before, common.output_artifacts(image))
 
     def test_execution_order_balances_positions_and_predecessors(self):
-        for rounds in [8, 16, 24]:
-            orders = bench.comparison_orders(rounds)
-            previous = orders[0][-1]
-            transitions = Counter()
-            positions = Counter()
-            for order in orders[1:]:
-                self.assertEqual(set(order), set(bench.ARMS))
-                for position, arm in enumerate(order):
-                    transitions[previous, arm] += 1
-                    positions[position, arm] += 1
-                    previous = arm
-            self.assertEqual(len(transitions), 16)
-            self.assertEqual(set(transitions.values()), {rounds // 4})
-            self.assertEqual(set(positions.values()), {rounds // 4})
-        self.assertEqual(len(bench.comparison_orders(0)), 1)
-        for rounds in [-8, 4, 12]:
-            with self.assertRaises(ValueError):
-                bench.comparison_orders(rounds)
+        for arms, valid, invalid in [(bench.ARMS, [6, 12, 18], [-6, 4, 8]),
+                                     (bench.ARMS_WITH_LLD, [8, 16, 24], [-8, 4, 12])]:
+            for rounds in valid:
+                orders = bench.comparison_orders(rounds, arms)
+                previous = orders[0][-1]
+                transitions = Counter()
+                positions = Counter()
+                for order in orders[1:]:
+                    self.assertEqual(set(order), set(arms))
+                    for position, arm in enumerate(order):
+                        transitions[previous, arm] += 1
+                        positions[position, arm] += 1
+                        previous = arm
+                self.assertEqual(len(transitions), len(arms) ** 2)
+                self.assertEqual(set(transitions.values()), {rounds // len(arms)})
+                self.assertEqual(set(positions.values()), {rounds // len(arms)})
+            self.assertEqual(len(bench.comparison_orders(0, arms)), 1)
+            for rounds in invalid:
+                with self.assertRaises(ValueError):
+                    bench.comparison_orders(rounds, arms)
 
     def test_content_changes_invalidate_corpus(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -265,10 +267,10 @@ class ResultTests(unittest.TestCase):
 
     def samples(self):
         return [dict(arm=arm, round=r, seconds=(r+1)*(1 if arm == 'bald' else 2),
-                     validation={'passed': True}) for arm in bench.ARMS for r in range(8)]
+                     validation={'passed': True}) for arm in bench.ARMS_WITH_LLD for r in range(8)]
 
     def test_paired_rounds_not_input_order(self):
-        result = bench.summarize(list(reversed(self.samples())), 8)
+        result = bench.summarize(list(reversed(self.samples())), 8, bench.ARMS_WITH_LLD)
         self.assertEqual(result['rad']['paired_competitor_over_bald'], 2)
         self.assertEqual(result['rad']['paired_ratio_bootstrap_95_percent'], [2, 2])
 
@@ -278,7 +280,7 @@ class ResultTests(unittest.TestCase):
             sample['seconds'] = 1.0
         rows[0]['seconds'] = 9.0
         rows.append(dict(arm='bald', round=-1, seconds=100.0, validation={'passed': True}))
-        result = bench.summarize(rows, 8)['bald']
+        result = bench.summarize(rows, 8, bench.ARMS_WITH_LLD)['bald']
         self.assertEqual(result['median_seconds'], 1.0)
         self.assertEqual(result['mean_seconds'], 2.0)
         self.assertEqual(result['min_seconds'], 1.0)
@@ -292,14 +294,14 @@ class ResultTests(unittest.TestCase):
             if kind == 'missing': rows.remove(rad)
             if kind == 'failed': rad['validation'] = {'passed': False}
             if kind == 'duplicate': rad['round'] = 1
-            result = bench.summarize(rows, 0 if kind == 'diagnostic' else 8)
+            result = bench.summarize(rows, 0 if kind == 'diagnostic' else 8, bench.ARMS_WITH_LLD)
             self.assertFalse(result['rad']['eligible'])
             self.assertNotIn('paired_competitor_over_bald', result['rad'])
 
     def test_bald_failure_prevents_paired_claim(self):
         rows = self.samples()
         rows[0]['validation'] = {'passed': False}
-        result = bench.summarize(rows, 8)
+        result = bench.summarize(rows, 8, bench.ARMS_WITH_LLD)
         self.assertTrue(result['rad']['eligible'])
         self.assertNotIn('paired_competitor_over_bald', result['rad'])
 

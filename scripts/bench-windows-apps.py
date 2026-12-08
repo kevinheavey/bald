@@ -18,30 +18,42 @@ import time
 import windows_app_common as common
 from script_support import load_script, save_json
 
-ARMS = ('bald', 'rad', 'rad-large-pages', 'lld')
+# RAD outran LLD on every one of these applications, so LLD is opt-in
+# (--include-lld); Chromium's benchmark keeps it, as LLD beats RAD there.
+ARMS = ('bald', 'rad', 'rad-large-pages')
+ARMS_WITH_LLD = (*ARMS, 'lld')
 
 
-# Each eight-round block balances both position and the immediately preceding
-# linker, including round boundaries and consecutive runs of the same linker.
-# Merely rotating one order leaves most samples with the same predecessor.
-ORDER_BLOCK = (
-    (0, 1, 2, 3), (3, 0, 1, 2), (2, 0, 3, 1), (1, 3, 0, 2),
-    (2, 1, 0, 3), (3, 2, 1, 0), (0, 2, 3, 1), (1, 3, 2, 0),
-)
+# Each block (six rounds of three linkers, eight of four) balances both
+# position and the immediately preceding linker, including round boundaries
+# and consecutive runs of the same linker. Merely rotating one order leaves
+# most samples with the same predecessor.
+ORDER_BLOCKS = {
+    3: ((0, 1, 2), (2, 0, 1), (1, 0, 2), (2, 1, 0), (0, 2, 1), (1, 2, 0)),
+    4: (
+        (0, 1, 2, 3), (3, 0, 1, 2), (2, 0, 3, 1), (1, 3, 0, 2),
+        (2, 1, 0, 3), (3, 2, 1, 0), (0, 2, 3, 1), (1, 3, 2, 0),
+    ),
+}
 
 
-def comparison_orders(rounds: int) -> list[list[str]]:
-    if rounds < 0 or rounds % 8:
-        raise ValueError('Balanced comparisons require a multiple of eight rounds')
-    # The warmup ends with arm zero, matching the preceding block's last arm.
-    return [list(ARMS[1:] + ARMS[:1])] + [
-        [ARMS[i] for i in ORDER_BLOCK[r % 8]] for r in range(rounds)
+def block_rounds(arms: tuple[str, ...] = ARMS) -> int:
+    return len(ORDER_BLOCKS[len(arms)])
+
+
+def comparison_orders(rounds: int, arms: tuple[str, ...] = ARMS) -> list[list[str]]:
+    block = ORDER_BLOCKS[len(arms)]
+    if rounds < 0 or rounds % len(block):
+        raise ValueError(f'Balanced comparisons of {len(arms)} linkers require a multiple of {len(block)} rounds')
+    # The warmup ends with arm zero, matching each block's last arm.
+    return [list(arms[1:] + arms[:1])] + [
+        [arms[i] for i in block[r % len(block)]] for r in range(rounds)
     ]
 
 
-def summarize(samples: list[dict], rounds: int) -> dict:
+def summarize(samples: list[dict], rounds: int, arms: tuple[str, ...] = ARMS) -> dict:
     result = {}
-    for arm in ARMS:
+    for arm in arms:
         rows = [s for s in samples if s['arm'] == arm and s['round'] >= 0]
         valid = (rounds > 0 and len(rows) == rounds and
                  {s['round'] for s in rows} == set(range(rounds)) and
@@ -56,7 +68,7 @@ def summarize(samples: list[dict], rounds: int) -> dict:
     if not result['bald']['eligible']:
         return result
     bald = {s['round']: s['seconds'] for s in samples if s['arm'] == 'bald' and s['round'] >= 0}
-    for arm in ARMS[1:]:
+    for arm in arms[1:]:
         if result[arm]['eligible']:
             ratios = [s['seconds'] / bald[s['round']] for s in sorted(samples, key=lambda s: s['round'])
                       if s['arm'] == arm and s['round'] >= 0]
@@ -190,7 +202,8 @@ def main():
     parser.add_argument('--root', type=Path, default=Path(r'D:\bald-workloads'))
     parser.add_argument('--only', nargs='+', choices=['godot', 'ripgrep', 'sqlite', 'clang', 'lld', 'blender', 'zstd', 'cpython', 'curl', 'uv', 'cmake', 'duckdb', 'o3de'],
                         default=['sqlite', 'ripgrep', 'godot', 'clang', 'lld', 'blender', 'o3de'])
-    parser.add_argument('--rounds', type=int, default=8)
+    parser.add_argument('--rounds', type=int, help='A multiple of the balanced block: 6 rounds, or 8 with LLD (default: 12, or 8 with LLD)')
+    parser.add_argument('--include-lld', action='store_true', help='Also time LLD')
     parser.add_argument('--diagnostic', action='store_true', help='One untimed-claim warmup per arm; allows an explicit existing Bald binary')
     parser.add_argument('--bald', type=Path)
     parser.add_argument('--output', type=Path)
@@ -199,8 +212,12 @@ def main():
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Run on native Windows after loading windows-env.ps1')
-    if not args.diagnostic and (args.rounds < 8 or args.rounds % 8 or args.bald):
-        parser.error('Comparisons require a multiple of eight balanced rounds and a fresh Bald build')
+    arms = ARMS_WITH_LLD if args.include_lld else ARMS
+    block = block_rounds(arms)
+    if args.rounds is None:
+        args.rounds = 8 if args.include_lld else 12
+    if not args.diagnostic and (args.rounds < block or args.rounds % block or args.bald):
+        parser.error(f'Comparisons require a multiple of {block} balanced rounds and a fresh Bald build')
     rounds = 0 if args.diagnostic else args.rounds
     repo = Path(__file__).resolve().parent.parent
     head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
@@ -238,8 +255,9 @@ def main():
                     subprocess.run(command, cwd=repo, stdout=log, stderr=subprocess.STDOUT, check=True)
                 bald = directory / 'bald.exe'
                 shutil.copyfile(target / 'release/bald.exe', bald)
-            binaries = {'bald': bald, 'rad': args.rad, 'rad-large-pages': args.rad,
-                        'lld': args.llvm / 'bin/lld-link.exe'}
+            binaries = {'bald': bald, 'rad': args.rad, 'rad-large-pages': args.rad}
+            if args.include_lld:
+                binaries['lld'] = args.llvm / 'bin/lld-link.exe'
             lldb = args.llvm / 'bin/lldb.exe'
             # LLDB 22.1.8 loads Python 3.11; a fresh host has none until the
             # debug probe would install it, after this lookup.
@@ -267,9 +285,9 @@ def main():
                 validated: dict = {}
                 report['workloads'][name] = workload
                 save_json(report_path, report)
-                orders = comparison_orders(rounds)
+                orders = comparison_orders(rounds, arms)
                 workload['execution_order'] = orders
-                workload['order_design'] = 'position-and-predecessor-balanced-eight-round-blocks'
+                workload['order_design'] = f'position-and-predecessor-balanced-{block}-round-blocks'
                 for round_index, order in enumerate(orders, start=-1):
                     for arm in order:
                         if arm in workload['disabled']:
@@ -284,7 +302,7 @@ def main():
                         workload['samples'].append(sample)
                         if 'failure' in sample:
                             workload['disabled'][arm] = sample['failure']
-                        workload['summary'] = summarize(workload['samples'], rounds)
+                        workload['summary'] = summarize(workload['samples'], rounds, arms)
                         save_json(report_path, report)
                         print(name, arm, round_index, sample.get('seconds'), sample.get('failure', 'VALIDATED'), flush=True)
                     if round_index == -1:
