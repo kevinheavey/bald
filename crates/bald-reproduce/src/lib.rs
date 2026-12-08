@@ -7,6 +7,10 @@ use std::path::{Component, Path, PathBuf};
 struct Base<'a> {
     cwd: PathBuf,
     _chroot: Option<&'a Path>,
+    /// The stored names of the search directories the command line names
+    /// that exist: the tar holds each, so an empty one is still there for
+    /// the replay to search (LLD #62786).
+    dirs: std::cell::RefCell<std::collections::BTreeSet<String>>,
 }
 
 /// Convert a command-line file path into a traversal-free tar member path
@@ -21,7 +25,11 @@ fn stored_path(path: &Path, base: &Base<'_>) -> String {
 /// `stored_path` for a search directory, whose own symbolic links are
 /// resolved as those of the files found in it are.
 fn stored_dir(path: &Path, base: &Base<'_>) -> String {
-    stored(path, base, true)
+    let stored = stored(path, base, true);
+    if bald_chroot::resolve(base._chroot, &base.cwd.join(path)).is_dir() {
+        base.dirs.borrow_mut().insert(stored.clone());
+    }
+    stored
 }
 
 fn stored(path: &Path, base: &Base<'_>, _directory: bool) -> String {
@@ -167,7 +175,11 @@ pub fn write(
 
     // One working-directory snapshot for every rewritten path, so a relative
     // command line cannot resolve against different directories.
-    let base = Base { cwd: std::env::current_dir().context("cannot resolve paths for --reproduce")?, _chroot: chroot };
+    let base = Base {
+        cwd: std::env::current_dir().context("cannot resolve paths for --reproduce")?,
+        _chroot: chroot,
+        dirs: Default::default(),
+    };
     let rewritten: rustc_hash::FxHashMap<String, String> =
         files.iter().map(|f| (bald_input_file_name::of_path(f).into_owned(), stored_path(f, &base))).collect();
 
@@ -482,6 +494,9 @@ pub fn write(
         replay_name.insert(0, '_');
     }
     tar_append(&mut tar, &format!("{stem}/{replay_name}"), replay.as_bytes());
+    for dir in base.dirs.borrow().iter() {
+        tar_append_directory(&mut tar, &format!("{stem}/{dir}/"));
+    }
     // Read in parallel, then append in order into one allocation: a big
     // link's inputs are hundreds of megabytes.
     let contents: Vec<std::io::Result<Vec<u8>>> =
@@ -562,6 +577,15 @@ fn native_file_name(path: &Path) -> std::borrow::Cow<'_, str> {
 /// One ustar member. Names too long for the 100-byte field use the ustar
 /// prefix split first and a GNU long-name record only when that is not enough.
 fn tar_append(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
+    tar_append_entry(tar, name, data, b'0');
+}
+
+/// A directory member; `name` ends in `/`.
+fn tar_append_directory(tar: &mut Vec<u8>, name: &str) {
+    tar_append_entry(tar, name, &[], b'5');
+}
+
+fn tar_append_entry(tar: &mut Vec<u8>, name: &str, data: &[u8], kind: u8) {
     let native_name = bald_input_file_name::restore(name.as_bytes());
     let name = native_name.as_ref();
     fn header(tar: &mut Vec<u8>, name: &[u8], prefix: &[u8], size: usize, kind: u8) {
@@ -571,7 +595,7 @@ fn tar_append(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
         block[..name.len()].copy_from_slice(name);
         // Mode 0644, uid/gid 0, mtime 0: a reproduction is about content, and
         // a fixed stamp makes two tars of the same link compare equal.
-        block[100..108].copy_from_slice(b"0000644\0");
+        block[100..108].copy_from_slice(if kind == b'5' { b"0000755\0" } else { b"0000644\0" });
         block[108..116].copy_from_slice(b"0000000\0");
         block[116..124].copy_from_slice(b"0000000\0");
         size_field(&mut block[124..136], size);
@@ -591,9 +615,9 @@ fn tar_append(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
         tar.resize(tar.len() + pad, 0);
     }
     if name.len() <= 100 {
-        header(tar, name, b"", data.len(), b'0');
+        header(tar, name, b"", data.len(), kind);
     } else if let Some((prefix, rest)) = split_tar_name(name) {
-        header(tar, rest, prefix, data.len(), b'0');
+        header(tar, rest, prefix, data.len(), kind);
     } else {
         // GNU long name: the name is the payload of an 'L' record, and the
         // real header follows with a truncated stand-in, cut on a character
@@ -607,7 +631,7 @@ fn tar_append(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
             &name[..std::str::from_utf8(name).map_or(100, |text| text.floor_char_boundary(100))],
             b"",
             data.len(),
-            b'0',
+            kind,
         );
     }
     body(tar, data);
@@ -659,7 +683,8 @@ mod tests {
 
     #[test]
     fn stored_paths_are_absolute_relative_and_traversal_free() {
-        let cwd = Base { cwd: std::env::current_dir().unwrap().join("build/work"), _chroot: None };
+        let cwd =
+            Base { cwd: std::env::current_dir().unwrap().join("build/work"), _chroot: None, dirs: Default::default() };
         let stored = stored_path(Path::new("../lib/./object.o"), &cwd);
         assert!(stored.ends_with("build/lib/object.o"), "{stored}");
         assert!(!stored.split('/').any(|component| component == ".."));
@@ -668,7 +693,7 @@ mod tests {
     #[test]
     #[cfg(windows)]
     fn windows_drives_become_directories_as_lld_spells_them() {
-        let base = Base { cwd: PathBuf::from(r"C:\work"), _chroot: None };
+        let base = Base { cwd: PathBuf::from(r"C:\work"), _chroot: None, dirs: Default::default() };
         assert_eq!(stored_path(Path::new(r"D:\libs\a.lib"), &base), "D/libs/a.lib");
         assert_eq!(stored_path(Path::new("b.obj"), &base), "C/work/b.obj");
         assert_eq!(stored_path(Path::new(r"\\server\share\c.obj"), &base), "server/share/c.obj");
@@ -676,7 +701,7 @@ mod tests {
 
     #[test]
     fn stored_paths_do_not_require_the_input_to_exist() {
-        let cwd = Base { cwd: std::env::current_dir().unwrap(), _chroot: None };
+        let cwd = Base { cwd: std::env::current_dir().unwrap(), _chroot: None, dirs: Default::default() };
         let stored = stored_path(Path::new("missing/../gone.o"), &cwd);
         assert!(stored.ends_with("gone.o"), "{stored}");
     }
@@ -692,7 +717,7 @@ mod tests {
         std::fs::write(root.join("real/libfoo.a.1"), b"!<arch>\n").unwrap();
         std::os::unix::fs::symlink("libfoo.a.1", root.join("real/libfoo.a")).unwrap();
         std::os::unix::fs::symlink("real", root.join("lib")).unwrap();
-        let base = Base { cwd: root.clone(), _chroot: None };
+        let base = Base { cwd: root.clone(), _chroot: None, dirs: Default::default() };
         let dir = stored_dir(Path::new("lib"), &base);
         assert!(dir.ends_with("/lib"), "{dir}");
         assert_eq!(stored_path(Path::new("lib/libfoo.a"), &base), format!("{dir}/libfoo.a"));

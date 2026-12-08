@@ -1,4 +1,4 @@
-use crate::common_providers::{Fixture, TARGETS, Variant, common_directive, finish_link};
+use crate::common_providers::{FixtureInputs, TARGETS, Variant, common_directive, finish_link};
 use crate::support::pdb_publics;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::State;
@@ -9,6 +9,7 @@ fn mixed_nonsection_providers_coalesce_select_retire_and_restore_imports() {
         return;
     }
     for target in &TARGETS {
+        let inputs = FixtureInputs::new(target);
         let base = target.base;
         for (derived, pdb) in [(false, false), (true, false), (false, true), (true, true)] {
             for merged in [None::<&str>] {
@@ -18,7 +19,7 @@ fn mixed_nonsection_providers_coalesce_select_retire_and_restore_imports() {
                             continue;
                         }
                         let variant = Variant { derived, pdb, hashed: false, merged, start_common };
-                        let fx = Fixture::new(target);
+                        let fx = inputs.fixture();
                         fx.compile_consumer(variant.source(target), "");
                         fx.compile_unchanged();
                         let link = |fresh: bool| {
@@ -116,9 +117,10 @@ fn late_real_provider_import_consistency(common: bool) {
         return;
     }
     for target in &TARGETS {
+        let inputs = FixtureInputs::new(target);
         let (base, pointer, width) = (target.base, target.pointer, target.width);
         let target_name = target.target;
-        let fx = Fixture::new(target);
+        let fx = inputs.fixture();
         fx.compile_consumer(base, ".zero 65536\n");
         let link = |fresh: bool| {
             let mut command = fx.link_command(fresh);

@@ -87,7 +87,7 @@ fn pr_14196_ttext_with_omagic_places_text_gnu() {
 
 /// Gold PR 14196 under the `ld.gold` name.
 #[test]
-#[ignore = "Bald follows LLD here: as ld.gold, a .text at 0x8200 is rejected as below the 0x400000 image base, as LLD 19+ does (gold PR 14196)"]
+#[ignore = "Bald has this bug (gold PR 14196): as ld.gold, a .text at 0x8200 is rejected as below the 0x400000 image base, as LLD 19+ does (gold PR 14196)"]
 fn pr_14196_ttext_with_omagic_places_text() {
     let Some(f) = Fixture::new(&["as"]) else { return };
     let failures = ttext_with_omagic_failures(&f, "ld.gold");

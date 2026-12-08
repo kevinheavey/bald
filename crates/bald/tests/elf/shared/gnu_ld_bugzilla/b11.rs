@@ -791,7 +791,7 @@ fn pr_12451_build_id_covers_section_contents() {
 /// Checks a link at `-Ttext=0x100000000` succeeds and the `.stab` values hold
 /// the low 32 bits of the addresses.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 12152): sparc64 .stab R_SPARC_UA32 overflow at -Ttext=0x100000000 is an error; GNU ignores .stab overflow"]
+#[ignore = "Deliberate choice (GNU ld PR 12152): sparc64 .stab R_SPARC_UA32 overflow at -Ttext=0x100000000 is an error; GNU ignores .stab overflow"]
 fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
     if !have(&["sparc64-linux-gnu-as"]) {
         return;

@@ -261,7 +261,6 @@ const ALIGNED_SCRIPT: &str = r#"SECTIONS
 /// adds `ALIGN()` to `.plt`, `.got` and `.got.plt` segfaulted at startup
 /// (GNU ld's output of the same script runs). It must run.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 15860): the program segfaults (Bald maps the R, RX and R PT_LOADs onto one page)"]
 fn pr_15860_aligned_got_and_plt_script_runs() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write("aligned.ld", ALIGNED_SCRIPT);

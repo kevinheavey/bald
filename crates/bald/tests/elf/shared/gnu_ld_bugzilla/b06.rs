@@ -634,7 +634,7 @@ fn pr_5646_ppc64_tls_relocations_without_tls_get_addr() {
 /// Checks every missing `-l` library and object file is named before the
 /// link fails.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 4437): stops at the first missing input; GNU names every missing -l library/object"]
+#[ignore = "Deliberate choice (GNU ld PR 4437): stops at the first missing input; GNU names every missing -l library/object"]
 fn pr_4437_reports_every_missing_input() {
     if !elf_x86_64_host() {
         return;

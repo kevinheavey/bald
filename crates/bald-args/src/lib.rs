@@ -507,9 +507,6 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     {
         state.elf_layout.eh_frame_hdr = false;
     }
-    if state.macho.ld64_syntax && state.macho.arch.is_none() {
-        bail!("must specify -arch");
-    }
     if state.macho.icf_safe_thunks && state.macho.arch.is_some_and(|arch| !arch.is_arm64()) {
         bail!("--icf=safe_thunks is only supported on arm64 targets");
     }

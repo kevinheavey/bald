@@ -10,7 +10,7 @@ use super::*;
 /// Like GNU ld, the link must fall back to the default target and produce
 /// an object with the `EXTERN` symbols undefined.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18 also fails an -r link whose only input is an empty archive ('target emulation unknown') (gold PR 20693)"]
+#[ignore = "Deliberate choice (gold PR 20693): ld.lld 18 also fails an -r link whose only input is an empty archive ('target emulation unknown') (gold PR 20693)"]
 fn pr_20693_empty_archive_with_extern_script() {
     let Some(f) = Fixture::new(&["ar"]) else { return };
     f.run_ok("ar", &["rcsD", "empty.a"]);

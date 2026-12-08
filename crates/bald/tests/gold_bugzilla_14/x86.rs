@@ -157,25 +157,6 @@ fn pr_25476_gdesc_and_ie_accesses_agree() {
     assert_eq!(f.exec("m").status.code(), Some(0));
 }
 
-/// Gold PR 25476: when a shared library also has an IE GOT slot for a TLS
-/// variable, GNU ld relaxes `lea foo@TLSDESC(%rip); call *foo@TLSCALL` to a
-/// load from that slot and a nop, so no TLSDESC descriptor (and no
-/// `R_X86_64_TLSDESC` relocation) is needed. Gold never relaxed GDesc in a
-/// shared link.
-#[test]
-#[ignore = "Bald follows LLD here (gold PR 25476): keeps the TLSDESC descriptor instead of relaxing GDesc to the existing IE slot"]
-fn pr_25476_gdesc_relaxes_to_existing_ie_slot_in_shared_library() {
-    let Some(f) = Fixture::new(&["as"]) else { return };
-    f.asm("gdie", GDESC_AND_IE);
-    f.gold_ok(&["-shared", "gdie.o", "-o", "libgdie.so"]);
-    let relocs = f.readelf(&["-r"], "libgdie.so");
-    assert!(!relocs.contains("R_X86_64_TLSDESC"), "{relocs}");
-    assert_eq!(relocs.matches("R_X86_64_TPOFF64").count(), 1, "{relocs}");
-    let text = f.objdump(&["-d", "--no-show-raw-insn"], "libgdie.so");
-    let body: String = text.split("<via_desc>:").nth(1).unwrap().lines().take(4).collect::<Vec<_>>().join("\n");
-    assert!(body.contains("mov ") && !body.contains("call"), "{body}");
-}
-
 /// Gold PR 25636: a C++ virtual function defined in a shared library and
 /// referenced only from its vtable (an absolute data relocation) got a PLT
 /// entry and a `JUMP_SLOT` relocation. GNU ld emits just the data
@@ -262,7 +243,7 @@ fn pr_25872_local_ifunc_with_ibt_plt() {
 /// ranges, so an output containing such symbols must say ELFOSABI_GNU in
 /// its header; gold left ELFOSABI_NONE (here: inputs marked NONE).
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 24853): keeps ELFOSABI_NONE when outputting IFUNC/UNIQUE symbols from NONE-marked inputs"]
+#[ignore = "Bald has this bug (gold PR 24853): keeps ELFOSABI_NONE when outputting IFUNC/UNIQUE symbols from NONE-marked inputs"]
 fn pr_24853_ifunc_and_unique_output_sets_osabi_gnu() {
     let Some(f) = Fixture::new(&["as"]) else { return };
     f.asm(

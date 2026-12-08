@@ -110,7 +110,6 @@ fn lld_162610_emit_relocs_rewrites_relaxed_gotpcrel() {
 /// function was collected) still kept its personality routine alive; GNU ld
 /// drops the CIE and the personality.
 #[test]
-#[ignore = "Bald shares LLD #165097: --gc-sections keeps the personality routine of a dead function's CIE"]
 fn lld_165097_gc_drops_the_personality_of_a_dead_cie() {
     if !host_has(&["llvm-mc", "readelf"]) {
         return;
@@ -133,7 +132,6 @@ fn lld_165097_gc_drops_the_personality_of_a_dead_cie() {
 /// `.gcc_except_table` as a GC root, so `--gc-sections` never removes the
 /// unused foo.
 #[test]
-#[ignore = "Bald shares LLD #165139: --gc-sections drops foo but keeps its split cold part foo.cold and its .gcc_except_table"]
 fn lld_165139_gc_collects_a_dead_function_with_split_eh_code() {
     if !host_has(&["clang++", "readelf"]) {
         return;

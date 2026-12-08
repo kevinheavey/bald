@@ -29,7 +29,7 @@ fn pr_21585_phdr_segment_is_covered_by_a_load_segment() {
 /// Those sections are never orphans: with a script that places every input
 /// section the link must succeed.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18 also reports .symtab, .strtab and .shstrtab under --orphan-handling=error (gold PR 21682)"]
+#[ignore = "Bald has this bug (gold PR 21682): ld.lld 18 also reports .symtab, .strtab and .shstrtab under --orphan-handling=error (gold PR 21682)"]
 fn pr_21682_orphan_handling_error_ignores_symbol_and_string_tables() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm("a", ".text\n.globl _start\n_start:\n ret\n.section .text.unused,\"ax\"\nunused: ret\n.data\nd: .long 1\n");

@@ -98,7 +98,7 @@ fn pr_12559_entry_symbol_pulls_archive_member() {
 /// ld does (`--ld-generated-unwind-info`, the default), `.eh_frame` must
 /// have an FDE covering the `.plt` on x86-64 and i386.
 #[test]
-#[ignore = "Bald follows LLD here (gold PR 12571): the ld.gold personality writes no .eh_frame FDE for the .plt"]
+#[ignore = "Deliberate choice (gold PR 12571): the ld.gold personality writes no .eh_frame FDE for the .plt"]
 fn pr_12571_plt_has_eh_frame_fde() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     let source = "#include <unistd.h>\nint main(void) { return pause() == 12345; }\n";

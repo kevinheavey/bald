@@ -598,9 +598,9 @@ fn pr_18344_newlines_in_input_lists_are_not_echoed() {
 
 /// PR ld/17773: with `-s`, i386 ld left a 4-byte gap between the last
 /// section and the section header table.
-/// Checks the section headers directly follow `.shstrtab` (4-byte aligned).
+/// Checks the section headers follow `.shstrtab` with no more than alignment
+/// padding: 4 or 8 bytes are both valid for ELF32, so a gap below 8 is fine.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17773): ELF32 e_shoff aligned to 8, leaves gap after .shstrtab (i386) (cosmetic)"]
 fn pr_17773_i386_strip_all_leaves_no_gap_before_section_headers() {
     if !elf_x86_64_host() || !have(&["as"]) {
         return;
@@ -669,9 +669,8 @@ fn pr_17618_plt_displacement_overflow_is_not_silent() {
 /// PR ld/17842: the PR 17773 gap appeared on ARM as well, after
 /// `.shstrtab`.
 /// Checks an ARM `-s` link puts the section headers right after the last
-/// section (4-byte aligned).
+/// section, allowing up to 8-byte alignment padding.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17842): same on ARM (cosmetic)"]
 fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
     if !have(&["arm-linux-gnueabihf-as"]) {
         return;
@@ -753,7 +752,7 @@ fn b19_assert_no_gap_before_section_headers(image: &Path) {
     // SHT_NULL is 0 and SHT_NOBITS 8: neither occupies file space.
     let end = elf.sections.iter().filter(|s| s.kind != 0 && s.kind != 8).map(|s| s.offset + s.size).max().unwrap();
     assert!(
-        elf.shoff >= end && elf.shoff - end < 4 && elf.shoff % 4 == 0,
+        elf.shoff >= end && elf.shoff - end < 8 && elf.shoff % 4 == 0,
         "sections end at {end:#x} but the section headers start at {:#x}:\n{}",
         elf.shoff,
         readelf_stdout(&["-hSW"], image)

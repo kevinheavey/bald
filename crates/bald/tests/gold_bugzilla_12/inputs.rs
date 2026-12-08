@@ -36,7 +36,7 @@ fn pr_21493_relocatable_link_keeps_group_signatures() {
 /// flat image must hold just the code, with no interpreter path or
 /// dynamic data appended.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18 also keeps -pie with --oformat binary and appends .interp and dynamic data (gold PR 21518)"]
+#[ignore = "Bald has this bug (gold PR 21518): ld.lld 18 also keeps -pie with --oformat binary and appends .interp and dynamic data (gold PR 21518)"]
 fn pr_21518_pie_is_ignored_for_binary_output() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.write("a.S", ".text\n.code16\n  .globl _start16\n_start16:\n  movw $0x1234, %ax\n  ret\n");

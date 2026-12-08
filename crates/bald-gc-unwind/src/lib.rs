@@ -1,4 +1,4 @@
-use bald_elf_types::{SHF_EXECINSTR, SHF_GROUP, SHF_LINK_ORDER};
+use bald_elf_types::SHF_LINK_ORDER;
 use bald_gc_pre::GcPre;
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId, SymbolId};
 use bald_parallel_write::prefetch_read;
@@ -19,24 +19,18 @@ pub struct ArmedFdeGroup {
 #[derive(Default)]
 pub struct ArmedFdes {
     pub groups: Vec<ArmedFdeGroup>,
-    /// Each with the file whose unwind records keep it.
-    pub roots: Vec<(FileId, InputSectionId)>,
 }
 
-pub fn arm_fdes<F>(pre: &GcPre, files: &[FileRef], target_of: &F, lld: bool) -> ArmedFdes
+/// Every mode arms an FDE's LSDA and personality conditionally, as GNU ld
+/// does. LLD rooted a FDE's non-executable, ungrouped targets outright, so a
+/// `.gcc_except_table.<f>` kept its dead function alive (LLD #165139,
+/// #229725).
+pub fn arm_fdes<F>(pre: &GcPre, files: &[FileRef], target_of: &F) -> ArmedFdes
 where
     F: Fn(FileId, SymbolId) -> Option<InputSectionId> + Sync,
 {
-    if lld { arm_fdes_mode::<false, F>(pre, files, target_of) } else { arm_fdes_mode::<true, F>(pre, files, target_of) }
-}
-fn arm_fdes_mode<const GNU: bool, F>(pre: &GcPre, files: &[FileRef], target_of: &F) -> ArmedFdes
-where
-    F: Fn(FileId, SymbolId) -> Option<InputSectionId> + Sync,
-{
-    let roots = std::sync::Mutex::new(Vec::new());
     let arm_group = |file: FileId, fdes: bald_gc_pre::FdeRecords<'_>| {
         let mut out = ArmedFdeGroup { fdes: Vec::new(), lsdas: Vec::new() };
-        let mut group_roots = Vec::new();
         let symbols = files.get(file.index()).map_or(&[][..], |object| object.symbols);
         let mut ahead = fdes.clone().skip(8);
         for (func_sym, lsda_syms) in fdes {
@@ -52,23 +46,13 @@ where
             };
             let start = out.lsdas.len();
             out.lsdas.extend(lsda_syms.iter().filter_map(|&sym| target_of(file, sym)));
-            if !GNU {
-                group_roots.extend(out.lsdas[start..].iter().copied().filter(|section| {
-                    files[section.file().index()].sections[section.section().index()].sh_flags
-                        & (SHF_EXECINSTR | SHF_GROUP | SHF_LINK_ORDER)
-                        == 0
-                }));
-            }
             out.fdes.push(Fde { func, lsda_start: start as u32, lsda_len: (out.lsdas.len() - start) as u32 });
-        }
-        if !group_roots.is_empty() {
-            roots.lock().unwrap().extend(group_roots.into_iter().map(|section| (file, section)));
         }
         out
     };
     let groups: Vec<ArmedFdeGroup> =
         pre.fde_groups.par_iter().map(|&group| arm_group(group.file(), pre.group_fdes(group))).collect();
-    ArmedFdes { groups, roots: roots.into_inner().unwrap() }
+    ArmedFdes { groups }
 }
 
 /// SHF_LINK_ORDER sections (`__patchable_function_entries`, 32-bit ARM's

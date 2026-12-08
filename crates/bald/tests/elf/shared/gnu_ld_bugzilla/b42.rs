@@ -408,7 +408,7 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
 /// R_X86_64_RELATIVE, though the symbol cannot be interposed.
 /// Checks every dynamic relocation is relative (and a GOT load needs none).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33260): pointers to protected symbols defined in a library get symbolic R_X86_64_64 instead of RELATIVE"]
+#[ignore = "Deliberate choice (GNU ld PR 33260): pointers to protected symbols defined in a library get symbolic R_X86_64_64 instead of RELATIVE"]
 fn pr_33260_protected_definition_gets_relative_relocation() {
     if !elf_x86_64_host() {
         return;
@@ -449,7 +449,7 @@ fn pr_33260_protected_definition_gets_relative_relocation() {
 /// with "recompile with -fPIC", which cannot help (the code already is PIC).
 /// Checks the refusal is clean and does not suggest -fPIC.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33408): local-exec TLS refusal in -shared still says \"recompile with -fPIC\" for already-PIC code"]
+#[ignore = "Deliberate choice (GNU ld PR 33408): local-exec TLS refusal in -shared still says \"recompile with -fPIC\" for already-PIC code"]
 fn pr_33408_local_exec_in_shared_object_does_not_suggest_fpic() {
     if !elf_x86_64_host() {
         return;

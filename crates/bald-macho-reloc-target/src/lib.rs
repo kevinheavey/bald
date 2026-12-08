@@ -100,8 +100,10 @@ pub fn section_in_addr(objects: &[MachoObject], oi: ObjectId, r: RelocationInfo)
 /// A section-based relocation into a literal section (C strings or
 /// fixed-size literals) must point inside the piece it names, `target`
 /// being the in-object address it means: those sections are cut into
-/// pieces by content, and one outside names no piece. ld64.lld refuses
-/// it the same way.
+/// pieces by content, and one outside names no piece. Its end is allowed,
+/// as ld64 allows it: `literal + size` (a relative table's end entry) names
+/// the last piece and stays that far past its start, where ld64.lld
+/// refuses it (LLD #139439).
 pub fn check_literal_target(objects: &[MachoObject], oi: ObjectId, r: RelocationInfo, target: i128) -> Result<()> {
     const LITERALS: [u32; 4] = [0x2, 0x3, 0x4, 0xe]; // C strings, 4, 8, 16 bytes
     let object = &objects[oi.index()];
@@ -111,7 +113,7 @@ pub fn check_literal_target(objects: &[MachoObject], oi: ObjectId, r: Relocation
         .filter(|section| LITERALS.contains(&section.sect_type()));
     if let Some(section) = section {
         let start = i128::from(section.addr);
-        if !(start..start + i128::from(section.size)).contains(&target) {
+        if !(start..=start + i128::from(section.size)).contains(&target) {
             bail!("{}:({}): offset is outside the section", object.name, section.sectname);
         }
     }
