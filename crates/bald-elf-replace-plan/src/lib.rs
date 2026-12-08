@@ -945,7 +945,10 @@ fn lay_out(
                 && identity.prove(object, i, value).is_ok()
         };
         moved[i] = shared || old.folded.contains_key(&i);
-        let jumped: Vec<bool> = pinned_in[i].iter().map(|pin| !moved[i] && jump(pin)).collect();
+        // Exact GC covers the input population. Rebind its callers when a
+        // function grows so every surviving relocation uses the published symbol.
+        let jumped: Vec<bool> =
+            pinned_in[i].iter().map(|pin| old.gc_live.is_none() && !moved[i] && jump(pin)).collect();
         for (&(value, pinned), jumped) in pinned_in[i].iter().zip(jumped).filter(|_| !moved[i]) {
             if jumped && !reused.meets(pinned.address, thunk_size) {
                 plan.thunks.push((pinned.address, at + value));

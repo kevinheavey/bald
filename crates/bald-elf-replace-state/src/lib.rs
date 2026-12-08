@@ -174,6 +174,8 @@ pub struct State {
     /// Archive members a patch found to hold the bytes the image has, by
     /// key, with a hash of those bytes: rustc rewrites an rlib whole.
     pub unchanged: Vec<(String, u64)>,
+    /// Complete membership after a patch that changed archive selection.
+    pub selected_members: Option<Vec<String>>,
 }
 
 /// A state being read ([`State::fetch`]).
@@ -517,6 +519,12 @@ impl State {
             w.bytes(key.as_bytes());
             w.u64(*hash);
         }
+        if let Some(members) = &self.selected_members {
+            w.u64(members.len() as u64);
+            for key in members {
+                w.bytes(key.as_bytes());
+            }
+        }
         let check = bald_input_cache_check::blob_check(&w.0);
         w.0.extend_from_slice(&check.to_le_bytes());
         w.0
@@ -628,6 +636,13 @@ impl State {
         for _ in 0..r.count()? {
             let key = String::from_utf8(r.bytes()?.to_vec()).ok()?;
             state.unchanged.push((key, r.u64()?));
+        }
+        if !r.0.is_empty() {
+            let mut members = Vec::new();
+            for _ in 0..r.count()? {
+                members.push(String::from_utf8(r.bytes()?.to_vec()).ok()?);
+            }
+            state.selected_members = Some(members);
         }
         r.0.is_empty().then_some(state)
     }

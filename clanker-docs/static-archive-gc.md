@@ -19,26 +19,32 @@ The Kani harness for the production traversal checks all roots and edges on thre
 
 An unchanged function with no references into or out of its object forms a disconnected component. The cold parser can certify that an input has one ordinary, unversioned global function, its local code and unwind metadata. The patch also checks the cold symbol tables, previous patch state, current edited files and command roots for mentions of the name. This lets it skip opening an unrelated object. Older cache entries take the full scan. The second SMT file proves that swapping the internal reachable sets between two revisions of a disconnected, unedited component preserves closure. Minimality then forces the two internal sets to agree.
 
-The archive scheduler has a native exhaustive comparison against repeated left-to-right scans for three members with distinct definitions. It checks load order and final definitions for 32,768 combinations of eager definitions, requests and member dependency graphs. Weak and strong competition and the persistence of a changed member population are still open.
+The archive scheduler has a native exhaustive comparison against repeated left-to-right scans for three members with distinct definitions. It checks load order and final definitions for 32,768 combinations of eager definitions, requests and member dependency graphs. Competition between weak and strong archive providers remains open.
 
 Run the following from the repository root with Kani 0.68, Z3, GNU binutils, a C compiler, and the static zlib and Brotli common libraries installed.
 
 ```sh
 cargo kani --tests -p bald-input-facts --harness standalone_function_rejects_another_contribution
 cargo kani --lib -p bald-elf-replace-moves --harness reachable_sections_are_exactly_the_least_closed_set
+cargo kani --lib -p bald-elf-replace-moves --harness archive_patch_matches_fresh_scans_after_two_edits
 z3 verification/static-section-gc.smt2
 z3 verification/static-gc-detached.smt2
+z3 verification/static-archive-selection.smt2
 cargo test --locked -p bald-archive-extract --test ordered_extraction
 cargo build --locked --no-default-features -p bald-elf
 scripts/verify-static-gc-cycle.py target/debug/bald-elf
 scripts/verify-static-gc-libraries.py target/debug/bald-elf
 ```
 
-The Z3 files should print four and two `unsat` results respectively. The cycle verifier checks two removal and restoration histories, a cascading archive addition and a redirection to a previously unreferenced standalone function in both driver modes. Fresh GNU BFD determines section membership. A second BFD link at the candidate's contribution addresses checks loaded bytes, symbols and the unwind search table. The library verifier executes zlib Adler-32 and a Brotli dictionary transform, compares their exported library symbols with BFD and requires actual patches after each edit. These library edits preserve archive membership.
+The Z3 files should print four, two and five `unsat` results respectively. The cycle verifier checks two removal and restoration histories, a cascading archive addition and a redirection to a previously unreferenced standalone function in both driver modes. Fresh GNU BFD determines section membership. A second BFD link at the candidate's contribution addresses checks loaded bytes, symbols and the unwind search table. The library verifier executes zlib Adler-32 and a Brotli dictionary transform, compares their exported library symbols with BFD and requires actual patches after each edit. These library edits preserve archive membership.
 
 Four GNU archive-order controls also compare retained member markers, function bytes and binding against fresh BFD. When an archive occurs between an edited demand and a later direct winner, GNU can extract its member even though the later definition wins. In this case the relinker currently declines to patch. When the direct strong definition precedes the archive, the fixture still requires a successful patch.
 
-The remaining archive-removal counterexample starts with a direct call to an archive member A, which calls B, which refers back to A. Removing the last direct call currently forces a full link. The acceptance case must patch away both members and their FDEs, then correctly restore them when the call returns.
+A direct-input edit can now retire and restore members of an unchanged trailing regular archive with unique ordinary strong providers. This includes a two-member cycle, starting with either an empty archive selection or a cold image containing both members. Extraction uses strong undefined names from the entire selected object, including sections GC later removes. A test keeps a request in dead code and verifies that the member's GNU-retained data survives while its function and FDE disappear. Removing that request then retires the member. The same test grows a function and checks the caller's relocation against BFD at the new address.
+
+The patch verifies the archive index against the member symbol tables and stores the complete new member list in the checksummed replacement state. An authoritative empty list survives a restart and differs from an older state without a list. A structural change must revalidate this population. Publishing the patched cache requires a saved member list. In this fragment Kani checks the production selection traversal and add/retire decisions across two symbolic edits against independent repeated archive scans. The bound is one direct object and two members with distinct strong definitions. The SMT obligations connect extraction on any finite such archive to the least closed set and describe the membership ledger after each edit. Neither proof models the filesystem, ELF parsing or writer.
+
+Edits to the archive file itself, interleaved competing providers, and ELF adapter and writer composition across arbitrary histories remain open.
 
 To reproduce the structural-edit timing, pass the release build from main to the same cycle verifier. It runs the two binaries in alternating order, excludes compilation and edits from the timings and verifies the patch modes on four warm-up pairs. The default workload adds 120 independent object files. Both binaries use a single linker thread. The printed interval is a paired bootstrap interval for the median difference in wall-clock time.
 

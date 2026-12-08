@@ -11,9 +11,9 @@ use bald_elf_replace_old::{from_cache, from_state, stable};
 use bald_elf_replace_plan::Old;
 use bald_elf_replace_state::State;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
-use bald_input_cache_format::Loaded;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+pub mod gc;
 mod sooner;
 pub mod template;
 mod weak;
@@ -216,17 +216,21 @@ pub struct Completed<'a> {
 /// `changed` with the unchanged objects its new uses need, and the globals
 /// it may stop defining.
 pub fn complete<'a>(
-    loaded: &Loaded<'_>,
     image: &Image<'_>,
-    state: Option<&State>,
     mut changed: Vec<Changed<'a>>,
     shelf: &'a Shelf<'_, '_, '_>,
     tables: &std::cell::OnceCell<Tables<'a>>,
     unexports: bool,
+    gc: &gc::Collection<'a>,
 ) -> Result<Completed<'a>, String> {
+    let (loaded, state) = (shelf.loaded, shelf.state);
     sooner::check(image, &changed, shelf)?;
-    // The unchanged objects' symbols, read once, when first needed.
+    if let gc::Collection::Archive(selection) = gc {
+        let unused = selection.apply(image, shelf, &mut changed)?;
+        return Ok(Completed { changed, unused, wanted: FxHashSet::default() });
+    }
     bald_elf_replace_demand::archive::transitions(shelf, image, &changed, tables)?;
+    // The unchanged objects' symbols, read once, when first needed.
     let mut unused = FxHashSet::default();
     let mut wanted = FxHashSet::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();

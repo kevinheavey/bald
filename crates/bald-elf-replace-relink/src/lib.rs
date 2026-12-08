@@ -296,13 +296,8 @@ fn place(
     )
     .of_image(image, &attempt.eager);
     let tables = std::cell::OnceCell::new();
-    bald_elf_replace_demand::preflight(
-        state.as_ref(),
-        &attempt.changes,
-        &shelf,
-        cache.name_hash_keys().ok_or("no cache name keys")?,
-        &tables,
-    )?;
+    let ordinary = attempt.ordinary_gc && attempt.changes.churn.is_none() && attempt.exports.is_none();
+    let demand = complete::gc::preflight(ordinary, &shelf, &tables)?;
     let call_metadata = !attempt.lld && !attempt.shared && parsed.pie && parsed.symtab.is_some();
     if call_metadata {
         parsed.has_gnu_hidden_calls = Some(&has_hidden_calls);
@@ -324,12 +319,15 @@ fn place(
     }
     timer.phase("replace-inputs");
     if inputs.is_empty() {
+        demand.unchanged()?;
         drop(parsed);
         drop(map);
         commit(cache, &attempt.changes, &[]);
         if let Some(mut state) = state {
             state.remember(verified);
-            state.save(cache_path);
+            if !state.save(cache_path) && state.selected_members.is_some() {
+                return Err("cannot save the selected archive members".into());
+            }
         } else if !verified.is_empty() {
             let mut ledger = State::default();
             ledger.remember(verified);
@@ -342,7 +340,13 @@ fn place(
     // A quiet edit of objects laid out before is written where they are, unless the link reads code.
     let read = attempt.icf || attempt.coded.0 || attempt.coded.1 || attempt.changes.churn.is_some();
     let parallel = attempt.parallel && precomputed.is_none();
-    if let Some(quiet) = bald_elf_replace_again::plan(&parsed, state.as_ref(), &inputs, read, precomputed) {
+    if let Some(quiet) = bald_elf_replace_again::plan(
+        &parsed,
+        state.as_ref(),
+        &inputs,
+        read || matches!(demand, complete::gc::Demand::NeedsSelection(_)),
+        precomputed,
+    ) {
         // (The output is staged only with no mapping of it left.)
         drop((tables, parsed));
         drop(shelf);
@@ -402,11 +406,8 @@ fn place(
     // The imports no section the patch keeps turned out to use: those it
     // would add, and those of earlier patches.
     let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
-    let population = if attempt.ordinary_gc && attempt.changes.churn.is_none() && attempt.exports.is_none() {
-        bald_elf_replace_moves::population::read(&parsed, &shelf, &changed, &attempt.required, attempt.default_hooks)?
-    } else {
-        None
-    };
+    let roots = ordinary.then_some(&attempt.required);
+    let gc = complete::gc::Collection::read(&parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
     let (mut patched, bounds_unused) = 'round: loop {
         // Before the unchanged inputs are read: a full link is the answer.
         let grows = attempt.exports.as_ref().is_some_and(|policy| policy.grows);
@@ -422,9 +423,9 @@ fn place(
             attempt.lld,
         )?;
         let complete::Completed { changed: all, mut unused, wanted } =
-            complete::complete(loaded, &parsed, state.as_ref(), std::mem::take(&mut changed), &shelf, &tables, grows)?;
+            complete::complete(&parsed, std::mem::take(&mut changed), &shelf, &tables, grows, &gc)?;
         changed = all;
-        if let Some(population) = &population {
+        if let complete::gc::Collection::Direct(population) = &gc {
             population.apply(&parsed, &shelf, &mut changed, &mut unused)?;
         }
         // Completion and movement can admit owners after the initial inputs.
@@ -625,6 +626,7 @@ fn place(
     let mut dirty = Vec::with_capacity(patched.writes.bytes.len());
     let mut state = std::mem::take(&mut patched.state);
     state.bounds_unused = bounds_unused;
+    gc.record(&mut state);
     // What each placed object's sections refer to, for the next patch.
     for (key, names, owner) in settled.into_inner().2 {
         let placed = state.objects.iter_mut().filter(|object| object.key == key);
@@ -665,10 +667,7 @@ fn place(
         let stating = scope.spawn(|| state.stage(cache_path));
         (write(), stating.join().unwrap_or(false))
     });
-    if written.is_err() || transaction.publish().is_err() {
-        let _ = (transaction.discard(output), State::staged(cache_path, false));
-        return Err("the patched output could not be written".into());
-    }
+    let saved = bald_elf_replace_again::publish(&state, output, cache_path, transaction, written, stated)?;
     timer.phase("replace-write");
     commit(cache, &attempt.changes, &dirty);
     if attempt.stats {
@@ -676,7 +675,7 @@ fn place(
         let (code, constants, data, relocated) = (of(state.code), of(state.rodata), of(state.data), of(state.relro));
         eprintln!("bald: patch segments: code {code}, read-only {constants}, data {data}, relocated {relocated} bytes");
     }
-    if State::staged(cache_path, stated) && patched.gnu_calls_changed {
+    if saved && patched.gnu_calls_changed {
         hidden_call_targets.apply(&patched.gnu_call_deltas);
         hidden_call_targets.save(cache_path, loaded.generation);
     }

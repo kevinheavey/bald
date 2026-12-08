@@ -50,17 +50,35 @@ def history(work, linker, layout):
     if layout != "same-object":
         assemble(work, "a", a)
         assemble(work, "b", b)
-        if layout == "archive":
+        if layout.startswith("archive"):
             # The demand for b appears only after the later member a is read.
             subprocess.run(["ar", "rcs", "libcycle.a", "b.o", "a.o"], cwd=work, check=True)
             objects.append("libcycle.a")
         else:
             objects.extend(["a.o", "b.o"])
     env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
-    for stage, live in enumerate([False, True] if layout == "archive" else [True, False, True]):
+    revisions = [False, True, False, True] if layout == "archive" else [True, False, True]
+    for stage, live in enumerate(revisions):
         body = "jmp a" if live else "mov $9,%eax\nret"
         assemble(work, "choose", function("choose", body + "\n.fill 16-(.-choose),1,0x90") + (a + b if layout == "same-object" else ""))
         verify_edit(work, linker, objects, env, stage, 7 if live else 9)
+
+
+def archive_dead_demand(work, driver):
+    # Archive extraction happens before GC. Even a relocation in dead code
+    # can pull a member whose GNU-retained byte survives in the image.
+    root = function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall")
+    keep = '.section .rodata.keep,"aR",@progbits\n.globl keep\nkeep: .byte 23\n'
+    marker = '.section .rodata.marker,"aR",@progbits\n.globl marker\nmarker: .byte 37\n'
+    assemble(work, "entry", root + keep)
+    assemble(work, "a", function("a", "mov $7,%eax\nret") + marker)
+    subprocess.run(["ar", "rcs", "lib.a", "a.o"], cwd=work, check=True)
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    for stage, (live, dead) in enumerate([(True, True), (False, True), (False, False), (False, True), (True, False)]):
+        choice = "jmp a" if live else "mov $9,%eax\nret"
+        unused = function("unused", "jmp a" if dead else "ret")
+        assemble(work, "choose", function("choose", choice) + unused)
+        verify_edit(work, driver, ["entry.o", "choose.o", "lib.a"], env, stage, 7 if live else 9)
 
 
 def standalone(work, linker):
@@ -161,18 +179,20 @@ def main():
         for flavor in ("ld.bfd", "ld.lld"):
             driver = root / flavor
             driver.symlink_to(binary)
-            for layout in ("same-object", "separate-objects", "archive", "standalone"):
+            for layout in ("same-object", "separate-objects", "archive", "archive-cold-live", "dead-demand", "standalone"):
                 work = root / (flavor + "-" + layout)
                 work.mkdir()
                 if layout == "standalone":
                     standalone(work, driver)
+                elif layout == "dead-demand":
+                    archive_dead_demand(work, driver)
                 else:
                     history(work, driver, layout)
         for operands in (("weak.a", "strong.a"), ("strong.a", "weak.a"), ("weak.a", "strong.o"), ("strong.o", "weak.a")):
             work = root / "-".join(operands)
             work.mkdir()
             ordered_archive(work, root / "ld.bfd", operands)
-    print("Verified 24 GC images with 16 structural patches and 12 ordered-archive images.", flush=True)
+    print("Verified 44 GC images with 32 structural patches and 12 ordered-archive images.", flush=True)
     if args.benchmark_against:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

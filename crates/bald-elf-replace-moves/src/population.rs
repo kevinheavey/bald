@@ -2,6 +2,7 @@
 //! ordinary named input sections. A previous address is evidence of where
 //! to patch a section, never evidence that the new program still needs it.
 mod detached;
+pub mod selection;
 mod walk;
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
@@ -117,8 +118,19 @@ pub fn read<'a>(
         if !ordinary(&object) {
             return Ok(None);
         }
-        files.push((key, object));
+        files.push((key.to_owned(), object));
     }
+    analyze(image, shelf, files, archives, required, default_hooks)
+}
+
+fn analyze<'a>(
+    image: &Image<'_>,
+    shelf: &Shelf<'_, '_, '_>,
+    files: Vec<(String, Object<'a>)>,
+    mut archives: Vec<usize>,
+    required: &FxHashSet<Vec<u8>>,
+    default_hooks: [bool; 2],
+) -> Result<Option<Population<'a>>, String> {
     let mut definitions = FxHashMap::default();
     let mut witnesses = Vec::with_capacity(files.len());
     for (file, (_, object)) in files.iter().enumerate() {
@@ -165,13 +177,13 @@ pub fn read<'a>(
         // symbols even in sections that GC will subsequently discard.
         archives.sort_unstable();
         let settled = |name: &[u8], next: Option<&usize>| {
-            definitions.get(name).is_some_and(|&(file, _)| next.is_none_or(|&at| shelf.order[files[file].0] < at))
+            definitions.get(name).is_some_and(|&(file, _)| next.is_none_or(|&at| shelf.order[&files[file].0] < at))
         };
         if required.iter().any(|name| !settled(name, archives.first())) {
             return Ok(None);
         }
         for (key, object) in &files {
-            let next = archives.get(archives.partition_point(|&at| at < shelf.order[*key]));
+            let next = archives.get(archives.partition_point(|&at| at < shelf.order[key]));
             if object.symbols.iter().enumerate().any(|(i, symbol)| {
                 symbol.binding() == STB_GLOBAL && symbol.shndx == 0 && !settled(object.symbol_name(i), next)
             }) {
@@ -246,7 +258,7 @@ pub fn read<'a>(
                 adopt |= old.contains_key(name) != live[index];
             }
         }
-        inputs.push(Input { key: key.to_owned(), bytes: object.elf.data, live, adopt });
+        inputs.push(Input { key, bytes: object.elf.data, live, adopt });
     }
     Ok(Some(Population { inputs, dead }))
 }

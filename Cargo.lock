@@ -3421,6 +3421,7 @@ dependencies = [
 name = "bald-elf-replace-moves"
 version = "1.0.0"
 dependencies = [
+ "bald-ar",
  "bald-elf-replace",
  "bald-elf-replace-eh",
  "bald-elf-replace-image",

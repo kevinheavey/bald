@@ -36,13 +36,12 @@ pub(super) fn walk<N: Copy, S: Stack<N>>(
 }
 
 #[cfg(kani)]
-mod proofs {
-    use super::{Stack, walk};
-
+mod bounded {
+    use super::Stack;
     // This instance has exactly three nodes. Indexing the bounded stack
     // also checks that at most three pending sections can coexist.
     #[derive(Default)]
-    struct Three {
+    pub(crate) struct Three {
         nodes: [usize; 3],
         len: usize,
     }
@@ -58,6 +57,13 @@ mod proofs {
             Some(self.nodes[self.len])
         }
     }
+}
+#[cfg(kani)]
+pub(crate) use bounded::Three;
+
+#[cfg(kani)]
+mod proofs {
+    use super::{Three, walk};
 
     #[kani::proof]
     #[kani::unwind(5)]

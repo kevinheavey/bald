@@ -30,6 +30,28 @@ pub struct Plan<'a> {
     identity: Option<(usize, Vec<u8>, std::ops::Range<usize>)>,
 }
 
+/// Publish a complete patched image. A membership-changing patch also needs
+/// its new member ledger on disk before the input cache can certify the edit.
+pub fn publish(
+    state: &State,
+    output: &std::path::Path,
+    cache_path: &std::path::Path,
+    transaction: &bald_output_io::OutputTransaction,
+    written: std::io::Result<()>,
+    staged: bool,
+) -> Result<bool, String> {
+    let required = state.selected_members.is_some();
+    if written.is_err() || (required && !staged) || transaction.publish().is_err() {
+        let _ = (transaction.discard(output), State::staged(cache_path, false));
+        return Err("the patched output or its state could not be written".into());
+    }
+    let saved = State::staged(cache_path, staged);
+    if required && !saved {
+        return Err("cannot publish the selected archive members".into());
+    }
+    Ok(saved)
+}
+
 /// The patch of `inputs`, if each is an object the `state` records as laid
 /// out again whose edit is a quiet one. `folded` says the link folds
 /// identical code, which bytes decide.
@@ -148,13 +170,9 @@ impl Plan<'_> {
                 (write(), staging.join().unwrap_or(false))
             })
         };
-        if written.is_err() || transaction.publish().is_err() {
-            let _ = (transaction.discard(output), State::staged(cache_path, false));
-            return Err("the patched output could not be written".into());
-        }
+        publish(&state, output, cache_path, transaction, written, stated)?;
         timer.phase("replace-write");
         bald_fast_relink_commit::commit_foreign(cache, changes, &dirty);
-        State::staged(cache_path, stated);
         bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
         timer.phase("replace-link");
         Ok(())
