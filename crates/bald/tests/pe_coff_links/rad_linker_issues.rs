@@ -232,14 +232,21 @@ fn empty_resources_link() {
                 .args(["/machine:x64", "/debug", "/INCREMENTAL", "/subsystem:console", "/nodefaultlib"])
                 .args(["/entry:mainCRTStartup", "/MANIFEST:NO"]);
             run(&mut command);
-            assert_runs_42(&exe);
+            // Windows refuses to load any image with an empty manifest (both
+            // linkers' fail with ERROR_BAD_EXE_FORMAT); Wine runs them.
+            let runs = !(cfg!(windows) && res == &empty_manifest);
+            if runs {
+                assert_runs_42(&exe);
+            }
             if res == &empty_manifest {
                 let dump = readobj(&["--coff-resources"], &exe);
                 assert!(dump.contains("MANIFEST"), "{name}: {dump}");
             }
             // CMake relinks once the real manifest exists.
             run(&mut command);
-            assert_runs_42(&exe);
+            if runs {
+                assert_runs_42(&exe);
+            }
         }
     }
 }
