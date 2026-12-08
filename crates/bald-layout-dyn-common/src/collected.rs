@@ -1,6 +1,7 @@
 //! Implicit GNU data exports follow section collection rather than rooting it.
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_version_script::DynamicList;
 pub fn check(
     (exports, library_exports): (&mut Vec<bald_input_types::GlobalId>, &mut usize),
@@ -18,7 +19,7 @@ pub fn check(
     exports.retain(|&id| {
         let before_libraries = index < *library_exports;
         index += 1;
-        let g = &resolution.globals[id.index()];
+        let g = resolution.globals.at(id.index());
         let Definition::Section(r) = g.def() else {
             return true;
         };

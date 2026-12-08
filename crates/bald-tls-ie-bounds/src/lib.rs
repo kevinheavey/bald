@@ -1,8 +1,9 @@
 //! Conservative bounds for removing executable IE slots before address layout.
 use bald_elf_types::{Arch, SHF_TLS, STT_TLS};
+use bald_global_record::{Definition, TLS_COMMON};
 use bald_got_types::GotTarget;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, SymbolId};
-use bald_resolve_types::{Definition, Resolution, TLS_COMMON};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashSet;
 
 /// Call only for a built-in, unconstrained TLS layout. All inputs, including
@@ -52,7 +53,7 @@ pub fn prepare(
             } else {
                 let global = resolution.file_globals[fi][si - file.first_global];
                 if !local(global)
-                    || !matches!(resolution.globals[global.index()].def(), Definition::Section(r) if r == input)
+                    || !matches!(resolution.globals.at(global.index()).def(), Definition::Section(r) if r == input)
                 {
                     continue;
                 }

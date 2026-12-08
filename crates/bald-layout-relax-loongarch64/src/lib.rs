@@ -42,6 +42,7 @@ use bald_elf_loongarch::{
     R_LARCH_TLS_DESC_PC_HI20, R_LARCH_TLS_DESC_PC_LO12, R_LARCH_TLS_LE_ADD_R, R_LARCH_TLS_LE_HI20_R, rd,
 };
 use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
+use bald_global_record::Definition;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolId, SymbolValue};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, SectionDels};
@@ -50,7 +51,7 @@ use bald_layout_types::{GlobalSet, Layout};
 use bald_reloc_scan_loongarch64::{
     REBASE_GOT_TO_ADDI, TlsDescForm, pcrel_linktime_const, relaxable, relaxable_got_load, relaxable_pcala, tlsdesc_form,
 };
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 /// Distances a `pcalau12i` pair surely reaches whatever the page offsets
 /// of both ends: its page delta is 20 bits signed, of the target plus
@@ -124,12 +125,12 @@ impl Section<'_, '_, '_> {
     }
 
     fn global(&self, sym: usize) -> Option<Definition> {
-        self.global_id(sym).map(|g| self.inputs.resolution.globals[g.index()].def())
+        self.global_id(sym).map(|g| self.inputs.resolution.globals.at(g.index()).def())
     }
 
     fn interposable(&self, sym: usize) -> bool {
         self.global_id(sym).is_some_and(|g| {
-            matches!(self.inputs.resolution.globals[g.index()].def(), Definition::Dynamic { .. })
+            matches!(self.inputs.resolution.globals.at(g.index()).def(), Definition::Dynamic { .. })
                 || self.inputs.preemptible.is_some_and(|p| p.contains(&g))
         })
     }

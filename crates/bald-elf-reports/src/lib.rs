@@ -2,10 +2,11 @@ pub mod dependencies;
 pub mod symbol_trace;
 
 use anyhow::{Context, Result};
+use bald_global_record::Definition;
 use bald_input_origin::{Origin, Source};
 use bald_input_types as input;
 use bald_resolve_extract_types::{WhyExtract, WhyReferrer};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 /// A unit's name with the provenance that splits archive from member.
 pub fn raw_unit_name<'a>(unit: &'a input::RawInput<'_>) -> Source<'a> {

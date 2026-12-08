@@ -157,10 +157,10 @@ pub fn write(
         push(&mut entries, if rel { DT_RELCOUNT } else { DT_RELACOUNT }, layout.relacount);
     }
     if let Some(id) = layout.lifecycle.init_symbol {
-        push(&mut entries, DT_INIT, resolution.globals[id.index()].symbol_value().resolved_value());
+        push(&mut entries, DT_INIT, resolution.globals.at(id.index()).symbol_value().resolved_value());
     }
     if let Some(id) = layout.lifecycle.fini_symbol {
-        push(&mut entries, DT_FINI, resolution.globals[id.index()].symbol_value().resolved_value());
+        push(&mut entries, DT_FINI, resolution.globals.at(id.index()).symbol_value().resolved_value());
     }
     if let Some(section_index) = layout.sections.preinit_array {
         push(&mut entries, DT_PREINIT_ARRAY, section(section_index).addr);

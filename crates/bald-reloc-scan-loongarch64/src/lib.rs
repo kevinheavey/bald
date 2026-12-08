@@ -29,6 +29,7 @@ use bald_elf_loongarch::{
     R_LARCH_TLS_LE64_LO20, is_addi_d, is_ld_d, rd, rj,
 };
 use bald_elf_types::{SHN_ABS, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, STT_GNU_IFUNC};
+use bald_global_record::Definition;
 use bald_got_types::{GotEntry, GotTable, GotTarget};
 use bald_input_types::{FileId, FileRef, ObjectFile};
 use bald_layout_placement::Placement;
@@ -37,7 +38,7 @@ use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_INTERPOSABLE, NarrowField, ScanInputs, ScanResult, check_narrow_field};
 use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, scan_eh_frame, scan_file};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use std::cell::Cell;
 
 /// Relocations that neither need link state nor carry a value of their own
@@ -153,7 +154,7 @@ fn same_section_got_reaches(s: Site<'_>) -> bool {
         s.si()
     } else {
         let Some(global) = s.gidx() else { return false };
-        let Definition::Section(origin) = s.cx.common.resolution.globals[global.index()].def() else { return false };
+        let Definition::Section(origin) = s.cx.common.resolution.globals.at(global.index()).def() else { return false };
         if origin.file != s.cx.file {
             return false;
         }
@@ -197,7 +198,7 @@ pub fn pcrel_linktime_const(
     if preemptible.is_some_and(|p| p.contains(&gidx)) {
         return false;
     }
-    match resolution.globals[gidx.index()].def() {
+    match resolution.globals.at(gidx.index()).def() {
         Definition::Section(r) => {
             let def = &files[r.file.index()].symbols[r.sym.index()];
             def.st_shndx != SHN_ABS && def.sym_type() != STT_GNU_IFUNC
@@ -268,7 +269,7 @@ fn label_difference(rtype: u32) -> bool {
 fn import(s: &Site<'_>) -> bool {
     s.dso().is_some_and(|g| {
         matches!(
-            s.cx.common.resolution.globals[g.index()].def(),
+            s.cx.common.resolution.globals.at(g.index()).def(),
             Definition::Dynamic { source, .. } if source.dso().is_some()
         )
     })
@@ -427,7 +428,7 @@ impl RelocScan for LoongArch<'_> {
             // halves pair with a high one.
             R_LARCH_PCADD_HI20 | R_LARCH_PCALA_HI20 | R_LARCH_PCALA_LO12 | R_LARCH_PCALA64_LO20
             | R_LARCH_PCALA64_HI12 | R_LARCH_PCREL20_S2 => {
-                let function = s.gidx().is_some_and(|id| match s.cx.common.resolution.globals[id.index()].def() {
+                let function = s.gidx().is_some_and(|id| match s.cx.common.resolution.globals.at(id.index()).def() {
                     Definition::Dynamic { sym_type, .. } => sym_type == bald_elf_types::STT_FUNC,
                     Definition::Section(id) => {
                         self.files[id.file.index()].symbols[id.sym.index()].sym_type() == bald_elf_types::STT_FUNC
@@ -625,7 +626,7 @@ impl LoongArch<'_> {
     #[cold]
     #[inline(never)]
     fn ifunc(&self, resolution: &Resolution, g: bald_input_types::GlobalId) -> bool {
-        matches!(resolution.globals[g.index()].def(), Definition::Section(r)
+        matches!(resolution.globals.at(g.index()).def(), Definition::Section(r)
             if self.files[r.file.index()].symbols[r.sym.index()].sym_type() == STT_GNU_IFUNC)
     }
 }

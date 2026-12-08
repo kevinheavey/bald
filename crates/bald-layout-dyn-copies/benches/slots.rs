@@ -1,13 +1,13 @@
 mod reference;
 use bald_dynamic::SharedObject;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS, STT_OBJECT};
+use bald_global_record::{Definition, DynamicSource, Global};
 use bald_input_name::NameHashContext;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{DsoId, DynamicSymbolId, GlobalId};
 use bald_layout_dyn_copies::allocate;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{CopyAlias, CopyRelocation, CopyRelocationId, DynStringOffset};
-use bald_resolve_types::{Definition, DynamicSource, Global};
 use bald_test_support_resolution::empty_resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::{hint::black_box, time::Instant};

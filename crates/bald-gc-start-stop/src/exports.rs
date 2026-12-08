@@ -1,7 +1,8 @@
 //! Explicit dynamic-reference and export-list GC roots.
 use bald_elf_types::STT_OBJECT;
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId, InputSectionId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 /// Executables export default/protected names referenced or defined by input DSOs,
 /// as GNU ld, lld and mold do, even without input relocations to their sections.
@@ -10,7 +11,7 @@ pub fn dynamic_reference_roots(
     resolution: &Resolution,
     globals: &[Option<GlobalId>],
 ) -> Vec<InputSectionId> {
-    globals.par_iter().filter_map(|&global| export_root(files, &resolution.globals[global?.index()], None)).collect()
+    globals.par_iter().filter_map(|&global| export_root(files, resolution.globals.at(global?.index()), None)).collect()
 }
 
 /// Explicit dynamic-list matches are roots. Only LLD also roots implicit data exports.
@@ -27,7 +28,7 @@ pub fn dynamic_list_roots(
 /// given) names it.
 fn export_root(
     files: &[FileRef],
-    g: &bald_resolve_types::Global,
+    g: bald_global_record::table::GlobalRef<'_, '_>,
     list: Option<(&bald_version_script::DynamicList, bool)>,
 ) -> Option<InputSectionId> {
     let Definition::Section(r) = g.def() else {
@@ -70,9 +71,9 @@ pub fn exported_section_roots(
             }
             let obj = &files[r.file.index()];
             obj.symbols.get(r.sym.index())?;
-            if version_script
-                .is_some_and(|script| script.classify_global(&resolution.globals, index, g.name(), true).is_none())
-            {
+            if version_script.is_some_and(|script| {
+                script.classify_global(resolution.globals.memo_identity(), index, g.name(), true).is_none()
+            }) {
                 return None;
             }
             let si = obj.sym_real_section(r.sym.index())?;

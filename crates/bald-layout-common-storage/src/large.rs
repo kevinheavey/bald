@@ -2,9 +2,10 @@
 use anyhow::Result;
 use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_SYMTAB, STB_GLOBAL, STT_OBJECT};
+use bald_global_record::Definition;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SymbolId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_section_class::SectionClass;
 use bytemuck::Zeroable;
 use rustc_hash::FxHashSet;
@@ -48,7 +49,7 @@ pub(crate) fn materialize<'a>(
             .into_iter()
             .filter_map(|index| {
                 let id = *resolution.file_globals[owner].get(index.checked_sub(source.first_global)?)?;
-                (matches!(resolution.globals[id.index()].def(), Definition::Common { .. })
+                (matches!(resolution.globals.at(id.index()).def(), Definition::Common { .. })
                     && eligible.contains(&id)
                     && assigned.insert(id))
                 .then_some(id)
@@ -62,7 +63,7 @@ pub(crate) fn materialize<'a>(
         let mut strtab = vec![0];
         let (mut size, mut alignment) = (0u64, 1u64);
         for &id in &ids {
-            let global = &mut resolution.globals[id.index()];
+            let mut global = resolution.globals.at_mut(id.index());
             let Definition::Common { size: extent, align } = global.def() else { unreachable!() };
             let align = align.max(1);
             size = size

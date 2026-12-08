@@ -24,6 +24,7 @@ bald-input-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-layout-types.workspace = true
 
 [lints]

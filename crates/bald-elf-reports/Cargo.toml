@@ -13,6 +13,7 @@ bald-input-cache-notes.workspace = true
 rayon.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
 bald-dynamic.workspace = true

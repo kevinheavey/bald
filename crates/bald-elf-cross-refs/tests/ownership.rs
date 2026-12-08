@@ -1,9 +1,10 @@
 use bald_elf_cross_refs::{BoundPolicy, OwnerInputs, TargetSection, record, target_section};
+use bald_global_record::Definition;
+use bald_global_record::Global;
 use bald_input_name::NameHashContext;
 use bald_input_types::GlobalId;
 use bald_layout_merge_types::OutputSectionId;
-use bald_resolve_types::Definition;
-use bald_resolve_types::{Global, NSHARDS, Shard, intern_extra};
+use bald_resolve_types::{NSHARDS, Shard, intern_extra};
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
 use bald_test_support_output_section::section;
@@ -24,7 +25,7 @@ fn script_ownership_is_typed_not_inferred_from_numeric_ranges() {
         .iter()
         .map(|&name| {
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name);
-            resolution.globals[id.index()].set_def(Definition::LinkerDefined);
+            resolution.globals.at_mut(id.index()).set_def(Definition::LinkerDefined);
             id
         })
         .collect();
@@ -90,8 +91,8 @@ fn allocated_common_and_linker_bounds_have_explicit_owners() {
     let context = NameHashContext::default();
     let keys = context.keys();
     let mut resolution = empty_resolution(keys, vec![Global::undefined(b"common"), Global::undefined(b"__stop_foo")]);
-    resolution.globals[0].set_def(Definition::Common { size: 8, align: 8 });
-    resolution.globals[1].set_def(Definition::LinkerDefined);
+    resolution.globals.at_mut(0).set_def(Definition::Common { size: 8, align: 8 });
+    resolution.globals.at_mut(1).set_def(Definition::LinkerDefined);
     let outsecs = vec![section(b"foo", 2, 8, 16, 8, 0x500000)];
     record(
         &mut resolution,
@@ -150,7 +151,7 @@ fn lld_early_conditional_aliases_and_reassignments_preserve_typed_owners() {
         .iter()
         .map(|&name| {
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name);
-            resolution.globals[id.index()].set_def(Definition::LinkerDefined);
+            resolution.globals.at_mut(id.index()).set_def(Definition::LinkerDefined);
             id
         })
         .collect();
@@ -205,10 +206,10 @@ fn unallocated_common_uses_logical_owner_without_changing_symbol_values() {
                 None,
             );
             let obj = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"obj");
-            resolution.globals[obj.index()].set_def(Definition::Common { size: 8, align: 8 });
+            resolution.globals.at_mut(obj.index()).set_def(Definition::Common { size: 8, align: 8 });
             resolution.has_common = true;
             let alias = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"target");
-            resolution.globals[alias.index()].set_def(Definition::LinkerDefined);
+            resolution.globals.at_mut(alias.index()).set_def(Definition::LinkerDefined);
             let expression = if absolute { "ABSOLUTE(obj)" } else { "obj" };
             let script = bald_script_parse::parse_linking_for(
                 &format!("SECTIONS {{ .to : {{ target = {expression}; *(COMMON) }} }}"),
@@ -282,7 +283,7 @@ fn named_and_indexed_owners_keep_distinct_raw_identities() {
         .iter()
         .map(|&name| {
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name);
-            resolution.globals[id.index()].set_def(Definition::LinkerDefined);
+            resolution.globals.at_mut(id.index()).set_def(Definition::LinkerDefined);
             id
         })
         .collect();

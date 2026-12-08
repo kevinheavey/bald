@@ -22,6 +22,7 @@ bald-layout-dyn-copies.workspace = true
 bald-layout-dyn-imports.workspace = true
 bald-layout-dyn-gnu-order.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
 bald-args-elf.workspace = true

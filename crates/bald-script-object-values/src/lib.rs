@@ -1,9 +1,10 @@
 //! Script-readable object definitions, including frontend GC-discard policy.
 use bald_elf_types::{EM_ARM, SHN_ABS, STT_FUNC};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_placement::Placement;
 use bald_layout_script_state::ObjSym;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_sections::Sections;
 use rustc_hash::FxHashMap;
 

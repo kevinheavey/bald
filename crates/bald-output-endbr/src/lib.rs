@@ -14,10 +14,11 @@ use anyhow::{Result, bail};
 use rayon::prelude::*;
 
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, STB_LOCAL, STT_FUNC, STT_SECTION};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, SectionId};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::Placement;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 const ENDBR64: [u8; 4] = [0xf3, 0x0f, 0x1e, 0xfa];
 const NOPL: [u8; 4] = [0x0f, 0x1f, 0x40, 0x00];
@@ -269,7 +270,7 @@ fn referenced_heads(
 }
 
 fn global_offset(layout: EndbrLayout<'_, '_>, global: bald_input_types::GlobalId) -> Option<usize> {
-    let Definition::Section(target) = layout.resolution.globals[global.index()].def() else {
+    let Definition::Section(target) = layout.resolution.globals.at(global.index()).def() else {
         return None;
     };
     let file = target.file.index();
@@ -343,7 +344,7 @@ pub fn referenced_in<'link>(
         keep_globals.extend_from_slice(&dynamic.metadata.dynsyms);
         for id in [dynamic.layout.init_symbol, dynamic.layout.fini_symbol].into_iter().flatten() {
             // Script and absolute hooks need not name an input symbol.
-            keep_addresses.push(resolution.globals[id.index()].symbol_value().resolved_value());
+            keep_addresses.push(resolution.globals.at(id.index()).symbol_value().resolved_value());
         }
     }
     keep_addresses.extend(
@@ -429,7 +430,7 @@ fn binding(
         if !unique.get(global.index()).copied().unwrap_or(false) {
             return None;
         }
-        let resolved = &layout.resolution.globals[global.index()];
+        let resolved = layout.resolution.globals.at(global.index());
         let Definition::Section(target) = resolved.def() else {
             return None;
         };

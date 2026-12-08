@@ -9,7 +9,8 @@ use bald_input_types::GlobalId;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::OutSecs;
 
-use bald_resolve_types::{Definition, RANK_UNDEF, Resolution};
+use bald_global_record::{Definition, RANK_UNDEF};
+use bald_resolve_types::Resolution;
 
 /// The sections and symbols DT_INIT, DT_FINI and their arrays name.
 pub struct InitFiniLayout {
@@ -49,7 +50,7 @@ pub fn configure_init_fini(
 
     let defined_symbol = |name: &str| {
         let id = resolution.lookup_idx(name.as_bytes())?;
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.at(id.index());
         // Script assignments and --defsym aliases receive their addresses
         // during layout. Their ranked definitions already have stable IDs.
         (match global.def() {

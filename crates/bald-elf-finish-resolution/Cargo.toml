@@ -35,6 +35,7 @@ bald-layout-placement.workspace = true
 bald-version-script.workspace = true
 bald-resolve-run.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-args-elf.workspace = true
 bald-args-common.workspace = true
 bald-script-sections.workspace = true

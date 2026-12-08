@@ -1,9 +1,10 @@
 //! PIC narrow script fields can only be validated after expression evaluation.
 use anyhow::Result;
 use bald_elf_types::{Arch, R_AARCH64_ABS32, R_RISCV_32, SHF_ALLOC};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, SymbolId};
 use bald_layout_assign_state::PreparedLayout;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_expr::eval::SymbolSection;
 use rustc_hash::FxHashMap;
 
@@ -70,7 +71,7 @@ pub fn validate(
                 else {
                     continue;
                 };
-                let definition = &resolution.globals[global.index()];
+                let definition = resolution.globals.at(global.index());
                 if !matches!(definition.def(), Definition::LinkerDefined) {
                     continue;
                 }

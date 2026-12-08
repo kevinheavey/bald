@@ -4,9 +4,10 @@ use crate::record_span::last_record_span;
 use anyhow::{Context, Result};
 use bald_binary_read::endian::Endian;
 use bald_eh_frame_read::{Entry, Format, records};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId, ObjectFile};
 use bald_layout_placement::{Deletions, SectionDels};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use std::borrow::Cow;
 
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -57,7 +58,7 @@ pub fn deletions(
                         object.sym_real_section(symbol).map(|section| (file, section.index()))
                     } else {
                         let global = resolution.file_globals[file].get(symbol - object.first_global)?;
-                        match resolution.globals[global.index()].def() {
+                        match resolution.globals.at(global.index()).def() {
                             Definition::Section(reference) => files[reference.file.index()]
                                 .sym_real_section(reference.sym.index())
                                 .map(|section| (reference.file.index(), section.index())),

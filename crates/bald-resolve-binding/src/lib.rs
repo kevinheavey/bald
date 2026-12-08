@@ -2,13 +2,12 @@
 //! select an object-file definition. The shard handles diagnostic policy and
 //! formatting after a collision, while retaining the original winner.
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_TLS};
+use bald_global_record::{
+    Definition, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState,
+};
 use bald_input_types::InputSymbolId;
 use bald_resolve_shard_state::ShardGlobalId;
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
-use bald_resolve_types::{
-    Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
-    UniqueState,
-};
 
 #[cfg(kani)]
 mod binding_proofs;
@@ -28,20 +27,20 @@ pub struct DefinitionPolicy {
 // The per-symbol loop needs this inlined across the crate boundary.
 #[inline(always)]
 pub fn select(
-    g: &mut Global<'_>,
+    mut g: bald_global_record::table::GlobalMut<'_, '_>,
     source: InputSymbolId,
     binding: u8,
     policy: DefinitionPolicy,
     extracted: bool,
     loaded_before: impl Fn(InputSymbolId) -> bool,
-    displaced: impl FnOnce(&Global<'_>),
+    displaced: impl FnOnce(bald_global_record::table::GlobalRef<'_, '_>),
 ) -> Option<Collision> {
     let lld_duplicates = policy.lld_duplicates;
     let allow_multiple_def = policy.allow_multiple_def;
     let weak = binding == STB_WEAK;
     let unique = lld_duplicates && binding == bald_elf_types::STB_GNU_UNIQUE;
     if g.rank() == RANK_UNDEF {
-        displaced(g);
+        displaced(g.as_ref());
         g.set_def(Definition::Section(source));
         g.set_unique(if unique { UniqueState::SELECTED } else { UniqueState::NONE });
         g.set_rank(if weak || unique { RANK_WEAK } else { RANK_STRONG });
@@ -85,7 +84,7 @@ pub fn select(
         } else {
             g.unique()
         };
-        displaced(g);
+        displaced(g.as_ref());
         g.set_def(Definition::Section(source));
         g.set_rank(rank);
         g.set_unique(if unique {
@@ -105,7 +104,7 @@ pub fn observe_reference(
     lld: bool,
     undefined_types: &mut UndefinedTypes,
     index: ShardGlobalId,
-    global: &mut Global<'_>,
+    mut global: bald_global_record::table::GlobalMut<'_, '_>,
     declaration: Declaration,
     tls_touched: &mut Vec<u32>,
 ) {

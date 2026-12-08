@@ -15,8 +15,9 @@ pub mod snapshots;
 mod visibility;
 
 use bald_elf_types::{STT_NOTYPE, STT_OBJECT};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution, ScriptSection, ScriptSymbol};
+use bald_resolve_types::{Resolution, ScriptSection, ScriptSymbol};
 use bald_script_expr::Expr;
 use bald_script_operators::BinOp;
 use bald_script_sections::{Command, SecCommand, Sections};
@@ -98,11 +99,11 @@ fn script_symbols_observed(
         let Some(global) = resolution.lookup_idx(name) else {
             continue;
         };
-        if !matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined) {
+        if !matches!(resolution.globals.at(global.index()).def(), Definition::LinkerDefined) {
             continue;
         }
         if name == b"_DYNAMIC" {
-            resolution.globals[global.index()].set_visibility(2);
+            resolution.globals.at_mut(global.index()).set_visibility(2);
         }
         let section = if ld_lld {
             match lld_base(expr, name, resolution, files) {
@@ -115,8 +116,8 @@ fn script_symbols_observed(
         };
         let (sym_type, visibility, thumb) = types[index];
         if !ld_lld && last[name] == index {
-            let symbol = &mut resolution.globals[global.index()];
-            symbol.set_visibility(bald_resolve_types::merge_visibility(symbol.visibility(), visibility));
+            let mut symbol = resolution.globals.at_mut(global.index());
+            symbol.set_visibility(bald_global_record::merge_visibility(symbol.visibility(), visibility));
         }
         if last[name] == index
             && (sym_type != STT_NOTYPE
@@ -154,14 +155,14 @@ fn script_symbols_observed(
     if !resolution.linker_aliases.is_empty() && !symbols.is_empty() {
         let scripted: rustc_hash::FxHashSet<_> = script.symbols().into_iter().map(|(name, ..)| name).collect();
         let mut inherited: FxHashMap<_, _> =
-            symbols.iter().map(|symbol| (resolution.globals[symbol.global.index()].name(), *symbol)).collect();
+            symbols.iter().map(|symbol| (resolution.globals.at(symbol.global.index()).name(), *symbol)).collect();
         for &(alias, target) in &resolution.linker_aliases {
             if scripted.contains(alias) {
                 continue;
             }
             if let Some(mut symbol) = inherited.get(target).copied()
                 && let Some(global) = resolution.lookup_idx(alias)
-                && matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined)
+                && matches!(resolution.globals.at(global.index()).def(), Definition::LinkerDefined)
             {
                 symbol.global = global;
                 inherited.insert(alias, symbol);
@@ -304,7 +305,7 @@ fn assignment_types(
             }
         };
         for (index, visibility) in path.drain(..).rev() {
-            value.1 = bald_resolve_types::merge_visibility(value.1, visibility);
+            value.1 = bald_global_record::merge_visibility(value.1, visibility);
             sources[index] = TypeSource::Value(value);
         }
     }
@@ -313,7 +314,7 @@ fn assignment_types(
             let TypeSource::Value((_, visibility, _)) = source else {
                 unreachable!("every assignment type was settled")
             };
-            *visibility = bald_resolve_types::merge_visibility(*visibility, inherited);
+            *visibility = bald_global_record::merge_visibility(*visibility, inherited);
         }
     }
     sources
@@ -421,7 +422,7 @@ fn lld_base(expr: &Expr, assigned: &[u8], resolution: &Resolution<'_>, files: &[
             let Some(global) = resolution.lookup_idx(name) else {
                 return Base::Unknown;
             };
-            match resolution.globals[global.index()].def() {
+            match resolution.globals.at(global.index()).def() {
                 Definition::Section(r) if files[r.file.index()].symbols[r.sym.index()].is_abs() => Base::Absolute,
                 Definition::Section(_) => Base::Relative(global),
                 Definition::Absolute { .. } => Base::Absolute,

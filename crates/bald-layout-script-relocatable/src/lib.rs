@@ -5,11 +5,12 @@
 //! that address, and the script's symbols are defined in the output.
 
 use anyhow::Result;
+use bald_global_record::Definition;
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_order::{anchors, fed_sections, order_keys};
 use bald_layout_script_state::{PassInputs, ScriptLayoutInputs, ScriptSymbols};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_expr::eval::SymbolSection;
 use bald_script_sections::Sections;
 use bald_script_symbol_types::snapshots::SectionSnapshot;

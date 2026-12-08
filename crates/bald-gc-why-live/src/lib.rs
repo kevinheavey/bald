@@ -3,8 +3,9 @@ use bald_binary_read::endian::Endian;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_elf_types::SHF_ALLOC;
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId, InputSymbolId, SymbolId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_section_class::{SHF_GNU_RETAIN, is_pinned_for};
 use bald_symbol_pattern::Pattern;
 
@@ -128,7 +129,7 @@ pub fn why_live(
         .globals
         .iter()
         .filter_map(|global| {
-            if global.strong_ref() != Some(bald_resolve_types::StrongReference::Forced) {
+            if global.strong_ref() != Some(bald_global_record::StrongReference::Forced) {
                 return None;
             }
             let Definition::Section(origin) = global.def() else { return None };

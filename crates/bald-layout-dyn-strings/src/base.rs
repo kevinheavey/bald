@@ -2,10 +2,11 @@ use anyhow::{Context, Result};
 use bald_error::implementation::integer_context_message as int_context_message;
 use rustc_hash::FxHashMap;
 
+use bald_global_record::{Definition, DynamicSource};
 use bald_input_types::GlobalId;
 use bald_layout_dyn_select::EffectiveDynamic;
 use bald_layout_types::DynStringOffset;
-use bald_resolve_types::{Definition, DynamicSource, Resolution};
+use bald_resolve_types::Resolution;
 
 /// Prove a dynamic-string subphase's final table length once. Callers then
 /// construct compact offsets without repeating this branch for every append.
@@ -31,7 +32,7 @@ pub fn dynamic_metadata(
     effective: &FxHashMap<GlobalId, EffectiveDynamic>,
 ) -> Option<EffectiveDynamic> {
     effective.get(&global_index).copied().or_else(|| {
-        let global = &resolution.globals[global_index.index()];
+        let global = resolution.globals.at(global_index.index());
         match global.def() {
             Definition::Dynamic { source, sym_type, size, .. } => Some(EffectiveDynamic { source, sym_type, size }),
             Definition::WeakUndef | Definition::DeferredUndef => Some(EffectiveDynamic {
@@ -54,10 +55,10 @@ pub fn undef_overrides(
 ) -> FxHashMap<GlobalId, (u16, u64)> {
     let mut overrides = FxHashMap::default();
     for (&global_index, metadata) in effective {
-        let original = match resolution.globals[global_index.index()].def() {
+        let original = match resolution.globals.at(global_index.index()).def() {
             Definition::Dynamic { sym_type, size, .. } => (sym_type, size),
             Definition::WeakUndef | Definition::DeferredUndef => {
-                (resolution.globals[global_index.index()].unresolved_type(), 0)
+                (resolution.globals.at(global_index.index()).unresolved_type(), 0)
             }
             Definition::Section(_)
             | Definition::Common { .. }
@@ -83,8 +84,8 @@ pub fn gnu_export_overrides(
     overrides: &mut FxHashMap<GlobalId, (u16, u64)>,
 ) {
     for &id in exports {
-        let global = &resolution.globals[id.index()];
-        let bald_resolve_types::Definition::Section(origin) = global.def() else { continue };
+        let global = resolution.globals.at(id.index());
+        let bald_global_record::Definition::Section(origin) = global.def() else { continue };
         let file = &files[origin.file.index()];
         let symbol = &file.symbols[origin.sym.index()];
         if symbol.st_size != 0 && symbol.binding() != bald_elf_types::STB_WEAK {
@@ -134,7 +135,7 @@ pub fn gnu_common_overrides(
         return;
     }
     for &id in exports {
-        let (Some(&common), Definition::Section(origin)) = (sizes.get(&id), resolution.globals[id.index()].def())
+        let (Some(&common), Definition::Section(origin)) = (sizes.get(&id), resolution.globals.at(id.index()).def())
         else {
             continue;
         };
@@ -162,7 +163,7 @@ pub fn ppc64_local_entries(
     for &id in globals {
         let Some(metadata) = dynamic_metadata(id, resolution, effective) else { continue };
         let Some(provider) = metadata.source.dso().and_then(|dso| dsos.get(dso.index())) else { continue };
-        let Some(symbol) = provider.definition(resolution.globals[id.index()].name()) else { continue };
+        let Some(symbol) = provider.definition(resolution.globals.at(id.index()).name()) else { continue };
         let other = symbol.other & 0xe0;
         if other != 0 {
             let entry = overrides.entry(id).or_insert((u16::from(metadata.sym_type), metadata.size));

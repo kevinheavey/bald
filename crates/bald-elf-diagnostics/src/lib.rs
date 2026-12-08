@@ -5,6 +5,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_dynamic::SharedObject;
 use bald_elf_driver_inputs::check_shlib_undefined_with_action;
 use bald_elf_map::{MapLayout, render_map};
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
 use bald_layout_dyn_common::needed::{NeededLibraries, closure};
 use bald_layout_merge_types::OutputSection;
@@ -12,7 +13,7 @@ use bald_layout_placement::{Placement, Segment};
 use bald_layout_script_types::MemoryRegionUsage;
 use bald_layout_types::{DynInfo, LinkWarning, SymtabPlan};
 use bald_output_io::OutputTransaction;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use std::path::Path;
 /// Flush the effective script's lazy diagnostics before the ELF driver's
@@ -275,7 +276,7 @@ fn check_tls_symbols(
         .any(|(symbol, _)| is_tls(symbol));
     let dynamic_tls = dynamic.is_some_and(|info| {
         info.metadata.dynsyms.iter().any(|&index| {
-            if let bald_resolve_types::Definition::Section(origin) = resolution.globals[index.index()].def() {
+            if let bald_global_record::Definition::Section(origin) = resolution.globals.at(index.index()).def() {
                 is_tls(&files[origin.file.index()].symbols[origin.sym.index()])
             } else {
                 false

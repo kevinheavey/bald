@@ -1,8 +1,9 @@
 //! AUTH relocations can create dynamic metadata after ordinary image policy was settled.
 use anyhow::Result;
 use bald_elf_types::{EM_AARCH64, SHF_ALLOC, SHF_EXCLUDE};
+use bald_global_record::{Definition, RANK_UNDEF};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, RANK_UNDEF, Resolution, lookup_gidx};
+use bald_resolve_types::{Resolution, lookup_gidx};
 
 /// Strong static `_DYNAMIC` references need a cold check before undefined diagnostics.
 /// Weak references stay unresolved until assignment knows whether metadata was emitted.
@@ -20,7 +21,7 @@ pub fn bind<'link>(
     let Some(index) = lookup_gidx(&resolution.shards, resolution.name_hash_keys, b"_DYNAMIC") else {
         return Ok(());
     };
-    let global = &resolution.globals[index.index()];
+    let global = resolution.globals.at(index.index());
     if global.rank() != RANK_UNDEF || global.strong_ref().is_none() || !matches!(global.def(), Definition::WeakUndef) {
         return Ok(());
     }
@@ -52,7 +53,7 @@ pub fn bind<'link>(
                     symbol != 0 && file.symbols[symbol].is_undef()
                 };
                 if !null {
-                    resolution.globals[index.index()].set_def(Definition::LinkerDefined);
+                    resolution.globals.at_mut(index.index()).set_def(Definition::LinkerDefined);
                     return Ok(());
                 }
             }
@@ -63,5 +64,5 @@ pub fn bind<'link>(
 
 fn is_null(resolution: &Resolution<'_>, dynamic: GlobalId, target: GlobalId) -> bool {
     target != dynamic
-        && matches!(resolution.globals[target.index()].def(), Definition::WeakUndef | Definition::DeferredUndef)
+        && matches!(resolution.globals.at(target.index()).def(), Definition::WeakUndef | Definition::DeferredUndef)
 }

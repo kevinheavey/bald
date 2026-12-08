@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -20,6 +20,7 @@ bald-resolve-shards.workspace = true
 bald-version-script.workspace = true
 bytemuck = { workspace = true, features = ["derive"] }
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 rayon.workspace = true
 bald-elf-types.workspace = true
 bald-gc-pre.workspace = true

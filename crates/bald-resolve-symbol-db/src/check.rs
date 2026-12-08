@@ -1,8 +1,8 @@
 //! The checking build's comparison: every named global row's canonical
 //! definition against the definition today's resolution chose for it.
 use crate::{NONE, SymbolDb};
+use bald_global_record::{Definition, RANK_UNDEF};
 use bald_input_types::{FileRef, InputSymbolId};
-use bald_resolve_types::{Definition, RANK_UNDEF};
 
 /// What today's resolution chose for one row.
 pub struct Chosen {
@@ -98,7 +98,7 @@ pub fn verify(
         &db,
         files,
         |file, row| {
-            let global = &mid.globals[mid.file_globals[file].get(row)?.index()];
+            let global = mid.globals.at(mid.file_globals[file].get(row)?.index());
             Some(Chosen { def: global.def(), rank: global.rank() })
         },
         20,

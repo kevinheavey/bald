@@ -1,8 +1,8 @@
 //! The checking build's comparison of two `ResolveMid`s for the same
 //! inputs: every global row's record, and the shard outputs, by name.
+use bald_global_record::{Definition, PositionalHistory, table::GlobalRef};
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_shards::ResolveMid;
-use bald_resolve_types::{Definition, Global, PositionalHistory};
 
 fn same_definition(a: &Definition, b: &Definition) -> bool {
     match (a, b) {
@@ -11,7 +11,7 @@ fn same_definition(a: &Definition, b: &Definition) -> bool {
     }
 }
 
-fn describe(g: &Global<'_>) -> String {
+fn describe(g: GlobalRef<'_, '_>) -> String {
     format!(
         "def {:?} rank {} vis {} tls {} lost {} strong {:?} type {:#x} unique {} variant {} alias {}",
         g.def(),
@@ -27,7 +27,7 @@ fn describe(g: &Global<'_>) -> String {
     )
 }
 
-fn same(a: &Global<'_>, b: &Global<'_>) -> bool {
+fn same(a: GlobalRef<'_, '_>, b: GlobalRef<'_, '_>) -> bool {
     a.name() == b.name()
         && same_definition(&a.def(), &b.def())
         && a.rank() == b.rank()
@@ -47,8 +47,8 @@ pub fn differences(files: &[FileRef<'_>], old: &ResolveMid<'_>, new: &ResolveMid
     let mut wrong = 0usize;
     for (file_idx, file) in files.iter().enumerate() {
         for row in 0..file.gsym_meta_all().len() {
-            let a = &old.globals[old.file_globals[file_idx][row].index()];
-            let b = &new.globals[new.file_globals[file_idx][row].index()];
+            let a = old.globals.at(old.file_globals[file_idx][row].index());
+            let b = new.globals.at(new.file_globals[file_idx][row].index());
             if same(a, b) {
                 continue;
             }
@@ -69,7 +69,7 @@ pub fn differences(files: &[FileRef<'_>], old: &ResolveMid<'_>, new: &ResolveMid
         lines.push(format!("{wrong} rows differ"));
     }
     let name =
-        |mid: &ResolveMid<'_>, id: GlobalId| String::from_utf8_lossy(mid.globals[id.index()].name()).into_owned();
+        |mid: &ResolveMid<'_>, id: GlobalId| String::from_utf8_lossy(mid.globals.at(id.index()).name()).into_owned();
     let summary = |mid: &ResolveMid<'_>| {
         let mut errors: Vec<String> =
             mid.shard_out.iter().flat_map(|out| out.errors.iter().map(|e| e.message.clone())).collect();

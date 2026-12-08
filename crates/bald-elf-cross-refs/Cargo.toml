@@ -24,6 +24,7 @@ bald-layout-bin-types.workspace = true
 anyhow.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-script-bounds.workspace = true

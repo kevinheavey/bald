@@ -4,8 +4,8 @@
 //! its name's winner. A name with one definition resolves to it directly;
 //! only names with several replay today's precedence rules over them.
 use bald_elf_types::SHF_EXCLUDE;
+use bald_global_record::{Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, UniqueState};
 use bald_input_types::{FileRef, InputSymbolId, NAME_SHARDS};
-use bald_resolve_types::{Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, UniqueState};
 use rayon::prelude::*;
 
 pub mod check;
@@ -181,7 +181,7 @@ fn winner(files: &[FileRef<'_>], ids: &[u32], policy: Policy, located: &impl Fn(
         }
         let source = InputSymbolId::from_usize_unchecked(file_idx, symbol_idx);
         let _ = bald_resolve_binding::select(
-            &mut global,
+            bald_global_record::table::GlobalMut::of(&mut global),
             source,
             symbol.binding(),
             bald_resolve_binding::DefinitionPolicy {

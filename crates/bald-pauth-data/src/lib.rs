@@ -3,6 +3,7 @@ use anyhow::Result;
 use bald_aarch64_pauth::{R_AARCH64_AUTH_ABS64, R_AARCH64_AUTH_IRELATIVE, R_AARCH64_AUTH_RELATIVE};
 use bald_elf_abi::Rela;
 use bald_elf_types::{STT_GNU_IFUNC, STT_SECTION};
+use bald_global_record::Definition;
 use bald_input_types::{
     FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolId, SymbolValue,
 };
@@ -10,7 +11,7 @@ use bald_layout_merge_types::{FragMap, OutputSection};
 use bald_layout_placement::{Deletions, MERGE_SEC, Placement, legacy};
 use bald_layout_types::{AuthDataSites, DynsymMap, GlobalSet, IpltTable};
 use bald_reloc_scan::GF_INTERPOSABLE;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use std::cell::OnceCell;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,7 +42,7 @@ impl Binding<'_, '_> {
         let symbol = &obj.symbols[target.sym.index()];
         let definition = if target.sym.index() >= obj.first_global {
             let global = self.resolution.file_globals[target.file.index()][target.sym.index() - obj.first_global];
-            let entry = &self.resolution.globals[global.index()];
+            let entry = self.resolution.globals.at(global.index());
             if matches!(entry.def(), Definition::Dynamic { .. })
                 || self.preemptible.contains(&global)
                 || matches!(entry.def(), Definition::WeakUndef)

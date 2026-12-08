@@ -3,12 +3,13 @@ use bald_aarch64_pauth::{
     R_AARCH64_AUTH_ABS64, R_AARCH64_AUTH_GLOB_DAT, R_AARCH64_AUTH_IRELATIVE, R_AARCH64_AUTH_RELATIVE, Schema,
 };
 use bald_elf_types::{STT_FUNC, STT_GNU_IFUNC};
+use bald_global_record::Definition;
 use bald_got_types::{GotEntry, GotTable, GotTarget};
 use bald_input_types::{FileRef, InputSymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_types::{DynsymMap, IpltTable};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use std::cell::OnceCell;
 
 #[derive(Clone, Copy)]
@@ -27,7 +28,7 @@ fn binding(target: GotTarget, resolution: &Resolution<'_>, files: &[FileRef<'_>]
         }
         GotTarget::Global(global) => {
             let bound = flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0;
-            let (undefined, absolute, kind) = match resolution.globals[global.index()].def() {
+            let (undefined, absolute, kind) = match resolution.globals.at(global.index()).def() {
                 Definition::Section(input) => {
                     let symbol = &files[input.file.index()].symbols[input.sym.index()];
                     (symbol.is_undef(), symbol.is_abs(), symbol.sym_type())
@@ -35,7 +36,7 @@ fn binding(target: GotTarget, resolution: &Resolution<'_>, files: &[FileRef<'_>]
                 Definition::Dynamic { sym_type, .. } => (false, false, sym_type),
                 Definition::Absolute { sym_type, .. } => (false, true, sym_type),
                 Definition::WeakUndef | Definition::DeferredUndef => {
-                    (true, false, resolution.globals[global.index()].unresolved_type())
+                    (true, false, resolution.globals.at(global.index()).unresolved_type())
                 }
                 Definition::LinkerDefined => (
                     false,
@@ -164,7 +165,7 @@ impl DynamicGot<'_, '_> {
         let value = || bald_reloc::got_target_value(target, resolution, self.values);
         let origin = match target {
             GotTarget::Local(file, sym) => Some(InputSymbolId::new(file, sym)),
-            GotTarget::Global(global) => resolution.globals[global.index()].def().section(),
+            GotTarget::Global(global) => resolution.globals.at(global.index()).def().section(),
         };
         let resolver = if let Some(origin) = origin {
             bald_pauth_data::ifunc_resolver(self.files, origin, self.outsecs, self.placements, self.deletions)?

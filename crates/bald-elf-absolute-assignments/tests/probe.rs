@@ -1,6 +1,7 @@
 use bald_elf_absolute_assignments::absolute_assignments;
+use bald_global_record::Definition;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_resolve_types::{Definition, NSHARDS, Shard, intern_extra};
+use bald_resolve_types::{NSHARDS, Shard, intern_extra};
 use bald_script_expr::{Assign, AssignId, Expr};
 use bald_script_sections::{Command, Sections};
 use bald_test_support_resolution::empty_resolution;
@@ -25,7 +26,7 @@ fn probes_cache_final_values_and_leave_unseeded_cycles_unknown() {
         ("constant", Expr::Num(42)),
     ] {
         let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name.as_bytes());
-        resolution.globals[id.index()].set_def(Definition::LinkerDefined);
+        resolution.globals.at_mut(id.index()).set_def(Definition::LinkerDefined);
         script.edit_commands(|commands| {
             commands.push(Command::Assign(Assign {
                 expr,

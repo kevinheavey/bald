@@ -1,7 +1,8 @@
 //! Immutable input metadata shared by a script's assignment graph.
 use bald_elf_types::STT_OBJECT;
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 
 #[derive(Clone, Copy)]

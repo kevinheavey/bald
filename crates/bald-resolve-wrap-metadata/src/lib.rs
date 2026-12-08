@@ -1,10 +1,8 @@
 //! LLD parses binding/visibility under original names before wrapping references.
+use bald_global_record::{Definition, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, merge_visibility};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
-use bald_resolve_types::{
-    Definition, Global, NameIndex, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, intern_extra, lookup_gidx,
-    merge_visibility,
-};
+use bald_resolve_types::{NameIndex, intern_extra, lookup_gidx};
 
 pub fn apply<'link>(
     files: &[FileRef<'link>],
@@ -12,7 +10,7 @@ pub fn apply<'link>(
     file_globals: &[&mut [GlobalId]],
     shards: &mut NameIndex<'_>,
     keys: &NameHashKeys,
-    globals: &mut Vec<Global<'link>>,
+    globals: &mut bald_global_record::table::GlobalTable<'link>,
 ) {
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
     let undefined = Undefined::find(files, &wrapped, file_globals, globals);
@@ -21,8 +19,9 @@ pub fn apply<'link>(
         for &offset in &found.wrapped {
             let symbol = &file.symbols[file.first_global + offset];
             let id = intern_extra(shards, globals, keys, file.sym_name(symbol));
-            if symbol.binding() != 2 && globals[id.index()].rank() == RANK_UNDEF {
-                globals[id.index()]
+            if symbol.binding() != 2 && globals.at(id.index()).rank() == RANK_UNDEF {
+                globals
+                    .at_mut(id.index())
                     .set_strong_ref(Some(StrongReference::File(FileId::from_usize_unchecked(file_index))));
             }
             *original_bindings.entry(file.sym_name(symbol)).or_insert(false) |= symbol.binding() != 2;
@@ -36,7 +35,7 @@ pub fn apply<'link>(
             let target = file_globals[file_index][offset];
             let original_name = file.sym_name(symbol);
             if original_name.starts_with(b"__real_") && symbol.binding() != 2 {
-                let global = &mut globals[target.index()];
+                let mut global = globals.at_mut(target.index());
                 if global.rank() == RANK_UNDEF {
                     global.set_strong_ref(Some(StrongReference::File(FileId::from_usize_unchecked(file_index))));
                 }
@@ -46,13 +45,13 @@ pub fn apply<'link>(
             };
             let visibility = symbol.st_other & 3;
             if visibility != 0 {
-                let merged = merge_visibility(globals[original.index()].visibility(), visibility);
-                globals[original.index()].set_visibility(merged);
+                let merged = merge_visibility(globals.at(original.index()).visibility(), visibility);
+                globals.at_mut(original.index()).set_visibility(merged);
             }
-            if globals[target.index()].name().strip_prefix(b"__wrap_") != Some(original_name) {
+            if globals.at(target.index()).name().strip_prefix(b"__wrap_") != Some(original_name) {
                 continue;
             }
-            let original = &globals[original.index()];
+            let original = globals.at(original.index());
             let strong = if original.rank() == RANK_UNDEF {
                 original_bindings.get(original_name).copied().unwrap_or(false)
                     || matches!(original.strong_ref(), Some(StrongReference::Forced))
@@ -67,7 +66,7 @@ pub fn apply<'link>(
         }
     }
     for (target, strong, file) in demands {
-        let global = &mut globals[target.index()];
+        let mut global = globals.at_mut(target.index());
         if global.rank() != RANK_UNDEF
             || direct.contains(&target)
             || matches!(global.strong_ref(), Some(StrongReference::Forced))
@@ -95,7 +94,7 @@ impl Undefined {
         files: &[FileRef],
         wrapped: &rustc_hash::FxHashSet<&[u8]>,
         file_globals: &[&mut [GlobalId]],
-        globals: &[Global],
+        globals: &bald_global_record::table::GlobalTable<'_>,
     ) -> Vec<Self> {
         use rayon::prelude::*;
         (files.par_iter().zip(file_globals))
@@ -110,7 +109,7 @@ impl Undefined {
                         found.wrapped.push(offset);
                     }
                     let target = targets[offset];
-                    if globals[target.index()].name() != name {
+                    if globals.at(target.index()).name() != name {
                         found.renamed.push(offset);
                     } else if symbol.binding() != 2 && name.starts_with(b"__wrap_") {
                         found.direct.push(target);
@@ -130,7 +129,7 @@ pub fn transfer<'a>(
     literal_roots: impl Iterator<Item = &'a [u8]>,
     shards: &NameIndex<'_>,
     keys: &NameHashKeys,
-    globals: &mut [Global],
+    globals: &mut bald_global_record::table::GlobalTable<'_>,
 ) {
     let wrapped: rustc_hash::FxHashSet<_> = wrap.iter().map(|n| n.as_bytes()).collect();
     let mut references = rustc_hash::FxHashMap::default();
@@ -164,22 +163,25 @@ pub fn transfer<'a>(
         if !references.contains_key(name)
             && let Some(id) = lookup_gidx(shards, keys, name)
             && matches!(
-                globals[id.index()].def(),
+                globals.at(id.index()).def(),
                 Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }
             )
-            && !matches!(globals[id.index()].strong_ref(), Some(StrongReference::Forced | StrongReference::Expression))
+            && !matches!(
+                globals.at(id.index()).strong_ref(),
+                Some(StrongReference::Forced | StrongReference::Expression)
+            )
         {
             // All original-name uses were redirected to the wrapper. Without
             // a real alias or option root this is a redundant spelling, not
             // a weak import: leave it out of classification and output tables.
-            globals[id.index()].set_strong_ref(None);
-            globals[id.index()].set_def(Definition::WeakUndef);
-            globals[id.index()].set_version_alias(true);
+            globals.at_mut(id.index()).set_strong_ref(None);
+            globals.at_mut(id.index()).set_def(Definition::WeakUndef);
+            globals.at_mut(id.index()).set_version_alias(true);
         }
     }
     for (name, (mut reference, flags)) in references {
         if let Some(id) = lookup_gidx(shards, keys, name) {
-            let global = &mut globals[id.index()];
+            let mut global = globals.at_mut(id.index());
             // Only a literal real-alias option strengthens an actual regular
             // alias reference. DSO mentions and redirected ordinary uses do not.
             if flags == 3 && reference.is_none() && matches!(global.strong_ref(), Some(StrongReference::Forced)) {

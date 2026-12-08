@@ -18,6 +18,7 @@ bald-output-apply-util.workspace = true
 bald-riscv-encoding.workspace = true
 bald-binary-write.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 rustc-hash.workspace = true

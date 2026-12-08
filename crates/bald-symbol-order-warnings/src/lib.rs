@@ -1,8 +1,9 @@
 //! Classify symbols which a symbol ordering file cannot place.
 use bald_dynamic::SharedObject;
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
 use bald_layout_placement::Placement;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 pub fn warn(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     (files, dsos, placements): (&[FileRef<'_>], &[SharedObject<'_>], &[&mut [Placement]]),

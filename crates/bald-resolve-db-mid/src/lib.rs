@@ -11,14 +11,15 @@
 //! first definition's input order, then every shard's undefined names, in
 //! their first occurrence's.
 use bald_elf_types::{EM_AARCH64, EM_RISCV, SHF_EXCLUDE, STB_GNU_UNIQUE, STB_WEAK, STT_NOTYPE, STT_TLS};
+use bald_global_record::{
+    Definition, Global, PositionalHistory, RANK_STRONG, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE,
+    table::GlobalTable,
+};
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, NAME_SHARDS};
 use bald_resolve_names::{Shard, ShardEntry};
 use bald_resolve_shard_state::ShardOut;
 use bald_resolve_shards::{ResolveMid, ResolvePolicy};
-use bald_resolve_types::{
-    Definition, Global, PositionalHistory, RANK_STRONG, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE,
-};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
@@ -465,7 +466,7 @@ pub fn finish<'link>(
     }
     globals.extend(undefined_globals.into_iter().map(|global| global.expect("every undefined name occurs")));
     let undefined: Vec<GlobalId> = (globals.iter().enumerate())
-        .filter(|(_, global)| global.rank() == bald_resolve_types::RANK_UNDEF)
+        .filter(|(_, global)| global.rank() == bald_global_record::RANK_UNDEF)
         .map(|(index, _)| GlobalId::from_u32(index as u32))
         .collect();
     let mut shard_out: Vec<ShardOut<'link>> = shards
@@ -489,7 +490,7 @@ pub fn finish<'link>(
     let file_globals = slots.into_iter().map(bytemuck::cast_slice_mut).collect();
     ResolveMid {
         name_hash_keys: storage.name_hash().keys(),
-        globals,
+        globals: GlobalTable::from_records(globals),
         shard_out,
         file_globals,
         errors: Vec::new(),

@@ -24,6 +24,7 @@ bald-layout-types.workspace = true
 bald-ppc64-calls.workspace = true
 bald-reloc-scan-ppc32.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-veneer-bins.workspace = true
 bald-layout-local-value.workspace = true
 rayon.workspace = true

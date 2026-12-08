@@ -1,10 +1,11 @@
 mod common;
 mod early;
 use anyhow::{Result, bail};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId, SymbolId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
-use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
+use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Resolution, SCRIPT_ABSOLUTE};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BoundPolicy {
@@ -71,7 +72,7 @@ pub fn check_after<'link>(
                     // Where the target lives: a global's definition, or the
                     // local symbol's own section.
                     let target_section = match global {
-                        Some(global) => match resolution.globals[global.index()].def().section() {
+                        Some(global) => match resolution.globals.at(global.index()).def().section() {
                             Some(reference) => files[reference.file.index()]
                                 .sym_real_section(reference.sym.index())
                                 .and_then(|section| placements[reference.file.index()].get(section.index()))
@@ -126,7 +127,7 @@ pub fn target_section<'a>(
     mut global: GlobalId,
 ) -> Option<TargetSection<'a>> {
     for _ in 0..=resolution.linker_aliases.len() {
-        let symbol = &resolution.globals[global.index()];
+        let symbol = resolution.globals.at(global.index());
         if let Definition::Section(reference) = symbol.def() {
             return files[reference.file.index()]
                 .sym_real_section(reference.sym.index())
@@ -142,7 +143,7 @@ pub fn target_section<'a>(
                 return Some(TargetSection::Named(name));
             }
             if matches!(symbol.def(), Definition::Common { .. }) {
-                let target = if symbol.tls() & bald_resolve_types::TLS_COMMON != 0 {
+                let target = if symbol.tls() & bald_global_record::TLS_COMMON != 0 {
                     &owners.tls_common
                 } else {
                     &owners.common
@@ -206,7 +207,7 @@ pub fn record<'link>(resolution: &mut Resolution<'link>, input: OwnerInputs<'_, 
             let Some(global) = resolution.lookup_idx(name) else {
                 continue;
             };
-            if !matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined) {
+            if !matches!(resolution.globals.at(global.index()).def(), Definition::LinkerDefined) {
                 continue;
             }
             let reference =

@@ -39,10 +39,10 @@ fn validate_gc_roots(
             resolution.lookup(name).is_some_and(|global| {
                 matches!(
                     global.def(),
-                    bald_resolve_types::Definition::Section(_)
-                        | bald_resolve_types::Definition::Common { .. }
-                        | bald_resolve_types::Definition::Absolute { .. }
-                        | bald_resolve_types::Definition::LinkerDefined
+                    bald_global_record::Definition::Section(_)
+                        | bald_global_record::Definition::Common { .. }
+                        | bald_global_record::Definition::Absolute { .. }
+                        | bald_global_record::Definition::LinkerDefined
                 )
             })
         };

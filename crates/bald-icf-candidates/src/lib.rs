@@ -7,11 +7,12 @@ use bald_elf_types::{
     Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_PROGBITS, SHT_SYMTAB,
     SHT_X86_64_UNWIND, STT_GNU_IFUNC, STT_SECTION,
 };
+use bald_global_record::Definition;
 use bald_icf_relocations::{field, preserved, size_value};
 use bald_icf_types::{Cand, CandidateId, FdeRef, IcfMode, Target, fde_identity_end, h};
 use bald_icf_unwind::FdeIndex;
 use bald_input_types::{FileId, FileRef, InputSectionId, InputSymbolId, ObjectFile, SectionId, SymbolId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 use std::hash::Hasher;
@@ -52,7 +53,7 @@ impl AddressSignificance {
                     return;
                 }
                 let global = resolution.file_globals[fi][index - obj.first_global];
-                if let Definition::Section(reference) = resolution.globals[global.index()].def()
+                if let Definition::Section(reference) = resolution.globals.at(global.index()).def()
                     && let Some(section) = files[reference.file.index()].sym_real_section(reference.sym.index())
                 {
                     significance.mark(InputSectionId::new(reference.file, section));
@@ -433,7 +434,7 @@ fn resolve_global(context: &RelocationContext<'_>, id: usize) -> (u64, u64) {
     if context.binding.preemptible_definition(context.files, context.resolution, id) {
         return (global, 0);
     }
-    let Definition::Section(reference) = context.resolution.globals[id].def() else {
+    let Definition::Section(reference) = context.resolution.globals.at(id).def() else {
         return (global, 0);
     };
     let object = &context.files[reference.file.index()];
@@ -486,7 +487,7 @@ fn global_target(context: &RelocationContext<'_>, id: usize, addend: u64) -> Tar
 /// a tag.
 #[cold]
 fn slow_global_target(context: &RelocationContext<'_>, id: usize, addend: u64) -> Target {
-    let Definition::Section(reference) = context.resolution.globals[id].def() else {
+    let Definition::Section(reference) = context.resolution.globals.at(id).def() else {
         return Target::Global(id as u32, addend);
     };
     let object = &context.files[reference.file.index()];
@@ -523,7 +524,7 @@ fn relocation_target(
         if symbol_index >= obj.first_global {
             let id = context.resolution.file_globals[file.index()][symbol_index - obj.first_global];
             if matches!(
-                context.resolution.globals[id.index()].def(),
+                context.resolution.globals.at(id.index()).def(),
                 Definition::Dynamic { .. } | Definition::WeakUndef | Definition::DeferredUndef
             ) || context.binding.preemptible_definition(context.files, context.resolution, id.index())
             {

@@ -56,6 +56,7 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -1204,6 +1205,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-placement",
  "bald-resolve-types",
@@ -1681,6 +1683,16 @@ version = "1.0.0"
 [[package]]
 name = "bald-global-name"
 version = "1.0.0"
+
+[[package]]
+name = "bald-global-record"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-global-name",
+ "bald-input-types",
+ "bald-rayon",
+]
 
 [[package]]
 name = "bald-gnu-default-order"
@@ -3805,6 +3817,7 @@ version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
+ "bald-global-record",
  "bald-input-name",
  "bald-input-types",
  "bald-rayon",
@@ -4264,6 +4277,7 @@ name = "bald-script-symbol-types"
 version = "2.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-resolve-types",
@@ -4298,6 +4312,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-env",
@@ -4548,7 +4563,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-byte-search",
  "bald-demangle",

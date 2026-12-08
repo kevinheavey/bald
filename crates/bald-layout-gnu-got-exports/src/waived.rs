@@ -1,7 +1,8 @@
 //! Loader binding of exported, waived strong undefined references.
+use bald_global_record::Definition;
 use bald_input_types::GlobalId;
 use bald_reloc_scan::{GF_DYNAMIC, GF_INTERPOSABLE};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 pub fn mark(
     resolution: &Resolution<'_>,
     flags: &mut [u8],
@@ -26,7 +27,7 @@ pub fn mark(
         .copied()
         .chain((resolution.undefined_tail..resolution.globals.len()).map(GlobalId::from_usize_unchecked))
     {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.at(id.index());
         if matches!(global.def(), Definition::WeakUndef)
             && global.strong_ref().is_some()
             && global.visibility() == 0

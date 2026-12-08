@@ -20,7 +20,7 @@ pub struct Inputs<'a, 'link> {
 
 pub fn symbol(input: Inputs<'_, '_>, global: GlobalId, value: u64) -> Result<(Record, bool)> {
     let Inputs { files, resolution, outputs, indices, symbols, options } = input;
-    let g = &resolution.globals[global.index()];
+    let g = resolution.globals.at(global.index());
     let kind = symbols.sections.get(g.name());
     let section = kind.and_then(|kind| match kind {
         Kind::Section(section) | Kind::Input(section) | Kind::BodyDot(section) | Kind::DotIn(section) => {

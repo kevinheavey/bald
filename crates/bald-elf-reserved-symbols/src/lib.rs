@@ -160,7 +160,7 @@ pub fn eh_frame_hdr(
     symbols: &mut Vec<(&[u8], bool, bool)>,
     allow_multiple: bool,
 ) -> anyhow::Result<()> {
-    use bald_resolve_types::Definition;
+    use bald_global_record::Definition;
     use bald_script_sections::Place;
     const NAME: &[u8] = b"__GNU_EH_FRAME_HDR";
     let definition = mid.lookup_def(NAME).unwrap_or(Definition::WeakUndef);

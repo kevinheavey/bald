@@ -3,14 +3,15 @@ use anyhow::Result;
 use bald_dynamic::SharedObject;
 use bald_elf_types::STT_OBJECT;
 use bald_error::implementation::message;
+use bald_global_record::{Definition, RANK_STRONG};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_dyn_select::DynamicSelection;
 use bald_layout_types::GlobalSet;
 use bald_resolve_defsym::{JustSymbol, bind_just_symbol};
 use bald_resolve_types::{
-    Definition, InheritedVersionNodes, NodeOriginal, RANK_STRONG, Resolution, ScriptSection, ScriptSymbol,
-    intern_extra, name_confirm, name_hash, shard_of_hash,
+    InheritedVersionNodes, NodeOriginal, Resolution, ScriptSection, ScriptSymbol, intern_extra, name_confirm,
+    name_hash, shard_of_hash,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -40,10 +41,9 @@ pub fn needed(dsos: &[SharedObject], dependencies: &[SharedObject], state: &Reso
     !state.start_stop_defined.is_empty()
         && dsos.iter().chain(dependencies).any(|dso| {
             dso.has_version_definitions
-                && state
-                    .start_stop_defined
-                    .iter()
-                    .any(|id| dso.definition(state.globals[id.index()].name()).is_some_and(|sym| sym.version.is_some()))
+                && state.start_stop_defined.iter().any(|id| {
+                    dso.definition(state.globals.at(id.index()).name()).is_some_and(|sym| sym.version.is_some())
+                })
         })
 }
 
@@ -63,7 +63,7 @@ pub fn reset(state: &mut Resolution<'_>) {
         return;
     };
     for original in previous.originals {
-        let global = &mut state.globals[original.global.index()];
+        let mut global = state.globals.at_mut(original.global.index());
         global.set_def(original.definition);
         global.set_rank(original.rank);
         global.set_symbol_value(original.value);
@@ -117,7 +117,7 @@ fn append<'link>(
             let name = arena.aligned_copy(&version);
             let id = intern_extra(&mut state.shards, &mut state.globals, state.name_hash_keys, name);
             if id.index() < base_globals {
-                let global = &state.globals[id.index()];
+                let global = state.globals.at(id.index());
                 originals.push(NodeOriginal {
                     global: id,
                     definition: global.def(),
@@ -126,14 +126,14 @@ fn append<'link>(
                     script_symbol: state.script_symbol(id).copied(),
                 });
             }
-            let global = &mut state.globals[id.index()];
+            let mut global = state.globals.at_mut(id.index());
             let mut borrowed = JustSymbol::version_node();
             if global.rank() < RANK_STRONG
                 && let Definition::Section(reference) = global.def()
             {
                 borrowed.size = files[reference.file.index()].symbols[reference.sym.index()].st_size;
             }
-            if let Some(error) = bind_just_symbol(global, &borrowed, files, true) {
+            if let Some(error) = bind_just_symbol(global.reborrow(), &borrowed, files, true) {
                 return Err(message(error.replace("a --just-symbols file", "an inherited version node")));
             }
             if let Definition::Section(reference) = global.def() {

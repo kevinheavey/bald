@@ -50,7 +50,7 @@ pub fn discard<'link>(
                     original.sym_real_section(sym).map(|s| (fi, s.index()))
                 } else {
                     let id = resolution.file_globals[fi][sym - original.first_global];
-                    resolution.globals[id.index()].def().section().and_then(|input| {
+                    resolution.globals.at(id.index()).def().section().and_then(|input| {
                         files[input.file.index()]
                             .sym_real_section(input.sym.index())
                             .map(|s| (input.file.index(), s.index()))

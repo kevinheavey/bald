@@ -1,11 +1,12 @@
+use bald_global_record::StrongReference;
 use bald_input_types::FileRef;
-use bald_resolve_types::{Resolution, StrongReference};
+use bald_resolve_types::Resolution;
 pub fn files<'a>(files: &[FileRef<'a>], resolution: &Resolution<'a>) -> rustc_hash::FxHashMap<&'a [u8], usize> {
     let mut map = rustc_hash::FxHashMap::default();
     for (index, o) in files.iter().enumerate() {
         for (si, s) in o.symbols[o.first_global..].iter().enumerate() {
             if s.is_undef() && s.binding() != bald_elf_types::STB_WEAK {
-                let name = resolution.globals[resolution.file_globals[index][si].index()].name();
+                let name = resolution.globals.at(resolution.file_globals[index][si].index()).name();
                 if resolution.lookup(name).is_some_and(|g| g.strong_reference() == Some(StrongReference::Forced)) {
                     map.entry(name).or_insert(index);
                 }
@@ -24,10 +25,10 @@ fn script_demands<'a, 'link>(
     let forced = resolution
         .original_script_defs
         .keys()
-        .any(|id| resolution.globals[id.index()].strong_reference() == Some(StrongReference::Forced))
+        .any(|id| resolution.globals.at(id.index()).strong_reference() == Some(StrongReference::Forced))
         .then(|| files(objects, resolution));
     resolution.original_script_defs.keys().filter_map(move |id| {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.at(id.index());
         let file = match global.strong_reference() {
             Some(StrongReference::File(file)) => file.index(),
             Some(StrongReference::Forced) => *forced.as_ref()?.get(global.name())?,
@@ -58,10 +59,10 @@ fn script_definitions<'a, 'link>(
     positions: &'a [usize],
 ) -> impl Iterator<Item = (usize, &'link [u8])> + 'a {
     resolution.original_script_defs.iter().filter_map(|(&id, definition)| {
-        let bald_resolve_types::Definition::Section(definition) = definition else {
+        let bald_global_record::Definition::Section(definition) = definition else {
             return None;
         };
-        Some((positions.get(definition.file.index()).copied().unwrap_or(0), resolution.globals[id.index()].name()))
+        Some((positions.get(definition.file.index()).copied().unwrap_or(0), resolution.globals.at(id.index()).name()))
     })
 }
 
@@ -95,7 +96,7 @@ fn script_commons<'link>(
         .original_script_defs
         .iter()
         .filter_map(|(&id, definition)| {
-            matches!(definition, bald_resolve_types::Definition::Common { .. }).then_some(id)
+            matches!(definition, bald_global_record::Definition::Common { .. }).then_some(id)
         })
         .collect();
     let mut events = Vec::new();
@@ -105,7 +106,9 @@ fn script_commons<'link>(
                 if common.contains(&id) && objects[file].symbols[objects[file].first_global + local].is_common() {
                     events.push((
                         positions.get(file).copied().unwrap_or(0),
-                        bald_layout_dyn_demand::RegularEvent::CommonDefinition(resolution.globals[id.index()].name()),
+                        bald_layout_dyn_demand::RegularEvent::CommonDefinition(
+                            resolution.globals.at(id.index()).name(),
+                        ),
                     ));
                 }
             }

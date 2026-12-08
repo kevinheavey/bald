@@ -9,7 +9,7 @@ pub mod lines;
 pub struct Inputs<'a, 'link> {
     pub files: &'a [FileRef<'link>],
     pub file_globals: &'a [&'link mut [GlobalId]],
-    pub globals: &'a [bald_resolve_types::Global<'link>],
+    pub globals: &'a bald_global_record::table::GlobalTable<'link>,
     pub discarded: &'a [Option<Vec<bool>>],
     pub candidate: &'a [u8],
     pub script: Option<&'a bald_script_sections::Sections>,

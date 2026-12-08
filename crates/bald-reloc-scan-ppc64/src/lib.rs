@@ -36,6 +36,7 @@ use bald_elf_ppc64::{
 use bald_elf_ppc64::{R_PPC64_REL16DX_HA, absolute34};
 use bald_elf_ppc64_abi::{R_PPC64_ADDR64, R_PPC64_TOC};
 use bald_elf_types::{SHF_WRITE, STT_FUNC, STT_GNU_IFUNC};
+use bald_global_record::Definition;
 use bald_input_types::{FileId, FileRef, ObjectFile, SectionRelocationId};
 use bald_layout_placement::Placement;
 use bald_layout_types::ImportKind;
@@ -45,7 +46,7 @@ use bald_reloc_scan::{
 };
 use bald_reloc_scan_loop::demands::Demands;
 use bald_reloc_scan_loop::{EhField, FileCx, RelocScan, Site, note_consumed, scan_eh_frame, scan_file};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use std::marker::PhantomData;
 
 /// What a TLS access sequence becomes. The scan allocates for the form and
@@ -369,7 +370,7 @@ pub fn record_attributes(
 ) {
     use rayon::prelude::*;
     let aliases = bald_dso_aliases::StrongAliases::default();
-    flags.par_iter_mut().zip(&resolution.globals).for_each(|(flag, global)| {
+    flags.par_iter_mut().zip(resolution.globals.par_iter()).for_each(|(flag, global)| {
         if let Definition::Section(r) = global.def() {
             *flag |= files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
         } else if gnu_nopie
@@ -390,7 +391,7 @@ pub fn record_attributes(
     for symbol in &resolution.script_symbols {
         if gnu_aliases
             && let Some(target) = symbol.alias
-            && let Definition::Section(r) = resolution.globals[target.index()].def()
+            && let Definition::Section(r) = resolution.globals.at(target.index()).def()
         {
             flags[symbol.global.index()] |=
                 files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
@@ -676,7 +677,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
                 };
                 if let Some(g) = dso {
                     let function = matches!(
-                        s.cx.common.resolution.globals[g.index()].def(),
+                        s.cx.common.resolution.globals.at(g.index()).def(),
                         Definition::Dynamic { sym_type: STT_FUNC | STT_GNU_IFUNC, .. }
                     );
                     if shared || (function && (A::V1 || !matches!(rtype, R_PPC64_REL32 | R_PPC64_REL64))) {

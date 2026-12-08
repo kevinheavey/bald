@@ -30,6 +30,7 @@ use bald_elf_types::{STT_GNU_IFUNC, STT_SECTION, STT_TLS};
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SymbolId};
 
+use bald_global_record::Definition;
 use bald_output_apply_routing::tls;
 use bald_output_apply_types::{Job, RelocationLayout};
 use bald_output_apply_util::read32;
@@ -37,7 +38,7 @@ use bald_reloc_records::Relocations;
 use bald_reloc_scan_loongarch64::{
     REBASE_GOT_TO_ADDI, TlsDescForm, got_load_low_index, pcrel_linktime_const, tlsdesc_form,
 };
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 #[inline(always)]
 fn patch32(b: &mut [u8], o: usize, f: impl FnOnce(u32) -> u32) {
@@ -66,8 +67,8 @@ impl Calls<'_, '_, '_> {
                 let g = self.globals[sym - self.first_global];
                 self.cached.1 = if dynamic.shared {
                     dynamic.preemptible_plt(self.layout.outsecs, g)
-                } else if matches!(self.resolution.globals[g.index()].def(), Definition::Dynamic { .. })
-                    || self.resolution.globals[g.index()].is_unbound_weak()
+                } else if matches!(self.resolution.globals.at(g.index()).def(), Definition::Dynamic { .. })
+                    || self.resolution.globals.at(g.index()).is_unbound_weak()
                 {
                     dynamic.plt_addr(self.layout.outsecs, g)
                 } else {
@@ -82,7 +83,7 @@ impl Calls<'_, '_, '_> {
     #[inline(never)]
     fn ifunc_plt(&mut self, sym: usize, sa: u64, a: i64) -> u64 {
         let g = self.globals[sym - self.first_global];
-        if matches!(self.resolution.globals[g.index()].def(), Definition::Section(r)
+        if matches!(self.resolution.globals.at(g.index()).def(), Definition::Section(r)
             if self.layout.files[r.file.index()].symbols[r.sym.index()].sym_type() == STT_GNU_IFUNC)
         {
             self.address(sym, sa, a)

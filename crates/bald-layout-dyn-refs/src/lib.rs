@@ -4,11 +4,12 @@
 mod tls;
 
 use anyhow::Result;
+use bald_global_record::Definition;
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{DsoId, FileRef};
 use bald_layout_dyn_scan::ScanPrepareOptions;
 use bald_layout_placement::{DROPPED, Placement};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Run as GNU ld, a shared library's strong reference that no shared
@@ -44,7 +45,7 @@ pub fn check_excluded_references(
     }
     if !needed.libraries.is_empty() {
         for &id in &resolution.undefined {
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.at(id.index());
             if matches!(global.def(), Definition::WeakUndef)
                 && global.strong_ref().is_some()
                 && !dsos.iter().any(|library| !library.indirect && library.definition(global.name()).is_some())
@@ -83,7 +84,7 @@ pub fn check_excluded_references(
             let Some(gidx) = resolution.lookup_idx(reference.name) else {
                 continue;
             };
-            let g = &resolution.globals[gidx.index()];
+            let g = resolution.globals.at(gidx.index());
             if collected(files, placements, g.def()) {
                 continue;
             }
@@ -95,7 +96,7 @@ pub fn check_excluded_references(
                 && (matches!(g.visibility(), 1 | 2) || opts.version_script.is_some())
                 && let Some(file) = bald_layout_dyn_common::definition_file(files, resolution, gidx)
                 && let Some(kind) = if matches!(g.visibility(), 1 | 2) {
-                    Some(bald_resolve_types::visibility_name(g.visibility()))
+                    Some(bald_global_record::visibility_name(g.visibility()))
                 } else {
                     version_local(opts, files, resolution, gidx).then_some("local")
                 }
@@ -180,10 +181,10 @@ fn version_local(
     resolution: &Resolution,
     id: bald_input_types::GlobalId,
 ) -> bool {
-    let name = resolution.globals[id.index()].name();
+    let name = resolution.globals.at(id.index()).name();
     opts.version_script.is_some_and(|script| script.classify(name).is_none())
         && !bald_layout_dyn_common::default_version_alias(files, resolution, id)
-            .is_some_and(|alias| resolution.globals[alias.index()].visibility() == 0)
+            .is_some_and(|alias| resolution.globals.at(alias.index()).visibility() == 0)
 }
 
 /// Whether `def` is in a section the link dropped (--gc-sections).

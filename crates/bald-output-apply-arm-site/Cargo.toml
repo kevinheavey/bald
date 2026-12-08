@@ -23,6 +23,7 @@ bald-output-apply-routing.workspace = true
 bald-output-apply-types.workspace = true
 bald-reloc.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 
 [lints]
 workspace = true

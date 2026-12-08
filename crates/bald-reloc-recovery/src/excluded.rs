@@ -1,9 +1,10 @@
 //! An unresolved import cannot resurrect an excluded definition in its own input.
 use anyhow::Result;
 use bald_elf_types::SHF_EXCLUDE;
+use bald_global_record::{Definition, DynamicSource};
 use bald_input_types::{FileId, FileRef, ObjectFile, SectionRelocationId};
 use bald_layout_placement::{DROPPED, Placement};
-use bald_resolve_types::{Definition, DynamicSource, Resolution};
+use bald_resolve_types::Resolution;
 
 #[cold]
 pub fn retain(
@@ -20,7 +21,7 @@ pub fn retain(
             return true;
         }
         let id = resolution.file_globals[file.index()][symbol - object.first_global];
-        let target = match resolution.globals[id.index()].def() {
+        let target = match resolution.globals.at(id.index()).def() {
             Definition::Section(reference) => Some((reference.file, reference.sym.index())),
             Definition::Dynamic { source, weak: false, .. } if !lld && source == DynamicSource::UNRESOLVED => {
                 Some((file, symbol))

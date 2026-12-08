@@ -16,6 +16,7 @@ bald-input-types.workspace = true
 bald-input-name.workspace = true
 bald-name-routes.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 
 [lints]
 workspace = true

@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 
 fn origin(resolution: &Resolution<'_>, mut id: GlobalId) -> Option<InputSymbolId> {
     for _ in 0..=resolution.script_symbols.len() {
-        if let Some(origin) = resolution.globals[id.index()].def().section() {
+        if let Some(origin) = resolution.globals.at(id.index()).def().section() {
             return Some(origin);
         }
         id = resolution.script_symbol(id)?.alias?;

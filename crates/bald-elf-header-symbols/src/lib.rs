@@ -1,8 +1,9 @@
 use anyhow::Result;
 use bald_args_elf::LinkArgs;
+use bald_global_record::Definition;
 use bald_layout::{LayoutInputs, compute as compute_layout};
 use bald_layout_types::Layout;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 const NAME: &[u8] = b"__ehdr_start";
 
 #[inline]
@@ -39,7 +40,7 @@ fn compute_optional<'link>(
             || inputs.options.image.magic != bald_args_elf::Magic::Normal))
         .then(|| resolution.lookup_idx(NAME))
         .flatten()
-        .filter(|id| matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined))
+        .filter(|id| matches!(resolution.globals.at(id.index()).def(), Definition::LinkerDefined))
         .filter(|_| !bald_dso_selection_policy::required::explicit_header(args.elf));
     let layout =
         compute_layout(diagnostics, cache, inputs, resolution, pre).map_err(bald_error_core::Error::into_anyhow)?;
@@ -67,9 +68,9 @@ fn rebind_missing<'link>(
     args: &LinkArgs<'_, '_>,
     strict: bool,
 ) -> Result<()> {
-    resolution.globals[id.index()].set_def(Definition::WeakUndef);
-    resolution.globals[id.index()].set_rank(bald_resolve_types::RANK_UNDEF);
-    resolution.globals[id.index()].set_symbol_value(bald_input_types::SymbolValue::ZERO);
+    resolution.globals.at_mut(id.index()).set_def(Definition::WeakUndef);
+    resolution.globals.at_mut(id.index()).set_rank(bald_global_record::RANK_UNDEF);
+    resolution.globals.at_mut(id.index()).set_symbol_value(bald_input_types::SymbolValue::ZERO);
     let script_symbols = inputs.options.script.sections.map(|s| s.symbols()).unwrap_or_default();
     let classification = bald_resolve_bind_undefined::classify::<false>(
         &mut resolution.globals,
@@ -133,8 +134,8 @@ fn rebind_missing<'link>(
     }
     // Bind real providers and diagnose using the input visibility first. Only
     // an unavailable automatic anchor is omitted from the rebuilt dynamic table.
-    if strict && result.is_ok() && matches!(resolution.globals[id.index()].def(), Definition::WeakUndef) {
-        resolution.globals[id.index()].set_visibility(2);
+    if strict && result.is_ok() && matches!(resolution.globals.at(id.index()).def(), Definition::WeakUndef) {
+        resolution.globals.at_mut(id.index()).set_visibility(2);
     }
     result
 }

@@ -1,7 +1,8 @@
 //! Reconcile GNU DSO-only default demand after conditional libraries settle.
 use bald_dynamic::SharedObject;
+use bald_global_record::StrongReference;
 use bald_input_types::{DsoId, GlobalId};
-use bald_resolve_types::{ProvideActivation, Resolution, StrongReference};
+use bald_resolve_types::{ProvideActivation, Resolution};
 use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -20,9 +21,9 @@ pub fn inactive(resolution: &Resolution<'_>) -> Option<Box<FxHashSet<GlobalId>>>
         .iter()
         .filter(|(_, active)| !**active)
         .filter_map(|(name, _)| {
-            resolution
-                .lookup_idx(name)
-                .filter(|id| matches!(resolution.globals[id.index()].def(), bald_resolve_types::Definition::WeakUndef))
+            resolution.lookup_idx(name).filter(|id| {
+                matches!(resolution.globals.at(id.index()).def(), bald_global_record::Definition::WeakUndef)
+            })
         })
         .collect();
     (!names.is_empty()).then(|| Box::new(names))
@@ -83,9 +84,9 @@ pub fn retained(
                     && !matches!(
                         resolution.original_script_defs.get(&global),
                         Some(
-                            bald_resolve_types::Definition::Section(_)
-                                | bald_resolve_types::Definition::Common { .. }
-                                | bald_resolve_types::Definition::Absolute { .. }
+                            bald_global_record::Definition::Section(_)
+                                | bald_global_record::Definition::Common { .. }
+                                | bald_global_record::Definition::Absolute { .. }
                         )
                     ),
                 conditional: !plain.contains(name),

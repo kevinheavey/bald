@@ -17,6 +17,7 @@ bald-layout-segments.workspace = true
 bald-layout-placement.workspace = true
 anyhow.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bytemuck.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true

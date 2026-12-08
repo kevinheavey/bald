@@ -50,7 +50,7 @@ fn potential<'e>(
     resolution: &bald_resolve_types::Resolution<'_>,
     names: &mut FxHashMap<&'e [u8], bool>,
 ) -> bool {
-    use bald_resolve_types::Definition;
+    use bald_global_record::Definition;
     match expression {
         Expr::Sym(name) => *names.entry(name.as_bytes()).or_insert_with(|| {
             resolution.lookup(name.as_bytes()).is_some_and(|global| match global.def() {

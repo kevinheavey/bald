@@ -1,7 +1,8 @@
 use rayon::prelude::*;
 
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 /// Warn, as ld does, where a common symbol met another common symbol or was
 /// overridden by a real definition. GNU also warns about incompatible metadata.
@@ -50,7 +51,7 @@ pub fn warn_common(
             rustc_hash::FxHashSet::default()
         };
         for run in commons.chunk_by(|a, b| a == b) {
-            let global = &resolution.globals[run[0].index()];
+            let global = resolution.globals.at(run[0].index());
             let name = diagnostics.symbol(global.name());
             let dynamic = (!lld)
                 .then(|| dsos.iter().find_map(|dso| dso.definition(global.name()).map(|sym| (*sym, dso))))
@@ -74,7 +75,7 @@ pub fn warn_common(
                 if !symbol.is_common() {
                     continue;
                 }
-                let global = &resolution.globals[id.index()];
+                let global = resolution.globals.at(id.index());
                 let name = diagnostics.symbol(global.name());
                 let definition = if let Definition::Section(def) = global.def() {
                     let owner = files[def.file.index()];

@@ -1,6 +1,7 @@
 use crate::EffectiveDynamic;
+use bald_global_record::{Definition, DynamicSource};
 use bald_input_types::{DsoId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, DynamicSource, Global, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 pub(super) fn effective_dynamic(
     files: &[FileRef],
@@ -20,7 +21,7 @@ pub(super) fn effective_dynamic(
     let judged: Vec<Option<EffectiveDynamic>> = (imports.par_iter())
         .with_min_len(256)
         .map(|&global_index| {
-            let global = &resolution.globals[global_index.index()];
+            let global = resolution.globals.at(global_index.index());
             if !matches!(global.def(), Definition::Dynamic { .. } | Definition::WeakUndef | Definition::DeferredUndef) {
                 return None;
             }
@@ -58,7 +59,7 @@ pub(super) fn effective_dynamic(
     effective
 }
 #[expect(clippy::wildcard_enum_match_arm)]
-fn original_metadata(global: &Global) -> EffectiveDynamic {
+fn original_metadata(global: bald_global_record::table::GlobalRef<'_, '_>) -> EffectiveDynamic {
     match global.def() {
         Definition::Dynamic { source, sym_type, size, .. } => EffectiveDynamic { source, sym_type, size },
         Definition::WeakUndef | Definition::DeferredUndef => {

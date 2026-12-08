@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bald_global_record::Definition;
 use bald_input_types::{GlobalId, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Placement, Segment};
@@ -6,7 +7,7 @@ use bald_layout_script_empty::EmptySections;
 use bald_layout_script_types::{
     LinkerMade, MemoryRegionUsage, ReplayOut, ScriptDataSite, ScriptDot, ScriptSecPlan, ScriptWrite,
 };
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_env::{BaseEnv, SectionRef};
 use bald_script_expr::{AssignId, eval::SymbolSection};
 use bald_script_sections::Sections;
@@ -85,7 +86,7 @@ pub fn add_common_symbols(
         .into_iter()
         .filter_map(|name| {
             let id = resolution.lookup_idx(name)?;
-            matches!(resolution.globals[id.index()].def(), Definition::Common { .. }).then_some((name, id))
+            matches!(resolution.globals.at(id.index()).def(), Definition::Common { .. }).then_some((name, id))
         })
         .collect();
     if referenced.is_empty() {

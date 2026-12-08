@@ -1,9 +1,10 @@
 //! Cold provenance for excluded definitions that resolution left unresolved.
 use anyhow::Result;
 use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE, SHF_LINK_ORDER, SHT_NOBITS, STB_WEAK};
+use bald_global_record::{Definition, DynamicSource, RANK_STRONG, merge_visibility};
 use bald_input_types::{FileRef, InputSymbolId};
 use bald_layout_bin_names::is_eh_frame_section;
-use bald_resolve_types::{Definition, DynamicSource, RANK_STRONG, Resolution, merge_visibility};
+use bald_resolve_types::Resolution;
 use bald_script_sections::Sections;
 
 #[derive(Default)]
@@ -40,11 +41,11 @@ pub(super) fn unresolved_definitions(files: &[FileRef<'_>], resolution: &Resolut
             }
             let global = resolution.file_globals[file][offset].index();
             let earlier = lld
-                && matches!(resolution.globals[global].def(),
+                && matches!(resolution.globals.at(global).def(),
                 Definition::Section(winner) if before(files, file, winner.file.index()));
             if !earlier
                 && !matches!(
-                    resolution.globals[global].def(),
+                    resolution.globals.at(global).def(),
                     Definition::WeakUndef | Definition::Dynamic { source: DynamicSource::UNRESOLVED, .. }
                 )
             {
@@ -107,7 +108,7 @@ pub(super) fn restore_referenced(
                     && let Some(definition) = candidates.missing.get_mut(global.index()).and_then(Option::take)
                 {
                     let symbol = files[definition.file.index()].symbols[definition.sym.index()];
-                    let global = &mut resolution.globals[global.index()];
+                    let mut global = resolution.globals.at_mut(global.index());
                     global.set_def(Definition::Section(definition));
                     global.set_rank(RANK_STRONG);
                     global.set_visibility(merge_visibility(global.visibility(), symbol.st_other & 3));

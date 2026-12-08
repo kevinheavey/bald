@@ -14,6 +14,7 @@ bald-layout-merge-types.workspace = true
 bald-layout-script-state.workspace = true
 bald-layout-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-script-sections.workspace = true
 bald-script-expr.workspace = true
 rustc-hash.workspace = true

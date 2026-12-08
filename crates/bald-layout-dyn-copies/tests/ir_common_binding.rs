@@ -1,11 +1,11 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::SharedObject;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, STT_OBJECT};
+use bald_global_record::{Definition, DynamicSource, Global, IR_COMMON_PROVIDER};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{DsoId, DynamicSymbolId, GlobalId};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{CopyAlias, CopyRelocation, CopyRelocationId, DynStringOffset};
-use bald_resolve_types::{Definition, DynamicSource, Global, IR_COMMON_PROVIDER};
 use bald_test_support_resolution::empty_resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 #[test]
@@ -84,7 +84,7 @@ fn ir_common_copy_export_binding_preserves_alias_geometry() {
                             (lld, true),
                         )
                         .unwrap();
-                        resolution.globals[0].set_undef_type(if marked { IR_COMMON_PROVIDER } else { 0 });
+                        resolution.globals.at_mut(0).set_undef_type(if marked { IR_COMMON_PROVIDER } else { 0 });
                         bald_layout_dyn_copies::allocate(
                             (&mut new_copies, &mut new_aliases),
                             &displaced,

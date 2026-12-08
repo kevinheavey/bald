@@ -65,10 +65,10 @@ pub fn apply(diagnostics: &Diagnostics, request: PostResolutionRequest<'_, '_>) 
         discarded,
     } = request;
     if options.no_define_common {
-        for global in &mut resolution.globals {
-            if matches!(global.def(), resolve::Definition::Common { .. }) {
-                global.set_def(resolve::Definition::Dynamic {
-                    source: resolve::DynamicSource::UNRESOLVED,
+        for mut global in resolution.globals.iter_mut() {
+            if matches!(global.def(), bald_global_record::Definition::Common { .. }) {
+                global.set_def(bald_global_record::Definition::Dynamic {
+                    source: bald_global_record::DynamicSource::UNRESOLVED,
                     sym_type: bald_elf_types::STT_OBJECT,
                     size: 0,
                     weak: false,
@@ -146,7 +146,7 @@ fn compute_icf(
         .iter()
         .filter_map(|name| {
             let global = resolution.lookup(name.as_bytes())?;
-            let resolve::Definition::Section(reference) = global.def() else {
+            let bald_global_record::Definition::Section(reference) = global.def() else {
                 return None;
             };
             Some(InputSectionId::new(
@@ -239,15 +239,15 @@ fn exported_sections(
         return bald_gc_start_stop::exports::exported_section_roots(files, resolution, options.version_script);
     }
     let section_of = |id: bald_input_types::GlobalId| {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.at(id.index());
         if !matches!(global.visibility(), 0 | 3)
             || options.version_script.is_some_and(|script| {
-                script.classify_global(&resolution.globals, id.index(), global.name(), false).is_none()
+                script.classify_global(resolution.globals.memo_identity(), id.index(), global.name(), false).is_none()
             })
         {
             return None;
         }
-        let resolve::Definition::Section(reference) = global.def() else {
+        let bald_global_record::Definition::Section(reference) = global.def() else {
             return None;
         };
         let object = &files[reference.file.index()];

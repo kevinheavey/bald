@@ -16,6 +16,7 @@ bald-error.workspace = true
 bald-byte-search.workspace = true
 bald-version-script.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-input-origin.workspace = true
 bald-script-sections.workspace = true
 bald-args-elf.workspace = true

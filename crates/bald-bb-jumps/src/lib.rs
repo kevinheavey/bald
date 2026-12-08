@@ -1,10 +1,11 @@
 use anyhow::Result;
 use bald_elf_types::{R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, SHF_WRITE};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId, SectionFold};
 use bald_layout_placement::{Deletions, SectionDels};
 use bald_layout_types::{Layout, X86JumpFlip};
 use bald_output_apply_types::RelocationLayout;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -81,7 +82,7 @@ pub fn plan<'link>(
                         (fi, index)
                     } else {
                         let global = resolution.file_globals[fi][index - file.first_global];
-                        let Definition::Section(origin) = resolution.globals[global.index()].def() else {
+                        let Definition::Section(origin) = resolution.globals.at(global.index()).def() else {
                             continue;
                         };
                         (origin.file.index(), origin.sym.index())

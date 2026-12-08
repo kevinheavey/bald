@@ -19,6 +19,7 @@ bald-layout-types.workspace = true
 bald-layout-bin-types.workspace = true
 bald-input-cache-state.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-resolve-run.workspace = true
 bald-resolve-bind-undefined.workspace = true
 bald-input-types.workspace = true

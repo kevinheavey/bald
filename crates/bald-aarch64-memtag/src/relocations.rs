@@ -1,7 +1,8 @@
 use anyhow::Result;
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId, InputSymbolId};
 use bald_layout_placement::Placement;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 #[derive(Clone, Default)]
 pub struct Tags {
@@ -107,7 +108,7 @@ impl Tags {
         if self.is_empty() {
             return None;
         }
-        let Definition::Section(id) = resolution.globals[target.index()].def() else { return None };
+        let Definition::Section(id) = resolution.globals.at(target.index()).def() else { return None };
         self.contains(id).then(|| files[id.file.index()].symbols[id.sym.index()].st_size)
     }
     #[inline(always)]
@@ -122,6 +123,6 @@ fn origin(files: &[FileRef<'_>], resolution: &Resolution<'_>, target: InputSymbo
         return Some(target);
     }
     let global = resolution.file_globals[target.file.index()][target.sym.index() - object.first_global];
-    let Definition::Section(origin) = resolution.globals[global.index()].def() else { return None };
+    let Definition::Section(origin) = resolution.globals.at(global.index()).def() else { return None };
     Some(origin)
 }

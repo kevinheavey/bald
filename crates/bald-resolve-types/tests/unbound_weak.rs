@@ -1,5 +1,5 @@
+use bald_global_record::{Definition, DynamicSource, Global, StrongReference};
 use bald_input_types::SymbolValue;
-use bald_resolve_types::{Definition, DynamicSource, Global, StrongReference};
 
 #[test]
 fn waived_strong_references_never_take_weak_branch_semantics() {

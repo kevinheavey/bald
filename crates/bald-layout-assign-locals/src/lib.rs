@@ -157,7 +157,7 @@ fn global_merge_sections<'link>(context: &FileSymbolContext<'_, 'link, '_>, resu
         .iter()
         .enumerate()
         .filter_map(|(index, global)| {
-            let bald_resolve_types::Definition::Section(reference) = global.def() else {
+            let bald_global_record::Definition::Section(reference) = global.def() else {
                 return None;
             };
             let object = context.files[reference.file.index()];
@@ -561,7 +561,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
     {
         let global = context.resolution.file_globals[file_index][0];
-        let global = &context.resolution.globals[global.index()];
+        let global = context.resolution.globals.at(global.index());
         let value = global.symbol_value();
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
         if global.value().is_some_and(|value| value != 0) {
@@ -915,14 +915,14 @@ fn discarded_global(
     object: FileRef<'_>,
     file_index: usize,
     symbol: usize,
-    definition: bald_resolve_types::Definition,
+    definition: bald_global_record::Definition,
 ) -> bool {
-    use bald_resolve_types::Definition;
+    use bald_global_record::Definition;
     let (object, file, symbol) = match definition {
         Definition::DiscardedCommon { .. } => return true,
         Definition::Section(target) => (context.files[target.file.index()], target.file.index(), target.sym.index()),
         Definition::WeakUndef | Definition::DeferredUndef => (object, file_index, symbol),
-        Definition::Dynamic { source, .. } if source == bald_resolve_types::DynamicSource::UNRESOLVED => {
+        Definition::Dynamic { source, .. } if source == bald_global_record::DynamicSource::UNRESOLVED => {
             // LLD shared output permits this ordinary dynamic import; GNU's
             // deliberate discarded-reference policy diagnoses it instead.
             if context.prep.lld {

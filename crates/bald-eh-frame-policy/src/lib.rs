@@ -1,8 +1,9 @@
 pub mod errors;
 mod partial;
 use anyhow::Result;
+use bald_global_record::Definition;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId};
-use bald_resolve_types::{Definition, Global, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 #[cfg(test)]
 use rustc_hash::FxHashSet;
@@ -37,7 +38,7 @@ pub fn section_target(
 #[inline]
 pub fn section_target_from(
     files: &[FileRef<'_>],
-    globals: &[Global<'_>],
+    globals: &bald_global_record::table::GlobalTable<'_>,
     file_globals: &[&mut [GlobalId]],
     file: FileId,
     symbol: u32,
@@ -62,7 +63,7 @@ pub fn section_target_from(
 /// Mirror the parser's known-dead target decisions; missing evidence stays live.
 pub fn dead_target(
     files: &[FileRef<'_>],
-    globals: &[Global<'_>],
+    globals: &bald_global_record::table::GlobalTable<'_>,
     file_globals: &[&mut [GlobalId]],
     file: FileId,
     symbol: u32,
@@ -336,7 +337,7 @@ pub fn converted_field(
     } else {
         globals
             .get(symbol - object.first_global)
-            .is_some_and(|global| matches!(resolution.globals[global.index()].def(), Definition::Section(_)))
+            .is_some_and(|global| matches!(resolution.globals.at(global.index()).def(), Definition::Section(_)))
     };
     if !defined {
         return Ok(false);

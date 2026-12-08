@@ -2,9 +2,10 @@
 use anyhow::{Result, bail};
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
 use bald_layout_placement::{DROPPED, Placement};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 pub fn check(
     files: &[FileRef],
@@ -33,7 +34,7 @@ pub fn check(
                             && section.is_some_and(|section| file.sections[section.index()].sh_flags & SHF_TLS != 0));
                     (tls, file.name)
                 }
-                Definition::Common { .. } => (global.tls() & bald_resolve_types::TLS_COMMON != 0, "COMMON"),
+                Definition::Common { .. } => (global.tls() & bald_global_record::TLS_COMMON != 0, "COMMON"),
                 Definition::Absolute { sym_type, .. } => (sym_type == STT_TLS, "absolute definition"),
                 Definition::LinkerDefined
                 | Definition::WeakUndef

@@ -3,15 +3,20 @@ pub mod order;
 pub mod required;
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_types::STT_NOTYPE;
+use bald_global_record::{Definition, DynamicSource};
 use bald_input_types::{DsoId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, DynamicSource, Global, Resolution};
+use bald_resolve_types::Resolution;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
 use rustc_hash::FxHashSet;
 
 /// A command-line root can retain an archive DSO before a later regular
 /// definition replaces it; an earlier definition already settled the root.
-fn forced_archive_root(global: &Global<'_>, order: order::InputOrder<'_>, dso: usize) -> bool {
-    if !matches!(global.strong_reference(), Some(bald_resolve_types::StrongReference::Forced)) {
+fn forced_archive_root(
+    global: bald_global_record::table::GlobalRef<'_, '_>,
+    order: order::InputOrder<'_>,
+    dso: usize,
+) -> bool {
+    if !matches!(global.strong_reference(), Some(bald_global_record::StrongReference::Forced)) {
         return false;
     }
     match global.def() {
@@ -32,7 +37,7 @@ fn forced_archive_root(global: &Global<'_>, order: order::InputOrder<'_>, dso: u
 
 pub fn selected_metadata(
     dsos: &[SharedObject<'_>],
-    global: &Global<'_>,
+    global: bald_global_record::table::GlobalRef<'_, '_>,
     retained: &[DsoId],
     lld: bool,
 ) -> (DynamicSource, u8, u64) {
@@ -103,16 +108,16 @@ pub fn common_positions(
 /// reference remains a use even when a forced root owns its provenance.
 #[inline]
 pub fn regular_demand(
-    global: &Global<'_>,
+    global: bald_global_record::table::GlobalRef<'_, '_>,
     files: &[FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
 ) -> bool {
-    global.strong_reference() != Some(bald_resolve_types::StrongReference::Forced)
+    global.strong_reference() != Some(bald_global_record::StrongReference::Forced)
         || files.iter().enumerate().any(|(fi, o)| {
             o.symbols[o.first_global..].iter().enumerate().any(|(si, s)| {
                 s.is_undef()
                     && s.binding() != bald_elf_types::STB_WEAK
-                    && resolution.globals[resolution.file_globals[fi][si].index()].name() == global.name()
+                    && resolution.globals.at(resolution.file_globals[fi][si].index()).name() == global.name()
             })
         })
 }
@@ -126,7 +131,7 @@ pub fn local_positions(
     relevant: &FxHashSet<GlobalId>,
 ) -> Vec<(usize, GlobalId)> {
     let local: FxHashSet<_> =
-        relevant.iter().copied().filter(|id| resolution.globals[id.index()].visibility() != 0).collect();
+        relevant.iter().copied().filter(|id| resolution.globals.at(id.index()).visibility() != 0).collect();
     if local.is_empty() {
         return Vec::new();
     }
@@ -153,8 +158,8 @@ pub fn collect_nonpositional_common<'link>(
     state: &mut bald_layout_dyn_demand::DemandState<'link>,
 ) {
     for history in &resolution.positional_history {
-        if let bald_resolve_types::PositionalHistory::CommonDefinition { global, .. } = *history {
-            let global = &resolution.globals[global.index()];
+        if let bald_global_record::PositionalHistory::CommonDefinition { global, .. } = *history {
+            let global = resolution.globals.at(global.index());
             if let Definition::Dynamic { source, .. } = global.def()
                 && let Some(provider) = source.dso()
             {
@@ -178,8 +183,8 @@ pub fn collect_nonpositional_common<'link>(
 }
 
 /// Undefined TLS definitions must never satisfy a loader hash lookup.
-pub fn unhashed_tls(global: &bald_resolve_types::Global<'_>) -> bool {
-    global.is_undefined_weak() && global.tls() & bald_resolve_types::TLS_REFERENCE != 0
+pub fn unhashed_tls(global: bald_global_record::table::GlobalRef<'_, '_>) -> bool {
+    global.is_undefined_weak() && global.tls() & bald_global_record::TLS_REFERENCE != 0
 }
 
 /// Check the representable dynamic-symbol count before allocating the tables.

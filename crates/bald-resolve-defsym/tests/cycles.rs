@@ -1,6 +1,7 @@
+use bald_global_record::Definition;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_resolve_defsym::{DefsymAliases, resolve_defsym_aliases};
-use bald_resolve_types::{Definition, NSHARDS, Shard};
+use bald_resolve_types::{NSHARDS, Shard};
 
 #[test]
 fn gnu_seeds_an_alias_cycle_only_when_it_precedes_its_external_user() {
@@ -14,7 +15,7 @@ fn gnu_seeds_an_alias_cycle_only_when_it_precedes_its_external_user() {
         );
         let aliases: Vec<_> = pairs.into_iter().map(|(a, b)| (a.to_owned(), b.to_owned())).collect();
         let mut errors = Vec::new();
-        let mut globals = Vec::new();
+        let mut globals = bald_global_record::table::GlobalTable::default();
         resolve_defsym_aliases(
             &storage,
             storage.name_hash().keys(),

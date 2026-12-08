@@ -1,7 +1,8 @@
 //! GNU export identities inherited from the libraries selection retained.
 use bald_dynamic::{DsoRefKind, SharedObject};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
 /// The global an executable exports for `gidx`: a plain name `foo@@V`
@@ -12,14 +13,14 @@ pub fn exported_spelling(files: &[FileRef], resolution: &Resolution, gidx: Globa
     if resolution.is_defsym_alias(gidx) {
         return gidx;
     }
-    if let Definition::Section(r) = resolution.globals[gidx.index()].def()
-        && (resolution.globals[gidx.index()].version_alias() || files[r.file.index()].versioned_globals)
+    if let Definition::Section(r) = resolution.globals.at(gidx.index()).def()
+        && (resolution.globals.at(gidx.index()).version_alias() || files[r.file.index()].versioned_globals)
         && let Some(&canonical) = (r.sym.index())
             .checked_sub(files[r.file.index()].first_global)
             .and_then(|index| resolution.file_globals[r.file.index()].get(index))
-        && matches!(resolution.globals[canonical.index()].def(), Definition::Section(other) if other == r)
-        && resolution.globals[canonical.index()].name().split(|&b| b == b'@').next()
-            == resolution.globals[gidx.index()].name().split(|&b| b == b'@').next()
+        && matches!(resolution.globals.at(canonical.index()).def(), Definition::Section(other) if other == r)
+        && resolution.globals.at(canonical.index()).name().split(|&b| b == b'@').next()
+            == resolution.globals.at(gidx.index()).name().split(|&b| b == b'@').next()
     {
         return canonical;
     }
@@ -46,7 +47,7 @@ pub fn lookup_export(
         if !dsos.iter().any(|dso| dso.definition(name).is_some()) {
             return None;
         }
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.at(id.index());
         let matches = match super::split_symver(global.name()).1 {
             Some((bound, true)) => bound == version,
             None => matches!(script.classify(base), Some(bald_version_script::ExportVersion::Node(node))
@@ -87,7 +88,7 @@ pub fn finish(
             .iter()
             .copied()
             .filter(|id| {
-                let global = &resolution.globals[id.index()];
+                let global = resolution.globals.at(id.index());
                 matches!(global.def(), Definition::LinkerDefined)
                     && global.strong_reference().is_none()
                     && provides.contains(global.name())
@@ -119,7 +120,7 @@ pub fn finish(
             if versions.contains_key(&id) {
                 continue;
             }
-            let name = resolution.globals[id.index()].name();
+            let name = resolution.globals.at(id.index()).name();
             if let Some(version) = dsos.iter().find_map(|dso| dso.definition(name)).and_then(|sym| sym.version) {
                 versions.insert(id, (version.to_vec(), true));
             }
