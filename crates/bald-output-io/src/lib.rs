@@ -441,7 +441,7 @@ fn write_file_mode(
         map.par_chunks_mut(1024 * 1024)
             .zip(bytes.par_chunks(1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
-        drop(map);
+        transaction.state().mappings.push(map);
         return Ok(());
     }
     file.set_len(0).map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
