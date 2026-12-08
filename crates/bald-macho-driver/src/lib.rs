@@ -214,6 +214,7 @@ fn link_inner(
         // A patch of an incremental image reads the previous output's
         // link-edit data and unwind tables: have the system fetch them
         // while the inputs are checked.
+        #[cfg(unix)]
         if incremental {
             bald_macho_incr::patch::read_tables_ahead(output);
         }
