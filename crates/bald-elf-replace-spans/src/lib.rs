@@ -12,6 +12,7 @@ impl Spans {
         Self::from_occupied(ranges.into_iter().filter_map(|(first, size)| Occupied::new(first, size)).collect())
     }
 
+    #[inline]
     fn from_occupied(mut spans: Vec<Occupied>) -> Self {
         spans.sort_unstable_by_key(|span| span.first);
         if let Some(mut current) = spans.first().copied() {
