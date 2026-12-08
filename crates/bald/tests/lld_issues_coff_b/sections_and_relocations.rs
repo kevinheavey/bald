@@ -92,7 +92,6 @@ fn lld_62148_amd64_absolute_relocation_is_ignored() {
 /// object, as Rust emits for empty linker-section arrays) is dropped and the reference is
 /// rejected as being into a discarded section; it must link.
 #[test]
-#[ignore = "Bald has this bug (LLD #65855): a reference into an empty section is rejected as into a discarded section"]
 fn lld_65855_reference_to_empty_section_links() {
     if !available(&[]) {
         return;
@@ -129,7 +128,6 @@ fn lld_107124_out_of_range_addr32_is_diagnosed() {
 /// `/ALIGN:4096`; link.exe rejects this (LNK1164). Either the link fails or the section's
 /// alignment is honoured, never silently broken.
 #[test]
-#[ignore = "Bald has this bug (LLD #137043): an 8192-byte section alignment above /ALIGN is silently ignored"]
 fn lld_137043_section_alignment_above_align_is_not_ignored() {
     if !available(&[]) {
         return;

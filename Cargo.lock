@@ -8728,6 +8728,7 @@ dependencies = [
  "bald-lto-abi",
  "bald-lto-control",
  "bald-lto-input-fd",
+ "bald-lto-plugin-messages",
  "bald-lto-section-metadata",
  "bald-memory-advice",
  "libc",
@@ -8885,6 +8886,10 @@ dependencies = [
  "bald-input-file-name",
  "libc",
 ]
+
+[[package]]
+name = "bald-lto-plugin-messages"
+version = "1.0.0"
 
 [[package]]
 name = "bald-lto-process"
@@ -13551,6 +13556,7 @@ dependencies = [
  "bald-pe-export-request",
  "bald-pe-extract-types",
  "bald-pe-implib",
+ "bald-pe-library-machine",
  "bald-pe-warning",
  "bald-pe-write-exports",
  "bald-pe-write-plan",
@@ -13664,6 +13670,7 @@ dependencies = [
  "bald-pe-export-request",
  "bald-pe-extract-types",
  "bald-pe-input-policy",
+ "bald-pe-library-machine",
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
@@ -13728,6 +13735,7 @@ dependencies = [
  "bald-pe-driver-directives",
  "bald-pe-extract-types",
  "bald-pe-input-policy",
+ "bald-pe-library-machine",
  "bald-pe-warning",
  "bald-rayon",
  "bald-script-expr",
@@ -15204,6 +15212,10 @@ dependencies = [
  "bald-native-types",
  "bald-pe-frontend",
 ]
+
+[[package]]
+name = "bald-pe-library-machine"
+version = "1.0.0"
 
 [[package]]
 name = "bald-pe-local-imports"

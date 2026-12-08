@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-library-machine.workspace = true
 bald-pe-driver-paths.workspace = true
 bald-pe-warning.workspace = true
 rayon.workspace = true

@@ -210,7 +210,7 @@ bar: ret
 }
 
 #[test]
-fn link_environment_variables_precede_the_command_line() {
+fn link_precedes_and_underscore_link_follows_the_command_line() {
     if !tools() {
         return;
     }
@@ -227,9 +227,11 @@ fn link_environment_variables_precede_the_command_line() {
             .arg(&object);
         command
     };
-    // Both environment variables precede explicit arguments, as in LLD.
+    // LINK precedes explicit arguments; _LINK_ follows them, as in link.exe
+    // (LLD #220973 prepends both).
     run(command().env("LINK", "/entry:nothere \"/subsystem:console\""));
-    run(command().env("_LINK_", "/entry:nothere /subsystem:console"));
+    run_err(command().env("_LINK_", "/entry:nothere /subsystem:console"));
+    run(command().env("_LINK_", "/subsystem:console"));
 }
 
 #[test]

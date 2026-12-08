@@ -60,3 +60,17 @@ pub fn undefined(names: Vec<&[u8]>, wrap: &[String], lld: bool) -> Vec<Name> {
     }
     names.into_iter().map(|name| renamed.get(name).cloned().unwrap_or_else(|| name.into())).collect()
 }
+
+/// Keep each wrapper of a runtime libcall referenced: code generation may
+/// call the libcall (a `memcpy` the IR only had as an intrinsic), which
+/// `--wrap` sends to the wrapper. LLD let LTO drop an otherwise unused
+/// bitcode wrapper and then reported it undefined (LLD #225546).
+pub fn keep_libcall_wrappers(
+    mut runtime: bald_link_lto_plugin::runtime::Runtime,
+    wrap: &[String],
+) -> bald_link_lto_plugin::runtime::Runtime {
+    let wrappers = wrap.iter().filter(|name| runtime.calls.contains(name.as_bytes()));
+    let wrappers: Vec<Name> = wrappers.map(|name| Name::from(format!("__wrap_{name}"))).collect();
+    runtime.names.extend(wrappers);
+    runtime
+}

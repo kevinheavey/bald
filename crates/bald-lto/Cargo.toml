@@ -14,6 +14,7 @@ lto = []
 
 [dependencies]
 bald-lto-control.workspace = true
+bald-lto-plugin-messages.workspace = true
 bald-lto-section-metadata.workspace = true
 bald-input-file-name.workspace = true
 bald-error.workspace = true

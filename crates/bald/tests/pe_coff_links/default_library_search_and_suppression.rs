@@ -124,16 +124,28 @@ fn suppression_matches_requested_spellings_not_file_identity() {
     search.selected(&[entry, library.as_str()], &["/defaultlib:nonexistent", "/nodefaultlib:nonexistent"], Some(51));
 }
 
+/// `/nodefaultlib:CHOICE` names `choice.lib` as a lookup of `CHOICE` finds it:
+/// on a case-sensitive host lld-link finds no `CHOICE.lib` and suppresses
+/// nothing, but Bald falls back to the lower-case file (LLD #126954), as
+/// link.exe's case-insensitive lookup does, and so suppresses it.
 #[test]
-fn host_case_folding_decides_directive_suppression() {
+fn directive_suppression_follows_case_folding_library_lookup() {
     let Some(search) = Search::new() else { return };
     search.library("libs", 51, "choice");
     let case_sensitive = !search.twins.path("libs/CHOICE.lib").exists();
     let libpath = format!("/libpath:{}", search.path("libs"));
     for suppression in ["choice", "CHOICE"] {
         let directive = search.directive("suppress", &format!(" /nodefaultlib:{suppression} /defaultlib:choice"));
-        let expected = (case_sensitive && suppression == "CHOICE").then_some(51);
-        search.selected(&[search.entry.as_str(), directive.as_str()], &[&libpath], expected);
+        let inputs = [search.entry.as_str(), directive.as_str()];
+        if !(case_sensitive && suppression == "CHOICE") {
+            search.selected(&inputs, &[&libpath], None);
+            continue;
+        }
+        let args = [&FLAGS[..], &[libpath.as_str()], &inputs].concat();
+        let reference = search.twins.link(&search.twins.lld_link(), &args, "reference", false);
+        assert!(reference.status.success(), "{}", String::from_utf8_lossy(&reference.stderr));
+        assert_eq!(provided(&search.twins.path("reference")), 51);
+        search.twins.compare(&search.twins.bald("lld-link"), &args, false);
     }
 }
 

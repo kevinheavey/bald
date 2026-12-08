@@ -44,11 +44,20 @@ pub fn preserve<'link>(
     }
     // Selected native members are eager now. Consult the existing resolution
     // table only for lazy names, avoiding a second scan of native symbols.
-    let settled = |name: &[u8]| {
-        let name = lookup_name(name, true);
-        definitions.contains(name) || native.defines(name, keep_commons) || native.dynamic.contains(name)
+    // A shared library settles only the members it precedes: the generated
+    // objects sit at the first bitcode file, so a libcall only codegen adds
+    // still takes an archive member read before the library (LLD #57207
+    // bound it to the library, whose definition had displaced the lazy one).
+    let shared_before = shared_positions(raw, native, positions);
+    let settled = |name: &[u8], index: usize| {
+        let lookup = lookup_name(name, true);
+        definitions.contains(lookup)
+            || native.defines(lookup, keep_commons)
+            || native.dynamic.contains(lookup)
+                && shared_before.get(name).is_none_or(|&library| library < positions[index])
     };
     for (index, unit) in raw.iter_mut().enumerate() {
+        let settled = |name: &[u8]| settled(name, index);
         match unit {
             RawInput::Member(member) => {
                 // Definitions settled before codegen, whether native or IR,
@@ -113,4 +122,38 @@ pub fn preserve<'link>(
         }
     }
     Ok(())
+}
+
+/// Each name a lazy member defines and a shared library among `raw` defines
+/// too, with the first such library's command-line position. A dynamic name
+/// with no library here keeps settling every member.
+fn shared_positions<'link>(
+    raw: &[RawInput<'link>],
+    native: &NativeSymbols<'_>,
+    positions: &[usize],
+) -> FxHashMap<&'link [u8], usize> {
+    let mut names: FxHashMap<&'link [u8], usize> = FxHashMap::default();
+    for unit in raw {
+        let RawInput::Member(member) = unit else { continue };
+        for symbol in member.syms.iter() {
+            if let LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) = symbol
+                && native.dynamic.contains(lookup_name(name, true))
+            {
+                names.insert(name, usize::MAX);
+            }
+        }
+    }
+    if names.is_empty() {
+        return names;
+    }
+    for (index, unit) in raw.iter().enumerate() {
+        let RawInput::Dso(dso) = unit else { continue };
+        for (name, first) in &mut names {
+            if dso.definition(lookup_name(name, true)).is_some() {
+                *first = (*first).min(positions[index]);
+            }
+        }
+    }
+    names.retain(|_, first| *first != usize::MAX);
+    names
 }
