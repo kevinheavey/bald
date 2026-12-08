@@ -154,7 +154,6 @@ fn lld_88082_wrap_with_shared_library_reference_links() {
 /// GNU ld honours `-m`, skips the script written for another target and
 /// keeps searching.
 #[test]
-#[ignore = "Bald shares LLD #102490: as ld.lld it rejects a -l script for another target instead of skipping it"]
 fn lld_102490_explicit_emulation_skips_scripts_for_other_targets() {
     if !mc_targets(AARCH64) || !mc_targets("x86_64-linux-gnu") {
         return;
