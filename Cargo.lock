@@ -13944,7 +13944,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -13975,7 +13975,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "2.2.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -17798,7 +17798,7 @@ dependencies = [
 
 [[package]]
 name = "bald-riscv-encoding"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-types",
 ]
