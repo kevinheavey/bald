@@ -654,7 +654,6 @@ fn pr_4437_reports_every_missing_input() {
 /// `-shared` links, though the option came from the command line.
 /// Checks the link warns about the missing entry symbol.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 5533): -shared -e <missing> gives no \"cannot find entry symbol\" warning"]
 fn pr_5533_shared_warns_about_missing_command_line_entry() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;
