@@ -328,10 +328,14 @@ impl LtoCase {
 
     /// COMMON probes are optional for claim-file-v2 and retained by legacy hooks.
     pub(crate) fn check_probe(&self, out: &str, args: &[&str], known: &[&str]) -> String {
-        let expected = self.link_and_run("gnu", "gcc", &format!("{out}.gnu"), args);
-        assert!(known.contains(&expected.as_str()), "GNU probe behavior changed ({out}): {expected:?}");
+        let gnu = self.link_and_run("gnu", "gcc", &format!("{out}.gnu"), args);
+        assert!(known.contains(&gnu.as_str()), "GNU probe behavior changed ({out}): {gnu:?}");
+        // The last is GCC's claim-file-v2 result: an archive member only
+        // inspected for a COMMON contributes nothing, as without LTO. Bald
+        // gives it with either hook (GNU ld PR 32083).
+        let expected = known.last().unwrap();
         let bald = self.link_and_run("bald", "gcc", &format!("{out}.bald"), args);
-        if bald == expected { String::new() } else { format!("{out}: GNU gave {expected:?}, bald gave {bald:?}") }
+        if bald == *expected { String::new() } else { format!("{out}: expected {expected:?}, bald gave {bald:?}") }
     }
 
     /// Links with bald; when GNU ld 2.44 is installed, first checks that it
@@ -341,6 +345,11 @@ impl LtoCase {
             let reference = self.link_and_run("gnu", driver, &format!("{out}.gnu"), args);
             assert_eq!(reference, expected, "GNU ld 2.44 reference changed ({out})");
         }
+        self.check_bald(driver, out, args, expected, why)
+    }
+
+    /// Links with bald alone, where GNU ld 2.44 gives a wrong result.
+    pub(crate) fn check_bald(&self, driver: &str, out: &str, args: &[&str], expected: &str, why: &str) -> String {
         let bald = self.link_and_run("bald", driver, &format!("{out}.bald"), args);
         if bald != expected {
             return format!("{out}: {why}: expected {expected:?}, bald gave {bald:?}");

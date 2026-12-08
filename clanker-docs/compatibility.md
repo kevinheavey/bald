@@ -384,6 +384,9 @@ which plugin Bald selected.
   version (`foo@@V`); GNU ld 2.44 let a later archive member win (PR 32854).
   A definition the IR shares with such a library is exported, as without
   `--as-needed` (PR 22220).
+- An IR archive member is claimed only when it is extracted. GNU ld also
+  hands the plugin a member it only inspected for a COMMON upgrade, whose
+  constructors and weak definitions then reach the program (PR 32083).
 - ld.lld's LTO options become LLVMgold options. `--lto-CGO`,
   `--lto-newpm-passes`, `--lto-aa-pipeline`, the vtable checks,
   `--thinlto-single-module` and `--load-pass-plugin` have no plugin

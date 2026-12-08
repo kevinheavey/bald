@@ -8489,7 +8489,6 @@ dependencies = [
  "bald-lto-index",
  "bald-lto-symbols",
  "bald-resolve-extract-types",
- "bald-resolve-group-growing",
  "bald-script-name",
  "rustc-hash",
 ]

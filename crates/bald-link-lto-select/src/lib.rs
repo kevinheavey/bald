@@ -1,5 +1,5 @@
 //! Select archive IR before claiming and retain unclaimed native fat members.
-mod probes;
+mod arrivals;
 pub mod wrapping;
 use anyhow::Result;
 use bald_input_load::InputContext;
@@ -59,18 +59,6 @@ pub fn select_archive_ir<'link>(
         return Ok((raw, None, Vec::new()));
     };
     let selection = selected.selection;
-    let probed = if roots.ld_lld {
-        Default::default()
-    } else {
-        probes::members(
-            &raw,
-            &selection.live,
-            &selected.initial_kept,
-            roots.undefined,
-            &selection.load_at,
-            &selection.order,
-        )
-    };
     if report.0 {
         let history = bald_lto_extraction_history::History::capture(
             input_context.storage(),
@@ -87,18 +75,16 @@ pub fn select_archive_ir<'link>(
         let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
         bald_elf_reports::symbol_trace::observe(&raw, &selection.live, trace, &roots, Some(&ir), trace_output);
     }
-    let index_order = (!probed.is_empty()
-        || !selection.order.is_empty()
-        || roots.ld_lld && bald_lto_index::skipped::enabled(index_options))
-    .then(|| {
-        bald_link_lto_generated::index_order::ranks(
-            &raw,
-            &selection.load_at,
-            &selection.order,
-            selection.load_order.as_deref(),
-            &probed,
-        )
-    });
+    let index_order = (!selection.order.is_empty() || roots.ld_lld && bald_lto_index::skipped::enabled(index_options))
+        .then(|| {
+            bald_link_lto_generated::index_order::ranks(
+                &raw,
+                &selection.load_at,
+                &selection.order,
+                selection.load_order.as_deref(),
+                &FxHashMap::default(),
+            )
+        });
     let mut extracted = vec![0; raw.len()];
     for (order, &member) in selection.order.iter().enumerate() {
         extracted[member] = order as u32 + 1;
@@ -119,8 +105,10 @@ pub fn select_archive_ir<'link>(
     let mut pending_fat = Vec::new();
     let (mut claimed_members, mut positions) = (FxHashMap::default(), vec![None; raw.len()]);
     for (index, ((unit, live), extracted)) in raw.into_iter().zip(selection.live).zip(extracted).enumerate() {
-        let claimed = live || probed.contains_key(&index);
-        if claimed
+        // Only selected members are claimed. GNU ld also hands the plugin
+        // members it only inspected for a COMMON upgrade (GNU ld PR 32083), so
+        // LTO linked code the same link without LTO leaves out.
+        if live
             && let RawInput::Lto(member) = &unit
             && member.archive_name_len != 0
         {
@@ -129,9 +117,8 @@ pub fn select_archive_ir<'link>(
                     entry.insert((member.data, kept.len()));
                 }
                 std::collections::hash_map::Entry::Occupied(entry) if member.lazy && entry.get().0 == member.data => {
-                    // A COMMON probe can claim this physical member before a
-                    // later archive occurrence is selected for a strong need.
-                    // Keep the first claim's position and promote its selection.
+                    // A repeated archive selects the same physical member again:
+                    // keep the first claim's position and promote its selection.
                     let first = entry.get().1;
                     if live && !kept_selection.live[first] {
                         kept_selection.live[first] = true;
@@ -142,7 +129,7 @@ pub fn select_archive_ir<'link>(
                 std::collections::hash_map::Entry::Occupied(_) => {}
             }
         }
-        if claimed || !matches!(&unit, RawInput::Lto(lto) if lto.lazy) {
+        if live || !matches!(&unit, RawInput::Lto(lto) if lto.lazy) {
             positions[index] = Some(kept.len());
             if selected.after_plugin.contains(&index) {
                 kept_selection.after_plugin.push(kept.len());
@@ -168,7 +155,7 @@ pub fn select_archive_ir<'link>(
             )?;
         }
     }
-    kept_selection.load_at = probes::remap_arrivals(&selection.load_at, &positions);
+    kept_selection.load_at = arrivals::remap_arrivals(&selection.load_at, &positions);
     kept_selection.script_positions = script_positions(roots.expressions, &positions);
     kept_selection.catalog = selected.catalog.and_then(|catalog| catalog.remapped(&positions));
     Ok((kept, Some(kept_selection), pending_fat))

@@ -18,7 +18,8 @@ fn compile(t: &TestDir, name: &str, source: &str, flags: &[&str]) {
 fn archive(t: &TestDir, name: &str, object: &str) {
     output_ok(Command::new("ar").arg("rcs").arg(t.path(name)).arg(t.path(object)), "archive");
 }
-fn run(t: &TestDir, inputs: &[&str], allowed: &[&str]) {
+/// Bald's output must match GNU's, or `fixed` where GNU's is wrong.
+fn run(t: &TestDir, inputs: &[&str], allowed: &[&str], fixed: Option<&str>) {
     let reference = bald_test_support_elf::elf_script::system_ld_path().expect("GNU ld reference required");
     let bin = t.path("reference");
     std::fs::create_dir_all(&bin).unwrap();
@@ -52,7 +53,7 @@ fn run(t: &TestDir, inputs: &[&str], allowed: &[&str]) {
         let actual = String::from_utf8(output.stdout).unwrap();
         if reference {
             assert!(allowed.contains(&actual.as_str()), "GNU plugin behavior changed: {actual:?}");
-            expected = Some(actual);
+            expected = Some(fixed.map_or(actual, str::to_owned));
         } else {
             assert_eq!(Some(actual), expected, "Bald must match the installed GNU/plugin combination");
         }
@@ -89,12 +90,12 @@ int d2[1]; int u1(void){printf("d2=%d",d2[0]);return 0;}"#,
         // GCC claim-file-v2 can discard a speculative IR COMMON upgrade;
         // a native COMMON still fetches the earlier strong archive member.
         let allowed = if ir_common { &["d2=5 u0=7\n", "d2=0 u0=7\n"][..] } else { &["d2=5 u0=7\n"][..] };
-        run(&t, &["main.o", "l0.a", "l1.a"], allowed);
-        run(&t, &["main.o", "l1.a", "l0.a"], &["d2=5 u0=7\n"]);
+        run(&t, &["main.o", "l0.a", "l1.a"], allowed, None);
+        run(&t, &["main.o", "l1.a", "l0.a"], &["d2=5 u0=7\n"], None);
     }
 }
 #[test]
-fn gcc_ir_common_and_weak_probes_contribute_referenced_code() {
+fn gcc_ir_common_and_weak_probes_contribute_no_code() {
     if !elf_x86_64_host() {
         return;
     }
@@ -125,16 +126,18 @@ extern int d0[]; int u3(void) __attribute__((weak)); int main(){printf("%d %d\n"
                     if fat { &["-flto", "-ffat-lto-objects"] } else { &["-flto"] },
                 );
                 archive(&t, "lib.a", "member.o");
-                // Legacy GCC plugins compile optional COMMON/weak probes;
-                // claim-file-v2 can discard them when u3 remains weakly used.
-                run(&t, &["main.o", "common.o", "lib.a"], &["0 3\n", "0 -1\n"]);
+                // Under GNU ld legacy GCC plugins compile optional COMMON/weak
+                // probes; claim-file-v2 can discard them when u3 remains
+                // weakly used. Bald never claims them, as without LTO (GNU ld
+                // PR 32083).
+                run(&t, &["main.o", "common.o", "lib.a"], &["0 3\n", "0 -1\n"], Some("0 -1\n"));
                 compile(
                     &t,
                     "strong",
                     "#include <stdio.h>\nextern int d0[]; int u3(void); int main(){printf(\"%d %d\\n\",d0[0],u3());}",
                     if main_ir { &["-flto"] } else { &[] },
                 );
-                run(&t, &["strong.o", "common.o", "lib.a"], &["0 3\n"]);
+                run(&t, &["strong.o", "common.o", "lib.a"], &["0 3\n"], None);
             }
         }
     }
