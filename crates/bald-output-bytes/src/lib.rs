@@ -28,7 +28,11 @@ pub struct SparseFileWriter<'a> {
 impl<'a> SparseFileWriter<'a> {
     pub fn new(file: &'a mut std::fs::File) -> std::io::Result<Self> {
         use std::io::Seek;
-        file.set_len(0)?;
+        // Only a non-empty file: on ext4 (auto_da_alloc), a file truncated
+        // to zero flushes on close, synchronously.
+        if file.metadata()?.len() != 0 {
+            file.set_len(0)?;
+        }
         file.rewind()?;
         Ok(Self { file, position: 0, trailing_hole: false })
     }

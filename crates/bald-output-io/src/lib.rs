@@ -443,8 +443,11 @@ fn write_file_mode(
         transaction.state().mappings.push(map);
         return Ok(());
     }
-    file.set_len(0).map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
+    // Write, then cut any older tail: on ext4 (auto_da_alloc), a file
+    // truncated to zero flushes on close, synchronously (60 ms for 38 MB).
     file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())))?;
+    file.set_len(bytes.len() as u64)
+        .map_err(|error| io_msg(error, format!("cannot truncate output file {}", path.display())))?;
     #[cfg(unix)]
     if mode == OutputMode::Executable {
         use std::os::unix::fs::PermissionsExt;
