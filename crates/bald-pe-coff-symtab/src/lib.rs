@@ -213,13 +213,19 @@ fn merge_strings(bytes: &[u8]) -> (Vec<u8>, Vec<u32>) {
         names.push((u64::from_le_bytes(suffix), at as u32, name.len() as u32, names.len() as u32));
         at += name.len() + 1;
     }
-    names.sort_unstable_by(|a, b| {
+    let order = |a: &(u64, u32, u32, u32), b: &(u64, u32, u32, u32)| {
         b.0.cmp(&a.0).then_with(|| {
             let a = &bytes[a.1 as usize..a.1 as usize + (a.2 as usize).saturating_sub(8)];
             let b = &bytes[b.1 as usize..b.1 as usize + (b.2 as usize).saturating_sub(8)];
             b.iter().rev().cmp(a.iter().rev())
         })
-    });
+    };
+    // Equal entries are the same name, so either sort yields one table.
+    if names.len() > 16_384 {
+        names.par_sort_unstable_by(order);
+    } else {
+        names.sort_unstable_by(order);
+    }
     let mut strings = Vec::with_capacity(bytes.len());
     strings.resize(4, 0);
     let mut offsets = vec![0; names.len()];
