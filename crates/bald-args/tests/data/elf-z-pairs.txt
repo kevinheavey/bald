@@ -1,0 +1,15 @@
+# ELF Driver.cpp getZFlag pairs at 1b9c0d5ff9bbe7634aead059efe6b11a7eeba145
+combreloc nocombreloc
+copyreloc nocopyreloc
+dynamic-undefined-weak nodynamic-undefined-weak
+keep-data-section-prefix nokeep-data-section-prefix
+keep-text-section-prefix nokeep-text-section-prefix
+lrodata-after-bss nolrodata-after-bss
+now lazy
+pac-plt nopac-plt
+pack-relative-relocs nopack-relative-relocs
+rel rela
+relro norelro
+sectionheader nosectionheader
+start-stop-gc nostart-stop-gc
+text notext
