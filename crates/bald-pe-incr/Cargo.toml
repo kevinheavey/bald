@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rayon.workspace = true
 bald-input-cache-manifest.workspace = true
 bald-pe-incr-selection-order.workspace = true
 bald-pe-incr-weak-state.workspace = true

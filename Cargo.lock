@@ -14443,6 +14443,7 @@ dependencies = [
  "bald-pe-incr-tables",
  "bald-pe-incr-weak-state",
  "bald-pe-write-plan",
+ "bald-rayon",
  "bald-relink-reason",
  "memmap2",
  "rustc-hash",

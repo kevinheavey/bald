@@ -245,17 +245,20 @@ fn once<D: AsRef<[u8]>>(
             // unchanged; the patch only reads it.
             unsafe { memmap2::Mmap::map(&file) }.ok()
         }));
-        let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = state
-            .archives
-            .iter()
-            .zip(&maps)
+        let reads: Vec<(&str, &[u8])> = (state.archives.iter().zip(&maps))
             .filter_map(|((path, _), map)| {
                 let data: &[u8] = match changed.get(path) {
                     Some(data) => data.as_ref(),
                     None => map.as_deref()?,
                 };
-                Some((path.as_str(), bald_coff_archive::Archive::parse(data).ok()?))
+                Some((path.as_str(), data))
             })
+            .collect();
+        // Debug libraries' indexes run to millions of names: parse them in
+        // parallel, keeping their order.
+        use rayon::prelude::*;
+        let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = (reads.into_par_iter())
+            .filter_map(|(path, data)| Some((path, bald_coff_archive::Archive::parse(data).ok()?)))
             .collect();
         if let Some(reason) = pull::shadowed(&state, &archives, &new_references) {
             return Err(Miss::proof(reason, cold));
