@@ -399,3 +399,53 @@ fn native_absolute_conflicts_follow_link_order_and_preserve_absolute_relocations
         }
     }
 }
+
+#[test]
+fn mingw_relocation_and_aslr_requests_are_resolved_independently() {
+    let dir = tempfile::tempdir().unwrap();
+    let obj = dir.path().join("pointer.obj");
+    let out = dir.path().join("linked.exe");
+    for (machine, emulation, entry, width, relocation, directories) in
+        [(0x14c, "i386pe", "_entry", 4, 6, 96), (0x8664, "i386pep", "entry", 8, 1, 112)]
+    {
+        object(
+            &obj,
+            machine,
+            &[
+                Section(".text", vec![0xc3], 0x60000020, vec![]),
+                Section(".data", vec![0; width], 0xc0000040, vec![(0, 0, relocation)]),
+            ],
+            &[symbol(entry, 0, 1)],
+        );
+        for (flags, relocations, aslr) in [
+            (&["--disable-reloc-section", "--enable-reloc-section"][..], true, true),
+            (&["--disable-reloc-section", "--dynamicbase"], false, false),
+            (&["--dynamicbase", "--disable-reloc-section"], false, false),
+            (&["--disable-reloc-section", "--disable-dynamicbase", "--enable-reloc-section"], true, false),
+            (&["--disable-dynamicbase", "--enable-reloc-section", "--dynamicbase"], true, true),
+        ] {
+            let mut bald = Command::new(env!("CARGO_BIN_EXE_bald-pe"));
+            bald.args(["-flavor", "ld.lld", "--no-fork"]);
+            for mut command in [bald, reference_lld(Flavor::LdLld)] {
+                let result = command
+                    .args(["-m", emulation, "-e", entry, "--subsystem", "console"])
+                    .args(flags)
+                    .arg(&obj)
+                    .arg("-o")
+                    .arg(&out)
+                    .output()
+                    .unwrap();
+                assert!(result.status.success(), "{command:?}: {}", String::from_utf8_lossy(&result.stderr));
+                let image = std::fs::read(&out).unwrap();
+                std::fs::remove_file(&out).unwrap();
+                let pe = get32(&image, 0x3c) as usize;
+                let optional = pe + 24;
+                let base_reloc = optional + directories + 5 * 8;
+                assert_eq!(get16(&image, pe + 22) & 1 == 0, relocations, "{command:?}");
+                assert_eq!(get16(&image, optional + 70) & 0x40 != 0, aslr, "{command:?}");
+                assert_eq!(get32(&image, base_reloc) != 0, relocations, "{command:?}");
+                assert_eq!(get32(&image, base_reloc + 4) != 0, relocations, "{command:?}");
+            }
+        }
+    }
+}

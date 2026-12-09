@@ -32,13 +32,18 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
                 pe.high_entropy_va = true;
                 return Ok(true);
             }
+            // LLVM MinGW forwards /DYNAMICBASE:NO only for a final disable.
+            // A final enable leaves the COFF default, which follows /FIXED.
+            "--dynamicbase" => {
+                pe.dynamic_base = None;
+                return Ok(true);
+            }
             "--disable-dynamicbase" | "--no-dynamicbase" => {
                 pe.dynamic_base = Some(false);
                 return Ok(true);
             }
-            "--disable-reloc-section" => {
-                pe.fixed = true;
-                pe.dynamic_base = Some(false);
+            "--disable-reloc-section" | "--enable-reloc-section" => {
+                pe.fixed = arg == "--disable-reloc-section";
                 return Ok(true);
             }
             _ => {}
