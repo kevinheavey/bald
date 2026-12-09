@@ -297,10 +297,11 @@ What did not pay, or was set aside:
   thread joined before it, had gained nothing.
 - Reading the PDB's large streams with positional reads (a `ReOpenFile`
   handle per thread, page hashes standing in for `write_back`'s compare)
-  instead of through the map: no unmap cost, and 17 ms better than the
-  above at later steps, but the first relink after a full link was ~90 ms
-  slower (reads of the PDB the full link had just written through its map).
-  Not kept.
+  instead of through the map: no unmap cost. First measured ~90 ms slower
+  on the first relink after a full link, but that was the write-back
+  stall below; once the full link flushed its outputs in order it was
+  faster on every step (#include ~0.88 -> ~0.85 s, body edits ~0.50 ->
+  ~0.48 s), and is kept.
 - A replayed member's light parse (`CoffObject::parse_light`) is about
   20 ns per section, ~0.35 CPU-s across Clang's 2,142 replayed members;
   reading the headers alone is 1.1 ms of its 30 ms on `clangSema.lib`, and
