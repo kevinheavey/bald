@@ -2,7 +2,7 @@ pub mod gnu;
 
 use bald_args_common::{IcfArg, InputKind};
 use bald_args_state::ParseState;
-use std::path::PathBuf;
+use std::path::Path;
 
 /// For an lld-link-style link, before side-output paths are derived from the
 /// output's: without `/OUT`, the output is named after a `/DEF` file's
@@ -26,11 +26,12 @@ pub fn apply(state: &mut ParseState<'_>) {
     if derive_input_name
         && let Some(first) = state.input.inputs.iter().find_map(|input| {
             match &input.kind {
-                InputKind::File(path) => Some(PathBuf::from(path.as_ref())),
-                InputKind::ScriptFile(file) => Some(file.path.clone()),
-                InputKind::NativeFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => None,
+                InputKind::File(path) => Some(Path::new(path.as_ref())),
+                InputKind::NativeFile(path) => Some(path.as_path()),
+                InputKind::ScriptFile(file) => Some(file.path.as_path()),
+                InputKind::Lib(_) | InputKind::Framework(_) => None,
             }
-            .filter(|path| !state.pe.definitions.contains(path))
+            .filter(|path| !state.pe.definitions.iter().any(|definition| definition == *path))
         })
     {
         let mut name = first.file_stem().unwrap_or_default().to_owned();
@@ -86,7 +87,21 @@ pub fn optimization(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
+
+    #[cfg(unix)]
+    #[test]
+    fn native_first_input_names_both_dll_and_import_library() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+        let mut state = ParseState::default();
+        let native = OsStr::from_bytes(b"dir/first.\xff.obj");
+        state.input.push(InputKind::NativeFile(native.into()));
+        state.input.push_file("second.obj");
+        state.common.mode.set_platform_shared(true);
+        apply(&mut state);
+        assert_eq!(state.common.output.as_os_str(), OsStr::from_bytes(b"first.\xff.dll"));
+        assert_eq!(state.pe.out_implib.unwrap().as_os_str(), OsStr::from_bytes(b"first.\xff.lib"));
+    }
 
     #[test]
     fn output_and_import_library_follow_lld_link() {
@@ -115,7 +130,7 @@ mod tests {
 
         let mut state = ParseState::default();
         state.input.push_file("main.obj");
-        state.common.output = PathBuf::from("named.exe");
+        state.common.output = "named.exe".into();
         state.common.output_explicit = true;
         apply(&mut state);
         assert_eq!(state.common.output, Path::new("named.exe"));
