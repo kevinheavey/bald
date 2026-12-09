@@ -129,7 +129,7 @@ fn index_references<const WIDTH: usize>(data: &[u8], offsets: &mut Vec<usize>) -
     };
     let count = word(data.get(..WIDTH)?)?;
     let size = count.checked_mul(WIDTH)?.checked_add(WIDTH)?;
-    for entry in data.get(WIDTH..size)?.chunks_exact(WIDTH) {
+    for entry in data.get(WIDTH..size)?.as_chunks::<WIDTH>().0 {
         offsets.push(word(entry)?);
     }
     Some(())
