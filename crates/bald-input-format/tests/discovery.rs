@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_format::{Detection, InputFormat, detect_with_elf_arch, detect_with_remap};
+use bald_input_format::{DetectFlags, Detection, InputFormat, detect_with_elf_arch, detect_with_remap};
 use std::path::{Path, PathBuf};
 
 fn discover(paths: &[PathBuf]) -> Option<InputFormat> {
@@ -80,10 +80,13 @@ fn weak_archives_yield_to_the_first_archive_with_concrete_members() {
     // The archive reread must use the same positional remap as its header.
     let remapped = bald_args::parse(["logical"; 17].into_iter()).unwrap().continue_value().unwrap();
     let lookup = |_: &Path, position: usize| Some(if position == 16 { coff.clone() } else { empty.clone() });
-    assert!(matches!(
-        detect_with_remap(None, &remapped.common.inputs, &[], Some(&lookup), true).0,
-        Detection::Recognized(InputFormat::Coff)
-    ));
+    let detect = |open_target| {
+        detect_with_remap(None, &remapped.common.inputs, &[], Some(&lookup), DetectFlags { lld: true, open_target }).0
+    };
+    assert!(matches!(detect(true), Detection::Recognized(InputFormat::Coff)));
+    // A driver that fixes the target keeps the first archive's answer, as
+    // the matching LLD driver accepts an unused foreign archive.
+    assert!(matches!(detect(false), Detection::Unknown { .. }));
     let weak = [empty.to_str().unwrap(), bitcode.to_str().unwrap(), empty.to_str().unwrap()];
     let parsed = bald_args::parse(weak.into_iter()).unwrap().continue_value().unwrap();
     assert!(matches!(

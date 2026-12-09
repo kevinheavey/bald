@@ -1,5 +1,5 @@
 use bald_args_types::Args;
-use bald_input_format::{Detection, InputFormat, InputRemap, detect_with_remap};
+use bald_input_format::{DetectFlags, Detection, InputFormat, InputRemap, detect_with_remap};
 
 pub(super) fn detect<'a>(
     parsed: &Args<'_>,
@@ -16,7 +16,7 @@ pub(super) fn detect<'a>(
             inputs,
             &parsed.pe.definitions,
             remap,
-            parsed.elf.linking.ld_lld,
+            DetectFlags { lld: parsed.elf.linking.ld_lld, open_target: infer_wasm },
         );
         if infer_wasm
             && matches!(result.0, Detection::Unknown { path: None })
