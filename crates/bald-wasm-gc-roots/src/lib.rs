@@ -12,7 +12,7 @@ use bald_wasm_resolution::link::resolve;
 use bald_wasm_select::select::{add_export, add_function_export, function_signature_is, recover_signature_mismatches};
 use bald_wasm_types::table_type::INDIRECT;
 
-pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<Prepared<'ctx, 'a>> {
+pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<(Prepared<'ctx, 'a>, BTreeSet<String>)> {
     let LiveInputs {
         mut active,
         archive_pool,
@@ -311,6 +311,7 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<Prepared<'ctx, '
         entry_exported = true;
         wrapped_entry = defs.get(entry).copied().filter(|&r| defined(r));
     }
+    let mut export_errors = Vec::new();
     for name in roots {
         if name == "__wasm_call_dtors" && !opts.exports.contains(&name) && opts.entry.as_deref() != Some(name.as_str())
         {
@@ -358,12 +359,7 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<Prepared<'ctx, '
             if entry {
                 bail!("entry symbol not defined (pass --no-entry to suppress): {name}");
             }
-            if opts.errors_unresolved() {
-                bail!("symbol exported via --export not found: {name}");
-            }
-            if opts.reports_unresolved() {
-                diagnostics.warn(format_args!("symbol exported via --export not found: {name}"));
-            }
+            bald_wasm_select::select::missing_export(opts, diagnostics, &name, &mut export_errors);
             continue;
         };
         if let Some(body_name) = renamed(r) {
@@ -372,6 +368,8 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<Prepared<'ctx, '
             exports.insert(bald_wasm_wrap::wrap::export_name(opts, &name), r);
         }
     }
+    let features =
+        bald_wasm_features::features::collect_after(opts, &objects[..synthetic_object], &active, export_errors)?;
     for name in opts.export_if_defined.iter().filter(|name| !suppressed_exports.contains(*name)) {
         if synthesized(name) {
             continue;
@@ -430,7 +428,7 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<Prepared<'ctx, '
         }
     }
     timer.phase("wasm-roots");
-    Ok(Prepared {
+    let prepared = Prepared {
         selection: SelectionState {
             linker_names,
             active,
@@ -455,5 +453,6 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<Prepared<'ctx, '
         opts,
         diagnostics,
         timer,
-    })
+    };
+    Ok((prepared, features))
 }

@@ -51,7 +51,11 @@ def outcome(work, driver, flags, inputs, inspect=artifact):
         return inspect(image, "-r" in flags)
     if run.returncode != 1 or not run.stderr or image.read_bytes() != sentinel:
         raise ValueError(f"{driver} {flags} {inputs}: status {run.returncode}, {run.stderr}")
-    return tuple(re.sub(r"^.*?: error(?:\[[^]]+\])?: ", "", line) for line in run.stderr.splitlines())
+    messages = []
+    for line in run.stderr.splitlines():
+        line = re.sub(r"^.*?: (error|warning)(?:\[[^]]+\])?: ", lambda m: "warning: " if m[1] == "warning" else "", line)
+        messages.append(line)
+    return tuple(messages)
 
 
 def cases():
@@ -90,6 +94,59 @@ def cases():
     for order in (("first.o", "deny2.o", "second.o", "deny.o"), ("deny.o", "second.o", "deny2.o", "first.o")):
         for shared, extra, limit in product([(), ("--shared-memory",)], [(), ("--extra-features=bulk-memory",)], [0, 1, 2, 3, 4, 5, 6, 7]):
             yield ("--features=", *shared, *extra, f"--error-limit={limit}"), order, None
+
+    # In one file bulk-memory precedes atomics. The allow-list phase and
+    # the per-occurrence conflict phase therefore have different orders.
+    for files, shared, extra, limit in product(
+        [("pair.o", "first.o", "deny-both.o"), ("first.o", "deny-both.o", "pair.o")],
+        [(), ("--shared-memory",)],
+        [(), ("--extra-features=bulk-memory",)],
+        range(10),
+    ):
+        yield ("--features=", *shared, *extra, f"--error-limit={limit}"), files, None
+
+    for first, last in ((1, 0), (0, 1), (8, 3), (3, 8)):
+        for checking in (True, False):
+            flags = (f"--error-limit={first}", "--features=atomics", "--shared-memory", "--no-check-features",
+                     "--features=", f"--error-limit={last}", "--check-features" if checking else "--no-check-features")
+            yield flags, ("first.o", "deny-both.o", "pair.o"), None if checking else set()
+
+
+def verify_export_priority(work, drivers):
+    feature_error = "Target feature 'atomics' used by first.o is not allowed."
+    missing = "symbol exported via --export not found: "
+    notice = "too many errors emitted, stopping now (use -error-limit=0 to see all errors)"
+    variants = [
+        (("--export=zzz", "--export=aaa"), (), (missing + "zzz", missing + "aaa")),
+        (("--export=zzz", "--export=zzz"), (), (missing + "zzz", missing + "zzz")),
+        (("--export=zzz", "--warn-unresolved-symbols"), ("warning: " + missing + "zzz",), ()),
+        (("--export=zzz", "--warn-unresolved-symbols", "--fatal-warnings"), (), (missing + "zzz",)),
+        (("--export=zzz", "--allow-undefined"), (), ()),
+        (("--export-if-defined=zzz",), (), ()),
+    ]
+    count = 0
+    for mode, (flags, warnings, errors), limit in product(
+        ((), ("-r",), ("--pie",), ("--shared",), ("-r", "--shared")), variants, range(4)
+    ):
+        errors = (*errors, feature_error)
+        lines = (*errors[:limit], notice) if 0 < limit < len(errors) else errors
+        args = (*mode, *flags, "--features=", f"--error-limit={limit}")
+        for driver in drivers:
+            actual = outcome(work, driver, args, ("first.o",))
+            if actual != (*warnings, *lines):
+                raise ValueError(f"{driver} {args}: expected {(*warnings, *lines)}, got {actual}")
+        count += 1
+    # -error-limit=0 starts with the joined -e entry option in the Wasm grammar.
+    for mode, (entry, name) in product(((), ("--pie",), ("--shared",)),
+                                      (("--entry=unknown", "unknown"), ("-error-limit=0", "rror-limit=0"))):
+        flags = (*mode, "--features=", "--shared-memory", "--export=zzz", entry)
+        expected = (f"entry symbol not defined (pass --no-entry to suppress): {name}",)
+        for driver in drivers:
+            actual = outcome(work, driver, flags, ("first.o",))
+            if actual != expected:
+                raise ValueError(f"{driver} {flags}: expected {expected}, got {actual}")
+        count += 1
+    return count
 
 
 RUNTIME_NAMES = ("__wasm_call_ctors", "__stack_pointer", "__init_stack_pointer", "__tls_base",
@@ -155,6 +212,8 @@ def main():
         for filename, symbol in (("deny.o", "archive_anchor"), ("deny2.o", "deny2")):
             write_object(work, filename, [("-", "atomics"), ("-", "shared-mem")], symbol)
         subprocess.run(["llvm-ar", "rcs", "libdeny.a", "deny.o"], cwd=work, check=True)
+        write_object(work, "pair.o", [("+", "bulk-memory"), ("+", "atomics")])
+        write_object(work, "deny-both.o", [("-", "shared-mem"), ("-", "bulk-memory"), ("-", "atomics")])
         named = work / "wasm-ld"
         auto = work / "bald"
         named.symlink_to(linker)
@@ -174,9 +233,10 @@ def main():
                 if actual != named_expected:
                     raise ValueError(f"{driver.name} {flags} {files}: expected {named_expected}, got {actual}")
             count += 1
+        exports = verify_export_priority(work, (ref, named, auto))
         runtime = verify_runtime_exports(work, (ref, named, auto))
-        print(f"Passed {count} feature histories and {runtime} runtime-export histories "
-              f"({3 * (count + runtime)} links with pinned wasm-ld, named Bald and automatic Bald).")
+        print(f"Passed {count} feature histories plus {exports} entry/export and {runtime} runtime-export histories "
+              f"({3 * (count + exports + runtime)} links with pinned wasm-ld, named Bald and automatic Bald).")
 
 
 if __name__ == "__main__":

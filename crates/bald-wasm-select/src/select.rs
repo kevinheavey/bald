@@ -361,6 +361,25 @@ fn select_definitions<'a>(
     Ok(Some(defs))
 }
 
+/// A promoted missing-export warning consumes the same error budget as a hard error.
+pub fn missing_export(
+    opts: &Options,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    name: &str,
+    errors: &mut Vec<String>,
+) {
+    if opts.errors_unresolved()
+        || (opts.warns_unresolved() && diagnostics.warnings_are_errors() && !diagnostics.silenced())
+    {
+        // One extra report is enough to distinguish an exact limit from truncation.
+        if opts.error_limit == 0 || errors.len() <= opts.error_limit {
+            errors.push(format!("symbol exported via --export not found: {name}"));
+        }
+    } else if opts.warns_unresolved() {
+        diagnostics.warn(format_args!("symbol exported via --export not found: {name}"));
+    }
+}
+
 pub fn add_export(exports: &mut BTreeMap<String, Ref>, name: String, target: Ref) -> Result<()> {
     if let Some(previous) = exports.insert(name.clone(), target) {
         ensure!(previous == target, "conflicting export name: {name}");
