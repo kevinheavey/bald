@@ -15,18 +15,18 @@ here.
 
 | Linker | Handled | Partly | Bald has the bug | Deliberate difference |
 | --- | ---: | ---: | ---: | ---: |
-| GNU ld | 814 | 3 | 43 | 1 |
+| GNU ld | 815 | 3 | 42 | 1 |
 | GNU gold | 381 | 1 | 0 | 4 |
 | LLD | 243 | 0 | 0 | 2 |
 | mold | 32 | 0 | 0 | 0 |
 | Wild | 101 | 0 | 0 | 0 |
-| Total | 1571 | 4 | 43 | 7 |
+| Total | 1572 | 4 | 42 | 7 |
 
 ## GNU ld
 
 Source: sourceware.org Bugzilla, product binutils, component ld.
 
-### Handled (814)
+### Handled (815)
 
 - [PR ld/44](https://sourceware.org/bugzilla/show_bug.cgi?id=44): with stabs debug info, reporting a NOCROSSREFS violation hit an assertion in BFD's stabs code instead of printing the diagnostic. Test: [`elf_shared::pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
 - [PR ld/48](https://sourceware.org/bugzilla/show_bug.cgi?id=48): statically linking sparc PIC code made ld abort in `relocate_section`. Test: [`elf_shared::pr_48_sparc64_static_link_of_pic_code_runs`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
@@ -317,6 +317,7 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/16835](https://sourceware.org/bugzilla/show_bug.cgi?id=16835): a `.def` file's `BASE=` moved `__image_base__` but left `__ImageBase` at the default image base. Test: [`elf_shared::pr_16835_def_file_base_sets_image_base_symbols`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs).
 - [PR ld/16846](https://sourceware.org/bugzilla/show_bug.cgi?id=16846): with LTO, a regular TLS definition seen before the IR reference to it was reported as "TLS definition ... Test: [`elf_shared::pr_16846_lto_reference_to_regular_tls_definition`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs).
 - [PR ld/16867](https://sourceware.org/bugzilla/show_bug.cgi?id=16867): an object whose debug info lives in a separate file (`--add-gnu-debuglink`) made ld report "relocation ... Test: [`elf_shared::pr_16867_undefined_reference_with_separate_debug_file`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs).
+- [PR ld/16910](https://sourceware.org/bugzilla/show_bug.cgi?id=16910): with `--wrap main`, a debug-info reference to `main` from another file (dwz's partial units) resolved to `__wrap_main`, so DW_AT_low_pc named the wrapper; Bald keeps debug-section references to `foo` on `foo` in both personalities (ld.lld has the same bug). Test: [`elf_shared::pr_16910_wrap_leaves_debug_info_references_unwrapped`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs).
 - [PR ld/16924](https://sourceware.org/bugzilla/show_bug.cgi?id=16924): R_PPC_ADDR16 on `lwz r3, foo(0)` must fit a signed 16-bit value; an address at 0xffff0004 was accepted because only 16 bits of sign were checked. Test: [`elf_shared::pr_16924_ppc_addr16_overflow_is_signed`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs).
 - [PR ld/16937](https://sourceware.org/bugzilla/show_bug.cgi?id=16937): an AArch64 executable defining a TLS variable exported it in `.dynsym` though no shared library referenced it, so a dlopened library defining the same variable bound to the executable's copy. Test: [`elf_shared::pr_16937_aarch64_executable_does_not_export_unreferenced_tls`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs).
 - [PR ld/17057](https://sourceware.org/bugzilla/show_bug.cgi?id=17057): i386 shared libraries using TLS descriptors (`-mtls-dialect=gnu2`) hit an assertion when they also had PLT entries, and without PLT entries lacked the relocations the loader needs. Test: [`elf_shared::pr_17057_i386_tlsdesc_shared_libraries_work`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs).
@@ -849,14 +850,13 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/32083](https://sourceware.org/bugzilla/show_bug.cgi?id=32083): a common symbol resolved against an LTO archive member's common made ld hand the unused member to the plugin, and with the archive listed twice LTO failed with "multiple prevailing defs for 'func'". Passing: [`elf_shared::pr_32083_lto_common_with_archive_listed_twice_links`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b39.rs). Still failing: [`elf_shared::pr_32083_common_does_not_pull_an_lto_archive_member`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b39.rs) (with LTO a common symbol pulls an archive member defining func (not without LTO))
 - [PR ld/34444](https://sourceware.org/bugzilla/show_bug.cgi?id=34444): fuzzed objects crashed elf_x86_64_relocate_section; the fix made GOT relocations in non-allocated, non-debugging sections an error. Passing: [`elf_shared::pr_34444_got_relocation_in_non_alloc_section_is_rejected`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b46.rs). Still failing: [`elf_shared::pr_34444_tls_relocation_against_non_tls_symbol_is_rejected`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b46.rs) (Bald links GOTTPOFF against a non-TLS symbol (should be an error))
 
-### Bald still has the bug (43)
+### Bald still has the bug (42)
 
 - [PR ld/6744](https://sourceware.org/bugzilla/show_bug.cgi?id=6744): `--export-dynamic` silently did nothing for PE executables; the fix made ld warn that it is unsupported there and suggest `--export-all-symbols`. Test: [`elf_shared::pr_6744_pe_export_dynamic_is_not_silently_ignored`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b07.rs). Why: -m i386pep --export-dynamic silently ignored (GNU warns, suggests --export-all-symbols)
 - [PR ld/6996](https://sourceware.org/bugzilla/show_bug.cgi?id=6996): a `.gnu.linkonce.r.foo` table whose code twin `.gnu.linkonce.t.foo` lost to an earlier copy kept its relocations against the discarded code, and the link failed with "defined in discarded section" errors. Test: [`elf_shared::pr_6996_linkonce_r_is_discarded_with_its_linkonce_t`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b08.rs). Why: .gnu.linkonce.r.X kept after its .gnu.linkonce.t.X twin is discarded -> 'relocation refers to discarded section' (GNU drops both)
 - [PR ld/11542](https://sourceware.org/bugzilla/show_bug.cgi?id=11542): `ld -r` with a script discarding `.discard` left `R_X86_64_NONE` relocations (and relocations against symbols defined in the discarded section) in `.rela.debug_info`. Test: [`elf_shared::pr_11542_relocatable_link_drops_relocs_against_discarded_section`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b10.rs). Why: ld -r with /DISCARD/ leaves a reloc against a now-undefined symbol
 - [PR ld/13675](https://sourceware.org/bugzilla/show_bug.cgi?id=13675): i386 code padding used multi-byte NOPs (`0f 1f ...`), which raise SIGILL on CPUs before the i686. Test: [`elf_shared::pr_13675_i386_code_padding_avoids_long_nops`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b14.rs). Why: i386 code padding uses long NOPW (i686+); GNU pads with 66 90 / 90 (debatable)
 - [PR ld/14904](https://sourceware.org/bugzilla/show_bug.cgi?id=14904): a linker plugin that failed to load was reported only as "error loading plugin", without the `dlopen` reason (an undefined symbol) or the missing `onload`. Test: [`elf_shared::pr_14904_plugin_load_errors_say_why`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b15.rs). Why: LTO plugin dlopen failure message omits dlerror reason (undefined symbol: ...)
-- [PR ld/16910](https://sourceware.org/bugzilla/show_bug.cgi?id=16910): with `--wrap main`, a debug-info reference to `main` from another file (dwz's partial units) resolved to `__wrap_main`, so DW_AT_low_pc named the wrapper. Test: [`elf_shared::pr_16910_wrap_leaves_debug_info_references_unwrapped`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs). Why: --wrap main rewrites .debug_info references to __wrap_main (GNU keeps main)
 - [PR ld/17166](https://sourceware.org/bugzilla/show_bug.cgi?id=17166): on AArch64, `:got:foo` against a local symbol (assembled as a section symbol plus addend) got a GOT entry for the section start, so the program read the wrong word. Test: [`elf_shared::pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs). Why: AArch64 GOT entry for local symbol drops the section-symbol addend (.data+4 -> .data); GNU 2.44 has the same bug
 - [PR ld/17955](https://sourceware.org/bugzilla/show_bug.cgi?id=17955): on x86-64 PE, a 64-bit difference between labels in different sections (`.quad a - mainCRTStartup`, GNU's R_X86_64_PC64) came out 4 too large. Test: [`elf_shared::pr_17955_pe_x86_64_cross_section_quad_difference`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b19.rs). Why: PE x86-64 R_X86_64_PC64 (cross-section .quad a-b) rejected as unsupported reloc 0xe
 - [PR ld/19106](https://sourceware.org/bugzilla/show_bug.cgi?id=19106): ARM region overflow was checked before `.ARM.exidx` entries were merged, so a FLASH region that the final image fits was reported "overflowed by -N bytes". Test: [`elf_shared::pr_19106_arm_region_check_uses_merged_exidx_size`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b20.rs). Why: ARM .ARM.exidx identical adjacent entries never merged (--merge-exidx-entries no-op): region overflow GNU fits

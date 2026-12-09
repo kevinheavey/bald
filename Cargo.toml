@@ -467,6 +467,7 @@ bald-layout-builtin-segments = { path = "crates/bald-layout-builtin-segments", v
 bald-layout-builtin-step = { path = "crates/bald-layout-builtin-step", version = "1.0.0" }
 bald-layout-common-storage = { path = "crates/bald-layout-common-storage", version = "2.1.0" }
 bald-layout-control = { path = "crates/bald-layout-control", version = "2.0.0" }
+bald-layout-debug-unwrap = { path = "crates/bald-layout-debug-unwrap", version = "1.0.0" }
 bald-layout-default-names = { path = "crates/bald-layout-default-names", version = "1.0.0" }
 bald-layout-default-queries = { path = "crates/bald-layout-default-queries", version = "1.0.0" }
 bald-layout-dyn = { path = "crates/bald-layout-dyn", version = "1.0.0" }

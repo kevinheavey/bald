@@ -1,0 +1,18 @@
+[package]
+name = "bald-layout-debug-unwrap"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-types.workspace = true
+bald-input-types.workspace = true
+bald-layout-assign-locals.workspace = true
+bald-layout-types.workspace = true
+
+[lints]
+workspace = true
