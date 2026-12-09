@@ -15,6 +15,7 @@ bald-pe-script-synthetic.workspace = true
 bald-pe-write-image.workspace = true
 bald-pe-script-placement.workspace = true
 
+bald-pe-guid.workspace = true
 bald-pe-guid-policy.workspace = true
 bald-pe-debug-layout.workspace = true
 bald-pe-auto-export.workspace = true

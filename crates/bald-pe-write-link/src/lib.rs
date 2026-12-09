@@ -45,6 +45,19 @@ pub fn link_with_pdb_output_timed<'a>(
 /// merge's threads crowded planning's. Windows only, where it was measured:
 /// DuckDB, CMake and Blender links 7-12% faster, uv's (merge-bound) within
 /// noise. A small merge (ripgrep's 33 MiB) keeps the shared pool.
+/// Inputs below this hash quickly enough that a pool of their own costs more.
+const IDENTITY_AHEAD_MIN: usize = 64 << 20;
+
+/// For the ahead-of-time GUID identity: page faults on mapped files stop
+/// scaling past about eight threads; below normal priority, as the type merge.
+fn identity_pool() -> Option<rayon::ThreadPool> {
+    let width = (rayon::current_num_threads() / 4).clamp(1, 8);
+    bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(width).start_handler(|_| {
+        bald_execution::lower_thread_priority();
+    }))
+    .ok()
+}
+
 fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::ThreadPool> {
     let bytes = sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add);
     if !cfg!(windows) || bytes < 128 << 20 {
@@ -192,26 +205,43 @@ fn link_output<'a>(
     let parallel_types = type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add)
         >= 32 * 1024 * 1024
         || type_sources.iter().any(|source| source.types.get(6..8) == Some(&[0x15, 0x15]));
-    let (mut prepared, prepared_types) = if parallel_types {
-        let merge = || {
-            bald_pe_pdb::prepare_types_with_servers(
-                &type_sources,
-                opts.type_server_dir.as_deref(),
-                &opts.type_server_inputs,
-            )
-        };
-        let (types, sections) = match background_pool(&type_sources) {
-            Some(pool) => bald_execution::threads::scope(|scope| {
-                let types = scope.spawn(|| pool.install(merge));
-                let sections = prepare_timed(objects, imports, prepare_options, &mut phase);
-                (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
-            }),
-            None => rayon::join(merge, || prepare_timed(objects, imports, prepare_options, &mut phase)),
-        };
-        (sections?, Some(types?))
-    } else {
-        (prepare_timed(objects, imports, prepare_options, &mut phase)?, None)
-    };
+    // The PDB's GUID hashes every input whole (`codeview_guid_and_digests`), first-touching most
+    // mapped input pages. Section planning needs it only once COMDAT, GC and ICF planning are done,
+    // so a large link works it out beside them (`bald_pe_guid::ahead`).
+    let input_bytes = objects.iter().map(|object| object.data.len()).fold(0usize, usize::saturating_add);
+    let identity = (opts.pdb_path.is_some() && input_bytes >= IDENTITY_AHEAD_MIN)
+        .then(|| bald_pe_guid::ahead::register(bald_pe_write_plan::identity_key(objects)));
+    let prepared = bald_execution::threads::scope(|ahead| -> Result<_> {
+        if let Some(ticket) = &identity {
+            ahead.spawn(move || {
+                let work = || bald_pe_write_plan::codeview_identity(objects, imports);
+                let pooled = || identity_pool().map_or_else(work, |pool| pool.install(work));
+                ticket.fulfil(std::panic::catch_unwind(std::panic::AssertUnwindSafe(pooled)).ok());
+            });
+        }
+        Ok(if parallel_types {
+            let merge = || {
+                bald_pe_pdb::prepare_types_with_servers(
+                    &type_sources,
+                    opts.type_server_dir.as_deref(),
+                    &opts.type_server_inputs,
+                )
+            };
+            let (types, sections) = match background_pool(&type_sources) {
+                Some(pool) => bald_execution::threads::scope(|scope| {
+                    let types = scope.spawn(|| pool.install(merge));
+                    let sections = prepare_timed(objects, imports, prepare_options, &mut phase);
+                    (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
+                }),
+                None => rayon::join(merge, || prepare_timed(objects, imports, prepare_options, &mut phase)),
+            };
+            (sections?, Some(types?))
+        } else {
+            (prepare_timed(objects, imports, prepare_options, &mut phase)?, None)
+        })
+    })?;
+    drop(identity);
+    let (mut prepared, prepared_types) = prepared;
     phase("pe-sections");
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);

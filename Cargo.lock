@@ -16128,6 +16128,7 @@ dependencies = [
  "bald-pe-debug-layout",
  "bald-pe-directory-merge",
  "bald-pe-gnu-symbols",
+ "bald-pe-guid",
  "bald-pe-guid-policy",
  "bald-pe-image-layout",
  "bald-pe-image-metadata",
