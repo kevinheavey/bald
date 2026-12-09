@@ -1,3 +1,4 @@
+use bald_input_cache_fingerprint::geometry::Placement;
 use bald_input_cache_fingerprint::{PatchBlobInputs, PatchBlobPlan};
 use bald_input_cache_state::Record;
 use bald_input_fingerprint::{Fingerprint, RelaRecords, fingerprint_for_cache, size_dependencies};
@@ -12,16 +13,23 @@ pub struct OutputGeometry {
     pub dynsym_off: u64,
 }
 
-pub enum Prepared {
+pub enum Prepared<'a> {
     Encoded(Vec<u8>),
-    Deferred { fingerprint: Box<Fingerprint>, len: usize },
+    Deferred {
+        fingerprint: Box<Fingerprint>,
+        len: usize,
+    },
+    /// The blob an earlier link wrote for the same bytes, written with this
+    /// link's placement (`bald_input_cache_fingerprint::geometry`).
+    Placed(&'a [u8]),
 }
 
-impl Prepared {
+impl Prepared<'_> {
     pub fn encoded_len(&self) -> usize {
         match self {
             Self::Encoded(bytes) => bytes.len(),
             Self::Deferred { len, .. } => *len,
+            Self::Placed(old) => old.len(),
         }
     }
 
@@ -36,7 +44,23 @@ impl Prepared {
                 plan(record, fingerprint, output)?.encode_into(bytes)
             }
             Self::Deferred { .. } => None,
+            Self::Placed(old) => {
+                bald_input_cache_fingerprint::geometry::write_placement(old, &placement(record, output), bytes)
+            }
         }
+    }
+}
+
+/// Where `record`'s link placed it, in an output of `output`'s geometry.
+pub fn placement<'a>(record: &'a Record<'_>, output: OutputGeometry) -> Placement<'a> {
+    Placement {
+        jobs: &record.jobs,
+        symtab_slots: &record.sym_slots,
+        dynsym_slots: &record.dynsym_slots,
+        fde_slots: &record.fde_slots,
+        has_dynsym: output.has_dynsym,
+        symtab_off: output.symtab_off,
+        dynsym_off: output.dynsym_off,
     }
 }
 
@@ -53,6 +77,7 @@ fn plan<'a>(record: &'a Record<'_>, fingerprint: &'a Fingerprint, output: Output
         has_dynsym: output.has_dynsym,
         symtab_off: output.symtab_off,
         dynsym_off: output.dynsym_off,
+        opaque: !record.opaque.is_empty(),
     })
 }
 
@@ -63,7 +88,7 @@ pub fn fresh(
     data: &[u8],
     output: OutputGeometry,
     immutable: bool,
-) -> std::io::Result<(Option<Prepared>, bool)> {
+) -> std::io::Result<(Option<Prepared<'static>>, bool)> {
     let mut placed = Vec::new();
     for job in &record.jobs {
         let index = job.section.index();

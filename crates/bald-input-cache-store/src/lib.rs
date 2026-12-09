@@ -444,18 +444,45 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
     let refresh = stored
         .filter(|_| !incremental && !has_dynsym)
         .and_then(|l| bald_input_cache_refresh::Refresh::new(l, eff_args, symtab_off));
+    // Unchanged archive members of a full link after a full link: what the
+    // link before fingerprinted, placed anew. Opaque sections and `.text`
+    // slots are the layout's to choose, so their links fingerprint afresh.
+    let members = stored
+        .filter(|_| incremental && !geometry.slots && records.iter().all(|r| r.opaque.is_empty()))
+        .and_then(|l| bald_input_cache_refresh::Members::new(l, path, (eff_args, eff_rename_args)));
+    let member = |r: &Record<'_>| r.path.ends_with(')') && !r.data.starts_with(b"!<");
+    let unchanged = members.as_ref().map(|m| m.unchanged_archives(&notes)).unwrap_or_default();
+    fn archive_of(path: &str) -> Option<&str> {
+        path.strip_suffix(')').and_then(|head| head.rsplit_once('(')).map(|(archive, _)| archive)
+    }
     let size_relocations = AtomicBool::new(false);
     let threads = bald_execution::parallelism().min(16);
-    let blobs = parallel_map(
+    let prepared = parallel_map(
         threads,
         &records,
         |r| r.data.len(),
-        |r| -> std::io::Result<Option<Prepared>> {
+        |r| -> std::io::Result<(Option<Prepared>, Option<u64>)> {
             if r.data.starts_with(b"!<arch>\n") || r.data.starts_with(b"!<thin>\n") {
-                return Ok(archives.record_blob(r).map(Prepared::Encoded));
+                return Ok((archives.record_blob(r).map(Prepared::Encoded), None));
             }
             let hash = memo.prepare(r.path, r.data, r.size, (r.mtime_ns, r.stamp));
-            let blob = if let Some(blob) = refresh.as_ref().and_then(|f| f.record(r, hash.map(|h| h.1))) {
+            // The member's hash, which the hashes this link keeps take too:
+            // kept from the link before for an archive as it read it.
+            let placement = bald_input_cache_prepare::placement(r, geometry);
+            let kept = (members.as_ref())
+                .filter(|_| member(r) && archive_of(r.path).is_some_and(|archive| unchanged.contains(archive)))
+                .and_then(|m| m.unchanged(r, &placement));
+            let member_hash = match kept {
+                Some((_, hash)) => Some(hash),
+                None => members.as_ref().filter(|_| member(r)).map(|_| probe_hash(r.data)),
+            };
+            let carried_blob = kept
+                .map(|(blob, _)| blob)
+                .or_else(|| members.as_ref().zip(member_hash).and_then(|(m, hash)| m.record(r, hash, &placement)));
+            let carried = carried_blob.is_some();
+            let blob = if let Some(blob) = carried_blob {
+                Prepared::Placed(blob)
+            } else if let Some(blob) = refresh.as_ref().and_then(|f| f.record(r, hash.map(|h| h.1))) {
                 Prepared::Encoded(blob)
             } else {
                 let (prepared, sized) = fresh(r, archives.stable_data(r), geometry, memo.stable(hash))?;
@@ -463,22 +490,33 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
                     size_relocations.store(true, Ordering::Relaxed);
                 }
                 let Some(blob) = prepared else {
-                    return Ok(None);
+                    return Ok((None, member_hash));
                 };
                 blob
             };
             let size = memo.source_size(r.path, r.size);
-            let unmoved = memo.validate(
-                hash,
-                (r.mtime_ns, r.stamp),
-                if memo.stable(hash) { None } else { time_now(source_path(read, r.path), size) },
-                || bald_input_cache_io::vanished(source_path(read, r.path)),
-            );
-            Ok((unmoved && archives.stable_data(r).len() == r.data.len()).then_some(blob))
+            // A carried member's blob was read from none of its bytes: from
+            // an archive as the link before read it, it is that link's; from
+            // a rebuilt one, it is its hash's, which the archive's identity
+            // still guards. A member has no file of its own to look at.
+            let ok = match (kept.is_some(), carried) {
+                (true, _) => true,
+                (false, true) => archives.stable_data(r).len() == r.data.len(),
+                (false, false) => {
+                    memo.validate(
+                        hash,
+                        (r.mtime_ns, r.stamp),
+                        if memo.stable(hash) { None } else { time_now(source_path(read, r.path), size) },
+                        || bald_input_cache_io::vanished(source_path(read, r.path)),
+                    ) && archives.stable_data(r).len() == r.data.len()
+                }
+            };
+            Ok((ok.then_some(blob), member_hash))
         },
     )
     .into_iter()
     .collect::<std::io::Result<Vec<_>>>()?;
+    let (blobs, member_hashes): (Vec<_>, Vec<_>) = prepared.into_iter().unzip();
     // Retain digests for substantial recordings; unproven bytes are rechecked.
     let retained = stored.and_then(|l| {
         bald_input_cache_notes::retained::RetainedNotes::for_large_inputs(
@@ -575,10 +613,10 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
     .ok_or_else(|| std::io::Error::other("cache notes size overflow"))?;
     layout.take(notes_len)?;
     let total = layout.position();
-    let output = out_stat.unwrap_or_default();
     // Built where it is written: in the new cache file's own pages, not an
     // anonymous image copied there after (a gigabyte for a large debug
     // link's, made and copied by the teardown's one thread).
+    let output = out_stat.unwrap_or_default();
     write_cache_image(path, total, |buf: &mut [u8]| -> std::io::Result<()> {
         let build_id = output_metadata.build_id();
         let build_id_offset = build_id.map_or(0, |record| record.descriptor_offset());
@@ -707,14 +745,15 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
     // What each archive member the link read hashes to, for the first
     // patch to tell a rebuilt archive's unchanged members by. Off the
     // caller's path, or where there is little to hash.
-    let members: Vec<&Record<'_>> = (records.iter().zip(&blobs))
-        .filter(|(r, blob)| blob.is_some() && r.path.ends_with(')') && !r.data.starts_with(b"!<"))
-        .map(|(r, _)| r)
+    let members: Vec<(&Record<'_>, Option<u64>)> = (records.iter().zip(&blobs).zip(&member_hashes))
+        .filter(|((r, blob), _)| blob.is_some() && member(r))
+        .map(|((r, _), &hash)| (r, hash))
         .collect();
-    let bytes = members.iter().fold(0usize, |bytes, r| bytes.saturating_add(r.data.len()));
+    let bytes = members.iter().fold(0usize, |bytes, (r, _)| bytes.saturating_add(r.data.len()));
     if incremental && out_stat.is_some() && !members.is_empty() && (!foreground || bytes <= FOREGROUND_MEMBER_BYTES) {
-        let hashes = parallel_map(threads, &members, |r| r.data.len(), |r| probe_hash(r.data));
-        let members: Vec<(&str, u64)> = members.iter().map(|r| r.path).zip(hashes).collect();
+        let weight = |(r, hash): &(&Record<'_>, Option<u64>)| if hash.is_some() { 0 } else { r.data.len() };
+        let hashes = parallel_map(threads, &members, weight, |(r, hash)| hash.unwrap_or_else(|| probe_hash(r.data)));
+        let members: Vec<(&str, u64)> = members.iter().map(|(r, _)| r.path).zip(hashes).collect();
         let scope = [&generation[..], CacheHeader::output_identity_patch(output).bytes()].concat();
         bald_input_member_hashes::save(path, &scope, &members);
     }

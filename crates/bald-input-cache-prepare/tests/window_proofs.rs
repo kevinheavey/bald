@@ -34,6 +34,7 @@ fn encode(fp: &Fingerprint, data: &[u8], incremental: bool) -> Vec<u8> {
         has_dynsym: false,
         symtab_off: 0,
         dynsym_off: 0,
+        opaque: false,
     })
     .unwrap();
     let mut bytes = vec![0; plan.encoded_len()];

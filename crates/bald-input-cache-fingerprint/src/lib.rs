@@ -3,7 +3,7 @@ pub mod geometry;
 use bald_binary_read::{read_u32_le as rd_u32, read_u64_le as rd_u64};
 use bald_elf_types::Arch;
 use bald_input_cache_types::patch_header::{
-    PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_WINDOW_PROOFS, PatchBlobHeader,
+    PATCH_BLOB_HEADER_LEN, PATCH_MODE_OFFSET, PATCH_OPAQUE, PATCH_WINDOW_PROOFS, PatchBlobHeader,
 };
 use bald_input_cache_types::{FdeOutputSlot, SectionCopyRecord, SectionDeletion, SymbolSlot};
 use bald_input_fingerprint::{Fingerprint, SectionCheck};
@@ -24,6 +24,8 @@ pub struct PatchBlobInputs<'a> {
     pub has_dynsym: bool,
     pub symtab_off: u64,
     pub dynsym_off: u64,
+    /// The link took some of the object's sections as opaque.
+    pub opaque: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -214,6 +216,9 @@ impl<'a> PatchBlobPlan<'a> {
         } = self.input;
         let nsyms = if incremental { fp.sym_sizes.len() } else { 0 };
         write(buf, 0, &self.header.encode())?;
+        if self.input.opaque {
+            *buf.get_mut(PATCH_MODE_OFFSET)? |= PATCH_OPAQUE;
+        }
         let (mut size_slot, mut hash_slot, mut window_slot) = (0usize, 0usize, 0usize);
         for (i, section) in fp.secs.iter().enumerate() {
             *buf.get_mut(self.layout.flags.checked_add(i)?)? = section.eligible as u8
