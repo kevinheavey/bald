@@ -29,10 +29,8 @@ pub fn link(
         )));
     }
     let target = target.or(invocation.target());
-    if invocation.is_one_shot() {
-        bald_jobserver::JobSlots::note_start();
-    }
     let _scope = if invocation.is_one_shot() {
+        bald_jobserver::JobSlots::note_start();
         None
     } else {
         bald_env::check_always().map_err(invalid_environment)?;
