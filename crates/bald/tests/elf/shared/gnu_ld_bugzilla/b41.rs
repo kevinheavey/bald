@@ -647,7 +647,6 @@ fn pr_33180_pe_runtime_relocator_from_archive() {
 /// exported nothing.
 /// Checks the export directory lists both functions (x86-64 PE).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33187): PE x86-64: --gc-sections drops dlltool .edata, export directory empty"]
 fn pr_33187_pe_gc_sections_keeps_export_table() {
     if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-objdump"]) {
         return;
