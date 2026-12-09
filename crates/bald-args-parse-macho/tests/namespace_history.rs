@@ -1,0 +1,67 @@
+#![cfg(kani)]
+
+use bald_args_macho::{MachoArgs, UndefinedTreatment};
+use bald_args_parse_macho::{State, handle};
+use bald_args_state::{CommonState, ElfLinkState};
+use std::mem::ManuallyDrop;
+
+fn treatment(index: u8) -> UndefinedTreatment {
+    match index {
+        0 => UndefinedTreatment::Error,
+        1 => UndefinedTreatment::DynamicLookup,
+        2 => UndefinedTreatment::Suppress,
+        _ => UndefinedTreatment::Warning,
+    }
+}
+
+// Valid namespace and treatment switches never construct a formatted diagnostic.
+fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
+    panic!("unexpected formatting")
+}
+
+#[kani::proof]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::unwind(24)]
+fn a_namespace_or_treatment_switch_preserves_the_other_request() {
+    let mut common = ManuallyDrop::new(CommonState::default());
+    let mut elf = ManuallyDrop::new(ElfLinkState::default());
+    let mut macho = ManuallyDrop::new(MachoArgs::default());
+    assert!(!macho.flat_namespace && macho.undefined == UndefinedTreatment::Error);
+    let old_flat: bool = kani::any();
+    let old_treatment = treatment(kani::any::<u8>() & 3);
+    macho.flat_namespace = old_flat;
+    macho.undefined = old_treatment;
+    let state = State { common: &mut common, elf_link: &mut elf, macho: &mut macho };
+    let change_namespace: bool = kani::any();
+    if change_namespace {
+        let flat: bool = kani::any();
+        let mut words = ["-undefined"].into_iter();
+        let result = if flat {
+            handle("-flat_namespace", &mut words, state)
+        } else {
+            handle("-twolevel_namespace", &mut words, state)
+        };
+        assert!(matches!(result, Ok(true)));
+        assert_eq!(words.len(), 1);
+        assert_eq!(macho.flat_namespace, flat);
+        assert!(macho.undefined == old_treatment);
+    } else {
+        let index = kani::any::<u8>() & 3;
+        let mut words =
+            [["error", "dynamic_lookup", "suppress", "warning"][usize::from(index)], "-flat_namespace"].into_iter();
+        // Both raw ld64 spelling and the parser's normalized spelling reach this handler.
+        let result = if kani::any() {
+            handle("-undefined", &mut words, state)
+        } else {
+            handle("--undefined-treatment", &mut words, state)
+        };
+        assert!(matches!(result, Ok(true)));
+        assert_eq!(words.len(), 1);
+        assert_eq!(macho.flat_namespace, old_flat);
+        assert!(macho.undefined == treatment(index));
+    }
+    assert!(macho.warnings.is_empty());
+    kani::cover!(change_namespace && macho.flat_namespace != old_flat);
+    kani::cover!(!change_namespace && macho.undefined != old_treatment);
+}

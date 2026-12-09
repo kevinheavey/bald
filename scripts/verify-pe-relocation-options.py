@@ -1,7 +1,7 @@
 """Compare PE header flags and base relocations under GNU and COFF command-line rules."""
 
 import argparse
-from itertools import product
+from itertools import permutations, product
 import os
 import shutil
 from pathlib import Path
@@ -18,6 +18,7 @@ GNU = ("--enable-reloc-section", "--disable-reloc-section", "--dynamicbase", "--
 COFF = ("/fixed", "/fixed:no", "/dynamicbase", "/dynamicbase:no", "/highentropyva", "/highentropyva:no",
         "/nxcompat", "/nxcompat:no")
 CONFLICT = "/fixed must not be specified with /dynamicbase"
+ORDER_CONFLICT = "/order and /call-graph-order-file may not be used together"
 
 
 def header(image, bits, dll):
@@ -80,10 +81,48 @@ def link(command, work, obj, bits, dll, flags, coff):
             args.append("--shared")
     result = subprocess.run([*command, *args, *flags, obj], cwd=work, capture_output=True, text=True, timeout=20)
     if result.returncode:
-        if result.returncode > 0 and CONFLICT in result.stderr.lower() and not image.exists():
-            return CONFLICT
+        lines = result.stderr.lower().splitlines()
+        if result.returncode > 0 and not image.exists() and len(lines) == 1:
+            for message in (CONFLICT, ORDER_CONFLICT):
+                if lines[0].endswith(": " + message):
+                    return message
         raise ValueError(f"{command} {args} {flags}: {result.returncode} {result.stderr.strip()}")
     return header(image, bits, dll)
+
+
+def coff_conflicts(bald, named, work, obj):
+    order = "/order:@order.txt"
+    graph = "/call-graph-ordering-file:graph.txt"
+    (work / "order.txt").write_text("entry\n")
+    (work / "graph.txt").write_text("entry entry 5\n")
+    switches = ("/fixed", "/dynamicbase", order, graph)
+    histories = [history for length in range(5) for history in permutations(switches, length)]
+    for disable in ("/fixed:no", "/dynamicbase:no"):
+        histories.extend([(*switches, disable), (disable, *switches),
+                          ("/fixed", "/dynamicbase", disable), (disable, "/dynamicbase", "/fixed")])
+    reference = [reference_lld("lld-link")]
+    comparisons = 0
+    for flags in histories:
+        fixed, dynamic = False, None
+        for flag in flags:
+            if flag in ("/fixed", "/fixed:no"):
+                fixed = flag == "/fixed"
+            if flag in ("/dynamicbase", "/dynamicbase:no"):
+                dynamic = flag == "/dynamicbase"
+        message = None
+        if fixed and dynamic:
+            message = CONFLICT
+        elif order in flags and graph in flags:
+            message = ORDER_CONFLICT
+        ref = link(reference, work, obj, 64, False, flags, True)
+        if (ref if isinstance(ref, str) else None) != message:
+            raise ValueError((flags, ref, message))
+        for driver in (bald, named):
+            actual = link([driver, "--no-fork"], work, obj, 64, False, flags, True)
+            if actual != ref:
+                raise ValueError((driver, flags, actual, ref))
+            comparisons += 1
+    return comparisons
 
 
 def reference_spelling(flag, coff, mingw):
@@ -96,10 +135,11 @@ def reference_spelling(flag, coff, mingw):
 def survey(bald, bfd, work):
     count = 0
     failures = []
+    conflict_checks = 0
     for bits, target in [(32, "i686-windows-msvc"), (64, "x86_64-windows-msvc")]:
         obj = work / f"entry{bits}.obj"
         source = "int value = 7; int *volatile pointer = &value; int entry(void) { return *pointer; }"
-        subprocess.run(["clang", "--target=" + target, "-O1", "-x", "c", "-c", "-", "-o", obj],
+        subprocess.run(["clang", "--target=" + target, "-O1", "-ffunction-sections", "-x", "c", "-c", "-", "-o", obj],
                        input=source, text=True, check=True)
         for driver in ("gnu-pe", "lld-link", "ld.lld"):
             coff = driver == "lld-link"
@@ -111,6 +151,8 @@ def survey(bald, bfd, work):
                     shutil.copy2(bald, alias)
                 else:
                     alias.symlink_to(bald)
+            if coff and bits == 64:
+                conflict_checks = coff_conflicts(bald, alias, work, obj)
             for dll, flags in product((False, True), cases(coff, bits, mingw)):
                 reference_flags = tuple(reference_spelling(flag, coff, mingw) for flag in flags)
                 expected = link(reference, work, obj, bits, dll, reference_flags, coff)
@@ -127,7 +169,7 @@ def survey(bald, bfd, work):
                         failures.append((command[0].name, bits, dll, flags, actual, expected))
     if failures:
         raise ValueError(f"{len(failures)} of {count} comparisons differed; first cases: {failures[:8]}")
-    return count
+    return count, conflict_checks
 
 
 if __name__ == "__main__":
@@ -139,5 +181,5 @@ if __name__ == "__main__":
     if bfd is None:
         parser.error(f"missing GNU ld: {args.gnu_ld}")
     with tempfile.TemporaryDirectory() as directory:
-        count = survey(args.linker.resolve(strict=True), Path(bfd).resolve(), Path(directory))
-    print(f"Verified {count} PE relocation-policy comparisons.")
+        count, conflict_checks = survey(args.linker.resolve(strict=True), Path(bfd).resolve(), Path(directory))
+    print(f"Verified {count} PE relocation-policy comparisons and {conflict_checks} COFF diagnostic comparisons.")
