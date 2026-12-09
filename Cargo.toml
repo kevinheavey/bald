@@ -158,6 +158,7 @@ bald-debug-probe = { path = "crates/bald-debug-probe", version = "1.0.0" }
 bald-demangle = { path = "crates/bald-demangle", version = "1.0.0" }
 bald-demangle-tables = { path = "crates/bald-demangle-tables", version = "1.0.0" }
 bald-driver-options = { path = "crates/bald-driver-options", version = "1.1.0" }
+bald-driver-options-trie = { path = "crates/bald-driver-options-trie", version = "1.0.0" }
 bald-driver-reports = { path = "crates/bald-driver-reports", version = "1.0.0" }
 bald-dso-aliases = { path = "crates/bald-dso-aliases", version = "1.0.0" }
 bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "3.0.0" }

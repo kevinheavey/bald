@@ -3,11 +3,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 mod packed {
-    // Compile the production transitions with the same generated table
-    // artifact as the library. Keep the representation private to the crate.
-    pub(super) mod trie {
-        include!("../src/trie.rs");
-    }
+    // The production transitions, with the same generated table artifact as the library.
+    pub(super) use bald_driver_options_trie as trie;
     use trie::Node;
     include!(concat!(env!("OUT_DIR"), "/schema.rs"));
     pub(super) fn tables() -> [&'static [Node]; 5] {

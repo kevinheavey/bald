@@ -3,8 +3,7 @@ use std::ffi::OsStr;
 mod bounds;
 pub mod info;
 pub mod scan;
-mod trie;
-use trie::{Node, lookup};
+use bald_driver_options_trie::{Node, lookup};
 include!(concat!(env!("OUT_DIR"), "/schema.rs"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

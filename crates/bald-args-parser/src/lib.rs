@@ -118,7 +118,7 @@ pub fn parse_options<'arg>(
         // ld64 -ySYMBOL and MinGW -OLEVEL use joined operands. A bare
         // spelling leaves the following word available to the driver.
         if driver == Driver::Macho && arg == "-y" {
-            diagnostics.warn(format_args!("-y is obsolete and ignored"));
+            diagnostics.warn(format_args!("option -y is obsolete; ignored"));
             continue;
         }
         if driver == Driver::Mingw && arg == "-O" {

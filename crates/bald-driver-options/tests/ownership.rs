@@ -138,6 +138,11 @@ fn only_visible_selectors_choose_emulation_in_driver_order() {
     }
 }
 
+/// A deliberate divergence, not GNU's or LLD's behavior: both scan raw argv
+/// for `-m` before parsing, so `ld.lld --soname -m i386pep` selects LLD's
+/// MinGW driver and `x86_64-w64-mingw32-ld --heap -melf_x86_64` the ELF
+/// emulation (GNU ld 2.44, LLD 18). Bald selects only from words that are
+/// not another option's operand.
 #[test]
 fn target_selectors_in_declared_operand_slots_do_not_choose_their_own_grammar() {
     use bald_driver_options::scan::{is_wasm_invocation, macho_options, select_pe};

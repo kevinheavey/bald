@@ -1534,8 +1534,13 @@ name = "bald-driver-options"
 version = "1.1.0"
 dependencies = [
  "bald-args-spelling",
+ "bald-driver-options-trie",
  "bald-env",
 ]
+
+[[package]]
+name = "bald-driver-options-trie"
+version = "1.0.0"
 
 [[package]]
 name = "bald-driver-reports"
