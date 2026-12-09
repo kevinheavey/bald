@@ -4088,7 +4088,10 @@ version = "1.0.0"
 name = "bald-elf-stack-policy"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-elf-types",
+ "bald-input-relocations",
+ "bald-input-storage",
  "bald-input-types",
 ]
 

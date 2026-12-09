@@ -14,6 +14,7 @@ Usage: scripts/kani.py [--list] [CRATE...]
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
@@ -42,6 +43,38 @@ def installed_version() -> str | None:
         if line.startswith("Kani Rust Verifier"):
             return line.split()[3]
     return None
+
+
+def verify_stack_policy(command: list[str], env: dict[str, str]) -> int:
+    # The three-file proof has one section per file. The target-default table and
+    # string comparisons need a larger bound. Discover CBMC's IDs for this build.
+    backend = ["-Z", "unstable-options"]
+    listing = subprocess.run([*command, *backend, "--output-format", "old", "--cbmc-args", "--show-loops"],
+                             cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if listing.returncode:
+        print(listing.stdout, file=sys.stderr)
+        return listing.returncode
+    parts = re.split(r"^Checking harness (.+?)\.\.\.$", listing.stdout, flags=re.MULTILINE)
+    summary = re.search(r"Complete - (\d+) successfully verified harnesses, 0 failures, (\d+) total", listing.stdout)
+    count = len(parts[1::2])
+    if not count or not summary or (count, count) != tuple(map(int, summary.groups())):
+        return subprocess.run(command, cwd=ROOT, env=env).returncode
+
+    for harness, report in zip(parts[1::2], parts[2::2], strict=True):
+        args = [*command, "--exact", "--harness", harness]
+        if harness == "stack_permissions_and_last_missing_input_survive_a_request_between_two_missing_notes":
+            bounds = []
+            for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
+                if function == "bald_elf_stack_policy::gnu" or "closure@bald_elf_stack_policy::gnu::" in function:
+                    bounds.append(f"{loop}:4")
+                elif "closure@bald_elf_stack_policy::contributes::" in function:
+                    bounds.append(f"{loop}:2")
+            if bounds:
+                args.extend([*backend, "--cbmc-args", "--unwindset", ",".join(bounds)])
+        result = subprocess.run(args, cwd=ROOT, env=env)
+        if result.returncode:
+            return result.returncode
+    return 0
 
 
 def main() -> int:
@@ -83,7 +116,11 @@ def main() -> int:
     for crate in selected:
         print(f"::group::kani {crate}" if github else f"== kani {crate}", flush=True)
         start = time.monotonic()
-        rc = subprocess.run(["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate], cwd=ROOT, env=env).returncode
+        command = ["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate]
+        if crate == "bald-elf-stack-policy":
+            rc = verify_stack_policy(command, env)
+        else:
+            rc = subprocess.run(command, cwd=ROOT, env=env).returncode
         results.append((crate, rc, time.monotonic() - start))
         if github:
             print("::endgroup::", flush=True)

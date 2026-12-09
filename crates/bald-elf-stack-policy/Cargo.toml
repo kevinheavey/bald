@@ -14,3 +14,8 @@ bald-input-types.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-elf-abi.workspace = true
+bald-input-relocations.workspace = true
+bald-input-storage.workspace = true
