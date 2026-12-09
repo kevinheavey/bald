@@ -167,21 +167,25 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
-      - name: Install LLVM 22 tools (ARM64)
-        shell: pwsh
+      # The LTO helper must share LLVM's runtime with libLTO: a shared SDK,
+      # which the image's static C:\Program Files\LLVM is not. As the npm
+      # release's win32-arm64 build, use MSYS2's (it also brings clang and
+      # the LLVM tools the tests run).
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
+        with:
+          msystem: CLANGARM64
+          update: true
+          # paccache can fail after a successful SDK install on Windows ARM64.
+          cache: false
+          install: >-
+            mingw-w64-clang-aarch64-clang
+            mingw-w64-clang-aarch64-llvm
+      - name: Select the packaged SDK
+        shell: msys2 {0}
         run: |
-          $version = '22.1.8'
-          $root = "$env:RUNNER_TEMP\llvm-$version"
-          $installer = Join-Path $env:RUNNER_TEMP "LLVM-$version-woa64.exe"
-          Invoke-WebRequest -Uri "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/LLVM-$version-woa64.exe" -OutFile $installer
-          if ((Get-FileHash $installer -Algorithm SHA256).Hash -ne '76f44ef1ba6eeb5a65904e9500f042f588fade49952778ce48f0374daa934396') {
-            throw 'LLVM installer checksum mismatch'
-          }
-          $result = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @('/S', "/D=$root")
-          if ($result.ExitCode -ne 0) { throw "LLVM installer failed with exit code $($result.ExitCode)" }
-          Add-Content -Path $env:GITHUB_ENV -Value "BALD_NATIVE_LLVM=$root"
-          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $root 'bin')
-          & (Join-Path $root 'bin\clang.exe') --version
+          prefix=$(cygpath -m /clangarm64)
+          echo "LLVM_CONFIG=$prefix/bin/llvm-config.exe" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
       - name: Native ARM64 Rust host
         shell: bash
         run: |
@@ -189,6 +193,7 @@ jobs:
           rustup toolchain install
           rustc --version --verbose
           rustc --version --verbose | grep -q 'host: aarch64-pc-windows-msvc'
+          "$LLVM_CONFIG" --host-target --version --shared-mode lto all-targets
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Workspace tests
