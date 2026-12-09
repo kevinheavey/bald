@@ -25,13 +25,16 @@ impl Aliases {
     /// keeping a bitcode definition through LTO (GNU ld PRs 33180, 30343).
     /// A name no input mentions stays unreferenced: the writer reports it if
     /// the image needs it.
+    /// The machine is the first object's, else `machine`'s, else AMD64.
     pub fn object(
         &mut self,
-        machine: u16,
+        (objects, machine): (&[ParsedCoff<'_>], Option<u16>),
         aliases: &[Alias],
         cache: &ExtractionCache<'_>,
         i386: bool,
     ) -> Result<Vec<u8>> {
+        let machine = objects.first().map(|o| o.header.machine).or(machine);
+        let machine = machine.unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
         let relocator: &[u8] = if i386 { b"__pei386_runtime_relocator" } else { b"_pei386_runtime_relocator" };
         let reference = !self.relocator_referenced && cache.names.lookup(relocator).is_some();
         self.relocator_referenced |= reference;

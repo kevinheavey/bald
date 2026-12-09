@@ -10,13 +10,25 @@ pub mod wrapping;
 
 /// What extraction keeps between default-library rounds.
 #[derive(Default)]
-pub struct Fallbacks {
+pub struct Fallbacks<'a> {
     /// Each default library's input slot and the object that requested it.
     pub requesters: Vec<(usize, String)>,
     /// Each library's names in lld-link's walk order, kept across rounds.
     pub library_indexes: rustc_hash::FxHashMap<usize, bald_pe_library_index::LibraryIndex>,
     /// `/FORCE:MULTIPLE`, under which lld-link accepts duplicates.
     pub force_multiple: bool,
+    /// The last GNU walk, which the next round continues if it only adds
+    /// the auto-import object and the driver hands back its result.
+    pub gnu_resume: Option<Box<bald_pe_extract_resume::Snapshot<'a>>>,
+}
+impl<'a> Fallbacks<'a> {
+    /// Keep a round's result for the next to continue, instead of walking
+    /// again, when that round adds only the auto-import object.
+    pub fn hand_back(&mut self, objects: Vec<ParsedCoff<'a>>, imports: Vec<coff_archive::ShortImport>) {
+        if let Some(walk) = &mut self.gnu_resume {
+            walk.hand_back(objects, imports);
+        }
+    }
 }
 
 /// Parse eager COFF objects and lazily extract the live members of every
@@ -29,14 +41,27 @@ pub fn extract_coff_inputs<'a>(
     datas: &[&'a [u8]],
     entry: &str,
     mut exports: ExportRoots<'_>,
-    (lazy, fallbacks): (&[bool], &mut Fallbacks),
+    (lazy, fallbacks): (&[bool], &mut Fallbacks<'a>),
     cache: &mut ExtractionCache<'a>,
     lto: &mut lto::Lto<'_, 'a>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
+    let snapshot = fallbacks.gnu_resume.take();
     let (objects, imports) = match bald_pe_extract_load::prepare(paths, datas, entry, lazy, cache, lto, phase)? {
         bald_pe_extract_load::Prepared::Complete(objects, imports) => (objects, imports),
         bald_pe_extract_load::Prepared::Eager(objects) => {
+            use bald_pe_extract_resume::Resumed;
+            let objects = match snapshot.filter(|_| !lto.has_ir()) {
+                Some(snapshot) => match bald_pe_extract_resume::resume(snapshot, (paths, entry), objects, cache)? {
+                    Resumed::Done(objects, imports, snapshot) => {
+                        fallbacks.gnu_resume = Some(snapshot);
+                        phase("pe-archive-extract");
+                        return Ok((objects, imports));
+                    }
+                    Resumed::Restart(objects) => objects,
+                },
+                None => objects,
+            };
             exports.i386 |=
                 objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
             // Proving a retained selection parses and hashes every member of every
@@ -53,6 +78,7 @@ pub fn extract_coff_inputs<'a>(
                 requesters: &fallbacks.requesters,
                 library_indexes: &mut fallbacks.library_indexes,
                 force_multiple: fallbacks.force_multiple,
+                resume: &mut fallbacks.gnu_resume,
             })?
         }
     };

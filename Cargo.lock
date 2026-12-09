@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "bald-archive-extract"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
@@ -13763,6 +13763,7 @@ dependencies = [
  "bald-pe-driver-lto",
  "bald-pe-driver-paths",
  "bald-pe-extract-load",
+ "bald-pe-extract-resume",
  "bald-pe-extract-traverse",
  "bald-pe-extract-types",
  "bald-pe-library-index",
@@ -14079,8 +14080,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-extract-resume"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-archive-extract",
+ "bald-coff-archive",
+ "bald-coff-types",
+ "bald-input-file-name",
+ "bald-pe-extract-scan",
+ "bald-pe-extract-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-extract-scan"
-version = "13.0.0"
+version = "13.1.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -14107,6 +14122,7 @@ dependencies = [
  "bald-input-load",
  "bald-llvm-lto",
  "bald-pe-driver-lto",
+ "bald-pe-extract-resume",
  "bald-pe-extract-scan",
  "bald-pe-extract-types",
  "bald-pe-library-index",

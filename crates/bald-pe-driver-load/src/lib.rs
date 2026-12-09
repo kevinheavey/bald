@@ -768,11 +768,10 @@ pub fn load<'link>(
             if (pe_args.auto_import || !(pe_args.lld_link || pe_args.auto_import_disabled))
                 && let Some(aliases) = auto_imports.discover(&objects, &imports, &extraction_cache, gnu)?
             {
-                let machine =
-                    objects.first().map(|o| o.header.machine).or(pe_args.machine).unwrap_or(IMAGE_FILE_MACHINE_AMD64);
-                let bytes = auto_imports.object(machine, &aliases, &extraction_cache, i386)?;
+                let bytes = auto_imports.object((&objects, pe_args.machine), &aliases, &extraction_cache, i386)?;
                 paths.push(bald_coff_types::SyntheticObject::AutoImport.name().into());
                 datas.push(input_context.storage().retain(bytes).as_slice());
+                fallbacks.hand_back(objects, imports);
                 extraction_cache.completed = None;
                 eager_entry_definitions = None;
                 continue;
@@ -896,7 +895,7 @@ pub fn load<'link>(
         (pe_args.lld_link || request.ld_lld) && extraction_cache.names.lookup(relocator).is_some();
     let roots = std::mem::take(&mut extraction_cache.optional_gc_roots);
     let auto_import_linear = extraction_cache.scan_groups.is_empty();
-    drop(extraction_cache);
+    drop((extraction_cache, fallbacks));
     // Keep the selected bitcode inputs' directive-only views: exports remain
     // effective even when codegen discarded their defining COMDAT copy.
     if let Some(before) = native_before_lto.filter(|_| !lto.gnu_ld()) {

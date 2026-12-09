@@ -31,6 +31,8 @@ pub struct Input<'ctx, 'lto, 'a> {
     pub library_indexes: &'ctx mut rustc_hash::FxHashMap<usize, bald_pe_library_index::LibraryIndex>,
     /// `/FORCE:MULTIPLE`: lld-link accepts a duplicate, so no fetch is banned.
     pub force_multiple: bool,
+    /// Set to a GNU walk's end state, to continue with auto-import's object.
+    pub resume: &'ctx mut Option<Box<bald_pe_extract_resume::Snapshot<'a>>>,
 }
 pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
     let Input {
@@ -45,6 +47,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         requesters,
         library_indexes,
         force_multiple,
+        resume,
     } = input;
     let ExtractionCache {
         names,
@@ -276,7 +279,12 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     let thin_ahead = !context.verbose();
     let mut runtime_checked = exports.gnu;
     let mut runtime_roots = Vec::new();
+    let simple = exports.auto_import && retained_native_members.is_empty() && rewrite_member.is_none();
+    let mut loads =
+        (gnu.is_some() && simple && pending_optional.is_none()).then(bald_pe_extract_resume::Loads::default);
+    let (mut passes, mut end_state) = (0, None);
     loop {
+        passes += 1;
         if !runtime_checked
             && lto.has_ir()
             && let Some(roots) = runtime::roots(paths, archives, names, ar_index, lto, &objects)?
@@ -382,6 +390,10 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             archive_claims.insert(*reason);
             if !loaded_archive_members.insert(loc) {
                 return Ok(Arc::new(ArchiveSymbols { defined: vec![*reason], ..Default::default() }));
+            }
+            if let Some(loads) = &mut loads {
+                let import = matches!(archives[&loc.0].member(loc.1), Some(coff_archive::Member::Import(_)));
+                loads.load(loc, *reason, frontier, import);
             }
             if rayon::current_num_threads() > 1
                 && !cached_objects.contains_key(&loc)
@@ -635,6 +647,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         aliases.sync(&objects, &summaries);
         aliases.scan_alternates(&objects, &summaries)?;
         if pending_optional.is_none() && aliases.alternates().is_empty() && (exports.gnu || export_roots.is_empty()) {
+            end_state = Some(live_state);
             break;
         }
 
@@ -709,12 +722,19 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         live_state.add_definitions(archive_claims.iter().copied())?;
         previous_state = Some(live_state);
     }
-    if let Some(gnu) = &gnu {
+    let walked = (passes == 1 && !lto.has_ir() && loads.is_some()).then(|| objects.clone()).zip(end_state);
+    if let Some(gnu) = gnu {
         let arrival = |object: &ParsedCoff<'_>| gnu.key(object.origin.rank() as usize, object.origin.load_order());
         if objects.windows(2).any(|pair| arrival(&pair[0]) > arrival(&pair[1])) {
             objects.sort_by_key(arrival);
         }
         gnu.restore_events(gnu_member_events);
+        if let (Some(loads), Some((walked, state))) = (loads, walked) {
+            let (inputs, providers) = (datas.len(), gnu);
+            let walk = bald_pe_extract_resume::Walk { inputs, entry, eager: eager_count, state, providers, loads };
+            let cached = (&*missing_definers, names.import_names().len(), archives.len());
+            *resume = bald_pe_extract_resume::Snapshot::new(walk, (walked, &summaries), cached).map(Box::new);
+        }
     }
     if let Some(selection) = selection {
         // The command line's objects, then the last pass's members in load order.

@@ -98,7 +98,7 @@ impl ScheduledMembers {
             }
             return Ok(true);
         }
-        let symbols = load(member, &name, &state.frontier(&self.pending, event))?;
+        let symbols = load(member, &name, &state.frontier(&self.pending, event).with_pass(pass))?;
         state.add_definitions(symbols.defined().iter().copied())?;
         if !state.is_defined(name) {
             state.claim(name);
