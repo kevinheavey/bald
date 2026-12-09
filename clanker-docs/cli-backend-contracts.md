@@ -74,6 +74,18 @@ cargo kani --tests -Z stubbing -p bald-macho-fat --harness fat32_prefers_the_req
 python3 scripts/verify-macho-platform-versions.py --linker target/release/bald
 ```
 
+## Mach-O namespace and undefined symbols
+
+The namespace survey links arm64 dylibs with two relocations to the same symbol. One fixture supplies a definition and the other requires a runtime import. It varies the final namespace, undefined treatment, explicit `-U` exemption and fatal-warning policy. It checks the exit status, output presence, warning count, `MH_TWOLEVEL`, `MH_NOUNDEFS`, and the symbol's kind and library ordinal. In both namespaces, an unresolved dynamic import must have ordinal FE. With a flat namespace and zero imports, Bald sets `MH_NOUNDEFS` and pinned ld64.lld clears it on these fixtures.
+
+The 1,896 treatment comparisons cover every history of up to two switches from the six named namespace and treatment choices, plus 36 three-switch histories. Another 432 links check which error family is reported first for incompatible namespace, version and export-list requests. Each case runs through automatic Bald, named Bald and pinned ld64.lld. LLVM sometimes emits further errors after the first one. The survey checks the first family in this matrix.
+
+On the original binary 104 of 2,328 links disagreed with the expected outcome. Object references under `-undefined warning` could produce no warning, and enabling fatal warnings could still create the image. Competing configuration errors could also hide the namespace diagnostic. The corrected binary passed all 2,328 links. Separate live-link checks exercised a dylib provider, dead stripping, a missing explicit export and replay of cached warnings. [Production fix #33](https://github.com/kevinheavey/bald/pull/33)
+
+```sh
+python3 scripts/verify-macho-namespace.py --linker target/release/bald
+```
+
 ## Rebuilding the native option inventories
 
 The checked-in grammar contains compatibility spellings outside the four upstream LLVM tables. Regenerating previously omitted two ELF spellings, six Mach-O spellings and four LLVM MinGW spellings. The generator now includes those extensions and preserves the order of each table. With the four `Options.td` files from the revision in the table headers, named `ELF.td`, `COFF.td`, `MachO.td` and `MinGW.td`, the following checks all four tables without rewriting them.
