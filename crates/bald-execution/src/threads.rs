@@ -45,6 +45,14 @@ pub struct Join<'scope, T> {
 }
 
 impl<T> Join<'_, T> {
+    /// Whether `join` would return without waiting.
+    pub fn is_finished(&self) -> bool {
+        match &self.job {
+            Some(Job::Native(thread)) => thread.is_finished(),
+            Some(Job::Inline(_)) | None => true,
+        }
+    }
+
     pub fn join(mut self) -> std::thread::Result<T> {
         match self.job.take().expect("unconsumed scoped job") {
             Job::Native(thread) => thread.join(),

@@ -241,6 +241,9 @@ fn link_output<'a>(
                 Some(pool) => bald_execution::threads::scope(|scope| {
                     let types = scope.spawn(|| pool.install(merge));
                     let sections = prepare_timed(objects, imports, prepare_options, &mut phase);
+                    if !types.is_finished() {
+                        bald_execution::raise_lowered_threads();
+                    }
                     (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
                 }),
                 None => rayon::join(merge, || prepare_timed(objects, imports, prepare_options, &mut phase)),

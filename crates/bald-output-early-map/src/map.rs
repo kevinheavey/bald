@@ -121,6 +121,10 @@ impl EarlyMap {
     /// Stop and join the helpers; `finish` does so too.
     pub fn stop_helpers(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        if self.helpers.iter().any(|helper| !helper.is_finished()) {
+            // A below-normal helper sees the stop only once it runs.
+            bald_execution::raise_lowered_threads();
+        }
         for helper in self.helpers.drain(..) {
             let _ = helper.join();
         }

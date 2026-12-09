@@ -434,6 +434,31 @@ that finds another live link sizes as before (32 concurrent ripgrep links:
 Bald's own debug build slow by x2-3 (patches 0.4 s, null links 0.33 s) and
 full links by x4 under the same load.
 
+On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
+
+- **Idle links spun.** A pool as wide as the machine, beside the link's
+  helpers, deschedules its own idle workers, so the spin above ran through
+  most of every idle link and took the cores' second hardware threads from
+  the work (twice the CPU: Clang release 27.9 against 14.0 CPU-s). There a
+  descheduled yield now starts the spin only while other programs' busy
+  time comes to a quarter of the CPUs (`rayon_core::others_busy`). Idle,
+  against the spin: Clang release 0.71 -> 0.58 s, LLD 0.50 -> 0.37 s, Godot
+  0.74 -> 0.68 s, Chrome 5.85 -> 5.55 s; Blender and CPython unchanged. A
+  pool capped at 32 workers timed about the same, so worker count was not
+  the cause.
+- **Below-normal helpers starved.** Work beside the critical path (the
+  GUID identity, the PDB type merge, the PDB's early-map faulting) runs below
+  normal priority, which idle links need: at normal priority Clang took 8.6%
+  longer and Chrome 5.1%. Windows runs no below-normal thread while normal
+  ones keep every CPU busy, beyond a starvation boost every few seconds, and
+  beside a busy loop per CPU Clang waited 34 s for its GUID identity (41 s
+  in all; Godot 24 s). Threads are no longer lowered while other programs
+  are busy, and a link about to wait on lowered work raises it to normal for
+  the rest of the process (`bald_execution::raise_lowered_threads`): busy
+  Clang 4.3 s, Godot 4.8 s. Raising at the wait alone left 8-9 s: helpers
+  that started later lowered themselves again, and the PDB writers stalled
+  4.9 s faulting pages that the early map's starved helpers had begun to.
+
 Two degraded-machine leads that were not lessons, measured 2026-12-10:
 
 - **Cold inputs.** Bald slows more than Mold relative to its own warm time

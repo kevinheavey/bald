@@ -71,6 +71,9 @@ pub fn take(key: (usize, usize)) -> Option<Identity> {
         match std::mem::replace(&mut *state, State::Gone) {
             State::Pending => {
                 *state = State::Pending;
+                // Its below-normal workers would otherwise wait out a busy
+                // machine's normal-priority work.
+                bald_execution::raise_lowered_threads();
                 state = entry.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
             }
             State::Ready(identity) => return Some(identity),
