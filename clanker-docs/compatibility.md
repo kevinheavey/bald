@@ -172,6 +172,11 @@ reference linkers and known limitations.
 - Under `--gc-sections` a name only collected code referenced is no import,
   and an `--as-needed` library nothing live uses is not needed (lld; GNU ld
   keeps the library).
+- `-u SYM` (EXTERN, `--require-defined`, and GNU mode's entry symbol with
+  them) is a reference: an `--as-needed` library defining SYM is needed in
+  both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
+  drop it). No `.dynsym` import is added for it in LLD mode. Under
+  `--wrap=SYM` with a defined `__wrap_SYM` the wrapper answers it instead.
 - An undefined reference ignored with `--unresolved-symbols` or
   `--noinhibit-exec` stays a dynamic import wherever a loader runs, so the
   loader binds or reports it; GNU ld 2.44 resolves it to 0 outside RISC-V.

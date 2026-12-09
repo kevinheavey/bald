@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-name.workspace = true
 bald-args-elf.workspace = true
 bald-args-diagnostics.workspace = true
 rayon.workspace = true
