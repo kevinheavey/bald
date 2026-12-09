@@ -27,11 +27,7 @@ fn sections_commands_leave_semicolons_to_the_enclosing_grammar() {
                 } else {
                     parse_with(&source, Some(&load))
                 };
-                assert_eq!(
-                    result.is_ok(),
-                    suffix.is_empty() && (!lld || !statement.starts_with("ENTRY")),
-                    "lld={lld}: {source}: {result:?}"
-                );
+                assert_eq!(result.is_ok(), suffix.is_empty(), "lld={lld}: {source}: {result:?}");
             }
         }
         for suffix in ["", ";"] {
