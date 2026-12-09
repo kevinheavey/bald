@@ -4,20 +4,11 @@ use bald_wasm_options::{AbiSymbol, Options, SyntheticGlobal};
 use bald_wasm_output_kind::{Flag, Requests, ThreadRequests, Threading, link::LinkOptions};
 use std::mem::ManuallyDrop;
 
-// Options initializes unrelated hash tables. Their seed cannot affect these ABI choices.
-struct FixtureKeys<T>(std::marker::PhantomData<T>);
-
-#[allow(dead_code, reason = "called through Kani stubbing")]
-impl<T: 'static> FixtureKeys<T> {
-    fn read<F: FnOnce(&T) -> R, R>(_: &'static std::thread::LocalKey<T>, read: F) -> R {
-        let seed = std::cell::Cell::new((0u64, 0u64));
-        read((&seed as &dyn std::any::Any).downcast_ref::<T>().unwrap())
-    }
-}
+mod support;
 
 #[kani::proof]
 #[kani::unwind(8)]
-#[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, FixtureKeys::<std::cell::Cell<(u64, u64)>>::read)]
+#[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, support::FixtureKeys::<std::cell::Cell<(u64, u64)>>::read)]
 fn threading_and_output_requests_select_the_runtime_symbols() {
     let (partial, shared, pie, shared_memory, cooperative): (bool, bool, bool, bool, bool) = kani::any();
     let mut output = Requests::default();

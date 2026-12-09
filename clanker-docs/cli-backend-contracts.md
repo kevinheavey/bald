@@ -37,6 +37,21 @@ Use the pinned toolchain's LLD for the reference survey. The native tests requir
 
 The full Wasm survey made 2,819 comparisons on this branch. In disposable checkouts, forcing a named entry to `main` failed the existing symbol proof, and moving worker errors after all output errors failed the new diagnostic proof.
 
+## Wasm strip modes and named section retention
+
+The final and partial writers treat input custom sections and synthesized metadata differently. The custom-section proof passes every valid UTF-8 name of up to 13 bytes to the production filter under each validated stripping policy. Exact bitcode section names are discarded. The debug prefix includes its trailing underscore, so stripping drops `.debug_info` and retains `.debug`. An ordinary section such as `.llvmbc.extra` survives with its payload. Thirteen bytes includes that longer near-match. The proof uses the first valid UTF-8 chunk of 13 arbitrary bytes, allowing any shorter name to end at an invalid byte. Hash seed initialization is deterministic and the unwind bound is 16.
+
+Kani also follows all, debug and compression requests through production link validation for executable and partial output, then calls the writer’s metadata predicate. A real hash set contains `name`. The selected key is either `name` or the absent `producers`. This checks both sides of the named exception with the standard collection lookup intact, including rejection of partial compression. The unwind bound is five. The two harnesses passed 571 and 2,858 checks respectively and reached all four coverage probes. Widening the debug prefix to `.debug` in a disposable production checkout failed the symbolic-name assertion.
+
+The survey builds a real Wasm32 object with DWARF relocations and distinguishable custom payloads. Across 480 direct links it checks the entire custom-section name set, marker payloads, retained producer and feature bytes, module name and function-name map for partial and final output. It varies five strip histories, all eight subsets of the three metadata names, and keep options before or after strip options. A named debug section still follows debug stripping. Pinned wasm-ld, named Bald and automatic Bald run each command.
+
+Another 144 links consume partial objects from either automatic Bald or pinned wasm-ld. Six first-stage policies cross six final-stage policies for each producer/consumer pair. The final link can synthesize a new `name` section from linking symbols even if the first link stripped it. Producers and target features need surviving input, and DWARF survives only if both stages preserve it. These fixtures cover a single native Wasm32 object, final executable and relocatable output.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-wasm-options --harness custom_section_filter_preserves_every_other_bounded_name --harness strip_and_named_exceptions_reach_the_section_writers
+python3 scripts/verify-wasm-section-retention.py --linker target/debug/bald
+```
+
 ## Wasm positional archive extraction
 
 Two providers and a permanent root distinguish eager loading, lazy extraction and transitive demand. One provider defines `apple`. The other defines `pear` and references `apple`. A separately compiled root either references `pear` or references neither symbol. Each provider can be a loose Wasm object or a single-member archive. Both input orders run through 30 pairs of option sequences. A missing `--end-lib` leaves the scope open at EOF.
