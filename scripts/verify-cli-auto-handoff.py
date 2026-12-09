@@ -1,5 +1,7 @@
 """Check automatic backend selection, archive evidence, bitcode ambiguity and explicit flavor ordering."""
 import argparse
+import errno
+import shutil
 from itertools import product
 from pathlib import Path
 import os
@@ -33,6 +35,100 @@ def reference_output(fmt, name, output):
         "coff": ("lld-link", ["/entry:" + name, "/nodefaultlib", "/subsystem:console", "/out:" + output]),
     }[fmt]
     return [reference_lld(driver), *flags]
+
+
+def macho_rpaths(image):
+    data = image.read_bytes()
+    if data[:4] != b"\xcf\xfa\xed\xfe":
+        raise ValueError("expected a 64-bit little-endian Mach-O image")
+    count, size = struct.unpack_from("<II", data, 16)
+    position = 32
+    paths = []
+    for _ in range(count):
+        cmd, length = struct.unpack_from("<II", data, position)
+        if length < 8 or position + length > 32 + size:
+            raise ValueError("invalid Mach-O load command")
+        if cmd == 0x8000001c:  # LC_RPATH
+            offset, = struct.unpack_from("<I", data, position + 8)
+            value = data[position + offset:position + length]
+            paths.append(value[:value.index(0)])
+        position += length
+    return paths
+
+
+def native_response_links(linker, work):
+    if os.name != "posix":
+        return 0
+    work.mkdir()
+    native = os.fsdecode(b"list \xff")
+    try:
+        (work / native).touch()
+    except OSError as error:
+        if error.errno == errno.EILSEQ:
+            return 0
+        raise
+    bad, checked = [], 0
+    for fmt, target in (("elf", "x86_64-linux-gnu"), ("coff", "x86_64-windows-msvc"),
+                        ("macho", "arm64-apple-macos11"), ("wasm", "wasm32")):
+        for name, source in (("anchor", "int clash(void){return 1;} extern int payload(void); int entry(void){return payload();}"),
+                             ("good", "int payload(void){return 2;}"),
+                             ("bad", "int payload(void){return 3;} int clash(void){return 4;}")):
+            subprocess.run(["clang", "--target=" + target, "-x", "c", "-c", "-", "-o", name + ".o"],
+                           cwd=work, input=source.encode(), check=True)
+        reference, *flags = reference_output(fmt, "_entry" if fmt == "macho" else "entry", "image")
+        named = work / Path(reference).name
+        named.symlink_to(linker)
+        for spelling, nested, contents in product(("list", native), (False, True), (None, "good.o", "bad.o")):
+            # Both routes can open a real object. The losing route deliberately
+            # gives the opposite outcome, so a successful link identifies the winner.
+            shutil.copyfile(work / ("bad.o" if contents == "good.o" else "good.o"), work / ("@" + spelling))
+            response = work / spelling
+            response.unlink(missing_ok=True)
+            if contents is not None:
+                response.write_text(contents)
+            reference_word = "@" + spelling
+            if nested:
+                (work / "outer.rsp").write_bytes(b'"' + os.fsencode(reference_word) + b'"')
+                reference_word = "@outer.rsp"
+            for force in ((False, True) if fmt == "macho" else (False,)):
+                inputs = ["anchor.o", *(["-force_load"] if force else []), reference_word]
+                for driver in (reference, named, linker):
+                    image = work / "image"
+                    image.unlink(missing_ok=True)
+                    run = subprocess.run([driver, *flags, *inputs], cwd=work, capture_output=True, timeout=20)
+                    checked += 1
+                    if contents == "bad.o":
+                        diagnostic = run.stderr.lower()
+                        ok = (run.returncode > 0 and not image.exists() and b"clash" in diagnostic
+                              and (b"duplicate" in diagnostic or b"multiple definition" in diagnostic))
+                    else:
+                        ok = run.returncode == 0 and image.exists() and image_format(image) == fmt
+                    if not ok:
+                        bad.append((fmt, os.fsencode(spelling), nested, contents, force, str(driver), run.stderr[:200]))
+        if fmt == "macho":
+            for spelling, nested, readable in product(("list", native), (False, True), (False, True)):
+                response = work / spelling
+                response.unlink(missing_ok=True)
+                reference_word = "@" + spelling
+                expected = os.fsencode(reference_word)
+                if readable:
+                    expected = b"@loader_path/chosen"
+                    response.write_bytes(expected)
+                if nested:
+                    (work / "outer.rsp").write_bytes(b'"' + os.fsencode(reference_word) + b'"')
+                    reference_word = "@outer.rsp"
+                for driver in (reference, named, linker):
+                    image = work / "image"
+                    image.unlink(missing_ok=True)
+                    run = subprocess.run([driver, *flags, "anchor.o", "good.o", "-rpath", reference_word],
+                                         cwd=work, capture_output=True, timeout=20)
+                    checked += 1
+                    actual = macho_rpaths(image) if run.returncode == 0 and image.is_file() else []
+                    if actual != [expected]:
+                        bad.append(("LC_RPATH", os.fsencode(spelling), nested, readable, str(driver), actual, run.stderr[:200]))
+    if bad:
+        raise ValueError(f"{len(bad)} of {checked} response links disagreed; first cases: {bad[:6]!r}")
+    return checked
 
 
 def mixed_archive_links(linker, work, objects, archives, empty):
@@ -224,8 +320,14 @@ def survey(linker, work):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", required=True, type=Path)
+    parser.add_argument("--native-responses-only", action="store_true", help="run the response precedence matrix alone")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        responses = native_response_links(args.linker.resolve(strict=True), work / "responses")
+        print(f"Verified {responses} native-response precedence links.", flush=True)
+        if args.native_responses_only:
+            raise SystemExit(0)
         count, archives, bitcode, native, references, rejected, mixed, archive_only = survey(args.linker.resolve(strict=True), Path(directory))
     print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links, "
           f"{native} native-path links, {references} native-path reference links and {rejected} rejected invocations. "

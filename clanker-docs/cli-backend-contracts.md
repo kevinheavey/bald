@@ -123,3 +123,24 @@ cargo kani --tests -Z stubbing -p bald-native-argv --harness native_transport_pr
 cargo kani --tests -Z stubbing -p bald-input-format --harness two_archives_choose_the_first_concrete_format_then_bitcode_then_unknown
 python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald
 ```
+
+## Native response filenames and Mach-O runtime search paths
+
+Response expansion runs before an option takes its operand. If `@list` can be opened, its words replace it even after `-force_load` or `-rpath`. Otherwise the complete spelling, including the at-sign, remains one word. Pinned reference links give the same outcomes for a Unix filename containing byte FF. An implementation that always treats this operand as a literal selects a different archive when both filenames exist.
+
+The response matrix runs the universal binary, each named Bald driver and the corresponding pinned LLD driver. ELF, PE/COFF, Wasm and Mach-O link a good or conflicting definition through either a direct argument or a quoted reference inside another response file. Each spelling runs with its response absent, readable with a good object, or readable with a conflicting object. The literal filename exists in every case and would produce the opposite result whenever the readable response wins. Successful cases inspect the image format. Conflicting definitions must diagnose the duplicate symbol and leave no image. The Mach-O cases also force the operand explicitly and read the exact path bytes in `LC_RPATH`. On Unix filesystems accepting the native spelling this makes 204 links. The original binary disagreed on 68. Fixing expansion alone left four successfully written Mach-O images with an empty runtime search path.
+
+```sh
+python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald --native-responses-only
+```
+
+The corrected binary passed all 204 cases and the existing automatic-selection survey (212 successful links, nine expected rejections and 92 reference links). The runtime-path cases read the NUL-terminated value in the emitted command. A successful exit by itself missed the empty-path bug.
+
+Two Unix Kani harnesses meet at the exact in-memory response token. The first passes the bytes of `-rpath @<FE>` or `-rpath @<FF>` through the production native-response tokenizer and word transport. It checks that the header, option and reference survive as three distinct words. The proof models the POSIX word scanner and UTF-8 conversion for those three input spellings and uses an equivalent byte scan for libc's NUL search. The second passes each reference to the production response expander. The filesystem model returns an empty file for the single byte FE and a missing file for FF. The remaining output must respectively be empty or one ordinary file token for bytes 40 FF. The empty-content decoder and tokenizer check their input. Entering Windows quoting, native-content recursion or driver discovery fails this fixture. The respective loop bounds are 12 and eight. Nonempty contents, nested files and the selection of quoting mode are exercised by executable tests.
+
+The Mach-O harness submits three CLI paths in the order A, B, A with duplicate warnings disabled. It selects a final byte for A from 80 through BF (hex) and toggles its low bit for B. It tries both a one-byte path and a seven-byte path starting with `dir/a/`. Kani runs the production duplicate removal, reservation and load-command writer. Assertions check both distinct paths in order, the command type, lengths and path offset, the bytes, the terminator, all alignment padding and guard bytes around the two commands. The two path lengths require different command sizes. The unwind bound is 28. This covers 128 input combinations and leaves arbitrary path lengths, warning text and larger path lists open.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-response --harness native_response_
+RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness rpath_deduplication_sizing_and_emission_preserve_distinct_native_bytes
+```

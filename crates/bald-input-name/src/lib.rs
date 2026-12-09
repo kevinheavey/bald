@@ -964,6 +964,7 @@ mod relink_proofs {
 
     // This fixture has exactly two non-NUL bytes after st_name. The
     // platform strlen implementation is outside the Rust proof.
+    #[allow(dead_code, reason = "called through Kani stubbing")]
     fn two(_: &[u8]) -> usize {
         2
     }
