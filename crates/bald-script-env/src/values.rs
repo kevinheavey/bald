@@ -14,3 +14,34 @@ pub fn offset_end(env: &dyn Env, current_section: Option<&SectionRef>, section: 
     let (current, offset) = env.dot_provenance();
     if offset && current.as_ref() == Some(section) { 0 } else { size }
 }
+
+/// `DATA_SEGMENT_RELRO_END(off, exp)` from its operand values, recording the
+/// RELRO end the environment needs.
+pub fn relro_end(env: &dyn Env, off: u64, exp: u64) -> u64 {
+    if env.lld() {
+        // lld returns the maximum-page boundary, but its RELRO
+        // padding ends at the common-page boundary before that.
+        let (dot, page) = (env.dot(), env.max_page_size().max(1));
+        let end = dot.wrapping_add(page - 1) & !(page - 1);
+        let common = env.common_page_size().max(1);
+        let relro_end = dot.wrapping_add(common - 1) & !(common - 1);
+        env.note_relro_end(dot, relro_end, dot);
+        return end;
+    }
+    if !env.relro_enabled() {
+        return exp;
+    }
+    if matches!(env.relro_adjustment(), Some(bald_script_relro_types::RelroAdjustment::Empty)) {
+        env.note_relro_end(exp, exp, exp);
+        return exp;
+    }
+    let raw = exp.wrapping_add(off);
+    // Match GNU ld >= 2.39: protect the final page on every kernel
+    // page size up to DATA_SEGMENT_ALIGN's maximum, not just common.
+    let page = env.data_segment_page_size().max(1);
+    // BFD and LLD use mask rounding here, even for odd page sizes.
+    let end = raw.wrapping_add(page - 1) & !(page - 1);
+    env.note_relro_end(raw, end, exp);
+    // The region ends `off` bytes into what follows (`.got.plt`'s head).
+    end.wrapping_sub(off)
+}

@@ -17,6 +17,8 @@ enum Base {
     Section(SectionRef),
     Input(SectionRef),
     ForcedInput(SectionRef),
+    /// A location symbol read inside an output section (GNU ld PR 32867).
+    Location,
 }
 #[derive(Clone, Debug)]
 struct Val {
@@ -33,6 +35,10 @@ pub enum SymbolSection {
     Input(SectionRef),
 }
 type Error = bald_error::Diagnostic;
+/// A location used where only a number makes sense reads as one, as in GNU ld.
+fn located(v: Val) -> Val {
+    if v.base == Base::Location { Val { base: Base::Number, ..v } } else { v }
+}
 fn forced(base: &Base) -> bool {
     matches!(base, Base::ForcedAbsolute(_) | Base::ForcedInput(_))
 }
@@ -80,7 +86,7 @@ impl<'a> Evaluator<'a> {
                 Some(section) => v.value.wrapping_add(vma(self.env, section)),
                 None => v.value,
             },
-            Base::Absolute => v.value,
+            Base::Absolute | Base::Location => v.value,
             Base::Input(s)
             | Base::ForcedInput(s)
             | Base::Section(s)
@@ -118,6 +124,7 @@ impl<'a> Evaluator<'a> {
             }
             Base::Number
             | Base::Absolute
+            | Base::Location
             | Base::ForcedAbsolute(_)
             | Base::ForcedOffset(_)
             | Base::DotSection(_)
@@ -174,7 +181,7 @@ impl<'a> Evaluator<'a> {
             Base::Input(_) | Base::ForcedInput(_) | Base::Offset(_) | Base::ForcedOffset(_) | Base::FutureDot(_) => {
                 value
             }
-            Base::Number | Base::Absolute => {
+            Base::Number | Base::Absolute | Base::Location => {
                 self.from_dot = false;
                 value
             }
@@ -219,7 +226,19 @@ impl<'a> Evaluator<'a> {
     }
     fn binary(&mut self, op: BinOp, l: Val, r: Val) -> Result<Val, Error> {
         if !self.lld {
-            let (l, mut r) = self.unify(l, r);
+            // A location (GNU ld PR 32867) plus or minus a number is an address;
+            // less a location it is a length; any other use reads it as a number.
+            let base = match (op, &l.base, &r.base) {
+                (BinOp::Add, Base::Location, Base::Number)
+                | (BinOp::Add, Base::Number, Base::Location)
+                | (BinOp::Sub, Base::Location, Base::Number) => Some(Base::Absolute),
+                (BinOp::Sub, Base::Number | Base::Location, Base::Location) => Some(Base::Number),
+                _ => None,
+            };
+            if let Some(base) = base {
+                return Ok(Val { value: bald_script_operators::eval(op, l.value, r.value, false)?, base });
+            }
+            let (l, mut r) = self.unify(located(l), located(r));
             let value = bald_script_operators::eval(op, l.value, r.value, false)?;
             if op.is_comparison() {
                 return Ok(Val { value, base: Base::Number });
@@ -334,7 +353,10 @@ impl<'a> Evaluator<'a> {
                     // preceding pass, without that later definition's section.
                     (None, SymbolOrigin::Ordinary)
                 } else {
-                    (env.symbol_section(name), SymbolOrigin::Ordinary)
+                    let section = env.symbol_section(name);
+                    // GNU ld PR 32867: a location symbol stays an address in a section.
+                    let location = section.is_none() && self.section.is_some() && env.symbol_from_dot(name);
+                    (section, if location { SymbolOrigin::Dot } else { SymbolOrigin::Ordinary })
                 } {
                     (Some(section), origin) => Val {
                         value: if origin == SymbolOrigin::Offset {
@@ -352,6 +374,7 @@ impl<'a> Evaluator<'a> {
                             SymbolOrigin::Offset => Base::Offset(section),
                         },
                     },
+                    (None, SymbolOrigin::Dot) if !self.lld => Val { value, base: Base::Location },
                     (None, _) => self.number(value),
                 },
                 None if env.defers(name) => self.plain(0),
@@ -428,17 +451,17 @@ impl<'a> Evaluator<'a> {
         Ok(match e {
             Expr::Neg(a) => {
                 let v = self.eval(a)?;
-                let v = if self.lld { self.make_abs(v) } else { v };
+                let v = if self.lld { self.make_abs(v) } else { located(v) };
                 Val { value: v.value.wrapping_neg(), ..v }
             }
             Expr::Not(a) => {
                 let v = self.eval(a)?;
-                let v = if self.lld { self.make_abs(v) } else { v };
+                let v = if self.lld { self.make_abs(v) } else { located(v) };
                 Val { value: !v.value, ..v }
             }
             Expr::LogicalNot(a) => {
                 let v = self.eval(a)?;
-                let v = if self.lld { self.make_abs(v) } else { v };
+                let v = if self.lld { self.make_abs(v) } else { located(v) };
                 Val { value: (v.value == 0).into(), ..v }
             }
             Expr::Bin(op, a, b) => {
@@ -496,7 +519,7 @@ impl<'a> Evaluator<'a> {
                             Base::Offset(s) | Base::ForcedOffset(s) => Base::ForcedOffset(s),
                             Base::Input(s) | Base::ForcedInput(s) => Base::ForcedInput(s),
                             Base::Section(s) | Base::DotSection(s) | Base::ForcedAbsolute(s) => Base::ForcedAbsolute(s),
-                            Base::Number | Base::Absolute | Base::FutureDot(_) => Base::Absolute,
+                            Base::Number | Base::Absolute | Base::Location | Base::FutureDot(_) => Base::Absolute,
                         },
                     }
                 } else {

@@ -56,32 +56,7 @@ fn eval_segment(e: &Expr, env: &dyn Env) -> Result<u64, bald_error::Diagnostic> 
         }
         Expr::DataSegmentRelroEnd(off, exp) => {
             let (off, exp) = (eval::eval_absolute(off, env)?, eval::eval_absolute(exp, env)?);
-            if env.lld() {
-                // lld returns the maximum-page boundary, but its RELRO
-                // padding ends at the common-page boundary before that.
-                let (dot, page) = (env.dot(), env.max_page_size().max(1));
-                let end = dot.wrapping_add(page - 1) & !(page - 1);
-                let common = env.common_page_size().max(1);
-                let relro_end = dot.wrapping_add(common - 1) & !(common - 1);
-                env.note_relro_end(dot, relro_end, dot);
-                return Ok(end);
-            }
-            if !env.relro_enabled() {
-                return Ok(exp);
-            }
-            if matches!(env.relro_adjustment(), Some(bald_script_relro_types::RelroAdjustment::Empty)) {
-                env.note_relro_end(exp, exp, exp);
-                return Ok(exp);
-            }
-            let raw = exp.wrapping_add(off);
-            // Match GNU ld >= 2.39: protect the final page on every kernel
-            // page size up to DATA_SEGMENT_ALIGN's maximum, not just common.
-            let page = env.data_segment_page_size().max(1);
-            // BFD and LLD use mask rounding here, even for odd page sizes.
-            let end = raw.wrapping_add(page - 1) & !(page - 1);
-            env.note_relro_end(raw, end, exp);
-            // The region ends `off` bytes into what follows (`.got.plt`'s head).
-            end.wrapping_sub(off)
+            bald_script_env::values::relro_end(env, off, exp)
         }
         _ => unreachable!("not a DATA_SEGMENT command"),
     })

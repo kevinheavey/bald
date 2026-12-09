@@ -355,6 +355,8 @@ pub struct Sections {
     pub cli_defined: bald_script_assignments::cli::Definitions,
     pub type_observations: std::sync::OnceLock<Option<Box<rustc_hash::FxHashSet<AssignId>>>>,
     pub assignment_dependencies: std::sync::OnceLock<bool>,
+    /// Location symbols (GNU ld PR 32867), from `bald-script-locations`.
+    pub location_symbols: std::sync::OnceLock<rustc_hash::FxHashSet<bald_script_name::Name>>,
     pub classes: Option<Box<Classes>>,
     pub check_assignment_arithmetic: bool,
     pub lld: bool,
@@ -413,6 +415,7 @@ impl Sections {
             classes: None,
             type_observations: std::sync::OnceLock::new(),
             assignment_dependencies: std::sync::OnceLock::new(),
+            location_symbols: std::sync::OnceLock::new(),
             has_output_addresses: false,
             has_ordering_fragments: false,
             relro_commands: 0..0,
@@ -452,6 +455,7 @@ impl Sections {
         self.outputs.take();
         self.at_effects.take();
         self.assignment_dependencies.take();
+        self.location_symbols.take();
         let commands = &self.commands;
         self.relro_commands = relro_command_range(commands);
         self.bloom = commands.iter().map(command_bloom).fold(0, |a, b| a | b);
@@ -489,6 +493,7 @@ impl Sections {
     /// commands (see `bald_script_assignments::commands::Commands::seed`).
     pub fn seed_assignments(&mut self, parsed: bald_script_assignments::parsed::Parsed) {
         self.commands.seed(parsed);
+        self.location_symbols.take();
     }
     /// Set each deferred `TYPE` from its expression. No derived fact reads a
     /// section type, so this rebuilds nothing and is valid in any phase.

@@ -1832,6 +1832,8 @@ dependencies = [
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",
+ "bald-script-locations",
+ "bald-script-parse",
  "bald-script-rejected",
  "bald-script-sections",
  "bald-test-support-resolution",
@@ -8066,6 +8068,7 @@ dependencies = [
  "bald-script-empty-policy",
  "bald-script-env",
  "bald-script-expr",
+ "bald-script-locations",
  "bald-script-memory",
  "bald-script-operators",
  "bald-script-relro-types",
@@ -15711,6 +15714,7 @@ dependencies = [
  "bald-relink-reuse",
  "bald-script-env",
  "bald-script-expr",
+ "bald-script-locations",
  "bald-script-sections",
  "rustc-hash",
 ]
@@ -18071,6 +18075,7 @@ version = "1.0.0"
 dependencies = [
  "bald-script-env",
  "bald-script-expr",
+ "bald-script-locations",
  "bald-script-operators",
  "bald-script-parse",
  "bald-script-sections",
@@ -18084,6 +18089,7 @@ dependencies = [
  "bald-error-core",
  "bald-script-env",
  "bald-script-expr",
+ "bald-script-locations",
  "bald-script-operators",
  "bald-script-sections",
 ]
@@ -18211,6 +18217,18 @@ name = "bald-script-linker-made"
 version = "1.0.0"
 dependencies = [
  "bald-script-decls",
+]
+
+[[package]]
+name = "bald-script-locations"
+version = "1.0.0"
+dependencies = [
+ "bald-script-expr",
+ "bald-script-name",
+ "bald-script-operators",
+ "bald-script-parse",
+ "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]

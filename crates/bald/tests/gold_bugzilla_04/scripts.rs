@@ -176,9 +176,11 @@ fn pr_13162_ttext_segment_sets_the_first_segment() {
 /// it PROGBITS file contents. As in GNU ld it must be NOBITS, ending at
 /// `RESERVE_TOP`, in a PT_LOAD with no file contents. `RESERVE_TOP -
 /// RESERVE_START` is a number (an absolute symbol less a symbol set from `.`
-/// between sections), so it is an offset from the start of `.reserve`, by
-/// GNU ld's rules, in every Bald personality; ld.lld 18 reads it as an
-/// address and writes a shorter PROGBITS `.reserve`.
+/// between sections: a number less a location is a length, though the
+/// location alone would be an address, GNU ld PR 32867), so it is an offset
+/// from the start of `.reserve`, by GNU ld's rules, in every Bald
+/// personality; ld.lld 18 reads it as an address and writes a shorter
+/// PROGBITS `.reserve`.
 #[test]
 fn pr_13163_dot_only_section_takes_no_file_space() {
     let Some(f) = Fixture::native(&["as"]) else { return };

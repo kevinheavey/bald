@@ -62,10 +62,13 @@ pub trait Env {
         None
     }
     fn symbol(&self, name: &[u8]) -> Option<u64>;
-    /// Relocation base of a symbol; absolute symbols read as plain numbers in bodies.
+    /// Relocation base of a symbol; absolute symbols read as plain numbers in bodies,
+    /// except location symbols (see `symbol_from_dot`, GNU ld PR 32867).
     fn symbol_section(&self, name: &[u8]) -> Option<SectionRef>;
     /// Preserve dot origin through aliases for frontend-specific restrictions.
     fn symbol_provenance(&self, name: &[u8]) -> (Option<SectionRef>, SymbolOrigin);
+    /// A section value from the location counter or, for a symbol with no
+    /// section, a location symbol (GNU ld PR 32867) a section reads as an address.
     fn symbol_from_dot(&self, name: &[u8]) -> bool;
     /// LD_FEATURE(SANE_EXPR) treats outside-section numbers as plain numbers.
     fn sane_expr(&self) -> bool;
