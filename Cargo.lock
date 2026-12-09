@@ -20669,6 +20669,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-parse",
  "bald-wasm-resolution",
+ "bald-wasm-unresolved",
  "bald-wasm-values",
  "bald-wasm-variants",
  "hashbrown 0.15.5",

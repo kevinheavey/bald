@@ -30,6 +30,7 @@ bald-input-storage.workspace = true
 bald-env.workspace = true
 
 [dev-dependencies]
+bald-wasm-unresolved.workspace = true
 bald-pool.workspace = true
 bald-wasm-parse.workspace = true
 bald-wasm-inputs.workspace = true

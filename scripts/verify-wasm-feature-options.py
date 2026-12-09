@@ -41,20 +41,20 @@ def artifact(path, partial):
     return names
 
 
-def outcome(work, driver, flags, inputs, inspect=artifact):
+def outcome(work, driver, flags, inputs, inspect=artifact, success_warnings=()):
     image = work / "out.wasm"
     sentinel = b"previous output"
     image.write_bytes(sentinel)
     run = subprocess.run([driver, "--no-entry", *flags, *inputs, "-o", image.name], cwd=work,
                          capture_output=True, text=True, timeout=15)
-    if run.returncode == 0 and not run.stderr:
-        return inspect(image, "-r" in flags)
-    if run.returncode != 1 or not run.stderr or image.read_bytes() != sentinel:
-        raise ValueError(f"{driver} {flags} {inputs}: status {run.returncode}, {run.stderr}")
     messages = []
     for line in run.stderr.splitlines():
         line = re.sub(r"^.*?: (error|warning)(?:\[[^]]+\])?: ", lambda m: "warning: " if m[1] == "warning" else "", line)
         messages.append(line)
+    if run.returncode == 0 and tuple(messages) == success_warnings:
+        return inspect(image, "-r" in flags)
+    if run.returncode != 1 or not messages or image.read_bytes() != sentinel:
+        raise ValueError(f"{driver} {flags} {inputs}: status {run.returncode}, {run.stderr}")
     return tuple(messages)
 
 
@@ -149,24 +149,68 @@ def verify_export_priority(work, drivers):
     return count
 
 
+def verify_export_policy(work, reference, bald_drivers):
+    # A missing export without a feature conflict can succeed and still warn.
+    # Read the resulting module on success and require the old output to survive rejection.
+    missing = "symbol exported via --export not found: zzz"
+    warning = "warning: " + missing
+    hard, soft, silent = (missing,), (warning,), ()
+    variants = [
+        (("--import-undefined",), hard),
+        (("--warn-unresolved-symbols", "--error-unresolved-symbols"), hard),
+        (("--error-unresolved-symbols", "--warn-unresolved-symbols"), soft),
+        (("--warn-unresolved-symbols", "--fatal-warnings", "--no-fatal-warnings"), soft),
+        (("--warn-unresolved-symbols", "--no-fatal-warnings", "--fatal-warnings"), hard),
+        (("--unresolved-symbols=import-dynamic", "--warn-unresolved-symbols"), silent),
+        (("--warn-unresolved-symbols", "--unresolved-symbols=ignore-all"), silent),
+        (("--unresolved-symbols=ignore-all", "--unresolved-symbols=report-all", "--warn-unresolved-symbols"), soft),
+        (("--allow-undefined", "--unresolved-symbols=report-all", "--error-unresolved-symbols"), silent),
+    ]
+    quiet = [
+        (("--no-warnings", "--warn-unresolved-symbols", "--fatal-warnings"), silent),
+        (("--fatal-warnings", "--no-warnings", "--error-unresolved-symbols"), hard),
+    ]
+    write_object(work, "present.o", [("+", "atomics")], "present")
+    def selected(image, partial):
+        return selected_exports(image, partial, ("present", "zzz"))
+
+    links = 0
+    for mode in ((), ("-r",), ("--pie",), ("--shared",), ("-r", "--shared")):
+        expected_exports = {} if "-r" in mode else {"present": "FUNCTION"}
+        for flags, disposition in [*variants, *quiet]:
+            args = (*mode, "--export=zzz", "--export=present", "--error-limit=1", *flags)
+            for driver in (reference, *bald_drivers):
+                if driver == reference and "--no-warnings" in flags:
+                    # This spelling is a Bald extension.
+                    expected = ("unknown argument: --no-warnings",)
+                else:
+                    expected = hard if disposition == hard else expected_exports
+                warnings = disposition if disposition == soft else ()
+                actual = outcome(work, driver, args, ("present.o",), selected, success_warnings=warnings)
+                if actual != expected:
+                    raise ValueError(f"{driver} {args}: expected {expected}, got {actual}")
+                links += 1
+    return links
+
+
 RUNTIME_NAMES = ("__wasm_call_ctors", "__stack_pointer", "__init_stack_pointer", "__tls_base",
                  "__init_tls_base", "__tls_size", "__tls_align", "__wasm_init_tls")
 
 
-def runtime_exports(image, partial):
+def selected_exports(image, partial, names=RUNTIME_NAMES):
     yaml = subprocess.check_output(["obj2yaml", image], text=True)
     sections = re.split(r"^  - Type:\s+", yaml, flags=re.M)
     if not yaml.startswith("--- !WASM") or any(
         s.startswith("CUSTOM\n") and re.search(r"^    Name:\s+linking$", s, re.M) for s in sections
     ) != partial:
-        raise ValueError("unexpected output kind for runtime exports")
+        raise ValueError("unexpected output kind for requested exports")
     exports = {}
     for section_text in sections:
         if section_text.startswith("EXPORT\n"):
             for name, kind in re.findall(r"^      - Name:\s+(\S+)\n        Kind:\s+(\S+)", section_text, re.M):
-                if name in RUNTIME_NAMES:
+                if name in names:
                     if name in exports:
-                        raise ValueError(f"duplicate runtime export {name}")
+                        raise ValueError(f"duplicate export {name}")
                     exports[name] = kind
     return exports
 
@@ -192,7 +236,7 @@ def verify_runtime_exports(work, drivers):
             if thread:
                 expected.update(__tls_size="GLOBAL", __tls_align="GLOBAL", __wasm_init_tls="FUNCTION")
         for driver in drivers:
-            actual = outcome(work, driver, flags, ("empty.o",), runtime_exports)
+            actual = outcome(work, driver, flags, ("empty.o",), selected_exports)
             if actual != expected:
                 raise ValueError(f"{driver.name} {flags}: expected {expected}, got {actual}")
     return len(modes) * len(threads)
@@ -234,9 +278,11 @@ def main():
                     raise ValueError(f"{driver.name} {flags} {files}: expected {named_expected}, got {actual}")
             count += 1
         exports = verify_export_priority(work, (ref, named, auto))
+        policy_links = verify_export_policy(work, ref, (named, auto))
         runtime = verify_runtime_exports(work, (ref, named, auto))
-        print(f"Passed {count} feature histories plus {exports} entry/export and {runtime} runtime-export histories "
-              f"({3 * (count + exports + runtime)} links with pinned wasm-ld, named Bald and automatic Bald).")
+        total = 3 * (count + exports + runtime) + policy_links
+        print(f"Passed {count} feature, {exports} entry/export and {runtime} runtime-export histories, plus "
+              f"{policy_links} unresolved-policy links ({total} links with pinned wasm-ld, named Bald and automatic Bald).")
 
 
 if __name__ == "__main__":
