@@ -597,7 +597,7 @@ bald-lto-extraction-history = { path = "crates/bald-lto-extraction-history", ver
 bald-lto-index = { path = "crates/bald-lto-index", version = "1.0.0" }
 bald-lto-initial-bindings = { path = "crates/bald-lto-initial-bindings", version = "1.0.0" }
 bald-lto-input-fd = { path = "crates/bald-lto-input-fd", version = "1.0.0" }
-bald-lto-process = { path = "crates/bald-lto-process", version = "1.0.0" }
+bald-lto-process = { path = "crates/bald-lto-process", version = "1.0.1" }
 bald-lto-profile = { path = "crates/bald-lto-profile", version = "1.0.0" }
 bald-lto-request = { path = "crates/bald-lto-request", version = "1.0.0" }
 bald-lto-rescan = { path = "crates/bald-lto-rescan", version = "1.0.0" }
