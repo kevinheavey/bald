@@ -195,6 +195,7 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
             entry_count: 0,
             args_hash: arguments.args_hash(),
             rename_args_hash: arguments.rename_args_hash(),
+            strict_churn: Default::default(),
             output: recorded,
             notes_offset: 0,
             notes_len: 0,

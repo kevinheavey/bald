@@ -676,14 +676,8 @@ fn object_parse_impl<'link>(
         None
     };
     let lookup = lookup_cache(options.cache.read(), headers, symbols, options.cache_key);
-    let gsym_meta = global_symbol_metadata(
-        storage,
-        name_hash_keys,
-        symbols,
-        lookup,
-        options.cache.is_enabled().then_some((headers, scan.name_lengths)),
-        options.prehashed_globals,
-    );
+    let cached = options.cache.is_enabled().then_some((headers, scan.name_lengths));
+    let gsym_meta = global_symbol_metadata(storage, name_hash_keys, symbols, lookup, cached, options.prehashed_globals);
     // An archive member's scan already searched its global names for `@`
     // and noted the answer on its first metadata row: reuse it rather than
     // read every symbol name again.
