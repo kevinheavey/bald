@@ -15,18 +15,18 @@ here.
 
 | Linker | Handled | Partly | Bald has the bug | Deliberate difference |
 | --- | ---: | ---: | ---: | ---: |
-| GNU ld | 812 | 3 | 43 | 1 |
+| GNU ld | 813 | 3 | 43 | 1 |
 | GNU gold | 381 | 1 | 0 | 4 |
 | LLD | 243 | 0 | 0 | 2 |
 | mold | 32 | 0 | 0 | 0 |
 | Wild | 101 | 0 | 0 | 0 |
-| Total | 1569 | 4 | 43 | 7 |
+| Total | 1570 | 4 | 43 | 7 |
 
 ## GNU ld
 
 Source: sourceware.org Bugzilla, product binutils, component ld.
 
-### Handled (812)
+### Handled (813)
 
 - [PR ld/44](https://sourceware.org/bugzilla/show_bug.cgi?id=44): with stabs debug info, reporting a NOCROSSREFS violation hit an assertion in BFD's stabs code instead of printing the diagnostic. Test: [`elf_shared::pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
 - [PR ld/48](https://sourceware.org/bugzilla/show_bug.cgi?id=48): statically linking sparc PIC code made ld abort in `relocate_section`. Test: [`elf_shared::pr_48_sparc64_static_link_of_pic_code_runs`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
@@ -452,6 +452,7 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/22460](https://sourceware.org/bugzilla/show_bug.cgi?id=22460): `ld -r` on an older object whose COMDAT group did not list the group member's relocation section (nor flag it SHF_GROUP) hit a BFD assertion. Test: [`elf_shared::pr_22460_relocatable_link_of_group_without_relocation_member`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b25.rs).
 - [PR ld/22502](https://sourceware.org/bugzilla/show_bug.cgi?id=22502): with the LTO plugin, a non-IR object's weak definition was not overridden by an IR object's strong definition ("undefined reference to `foobar'"). Checks the program links and the strong definition is the one called. Test: [`elf_shared::pr_22502_lto_strong_definition_overrides_regular_weak`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b25.rs).
 - [PR ld/22504](https://sourceware.org/bugzilla/show_bug.cgi?id=22504): ld took a DLL's export *name* index as its export-address index, so with ordinals out of name order a function could be classed as data (undefined with `--disable-auto-import`, a bogus `__fu0_` fixup otherwise). Test: [`elf_shared::pr_22504_dll_function_export_out_of_name_order_is_code`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b25.rs).
+- [PR ld/22589](https://sourceware.org/bugzilla/show_bug.cgi?id=22589): on AArch64, `adrp`/`add :lo12:` and other PC-relative references to an undefined weak symbol in a static or non-PIE executable resolved to the place, so `&w` was not null. Test: [`elf_shared::pr_22589_aarch64_pc_relative_undefined_weak_is_null_in_a_fixed_executable`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b52.rs).
 - [PR ld/22696](https://sourceware.org/bugzilla/show_bug.cgi?id=22696): elf.sc overwrote SHLIB_RODATA_ADDR, so with `-z separate-code` a shared library's read-only segment ignored `-Trodata-segment`. Test: [`elf_shared::pr_22696_shared_library_honours_rodata_segment`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b25.rs).
 - [PR ld/22706](https://sourceware.org/bugzilla/show_bug.cgi?id=22706): SH TLS relocations at the start of a section (bogus for a GD/IE sequence) made ld fail BFD assertions and read before the section buffer, crashing. Test: [`elf_shared::pr_22706_sh4_tls_relocations_at_section_start_do_not_crash`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b25.rs).
 - [PR ld/22721](https://sourceware.org/bugzilla/show_bug.cgi?id=22721): with the LTO plugin, TLS sequences in IR code calling a `__tls_get_addr` that a shared library defines failed the TLS transition checks. Test: [`elf_shared::pr_22721_lto_tls_with_tls_get_addr_from_shared_library`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b25.rs).

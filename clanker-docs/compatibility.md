@@ -633,10 +633,14 @@ been run on a native Windows loader.
   GNU ld's and LLD's stale upper bits from an unmatched MOVK.
 - **Undefined weak symbols.** A `b`/`bl` to one with no PLT entry (static
   links) becomes a NOP, as in GNU ld (lld branches to the next instruction).
-  `adrp`, `adr`, literal `ldr` and relative words to one resolve to the place
-  itself plus addend, so they are always in range; a PIE whose loader may
-  bind it refuses them ("recompile with -fPIC"). An undefined weak
-  thread-local sits at TP offset 0.
+  In a static or non-PIE executable, where 0 is a fixed address, `adrp`,
+  `adr`, literal `ldr` and relative words to one resolve to 0 plus addend
+  when the field reaches it, so `&w` reads as null (GNU ld PR 22589; GNU ld
+  2.44 and lld use the place). Otherwise, in PIC output, and for a call-like
+  `R_AARCH64_PLT32` word, they resolve to the place itself plus addend
+  (AAELF64's rule), so they are always in range; a PIE whose loader may bind
+  it refuses them ("recompile with -fPIC"). An undefined weak thread-local
+  sits at TP offset 0.
 - **`--fix-cortex-a53-843419`** works as in lld, with GNU ld's `full`
   (default), `=adr` and `=adrp` forms. Stub room is reserved for every site,
   so `=adr` does not shrink the image as ld's does. Sections without mapping
