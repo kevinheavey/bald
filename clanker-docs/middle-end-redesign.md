@@ -1782,3 +1782,14 @@ C. Definitions from selection: onepass writes `definition[row]` for keyed names 
    per-row fold go; flagged names still replay.
 D. Records only for flagged names; plain names served from rows by the view.
 E. Re-measure; then GC's fused traversal (lazy targets per file) on top of `definition`.
+
+### Stage B done in its cheap form (a0a5cc89b7, 2026-12-10)
+
+Keyed links number globals by selection's map keys (free); links one-pass selection takes up
+always select afresh (a replayed archive closure publishes no keys and would take the walk), and
+keyless-heavy links (more than one row in eight) take the walk, decided from the inputs. Outputs
+equal main's up to symbol order; relink/scratch tests pass. Against main (clean memory, 15
+rounds, keyed path): stage-gc x16 -1.7, stage-gc -0.35, Zed -4.8 (IQR -9.9..+2.4), stage-select
++0.1, dead-4000 +0.6, rustc-driver +0.9, mold +3.1 (IQR -0.8..+5.0). Walk-path links carry the
+branch's overhead: mold resolve +1.4 ms (the global table's columns and `def_sections`), to be
+removed before landing.
