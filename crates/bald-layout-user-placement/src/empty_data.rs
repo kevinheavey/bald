@@ -76,14 +76,17 @@ impl Default for Cursor {
     }
 }
 
+/// Page size for the GNU data-segment page-saving retry.
+pub const PAGE_SAVING_SIZE: u64 = 4096;
+
 /// GNU DATA_SEGMENT_END retries DATA_SEGMENT_ALIGN without skew if it saves a page.
 pub fn page_saving_start(
     sections: &[bald_layout_merge_types::OutputSection],
     order: &[bald_layout_merge_types::OutputSectionId],
     before: u64,
     current: u64,
-    page: u64,
 ) -> u64 {
+    let page = PAGE_SAVING_SIZE;
     let end = |start| {
         order.iter().fold(start, |at, id| {
             let section = &sections[*id];

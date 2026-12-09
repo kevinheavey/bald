@@ -277,7 +277,6 @@ pub fn write_content(request: ContentRequest<'_, '_>, output: &mut [u8]) -> Resu
                     copy.inputs.layout.relocation.outsecs,
                     output_view,
                     copy.early_digest.zip(chunks.as_ref()),
-                    false,
                     copy_run,
                 );
             }

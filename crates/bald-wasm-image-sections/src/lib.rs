@@ -139,7 +139,7 @@ pub fn emit(input: Input<'_, '_>) -> Result<(usize, u8)> {
     }
     for &(oi, gi) in live_globals {
         let chunk = &objects[oi].defined_globals[gi];
-        let patched = patcher.patch(oi, chunk, None, None, code_offsets)?;
+        let patched = patcher.patch(oi, chunk, None, code_offsets)?;
         let mut init = Vec::new();
         let mut last = 0;
         let relocated: HashSet<_> = objects[oi].relocs(chunk).iter().map(|rel| rel.offset).collect();

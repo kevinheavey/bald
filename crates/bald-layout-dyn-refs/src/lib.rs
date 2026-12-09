@@ -37,7 +37,7 @@ pub fn check_excluded_references(
         return Ok(());
     }
     let needed = opts.needed;
-    let kept = bald_layout_dyn_common::kept_libraries(dsos, used_dsos, needed, false);
+    let kept = bald_layout_dyn_common::kept_libraries(dsos, used_dsos, needed);
     tls::check(files, &kept, resolution, placements)?;
     if opts.shared {
         return Ok(());

@@ -50,14 +50,14 @@ pub fn rejects_ordinary_resize(loaded: &Loaded<'_>, path: &str, data: &[u8]) -> 
     {
         return false;
     }
-    members_bounded(data, 8).is_some_and(|members| {
+    members_bounded(data).is_some_and(|members| {
         members.iter().any(|member| {
             bald_input_cache_patch::rejects_ordinary_resize(loaded, &format!("{path}({})", member.name), member.data)
         })
     })
 }
 
-fn members_bounded(data: &[u8], limit: usize) -> Option<Vec<Member<'_>>> {
+fn members_bounded(data: &[u8]) -> Option<Vec<Member<'_>>> {
     data.strip_prefix(bald_ar::ARCHIVE_MAGIC)?;
     let mut result = Vec::new();
     let mut long = &[][..];
@@ -70,7 +70,7 @@ fn members_bounded(data: &[u8], limit: usize) -> Option<Vec<Member<'_>>> {
         }
         let member = bald_ar::Header::at(data, at).ok()?.regular_member(data, &mut long)?;
         if let Some(name) = member.name {
-            if result.len() >= limit || name.len() > 4096 {
+            if result.len() >= 8 || name.len() > 4096 {
                 return None;
             }
             let name = std::str::from_utf8(name).ok()?;
@@ -96,11 +96,11 @@ mod tests {
             bytes.extend_from_slice(header.as_bytes());
             bytes.extend_from_slice(b"x\n");
             if i < 8 {
-                assert_eq!(members_bounded(&bytes, 8).unwrap().len(), i + 1);
+                assert_eq!(members_bounded(&bytes).unwrap().len(), i + 1);
             }
         }
-        assert!(members_bounded(&bytes, 8).is_none());
+        assert!(members_bounded(&bytes).is_none());
         assert_eq!(members(&bytes).unwrap().len(), 9);
-        assert!(members_bounded(b"not an archive", 8).is_none());
+        assert!(members_bounded(b"not an archive").is_none());
     }
 }

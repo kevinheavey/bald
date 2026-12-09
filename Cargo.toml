@@ -3,6 +3,9 @@ resolver = "3"
 members = ["crates/*"]
 exclude = ["fuzz", "third-party/rayon", "third-party/rayon-core", "third-party/wasmparser"]
 
+[workspace.metadata.dejasu]
+external-api = ["bald-lib", "bald-elf-lib", "bald-macho-lib", "bald-pe-lib", "bald-wasm-lib", "bald-eh-frame-read"]
+
 [workspace.package]
 # Package contents; crates with extra build inputs override this list.
 include = ["/src/**", "/LICENSE", "/build.rs"]

@@ -61,7 +61,7 @@ impl Grouped {
 
 /// Scan `merge_inputs` in groups. `None` when a fragment is too long for the
 /// per-fragment word, which the per-section route then handles.
-pub fn scan(files: &[FileRef<'_>], merge_inputs: &[InputSectionId], hash2: bool) -> Result<Option<Grouped>> {
+pub fn scan(files: &[FileRef<'_>], merge_inputs: &[InputSectionId]) -> Result<Option<Grouped>> {
     let mut bounds = vec![0usize];
     let mut bytes = 0u64;
     for (index, section) in merge_inputs.iter().enumerate() {
@@ -76,7 +76,7 @@ pub fn scan(files: &[FileRef<'_>], merge_inputs: &[InputSectionId], hash2: bool)
     }
     let groups: Vec<Option<Group>> = bounds
         .par_windows(2)
-        .map(|range| scan_group(files, merge_inputs, range[0]..range[1], hash2))
+        .map(|range| scan_group(files, merge_inputs, range[0]..range[1]))
         .collect::<Result<_>>()?;
     let Some(groups) = groups.into_iter().collect::<Option<Vec<Group>>>() else {
         return Ok(None);
@@ -109,7 +109,6 @@ fn scan_group(
     files: &[FileRef<'_>],
     merge_inputs: &[InputSectionId],
     inputs: std::ops::Range<usize>,
-    hash2: bool,
 ) -> Result<Option<Group>> {
     let mut shards: Vec<Vec<Rec>> = (0..SHARDS).map(|_| Vec::new()).collect();
     let mut meta = Vec::new();
@@ -118,7 +117,7 @@ fn scan_group(
     for input in inputs {
         let section = merge_inputs[input];
         let (mut fragment, mut in_off) = (0u32, 0u32);
-        for_each_fragment(files[section.file().index()], section.section(), hash2, |h, h2, len| {
+        for_each_fragment(files[section.file().index()], section.section(), true, |h, h2, len| {
             let shard = shard_of::<SHARDS>(h);
             too_long |= len > MAX_LEN;
             meta.push(len << SHARD_BITS | shard as u32);

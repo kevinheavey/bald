@@ -81,7 +81,7 @@ pub struct Index<'a> {
     sym_offset: usize,
     pool_offset: usize,
     size: usize,
-    main: Option<(u32, Vec<u8>)>,
+    main: Option<Vec<u8>>,
 }
 
 impl Index<'_> {
@@ -100,11 +100,11 @@ impl Index<'_> {
         out
     }
 
-    /// GDB version 9 records the source-language entry point. A nonempty
+    /// GDB version 9 records the Rust entry point. A nonempty
     /// version-7 symbol table otherwise hides DW_AT_main_subprogram from
     /// GDB's startup scan and makes Rust `start` break in its C main shim.
     /// Keep the existing version-7 encoding for indexes without this shortcut.
-    pub fn with_main(mut self, language: u32, name: &[u8]) -> Result<Self> {
+    pub fn with_rust_main(mut self, name: &[u8]) -> Result<Self> {
         anyhow::ensure!(self.main.is_none(), ".gdb_index main shortcut already assigned");
         u32::try_from(self.plan.pool_size()).map_err(|e| int_context(e, ".gdb_index main name offset exceeds u32"))?;
         self.sym_offset = self.sym_offset.checked_add(4).context("GDB shortcut offset overflow")?;
@@ -121,7 +121,7 @@ impl Index<'_> {
         // Header field5 is now the shortcut offset, field6 the constant pool.
         Le::put_at(&mut self.units, 20, u32::try_from(self.pool_offset - 8)?);
         Le::put_at(&mut self.units, 24, u32::try_from(self.pool_offset)?);
-        self.main = Some((language, name.to_vec()));
+        self.main = Some(name.to_vec());
         Ok(self)
     }
 
@@ -133,9 +133,10 @@ impl Index<'_> {
         units_out.copy_from_slice(&units);
         let (addresses_out, rest) = rest.split_at_mut(sym_offset - units.len());
         let (table_out, rest) = rest.split_at_mut(plan.table_size() * 8);
-        let pool_out = if let Some((language, name)) = &main {
+        let pool_out = if let Some(name) = &main {
+            const DW_LANG_RUST: u32 = 0x1c;
             let (shortcut, rest) = rest.split_at_mut(8);
-            Le::put_at::<u32>(shortcut, 0, *language);
+            Le::put_at::<u32>(shortcut, 0, DW_LANG_RUST);
             shortcut[4..].copy_from_slice(&(plan.pool_size() as u32).to_le_bytes());
             let (pool, tail) = rest.split_at_mut(plan.pool_size());
             tail[..name.len()].copy_from_slice(name);
@@ -348,7 +349,7 @@ mod tests {
         let info = [8, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 0];
         let sections = DebugSections { info: &info, ..DebugSections::default() };
         let base = prepare(&sections, None, &|_| {}).unwrap().unwrap().into_vec();
-        let index = prepare(&sections, None, &|_| {}).unwrap().unwrap().with_main(0x1c, b"app::entry").unwrap();
+        let index = prepare(&sections, None, &|_| {}).unwrap().unwrap().with_rust_main(b"app::entry").unwrap();
         let mut encoded = vec![0xff; index.len()];
         index.write(&mut encoded);
         let word = |bytes: &[u8], at| Le::get_at::<u32>(bytes, at) as usize;

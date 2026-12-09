@@ -197,7 +197,6 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
                 job_gaps.push(JobGap::new(
                     u32::try_from(leading)
                         .map_err(|error| int_context(error, "reused output gap exceeds the supported 4 GiB limit"))?,
-                    0,
                 ));
                 previous_end = job.output.end();
                 slot_end = slotted

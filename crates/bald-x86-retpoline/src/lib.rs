@@ -37,10 +37,10 @@ const NEXT_32: [u8; 15] = [
     0xc3, // ret
 ];
 
-/// A `call` at `at` to `next` at 0x10 or 0x20, the spin loop after it, and
-/// `next`'s code, int3-padded to `size` bytes.
-fn thunk(out: &mut [u8], at: usize, next: usize, tail: &[u8], size: usize) {
-    out[..size].fill(0xcc);
+/// A `call` at `at`, the spin loop after it, and the 16-byte target slot
+/// beginning at `next`, padded with int3 after the tail instructions.
+fn thunk(out: &mut [u8], at: usize, next: usize, tail: &[u8]) {
+    out[..next + 16].fill(0xcc);
     out[at] = 0xe8;
     put32(out, at + 1, (next - at - 5) as u64);
     out[at + 5..at + 12].copy_from_slice(&SPIN);
@@ -52,10 +52,10 @@ fn thunk(out: &mut [u8], at: usize, next: usize, tail: &[u8], size: usize) {
 /// the thunk, which its entries jump to with the target in %r11.
 pub fn write_x86_64_header(out: &mut [u8], plt: u64, got_plt: u64, bind_now: bool) {
     if bind_now {
-        thunk(out, 0, 0x10, &NEXT_64, 32);
+        thunk(out, 0, 0x10, &NEXT_64);
         return;
     }
-    thunk(out, 0xd, 0x20, &NEXT_64, 48);
+    thunk(out, 0xd, 0x20, &NEXT_64);
     out[..2].copy_from_slice(&[0xff, 0x35]); // push .got.plt+8(%rip)
     put32(out, 2, got_plt.wrapping_add(8).wrapping_sub(plt + 6));
     out[6..9].copy_from_slice(&[0x4c, 0x8b, 0x1d]); // mov .got.plt+16(%rip), %r11
@@ -95,10 +95,10 @@ pub const fn x86_64_lazy_slot(entry: u64, bind_now: bool) -> u64 {
 /// %eax with %eax restored. A PIC image reaches `.got.plt` through %ebx.
 pub fn write_i386_header(out: &mut [u8], got_plt: u64, pic: bool) {
     if pic {
-        thunk(out, 0xd, 0x20, &NEXT_32, 48);
+        thunk(out, 0xd, 0x20, &NEXT_32);
         out[..13].copy_from_slice(&[0xff, 0xb3, 4, 0, 0, 0, 0x50, 0x8b, 0x83, 8, 0, 0, 0]);
     } else {
-        thunk(out, 0xc, 0x20, &NEXT_32, 48);
+        thunk(out, 0xc, 0x20, &NEXT_32);
         out[..2].copy_from_slice(&[0xff, 0x35]); // push .got.plt+4
         put32(out, 2, got_plt + 4);
         out[6..8].copy_from_slice(&[0x50, 0xa1]); // push %eax; mov .got.plt+8, %eax
@@ -141,7 +141,7 @@ pub const fn i386_lazy_slot(entry: u64, pic: bool) -> u64 {
 /// returns to %r11, i386's to %eax, restoring the %eax its stub pushed.
 pub fn write_iplt_thunk(out: &mut [u8], x86_64: bool) {
     let tail: &[u8] = if x86_64 { &NEXT_64 } else { &NEXT_32 };
-    thunk(out, 0, 0x10, tail, 32);
+    thunk(out, 0, 0x10, tail);
 }
 
 /// An x86-64 `.iplt` stub at `stub`: `[endbr64] mov slot(%rip), %r11;

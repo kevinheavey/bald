@@ -66,7 +66,7 @@ impl NativeBackend for Backend {
                 // host a 1 MB link with 48 workers spent 0.3 s of CPU for
                 // 11 ms; with 4, 16 ms of CPU for 6.5 ms. A 4+6-core M4 picks
                 // the same 4 performance cores either way.
-                let estimate = bald_elf_estimate::input_bytes_estimate(&args.common.inputs, false);
+                let estimate = bald_elf_estimate::input_bytes_estimate(&args.common.inputs);
                 let builder = pool::sized_builder(
                     workers,
                     args.common.threads,

@@ -67,7 +67,7 @@ fn main() {
     let read = CacheHandles::new(Some(&cache)).recorder().read();
     let mut key = Key::default();
     key.bytes(b"incremental-graph");
-    key.bytes(b"persistence");
+    key.bytes(b"pe-gc-nodes");
     let key = key.finish();
     let mut elapsed = 0;
     let mut identity = None;
@@ -78,13 +78,7 @@ fn main() {
         REQUESTS.store(0, Relaxed);
         ENABLED.store(true, Relaxed);
         let start = Instant::now();
-        let result = solve(
-            Some(black_box(&session)),
-            bald_relink_reuse::PlanPhase::PeGcNodes,
-            black_box(&ids),
-            black_box(&edges),
-            black_box(&roots),
-        );
+        let result = solve(Some(black_box(&session)), black_box(&ids), black_box(&edges), black_box(&roots));
         elapsed += start.elapsed().as_nanos();
         ENABLED.store(false, Relaxed);
         assert_eq!(result.reused, 0);

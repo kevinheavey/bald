@@ -307,14 +307,13 @@ fn apply_arm64_ldr_offset(file: &mut [u8], field: usize, byte_offset: u64) -> Re
 
 /// Patch ADR/ADRP while preserving the signed implicit addend already encoded
 /// in the instruction's split 21-bit immediate.
-fn apply_arm64_addr(
+fn apply_arm64_addr<const PAGE_RELATIVE: bool>(
     file: &mut [u8],
     field: usize,
     target_rva: u64,
     site_rva: u64,
-    shift: u32,
-    name: &str,
 ) -> Result<()> {
+    let (shift, name) = const { if PAGE_RELATIVE { (12, "PAGEBASE_REL21") } else { (0, "REL21") } };
     let mut output = output_field::<4>(file, field)?;
     let orig = output.read_le();
     let addend = bald_aarch64_encoding::adr_immediate(orig);
@@ -373,12 +372,11 @@ fn check_arm64_branch_offset(delta: i64, bits: u32, name: &str) -> Result<()> {
 /// ABI's intra-procedure-call scratch register, so the thunk is transparent to
 /// both B tail calls and BL calls (whose link register already names the real
 /// caller continuation).
-pub fn write_arm64_range_thunk(file: &mut [u8], field: usize, thunk_rva: u64, target_rva: u64) -> Result<()> {
+pub fn write_arm64_range_thunk(file: &mut [u8], thunk_rva: u64, target_rva: u64) -> Result<()> {
     let file_len = file.len();
-    let end = field.checked_add(12).filter(|&end| end <= file_len).with_context(|| {
-        format!("relocation field at {field:#x} (+12 bytes) is outside the {file_len:#x}-byte image")
-    })?;
-    let output = &mut file[field..end];
+    let output = file
+        .first_chunk_mut::<12>()
+        .with_context(|| format!("relocation field at 0x0 (+12 bytes) is outside the {file_len:#x}-byte image"))?;
     let target32 = u32::try_from(target_rva).map_err(|e| int_context(e, "ARM64 thunk target exceeds 32-bit PE RVA"))?;
     let page_delta = (target_rva as i64 >> 12) - (thunk_rva as i64 >> 12);
     if !fits_signed(page_delta, 21) {
@@ -617,11 +615,11 @@ fn apply_reloc_arm64(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(
         IMAGE_REL_ARM64_ABSOLUTE => {}
         // ADRP: 21-bit page delta, encoded as immlo (bits 30:29) + immhi (23:5).
         IMAGE_REL_ARM64_PAGEBASE_REL21 => {
-            apply_arm64_addr(file, field, target_rva, site_rva, 12, "PAGEBASE_REL21")?;
+            apply_arm64_addr::<true>(file, field, target_rva, site_rva)?;
         }
         // ADR: like ADRP without the page shift.
         IMAGE_REL_ARM64_REL21 => {
-            apply_arm64_addr(file, field, target_rva, site_rva, 0, "REL21")?;
+            apply_arm64_addr::<false>(file, field, target_rva, site_rva)?;
         }
         // ADD/SUB imm12 — the low 12 bits of the target, into bits 21:10.
         IMAGE_REL_ARM64_PAGEOFFSET_12A => {

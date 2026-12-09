@@ -53,18 +53,9 @@ fn lazy_unit<'link>(
     data: &'link [u8],
     (archive_name_len, rank): (u32, u32),
 ) -> Result<RawInput<'link>> {
-    lazy_unit_at(storage, name, data, (archive_name_len, rank), None)
+    lazy_indexed_unit_at(storage, name, data, (archive_name_len, rank), None, None)
 }
 /// A physical archive offset is retained only for members proven to be IR.
-fn lazy_unit_at<'link>(
-    storage: &'link LinkStorage,
-    name: &'link str,
-    data: &'link [u8],
-    (archive_name_len, rank): (u32, u32),
-    archive_offset: Option<usize>,
-) -> Result<RawInput<'link>> {
-    lazy_indexed_unit_at(storage, name, data, (archive_name_len, rank), archive_offset, None)
-}
 fn lazy_indexed_unit_at<'link>(
     storage: &'link LinkStorage,
     name: &'link str,

@@ -73,12 +73,11 @@ pub fn objects<'a>(
     }
     Ok(out)
 }
-fn symbol(out: &mut Vec<u8>, strings: &mut Vec<u8>, name: &[u8], section: i16, class: u8, aux: u8) -> Result<()> {
+fn external_symbol(out: &mut Vec<u8>, strings: &mut Vec<u8>, name: &[u8], section: i16) -> Result<()> {
     let mut record = [0; 18];
     write_name(&mut record, strings, name)?;
     Le::put_at(&mut record, 12, section);
-    record[16] = class;
-    record[17] = aux;
+    record[16] = IMAGE_SYM_CLASS_EXTERNAL;
     out.extend_from_slice(&record);
     Ok(())
 }
@@ -106,8 +105,8 @@ fn pointer(machine: u16, slot: &[u8], target: &[u8]) -> Result<Vec<u8>> {
     };
     out[60 + word as usize + 8..].copy_from_slice(&kind.to_le_bytes());
     let mut strings = vec![0; 4];
-    symbol(&mut out, &mut strings, target, 0, 2, 0)?;
-    symbol(&mut out, &mut strings, slot, 1, 2, 0)?;
+    external_symbol(&mut out, &mut strings, target, 0)?;
+    external_symbol(&mut out, &mut strings, slot, 1)?;
     append_strings(&mut out, strings)?;
     Ok(out)
 }

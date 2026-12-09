@@ -24,8 +24,8 @@ pub fn empty() -> Id {
     static EMPTY: LazyLock<Id> = LazyLock::new(|| id(&[0]));
     *EMPTY
 }
-fn word(bytes: &[u8], at: usize) -> Option<u128> {
-    Some(u128::from_le_bytes(bytes.get(at..at.checked_add(16)?)?.try_into().ok()?))
+fn word(bytes: &[u8]) -> Option<u128> {
+    Some(u128::from_le_bytes(*bytes.get(2..)?.first_chunk()?))
 }
 fn side(key: u128, bit: u8) -> bool {
     key & (1u128 << (127 - bit)) != 0
@@ -381,12 +381,12 @@ impl Node {
     fn new(bytes: &[u8]) -> Option<Self> {
         match bytes.first()? {
             3 if bytes.len() == 34 && bytes[1] <= 1 => Some(Self::Leaf {
-                key: word(bytes, 2)?,
+                key: word(bytes)?,
                 value: if bytes[1] == 0 { None } else { Some(bytes[18..].try_into().ok()?) },
             }),
             4 if bytes.len() == 50 && bytes[1] < 128 => Some(Self::Branch {
                 bit: bytes[1],
-                representative: word(bytes, 2)?,
+                representative: word(bytes)?,
                 left: bytes[18..34].try_into().ok()?,
                 right: bytes[34..].try_into().ok()?,
             }),

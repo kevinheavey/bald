@@ -386,14 +386,12 @@ pub fn build_dynamic_shape(
             counts = relocations::without_textrel(
                 files,
                 access.get(),
-                true,
                 dynamic.preemptible(),
                 (&global_flags, &iplt),
                 &mut abs64_sites,
                 pic,
                 relr.enabled.then(|| opts.output.arch.word_size()),
                 (&outsecs.secs, placements),
-                opts.output.arch,
                 deletions,
                 opts.script.is_some(),
             )?;

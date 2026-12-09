@@ -222,18 +222,11 @@ const VERDAUX: Fields = &[4, 4];
 const VERNEED: Fields = &[2, 2, 4, 4, 4];
 const VERNAUX: Fields = &[4, 2, 2, 4, 4];
 
-/// Walk a chain of `record`-byte records starting at offset 0. The 4-byte
-/// field at `next_at` holds the offset of the following record relative to
-/// this one, read in the current order before `swap(bytes, at, big)`
-/// converts the record. Bounded by the section size so a cyclic or wild
-/// chain stops rather than spins.
-fn walk(
-    bytes: &mut [u8],
-    big: bool,
-    record: usize,
-    next_at: usize,
-    mut swap: impl FnMut(&mut [u8], usize, bool) -> Option<()>,
-) {
+/// Walk a chain of Verdef or Verneed records. Each record ends with the
+/// four-byte offset of the next record relative to this one. The walk is
+/// bounded by the section size so cyclic or out-of-bounds chains stop.
+fn walk(bytes: &mut [u8], big: bool, record: usize, mut swap: impl FnMut(&mut [u8], usize, bool) -> Option<()>) {
+    let next_at = record - size_of::<u32>();
     let mut at = 0usize;
     for _ in 0..=bytes.len() / record.max(1) {
         if at.checked_add(record).is_none_or(|end| end > bytes.len()) {
@@ -254,7 +247,7 @@ fn walk(
 
 /// `.gnu.version_d`: Verdef records, each with its chain of Verdaux.
 pub fn swap_verdef(bytes: &mut [u8], big: bool) {
-    walk(bytes, big, 20, 16, |bytes, at, big| {
+    walk(bytes, big, 20, |bytes, at, big| {
         let aux = read(bytes, at + 12, 4, big)? as usize;
         let count = read(bytes, at + 6, 2, big)? as usize;
         swap_fields(&mut bytes[at..], VERDEF);
@@ -265,7 +258,7 @@ pub fn swap_verdef(bytes: &mut [u8], big: bool) {
 
 /// `.gnu.version_r`: Verneed records, each with its chain of Vernaux.
 pub fn swap_verneed(bytes: &mut [u8], big: bool) {
-    walk(bytes, big, 16, 12, |bytes, at, big| {
+    walk(bytes, big, 16, |bytes, at, big| {
         let count = read(bytes, at + 2, 2, big)? as usize;
         let aux = read(bytes, at + 8, 4, big)? as usize;
         swap_fields(&mut bytes[at..], VERNEED);

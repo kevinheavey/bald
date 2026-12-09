@@ -11,17 +11,12 @@ use std::collections::hash_map::Entry;
 /// denotes a byte of that whole fragment, rather than a separate suffix.
 /// Folding is independent of code ICF: S_CSTRING_LITERALS permits sharing.
 pub fn fold_literals(objects: &[MachoObject<'_>]) -> Folds {
-    fold_literals_with_names(objects, true)
+    fold_impl::<false>(objects, true, None, None)
 }
 
 /// Output literal namespace used by ld64's default and explicit separate mode.
 pub fn literal_names<'a>(segment: &'a str, section: &'a str, separate: bool) -> (&'a str, &'a str) {
     if !separate && section != "__objc_methname" { ("__TEXT", "__cstring") } else { (segment, section) }
-}
-
-/// Fold within the namespace which the final output section will use.
-fn fold_literals_with_names(objects: &[MachoObject<'_>], separate: bool) -> Folds {
-    fold_impl::<false>(objects, separate, None, None)
 }
 
 /// Explicit input renames also change the namespace used for sharing literals.

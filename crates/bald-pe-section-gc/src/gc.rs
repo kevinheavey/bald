@@ -398,8 +398,7 @@ pub fn retain_reachable_reusing<'a>(
             }
         }
         let roots: Vec<_> = live.iter().flatten().copied().collect();
-        let result =
-            bald_incremental_graph::solve(Some(session), bald_relink_reuse::PlanPhase::PeGcNodes, &ids, &edges, &roots);
+        let result = bald_incremental_graph::solve(Some(session), &ids, &edges, &roots);
         for (o, row) in live.iter_mut().enumerate() {
             for (s, marked) in row.iter_mut().enumerate() {
                 *marked = result.live[starts[o] + s];

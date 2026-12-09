@@ -802,8 +802,8 @@ pub fn write_objc_stub(out: &mut [u8], field: usize, stub_addr: u64, selector_re
     Le::put_at::<u32>(out, field + 28, 0xd420_0020);
 }
 
-fn align_u32(v: u32, a: u32) -> u32 {
-    (v + a - 1) & !(a - 1)
+fn align_command_size(size: u32) -> u32 {
+    (size + 8 - 1) & !7
 }
 
 /// Size of a load command whose fixed header is followed by a NUL-terminated
@@ -831,7 +831,7 @@ pub fn put_load_dylib_kind(
     versions: (u32, u32),
 ) {
     let n = name.as_bytes();
-    let cmdsize = align_u32(24 + n.len() as u32 + 1, 8);
+    let cmdsize = align_command_size(24 + n.len() as u32 + 1);
     let dc = DylibCommand {
         cmd: if dylib_use.reexport {
             LC_REEXPORT_DYLIB
@@ -859,7 +859,7 @@ pub fn put_load_dylib_kind(
 /// One `LC_RPATH`: cmd, cmdsize, the offset of the path, then the path.
 pub fn put_rpath(out: &mut [u8], off: &mut usize, path: &str) {
     let n = path.as_bytes();
-    let cmdsize = align_u32(12 + n.len() as u32 + 1, 8);
+    let cmdsize = align_command_size(12 + n.len() as u32 + 1);
     put(out, off, &LC_RPATH.to_le_bytes());
     put(out, off, &cmdsize.to_le_bytes());
     put(out, off, &12u32.to_le_bytes()); // path offset within the command

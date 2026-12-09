@@ -86,7 +86,7 @@ pub fn compile(round: Round<'_, '_, '_>) -> Result<Action> {
             .iter()
             .enumerate()
             .any(|(i, member)| !extraction.is_selected(i) && bald_llvm_lto::is_bitcode(member.bytes));
-        let mut candidates: Vec<_> = if pending { lto.runtime_libcalls(None)? } else { Vec::new() }
+        let mut candidates: Vec<_> = if pending { lto.runtime_libcalls()? } else { Vec::new() }
             .into_iter()
             .filter_map(|name| {
                 let id = names.find(&name)?;

@@ -315,7 +315,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         skip_backward_from_dsos: options.roots.skip_backward_from_dsos,
     };
     let undefined = if options.roots.ld_lld && !options.roots.undefined_glob.is_empty() {
-        catalog_undefined_globs(true, options.roots.undefined, options.roots.undefined_glob, population.units())
+        catalog_undefined_globs(options.roots.undefined, options.roots.undefined_glob, population.units())
     } else {
         expand_undefined_globs(
             options.roots.ld_lld,

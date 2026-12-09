@@ -212,7 +212,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         }
         // The same pairs from a file, one `<symbol> <alias>` per line.
         "-alias_list" => {
-            for line in read_name_list(state.common, arg, next(arg)?, 15)? {
+            for line in read_name_list(state.common, arg, next(arg)?)? {
                 let mut fields = line.split_whitespace();
                 let (Some(real), Some(alias), None) = (fields.next(), fields.next(), fields.next()) else {
                     bail!("-alias_list: expected `<symbol> <alias>`, got `{line}`");
@@ -424,10 +424,10 @@ fn hex_size(option: &str, value: &str) -> Result<u64> {
 
 /// The non-empty, `#`-comment-stripped lines of a symbol list file. Its
 /// content is folded into the aux hash so edits relink.
-fn read_name_list(common: &mut CommonState, option: &str, path: &str, rotate: u32) -> Result<Vec<String>> {
+fn read_name_list(common: &mut CommonState, option: &str, path: &str) -> Result<Vec<String>> {
     common.aux_files.push(path.into());
     let text = std::fs::read_to_string(path).map_err(|error| io_msg(error, format!("cannot read {option} {path}")))?;
-    common.aux_hash = common.aux_hash.rotate_left(rotate) ^ fnv1a(text.as_bytes());
+    common.aux_hash = common.aux_hash.rotate_left(15) ^ fnv1a(text.as_bytes());
     Ok(text
         .lines()
         .map(|l| l.split('#').next().unwrap_or("").trim_matches([' ', '\t', '\n', '\r', '\x0b', '\x0c']))

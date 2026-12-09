@@ -545,18 +545,17 @@ fn name_repairs(
     let (names, code): (Vec<_>, Vec<_>) =
         writes.iter().copied().partition(|write| write.target == bald_input_cache_patch::FieldTarget::SymbolName);
     let mut repairs = code_writes(map, &code)?;
-    let strings = code_writes_inner(map, &names, false, true)?;
+    let strings = code_writes_inner(map, &names, true)?;
     destinations.extend(strings.iter().map(|write| write.output.as_range()));
     repairs.extend(strings);
     Ok(repairs)
 }
 fn code_writes(map: &[u8], writes: &[bald_input_cache_patch::FieldWrite]) -> Result<Vec<ValidatedWrite>> {
-    code_writes_inner(map, writes, false, false)
+    code_writes_inner(map, writes, false)
 }
 fn code_writes_inner(
     map: &[u8],
     writes: &[bald_input_cache_patch::FieldWrite],
-    overlaps: bool,
     strings: bool,
 ) -> Result<Vec<ValidatedWrite>> {
     if writes.is_empty() {
@@ -585,7 +584,7 @@ fn code_writes_inner(
     } else {
         patched_exec_ranges(map)?.1
     };
-    validate_writes(map, writes, overlaps, strings, &executable)
+    validate_writes(map, writes, false, strings, &executable)
 }
 
 fn validate_writes(

@@ -108,19 +108,12 @@ pub fn mark_available_dsos(
     }
     added
 }
-/// The libraries whose references the output answers for: run as GNU ld,
-/// those `needed::kept_by_selection` keeps, on the line or loaded for
-/// DT_NEEDED; run as ld.lld (`lld`), those on the line that selection kept.
+/// Libraries GNU ld answers references for, from the command line or DT_NEEDED.
 pub fn kept_libraries<'a, 'link>(
     dsos: &'a [bald_dynamic::SharedObject<'link>],
     used_dsos: &FxHashSet<DsoId>,
     needed: &'a needed::NeededLibraries<'link>,
-    lld: bool,
 ) -> Vec<&'a bald_dynamic::SharedObject<'link>> {
-    if lld {
-        let kept_at = |index: usize| !dsos[index].as_needed || used_dsos.contains(&DsoId::from_usize_unchecked(index));
-        return (0..dsos.len()).filter(|&i| kept_at(i)).map(|i| &dsos[i]).collect();
-    }
     match needed::kept_by_selection(dsos, used_dsos, needed) {
         Some(kept) => kept.libraries(dsos, needed),
         None => dsos.iter().chain(&needed.libraries).collect(),

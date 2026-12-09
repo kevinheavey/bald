@@ -225,9 +225,9 @@ impl<'a> Tree<'a> {
         list.expect("a list has an item")
     }
 
-    pub fn is_builtin(&self, id: Id, letter: u8) -> bool {
+    pub fn is_void(&self, id: Id) -> bool {
         let node = self.node(id);
-        node.kind == Kind::Builtin && node.num == i64::from(letter - b'a')
+        node.kind == Kind::Builtin && node.num == i64::from(b'v' - b'a')
     }
 
     fn push(&mut self, node: Node) -> Id {

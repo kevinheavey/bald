@@ -620,7 +620,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             adapter.discarded_comdats.clone_from(&self.comdats.strong.rejected);
         }
         let mut compilation = session.native_link(&modules, options).with_adapter_options(adapter);
-        let worker = compilation.adapter(self.worker.as_deref(), true, self.context.verbose(), |path| {
+        let worker = compilation.adapter(self.worker.as_deref(), self.context.verbose(), |path| {
             bald_input_probe::record_file_probe(self.context, path)
         })?;
         for object in objects {

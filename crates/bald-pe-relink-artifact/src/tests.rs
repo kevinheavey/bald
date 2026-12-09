@@ -99,14 +99,7 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         std::fs::write(&cache_path, header).unwrap();
         let session = open();
         let handles = CacheHandles::new(Some(&session));
-        note_input(
-            handles.recorder(),
-            "input.o",
-            b"input generation",
-            NoteTime { mtime_ns: 10, stamp: 1 },
-            false,
-            None,
-        );
+        note_input(handles.recorder(), "input.o", b"input generation", NoteTime { mtime_ns: 10, stamp: 1 }, false);
         let cache = handles.recorder().read();
         let paths = vec![pdb.clone()];
         let proof_file = proof_path(cache).unwrap();
@@ -210,14 +203,7 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         std::fs::write(&cache_path, bytes).unwrap();
         let session = open();
         let handles = CacheHandles::new(Some(&session));
-        note_input(
-            handles.recorder(),
-            "input.obj",
-            b"input generation",
-            NoteTime { mtime_ns: 10, stamp: 1 },
-            false,
-            None,
-        );
+        note_input(handles.recorder(), "input.obj", b"input generation", NoteTime { mtime_ns: 10, stamp: 1 }, false);
         let cache = handles.recorder().read();
         let paths = vec![manifest.clone()];
         save_bytes(&proof_path(cache).unwrap(), &output_proof(&paths).unwrap()).unwrap();

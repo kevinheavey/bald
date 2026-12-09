@@ -205,7 +205,7 @@ impl Shared {
                 if error.kind() != ErrorKind::Interrupted && error.kind() != ErrorKind::WouldBlock {
                     break;
                 }
-                wait_for(writer.as_raw_fd(), libc::POLLOUT);
+                wait_for_writable(writer.as_raw_fd());
             }
         }
     }
@@ -357,8 +357,8 @@ mod interrupt {
     }
 }
 
-fn wait_for(fd: RawFd, events: i16) {
-    let mut pollfd = libc::pollfd { fd, events, revents: 0 };
+fn wait_for_writable(fd: RawFd) {
+    let mut pollfd = libc::pollfd { fd, events: libc::POLLOUT, revents: 0 };
     // SAFETY: one initialized pollfd.
     unsafe { libc::poll(&mut pollfd, 1, -1) };
 }

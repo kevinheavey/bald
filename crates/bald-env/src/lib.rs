@@ -302,11 +302,7 @@ fn present(var: Var, value: Option<OsString>, expected: &'static str) -> Parsed<
     }
 }
 
-/// What the value of `var` stands for: one of `allowed`'s words, spelled exactly.
-fn words<T: Copy>(var: Var, allowed: &[(&str, T)], expected: &'static str) -> Parsed<Option<T>> {
-    words_value(var, get(var), allowed, expected)
-}
-
+/// What the value of `var` stands for among `allowed`'s exact spellings.
 fn words_value<T: Copy>(
     var: Var,
     value: Option<OsString>,
@@ -405,7 +401,7 @@ pub fn cache(option: Option<&str>, unprovable: bool) -> CacheMode {
     }
     match option.map(OsStr::new) {
         Some(value) => cache_word(value).unwrap_or_else(|| panic!("{}", cache_option_error(value))),
-        None => checked(cache_mode_value(Var::Cache, get(Var::Cache))),
+        None => checked(cache_mode_value(get(Var::Cache))),
     }
 }
 
@@ -436,13 +432,13 @@ fn cache_option_error(value: &OsStr) -> String {
     format!("invalid --cache={value:?}: expected {CACHE_VALUES}")
 }
 
-fn cache_mode_value(var: Var, value: Option<OsString>) -> Parsed<CacheMode> {
-    let Some(value) = present(var, value, CACHE_VALUES)? else {
+fn cache_mode_value(value: Option<OsString>) -> Parsed<CacheMode> {
+    let Some(value) = present(Var::Cache, value, CACHE_VALUES)? else {
         return Ok(CacheMode::Default);
     };
     match cache_word(&value) {
         Some(mode) => Ok(mode),
-        None => refuse(var, value, CACHE_VALUES),
+        None => refuse(Var::Cache, value, CACHE_VALUES),
     }
 }
 
@@ -524,7 +520,7 @@ pub fn workers() -> WorkerConfig {
 /// Validate defaults only when the parsed command leaves them in effect.
 pub fn link_workers(cache: bool, threads: bool, lto_adapter: bool) -> Result<WorkerConfig, EnvError> {
     if !cache {
-        cache_mode_value(Var::Cache, get(Var::Cache))?;
+        cache_mode_value(get(Var::Cache))?;
     }
     let workers = if threads { WorkerConfig::default() } else { worker_config_value(get(Var::Threads))? };
     if !lto_adapter {
@@ -597,8 +593,9 @@ pub fn replace_spacing() -> ReplaceSpacing {
 }
 
 fn replace_spacing_value() -> Parsed<ReplaceSpacing> {
+    let var = Var::InternalReplaceSpacing;
     let allowed = [("0", ReplaceSpacing::Off), ("eager", ReplaceSpacing::Eager)];
-    Ok(words(Var::InternalReplaceSpacing, &allowed, "0 or eager")?.unwrap_or(ReplaceSpacing::Spaced))
+    Ok(words_value(var, get(var), &allowed, "0 or eager")?.unwrap_or(ReplaceSpacing::Spaced))
 }
 
 /// `BALD_INTERNAL_DEFS_TRACE=1`: report where shared-library definition maps
@@ -753,7 +750,7 @@ mod tests {
 
     #[test]
     fn cache_takes_zero_or_a_path_and_refuses_switch_words() {
-        let cache = |text: Option<OsString>| cache_mode_value(Var::Cache, text);
+        let cache = cache_mode_value;
         assert_eq!(cache(None), Ok(CacheMode::Default));
         assert_eq!(cache(os("0")), Ok(CacheMode::Disabled));
         assert_eq!(cache(os("/tmp/shared.cache")), Ok(CacheMode::Path(PathBuf::from("/tmp/shared.cache"))));
@@ -768,12 +765,12 @@ mod tests {
     fn cache_option_takes_what_the_variable_takes() {
         for value in ["0", "/tmp/shared.cache", "cache-dir"] {
             assert_eq!(check_cache_option(value), Ok(value), "{value:?}");
-            let from_variable = cache_mode_value(Var::Cache, os(value)).unwrap();
+            let from_variable = cache_mode_value(os(value)).unwrap();
             assert_eq!(cache(Some(value), false), from_variable, "{value:?}");
         }
         for refused in ["", "1", "on", "OFF", "off", "True", "false", "yes", "no"] {
             assert!(check_cache_option(refused).is_err(), "{refused:?}");
-            assert!(cache_mode_value(Var::Cache, os(refused)).is_err(), "{refused:?}");
+            assert!(cache_mode_value(os(refused)).is_err(), "{refused:?}");
         }
         assert_eq!(check_cache_option("on"), Err(r#"invalid --cache="on": expected 0 or a path"#.to_owned()));
         assert_eq!(cache(Some("cache-dir"), true), CacheMode::Disabled);
@@ -781,9 +778,9 @@ mod tests {
 
     #[test]
     fn errors_name_the_variable_and_what_it_takes() {
-        let error = cache_mode_value(Var::Cache, os("on")).unwrap_err();
+        let error = cache_mode_value(os("on")).unwrap_err();
         assert_eq!(error.to_string(), r#"invalid BALD_CACHE="on": expected 0 or a path"#);
-        let error = cache_mode_value(Var::Cache, os("")).unwrap_err();
+        let error = cache_mode_value(os("")).unwrap_err();
         assert_eq!(error.to_string(), "BALD_CACHE is empty: unset it, or set it to 0 or a path");
     }
 
@@ -801,13 +798,13 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_device_or_fifo_cache_path_disables_the_cache() {
-        assert_eq!(cache_mode_value(Var::Cache, os("/dev/null")), Ok(CacheMode::Disabled));
+        assert_eq!(cache_mode_value(os("/dev/null")), Ok(CacheMode::Disabled));
         let directory = std::env::temp_dir().join(format!("bald-env-fifo-{}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let fifo = directory.join("cache");
         let made = std::process::Command::new("mkfifo").arg(&fifo).status().is_ok_and(|status| status.success());
         if made {
-            assert_eq!(cache_mode_value(Var::Cache, Some(fifo.clone().into_os_string())), Ok(CacheMode::Disabled));
+            assert_eq!(cache_mode_value(Some(fifo.clone().into_os_string())), Ok(CacheMode::Disabled));
         }
         std::fs::remove_dir_all(&directory).unwrap();
     }
