@@ -28,7 +28,29 @@ fn describe(g: GlobalRef<'_, '_>) -> String {
     )
 }
 
-fn same(a: GlobalRef<'_, '_>, b: GlobalRef<'_, '_>) -> bool {
+/// Whether `g` is a plain defined name without reference facts: under
+/// lld's rules the keyed resolver records none for one (nothing reads them).
+fn factless_plain(g: GlobalRef<'_, '_>) -> bool {
+    matches!(g.def(), Definition::Section(_))
+        && g.strong_ref().is_none()
+        && g.undef_type() == 0
+        && g.tls() == 0
+        && g.lost_copy() == bald_global_record::LostCopy::None
+}
+
+fn same(a: GlobalRef<'_, '_>, b: GlobalRef<'_, '_>, lld: bool) -> bool {
+    if lld && factless_plain(b) && a.tls() & !bald_global_record::TLS_PLAIN_REFERENCE == 0 {
+        // Compare without the facts nothing reads for such a name.
+        return a.name() == b.name()
+            && same_definition(&a.def(), &b.def())
+            && a.rank() == b.rank()
+            && a.visibility() == b.visibility()
+            && a.lost_copy() == b.lost_copy()
+            && a.undef_type() & 0xf0 == 0
+            && a.unique().encode() == b.unique().encode()
+            && a.variant_cc() == b.variant_cc()
+            && a.version_alias() == b.version_alias();
+    }
     a.name() == b.name()
         && same_definition(&a.def(), &b.def())
         && a.rank() == b.rank()
@@ -43,14 +65,20 @@ fn same(a: GlobalRef<'_, '_>, b: GlobalRef<'_, '_>) -> bool {
 }
 
 /// Differences between `old` and `new`, as lines; empty when they agree.
-pub fn differences(files: &[FileRef<'_>], old: &ResolveMid<'_>, new: &ResolveMid<'_>, limit: usize) -> Vec<String> {
+pub fn differences(
+    files: &[FileRef<'_>],
+    old: &ResolveMid<'_>,
+    new: &ResolveMid<'_>,
+    limit: usize,
+    lld: bool,
+) -> Vec<String> {
     let mut lines = Vec::new();
     let mut wrong = 0usize;
     for (file_idx, file) in files.iter().enumerate() {
         for row in 0..file.gsym_meta_all().len() {
             let a = old.globals.at(old.file_globals[file_idx][row].index());
             let b = new.globals.at(new.file_globals[file_idx][row].index());
-            if same(a, b) {
+            if same(a, b, lld) {
                 continue;
             }
             wrong += 1;
@@ -69,6 +97,12 @@ pub fn differences(files: &[FileRef<'_>], old: &ResolveMid<'_>, new: &ResolveMid
     if wrong != 0 {
         lines.push(format!("{wrong} rows differ"));
     }
+    // The keyed resolver records no demand for a factless plain name.
+    let new_by_name: std::collections::HashMap<&[u8], usize> = if lld {
+        (0..new.globals.len()).map(|index| (new.globals.at(index).name(), index)).collect()
+    } else {
+        std::collections::HashMap::new()
+    };
     let name =
         |mid: &ResolveMid<'_>, id: GlobalId| String::from_utf8_lossy(mid.globals.at(id.index()).name()).into_owned();
     let summary = |mid: &ResolveMid<'_>| {
@@ -81,7 +115,13 @@ pub fn differences(files: &[FileRef<'_>], old: &ResolveMid<'_>, new: &ResolveMid
             .iter()
             .flat_map(|out| out.positional_history.iter())
             .map(|event| match *event {
-                PositionalHistory::Demand { global, file } => format!("demand {} {}", name(mid, global), file.index()),
+                PositionalHistory::Demand { global, file } => {
+                    let plain = new_by_name.get(mid.globals.at(global.index()).name());
+                    if plain.is_some_and(|&index| factless_plain(new.globals.at(index))) {
+                        return String::new();
+                    }
+                    format!("demand {} {}", name(mid, global), file.index())
+                }
                 PositionalHistory::WeakDefinition { global, file } => {
                     format!("weak {} {}", name(mid, global), file.index())
                 }
@@ -89,6 +129,7 @@ pub fn differences(files: &[FileRef<'_>], old: &ResolveMid<'_>, new: &ResolveMid
                     format!("common {} {copy_alignment}", name(mid, global))
                 }
             })
+            .filter(|line| !line.is_empty())
             .collect();
         history.sort();
         let mut undefined: Vec<String> =

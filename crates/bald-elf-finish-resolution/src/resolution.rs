@@ -300,6 +300,7 @@ pub fn run<'link>(
                     def_sections: overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
                 },
                 resolve.wrap.is_empty(),
+                &force_undefined.iter().map(|name| name.as_bytes()).collect::<Vec<_>>(),
             );
             if bald_env::verify_symbol_db() && resolve.wrap.is_empty() {
                 bald_resolve_symbol_db::check::verify(
