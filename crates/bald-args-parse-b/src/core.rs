@@ -214,7 +214,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             // ld.lld mode runs its own LTO; only a compiler's plugin, which
             // compiler drivers pass on every link, may be dropped silently.
             if lld && !bald_lto_abi::plugin::compiler_plugin(path) {
-                diagnostics.warn(format_args!("{}", bald_lto_abi::plugin::undriven_plugin_warning(path, true)));
+                diagnostics.warn(format_args!(
+                    "{}",
+                    bald_lto_abi::plugin::undriven_plugin_warning(path, bald_lto_abi::plugin::Undriven::LdLld)
+                ));
             }
             state.elf_link.set_plugin(path.to_string(), lld);
         }

@@ -642,6 +642,7 @@ dependencies = [
  "bald-args-state",
  "bald-error",
  "bald-lld-lto-options",
+ "bald-lto-abi",
  "bald-lto-control",
 ]
 

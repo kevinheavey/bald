@@ -438,6 +438,11 @@ IR input that no plugin claims. Plugins are never ignored silently:
   run. The check uses only the file name, or the name a symlink resolves to.
 - In LLD mode, `-plugin` is never loaded; Bald runs its own LTO. It warns
   the same way about a plugin that is not a compiler's.
+- A PE/COFF (MinGW) link loads no `-plugin` either, in a GNU-style PE
+  emulation (`-m i386pep`, `i386pe`, ...) as in ld.lld's MinGW driver: Bald
+  runs its own LTO for LLVM bitcode and refuses GCC's slim LTO objects
+  ([below](#llvm-lto-mach-o-and-pe)). It warns the same way about a plugin
+  that is not a compiler's. As no plugin runs, none can add input files.
 - Compiler drivers pass their own plugin on every link, so GCC's and LLVM's
   plugins stay silent and cost nothing when there is no IR.
 

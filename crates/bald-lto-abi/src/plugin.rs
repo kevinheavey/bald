@@ -72,14 +72,25 @@ pub fn compiler_plugin(path: &str) -> bool {
     named(path) || path.canonicalize().is_ok_and(|resolved| named(&resolved))
 }
 
-/// Why a named plugin Bald does not drive in this link runs no hooks: in
-/// GNU mode only a link with LTO IR inputs loads plugins (`lld` false); in
-/// ld.lld mode Bald runs its own LTO and loads no `-plugin` (`lld` true).
-pub fn undriven_plugin_warning(path: &str, lld: bool) -> String {
-    let why = if lld {
-        "ld.lld mode loads no -plugin"
-    } else {
-        "plugins are loaded only to compile LTO IR inputs, and this link has none"
+/// Why a link loads no `-plugin`, for [`undriven_plugin_warning`].
+#[derive(Clone, Copy)]
+pub enum Undriven {
+    /// GNU mode loads plugins only for a link with LTO IR inputs.
+    NoIr,
+    /// ld.lld mode runs Bald's own LTO.
+    LdLld,
+    /// A GNU-style PE/COFF (MinGW) link runs Bald's own LTO for LLVM IR and
+    /// refuses GCC's slim LTO objects.
+    Pe,
+}
+
+/// The warning for a named plugin that is not a compiler's and that this
+/// link does not load, so its hooks do not run.
+pub fn undriven_plugin_warning(path: &str, why: Undriven) -> String {
+    let why = match why {
+        Undriven::LdLld => "ld.lld mode loads no -plugin",
+        Undriven::NoIr => "plugins are loaded only to compile LTO IR inputs, and this link has none",
+        Undriven::Pe => "PE/COFF links load no -plugin",
     };
     format!(
         "plugin {path} is not loaded and its hooks do not run: {why}; Bald supports only compiler \

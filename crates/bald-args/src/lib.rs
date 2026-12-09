@@ -777,9 +777,9 @@ fn finish_parse<'arg>(
         common.mode.resolve(macho.ld64_syntax || macho.output_option.is_some()).map_err(anyhow::Error::msg)?;
     let common =
         build_common_args(inputs, lib_dirs, common, aux_files, time_trace, no_section_headers, allow_multiple_def);
-    let (gcc_plugin, llvm_options) = (elf_link.plugin.is_some(), &common.llvm_options);
+    let (plugins, llvm_options) = ((elf_link.plugin.as_deref(), &elf_link.plugins[..]), &common.llvm_options);
     let plugin_opts = &elf_link.plugin_opts;
-    bald_args_pe_compat::mingw_lto(gcc_plugin, pe_gnu, plugin_opts, llvm_options, &mut pe)?;
+    bald_args_pe_compat::mingw_lto(plugins, pe_gnu, plugin_opts, llvm_options, (&mut pe, warn))?;
     pe.excluded_libraries = elf_dynamic.exclude_libs.clone();
     pe.call_graph_profile_sort = optimization.call_graph_profile_sort.enabled();
     pe.call_graph_order = optimization.call_graph_order.clone();

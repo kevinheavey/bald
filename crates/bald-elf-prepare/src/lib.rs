@@ -131,7 +131,10 @@ pub fn prepare_link_expanded<'link>(
     if !has_original_ir && !linking.ld_lld {
         for path in linking.plugins.iter().map(|(path, _)| path.as_str()).chain(linking.plugin.as_deref()) {
             if !bald_lto_abi::plugin::compiler_plugin(path) {
-                input_context.warn(format_args!("{}", bald_lto_abi::plugin::undriven_plugin_warning(path, false)));
+                input_context.warn(format_args!(
+                    "{}",
+                    bald_lto_abi::plugin::undriven_plugin_warning(path, bald_lto_abi::plugin::Undriven::NoIr)
+                ));
             }
         }
     }
