@@ -1601,3 +1601,18 @@ kinds need a bit per listed definition; a COMDAT-dropped definition is known onl
 selection, so the one chosen definition per name needs a symbol read then (the fold reads
 it in row order today). Bound: the per-key cells (2.0 ms, page faults) and the definition
 rows' fold (most of 2.4 ms) on stage-gc x16, minus a random symbol read per plain name.
+
+### Regression pass (2026-12-09, late)
+
+- Layout +1.0 on stage-gc x16: the extra page zeroing is layout's first writes of plain
+  globals' values (`write_plain` leaves the value column untouched). Prefaulting the columns
+  at allocation moves it into resolve at a loss (+1.6 / -0.25); a separate 8-byte value
+  column (name start moved into the core) gains nothing. Not fixed.
+- Extract: the map build reads groups' lists in place (no serial regroup) and words gather
+  in parallel (stage-gc x16 extract -0.7); published words go through an Fx map
+  (0.13 -> 0.07 ms on dead-4000). Writing definition words from the map build directly
+  was worse (+0.9: buckets write neighbouring ordinals of one group's array).
+
+Against main d380bf4caa (21 rounds; Zed and rustc-driver 15): stage-gc x16 -1.5, stage-gc
+-0.3, stage-select +0.0, stage-resolve +0.05, dead-4000 +0.4, Zed -7 (IQR wide),
+rustc-driver +0.7 (IQR -0.2..+1.9). Outputs identical.
