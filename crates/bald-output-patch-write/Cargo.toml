@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 [dependencies]
 memmap2.workspace = true
+rayon.workspace = true
 [lints]
 workspace = true
 
@@ -17,5 +18,3 @@ tempfile.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
-rayon.workspace = true
