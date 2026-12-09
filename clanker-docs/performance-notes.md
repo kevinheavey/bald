@@ -289,14 +289,18 @@ retry, PDB streams read with room to grow, and cheaper PDB hash edits.
 
 What did not pay, or was set aside:
 
-- Unmapping the patch's views of the image and PDB on a thread while the
-  bookkeeping before the commit ran: nothing gained, as little work comes
-  between the patch and the commit. That unmap is about 80 ms of
-  `pe-patch-write`, for every page the patch read. Windows lets a file
-  grow while a view of it is mapped (only shrinking fails, error 1224), so
-  the unmap could overlap the commit's writes, but the commit's staging,
-  publication and use-table rewrites (which may shrink) would need to wait
-  for it.
+- The PDB view's unmap (~50 ms, for every page the patch read; the image
+  view's is ~1.5 ms) now runs on a thread during the commit, joined after
+  it: Windows lets a file with a mapped view grow and be renamed away and
+  back (only shrinking fails, error 1224), and a PDB that shrinks drops its
+  view first. About 30 ms off every step. Unmapping before the commit, on a
+  thread joined before it, had gained nothing.
+- Reading the PDB's large streams with positional reads (a `ReOpenFile`
+  handle per thread, page hashes standing in for `write_back`'s compare)
+  instead of through the map: no unmap cost, and 17 ms better than the
+  above at later steps, but the first relink after a full link was ~90 ms
+  slower (reads of the PDB the full link had just written through its map).
+  Not kept.
 - A replayed member's light parse (`CoffObject::parse_light`) is about
   20 ns per section, ~0.35 CPU-s across Clang's 2,142 replayed members;
   reading the headers alone is 1.1 ms of its 30 ms on `clangSema.lib`, and

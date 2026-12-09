@@ -864,8 +864,16 @@ fn replace(
     c.extra_inputs.extend(patched.extra_inputs);
     c.writes = patched.writes;
     c.revision = patched.revision;
+    let mut unmapping = Unmapping::default();
     if let (Some((path, id, map)), Some(writes)) = (pdb, patched.pdb) {
-        drop(map);
+        // Unmapping the PDB costs tens of milliseconds, for every page the
+        // patch read: let it run beside the commit, which may grow and
+        // rename a mapped file but not shrink it.
+        if (writes.len as u64) < map.len() as u64 {
+            drop(map);
+        } else {
+            unmapping = Unmapping::start(map);
+        }
         let paths = uses_paths.into_iter().flatten();
         let written = writes.uses.into_iter().flatten();
         if packed_uses.is_none() {
@@ -885,7 +893,32 @@ fn replace(
     let check_path = state_check_path(c.context.cache_read()).ok_or("the relink cache is unreadable")?;
     c.saves.push((check_path, check.to_le_bytes().to_vec()));
     c.tails.push((state_path, (state_writes, len)));
-    commit(&c, timer)
+    let committed = commit(&c, timer);
+    drop(unmapping);
+    committed
+}
+
+/// A view being unmapped on another thread, joined when this is dropped.
+#[derive(Default)]
+struct Unmapping(Option<std::thread::JoinHandle<()>>);
+
+impl Unmapping {
+    fn start<T: Send + 'static>(view: T) -> Self {
+        if bald_execution::embedded() {
+            drop(view);
+            return Self(None);
+        }
+        Self(Some(std::thread::spawn(move || drop(view))))
+    }
+}
+
+impl Drop for Unmapping {
+    fn drop(&mut self) {
+        if let Some(thread) = self.0.take() {
+            // The thread only unmaps; the view is gone either way.
+            let _ = thread.join();
+        }
+    }
 }
 
 /// A changed input: read whole, or mapped when large.

@@ -13926,6 +13926,7 @@ dependencies = [
  "bald-env",
  "bald-error",
  "bald-error-core",
+ "bald-execution",
  "bald-fast-relink",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
