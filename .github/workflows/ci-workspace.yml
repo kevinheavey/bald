@@ -121,6 +121,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_BRANCH: ${{ github.event.repository.default_branch }}
+          MACOS_BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/actions/pinned-macos/action.yml') }}
           BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', format('.github/actions/pinned-{0}/action.yml', runner.os == 'macOS' && 'macos' || 'ubuntu'), 'scripts/ci/run-workspace-tests.sh') }}
         run: |
           # Cargo creates CARGO_TARGET_TMPDIR when compiling integration tests.
@@ -129,8 +130,13 @@ jobs:
           # Harnesses embed absolute paths. Only reuse builds from the same runner image.
           if [[ "$RUNNER_OS" == macOS ]]; then
             [[ -n "${ImageVersion:-}" ]] || exit 0
-            stamp=$(printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$BUILD_CONFIG" | shasum -a 256 | cut -d' ' -f1)
-            name="macos-$TEST_SUITE-$RUNNER_ARCH-$stamp"
+            # v1 stores tracked sources and target/ci-test in a tar.zst archive.
+            # For an incompatible format, bump v1 and drop the legacy fallback.
+            macos_stamp() {
+              printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$1" | shasum -a 256 | cut -d' ' -f1
+            }
+            names=("macos-$TEST_SUITE-$RUNNER_ARCH-v1-$(macos_stamp "$MACOS_BUILD_CONFIG")"
+                   "macos-$TEST_SUITE-$RUNNER_ARCH-$(macos_stamp "$BUILD_CONFIG")")
           else
             # Cargo watches the LLVM include and library trees. apt gives directories
             # install-time mtimes, even for identical packages on consecutive runners.
@@ -142,13 +148,14 @@ jobs:
               dpkg-query -W
               printf '%s\n' "$BUILD_CONFIG" "$RUNNER_TEMP" "$HOME" "$GITHUB_WORKSPACE"
             } | sha256sum | cut -d' ' -f1)
-            name="linux-$TEST_SUITE-$RUNNER_ARCH-$stamp"
+            names=("linux-$TEST_SUITE-$RUNNER_ARCH-$stamp")
           fi
-          candidates=("$name")
+          candidates=()
           if [[ -n "$LINKER_SHARD" ]]; then
-            # Each shard publishes its own build; either can start from the previous full build.
-            candidates=("$name-shard-$LINKER_SHARD" "$name")
+            # Prefer this shard's builds before falling back to a full linker build.
+            for name in "${names[@]}"; do candidates+=("$name-shard-$LINKER_SHARD"); done
           fi
+          candidates+=("${names[@]}")
           echo "name=${candidates[0]}" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
             echo PUBLISH_BUILD=true >> "$GITHUB_ENV"
@@ -163,6 +170,10 @@ jobs:
                 jq -e '.path == ".github/workflows/ci-workspace.yml" and (.event == "schedule" or .event == "workflow_dispatch")' >/dev/null; then
               echo "run=$run" >> "$GITHUB_OUTPUT"
               echo "restore-name=$name" >> "$GITHUB_OUTPUT"
+              if [[ "$RUNNER_OS" == macOS && "$GITHUB_REF" == "refs/heads/$SOURCE_BRANCH" &&
+                    "$name" == "${names[1]}${LINKER_SHARD:+-shard-$LINKER_SHARD}" ]]; then
+                echo "migrate=true" >> "$GITHUB_OUTPUT"
+              fi
               break
             fi
           done
@@ -224,7 +235,10 @@ jobs:
             --config 'profile.ci-test.package.bald.opt-level=0' \
             --config 'profile.ci-test.package.bald.debug=0' "${targets[@]}"
       - name: Save test build
-        if: ${{ !cancelled() && (steps.workspace-tests.outputs.snapshot == 'true' || steps.linker-tests.outputs.snapshot == 'true') }}
+        if: >-
+          ${{ !cancelled() && (steps.workspace-tests.outputs.snapshot == 'true' || steps.linker-tests.outputs.snapshot == 'true' ||
+          (steps.test-build.outputs.migrate == 'true' && steps.download-build.outcome == 'success' &&
+          (steps.workspace-tests.outcome == 'success' || steps.linker-tests.outcome == 'success'))) }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.test-build.outputs.name }}
