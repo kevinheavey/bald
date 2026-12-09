@@ -14444,6 +14444,7 @@ dependencies = [
  "bald-coff-types",
  "bald-input-cache-manifest",
  "bald-input-cache-state",
+ "bald-parallel-reads",
  "bald-pe-incr-absolute",
  "bald-pe-incr-cold",
  "bald-pe-incr-directories",
@@ -14668,7 +14669,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-image"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-rayon",
  "twox-hash",

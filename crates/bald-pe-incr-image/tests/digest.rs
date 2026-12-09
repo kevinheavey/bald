@@ -1,4 +1,4 @@
-use bald_pe_incr_image::image::{Image, chunk_hashes, digest, digest_of};
+use bald_pe_incr_image::image::{Image, chunk_hashes, chunk_hashes_reading, digest, digest_of};
 
 #[test]
 fn digests_bind_the_length_and_every_chunk() {
@@ -43,4 +43,18 @@ fn fresh_patched_and_resized_images_digest_their_bytes() {
             }
         });
     }
+}
+
+#[test]
+fn chunk_hashes_read_in_pieces_match_those_of_the_bytes() {
+    for len in [0usize, 1, 4096, 1048575, 1048576, 1048577, 3145805] {
+        let bytes: Vec<_> = (0..len).map(|i| i.wrapping_mul(31) as u8).collect();
+        let read = |buffer: &mut [u8], at: u64| {
+            let at = at as usize;
+            buffer.copy_from_slice(&bytes[at..at + buffer.len()]);
+            true
+        };
+        assert_eq!(chunk_hashes_reading(len, read), Some(chunk_hashes(&bytes)), "len={len}");
+    }
+    assert_eq!(chunk_hashes_reading(10, |_, _| false), None);
 }

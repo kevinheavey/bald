@@ -767,7 +767,7 @@ fn replace(
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         Some((file, map))
     };
-    let output = map(c.request.output, c.identity).ok_or("the output is missing or changing")?.1;
+    let (output_file, output) = map(c.request.output, c.identity).ok_or("the output is missing or changing")?;
     let pdb = match &c.request.options.pdb {
         Some(path) => {
             let unreadable = "the PDB is missing or changing";
@@ -842,6 +842,7 @@ fn replace(
             paths.get(name).cloned().unwrap_or_else(|| name.to_owned())
         };
         let mut source = bald_pe_incr::replay::Output::new(&output, c.cache.read());
+        source.file = Some(&output_file);
         source.append_import_dlls = !c.request.options.lld_link && !c.request.ld_lld;
         source.weak_duplicate_diagnostics = c.request.options.lld_link
             && !c.request.options.allow_duplicate_weak.unwrap_or(c.request.options.lld_mingw);
