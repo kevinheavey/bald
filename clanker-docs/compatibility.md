@@ -98,7 +98,9 @@ reference linkers and known limitations.
   reference cannot reach (it would read the load address). GNU ld refuses it
   in a shared library; lld links it.
 - Local-exec TLS against a shared library's thread-local is refused on every
-  target, as by lld; run as ld.lld, `--noinhibit-exec` only warns.
+  target, as by lld; run as ld.lld, `--noinhibit-exec` only warns. A shared
+  library's own local-exec access is refused with a message naming both
+  causes: code built without -fPIC, or an explicit local-exec TLS model.
 - IE in a library uses TPOFF64 with DF_STATIC_TLS in both ELF drivers, as
   lld does (GNU ld 2.44 sets no DF_STATIC_TLS on AArch64).
 - APX (`R_X86_64_CODE_4_*`, `CODE_5_*`, `CODE_6_*`): REX2 `mov` forms relax
@@ -402,7 +404,9 @@ which plugin Bald selected.
 - `R_386_SIZE32` works as on x86-64 (lld has no i386 SIZE32).
 - `R_386_GOT32`/`GOT32X` without a base register is refused in PIC output
   (LLD 23 links it). GNU ld refuses it on a `mov` but takes `lea foo@GOT` as
-  the old GOT offset; Bald refuses both.
+  the old GOT offset; Bald refuses both, explaining that the field needs the
+  GOT's absolute address and that `foo@GOT(%reg)` is the PIC form (not
+  "recompile with -fPIC").
 - An `R_386_32` word naming an import is a symbolic dynamic relocation in PIC
   output and in an executable's writable data (an i386 PIC PLT entry needs
   %ebx, so its address is useless elsewhere); only an executable's read-only

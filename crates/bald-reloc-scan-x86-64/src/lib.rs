@@ -810,7 +810,8 @@ impl X86<'_> {
         match s.rtype {
             R_X86_64_TPOFF32 | R_X86_64_TPOFF64 if s.shared() => bail!(
                 "{}: local-exec TLS access against `{}` cannot be used in a shared \
-                 library (recompile with -fPIC)",
+                 library (code built without -fPIC, or an explicit local-exec TLS model such as \
+                 -ftls-model=local-exec)",
                 obj.name,
                 symbol_name(obj, relocation)
             ),

@@ -51,6 +51,22 @@ impl I386<'_, '_> {
     }
 }
 
+/// `foo@GOT` with no base register (`lea foo@GOT, %ecx`, `movl foo@GOT,
+/// %eax`) asks for the GOT slot's absolute address, which PIC output cannot
+/// provide; -fPIC would not help, the operand has to name a GOT base register.
+#[cold]
+#[inline(never)]
+fn got32_without_base_error(obj: &ObjectFile, rtype: u32, si: usize) -> anyhow::Error {
+    let name = bald_reloc_scan::symbol_name(obj, si);
+    bald_error::unsupported(format!(
+        "{}: {} against `{name}` without a base register needs the GOT's absolute address, \
+         which position-independent output cannot provide; address the slot through the GOT \
+         base register instead (`{name}@GOT(%reg)`)",
+        obj.name,
+        bald_elf_i386::rtype_name(rtype),
+    ))
+}
+
 /// The refusal for an `R_386_16`/`R_386_8` in PIC output, out of line so
 /// the scan loop keeps its `Site` in registers.
 #[cold]
@@ -371,13 +387,7 @@ impl RelocScan for I386<'_, '_> {
             // the slot's absolute address, which a PIC image does not have.
             R_386_GOT32 | R_386_GOT32X => {
                 if s.cx.common.pic && !bald_elf_i386::got32_has_base(s.section_bytes()?, s.rela.r_offset) {
-                    return Err(bald_reloc_scan::pic_error(
-                        bald_elf_i386::rtype_name,
-                        s.cx.obj,
-                        rtype,
-                        s.si(),
-                        "without a base register cannot be used in a position-independent output",
-                    ));
+                    return Err(got32_without_base_error(s.cx.obj, rtype, s.si()));
                 }
                 // This image's GNU PIC IFUNC uses its existing resolver slot,
                 // even when its data-word binding remains interposable.
