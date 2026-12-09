@@ -367,3 +367,18 @@ that finds another live link sizes as before (32 concurrent ripgrep links:
 0.52 s either way). Incremental relinks of
 Bald's own debug build slow by x2-3 (patches 0.4 s, null links 0.33 s) and
 full links by x4 under the same load.
+
+Two degraded-machine leads that were not lessons, measured 2026-12-10:
+
+- **Cold inputs.** Bald slows more than Mold relative to its own warm time
+  (Clang debug x2.3 against x1.8) only because its warm time is lower. Both
+  read the same 17.6 GB; the drive gives 5.17 GB/s to 64 parallel readers,
+  so 3.4 s is the floor. Bald links in 3.68 s (4.8 GB/s over the whole link,
+  compute-only phases included), Mold in 3.92 s. Godot debug and Firefox
+  release are as close to their floors. Nothing to adopt.
+- **Short links under load.** LLD slows least relative to its own idle time
+  (ripgrep debug x2.1) because its idle time is 91 ms against Bald's 33.
+  With the fair share and the yield change, Bald is fastest there in absolute
+  terms: busy CPUs 114 ms (LLD 189, Wild 290, Mold 509), with a dirty backlog
+  too 123 ms (LLD 218). Cold, Wild leads by 5 ms (39 against 44) of a ~32 ms
+  disk floor.
