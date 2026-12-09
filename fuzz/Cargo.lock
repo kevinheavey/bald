@@ -52,7 +52,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-aarch64-memtag"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -1185,7 +1185,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-policy"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2624,7 +2624,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-input-order"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -2654,7 +2654,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-eh-frame-policy",
  "bald-eh-frame-rewrite",
@@ -2700,7 +2700,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-errata-types",
@@ -3774,7 +3774,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
@@ -4237,7 +4237,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-symbol-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-types",
@@ -4268,7 +4268,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-type-choices"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -5953,7 +5953,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wrap-rename"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-resolve-types",
