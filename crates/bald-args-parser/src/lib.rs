@@ -111,6 +111,8 @@ pub fn parse_options<'arg>(
             bail!("--personality was removed; start with --flavor ld.bfd or --flavor ld.lld");
         }
         let Some(option) = bald_driver_options::validate(driver, arg) else {
+            let native_name = state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
+            let arg = native_name.as_deref().unwrap_or(arg);
             if driver == Driver::Coff {
                 if arg.starts_with('/') && std::path::Path::new(arg).is_file() {
                     state.input.push_file(normalized.map_or(Cow::Borrowed(source), Cow::Owned));
@@ -259,7 +261,7 @@ pub fn parse_options<'arg>(
                     state.optimization.emulation.is_some_and(|arch| arch.is_riscv()),
                 )
             })
-            .map_err(anyhow::Error::msg)?
+            .map_err(|error| spelling_error(error, original_arg, source, &mut state.input.native_argv))?
         {
             retry = Some((Some(argv.retry_expanded(expanded)), source));
             continue;
@@ -311,7 +313,16 @@ pub fn parse_options<'arg>(
                 macho: &mut state.macho,
                 pe_gnu,
             },
-        )? {
+        )
+        .map_err(|error| {
+            if state.input.native_argv.active()
+                && error.downcast_ref::<bald_args_common::UnknownFlag>().is_some()
+                && let Ok(Some(name)) = state.input.native_argv.separate_path_value(source)
+            {
+                return bald_args_common::UnknownFlag(name).into();
+            }
+            error
+        })? {
             ParseAction::Handled => continue,
             ParseAction::Print(request) => return Ok(ControlFlow::Break(request)),
             ParseAction::Unrecognized => {}
@@ -364,7 +375,7 @@ pub fn parse_options<'arg>(
                     std::iter::empty(),
                     state.optimization.emulation.is_some_and(|arch| arch.is_riscv()),
                 )
-                .map_err(anyhow::Error::msg)?
+                .map_err(|error| spelling_error(error, original_arg, source, &mut state.input.native_argv))?
             {
                 retry = Some((Some(argv.retry_expanded(expanded)), source));
                 continue;
@@ -412,4 +423,13 @@ pub fn parse_options<'arg>(
         });
     }
     Ok(ControlFlow::Continue(state))
+}
+
+#[cold]
+fn spelling_error(error: String, spelling: &str, source: &str, native: &mut bald_native_argv::Parse) -> anyhow::Error {
+    match native.separate_path_value(source) {
+        Ok(Some(word)) => anyhow::Error::msg(error.replace(spelling, &word)),
+        Ok(None) => anyhow::Error::msg(error),
+        Err(error) => anyhow::Error::msg(error),
+    }
 }

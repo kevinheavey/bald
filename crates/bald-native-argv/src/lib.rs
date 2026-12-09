@@ -58,8 +58,17 @@ fn joined_prefix(bytes: &[u8]) -> Option<usize> {
 }
 
 fn joined_token(text: &str) -> Option<(&str, &str)> {
-    let parts = text.split_at(joined_prefix(text.as_bytes())?);
-    parts.1.starts_with(FILE).then_some(parts)
+    if let Some(len) = joined_prefix(text.as_bytes()) {
+        let parts = text.split_at(len);
+        return parts.1.starts_with(FILE).then_some(parts);
+    }
+    // Preserve the printable part of a short joined spelling for driver-specific
+    // long-option lookup. Only the final registered suffix has native authority.
+    text.starts_with("-o").then(|| embedded_file(text)).flatten()
+}
+
+fn embedded_file(text: &str) -> Option<(&str, &str)> {
+    Some(text.split_at(text.rfind(FILE)?))
 }
 
 fn needs_escape(text: &str) -> bool {
@@ -69,12 +78,16 @@ fn needs_escape(text: &str) -> bool {
 fn encode(prefix: &str, bytes: &[u8]) -> String {
     let mut text = String::with_capacity(prefix.len() + bytes.len() * 2);
     text.push_str(prefix);
+    push_hex(&mut text, bytes);
+    text
+}
+
+fn push_hex(text: &mut String, bytes: &[u8]) {
     const HEX: &[u8] = b"0123456789abcdef";
     for &byte in bytes {
         text.push(HEX[(byte >> 4) as usize] as char);
         text.push(HEX[(byte & 15) as usize] as char);
     }
-    text
 }
 
 /// Convert process arguments only when native bytes require typed transport.
@@ -110,11 +123,19 @@ fn transport_words(arguments: Vec<OsString>, expand_responses: bool) -> Result<V
                 let bytes = path.as_encoded_bytes();
                 let token = if expand_responses && bytes.starts_with(b"@") {
                     response::reference(bytes)
-                } else if let Some(len) = joined_prefix(bytes) {
+                } else if let Some(len) = joined_prefix(bytes).or_else(|| {
+                    if !bytes.starts_with(b"-o") {
+                        return None;
+                    }
+                    std::str::from_utf8(bytes).err().map(|error| error.valid_up_to())
+                }) {
                     // Expose the option spelling to the driver and keep its original
                     // case. An earlier option can still claim this entire word.
-                    let mut text = String::from(std::str::from_utf8(&bytes[..len]).unwrap());
-                    text.push_str(&encode(FILE, &bytes[len..]));
+                    let (prefix, suffix) = bytes.split_at(len);
+                    let mut text = String::with_capacity(len + FILE.len() + 2 * suffix.len());
+                    text.push_str(std::str::from_utf8(prefix).unwrap());
+                    text.push_str(FILE);
+                    push_hex(&mut text, suffix);
                     text
                 } else if bytes.starts_with(b"-") || bytes.starts_with(b"@") {
                     encode(OPTION_WORD, bytes)
@@ -199,16 +220,23 @@ impl Parse {
 
     /// Decode the entire word when a parser has already claimed it as a path.
     pub fn operand(&mut self, text: &str) -> Result<Option<PathBuf>, String> {
-        if self.active
-            && let Some((prefix, value)) = joined_token(text)
-        {
-            return Ok(self.file(value)?.map(|suffix| {
-                let mut word = OsString::from(prefix);
-                word.push(suffix);
-                PathBuf::from(word)
-            }));
+        if !self.active {
+            return Ok(None);
         }
-        self.file(text)
+        if (text.starts_with(FILE) || text.starts_with(OPTION_WORD))
+            && let Some(path) = self.file(text)?
+        {
+            return Ok(Some(path));
+        }
+        let Some((prefix, value)) = embedded_file(text) else { return Ok(None) };
+        if prefix.is_empty() {
+            return Ok(None);
+        }
+        Ok(self.file(value)?.map(|suffix| {
+            let mut word = OsString::from(prefix);
+            word.push(suffix);
+            PathBuf::from(word)
+        }))
     }
 
     /// At the head of an option group this spelling cannot be a positional file.

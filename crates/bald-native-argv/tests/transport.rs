@@ -154,3 +154,20 @@ fn quoted_option_markers_cannot_claim_native_bytes_from_another_word() {
         parse.finish().unwrap();
     }
 }
+
+#[test]
+fn short_output_exposes_the_option_prefix_and_preserves_every_filename_byte() {
+    for name in [b"\xff".as_slice(), b"x\xfe", b"=x\xff", b"ut:test\xff", b"meta--bald-internal-native-file=00\xfe"] {
+        let raw_word = [b"-o".as_slice(), name].concat();
+        let words = transport(vec![raw(&raw_word)]).unwrap();
+        let mut argv: Vec<_> = words.iter().map(String::as_str).collect();
+        let mut native = Parse::prepare(&mut argv);
+        let suffix = argv[0].strip_prefix("-o").unwrap();
+        assert_eq!(native.output(suffix).unwrap().as_os_str().as_bytes(), name);
+        native.finish().unwrap();
+        let mut argv: Vec<_> = words.iter().map(String::as_str).collect();
+        let mut native = Parse::prepare(&mut argv);
+        assert_eq!(native.output(argv[0]).unwrap().as_os_str().as_bytes(), raw_word);
+        native.finish().unwrap();
+    }
+}

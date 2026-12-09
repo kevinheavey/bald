@@ -36,7 +36,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.elf_layout.dynamic_linker_given = true;
         }
         s if s.starts_with("-o") && s.len() > 2 => {
-            state.common.output = PathBuf::from(&s[2..]);
+            state.common.output =
+                state.input.native_argv.output(&s[2..]).map_err(bald_error::implementation::message)?;
             state.common.output_explicit = true;
         }
         s if s.starts_with("-e") && s.len() > 2 && !s.starts_with("--") => {

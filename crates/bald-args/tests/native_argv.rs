@@ -98,7 +98,9 @@ fn a_genuine_rpath_still_claims_its_native_value_when_the_entry_is_named_like_an
 
 #[test]
 fn preceding_output_and_separator_claim_the_entire_native_word() {
-    for word in [b"-n\xff".as_slice(), b"--output=\xff", b"-OuT:\xff", b"--rpath=x\xfe", b"/DeFaUlTlIb:\xff"] {
+    for word in
+        [b"-n\xff".as_slice(), b"--output=\xff", b"-ox=\xfe", b"-OuT:\xff", b"--rpath=x\xfe", b"/DeFaUlTlIb:\xff"]
+    {
         let value = OsString::from_vec(word.to_vec());
         let words = transport(vec!["-o".into(), value.clone(), "--".into(), value]).unwrap();
         let ControlFlow::Continue(args) = bald_args::parse(words.iter().map(String::as_str)).unwrap() else { panic!() };
@@ -112,4 +114,20 @@ fn preceding_output_and_separator_claim_the_entire_native_word() {
 fn consumed_separator_does_not_hide_an_unknown_native_option() {
     let words = transport(vec!["-o".into(), "--".into(), OsString::from_vec(b"-n\xff".to_vec())]).unwrap();
     assert!(bald_args::parse(words.iter().map(String::as_str)).is_err());
+}
+
+#[test]
+fn leading_equals_on_short_output_uses_the_selected_elf_grammar() {
+    use std::ffi::OsStr;
+    let diagnostics = bald_args_diagnostics::Diagnostics::default();
+    for name in [b"=image".as_slice(), b"=image\xff"] {
+        let word = OsString::from_vec([b"-o".as_slice(), name].concat());
+        let words = transport(vec![word, "entry.o".into()]).unwrap();
+        let args = || words.iter().map(String::as_str);
+        let result = bald_args::parse_with_diagnostics_and_program(&diagnostics, args(), Some(OsStr::new("ld.lld")));
+        let ControlFlow::Continue(elf) = result.unwrap() else { panic!() };
+        assert_eq!(elf.common.output.as_os_str().as_bytes(), name);
+        let error = bald_args::parse(args()).err().expect("GNU abbreviation is ambiguous");
+        assert!(error.to_string().contains("ambiguous"));
+    }
 }
