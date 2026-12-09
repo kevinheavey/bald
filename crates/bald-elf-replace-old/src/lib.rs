@@ -616,12 +616,12 @@ pub fn sooner(bytes: usize, size: usize, rustc: impl FnOnce() -> bool) -> Result
 }
 /// The objects of `changes` that changed, with where each is now; and the
 /// archive members found to hold what the image has, with their hashes.
-pub fn changed_objects<'a>(
-    loaded: &Loaded<'_>,
+pub fn changed_objects<'a, 'l>(
+    loaded: &'l Loaded<'l>,
     image: &Image<'_>,
     state: Option<&State>,
     changes: &'a ForeignChanges,
-    remembered: &[(String, u64)],
+    (remembered, keys): (&[(String, u64)], &std::sync::OnceLock<AllRecordedKeys<'l, 'l>>),
 ) -> Result<Found<'a>, String> {
     let loose_object = |input: &ChangedInput, added: &[String]| -> Option<Result<Input<'a>, String>> {
         let bytes: &'static [u8] = input.data;
@@ -649,14 +649,15 @@ pub fn changed_objects<'a>(
     let mut found = Vec::new();
     let mut pending = Vec::new();
     let imports = image.import_names();
-    let known: FxHashMap<&str, u64> =
-        (state.iter().flat_map(|s| &s.unchanged)).chain(remembered).map(|(key, hash)| (key.as_str(), *hash)).collect();
+    let known: FxHashMap<&str, u64> = (state.iter().flat_map(|s| s.unchanged.iter()))
+        .chain(remembered)
+        .map(|(key, hash)| (key.as_str(), *hash))
+        .collect();
     let mut verified = Vec::new();
     let records: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
     // All rebuilt archives share the same cache index. Recover renamed member
     // keys in one pass, rather than rescanning every path for each archive.
-    let keys = std::cell::OnceCell::new();
     // A Rust build rebuilds every library that depends on the one edited,
     // each of one or two members: gigabytes to hash to find the few that
     // changed, on every core and not a library at a time.

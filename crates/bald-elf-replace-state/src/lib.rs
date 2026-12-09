@@ -173,7 +173,9 @@ pub struct State {
     pub objects: Vec<Object>,
     /// Archive members a patch found to hold the bytes the image has, by
     /// key, with a hash of those bytes: rustc rewrites an rlib whole.
-    pub unchanged: Vec<(String, u64)>,
+    /// Shared: a state is cloned for each attempt at a patch, and a large
+    /// build's (74,000 entries) took 7 ms to copy.
+    pub unchanged: std::sync::Arc<Vec<(String, u64)>>,
     /// Complete membership after a patch that changed archive selection.
     pub selected_members: Option<Vec<String>>,
 }
@@ -383,14 +385,34 @@ impl State {
     }
     /// Add `verified` to the members the state knows unchanged; a member a
     /// patch placed is its record's.
+    /// A state that holds only `members` known unchanged, for the output
+    /// of `generation` and `output_size`.
+    pub fn ledger(generation: [u8; 16], output_size: u64, members: &[(String, u64)]) -> Self {
+        Self { generation, output_size, unchanged: std::sync::Arc::new(members.to_vec()), ..Self::default() }
+    }
+    pub fn into_unchanged(self) -> Vec<(String, u64)> {
+        std::sync::Arc::unwrap_or_clone(self.unchanged)
+    }
     pub fn remember(&mut self, verified: Vec<(String, u64)>) {
+        // Most patches verify nothing new: then the shared list stays, uncopied.
+        let listed = |key: &str| self.unchanged.binary_search_by(|(known, _)| known.as_str().cmp(key)).is_ok();
+        if verified.is_empty()
+            && self.unchanged.is_sorted_by(|a, b| a.0 < b.0)
+            && !self.objects.iter().any(|object| listed(&object.key))
+        {
+            return;
+        }
         let placed: std::collections::HashSet<&str> = self.objects.iter().map(|o| o.key.as_str()).collect();
-        // (In the order of their keys.)
-        let known: std::collections::BTreeMap<String, u64> = (std::mem::take(&mut self.unchanged).into_iter())
-            .chain(verified)
-            .filter(|(key, _)| !placed.contains(key.as_str()))
-            .collect();
-        self.unchanged = known.into_iter().collect();
+        // In the order of their keys, the last said of a key kept: what was
+        // known is in that order already, so the sort only places the new.
+        let mut known = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.unchanged));
+        known.extend(verified);
+        known.retain(|(key, _)| !placed.contains(key.as_str()));
+        known.sort_by(|a, b| a.0.cmp(&b.0));
+        known.reverse();
+        known.dedup_by(|a, b| a.0 == b.0);
+        known.reverse();
+        self.unchanged = std::sync::Arc::new(known);
     }
     pub fn remember_for_image(
         &mut self,
@@ -612,7 +634,7 @@ impl State {
             w.u64(object.notes);
         }
         w.u64(self.unchanged.len() as u64);
-        for (key, hash) in &self.unchanged {
+        for (key, hash) in self.unchanged.iter() {
             w.bytes(key.as_bytes());
             w.u64(*hash);
         }
@@ -729,10 +751,12 @@ impl State {
             object.notes = r.u64()?;
             state.objects.push(object);
         }
+        let mut unchanged = Vec::new();
         for _ in 0..r.count()? {
             let key = String::from_utf8(r.bytes()?.to_vec()).ok()?;
-            state.unchanged.push((key, r.u64()?));
+            unchanged.push((key, r.u64()?));
         }
+        state.unchanged = std::sync::Arc::new(unchanged);
         let mut members = Vec::new();
         if read_members(r.0, |key| {
             members.push(std::str::from_utf8(key).ok()?.to_owned());

@@ -43,7 +43,7 @@ fn states_round_trip() {
         dynamic: [Area { vaddr: 0x100, offset: 0x200, used: 0x10, capacity: 0x100 }; 5],
         bounds_unused: true,
         shared_ownership: true,
-        unchanged: vec![("lib.rlib(a.o)".into(), 9)],
+        unchanged: std::sync::Arc::new(vec![("lib.rlib(a.o)".into(), 9)]),
         ..State::default()
     };
     assert_eq!(State::decode(&state.encode()), Some(state.clone()));
@@ -64,4 +64,21 @@ fn states_round_trip() {
     empty.objects[0].gnu_calls = None;
     assert_eq!(State::decode(&empty.encode()), Some(empty));
     assert_eq!(State::decode(b"BALDERPS"), None);
+}
+
+#[test]
+fn remembered_members_stay_sorted_with_the_latest_hash_and_placed_ones_dropped() {
+    let known = |pairs: &[(&str, u64)]| pairs.iter().map(|&(key, hash)| (key.to_owned(), hash)).collect::<Vec<_>>();
+    let mut state = State {
+        unchanged: std::sync::Arc::new(known(&[("a.rlib(a.o)", 1), ("a.rlib(c.o)", 3), ("b.rlib(p.o)", 5)])),
+        objects: vec![Object { key: "b.rlib(p.o)".into(), ..Object::default() }],
+        ..State::default()
+    };
+    state.remember(known(&[("a.rlib(b.o)", 2), ("a.rlib(a.o)", 7)]));
+    assert_eq!(*state.unchanged, known(&[("a.rlib(a.o)", 7), ("a.rlib(b.o)", 2), ("a.rlib(c.o)", 3)]));
+    // Nothing new and nothing placed among them: the shared list is kept.
+    state.objects.clear();
+    let shared = state.unchanged.clone();
+    state.remember(Vec::new());
+    assert!(std::sync::Arc::ptr_eq(&shared, &state.unchanged));
 }
