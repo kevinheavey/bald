@@ -311,3 +311,11 @@ What did not pay, or was set aside:
   IDs.
 - A step that removes many names from a globals-hash bucket still hashes
   each record's name there; comparing in place only pays for a few.
+- Relinks of body, line and helper edits (~0.5 s) sometimes stall 0.2-0.5 s
+  before re-placing starts, at 0.00-0.3 CPUs: in the open and stat of the
+  PDB (`stat_path` up to 94 ms) and earlier in startup. No bald process is
+  running meanwhile; the disk writes the previous links' dirty PDB pages
+  back in bursts of up to 1 GB/s. Not attributed further (it needs
+  context-switch stacks, which the export does not take).
+- Placement (`pe-replace-place`, ~50 ms) is serial and diffuse: cold-object
+  detail, `place`, section and symbol keys, each a few milliseconds.
