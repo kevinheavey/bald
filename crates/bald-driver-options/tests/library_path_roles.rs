@@ -100,3 +100,30 @@ fn lld_search_path_operand_role() {
     let found = if search { first_is_directory("-L") } else { first_is_directory("-o") };
     assert_eq!(found, search);
 }
+
+#[test]
+fn pe_library_heads_protect_only_their_own_operand() {
+    use bald_driver_options::scan::Options;
+
+    for driver in [Driver::GnuPe, Driver::Mingw] {
+        for head in ["-l", "-lfoo", "-large-address-aware", "-leading-underscore", "-lto-library=provider"] {
+            for marker in ["-m", "--"] {
+                let words = [head, marker, "i386pep", "tail.o"];
+                let mut options = Options::new(&words, driver);
+                if head == "-l" {
+                    assert_eq!(options.next(), Some((head, &words[1..2])), "{driver:?}");
+                    assert_eq!(options.next(), Some(("i386pep", &words[3..3])));
+                } else {
+                    assert_eq!(options.next(), Some((head, &words[1..1])), "{driver:?}");
+                    if marker == "--" {
+                        assert_eq!(options.next(), None);
+                        continue;
+                    }
+                    assert_eq!(options.next(), Some(("-m", &words[2..3])));
+                }
+                assert_eq!(options.next(), Some(("tail.o", &words[4..4])));
+                assert_eq!(options.next(), None);
+            }
+        }
+    }
+}

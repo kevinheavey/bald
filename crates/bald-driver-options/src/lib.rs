@@ -65,6 +65,19 @@ pub struct Matched {
     /// A short joined option must reach the short-option parser unchanged.
     pub short_joined: bool,
 }
+
+impl Matched {
+    /// GNU PE gives -lNAME priority over long options. MinGW's LLVM table
+    /// decides whether the word matched the short option or a longer spelling.
+    pub fn pe_library(self, driver: Driver, word: &str) -> Option<&str> {
+        if driver == Driver::GnuPe || (driver == Driver::Mingw && self.short_joined) {
+            word.strip_prefix("-l").filter(|name| !name.is_empty())
+        } else {
+            None
+        }
+    }
+}
+
 fn matched(driver: Driver, arg: &str) -> Option<Matched> {
     let (accepted, short) = lookup(driver.schema(), arg, driver == Driver::Coff);
     (accepted != 0).then_some(Matched { short_joined: short != 0 })

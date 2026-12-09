@@ -41,7 +41,7 @@ impl Emulation {
         match self {
             Self::I386Pe => Some(true),
             Self::I386Pep => Some(false),
-            _ => None,
+            Self::Other | Self::Pe => None,
         }
     }
 }

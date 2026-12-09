@@ -156,6 +156,10 @@ pub fn parse_options<'arg>(
         {
             bail!("{arg}: GNU ld reads this as -{short} {}; spell the long option with two dashes (-{arg})", &arg[2..]);
         }
+        if let Some(name) = option.pe_library(driver, arg) {
+            state.input.push(InputKind::Lib(name.to_owned()));
+            continue;
+        }
         let arg = if arg == "-undefined" && driver == Driver::Macho {
             arg
         } else if arg == "-undefined" && matches!(driver, Driver::Gnu | Driver::Ld | Driver::GnuPe) {

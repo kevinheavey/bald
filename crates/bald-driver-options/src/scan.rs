@@ -59,9 +59,8 @@ pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
             _ => {}
         }
     }
-    // GNU ELF rewrites -lNAME before long-option lookup, even when NAME
-    // looks like the tail of a known option (e.g. -library=foo).
-    if matches!(driver, Driver::Ld | Driver::Gnu) && arg.starts_with("-l") {
+    // GNU rewrites -lNAME as a library input before long-option lookup.
+    if matches!(driver, Driver::Ld | Driver::Gnu | Driver::GnuPe) && arg.starts_with("-l") {
         return usize::from(arg == "-l");
     }
     if matches!(

@@ -78,7 +78,7 @@ A Kani harness on the pre-fix production diagnostic state failed to retain the s
 
 The selector harness varies two explicit x86 emulations and whether the second separate `-m` token belongs to `-o`. It checks the spelling returned by the production selector for the winning option. The fixture supplies the operand counts for its fixed vocabulary, GNU program identity and the absence of joined selectors. With unwind eight, 325 checks completed with two unreachable and both probes reached. The reference survey exercises the full grammar including joined selectors.
 
-The survey makes 346 comparisons with BFD. It crosses explicit, seeded, disabled and default bases with EXE and DLL output. It reads the PE32 or PE32+ image base for successful links. It also checks error identity, missing inputs, help and version order, target-prefixed driver defaults, and `LDEMULATION` overrides. Coverage of one-dash options is spelling-specific. A separate probe found that GNU ld reads `-large-address-aware` as a library request for `arge-address-aware`; Bald currently treats it as a switch. That lexical difference is open.
+The survey makes 346 comparisons with BFD. It crosses explicit, seeded, disabled and default bases with EXE and DLL output. It reads the PE32 or PE32+ image base for successful links. It also checks error identity, missing inputs, help and version order, target-prefixed driver defaults, and `LDEMULATION` overrides. Joined library names that look like PE switches are covered below.
 
 Three alternating Callgrind pairs compared optimized public parsers built from the same checkout before and after the change. Each invocation parses one command 100 times. Median guest instructions changed by +0.10% for ordinary GNU ELF, +0.12% for LLVM ELF, +0.07% for implicit x64 PE, +0.23% for a seeded i386 DLL and +0.11% for LLVM MinGW. The 64-switch DLL case changed by +0.17% and alternating PE selectors by −0.08%. These measurements cover parsing on the Cloud host.
 
@@ -87,6 +87,25 @@ cargo kani --tests -p bald-args-pe --harness first_incompatible_gnu_pe_spelling_
 cargo kani --tests -Z stubbing -p bald-driver-options --harness only_an_owned_selector_can_change_the_pe_option_table
 cargo test -p bald-args --test pe_numeric_policies
 python3 scripts/verify-pe-image-base.py --linker target/debug/bald
+```
+
+## Joined PE library names
+
+GNU ld 2.44 and pinned LLVM MinGW extract `libarge-address-aware.a` for `-large-address-aware`. Bald's GNU PE driver previously interpreted the word as a header switch, leaving a required definition unresolved. Bald's LLVM MinGW driver also interpreted `-leading-underscore` as a switch. Production commit `17d5693da2` handles a joined library before splitting on equals or rewriting long options. GNU PE retains the existing targeted diagnostics for ambiguous spellings such as `-library` and `-library-path`. LLVM MinGW follows the short-match decision from its option table.
+
+Kani checks the production library classifier for every valid UTF-8 suffix of zero through eight bytes, both results of short-option matching, and GNU PE, LLVM MinGW and COFF. A successful classification returns the original suffix slice, including an equals sign anywhere in the name. The proof takes the table match as input. Requiring a short match in GNU PE made the library-presence assertion fail.
+
+A combined Kani run over the full scanner cursor and symbolic names exceeded the local resource bound. The smaller harness checks production operand counts for `-l` and `-lfoo` when the next word is either `-m` or `--`. Only the bare spelling claims that word. Extending the arity harness to an arbitrary four-byte suffix also exceeded the local timeout. The ordinary cursor test separately checks five option heads followed by either `-m` or `--` for both grammars, including the word after each group.
+
+The survey makes 228 checks with both x86 PE widths, GNU ld and LLVM, and named and generic Bald invocations. Each fixture contains two search directories with different definitions of the same entry symbol. The survey decodes the selected definition's immediate value from the PE entry point and checks the large-address-aware characteristic against the reference. It reverses directory order, uses both joined and separate operands for six archive names, and checks missing-library diagnostics, output operands and the double-dash PE32 header switch.
+
+Three alternating Callgrind pairs compared optimized public parsers, each parsing its command 100 times. The PE workloads with 30 library requests used 78.91% fewer guest instructions for GNU and 51.94% fewer for LLVM. Ordinary ELF and PE cases ranged from −0.001% to +0.076%. An LLVM ELF command with 24 library requests used 0.53% more. These are parser instruction counts on the Cloud host.
+
+```sh
+cargo test --locked -p bald-args --test option_operands
+cargo test --locked -p bald-driver-options --test library_path_roles
+cargo kani --tests -Z stubbing -p bald-driver-options --harness pe_library_
+python3 scripts/verify-pe-library-operands.py --linker target/debug/bald
 ```
 
 ## PE base relocations and image protection
