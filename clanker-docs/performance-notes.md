@@ -255,6 +255,18 @@ candidate/main paired medians over 15 alternating runs.
 | COMMON chunks: skip references and dropped COMDAT copies before hashing names | `pe-symbol-plan` unchanged within noise | Not kept |
 | Previous outputs deleted by a detached helper after the link exits | Blender 0.995, O3DE 1.00 over 25 runs | Not kept |
 
+Clang's merge by phase (wall, 10 threads): parse 240-260 ms, group 160-200,
+map 32-38, remap 24-28, check 64-70. Parse is throughput-bound, not skewed:
+2,216 sources, the longest 20-60 ms, 2.4-2.8 CPU-s in all. Within it,
+fingerprint hashing is about a quarter, the record walk a fifth, and
+`parse_record` with its name scans a sixth. Page faults are a fifth of
+Clang's traced CPU: first touches of mapped archive members, mostly in type
+parsing and CodeView GUID hashing. Reading archives of 8-512 MiB into memory
+instead of mapping them (as medium objects are read) made every link
+slower: Clang 1.16, LLD 1.12, Godot 1.16, Blender 1.14. Archives are 95% of
+these links' input bytes, and copying them costs more than the faults on
+the pages actually used.
+
 The deletion looked like 55 ms of Blender's exit in a WPR trace, purging the
 old PDB's cached pages, but the trace's page-fault events inflate that
 kernel work: untraced, a link's exit costs about 40 ms with either policy.
