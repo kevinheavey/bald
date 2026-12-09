@@ -183,9 +183,10 @@ pub struct ExtractionCache<'a> {
     /// with the archive and `__imp_` name counts they were built from.
     pub provider_candidates: Option<(usize, Arc<ProviderCandidates>)>,
     pub import_aliases: Option<(usize, Vec<(usize, usize)>)>,
-    /// Entry inference's scan of archive definitions: the archives indexed
-    /// and names read when it ran, and the `main`-family spellings it found.
-    pub entry_scan: Option<(usize, usize, [bool; 4])>,
+    /// Each archive's `main`-family spellings, by slot, for entry inference.
+    pub entry_archives: rustc_hash::FxHashMap<usize, [bool; 4]>,
+    /// lld-link mode: how many leading objects loaded before the entry root, and the libraries read by then.
+    pub stage_one: Option<(usize, Vec<usize>)>,
 }
 
 impl<'a> ExtractionCache<'a> {

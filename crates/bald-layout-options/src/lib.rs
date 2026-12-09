@@ -125,6 +125,8 @@ pub struct SectionOptions<'a> {
 pub struct DynamicOptions<'a> {
     pub no_combreloc: bool,
     pub undefined_glob: &'a [String],
+    /// `-u`, EXTERN and `--require-defined` names: references of their own.
+    pub undefined: &'a [bald_script_name::Name],
     pub required_providers: Option<&'a std::sync::Mutex<Vec<bald_input_types::DsoId>>>,
     pub interp: &'a str,
     /// `-dynamic-linker` named `interp` (see `DynamicOutputOptions`).

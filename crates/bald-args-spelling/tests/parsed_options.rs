@@ -18,6 +18,9 @@ fn scan(path: &Path, names: &mut BTreeSet<String>, single: &mut BTreeSet<String>
             && (!skip_pe || path.file_name().unwrap() != "pe.rs")
         {
             let source = std::fs::read_to_string(&path).unwrap();
+            if source.starts_with("#![cfg(test)]") {
+                continue;
+            }
             for rest in source.split("\"-").skip(1).filter(|rest| !rest.starts_with('-')) {
                 let length = rest.bytes().take_while(|b| b.is_ascii_alphanumeric() || b"-_".contains(b)).count();
                 if length > 1 && matches!(rest.as_bytes().get(length), Some(b'"' | b'=' | b':')) {

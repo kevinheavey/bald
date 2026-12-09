@@ -270,6 +270,9 @@ pub fn run<'link>(
         if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
             resolve_types::redirect_wrapped_definitions(files, &mut result, resolve.wrap);
         }
+        if !resolve.wrap.is_empty() && !resolve.relocatable {
+            result.debug_unwraps = resolve_types::debug_unwraps(files, &result, resolve.wrap);
+        }
         if late_constraints {
             bald_script_rejected::install_potential(rejected, &mut result);
         } else {

@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-lto-control.workspace = true
+bald-lto-abi.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 bald-lld-lto-options.workspace = true

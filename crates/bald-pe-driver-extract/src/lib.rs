@@ -34,8 +34,8 @@ pub fn extract_coff_inputs<'a>(
     lto: &mut lto::Lto<'_, 'a>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>)> {
-    match bald_pe_extract_load::prepare(paths, datas, entry, lazy, cache, lto, phase)? {
-        bald_pe_extract_load::Prepared::Complete(objects, imports) => Ok((objects, imports)),
+    let (objects, imports) = match bald_pe_extract_load::prepare(paths, datas, entry, lazy, cache, lto, phase)? {
+        bald_pe_extract_load::Prepared::Complete(objects, imports) => (objects, imports),
         bald_pe_extract_load::Prepared::Eager(objects) => {
             exports.i386 |=
                 objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386);
@@ -53,9 +53,38 @@ pub fn extract_coff_inputs<'a>(
                 requesters: &fallbacks.requesters,
                 library_indexes: &mut fallbacks.library_indexes,
                 force_multiple: fallbacks.force_multiple,
-            })
+            })?
         }
+    };
+    if let Some(count) = cache.stage_one.as_ref().map(|(count, _)| *count) {
+        let libraries = stage_one_libraries(cache, count, &fallbacks.requesters, &objects);
+        cache.stage_one = Some((count, libraries));
     }
+    Ok((objects, imports))
+}
+
+/// The libraries lld-link has read when it infers the entry: a library is
+/// read before the late roots if the command line names it, or if the object
+/// that named it is among the first `count` of `objects`, which loaded before
+/// them. A round that reuses the last selection walks nothing, but its
+/// objects are the same and its new libraries' requesters are known.
+fn stage_one_libraries(
+    cache: &ExtractionCache<'_>,
+    count: usize,
+    requesters: &[(usize, String)],
+    objects: &[ParsedCoff<'_>],
+) -> Vec<usize> {
+    let early = &objects[..count.min(objects.len())];
+    let objects: rustc_hash::FxHashSet<&str> = early.iter().map(|object| object.name.as_str()).collect();
+    let command_line = bald_coff_types::SyntheticObject::CommandLine.name();
+    let mut slots: Vec<usize> = (cache.archives.keys().copied())
+        .filter(|&slot| match requesters.iter().find(|(library, _)| *library == slot) {
+            None => true,
+            Some((_, by)) => by == command_line || by == "/INFERASANLIBS" || objects.contains(by.as_str()),
+        })
+        .collect();
+    slots.sort_unstable();
+    slots
 }
 
 /// The input list a default library is appended to: paths, bytes, archive
@@ -95,6 +124,38 @@ pub fn add_next_pe_default_libraries<'a>(
         added = true;
     }
     Ok(added)
+}
+
+/// [`Inputs`] without the archive origins, which the extraction cache holds.
+type EagerInputs<'b, 'a> = (&'b mut Vec<PathBuf>, &'b mut Vec<&'a [u8]>, &'b mut Vec<(usize, String)>);
+
+/// Add the default libraries the command line's objects and its own
+/// `/DEFAULTLIB`s name before the first walk, as lld-link reads them before
+/// any library member. Otherwise the first walk runs without them, only to
+/// be replayed once they are added. Whether any was.
+#[expect(clippy::too_many_arguments, reason = "the inputs of both preparation and default-library discovery")]
+pub fn add_eager_default_libraries<'a>(
+    (entry, lazy): (&str, &[bool]),
+    cache: &mut ExtractionCache<'a>,
+    lto: &mut lto::Lto<'_, 'a>,
+    phase: &mut dyn FnMut(&str),
+    libraries: &mut bald_pe_driver_paths::DefaultLibraryCache,
+    search: (&[PathBuf], bool, bool),
+    recorder: bald_input_cache_state::CacheRecorder<'_>,
+    (paths, datas, requested): EagerInputs<'_, 'a>,
+    read: impl Fn(&Path) -> Result<&'a [u8]>,
+) -> Result<bool> {
+    // A retained selection is reused as it stands.
+    if cache.completed.is_some() {
+        return Ok(false);
+    }
+    let objects = match bald_pe_extract_load::prepare(paths, datas, entry, lazy, cache, lto, phase)? {
+        bald_pe_extract_load::Prepared::Eager(objects) | bald_pe_extract_load::Prepared::Complete(objects, _) => {
+            objects
+        }
+    };
+    let inputs = (paths, datas, &mut cache.archive_origins, requested);
+    add_next_pe_default_libraries(&objects, libraries, search, recorder, inputs, read)
 }
 
 /// lld-link's warning for each import library whose `DllMain` it skipped

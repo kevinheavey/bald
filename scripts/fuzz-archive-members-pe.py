@@ -104,7 +104,8 @@ def members(case, linker, arguments):
     command = [str(reference_lld("lld-link"))] if linker == "lld" else [linker, "-flavor", "link", "--no-fork"]
     label = "lld" if linker == "lld" else "bald"
     result = run([*command, *arguments, f"/out:{label}.dll", f"/map:{label}.map"], case, check=False)
-    if result.returncode == 0xC0000005:
+    # An access violation on Windows, a signal (SIGSEGV) elsewhere.
+    if result.returncode == 0xC0000005 or result.returncode < 0:
         return None, "crashed"
     if result.returncode:
         return None, result.stderr.strip()

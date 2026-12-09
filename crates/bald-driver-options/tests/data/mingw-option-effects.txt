@@ -1,0 +1,127 @@
+# Bald's LLVM MinGW grammar, including its --no-high-entropy-va and --no-nxcompat aliases.
+app-container flag --appcontainer -appcontainer
+archive-group flag --end-group --start-group -end-group -start-group
+as-needed flag --as-needed -as-needed
+auto-import flag --disable-auto-import --enable-auto-import -disable-auto-import -enable-auto-import
+base-relocations flag --disable-reloc-section --enable-reloc-section -disable-reloc-section -enable-reloc-section
+build-id flag --build-id -build-id
+build-id joined --build-id= -build-id=
+codegen-optimization joined --lto-CGO
+coff-forwarding joined --Xlink= -Xlink=
+coff-forwarding separate --Xlink -Xlink
+common-symbol-order flag --sort-common -sort-common
+context-profile flag --lto-cs-profile-generate --plugin-opt=cs-profile-generate -plugin-opt=cs-profile-generate
+context-profile joined --lto-cs-profile-file= --plugin-opt=cs-profile-path= -plugin-opt=cs-profile-path=
+control-flow-guard flag --guard-cf --no-guard-cf -guard-cf -no-guard-cf
+delay-import joined --delayload= -delayload=
+delay-import separate --delayload -delayload
+demangling flag --demangle --no-demangle -demangle -no-demangle
+dependent-load joined --dependent-load-flag=
+dependent-load separate --dependent-load-flag
+dll-search-prefix joined --dll-search-prefix= -dll-search-prefix=
+dll-search-prefix separate --dll-search-prefix -dll-search-prefix
+driver-command flag -###
+duplicate-definitions flag --allow-multiple-definition --no-allow-multiple-definition -allow-multiple-definition -no-allow-multiple-definition
+dynamic-base flag --disable-dynamicbase --dynamicbase --no-dynamicbase -disable-dynamicbase -dynamicbase -no-dynamicbase
+emulation joined-or-separate -m
+entry joined --entry= -entry=
+entry joined-or-separate -e
+entry separate --entry -entry
+error-limit joined --error-limit=
+error-limit separate --error-limit
+exception-handling flag --disable-no-seh --no-seh -disable-no-seh -no-seh
+export-decoration flag --kill-at -kill-at
+exports flag --exclude-all-symbols --export-all-symbols -exclude-all-symbols -export-all-symbols
+exports joined --exclude-symbols= -exclude-symbols=
+exports separate --exclude-symbols -exclude-symbols
+fat-lto flag --fat-lto-objects --no-fat-lto-objects
+fatal-warnings flag --fatal-warnings --no-fatal-warnings -fatal-warnings -no-fatal-warnings
+file-alignment joined --file-alignment= -file-alignment=
+file-alignment separate --file-alignment -file-alignment
+function-padding flag --functionpadmin -functionpadmin
+function-padding joined --functionpadmin= -functionpadmin=
+heap joined --heap= -heap=
+heap separate --heap -heap
+help flag --help -help
+high-entropy flag --disable-high-entropy-va --high-entropy-va -disable-high-entropy-va -high-entropy-va --no-high-entropy-va -no-high-entropy-va
+identical-code-folding joined --icf= -icf=
+identical-code-folding separate --icf -icf
+image-base flag --disable-auto-image-base --enable-auto-image-base -disable-auto-image-base -enable-auto-image-base
+image-base joined --image-base= -image-base=
+image-base separate --image-base -image-base
+image-kind flag --dll --pic-executable --shared -dll -pic-executable -shared
+image-version joined --major-image-version= --minor-image-version= -major-image-version= -minor-image-version=
+image-version separate --major-image-version --minor-image-version -major-image-version -minor-image-version
+import-library joined --out-implib= -out-implib=
+import-library separate --out-implib -out-implib
+input-state flag --pop-state --push-state -pop-state -push-state
+large-address flag --large-address-aware
+library joined-or-separate -l
+library-mode flag --Bdynamic --Bstatic -Bdynamic -Bstatic -call_shared -dn -dy -non_shared -static
+library-search joined-or-separate -L
+llvm-arguments joined --mllvm= -mllvm=
+llvm-arguments separate --mllvm -mllvm
+longjmp-guard flag --guard-longjmp --no-guard-longjmp -guard-longjmp -no-guard-longjmp
+lto-cpu joined --plugin-opt=mcpu= -plugin-opt=mcpu=
+lto-jobs joined --plugin-opt=jobs= --thinlto-jobs= -plugin-opt=jobs=
+lto-optimization joined --lto-O --plugin-opt=O -plugin-opt=O
+lto-output flag --lto-emit-asm --plugin-opt=emit-asm --plugin-opt=emit-llvm -plugin-opt=emit-asm -plugin-opt=emit-llvm
+lto-plugin joined --plugin= -plugin=
+lto-plugin separate --plugin -plugin
+map joined --Map= -Map=
+map separate --Map -Map
+module-definition joined --output-def= -output-def=
+module-definition separate --output-def -output-def
+native-definition joined --native-def=
+native-definition separate --native-def
+nx flag --disable-nxcompat --nxcompat -disable-nxcompat -nxcompat --no-nxcompat -no-nxcompat
+optimization joined -O
+os-version joined --major-os-version= --minor-os-version=
+os-version separate --major-os-version --minor-os-version
+output joined-or-separate -o
+pdb joined --pdb= -pdb=
+pdb separate --pdb -pdb
+plugin-arguments joined --plugin-opt= --plugin-opt=- --plugin-opt=-fresolution= --plugin-opt=-pass-through= -plugin-opt= -plugin-opt=- -plugin-opt=-fresolution= -plugin-opt=-pass-through=
+pseudo-relocations flag --disable-runtime-pseudo-reloc --enable-runtime-pseudo-reloc -disable-runtime-pseudo-reloc -enable-runtime-pseudo-reloc
+reproduction joined --reproduce= -reproduce=
+reproduction separate --reproduce -reproduce
+required-symbol joined --require-defined= -require-defined=
+required-symbol separate --require-defined -require-defined
+runtime-search-path joined --rpath= -rpath=
+runtime-search-path separate --rpath -rpath
+sample-profile joined --lto-sample-profile=
+section-alignment joined --section-alignment= -section-alignment=
+section-alignment separate --section-alignment -section-alignment
+section-gc flag --gc-sections --no-gc-sections -gc-sections -no-gc-sections
+shutdown flag --full-shutdown
+split-debug joined --plugin-opt=dwo_dir= -plugin-opt=dwo_dir=
+stack joined --stack= -stack=
+stack separate --stack -stack
+stdcall-fixups flag --disable-stdcall-fixup --enable-stdcall-fixup -disable-stdcall-fixup -enable-stdcall-fixup
+strip flag --strip-all --strip-debug -S -s -strip-all -strip-debug
+subsystem joined --subsystem= -subsystem=
+subsystem separate --subsystem -subsystem
+subsystem-version joined --major-subsystem-version= --minor-subsystem-version=
+subsystem-version separate --major-subsystem-version --minor-subsystem-version
+sysroot joined --sysroot= -sysroot=
+sysroot separate --sysroot -sysroot
+terminal-server flag --disable-tsaware --tsaware -disable-tsaware -tsaware
+thinlto joined --plugin-opt=thinlto -plugin-opt=thinlto
+thinlto-cache joined --thinlto-cache-dir= --thinlto-cache-policy=
+thinlto-cache separate --thinlto-cache-policy
+thinlto-imports flag --thinlto-emit-imports-files
+thinlto-index flag --thinlto-index-only
+thinlto-index joined --thinlto-index-only=
+thinlto-object-names joined --thinlto-object-suffix-replace= --thinlto-prefix-replace=
+threads joined --threads=
+threads separate --threads
+timestamp flag --insert-timestamp --no-insert-timestamp -insert-timestamp -no-insert-timestamp
+undefined-policy flag --no-undefined -no-undefined
+undefined-roots joined --undefined-glob= --undefined= -undefined=
+undefined-roots joined-or-separate -u
+undefined-roots separate --undefined --undefined-glob -undefined
+verbosity flag --verbose -verbose
+version flag --version -v -version
+whole-archive flag --no-whole-archive --whole-archive -no-whole-archive -whole-archive
+wrapping joined --wrap= -wrap=
+wrapping separate --wrap -wrap

@@ -65,7 +65,10 @@ fn data_proof(wide: bool, tls: bool) {
         );
         link(dir, false);
         link(dir, true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
     let log = link(dir, false);
     assert!(log.contains("null-link:"), "{log}");
@@ -200,8 +203,8 @@ fn partial_patches_retain_resolved_fields_when_input_bytes_change() {
             }
             link(dir, true);
             assert_eq!(
-                std::fs::read(dir.join("out")).unwrap(),
-                std::fs::read(dir.join("scratch/out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
                 "wide={wide}, code={code}: {log}"
             );
         }
@@ -241,7 +244,10 @@ fn relative_proof(wide: bool) {
         );
         link_order(dir, false, true);
         link_order(dir, true, true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }
 #[test]

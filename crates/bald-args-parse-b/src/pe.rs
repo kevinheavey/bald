@@ -1,12 +1,15 @@
 use super::{PathBuf, PeArgs, Result, bail};
 use bald_args_pe_values::mingw::{alignment, size_pair};
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
-    arg: &str,
+    (arg, spelling): (&str, &str),
     argv: &mut I,
     lld: bool,
     pe: &mut PeArgs,
 ) -> Result<bool> {
     let handled = handle_option(arg, argv, lld, pe)?;
+    if handled && !lld {
+        pe.gnu_emulation_options.record(arg, spelling);
+    }
     // GNU ld's ELF emulations also take lexsup.c's generic --force-exe-suffix.
     if handled
         && pe.gnu_pe_option.is_none()
@@ -48,13 +51,6 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
             }
             _ => {}
         }
-    }
-    if !lld {
-        pe.gnu_emulation_options |= match arg {
-            "--high-entropy-va" | "--disable-high-entropy-va" | "--no-high-entropy-va" => 1,
-            "--large-address-aware" | "--disable-large-address-aware" => 2,
-            _ => 0,
-        };
     }
     if bald_args_pe_gnu::header_switch(arg, pe) {
         return Ok(true);

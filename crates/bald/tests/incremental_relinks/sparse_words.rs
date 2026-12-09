@@ -38,7 +38,7 @@ fn small_absolute_words_keep_current_bindings_without_result_publication() {
             link(false);
             // x86-64 applies every word directly, mixed or not.
             assert!(!dir.join("cache.elf-reuse").exists());
-            let actual = std::fs::read(dir.join("out")).unwrap();
+            let actual = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             link(true);
             assert_eq!(actual, std::fs::read(dir.join("cold-out")).unwrap());
             if let Some(old) = previous {
@@ -98,28 +98,28 @@ fn sparse_history_and_body_edits_match_cold_without_result_publication() {
     stage(6 << 20, 1);
     let log = link(false);
     assert!(!log.contains("1 relocated"), "{log}");
-    let reused = std::fs::read(dir.join("out")).unwrap();
+    let reused = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     link(true);
-    assert_eq!(reused, std::fs::read(dir.join("out")).unwrap());
+    assert_eq!(reused, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     link(false);
     // A forced replan still copies all current plain bytes and applies words.
     stage(6 << 20, 99);
     std::fs::write(dir.join("out"), b"force structural relinking").unwrap();
     let log = link(false);
     assert!(!log.contains("1 relocated"), "{log}");
-    let refreshed = std::fs::read(dir.join("out")).unwrap();
+    let refreshed = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     link(true);
-    assert_eq!(refreshed, std::fs::read(dir.join("out")).unwrap());
+    assert_eq!(refreshed, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     assert_ne!(refreshed, reused);
     link(false);
     // A same-size patch must still copy new bytes, preserving relocated words.
     stage(6 << 20, 100);
     let log = link(false);
     assert!(log.contains("patch-link"), "{log}");
-    let patched = std::fs::read(dir.join("out")).unwrap();
+    let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     assert!(link(false).contains("null-link"));
     link(true);
-    assert_eq!(patched, std::fs::read(dir.join("out")).unwrap());
+    assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     assert_ne!(patched, reused);
     // The word's semantic dependencies remain authoritative.
     compile_asm(
@@ -133,9 +133,9 @@ fn sparse_history_and_body_edits_match_cold_without_result_publication() {
     );
     let log = link(false);
     assert!(!log.contains("1 relocated"), "{log}");
-    let rebound = std::fs::read(dir.join("out")).unwrap();
+    let rebound = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     link(true);
-    assert_eq!(rebound, std::fs::read(dir.join("out")).unwrap());
+    assert_eq!(rebound, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     assert_ne!(rebound, patched);
 }
 
@@ -196,9 +196,9 @@ fn data_words_choose_direct_rebuild_across_types_and_densities() {
                 assert!(patch.contains("patch-link"), "sites={sites}, tail={tail}: {patch}");
                 assert!(link(false).contains("null-link"));
             }
-            let actual = std::fs::read(dir.join("out")).unwrap();
+            let actual = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             link(true);
-            assert_eq!(actual, std::fs::read(dir.join("out")).unwrap());
+            assert_eq!(actual, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         }
     }
 }

@@ -90,6 +90,13 @@ fn lld_refuses_gnu_only_switches() {
 }
 
 #[test]
+fn lld_accepts_the_cortex_a53_835769_compatibility_switch() {
+    let args = parsed("ld.lld", &["--fix-cortex-a53-835769", "a.o"]).unwrap();
+    assert!(args.elf.optimization.fix_cortex_a53_835769);
+    assert_eq!(args.common.inputs.len(), 1);
+}
+
+#[test]
 fn gnu_pe_option_prefixes_use_the_emulation_union() {
     for (short, full, value) in [
         ("--file-align", "--file-alignment", "512"),

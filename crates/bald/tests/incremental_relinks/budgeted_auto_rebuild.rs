@@ -66,20 +66,20 @@ fn broad_edits_rebuild_then_null_and_local_edits_still_patch() {
         } else {
             assert!(rebuild.contains("incremental compression: reused 1 groups, rebuilt 0 groups"), "{rebuild}");
         }
-        let rebuilt = std::fs::read(dir.join("out")).unwrap();
+        let rebuilt = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         assert!(link(false).contains("null-link"));
         // Exercise the newly published cache before any cold verification
         // can replace the output and force another recording generation.
         std::fs::copy(dir.join("next.o"), dir.join(&inputs[0])).unwrap();
         let patch = link(false);
         assert!(patch.contains("patch-link"), "{patch}");
-        let patched = std::fs::read(dir.join("out")).unwrap();
+        let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         assert!(link(false).contains("null-link"));
         link(true);
-        assert_eq!(patched, std::fs::read(dir.join("out")).unwrap());
+        assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         stage("body.o");
         link(true);
-        assert_eq!(rebuilt, std::fs::read(dir.join("out")).unwrap());
+        assert_eq!(rebuilt, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         assert_ne!(patched, rebuilt);
     }
 }

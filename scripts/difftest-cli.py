@@ -310,6 +310,61 @@ class Audit:
                             self.check(not re.search(rb"WebAssembly|use bald-wasm", p["stderr"]),
                                        "operand-does-not-select-wasm", case_mode, p)
 
+    def ownership_links(self, driver, root, obj):
+        # A switch-looking output name must survive both selection and parsing.
+        # A bare Mach-O -y / LLVM MinGW -O must leave the sole object as input.
+        name = "-mwasm32.exe" if driver.name == "coff" else "-mwasm32"
+        # BFD 2.44 pre-scans -m even inside -o's value. Use a diagnostic
+        # switch for the parity link and check Bald's stricter contract below.
+        bfd = driver.name in ("elf-gnu", "native-elf", "mingw-gnu")
+        if bfd:
+            name = "--fatal-warnings"
+        output = root / name
+        flags = [*driver.flags, f"/out:{name}"] if driver.name == "coff" else [*driver.flags, "-o", name]
+        payload = b"bald ownership section payload"
+        if driver.name == "macho":
+            (root / "--fatal-warnings").write_bytes(payload)
+            flags.extend(["-sectcreate", "__DATA", "__ownership", "--fatal-warnings", "-y"])
+        if driver.name == "mingw":
+            flags.append("-O")
+        # Use a name without a recognized object suffix: option handling must
+        # present it to the linker as an input, even when it looks numeric.
+        shutil.copyfile(obj, root / "7")
+        flags.append("7")
+        magic = {"coff": b"MZ", "mingw": b"MZ", "mingw-gnu": b"MZ", "wasm": b"\0asm",
+                 "macho": b"\xcf\xfa\xed\xfe"}.get(driver.name, b"\x7fELF")
+        for frontend in ("reference", "universal", "standalone"):
+            command = [driver.reference] if frontend == "reference" else self.bald_command(driver, frontend)
+            for response in (False, True):
+                output.unlink(missing_ok=True)
+                result = self.invoke([*command, *flags], root, response)
+                case = f"{frontend}/{'rsp' if response else 'argv'}"
+                data = read_bytes(output) or b""
+                self.health(case, result)
+                self.check(result["exit"] == 0 and data.startswith(magic),
+                           "owned-output-and-independent-input", case, result)
+                if driver.name != "coff":
+                    literal = root / "--"
+                    literal.unlink(missing_ok=True)
+                    alternate = ["--" if arg == name else arg for arg in flags]
+                    held = self.invoke([*command, *alternate], root, response)
+                    self.check(held["exit"] == 0 and (read_bytes(literal) or b"").startswith(magic),
+                               "owned-terminator-is-output-name", case, held)
+                    output.unlink(missing_ok=True)
+                    missing = self.invoke([*command, *flags, "-o"], root, response)
+                    self.health(case, missing)
+                    self.check(missing["exit"] != 0 and read_bytes(output) is None,
+                               "missing-final-output-value-is-rejected", case, missing)
+                if bfd and frontend != "reference":
+                    literal = "-mwasm32"
+                    (root / literal).unlink(missing_ok=True)
+                    result = self.invoke([*command, *(literal if x == name else x for x in flags)], root, response)
+                    self.check(result["exit"] == 0 and (read_bytes(root / literal) or b"").startswith(magic),
+                               "gnu-output-name-cannot-select-wasm", case, result)
+                if driver.name == "macho":
+                    self.check(payload in data and b"_entry\0" in data,
+                               "macho-section-and-input-symbol-survive", case, result)
+
     def compatibility_operands(self, driver, root, obj):
         if driver.name not in ("elf-gnu", "native-elf", "mingw-gnu"):
             return
@@ -712,7 +767,7 @@ class Audit:
             self.check(result["exit"] == 0 and version == b"bald " + match[1], "reproduction-version",
                        frontend, result, f"banner version {match[1]!r}, archived {version!r}")
 
-    def run(self, selected, clang):
+    def run(self, selected, clang, ownership_only=False):
         for driver in selected:
             self.current = driver
             root = self.work / driver.name
@@ -732,16 +787,18 @@ class Audit:
                             "-fno-stack-protector", str(source), "-o", str(obj)], check=True)
             original = sha256_file(obj)
             start, failures = self.invocations, len(self.findings)
-            self.links(driver, root, obj)
-            self.warnings(driver, root, obj)
-            self.operands(driver, root)
-            self.compatibility_operands(driver, root, obj)
-            self.mingw_output_modes(driver, root, obj)
-            self.macho_output_modes(driver, root, obj)
-            self.wasm_partial_memory(driver, root, obj)
-            self.format_and_stream_contracts(driver, root, obj)
-            self.paths(driver, root, obj)
-            self.reproduction_version(driver, root, obj)
+            self.ownership_links(driver, root, obj)
+            if not ownership_only:
+                self.links(driver, root, obj)
+                self.warnings(driver, root, obj)
+                self.operands(driver, root)
+                self.compatibility_operands(driver, root, obj)
+                self.mingw_output_modes(driver, root, obj)
+                self.macho_output_modes(driver, root, obj)
+                self.wasm_partial_memory(driver, root, obj)
+                self.format_and_stream_contracts(driver, root, obj)
+                self.paths(driver, root, obj)
+                self.reproduction_version(driver, root, obj)
             if sha256_file(obj) != original:
                 raise RuntimeError(f"{driver.name} corrupted the fixture")
             print(f"{driver.name}: {self.invocations - start} invocations, "
@@ -757,6 +814,7 @@ def main():
                         default=Path(os.environ.get("BALD_REFERENCE_GNU_LD", "/opt/bald-test/binutils-2.44/bin/ld")))
     parser.add_argument("--mingw-ld", type=Path,
                         default=Path(os.environ.get("BALD_REFERENCE_MINGW_LD", "/opt/bald-test/binutils-2.44-x86_64-w64-mingw32/bin/x86_64-w64-mingw32-ld")))
+    parser.add_argument("--ownership-only", action="store_true", help="run the cross-driver argument ownership links only")
     parser.add_argument("--timeout", type=float, default=15)
     args = parser.parse_args()
     work = args.work.resolve()
@@ -787,7 +845,7 @@ def main():
     }
     start = time.monotonic()
     try:
-        audit.run(selected, clang)
+        audit.run(selected, clang, args.ownership_only)
     finally:
         # Preserve evidence even when a later fixture/tool fails to start.
         save_report(audit, work, start)

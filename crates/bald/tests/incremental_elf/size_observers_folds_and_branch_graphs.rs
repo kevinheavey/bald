@@ -27,7 +27,11 @@ fn warm(dir: &Path, inputs: &[&str], flags: &[&str], exit: Option<i32>, budget_d
     } else {
         assert!(null.contains("null-link:"), "{null}");
     }
-    assert!(std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(), "{null}");
+    assert!(
+        bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+            == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
+        "{null}"
+    );
     Image::read(&dir.join("out"))
 }
 

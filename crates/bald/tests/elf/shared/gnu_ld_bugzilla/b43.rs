@@ -500,9 +500,15 @@ fn pr_33720_orphan_note_does_not_overlap_load_segments() {
 
 /// PR ld/33764: a plugin that claims a file and adds a linker script with
 /// `add_input_file` made ld loop forever on a corrupted statement list.
-/// Checks that the link finishes and the added script (`ENTRY(alt)`) is applied.
+///
+/// Bald drives only compiler LTO plugins (GCC's liblto_plugin, LLVMgold), and
+/// loads a plugin only to compile LTO IR, so it cannot apply this plugin's
+/// script (a deliberate difference, clanker-docs/compatibility.md). Checks
+/// that the plugin is never ignored silently: without IR, in either
+/// personality, the link warns that its hooks do not run; with IR, where the
+/// hooks run, adding a linker script fails the link with a clear error. An
+/// ordinary gcc link, which passes liblto_plugin without IR, stays quiet.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33764): plugins are offered only IR inputs, so captured.in is never claimed, and a linker script added by add_input_file after all_symbols_read is not replayed (ENTRY not applied)"]
 fn pr_33764_plugin_added_linker_script() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;
@@ -521,7 +527,7 @@ static int (*add_input_file)(const char *);
 static int claim(const struct input_file *file, int *claimed) {
   const char *base = strrchr(file->name, '/');
   base = base ? base + 1 : file->name;
-  *claimed = strcmp(base, "captured.in") == 0;
+  *claimed = strcmp(base, "captured.in") == 0 || strcmp(base, "ir.o") == 0;
   return 0;
 }
 static int all_read(void) { return add_input_file("inserted.ld"); }
@@ -552,22 +558,45 @@ int onload(struct tv *tv) {
     }
     let main = gas(&t, "as", &[], "m.s", ".text\n.globl main\nmain: call h@PLT\n ret\n.globl alt\nalt: ret\n");
     let exe = t.path("main");
+    let unloaded = format!("plugin {} is not loaded and its hooks do not run", plugin.display());
+    let gnu_personality = gnu();
+    let mut lld_personality = Command::new(bald_test_support_base::bald_executable());
+    lld_personality.arg("--no-fork");
+    for (personality, mut command) in [("ld.bfd", gnu_personality), ("ld.lld", lld_personality)] {
+        command
+            .current_dir(t.dir.path())
+            .arg("-o")
+            .arg(&exe)
+            .arg(&main)
+            .args(["captured.in", "libz.so", "-L.", "-lh", "-plugin"])
+            .arg(&plugin);
+        let out = b43_output_within_timeout(&mut command);
+        assert_success(&out);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(&unloaded), "{personality}: the unused plugin is reported:\n{stderr}");
+        assert!(stderr.contains("compiler LTO plugins"), "{personality}: {stderr}");
+    }
+    // With IR the plugin is loaded and its hooks run, but a linker script
+    // from add_input_file is refused rather than dropped.
+    cc(&t, "gcc", &["-flto"], "ir.c", "int ir(void) { return 0; }\n");
     let mut command = gnu();
     command
         .current_dir(t.dir.path())
         .arg("-o")
         .arg(&exe)
         .arg(&main)
-        .args(["captured.in", "libz.so", "-L.", "-lh", "-plugin"])
+        .args(["ir.o", "-L.", "-lh", "-plugin"])
         .arg(&plugin);
-    assert_success(&b43_output_within_timeout(&mut command));
-    let header = readelf_stdout(&["-h"], &exe);
-    let entry = header.lines().find(|line| line.contains("Entry point address")).unwrap();
-    assert_eq!(
-        b43_hex(entry.split_whitespace().last().unwrap()),
-        b43_nm_address(&exe, "alt"),
-        "the plugin-added script's ENTRY(alt) applies: {entry}"
-    );
+    let out = b43_output_within_timeout(&mut command);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "a plugin-added linker script is not ignored:\n{stderr}");
+    assert!(stderr.contains("inserted.ld") && stderr.contains("not an ELF object"), "{stderr}");
+    // gcc passes its liblto_plugin to every link; without IR that is silent.
+    let source = t.path("quiet.c");
+    std::fs::write(&source, "int main(void) { return 0; }\n").unwrap();
+    let out = driver(&t, "gcc").arg(&source).arg("-o").arg(t.path("quiet")).output().unwrap();
+    assert_success(&out);
+    assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// PR ld/33673 (and the base-symbol part of PR ld/33577): with

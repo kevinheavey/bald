@@ -332,7 +332,8 @@ def compare_workers(linker, reference, work):
             cases.update((pair, pair[::-1]))
     for errors in (("--lto-partitions=bad", "--page-size=x", "-threads=0", "-r", "--export-table"),
                    ("--thinlto-jobs=bad", "--lto-partitions=4294967296", "-r", "--compress-relocations"),
-                   ("--thinlto-jobs=bad", "--lto-partitions=0", "--import-table", "--export-table")):
+                   ("--thinlto-jobs=bad", "--lto-partitions=0", "--import-table", "--export-table"),
+                   ("--entry=_start", "--thinlto-jobs=bad", "--compress-relocations", "--lto-partitions=0", "-r")):
         for seq in (errors, tuple(reversed(errors))):
             for mode in (("--help",), ("--version",), *((f"--error-limit={n}",) for n in range(6))):
                 cases.add((*seq, *mode))

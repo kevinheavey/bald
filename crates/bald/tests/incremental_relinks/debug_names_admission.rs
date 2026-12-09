@@ -90,7 +90,7 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
             if let Some(old) = old {
                 assert!(!lookup(old).contains("DW_TAG_"));
             }
-            let expected = std::fs::read(dir.join("out")).unwrap();
+            let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             link(true);
             assert_eq!(expected, std::fs::read(dir.join("fresh")).unwrap());
             assert!(link(false).contains("null-link"));
@@ -100,7 +100,7 @@ fn debug_name_refusals_rebuild_current_names_and_keep_timestamp_nulls() {
                 std::fs::write(path, bytes).unwrap();
             }
             assert!(link(false).contains("null-link"));
-            assert_eq!(expected, std::fs::read(dir.join("out")).unwrap());
+            assert_eq!(expected, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         }
     }
 }

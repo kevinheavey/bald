@@ -438,24 +438,10 @@ impl<'a> LibrarySearch<'a> {
         static_mode: bool,
         absent: &mut Vec<PathBuf>,
     ) -> Result<PathBuf> {
-        if let Some(exact) = name.strip_prefix(':') {
-            for index in 0..self.dirs.len() {
-                if let Ok(path) = self.candidate(input_context, index, exact, name, absent) {
-                    return Ok(path);
-                }
-            }
-            return Err(missing_library(input_context, name));
-        }
-        let (shared, archive) = (format!("lib{name}.so"), format!("lib{name}.a"));
-        for index in 0..self.dirs.len() {
-            if !static_mode && let Ok(so) = self.candidate(input_context, index, &shared, name, absent) {
-                return Ok(so);
-            }
-            if let Ok(a) = self.candidate(input_context, index, &archive, name, absent) {
-                return Ok(a);
-            }
-        }
-        Err(missing_library(input_context, name))
+        bald_input_selection::find(0..self.dirs.len(), name, static_mode, |index, file| {
+            self.candidate(input_context, index, file, name, absent).ok()
+        })
+        .ok_or_else(|| missing_library(input_context, name))
     }
 }
 

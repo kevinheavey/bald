@@ -41,6 +41,7 @@ pub fn link(
     let color = bald_args_diagnostics::color_from(bald_driver_options::scan::controls_for_program(
         invocation.program(),
         argv,
+        target == Some(InputFormat::Coff),
         bald_args_diagnostics::is_color_option,
     ));
     bald_execution::install(|| run(argv, invocation, color, target, backend))

@@ -57,3 +57,64 @@ pub fn ldpv_to_stv(visibility: c_int) -> u8 {
         _ => 0, // LDPV_DEFAULT   -> STV_DEFAULT
     }
 }
+
+/// Whether `path` names a compiler's LTO plugin, the only kind Bald drives:
+/// GCC's `liblto_plugin` (with any prefix or suffix, as in `cyglto_plugin.dll`
+/// or `liblto_plugin.so.0`) or LLVM's `LLVMgold`. Decided from the file name,
+/// or for an alias from the name it resolves to, without loading the plugin.
+pub fn compiler_plugin(path: &str) -> bool {
+    let named = |path: &std::path::Path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.contains("lto_plugin") || name.starts_with("LLVMgold"))
+    };
+    let path = std::path::Path::new(path);
+    named(path) || path.canonicalize().is_ok_and(|resolved| named(&resolved))
+}
+
+/// Why a link loads no `-plugin`, for [`undriven_plugin_warning`].
+#[derive(Clone, Copy)]
+pub enum Undriven {
+    /// GNU mode loads plugins only for a link with LTO IR inputs.
+    NoIr,
+    /// ld.lld mode runs Bald's own LTO.
+    LdLld,
+    /// A GNU-style PE/COFF (MinGW) link runs Bald's own LTO for LLVM IR and
+    /// refuses GCC's slim LTO objects.
+    Pe,
+}
+
+/// The warning for a named plugin that is not a compiler's and that this
+/// link does not load, so its hooks do not run.
+pub fn undriven_plugin_warning(path: &str, why: Undriven) -> String {
+    let why = match why {
+        Undriven::LdLld => "ld.lld mode loads no -plugin",
+        Undriven::NoIr => "plugins are loaded only to compile LTO IR inputs, and this link has none",
+        Undriven::Pe => "PE/COFF links load no -plugin",
+    };
+    format!(
+        "plugin {path} is not loaded and its hooks do not run: {why}; Bald supports only compiler \
+         LTO plugins (GCC's liblto_plugin, LLVM's LLVMgold)"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compiler_plugin;
+
+    #[test]
+    fn compiler_plugins_are_recognised_by_name() {
+        for path in [
+            "/usr/libexec/gcc/x86_64-linux-gnu/14/liblto_plugin.so",
+            "liblto_plugin.so.0",
+            "/usr/lib/gcc/x86_64-pc-cygwin/13/cyglto_plugin.dll",
+            "/usr/lib/llvm-19/lib/LLVMgold.so",
+            "LLVMgold.dylib",
+        ] {
+            assert!(compiler_plugin(path), "{path}");
+        }
+        for path in ["./plugin.so", "/nonexistent/libdep.so", "gold.so"] {
+            assert!(!compiler_plugin(path), "{path}");
+        }
+    }
+}

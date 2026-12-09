@@ -55,7 +55,10 @@ fn run(arm: bool) {
             assert!(log.contains("incremental layout: reused 1 groups, rebuilt 0 groups"), "arm={arm}: {log}");
         }
         link(dir, arm, true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }
 #[test]

@@ -401,6 +401,37 @@ fn native_absolute_conflicts_follow_link_order_and_preserve_absolute_relocations
 }
 
 #[test]
+fn gnu_pe_reports_the_first_spelling_rejected_by_the_selected_emulation() {
+    let dir = tempfile::tempdir().unwrap();
+    let obj = dir.path().join("entry.obj");
+    let image = dir.path().join("out.exe");
+    for (machine, emulation, entry, valid, first, later) in [
+        (0x14c, "i386pe", "_entry", "--large-address-aware", "--disable-high-entropy-va", "--high-entropy-va"),
+        (0x14c, "i386pe", "_entry", "--large-address-aware", "--high-entropy-va", "--no-high-entropy-va"),
+        (0x14c, "i386pe", "_entry", "--large-address-aware", "-disable-high-ent", "--disable-high-entropy-va"),
+        (0x8664, "i386pep", "entry", "--high-entropy-va", "--disable-large-address-aware", "--large-address-aware"),
+        (0x8664, "i386pep", "entry", "--high-entropy-va", "--large-address-aware", "--disable-large-address-aware"),
+    ] {
+        object(&obj, machine, &[Section(".text", vec![0xc3], 0x60000020, vec![])], &[symbol(entry, 0, 1)]);
+        // The first -o consumes an option-looking operand. Only a switch in option position can be rejected.
+        let output = Command::new(env!("CARGO_BIN_EXE_bald-pe"))
+            .current_dir(dir.path())
+            .args(["--no-fork", "-e", entry, "-o", later, "-o"])
+            .arg(&image)
+            .arg(&obj)
+            .args([valid, first, later, "-m", emulation])
+            .output()
+            .unwrap();
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && !image.exists(), "{diagnostic}");
+        assert!(
+            diagnostic.lines().any(|line| line.ends_with(&format!("unrecognized option: {first}"))),
+            "{diagnostic}"
+        );
+    }
+}
+
+#[test]
 fn mingw_relocation_and_aslr_requests_are_resolved_independently() {
     let dir = tempfile::tempdir().unwrap();
     let obj = dir.path().join("pointer.obj");

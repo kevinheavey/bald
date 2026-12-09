@@ -172,6 +172,11 @@ reference linkers and known limitations.
 - Under `--gc-sections` a name only collected code referenced is no import,
   and an `--as-needed` library nothing live uses is not needed (lld; GNU ld
   keeps the library).
+- `-u SYM` (EXTERN, `--require-defined`, and GNU mode's entry symbol with
+  them) is a reference: an `--as-needed` library defining SYM is needed in
+  both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
+  drop it). No `.dynsym` import is added for it in LLD mode. Under
+  `--wrap=SYM` with a defined `__wrap_SYM` the wrapper answers it instead.
 - An undefined reference ignored with `--unresolved-symbols` or
   `--noinhibit-exec` stays a dynamic import wherever a loader runs, so the
   loader binds or reports it; GNU ld 2.44 resolves it to 0 outside RISC-V.
@@ -201,6 +206,12 @@ reference linkers and known limitations.
 - `--debug-names` merges compiler-provided DWARF 5 `.debug_names` (it does not
   generate one from plain DWARF). DWARF64, type-unit indexes and `-r` are
   refused.
+- Under `--wrap=foo`, references to `foo` from debug sections (`.debug*`,
+  `.zdebug*`, `.stab*`, `.line`, `.gnu.linkonce.wi.*`) still resolve to
+  `foo`, so a unit's `DW_AT_low_pc` names the function it describes, as GNU
+  ld does (PR 16910); only references spelled `foo` are unwrapped, so
+  `__wrap_foo` and `__real_foo` keep their targets. LLD mode does the same,
+  although ld.lld wraps there too.
 
 ### Identical code folding and ordering
 
@@ -396,7 +407,8 @@ incremental linking.
 several `-plugin` entries may be given, each `--plugin-opt` belonging to the
 preceding one, and GCC and LLVM IR may coexist. In LLD mode the driver's
 `-plugin` and collect2's `lto-wrapper`, `-fresolution=` and `-pass-through=`
-options are ignored.
+options are ignored (a `-plugin` that is not a compiler's gets a warning,
+below).
 
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
@@ -412,6 +424,27 @@ dependencies name a libLLVM release, Bald checks that release against the
 link's minimum. Otherwise it lets the plugin read the bitcode.
 In GNU mode an explicit `-plugin` takes precedence. Use `--verbose` to see
 which plugin Bald selected.
+
+Bald supports compiler LTO plugins only, not arbitrary `ld-plugin.h`
+plugins. In GNU mode it loads the named plugins only when the link has LTO
+IR inputs. A loaded plugin's `onload`, `claim_file`, `all_symbols_read` and
+cleanup hooks run, but `claim_file` sees only IR inputs, not ELF objects or
+other files. Files a plugin adds with `add_input_file` must be ELF objects:
+a linker script or archive fails the link (GNU ld PR 33764), and so does an
+IR input that no plugin claims. Plugins are never ignored silently:
+
+- In a GNU-mode link without IR, Bald warns about each named plugin that is
+  not GCC's `liblto_plugin` or LLVM's `LLVMgold`, saying its hooks do not
+  run. The check uses only the file name, or the name a symlink resolves to.
+- In LLD mode, `-plugin` is never loaded; Bald runs its own LTO. It warns
+  the same way about a plugin that is not a compiler's.
+- A PE/COFF (MinGW) link loads no `-plugin` either, in a GNU-style PE
+  emulation (`-m i386pep`, `i386pe`, ...) as in ld.lld's MinGW driver: Bald
+  runs its own LTO for LLVM bitcode and refuses GCC's slim LTO objects
+  ([below](#llvm-lto-mach-o-and-pe)). It warns the same way about a plugin
+  that is not a compiler's. As no plugin runs, none can add input files.
+- Compiler drivers pass their own plugin on every link, so GCC's and LLVM's
+  plugins stay silent and cost nothing when there is no IR.
 
 - The plugin's objects take the place of the first claimed IR file, as in GNU
   ld (lld appends them), so `.init_array` follows GNU ld's order. References
