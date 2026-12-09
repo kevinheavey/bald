@@ -162,14 +162,20 @@ jobs:
             fi
           done
       - name: Download test build
+        id: download-build
         if: steps.test-build.outputs.run
         uses: actions/download-artifact@v8
+        # A stalled Ubuntu download can take longer than a cold build.
+        timeout-minutes: ${{ runner.os == 'Linux' && 3 || 90 }}
         continue-on-error: true
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.test-build.outputs.run }}
           name: ${{ steps.test-build.outputs.restore-name }}
           path: ${{ runner.temp }}
+      - name: Discard incomplete test build
+        if: steps.download-build.outcome == 'failure'
+        run: rm -f "$RUNNER_TEMP/bald-test-build.tar.zst"
       - name: Workspace crates
         id: workspace-tests
         if: matrix.suite == 'workspace'
