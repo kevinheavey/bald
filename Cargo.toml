@@ -855,7 +855,7 @@ bald-pdb-type-merge = { path = "crates/bald-pdb-type-merge", version = "1.0.0" }
 bald-pdb-type-parallel = { path = "crates/bald-pdb-type-parallel", version = "1.0.0" }
 bald-pdb-type-server = { path = "crates/bald-pdb-type-server", version = "1.2.0" }
 bald-pdb-uses = { path = "crates/bald-pdb-uses", version = "1.0.0" }
-bald-pe-auto-export = { path = "crates/bald-pe-auto-export", version = "1.0.0" }
+bald-pe-auto-export = { path = "crates/bald-pe-auto-export", version = "2.0.0" }
 bald-pe-auto-import-loader = { path = "crates/bald-pe-auto-import-loader", version = "1.0.0" }
 bald-pe-binary-input = { path = "crates/bald-pe-binary-input", version = "1.0.0" }
 bald-pe-coff-symtab = { path = "crates/bald-pe-coff-symtab", version = "1.0.0" }
