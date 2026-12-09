@@ -983,7 +983,7 @@ bald-pe-option-warnings = { path = "crates/bald-pe-option-warnings", version = "
 bald-pe-pdb = { path = "crates/bald-pe-pdb", version = "1.0.0" }
 bald-pe-pdb-chunks = { path = "crates/bald-pe-pdb-chunks", version = "1.0.0" }
 bald-pe-pdb-synthetic = { path = "crates/bald-pe-pdb-synthetic", version = "1.0.0" }
-bald-pe-range-thunks = { path = "crates/bald-pe-range-thunks", version = "1.0.0" }
+bald-pe-range-thunks = { path = "crates/bald-pe-range-thunks", version = "2.0.0" }
 bald-pe-relink-artifact = { path = "crates/bald-pe-relink-artifact", version = "1.0.0" }
 bald-pe-relink-warnings = { path = "crates/bald-pe-relink-warnings", version = "1.0.0" }
 bald-pe-relocation-routing = { path = "crates/bald-pe-relocation-routing", version = "1.0.0" }

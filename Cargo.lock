@@ -15582,7 +15582,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-range-thunks"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",

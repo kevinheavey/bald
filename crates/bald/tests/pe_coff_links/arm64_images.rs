@@ -352,6 +352,43 @@ far: ret
     );
 }
 
+/// A branch to a DLL function goes to the linker's import thunk, which
+/// planning places like an input definition: an image wider than a TBZ's
+/// ±32 KiB (here 64 KiB of data) still branches straight to a thunk in reach,
+/// as LLD does, with no range-extension island. Bald once counted such a
+/// branch out of range, adding an island and an extra hop for every branch.
+#[test]
+fn a34_pearm64_09_branch_to_an_import_thunk_in_reach_needs_no_island() {
+    if !tools() {
+        return;
+    }
+    let tmp = TestDir::new();
+    let dir = tmp.dir.path().to_path_buf();
+    let lib = import_lib(&dir, "dso.dll", &["dso_f"]);
+    let object = assemble(
+        &dir,
+        "m",
+        "
+.text
+.globl main
+.p2align 2
+main:
+  tbz x0, #1, dso_f
+  ret
+.data
+  .space 0x10000
+",
+    );
+    let image = linked(&dir, &["/entry:main", &object, &lib, "/out:m.exe"]);
+    let code = disassembly(&image);
+    let tbz = &code.iter().find(|(_, insn)| insn.starts_with("tbz ")).expect("tbz").1;
+    let target = u64::from_str_radix(tbz.split(", 0x").nth(1).unwrap().split_whitespace().next().unwrap(), 16).unwrap();
+    let at = code.iter().find(|(address, _)| *address == target).map(|(_, insn)| insn.as_str());
+    assert!(at.is_some_and(|insn| insn.starts_with("adrp x16,")), "the import thunk: {at:?}\n{code:#?}");
+    let next = code.iter().position(|(address, _)| *address == target).and_then(|i| code.get(i + 1));
+    assert!(next.is_some_and(|(_, insn)| insn.starts_with("ldr x16,")), "an import thunk, not an island: {code:#?}");
+}
+
 fn ld_lld(dir: &Path, args: &[&str]) -> Output {
     let link = bald_as(dir, "ld.lld");
     Command::new(link).current_dir(dir).env("BALD_CACHE", "0").args(["-m", "arm64pe"]).args(args).output().unwrap()

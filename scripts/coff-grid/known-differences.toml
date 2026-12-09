@@ -141,19 +141,6 @@ ref = "binutils ld/pe-dll.c generate_reloc"
 
 # Equivalent results
 
-[[rule]]
-id = "EQ-arm64-mingw-import-thunk-veneer"
-class = "equivalent"
-kind = "run"
-arch = "arm64"
-type = "tbz"
-sym = "dso_f"
-personality = ["ld", "lld"]
-ref_sig = "ok"
-bald_sig = "val"
-reason = "In both MinGW personalities bald sends a TBZ to a DLL function's import thunk through a range-extension veneer placed after the branch, although the thunk is in TBZ's +-32 KiB reach; the veneer reaches the thunk, but the structural ARM64 evaluator follows only the direct branch. An unneeded veneer, not a wrong target (lld-link personality: direct)"
-ref = "scripts/coff-grid: arm64-insn-BRANCH14-tbz-dso_f-p0-text-exe disassembly (veneer adrp/add/br x16 to dso_f)"
-
 # Documented differences
 
 [[rule]]

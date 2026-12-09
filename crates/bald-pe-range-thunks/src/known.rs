@@ -1,6 +1,7 @@
-//! Exact same-output destinations; other destinations keep the conservative
-//! image-span reservation until final RVAs resolve them.
-use crate::{Site, Target};
+//! Exact same-output destinations, input definitions and the linker's own
+//! import thunks; other destinations keep the conservative image-span
+//! reservation until final RVAs resolve them.
+use crate::{ImportThunks, Site, Target};
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_section_plan::SectionPlan;
@@ -14,6 +15,14 @@ pub(super) struct Location {
     value: u32,
 }
 
+/// A destination planning can place: an input definition, or an import
+/// thunk at this offset past the import thunks' base (`tail`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Destination {
+    Input(Location),
+    Import(u64),
+}
+
 #[derive(Clone, Copy)]
 enum Definition {
     Missing,
@@ -25,7 +34,8 @@ pub(super) fn targets(
     objects: &[CoffObject<'_>],
     sections: &SectionPlan<'_>,
     sites: &[Site<'_>],
-) -> Vec<Option<Location>> {
+    imports: &ImportThunks<'_>,
+) -> Vec<Option<Destination>> {
     let mut wanted = FxHashMap::default();
     // A replacement script may override an input definition with an
     // assignment. Do not claim an exact external destination in that case.
@@ -73,14 +83,16 @@ pub(super) fn targets(
         .iter()
         .map(|site| match site.target {
             Target::Name(name, _) => match wanted.get(name) {
-                Some(Definition::Input(location)) => Some(*location),
+                Some(Definition::Input(location)) => Some(Destination::Input(*location)),
+                // No input defines it: the linker's import thunk, if it has one.
+                Some(Definition::Missing) => imports.offsets.get(name).map(|&offset| Destination::Import(offset)),
                 _ => None,
             },
             Target::Local(object, symbol, _) => {
                 let symbol = objects[object].symbols.get(symbol)?;
                 let section = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
                 let placement = sections.placements[object].get(section)?;
-                (!placement.dropped).then_some(Location { object, section, value: symbol.value })
+                (!placement.dropped).then_some(Destination::Input(Location { object, section, value: symbol.value }))
             }
             Target::Absolute(..) | Target::Unique(_) => None,
         })
@@ -89,21 +101,23 @@ pub(super) fn targets(
 
 pub(super) fn reaches_with_margin(
     site: &Site<'_>,
-    target: Option<Location>,
-    sections: &SectionPlan<'_>,
+    target: Option<Destination>,
+    (sections, imports, tail): (&SectionPlan<'_>, &ImportThunks<'_>, u64),
     margin: u64,
 ) -> bool {
-    let Some(target) = target else {
-        return false;
-    };
     let source = sections.placements[site.object][site.section];
-    let destination = sections.placements[target.object][target.section];
-    if source.out != destination.out {
+    let (out, at) = match target {
+        Some(Destination::Input(target)) => {
+            let destination = sections.placements[target.object][target.section];
+            (Some(destination.out), destination.off + u64::from(target.value))
+        }
+        Some(Destination::Import(offset)) => (imports.text, tail + offset),
+        None => return false,
+    };
+    if out != Some(source.out) {
         return false;
     }
-    let delta = i128::from(destination.off) + i128::from(target.value) + i128::from(site.addend())
-        - i128::from(source.off)
-        - i128::from(site.offset);
+    let delta = i128::from(at) + i128::from(site.addend()) - i128::from(source.off) - i128::from(site.offset);
     i64::try_from(delta).is_ok_and(|delta| {
         arm64_branch_offset_fits(delta, site.bits)
             && i128::from(delta) >= -i128::from((1u64 << (site.bits - 1)).saturating_sub(margin))
@@ -111,6 +125,10 @@ pub(super) fn reaches_with_margin(
     })
 }
 
-pub(super) fn reaches(site: &Site<'_>, target: Option<Location>, sections: &SectionPlan<'_>) -> bool {
-    reaches_with_margin(site, target, sections, 0)
+pub(super) fn reaches(
+    site: &Site<'_>,
+    target: Option<Destination>,
+    plan: (&SectionPlan<'_>, &ImportThunks<'_>, u64),
+) -> bool {
+    reaches_with_margin(site, target, plan, 0)
 }

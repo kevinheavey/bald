@@ -7,7 +7,7 @@ use bald_coff_types::{
     IMAGE_FILE_MACHINE_ARM64, IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_EXECUTE,
     IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE,
 };
-use bald_pe_range_thunks::RangeThunks;
+use bald_pe_range_thunks::{ImportThunks, RangeThunks, Unresolved};
 use bald_pe_section_plan::SectionPlan;
 use bald_pe_write_exports::ExportPlan;
 use bald_pe_write_plan::{DebugPlan, OutSec, codeview_guid_and_digests};
@@ -59,11 +59,13 @@ pub(super) fn plan(
     let edata_idx = add_edata_section(sections, exports);
     let debug_plan = add_debug_section(objects, source_imports, sections, opts)?;
     let arm64_range_thunks = if opts.machine == IMAGE_FILE_MACHINE_ARM64 {
+        let names = imports.thunk_syms.iter().map(|name| name.as_slice());
+        let import_thunks = ImportThunks::new(text_idx, names, &thunk_offsets, thunk_layout.0);
         reserve_arm64_range_thunks(
             objects,
             sections,
             &mut text_idx,
-            (opts.section_alignment as u64, unresolved),
+            (opts.section_alignment as u64, unresolved, &import_thunks),
             &mut thunk_base,
         )?
     } else {
@@ -297,11 +299,12 @@ fn reserve_arm64_range_thunks(
     objects: &[CoffObject<'_>],
     sections: &mut SectionPlan<'_>,
     text_idx: &mut Option<OutputSectionId>,
-    (section_align, unresolved): (u64, bald_pe_range_thunks::Unresolved<'_>),
+    (section_align, unresolved, imports): (u64, Unresolved<'_>, &ImportThunks<'_>),
     thunk_base: &mut u64,
 ) -> Result<RangeThunks> {
     let extra = if text_idx.is_none() { section_align } else { 0 };
-    let sites = bald_pe_range_thunks::sites(objects, sections, extra, section_align, unresolved)?;
+    let sites =
+        bald_pe_range_thunks::sites(objects, sections, extra, section_align, unresolved, (imports, *thunk_base))?;
     if sites.is_empty() {
         return Ok(FxHashMap::default());
     }
@@ -315,7 +318,7 @@ fn reserve_arm64_range_thunks(
             true,
         )
     });
-    let thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base)?;
+    let thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base, imports)?;
     let output = &mut sections.outsecs[index.index()];
     output.align = output.align.max(4);
     output.chars |= IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;

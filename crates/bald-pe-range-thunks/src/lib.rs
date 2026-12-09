@@ -23,6 +23,30 @@ use bald_pe_write_types::{OutputSectionId, RangeThunk, RelocationSite};
 
 pub type RangeThunks = FxHashMap<RelocationSite, RangeThunk>;
 
+/// The linker's import thunks, as planning places them: their output
+/// section, and each thunk's offset past their base (`tail`).
+#[derive(Default)]
+pub struct ImportThunks<'a> {
+    pub text: Option<OutputSectionId>,
+    pub offsets: FxHashMap<&'a [u8], u64>,
+}
+
+impl<'a> ImportThunks<'a> {
+    /// `names`' thunks in `text`: at `aligned` offsets past their base where
+    /// given (CFG alignment), else every `stride` bytes.
+    pub fn new(
+        text: Option<OutputSectionId>,
+        names: impl IntoIterator<Item = &'a [u8]>,
+        aligned: &[u64],
+        stride: u64,
+    ) -> Self {
+        let offsets = (names.into_iter().enumerate())
+            .map(|(i, name)| (name, aligned.get(i).copied().unwrap_or(i as u64 * stride)))
+            .collect();
+        Self { text, offsets }
+    }
+}
+
 /// Under `/FORCE:UNRESOLVED`, whether nothing may define an external name.
 pub type Unresolved<'a> = Option<&'a dyn Fn(&[u8]) -> bool>;
 
@@ -82,6 +106,7 @@ pub fn sites<'a>(
     extra: u64,
     section_align: u64,
     unresolved: Unresolved<'_>,
+    (imports, tail): (&ImportThunks<'_>, u64),
 ) -> Result<Vec<Site<'a>>> {
     let mut sites = Vec::new();
     for (object_index, object) in objects.iter().enumerate() {
@@ -156,8 +181,8 @@ pub fn sites<'a>(
             || unresolved.is_some_and(|unresolved| matches!(site.target, Target::Name(name, _) if unresolved(name)))
     });
     if !sites.is_empty() {
-        let targets = known::targets(objects, sections, &sites);
-        if sites.iter().zip(targets).all(|(site, target)| known::reaches(site, target, sections)) {
+        let targets = known::targets(objects, sections, &sites, imports);
+        if sites.iter().zip(targets).all(|(site, target)| known::reaches(site, target, (sections, imports, tail))) {
             sites.clear();
         }
     }
@@ -175,10 +200,12 @@ pub fn place(
     text: OutputSectionId,
     sites: Vec<Site<'_>>,
     tail: &mut u64,
+    imports: &ImportThunks<'_>,
 ) -> Result<RangeThunks> {
-    let targets = known::targets(objects, sections, &sites);
-    let mut needed: Vec<_> =
-        sites.iter().zip(&targets).map(|(site, &target)| !known::reaches(site, target, sections)).collect();
+    let targets = known::targets(objects, sections, &sites, imports);
+    let mut needed: Vec<_> = (sites.iter().zip(&targets))
+        .map(|(site, &target)| !known::reaches(site, target, (sections, imports, *tail)))
+        .collect();
     if !needed.iter().any(|&needed| needed) {
         return Ok(RangeThunks::default());
     }
@@ -190,7 +217,7 @@ pub fn place(
         .collect();
     for ((site, &target), needed) in sites.iter().zip(&targets).zip(&mut needed) {
         *needed |= active_outputs.contains(&sections.placements[site.object][site.section].out)
-            && !known::reaches_with_margin(site, target, sections, THUNK_MARGIN);
+            && !known::reaches_with_margin(site, target, (sections, imports, *tail), THUNK_MARGIN);
     }
     if needed.iter().all(|&needed| needed) {
         return place_reserved(objects, sections, text, sites, tail, THUNK_MARGIN);
@@ -207,7 +234,7 @@ pub fn place(
         let thunks = place_reserved(objects, sections, text, active, tail, margin)?;
         let mut changed = false;
         for ((site, &target), needed) in sites.iter().zip(&targets).zip(&mut needed) {
-            if !*needed && !known::reaches_with_margin(site, target, sections, margin) {
+            if !*needed && !known::reaches_with_margin(site, target, (sections, imports, *tail), margin) {
                 *needed = true;
                 changed = true;
             }
@@ -227,7 +254,7 @@ pub fn place(
         margin = margin.saturating_mul(2);
         for ((site, &target), needed) in sites.iter().zip(&targets).zip(&mut needed) {
             *needed |= active_outputs.contains(&sections.placements[site.object][site.section].out)
-                && !known::reaches_with_margin(site, target, sections, margin);
+                && !known::reaches_with_margin(site, target, (sections, imports, *tail), margin);
         }
     }
 }
@@ -463,17 +490,20 @@ mod tests {
                 initialized_size: None,
             }],
         };
-        assert!(sites(&objects, &sections, 0, 4096, None).unwrap().is_empty());
+        assert!(sites(&objects, &sections, 0, 4096, None, (&ImportThunks::default(), 0)).unwrap().is_empty());
         let unresolved = |name: &[u8]| name == b"target";
-        assert_eq!(sites(&objects, &sections, 0, 4096, Some(&unresolved)).unwrap().len(), 1);
+        assert_eq!(
+            sites(&objects, &sections, 0, 4096, Some(&unresolved), (&ImportThunks::default(), 0)).unwrap().len(),
+            1
+        );
         sections.outsecs[0].size = 0x9000000;
-        assert_eq!(sites(&objects, &sections, 0, 4096, None).unwrap().len(), 1);
+        assert_eq!(sites(&objects, &sections, 0, 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
         // A genuinely local absolute target still requires its island even
         // for a small image: it is not bounded by the image's own span.
         bytes[90] = 3;
         let local = [CoffObject::parse("local-absolute", &bytes).unwrap()];
         sections.outsecs[0].size = 8;
-        assert_eq!(sites(&local, &sections, 0, 4096, None).unwrap().len(), 1);
+        assert_eq!(sites(&local, &sections, 0, 4096, None, (&ImportThunks::default(), 0)).unwrap().len(), 1);
     }
 
     #[test]
@@ -527,7 +557,7 @@ mod tests {
             })
             .collect();
         let mut tail = 8;
-        let thunks = place(&objects, &mut sections, ids[0], sites, &mut tail).unwrap();
+        let thunks = place(&objects, &mut sections, ids[0], sites, &mut tail, &ImportThunks::default()).unwrap();
         for (i, &id) in ids.iter().enumerate() {
             let thunk = thunks[&RelocationSite::from_indices_unchecked(0, i, 0)];
             assert_eq!(thunk.out, id);
