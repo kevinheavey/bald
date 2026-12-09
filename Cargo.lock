@@ -526,6 +526,7 @@ dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
  "bald-args-brackets",
+ "bald-args-build-elf",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",

@@ -16,10 +16,10 @@ SWITCHES = ("execstack", "noexecstack", "nognustack", "execstack-if-needed", "st
 NOTES = ("plain", "exec", "missing")
 
 
-def link(driver, work, switches, inputs, options=()):
+def link(driver, work, switches, inputs, options=(), *, joined=False):
     output = work / "image"
     output.unlink(missing_ok=True)
-    argv = [arg for switch in switches for arg in ("-z", switch)]
+    argv = [f"-z{switch}" for switch in switches] if joined else [arg for switch in switches for arg in ("-z", switch)]
     run = subprocess.run([driver, *options, *argv, "-o", output, *inputs], cwd=work, capture_output=True, text=True, timeout=15)
     require(run.returncode >= 0, f"linker crashed: {run.returncode}")
     require(output.exists() == (run.returncode == 0), f"status {run.returncode}, output exists={output.exists()}")
@@ -31,7 +31,7 @@ def link(driver, work, switches, inputs, options=()):
     return run.returncode == 0, headers, run.stderr
 
 
-def check(driver, work, mode, missing_implies_exec, switches, inputs):
+def check(driver, work, mode, missing_implies_exec, switches, inputs, joined):
     lld = mode == "lld"
     controls = {"execstack", "noexecstack", "nognustack"} if lld else {"execstack", "noexecstack"}
     last = next((word for word in reversed(switches) if word in controls), None)
@@ -47,7 +47,7 @@ def check(driver, work, mode, missing_implies_exec, switches, inputs):
     success = not lld or not has_exec or last == "execstack"
     expected_headers = [(7 if executable else 6, size)] if success and present else []
     options = () if lld else ("--warn-execstack-objects",)
-    ok, headers, stderr = link(driver, work, switches, inputs, options)
+    ok, headers, stderr = link(driver, work, switches, inputs, options, joined=joined)
     require((ok, headers) == (success, expected_headers),
             f"expected {(success, expected_headers)}, got {(ok, headers)}: {stderr}")
 
@@ -128,12 +128,14 @@ def main():
         drivers = ((gnu, "gnu", reference_missing), (reference_lld_dir() / "ld.lld", "lld", False),
                    (work / "ld.bfd", "bald-gnu", True), (work / "ld.lld", "lld", False), (work / "bald", "lld", False))
         for driver, mode, missing in drivers:
+            count = 0
             for switches, inputs in product(histories, selections):
-                try:
-                    check(driver, work, mode, missing, switches, inputs)
-                except ValueError as error:
-                    raise AssertionError(f"{driver} {switches} {inputs}: {error}") from error
-            count = len(histories) * len(selections)
+                for joined in ((False, True) if switches else (False,)):
+                    try:
+                        check(driver, work, mode, missing, switches, inputs, joined)
+                    except ValueError as error:
+                        raise AssertionError(f"{driver} {switches} {inputs} joined={joined}: {error}") from error
+                    count += 1
             if mode == "lld":
                 count += check_error_limits(driver, work)
             print(f"{driver} passed {count} links (missing note implies exec: {missing})", flush=True)
