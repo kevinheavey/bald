@@ -47,22 +47,22 @@ impl<'a> Refresh<'a> {
     }
 }
 
-/// The blobs of archive members the full link before this one read as
-/// they are now, carried to this link's placement of them.
+/// The blobs of archive members the last full link read as they are now,
+/// carried to this link's placement of them.
 ///
 /// After a full link of Bald's own debug build (81,000 rlib members) the
 /// teardown took 2.8 s, most of it fingerprinting members no edit had
 /// touched, while the next edit compiled: a quicker one waited for it. The
-/// member hashes that link kept (`bald_input_member_hashes`) tell such a
-/// member, by its codegen unit where rustc renamed it, and its blob is the
-/// object's but for where this link placed it
-/// (`bald_input_cache_fingerprint::geometry::replace_placement`). The
-/// hashes are scoped to the cache and output that link wrote: after a
-/// patch, whose commits change both, members are fingerprinted afresh.
+/// records that link kept (`bald_input_member_hashes::records`) tell such
+/// a member: from an archive whose file is as it was, or by its hash, by
+/// its codegen unit where rustc renamed it. Its blob is the object's but
+/// for where this link placed it
+/// (`bald_input_cache_fingerprint::geometry::write_placement`), unless a
+/// null link or patch since rewrote it: its checksum then differs from the
+/// one recorded.
 pub struct Members<'a> {
     loaded: &'a Loaded<'a>,
-    /// Each recorded member's hash, by its recorded key.
-    recorded: rustc_hash::FxHashMap<String, u64>,
+    records: bald_input_member_hashes::records::Records,
     /// Each member's stable key: its recorded key, or None where two
     /// members share one. Made for the first member of a rebuilt archive.
     stable: std::sync::OnceLock<rustc_hash::FxHashMap<String, Option<String>>>,
@@ -82,25 +82,32 @@ impl<'a> Members<'a> {
         {
             return None;
         }
-        let scope = [
-            &loaded.generation[..],
-            bald_input_cache_format::CacheHeader::output_identity_patch(loaded.output()).bytes(),
-        ]
-        .concat();
-        let recorded: rustc_hash::FxHashMap<String, u64> =
-            bald_input_member_hashes::load(cache, &scope).into_iter().collect();
-        (!recorded.is_empty()).then(|| Self { loaded, recorded, stable: std::sync::OnceLock::new() })
+        let records = bald_input_member_hashes::records::load(cache, &loaded.generation)?;
+        (!records.members.is_empty()).then(|| Self { loaded, records, stable: std::sync::OnceLock::new() })
+    }
+
+    /// The archives of `notes` whose files are as the last full link read
+    /// them: their members are the ones it recorded, by the same keys.
+    /// Most of a Rust program's libraries are, and hashing their members
+    /// took the teardown's one thread most of its time.
+    pub fn unchanged_archives<'n>(&self, notes: &'n [bald_input_note::Note<'_>]) -> std::collections::HashSet<&'n str> {
+        let read = |n: &bald_input_note::Note<'_>| (n.size, n.time.mtime_ns, n.time.stamp);
+        (notes.iter())
+            .filter(|n| !n.racy && n.data.starts_with(b"!<arch>\n"))
+            .filter(|n| self.records.archives.get(n.path.as_str()) == Some(&read(n)))
+            .map(|n| n.path.as_str())
+            .collect()
     }
 
     /// The recorded blob of member `r`, whose bytes hash to `hash`, if it
     /// takes the placement `placement`.
     pub fn record(&self, r: &Record<'_>, hash: u64, placement: &Placement<'_>) -> Option<&'a [u8]> {
-        let key = match self.recorded.get(r.path) {
+        let key = match self.records.members.get(r.path) {
             Some(_) => r.path,
             None => {
                 let stable = self.stable.get_or_init(|| {
                     let mut stable: rustc_hash::FxHashMap<String, Option<String>> = rustc_hash::FxHashMap::default();
-                    for key in self.recorded.keys() {
+                    for key in self.records.members.keys() {
                         let found = stable.entry(self::stable(key).into_owned()).or_insert_with(|| Some(key.clone()));
                         if found.as_ref().is_some_and(|recorded| recorded != key) {
                             *found = None;
@@ -111,38 +118,35 @@ impl<'a> Members<'a> {
                 stable.get(&*self::stable(r.path))?.as_deref()?
             }
         };
-        (self.recorded.get(key) == Some(&hash)).then(|| self.blob(r, key, placement))?
+        let &(recorded, _) = self.records.members.get(key)?;
+        (recorded == hash).then(|| self.blob(r, key, placement))?
     }
 
-    /// The archives of `notes` that are as the link before read them, by
-    /// their notes: their members' hashes are what it kept. Most of a Rust
-    /// program's libraries are, and hashing their members took the
-    /// teardown's one thread most of its time.
-    pub fn unchanged_archives<'n>(&self, notes: &'n [bald_input_note::Note<'_>]) -> std::collections::HashSet<&'n str> {
-        let Some(old) = RetainedNotes::decode(self.loaded.notes, self.loaded.notes_off) else {
-            return std::collections::HashSet::new();
-        };
-        (notes.iter())
-            .filter(|n| !n.racy && n.data.starts_with(b"!<arch>\n"))
-            .filter(|n| old.content_hash(&n.path, n.size, n.time).is_some())
-            .map(|n| n.path.as_str())
-            .collect()
-    }
-
-    /// The recorded blob and hash of member `r` of an archive that is as
-    /// the link before read it, if it takes the placement `placement`: its
-    /// members are the ones that link read, under the same names.
-    pub fn unchanged(&self, r: &Record<'_>, placement: &Placement<'_>) -> Option<(&'a [u8], u64)> {
-        let &hash = self.recorded.get(r.path)?;
+    /// The recorded blob and hash of member `r`, if its archive is among
+    /// those `unchanged` ([`Self::unchanged_archives`]) and it takes the
+    /// placement `placement`.
+    pub fn unchanged(
+        &self,
+        r: &Record<'_>,
+        placement: &Placement<'_>,
+        unchanged: &std::collections::HashSet<&str>,
+    ) -> Option<(&'a [u8], u64)> {
+        let (archive, _) = r.path.strip_suffix(')')?.rsplit_once('(')?;
+        if !unchanged.contains(archive) {
+            return None;
+        }
+        let &(hash, _) = self.records.members.get(r.path)?;
         Some((self.blob(r, r.path, placement)?, hash))
     }
 
+    /// The blob recorded for `key`, as the full link wrote it.
     fn blob(&self, r: &Record<'_>, key: &str, placement: &Placement<'_>) -> Option<&'a [u8]> {
         if !r.opaque.is_empty() || !r.deletions.is_empty() {
             return None;
         }
+        let &(_, check) = self.records.members.get(key)?;
         let entry = self.loaded.index.get(key.as_bytes())?;
-        if entry.size != r.size || !entry.patch_intact() {
+        if entry.size != r.size || entry.patch_check != check || !entry.patch_intact() {
             return None;
         }
         bald_input_cache_fingerprint::geometry::fits_placement(entry.patch, placement).then_some(entry.patch)

@@ -945,10 +945,10 @@ fn rlib_members_that_come_and_go_are_re_placed() {
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
 
-/// A full link after a full link carries the patch records of the rlib
-/// members the link before read as they are, renamed for a new session or
-/// in an archive not rebuilt, to its own layout: later edits of each are
-/// patched as after any full link.
+/// A full link carries the patch records of the rlib members the last full
+/// link read as they are, renamed for a new session or in an archive not
+/// rebuilt, to its own layout, past patches and null links between them:
+/// later edits of each are patched as after any full link.
 #[test]
 fn a_full_link_carries_unchanged_members_records_to_its_layout() {
     if !elf_x86_64_host() {
@@ -997,12 +997,20 @@ fn a_full_link_carries_unchanged_members_records_to_its_layout() {
         (image, String::from_utf8_lossy(&out.stderr).into_owned())
     };
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    // A patch, and a rebuild that changes nothing, between the full links:
+    // what they did not rewrite of the cache is carried all the same.
+    build(&mut t, "x * 5 + 2", "x + 7", "eeeeeee");
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    build(&mut t, "x * 5 + 2", "x + 7", "fffffff");
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "null");
     // `g` grows, in another session's rebuild; no patch is tried for an
     // edit as large (the record of a lost patch of 1 KiB): a full link,
-    // which carries `f`'s and `h`'s records.
+    // which carries the records of the members it read as they are.
     let lost: Vec<u8> = [0u32, 0, 1000, 1, 0, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
     std::fs::write(t.path("cache.elf-refused"), lost).unwrap();
-    build(&mut t, "x * 5", "x * x + 7 * (x > 2 ? x : 1)", "bbbbbbb");
+    build(&mut t, "x * 5 + 2", "x * x + 7 * (x > 2 ? x : 1)", "bbbbbbb");
     let (_, log) = link(&t, &inputs, false);
     assert_runs_like_fresh(&t, &inputs, &log, "full");
     std::fs::remove_file(t.path("cache.elf-refused")).unwrap();

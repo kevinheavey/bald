@@ -452,9 +452,6 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
         .and_then(|l| bald_input_cache_refresh::Members::new(l, path, (eff_args, eff_rename_args)));
     let member = |r: &Record<'_>| r.path.ends_with(')') && !r.data.starts_with(b"!<");
     let unchanged = members.as_ref().map(|m| m.unchanged_archives(&notes)).unwrap_or_default();
-    fn archive_of(path: &str) -> Option<&str> {
-        path.strip_suffix(')').and_then(|head| head.rsplit_once('(')).map(|(archive, _)| archive)
-    }
     let size_relocations = AtomicBool::new(false);
     let threads = bald_execution::parallelism().min(16);
     let prepared = parallel_map(
@@ -469,9 +466,7 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
             // The member's hash, which the hashes this link keeps take too:
             // kept from the link before for an archive as it read it.
             let placement = bald_input_cache_prepare::placement(r, geometry);
-            let kept = (members.as_ref())
-                .filter(|_| member(r) && archive_of(r.path).is_some_and(|archive| unchanged.contains(archive)))
-                .and_then(|m| m.unchanged(r, &placement));
+            let kept = members.as_ref().filter(|_| member(r)).and_then(|m| m.unchanged(r, &placement, &unchanged));
             let member_hash = match kept {
                 Some((_, hash)) => Some(hash),
                 None => members.as_ref().filter(|_| member(r)).map(|_| probe_hash(r.data)),
@@ -613,10 +608,11 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
     .ok_or_else(|| std::io::Error::other("cache notes size overflow"))?;
     layout.take(notes_len)?;
     let total = layout.position();
+    let output = out_stat.unwrap_or_default();
+    let mut checks: Vec<u32> = Vec::new(); // Each entry's patch blob checksum.
     // Built where it is written: in the new cache file's own pages, not an
     // anonymous image copied there after (a gigabyte for a large debug
     // link's, made and copied by the teardown's one thread).
-    let output = out_stat.unwrap_or_default();
     write_cache_image(path, total, |buf: &mut [u8]| -> std::io::Result<()> {
         let build_id = output_metadata.build_id();
         let build_id_offset = build_id.map_or(0, |record| record.descriptor_offset());
@@ -659,6 +655,7 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
         bald_input_cache_format::seal_notes(&mut *buf)
             .ok_or_else(|| std::io::Error::other("cache notes cannot be sealed"))?;
         let mut path_cursor = paths_off;
+        let mut check_at = Vec::with_capacity(count);
         for (i, (r, plan)) in records.iter().zip(&plans).enumerate() {
             CacheEntryRecord {
                 path_offset: path_cursor,
@@ -684,6 +681,8 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
                 patch_len: plan.patch_len,
             }
             .encode_at(&mut *buf, i)
+            .and_then(CacheEntryRecord::mtime_field_offset)
+            .map(|mtime| check_at.push(CacheEntryRecord::patch_check_field_offset(mtime)))
             .ok_or_else(|| std::io::Error::other("cache entry fields exceed their wire representation"))?;
             cache_range_mut(&mut *buf, path_cursor, r.path.len())?.copy_from_slice(r.path.as_bytes());
             path_cursor = path_cursor
@@ -740,22 +739,27 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
             CacheEntryRecord::seal_at(&mut *buf, i, Some(key_seed))
                 .ok_or_else(|| std::io::Error::other("cache entry regions out of bounds"))?;
         }
+        checks = check_at.iter().map(|&at| bald_binary_read::read_u32_le(buf, at).unwrap_or_default()).collect();
         Ok(())
     })?;
     // What each archive member the link read hashes to, for the first
     // patch to tell a rebuilt archive's unchanged members by. Off the
     // caller's path, or where there is little to hash.
-    let members: Vec<(&Record<'_>, Option<u64>)> = (records.iter().zip(&blobs).zip(&member_hashes))
-        .filter(|((r, blob), _)| blob.is_some() && member(r))
-        .map(|((r, _), &hash)| (r, hash))
+    let members: Vec<(&Record<'_>, Option<u64>, u32)> = (records.iter().zip(&blobs).zip(&member_hashes).zip(&checks))
+        .filter(|(((r, blob), _), _)| blob.is_some() && member(r))
+        .map(|(((r, _), &hash), &check)| (r, hash, check))
         .collect();
-    let bytes = members.iter().fold(0usize, |bytes, (r, _)| bytes.saturating_add(r.data.len()));
+    let bytes = members.iter().fold(0usize, |bytes, (r, _, _)| bytes.saturating_add(r.data.len()));
     if incremental && out_stat.is_some() && !members.is_empty() && (!foreground || bytes <= FOREGROUND_MEMBER_BYTES) {
-        let weight = |(r, hash): &(&Record<'_>, Option<u64>)| if hash.is_some() { 0 } else { r.data.len() };
-        let hashes = parallel_map(threads, &members, weight, |(r, hash)| hash.unwrap_or_else(|| probe_hash(r.data)));
-        let members: Vec<(&str, u64)> = members.iter().map(|(r, _)| r.path).zip(hashes).collect();
+        let weight = |&(r, hash, _): &(&Record<'_>, Option<u64>, u32)| if hash.is_some() { 0 } else { r.data.len() };
+        let hashes = parallel_map(threads, &members, weight, |(r, hash, _)| hash.unwrap_or_else(|| probe_hash(r.data)));
+        let named: Vec<(&str, u64)> = members.iter().map(|(r, _, _)| r.path).zip(hashes.iter().copied()).collect();
         let scope = [&generation[..], CacheHeader::output_identity_patch(output).bytes()].concat();
-        bald_input_member_hashes::save(path, &scope, &members);
+        bald_input_member_hashes::save(path, &scope, &named);
+        // For the next full link, past null links and patches.
+        let checked: Vec<_> =
+            members.iter().zip(&hashes).map(|(&(r, _, check), &hash)| (r.path, hash, check)).collect();
+        bald_input_member_hashes::records::save(path, &generation, &notes, &checked);
     }
     if notes.len() >= 64 && read.input_snapshots_enabled() {
         let _ = bald_input_snapshots::store::publish(path, read.input_snapshots(), &notes, &note_hashes);
