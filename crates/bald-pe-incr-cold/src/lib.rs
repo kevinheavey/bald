@@ -97,71 +97,94 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>) -> Result<Cold,
             starts.insert(si, Some(base));
         }
     }
-    for symbol in &object.symbols {
-        if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
-            continue;
-        }
-        let name = object.symbol_name(symbol);
-        let Some(Resolved::Defined { rva, out }) = state.resolve(name) else {
-            continue;
-        };
-        let si = symbol.section_number as usize - 1;
-        let name_key = bald_pe_incr_state::state::name_key(name);
-        let owner = exact_owner(name_key, None);
-        if owner.is_some_and(|owner| owner != oi) {
-            continue;
-        }
-        if let Some(row) = ordered.iter().find(|r| r.key == keys[si]) {
-            if row.definitions.binary_search_by_key(&name_key, |d| d.0).is_ok() {
-                ordered_claimed.insert(name_key);
-                pinned.push((si, rva, name));
+    // Each external definition's lookups, made in parallel; what they claim
+    // is applied in symbol order.
+    enum Claim {
+        Ordered,
+        Private(u64),
+        Boundary((u32, u64)),
+        Start(Option<u64>),
+    }
+    let section_private: Vec<Option<(u64, u32)>> =
+        keys.iter().map(|key| private_starts.get(&bald_pe_incr_state::state::name_key(key)).copied()).collect();
+    let section_ordered: Vec<Option<_>> = keys.iter().map(|key| ordered.iter().find(|r| r.key == *key)).collect();
+    use rayon::prelude::*;
+    let claims: Vec<_> = (object.symbols.par_iter())
+        .filter_map(|symbol| {
+            if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
+                return None;
             }
-            continue;
-        }
-        if let Some(&(base, output)) = private_starts.get(&bald_pe_incr_state::state::name_key(&keys[si]))
-            && output == out
-            && run_of(base).is_some()
-        {
-            let entry = starts.entry(si).or_insert(Some(base));
-            if *entry != Some(base) {
-                *entry = None;
+            let name = object.symbol_name(symbol);
+            let Some(Resolved::Defined { rva, out }) = state.resolve(name) else {
+                return None;
+            };
+            let si = symbol.section_number as usize - 1;
+            let name_key = bald_pe_incr_state::state::name_key(name);
+            let owner = exact_owner(name_key, None);
+            if owner.is_some_and(|owner| owner != oi) {
+                return None;
             }
-            claimed.insert(rva);
-            exact_claimed.insert(name_key);
-            pinned.push((si, rva, name));
-            continue;
-        }
-        if run_of(rva).is_none() {
-            let header = &object.sections[si];
-            if owner == Some(oi)
-                && header.size_of_raw_data == 0
-                && header.virtual_size == 0
-                && let Some(output) = state.outputs.get(out as usize)
-                && let Some(off) = rva.checked_sub(u64::from(symbol.value)).and_then(|r| r.checked_sub(output.rva))
-                && off <= output.size
-                && bald_pe_incr_model::output_for(
-                    &state.outputs,
-                    &state.merges,
-                    object.section_name_at(si),
-                    object.sections[si].characteristics,
-                ) == Some(out)
+            let claim = if let Some(row) = section_ordered[si] {
+                row.definitions.binary_search_by_key(&name_key, |d| d.0).ok()?;
+                Claim::Ordered
+            } else if let Some((base, output)) = section_private[si]
+                && output == out
+                && run_of(base).is_some()
             {
-                let slot = (out, off);
+                Claim::Private(base)
+            } else if run_of(rva).is_none() {
+                let header = &object.sections[si];
+                if owner == Some(oi)
+                    && header.size_of_raw_data == 0
+                    && header.virtual_size == 0
+                    && let Some(output) = state.outputs.get(out as usize)
+                    && let Some(off) = rva.checked_sub(u64::from(symbol.value)).and_then(|r| r.checked_sub(output.rva))
+                    && off <= output.size
+                    && bald_pe_incr_model::output_for(
+                        &state.outputs,
+                        &state.merges,
+                        object.section_name_at(si),
+                        object.sections[si].characteristics,
+                    ) == Some(out)
+                {
+                    Claim::Boundary((out, off))
+                } else {
+                    return None;
+                }
+            } else {
+                Claim::Start(rva.checked_sub(u64::from(symbol.value)))
+            };
+            Some((si, rva, name, name_key, claim))
+        })
+        .collect();
+    for (si, rva, name, name_key, claim) in claims {
+        match claim {
+            Claim::Ordered => {
+                ordered_claimed.insert(name_key);
+            }
+            Claim::Private(base) => {
+                let entry = starts.entry(si).or_insert(Some(base));
+                if *entry != Some(base) {
+                    *entry = None;
+                }
+                claimed.insert(rva);
+                exact_claimed.insert(name_key);
+            }
+            Claim::Boundary(slot) => {
                 if boundaries.insert(si, slot).is_some_and(|old| old != slot) {
                     return Err("private boundary has inconsistent section coordinates".into());
                 }
                 exact_claimed.insert(name_key);
-                pinned.push((si, rva, name));
             }
-            continue;
+            Claim::Start(start) => {
+                exact_claimed.insert(name_key);
+                let entry = starts.entry(si).or_insert(start);
+                if *entry != start {
+                    *entry = None;
+                }
+                claimed.insert(rva);
+            }
         }
-        exact_claimed.insert(name_key);
-        let start = rva.checked_sub(u64::from(symbol.value));
-        let entry = starts.entry(si).or_insert(start);
-        if *entry != start {
-            *entry = None;
-        }
-        claimed.insert(rva);
         pinned.push((si, rva, name));
     }
     let mut ordered_owners = FxHashMap::default();
@@ -174,65 +197,74 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>) -> Result<Cold,
             }
         }
     }
-    let mut gone = Vec::new();
-    for (index, (key, resolved)) in state.names.iter().enumerate() {
-        let Resolved::Defined { rva, .. } = resolved else {
-            continue;
-        };
-        // Boundary and added-name overrides precede this foreign-owner test.
-        let owner = exact_owner(key, Some(index));
-        if owner.is_some_and(|owner| owner != oi) {
-            continue;
-        }
-        if state.weak_binding(key) {
-            continue;
-        }
-        if state.roots.as_ref().is_some_and(|roots| {
-            roots.has_aliases()
-                && !roots.suppressed(key)
-                && roots.for_key(key).any(|r| matches!(r.action, bald_pe_incr_roots::Action::Alias(_)))
-                && !roots.for_key(key).any(|r| {
-                    matches!(
-                        r.action,
-                        bald_pe_incr_roots::Action::BoundarySource { .. }
-                            | bald_pe_incr_roots::Action::SectionBoundary { .. }
-                    )
-                })
-        }) {
-            continue;
-        }
-        let named_owner = ordered_owners.get(&key).copied();
-        if (named_owner == Some(oi) || named_owner.is_none() && (owner == Some(oi) || run_of(rva).is_some()))
-            && if named_owner == Some(oi) {
-                !ordered_claimed.contains(&key)
-            } else if owner == Some(oi) {
-                !exact_claimed.contains(&key)
-            } else {
-                !claimed.contains(&rva)
+    // Every name the image has, so scanned in parallel, in order.
+    let gone: Vec<(u128, u64)> = (0..state.names.len())
+        .into_par_iter()
+        .filter_map(|index| {
+            let (key, resolved) = state.names.at(index);
+            let Resolved::Defined { rva, .. } = resolved else {
+                return None;
+            };
+            // Boundary and added-name overrides precede this foreign-owner test.
+            let owner = exact_owner(key, Some(index));
+            if owner.is_some_and(|owner| owner != oi) {
+                return None;
             }
-            && state.resolve_key(key).is_some()
-        {
-            gone.push((key, rva));
-        }
-    }
+            if state.weak_binding(key) {
+                return None;
+            }
+            if state.roots.as_ref().is_some_and(|roots| {
+                roots.has_aliases()
+                    && !roots.suppressed(key)
+                    && roots.for_key(key).any(|r| matches!(r.action, bald_pe_incr_roots::Action::Alias(_)))
+                    && !roots.for_key(key).any(|r| {
+                        matches!(
+                            r.action,
+                            bald_pe_incr_roots::Action::BoundarySource { .. }
+                                | bald_pe_incr_roots::Action::SectionBoundary { .. }
+                        )
+                    })
+            }) {
+                return None;
+            }
+            let named_owner = ordered_owners.get(&key).copied();
+            if (named_owner == Some(oi) || named_owner.is_none() && (owner == Some(oi) || run_of(rva).is_some()))
+                && if named_owner == Some(oi) {
+                    !ordered_claimed.contains(&key)
+                } else if owner == Some(oi) {
+                    !exact_claimed.contains(&key)
+                } else {
+                    !claimed.contains(&rva)
+                }
+                && state.resolve_key(key).is_some()
+            {
+                return Some((key, rva));
+            }
+            None
+        })
+        .collect();
     // Names it gave up that something else uses: another object must
     // define them now (a patch may pull one in), and their old addresses
     // become jumps there, so no slot may cover them.
     type Named = Vec<(u128, u64)>;
-    let (given_up, gone): (Named, Named) = gone.into_iter().partition(|&(key, _)| !state.movable(key));
+    let (given_up, gone): (Named, Named) = gone.into_par_iter().partition(|&(key, _)| !state.movable(key));
     // A COMDAT this object provided must keep its place to stay its own.
-    for (si, role) in roles.iter().enumerate() {
-        if let Some(Comdat::Leader { key, .. }) = role
-            && let Some(Resolved::Defined { rva, .. }) = state.resolve(key)
-            && run_of(rva).is_some()
-            && starts.get(&si).copied().flatten().is_none()
+    let misplaced = roles.par_iter().enumerate().find_map_first(|(si, role)| match role {
+        Some(Comdat::Leader { key, .. })
+            if let Some(Resolved::Defined { rva, .. }) = state.resolve(key)
+                && run_of(rva).is_some()
+                && starts.get(&si).copied().flatten().is_none() =>
         {
-            return Err(format!(
-                "{}: the COMDAT `{}` has no consistent old place",
-                object.name,
-                String::from_utf8_lossy(key)
-            ));
+            Some(key)
         }
+        _ => None,
+    });
+    if let Some(key) = misplaced {
+        return Err(format!(
+            "{}: the COMDAT `{}` has no consistent old place",
+            object.name,
+            String::from_utf8_lossy(key)
+        ));
     }
     // Slots reach to the next section start or pinned definition of
     // another section, or the end of the run.

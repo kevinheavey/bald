@@ -14550,6 +14550,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-roots",
  "bald-pe-incr-state",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -14717,6 +14718,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-incr-refs",
  "bald-pe-write-types",
+ "bald-rayon",
  "itoa",
  "rustc-hash",
  "twox-hash",
