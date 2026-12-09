@@ -375,7 +375,10 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             }
         }
         let place = |t: &Table<'_>| self.order.get(&bald_elf_replace_old::stable(&t.member.path)).copied();
-        tables.sort_by_key(|table| place(table).unwrap_or(usize::MAX));
+        // Keyed once each, on every core: a key normalizes a member's path,
+        // and keying every comparison kept one thread 120 ms on Bald's own
+        // debug build, whose archives hold tens of thousands of members.
+        tables.par_sort_by_cached_key(|table| place(table).unwrap_or(usize::MAX));
         Tables { tables, incomplete, lookup: OnceCell::new() }
     }
     /// What the objects other than `skip` (by address) say of `names`; those that define one.
