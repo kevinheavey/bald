@@ -309,7 +309,7 @@ pub fn parse_options<'arg>(
         }
         match bald_args_parse_b::handle(
             diagnostics,
-            arg,
+            (arg, source),
             argv,
             bald_args_parse_b::State {
                 input: &mut state.input,

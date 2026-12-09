@@ -148,9 +148,11 @@ pub fn finish<'link>(
         .or(pe_args.machine)
         .unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
-    if !pe_args.lld_link && !ld_lld {
-        ensure!(!i386 || pe_args.gnu_emulation_options & 1 == 0, "unrecognized option: --high-entropy-va");
-        ensure!(i386 || pe_args.gnu_emulation_options & 2 == 0, "unrecognized option: --large-address-aware");
+    if !pe_args.lld_link
+        && !ld_lld
+        && let Some(option) = pe_args.gnu_emulation_options.invalid_for(i386)
+    {
+        anyhow::bail!("unrecognized option: {option}");
     }
 
     if (pe_args.lld_link || ld_lld) && !request.wrap.is_empty() {
