@@ -108,9 +108,10 @@ fn protected_relative_words_stay_local_and_absolute_words_symbolic() {
                         let value = if big { i32::from_be_bytes(bytes) } else { i32::from_le_bytes(bytes) };
                         assert_eq!(i64::from(value), pf - address as i64, "{why}: {name}");
                     }
-                    // Only the absolute pointer is loader-bound in GNU mode.
+                    // Only GNU ld 2.44 leaves the absolute pointer loader-bound;
+                    // Bald binds protected symbols locally in both modes (PR 33260).
                     let rows = pf_rows(&t, &output);
-                    assert_eq!(!rows.is_empty(), !lld, "{why}: {rows:?}");
+                    assert_eq!(!rows.is_empty(), !lld && reference, "{why}: {rows:?}");
                     assert!(!rows.iter().any(|row| row.split_whitespace().any(pc_relative)), "{why}: {rows:?}");
                     if target == NATIVE {
                         let status = Command::new(&loader).arg(t.path(&output)).status().unwrap();
@@ -185,10 +186,10 @@ fn x86_64_full_scanner_keeps_protected_relative_words_local() {
     }
 }
 
-/// GNU binds its own protected function's GOT locally, while an absolute
-/// pointer remains symbolic for canonical address binding.
+/// GNU binds its own protected function's GOT locally; GNU ld 2.44 keeps an
+/// absolute pointer symbolic, Bald makes it RELATIVE too (PR 33260).
 #[test]
-fn x86_64_protected_got_binds_locally_while_absolute_word_stays_symbolic() {
+fn x86_64_protected_got_and_absolute_word_bind_locally() {
     if !elf_x86_64_host() || !have(&["clang"]) {
         return;
     }
@@ -215,6 +216,10 @@ fn x86_64_protected_got_binds_locally_while_absolute_word_stays_symbolic() {
         let pf = format!("{:x}", image.symbol("pf"));
         assert_eq!(record(got)[2..], ["R_X86_64_RELATIVE", &pf], "reference={reference}: {report}");
         let absolute = record(image.symbol("absolute_word"));
-        assert_eq!((absolute[2], absolute.get(4).copied()), ("R_X86_64_64", Some("pf")), "{report}");
+        if reference {
+            assert_eq!((absolute[2], absolute.get(4).copied()), ("R_X86_64_64", Some("pf")), "{report}");
+        } else {
+            assert_eq!(absolute[2..], ["R_X86_64_RELATIVE", &pf], "{report}");
+        }
     }
 }

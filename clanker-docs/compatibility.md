@@ -150,6 +150,15 @@ reference linkers and known limitations.
   keeps the reference's IFUNC type). `__tls_get_addr` that TLS relaxation
   left unreferenced in a static link is not listed (GNU ld PR 4317; lld
   lists it), unless `--emit-relocs` or `-u` keeps it.
+- A shared library's protected symbols bind locally in both modes: pointers
+  to them are `RELATIVE` relocations and their GOT slots need no dynamic
+  relocation or relax away, on every target. GNU ld 2.44 keeps them
+  symbolic (`R_X86_64_64`, `GLOB_DAT`; PR 33260). A protected IFUNC's words
+  take the resolver's result (`IRELATIVE`) and it stays an IFUNC export; on
+  s390x and LoongArch, whose words name the `.iplt` stub, the library exports
+  that stub as a `FUNC` instead, so every module sees one address. A
+  position-dependent executable's canonical PLT address for such a function
+  differs from the library's (glibc warns), as with any protected function.
   `--retain-symbols-file` keeps only the imports it names.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.

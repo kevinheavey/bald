@@ -439,7 +439,6 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
 /// R_X86_64_RELATIVE, though the symbol cannot be interposed.
 /// Checks every dynamic relocation is relative (and a GOT load needs none).
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 33260): pointers to protected symbols defined in a library get symbolic R_X86_64_64 instead of RELATIVE"]
 fn pr_33260_protected_definition_gets_relative_relocation() {
     if !elf_x86_64_host() {
         return;

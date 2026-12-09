@@ -72,7 +72,9 @@ fn gnu_ppc_loader_bound_ifunc_word_does_not_allocate_a_local_resolver_slot() {
                                 "{symbols}"
                             );
                         }
-                        if lld || visibility == "hidden" || policy.is_some() {
+                        // Bald binds a protected IFUNC locally in both modes
+                        // (GNU ld PR 33260); GNU ld 2.44 leaves it to the loader.
+                        if lld || visibility == "hidden" || policy.is_some() || !is_reference {
                             assert!(
                                 relocs.contains("IRELATIVE"),
                                 "local resolver mapping {target} {visibility} {policy:?} lld={lld} reference={is_reference}: {relocs}"

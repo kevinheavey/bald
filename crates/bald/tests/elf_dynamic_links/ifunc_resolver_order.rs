@@ -56,8 +56,11 @@ fn ifunc_binding_aliases_and_slot_order() {
         // symbol must be that same plain address (GNU ld PR 34256).
         let kind = if target.starts_with("riscv") { "FUNC" } else { "IFUNC" };
         assert!(syms.lines().any(|l| l.contains(kind) && l.ends_with(" p")), "{syms}");
+        // A protected IFUNC binds locally (GNU ld PR 33260): its GOT slot
+        // and word take the resolver's result, not a record naming `p`.
         let relocs = output(Command::new("readelf").args(["-rW"]).arg(&exe));
-        assert!(relocs.lines().any(|l| l.contains(" p ")), "{relocs}");
+        assert!(!relocs.lines().any(|l| l.contains(" p ")), "{relocs}");
+        assert!(relocs.contains("IRELATIVE"), "{relocs}");
         let script = dir.path().join("alias.ld");
         std::fs::write(&script, "alias = g; PROVIDE(alias2 = g);\n").unwrap();
         let uses = object(

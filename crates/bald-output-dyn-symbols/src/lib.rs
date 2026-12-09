@@ -756,7 +756,13 @@ fn exports_ifunc_resolver(layout: &SymbolLayout<'_, '_>, visibility: u8, canonic
         return false;
     }
     layout.arch == Arch::X86_64 && !canonical
-        || !layout.lld && layout.shared && visibility == 3
+        // A protected IFUNC binds locally (GNU ld PR 33260): export the
+        // address the library's own words use. s390x and LoongArch words
+        // name the `.iplt` stub, so those export it as a function.
+        || !layout.lld
+            && layout.shared
+            && visibility == 3
+            && !matches!(layout.arch, Arch::S390x | Arch::LoongArch64 | Arch::LoongArch32)
         || layout.arch == Arch::Ppc64V1
         || (!layout.lld || !canonical)
             && (layout.pic || (layout.arch.is_aarch64() || layout.arch.is_riscv()) && !canonical)
