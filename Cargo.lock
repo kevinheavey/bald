@@ -15463,6 +15463,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-execution",
  "bald-input-file-name",
  "bald-pdb-dbi",
  "bald-pdb-incremental-state",
