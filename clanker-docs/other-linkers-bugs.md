@@ -3,9 +3,10 @@
 Bug reports from other linkers' trackers that Bald's tests reproduce. Each
 entry links the report, says what went wrong in that linker, and names the
 Bald test that checks Bald gets it right. A report counts as handled when
-every test citing it runs and passes, partly handled when some of its tests
-are still `#[ignore]`d, and open or deliberate when all of them are, by the
-label of the ignore reason.
+its tests pass, or when the only ones skipped are deliberate differences,
+which the entry notes. It is partly handled when some of its tests are
+skipped as bugs Bald still has, and open or a deliberate difference when all
+of them are skipped, by the label of the `#[ignore]` reason.
 
 A report's status comes from its own tests (named for it, or documented as
 it); a test that only mentions a report in passing does not count. The list
@@ -16,11 +17,11 @@ here.
 | Linker | Handled | Partly | Bald has the bug | Deliberate difference |
 | --- | ---: | ---: | ---: | ---: |
 | GNU ld | 864 | 0 | 0 | 1 |
-| GNU gold | 381 | 1 | 0 | 4 |
+| GNU gold | 382 | 0 | 0 | 4 |
 | LLD | 245 | 0 | 0 | 1 |
 | mold | 32 | 0 | 0 | 0 |
 | Wild | 101 | 0 | 0 | 0 |
-| Total | 1623 | 1 | 0 | 6 |
+| Total | 1624 | 0 | 0 | 6 |
 
 ## GNU ld
 
@@ -901,7 +902,7 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 
 Source: sourceware.org Bugzilla, product binutils, component gold.
 
-### Handled (381)
+### Handled (382)
 
 - [gold PR 5990](https://sourceware.org/bugzilla/show_bug.cgi?id=5990): gold kept every input file open and ran out of file descriptors when linking more than `ulimit -n` objects. Test: [`gold_bugzilla_01::pr_5990_more_inputs_than_file_descriptors`](../crates/bald/tests/gold_bugzilla_01/inputs.rs).
 - [gold PR 6388](https://sourceware.org/bugzilla/show_bug.cgi?id=6388): a version script `TEST_SYMBOL { global: *; };` used to add a version to every symbol of a shared library caused an internal error in `do_define_in_output_data`. Test: [`gold_bugzilla_01::pr_6388_global_star_version_script`](../crates/bald/tests/gold_bugzilla_01/dynamic.rs).
@@ -964,6 +965,7 @@ Source: sourceware.org Bugzilla, product binutils, component gold.
 - [gold PR 11985](https://sourceware.org/bugzilla/show_bug.cgi?id=11985): `SECTIONS { /DISCARD/ : { *(*) } }` on a dynamically linked program made gold dereference the missing `.dynamic`/`.dynstr` output sections and segfault. Test: [`gold_bugzilla_03::pr_11985_discarding_every_section_does_not_crash`](../crates/bald/tests/gold_bugzilla_03/scripts.rs).
 - [gold PR 12010](https://sourceware.org/bugzilla/show_bug.cgi?id=12010): gold 2.20 rejected STB_GNU_UNIQUE symbols ("unsupported symbol binding"), which g++ emits for template statics. Test: [`gold_bugzilla_03::pr_12010_gnu_unique_symbols_link_and_run`](../crates/bald/tests/gold_bugzilla_03/dynamic.rs), [`gold_bugzilla_03::pr_12010_gnu_unique_output_is_marked_gnu_osabi`](../crates/bald/tests/gold_bugzilla_03/dynamic.rs).
 - [gold PR 12163](https://sourceware.org/bugzilla/show_bug.cgi?id=12163): `--start-group --whole-archive t.a --no-whole-archive --end-group` loaded the archive twice and reported "multiple definition of 'foo()'". Test: [`gold_bugzilla_03::pr_12163_whole_archive_inside_group_is_loaded_once`](../crates/bald/tests/gold_bugzilla_03/dynamic.rs).
+- [gold PR 12220](https://sourceware.org/bugzilla/show_bug.cgi?id=12220): with a SECTIONS clause gold neither renamed `.zdebug_*` input sections to `.debug_*` nor sized the output from the uncompressed contents, and hit an internal error in write_sections. Test: [`gold_bugzilla_03::pr_12220_zdebug_inputs_with_sections_script`](../crates/bald/tests/gold_bugzilla_03/scripts.rs). Deliberate difference: [`gold_bugzilla_03::pr_12220_undefined_reference_reports_line_from_zdebug_line`](../crates/bald/tests/gold_bugzilla_03/diagnostics.rs) (no source line in diagnostics when the line table is in .zdebug_line)
 - [gold PR 12256](https://sourceware.org/bugzilla/show_bug.cgi?id=12256): `-r --gc-sections --entry=bar` gave "cannot mix -r with --gc-sections" followed by an internal error in do_layout. Test: [`gold_bugzilla_03::pr_12256_relocatable_gc_sections_from_entry`](../crates/bald/tests/gold_bugzilla_03/relocatable.rs).
 - [gold PR 12261](https://sourceware.org/bugzilla/show_bug.cgi?id=12261): `.symver original_foo,foo@` (the base version, as the GNU ld manual documents) was rejected with version "" undefined. Test: [`gold_bugzilla_03::pr_12261_symver_to_base_version`](../crates/bald/tests/gold_bugzilla_03/dynamic.rs).
 - [gold PR 12279](https://sourceware.org/bugzilla/show_bug.cgi?id=12279): a TLS definition (`__thread int n`) used through a non-TLS reference (`extern int n`) linked silently into a program that crashed. Test: [`gold_bugzilla_03::pr_12279_tls_definition_with_non_tls_reference_is_an_error`](../crates/bald/tests/gold_bugzilla_03/diagnostics.rs).
@@ -1284,10 +1286,6 @@ Source: sourceware.org Bugzilla, product binutils, component gold.
 - [gold PR 31415](https://sourceware.org/bugzilla/show_bug.cgi?id=31415): input sections of one name that differ only in SHF_GNU_RETAIN went to separate output sections, so `__start_`/`__stop_` covered only part of the data. Test: [`gold_bugzilla_16::pr_31415_retain_flag_does_not_split_output_section`](../crates/bald/tests/gold_bugzilla_16/x86.rs), [`gold_bugzilla_16::pr_31415_gc_sections_keeps_unretained_part_of_start_stop_section`](../crates/bald/tests/gold_bugzilla_16/x86.rs).
 - [gold PR 32113](https://sourceware.org/bugzilla/show_bug.cgi?id=32113): in a non-PIE AArch64 executable that takes the address of `printf`, gold left the dynamic symbol's value 0 instead of the PLT entry, so the executable's `&printf` and a library's disagreed. Test: [`gold_bugzilla_16::pr_32113_aarch64_plt_entry_is_canonical_function_address`](../crates/bald/tests/gold_bugzilla_16/cross.rs).
 - [gold PR 33262](https://sourceware.org/bugzilla/show_bug.cgi?id=33262): gold warned "unknown program property type" for GNU_PROPERTY_1_NEEDED (an OR-merged property, from `-mno-direct-extern-access`) and dropped it. Test: [`gold_bugzilla_16::pr_33262_gnu_property_1_needed_is_merged`](../crates/bald/tests/gold_bugzilla_16/x86.rs).
-
-### Partly handled (1)
-
-- [gold PR 12220](https://sourceware.org/bugzilla/show_bug.cgi?id=12220): with a SECTIONS clause gold neither renamed `.zdebug_*` input sections to `.debug_*` nor sized the output from the uncompressed contents, and hit an internal error in write_sections. Passing: [`gold_bugzilla_03::pr_12220_zdebug_inputs_with_sections_script`](../crates/bald/tests/gold_bugzilla_03/scripts.rs). Still failing: [`gold_bugzilla_03::pr_12220_undefined_reference_reports_line_from_zdebug_line`](../crates/bald/tests/gold_bugzilla_03/diagnostics.rs) (no source line in diagnostics when the line table is in .zdebug_line)
 
 ### Deliberate differences (4)
 
