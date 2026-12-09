@@ -13622,7 +13622,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-extract"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13639,9 +13639,9 @@ dependencies = [
  "bald-pe-driver-lto",
  "bald-pe-driver-paths",
  "bald-pe-extract-load",
- "bald-pe-extract-scan",
  "bald-pe-extract-traverse",
  "bald-pe-extract-types",
+ "bald-pe-library-index",
  "bald-pe-warning",
  "rustc-hash",
 ]
@@ -13948,22 +13948,21 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "6.1.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
  "bald-archive-providers",
- "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-pe-extract-types",
- "bald-rayon",
+ "bald-pe-library-index",
  "rustc-hash",
 ]
 
 [[package]]
 name = "bald-pe-extract-traverse"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -13976,6 +13975,7 @@ dependencies = [
  "bald-pe-driver-lto",
  "bald-pe-extract-scan",
  "bald-pe-extract-types",
+ "bald-pe-library-index",
  "bald-pe-write-types",
  "bald-rayon",
  "rustc-hash",
@@ -15274,6 +15274,16 @@ dependencies = [
  "bald-lto-built",
  "bald-native-types",
  "bald-pe-frontend",
+]
+
+[[package]]
+name = "bald-pe-library-index"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-archive",
+ "bald-pe-extract-types",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]

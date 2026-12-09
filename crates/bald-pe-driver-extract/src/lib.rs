@@ -14,7 +14,7 @@ pub struct Fallbacks {
     /// Each default library's input slot and the object that requested it.
     pub requesters: Vec<(usize, String)>,
     /// Each library's names in lld-link's walk order, kept across rounds.
-    pub library_indexes: rustc_hash::FxHashMap<usize, bald_pe_extract_scan::queue::LibraryIndex>,
+    pub library_indexes: rustc_hash::FxHashMap<usize, bald_pe_library_index::LibraryIndex>,
     /// `/FORCE:MULTIPLE`, under which lld-link accepts duplicates.
     pub force_multiple: bool,
 }
@@ -102,7 +102,7 @@ pub fn add_next_pe_default_libraries<'a>(
 }
 
 /// lld-link's warning for each import library whose `DllMain` it skipped
-/// (see `bald_pe_extract_scan::queue::imported_dll_main`), when `warn`.
+/// (see `bald_pe_library_index::imported_dll_main`), when `warn`.
 pub fn imported_dll_main_warnings(
     cache: &ExtractionCache<'_>,
     paths: &[PathBuf],
@@ -111,9 +111,8 @@ pub fn imported_dll_main_warnings(
 ) -> Vec<bald_pe_warning::Warning> {
     let mut slots: Vec<usize> = (cache.archives.iter().filter(|_| warn))
         .filter(|(_, archive)| {
-            let skipped = |&(name, offset): &(&[u8], u64)| {
-                bald_pe_extract_scan::queue::imported_dll_main(archive, name, offset, i386)
-            };
+            let skipped =
+                |&(name, offset): &(&[u8], u64)| bald_pe_library_index::imported_dll_main(archive, name, offset, i386);
             archive.index.iter().any(skipped)
         })
         .map(|(&slot, _)| slot)

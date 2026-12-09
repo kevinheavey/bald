@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -19,6 +19,7 @@ bald-coff.workspace = true
 bald-coff-archive.workspace = true
 bald-pe-driver-lto.workspace = true
 bald-pe-extract-types.workspace = true
+bald-pe-library-index.workspace = true
 bald-pe-write-types.workspace = true
 anyhow.workspace = true
 rayon.workspace = true

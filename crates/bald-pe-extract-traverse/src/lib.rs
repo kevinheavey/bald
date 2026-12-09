@@ -27,7 +27,7 @@ pub struct Input<'ctx, 'lto, 'a> {
     /// Each default library's input slot and the object that requested it.
     pub requesters: &'ctx [(usize, String)],
     /// lld-link mode's library indexes, kept across default-library rounds.
-    pub library_indexes: &'ctx mut rustc_hash::FxHashMap<usize, bald_pe_extract_scan::queue::LibraryIndex>,
+    pub library_indexes: &'ctx mut rustc_hash::FxHashMap<usize, bald_pe_library_index::LibraryIndex>,
     /// `/FORCE:MULTIPLE`: lld-link accepts a duplicate, so no fetch is banned.
     pub force_multiple: bool,
 }
@@ -331,9 +331,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             member
         };
         let queue_inputs = (!exports.gnu).then(|| {
-            use bald_pe_extract_scan::queue;
             let known = &*names;
-            queue::index_libraries(archives, library_indexes, exports.i386, |name| known.lookup(name));
+            bald_pe_library_index::index_libraries(archives, library_indexes, exports.i386, |name| known.lookup(name));
             // lld-link roots the delay-load helper with the entry point, after
             // reading the inputs, not with the command line's /INCLUDEs.
             let helper = names.lookup(if exports.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" });
@@ -533,8 +532,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             let mut load = load;
             let replay = &mut replay;
             let fresh = &fresh;
-            let index = |slot| library_indexes.get(&slot).map_or(&[][..], Vec::as_slice);
-            let outcome = queue::walk_with_optional(walk, &optional, index, |loc, reason: &usize, frontier: &_| {
+            let archives = &*archives;
+            let lookups = (|slot| library_indexes.get(&slot), |slot, at: usize| archives[&slot].index[at].0);
+            let outcome = queue::walk_with_optional(walk, &optional, lookups, |loc, reason: &usize, frontier: &_| {
                 if let Some(known) = replay.get(&loc) {
                     return Ok(known.clone());
                 }
