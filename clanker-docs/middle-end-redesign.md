@@ -1793,3 +1793,20 @@ rounds, keyed path): stage-gc x16 -1.7, stage-gc -0.35, Zed -4.8 (IQR -9.9..+2.4
 +0.1, dead-4000 +0.6, rustc-driver +0.9, mold +3.1 (IQR -0.8..+5.0). Walk-path links carry the
 branch's overhead: mold resolve +1.4 ms (the global table's columns and `def_sections`), to be
 removed before landing.
+
+### Stage C design (2026-12-10): definitions decided in selection
+
+What the keyed fold produces per key, and where it comes from instead:
+
+| fold output | from selection |
+|---|---|
+| seen (key occurs in a live row) | object probe (every object row probes its entry); a loaded member's reference rows (`refs_of` probes); a loaded definer (definers list + load times) |
+| definition count, the single definition's row | object probe counts object definitions and keeps the (input, row) of one; members: loaded definers (one definition row per member and name), the row found from the member's listed ordinal |
+| reference visibility (strength max) | object probe (symbol at hand); member reference rows through `GsymMeta::REFERENCE_VISIBILITY`/`LOCAL_REFERENCE` where recorded, else the row |
+| special row (COMMON, TLS, UNIQUE, variant, dropped/excluded, `-u`, long name) | checked at record time for the one chosen definition (its symbol, the COMDAT masks); several definitions replay as today |
+| weak/visibility bits and name length of the definition | read at record time from the chosen definition (symbol, `GsymMeta.len`) |
+
+Selection then writes one per-key summary sequentially per bucket (keys are bucket-contiguous)
+instead of the fold's random per-row cell updates; the zeroed per-key cell arrays go. Unkeyed
+names keep their shard fold. Bound: stage-gc x16 alloc 2.0 + fold 2.4 ms, Zed 5.9 + 9.1 ms,
+minus the per-bucket summary pass and the record-time reads of chosen definitions.
