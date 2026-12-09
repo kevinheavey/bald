@@ -426,11 +426,15 @@ pub fn write(
             format!("{flag}={name}")
         } else if let Some(value) = arg.strip_prefix("-o")
             && !value.is_empty()
-            && !value.starts_with('-')
             && !(pe && bald_response::names_lld_link_output(arg.as_bytes()))
         {
             // A joined `-o/dir/out`, as the ELF parser reads it.
-            format!("-o{}", file_name(value))
+            let path = native.operand(value).map_err(anyhow::Error::msg)?;
+            match path.as_deref() {
+                Some(path) => format!("-o{}", native_file_name(path)),
+                None if value.starts_with('-') => (*arg).to_string(),
+                None => format!("-o{}", file_name(value)),
+            }
         } else if let Some((flag, value)) = arg.split_once('=')
             && matches!(flag, "-rpath-link" | "--rpath-link")
         {
