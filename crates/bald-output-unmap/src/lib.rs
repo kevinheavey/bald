@@ -115,18 +115,26 @@ pub fn after_release(work: impl FnOnce() + Send + 'static) {
 /// included, waits, for hundreds of milliseconds. Written back in order,
 /// nothing is zero-filled. `view` must stay mapped until the process
 /// exits, as a committed output transaction leaves it.
+///
+/// A flush holds the file's lock while it writes, and the next link of the
+/// output opens the file: flushed whole, a 1 GiB PDB kept a relink started
+/// right after waiting for most of a second. Flushed a chunk at a time,
+/// still in order, an open waits for one chunk at most.
 pub fn flush_after_release(view: &[u8]) {
     #[cfg(windows)]
     {
+        const CHUNK: usize = 16 << 20;
         let (at, len) = (view.as_ptr() as usize, view.len());
         after_release(move || {
             #[link(name = "kernel32")]
             unsafe extern "system" {
                 fn FlushViewOfFile(base: *const std::ffi::c_void, len: usize) -> i32;
             }
-            // SAFETY: the view is still mapped (see above); flushing reads
-            // no memory, and a failure leaves the pages to Windows.
-            unsafe { FlushViewOfFile(at as *const std::ffi::c_void, len) };
+            for start in (0..len).step_by(CHUNK) {
+                // SAFETY: the view is still mapped (see above); flushing
+                // reads no memory, and a failure leaves the pages to Windows.
+                unsafe { FlushViewOfFile((at + start) as *const std::ffi::c_void, CHUNK.min(len - start)) };
+            }
         });
     }
     #[cfg(not(windows))]

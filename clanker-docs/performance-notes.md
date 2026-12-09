@@ -366,6 +366,13 @@ What did not pay, or was set aside:
   data is whole when the link returns, the worker lives ~1.5 s longer, and
   12 relinks in four replays showed no stall. Found with thread-time
   stacks (`scripts/windows-cpu-stacks.md`, `BaldWaits`).
+  That flush holds the file's lock while it writes, and a link of the same
+  output started within ~2 s opens the file to check its identity
+  (`bald_output_stage::followed_identity`): flushed whole, cached full
+  relinks run back to back waited 0.5-2 s (Clang 1.6x, Godot and Blender
+  1.3x the build before the flush). Flushed in 16 MiB chunks, in order, an
+  open waits for one chunk; back-to-back relinks matched or beat that build
+  and replays showed no stall.
 - Placement (`pe-replace-place`, ~46 ms) is serial and diffuse: `place`,
   selection, section and symbol keys, each a few milliseconds. A first-
   edited object's cold detail (127K symbols) runs its lookups in parallel,
