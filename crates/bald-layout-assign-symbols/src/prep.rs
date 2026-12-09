@@ -163,13 +163,11 @@ impl GlobalPrep {
         }
     }
 }
-
 #[cold]
 #[inline(never)]
 fn missing_tls_segment(file: &str) -> anyhow::Error {
     anyhow::anyhow!("{file} has an STT_TLS symbol but doesn't have an SHF_TLS section")
 }
-
 pub struct GlobalPrepRequest<'a, 'link> {
     pub crossrefs: bool,
     pub script: Option<&'a bald_script_sections::Sections>,

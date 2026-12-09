@@ -869,33 +869,33 @@ pub fn global_slot<const WIDE: bool>(
     let (value, discarded, import_flags) = if swept {
         (bald_input_types::SymbolValue::ZERO, true, 0)
     } else {
-        let global = &context.resolution.globals[global_index.index()];
+        let global = context.resolution.globals.at(global_index.index());
         // A surviving definition at address zero is not a discarded target.
-        let discarded = global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def);
+        let discarded = global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def());
         use bald_input_types::symbol_flags::{DEFERRED, UNBOUND_IMPORT};
         // Value assignment leaves every unbound/deferred import at zero.
-        let import_flags = if global.value.resolved_value() != 0 {
+        let import_flags = if global.symbol_value().resolved_value() != 0 {
             0
         } else {
-            match global.def {
-                bald_resolve_types::Definition::WeakUndef => UNBOUND_IMPORT,
-                bald_resolve_types::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
-                bald_resolve_types::Definition::Dynamic { .. } => {
+            match global.def() {
+                bald_global_record::Definition::WeakUndef => UNBOUND_IMPORT,
+                bald_global_record::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
+                bald_global_record::Definition::Dynamic { .. } => {
                     u8::from(context.layout.synthetic.dyn_info.as_ref().is_none_or(|dynamic| {
                         dynamic.metadata.shared
-                            || (global.value.resolved_value() == 0
+                            || (global.symbol_value().resolved_value() == 0
                                 && !dynamic.metadata.canonical_plts.contains(&global_index)
                                 && !dynamic.metadata.copies.iter().any(|copy| copy.global == global_index))
                     })) * UNBOUND_IMPORT
                 }
-                bald_resolve_types::Definition::Section(_)
-                | bald_resolve_types::Definition::Common { .. }
-                | bald_resolve_types::Definition::LinkerDefined
-                | bald_resolve_types::Definition::Absolute { .. }
-                | bald_resolve_types::Definition::DiscardedCommon { .. } => 0,
+                bald_global_record::Definition::Section(_)
+                | bald_global_record::Definition::Common { .. }
+                | bald_global_record::Definition::LinkerDefined
+                | bald_global_record::Definition::Absolute { .. }
+                | bald_global_record::Definition::DiscardedCommon { .. } => 0,
             }
         };
-        (global.value, discarded, import_flags)
+        (global.symbol_value(), discarded, import_flags)
     };
     (
         value,

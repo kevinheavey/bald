@@ -224,7 +224,7 @@ fn localize_script_records(
                 .inherited_version_nodes
                 .as_ref()
                 .is_some_and(|nodes| nodes.nodes.binary_search(&GlobalId::from_usize_unchecked(index)).is_ok())
-            && !matches!(globals[index].def, Definition::Absolute { version_name: true, .. })
+            && !matches!(globals.at(index).def(), Definition::Absolute { version_name: true, .. })
             && classify(index, name).is_none()
         {
             symbol.st_info = (STB_LOCAL << 4) | (symbol.st_info & 0xf);

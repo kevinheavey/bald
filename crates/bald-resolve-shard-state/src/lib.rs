@@ -5,7 +5,7 @@ use bald_global_table::Global;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_occ::{FileOccurrences, OccName, WrappedOccurrence};
-use bald_resolve_types::{Global, NameIndex, PositionalHistory, Shard};
+use bald_resolve_types::{NameIndex, Shard};
 use rustc_hash::FxHashMap;
 /// Per-shard phase-2 output, held between `resolve_mid` and
 /// `resolve_finish`. Its globals sit in the link's one table already, and

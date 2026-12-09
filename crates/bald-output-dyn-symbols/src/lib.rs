@@ -416,7 +416,7 @@ pub fn write_symbols<'link>(
                             .map(|section| sec_shndx[section])
                             // Renamed on output (`data` in `.mbind.data`).
                             .or_else(|| {
-                                let value = g.value.resolved_value();
+                                let value = g.symbol_value().resolved_value();
                                 (value != 0).then(|| section_of_value(value)).flatten()
                             })
                             .unwrap_or(SHN_ABS)

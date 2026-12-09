@@ -135,9 +135,8 @@ pub fn replay<'link>(
         let Some(bald_resolve_binding::Collision { previous_unique }) = collision else {
             continue;
         };
-        if (!lld
-            && (just_section(obj, sym_idx)
-                || matches!(g.def(), Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))))
+        if just_section(obj, sym_idx)
+            || matches!(g.def(), Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))
             || same_absolute(files, g.def(), obj, sym_idx, lld)
             || lld && bald_resolve_shard_state::glibc_thunk_duplicate(files, g.def(), &obj, sym_idx)
         {
@@ -163,7 +162,8 @@ pub fn replay<'link>(
             ));
         }
     }
-    let tls_candidate = touched && g.rank() != RANK_UNDEF;
+    let both = TLS_REFERENCE | TLS_PLAIN_REFERENCE; // undefined: only when they disagree (Mold #1788)
+    let tls_candidate = touched && (g.rank() != RANK_UNDEF || g.tls() & both == both);
     Replayed { global: g, errors, history, tls_candidate, saw_common }
 }
 

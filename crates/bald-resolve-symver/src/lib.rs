@@ -246,12 +246,12 @@ pub fn fold_versions<'link>(
                 let weak_later = earlier
                     && rank != RANK_STRONG
                     && matches!(global.def(), Definition::Section(_))
-                    && definition_tls(global, files) == definition_tls(&globals[canonical.index()], files);
+                    && definition_tls(global.as_ref(), files) == definition_tls(globals.at(canonical.index()), files);
                 // The plain name of foo@@V's own definition is foo@@V,
                 // whatever node the script names it in: one name has one
                 // default version (GNU ld PRs 33665 and 34550).
                 earlier
-                    && !same_symbol(global.def, def)
+                    && !same_symbol(global.def(), def)
                     && version_script.is_some_and(|script| match script.classify(&name[..at]) {
                         None => true,
                         Some(bald_version_script::ExportVersion::Node(node)) => {
@@ -265,7 +265,7 @@ pub fn fold_versions<'link>(
             && own_node
             && let Some(index) = plain
         {
-            globals[index.index()].visibility = STV_HIDDEN;
+            globals.at_mut(index.index()).set_visibility(STV_HIDDEN);
         }
         let prior_default = default_of.get(&name[..at]).copied();
         if !split && prior_default.is_none_or(|(_, prior_rank)| rank > prior_rank) {
@@ -410,8 +410,8 @@ pub fn fold_versions<'link>(
                 // A plain definition that is the versioned symbol itself
                 // folds into it, as in lld: only foo@@V is exported.
                 // It is no second definition (GNU ld PR 33665).
-                let same = same_symbol(global.def, def);
-                let mut folds = global.rank == RANK_UNDEF || same;
+                let same = same_symbol(global.def(), def);
+                let mut folds = global.rank() == RANK_UNDEF || same;
                 // Another plain definition is a second definition of foo,
                 // which foo@@V is: strong beats weak, the first of two weak
                 // ones wins, and two strong ones are a duplicate (GNU ld and

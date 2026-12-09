@@ -221,9 +221,9 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     let defined = resolution
         .lookup(entry)
         .filter(|g| {
-            !(matches!(g.def, Definition::WeakUndef)
-                && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                || matches!(g.def, Definition::Dynamic { source, .. } if source.dso().is_none()))
+            !(matches!(g.def(), Definition::WeakUndef)
+                && g.strong_ref() == Some(bald_global_record::StrongReference::Forced)
+                || matches!(g.def(), Definition::Dynamic { source, .. } if source.dso().is_none()))
         })
         .and_then(|g| g.value());
     let entry_addr = match defined {

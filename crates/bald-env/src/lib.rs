@@ -173,6 +173,12 @@ vars! {
     /// Windows: `0` stops the allocator faulting fresh memory in ahead of use;
     /// see [`prefault_disabled`].
     InternalPrefault = "BALD_INTERNAL_PREFAULT",
+    /// Resolve with the symbol-model rewrite's resolver too and panic if
+    /// any symbol's definition differs.
+    InternalVerifySymbolDb = "BALD_INTERNAL_VERIFY_SYMBOL_DB",
+    /// Resolve through the symbol db (`1`), or both ways, panicking if the
+    /// results differ (`verify`); for the symbol-model rewrite.
+    InternalDbMid = "BALD_INTERNAL_DB_MID",
 }
 
 impl Var {

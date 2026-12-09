@@ -1,7 +1,7 @@
 //! Driver-specific PLT allocation order, after relocation demand is known.
 use bald_global_record::Definition;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 /// Lld's insertion order of the globals a PLT or GOT allocation orders.
 pub enum Ranks<'a> {
     /// Every global's rank (`Resolution::lld_symbol_ranks`).

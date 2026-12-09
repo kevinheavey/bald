@@ -10,9 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_types::{SHF_TLS, SHN_ABS, STT_NOTYPE, STT_TLS};
-use bald_global_record::{Definition, tls_mismatch};
+use bald_global_record::{Definition, TLS_PLAIN_REFERENCE, TLS_REFERENCE, tls_mismatch};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Global, TLS_PLAIN_REFERENCE, TLS_REFERENCE, tls_mismatch};
 
 /// The other side of a confirmed mismatch, filled from the symbol scan.
 struct Mismatch {
@@ -39,8 +38,8 @@ pub fn diagnose_tls_mismatches(
 ) {
     let mut pending: FxHashMap<u32, Mismatch> = FxHashMap::default();
     for &id in candidates {
-        let global = &globals[id.index()];
-        let unprovided = match global.def {
+        let global = globals.at(id.index());
+        let unprovided = match global.def() {
             Definition::WeakUndef | Definition::DeferredUndef => true,
             // LLD's `-r` imports an unresolved name with no library behind it.
             Definition::Dynamic { source, .. } => source.dso().is_none(),
@@ -55,7 +54,7 @@ pub fn diagnose_tls_mismatches(
         // accepts one order and reads garbage through the non-TLS reference
         // (Mold #1788).
         if unprovided {
-            if global.tls & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE {
+            if global.tls() & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE {
                 pending.insert(
                     id.get(),
                     Mismatch {
@@ -70,7 +69,7 @@ pub fn diagnose_tls_mismatches(
             }
             continue;
         }
-        let definition_is_tls = match global.def {
+        let definition_is_tls = match global.def() {
             Definition::Section(symbol) => {
                 let file = files[symbol.file.index()];
                 let index = symbol.sym.index();
@@ -196,7 +195,7 @@ pub fn diagnose_tls_mismatches(
     ids.sort_unstable();
     for id in ids {
         let mismatch = &pending[&id];
-        let global = &globals[id as usize];
+        let global = globals.at(id as usize);
         if let Some((tls, plain)) = mismatch.references_only {
             if let (Some(tls), Some(plain)) = (tls, plain) {
                 errors.push(bald_args_diagnostics::ResolveError::new(

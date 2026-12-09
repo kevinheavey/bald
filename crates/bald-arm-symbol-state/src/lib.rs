@@ -68,7 +68,7 @@ pub fn mapped_thumb(
         Some(global) => {
             let resolution = resolution?;
             let global = resolution.file_globals[file_idx][global];
-            let bald_resolve_types::Definition::Section(id) = resolution.globals[global.index()].def else {
+            let bald_global_record::Definition::Section(id) = resolution.globals.at(global.index()).def() else {
                 return None;
             };
             (&files[id.file.index()], id.sym.index())

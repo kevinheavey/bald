@@ -4323,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-mark"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gc-edges",
@@ -6960,7 +6960,6 @@ dependencies = [
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
- "bald-resolve-name-rules",
  "bald-resolve-types",
  "bald-script-sections",
  "bald-test-support-resolution",

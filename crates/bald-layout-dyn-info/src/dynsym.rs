@@ -267,7 +267,6 @@ fn insert_participating(
         symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
     }
 }
-
 /// Dense symbol IDs use four bytes per global instead of a hashed key/value.
 /// Keep sparse global namespaces and tiny tables on their existing path.
 fn reserve_map(map: &mut DynsymMap, entries: usize, globals: usize) {
@@ -277,7 +276,6 @@ fn reserve_map(map: &mut DynsymMap, entries: usize, globals: usize) {
         map.reserve(entries);
     }
 }
-
 #[cfg(test)]
 mod tests {
     use super::reserve_map;

@@ -324,7 +324,7 @@ pub fn scan_prepare(
                 // Linker-made `__start_`/`__stop_` symbols obey the script
                 // too, in both personalities (gold PR 18548): ld.lld 18
                 // exports them past `local: *;`.
-                let version = if matches!(g.def, Definition::Absolute { version_name: true, .. }) {
+                let version = if matches!(g.def(), Definition::Absolute { version_name: true, .. }) {
                     vs.nodes
                         .iter()
                         .position(|node| node.name().is_some_and(|name| name == g.name()))
@@ -457,7 +457,9 @@ pub fn scan_prepare(
             if let Some(script) =
                 version_script.filter(|_| !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some()))
             {
-                let Some(version) = script.classify_global(&resolution.globals, gidx.index(), g.name(), false) else {
+                let Some(version) =
+                    script.classify_global(resolution.globals.memo_identity(), gidx.index(), g.name(), false)
+                else {
                     return;
                 };
                 if let bald_version_script::ExportVersion::Node(node) = version {

@@ -5,6 +5,7 @@ use bald_elf_types::{
     Arch, SHF_ALLOC, SHF_TLS, SHN_ABS, SHN_LORESERVE, SHN_UNDEF, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC,
     STT_GNU_IFUNC, STT_NOTYPE, STT_TLS, plain_binding,
 };
+use bald_global_record::{Definition, LostCopy, StrongReference, TLS_COMMON};
 use bald_got_types::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolValue};
 use bald_layout_assign_state::{PreparedLayout, PreparedSymbols};
@@ -616,7 +617,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     return Ok(None);
                 }
                 if self.headers.missing(global.name()) {
-                    global.value = SymbolValue::ZERO;
+                    global.set_symbol_value(SymbolValue::ZERO);
                     return Ok(None);
                 }
                 if global.name() == b"_DYNAMIC"
@@ -672,11 +673,10 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 })
             }
             Definition::DeferredUndef => {
-                global.value = SymbolValue::ZERO;
+                global.set_symbol_value(SymbolValue::ZERO);
                 // Relaxation consumed every reference (a survivor fails the
-                // link), so nothing names it (GNU ld PR 4317), unless kept
-                // relocations or `-u` do.
-                if self.unused_discarded_copy(global_index, global)
+                // link), so nothing names it (GNU ld PR 4317), unless kept relocations or `-u` do.
+                if self.unused_discarded_copy(global_index, global.as_ref())
                     || !self.prep.emit_relocs && global.strong_ref() != Some(StrongReference::Forced)
                 {
                     return Ok(None);
@@ -788,7 +788,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     return Ok(None);
                 }
                 if self.headers.missing(global.name()) {
-                    global.value = SymbolValue::ZERO;
+                    global.set_symbol_value(SymbolValue::ZERO);
                     return Ok(None);
                 }
                 let ehdr = self.headers.auto(global.name());

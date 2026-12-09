@@ -527,7 +527,7 @@ fn report_link_warnings(
         let referenced = symbol == entry
             || resolution
                 .lookup(symbol)
-                .is_some_and(|global| global.strong_reference() == Some(bald_resolve_types::StrongReference::Forced))
+                .is_some_and(|global| global.strong_reference() == Some(bald_global_record::StrongReference::Forced))
             || files.par_iter().enumerate().any(|(file, object)| {
                 let first = object.first_global.min(object.symbols.len());
                 object.symbols[first..].iter().enumerate().any(|(index, candidate)| {

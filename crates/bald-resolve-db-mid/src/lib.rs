@@ -455,6 +455,7 @@ pub fn finish<'link>(
         file_globals,
         errors: Vec::new(),
         keyed: None,
+        def_sections: Vec::new(), // not recorded: GC reads each symbol's section
     }
 }
 

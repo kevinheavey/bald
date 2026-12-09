@@ -137,7 +137,7 @@ pub fn requested_demands<'link>(
         // Under `--wrap=SYM` a defined `__wrap_SYM` answers the request.
         let mut wrapper = b"__wrap_".to_vec();
         wrapper.extend_from_slice(name);
-        if resolution.lookup(&wrapper).is_some_and(|wrapper| wrapper.rank != bald_resolve_types::RANK_UNDEF) {
+        if resolution.lookup(&wrapper).is_some_and(|wrapper| wrapper.rank() != bald_global_record::RANK_UNDEF) {
             continue;
         }
         let global = resolution.lookup(name);
@@ -146,7 +146,7 @@ pub fn requested_demands<'link>(
                 schedule.events.push((0, bald_layout_dyn_demand::RegularEvent::Demand(global.name(), false)));
             }
         } else if global.is_none_or(|global| {
-            matches!(global.def, bald_resolve_types::Definition::Dynamic { source, .. } if source.dso().is_some())
+            matches!(global.def(), bald_global_record::Definition::Dynamic { source, .. } if source.dso().is_some())
         }) && let Some((&name, _)) = dsos.iter().find_map(|dso| dso.defs.get_key_value(name))
         {
             state.unresolved.entry(name).or_default().regular = true;

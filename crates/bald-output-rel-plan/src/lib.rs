@@ -412,7 +412,7 @@ fn plan_for<'link, const LLD: bool>(
     )]
     for position in 0..count {
         let index = if LLD { input_order[position] } else { position };
-        let g = &resolution.globals[index];
+        let g = resolution.globals.at(index);
         let filtered = retained.get(index) == Some(&false);
         if !LLD
             && g.lost_copy() == bald_global_record::LostCopy::Strong
@@ -977,7 +977,6 @@ fn plan_for<'link, const LLD: bool>(
     };
     Ok((plan, entry_value))
 }
-
 /// GNU ld refuses references to a discarded global outside debug and unwind sections.
 #[cold]
 fn discarded_global(
@@ -987,12 +986,12 @@ fn discarded_global(
     global: GlobalId,
     (file, holder): (&str, &[u8]),
 ) -> Result<()> {
-    let Definition::Section(r) = resolution.globals[global.index()].def else { return Ok(()) };
+    let Definition::Section(r) = resolution.globals.at(global.index()).def() else { return Ok(()) };
     let Some(section) = files[r.file.index()].sym_real_section(r.sym.index()) else { return Ok(()) };
     if bin.placements[r.file.index()].get(section.index()).is_some_and(|p| p.out_sec == DROPPED) {
         bail!(
             "{file}: symbol `{}` referenced in section `{}` is defined in a discarded section",
-            String::from_utf8_lossy(resolution.globals[global.index()].name()),
+            String::from_utf8_lossy(resolution.globals.at(global.index()).name()),
             String::from_utf8_lossy(holder)
         );
     }

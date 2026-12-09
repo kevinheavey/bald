@@ -1,8 +1,9 @@
 //! Replay only COMMONs whose displaced weak definitions can interrupt a DSO.
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STT_NOTYPE, STT_OBJECT};
+use bald_global_record::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF};
 use bald_input_types::{DsoId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
 enum Event {
@@ -31,16 +32,17 @@ pub fn grow(
         }
     }
     let mut bound = Vec::new();
-    for (index, global) in resolution.globals.iter_mut().enumerate() {
+    for (index, mut global) in resolution.globals.iter_mut().enumerate() {
         let name = global.name();
-        let Definition::Common { size, align } = &mut global.def else {
+        let Definition::Common { size: common_size, mut align } = global.def() else {
             continue;
         };
+        let mut size = common_size;
         // The library's code may rely on its definition's alignment, which
         // its address implies, as for a copy relocation (GNU ld PR 757).
         for dso in dsos {
             if let Some(symbol) = dso.definition(name).filter(|symbol| dso.enlarges_common(symbol)) {
-                *align = (*align).max(dso.copy_alignment(symbol));
+                align = align.max(dso.copy_alignment(symbol));
             }
         }
         let events = interrupted.get_mut(&GlobalId::from_usize_unchecked(index));
@@ -54,12 +56,14 @@ pub fn grow(
                     ));
                 }
             }
+            global.set_def(Definition::Common { size, align });
         } else {
             for dso in dsos {
                 if let Some(symbol) = dso.definition(name) {
                     size = size.max(symbol.size);
                 }
             }
+            global.set_def(Definition::Common { size, align });
             // A shared library's initialized definition is the symbol's
             // storage, as in GNU ld and mold, rather than a COMMON copy
             // allocated in this output (LLD #73693).
@@ -69,13 +73,13 @@ pub fn grow(
                     .filter(|(provider, symbol)| dsos[*provider].displaces_common(symbol))
             {
                 let id = GlobalId::from_usize_unchecked(index);
-                global.def = Definition::Dynamic {
+                global.set_def(Definition::Dynamic {
                     source: DynamicSource::provider(DsoId::from_usize_unchecked(provider)),
                     sym_type: if symbol.sym_type == STT_NOTYPE { STT_OBJECT } else { symbol.import_type() },
                     size: symbol.size,
                     weak: false,
-                };
-                global.rank = RANK_UNDEF;
+                });
+                global.set_rank(RANK_UNDEF);
                 bound.push(id);
             }
         }

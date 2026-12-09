@@ -185,14 +185,12 @@ pub fn assign_addresses<'link>(
             bald_layout_placement::ehdr_size(arch) + layout.image.phnum * bald_layout_placement::phdr_size(arch)
         }
     });
+    let data_start = resolution.lookup_idx(b"__data_start").map(|id| resolution.globals.at(id.index()).def());
     let placed_data = bald_layout_symbol_range::placed_empty_data(
         (options.sections.lld || options.sections.script.is_some(), options.sections.arch),
         options.sections.section_start,
     )
-    .filter(|_| {
-        let id = resolution.lookup_idx(b"__data_start");
-        id.is_some_and(|id| matches!(resolution.globals[id.index()].def, Definition::LinkerDefined))
-    });
+    .filter(|_| matches!(data_start, Some(Definition::LinkerDefined)));
     let prep = prepare_globals(GlobalPrepRequest {
         placed_data,
         crossrefs: options.no_cross_refs,
@@ -400,7 +398,7 @@ pub fn assign_addresses<'link>(
     let folded = (prep.emit_symtab && !options.emit_relocs && !icf_folded.is_empty()).then_some(&icf_folded);
     // A global defined in a folded section keeps its `.symtab` entry at the
     // kept copy's address, as in LLD and gold (Mold #1762).
-    let keep_record = |_index, global: &bald_resolve_types::Global<'link>| !global.version_alias;
+    let keep_record = |_index, global: bald_global_table::GlobalRef<'_, 'link>| !global.version_alias();
     let lazy_versions = !resolution.lazy_default_versions.is_empty();
     let versions = options.sections.lld && (lazy_versions || files.iter().any(|file| file.versioned_globals));
     // LLD lists a defined global under its name before any default version.

@@ -171,16 +171,19 @@ pub fn check_shlib_undefined_with_action<'link>(
         resolution.lookup(name).is_some_and(|g| {
             !matches!(
                 g.def(),
-                resolve::Definition::WeakUndef
-                    | resolve::Definition::DeferredUndef
-                    | resolve::Definition::Dynamic { source: resolve::DynamicSource::UNRESOLVED, .. }
+                bald_global_record::Definition::WeakUndef
+                    | bald_global_record::Definition::DeferredUndef
+                    | bald_global_record::Definition::Dynamic {
+                        source: bald_global_record::DynamicSource::UNRESOLVED,
+                        ..
+                    }
             ) || (lld
                 // LLD lets the executable's weak undefined hide a loaded
                 // library's strong reference; nothing defines it, so the
                 // library fails at run time (gold PR 15153). Only GC's
                 // synthetic markers kept that from LLD before.
                 && g.strong_reference().is_none()
-                && !(loaded && matches!(g.def, resolve::Definition::WeakUndef)))
+                && !(loaded && matches!(g.def(), bald_global_record::Definition::WeakUndef)))
                 || (!lld && !gc_sections && g.strong_reference().is_some())
                 || (!lld
                     && ignore_regular

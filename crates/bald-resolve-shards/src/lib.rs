@@ -605,31 +605,25 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     }
     u32::try_from(total).expect("global-symbol count exceeds u32");
     // Room for the linker's own names, which resolution appends later.
-    let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
-    let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
-    {
-        let mut rest = &mut globals.spare_capacity_mut()[..total];
-        for (keyed_count, unkeyed_count, _) in &numbered {
-            let (region, tail) = std::mem::take(&mut rest).split_at_mut((keyed_count + unkeyed_count) as usize);
-            regions.push(region);
-            rest = tail;
-        }
-    }
+    let mut globals = GlobalTable::with_capacity(total + total / 64 + 4096);
+    // Each shard writes its region, [bases[s], bases[s] + its count), in place.
+    let spare = globals.spare(total);
+    let spare = &spare;
+    let regions: Vec<usize> = numbered.iter().map(|(keyed, unkeyed, _)| (keyed + unkeyed) as usize).collect();
     let mut def_sections = vec![0u32; if def_sections { total } else { 0 }];
     let mut section_regions: Vec<&mut [u32]> = Vec::with_capacity(NSHARDS);
     {
         let mut rest = def_sections.as_mut_slice();
-        for (keyed_count, unkeyed_count, _) in &numbered {
-            let len = if rest.is_empty() { 0 } else { (keyed_count + unkeyed_count) as usize };
+        for &len in &regions {
+            let len = if rest.is_empty() { 0 } else { len };
             let (region, tail) = std::mem::take(&mut rest).split_at_mut(len);
             section_regions.push(region);
             rest = tail;
         }
     }
-    type Region<'r, 'link> = &'r mut [std::mem::MaybeUninit<Global<'link>>];
-    // A shard's names, its region of the table and of `def_sections`.
-    type Work<'r, 'link> = (((u32, u32, Shard), Region<'r, 'link>), &'r mut [u32]);
-    let resolve_shard = |(s, (((_, _, mut map), region), sections)): (usize, Work<'_, 'link>)| {
+    // A shard's names, its region's length and its region of `def_sections`.
+    type Work<'r> = (((u32, u32, Shard), usize), &'r mut [u32]);
+    let resolve_shard = |(s, (((_, _, mut map), region_len), sections)): (usize, Work<'_>)| {
         let base = bases[s];
         let region_at = base as usize;
         // The shard's map of unkeyed names, now by global.
@@ -800,8 +794,8 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                             }
                         }
                         _ => {
-                            record_displaced(&mut positional_history, g, gidx);
-                            g.def = Definition::Common { size: sym.st_size, align: common_align(sym.st_value) };
+                            record_displaced(&mut positional_history, g.as_ref(), gidx);
+                            g.set_def(Definition::Common { size: sym.st_size, align: common_align(sym.st_value) });
                             if let Some(slot) = sections.get_mut(gidx.index()) {
                                 *slot = 0;
                             }
@@ -814,7 +808,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
 
                 let source = InputSymbolId::from_usize_unchecked(file_idx, sym_idx);
                 let collision = bald_resolve_binding::select(
-                    g,
+                    g.reborrow(),
                     source,
                     sym.binding(),
                     bald_resolve_binding::DefinitionPolicy { lld_duplicates, allow_multiple_def },
@@ -824,7 +818,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 );
                 // The symbol is at hand: note the section a selection took.
                 if let Some(slot) = sections.get_mut(gidx.index())
-                    && matches!(g.def, Definition::Section(selected) if selected == source)
+                    && matches!(g.def(), Definition::Section(selected) if selected == source)
                 {
                     *slot = obj.sym_real_section(sym_idx).map_or(0, |section| section.get() + 1);
                 }
@@ -834,9 +828,10 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                         // yields to (or is overridden by) a real definition,
                         // as in GNU ld, under ld.lld too (LLD #86047).
                         || just_section(obj, sym_idx)
-                        || matches!(g.def, Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))
-                        || same_absolute(files, g.def, obj, sym_idx, lld_duplicates)
-                        || lld_duplicates && bald_resolve_shard_state::glibc_thunk_duplicate(files, g.def, obj, sym_idx)
+                        || matches!(g.def(), Definition::Section(previous) if just_section(files[previous.file.index()], previous.sym.index()))
+                        || same_absolute(files, g.def(), obj, sym_idx, lld_duplicates)
+                        || lld_duplicates
+                            && bald_resolve_shard_state::glibc_thunk_duplicate(files, g.def(), obj, sym_idx)
                     {
                         continue; // keep the first definition, ignore the rest
                     }
@@ -888,9 +883,10 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         // reference disagree (Mold #1788); one a definition never binds
         // has nothing else to mismatch.
         tls_touched.retain(|&index| {
-            let global = &globals[index as usize];
-            global.rank != RANK_UNDEF
-                || global.tls & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE
+            // SAFETY: as `rank` above.
+            let global = unsafe { spare.at(region_at + index as usize) };
+            global.rank() != RANK_UNDEF
+                || global.tls() & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE
         });
         ShardOut {
             map,

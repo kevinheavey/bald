@@ -517,7 +517,7 @@ pub fn resolve_finish<'link>(
         let mut referenced_standard: Vec<&[u8]> = Vec::new();
         let dso_names = dso_names.into_iter().inspect(|&name| {
             if referenced
-                && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
+                && bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS.contains(&name)
                 && !referenced_standard.contains(&name)
             {
                 referenced_standard.push(name);

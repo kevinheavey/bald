@@ -332,7 +332,7 @@ bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "1.0.
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "1.0.0" }
 bald-folded-sections = { path = "crates/bald-folded-sections", version = "1.0.0" }
 bald-gc-edges = { path = "crates/bald-gc-edges", version = "1.0.0" }
-bald-gc-mark = { path = "crates/bald-gc-mark", version = "2.0.0" }
+bald-gc-mark = { path = "crates/bald-gc-mark", version = "1.0.0" }
 bald-gc-pre = { path = "crates/bald-gc-pre", version = "1.0.0" }
 bald-gc-section-scan = { path = "crates/bald-gc-section-scan", version = "1.0.0" }
 bald-gc-start-stop = { path = "crates/bald-gc-start-stop", version = "2.0.0" }
@@ -1217,7 +1217,6 @@ bald-version-script = { path = "crates/bald-version-script", version = "2.0.0" }
 bald-version-script-exact = { path = "crates/bald-version-script-exact", version = "2.0.0" }
 bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "1.1.0" }
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }
-bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "1.0.0" }
 bald-resolve-symbol-db = { path = "crates/bald-resolve-symbol-db", version = "0.2.0" }
 bald-resolve-db-mid = { path = "crates/bald-resolve-db-mid", version = "0.1.0" }
 bald-resolve-db-keyed = { path = "crates/bald-resolve-db-keyed", version = "0.1.0" }
@@ -1227,6 +1226,7 @@ bald-global-record = { path = "crates/bald-global-record", version = "1.0.0" }
 bald-global-accessors = { path = "crates/bald-global-accessors", version = "0.1.0" }
 bald-global-plain = { path = "crates/bald-global-plain", version = "0.1.0" }
 bald-global-table = { path = "crates/bald-global-table", version = "1.0.0" }
+bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "1.0.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.0.0" }
 bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.1.0" }
 bald-riscv-eflags = { path = "crates/bald-riscv-eflags", version = "1.1.0" }

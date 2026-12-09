@@ -102,7 +102,7 @@ pub fn check_alignments(files: &[FileRef], resolution: &Resolution, commons: &[&
     let Some(&(id, _, align)) = commons.iter().flat_map(|list| list.iter()).find(|c| c.2 > MAX_COMMON_ALIGN) else {
         return Ok(());
     };
-    Err(alignment_error(files, &owners(files, resolution), id, resolution.globals[id.index()].name(), align))
+    Err(alignment_error(files, &owners(files, resolution), id, resolution.globals.at(id.index()).name(), align))
 }
 
 #[cold]

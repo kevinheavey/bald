@@ -1,6 +1,7 @@
 use bald_args_elf::Bsymbolic;
 use bald_args_elf::ElfArgs;
 use bald_elf_types::{STB_GNU_UNIQUE, STB_WEAK, STT_GNU_IFUNC, STT_OBJECT, STT_TLS};
+use bald_global_record::Definition;
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::Resolution;
@@ -219,8 +220,8 @@ impl<'a> BindingPolicy<'a> {
                 return false;
             }
         }
-        !self
-            .version_script
-            .is_some_and(|script| script.classify_global(&resolution.globals, id, global.name(), false).is_none())
+        !self.version_script.is_some_and(|script| {
+            script.classify_global(resolution.globals.memo_identity(), id, global.name(), false).is_none()
+        })
     }
 }
