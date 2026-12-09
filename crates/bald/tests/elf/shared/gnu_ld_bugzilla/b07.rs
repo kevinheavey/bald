@@ -393,7 +393,6 @@ fn pr_6924_undefined_reference_line_from_dwarf3() {
 /// Checks the option is either honoured (the symbol is exported) or
 /// diagnosed, never silently dropped.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 6744): -m i386pep --export-dynamic silently ignored (GNU warns, suggests --export-all-symbols)"]
 fn pr_6744_pe_export_dynamic_is_not_silently_ignored() {
     if !have(&["x86_64-w64-mingw32-as"]) {
         return;

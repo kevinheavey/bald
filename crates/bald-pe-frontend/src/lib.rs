@@ -31,6 +31,12 @@ impl NativeBackend for Backend {
         if !lld && args.elf.linking.noinhibit_exec {
             args.common.fatal_warnings = false;
         }
+        // GNU ld PR 6744: PE has no dynamic symbol table to export to.
+        if args.elf.linking.export_dynamic && !args.pe.lld_link {
+            diagnostics.warn(format_args!(
+                "--export-dynamic is not supported for PE targets, did you mean --export-all-symbols?"
+            ));
+        }
         let version_script = args.elf.dynamic.version_script.as_ref().filter(|_| !lld);
         let repeated;
         let defsyms = if args.elf.script.defsyms_only
