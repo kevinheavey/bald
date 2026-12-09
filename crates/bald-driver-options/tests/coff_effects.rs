@@ -48,27 +48,46 @@ fn gnu_pe_emulation_table_matches_reviewed_effects_and_word_counts() {
 
 #[test]
 fn llvm_mingw_effects_preserve_every_exact_spelling_and_operand_form() {
-    check_spelling_families(include_str!("data/mingw-option-effects.txt"), include_str!("../src/mingw.txt"));
-}
-
-#[test]
-fn elf_effects_preserve_every_exact_spelling_and_operand_form() {
-    check_spelling_families(include_str!("data/elf-option-effects.txt"), include_str!("../src/elf.txt"));
+    let expected = reviewed_forms(include_str!("data/mingw-option-effects.txt"));
+    let actual = entries(include_str!("../src/mingw.txt"));
+    assert_eq!(expected, actual, "review the LLVM MinGW option families and operand forms");
 }
 
 #[test]
 fn macho_effects_preserve_every_exact_spelling_and_operand_form() {
-    check_spelling_families(include_str!("data/macho-option-effects.txt"), include_str!("../src/macho.txt"));
+    let expected = reviewed_forms(include_str!("data/macho-option-effects.txt"));
+    let actual = entries(include_str!("../src/macho.txt"));
+    assert_eq!(expected, actual, "review the Mach-O option families and operand forms");
 }
 
-fn check_spelling_families(inventory: &str, table: &str) {
+#[test]
+fn llvm_elf_effects_preserve_every_exact_spelling_and_operand_form() {
+    let expected = reviewed_forms(include_str!("data/elf-option-effects.txt"));
+    let actual = entries(include_str!("../src/elf.txt"));
+    assert_eq!(expected, actual, "review the LLVM ELF option families and operand forms");
+}
+
+#[test]
+fn gnu_elf_effects_preserve_long_names_dash_rules_and_optional_operands() {
+    let expected = reviewed_forms(include_str!("data/gnu-elf-option-effects.txt"));
+    let grammar = include_str!("../../bald-args-spelling/src/gnu-options.txt");
+    let mut actual = BTreeMap::new();
+    for line in grammar.lines().filter(|line| !line.starts_with('#')) {
+        let (name, declaration) = line.split_once(' ').unwrap();
+        let (form, _) = declaration.split_once(':').unwrap();
+        assert!(actual.insert(name.to_owned(), form).is_none(), "duplicate {name}");
+    }
+    assert_eq!(expected, actual, "review the GNU ELF long option families and dash and operand rules");
+}
+
+fn reviewed_forms(inventory: &str) -> BTreeMap<String, &str> {
     let mut expected = BTreeMap::new();
-    let mut groups = BTreeSet::new();
+    let mut rows = BTreeSet::new();
     for line in inventory.lines().filter(|line| !line.starts_with('#')) {
         let mut fields = line.split_whitespace();
         let family = fields.next().unwrap();
         let form = fields.next().unwrap();
-        assert!(groups.insert((family, form)), "duplicate {family} {form} row");
+        assert!(rows.insert((family, form)), "duplicate {family} {form}");
         let kind = match form {
             "flag" => "0",
             "separate" => "1",
@@ -77,18 +96,20 @@ fn check_spelling_families(inventory: &str, table: &str) {
             "two" => "6",
             "three" => "7",
             "four" => "8",
+            "regular@no_argument"
+            | "regular@optional_argument"
+            | "regular@required_argument"
+            | "two@no_argument"
+            | "two@required_argument" => form,
             unknown => panic!("unknown operand form {unknown}"),
         };
-        assert!(fields.clone().next().is_some(), "missing spellings for {family} {form}");
-        for spelling in fields {
+        let mut spellings = fields.peekable();
+        assert!(spellings.peek().is_some(), "empty {family} {form}");
+        for spelling in spellings {
             assert!(expected.insert(spelling.to_owned(), kind).is_none(), "duplicate {spelling} in {family}");
         }
     }
-    let mut actual = entries(table);
-    for (spelling, kind) in expected {
-        assert_eq!(actual.remove(&spelling), Some(kind), "review the operand form of {spelling}");
-    }
-    assert!(actual.is_empty(), "spellings missing from the effect inventory: {:?}", actual.keys());
+    expected
 }
 
 fn entries(table: &str) -> BTreeMap<String, &str> {

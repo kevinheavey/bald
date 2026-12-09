@@ -1,0 +1,99 @@
+# GNU ELF long names, dash policy and argument requirement from binutils 2.44.
+# Areas include compatibility and unsupported spellings retained by the grammar.
+archive-group regular@no_argument end-group start-group
+archive-loading regular@no_argument no-whole-archive whole-archive
+arm-linking regular@no_argument fix-cortex-a53-835769 pic-veneer
+arm-linking regular@optional_argument fix-cortex-a53-843419
+arm-linking regular@required_argument out-implib
+as-needed regular@no_argument as-needed no-as-needed
+build-dependencies regular@required_argument dependency-file
+build-identification regular@no_argument disable-linker-version enable-linker-version
+build-identification regular@optional_argument build-id package-metadata
+common-symbols regular@no_argument dc dp no-define-common sort_common warn-common
+common-symbols regular@optional_argument sort-common
+compatibility regular@no_argument Qy
+compatibility regular@required_argument assert fuse-ld
+debug-information regular@no_argument ctf-variables no-ctf-variables
+debug-information regular@required_argument compress-debug-sections ctf-share-types
+diagnostic-format regular@no_argument no-demangle
+diagnostic-format regular@optional_argument demangle
+diagnostic-policy regular@no_argument fatal-warnings no-fatal-warnings no-warnings noinhibit-exec noinhibit_exec warn-once
+diagnostic-policy regular@required_argument error-handling-script
+driver-information regular@no_argument dll-verbose help target-help version
+driver-information regular@optional_argument verbose
+duplicate-symbols regular@no_argument allow-multiple-definition disable-multiple-abs-defs
+dylib-soname regular@required_argument soname
+dynamic-filters regular@required_argument audit auxiliary depaudit filter
+dynamic-hash regular@required_argument hash-size hash-style
+dynamic-tags regular@no_argument disable-new-dtags enable-new-dtags
+dynamic-tags regular@required_argument spare-dynamic-tags
+endianness regular@no_argument EB EL
+entry regular@required_argument entry
+group-sections regular@no_argument force-group-allocation
+initializers regular@no_argument warn-constructors
+initializers regular@required_argument fini init
+input-format regular@no_argument accept-unknown-input-arch no-accept-unknown-input-arch
+input-format two@required_argument architecture format
+input-remap regular@required_argument remap-inputs remap-inputs-file
+input-trace regular@no_argument trace
+input-trace regular@required_argument trace-symbol
+library-input regular@required_argument library
+library-path regular@no_argument print-sysroot
+library-path regular@required_argument library-path sysroot
+library-search regular@no_argument Bdynamic Bstatic call_shared dn dy non_shared nostdlib static
+link-scripts regular@required_argument dT default-script script
+link-scripts two@required_argument mri-script
+linker-relaxation regular@no_argument no-relax no-relax-gp relax relax-gp
+loader-interpreter regular@no_argument no-dynamic-linker
+loader-interpreter regular@required_argument dynamic-linker
+lto-mode regular@no_argument plugin-save-temps
+lto-mode regular@optional_argument flto
+lto-mode regular@required_argument flto-partition plugin plugin-opt
+map-report regular@no_argument cref no-print-map-discarded no-print-map-locals print-map print-map-discarded print-map-locals
+map-report regular@required_argument Map
+output-format regular@no_argument print-output-format traditional-format
+output-format two@required_argument oformat
+output-kind regular@no_argument Bshareable Ur relocatable shared
+output-path regular@no_argument force-exe-suffix
+output-path two@required_argument output
+performance-report regular@no_argument print-memory-usage stats
+position-independent regular@no_argument no-pie pic-executable pie
+positional-state regular@no_argument pop-state push-state
+relocations regular@no_argument embedded-relocs emit-relocs no-apply-dynamic-relocs warn-shared-textrel warn-textrel
+resource-policy regular@no_argument no-keep-memory reduce-memory-overheads
+resource-policy regular@optional_argument map-whole-files no-map-whole-files
+resource-policy regular@required_argument max-cache-size
+runtime-path regular@required_argument rpath rpath-link
+section-addresses regular@required_argument Tbss Tdata Tldata-segment Trodata-segment Ttext Ttext-segment image-base section-start
+section-collection regular@no_argument gc-keep-exported gc-sections no-gc-sections no-print-gc-sections print-gc-sections
+section-order regular@required_argument section-ordering-file sort-section
+section-placement regular@no_argument enable-non-contiguous-regions enable-non-contiguous-regions-warnings
+section-placement regular@optional_argument unique
+section-placement regular@required_argument orphan-handling
+section-splitting regular@optional_argument split-by-file split-by-reloc
+segment-checks regular@no_argument check-sections no-check-sections warn-section-align
+segment-permissions regular@no_argument error-rwx-segments nmagic no-error-rwx-segments no-rosegment no-warn-rwx-segments qmagic rosegment warn-rwx-segments
+segment-permissions two@no_argument no-omagic omagic
+small-data regular@no_argument warn-multiple-gp
+small-data regular@required_argument gpsize
+stack regular@no_argument error-execstack no-error-execstack no-warn-execstack warn-execstack warn-execstack-objects
+stubs regular@required_argument stub-group-size
+symbol-assignment regular@required_argument defsym just-symbols
+symbol-binding regular@no_argument Bgroup Bno-symbolic Bsymbolic Bsymbolic-functions
+symbol-exports regular@no_argument dynamic-list-cpp-new dynamic-list-cpp-typeinfo dynamic-list-data export-dynamic no-export-dynamic
+symbol-exports regular@required_argument dynamic-list exclude-libs
+symbol-exports two@required_argument export-dynamic-symbol export-dynamic-symbol-list
+symbol-versions regular@no_argument default-imported-symver default-symver no-undefined-version
+symbol-versions regular@required_argument version-exports-section version-script
+symbol-versions two@no_argument undefined-version
+symbol-wrapping regular@required_argument wrap
+symbols-stripped regular@no_argument discard-all discard-locals discard-none no-strip-discarded strip-all strip-debug strip-discarded
+symbols-stripped regular@required_argument retain-symbols-file
+target-mismatch regular@no_argument no-enum-size-warning no-warn-mismatch no-warn-search-mismatch no-wchar-size-warning warn-alternate-em
+target-options regular@no_argument check-uleb128 no-check-uleb128
+target-options regular@required_argument task-link
+transitive-dependencies regular@no_argument add-needed copy-dt-needed-entries no-add-needed no-copy-dt-needed-entries
+undefined-roots regular@required_argument require-defined undefined
+unresolved-policy regular@no_argument allow-shlib-undefined error-unresolved-symbols no-allow-shlib-undefined no-undefined warn-unresolved-symbols
+unresolved-policy regular@required_argument ignore-unresolved-symbol unresolved-symbols
+unwind-data regular@no_argument eh-frame-hdr ld-generated-unwind-info no-eh-frame-hdr no-ld-generated-unwind-info

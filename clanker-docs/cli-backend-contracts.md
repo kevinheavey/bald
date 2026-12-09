@@ -94,6 +94,28 @@ cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness namespace_val
 python3 scripts/verify-macho-namespace.py --linker target/release/bald
 ```
 
+## Native spelling and operand-form coverage
+
+Each spelling below belongs to a named option family. The drift tests compare the exact spelling and operand form against the driver's grammar. Compatibility-only and rejected options remain in the inventory because they also participate in command-line recognition.
+
+| Vocabulary | Inventory units | Families | What the test preserves |
+| --- | ---: | ---: | --- |
+| LLVM ELF | 657 spellings | 72 | Exact dash prefixes, joined variants including literal plugin suboptions, and operand form |
+| GNU ELF | 228 long names | 63 | GNU dash rules and required, optional or absent arguments |
+| Mach-O | 387 spellings | 85 | Exact names and operand forms, including options that own two, three or four following words |
+| LLVM COFF | 900 spellings | 117 | Slash and dash variants, colon values, and separate Bald extensions |
+| LLVM MinGW | 311 spellings | 86 | Exact names, including Bald aliases, and operand forms |
+| Wasm | 218 named spellings | 89 | One primary effect for each spelling in the independent token-role inventory |
+
+The GNU PE emulation inventory separately covers 71 names. The shared native scanner also checks 404 extra words and spelling prefixes from parser sources against their reviewed per-personality operand counts. A source prefix can stand for many concrete words. The table counts grammar spellings and does not measure the fraction of backend behavior proved.
+
+Changing `-platform_version` from three following operands to two in a scratch grammar failed the Mach-O drift test. A separate test calls both production Mach-O compatibility handlers for every table entry. Whenever either handler claims an ignored option, its consumed word count must match the grammar. It also checks that the five obsolete short names handed back to the GNU parser outside ld64 syntax are exactly `-A`, `-X`, `-Y`, `-b` and `-m`.
+
+```sh
+cargo test --locked -p bald-driver-options --test coff_effects --test inventory
+cargo test --locked -p bald-args-macho --test compatibility_operands
+```
+
 ## Rebuilding the native option inventories
 
 The checked-in grammar contains compatibility spellings outside the four upstream LLVM tables. Regenerating previously omitted two ELF spellings, six Mach-O spellings and four LLVM MinGW spellings. The generator now includes those extensions and preserves the order of each table. With the four `Options.td` files from the revision in the table headers, named `ELF.td`, `COFF.td`, `MachO.td` and `MinGW.td`, the following checks all four tables without rewriting them.
@@ -104,13 +126,7 @@ python3 scripts/generate-driver-option-schema.py --source-dir "$llvm_option_sour
 
 Regeneration produced byte-identical ELF (657 rows), Mach-O (387), COFF (900) and LLVM MinGW (311) tables. Deleting a MinGW compatibility alias in a scratch copy made the check fail. This checks spellings and argument forms. The per-family proofs and reference links above establish behavior for their stated inputs.
 
-The ELF and Mach-O inventories now give each of those 657 and 387 spellings a primary effect family (112 ELF families and 124 Mach-O families). The Rust test compares the exact spellings and operand counts with the tables used to build the driver. This includes Mach-O options taking two, three or four following operands. The generator's `--check` also walks upstream TableGen alias edges and alternate prefixes. For example, moving `--output=` from the output-path family to the entry-point family is inconsistent with the `-o` alias target. In scratch copies, redirecting that upstream alias to `entry` failed the generator check, and changing Mach-O `-alias` from two to four operands failed the Rust test.
-
-```sh
-cargo test --locked -p bald-driver-options --test coff_effects --test inventory --test gnu_operand_roles --test table_equivalence
-```
-
-The family is an index for semantic verification. An option can affect several output fields. The inventory checks spelling, arity and alias-family agreement; the per-family evidence gives the covered precedence, diagnostics and output fields. GNU-only options outside the LLVM-derived tables and nested keyword sets such as `-z` have separate grammars.
+For ELF and Mach-O, `--check` walks the pinned TableGen alias edges and alternate prefixes against the reviewed families above. It identified seven spellings in the existing inventory whose families disagreed with their alias targets. The ELF plugin spellings for ThinLTO jobs, saved temporaries and time traces now share their targets’ families. Mach-O `-multi_module` shares interposition with `-interposable`. The Rust tests continue to check every spelling and operand count. In scratch copies, redirecting the upstream `--output=` alias to `entry` failed the generator check, and changing Mach-O `-alias` from two operands to four failed the Rust test. These checks establish alias-family agreement and operand ownership. Each family's behavior still needs its own evidence.
 
 ## Automatic backend selection
 
