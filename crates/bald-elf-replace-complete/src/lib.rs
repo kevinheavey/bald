@@ -27,11 +27,14 @@ fn tls_runtime(object: &Object<'_>, index: usize) -> bool {
             .any(|section| (object.applied_relocations_of(section).iter()).any(|r| r.sym as usize == index))
 }
 type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>);
-fn missing<'a>(image: &Image<'_>, changed: &[Changed<'a>], reach: &mut Reach<'a>) -> Missing {
+fn missing<'a>(
+    image: &Image<'_>,
+    changed: &[Changed<'a>],
+    reach: &mut Reach<'a>,
+    asked: &FxHashSet<Vec<u8>>,
+) -> Missing {
     reach.extend(changed);
     let defined = &reach.defined;
-    let mut undefined = reach.undefined.clone();
-    undefined.extend(reach.uses.iter().flatten().copied());
     let mut dropped: Vec<Vec<u8>> = (changed.iter())
         .flat_map(|c| c.old.globals.keys())
         .filter(|name| !defined.contains(name.as_slice()))
@@ -39,42 +42,33 @@ fn missing<'a>(image: &Image<'_>, changed: &[Changed<'a>], reach: &mut Reach<'a>
         .collect();
     dropped.sort_unstable();
     dropped.dedup();
-    let mut weak_only: FxHashMap<&[u8], bool> = FxHashMap::default();
-    for (name, weak) in undefined {
-        if !defined.contains(name) {
-            *weak_only.entry(name).or_insert(true) &= weak;
-        }
-    }
-    let names: FxHashSet<&[u8]> = weak_only.keys().copied().collect();
+    let names: FxHashSet<_> =
+        reach.references.keys().copied().filter(|name| !defined.contains(name) && !asked.contains(*name)).collect();
     let globals = image.globals(&names);
     let imports = image.imports(&names);
-    let mut needed: Vec<(Vec<u8>, bool)> = (weak_only.into_iter())
-        .filter(|(name, weak)| {
-            (dropped.binary_search_by(|old| old.as_slice().cmp(name)).is_ok() || !globals.contains_key(*name))
-                && imports.get(*name).is_none_or(|import| import.weak && !weak)
+    let mut needed: Vec<_> = names
+        .into_iter()
+        .filter_map(|name| {
+            let weak = reach.references[name];
+            ((dropped.binary_search_by(|old| old.as_slice().cmp(name)).is_ok() || !globals.contains_key(name))
+                && imports.get(name).is_none_or(|import| import.weak && !weak))
+            .then(|| (name.to_vec(), weak))
         })
-        .map(|(name, weak)| (name.to_vec(), weak))
         .collect();
     needed.sort_unstable();
     (dropped, needed)
 }
-/// What the changed objects define and use, as far as `complete` has read
-/// them: it only adds objects, so each is read once. An object the image
-/// has (`present`) uses what the sections of it the image lacks use, once a
-/// global defined there is used by a changed object or such a section; only
-/// names newly used are looked up, and only the objects they reach walked
-/// again (a patch that pulled in 550 such objects read them all some 25
-/// times over in each of a dozen rounds).
+/// Definitions and references accumulate as `complete` appends objects and
+/// reaches more sections of objects already in the image.
 #[derive(Default)]
 struct Reach<'a> {
     read: usize,
     defined: FxHashSet<&'a [u8]>,
-    undefined: Vec<(&'a [u8], bool)>,
+    references: FxHashMap<&'a [u8], bool>,
     /// The globals present objects define in sections the image lacks.
     definers: FxHashMap<&'a [u8], Vec<(usize, usize)>>,
     roots: Vec<Vec<usize>>,
-    uses: Vec<Vec<(&'a [u8], bool)>>,
-    wanted: FxHashSet<&'a [u8]>,
+    live: Vec<Vec<bool>>,
 }
 
 fn present(c: &Changed<'_>, section: usize) -> bool {
@@ -82,10 +76,17 @@ fn present(c: &Changed<'_>, section: usize) -> bool {
 }
 
 impl<'a> Reach<'a> {
+    fn reference(&mut self, name: &'a [u8], weak: bool, queue: &mut Vec<&'a [u8]>) {
+        self.references.entry(name).and_modify(|weak_only| *weak_only &= weak).or_insert_with(|| {
+            queue.push(name);
+            weak
+        });
+    }
+
     fn extend(&mut self, changed: &[Changed<'a>]) {
         let start = std::mem::replace(&mut self.read, changed.len());
         self.roots.resize(changed.len(), Vec::new());
-        self.uses.resize(changed.len(), Vec::new());
+        self.live.resize(changed.len(), Vec::new());
         let mut queue = Vec::new();
         for c in changed[start..].iter().filter(|c| c.old.present.is_none()) {
             for (i, symbol) in c.object.symbols.iter().enumerate() {
@@ -96,10 +97,7 @@ impl<'a> Reach<'a> {
                 if symbol.in_section() {
                     self.defined.insert(name);
                 } else if symbol.shndx == u32::from(SHN_UNDEF) && !name.is_empty() && !tls_runtime(&c.object, i) {
-                    self.undefined.push((name, symbol.binding() == STB_WEAK));
-                    if self.wanted.insert(name) {
-                        queue.push(name);
-                    }
+                    self.reference(name, symbol.binding() == STB_WEAK, &mut queue);
                 }
             }
         }
@@ -126,7 +124,7 @@ impl<'a> Reach<'a> {
             self.defined.extend(defines);
             for (name, section) in absent {
                 self.definers.entry(name).or_default().push((at, section));
-                if self.wanted.contains(name) && !self.roots[at].contains(&section) {
+                if self.references.contains_key(name) && !self.roots[at].contains(&section) {
                     self.roots[at].push(section);
                     grown.push(at);
                 }
@@ -159,7 +157,7 @@ impl<'a> Reach<'a> {
                     sorted.sort_unstable();
                     let live = object.live(sorted, &|i| present(c, i));
                     let mut found = Vec::new();
-                    for section in (0..live.len()).filter(|&i| live[i]) {
+                    for section in (0..live.len()).filter(|&i| live[i] && self.live[at].get(i) != Some(&true)) {
                         for rela in object.applied_relocations_of(section) {
                             let index = rela.sym as usize;
                             let Some(symbol) = object.symbols.get(index) else {
@@ -172,13 +170,15 @@ impl<'a> Reach<'a> {
                             }
                         }
                     }
-                    (at, found)
+                    (at, live, found)
                 })
                 .collect();
             grown.clear();
-            for (at, found) in walked {
-                queue.extend(found.iter().map(|&(name, _)| name).filter(|&name| self.wanted.insert(name)));
-                self.uses[at] = found;
+            for (at, live, found) in walked {
+                self.live[at] = live;
+                for (name, weak) in found {
+                    self.reference(name, weak, &mut queue);
+                }
             }
         }
     }
@@ -236,7 +236,7 @@ pub fn complete<'a>(
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
     let mut reach = Reach::default();
     loop {
-        let (dropped, needed) = missing(image, &changed, &mut reach);
+        let (dropped, needed) = missing(image, &changed, &mut reach, &asked);
         let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, _)| n)))
             .filter(|name| !asked.contains(*name))
             .cloned()

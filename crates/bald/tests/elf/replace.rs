@@ -1109,8 +1109,8 @@ fn a_renamed_units_function_loses_its_last_use() {
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
 
-/// One newly reached unchanged provider calls another; closure must grow
-/// through both before the changed code can be placed.
+/// A provider reached in one pass can call back into another dropped section
+/// of a partially retained provider, whose new dependency must also be found.
 #[test]
 fn newly_reached_providers_form_a_transitive_closure() {
     if !elf_x86_64_host() {
@@ -1118,17 +1118,33 @@ fn newly_reached_providers_form_a_transitive_closure() {
     }
     let mut t = TestDir::new();
     let main = t.obj("main.c", MAIN, FLAGS);
-    let first = t.obj("first.c", "int second(int); int first(int x) { return second(x) + 3; }\n", FLAGS);
-    let second = t.obj("second.c", "int second(int x) { return x * 7; }\n", FLAGS);
+    let first = t.obj(
+        "first.c",
+        "int second(int); int fourth(int);\n\
+         int keep(int x) { return x + 1; }\n\
+         int first(int x) { return second(x) + 3; }\n\
+         int third(int x) { return fourth(x) + 5; }\n",
+        FLAGS,
+    );
+    let second = t.obj("second.c", "int third(int); int second(int x) { return third(x) * 7; }\n", FLAGS);
+    let fourth = t.obj("fourth.c", "int fourth(int x) { return x - 2; }\n", FLAGS);
     let greet = "const char *greet(void) { return \"hi\"; }\n";
-    t.obj("lib.c", &format!("int value(int x) {{ return x; }}\n{greet}"), FLAGS);
-    let inputs = [main, t.path("lib.o"), first, second];
+    t.obj("lib.c", &format!("int keep(int); int value(int x) {{ return keep(x); }}\n{greet}"), FLAGS);
+    let inputs = [main, t.path("lib.o"), first, second, fourth];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
-    t.obj("lib.c", &format!("int first(int); int value(int x) {{ return first(x); }}\n{greet}"), FLAGS);
+    t.obj(
+        "lib.c",
+        &format!("int keep(int); int first(int); int value(int x) {{ return keep(first(x)); }}\n{greet}"),
+        FLAGS,
+    );
     let (_, log) = link(&t, &inputs, false);
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
-    // Both providers are now in the image: this edit needs no provider walk.
-    t.obj("lib.c", &format!("int second(int); int value(int x) {{ return second(x) + 1; }}\n{greet}"), FLAGS);
+    // All providers are now in the image: this edit needs no provider walk.
+    t.obj(
+        "lib.c",
+        &format!("int keep(int); int second(int); int value(int x) {{ return keep(second(x)) + 1; }}\n{greet}"),
+        FLAGS,
+    );
     let (_, log) = link(&t, &inputs, false);
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
