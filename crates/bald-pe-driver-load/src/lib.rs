@@ -771,7 +771,7 @@ pub fn load<'link>(
             {
                 let machine =
                     objects.first().map(|o| o.header.machine).or(pe_args.machine).unwrap_or(IMAGE_FILE_MACHINE_AMD64);
-                let bytes = auto_import::object(machine, &aliases)?;
+                let bytes = auto_imports.object(machine, &aliases, &extraction_cache, i386)?;
                 paths.push(bald_coff_types::SyntheticObject::AutoImport.name().into());
                 datas.push(input_context.storage().retain(bytes).as_slice());
                 extraction_cache.completed = None;

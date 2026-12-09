@@ -610,7 +610,6 @@ fn pr_32983_riscv_weak_undefined_function_consistent() {
 /// did not pull the archive member defining it (an object file worked).
 /// Checks the link with the archive succeeds (x86-64 PE).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33180): PE x86-64: auto-import doesn't pull _pei386_runtime_relocator from archive"]
 fn pr_33180_pe_runtime_relocator_from_archive() {
     if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]) {
         return;
