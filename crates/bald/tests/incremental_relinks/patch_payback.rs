@@ -67,7 +67,10 @@ fn fixture() -> tempfile::TempDir {
 
 fn fresh_equal(dir: &Path) {
     link(dir, true);
-    assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("fresh")).unwrap());
+    assert_eq!(
+        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+        std::fs::read(dir.join("fresh")).unwrap()
+    );
 }
 
 #[test]

@@ -77,7 +77,7 @@ fn exercise_data_digests(bytes: usize) {
             if note.content_hash != 0 {
                 assert_eq!(note.content_hash, probe_hash(&std::fs::read(dir.join(&input)).unwrap()));
             }
-            let expected = std::fs::read(dir.join("out")).unwrap();
+            let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             stage("grown");
             let log = link(false);
             if note.content_hash != 0 {
@@ -85,7 +85,7 @@ fn exercise_data_digests(bytes: usize) {
             }
             assert!(link(false).contains("null-link"));
             link(true);
-            assert_eq!(expected, std::fs::read(dir.join("out")).unwrap());
+            assert_eq!(expected, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         }
     }
 }
@@ -144,9 +144,9 @@ fn unchanged_small_fingerprints_follow_shifted_jobs_and_symbol_tables() {
     for (name, input) in [("grown", "input0.o"), ("body", "input1.o"), ("size", "input2.o")] {
         stage(name, input);
         link(false);
-        let expected = std::fs::read(dir.join("out")).unwrap();
+        let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         assert!(link(false).contains("null-link"));
         link(true);
-        assert_eq!(expected, std::fs::read(dir.join("out")).unwrap(), "{name}");
+        assert_eq!(expected, bald_test_support_incremental::read_output(dir.join("out")).unwrap(), "{name}");
     }
 }

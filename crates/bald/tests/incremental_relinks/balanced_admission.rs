@@ -55,7 +55,7 @@ fn balanced_ordering_rebuilds_changed_bytes_but_keeps_null_proofs() {
             )
         };
         let fresh_equal = |exit| {
-            let actual = std::fs::read(dir.join("out")).unwrap();
+            let actual = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(exit));
             link(true);
             assert_eq!(actual, std::fs::read(dir.join("fresh")).unwrap());

@@ -61,10 +61,10 @@ fn resized_full_links_reuse_pages_and_reject_a_mutated_predecessor() {
         let log = link(false);
         assert!(log.contains("macho-sign-reuse"), "{log}");
         assert!(!log.contains("patch-link:"), "this test must exercise a full fallback: {log}");
-        let rebuilt = std::fs::read(t.path("out")).unwrap();
+        let rebuilt = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         assert!(link(false).contains("null-link:"));
         link(true);
-        assert_eq!(rebuilt, std::fs::read(t.path("out")).unwrap());
+        assert_eq!(rebuilt, bald_test_support_incremental::read_output(t.path("out")).unwrap());
         // Reestablish a recorded generation after the cache-disabled rewrite.
         link(false);
         let file = std::fs::File::options().write(true).open(t.path("out")).unwrap();
@@ -74,8 +74,8 @@ fn resized_full_links_reuse_pages_and_reject_a_mutated_predecessor() {
         stage(32);
         let log = link(false);
         assert!(!log.contains("macho-sign-reuse"), "a changed predecessor cannot supply hashes: {log}");
-        let rebuilt = std::fs::read(t.path("out")).unwrap();
+        let rebuilt = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         link(true);
-        assert_eq!(rebuilt, std::fs::read(t.path("out")).unwrap());
+        assert_eq!(rebuilt, bald_test_support_incremental::read_output(t.path("out")).unwrap());
     }
 }

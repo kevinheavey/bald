@@ -20,7 +20,8 @@ fn link(dir: &Path, args: &[&str], scratch: bool) -> String {
 fn fresh_equal(dir: &Path, args: &[&str]) {
     link(dir, args, true);
     assert!(
-        std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(),
+        bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+            == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
         "cached output differs from fresh link"
     );
 }
@@ -75,7 +76,8 @@ fn chroot_rename_checks_the_actual_input_kind() {
         link(dir, &args, false);
         link(dir, &args, true);
         assert!(
-            std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
             "a renamed DSO must update DT_NEEDED through the current root"
         );
     }

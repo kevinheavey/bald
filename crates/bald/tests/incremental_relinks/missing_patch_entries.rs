@@ -53,8 +53,8 @@ fn local_only_inputs_keep_null_reuse_and_rebuild_resized_bodies() {
         std::fs::copy(dir.join("grown.o"), dir.join("input.o")).unwrap();
         let log = link(false);
         assert!(log.contains("fast relink declined"), "{log}");
-        let incremental = std::fs::read(dir.join("out")).unwrap();
+        let incremental = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
-        assert_eq!(incremental, std::fs::read(dir.join("out")).unwrap());
+        assert_eq!(incremental, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     }
 }

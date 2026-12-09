@@ -157,14 +157,14 @@ fn sampled_edits(input_count: usize, limit: usize) {
             "patch-link"
         };
         assert!(log.contains(expected), "count={count}: {log}");
-        let output = fs::read(dir.join("out")).unwrap();
+        let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
         assert_eq!(output, fs::read(dir.join("fresh")).unwrap(), "count={count}");
         assert!(link(false).contains("null-link"), "count={count}");
         fs::copy(dir.join("next.o"), dir.join(inputs.last().unwrap())).unwrap();
         let local = link(false);
         assert!(local.contains("patch-link"), "count={count}: {local}");
-        let output = fs::read(dir.join("out")).unwrap();
+        let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
         assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
     }

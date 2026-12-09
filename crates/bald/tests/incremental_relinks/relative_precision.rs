@@ -368,7 +368,7 @@ fn macho_x86_section_relative_fields_keep_the_input_pc() {
         "entry.o",
     ];
     link(dir, &args, false);
-    let before = std::fs::read(dir.join("out")).unwrap();
+    let before = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     // Move only the source section coordinate and its symbols. Keep the input
     // displacement and target coordinate fixed, so the input PC changes the
     // relocated instruction even though its source bytes are identical.
@@ -411,5 +411,5 @@ fn macho_x86_section_relative_fields_keep_the_input_pc() {
     let log = link(dir, &args, false);
     assert_eq!(relocated(&log), 0, "{log}");
     fresh_equal(dir, &args);
-    assert_ne!(before, std::fs::read(dir.join("out")).unwrap());
+    assert_ne!(before, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
 }

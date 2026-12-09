@@ -67,13 +67,19 @@ fn broad_local_data(unwind: bool) {
         }
     }
     link(dir, true, &["entry.o", "@inputs.rsp"]);
-    assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("fresh")).unwrap());
+    assert_eq!(
+        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+        std::fs::read(dir.join("fresh")).unwrap()
+    );
     assert!(link(dir, false, &["entry.o", "@inputs.rsp"]).contains("null-link"));
     std::fs::copy(dir.join("next.o"), dir.join(&inputs[0])).unwrap();
     let log = link(dir, false, &["entry.o", "@inputs.rsp"]);
     assert!(log.contains("patch-link"), "{log}");
     link(dir, true, &["entry.o", "@inputs.rsp"]);
-    assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("fresh")).unwrap());
+    assert_eq!(
+        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+        std::fs::read(dir.join("fresh")).unwrap()
+    );
 }
 
 #[test]
@@ -119,7 +125,10 @@ fn localized_resize_without_unwind_tables(unwind: bool) {
             assert!(log.contains("patch-link"), "{log}");
         }
         link(dir, true, &inputs);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("fresh")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            std::fs::read(dir.join("fresh")).unwrap()
+        );
         assert!(link(dir, false, &inputs).contains("null-link"));
     }
 }
@@ -164,7 +173,10 @@ fn localized_resize_without_unwind_declines_before_binding_scan() {
     assert!(!log.contains("replace-scan:"), "{log}");
     assert!(!log.contains("replace-plan:"), "{log}");
     link(dir, true, &["entry.o", "input.o"]);
-    assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("fresh")).unwrap());
+    assert_eq!(
+        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+        std::fs::read(dir.join("fresh")).unwrap()
+    );
     assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(2));
 }
 
@@ -200,7 +212,10 @@ fn an_unselected_rlib_definition_can_change_without_unwind_tables() {
         }
     }
     link(dir, true, &["entry.o", "input.rlib"]);
-    assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("fresh")).unwrap());
+    assert_eq!(
+        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+        std::fs::read(dir.join("fresh")).unwrap()
+    );
     for output in ["out", "fresh"] {
         assert_eq!(Command::new(dir.join(output)).status().unwrap().code(), Some(7));
     }

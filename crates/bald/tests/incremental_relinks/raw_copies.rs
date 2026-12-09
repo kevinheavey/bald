@@ -43,7 +43,7 @@ fn raw_structural_relinks_and_timestamp_churn_agree_with_cold_links() {
     std::fs::copy(dir.join("resized.o"), dir.join(&inputs[8])).unwrap();
     let declined = link(false);
     assert!(declined.contains("fast relink declined"), "{declined}");
-    let incremental = std::fs::read(dir.join("out")).unwrap();
+    let incremental = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     link(true);
-    assert_eq!(incremental, std::fs::read(dir.join("out")).unwrap());
+    assert_eq!(incremental, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
 }

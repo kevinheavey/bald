@@ -59,7 +59,10 @@ fn unchanged_proof_hashes_preserve_checksums_and_still_refuse_corruption() {
         };
         let fresh_equal = |value| {
             link(true);
-            assert_eq!(fs::read(dir.join("out")).unwrap(), fs::read(dir.join("fresh")).unwrap());
+            assert_eq!(
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+                fs::read(dir.join("fresh")).unwrap()
+            );
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(value));
         };
         stage(1);

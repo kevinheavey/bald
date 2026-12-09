@@ -44,7 +44,10 @@ fn data_geometry(wide: bool, partial: bool) {
         compile(dir, wide, "edit", &format!("int values[{size}]={{7,9}};"), true);
         link(dir, wide, false, partial);
         link(dir, wide, true, partial);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }
 #[test]
@@ -87,7 +90,10 @@ fn relocated_edges(wide: bool) {
         }
         link(dir, wide, false, false);
         link(dir, wide, true, false);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }
 #[test]

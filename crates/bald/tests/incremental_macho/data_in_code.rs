@@ -74,8 +74,8 @@ fn run(arm: bool) {
             assert!(log.contains("patch-link"), "arm={arm} step={step}: {log}");
         }
         link(dir, arm, true);
-        let warm = std::fs::read(dir.join("out")).unwrap();
-        let fresh = std::fs::read(dir.join("scratch/out")).unwrap();
+        let warm = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
+        let fresh = bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap();
         let entries = |bytes: &[u8]| {
             data_in_code(bytes)
                 .as_chunks::<8>()

@@ -178,8 +178,8 @@ fn in_place_linker_upgrade_cannot_reuse_its_old_output() {
     let log = success(link(&cache));
     assert!(!log.contains("null-link:"), "{log}");
     let cached_exit = Command::new(&output).status().unwrap().code();
-    let cached = std::fs::read(&output).unwrap();
+    let cached = bald_test_support_incremental::read_output(&output).unwrap();
     success(link(Path::new("0")));
     assert_eq!(cached_exit, Command::new(&output).status().unwrap().code());
-    assert_eq!(cached, std::fs::read(&output).unwrap());
+    assert_eq!(cached, bald_test_support_incremental::read_output(&output).unwrap());
 }

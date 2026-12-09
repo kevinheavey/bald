@@ -116,7 +116,8 @@ fn elf_branch_route_changes_keep_unrelated_relocations_and_update_current_calls(
                 assert_eq!(relocated_hits(&log), 0, "{triple}: {log}");
                 link(true);
                 assert!(
-                    std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(),
+                    bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+                        == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
                     "{triple}: {log}"
                 );
                 if !arm && cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -199,7 +200,8 @@ fn elf_report_and_lto_vetoes_keep_independently_proved_work() {
                 assert_eq!(report, fresh_report);
             }
             assert!(
-                std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+                    == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
                 "partial={partial}, lto={lto}: {log}"
             );
         }
@@ -247,7 +249,8 @@ fn elf_merge_proofs_follow_referenced_fragments_instead_of_whole_maps() {
             }
             link(true);
             assert!(
-                std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+                    == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
                 "{triple}: {log}"
             );
             success(
@@ -289,7 +292,7 @@ fn shared_got_and_tls_relocations_match_scratch_across_unrelated_body_edits() {
             assert!(!log.contains("incremental replan:"), "{triple}: {log}");
             link(dir, true, true);
             assert_eq!(
-                std::fs::read(dir.join("out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
                 std::fs::read(dir.join("scratch")).unwrap(),
                 "{triple}"
             );
@@ -314,7 +317,10 @@ fn binding_metadata_changes_match_scratch() {
         compile(dir, "x86_64-linux-gnu", "edit", source);
         link(dir, false, false);
         link(dir, false, true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            std::fs::read(dir.join("scratch")).unwrap()
+        );
     }
 }
 
@@ -376,7 +382,10 @@ fn macho_range_thunk_side_writes_survive_structural_relinks() {
         assert_eq!(relocated_hits(&log), 0, "{log}");
         assert!(log.contains("incremental layout: reused 1 groups, rebuilt 0 groups"), "{log}");
         link(true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            std::fs::read(dir.join("scratch")).unwrap()
+        );
     }
 }
 
@@ -431,7 +440,11 @@ fn archive_gc_icf_and_script_plans_survive_body_edits_and_reject_graph_edits() {
             assert!(log.contains("incremental script-expressions: reused"), "{log}");
         }
         run(true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            std::fs::read(dir.join("scratch")).unwrap(),
+            "{log}"
+        );
     }
 }
 
@@ -473,8 +486,8 @@ fn wasm_archive_gc_and_metadata_reuse_while_compressed_code_changes() {
         let log = link(false);
         link(true);
         assert_eq!(
-            std::fs::read(dir.join("out.wasm")).unwrap(),
-            std::fs::read(dir.join("scratch/out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
             "{log}"
         );
     }
@@ -524,7 +537,8 @@ fn wasm_reports_and_replaced_outputs_retain_independent_transforms() {
             let (_, fresh_report) = link(true);
             assert_eq!(report, fresh_report, "partial={partial}");
             assert!(
-                std::fs::read(dir.join("out.wasm")).unwrap() == std::fs::read(dir.join("scratch/out.wasm")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap()
+                    == bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
                 "partial={partial}: {log}"
             );
         }
@@ -604,8 +618,8 @@ fn pe_and_macho_gc_and_folding_plans_match_fresh_links_after_body_edits() {
             }
             link(true);
             assert_eq!(
-                std::fs::read(dir.join("out")).unwrap(),
-                std::fs::read(dir.join("scratch/out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
                 "{triple}: {log}"
             );
         }
@@ -659,8 +673,8 @@ fn wasm_bitcode_archive_relinks_match_scratch() {
         let log = link(false);
         link(true);
         assert_eq!(
-            std::fs::read(dir.join("out.wasm")).unwrap(),
-            std::fs::read(dir.join("scratch/out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
             "{log}"
         );
         if !run_wasm {
@@ -711,7 +725,11 @@ fn just_symbols_gc_relinks_body_edits_and_observes_external_value_changes() {
         );
         let log = run(false);
         run(true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            std::fs::read(dir.join("scratch")).unwrap(),
+            "{log}"
+        );
     }
 }
 
@@ -767,7 +785,11 @@ fn graph_edits_keep_independent_gc_nodes_and_icf_components() {
         // ELF marks and folds afresh on every full link.
         let log = run(false);
         run(true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            std::fs::read(dir.join("scratch")).unwrap(),
+            "{log}"
+        );
     }
 }
 
@@ -808,8 +830,8 @@ fn wasm_pic_graph_edits_preserve_current_discovery_order() {
         let log = run(false);
         run(true);
         assert_eq!(
-            std::fs::read(dir.join("out.wasm")).unwrap(),
-            std::fs::read(dir.join("scratch/out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
             "{log}"
         );
     }
@@ -852,7 +874,11 @@ fn elf_v1_descriptor_changes_and_unrelated_bodies_match_fresh_links() {
         );
         let log = run(false);
         run(true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            std::fs::read(dir.join("scratch")).unwrap(),
+            "{log}"
+        );
     }
 }
 
@@ -887,8 +913,8 @@ fn large_wasm_graph_edits_reuse_dense_membership() {
         let log = run(false);
         run(true);
         assert_eq!(
-            std::fs::read(dir.join("out.wasm")).unwrap(),
-            std::fs::read(dir.join("scratch/out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out.wasm")).unwrap(),
             "{log}"
         );
     }
@@ -936,7 +962,11 @@ fn nonallocated_comdat_twins_match_scratch_across_unrelated_symbol_edits() {
         compile(dir, "aarch64-linux-gnu", "edit", &format!("int unrelated{n}; int edit(void){{return {n};}}"));
         let log = run(false);
         run(true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch")).unwrap(), "{log}");
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            std::fs::read(dir.join("scratch")).unwrap(),
+            "{log}"
+        );
     }
 }
 
@@ -983,7 +1013,8 @@ fn macho_live_support_rebuilds_current_why_live_parents() {
         assert!(!report(&cached).is_empty(), "{cached}");
         assert_eq!(report(&cached), report(&fresh));
         assert!(
-            std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
             "cached image differs from fresh image"
         );
     }

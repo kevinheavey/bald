@@ -55,22 +55,22 @@ fn mapped_loose_archived_and_transcoded_edits_agree_with_cold_links() {
             stage(dir, "body", archive);
             let log = link(false);
             assert!(log.contains("patch-link"), "{triple}, archive={archive}, incremental={incremental}: {log}");
-            let patched = std::fs::read(dir.join("out")).unwrap();
+            let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             // Same bytes with a new identity must still prove a null repair.
             stage(dir, "body", archive);
             let log = link(false);
             assert!(log.contains("null-link"), "{log}");
             link(true);
-            assert_eq!(patched, std::fs::read(dir.join("out")).unwrap());
+            assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
             link(false);
             stage(dir, "resize", archive);
             let log = link(false);
             if !incremental {
                 assert!(!log.contains("patch-link"), "{log}");
             }
-            let replanned = std::fs::read(dir.join("out")).unwrap();
+            let replanned = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             link(true);
-            assert_eq!(replanned, std::fs::read(dir.join("out")).unwrap());
+            assert_eq!(replanned, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         }
     }
 }

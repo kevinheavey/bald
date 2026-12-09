@@ -15,7 +15,7 @@ fn stderr(t: &AsmLinks, args: &[&str], cache: &OsStr) -> String {
 
 /// The characteristics of each `.data` section of `out`, sorted.
 fn data_characteristics(t: &AsmLinks) -> Vec<u32> {
-    let image = std::fs::read(t.path("out")).unwrap();
+    let image = bald_test_support_incremental::read_output(t.path("out")).unwrap();
     let u16_at = |at: usize| usize::from(u16::from_le_bytes(image[at..at + 2].try_into().unwrap()));
     let pe = u32::from_le_bytes(image[60..64].try_into().unwrap()) as usize;
     let table = pe + 24 + u16_at(pe + 20);
