@@ -322,7 +322,9 @@ pub fn resolve_mid<'link>(
                             let bits = u32::from(symbol.binding() == STB_WEAK) | u32::from(symbol.st_other & 3) << 1;
                             match u32::try_from(name.len()) {
                                 Ok(len) if len < 1 << 24 => {
-                                    cell.name.store(symbol.st_name, Relaxed);
+                                    // Under lld's rules a plain record decodes its name from
+                                    // the symbol: keep the definition's file instead.
+                                    cell.name.store(if facts { symbol.st_name } else { index as u32 }, Relaxed);
                                     cell.len.store(len | bits << 24, Relaxed);
                                 }
                                 _ => cell.flag.store(1, Relaxed),
@@ -531,14 +533,14 @@ pub fn resolve_mid<'link>(
                         visibility: cell.visibility.load(Relaxed),
                     }
                 };
-                // One definition: its row left the name and bits here.
-                let def_at = least(&cell.first_def).map_or(NO_POSITION, |at| link_rows.position(at));
-                let (file_idx, row) = located(def_at);
+                // One definition: its row left its file (or name) and bits here.
                 let word = cell.len.load(Relaxed);
                 let len = (word & ((1 << 24) - 1)) as usize;
-                let start = cell.name.load(Relaxed) as usize;
                 let (weak, other) = (word >> 24 & 1 != 0, (word >> 25) as u8 & 3);
-                if !facts && len != 0 && files[file_idx].strtab.get(start..start + len).is_some() {
+                if !facts && len != 0 {
+                    let file_idx = cell.name.load(Relaxed) as usize;
+                    let first = least(&cell.first_def).expect("a plain name's definition");
+                    let row = (first - link_rows.base[file_idx]) as usize;
                     // A plain global: its definition and a plain word.
                     let visibility = match fact.visibility {
                         0 => other,
@@ -555,6 +557,9 @@ pub fn resolve_mid<'link>(
                     unsafe { spare.write_plain(global_of(key) as usize, def, word) };
                     continue;
                 }
+                let def_at = least(&cell.first_def).map_or(NO_POSITION, |at| link_rows.position(at));
+                let (file_idx, row) = located(def_at);
+                let start = cell.name.load(Relaxed) as usize;
                 let name: &'link [u8] =
                     if len == 0 { b"" } else { files[file_idx].strtab.get(start..start + len).unwrap_or(b"") };
                 let mut g = Global::undefined(name);
