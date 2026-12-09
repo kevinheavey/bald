@@ -440,3 +440,14 @@ python3 scripts/verify-elf-loader-flags.py --bald target/debug/bald
 ```
 
 The optimized public parser was compared with its production parent `3e2c0c8461` using the same executable name and one pinned CPU. Each process performed 100 parses. Over three alternating pairs, median Callgrind guest instructions were unchanged for ordinary input, +0.015% for one `-z now`, +0.169% for 64 mixed existing keywords and +0.014% for one positive PAC request. Cancelling the layout or PAC request reduced instructions by 7.041% and 6.765%, respectively. These counts include process startup and teardown. Bare-metal link time remains unmeasured.
+
+## ELF text prefixes and identical-code folding
+
+The positive and negative `keep-text-section-prefix` requests select whether the first dotted component of `.text` and `.ltext` remains in the output name. The six distinguished components are `hot`, `unknown`, `unlikely`, `startup`, `exit` and `split`. The public-parser check exercises both spellings and protects an option-looking output filename from being consumed as a request. The two backend Kani harnesses call the production default section-naming function and the parse-time placement hint. For every suffix of zero to twelve arbitrary bytes, both keep settings, the bare base name and either state of the x86 large-section flag, the full classifier must choose the specified output. If the hint returns a result, it must select the same output and preserve the allocated, non-TLS attributes. This checks both scriptless paths on executable x86-64 PROGBITS input. The only stub turns an unexpected lookup of a legacy constructor filename into a failure. At unwind 20, each harness passed 2,678 checks. All four coverage probes were reached.
+
+The link survey passes 36 identical functions through each of 488 x86-64 links with pinned LLD and the named, explicit-flavor and automatic Bald drivers. Each spelling stem has an exact match, a dotted child and a near miss in both code families. The checks read symbol section indices and values and compare the complete partition of functions sharing an address. They vary both flag orders, `--icf=none/all`, and two `--keep-unique` exemptions. A replacing script groups hot and unlikely functions together in each code family. A partial link must retain the original section identities so its consumer can choose the policy anew. Dropping the final negative switch in a disposable forwarding wrapper failed the section-name assertion for `.text.hot`. The image checks exercise the folding algorithm and script placement on these fixtures. The symbolic proof ends at section naming and the placement hint.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-section-hints --harness kept_text_sections_agree_with_parse_time_hints --harness kept_large_text_sections_agree_with_parse_time_hints
+python3 scripts/verify-elf-text-prefixes.py --bald target/debug/bald
+```
