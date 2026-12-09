@@ -50,6 +50,8 @@ pub struct NameKeys {
     /// Without a table: the address of a retained `&dyn KeyProbe` that names
     /// the published row words' keys (see `bald_resolve_name_keys`), or zero.
     pub probe: usize,
+    /// Whether `members` holds 32-bit row words (`publish_words`).
+    pub narrow: bool,
 }
 
 /// A section's placement hint from its header, name, machine and file name

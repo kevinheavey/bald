@@ -17272,6 +17272,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-binding",
  "bald-resolve-db-keyed",
+ "bald-resolve-name-keys",
  "bald-resolve-names",
  "bald-resolve-replay",
  "bald-resolve-shard-state",

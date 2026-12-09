@@ -510,7 +510,11 @@ pub fn resolve<'link>(
 
 /// Whether to resolve through the symbol db alone: asked for, without
 /// `--wrap` (whose renames only phase 1 applies) and without `/DISCARD/`
-/// edits to the COMDAT masks.
-pub fn db_path(wrap_empty: bool, discard_sections_empty: bool) -> bool {
-    wrap_empty && discard_sections_empty && bald_env::db_mid() == Some(false)
+/// edits to the COMDAT masks, and with the one-pass selection's row keys
+/// published (the keyed resolver's input).
+pub fn db_path(storage: &LinkStorage, wrap_empty: bool, discard_sections_empty: bool) -> bool {
+    wrap_empty
+        && discard_sections_empty
+        && bald_env::db_mid() == Some(false)
+        && bald_resolve_name_keys::probe(storage).is_some()
 }
