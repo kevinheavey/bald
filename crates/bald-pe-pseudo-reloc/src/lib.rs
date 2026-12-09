@@ -100,6 +100,8 @@ pub fn reserve<'a>(
     // first error as a serial pass gives them.
     let sites = |oi: usize, object: &CoffObject<'_>| -> Result<Vec<(usize, usize)>> {
         let mut sites = Vec::new();
+        // Whether each symbol names an imported definition: 0 not yet asked.
+        let mut named = vec![0u8; object.symbols.len()];
         for (si, section) in object.sections.iter().enumerate() {
             let placement = prepared.placements[oi][si];
             if placement.dropped
@@ -114,8 +116,14 @@ pub fn reserve<'a>(
                     .symbols
                     .get(reloc.symbol.index())
                     .context("auto-import relocation symbol is out of range")?;
-                if symbol.section_number == 0 && symbol.value == 0 && imported.contains_key(object.symbol_name(symbol))
-                {
+                if symbol.section_number != 0 || symbol.value != 0 {
+                    continue;
+                }
+                let named = &mut named[reloc.symbol.index()];
+                if *named == 0 {
+                    *named = 1 + u8::from(imported.contains_key(object.symbol_name(symbol)));
+                }
+                if *named == 2 {
                     sites.push((si, ri));
                 }
             }
