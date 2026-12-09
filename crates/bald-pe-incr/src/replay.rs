@@ -17,7 +17,9 @@ pub struct Output<'a, 'c> {
     /// `bald_pe_incr_expand::Proved`.
     pub proved: std::sync::Arc<bald_pe_incr_expand::Proved>,
     pub(crate) bytes: &'a [u8],
-    pub(crate) chunks: std::cell::OnceCell<Vec<u128>>,
+    /// The output's chunk hashes, made once: an attempt that declines hands
+    /// them to a retry that reads the same output.
+    pub chunks: std::sync::Arc<std::sync::OnceLock<Vec<u128>>>,
     pub(crate) cache: bald_input_cache_state::CacheRead<'c>,
 }
 
@@ -32,7 +34,7 @@ impl<'a, 'c> Output<'a, 'c> {
             selected: None,
             proved: Default::default(),
             cache,
-            chunks: std::cell::OnceCell::new(),
+            chunks: Default::default(),
         }
     }
 }

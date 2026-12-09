@@ -23,7 +23,11 @@ struct Carry {
     revision: [u8; 16],
     inputs: std::collections::BTreeMap<String, Carried>,
     proved: std::sync::Arc<bald_pe_incr_expand::Proved>,
+    /// The output's chunk hashes, for the output of this identity.
+    chunks: Option<(bald_input_name::MetadataIdentity, Chunks)>,
 }
+
+type Chunks = std::sync::Arc<std::sync::OnceLock<Vec<u128>>>;
 
 static CARRY: std::sync::Mutex<Option<Carry>> = std::sync::Mutex::new(None);
 
@@ -293,6 +297,7 @@ fn patch(
     let mut budget = 0u64;
     let first = selected.is_none();
     let mut carried = carry().take().filter(|carry| !first && carry.revision == loaded.code_root);
+    let carried_chunks = carried.as_mut().and_then(|carry| carry.chunks.take());
     // Whether every carried input this attempt meets is reused as it was.
     let mut reused = carried.is_some();
     let mut facts = BTreeMap::new();
@@ -498,6 +503,7 @@ fn patch(
     }
     let unreadable = "the output is missing, larger than 4 GiB or changing";
     let (_, identity) = stat_path(request.output).ok_or(unreadable)?;
+    let chunks: Chunks = carried_chunks.filter(|(id, _)| *id == identity).map(|(_, chunks)| chunks).unwrap_or_default();
     // Re-placing first: it covers nearly every edit the in-place patch
     // does, and more. The in-place patch, with its own snapshot, is the
     // fallback; whichever commits retires the other's state.
@@ -534,7 +540,7 @@ fn patch(
             encoded.as_deref(),
             recorded,
             timer,
-            (selected, &proved),
+            (selected, &proved, &chunks),
         )
     };
     let replace_miss = match replacing {
@@ -559,7 +565,8 @@ fn patch(
                     facts.remove(&name).map(|(id, time, digest)| (name, (id, data, time, digest)))
                 })
                 .collect();
-            *carry() = Some(Carry { revision: loaded.code_root, inputs, proved });
+            let chunks = Some((identity, chunks));
+            *carry() = Some(Carry { revision: loaded.code_root, inputs, proved, chunks });
         }
         return Err(replace_miss);
     }
@@ -691,7 +698,11 @@ fn replace(
     snapshot: Option<&[u8]>,
     preloaded: Option<Vec<u8>>,
     timer: &mut bald_timing::Timer,
-    (selected, proved): (Option<bald_pe_incr_selection::Selected>, &std::sync::Arc<bald_pe_incr_expand::Proved>),
+    (selected, proved, chunks): (
+        Option<bald_pe_incr_selection::Selected>,
+        &std::sync::Arc<bald_pe_incr_expand::Proved>,
+        &Chunks,
+    ),
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
     if !bald_env::pe_replace() {
         return Err("re-placing is off (BALD_INTERNAL_TEST_PE_REPLACE=0)".into());
@@ -825,6 +836,7 @@ fn replace(
         source.removed_paths = c.removed_paths.clone();
         source.selected = selected;
         source.proved = proved.clone();
+        source.chunks = chunks.clone();
         bald_pe_incr::replay::patch(&state, changed, removed, source, input, &resolve, &mut |name| timer.phase(name))
     }
     .map_err(|miss| bald_pe_incremental::incremental::Miss {
