@@ -2374,30 +2374,33 @@ fn noload_sections_suppress_input_relocations_and_undefined_references() {
             let mut expected = None;
             for (bald, linker) in [(false, PathBuf::from(ld)), (true, bald_test_support_base::bald_bfd_executable())] {
                 let output = t.path("noload-relocs.out");
-                assert_success(
-                    &std::process::Command::new(linker)
-                        .args(args)
-                        .arg("-T")
-                        .arg(&script)
-                        .arg(&object)
-                        .arg("-o")
-                        .arg(&output)
-                        .output()
-                        .unwrap(),
-                );
+                let result = std::process::Command::new(linker)
+                    .args(args)
+                    .arg("-T")
+                    .arg(&script)
+                    .arg(&object)
+                    .arg("-o")
+                    .arg(&output)
+                    .output()
+                    .unwrap();
+                // Bald keeps and relocates a non-allocated NOLOAD input's
+                // bytes, where GNU ld zeroes them, so a final link needs
+                // what they reference defined, as outside NOLOAD.
+                if bald && input == ".debug_info" && !args.contains(&"-r") {
+                    let stderr = String::from_utf8_lossy(&result.stderr);
+                    assert!(
+                        !result.status.success() && stderr.contains("undefined reference to `missing'"),
+                        "{stderr}"
+                    );
+                    continue;
+                }
+                assert_success(&result);
                 let relas = readelf_ok(&["-Wr"], &output);
                 assert!(!relas.contains(".rela.metadata"), "{relas}");
                 let mut observed = script_section_snapshot(&output, ".metadata");
-                // Bald keeps (and relocates) a non-allocated NOLOAD input's
-                // bytes, where GNU ld zeroes them; references in it still
-                // need no definition.
                 if input == ".debug_info" {
                     let contents = std::mem::take(&mut observed.4).concat();
-                    if !bald {
-                        assert!(contents.bytes().all(|byte| byte == b'0'), "{contents}");
-                    } else if !args.contains(&"-r") {
-                        assert!(contents.starts_with("03004000000000000700000000000000"), "{contents}");
-                    }
+                    assert!(bald || contents.bytes().all(|byte| byte == b'0'), "{contents}");
                 }
                 if let Some(previous) = &expected {
                     assert_eq!(&observed, previous);

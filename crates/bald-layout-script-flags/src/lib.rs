@@ -123,9 +123,8 @@ pub fn input_relocations_discarded(
         && unreferenced_input(script, file, name, flags)
 }
 
-/// Are this input section's references no references at all: discarded,
-/// or in a NOLOAD output? GNU ld drops a NOLOAD input's relocations, so
-/// what they name need not be defined, even where Bald keeps the bytes.
+/// Is this input section discarded or placed in a NOLOAD output, allocated
+/// or not?
 pub fn unreferenced_input(script: &Sections, file: bald_input_origin::Source<'_>, name: &[u8], flags: u64) -> bool {
     match script.place(file, name, flags) {
         Some(Place::Into { rank, .. }) => script.commands().iter().enumerate().any(|(index, command)| {
