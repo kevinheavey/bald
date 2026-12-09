@@ -502,7 +502,7 @@ fn pr_33720_orphan_note_does_not_overlap_load_segments() {
 /// `add_input_file` made ld loop forever on a corrupted statement list.
 /// Checks that the link finishes and the added script (`ENTRY(alt)`) is applied.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33764): plugins are offered only IR inputs, so captured.in is never claimed, and a linker script added by add_input_file after all_symbols_read is not replayed (ENTRY not applied)"]
+#[ignore = "Bald has this bug (GNU ld PR 33764): Bald loads a -plugin only for links with IR inputs and offers it only those, so captured.in is never claimed; plugin-added inputs are read only as ELF objects, so a linker script added by add_input_file after all_symbols_read is not applied (ENTRY not applied); scripts are applied before resolution"]
 fn pr_33764_plugin_added_linker_script() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;
