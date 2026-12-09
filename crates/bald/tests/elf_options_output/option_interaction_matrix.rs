@@ -122,6 +122,38 @@ fn partial_entry_uses_the_driver_section_address_and_a_defined_global() {
     }
 }
 
+/// GNU ld writes ARM's internal value for the implicit `start`: a Thumb
+/// function's mode bit clear (armelf.em restores it only for a named entry),
+/// an odd data address as it is.
+#[test]
+fn partial_entry_clears_the_thumb_bit_of_an_implicit_arm_start() {
+    let assembler = "arm-linux-gnueabihf-as";
+    if Command::new(assembler).arg("--version").output().is_err() {
+        return;
+    }
+    let scratch = TestDir::new();
+    let dir = scratch.dir.path();
+    let object = |name: &str, source: &str| {
+        std::fs::write(dir.join(format!("{name}.s")), source).unwrap();
+        let built =
+            Command::new(assembler).current_dir(dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status();
+        assert!(built.unwrap().success());
+        format!("{name}.o")
+    };
+    let thumb = object(
+        "thumb",
+        ".syntax unified\n.thumb\n.text\nnop\nnop\n.global start\n.thumb_func\n.type start,%function\nstart:\nbx lr\n",
+    );
+    let data = object("data", ".data\n.global start\n.byte 1\nstart: .byte 2\n");
+    for (args, address) in
+        [(vec![thumb.as_str()], "0x4"), (vec![data.as_str()], "0x1"), (vec!["-e", "start", thumb.as_str()], "0x5")]
+    {
+        let args = [&["-r"][..], &args, &["-o", "out.o"]].concat();
+        linked(dir, "ld.bfd", &args);
+        assert_eq!(entry_point(&dir.join("out.o")), address, "{args:?}");
+    }
+}
+
 /// LLD 23 warns "cannot find entry symbol _start; not setting
 /// start address" whenever an entry was named explicitly, and a linker
 /// script's `ENTRY(_start)` names it, so `ld.lld -shared a.o e.ld` (with

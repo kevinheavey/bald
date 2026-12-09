@@ -50,7 +50,7 @@ pub fn plan<'link>(
     symbols: (Option<ScriptSymbols<'_>>, Option<GlobalId>),
     settings: (SymbolOptions<'_>, &[bald_elf_partial_align::Padding], &bald_layout_placement::Deletions),
     reuse: Option<&bald_relink_reuse::Session>,
-) -> Result<(RelPlan, Option<u64>)> {
+) -> Result<(RelPlan, Option<(u64, u8)>)> {
     if settings.0.lld {
         plan_for::<true>(storage, files, resolution, bin, symbols, settings, reuse)
     } else {
@@ -69,7 +69,7 @@ fn plan_for<'link, const LLD: bool>(
         &bald_layout_placement::Deletions,
     ),
     reuse: Option<&bald_relink_reuse::Session>,
-) -> Result<(RelPlan, Option<u64>)> {
+) -> Result<(RelPlan, Option<(u64, u8)>)> {
     let outsecs = &bin.outsecs.secs;
     let placements = &bin.placements;
     bald_output_rel_policy::validate(files, bin, deletions)?;
@@ -579,7 +579,7 @@ fn plan_for<'link, const LLD: bool>(
         };
         if filtered {
             // The selected entry can be absent from the output symbol table.
-            filtered_entry = Some((shndx, value));
+            filtered_entry = Some((shndx, value, st_info));
             record_global(index, 0);
             continue;
         }
@@ -604,11 +604,10 @@ fn plan_for<'link, const LLD: bool>(
     }
     let entry_record = filtered_entry.or_else(|| {
         let symbol = *global_map.get(entry?.index())? as usize;
-        (symbol != 0).then(|| (sym_sec[symbol], syms[symbol].st_value))
+        (symbol != 0).then(|| (sym_sec[symbol], syms[symbol].st_value, syms[symbol].st_info))
     });
-    let entry_value = entry_record.and_then(|(section, value)| {
-        section.entry_address(value, LLD, |index| shndx_of.iter().position(|&s| s == index).map(|i| outsecs[i].addr))
-    });
+    let base = |index| shndx_of.iter().position(|&s| s == index).map(|i| outsecs[i].addr);
+    let entry_value = entry_record.and_then(|(sec, value, info)| Some((sec.entry_address(value, LLD, base)?, info)));
     if script_locals || !resolution.rejected_symbols.is_empty() {
         let start = first_global as usize;
         let locals: Vec<_> = (start..syms.len()).filter(|&i| syms[i].binding() == bald_elf_types::STB_LOCAL).collect();

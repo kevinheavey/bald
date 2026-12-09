@@ -716,8 +716,15 @@ pub fn write<'link>(
     )?;
     let exidx_gaps = add_exidx_gaps(files, bin, &mut plan)?;
     let entry = match (selected, output.entry) {
-        (Some(address), Some((_, true))) => address | 1,
-        (Some(address), _) => address,
+        (Some((address, _)), Some((_, true))) => address | 1,
+        // GNU's implicit `start` is ARM's internal value, Thumb bit clear;
+        // armelf.em puts the bit back only for an entry the link names.
+        (Some((address, st_info)), None)
+            if matches!(arch, Arch::Arm | Arch::ArmBe) && st_info & 0xf == bald_elf_types::STT_FUNC =>
+        {
+            address & !1
+        }
+        (Some((address, _)), _) => address,
         (None, None) => 0,
         (None, Some((name, _))) => {
             bald_layout_assign_finish::missing_entry(name, true, options.lld, arch, &[], |what| {
