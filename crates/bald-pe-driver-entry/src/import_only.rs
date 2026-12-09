@@ -37,7 +37,12 @@ pub fn run(context: &InputContext<'_>, request: &LinkRequest<'_, '_>) -> Result<
     }
     let output_name = request.output.file_name().context("output has no file name")?;
     let mut dll = module_name.map_or_else(
-        || std::path::PathBuf::from(output_name).with_extension("dll").as_os_str().as_encoded_bytes().to_vec(),
+        || {
+            bald_args_pe::coff_output_with_extension(std::path::Path::new(output_name), "dll")
+                .as_os_str()
+                .as_encoded_bytes()
+                .to_vec()
+        },
         |name| name.to_vec(),
     );
     if !dll.contains(&b'.') {
@@ -71,7 +76,8 @@ pub fn run(context: &InputContext<'_>, request: &LinkRequest<'_, '_>) -> Result<
         })
         .collect();
     if !args.no_implib {
-        let path = args.out_implib.clone().unwrap_or_else(|| request.output.with_extension("lib"));
+        let path =
+            args.out_implib.clone().unwrap_or_else(|| bald_args_pe::coff_output_with_extension(request.output, "lib"));
         let bytes = bald_pe_implib::lld_link_import_library(machine, name, &exports, args.lld_mingw)?;
         bald_output_io::write_artifact(&path, &bytes, request.output_transaction)?;
     }

@@ -1,6 +1,7 @@
 pub mod gnu;
 
 use bald_args_common::{IcfArg, InputKind};
+use bald_args_pe::coff_output_with_extension;
 use bald_args_state::ParseState;
 use std::path::Path;
 
@@ -34,13 +35,13 @@ pub fn apply(state: &mut ParseState<'_>) {
             .filter(|path| !state.pe.definitions.iter().any(|definition| definition == *path))
         })
     {
-        let mut name = first.file_stem().unwrap_or_default().to_owned();
-        name.push(".");
-        name.push(extension);
-        state.common.output = name.into();
+        state.common.output = first.file_name().map_or_else(
+            || format!(".{extension}").into(),
+            |name| coff_output_with_extension(Path::new(name), extension),
+        );
     }
     if state.common.mode.shared() && !state.pe.lld_mingw && !state.pe.no_implib && state.pe.out_implib.is_none() {
-        state.pe.out_implib = Some(state.common.output.with_extension("lib"));
+        state.pe.out_implib = Some(coff_output_with_extension(&state.common.output, "lib"));
     }
 }
 
@@ -87,6 +88,24 @@ pub fn optimization(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leading_dot_starts_the_extension_for_the_image_and_import_library() {
+        let mut state = ParseState::default();
+        state.pe.lld_link = true;
+        state.common.mode.set_platform_shared(true);
+        state.input.push_file("input.dir/.obj");
+        apply(&mut state);
+        assert_eq!(state.common.output, Path::new(".dll"));
+        assert_eq!(state.pe.out_implib.as_deref(), Some(Path::new(".lib")));
+
+        state.common.output = "out.dir/.api".into();
+        state.common.output_explicit = true;
+        state.pe.out_implib = None;
+        apply(&mut state);
+        assert_eq!(state.common.output, Path::new("out.dir/.api"));
+        assert_eq!(state.pe.out_implib.as_deref(), Some(Path::new("out.dir/.lib")));
+    }
 
     #[cfg(unix)]
     #[test]

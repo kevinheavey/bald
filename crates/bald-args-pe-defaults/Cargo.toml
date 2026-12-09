@@ -13,6 +13,7 @@ bald-error.workspace = true
 anyhow.workspace = true
 bald-args-spelling.workspace = true
 bald-args-common.workspace = true
+bald-args-pe.workspace = true
 bald-args-state.workspace = true
 bald-chroot.workspace = true
 bald-pe-definition.workspace = true

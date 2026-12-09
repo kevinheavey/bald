@@ -1,4 +1,20 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// lld-link treats the final dot in a filename as the start of its extension,
+/// including a dot at the start of the name (e.g. `.obj` becomes `.exe`).
+pub fn coff_output_with_extension(path: &Path, extension: &str) -> PathBuf {
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let separator = |byte| byte == b'/' || cfg!(windows) && byte == b'\\';
+    let boundary = bytes.iter().rposition(|&b| b == b'.' || separator(b));
+    let end = boundary.filter(|&i| bytes[i] == b'.').unwrap_or(bytes.len());
+    let mut name = Vec::with_capacity(end + 1 + extension.len());
+    name.extend_from_slice(&bytes[..end]);
+    name.push(b'.');
+    name.extend_from_slice(extension.as_bytes());
+    // SAFETY: the prefix is the original OS string, optionally split before
+    // an ASCII dot. A dot and a valid UTF-8 extension are appended.
+    unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(name) }.into()
+}
 
 /// GNU defers these option errors until it knows which PE emulation is in use.
 #[derive(Default)]
