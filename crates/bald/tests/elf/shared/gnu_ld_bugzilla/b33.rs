@@ -458,7 +458,6 @@ fn pr_27998_i386_gotoff_against_local_ifunc() {
 /// open files"; the fix reuses the archive's descriptor.
 /// Checks an archive of 48 bitcode members links under a 32-descriptor limit.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 28040): LLVMgold: one fd per claimed archive member; 48 members under ulimit -n 32 -> Too many open files"]
 fn pr_28040_llvmgold_archive_members_share_a_descriptor() {
     if !elf_x86_64_host() || !have(&["gcc", "ar"]) {
         return;
