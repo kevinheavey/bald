@@ -118,9 +118,17 @@ pub fn input_relocations_discarded(
     name: &[u8],
     flags: u64,
 ) -> bool {
+    // A non-allocated input keeps its bytes under NOLOAD, relocated.
+    (flags & SHF_ALLOC != 0 || matches!(script.place(file, name, flags), Some(Place::Discard)))
+        && unreferenced_input(script, file, name, flags)
+}
+
+/// Are this input section's references no references at all: discarded,
+/// or in a NOLOAD output? GNU ld drops a NOLOAD input's relocations, so
+/// what they name need not be defined, even where Bald keeps the bytes.
+pub fn unreferenced_input(script: &Sections, file: bald_input_origin::Source<'_>, name: &[u8], flags: u64) -> bool {
     match script.place(file, name, flags) {
-        // A non-allocated input keeps its bytes under NOLOAD, relocated.
-        Some(Place::Into { rank, .. }) => flags & SHF_ALLOC != 0 && script.commands().iter().enumerate().any(|(index, command)| {
+        Some(Place::Into { rank, .. }) => script.commands().iter().enumerate().any(|(index, command)| {
             matches!(command, Command::Output(output) if !script.dropped(index) && output.noload && output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
         }),
         Some(Place::Discard) => true,

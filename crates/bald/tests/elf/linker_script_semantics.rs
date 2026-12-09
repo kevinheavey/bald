@@ -2113,7 +2113,11 @@ fn output_section_types_and_script_data_match_gnu() {
                         ),
                     );
                     let mut expected = None;
-                    for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+                    // Bald keeps a non-allocated NOLOAD section's bytes; GNU ld zeroes them.
+                    let kept = kind == "(NOLOAD)" && input == ".debug_info" && !writes_bytes;
+                    for (bald, linker) in
+                        [(false, PathBuf::from(ld)), (true, bald_test_support_base::bald_bfd_executable())]
+                    {
                         let output = t.path("section-types.out");
                         let mut command = std::process::Command::new(linker);
                         if partial {
@@ -2121,7 +2125,11 @@ fn output_section_types_and_script_data_match_gnu() {
                         }
                         run_script(&mut command, &script, [&object].as_slice(), &output);
                         let values = ["begin", "end", "start", "finish", "after"].map(|name| sym(&output, name));
-                        let observed = (script_section_snapshot(&output, ".storage"), values);
+                        let mut observed = (script_section_snapshot(&output, ".storage"), values);
+                        if kept {
+                            let zeros = if bald { ["212223"] } else { ["000000"] };
+                            assert_eq!(std::mem::take(&mut observed.0.4), zeros, "partial={partial}, bald={bald}");
+                        }
                         assert_reference_snapshot(
                             &mut expected,
                             observed,
@@ -2364,7 +2372,7 @@ fn noload_sections_suppress_input_relocations_and_undefined_references() {
                 ),
             );
             let mut expected = None;
-            for linker in [PathBuf::from(ld), bald_test_support_base::bald_bfd_executable()] {
+            for (bald, linker) in [(false, PathBuf::from(ld)), (true, bald_test_support_base::bald_bfd_executable())] {
                 let output = t.path("noload-relocs.out");
                 assert_success(
                     &std::process::Command::new(linker)
@@ -2379,7 +2387,18 @@ fn noload_sections_suppress_input_relocations_and_undefined_references() {
                 );
                 let relas = readelf_ok(&["-Wr"], &output);
                 assert!(!relas.contains(".rela.metadata"), "{relas}");
-                let observed = script_section_snapshot(&output, ".metadata");
+                let mut observed = script_section_snapshot(&output, ".metadata");
+                // Bald keeps (and relocates) a non-allocated NOLOAD input's
+                // bytes, where GNU ld zeroes them; references in it still
+                // need no definition.
+                if input == ".debug_info" {
+                    let contents = std::mem::take(&mut observed.4).concat();
+                    if !bald {
+                        assert!(contents.bytes().all(|byte| byte == b'0'), "{contents}");
+                    } else if !args.contains(&"-r") {
+                        assert!(contents.starts_with("03004000000000000700000000000000"), "{contents}");
+                    }
+                }
                 if let Some(previous) = &expected {
                     assert_eq!(&observed, previous);
                 }

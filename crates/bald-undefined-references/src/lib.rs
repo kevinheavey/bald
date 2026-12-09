@@ -190,7 +190,7 @@ pub fn collect(inputs: Inputs<'_, '_>) -> References {
                     || sh.sh_flags & SHF_EXCLUDE != 0
                     || (inputs.ld_lld && sh.sh_flags & SHF_ALLOC == 0)
                     || noload.is_some_and(|script| {
-                        bald_layout_script_flags::input_relocations_discarded(
+                        bald_layout_script_flags::unreferenced_input(
                             script,
                             object.origin.source(object.name),
                             object.section_name(sh),

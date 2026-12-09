@@ -242,7 +242,8 @@ reference linkers and known limitations.
   does, when a member's address and file position disagree with its LOAD
   (`AT()` load offsets that differ within one segment).
 - `NOLOAD` on a non-allocated section (`.debug_info 0 (NOLOAD)`) keeps its
-  relocated bytes; GNU ld fills it with zeros and LLD makes it NOBITS.
+  relocated bytes; GNU ld fills it with zeros and LLD makes it NOBITS. As in
+  GNU ld, the names it references need no definition.
 
 ### mold output options
 

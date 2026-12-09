@@ -519,7 +519,7 @@ bald-layout-script-bounds = { path = "crates/bald-layout-script-bounds", version
 bald-layout-script-defaults = { path = "crates/bald-layout-script-defaults", version = "1.0.0" }
 bald-layout-script-early = { path = "crates/bald-layout-script-early", version = "1.0.0" }
 bald-layout-script-empty = { path = "crates/bald-layout-script-empty", version = "1.0.0" }
-bald-layout-script-flags = { path = "crates/bald-layout-script-flags", version = "1.0.0" }
+bald-layout-script-flags = { path = "crates/bald-layout-script-flags", version = "1.1.0" }
 bald-layout-script-groups = { path = "crates/bald-layout-script-groups", version = "1.0.0" }
 bald-layout-script-imports = { path = "crates/bald-layout-script-imports", version = "1.0.0" }
 bald-layout-script-input-order = { path = "crates/bald-layout-script-input-order", version = "1.0.0" }
