@@ -47,6 +47,9 @@ pub struct NameKeys {
     pub table: usize,
     pub key_bound: usize,
     pub members: std::collections::HashMap<usize, (usize, usize)>,
+    /// Without a table: the address of a retained `&dyn KeyProbe` that names
+    /// the published row words' keys (see `bald_resolve_name_keys`), or zero.
+    pub probe: usize,
 }
 
 /// A section's placement hint from its header, name, machine and file name

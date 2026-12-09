@@ -17134,6 +17134,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-db-keyed"
+version = "0.1.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-global-record",
+ "bald-global-table",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-resolve-name-keys",
+ "bald-resolve-names",
+ "bald-resolve-replay",
+ "bald-resolve-shard-state",
+ "bald-resolve-shards",
+ "bytemuck",
+]
+
+[[package]]
 name = "bald-resolve-db-mid"
 version = "0.1.0"
 dependencies = [
@@ -17147,9 +17166,12 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-join",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-binding",
+ "bald-resolve-db-keyed",
  "bald-resolve-names",
+ "bald-resolve-replay",
  "bald-resolve-shard-state",
  "bald-resolve-shards",
  "bald-resolve-types",
@@ -17417,9 +17439,12 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-types",
+ "bald-resolve-name-keys",
+ "bald-resolve-names",
  "bald-resolve-scan-order",
  "hashbrown 0.15.5",
 ]
@@ -17715,6 +17740,7 @@ version = "1.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-resolve-lazy-table",
+ "bald-resolve-names",
 ]
 
 [[package]]
@@ -17751,6 +17777,22 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-script-name",
+]
+
+[[package]]
+name = "bald-resolve-replay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-elf-error-policy",
+ "bald-elf-types",
+ "bald-global-record",
+ "bald-global-table",
+ "bald-input-types",
+ "bald-resolve-binding",
+ "bald-resolve-shard-state",
+ "bald-resolve-shards",
 ]
 
 [[package]]

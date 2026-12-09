@@ -12,7 +12,7 @@ use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shards::ResolvePolicy;
 
-pub(crate) fn replay<'link>(
+pub fn replay<'link>(
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
     policy: &ResolvePolicy<'_>,

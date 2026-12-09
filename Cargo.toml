@@ -1212,6 +1212,8 @@ bald-version-script-lex = { path = "crates/bald-version-script-lex", version = "
 bald-cache-domain = { path = "crates/bald-cache-domain", version = "1.0.0" }
 bald-resolve-symbol-db = { path = "crates/bald-resolve-symbol-db", version = "0.2.0" }
 bald-resolve-db-mid = { path = "crates/bald-resolve-db-mid", version = "0.1.0" }
+bald-resolve-db-keyed = { path = "crates/bald-resolve-db-keyed", version = "0.1.0" }
+bald-resolve-replay = { path = "crates/bald-resolve-replay", version = "0.1.0" }
 bald-resolve-name-rules = { path = "crates/bald-resolve-name-rules", version = "1.0.0" }
 bald-global-record = { path = "crates/bald-global-record", version = "1.0.0" }
 bald-global-table = { path = "crates/bald-global-table", version = "1.0.0" }

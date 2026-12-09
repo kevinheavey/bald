@@ -15,6 +15,7 @@ pub fn publish_table(storage: &LinkStorage, table: LazyTable) -> &LazyTable {
     let mut keys = storage.name_key_state();
     keys.members.clear();
     keys.key_bound = 0;
+    keys.probe = 0;
     keys.table = std::ptr::from_ref(table) as usize;
     table
 }
@@ -74,6 +75,31 @@ pub fn publish_rows<'link, 'table>(
     unsafe { &*(std::ptr::from_ref(words) as *const [Option<EntryRef<'table>>]) }
 }
 
+/// Publish per-row name words from an extraction without a table (each
+/// row's word is its name's key shifted left by two, zero for none) under
+/// each input's global metadata address: `inputs` holds (metadata address,
+/// words). `key_bound` exceeds every key. Resolution's keyed numbering
+/// ignores them (no table is published); a resolver that knows their source
+/// reads them through `rows`.
+pub fn publish_words(
+    storage: &LinkStorage,
+    probe: Box<dyn bald_resolve_names::KeyProbe + Send>,
+    key_bound: usize,
+    inputs: Vec<(usize, Vec<usize>)>,
+) {
+    let inputs = storage.retain(inputs).as_slice();
+    let probe = storage.retain(probe);
+    let mut keys = storage.name_key_state();
+    keys.table = 0;
+    keys.probe = std::ptr::from_ref(probe) as usize;
+    keys.members.clear();
+    keys.key_bound = key_bound;
+    keys.members.reserve(inputs.len());
+    for (metadata, words) in inputs.iter().filter(|input| !input.1.is_empty()) {
+        keys.members.insert(*metadata, (words.as_ptr() as usize, words.len()));
+    }
+}
+
 /// Each `(metadata address, row count)`'s published key words (each row's
 /// key is its word shifted right by two, zero for none), and the key bound
 /// they share; None when nothing is published. A member whose metadata is
@@ -95,4 +121,12 @@ pub fn rows(
         })
         .collect();
     Some((keys.key_bound, rows))
+}
+
+/// The probe `publish_words` published with its rows, if any.
+pub fn probe(storage: &LinkStorage) -> Option<&dyn bald_resolve_names::KeyProbe> {
+    let address = storage.name_key_state().probe;
+    // SAFETY: `publish_words` stored the address of a boxed probe that
+    // `storage` retains for as long as it lives.
+    (address != 0).then(|| -> &dyn bald_resolve_names::KeyProbe { unsafe { &**(address as *const Box<dyn bald_resolve_names::KeyProbe + Send>) } })
 }
