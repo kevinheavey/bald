@@ -27,9 +27,7 @@ use std::sync::Arc;
 type Member = (usize, u64);
 
 /// A name's word in `Queue::lazy`: its provider, packed, and whether it is
-/// settled. One word, not an index into a table of members and a flag
-/// apart: a reference reads it at a random place, and those extra loads
-/// were much of the walk's own time.
+/// settled; one word, as a separate table and flag cost the walk much time.
 const SETTLED: u64 = 1 << 63;
 /// A provider kept in `Queue::spilled`, at the index in the low bits.
 const SPILLED: u64 = 1 << 62;
@@ -38,11 +36,19 @@ const NONE: u64 = SETTLED - 1;
 /// Below `SPILLED`, a provider is its slot above its offset's bits.
 const OFFSET_BITS: u32 = 43;
 
-/// An `/ALTERNATENAME` pair: a name and its fallback.
-pub type Alternate = (usize, usize);
+/// An `/ALTERNATENAME` pair: a name's spelling, the name and its fallback.
+pub type Alternate = (Arc<[u8]>, usize, usize);
 
-/// What a parsed object contributes: its symbols, the libraries its
-/// directives queue and the fallbacks they declare.
+/// `declared` in lld-link's order (a map by source name): its targets'
+/// members load and initialize in it.
+fn sorted(declared: &[Alternate]) -> Vec<Alternate> {
+    let mut sorted = declared.to_vec();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    sorted.dedup_by(|a, b| a.0 == b.0);
+    sorted
+}
+
+/// An object's symbols, the libraries it queues and fallbacks it declares.
 #[derive(Clone)]
 pub struct Parsed {
     pub symbols: Arc<ArchiveSymbols>,
@@ -60,7 +66,7 @@ pub fn alternates(
     (object.directive_values(DirectiveOption::AlternateName).filter(|_| symbols.alternate_names))
         .filter_map(|value| {
             let equal = value.iter().position(|&byte| byte == b'=')?;
-            Some((intern(&value[..equal]), intern(&value[equal + 1..])))
+            Some((Arc::from(&value[..equal]), intern(&value[..equal]), intern(&value[equal + 1..])))
         })
         .collect()
 }
@@ -341,7 +347,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     let mut aliased = FxHashSet::default();
     loop {
         let mut new = false;
-        for (from, to) in queue.declared.clone() {
+        for (_, from, to) in sorted(&queue.declared) {
             if !fallbacks || !queue.state.referenced_undefined(from) || aliased.contains(&from) {
                 continue;
             }
@@ -370,21 +376,21 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         if !fallbacks {
             break;
         }
-        let declared = queue.declared.clone();
+        let declared = sorted(&queue.declared);
         let target = |queue: &Queue<'_>, mut name: usize| {
             for _ in 0..=declared.len() {
                 if queue.state.is_defined(name) || queue.provides(name) {
                     return true;
                 }
-                match declared.iter().find(|&&(from, _)| from == name) {
-                    Some(&(_, to)) => name = to,
+                match declared.iter().find(|&&(_, from, _)| from == name) {
+                    Some(&(_, _, to)) => name = to,
                     None => return false,
                 }
             }
             false
         };
         let mut new = false;
-        for &(from, to) in &declared {
+        for &(_, from, to) in &declared {
             if queue.state.referenced_undefined(from) && !aliased.contains(&from) && target(&queue, to) {
                 aliased.insert(from);
                 queue.settle(from);

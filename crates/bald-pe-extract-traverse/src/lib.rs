@@ -103,12 +103,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         }
         Cow::Owned(slots)
     };
-    // Generated definitions and alias references stand for the command
-    // line that caused them, before an appended synthetic input slot. That
-    // covers LTO output (named without `<...>` in ld.lld mode) and every
-    // linker-synthesized `<...>` input: GNU data auto-import's
-    // `<auto-import>` aliases must reach the import library member they
-    // name as a command-line reference would, not after every archive.
+    // Generated definitions and alias references (LTO output, `<...>`
+    // inputs such as GNU `<auto-import>`) stand for the command line that
+    // caused them, so they reach members as a command-line reference would.
     let definition_slots: Vec<usize> = (slots.iter())
         .map(|&slot| {
             let generated =
@@ -148,10 +145,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     let mut optional: Vec<usize> = Vec::new();
     let mut export_scanned = 0;
     let mut decorated_roots = export_roots::Ordered::default();
-    // The archive index is untrusted metadata: a corrupt index can claim that
-    // a member defines a name its payload does not. Remember both the selected
-    // location and the triggering claim across outer fixpoint rounds, or the
-    // same lying member is appended again each time extraction restarts.
+    // A corrupt archive index can claim a name a member does not define:
+    // remember location and claim across rounds, or it is appended again.
     let mut loaded_archive_members: rustc_hash::FxHashSet<(usize, u64)> =
         imports.iter().map(|import| import.member).chain(retained_native_members.iter().map(|(loc, _)| *loc)).collect();
     let mut archive_claims: rustc_hash::FxHashSet<usize> = Default::default();
@@ -293,14 +288,6 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         // definitions, so it keeps the full restart.
         let previous = previous_state.take().filter(|state| state.can_extend());
         let initial = if previous.is_some() { Vec::new() } else { summaries.clone() };
-        if !exports.gnu {
-            eager.defined.extend(
-                initial
-                    .iter()
-                    .skip(eager_count)
-                    .flat_map(|symbols| symbols.weak_ids.get().into_iter().flatten().copied()),
-            );
-        }
         // GNU's walk replays the command line's queue, then the members
         // selected so far; continuation has nothing new to replay.
         let command_line = if initial.len() >= eager_count { &command_line_roots[..] } else { &[][..] };
@@ -349,7 +336,17 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     parsed
                 })
                 .collect();
-            let defined: Vec<usize> = eager.defined.iter().copied().filter(|id| !archive_claims.contains(id)).collect();
+            // LTO output stands in for bitcode read in place, so it defines
+            // nothing ahead; weak names apply only where they are read.
+            let lto_output: Vec<bool> = (0..eager_count).map(|i| lto.is_generated(datas[slots[i]])).collect();
+            let weak: rustc_hash::FxHashSet<usize> = (0..eager_count)
+                .filter(|&i| lto_output[i])
+                .flat_map(|i| summaries[i].weak_ids.get().into_iter().flatten().copied())
+                .chain(weak_defined.iter().copied())
+                .collect();
+            let defined: Vec<usize> = (eager.defined.iter().copied())
+                .filter(|id| !archive_claims.contains(id) && !weak.contains(id))
+                .collect();
             // The queue references fallbacks and optional roots at lld-link's points.
             let queued: rustc_hash::FxHashSet<usize> =
                 aliases.alternates().iter().filter_map(|(_, to)| names.lookup(to)).chain(optional.clone()).collect();
@@ -357,7 +354,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 .filter(|id| !(alternate_roots.ordered.contains(id) && queued.contains(id)))
                 .chain(helper_root)
                 .collect();
-            (names.symbol_count(), eager_parsed, defined, stage_two)
+            (names.symbol_count(), eager_parsed, defined, stage_two, lto_output)
         });
         let load = |loc: (usize, u64), reason: &usize, frontier: &archive_extract::Frontier<'_>| {
             archive_claims.insert(*reason);
@@ -509,12 +506,14 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 gnu.arrival(id, loc.0)
             })
         } else {
-            let (symbol_count, eager_parsed, queue_defined, stage_two) =
+            let (symbol_count, eager_parsed, queue_defined, stage_two, lto_output) =
                 queue_inputs.expect("lld-link mode prepares its queue");
             use bald_pe_extract_scan::queue;
             let defaults: rustc_hash::FxHashSet<usize> = requesters.iter().map(|&(slot, _)| slot).collect();
             let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
-                .map(|i| (definition_slots[i], queue::Step::Object(&eager_parsed[i])))
+                .map(|i| {
+                    (if lto_output[i] { slots[i] } else { definition_slots[i] }, queue::Step::Object(&eager_parsed[i]))
+                })
                 .chain(archives.keys().filter(|slot| !defaults.contains(slot)).map(|&s| (s, queue::Step::Library(s))))
                 .collect();
             steps.sort_by_key(|&(slot, _)| slot);

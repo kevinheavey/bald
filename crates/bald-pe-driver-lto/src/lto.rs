@@ -478,7 +478,10 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             })
             .map(|o| o.as_ref())
             .collect();
-        let native_ids = native_objects.iter().map(|object| object.data.as_ptr() as usize).collect::<Vec<_>>();
+        // The set of native objects, not their order: a round may load the
+        // same members in another order, which needs no new compile.
+        let mut native_ids = native_objects.iter().map(|object| object.data.as_ptr() as usize).collect::<Vec<_>>();
+        native_ids.sort_unstable();
         if !added && (self.selected.is_empty() || self.selected_native == native_ids) {
             return Ok(None);
         }
