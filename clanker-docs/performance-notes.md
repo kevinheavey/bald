@@ -259,7 +259,12 @@ Clang's merge by phase (wall, 10 threads): parse 240-260 ms, group 160-200,
 map 32-38, remap 24-28, check 64-70. Parse is throughput-bound, not skewed:
 2,216 sources, the longest 20-60 ms, 2.4-2.8 CPU-s in all. Within it,
 fingerprint hashing is about a quarter, the record walk a fifth, and
-`parse_record` with its name scans a sixth. Page faults are a fifth of
+`parse_record` with its name scans a sixth. Hashing each record's
+fingerprint input in one call (its normalized bytes with reference fields
+replaced by kind codes, then the targets' identities) instead of one per
+span and field cut parse CPU only about 3% (2,314 to 2,235 ms, minimums
+overlapping) and left whole links within noise (Clang 1.01, O3DE 0.99), so
+it was not kept: rustc-hash's bulk `write` was already cheap. Page faults are a fifth of
 Clang's traced CPU: first touches of mapped archive members, mostly in type
 parsing and CodeView GUID hashing. Reading archives of 8-512 MiB into memory
 instead of mapping them (as medium objects are read) made every link
