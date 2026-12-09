@@ -224,6 +224,9 @@ reference linkers and known limitations.
   after a symbol assignment or `FILL`, unless its name implies otherwise
   (`.data`); GNU ld 2.44 makes it writable (PR 34024). One that only
   reserves space with assignments stays writable.
+- `ENTRY(sym)` inside `SECTIONS`, which GNU ld documents and scripts use,
+  is read in both modes as a top-level `ENTRY` (lld refuses it). In LLD mode
+  `ENTRY` followed by `:` there is still an output section of that name.
 - An empty (0-byte) input file is read as an empty linker script, as GNU ld
   and lld do, but warns ("empty file treated as an empty linker script; was
   it truncated?") when its name ends in `.o`, `.obj`, `.a`, `.so` or

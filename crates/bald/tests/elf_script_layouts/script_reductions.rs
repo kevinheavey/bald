@@ -123,18 +123,36 @@ fn repeated_entries_keep_the_last_gnu_and_first_lld_occurrence() {
     let text = "SECTIONS { .text 0x401000 : { *(.text) } .data : { *(.data) } }";
     let repeated = format!("ENTRY(alt) ENTRY(alt2) {text}");
     let included = format!("ENTRY(alt) INCLUDE entry.ld {text}");
-    let in_sections = "ENTRY(alt) SECTIONS { ENTRY(alt2) .text 0x401000 : { *(.text) } }";
     let single = format!("ENTRY(alt) {text}");
     assert_cases(
         &t,
         &[
             ("repeated", &repeated, &["a.o"]),
             ("included", &included, &["a.o"]),
-            ("inside SECTIONS", in_sections, &["a.o"]),
             ("earlier -T", &single, &["-T", "entry.ld", "a.o"]),
             ("positional script", &single, &["a.o", "entry.ld"]),
         ],
     );
+}
+
+/// ENTRY inside SECTIONS is GNU script syntax that ld documents and real
+/// scripts use. LLD rejects it; LLD mode accepts it as it would a top-level
+/// ENTRY (the first one wins), and still reads `ENTRY :` there as an output
+/// section named ENTRY.
+#[test]
+fn entry_inside_sections_is_a_statement_in_both_personalities() {
+    let Some(t) = fixture() else { return };
+    let in_sections = "ENTRY(alt) SECTIONS { ENTRY(alt2) .text 0x401000 : { *(.text) } }";
+    let Some((reference, candidate)) = compare(&t, false, in_sections, &["a.o"]) else { return };
+    assert_eq!(candidate, reference, "GNU mode:\n{in_sections}");
+    let top_level = "ENTRY(alt) ENTRY(alt2) SECTIONS { .text 0x401000 : { *(.text) } }";
+    let Some((expected, _)) = compare(&t, true, top_level, &["a.o"]) else { return };
+    let Some((_, candidate)) = compare(&t, true, in_sections, &["a.o"]) else { return };
+    assert_eq!(candidate, expected, "LLD mode:\n{in_sections}");
+    let named = "SECTIONS { .text 0x401000 : { *(.text) } ENTRY : { *(.data) } }";
+    let Some((reference, candidate)) = compare(&t, true, named, &["a.o"]) else { return };
+    assert!(reference.contains("ENTRY vma="), "{reference}");
+    assert_eq!(candidate, reference, "LLD mode:\n{named}");
 }
 
 #[test]
