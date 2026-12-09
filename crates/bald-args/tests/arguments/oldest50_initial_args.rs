@@ -1,12 +1,8 @@
-mod support {
-    pub mod accepted;
-}
-
+use crate::support::accepted::accepted;
 use bald_args::parse_with_diagnostics_and_program;
 use bald_args_diagnostics::Diagnostics;
 use std::ffi::OsStr;
 use std::ops::ControlFlow;
-use support::accepted::accepted;
 
 #[test]
 fn gnu_equals_short_words_resolve_long_prefixes_before_short_fallback() {

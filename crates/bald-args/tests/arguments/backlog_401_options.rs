@@ -1,9 +1,5 @@
-mod support {
-    pub mod parsed;
-}
-
+use crate::support::parsed::parsed;
 use bald_args_elf::DebugCompress;
-use support::parsed::parsed;
 
 #[test]
 fn lld_ignores_d_and_rejects_gnu_define_common_spellings() {

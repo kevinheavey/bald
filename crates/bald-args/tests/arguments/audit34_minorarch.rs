@@ -1,8 +1,4 @@
-mod support {
-    pub mod checked;
-}
-
-use support::checked::checked;
+use crate::support::checked::checked;
 
 /// GNU ld 2.44's m68k emulations (`m68kelf`,
 /// ld/emultempl/m68kelf.em) take `--got=single|negative|multigot|target`; on

@@ -1,8 +1,4 @@
-mod support {
-    pub mod accepted;
-}
-
-use support::accepted::accepted;
+use crate::support::accepted::accepted;
 
 #[test]
 fn response_quoting_accepts_all_lld_forms_but_not_gnu() {

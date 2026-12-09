@@ -1,8 +1,4 @@
-mod support {
-    pub mod parsed;
-}
-
-use support::parsed::parsed;
+use crate::support::parsed::parsed;
 
 #[test]
 fn gnu_strtoul_options_share_radix_sign_and_end_rules() {
