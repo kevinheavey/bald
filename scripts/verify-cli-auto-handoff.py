@@ -137,13 +137,16 @@ def replay_native_operands(driver, work, fmt, flags, role):
     name = os.fsdecode(b"--output=x\xfe")
     if role == "output":
         words = ["entry.o", "-o", name]
+    elif role == "short-output":
+        (work / "capture-out").mkdir(exist_ok=True)
+        words = ["entry.o", "-ocapture-out/" + name]
     elif role == "archive":
         shutil.copyfile(work / "member.a", work / name)
         words = ["entry.o", "-force_load", name]
     else:
         shutil.copyfile(work / "member.o", work / name)
         words = ["entry.o", "--", name]
-    out = name if role == "output" else "image"
+    out = name if role in ("output", "short-output") else "image"
     (work / "capture.tar").unlink(missing_ok=True)
     subprocess.run([driver, *flags, "--reproduce=capture.tar", *words], cwd=work, check=True, capture_output=True)
     with tempfile.TemporaryDirectory() as directory:
@@ -159,6 +162,41 @@ def replay_native_operands(driver, work, fmt, flags, role):
             if not any(row.split()[-2:] == [b"T", b"_forced"] for row in symbols.splitlines()):
                 raise ValueError("replay lost the force-loaded archive member")
     return 2
+
+
+def short_output_links(linker, named, reference, flags, fmt, work):
+    checked, failures = 0, []
+    for suffix, nested in product((b"x", b"=x", b"x\xff", b"=x\xfe", b"x=y\xff", b"--bald-internal-native-file=00\xff"), (False, True)):
+        word = b"-o" + suffix
+        expected_output = work / os.fsdecode(suffix)
+        image = work / "image"
+        if nested:
+            (work / "short.rsp").write_bytes(word)
+        for driver in (reference, named, linker):
+            if fmt == "coff" and driver == linker:
+                continue  # The universal driver has its own unknown-option policy.
+            expected_output.unlink(missing_ok=True)
+            image.unlink(missing_ok=True)
+            run = subprocess.run([driver, *flags, "entry.o", "@short.rsp" if nested else word],
+                                 cwd=work, capture_output=True, timeout=20)
+            if fmt == "elf" and driver == linker and suffix.startswith(b"="):
+                # The automatic ELF driver uses GNU abbreviation rules. A literal
+                # leading equal sign triggers the same diagnostic for ASCII paths.
+                ok = run.returncode > 0 and word in run.stderr and b"ambiguous" in run.stderr
+                ok = ok and not expected_output.exists() and not image.exists()
+            elif fmt in ("elf", "wasm"):
+                ok = (run.returncode == 0 and expected_output.is_file() and image_format(expected_output) == fmt
+                      and not image.exists())
+            else:
+                ok = word in run.stderr and not expected_output.exists()
+                if fmt == "coff":
+                    ok = ok and run.returncode == 0 and image.is_file() and image_format(image) == fmt
+                else:
+                    ok = ok and run.returncode > 0 and not image.exists()
+            checked += 1
+            if not ok:
+                failures.append((fmt, suffix, nested, str(driver), run.returncode, run.stderr[:120]))
+    return checked, failures
 
 
 def native_operand_links(linker, work):
@@ -226,7 +264,11 @@ def native_operand_links(linker, work):
                             ok = any(row.split()[-2:] == [b"T", b"_forced"] for row in symbols.splitlines())
                     if not ok:
                         failures.append((fmt, role, raw, nested, str(driver), run.returncode, run.stderr[:160]))
-        replay_roles = {"macho": ("archive", "output"), "wasm": ("tail",)}.get(fmt, ())
+        short_count, short_failures = short_output_links(linker, named, reference, flags, fmt, work)
+        checked += short_count
+        failures.extend(short_failures)
+        replay_roles = {"macho": ("archive", "output"), "wasm": ("tail", "short-output"),
+                        "elf": ("short-output",)}.get(fmt, ())
         for role in replay_roles:
             try:
                 checked += replay_native_operands(named, work, fmt, flags, role)

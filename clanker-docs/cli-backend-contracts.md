@@ -171,4 +171,21 @@ python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald --native-o
 
 The paired argument-loading and whole-link instruction counts are recorded with the production change. [PR #37](https://github.com/kevinheavey/bald/pull/37)
 
-A separate reference probe exercised the short joined spelling `-ox<FF>`. Pinned ELF and Wasm LLD accepted it and created the correctly named image. The named and automatic Bald drivers rejected it on this revision. Mach-O LLD also rejected the ASCII control `-ox`. This spelling needs its own driver-specific registration and diagnostic checks.
+### Short joined output
+
+ELF and Wasm LLD accept `-ox<FF>` and create the image at the two-byte name `x<FF>`. Mach-O LLD rejects the option. COFF warns about it and keeps the previous output. ASCII text before the first undecodable byte matters. The automatic ELF driver interprets `-o=x` using GNU abbreviation rules and emits an ambiguity diagnostic. Named ELF LLD accepts the identical argument as the output `=x`. GNU ld.bfd also rejects this spelling. The implementation keeps this visible text available to the selected grammar and registers the native suffix by its original location in the argument buffer.
+
+The matrix includes both named and automatic ELF, Wasm and Mach-O drivers, named COFF, and the pinned LLD drivers. It checks plain and equals-leading names, an equals sign inside the name, and a filename containing the literal internal marker before the invalid byte. Each case runs on the process command line and in a response file. ELF and Wasm reproduction archives must replay a short joined output to its basename inside the extracted archive. The expanded matrix passed 302 invocations. The preceding production commit failed 34 cases, including two captures that failed before replay.
+
+The short-output Kani harness gives the production registry the visible spelling `-ox=` and the encoded byte FF. It checks registration before dispatch, then chooses whether the output handler receives the whole word or the part following `-o`. Both byte strings retain the literal equals sign. The preceding decoder failed both registration checks. The harness has no stubs and uses an unwind bound of 35.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-native-argv --harness short_joined_output_retains_the_suffix_selected_by_the_driver
+python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald --native-operands-only
+```
+
+A second harness starts with an encoded dash followed by any byte from 80 through FF. Kani chooses how the parser claims the word. An output operand must give the filesystem the two original bytes. An unknown option must give the diagnostic writer the five-byte internal spelling (a NUL followed by four exact hex digits). The registry must report an outstanding native word before the claim and none afterward. The path-to-name adapter checks the exact two-byte shape and calls the real filename encoder on those bytes. The UTF-8 model accepts only this fixture and returns the standard library's error for an invalid second byte. The production hex decoder and the diagnostic encoder both execute. The unwind bound is 35.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-native-argv --harness native_dash_word_has_identical_bytes_as_a_diagnostic_or_a_claimed_path
+```
