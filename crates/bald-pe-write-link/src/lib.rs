@@ -145,6 +145,7 @@ fn link_output<'a>(
                 lld: !opts.gnu_ld,
                 eager_members: Some(&opts.auto_export_eager_members),
                 symbols: &opts.excluded_symbols,
+                symbol_set: opts.excluded_symbol_set.as_ref(),
                 excluded_bytes: &opts.excluded_bytes,
                 libraries: &opts.excluded_libraries,
                 modules: &opts.excluded_modules,

@@ -460,6 +460,8 @@ pub fn finish<'link>(
             mingw: pe_args.stdcall.mingw || ld_lld,
             ..pe_args.stdcall
         },
+        excluded_symbol_set: (excluded_symbols.len() > 32)
+            .then(|| excluded_symbols.iter().map(|name| name.as_bytes().to_vec()).collect()),
         excluded_symbols,
         excluded_bytes: module_definition
             .as_ref()
