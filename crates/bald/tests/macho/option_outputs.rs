@@ -140,7 +140,8 @@ fn runtime_search_paths_keep_distinct_native_bytes_and_drop_exact_repeats() {
             .filter(|cmd| cmd.cmd == 0x8000_001c)
             .map(|cmd| {
                 let start = cmd.offset + Le::get_at::<u32>(&bytes, cmd.offset + 8) as usize;
-                let value = &bytes[start..cmd.offset + cmd.size];
+                let end = cmd.offset + Le::get_at::<u32>(&bytes, cmd.offset + 4) as usize;
+                let value = &bytes[start..end];
                 &value[..value.iter().position(|&b| b == 0).unwrap()]
             })
             .collect();
