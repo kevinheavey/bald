@@ -1,6 +1,6 @@
 use bald_args_common::{Input, InputKind};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_format::{Detection, InputFormat, detect_with_remap};
+use bald_input_format::{DetectFlags, Detection, InputFormat, detect_with_remap};
 use std::path::Path;
 
 #[test]
@@ -20,7 +20,13 @@ fn remapping_precedes_serial_and_parallel_detection_and_chroot() {
         let remap = |path: &Path, position: usize| {
             (path == Path::new("missing.o") && position == count - 1).then(|| Path::new("/chosen.o").to_owned())
         };
-        let (detection, _, _) = detect_with_remap(Some(dir.path()), &inputs, &[], Some(&remap), true);
+        let (detection, _, _) = detect_with_remap(
+            Some(dir.path()),
+            &inputs,
+            &[],
+            Some(&remap),
+            DetectFlags { lld: true, open_target: false },
+        );
         assert!(matches!(detection, Detection::Recognized(InputFormat::Elf)));
     }
     std::fs::write(dir.path().join("missing.o"), b"contradictory text").unwrap();
@@ -30,7 +36,8 @@ fn remapping_precedes_serial_and_parallel_detection_and_chroot() {
     };
     let inputs = [input];
     assert!(matches!(
-        detect_with_remap(Some(dir.path()), &inputs, &[], Some(&remap), true).0,
+        detect_with_remap(Some(dir.path()), &inputs, &[], Some(&remap), DetectFlags { lld: true, open_target: false })
+            .0,
         Detection::Recognized(InputFormat::Elf)
     ));
 }
