@@ -98,3 +98,14 @@ each pool it builds, so a parallel call from a thread outside them (a stage
 thread writing the output) starts a global pool no wider than the link's
 instead of one thread per CPU: a 1 MB Mach-O link on a 96-CPU host ran 148
 threads and 0.5 s of CPU for 15 ms of wall time.
+
+Idle searches time their yields. A yield that takes more than 100 µs was
+descheduled: another program had the CPU, which then went to it for a whole
+time slice while the link's next phase published work nobody was there to
+take. For the next 50 ms idle workers wait with a short CPU spin (64 pause
+hints) instead of yielding, then return to yielding. Beside one busy loop per
+CPU on a 32-CPU i9, Firefox release took 1.18 s and links in 0.47 s this way
+(Godot debug 1.79 -> 1.21 s, Clang debug 3.90 -> 3.59 s); always spinning
+instead cost idle links 1-3% (w8 +2.8%), and this policy is neutral there
+(w6/w8/w10 paired ratios 1.008, 1.001, 1.004). The sleep thresholds, the
+announcement protocol and the wakeups are unchanged.

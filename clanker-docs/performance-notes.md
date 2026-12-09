@@ -346,7 +346,18 @@ the CPUs other runnable tasks left idle: one worker beside 32 busy threads.
 Mold and Wild start their whole pool and get the scheduler's share. The gate
 now never budgets below that share (`fair_share`): busy-CPU Clang debug
 16.6 -> 4.2 s (Mold 6.2, Wild 6.1), Godot debug 5.1 -> 1.7 s (2.6, 2.5),
-Firefox release 1.85 -> 1.2 s (Mold 1.1, Wild 0.8). Firefox still loses:
-under load its gc and layout phases run at 0.4-0.7 CPUs with 15 tokens held,
-so serial stretches, not worker count, bound it there. Short links (< 256
-MiB) keep their one-shot idle-CPU sizing, tuned for many concurrent links.
+Firefox release 1.85 -> 1.2 s (Mold 1.1, Wild 0.8). Firefox still lost:
+under load its gc and layout phases ran at 0.4-0.7 CPUs with 15 tokens held,
+and every worker count (1 to 32) took 1.1-1.3 s. Its idle workers yielded
+between searches, and each yield gave a busy loop the CPU for a whole time
+slice. Workers now spin instead for a while after a yield is descheduled
+(`third-party/rayon-core/BALD-PATCH.md`): busy-CPU Firefox release 1.18 ->
+0.47 s (Wild 0.74), Godot debug 1.79 -> 1.21 s (Wild 1.74), Clang debug
+3.90 -> 3.59 s (Wild 5.73), idle links neutral.
+
+Not changed: a short link (ripgrep debug, 162 MB, 32 ms idle) takes
+~0.26-0.29 s beside busy CPUs at any Bald worker count, Wild 0.28, while LLD
+takes 0.20 s; one Bald worker takes 129 ms idle against LLD's 205 ms with
+one thread, so LLD wins there only by degrading less. Incremental relinks of
+Bald's own debug build slow by x2-3 (patches 0.4 s, null links 0.33 s) and
+full links by x4 under the same load.
