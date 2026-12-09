@@ -136,12 +136,14 @@ pub fn unreferenced_input(script: &Sections, file: bald_input_origin::Source<'_>
     }
 }
 
-/// A data command creates read-only storage. An earlier assignment or FILL
-/// initializes the section as writable instead; unmatched input specs do not.
-/// `name_flags` adds what the output's name implies (see [`bald_gnu_section_policy::name_flags`]).
+/// A data command (`LONG`, `BYTE`, ...) creates read-only storage, whatever
+/// assignments or FILL come before it (GNU ld PR 34024 made such a section
+/// writable). A section that only reserves space with assignments stays
+/// writable; unmatched input specs do not count. `name_flags` adds what the
+/// output's name implies (see [`bald_gnu_section_policy::name_flags`]).
 pub fn script_only_flags(description: &bald_script_sections::OutputSection, name_flags: u64) -> u64 {
-    let first = description.body.iter().find(|command| !matches!(command, SecCommand::Input(_)));
-    SHF_ALLOC | name_flags | if matches!(first, Some(SecCommand::Data(_))) { 0 } else { SHF_WRITE }
+    let data = description.body.iter().any(|command| matches!(command, SecCommand::Data(_)));
+    SHF_ALLOC | name_flags | if data { 0 } else { SHF_WRITE }
 }
 
 #[cold]
