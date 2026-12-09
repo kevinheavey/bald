@@ -1,5 +1,27 @@
 use std::path::PathBuf;
 
+/// GNU defers these option errors until it knows which PE emulation is in use.
+#[derive(Default)]
+pub struct EmulationOptions {
+    invalid_on_i386: Option<Box<str>>,
+    invalid_on_pep: Option<Box<str>>,
+}
+
+impl EmulationOptions {
+    pub fn record(&mut self, option: &str, spelling: &str) {
+        let first = match option {
+            "--high-entropy-va" | "--disable-high-entropy-va" | "--no-high-entropy-va" => &mut self.invalid_on_i386,
+            "--large-address-aware" | "--disable-large-address-aware" => &mut self.invalid_on_pep,
+            _ => return,
+        };
+        first.get_or_insert_with(|| spelling.into());
+    }
+
+    pub fn invalid_for(&self, i386: bool) -> Option<&str> {
+        if i386 { self.invalid_on_i386.as_deref() } else { self.invalid_on_pep.as_deref() }
+    }
+}
+
 pub struct PeArgs {
     pub force_exe_suffix: bool,
     pub auto_import: bool,
@@ -114,7 +136,7 @@ pub struct PeArgs {
     /// rest take GNU ld's defaults in a GNU-style link.
     pub gnu_explicit: u8,
     /// PE emulation-specific switches, validated after target selection.
-    pub gnu_emulation_options: u8,
+    pub gnu_emulation_options: EmulationOptions,
     pub image_version: (u16, u16),
     pub subsystem_version: (u16, u16),
     /// Counterfactual version with bare --subsystem options ignored: numeric
@@ -407,7 +429,7 @@ impl Default for PeArgs {
             heap_commit: 0x1000,
             os_version: (6, 0),
             gnu_explicit: 0,
-            gnu_emulation_options: 0,
+            gnu_emulation_options: Default::default(),
             image_version: (0, 0),
             subsystem_version: (6, 0),
             mingw_subsystem_version: (6, 0),

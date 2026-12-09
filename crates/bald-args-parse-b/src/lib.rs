@@ -27,7 +27,7 @@ pub struct State<'state, 'arg> {
 }
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
-    arg: &str,
+    (arg, spelling): (&str, &str),
     argv: &mut I,
     state: State<'_, 'arg>,
 ) -> Result<ParseAction> {
@@ -72,5 +72,9 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(ParseAction::Handled);
     }
     let lld = state.common.mode.lld() || state.pe.lld_link;
-    Ok(if pe::handle(arg, argv, lld, &mut *state.pe)? { ParseAction::Handled } else { ParseAction::Unrecognized })
+    Ok(if pe::handle((arg, spelling), argv, lld, &mut *state.pe)? {
+        ParseAction::Handled
+    } else {
+        ParseAction::Unrecognized
+    })
 }
