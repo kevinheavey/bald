@@ -1,16 +1,20 @@
 name: Pinned MSVC environment
 description: >-
-  Load the x64 developer environment with MSVC toolset 14.44 (Visual Studio
+  Load the developer environment (x64 unless `arch` says otherwise) with MSVC toolset 14.44 (Visual Studio
   2022's final one, installed beside Visual Studio 2026's) and Windows SDK
   10.0.26100.0, rather than whatever toolset the image's newest Visual Studio
   defaults to. Later steps, scripts/windows-env.ps1 and rustc's linker lookup
   included, use it.
+inputs:
+  arch:
+    description: Target architecture of the developer environment (x64, or arm64 on Windows on ARM)
+    default: x64
 runs:
   using: composite
   steps:
     - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
       with:
-        arch: x64
+        arch: ${{ inputs.arch }}
         toolset: '14.44'
         sdk: 10.0.26100.0
     - shell: pwsh

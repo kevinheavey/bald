@@ -157,7 +157,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
-      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - uses: ./.github/actions/pinned-windows
         with:
           arch: arm64
       - name: Install uv
@@ -171,6 +171,8 @@ jobs:
       # which the image's static C:\Program Files\LLVM is not. As the npm
       # release's win32-arm64 build, use MSYS2's (it also brings clang and
       # the LLVM tools the tests run).
+      # MSYS2 has no snapshot service, so these packages follow its current
+      # release; the MSVC toolset and SDK above are pinned.
       - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
         with:
           msystem: CLANGARM64
