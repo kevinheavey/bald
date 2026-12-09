@@ -15,18 +15,18 @@ here.
 
 | Linker | Handled | Partly | Bald has the bug | Deliberate difference |
 | --- | ---: | ---: | ---: | ---: |
-| GNU ld | 811 | 3 | 44 | 1 |
+| GNU ld | 812 | 3 | 43 | 1 |
 | GNU gold | 381 | 1 | 0 | 4 |
 | LLD | 243 | 0 | 0 | 2 |
 | mold | 32 | 0 | 0 | 0 |
 | Wild | 101 | 0 | 0 | 0 |
-| Total | 1568 | 4 | 44 | 7 |
+| Total | 1569 | 4 | 43 | 7 |
 
 ## GNU ld
 
 Source: sourceware.org Bugzilla, product binutils, component ld.
 
-### Handled (811)
+### Handled (812)
 
 - [PR ld/44](https://sourceware.org/bugzilla/show_bug.cgi?id=44): with stabs debug info, reporting a NOCROSSREFS violation hit an assertion in BFD's stabs code instead of printing the diagnostic. Test: [`elf_shared::pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
 - [PR ld/48](https://sourceware.org/bugzilla/show_bug.cgi?id=48): statically linking sparc PIC code made ld abort in `relocate_section`. Test: [`elf_shared::pr_48_sparc64_static_link_of_pic_code_runs`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
@@ -304,6 +304,7 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/16572](https://sourceware.org/bugzilla/show_bug.cgi?id=16572): GNU ld set the non-standard `EF_ARM_HASENTRY` (0x2) flag on ARM executables with an entry point; it was removed. Test: [`elf_shared::pr_16572_arm_executable_has_no_hasentry_flag`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
 - [PR ld/16643](https://sourceware.org/bugzilla/show_bug.cgi?id=16643): on ARM, `-shared --strip-all --gc-sections` hit an assertion when the only reference to a garbage-collected hidden symbol was in a stripped debug section. Test: [`elf_shared::pr_16643_arm_gc_hidden_symbol_referenced_only_from_stripped_section`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
 - [PR ld/16671](https://sourceware.org/bugzilla/show_bug.cgi?id=16671): linking a 32-bit ARM object in an AArch64 link crashed GNU ld in the ARM back end's symbol hook. Test: [`elf_shared::pr_16671_arm_object_in_aarch64_link_is_rejected`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
+- [PR ld/16710](https://sourceware.org/bugzilla/show_bug.cgi?id=16710): `-shared --dynamic-linker` was silently ignored, so a library meant to be runnable (like libc.so) got no PT_INTERP. Test: [`elf_shared::pr_16710_shared_library_honours_dynamic_linker`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b50.rs). Bald honours the option in both modes, unlike GNU ld 2.44 and lld (a deliberate difference, see compatibility.md).
 - [PR ld/16715](https://sourceware.org/bugzilla/show_bug.cgi?id=16715): on ARM, a PIE that only calls a library function gave the undefined symbol the PLT's address as its value, so a `-Bsymbolic` library's `&function` differed from the executable's. Test: [`elf_shared::pr_16715_arm_bsymbolic_function_pointer_equality_in_pie`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
 - [PR ld/16744](https://sourceware.org/bugzilla/show_bug.cgi?id=16744): `ld -r -z noexecstack --format=binary` no longer added a `.note.GNU-stack` section to the relocatable output. Test: [`elf_shared::pr_16744_relocatable_binary_input_gets_gnu_stack_note`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
 - [PR ld/16746](https://sourceware.org/bugzilla/show_bug.cgi?id=16746): a `.gnu.warning.SYM` warning fired for a reference that only existed in the symbol table of an LTO IR object and vanished after LTO. Test: [`elf_shared::pr_16746_link_warning_only_for_references_surviving_lto`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b17.rs).
@@ -846,14 +847,13 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/32083](https://sourceware.org/bugzilla/show_bug.cgi?id=32083): a common symbol resolved against an LTO archive member's common made ld hand the unused member to the plugin, and with the archive listed twice LTO failed with "multiple prevailing defs for 'func'". Passing: [`elf_shared::pr_32083_lto_common_with_archive_listed_twice_links`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b39.rs). Still failing: [`elf_shared::pr_32083_common_does_not_pull_an_lto_archive_member`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b39.rs) (with LTO a common symbol pulls an archive member defining func (not without LTO))
 - [PR ld/34444](https://sourceware.org/bugzilla/show_bug.cgi?id=34444): fuzzed objects crashed elf_x86_64_relocate_section; the fix made GOT relocations in non-allocated, non-debugging sections an error. Passing: [`elf_shared::pr_34444_got_relocation_in_non_alloc_section_is_rejected`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b46.rs). Still failing: [`elf_shared::pr_34444_tls_relocation_against_non_tls_symbol_is_rejected`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b46.rs) (Bald links GOTTPOFF against a non-TLS symbol (should be an error))
 
-### Bald still has the bug (44)
+### Bald still has the bug (43)
 
 - [PR ld/6744](https://sourceware.org/bugzilla/show_bug.cgi?id=6744): `--export-dynamic` silently did nothing for PE executables; the fix made ld warn that it is unsupported there and suggest `--export-all-symbols`. Test: [`elf_shared::pr_6744_pe_export_dynamic_is_not_silently_ignored`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b07.rs). Why: -m i386pep --export-dynamic silently ignored (GNU warns, suggests --export-all-symbols)
 - [PR ld/6996](https://sourceware.org/bugzilla/show_bug.cgi?id=6996): a `.gnu.linkonce.r.foo` table whose code twin `.gnu.linkonce.t.foo` lost to an earlier copy kept its relocations against the discarded code, and the link failed with "defined in discarded section" errors. Test: [`elf_shared::pr_6996_linkonce_r_is_discarded_with_its_linkonce_t`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b08.rs). Why: .gnu.linkonce.r.X kept after its .gnu.linkonce.t.X twin is discarded -> 'relocation refers to discarded section' (GNU drops both)
 - [PR ld/11542](https://sourceware.org/bugzilla/show_bug.cgi?id=11542): `ld -r` with a script discarding `.discard` left `R_X86_64_NONE` relocations (and relocations against symbols defined in the discarded section) in `.rela.debug_info`. Test: [`elf_shared::pr_11542_relocatable_link_drops_relocs_against_discarded_section`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b10.rs). Why: ld -r with /DISCARD/ leaves a reloc against a now-undefined symbol
 - [PR ld/13675](https://sourceware.org/bugzilla/show_bug.cgi?id=13675): i386 code padding used multi-byte NOPs (`0f 1f ...`), which raise SIGILL on CPUs before the i686. Test: [`elf_shared::pr_13675_i386_code_padding_avoids_long_nops`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b14.rs). Why: i386 code padding uses long NOPW (i686+); GNU pads with 66 90 / 90 (debatable)
 - [PR ld/14904](https://sourceware.org/bugzilla/show_bug.cgi?id=14904): a linker plugin that failed to load was reported only as "error loading plugin", without the `dlopen` reason (an undefined symbol) or the missing `onload`. Test: [`elf_shared::pr_14904_plugin_load_errors_say_why`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b15.rs). Why: LTO plugin dlopen failure message omits dlerror reason (undefined symbol: ...)
-- [PR ld/16710](https://sourceware.org/bugzilla/show_bug.cgi?id=16710): `-shared --dynamic-linker` was silently ignored, so a library meant to be runnable (like libc.so) got no PT_INTERP. Test: [`elf_shared::pr_16710_shared_library_honours_dynamic_linker`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b50.rs). Why: -shared ignores --dynamic-linker; fixed in GNU master, but the GNU ld 2.44 reference and lld also ignore it
 - [PR ld/16910](https://sourceware.org/bugzilla/show_bug.cgi?id=16910): with `--wrap main`, a debug-info reference to `main` from another file (dwz's partial units) resolved to `__wrap_main`, so DW_AT_low_pc named the wrapper. Test: [`elf_shared::pr_16910_wrap_leaves_debug_info_references_unwrapped`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs). Why: --wrap main rewrites .debug_info references to __wrap_main (GNU keeps main)
 - [PR ld/17166](https://sourceware.org/bugzilla/show_bug.cgi?id=17166): on AArch64, `:got:foo` against a local symbol (assembled as a section symbol plus addend) got a GOT entry for the section start, so the program read the wrong word. Test: [`elf_shared::pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs). Why: AArch64 GOT entry for local symbol drops the section-symbol addend (.data+4 -> .data); GNU 2.44 has the same bug
 - [PR ld/17955](https://sourceware.org/bugzilla/show_bug.cgi?id=17955): on x86-64 PE, a 64-bit difference between labels in different sections (`.quad a - mainCRTStartup`, GNU's R_X86_64_PC64) came out 4 too large. Test: [`elf_shared::pr_17955_pe_x86_64_cross_section_quad_difference`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b19.rs). Why: PE x86-64 R_X86_64_PC64 (cross-section .quad a-b) rejected as unsupported reloc 0xe

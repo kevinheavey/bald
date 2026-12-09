@@ -122,13 +122,9 @@ pub fn configure_dynamic_flags(
     (flags | dt_flags, flags_1)
 }
 
-pub fn configure_interpreter(
-    outsecs: &mut OutSecs,
-    has_dsos: bool,
-    shared: bool,
-    interp: &str,
-) -> Option<OutputSectionId> {
-    if !shared && has_dsos && !interp.is_empty() {
+/// Creates the generated `.interp` holding `interp` when `wanted`.
+pub fn configure_interpreter(outsecs: &mut OutSecs, wanted: bool, interp: &str) -> Option<OutputSectionId> {
+    if wanted && !interp.is_empty() {
         let section = outsecs.get_sec(b".interp", SHF_ALLOC, SHT_PROGBITS);
         outsecs.secs[section].size = interp.len() as u64 + 1;
         outsecs.secs[section].set_generated_alignment(1);

@@ -128,6 +128,11 @@ reference linkers and known limitations.
   libraries gets no PT_INTERP, giving a static-PIE-shaped image the kernel
   loads directly. GNU ld 2.44 names `/lib/ld64.so.1`, which does not exist on
   Linux. With shared-library inputs bald names the target's glibc loader.
+- Deliberate difference: `-shared --dynamic-linker PATH` gives the library a
+  `.interp` and PT_INTERP naming PATH, in both modes, so a library that also
+  runs as a program (like glibc's libc.so.6) can say which loader runs it
+  (GNU ld PR 16710; GNU ld 2.44 and lld drop the option without a word). A
+  library's own `.interp` input still wins.
 - Symbol versions (both modes, where GNU ld 2.44 differs): a plain `foo` that
   is `foo@@V`'s own definition folds into `foo@@V` whatever node the script
   names it in (GNU ld refuses the link or exports a second default); a
