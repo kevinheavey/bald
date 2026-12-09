@@ -35,7 +35,10 @@ fn capability_checks_reject_stale_and_incompatible_helpers() {
     std::fs::create_dir_all(&lib_dir).unwrap();
     std::fs::create_dir_all(&bin_dir).unwrap();
     let fake = lib_dir.join(HELPER_FILE_NAME);
-    std::fs::write(&source, "int unrelated(void) { return 1; }").unwrap();
+    // MinGW's lld driver (MSYS2's clang, as on Windows ARM64) ignores
+    // /noentry and requires its default DLL entry; lld-link leaves it unused.
+    let entry = if cfg!(windows) { "int DllMainCRTStartup(void *m, unsigned r, void *p) { return 1; }\n" } else { "" };
+    std::fs::write(&source, format!("int unrelated(void) {{ return 1; }}\n{entry}")).unwrap();
     let flags: &[&str] =
         if cfg!(windows) { &["-shared", "-nostdlib", "-fuse-ld=lld", "-Wl,/noentry"] } else { &["-shared", "-fPIC"] };
     assert!(Command::new(&toolchain.clang).args(flags).arg(&source).arg("-o").arg(&fake).status().unwrap().success());
