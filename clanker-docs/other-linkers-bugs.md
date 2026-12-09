@@ -5,8 +5,9 @@ entry links the report, says what went wrong in that linker, and names the
 Bald test that checks Bald gets it right. A report counts as handled when
 its tests pass. "Won't fix" marks a report whose requested behaviour Bald
 declines on purpose: its test is skipped as a deliberate choice, with the
-reason given. A handled report can also carry a won't-fix note for one part
-of it.
+reason given. That reason is a judgment made with what was known then, not a
+rule: revisit it when the reasoning no longer holds. A handled report can
+also carry a won't-fix note for one part of it.
 
 A report's status comes from its own tests (named for it, or documented as
 it); a test that only mentions a report in passing does not count. The list

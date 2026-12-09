@@ -5,3 +5,5 @@ Before committing, run `scripts/check-crate-size.py`, `scripts/check-wildcard-im
 New workspace members need `[lints] workspace = true`.
 
 Do not add `Claude-Session` trailers to commit messages.
+
+`clanker-docs/` records past findings and decisions, not complete rules: where a document is silent or out of date, decide from correctness and update it (see `clanker-docs/README.md`).

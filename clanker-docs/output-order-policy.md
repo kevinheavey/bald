@@ -5,6 +5,12 @@ output. Behaviour compatibility and determinism are. The same holds for PE/COFF
 output in the `lld-link` driver; see [PE/COFF](#pecoff) for how the rules
 carry over.
 
+The lists below are the cases examined so far, not a complete list. Judge any
+other order by the same two tests: can a program or its user observe it, and
+is it deterministic? An order that passes both may change in any driver, GNU
+mode included; nothing here needs to grant it first (see
+[how to read these documents](README.md)).
+
 ## Requirements
 
 1. **Behaviour is unchanged.** Which archive members load, which definition each
@@ -12,12 +18,13 @@ carry over.
    visibility, relocation results and diagnostics follow the documented LLD and
    GNU ld rules ([compatibility](compatibility.md)), in both ELF drivers.
 
-   One exception: in the `ld.lld` driver, where the winner depends only on
-   archive member load order (the first of several weak definitions, the first
-   copy of a COMDAT group), Bald may use any deterministic order instead of
-   LLD's depth-first one. This differs only for conflicting weak definitions
-   or non-identical COMDAT copies (an ODR violation); which members load is
-   unaffected.
+   Where the winner depends only on archive member load order (the first of
+   several weak definitions, the first copy of a COMDAT group), Bald may use
+   any deterministic order instead of the reference linker's, as long as the
+   same members load. This differs only for conflicting weak definitions or
+   non-identical COMDAT copies (an ODR violation). The `ld.lld` driver does
+   this today; GNU mode keeps GNU ld's order only because nothing has needed
+   otherwise.
 2. **Runtime-visible orders keep their defined rules.** These are semantics, not
    layout:
    - `DT_NEEDED` order and shared-library search order;
@@ -43,7 +50,7 @@ carry over.
    places its results by a key that is a pure function of the inputs, never by
    completion order.
 4. **Exact LLD byte layout is a non-goal.** Orders with no observable effect may
-   use any deterministic rule that is cheaper to compute:
+   use any deterministic rule that is cheaper to compute. Examples so far:
    - `.symtab` and `.dynsym` symbol order (subject to `.gnu.hash` constraints),
      including the order of same-address, same-sized function aliases, so
      symbolizers may print a different (equally correct) alias than with LLD;
@@ -79,7 +86,9 @@ carry over.
 ## PE/COFF
 
 The requirements above apply to the `lld-link` driver with these readings
-(decided 2026-12-08):
+(2026-12-08). Since 105f2c47de (2026-12-09) Bald loads lld-link 23's members
+in lld-link's own order anyway, so the freedom below is unused today; it
+remains available where a faster order needs it, with the same members.
 
 - **Which members load is unchanged (requirement 1).** In COFF this is a
   stronger claim than in ELF: an extracted member's `/DEFAULTLIB` directives
