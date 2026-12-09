@@ -358,37 +358,46 @@ branch, compared against wrong output.
 ### PE/COFF (Windows)
 
 Native Windows links of public applications replayed with
-`scripts/bench-windows-apps.py`: fresh full links with a full PDB,
-`BALD_CACHE=0`, warm inputs; every output passed runtime and LLDB checks.
-2026-12-08, AMD EPYC 9254 (24 cores, 48 threads, Windows Server 2025),
-Bald deb938fd0, medians of 12 rounds in position- and
-predecessor-balanced order, RAD/Bald paired median ratios with 95%
-bootstrap intervals ("Fastest RAD" is the faster of RAD 0.9.28-alpha's two
-page modes; Bald beat both modes in all 144 rounds). LLD, slower than RAD
-on every one of these applications in the previous snapshot (LLD/Bald
-2.12-3.35), is no longer timed here (`--include-lld` restores it):
+`scripts/bench-windows-apps.py --bald-no-large-pages`: fresh full links
+with a full PDB, `BALD_CACHE=0`, warm inputs; every output passed runtime
+and LLDB checks. 2026-12-09, AMD EPYC 9254 (24 cores, 48 threads, Windows
+Server 2025), Bald f17760f88, medians of 8 rounds in position- and
+predecessor-balanced order, paired median ratios over Bald with 95%
+bootstrap intervals. "Fastest RAD" is the faster of RAD 0.9.28-alpha's two
+page modes; Bald beat both in all 96 rounds. "No large pages" is the same
+Bald with `BALD_LARGE_PAGES=0`, as an ordinary desktop terminal runs it:
+UAC drops the lock-memory privilege from its token, so Bald gets large
+pages only elevated or where the privilege was granted to a standard
+account. LLD, slower than RAD on every one of these applications when last
+timed (LLD/Bald 2.12-3.35), is not timed here (`--include-lld` restores it):
 
-| Program | Bald | Fastest RAD/Bald | Other RAD mode/Bald |
-|---|---:|---:|---:|
-| SQLite 3.50.4 | 33.4 ms | 2.32 [2.29, 2.33] | 2.82 |
-| ripgrep 15.1.0 | 100.1 ms | 1.65 [1.64, 1.67] | 1.69 |
-| Godot 4.4.1 | 0.806 s | 1.52 [1.51, 1.53] | 1.71 |
-| Clang 22.1.8 | 0.699 s | 1.90 [1.88, 1.94] | 2.08 |
-| LLD 22.1.8 | 0.451 s | 1.79 [1.77, 1.82] | 1.97 |
-| Blender 4.5.3 | 1.347 s | 1.80 [1.76, 1.82] | 1.96 |
-| zstd 1.5.7 | 40.3 ms | 2.11 [2.10, 2.13] | 2.35 |
-| CPython 3.13.18 (`python313.dll`) | 64.4 ms | 1.58 [1.55, 1.60] | 1.82 |
-| curl 8.23.0 (`libcurl.dll`) | 39.4 ms | 1.64 [1.63, 1.65] | 2.17 |
-| uv 0.13.13 | 0.998 s | 1.70 [1.68, 1.71] | 1.82 |
-| CMake 3.31.12 (MSVC) | 0.424 s | 1.72 [1.69, 1.76] | 1.82 |
-| DuckDB 1.5.6 (MSVC) | 0.745 s | 1.35 [1.34, 1.38] | 1.50 |
+| Program | Bald | No large pages/Bald | Fastest RAD/Bald | Other RAD mode/Bald |
+|---|---:|---:|---:|---:|
+| SQLite 3.50.4 | 33.0 ms | 1.12 [1.11, 1.12] | 2.34 [2.34, 2.37] | 2.58 |
+| ripgrep 15.1.0 | 101.7 ms | 1.17 [1.15, 1.20] | 1.56 [1.54, 1.59] | 1.63 |
+| Godot 4.4.1 | 0.761 s | 1.23 [1.21, 1.25] | 1.59 [1.57, 1.61] | 1.80 |
+| Clang 22.1.8 | 0.653 s | 1.29 [1.26, 1.30] | 2.06 [2.03, 2.08] | 2.27 |
+| LLD 22.1.8 | 0.423 s | 1.25 [1.22, 1.26] | 1.92 [1.90, 1.93] | 2.12 |
+| Blender 4.5.3 | 1.204 s | 1.17 [1.14, 1.20] | 1.98 [1.92, 2.00] | 2.15 |
+| zstd 1.5.7 | 38.1 ms | 1.21 [1.18, 1.23] | 2.24 [2.22, 2.24] | 2.32 |
+| CPython 3.13.18 (`python313.dll`) | 63.4 ms | 1.22 [1.20, 1.23] | 1.63 [1.61, 1.66] | 1.65 |
+| curl 8.23.0 (`libcurl.dll`) | 39.0 ms | 1.12 [1.09, 1.14] | 1.69 [1.67, 1.71] | 2.08 |
+| uv 0.13.13 | 0.966 s | 1.30 [1.28, 1.31] | 1.74 [1.74, 1.75] | 1.87 |
+| CMake 3.31.12 (MSVC) | 0.404 s | 1.20 [1.17, 1.29] | 1.76 [1.75, 1.79] | 1.89 |
+| DuckDB 1.5.6 (MSVC) | 0.696 s | 1.22 [1.19, 1.22] | 1.45 [1.43, 1.47] | 1.58 |
 
-The geometric mean of the fastest-RAD ratios is 1.74, against 1.69 in the
-morning's snapshot (Bald 78e711e8e, same host and corpus). Bald's medians
-fell 5-6% for Godot, Clang, LLD, Blender and uv and 1-2% for CPython,
-CMake, DuckDB, ripgrep and curl; SQLite and zstd were unchanged within
-noise. RAD's large-pages mode was its faster one for the larger links, its
-normal mode for the small ones.
+Geometric means: no large pages 1.20, fastest RAD 1.81. Without large pages
+Bald was still faster than the fastest RAD in 95 of 96 rounds (the other a
+115 ms CPython link, against a 77 ms median), 1.19 (DuckDB) to 2.11
+(SQLite) times on medians. Before debcfd8cf, which reuses freed buffers and
+faults the allocator's memory in on a helper thread when large pages are
+missing, the same no-large-pages links were 7-13% slower than now on the
+largest of these (Clang, Godot, Blender, uv; paired A/B on this host); the
+small ones and every link with large pages were unchanged. Against the
+previous snapshot (Bald deb938fd0, 2026-12-08, 12 rounds), Bald's medians
+fell 5-11% for Godot, Clang, LLD, Blender, zstd and DuckDB, 3-5% for uv and
+CMake and 1-2% for SQLite, CPython and curl; ripgrep was 1.6% slower. RAD's large-pages mode was its faster one for the
+larger links, its normal mode for SQLite, zstd and curl.
 
 Chromium's `chrome.dll` (pinned revision, monolithic full-debug build, 23,844
 inputs) replayed with `scripts/bench-chromium-windows.py`: 2026-12-08, the

@@ -218,7 +218,13 @@ six rounds in which every linker takes each position and follows each linker
 equally often (`--rounds`, 12 by default, must be a multiple of six; simple
 rotation does not balance predecessor effects). RAD outran LLD on every one
 of these applications, so LLD runs only with `--include-lld`, in blocks of
-eight rounds of four linkers. Chromium's benchmark keeps LLD, which beats
+eight rounds of four linkers. `--bald-no-large-pages` instead adds the same
+Bald with `BALD_LARGE_PAGES=0` (also in blocks of eight rounds of four), as
+an ordinary desktop terminal runs it: UAC removes the lock-memory privilege
+from a non-elevated token. Its paired ratio over Bald is what their absence
+costs; on a host without the privilege both arms take ordinary pages, so
+check the report's `large_pages_preflight`. The two options cannot be
+combined. Chromium's benchmark keeps LLD, which beats
 RAD there. Link wall time includes
 linker subprocesses such as resource conversion. Every sample's output must
 pass execution plus a live LLDB breakpoint, typed-value and stack check. Each
