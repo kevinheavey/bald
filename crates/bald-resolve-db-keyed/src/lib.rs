@@ -340,6 +340,19 @@ fn fold_unkeyed(
     }
 }
 
+/// Whether `resolve_mid` can resolve these files: one-pass selection
+/// published every input's row keys and the rows fit its positions. Checked
+/// before choosing it, so a link never falls back halfway (the fallback
+/// would number globals another way).
+pub fn ready(storage: &LinkStorage, files: &[FileRef<'_>]) -> bool {
+    let metadata = files.iter().map(|file| (file.gsym_meta_all().as_ptr() as usize, file.gsym_meta_all().len()));
+    bald_resolve_name_keys::probe(storage).is_some()
+        && bald_resolve_name_keys::rows32(storage, metadata).is_some_and(|(_, rows)| {
+            rows.iter().zip(files).all(|(rows, file)| rows.is_some() || file.gsym_meta_all().is_empty())
+        })
+        && Rows::new(files).is_some()
+}
+
 /// Phases 1-2 of resolution from the extraction's published names, or
 /// None when they do not cover this link (no one-pass extraction, an input
 /// without rows, or more than an eighth of the rows outside the map).

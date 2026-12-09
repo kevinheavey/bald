@@ -112,7 +112,7 @@ pub fn finish_link_expanded<'link>(
                     storage,
                     args.elf.dynamic.wrap.is_empty(),
                     args.elf.layout.content.discard_sections.is_empty(),
-                ),
+                ) && bald_resolve_db_keyed::ready(storage, &files),
                 || dedup_comdats(storage, &files, lld),
                 || resolve_phase1(storage, &files, &args.elf.dynamic.wrap, lld, keyed),
             )
