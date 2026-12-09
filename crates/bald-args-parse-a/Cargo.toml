@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dev-dependencies]
+bald-native-argv.workspace = true
 bald-args-output-mode.workspace = true
 
 [dependencies]

@@ -71,11 +71,19 @@ def main() -> int:
         return 2
 
     github = "GITHUB_ACTIONS" in os.environ
+    # Kani 0.68 expands assert! with a trailing semicolon in const expressions.
+    # Keep that compiler warning visible even for crates with warnings = "deny".
+    env = os.environ.copy()
+    flag = "--force-warn=semicolon-in-expressions-from-non-local-macros"
+    if "CARGO_ENCODED_RUSTFLAGS" in env:
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(filter(None, [env["CARGO_ENCODED_RUSTFLAGS"], flag]))
+    else:
+        env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS"), flag]))
     results = []
     for crate in selected:
         print(f"::group::kani {crate}" if github else f"== kani {crate}", flush=True)
         start = time.monotonic()
-        rc = subprocess.run(["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate], cwd=ROOT).returncode
+        rc = subprocess.run(["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate], cwd=ROOT, env=env).returncode
         results.append((crate, rc, time.monotonic() - start))
         if github:
             print("::endgroup::", flush=True)

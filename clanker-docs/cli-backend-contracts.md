@@ -163,3 +163,16 @@ cargo kani --tests -Z stubbing -p bald-native-argv --harness native_transport_pr
 cargo kani --tests -Z stubbing -p bald-input-format --harness two_archives_choose_the_first_concrete_format_then_bitcode_then_unknown
 python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald
 ```
+
+## Mach-O forced and repeated inputs
+
+In the arm64 dylib fixtures, the first occurrence of a resolved archive spelling determines which members are loaded. For example, `apple.a -force_load apple.a` leaves an unreferenced member out. Reversing these arguments loads it. If a skipped occurrence contains an unused metadata file, inspecting it can turn a successful link into a failure under `-fatal_warnings`. The named and automatic drivers both exhibited this failure. The final global `-all_load` or `-noall_load` also affects earlier inputs. Global or individual forcing makes a loose input in `--start-lib` eager.
+
+The executable survey checks 333 command lines each with named Bald, automatic Bald and the pinned ld64.lld. It varies three archive occurrences, the position of the global switches, whether a member is needed, archive versus loose input, and exact or aliased path spellings. Successful links must have the expected Mach-O header, exact defined symbol set and warnings. Failed links must report the expected diagnostic and leave no image. The Unix run included an undecodable archive name, an option-looking literal name and a literal name resembling the native argument marker. The survey found 96 mismatches on the original binary. All 999 links passed with the correction. Three additional links per linker checked whether a loose LLVM bitcode definition survived a normal, globally forced or individually forced lazy scope. [Production fix #35](https://github.com/kevinheavey/bald/pull/35)
+
+The Kani harness exercises the production `-force_load` handler, argument iterator and native-path decoder on Unix. The operand is either the literal spelling `-all_load` or a transported path whose bytes are 61 FF. For both named and cross-driver parsing it checks exact operand consumption and identity, local whole-archive activation, and preservation of independently chosen preceding, following and global load modes. The bound is one input on each side and an unwind limit of 36. File-list reads and diagnostic formatting fail the proof if reached. The proof starts after native transport. In separate real links, pinned ld64.lld accepted both a name beginning with a dash and a name beginning with an at-sign when each also contained byte FF. Bald rejected both during transport, including with the production correction. General filesystem aliasing, response-file expansion and backend archive contents are also outside this harness.
+
+```sh
+RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -Z stubbing -p bald-args-parse-a --harness force_load_consumes_one_path_and_preserves_neighboring_archive_modes
+python3 scripts/verify-macho-archive-loading.py --linker target/release/bald
+```
