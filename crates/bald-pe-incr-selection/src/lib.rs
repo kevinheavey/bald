@@ -5,10 +5,23 @@ use bald_pe_incr_state::state::State;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+/// How the frontend's read of a selected object is bound to the patch's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Read {
+    /// From a file whose identity the cache proves unchanged: what the state
+    /// recorded.
+    Recorded,
+    /// Its contents' digest.
+    Digest([u8; 16]),
+    /// A member of the regular archive at this position in `archives`,
+    /// whose bytes `matches` requires to be those the patch read: the
+    /// patch's own comparison of that archive's members holds for these.
+    Member(usize),
+}
+
 pub struct Selected<'a> {
-    /// Each object's digest, or none when it comes from a file whose
-    /// identity the cache proves unchanged: it is what the state recorded.
-    objects: Vec<(String, Option<[u8; 16]>)>,
+    /// Each object, with how its read is bound to the patch's.
+    objects: Vec<(String, Read)>,
     /// The archives the frontend read, compared with the patch's reads only
     /// where those changed: hashing them all took 0.13 s for Debug clang.
     archives: Vec<(String, &'a [u8])>,
@@ -49,6 +62,14 @@ impl<'a> Selected<'a> {
             (paths.iter()).map(|path| (bald_input_file_name::of_path(path).into_owned(), path.as_path())).collect();
         let file =
             |name: &str| files.get(name).or_else(|| files.get(name.strip_suffix(')')?.rsplit_once('(')?.0)).copied();
+        let archives: Vec<_> = (paths.iter().zip(data)).filter(|(_, d)| bald_coff_archive::is_archive(d)).collect();
+        // A thin archive's bytes do not hold its members'. A changed archive
+        // of 4 MiB or more is always among the patch's reads (relinks map
+        // it rather than hash it); a small one may not be, and is cheap.
+        let regular: std::collections::HashMap<&std::path::Path, usize> = (archives.iter().enumerate())
+            .filter(|(_, (_, d))| d.starts_with(b"!<arch>\n") && d.len() >= 4 << 20)
+            .map(|(at, (path, _))| (path.as_path(), at))
+            .collect();
         Self {
             imports: bald_pe_guid::codec::fields(imports),
             // Digests of the rest: hundreds of megabytes in Debug links.
@@ -56,16 +77,17 @@ impl<'a> Selected<'a> {
                 .par_iter()
                 .filter(|o| semantic(&o.name))
                 .map(|o| {
-                    let digest = file(&o.name).is_none_or(|path| !unchanged(path));
-                    (o.name.clone(), digest.then(|| bald_pe_write_plan::coff_content_digest(o)))
+                    let read = match file(&o.name) {
+                        Some(path) if unchanged(path) => Read::Recorded,
+                        Some(path) if let Some(&at) = regular.get(path).filter(|_| !files.contains_key(&o.name)) => {
+                            Read::Member(at)
+                        }
+                        _ => Read::Digest(bald_pe_write_plan::coff_content_digest(o)),
+                    };
+                    (o.name.clone(), read)
                 })
                 .collect(),
-            archives: paths
-                .iter()
-                .zip(data)
-                .filter(|(_, d)| bald_coff_archive::is_archive(d))
-                .map(|(p, d)| (p.display().to_string(), *d))
-                .collect(),
+            archives: archives.into_iter().map(|(p, d)| (p.display().to_string(), *d)).collect(),
         }
     }
     /// Membership and order are exact. Bind any relaxed index proof to the
@@ -80,7 +102,11 @@ impl<'a> Selected<'a> {
         };
         names
             && state.archives.iter().map(|a| a.0.as_str()).eq(self.archives.iter().map(|a| a.0.as_str()))
-            && self.archives.iter().all(|(name, read)| changed.get(name).is_none_or(|bytes| same(bytes.as_ref(), read)))
+            && self.archives.iter().enumerate().all(|(at, (name, read))| match changed.get(name) {
+                Some(bytes) => same(bytes.as_ref(), read),
+                // Its members' reads are bound to the patch's through it.
+                None => !self.objects.iter().any(|o| o.1 == Read::Member(at)),
+            })
     }
     /// A matching selected name is insufficient when a loose source changes
     /// between frontend loading and the patch's stable reads.
@@ -137,7 +163,7 @@ fn ordered_indices(state: &State<'_>) -> Option<Vec<usize>> {
         })
         .collect()
 }
-fn names_match<'a>(expected: &[(String, Option<[u8; 16]>)], actual: impl Iterator<Item = &'a str>) -> bool {
+fn names_match<'a>(expected: &[(String, Read)], actual: impl Iterator<Item = &'a str>) -> bool {
     actual.filter(|name| selectable(name)).eq(expected.iter().map(|o| o.0.as_str()))
 }
 /// What the frontend's selection can contain.
@@ -145,19 +171,25 @@ fn selectable(name: &str) -> bool {
     semantic(name) && !linker_made(name)
 }
 fn objects_match<'a>(
-    expected: &[(String, Option<[u8; 16]>)],
+    expected: &[(String, Read)],
     actual: impl Iterator<Item = (usize, &'a str, [u8; 16])>,
     found: &[(usize, &[u8])],
 ) -> bool {
     let changes: BTreeMap<_, _> = found.iter().copied().collect();
     let mut expected = expected.iter();
     for (index, name, old) in actual.filter(|(_, name, _)| selectable(name)) {
-        let Some((selected, hash)) = expected.next() else {
+        let Some((selected, read)) = expected.next() else {
             return false;
         };
+        let hash = match *read {
+            Read::Recorded => old,
+            Read::Digest(hash) => hash,
+            // The patch read the same archive bytes: its verdict stands.
+            Read::Member(_) if name == selected => continue,
+            Read::Member(_) => return false,
+        };
         if name != selected
-            || changes.get(&index).map_or(Some(old), |bytes| bald_pe_write_plan::coff_bytes_digest(bytes))
-                != Some(hash.unwrap_or(old))
+            || changes.get(&index).map_or(Some(old), |bytes| bald_pe_write_plan::coff_bytes_digest(bytes)) != Some(hash)
         {
             return false;
         }
@@ -166,7 +198,7 @@ fn objects_match<'a>(
 }
 #[cfg(test)]
 mod tests {
-    use super::{Selected, names_match, objects_match};
+    use super::{Read, Selected, names_match, objects_match};
     use bald_binary_read::endian::{ByteOrder, Le};
     fn data(value: u8) -> Vec<u8> {
         let mut bytes = vec![0; 20];
@@ -176,7 +208,7 @@ mod tests {
     }
     #[test]
     fn selected_membership_and_load_order_are_both_required() {
-        let expected = vec![("one".into(), Some([1; 16])), ("two".into(), Some([2; 16]))];
+        let expected = vec![("one".into(), Read::Digest([1; 16])), ("two".into(), Read::Digest([2; 16]))];
         assert!(names_match(&expected, ["one", "<auto-import>", "two", "<incremental>"].into_iter()));
         for actual in [vec!["two", "one"], vec!["one"], vec!["one", "two", "extra"], vec!["one", "one"]] {
             assert!(!names_match(&expected, actual.into_iter()));
@@ -190,7 +222,7 @@ mod tests {
         let b = data(2);
         let old = bald_pe_write_plan::coff_bytes_digest(&a).unwrap();
         let new = bald_pe_write_plan::coff_bytes_digest(&b).unwrap();
-        let expected = vec![("one".into(), Some(new))];
+        let expected = vec![("one".into(), Read::Digest(new))];
         assert!(objects_match(&expected, [(3, "one", old)].into_iter(), &[(3, &b)]));
         assert!(!objects_match(&expected, [(3, "one", old)].into_iter(), &[(3, &a)]));
         assert!(!objects_match(&expected, [(3, "one", old)].into_iter(), &[]));
@@ -199,7 +231,7 @@ mod tests {
         assert!(!objects_match(&expected, std::iter::empty(), &[]));
         // From a file the cache proves unchanged, the frontend read what the
         // state recorded: the patch must not have found it changed.
-        let unchanged = vec![("one".into(), None)];
+        let unchanged = vec![("one".into(), Read::Recorded)];
         assert!(objects_match(&unchanged, [(3, "one", old)].into_iter(), &[]));
         assert!(!objects_match(&unchanged, [(3, "one", old)].into_iter(), &[(3, &b)]));
     }
@@ -212,12 +244,31 @@ mod tests {
             Selected::capture(std::slice::from_ref(&object), &["members.lib".into()], &[archive], &[], &|_| false);
         assert_eq!(
             captured.objects,
-            vec![("one".into(), bald_pe_write_plan::coff_bytes_digest(&data).unwrap().into())]
+            vec![("one".into(), Read::Digest(bald_pe_write_plan::coff_bytes_digest(&data).unwrap()))]
         );
         assert_eq!(captured.archives, vec![("members.lib".into(), &archive[..])]);
         // A loose object whose file kept its recorded identity is not hashed.
         let captured =
             Selected::capture(&[object], &["one".into()], &[&data], &[], &|path| path == std::path::Path::new("one"));
-        assert_eq!(captured.objects, vec![("one".into(), None)]);
+        assert_eq!(captured.objects, vec![("one".into(), Read::Recorded)]);
+    }
+    #[test]
+    fn large_archive_members_are_bound_through_their_archive() {
+        let data = data(7);
+        let object = bald_coff::CoffObject::parse("big.lib(one)", &data).unwrap();
+        let mut archive = b"!<arch>\n".to_vec();
+        archive.resize(4 << 20, b'\n');
+        let captured =
+            Selected::capture(std::slice::from_ref(&object), &["big.lib".into()], &[&archive], &[], &|_| false);
+        assert_eq!(captured.objects, vec![("big.lib(one)".into(), Read::Member(0))]);
+        // The patch's verdict on the member stands, whatever its bytes.
+        let old = bald_pe_write_plan::coff_bytes_digest(&data).unwrap();
+        let members = vec![("big.lib(one)".into(), Read::Member(0))];
+        assert!(objects_match(&members, [(3, "big.lib(one)", old)].into_iter(), &[]));
+        assert!(objects_match(&members, [(3, "big.lib(one)", old)].into_iter(), &[(3, &data)]));
+        assert!(!objects_match(&members, [(3, "big.lib(two)", old)].into_iter(), &[]));
+        // A small archive's members are hashed.
+        let captured = Selected::capture(&[object], &["big.lib".into()], &[b"!<arch>\n"], &[], &|_| false);
+        assert!(matches!(captured.objects[0].1, Read::Digest(_)));
     }
 }
