@@ -7,7 +7,7 @@ use bald_pe_incr_model::Resolved;
 use bald_pe_incr_pseudo_state::View;
 use bald_pe_incr_state::state::State;
 use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::{P, read_at_rva};
+use bald_test_support_pe::pe::{P, read_at_rva, run};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, btree_map::Entry};
 use std::fmt;
@@ -26,32 +26,34 @@ pub(crate) struct Target {
     pub(crate) width: usize,
 }
 
-pub(crate) const TARGETS: [Target; 3] = [
-    Target {
-        target: "x86_64-w64-windows-gnu",
-        machine: "x64",
-        dll_machine: "i386:x86-64",
-        base: "values",
-        pointer: ".quad",
-        width: 8,
-    },
-    Target {
-        target: "i686-w64-windows-gnu",
-        machine: "x86",
-        dll_machine: "i386",
-        base: "_values",
-        pointer: ".long",
-        width: 4,
-    },
-    Target {
-        target: "aarch64-pc-windows-msvc",
-        machine: "arm64",
-        dll_machine: "arm64",
-        base: "values",
-        pointer: ".quad",
-        width: 8,
-    },
-];
+pub(crate) const X64: Target = Target {
+    target: "x86_64-w64-windows-gnu",
+    machine: "x64",
+    dll_machine: "i386:x86-64",
+    base: "values",
+    pointer: ".quad",
+    width: 8,
+};
+
+pub(crate) const X86: Target = Target {
+    target: "i686-w64-windows-gnu",
+    machine: "x86",
+    dll_machine: "i386",
+    base: "_values",
+    pointer: ".long",
+    width: 4,
+};
+
+pub(crate) const ARM64: Target = Target {
+    target: "aarch64-pc-windows-msvc",
+    machine: "arm64",
+    dll_machine: "arm64",
+    base: "values",
+    pointer: ".quad",
+    width: 8,
+};
+
+pub(crate) const TARGETS: [Target; 3] = [X64, X86, ARM64];
 
 impl Target {
     pub(crate) fn runtime(&self) -> &'static str {
@@ -114,18 +116,30 @@ pub(crate) fn common_directive(base: &str, size: Option<u64>, alignment: u64) ->
     })
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct ArchiveInputs {
+    thin: bool,
+    members: Vec<(&'static str, Vec<u8>)>,
+}
+
 /// Inputs shared by the variants of one test on one COFF target.
 pub(crate) struct FixtureInputs {
     target: &'static Target,
     provider_lib: Vec<u8>,
     objects: RefCell<BTreeMap<(String, String), Vec<u8>>>,
+    archives: RefCell<BTreeMap<ArchiveInputs, Vec<u8>>>,
 }
 
 impl FixtureInputs {
     pub(crate) fn new(target: &'static Target) -> Self {
         let t = P::new();
         provider_library(&t, target.dll_machine, "values DATA\n");
-        Self { target, provider_lib: std::fs::read(t.path("provider.lib")).unwrap(), objects: RefCell::default() }
+        Self {
+            target,
+            provider_lib: std::fs::read(t.path("provider.lib")).unwrap(),
+            objects: RefCell::default(),
+            archives: RefCell::default(),
+        }
     }
 
     pub(crate) fn fixture(&self) -> Fixture<'_> {
@@ -158,6 +172,30 @@ impl Fixture<'_> {
             Entry::Vacant(entry) => {
                 assemble_for(&self.t, self.inputs.target.target, name, &entry.key().1);
                 entry.insert(std::fs::read(object).unwrap());
+            }
+        }
+    }
+
+    /// llvm-ar's deterministic archives depend on the ordered names and bytes of their members.
+    /// Thin members are relative to the archive, alongside it in each fixture.
+    pub(crate) fn archive(&self, name: &str, thin: bool, members: &[&'static str]) {
+        let inputs = ArchiveInputs {
+            thin,
+            members: members.iter().map(|&member| (member, std::fs::read(self.path(member)).unwrap())).collect(),
+        };
+        let archive = self.path(name);
+        // Replace the archive on every edit, including a reuse of previously seen inputs.
+        if archive.exists() {
+            std::fs::remove_file(&archive).unwrap();
+        }
+        match self.inputs.archives.borrow_mut().entry(inputs) {
+            Entry::Occupied(entry) => std::fs::write(archive, entry.get()).unwrap(),
+            Entry::Vacant(entry) => {
+                run(Command::new("llvm-ar")
+                    .current_dir(self.path(""))
+                    .args([if thin { "rcsDT" } else { "rcsD" }, name])
+                    .args(members));
+                entry.insert(std::fs::read(archive).unwrap());
             }
         }
     }
@@ -247,16 +285,6 @@ impl Fixture<'_> {
         })
     }
 
-    fn iat_rva(&self, prefix: &str) -> u64 {
-        let imports = Command::new("llvm-readobj").arg("--coff-imports").arg(self.exe(prefix)).output().unwrap();
-        let text = String::from_utf8_lossy(&imports.stdout);
-        text.lines()
-            .find_map(|line| line.trim().strip_prefix("ImportAddressTableRVA:"))
-            .map(str::trim)
-            .and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok())
-            .unwrap()
-    }
-
     /// Check one generation's warm and fresh links agree on the provider's
     /// binding (a COMMON definition of `size`, the DLL import, or the
     /// `absolute` value), the unchanged bytes, and the PDB. Returns the
@@ -278,7 +306,15 @@ impl Fixture<'_> {
         let context = format!("{target} generation={generation} {variant}");
         let view = View::parse(state.pseudo.as_deref().unwrap()).unwrap();
         assert_eq!(view.table.used, u32::from(size.is_none() && absolute.is_none()));
-        for (prefix, selected) in [("warm", state), ("fresh", fresh_state)] {
+        let iats = if size.is_none() && absolute.is_none() {
+            coff_imports(&self.t, |report| {
+                let rva = report.lines().find_map(|line| line.trim().strip_prefix("ImportAddressTableRVA:")).unwrap();
+                Some(u64::from_str_radix(rva.trim().trim_start_matches("0x"), 16).unwrap())
+            })
+        } else {
+            [None; 2]
+        };
+        for ((prefix, selected), iat) in [("warm", state), ("fresh", fresh_state)].into_iter().zip(iats) {
             let expected = match (selected.resolve(source.as_bytes()), size, absolute) {
                 (Some(Resolved::Defined { rva, out }), Some(size), _) => {
                     let output = &selected.outputs[out as usize];
@@ -303,7 +339,7 @@ impl Fixture<'_> {
                     selected.image_base + rva + 12
                 }
                 (Some(Resolved::Address(rva)), None, None) => {
-                    assert_eq!(rva, self.iat_rva(prefix));
+                    assert_eq!(Some(rva), iat);
                     selected.image_base + rva + 12
                 }
                 (Some(Resolved::Absolute(value)), None, Some(expected)) => {

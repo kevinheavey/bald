@@ -1,4 +1,4 @@
-use crate::common_providers::{FixtureInputs, TARGETS, Target};
+use crate::common_providers::{ARM64, FixtureInputs, TARGETS, Target, X64, X86};
 use crate::support::{coff_imports, pdb_publics};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_pseudo_state::{View, runtime_table};
@@ -142,26 +142,34 @@ fn native_records_preserve_exact_pseudo_sources_and_bound_ownership() {
 
 #[test]
 fn native_auto_import_rows_grow_shrink_and_replay_table_bound_consumers() {
-    auto_import_lifecycle(None);
+    for target in &TARGETS {
+        auto_import_lifecycle(target, &[None]);
+    }
 }
 
 #[test]
-fn archived_auto_import_sites_preserve_sources_through_table_changes() {
-    if !has("llvm-ar") {
-        return;
-    }
-    for thin in [false, true] {
-        auto_import_lifecycle(Some(thin));
-    }
+fn archived_auto_import_sites_preserve_sources_through_table_changes_x64() {
+    auto_import_lifecycle(&X64, &[Some(false), Some(true)]);
+}
+
+#[test]
+fn archived_auto_import_sites_preserve_sources_through_table_changes_x86() {
+    auto_import_lifecycle(&X86, &[Some(false), Some(true)]);
+}
+
+#[test]
+fn archived_auto_import_sites_preserve_sources_through_table_changes_arm64() {
+    auto_import_lifecycle(&ARM64, &[Some(false), Some(true)]);
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
-fn auto_import_lifecycle(archive: Option<bool>) {
-    if !tools() || !has("llvm-dlltool") {
+fn auto_import_lifecycle(descriptor: &'static Target, archives: &[Option<bool>]) {
+    if !tools() || !has("llvm-dlltool") || (archives.iter().any(Option::is_some) && !has("llvm-ar")) {
         return;
     }
-    for descriptor in &TARGETS {
-        let inputs = FixtureInputs::new(descriptor);
+    let inputs = FixtureInputs::new(descriptor);
+    let have_pdbutil = has("llvm-pdbutil");
+    for &archive in archives {
         let Target { target, machine, base: imported, pointer, width, .. } = *descriptor;
         let runtime = descriptor.runtime();
         for (derived, cached_iat, cfg, pdb) in [
@@ -175,7 +183,7 @@ fn auto_import_lifecycle(archive: Option<bool>) {
             (false, false, true, true),
             (true, false, true, true),
         ] {
-            if pdb && !has("llvm-pdbutil") {
+            if pdb && !have_pdbutil {
                 continue;
             }
             let fixture = inputs.fixture();
@@ -199,12 +207,7 @@ fn auto_import_lifecycle(archive: Option<bool>) {
             let compile_input = |source| {
                 fixture.compile("input", source);
                 if let Some(thin) = archive {
-                    let _ = std::fs::remove_file(t.path("input.lib"));
-                    run(Command::new("llvm-ar").current_dir(t.path("")).args([
-                        if thin { "rcsDT" } else { "rcsD" },
-                        "input.lib",
-                        "input.obj",
-                    ]));
+                    fixture.archive("input.lib", thin, &["input.obj"]);
                 }
             };
             let link = |fresh: bool| {
