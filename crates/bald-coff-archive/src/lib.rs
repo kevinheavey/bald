@@ -50,6 +50,7 @@ impl ShortImport {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum Member<'a> {
     Coff(&'a [u8]),
     Thin(&'a std::path::Path),
@@ -57,6 +58,7 @@ pub enum Member<'a> {
     Meta,
 }
 
+#[derive(Clone)]
 pub struct Archive<'a> {
     pub members: Vec<(u64, Member<'a>)>,
     /// Each member's stored name, long names resolved, the GNU `/`

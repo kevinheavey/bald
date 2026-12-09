@@ -47,15 +47,42 @@ pub fn prepare<'a>(
     // can be found without building another hash table for every member.
     // Appended default libraries cannot replace any earlier archive's first
     // definer. Extend this immutable index once; restart only reachability.
-    let indexed: Vec<_> = datas[*indexed_inputs..]
-        .par_iter()
-        .map(|data| coff_archive::is_archive(data).then(|| coff_archive::Archive::parse(data)))
+    // GNU-style MinGW links repeat libraries (-lkernel32 three times; the
+    // ld.lld driver drops repeats). A repeat holds the same bytes and its
+    // index adds no first definer: parse and intern each archive once, and
+    // give a repeat the first's members and name IDs.
+    let mut first_of = rustc_hash::FxHashMap::default();
+    let candidates: Vec<Option<usize>> = (*indexed_inputs..datas.len())
+        .map(|i| Some(*first_of.entry((&paths[i], datas[i].len())).or_insert(i)).filter(|&first| first != i))
         .collect();
-    let mut parsed = Vec::new();
+    let (indexed, repeats): (Vec<_>, Vec<_>) = datas[*indexed_inputs..]
+        .par_iter()
+        .zip(&candidates)
+        .map(|(&data, &candidate)| {
+            if !coff_archive::is_archive(data) {
+                return (None, None);
+            }
+            match candidate.filter(|&first| datas[first] == data) {
+                Some(first) => (None, Some(first)),
+                None => (Some(coff_archive::Archive::parse(data)), None),
+            }
+        })
+        .unzip();
+    let mut parsed: Vec<(usize, coff_archive::Archive<'a>, bool)> = Vec::new();
+    // Each parsed archive's position in `parsed`, and the repeat's source.
+    let mut parsed_at = rustc_hash::FxHashMap::default();
+    let mut repeat_of = Vec::new();
     for (offset, archive) in indexed.into_iter().enumerate() {
         let i = *indexed_inputs + offset;
         let d = datas[i];
-        if let Some(archive) = archive {
+        if let Some(first) = repeats[offset] {
+            let at = parsed_at[&first];
+            parsed_at.insert(i, parsed.len());
+            repeat_of.push(Some(at));
+            parsed.push((i, parsed[at].1.clone(), false));
+        } else if let Some(archive) = archive {
+            parsed_at.insert(i, parsed.len());
+            repeat_of.push(None);
             parsed.push((i, archive?, false));
         } else if lazy.get(i).copied().unwrap_or(false) && (coff::is_coff(d) || bald_llvm_lto::is_bitcode(d)) {
             // A `/START-LIB` object: an archive of one member, indexed by its
@@ -77,6 +104,7 @@ pub fn prepare<'a>(
                 })
                 .collect();
             cached_objects.insert((i, 0), object.clone());
+            repeat_of.push(None);
             parsed.push((
                 i,
                 coff_archive::Archive {
@@ -98,12 +126,22 @@ pub fn prepare<'a>(
     }
     let batch = parsed
         .iter()
-        .flat_map(|(_, ar, _)| ar.index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
+        .zip(&repeat_of)
+        .filter(|(_, repeat)| repeat.is_none())
+        .flat_map(|((_, ar, _), _)| ar.index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
         .collect();
     let mut ids = names.intern_all(batch).into_iter();
     ar_index.resize(ar_index.len().max(names.symbol_count()), None);
     definer_ranks.resize(ar_index.len(), 0);
-    for (i, mut ar, lazy_object) in parsed {
+    let mut ids_of: Vec<Vec<usize>> = Vec::with_capacity(parsed.len());
+    for ((_, ar, _), repeat) in parsed.iter().zip(&repeat_of) {
+        let index_ids = match repeat {
+            Some(at) => ids_of[*at].clone(),
+            None => ids.by_ref().take(ar.index.len()).collect(),
+        };
+        ids_of.push(index_ids);
+    }
+    for ((i, mut ar, lazy_object), index_ids) in parsed.into_iter().zip(ids_of) {
         // A lazy object's bytes are an input's, which the driver renamed.
         if let Some(rewrite) = rewrite_member.filter(|_| !lazy_object) {
             for (_, member) in &mut ar.members {
@@ -114,7 +152,6 @@ pub fn prepare<'a>(
                 }
             }
         }
-        let index_ids: Vec<usize> = ids.by_ref().take(ar.index.len()).collect();
         for (rank, (&(_, off), &id)) in ar.index.iter().zip(&index_ids).enumerate() {
             if ar_index[id].is_none() {
                 unchanged = unchanged && !missing_definers.contains(&id);
