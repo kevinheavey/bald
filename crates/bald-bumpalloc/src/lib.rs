@@ -357,7 +357,6 @@ fn reserve_region(size: usize) -> usize {
 #[cfg(windows)]
 #[inline]
 fn commit_chunk(base: usize) -> bool {
-    use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
     static LARGE_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     use windows_sys::Win32::Foundation::{ERROR_INVALID_ADDRESS, GetLastError};
     let sparse = SPARSE_REGION.load(Ordering::Relaxed);
@@ -377,9 +376,7 @@ fn commit_chunk(base: usize) -> bool {
         }
     }
     if address.is_null() {
-        address = unsafe {
-            VirtualAlloc(base as *const _, CHUNK, MEM_COMMIT | if sparse { MEM_RESERVE } else { 0 }, PAGE_READWRITE)
-        };
+        address = bald_alloc_pages::prefault::commit(base, CHUNK, sparse, &TOP, &END);
     }
     if address.is_null() {
         return false;

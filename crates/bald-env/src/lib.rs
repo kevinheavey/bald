@@ -170,6 +170,9 @@ vars! {
     CargoBinName = "CARGO_BIN_NAME",
     /// Unix terminal name used for automatic diagnostic color.
     Term = "TERM",
+    /// Windows: `0` stops the allocator faulting fresh memory in ahead of use;
+    /// see [`prefault_disabled`].
+    InternalPrefault = "BALD_INTERNAL_PREFAULT",
 }
 
 impl Var {
@@ -264,6 +267,7 @@ pub fn check() -> Result<(), EnvError> {
 /// Validate settings that have no command-line override.
 pub fn check_always() -> Result<(), EnvError> {
     switch(Var::LargePages)?;
+    switch(Var::InternalPrefault)?;
     ctf_limits_value()?;
     replace_spacing_value()?;
     defs_trace_value()?;
@@ -364,6 +368,19 @@ pub fn large_pages_disabled() -> bool {
     // SAFETY: the name is a static NUL-terminated wide string and the buffer
     // holds the two units passed.
     let length = unsafe { GetEnvironmentVariableW(windows_sys::core::w!("BALD_LARGE_PAGES"), setting.as_mut_ptr(), 2) };
+    length == 1 && setting[0] == u16::from(b'0')
+}
+
+/// Windows: `BALD_INTERNAL_PREFAULT=0` stops the allocator faulting fresh memory
+/// in ahead of use. Read without allocating, as [`large_pages_disabled`].
+#[cfg(windows)]
+pub fn prefault_disabled() -> bool {
+    use windows_sys::Win32::System::Environment::GetEnvironmentVariableW;
+    let mut setting = [0u16; 2];
+    // SAFETY: the name is a static NUL-terminated wide string and the buffer
+    // holds the two units passed.
+    let length =
+        unsafe { GetEnvironmentVariableW(windows_sys::core::w!("BALD_INTERNAL_PREFAULT"), setting.as_mut_ptr(), 2) };
     length == 1 && setting[0] == u16::from(b'0')
 }
 

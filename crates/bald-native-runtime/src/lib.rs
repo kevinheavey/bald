@@ -709,8 +709,9 @@ fn run(
         #[cfg(windows)]
         if parsed.common.stats {
             let (mib, ms, slow) = bald_alloc_pages::large_page_report();
+            let prefaulted = bald_alloc_pages::prefault::FAULTED.load(std::sync::atomic::Ordering::Relaxed) >> 20;
             eprintln!(
-                "bald: large pages: {mib} MiB in {ms:.1} ms{}",
+                "bald: large pages: {mib} MiB in {ms:.1} ms{}; prefaulted {prefaulted} MiB",
                 if slow { " (then too slow: stopped)" } else { "" }
             );
         }

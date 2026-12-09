@@ -1,4 +1,8 @@
 use std::alloc::{GlobalAlloc, Layout, System};
+#[cfg(windows)]
+pub mod prefault;
+#[cfg(windows)]
+mod reuse;
 pub mod system_heap;
 #[cfg(any(windows, target_os = "linux"))]
 use std::sync::atomic::Ordering;
@@ -147,6 +151,8 @@ pub fn try_large_pages(size: usize, minimum: usize) -> *mut u8 {
 /// Large Windows buffers have independent page reservations. This avoids NT
 /// heap serialization when parallel link phases allocate/free large arrays,
 /// and uses the OS zero-page guarantee for alloc_zeroed without a second fill.
+/// Without large pages, freed buffers are kept for reuse instead (see
+/// `reuse`), and a reused one is filled when the caller asks for zeroes.
 /// The layout predicate is also the deallocation tag: never fall back to HeapAlloc
 /// for a matching layout if VirtualAlloc fails.
 #[inline]
@@ -157,6 +163,15 @@ pub unsafe fn outside_alloc(layout: Layout, zeroed: bool) -> *mut u8 {
     if virtual_layout(layout) {
         use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
         static LARGE_PAGES_FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        if large_page_minimum() == 0
+            && let Some(kept) = reuse::take(layout.size())
+        {
+            if zeroed {
+                // SAFETY: the kept buffer holds at least layout.size() bytes.
+                unsafe { std::ptr::write_bytes(kept, 0, layout.size()) };
+            }
+            return kept;
+        }
         if !LARGE_PAGES_FAILED.load(Ordering::Relaxed) {
             let minimum = large_page_minimum();
             let large = try_large_pages(layout.size(), minimum);
@@ -206,6 +221,9 @@ pub unsafe fn outside_dealloc(ptr: *mut u8, layout: Layout) {
     #[cfg(windows)]
     if virtual_layout(layout) {
         use windows_sys::Win32::System::Memory::{MEM_RELEASE, VirtualFree};
+        if large_page_minimum() == 0 && reuse::keep(ptr) {
+            return;
+        }
         unsafe {
             VirtualFree(ptr.cast(), 0, MEM_RELEASE);
         }
