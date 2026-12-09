@@ -84,9 +84,18 @@ pub fn prepare<'cmd>(
     }
     if let Some((refused, left)) = spaced().skips() {
         bald_elf_replace_spaced::wait(refused, left);
-        // Only objects a re-placing patch laid out take a quiet edit.
+        // Only objects a re-placing patch laid out take a quiet edit. A
+        // rebuild that changed nothing is still told so: Cargo rewrites a
+        // library whose code is unchanged (a test-only edit, a touched
+        // file), which an in-place patch cannot read for its budget, and
+        // linking it in full took Bald's own debug build 1.1 s against
+        // 0.15 s. The first input found changed ends the attempt
+        // (`bald_elf_replace_spaced::looks_for_unchanged`).
         if !active(context.cache_read()) {
-            return Err(bald_elf_replace_spaced::waiting().err());
+            if inspection == Inspection::Churn {
+                return Err(bald_elf_replace_spaced::waiting().err());
+            }
+            bald_elf_replace_spaced::wait_for_unchanged();
         }
     }
     let shared = elf.output_kind == OutputKind::Shared;
@@ -159,6 +168,9 @@ pub fn prepare<'cmd>(
     let inspect = || bald_fast_relink_probe::cached_replace_relink(context.cache_read(), &args.common.inputs);
     match retry.and_then(|retry| retry.inspect(context.cache_read())).unwrap_or_else(inspect) {
         ForeignVerdict::Changed(changes) => Ok(attempt(changes)),
+        ForeignVerdict::Full(_) if bald_elf_replace_spaced::looks_for_unchanged() => {
+            Err(bald_elf_replace_spaced::waiting().err())
+        }
         ForeignVerdict::Full(miss) => {
             spaced().refused(began.elapsed());
             Err(Some(format!("its changed inputs: {miss:?}")))

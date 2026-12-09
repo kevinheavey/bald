@@ -287,7 +287,7 @@ bald-elf-replace-resolve = { path = "crates/bald-elf-replace-resolve", version =
 bald-elf-replace-riscv = { path = "crates/bald-elf-replace-riscv", version = "1.0.0" }
 bald-elf-replace-room = { path = "crates/bald-elf-replace-room", version = "1.1.0" }
 bald-elf-replace-settle = { path = "crates/bald-elf-replace-settle", version = "1.0.0" }
-bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "1.0.0" }
+bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "1.1.0" }
 bald-elf-replace-spans = { path = "crates/bald-elf-replace-spans", version = "1.2.0" }
 bald-elf-replace-state = { path = "crates/bald-elf-replace-state", version = "2.0.0" }
 bald-elf-replace-symtab = { path = "crates/bald-elf-replace-symtab", version = "1.0.0" }
@@ -327,7 +327,7 @@ bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "1.0.0" }
 bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "1.0.0" }
 bald-fast-relink-commit = { path = "crates/bald-fast-relink-commit", version = "1.0.0" }
-bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version = "1.0.0" }
+bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version = "2.0.0" }
 bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "1.0.0" }
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "1.0.0" }
 bald-folded-sections = { path = "crates/bald-folded-sections", version = "1.0.0" }

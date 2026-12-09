@@ -330,6 +330,22 @@ fn waits() -> bool {
     lock(&WAITING).is_some()
 }
 
+/// This link, one not to lay out again ([`wait`]) in an image no
+/// re-placing patch laid out, takes no quiet edit either: its attempt only
+/// looks for a rebuild that changed nothing.
+pub fn wait_for_unchanged() {
+    UNCHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether this process's link looks only for a rebuild that changed
+/// nothing ([`wait_for_unchanged`]): any input whose bytes changed is
+/// refused before it is read in full.
+pub fn looks_for_unchanged() -> bool {
+    UNCHANGED.load(std::sync::atomic::Ordering::Relaxed) && waits()
+}
+
+static UNCHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Why this link is not laid out again, if it waits.
 pub fn waiting() -> Result<(), String> {
     match *lock(&WAITING) {

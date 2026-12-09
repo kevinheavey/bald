@@ -1436,7 +1436,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-io",
@@ -1578,7 +1578,7 @@ dependencies = [
 
 [[package]]
 name = "bald-fast-relink-inspect"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-archive-patch",
  "bald-fast-relink-plan",
