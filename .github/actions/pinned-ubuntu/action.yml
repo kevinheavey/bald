@@ -23,6 +23,8 @@ runs:
         snapshot=20261207T000000Z
         echo "BALD_UBUNTU_SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
         echo "sources=$(sha256sum /etc/apt/sources.list.d/ubuntu.sources | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        # A multi-path cache input needs the path as seen inside this container.
+        echo "archives=$RUNNER_TEMP/apt-archives" >> "$GITHUB_OUTPUT"
         # The snapshot service is HTTPS-only: certificates are the one package
         # from the moving archive, and no job's results depend on them.
         apt-get -qq -o Acquire::Retries=3 update
@@ -62,7 +64,7 @@ runs:
       with:
         path: |
           /var/lib/apt/lists/*_*
-          ${{ runner.temp }}/apt-archives/*.deb
+          ${{ steps.snapshot.outputs.archives }}
         key: pinned-apt-bootstrap-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ steps.snapshot.outputs.sources }}-${{ runner.arch }}-i386-${{ inputs.i386 }}
     - name: Fetch apt indexes and package cache decompressor
       if: steps.indexes.outputs.cache-hit != 'true'
@@ -81,13 +83,15 @@ runs:
       with:
         path: |
           /var/lib/apt/lists/*_*
-          ${{ runner.temp }}/apt-archives/*.deb
+          ${{ steps.snapshot.outputs.archives }}
         key: ${{ steps.indexes.outputs.cache-primary-key }}
     # Cache versions include the compression method. Install zstd before restore
     # so it can read the archives written by the post-job save.
     - name: Install the package cache decompressor
       shell: bash
-      run: apt-get -qq install -y zstd
+      run: |
+        mkdir -p "$RUNNER_TEMP/apt-archives/partial"
+        apt-get -qq install -y zstd
     # The snapshot never changes, so a job's packages are cached for good.
     - uses: actions/cache@v5
       with:
