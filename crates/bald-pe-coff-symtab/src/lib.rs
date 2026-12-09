@@ -118,7 +118,11 @@ fn section_at(inputs: &Inputs<'_>, rva: u64) -> Option<(u64, i16)> {
 
 /// Append the symbol and string tables to `file` and point the COFF header
 /// and long section names at them. Nothing when there is neither.
-pub fn append(file: &mut Vec<u8>, inputs: &Inputs<'_>, warnings: &mut Vec<bald_pe_warning::Warning>) {
+pub fn append(
+    file: &mut bald_pe_image_buf::ImageBuf,
+    inputs: &Inputs<'_>,
+    warnings: &mut Vec<bald_pe_warning::Warning>,
+) {
     let mut table = Table {
         warnings: Vec::new(),
         records: Vec::new(),
@@ -858,11 +862,11 @@ mod tests {
             );
             let generic = Inputs { retain: inputs.retain.or(Some(&all_names)), ..inputs };
             let run = |inputs: &Inputs<'_>| {
-                let mut image = vec![0; 0x204];
+                let mut image = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
                 Le::put_at::<u32>(&mut image, 60, 0x80u32);
                 let mut warnings = Vec::new();
                 append(&mut image, inputs, &mut warnings);
-                (image, warnings)
+                (image.to_vec(), warnings)
             };
             let actual = run(&inputs);
             assert_eq!(actual, run(&generic), "case {case}");
@@ -945,7 +949,7 @@ mod tests {
             discard_locals: false,
             retain: None,
         };
-        let mut image = vec![0; 0x204];
+        let mut image = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
         Le::put_at::<u32>(&mut image, 60, 0x80u32);
         image[0xc8..0xcc].copy_from_slice(&4u32.to_le_bytes()); // VirtualSize
         append(&mut image, &inputs, &mut Vec::new());

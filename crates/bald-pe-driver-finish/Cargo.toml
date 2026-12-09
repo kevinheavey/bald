@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-special-output.workspace = true
+bald-pe-image-buf.workspace = true
 bald-driver-options.workspace = true
 bald-output-early-map.workspace = true
 bald-coff-directive-option.workspace = true

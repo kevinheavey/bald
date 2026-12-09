@@ -8,7 +8,9 @@ use bald_pe_driver_types::{GnuBuildId, LinkRequest};
 use bald_pe_implib::{driver_definition_file, lld_link_import_library};
 use bald_pe_incr_files as relink_files;
 use bald_pe_resources::resources;
-use bald_pe_write_link::{link_with_outputs_timed, link_with_pdb_output_timed, link_with_pdb_timed};
+use bald_pe_write_link::{
+    link_into_output_timed, link_with_outputs_timed, link_with_pdb_output_timed, link_with_pdb_timed,
+};
 use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
 use rayon::iter::{IntoParallelRefMutIterator as _, ParallelIterator as _};
@@ -544,6 +546,20 @@ pub fn finish<'link>(
     let write_image = |image: &[u8]| {
         bald_output_io::write_fresh_file(output, image, output_transaction, bald_output_io::OutputMode::Executable)
     };
+    // Without a PDB the image is built in the output file's mapping (`bald_pe_image_buf`); a file made but
+    // left unmapped takes the heap image, as this link's tracked output. Views unmap at exit.
+    let mapped_output = bald_pe_image_buf::mapping_pays()
+        && pe_args.pdb.is_none()
+        && !bald_special_output::names_stdout(output)
+        && !bald_special_output::is_special(output);
+    let unmapped_output = std::sync::Mutex::new(None);
+    let map_output = |len: usize, room: usize| {
+        let file = bald_output_io::create_artifact(output, output_transaction).ok()?;
+        let spare = file.try_clone().ok();
+        let image = bald_pe_image_buf::ImageBuf::mapped(file, len, room);
+        *unmapped_output.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = spare.filter(|_| image.is_none());
+        image
+    };
     // Compiler PDBs are read during PDB writing: record them for the cache
     // and for reports such as `/reproduce`, which must ship them too.
     if pe_args.pdb.is_some() && (input_context.cache_recorder().is_enabled() || input_context.record_dependencies) {
@@ -645,6 +661,8 @@ pub fn finish<'link>(
                 eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
             }
             linked
+        } else if mapped_output {
+            link_into_output_timed(objects, &imports, opts, timer, &map_output)?
         } else {
             let image: &bald_pe_write_plan::ImageWriter<'_> = &write_image;
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
@@ -758,7 +776,11 @@ pub fn finish<'link>(
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }
     }
-    if !overlap_image || linked.image.len() > MAX_PARALLEL_IMAGE_BYTES {
+    let unmapped_output = unmapped_output.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let published = linked.image.publish_to(unmapped_output.as_ref());
+    if !published.with_context(|| format!("cannot write {}", output.display()))?
+        && (!overlap_image || mapped_output || linked.image.len() > MAX_PARALLEL_IMAGE_BYTES)
+    {
         bald_output_io::write_file(output, &linked.image, output_transaction, bald_output_io::OutputMode::Executable)?;
     }
     if let Some(digests) = bald_input_cache_state::output_digests(input_context.cache_read()) {
@@ -769,7 +791,15 @@ pub fn finish<'link>(
         state: linked.incremental_state,
         uses: linked.incremental_uses,
     };
-    let pending = linked.pending_record.map(|pending| (pending, linked.image, imports));
+    let pending = match linked.pending_record {
+        Some(pending) => Some((pending, linked.image, imports)),
+        None => {
+            if linked.image.is_mapped() {
+                output_transaction.hold_mapping(Box::new(linked.image));
+            }
+            None
+        }
+    };
     let retained = (input_context.cache_read().cache_path())
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
     let auto_import = opts.auto_import;

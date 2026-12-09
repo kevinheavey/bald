@@ -64,7 +64,7 @@ fn resolved_import_is_written_at_its_first_input_name_once() {
         discard_locals: false,
         retain: None,
     };
-    let mut f = vec![0; 0x204];
+    let mut f = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
     Le::put_at::<u32>(&mut f, 60, 0x80u32);
     append(&mut f, &inputs, &mut Vec::new());
     let at = u32::from_le_bytes(f[0x8c..0x90].try_into().unwrap()) as usize;

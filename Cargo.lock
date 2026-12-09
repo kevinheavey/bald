@@ -13528,6 +13528,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-tail-merge",
  "bald-coff-types",
+ "bald-pe-image-buf",
  "bald-pe-names",
  "bald-pe-warning",
  "bald-pe-write-plan",
@@ -13592,6 +13593,7 @@ dependencies = [
  "bald-coff",
  "bald-error",
  "bald-pe-directory-merge",
+ "bald-pe-image-buf",
  "bald-pe-image-layout",
  "bald-pe-image-relocations",
  "bald-pe-incr-refs",
@@ -13797,6 +13799,7 @@ dependencies = [
  "bald-pe-driver-relink-commit",
  "bald-pe-driver-types",
  "bald-pe-gnu-defaults",
+ "bald-pe-image-buf",
  "bald-pe-implib",
  "bald-pe-incr-archive",
  "bald-pe-incr-files",
@@ -13814,6 +13817,7 @@ dependencies = [
  "bald-rayon",
  "bald-relink-reuse",
  "bald-response",
+ "bald-special-output",
  "bald-timing",
  "bstr",
  "rustc-hash",
@@ -14288,6 +14292,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-image-buf"
+version = "1.0.0"
+dependencies = [
+ "bald-output-stage",
+ "memmap2",
+]
+
+[[package]]
 name = "bald-pe-image-layout"
 version = "1.0.0"
 dependencies = [
@@ -14298,6 +14310,7 @@ dependencies = [
  "bald-error",
  "bald-layout-sequence",
  "bald-pe-directory-merge",
+ "bald-pe-image-buf",
  "bald-pe-names",
  "bald-pe-section-symbols",
  "bald-pe-symbol-events",
@@ -16111,6 +16124,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-input-file-name",
+ "bald-pe-image-buf",
  "bald-pe-image-layout",
  "bald-pe-import",
  "bald-pe-security",
@@ -16141,6 +16155,7 @@ dependencies = [
  "bald-pe-gnu-symbols",
  "bald-pe-guid",
  "bald-pe-guid-policy",
+ "bald-pe-image-buf",
  "bald-pe-image-layout",
  "bald-pe-image-metadata",
  "bald-pe-image-relocations",
@@ -16194,6 +16209,7 @@ dependencies = [
  "bald-incremental-slots",
  "bald-pe-export-request",
  "bald-pe-guid",
+ "bald-pe-image-buf",
  "bald-pe-import",
  "bald-pe-names",
  "bald-pe-warning",

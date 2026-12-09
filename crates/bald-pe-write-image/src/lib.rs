@@ -13,15 +13,27 @@ use bald_pe_write_reloc::imports::write_import_thunk;
 use bald_pe_image_layout::layout::ImageLayout;
 use bald_pe_image_layout::symbols::ImportAddresses;
 
-pub fn build(prepared: &Prepared<'_>, layout: &ImageLayout, extra_room: usize) -> Result<Vec<u8>> {
+pub fn build(
+    prepared: &Prepared<'_>,
+    layout: &ImageLayout,
+    extra_room: usize,
+    target: Option<&bald_pe_write_plan::ImageTarget<'_>>,
+) -> Result<bald_pe_image_buf::ImageBuf> {
     let file_size =
         usize::try_from(layout.next_file_offset).map_err(|e| int_context(e, "PE file size exceeds usize"))?;
     // Spare zeroed room for the base-relocation table appended after
     // relocation, and `extra_room` for what follows it: growing a full
     // image reallocates and copies the whole image. Untouched spare pages
     // are never faulted in; a larger table still grows the image, correctly.
-    let mut file = vec![0; file_size + file_size / 32 + (64 << 10) + extra_room];
-    file.truncate(file_size);
+    let room = file_size + file_size / 32 + (64 << 10) + extra_room;
+    let mut file = match target.and_then(|target| target(file_size, room)) {
+        Some(file) => file,
+        None => {
+            let mut bytes = vec![0; room];
+            bytes.truncate(file_size);
+            bald_pe_image_buf::ImageBuf::heap(bytes)
+        }
+    };
     fill_code_padding(&mut file, prepared)?;
     write_list_sentinels(&mut file, prepared)?;
     write_debug_directory(&mut file, prepared)?;

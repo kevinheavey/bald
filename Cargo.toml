@@ -910,6 +910,7 @@ bald-pe-icf-candidates = { path = "crates/bald-pe-icf-candidates", version = "1.
 bald-pe-icf-refine = { path = "crates/bald-pe-icf-refine", version = "1.0.0" }
 bald-pe-icf-targets = { path = "crates/bald-pe-icf-targets", version = "1.0.0" }
 bald-pe-icf-types = { path = "crates/bald-pe-icf-types", version = "2.0.0" }
+bald-pe-image-buf = { path = "crates/bald-pe-image-buf", version = "1.0.0" }
 bald-pe-image-layout = { path = "crates/bald-pe-image-layout", version = "1.0.0" }
 bald-pe-image-metadata = { path = "crates/bald-pe-image-metadata", version = "1.0.0" }
 bald-pe-image-relocations = { path = "crates/bald-pe-image-relocations", version = "1.0.0" }

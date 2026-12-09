@@ -804,7 +804,7 @@ pub struct LinkOutput<'a> {
     pub incremental_state: Option<Vec<u8>>,
     /// The use-count tables (`bald_pdb_uses`) beside `incremental_state`.
     pub incremental_uses: Option<[Vec<u8>; 2]>,
-    pub image: Vec<u8>,
+    pub image: bald_pe_image_buf::ImageBuf,
     pub pdb: Option<Vec<u8>>,
     pub exports: Vec<ExportSymbol>,
     /// The `/LLDMAP` text, when `PeOptions::lld_map` asked for it.
@@ -942,3 +942,5 @@ pub fn aligned_size(value: u64, alignment: u64) -> Result<u64> {
 
 /// Caller-owned destination for an immutable, completed PE image.
 pub type ImageWriter<'a> = dyn Fn(&[u8]) -> anyhow::Result<()> + Sync + 'a;
+/// Where the image is built: given its length and room to grow, the output file's mapping.
+pub type ImageTarget<'a> = dyn Fn(usize, usize) -> Option<bald_pe_image_buf::ImageBuf> + Sync + 'a;

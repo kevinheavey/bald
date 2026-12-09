@@ -76,7 +76,7 @@ fn public_symtab_preserves_distinct_thunk_addresses_and_symbol_policy() {
                                 discard_locals,
                                 retain: retain.as_deref(),
                             };
-                            let mut image = vec![0; 0x204];
+                            let mut image = bald_pe_image_buf::ImageBuf::heap(vec![0; 0x204]);
                             Le::put_at::<u32>(&mut image, 60, 0x80u32);
                             append(&mut image, &inputs, &mut Vec::new());
                             let read32 = |at| Le::get_at::<u32>(&image, at) as usize;
