@@ -500,7 +500,7 @@ bald-layout-file-overlap = { path = "crates/bald-layout-file-overlap", version =
 bald-layout-gnu-got-exports = { path = "crates/bald-layout-gnu-got-exports", version = "1.0.0" }
 bald-layout-gnu-notes = { path = "crates/bald-layout-gnu-notes", version = "1.0.0" }
 bald-layout-ifunc-aliases = { path = "crates/bald-layout-ifunc-aliases", version = "1.0.0" }
-bald-layout-import-flags = { path = "crates/bald-layout-import-flags", version = "1.0.0" }
+bald-layout-import-flags = { path = "crates/bald-layout-import-flags", version = "2.0.0" }
 bald-layout-input-placement = { path = "crates/bald-layout-input-placement", version = "1.0.0" }
 bald-layout-insert-contract = { path = "crates/bald-layout-insert-contract", version = "1.0.0" }
 bald-layout-insert-projection = { path = "crates/bald-layout-insert-projection", version = "1.0.0" }

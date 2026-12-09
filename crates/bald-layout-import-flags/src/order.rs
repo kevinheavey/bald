@@ -1,20 +1,76 @@
 //! Driver-specific PLT allocation order, after relocation demand is known.
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Definition, Resolution};
-pub fn ranks(
-    resolution: &Resolution<'_>,
+/// Lld's insertion order of the globals a PLT or GOT allocation orders.
+pub enum Ranks<'a> {
+    /// Every global's rank (`Resolution::lld_symbol_ranks`).
+    Full(&'a [usize]),
+    /// The ordered globals' first appearances in input order, which order
+    /// them as their ranks do.
+    Sparse(rustc_hash::FxHashMap<GlobalId, usize>),
+}
+
+impl Ranks<'_> {
+    /// `id`'s rank; `usize::MAX` for a global that no input lists.
+    #[inline]
+    pub fn get(&self, id: GlobalId) -> usize {
+        match self {
+            Self::Full(ranks) => ranks.get(id.index()).copied().unwrap_or(usize::MAX),
+            Self::Sparse(first) => first.get(&id).copied().unwrap_or(usize::MAX),
+        }
+    }
+}
+
+/// The ranks of `wanted` (the imports and IFUNC targets an lld link
+/// orders), when there is more than one to order.
+pub fn ranks<'a>(
+    resolution: &'a Resolution<'_>,
     lld: bool,
     imports: usize,
     demands: &[bald_reloc_scan::ScanResult],
-) -> Option<Vec<usize>> {
-    (lld && (imports > 1 || demands.iter().map(|s| s.ifunc_targets.len()).sum::<usize>() > 1))
-        .then(|| symbol_ranks(resolution))
-}
-fn symbol_ranks(resolution: &Resolution<'_>) -> Vec<usize> {
-    if !resolution.lld_symbol_ranks.is_empty() {
-        return resolution.lld_symbol_ranks.clone();
+    wanted: impl Iterator<Item = GlobalId>,
+) -> Option<Ranks<'a>> {
+    if !(lld && (imports > 1 || demands.iter().map(|s| s.ifunc_targets.len()).sum::<usize>() > 1)) {
+        return None;
     }
-    file_ranks(resolution)
+    if !resolution.lld_symbol_ranks.is_empty() {
+        return Some(Ranks::Full(&resolution.lld_symbol_ranks));
+    }
+    Some(Ranks::Sparse(first_appearances(resolution, wanted)))
+}
+
+/// Each of `wanted`'s first position among all files' listed globals:
+/// one pass over the lists that looks up only a bitmap of the wanted ids.
+fn first_appearances(
+    resolution: &Resolution<'_>,
+    wanted: impl Iterator<Item = GlobalId>,
+) -> rustc_hash::FxHashMap<GlobalId, usize> {
+    use rayon::prelude::*;
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    let mut slots: rustc_hash::FxHashMap<GlobalId, usize> = rustc_hash::FxHashMap::default();
+    let mut bits = vec![0u64; resolution.globals.len().div_ceil(64)];
+    for id in wanted {
+        if let Some(word) = bits.get_mut(id.index() / 64) {
+            *word |= 1 << (id.index() % 64);
+            let next = slots.len();
+            slots.entry(id).or_insert(next);
+        }
+    }
+    let mut bases = Vec::with_capacity(resolution.file_globals.len());
+    let mut listed = 0usize;
+    for globals in &resolution.file_globals {
+        bases.push(listed);
+        listed += globals.len();
+    }
+    let first: Vec<AtomicUsize> = (0..slots.len()).map(|_| AtomicUsize::new(usize::MAX)).collect();
+    resolution.file_globals.par_iter().enumerate().for_each(|(file, globals)| {
+        for (position, id) in globals.iter().enumerate() {
+            if bits[id.index() / 64] & (1 << (id.index() % 64)) != 0 {
+                first[slots[id]].fetch_min(bases[file] + position, Relaxed);
+            }
+        }
+    });
+    slots.into_iter().map(|(id, slot)| (id, first[slot].load(Relaxed))).collect()
 }
 /// Each global's first appearance in input order: lld's insertion order
 /// without its archive and shared-library insertion points.
@@ -109,9 +165,9 @@ pub fn gnu_ifuncs_last(files: &[FileRef<'_>], resolution: &Resolution<'_>, impor
         | Definition::DiscardedCommon { .. } => false,
     });
 }
-pub fn iplt(iplt: &mut bald_layout_types::IpltTable, ranks: &[usize]) {
+pub fn iplt(iplt: &mut bald_layout_types::IpltTable, ranks: &Ranks<'_>) {
     iplt.keys.sort_by_key(|target| match target {
-        bald_got_types::GotTarget::Global(id) => (0, ranks.get(id.index()).copied().unwrap_or(usize::MAX), 0),
+        bald_got_types::GotTarget::Global(id) => (0, ranks.get(*id), 0),
         bald_got_types::GotTarget::Local(file, sym) => (1, file.index(), sym.index()),
     });
     for (index, target) in iplt.keys.iter().enumerate() {

@@ -7354,7 +7354,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-import-flags"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-elf-types",
@@ -7366,6 +7366,7 @@ dependencies = [
  "bald-reloc",
  "bald-reloc-scan",
  "bald-resolve-types",
+ "rustc-hash",
 ]
 
 [[package]]

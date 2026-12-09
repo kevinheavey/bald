@@ -181,9 +181,13 @@ pub fn collect(
         scan_options.prepare.lld_exports,
         import_order.len(),
         &per_file_got,
+        import_order.iter().copied().chain(iplt.keys.iter().filter_map(|target| match target {
+            bald_got_types::GotTarget::Global(id) => Some(*id),
+            bald_got_types::GotTarget::Local(..) => None,
+        })),
     );
     if let Some(ranks) = &symbol_order {
-        rayon::slice::ParallelSliceMut::par_sort_by_key(&mut import_order[..], |id| ranks[id.index()]); // stable
+        rayon::slice::ParallelSliceMut::par_sort_by_key(&mut import_order[..], |id| ranks.get(*id)); // stable
     } else if scan_options.prepare.shared && (scan_options.arch.is_aarch64() || scan_options.arch.is_riscv()) {
         bald_layout_import_flags::order::gnu_ifuncs_last(files, resolution, &mut import_order);
     }
