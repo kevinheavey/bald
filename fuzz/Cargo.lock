@@ -1835,6 +1835,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-digest",
  "bald-output-stat",
+ "bald-parallel-reads",
  "bald-relink-args",
  "libc",
 ]
@@ -2510,7 +2511,7 @@ dependencies = [
 
 [[package]]
 name = "bald-jobserver"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-cache-placement",
  "bald-env",
@@ -3380,6 +3381,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-parallel-reads"
+version = "1.0.0"
+
+[[package]]
 name = "bald-parallel-write"
 version = "2.0.0"
 dependencies = [
@@ -3451,15 +3456,17 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-msf"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-parallel-reads",
  "bald-pdb-model",
  "bald-pdb-msf-write",
  "bald-rayon",
+ "twox-hash",
 ]
 
 [[package]]
@@ -3735,11 +3742,13 @@ dependencies = [
  "anyhow",
  "bald-atomic-write",
  "bald-binary-read",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-notes",
  "bald-input-cache-state",
  "bald-input-fingerprint",
  "bald-input-load",
+ "bald-input-name",
  "bald-output-io",
 ]
 

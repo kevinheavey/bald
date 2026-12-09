@@ -5746,7 +5746,7 @@ dependencies = [
 
 [[package]]
 name = "bald-jobserver"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-cache-placement",
  "bald-env",
@@ -14219,7 +14219,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-guid"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-codec",
