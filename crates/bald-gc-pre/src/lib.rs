@@ -121,6 +121,9 @@ pub struct GcPre<'link> {
     /// Per file, a compact bitmap of sections the sweep is allowed to drop.
     /// Built while precompute already has section flags/names hot.
     pub collectable: Vec<&'link [u64]>,
+    /// Whether ordinary sections have no edges here: the mark reads a
+    /// reached section's relocations itself (`bald_gc_section_scan::edges`).
+    pub lazy: bool,
 }
 
 /// Per-loaded-file GC analyses completed while archive members are parsed.
@@ -128,11 +131,18 @@ pub struct GcPre<'link> {
 /// them and preserves the original error timing.
 pub struct GcPipeline<'link> {
     slots: Vec<std::sync::OnceLock<Option<GcPre<'link>>>>,
+    /// Whether its precomputes are lazy (`precompute_with`).
+    lazy: bool,
 }
 
 impl<'link> GcPipeline<'link> {
     pub fn new(n: usize) -> Self {
-        Self { slots: (0..n).map(|_| std::sync::OnceLock::new()).collect() }
+        Self { slots: (0..n).map(|_| std::sync::OnceLock::new()).collect(), lazy: false }
+    }
+
+    /// A pipeline of lazy precomputes (`precompute_with`).
+    pub fn lazy(n: usize) -> Self {
+        Self { lazy: true, ..Self::new(n) }
     }
 
     pub fn fill(
@@ -142,7 +152,7 @@ impl<'link> GcPipeline<'link> {
         idx: usize,
         obj: &'link ObjectFile<'link>,
     ) {
-        self.slots[idx].get_or_init(|| precompute(storage, cache_session, std::slice::from_ref(&obj)).ok());
+        self.slots[idx].get_or_init(|| precompute_with(storage, cache_session, std::slice::from_ref(&obj), self.lazy).ok());
     }
 }
 
@@ -416,8 +426,12 @@ struct Writers<'w, 'a> {
     pinned: &'w mut Vec<u32>,
     fdes: &'w mut Vec<u32>,
     personalities: &'w mut Vec<u32>,
+    lazy: bool,
 }
 impl Sink for Writers<'_, '_> {
+    fn ordinary_edges(&self) -> bool {
+        !self.lazy
+    }
     #[inline(always)]
     fn edge(&mut self, edge: GcEdge) {
         self.edges.push(edge);
@@ -454,6 +468,25 @@ pub fn precompute<'link>(
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     files: &[FileRef<'link>],
+) -> Result<GcPre<'link>> {
+    precompute_with(storage, cache_session, files, false)
+}
+
+/// Whether a link's precompute is lazy (`precompute_with`): under lld's
+/// rules, not a partial link, without a linker script (whose alias edges
+/// rewrite precomputed targets).
+pub fn lazy_policy(ld_lld: bool, relocatable: bool, scripted: bool) -> bool {
+    ld_lld && !relocatable && !scripted
+}
+
+/// [`precompute`], or with `lazy` without ordinary sections' edges (see
+/// [`GcPre::lazy`]): such a precompute is neither read from nor written to
+/// the input cache, whose entries hold every edge.
+pub fn precompute_with<'link>(
+    storage: &'link LinkStorage,
+    cache_session: CacheRecorder<'link>,
+    files: &[FileRef<'link>],
+    lazy: bool,
 ) -> Result<GcPre<'link>> {
     // Everything here is a pure function of ONE input file (edges are
     // fi-free, FDEs are a flat u32 stream, pinned roots are section
@@ -514,7 +547,7 @@ pub fn precompute<'link>(
     };
     let per_file: Vec<FilePre<'link>> = par_collect_ok(files.par_iter().map(|obj| {
         storage.with_arena(|arena| -> Result<FilePre<'link>> {
-            if let Some(fp) = decode(arena, obj) {
+            if let Some(fp) = (!lazy).then(|| decode(arena, obj)).flatten() {
                 // A cached precompute walks no relocations: prove the
                 // tables the parse left to this pass.
                 bald_input_relocations::check_all_deferred(obj.name, obj.symbols.len(), obj.sections, obj.relas)?;
@@ -554,7 +587,7 @@ pub fn precompute<'link>(
                     let chunks: Vec<Chunk> = (0..nsec.div_ceil(per))
                         .into_par_iter()
                         .map(|chunk| {
-                            let mut sink = Chunk::default();
+                            let mut sink = Chunk { lazy, ..Chunk::default() };
                             for si in chunk * per..((chunk + 1) * per).min(nsec) {
                                 sink.starts.push(sink.edges.len() as u32);
                                 scan_section(obj, si, &mut sink)?;
@@ -596,6 +629,7 @@ pub fn precompute<'link>(
                                 pinned: &mut pinned,
                                 fdes: &mut fdes,
                                 personalities: &mut personalities,
+                                lazy,
                             },
                         )?;
                     }
@@ -626,7 +660,9 @@ pub fn precompute<'link>(
                 pinned: pinned_flat,
                 collectable,
             };
-            record(obj, &fp, false);
+            if !lazy {
+                record(obj, &fp, false);
+            }
             Ok(fp)
         })
     }))?;
@@ -638,6 +674,7 @@ pub fn precompute<'link>(
         fde_groups: Vec::new(),
         pinned: Vec::new(),
         personalities: Vec::new(),
+        lazy,
         collectable: Vec::with_capacity(files.len()),
     };
     for (fi, fp) in per_file.into_iter().enumerate() {
@@ -700,6 +737,7 @@ pub fn precompute_pipelined<'link>(
     debug_assert_eq!(files.len(), file_indices.len());
     // Only selected input slots are needed. Taking directly avoids converting
     // the entire expanded population, including unselected archive members.
+    let pipeline_lazy = pipeline.lazy;
     let mut slots = pipeline.slots;
     let taken: Vec<Option<GcPre<'link>>> =
         file_indices.iter().map(|&loaded_idx| slots[loaded_idx].take().flatten()).collect();
@@ -715,7 +753,7 @@ pub fn precompute_pipelined<'link>(
         .zip(files.par_iter())
         .map(|(pre, &obj)| match pre {
             Some(pre) => Ok(pre),
-            None => precompute(storage, cache_session, std::slice::from_ref(&obj)),
+            None => precompute_with(storage, cache_session, std::slice::from_ref(&obj), pipeline_lazy),
         })
         .collect::<Result<_>>()?;
     let pinned_count: usize = pieces.iter().map(|pre| pre.pinned.len()).sum();
@@ -728,6 +766,7 @@ pub fn precompute_pipelined<'link>(
         fde_groups: Vec::with_capacity(fde_group_count),
         pinned: Vec::with_capacity(pinned_count),
         personalities: Vec::new(),
+        lazy: pipeline_lazy,
         collectable: Vec::with_capacity(files.len()),
     };
     for (fi, mut pre) in pieces.into_iter().enumerate() {

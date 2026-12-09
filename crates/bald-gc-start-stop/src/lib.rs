@@ -443,6 +443,40 @@ impl<'a> StartStop<'a> {
     }
 }
 
+impl StartStop<'_> {
+    /// [`StartStop::referrers`] for a lazy precompute, whose ordinary
+    /// sections have no edges: each file naming a marker has its sections'
+    /// relocations read.
+    pub fn referrers_lazy(&self, files: &[FileRef], resolution: &Resolution) -> Vec<(InputSectionId, u32)> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        (files.par_iter().enumerate())
+            .flat_map_iter(|(fi, obj)| {
+                let globals = resolution.file_globals.get(fi).map_or(&[][..], |g| &g[..]);
+                let names: Vec<(usize, u32)> = (globals.iter().enumerate())
+                    .filter_map(|(local, &gi)| Some((obj.first_global + local, self.marker(gi)?)))
+                    .collect();
+                let mut found = Vec::new();
+                if names.is_empty() {
+                    return found;
+                }
+                for si in (0..obj.sections.len()).filter(|&si| bald_gc_section_scan::ordinary(obj, si)) {
+                    let section = InputSectionId::from_usize_unchecked(fi, si);
+                    let _ = bald_gc_section_scan::edges(obj, si, |edge| {
+                        if let GcEdgeTarget::Global(symbol) = edge.target()
+                            && let Some(&(_, name)) = names.iter().find(|&&(s, _)| s == symbol)
+                        {
+                            found.push((section, name));
+                        }
+                    });
+                }
+                found
+            })
+            .collect()
+    }
+}
+
 fn name_lengths(names: &[&[u8]]) -> u64 {
     names.iter().fold(0, |bits, name| bits | 1u64 << name.len().min(63))
 }

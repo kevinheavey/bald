@@ -5,7 +5,7 @@ use anyhow::Result;
 use bald_binary_read::endian::Endian;
 use bald_elf_abi::Sym;
 use bald_elf_types::STT_SECTION;
-use bald_gc_edges::{GcEdge, MergeOffset};
+use bald_gc_edges::{GcEdge, GcEdgeTarget, MergeOffset};
 use bald_input_types::{ObjectFile, SymbolId};
 use bald_reloc_records::Relocations;
 use bald_section_class::is_pinned;
@@ -54,6 +54,11 @@ pub trait Sink {
     fn fde(&mut self, word: u32);
     fn fdes(&mut self, words: &[u32]);
     fn personality(&mut self, symbol: u32);
+    /// Whether ordinary sections' edges are wanted; a lazy GC reads them
+    /// when it reaches the section (`edges`) instead.
+    fn ordinary_edges(&self) -> bool {
+        true
+    }
 }
 /// A parallel chunk's findings, replayed in order into the file's tables.
 #[derive(Default)]
@@ -65,8 +70,13 @@ pub struct Chunk {
     pub pinned: Vec<u32>,
     pub fdes: Vec<u32>,
     pub personalities: Vec<u32>,
+    /// Whether ordinary sections' edges are left out (`Sink::ordinary_edges`).
+    pub lazy: bool,
 }
 impl Sink for Chunk {
+    fn ordinary_edges(&self) -> bool {
+        !self.lazy
+    }
     fn edge(&mut self, edge: GcEdge) {
         self.edges.push(edge);
     }
@@ -97,7 +107,11 @@ impl Sink for Chunk {
 pub fn scan_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Result<()> {
     let walked = scan_section_walk(obj, si, sink)?;
     let header = &obj.sections[si];
-    if obj.relas.deferred_checks() && header.sh_flags & bald_elf_types::SHF_ALLOC != 0 {
+    // A lazy GC proves a reached section's table when it reads it.
+    if obj.relas.deferred_checks()
+        && header.sh_flags & bald_elf_types::SHF_ALLOC != 0
+        && (walked.is_some() || sink.ordinary_edges() || !ordinary(obj, si))
+    {
         let table = *obj.relas_for(si)?;
         if !table.is_empty() {
             bald_input_relocations::check_deferred(obj.name, obj.symbols.len(), table, header.sh_size, walked)?;
@@ -244,6 +258,41 @@ fn scan_section_walk<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> 
         }
         return Ok(Some((max_symbol, max_offset)));
     }
+    if !sink.ordinary_edges() {
+        return Ok(None);
+    }
+    edges(obj, si, |edge| {
+        if let GcEdgeTarget::Global(symbol) = edge.target() {
+            sink.referenced(symbol);
+        }
+        sink.edge(edge);
+    })
+}
+
+/// Whether section `si` is one whose relocations make ordinary edges (what
+/// `edges` reads): a GC source or link-order section, not `.eh_frame` or
+/// `.sframe`, whose references GC handles apart.
+pub fn ordinary(obj: &ObjectFile<'_>, si: usize) -> bool {
+    let class = obj.sec_class[si];
+    if !class.gc_source() && !(obj.may_have_link_order && obj.sections[si].sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
+    {
+        return false;
+    }
+    let (is_eh_frame, is_sframe) = class.gc_name().map_or_else(
+        || {
+            let name = obj.section_name(&obj.sections[si]);
+            (name == b".eh_frame" || name.starts_with(b".eh_frame."), name == b".sframe")
+        },
+        |(_, eh, sframe)| (eh, sframe),
+    );
+    !is_eh_frame && !is_sframe
+}
+
+/// The ordinary edges of section `si` (see `ordinary`), each once, in
+/// relocation order: a global symbol's raw index, or a local symbol's
+/// section. The largest symbol index and offset among its relocations, for
+/// the deferred table check, unless it has none.
+pub fn edges(obj: &ObjectFile<'_>, si: usize, mut edge: impl FnMut(GcEdge)) -> Result<Option<(u32, u64)>> {
     // Debug relocations never fire as roots; ungrouped notes
     // are the intentional non-allocated exception above.
     let relas = obj.relas_for(si)?;
@@ -255,43 +304,30 @@ fn scan_section_walk<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> 
     // needs its own edges, whichever section eventually lives.
     let mut filter = EdgeFilter::new();
     let (mut max_symbol, mut max_offset) = (0u32, 0u64);
-    macro_rules! scan_relas {
-        ($note:literal) => {
-            for rela in relas {
-                max_symbol = max_symbol.max(rela.sym());
-                max_offset = max_offset.max(rela.r_offset);
-                if $note && rela.rtype() == 0 {
-                    continue;
-                }
-                let sym_idx = SymbolId::from_u32(rela.sym()).index();
-                if obj.symbols.get(sym_idx).is_none() {
-                    continue;
-                }
-                let global = sym_idx >= obj.first_global;
-                let edge = if global {
-                    GcEdge::global_symbol(SymbolId::from_usize_unchecked(sym_idx))
-                } else if let Some(x) = obj.sym_real_section(sym_idx) {
-                    // Local section IDs preserve file-order-independent cache edges.
-                    // A merge section is kept or dropped whole: a
-                    // reference into one is an ordinary section edge.
-                    GcEdge::local(x)
-                } else {
-                    continue;
-                };
-                if !filter.insert(edge) {
-                    continue;
-                }
-                if global {
-                    sink.referenced(sym_idx);
-                }
-                sink.edge(edge);
-            }
+    let note = !obj.sec_class[si].alloc();
+    for rela in relas {
+        max_symbol = max_symbol.max(rela.sym());
+        max_offset = max_offset.max(rela.r_offset);
+        if note && rela.rtype() == 0 {
+            continue;
+        }
+        let sym_idx = SymbolId::from_u32(rela.sym()).index();
+        if obj.symbols.get(sym_idx).is_none() {
+            continue;
+        }
+        let next = if sym_idx >= obj.first_global {
+            GcEdge::global_symbol(SymbolId::from_usize_unchecked(sym_idx))
+        } else if let Some(x) = obj.sym_real_section(sym_idx) {
+            // Local section IDs preserve file-order-independent cache edges.
+            // A merge section is kept or dropped whole: a
+            // reference into one is an ordinary section edge.
+            GcEdge::local(x)
+        } else {
+            continue;
         };
-    }
-    if class.alloc() {
-        scan_relas!(false);
-    } else {
-        scan_relas!(true);
+        if filter.insert(next) {
+            edge(next);
+        }
     }
     Ok(Some((max_symbol, max_offset)))
 }

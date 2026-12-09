@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-gc-pre.workspace = true
 bald-error-core.workspace = true
 bald-args-common.workspace = true
 bald-elf-gc-backrefs.workspace = true

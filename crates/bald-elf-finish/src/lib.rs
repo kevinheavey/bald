@@ -129,7 +129,16 @@ pub fn finish_link_expanded<'link>(
                     &file_indices,
                     pipeline,
                 ),
-                None => bald_gc_pre::precompute(storage, input_context.cache_recorder(), &files),
+                None => bald_gc_pre::precompute_with(
+                    storage,
+                    input_context.cache_recorder(),
+                    &files,
+                    bald_gc_pre::lazy_policy(
+                        args.elf.linking.ld_lld,
+                        args.elf.output_kind.is_relocatable(),
+                        args.elf.script.script_sections.is_some(),
+                    ),
+                ),
             }?;
             Ok(resolution::GcWork::Ready(pre))
         },

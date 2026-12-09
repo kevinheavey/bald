@@ -379,6 +379,11 @@ pub fn prepare_link_expanded<'link>(
             )
             .with_gdb_only(args.common.strip_debug_gdb),
             gc: args.elf.layout.gc_sections && !args.elf.output_kind.is_relocatable(),
+            gc_lazy: bald_gc_pre::lazy_policy(
+                args.elf.linking.ld_lld,
+                args.elf.output_kind.is_relocatable(),
+                args.elf.script.script_sections.is_some(),
+            ),
             gc_backrefs: bald_elf_gc_backrefs::permitted(args),
         },
         roots: bald_elf_archive_prepare::Roots {

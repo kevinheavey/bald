@@ -1904,7 +1904,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-archive-prepare"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-archive-patch",
@@ -2976,6 +2976,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-gc-pre",
  "bald-input-load",
  "bald-input-materialize",
  "bald-input-script",
@@ -4333,16 +4334,19 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-mark"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
+ "anyhow",
  "bald-elf-types",
  "bald-gc-edges",
  "bald-gc-pre",
+ "bald-gc-section-scan",
  "bald-gc-start-stop",
  "bald-gc-state",
  "bald-gc-unwind",
  "bald-global-record",
  "bald-global-table",
+ "bald-input-relocations",
  "bald-input-storage",
  "bald-input-types",
  "bald-parallel-write",
@@ -4359,7 +4363,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-pre"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4382,7 +4386,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-section-scan"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4405,6 +4409,7 @@ dependencies = [
  "bald-elf-types",
  "bald-gc-edges",
  "bald-gc-pre",
+ "bald-gc-section-scan",
  "bald-global-record",
  "bald-global-table",
  "bald-input-types",

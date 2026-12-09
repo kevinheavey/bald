@@ -4,11 +4,14 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+bald-input-relocations.workspace = true
+bald-gc-section-scan.workspace = true
 bald-gc-unwind.workspace = true
 bald-section-class.workspace = true
 bald-script-gc-roots.workspace = true

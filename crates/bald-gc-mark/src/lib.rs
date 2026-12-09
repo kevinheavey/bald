@@ -30,6 +30,8 @@ pub struct GcEarly<'link> {
     /// The walk's note of each global's section definition's section + 1
     /// (`ResolveMid::def_sections`), or empty.
     def_sections: Vec<u32>,
+    /// A lazy mark's first failed relocation table check.
+    failure: TableFailure,
 }
 /// A resolved global edge target. Zero means unresolved; non-zero words pack
 /// an [`InputSectionId`] plus one so the hot table stays one `u64` per entry.
@@ -58,6 +60,92 @@ struct GcGraphView<'a, 'link> {
     files: &'a [GcFileEdges<'link>],
     targets: &'a [&'link [GcTarget]],
     rings: &'a [Vec<u32>],
+    /// With a lazy precompute, a reached ordinary section's targets.
+    lazy: Option<Walk<'a>>,
+}
+
+/// A lazy precompute's walk: each target of a reached section's relocations
+/// (`lazy_targets`).
+type Walk<'a> = &'a (dyn Fn(InputSectionId, &mut dyn FnMut(InputSectionId)) + Sync);
+
+/// A global's cache key and definition, by file index and symbol index.
+type KeyOf<'r> = &'r (dyn Fn(usize, usize) -> Option<(usize, Definition)> + Sync);
+
+/// The walk of a lazy precompute (`GcPre::lazy`): an ordinary section's
+/// relocations, read when the mark reaches it; a global resolves through
+/// `key_of` and `cache`, the walk's recorded section first.
+fn lazy_targets<'r>(
+    files: &'r [FileRef<'_>],
+    key_of: KeyOf<'r>,
+    cache: &'r TargetCache<'_>,
+    (recorded, failure): (&'r [u32], &'r TableFailure),
+) -> impl Fn(InputSectionId, &mut dyn FnMut(InputSectionId)) + Sync + 'r {
+    move |section, emit| {
+        let (file, si) = (section.file(), section.section().index());
+        let obj = &files[file.index()];
+        if !bald_gc_section_scan::ordinary(obj, si) {
+            return;
+        }
+        let walked = bald_gc_section_scan::edges(obj, si, |edge| match edge.target() {
+            GcEdgeTarget::Global(symbol) => {
+                let Some((key, def)) = key_of(file.index(), symbol) else { return };
+                let target = cache.get(key, || match (recorded.get(key), def) {
+                    (Some(&section), Definition::Section(r)) if section != 0 => {
+                        Some(InputSectionId::new(r.file, SectionId::from_u32(section - 1)))
+                    }
+                    _ => definition_section(files, def),
+                });
+                if let Some(target) = target.section() {
+                    emit(target);
+                }
+            }
+            GcEdgeTarget::Local(local) => emit(InputSectionId::new(file, local)),
+        });
+        // The parse left allocated tables to this walk (as to the eager
+        // precompute's): prove each live one as it is read.
+        let header = &obj.sections[si];
+        let checked = walked.and_then(|walked| {
+            if !obj.relas.deferred_checks() || header.sh_flags & bald_elf_types::SHF_ALLOC == 0 {
+                return Ok(());
+            }
+            let table = *obj.relas_for(si)?;
+            if table.is_empty() {
+                return Ok(());
+            }
+            bald_input_relocations::check_deferred(obj.name, obj.symbols.len(), table, header.sh_size, walked)
+        });
+        if let Err(error) = checked {
+            let mut first = failure.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if first.as_ref().is_none_or(|(at, _)| section < *at) {
+                *first = Some((section, error));
+            }
+        }
+    }
+}
+
+/// The first live section, in input order, whose relocation table failed
+/// its check during a lazy mark.
+type TableFailure = std::sync::Mutex<Option<(InputSectionId, anyhow::Error)>>;
+
+/// Each referenced global's key and definition in the final resolution;
+/// `conditional`: a linker-defined one rejected by a script reads its
+/// original definition.
+fn resolution_key<'r>(
+    files: &'r [FileRef<'_>],
+    resolution: &'r Resolution<'_>,
+    conditional: bool,
+) -> impl Fn(usize, usize) -> Option<(usize, Definition)> + Sync + 'r {
+    move |file, symbol| {
+        let global = symbol.checked_sub(files[file].first_global)?;
+        let global_index = *resolution.file_globals.get(file)?.get(global)?;
+        let def = resolution.globals.get(global_index.index())?.def();
+        let def = if conditional && matches!(def, Definition::LinkerDefined) {
+            resolution.rejected_symbols.get(&global_index).and_then(|s| s.original).unwrap_or(def)
+        } else {
+            def
+        };
+        Some((global_index.index(), def))
+    }
 }
 
 impl<'a, 'link> GcGraphView<'a, 'link> {
@@ -67,7 +155,11 @@ impl<'a, 'link> GcGraphView<'a, 'link> {
         for (graph, file) in pre.per_file.iter().zip(files) {
             assert_eq!(graph.section_count(), file.sections.len());
         }
-        Self { files: &pre.per_file, targets, rings }
+        Self { files: &pre.per_file, targets, rings, lazy: None }
+    }
+
+    fn walking(self, lazy: Option<Walk<'a>>) -> Self {
+        Self { lazy, ..self }
     }
 
     #[inline]
@@ -334,6 +426,7 @@ where
         fdes: ArmedFdes::default(),
         cache,
         def_sections: Vec::new(),
+        failure: TableFailure::default(),
     }
 }
 
@@ -410,6 +503,13 @@ fn expand_pre(graph: GcGraphView<'_, '_>, live: &Live, section: InputSectionId, 
         if live.mark_from(t, section) {
             out.push(t);
         }
+    }
+    if let Some(walk) = graph.lazy {
+        walk(section, &mut |t| {
+            if live.mark_from(t, section) {
+                out.push(t);
+            }
+        });
     }
     if let Some(&next) = graph.rings.get(file.index()).and_then(|r| r.get(section.section().index()))
         && next != u32::MAX
@@ -563,16 +663,19 @@ pub struct GcInputs<'a, 'link> {
 /// can change definitions during `resolve_finish` (`--defsym`, aliases, and
 /// `--just-symbols`). Ordinary links use [`gc_early`] to overlap the same
 /// engine's mark with the resolution tail.
+/// `def_sections`: the walk's note of each global's section definition's
+/// section + 1 (`ResolveMid::def_sections`), or empty.
 pub fn collect_after_resolve<'link>(
     storage: &'link LinkStorage,
     pre: GcPre<'link>,
     inputs: GcInputs<'_, 'link>,
     (lld, record): (bool, bool),
-) -> (Option<Box<GcParents>>, Vec<u64>) {
+    def_sections: Vec<u32>,
+) -> anyhow::Result<(Option<Box<GcParents>>, Vec<u64>)> {
     if lld && !inputs.resolution.rejected_symbols.is_empty() {
-        collect_resolved::<true>(storage, pre, inputs, (lld, record))
+        collect_resolved::<true>(storage, pre, inputs, (lld, record), def_sections)
     } else {
-        collect_resolved::<false>(storage, pre, inputs, (lld, record))
+        collect_resolved::<false>(storage, pre, inputs, (lld, record), def_sections)
     }
 }
 
@@ -581,7 +684,8 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
     pre: GcPre<'link>,
     inputs: GcInputs<'_, 'link>,
     (lld, record): (bool, bool),
-) -> (Option<Box<GcParents>>, Vec<u64>) {
+    def_sections: Vec<u32>,
+) -> anyhow::Result<(Option<Box<GcParents>>, Vec<u64>)> {
     let files = inputs.files;
     let resolution = inputs.resolution;
     let keys = resolution.globals.len();
@@ -607,11 +711,23 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
                 };
                 Some((global_index.index(), def))
             },
-            &[],
+            &def_sections,
         ),
         inputs.discarded,
     );
-    gc_drain(&mut early, files);
+    early.def_sections = def_sections;
+    if early.pre.lazy {
+        let key_of = resolution_key(files, resolution, CONDITIONAL);
+        let GcEarly { pre, live, worklist, targets, rings, fdes, cache, def_sections, failure, .. } = &mut early;
+        let pre: &GcPre = pre;
+        let walk = lazy_targets(files, &key_of, cache, (def_sections, failure));
+        let graph = GcGraphView::new(pre, targets, rings, files).walking(Some(&walk));
+        let (armed, ()) = rayon::join(|| arm(pre, targets, files), || drain_pre(graph, live, worklist));
+        *fdes = armed;
+        fde_fixpoint(graph, live, fdes, worklist);
+    } else {
+        gc_drain(&mut early, files);
+    }
     gc_finish(early, inputs)
 }
 
@@ -621,7 +737,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
 /// application converge to the same fixpoint — and sweep dead sections
 /// into the discard masks. Returns the mark's parents (when recorded) and
 /// the swept globals' bits (see `dead_globals`).
-pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (Option<Box<GcParents>>, Vec<u64>) {
+pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> anyhow::Result<(Option<Box<GcParents>>, Vec<u64>)> {
     let GcInputs {
         lld,
         relocatable,
@@ -682,7 +798,12 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
             starts.push(group.lsdas.len() as u32);
             group.lsdas.extend(targets);
         }
-        for (func, name) in markers.referrers(files, resolution, &early.pre) {
+        let referrers = if early.pre.lazy {
+            markers.referrers_lazy(files, resolution)
+        } else {
+            markers.referrers(files, resolution, &early.pre)
+        };
+        for (func, name) in referrers {
             let name = name as usize;
             group.fdes.push(Fde { func, lsda_start: starts[name], lsda_len: markers.targets[name].len() as u32 });
         }
@@ -710,7 +831,12 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
             late_roots.extend(&markers.targets[at as usize]);
         }
     }
-    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, cache, def_sections } = early;
+    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, cache, def_sections, failure } = early;
+    // With a lazy precompute, reached sections' relocations are read
+    // through the final resolution.
+    let key_of = resolution_key(files, resolution, lld && !resolution.rejected_symbols.is_empty());
+    let walk = lazy_targets(files, &key_of, &cache, (&def_sections, &failure));
+    let lazy: Option<Walk<'_>> = pre.lazy.then_some(&walk);
     let alias_edges = bald_script_gc_roots::edges(script, resolution, files);
     for name in std::iter::once(entry)
         .chain(undefined.iter().map(|name| name.as_bytes()))
@@ -759,7 +885,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
         }
     }
     if changed {
-        let graph = GcGraphView::new(&pre, &targets, &rings, files);
+        let graph = GcGraphView::new(&pre, &targets, &rings, files).walking(lazy);
         drain_pre(graph, &live, &mut worklist);
         fde_fixpoint(graph, &live, &fdes, &mut worklist);
     }
@@ -771,7 +897,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
         if worklist.is_empty() {
             break;
         }
-        let graph = GcGraphView::new(&pre, &targets, &rings, files);
+        let graph = GcGraphView::new(&pre, &targets, &rings, files).walking(lazy);
         drain_pre(graph, &live, &mut worklist);
         fde_fixpoint(graph, &live, &fdes, &mut worklist);
     }
@@ -794,7 +920,11 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
         bald_gc_state::script_frames::sweep(&live, files, discarded);
     }
     bald_gc_state::sweep_link_order(files, discarded);
-    (live.into_parents().map(Box::new), dead)
+    drop(walk);
+    if let Some((_, error)) = failure.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner) {
+        return Err(error);
+    }
+    Ok((live.into_parents().map(Box::new), dead))
 }
 
 /// `dead_globals` for every global, from the walk's note of each section

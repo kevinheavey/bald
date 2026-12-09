@@ -25,6 +25,9 @@ pub struct PipelineOptions {
     pub merge: bool,
     pub debug: bald_layout_bin_names::DebugOutput,
     pub gc: bool,
+    /// Whether GC's precompute leaves ordinary sections' edges to the mark
+    /// (`bald_gc_pre::precompute_with`).
+    pub gc_lazy: bool,
     /// Conservative post-selection proof for GNU native backward references.
     pub gc_backrefs: bool,
 }
@@ -227,7 +230,9 @@ fn parse_pipelines<'link>(
     let merge = (pre.is_some() && options.merge)
         .then(|| bald_layout_bin_merge_scan::MergePipeline::new(units, options.debug, lazy_bytes as u64));
     let gc =
-        (pre.is_some() && options.gc && rayon::current_num_threads() >= 8).then(|| bald_gc_pre::GcPipeline::new(units));
+        (pre.is_some() && options.gc && rayon::current_num_threads() >= 8).then(|| {
+            if options.gc_lazy { bald_gc_pre::GcPipeline::lazy(units) } else { bald_gc_pre::GcPipeline::new(units) }
+        });
     (pre, merge, gc)
 }
 

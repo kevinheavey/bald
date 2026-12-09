@@ -71,7 +71,8 @@ pub enum GcWork<'link> {
 }
 enum ResolveArm<'link> {
     WithoutGc(ResolveMid<'link>),
-    GcAfterResolve(ResolveMid<'link>, GcPre<'link>),
+    /// With the walk's definition sections (`ResolveMid::def_sections`).
+    GcAfterResolve(ResolveMid<'link>, GcPre<'link>, Vec<u32>),
     GcOverlapped {
         resolution: Box<Resolution<'link>>, // Other arms hold smaller pre-resolution state.
         early: bald_gc_mark::GcEarly<'link>,
@@ -80,7 +81,7 @@ enum ResolveArm<'link> {
 /// How GC marks once resolution is final.
 enum GcMarking<'link> {
     Early(Box<bald_gc_mark::GcEarly<'link>>),
-    AfterResolve(GcPre<'link>),
+    AfterResolve(Box<(GcPre<'link>, Vec<u32>)>),
 }
 pub struct ResolutionOutput<'link> {
     pub discarded: Vec<Option<Vec<bool>>>,
@@ -300,7 +301,8 @@ pub fn run<'link>(
                     duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
                     lld_duplicates: resolve.lld_duplicates,
                     demangle: diag.demangles(),
-                    def_sections: overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
+                    def_sections: matches!(&gc_work, GcWork::Ready(pre) if pre.lazy)
+                        || overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
                 },
                 resolve.wrap.is_empty(),
                 &force_undefined.iter().map(|name| name.as_bytes()).collect::<Vec<_>>(),
@@ -308,6 +310,8 @@ pub fn run<'link>(
             match gc_work {
                 GcWork::Ready(gc_pre)
                     if overlap_gc
+                        // A lazy precompute's mark reads the final resolution.
+                        && !gc_pre.lazy
                         && (resolve.symbols.ld_lld
                             || dsos.is_empty()
                             || !mid.shard_out.iter().any(|shard| shard.saw_common)) =>
@@ -330,7 +334,10 @@ pub fn run<'link>(
                     let (resolution, _) = rayon::join(|| finish(mid), || bald_gc_mark::gc_drain(&mut early, files));
                     Ok(ResolveArm::GcOverlapped { resolution: Box::new(resolution?), early })
                 }
-                GcWork::Ready(gc_pre) => Ok(ResolveArm::GcAfterResolve(mid, gc_pre)),
+                GcWork::Ready(gc_pre) => {
+                    let def_sections = std::mem::take(&mut mid.def_sections);
+                    Ok(ResolveArm::GcAfterResolve(mid, gc_pre, def_sections))
+                }
                 GcWork::Disabled => Ok(ResolveArm::WithoutGc(mid)),
             }
         },
@@ -402,7 +409,9 @@ pub fn run<'link>(
     let mut exports = bald_elf_common_policy::gc_exports::Roots { keep_exported: gc.keep_exported, dynamic_list: None };
     let (mut resolution, marking) = match resolve_arm {
         ResolveArm::GcOverlapped { resolution, early } => (*resolution, Some(GcMarking::Early(Box::new(early)))),
-        ResolveArm::GcAfterResolve(mid, gc_pre) => (finish(mid)?, Some(GcMarking::AfterResolve(gc_pre))),
+        ResolveArm::GcAfterResolve(mid, gc_pre, def_sections) => {
+            (finish(mid)?, Some(GcMarking::AfterResolve(Box::new((gc_pre, def_sections)))))
+        }
         ResolveArm::WithoutGc(mid) => (finish(mid)?, None),
     };
     if let Some(marking) = marking {
@@ -433,13 +442,17 @@ pub fn run<'link>(
             exports,
         );
         (resolution.gc_parents, resolution.gc_dead_globals) = match marking {
-            GcMarking::Early(early) => bald_gc_mark::gc_finish(*early, inputs),
-            GcMarking::AfterResolve(gc_pre) => bald_gc_mark::collect_after_resolve(
-                input_context.storage(),
-                gc_pre,
-                inputs,
-                (resolve.symbols.ld_lld, record),
-            ),
+            GcMarking::Early(early) => bald_gc_mark::gc_finish(*early, inputs)?,
+            GcMarking::AfterResolve(marking) => {
+                let (gc_pre, def_sections) = *marking;
+                bald_gc_mark::collect_after_resolve(
+                    input_context.storage(),
+                    gc_pre,
+                    inputs,
+                    (resolve.symbols.ld_lld, record),
+                    def_sections,
+                )?
+            }
         };
         resolution.dso_name_globals = dynamic_globals.cache;
     } else {
