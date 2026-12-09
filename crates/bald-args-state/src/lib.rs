@@ -146,6 +146,22 @@ impl<'arg> InputState<'arg> {
         self.inputs.push(self.input(kind, false));
     }
 }
+/// The last ICF request. Mach-O checks the thunk variant against the final architecture.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum IcfRequest {
+    Mode(IcfArg),
+    SafeThunks,
+}
+
+impl IcfRequest {
+    pub fn mode(self) -> IcfArg {
+        match self {
+            Self::Mode(mode) => mode,
+            Self::SafeThunks => IcfArg::Safe,
+        }
+    }
+}
+
 pub struct CommonState {
     pub output: PathBuf,
     pub output_explicit: bool,
@@ -162,7 +178,7 @@ pub struct CommonState {
     pub fork: bool,
     pub quick_exit: bool,
     pub threads: bald_args_spelling::threads::Threads,
-    pub icf: IcfArg,
+    pub icf: IcfRequest,
     pub llvm_options: Vec<String>,
     pub fatal_warnings: bool,
     pub dependency_file: Option<PathBuf>,
@@ -379,7 +395,7 @@ impl ParseState<'_> {
         self.input.finish_default_dirlist();
         if self.common.mode.relocatable() {
             if self.common.mode.lld() {
-                self.common.icf.check_partial(self.diagnostics.gdb_index)?;
+                self.common.icf.mode().check_partial(self.diagnostics.gdb_index)?;
                 // LLD's checkOptions refuses -r with --export-dynamic too.
                 if self.elf_link.export_dynamic && !self.macho.ld64_syntax {
                     return Err("-r and --export-dynamic may not be used together");
@@ -672,7 +688,7 @@ impl Default for CommonState {
             fork: true,
             quick_exit: true,
             threads: Default::default(),
-            icf: IcfArg::None,
+            icf: IcfRequest::Mode(IcfArg::None),
             llvm_options: Vec::new(),
             fatal_warnings: false,
             dependency_file: None,

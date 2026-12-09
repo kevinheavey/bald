@@ -190,3 +190,16 @@ fn remaps_prefer_last_exact_before_globs_and_keep_backslashes_literal() {
         assert_eq!(args.elf.optimization.input_remap().unwrap()(std::path::Path::new("x.o"), usize::MAX), None);
     }
 }
+
+#[test]
+fn macho_checks_only_the_selected_icf_mode() {
+    for disable in ["-no_deduplicate", "--icf=none"] {
+        let argv = ["-arch", "x86_64", "-O2", "--icf=safe_thunks", disable, "a.o"];
+        let args = parse_as("ld64.lld", &argv).unwrap();
+        assert_eq!(args.macho.deduplicate, Some(false));
+        assert_eq!(args.common.icf, bald_args_common::IcfArg::None);
+        assert!(args.macho.warnings.is_empty());
+        let argv = ["-arch", "x86_64", disable, "--icf=safe_thunks", "a.o"];
+        assert!(parse_as("ld64.lld", &argv).is_err_and(|error| error.to_string().contains("only supported on arm64")));
+    }
+}

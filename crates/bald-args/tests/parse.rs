@@ -1124,7 +1124,8 @@ fn lld_link_options_parse() {
         ("/nosuch:value", "unknown option /nosuch"),
         ("/thinlto-distributor:worker", "option /thinlto-distributor is not supported by bald"),
         ("/threads:0", "/threads: expected a positive integer"),
-        ("/swaprun:tape", "/swaprun: invalid argument: tape"),
+        ("/swaprun:CD,Tape", "/swaprun: invalid argument: Tape"),
+        ("/swaprun:", "/swaprun: missing argument"),
         ("/end-lib", "stray /end-lib"),
     ] {
         let Err(message) = p(&[option, "a.obj"]) else {

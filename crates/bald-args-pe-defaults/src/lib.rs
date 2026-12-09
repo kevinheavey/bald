@@ -1,3 +1,4 @@
+use bald_args_state::IcfRequest;
 pub mod gnu;
 
 use bald_args_common::{IcfArg, InputKind};
@@ -68,7 +69,7 @@ pub fn optimization(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf
             state.elf_layout.gc_sections = true;
         }
         if !explicit_icf {
-            state.common.icf = Default::default();
+            state.common.icf = IcfRequest::Mode(IcfArg::None);
         }
     } else if state.pe.lld_link && !state.elf_link.incremental {
         // lld-link and link.exe: /OPT:REF unless /DEBUG, and /OPT:ICF with
@@ -77,7 +78,7 @@ pub fn optimization(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf
             state.elf_layout.gc_sections = !state.pe.debug_keep_sections;
         }
         if !explicit_icf && state.elf_layout.gc_sections {
-            state.common.icf = IcfArg::All;
+            state.common.icf = IcfRequest::Mode(IcfArg::All);
         }
     }
 }

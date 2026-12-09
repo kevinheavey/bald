@@ -61,10 +61,11 @@ pub fn handle(
         "appcontainer" => pe.app_container = flag()?,
         "integritycheck" => pe.integrity_check = flag()?,
         "swaprun" => {
-            for kind in required()?.split(',') {
-                match kind.to_ascii_lowercase().as_str() {
-                    "cd" => pe.swaprun_cd = true,
-                    "net" => pe.swaprun_net = true,
+            let list = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
+            for kind in list.split(',') {
+                match kind {
+                    key if key.eq_ignore_ascii_case("cd") => pe.swaprun_cd = true,
+                    key if key.eq_ignore_ascii_case("net") => pe.swaprun_net = true,
                     "" => return Err(literal("/swaprun: missing argument")),
                     other => return Err(msg(format!("/swaprun: invalid argument: {other}"))),
                 }
