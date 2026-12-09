@@ -1,6 +1,7 @@
 //! Prestart a plugin host before threads; late discoveries use a fresh exec.
 #![cfg(unix)]
 use anyhow::{Context, Result};
+#[cfg(target_os = "linux")]
 use std::os::unix::process::CommandExt;
 use std::{
     fs::File,
