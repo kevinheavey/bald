@@ -38,6 +38,8 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - name: Check CLI proof and link evidence index
+        run: uv run --managed-python scripts/check-cli-proof-coverage.py
       - name: Install Kani
         # Keep in step with KANI_VERSION in scripts/kani.py.
         run: |

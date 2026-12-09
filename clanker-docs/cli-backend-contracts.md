@@ -6,6 +6,8 @@ The milestone ends at the CLI-to-backend handoff. For each supported option fami
 
 **Status: open.** The inventories account for grammar spellings, including compatibility entries. The sections below record the families with behavioral evidence and the limits of each check. A spelling count or a passing link total alone does not close a family. All production changes accumulate in [#37](https://github.com/kevinheavey/bald/pull/37) and the proofs and reference checks accumulate in [#38](https://github.com/kevinheavey/bald/pull/38).
 
+The [family evidence index](cli-proof-coverage.md) links individual rules to their production harnesses and link observations. Run `python3 scripts/check-cli-proof-coverage.py --unindexed` to list the families that still need an index entry.
+
 | Boundary | Evidence |
 | --- | --- |
 | Automatic driver | The detector proof selects the first eligible loose object among two objects and one archive. An induction proof checks the retained input count and the active binary scope during fallback for arbitrarily many transitions. The link survey checks required archive extraction, raw payload bytes and which backend diagnoses an invalid option. |
