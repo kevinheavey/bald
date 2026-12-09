@@ -618,6 +618,7 @@ fn place(
     let mut hidden_call_targets = hidden_call_proof.into_inner().transpose()?.unwrap_or_default();
     let old_id =
         patched.build_id.and_then(|(at, len)| Some((image.len(), image.get(at as usize..at as usize + len)?.to_vec())));
+    let copies = patched.writes.prepare_copies(image, patched.length).map_err(|error| error.to_string())?;
     drop(map);
     if patched.gnu_calls_changed {
         bald_elf_replace_state::calls::invalidate(cache_path)?;
@@ -637,20 +638,9 @@ fn place(
     state.remember(verified);
     let write = || -> std::io::Result<()> {
         file.set_len(patched.length)?;
-        let mut buffer = Vec::new();
-        for &(from, to, length) in &patched.writes.copies {
-            buffer.resize(4 << 20, 0);
-            let mut done = 0;
-            while done < length {
-                let chunk = &mut buffer[..(length - done).min(4 << 20) as usize];
-                bald_input_cache_io::read_exact_at(&file, chunk, from + done)?;
-                bald_input_cache_io::write_all_at(&file, chunk, to + done)?;
-                done += chunk.len() as u64;
-            }
-            dirty.push(to as usize..(to + length) as usize);
-        }
         // SAFETY: the staged output this process alone writes.
         let mut map = unsafe { memmap2::MmapMut::map_mut(&file) }?;
+        copies.store_in(&mut map, &mut dirty)?;
         patched.writes.store_in(&mut map)?;
         dirty.extend(patched.writes.bytes.iter().map(|(at, bytes)| *at as usize..*at as usize + bytes.len()));
         if let Some((at, len)) = patched.build_id.filter(|_| loaded.bid_kind != 2) {

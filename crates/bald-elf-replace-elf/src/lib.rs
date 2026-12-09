@@ -1,6 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
 
+pub mod copies;
+
 /// An ELF64 little-endian file's header fields a patch uses.
 #[derive(Clone, Copy, Debug)]
 pub struct Header {
@@ -132,7 +134,7 @@ pub fn span(data: &[u8], at: u64, len: u64) -> Option<&[u8]> {
 /// overlap.
 #[derive(Default)]
 pub struct Writes {
-    pub copies: Vec<(u64, u64, u64)>,
+    copies: Vec<(u64, u64, u64)>,
     pub bytes: Vec<(u64, Vec<u8>)>,
 }
 
@@ -144,7 +146,8 @@ impl Writes {
     }
 
     pub fn copy(&mut self, from: u64, to: u64, length: u64) {
-        if length != 0 && from != to {
+        // A later identity copy can restore bytes overwritten by an earlier copy.
+        if length != 0 && (from != to || !self.copies.is_empty()) {
             self.copies.push((from, to, length));
         }
     }

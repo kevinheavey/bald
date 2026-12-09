@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare real incremental GC edits with independent fresh BFD links."""
 import argparse
+import hashlib
 import os
 import re
 import signal
@@ -29,6 +30,55 @@ def function(name, body):
 def assemble(work, name, functions):
     source = functions + '\n.section .note.GNU-stack,"",@progbits\n'
     subprocess.run(["as", "-o", name + ".o"], input=source, cwd=work, text=True, check=True)
+
+
+def archive_debug_inputs(work):
+    # A kept archive member and an edited direct object share one string table.
+    # Four admitted edits exhaust its original reservation and then reuse its new home.
+    assemble(work, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
+    assemble(work, "member", function("member", "ret") +
+             '.section .debug_line_str,"",@progbits\n.fill 5242880,1,65\n.byte 0\n')
+    subprocess.run(["ar", "rcs", "libkept.a", "member.o"], cwd=work, check=True)
+    objects = []
+    # Decreasing edit sizes stay below the budget learned from the preceding patch.
+    for i, size in enumerate((7, 960000, 920000, 880000, 16000)):
+        value = 66 + i
+        assemble(work, "choose", function("choose", f"call member\nmov ${i},%eax\nret") +
+                 f'.section .debug_line_str,"",@progbits\n.fill {size},1,{value}\n.byte 0\n')
+        objects.append(((work / "choose.o").read_bytes(), bytes([value]) * size + bytes(1)))
+    args = ["--incremental", "--no-fork", "-static", "--gc-sections", "--eh-frame-hdr", "--build-id=sha256",
+            "-e", "_start", "-o", "out", "entry.o", "choose.o", "libkept.a"]
+    return args, objects
+
+
+def moved_archive_debug_strings(work, driver):
+    args, objects = archive_debug_inputs(work)
+    env = dict(os.environ, BALD_CACHE=str(work / "cache"), BALD_INTERNAL_REPLACE_SPACING="0")
+    previous = None
+    moved = False
+    for i, (data, addition) in enumerate(objects):
+        (work / "choose.o").write_bytes(data)
+        result = subprocess.run([driver, "--stats", "--threads=1", *args], cwd=work, env=env,
+                                capture_output=True, text=True, check=True)
+        elf = Elf((work / "out").read_bytes())
+        strings = section(elf, ".debug_line_str")
+        body = elf.body(strings)
+        if previous is None:
+            kept = b"A" * 5242880 + bytes(1)
+            require(body in (kept + addition, addition + kept), "unexpected initial archive string table")
+        else:
+            require("bald: replace-link:" in result.stderr, result.stderr)
+            require(body == previous[1] + addition, "a published debug string changed or disappeared")
+            moved |= strings["offset"] != previous[0]
+            note = section(elf, ".note.gnu.build-id")
+            descriptor = note["offset"] + 16  # ELF note header and padded GNU name
+            image = bytearray(elf.data)
+            digest = image[descriptor:descriptor + 32]
+            image[descriptor:descriptor + 32] = bytes(32)
+            require(hashlib.sha256(image).digest() == digest, "published ELF build ID disagrees with complete file")
+        require(subprocess.run([work / "out"]).returncode == i, "wrong result from edited archive consumer")
+        previous = strings["offset"], body
+    require(moved, "the debug section stayed in place for every edit")
 
 
 def verify_edit(work, linker, objects, env, stage, expected, mode="replace-link"):
@@ -413,6 +463,15 @@ def first_codegen_unit(work, driver):
 def benchmark(root, baseline, candidate, pairs, extra, layout, calibration_pairs, default_threads=False):
     # Use the normal spacing policy for timings. Assembly and editing are
     # outside the clock, and both binaries see the same paths and input bytes.
+    if layout == "debug-strings":
+        args, objects = archive_debug_inputs(root)
+        if not default_threads:
+            args.append("--threads=1")
+        stages = [(name, i, ("replace-link",) if i else ()) for i, name in
+                  enumerate(("cold", "append", "append again", "move", "append after move"))]
+        timings(root, (baseline, candidate), args, [("choose.o", data) for data, _ in objects], stages, pairs,
+                f"kept archive debug strings, {candidate.name}", calibration_pairs=calibration_pairs)
+        return
     assemble(root, "entry", function("_start", "call choose\nmov %eax,%edi\nmov $60,%eax\nsyscall"))
     assemble(root, "a", function("a", "jmp b"))
     assemble(root, "b", function("b", "mov $7,%eax\nret\ncall a"))
@@ -477,6 +536,13 @@ def proofs():
          ["replaced definition overrides stale address"]),
         ("bald-elf-replace-symtab", "--lib", ["live_owners_publish_the_winning_body_and_pin"],
          ["a pinned global moves to another output section"]),
+        ("bald-elf-replace-elf", "--lib", ["file_copy_range_admission_agrees_with_wide_endpoints",
+         "file_copy_preserves_every_still_needed_source_byte"], ["wrapped file range rejected",
+         "a source in the gap between destinations stays mapped", "the last source byte meets the second destination"]),
+        ("bald-elf-replace-elf", "--tests", ["structural_copies_" + case for case in ("exchange_ranges",
+         "read_truncated_sources", "grow_the_file", "restore_overwritten_identity")],
+         ["two ranges exchange distinct bytes", "truncation removes a needed source",
+          "old bytes reach a grown destination", "later identity restores an overwritten byte"]),
         ("bald-elf-replace-first", "--lib", ["reserved_table_bytes_have_an_exclusive_file_backed_placement"],
          ["touching allocated neighbor permits growth", "file-only alias occupies the growth tail",
           "same-start section extends into the reservation", "extended section count occupies no file bytes"]),
@@ -512,7 +578,7 @@ def main():
     parser.add_argument("--commit-crash", action="store_true", help="also interrupt real commits (requires bald-env/test-hooks)")
     parser.add_argument("--proofs", action="store_true", help="also check the Kani and SMT obligations")
     parser.add_argument("--graph-histories", action="store_true", help="also check every edit edge in a four-bit ELF input graph")
-    parser.add_argument("--benchmark-layout", choices=("direct", "archive"), default="direct")
+    parser.add_argument("--benchmark-layout", choices=("direct", "archive", "debug-strings"), default="direct")
     parser.add_argument("--calibrate", nargs="?", type=int, const=0, dest="calibration_pairs", metavar="PAIRS",
                         help="measure baseline repeatability first (default: as many pairs as the comparison)")
     parser.add_argument("--benchmark-default-threads", action="store_true", help="time the default worker policy")
@@ -532,6 +598,9 @@ def main():
         for flavor in ("ld.bfd", "ld.lld"):
             driver = root / flavor
             driver.symlink_to(binary)
+            work = root / ("moved-debug-strings-" + flavor)
+            work.mkdir()
+            moved_archive_debug_strings(work, driver)
             for layout in ("same-object", "separate-objects", "archive", "archive-staging", "archive-cold-live", "changed-archive", "transferred-member", "dead-demand", "weak-archive", "weak-cold-empty", "two-archives", "interleaved", "standalone"):
                 work = root / (flavor + "-" + layout)
                 work.mkdir()
@@ -579,7 +648,7 @@ def main():
         work = root / "lazy-chain"
         work.mkdir()
         lazy_chain(work, root / "ld.lld")
-    print("Verified 114 GC images with 82 structural patches, two null archive edits and two failed state writes recovered by full links, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control. Verified eight images across additions and removals of the first codegen unit, plus 40 images across eight archive-ledger fault recoveries.", flush=True)
+    print("Verified ten archive debug-string images across eight structural edits. Verified 114 GC images with 82 structural patches, two null archive edits and two failed state writes recovered by full links, 46 archive-order images with 31 structural patches, a duplicate-definition error and a backward-demand control. Verified eight images across additions and removals of the first codegen unit, plus 40 images across eight archive-ledger fault recoveries.", flush=True)
     if args.commit_crash:
         print("Verified ten images across two interrupted archive-ledger commits.", flush=True)
     if args.benchmark_against:
