@@ -908,7 +908,8 @@ struct Unmapping(Option<std::thread::JoinHandle<()>>);
 
 impl Unmapping {
     fn start<T: Send + 'static>(view: T) -> Self {
-        if bald_execution::embedded() {
+        // On macOS, release the PDB view before the commit records its file identity.
+        if cfg!(target_os = "macos") || bald_execution::embedded() {
             drop(view);
             return Self(None);
         }
