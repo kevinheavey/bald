@@ -1,6 +1,7 @@
 //! Attempts that keep being refused are spaced out.
 //!
-//! After three costly refusals in a row, the next
+//! After three costly refusals in a row (50 ms, or a sixteenth of the last
+//! link in full if that is less), the next
 //! four links are not tried; refused again, the next eight, and so on to 64.
 //! A patch that is made starts the count again, unless it took longer than
 //! the last full link: then it counts as a refusal. An attempt that took
@@ -22,6 +23,12 @@ use std::time::{Duration, Instant};
 
 /// A refusal sooner than this costs a link too little to count.
 const COSTLY: Duration = Duration::from_millis(50);
+
+/// Where the link in full is known, a sixteenth of it costs that link
+/// enough, but not less than this: a link of 110 ms (wild's debug build)
+/// paid 15 to 36 ms for each of eight refusals in a row, none of which
+/// counted (each measured from the attempt's start: 12 to 30 ms).
+const QUICK: Duration = Duration::from_millis(5);
 
 /// What a refusal for what an edit's moved code or data reaches says.
 const REACHES: &str = " reaches ";
@@ -237,7 +244,7 @@ impl Record {
         if let Some(link) = link().as_mut() {
             link.1 = took;
         }
-        if took >= COSTLY || eager() {
+        if took >= self.costly() || eager() {
             // One that took twice what the link in full does is as good as
             // three: the next links are not kept waiting to learn it again.
             let worked = working(took);
@@ -248,6 +255,15 @@ impl Record {
             // patchable again waits that long at most to find out.
             self.skip = pause(self.refused);
             self.write();
+        }
+    }
+
+    /// What a refusal takes to count: `COSTLY`, or a sixteenth of the link
+    /// in full if that is less (but not under `QUICK`).
+    fn costly(&self) -> Duration {
+        match self.full {
+            0 => COSTLY,
+            full => (Duration::from_millis(full.into()) / 16).clamp(QUICK, COSTLY),
         }
     }
 
@@ -458,7 +474,7 @@ fn working(took: Duration) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use super::{COSTLY, Record};
+    use super::{COSTLY, Duration, Record};
 
     #[test]
     fn pressure_totals_are_read_from_the_full_line() {
@@ -568,6 +584,24 @@ mod tests {
         // Served: the next are tried.
         of().served();
         assert!(of().rests().is_none() && of().skips().is_none());
+    }
+
+    #[test]
+    fn refusals_count_against_a_short_link_in_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = dir.path().join("out.bald-cache");
+        let of = || Record::at(Some(&cache));
+        of().linked(Duration::from_millis(120));
+        // A sixteenth of it is what such a link cannot spare.
+        for _ in 0..3 {
+            of().refused(Duration::from_millis(7));
+        }
+        assert!(of().skips().is_none());
+        for _ in 0..3 {
+            assert!(of().skips().is_none());
+            of().refused(Duration::from_millis(8));
+        }
+        assert_eq!(of().skips(), Some((3, 3)));
     }
 
     #[test]
