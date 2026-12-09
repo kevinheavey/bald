@@ -799,6 +799,7 @@ bald-output-gdb-symbols = { path = "crates/bald-output-gdb-symbols", version = "
 bald-output-gdb-units = { path = "crates/bald-output-gdb-units", version = "1.0.0" }
 bald-output-header-layout = { path = "crates/bald-output-header-layout", version = "1.0.0" }
 bald-output-image-edits = { path = "crates/bald-output-image-edits", version = "1.0.0" }
+bald-output-early-map = { path = "crates/bald-output-early-map", version = "1.0.0" }
 bald-output-io = { path = "crates/bald-output-io", version = "1.2.0" }
 bald-output-kept = { path = "crates/bald-output-kept", version = "1.0.0" }
 bald-output-lease = { path = "crates/bald-output-lease", version = "1.0.0" }

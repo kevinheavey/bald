@@ -12295,6 +12295,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-early-map"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-execution",
+ "bald-output-io",
+ "bald-output-windows-map",
+ "tempfile",
+ "windows-sys",
+]
+
+[[package]]
 name = "bald-output-eh-reloc"
 version = "1.0.0"
 dependencies = [
@@ -13761,6 +13773,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-input-probe",
+ "bald-output-early-map",
  "bald-output-io",
  "bald-pe-auto-export",
  "bald-pe-command-symbols",

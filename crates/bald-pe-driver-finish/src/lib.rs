@@ -624,23 +624,27 @@ pub fn finish<'link>(
             });
         }
         Ok(if let Some(path) = &pe_args.pdb {
-            let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
-                bald_output_io::write_pdb_artifact(path, size, output_transaction, populate)
-                    .with_context(|| format!("cannot create PDB file {}", path.display()))
-            };
-            if overlap_image {
+            // Mapped and faulted in as its size becomes known (Windows).
+            let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
+            let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(size, populate);
+            let hint = |lower| pdb.hint(lower);
+            let linked = if overlap_image {
                 link_with_outputs_timed(
                     objects,
                     &imports,
                     opts,
                     timer,
-                    &mut write_pdb,
+                    (&mut write_pdb, &hint),
                     &write_image,
                     MAX_PARALLEL_IMAGE_BYTES,
                 )?
             } else {
-                link_with_pdb_output_timed(objects, &imports, opts, timer, &mut write_pdb)?
+                link_with_pdb_output_timed(objects, &imports, opts, timer, (&mut write_pdb, &hint))?
+            };
+            if stats {
+                eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
             }
+            linked
         } else {
             let image: &bald_pe_write_plan::ImageWriter<'_> = &write_image;
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));

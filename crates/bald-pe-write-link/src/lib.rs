@@ -32,9 +32,9 @@ pub fn link_with_pdb_output_timed<'a>(
     imports: &[ShortImport],
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
-    writer: &mut bald_pdb_model::OutputWriter<'_>,
+    pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), Some(writer), None, 12, 0)
+    link_output(objects, imports, opts, Some(timer), Some(pdb), None, 12, 0)
 }
 /// Write bounded images and PDBs to distinct destinations; the caller writes larger images later.
 /// Both writers finish before return, including on failure, so rollback is safe.
@@ -62,11 +62,11 @@ pub fn link_with_outputs_timed<'a>(
     imports: &[ShortImport],
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
-    pdb_writer: &mut bald_pdb_model::OutputWriter<'_>,
+    pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
     image_writer: &ImageWriter<'_>,
     max_image_bytes: usize,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), Some(pdb_writer), Some((image_writer, max_image_bytes)), 12, 0)
+    link_output(objects, imports, opts, Some(timer), Some(pdb), Some((image_writer, max_image_bytes)), 12, 0)
 }
 #[expect(clippy::too_many_arguments, reason = "bounded script layout convergence")]
 fn link_output<'a>(
@@ -74,7 +74,7 @@ fn link_output<'a>(
     imports: &[ShortImport],
     opts: &'a PeOptions,
     mut timer: Option<&mut bald_timing::Timer>,
-    pdb_writer: Option<&mut bald_pdb_model::OutputWriter<'_>>,
+    pdb_writer: Option<(&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>)>,
     image_writer: Option<(&ImageWriter<'_>, usize)>,
     reloc_size: u64,
     attempt: usize,
