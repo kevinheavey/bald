@@ -1617,13 +1617,30 @@ fn lld_noinhibit_downgrades_executable_stack_with_counted_warning() {
     }
     let mut t = TestDir::new();
     t.compile("s.s", ".text\n.globl _start\n_start: ret\n.section .note.GNU-stack,\"x\",@progbits\n", &[]);
+    t.compile("second.s", ".text\nnop\n.section .note.GNU-stack,\"x\",@progbits\n", &[]);
     let driver = t.path("ld.lld");
     bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
-    for (flags, success) in
-        [(vec![], false), (vec!["--noinhibit-exec"], true), (vec!["--noinhibit-exec", "--fatal-warnings"], false)]
-    {
-        let out = Command::new(&driver).arg("-o").arg(t.path("out")).args(flags).arg(t.path("s.o")).output().unwrap();
-        assert_eq!(out.status.success(), success, "{}", String::from_utf8_lossy(&out.stderr));
-        assert!(String::from_utf8_lossy(&out.stderr).contains("requires an executable stack"));
+    for (flags, success, limited) in [
+        (vec![], false, false),
+        (vec!["--error-limit=1"], false, true),
+        (vec!["--noinhibit-exec", "--error-limit=1"], true, false),
+        (vec!["--noinhibit-exec", "--fatal-warnings"], false, false),
+        (vec!["--noinhibit-exec", "--fatal-warnings", "--error-limit=1"], false, true),
+    ] {
+        let out = Command::new(&driver)
+            .arg("-o")
+            .arg(t.path("out"))
+            .args(flags)
+            .arg(t.path("s.o"))
+            .arg(t.path("second.o"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.success(), success, "{stderr}");
+        let first = stderr.find("s.o: requires an executable stack").unwrap();
+        let second = stderr.find("second.o: requires an executable stack");
+        assert_eq!(second.is_some(), !limited, "{stderr}");
+        assert!(second.is_none_or(|position| first < position), "{stderr}");
+        assert_eq!(stderr.contains("too many errors emitted"), limited, "{stderr}");
     }
 }
