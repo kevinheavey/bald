@@ -85,3 +85,69 @@ fn replaced_contributions_move_kept_exception_records() {
     assert_eq!(list, [(0, 1, 0), (1, 1, 16), (0, 4, 0), (0, 4, 12), (1, 4, 24), (2, 4, 36)]);
     assert!(dbi.ends_with(b"tail"));
 }
+
+/// The serial merge: kept entries, then new and moved ones, stably sorted.
+fn reference(old: &[[u8; 28]], modules: &[(usize, &[Contribution])], moved: Option<(u16, &[(u32, u32)])>) -> Vec<u8> {
+    let replaced: FxHashSet<usize> = modules.iter().map(|m| m.0).collect();
+    let mut added: Vec<[u8; 28]> =
+        modules.iter().flat_map(|(_, list)| list.iter().map(bald_pdb_sections::sections::contribution)).collect();
+    let mut all = Vec::new();
+    for e in old.iter().filter(|e| !replaced.contains(&usize::from(u16::from_le_bytes([e[16], e[17]])))) {
+        let (section, list) = moved.unwrap();
+        match list.binary_search_by_key(&u32::from_le_bytes([e[4], e[5], e[6], e[7]]), |m| m.0) {
+            Ok(at) if u16::from_le_bytes([e[0], e[1]]) == section => {
+                let mut e = *e;
+                Le::put_at::<u32>(&mut e, 4, list[at].1);
+                added.push(e);
+            }
+            _ => all.push(*e),
+        }
+    }
+    all.extend(added);
+    all.sort_by_key(super::contribution_key);
+    all.concat()
+}
+
+/// Lists past one parallel part, with repeated keys, replaced modules and
+/// moved entries, merge as the serial merge did, sorted or not.
+#[test]
+fn parallel_contribution_merge_matches_the_serial_one() {
+    let mut state = 0x9e37_79b9_7f4a_7c15u64;
+    let mut random = move |n: u64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state % n
+    };
+    for (count, sorted) in [(50_000usize, true), (50_000, false), (3, true), (0, true)] {
+        let entry = |module: u16, section: u16, offset: u32| Contribution {
+            module,
+            section,
+            offset,
+            size: 4,
+            characteristics: 0x6000_0020,
+            data_crc: 0,
+        };
+        let mut old: Vec<Contribution> =
+            (0..count).map(|_| entry(random(40) as u16, 1 + random(3) as u16, random(4000) as u32 * 4)).collect();
+        if sorted {
+            old.sort_by_key(|c| (c.section, c.offset, c.module));
+        }
+        let new: Vec<Contribution> =
+            (0..300).map(|_| entry(7, 1 + random(3) as u16, random(4000) as u32 * 4)).collect();
+        let mut moved: Vec<(u32, u32)> = (0..500).map(|_| (random(4000) as u32 * 4, random(4000) as u32 * 4)).collect();
+        moved.sort_unstable_by_key(|m| m.0);
+        moved.dedup_by_key(|m| m.0);
+        let old_bytes: Vec<[u8; 28]> = old.iter().map(bald_pdb_sections::sections::contribution).collect();
+        let mut dbi = vec![0u8; 64];
+        dbi.extend_from_slice(&0xf12e_ba2du32.to_le_bytes());
+        dbi.extend(old_bytes.iter().flatten());
+        let end = dbi.len();
+        dbi.extend_from_slice(b"tail");
+        let modules: [(usize, &[Contribution]); 2] = [(7, &new), (11, &[])];
+        replace_contributions(&mut dbi, 64, end, &modules, Some((2, &moved))).unwrap();
+        let expected = reference(&old_bytes, &modules, Some((2, &moved)));
+        assert_eq!(&dbi[68..dbi.len() - 4], expected.as_slice(), "{count} sorted={sorted}");
+        assert!(dbi.ends_with(b"tail"));
+    }
+}
