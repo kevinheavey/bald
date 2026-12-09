@@ -4242,7 +4242,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-mark"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gc-edges",
