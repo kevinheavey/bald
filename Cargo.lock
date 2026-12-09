@@ -13218,7 +13218,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-globals"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13310,7 +13310,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13455,7 +13455,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-uses"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

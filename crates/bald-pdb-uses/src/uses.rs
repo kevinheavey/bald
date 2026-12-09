@@ -19,6 +19,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 const MAGIC: &[u8; 8] = b"BUSEREFS";
+/// The globals table's magic when every name in the PDB's globals and
+/// publics hashes is ASCII: each bucket is then in one total order, which a
+/// patch merges new names into instead of sorting the bucket again.
+const ASCII_MAGIC: &[u8; 8] = b"BUSEREFA";
 const HEADER: usize = 32;
 /// A count this large stays: it is never decremented, nor retired.
 const SATURATED: u16 = u16::MAX;
@@ -47,21 +51,22 @@ pub fn count_types(maps: &[Map], len: usize) -> Vec<u16> {
     counts.into_par_iter().map(|count| count.into_inner().min(u32::from(SATURATED)) as u16).collect()
 }
 
-fn header(guid: &[u8; 16], len: usize) -> Vec<u8> {
-    header_with_capacity(guid, len, HEADER)
+fn header(magic: &[u8; 8], guid: &[u8; 16], len: usize) -> Vec<u8> {
+    header_with_capacity(magic, guid, len, HEADER)
 }
 
-fn header_with_capacity(guid: &[u8; 16], len: usize, capacity: usize) -> Vec<u8> {
+fn header_with_capacity(magic: &[u8; 8], guid: &[u8; 16], len: usize, capacity: usize) -> Vec<u8> {
     let mut out = Vec::with_capacity(capacity);
-    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(magic);
     out.extend_from_slice(guid);
     out.extend_from_slice(&(len as u64).to_le_bytes());
     out
 }
 
 /// The full link's table files: `types` from `count_types`, and the
-/// modules' global-reference lists.
-pub fn encode(guid: [u8; 16], types: &[u16], references: &[Vec<u32>]) -> [Vec<u8>; 2] {
+/// modules' global-reference lists; `names_ascii` if every name in the
+/// globals and publics hashes is ASCII.
+pub fn encode(guid: [u8; 16], types: &[u16], references: &[Vec<u32>], names_ascii: bool) -> [Vec<u8>; 2] {
     let mut offsets: Vec<u32> = references.iter().flatten().copied().collect();
     // Debug links reference millions of globals.
     offsets.par_sort_unstable();
@@ -77,7 +82,7 @@ pub fn encode(guid: [u8; 16], types: &[u16], references: &[Vec<u32>]) -> [Vec<u8
         .checked_mul(8)
         .and_then(|bytes| bytes.checked_add(HEADER))
         .expect("PDB global use table exceeds address space");
-    let mut global_file = header_with_capacity(&guid, globals, capacity);
+    let mut global_file = header_with_capacity(globals_magic(names_ascii), &guid, globals, capacity);
     let mut append = |run: &[u32]| {
         // The fold preserves the original checked-overflow behavior in debug.
         let count = run.iter().fold(0u32, |count, _| count + 1);
@@ -93,15 +98,19 @@ pub fn encode(guid: [u8; 16], types: &[u16], references: &[Vec<u32>]) -> [Vec<u8
     }
     // Release reference scratch before allocating the unrelated type file.
     drop(offsets);
-    let mut type_file = header(&guid, types.len());
+    let mut type_file = header(MAGIC, &guid, types.len());
     type_file.extend(types.iter().flat_map(|count| count.to_le_bytes()));
     [type_file, global_file]
+}
+
+fn globals_magic(names_ascii: bool) -> &'static [u8; 8] {
+    if names_ascii { ASCII_MAGIC } else { MAGIC }
 }
 
 /// A table's entries, if `bytes` holds one for the PDB whose GUID is `guid`.
 fn entries<'a, const N: usize>(bytes: &'a [u8], guid: &[u8]) -> Option<&'a [[u8; N]]> {
     let len = Le::read::<u64>(bytes, 24)?;
-    if bytes.get(..8)? != MAGIC || bytes[8..24] != *guid {
+    if (bytes.get(..8)? != MAGIC && bytes[..8] != *ASCII_MAGIC) || bytes[8..24] != *guid {
         return None;
     }
     let (entries, rest) = bytes.get(HEADER..)?.as_chunks::<N>();
@@ -119,6 +128,8 @@ pub struct Uses<'a> {
     globals: &'a [[u8; 8]],
     changed_globals: FxHashMap<usize, u32>,
     new_globals: Vec<(u32, u32)>,
+    /// Whether every name in the globals and publics hashes is ASCII.
+    names_ascii: bool,
 }
 
 impl<'a> Uses<'a> {
@@ -133,7 +144,19 @@ impl<'a> Uses<'a> {
             globals: entries::<8>(globals, guid)?,
             changed_globals: FxHashMap::default(),
             new_globals: Vec::new(),
+            names_ascii: globals.get(..8) == Some(&ASCII_MAGIC[..]),
         })
+    }
+
+    /// Whether every name in the PDB's globals and publics hashes is ASCII,
+    /// as far as the tables know.
+    pub fn names_ascii(&self) -> bool {
+        self.names_ascii
+    }
+
+    /// Record whether every name in the hashes is ASCII after the patch.
+    pub fn set_names_ascii(&mut self, names_ascii: bool) {
+        self.names_ascii = names_ascii;
     }
 
     fn type_len(&self) -> usize {
@@ -247,12 +270,14 @@ impl<'a> Uses<'a> {
     /// changed below the tables' ends, and the entries past them.
     pub fn writes(&mut self, guid: [u8; 16]) -> [FileWrites; 2] {
         self.guid = guid;
-        let types =
-            runs(&self.guid, [self.types.len(), self.type_len()], self.changed_types.keys().copied().collect(), |i| {
-                self.type_count(FIRST + i as u32).to_le_bytes()
-            });
+        let types = runs(
+            (MAGIC, &self.guid),
+            [self.types.len(), self.type_len()],
+            self.changed_types.keys().copied().collect(),
+            |i| self.type_count(FIRST + i as u32).to_le_bytes(),
+        );
         let globals = runs(
-            &self.guid,
+            (globals_magic(self.names_ascii), &self.guid),
             [self.globals.len(), self.globals.len() + self.new_globals.len()],
             self.changed_globals.keys().copied().collect(),
             |at| {
@@ -267,12 +292,12 @@ impl<'a> Uses<'a> {
 /// One table file's writes: the header for `len` entries of `N` bytes,
 /// the `changed` entries below `read` in runs, and those from `read` on.
 fn runs<const N: usize>(
-    guid: &[u8; 16],
+    (magic, guid): (&[u8; 8], &[u8; 16]),
     [read, len]: [usize; 2],
     mut changed: Vec<usize>,
     entry: impl Fn(usize) -> [u8; N],
 ) -> FileWrites {
-    let mut writes = vec![(0, header(guid, len))];
+    let mut writes = vec![(0, header(magic, guid, len))];
     changed.sort_unstable();
     let mut at = 0;
     while at < changed.len() {
@@ -324,7 +349,7 @@ mod tests {
             Index { space: Space::Type, value: FIRST + 2 },
             Index { space: Space::Type, value: FIRST + 2 },
         ]);
-        let [types, globals] = encode([7; 16], &[2, u16::MAX], &[]);
+        let [types, globals] = encode([7; 16], &[2, u16::MAX], &[], false);
         let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
         assert!(uses.move_types(&old, &new, 3).unwrap().is_empty());
         assert_eq!((0..3).map(|i| uses.type_count(FIRST + i)).collect::<Vec<_>>(), [1, u16::MAX, 2]);
@@ -334,11 +359,29 @@ mod tests {
     }
 
     #[test]
+    fn the_globals_table_keeps_whether_every_name_is_ascii() {
+        for names_ascii in [true, false] {
+            let [types, globals] = encode([7; 16], &[1], &[vec![8]], names_ascii);
+            let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
+            assert_eq!(uses.names_ascii(), names_ascii);
+            // A patch that adds a name that is not ASCII says so.
+            uses.set_names_ascii(false);
+            let [(type_writes, _), (global_writes, _)] = uses.writes([9; 16]);
+            assert_eq!(&type_writes[0].1[..8], MAGIC);
+            assert_eq!(&global_writes[0].1[..8], MAGIC);
+        }
+        let [types, globals] = encode([7; 16], &[1], &[vec![8]], true);
+        let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
+        let [_, (global_writes, _)] = uses.writes([9; 16]);
+        assert_eq!(&global_writes[0].1[..8], ASCII_MAGIC);
+    }
+
+    #[test]
     fn counts_move_between_graphs_and_write_back_what_changed() {
         let (a, b) = (map(&[FIRST, FIRST + 1]), map(&[FIRST + 1, FIRST + 2]));
         let counts = count_types(&[a.clone(), b.clone()], 3);
         assert_eq!(counts, [1, 2, 1]);
-        let [types, globals] = encode([7; 16], &counts, &[vec![8, 40], vec![40]]);
+        let [types, globals] = encode([7; 16], &counts, &[vec![8, 40], vec![40]], false);
         let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
         // `a` now names records 1 and 3 (new): record 0 is no one's.
         let a2 = map(&[FIRST + 1, FIRST + 3]);
@@ -352,7 +395,7 @@ mod tests {
         let [type_writes, global_writes] = uses.writes([9; 16]);
         let types2 = apply(types.clone(), &type_writes);
         let globals2 = apply(globals.clone(), &global_writes);
-        let [expected, mut expected_globals] = encode([9; 16], &now, &[vec![40, 40, 96]]);
+        let [expected, mut expected_globals] = encode([9; 16], &now, &[vec![40, 40, 96]], false);
         // Offset 8 keeps its entry, at count 0.
         expected_globals.splice(32..32, [8, 0, 0, 0, 0, 0, 0, 0]);
         expected_globals[24] = 3;

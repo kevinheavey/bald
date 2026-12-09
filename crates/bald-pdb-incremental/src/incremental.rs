@@ -330,6 +330,10 @@ fn prepare_checked(
     let mut global = reader.stream_reserving(records_stream, spare)?.context("missing PDB stream")?;
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
     let mut globals_hash: Option<bald_pdb_globals::globals::GlobalsHash> = None;
+    // Whether the full link found every global and public name ASCII, and
+    // no patch since added one that is not (`bald_pdb_uses`).
+    let names_ascii = uses.as_ref().is_some_and(Uses::names_ascii);
+    let mut psi_ascii = names_ascii;
     if let Some(repair) = &reindexed {
         streams.extend(reindex::modules(&reader, &dbi, repair, &types[1], &mut global)?);
     }
@@ -357,7 +361,7 @@ fn prepare_checked(
             Ok(()) => {}
             Err(_) if change.contributions.is_some() => {
                 if globals_hash.is_none() {
-                    globals_hash = Some(bald_pdb_globals::globals::GlobalsHash::parse(&stream(globals_hash_stream)?)?);
+                    globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
                 }
                 phase("pe-patch-globals-parse");
                 bald_pdb_globals::globals::replace_procedures(
@@ -386,7 +390,7 @@ fn prepare_checked(
             Err(_) if change.contributions.is_some() => {
                 phase("pe-patch-procedures");
                 if globals_hash.is_none() {
-                    globals_hash = Some(bald_pdb_globals::globals::GlobalsHash::parse(&stream(globals_hash_stream)?)?);
+                    globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
                 }
                 let previous: Vec<u32> = old_module
                     .get(old_lines_end + 4..)
@@ -482,6 +486,7 @@ fn prepare_checked(
         )?;
     }
     phase("pe-patch-global-references");
+    let gsi_ascii = globals_hash.as_ref().map_or(names_ascii, |hash| hash.names_ascii());
     if let Some(hash) = globals_hash {
         streams.insert(globals_hash_stream, hash.encode()?);
         phase("pe-patch-globals-hash");
@@ -497,6 +502,7 @@ fn prepare_checked(
             &mut global,
             &publics,
             retiring.then_some(&retired as bald_pdb_globals::globals::Retired<'_>),
+            &mut psi_ascii,
         )?;
         streams.insert(psi_stream, psi);
         phase("pe-patch-publics");
@@ -567,7 +573,10 @@ fn prepare_checked(
     let mut info = info;
     info.get_mut(12..28).context("truncated GUID")?.copy_from_slice(&guid);
     streams.insert(1, info);
-    let uses = uses.map(|mut uses| uses.writes(guid));
+    let uses = uses.map(|mut uses| {
+        uses.set_names_ascii(gsi_ascii && psi_ascii);
+        uses.writes(guid)
+    });
     // A re-placing patch matches a full link in behaviour, not bytes, so it
     // may grow streams in place rather than repack the whole file.
     let written = reader.write_back(streams, page_size, replacing, &kept)?;
@@ -584,4 +593,11 @@ fn prepare_checked(
         len: written.len,
         uses,
     })
+}
+
+/// The globals hash `gsi`, knowing its names all ASCII if `names_ascii`.
+fn globals_hash_of(gsi: &[u8], names_ascii: bool) -> Result<bald_pdb_globals::globals::GlobalsHash> {
+    let mut hash = bald_pdb_globals::globals::GlobalsHash::parse(gsi)?;
+    hash.trust_ascii(names_ascii);
+    Ok(hash)
 }

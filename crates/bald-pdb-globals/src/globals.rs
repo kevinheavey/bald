@@ -33,6 +33,9 @@ fn name_start(record: &[u8]) -> Result<usize> {
 /// keeps the full writer's order: name, then record offset.
 pub struct GlobalsHash {
     buckets: Vec<Vec<u32>>,
+    /// Whether every name in the hash is known to be ASCII (see
+    /// `trust_ascii`).
+    names_ascii: bool,
 }
 
 const GSI_BUCKETS: usize = 4096;
@@ -87,7 +90,7 @@ impl GlobalsHash {
             }
             buckets[b] = offsets;
         }
-        Ok(GlobalsHash { buckets })
+        Ok(GlobalsHash { buckets, names_ascii: false })
     }
 
     /// Drop the entries of `names` whose records `drop` picks; return their
@@ -149,6 +152,10 @@ impl GlobalsHash {
         for &(name, offset) in entries {
             by_bucket.entry(bucket_of(name)).or_default().push(offset);
         }
+        self.names_ascii &= entries.iter().all(|(name, _)| name.is_ascii());
+        if self.names_ascii {
+            return self.merge_all(&by_bucket, global);
+        }
         let mut touched: Vec<(usize, &mut Vec<u32>)> =
             self.buckets.iter_mut().enumerate().filter(|(b, _)| by_bucket.contains_key(b)).collect();
         touched.par_iter_mut().try_for_each(|(b, bucket)| -> Result<()> {
@@ -165,6 +172,56 @@ impl GlobalsHash {
                 .collect::<Result<Vec<_>>>()?;
             keyed.sort_by(|(a, ao, aa), (b, bo, ba)| compare(a, b, *aa && *ba).then(ao.cmp(bo)));
             **bucket = keyed.into_iter().map(|(_, offset, _)| offset).collect();
+            Ok(())
+        })
+    }
+
+    /// Whether every name in the hash is ASCII, as far as it knows.
+    pub fn names_ascii(&self) -> bool {
+        self.names_ascii
+    }
+
+    /// Know that every name in the hash is ASCII, as the PDB's full link
+    /// recorded (`bald_pdb_uses`). Each bucket is then in one total order,
+    /// name ignoring ASCII case and then record offset, so new entries are
+    /// merged into it instead of the bucket being read and sorted again: a
+    /// bucket of a Debug link holds hundreds of records, all over the
+    /// symbol stream. A name that is not ASCII ends this.
+    pub fn trust_ascii(&mut self, names_ascii: bool) {
+        self.names_ascii = names_ascii;
+    }
+
+    /// `insert_all` for a hash whose names are all ASCII.
+    fn merge_all(&mut self, by_bucket: &rustc_hash::FxHashMap<usize, Vec<u32>>, global: &[u8]) -> Result<()> {
+        let key = |offset: u32| -> Result<(&[u8], u32)> { Ok((global_name(record_at(global, offset)?)?, offset)) };
+        let order = |a: &(&[u8], u32), b: &(&[u8], u32)| compare(a.0, b.0, true).then(a.1.cmp(&b.1));
+        let mut touched: Vec<(usize, &mut Vec<u32>)> =
+            self.buckets.iter_mut().enumerate().filter(|(b, _)| by_bucket.contains_key(b)).collect();
+        touched.par_iter_mut().try_for_each(|(b, bucket)| -> Result<()> {
+            let mut new = by_bucket[b].iter().map(|&offset| key(offset)).collect::<Result<Vec<_>>>()?;
+            new.sort_by(order);
+            let old = std::mem::take(*bucket);
+            let mut merged = Vec::with_capacity(old.len() + new.len());
+            let mut from = 0;
+            for entry in &new {
+                let mut failed = None;
+                let at = from
+                    + old[from..].partition_point(|&offset| match key(offset) {
+                        Ok(existing) => order(&existing, entry).is_lt(),
+                        Err(error) => {
+                            failed.get_or_insert(error);
+                            false
+                        }
+                    });
+                if let Some(error) = failed {
+                    return Err(error);
+                }
+                merged.extend_from_slice(&old[from..at]);
+                merged.push(entry.1);
+                from = at;
+            }
+            merged.extend_from_slice(&old[from..]);
+            **bucket = merged;
             Ok(())
         })
     }
@@ -343,11 +400,14 @@ pub type Retired<'a> = &'a (dyn Fn(&[u8]) -> bool + Sync);
 /// The publics stream (PSI) with these names' public records replaced:
 /// any old S_PUB32 of the same name leaves its hash and address map, and a
 /// new record, appended to the symbol records, takes its place in both.
+/// `names_ascii`: whether every public's name is known to be ASCII (see
+/// `GlobalsHash::trust_ascii`), and after, whether it still is.
 pub fn replace_publics(
     psi: &[u8],
     global: &mut Vec<u8>,
     publics: &[bald_pdb_model::PublicSymbol<'_>],
     retired: Option<Retired<'_>>,
+    names_ascii: &mut bool,
 ) -> Result<Vec<u8>> {
     if publics.is_empty() && retired.is_none() {
         return Ok(psi.to_vec());
@@ -356,6 +416,7 @@ pub fn replace_publics(
     let map_len = u32_at(psi, 4)? as usize;
     ensure!(map_len.is_multiple_of(4), "partial PSI address-map entry");
     let mut hash = GlobalsHash::parse(psi.get(28..28 + hash_len).context("truncated PSI")?)?;
+    hash.trust_ascii(*names_ascii);
     let mut map: Vec<u32> = psi
         .get(28 + hash_len..28 + hash_len + map_len)
         .context("truncated PSI address map")?
@@ -397,6 +458,7 @@ pub fn replace_publics(
         added.push((public.name, offset));
     }
     hash.insert_all(&added, global)?;
+    *names_ascii = hash.names_ascii();
     // The address map is sorted by (section, offset, name, record offset):
     // merge the new entries into it.
     let global: &[u8] = global;
@@ -541,7 +603,7 @@ mod globals_hash_tests {
                     let expected = hash_stream(&entries).unwrap();
                     let mut elapsed = 0;
                     for _ in 0..iterations {
-                        let mut hash = GlobalsHash { buckets: vec![Vec::new(); GSI_BUCKETS] };
+                        let mut hash = GlobalsHash { buckets: vec![Vec::new(); GSI_BUCKETS], names_ascii: false };
                         let start = Instant::now();
                         hash.insert_all(black_box(&added), black_box(&global)).unwrap();
                         elapsed += start.elapsed().as_nanos();
@@ -552,6 +614,48 @@ mod globals_hash_tests {
                 }
             }
         });
+    }
+
+    /// Merging new entries into a hash known to hold only ASCII names gives
+    /// the full writer's buckets, as sorting them again does.
+    #[test]
+    fn ascii_merge_matches_the_full_sort() {
+        // Same lengths, differing case, and exact repeats: the order's ties.
+        let spell = |i: u32| {
+            let base = ["Alpha", "alpha", "ALPHA", "Beta_", "beta_", "gamma"][i as usize % 6];
+            format!("{base}{:02}", i % 23)
+        };
+        let mut global = Vec::new();
+        let mut all = Vec::new();
+        for i in 0..900u32 {
+            let name = spell(i);
+            let offset = global.len() as u32;
+            global.extend(procref(&name, 1));
+            all.push((name, offset));
+        }
+        fn entry((name, offset): &(String, u32)) -> Entry<'_> {
+            Entry { name: name.as_bytes(), offset: *offset }
+        }
+        let (old, new) = all.split_at(600);
+        let before = hash_stream(&old.iter().map(entry).collect::<Vec<_>>()).unwrap();
+        let expected = hash_stream(&all.iter().map(entry).collect::<Vec<_>>()).unwrap();
+        let added: Vec<(&[u8], u32)> = new.iter().map(|(name, offset)| (name.as_bytes(), *offset)).collect();
+        for trusted in [true, false] {
+            let mut hash = GlobalsHash::parse(&before).unwrap();
+            hash.trust_ascii(trusted);
+            hash.insert_all(&added, &global).unwrap();
+            assert_eq!(hash.encode().unwrap(), expected, "trusted: {trusted}");
+            assert_eq!(hash.names_ascii(), trusted);
+        }
+        // A name that is not ASCII ends the trust, and sorts as the writer does.
+        let offset = global.len() as u32;
+        global.extend(procref("alphaλ", 1));
+        all.push(("alphaλ".to_owned(), offset));
+        let mut hash = GlobalsHash::parse(&expected).unwrap();
+        hash.trust_ascii(true);
+        hash.insert_all(&[("alphaλ".as_bytes(), offset)], &global).unwrap();
+        assert!(!hash.names_ascii());
+        assert_eq!(hash.encode().unwrap(), hash_stream(&all.iter().map(entry).collect::<Vec<_>>()).unwrap());
     }
 
     fn public(name: &str, section: u16, offset: u32) -> Vec<u8> {
@@ -604,7 +708,8 @@ mod globals_hash_tests {
             bald_pdb_model::PublicSymbol { name: b"fresh", section: 1, offset: 3, function: false },
         ];
         let replaced =
-            replace_publics(&original, &mut global, &changed, Some(&|name: &[u8]| name == b"public_9")).unwrap();
+            replace_publics(&original, &mut global, &changed, Some(&|name: &[u8]| name == b"public_9"), &mut false)
+                .unwrap();
         entries.retain(|(name, _)| name != "public_5" && name != "public_9");
         entries.push(("public_5".into(), end));
         let fresh = end + named_record_size(b"public_5").unwrap() as u32;

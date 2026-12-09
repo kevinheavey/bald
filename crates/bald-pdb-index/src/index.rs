@@ -25,6 +25,8 @@ pub struct Streams {
     /// Per module, the global-record offsets of its file-scope S_UDT and
     /// S_CONSTANT records, in the module's order: its global references.
     pub module_refs: Vec<Vec<u32>>,
+    /// Whether every name in the globals and publics hashes is ASCII.
+    pub names_ascii: bool,
 }
 pub fn name(record: &[u8], at: usize) -> Result<&[u8]> {
     Ok(&record[at..cstring_end(record, at)? - 1])
@@ -169,6 +171,11 @@ fn bucket_sort<'e>(order: &[(u32, &'e Entry<'e>, bool)]) -> Vec<(u32, &'e Entry<
 }
 
 pub fn hash_stream(entries: &[Entry<'_>]) -> Result<Vec<u8>> {
+    Ok(hash_stream_ascii(entries)?.0)
+}
+
+/// [`hash_stream`], and whether every entry's name is ASCII.
+pub fn hash_stream_ascii(entries: &[Entry<'_>]) -> Result<(Vec<u8>, bool)> {
     let mut order: Vec<_> = entries.par_iter().map(|e| (hash_string_v1(e.name) % 4096, e, e.name.is_ascii())).collect();
     if order.len() >= 1 << 16 && rayon::current_num_threads() > 1 {
         order = bucket_sort(&order);
@@ -200,7 +207,8 @@ pub fn hash_stream(entries: &[Entry<'_>]) -> Result<Vec<u8>> {
             previous = Some(*bucket);
         }
     }
-    finish_hash_stream(out, bitmap, buckets)
+    let ascii = order.par_iter().all(|&(_, _, ascii)| ascii);
+    Ok((finish_hash_stream(out, bitmap, buckets)?, ascii))
 }
 
 pub fn finish_hash_stream(mut out: Vec<u8>, bitmap: [u32; 129], buckets: Vec<u8>) -> Result<Vec<u8>> {
@@ -503,7 +511,7 @@ pub fn build(
         }
     });
     phase("pe-pdb-global-records");
-    let hash = hash_stream(&public_entries)?;
+    let (hash, publics_ascii) = hash_stream_ascii(&public_entries)?;
     phase("pe-pdb-public-index");
     let mut psi = vec![0; 28];
     Le::put_at::<u32>(&mut psi, 0, u32::try_from(hash.len())?);
@@ -519,9 +527,9 @@ pub fn build(
     (psi[start..].par_chunks_mut(4).zip(&address_map))
         .for_each(|(slot, &(_, _, _, offset))| slot.copy_from_slice(&offset.to_le_bytes()));
     phase("pe-pdb-address-index");
-    let globals = hash_stream(&globals)?;
+    let (globals, globals_ascii) = hash_stream_ascii(&globals)?;
     phase("pe-pdb-global-index");
-    Ok(Streams { records, globals, publics: psi, module_refs })
+    Ok(Streams { records, globals, publics: psi, module_refs, names_ascii: publics_ascii && globals_ascii })
 }
 
 /// The global-reference list for a rebuilt module, proving that its file-scope
