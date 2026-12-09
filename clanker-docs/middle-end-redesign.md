@@ -1717,3 +1717,19 @@ section, a global goes through the resolution (row -> global -> definition, the 
 `def_sections` first) with a per-global target cache; group rings and FDE arming as today;
 dead-globals bits from `def_sections` (`recorded_dead_globals`). First gate: lld personality,
 not `-r`, no cached edges, no start/stop referrers, no script alias edges.
+
+### GC through definitions, step 1 result (2026-12-10): off by default
+
+Implemented (37c3ff9a27): a lazy precompute (pins, collectable bits, `.eh_frame` skeleton; no
+ordinary edges), a mark that reads a reached section's relocations through the final
+resolution, table checks as the walk reads them, lazy `__start_`/`__stop_` referrers. Outputs
+byte-identical to main; suite clean. Measured against main (clean memory, 15 rounds):
+stage-gc x16 -2.2 ms on the keyed path (+2.8 on the walk path, whose mark lost its overlap
+with resolution's tail), stage-gc -0.6, dead-4000 +0.5, stage-select +0.2, but Zed +46..54
+(GC 8 -> 89 ms: 5.8 G cycles walking every live section's relocations on the critical path,
+resolving each global edge through the resolution, where the eager precompute walks them
+beside the parse, deduplicated, and resolves each referenced global once per file),
+rustc-driver +1.4..2.3, mold +3..6, w8-gc +0.6..1.2. Liveness is not known before the mark,
+and every cheap predictor (pipelined parse, archive bytes) holds for Zed too, so the policy is
+off; the code stays for a per-file hybrid (eager edges where the parse computes them, lazy
+targets) or for Wild's fused layout traversal.

@@ -472,11 +472,16 @@ pub fn precompute<'link>(
     precompute_with(storage, cache_session, files, false)
 }
 
-/// Whether a link's precompute is lazy (`precompute_with`): under lld's
-/// rules, not a partial link, without a linker script (whose alias edges
-/// rewrite precomputed targets).
+/// Whether a link's precompute is lazy (`precompute_with`): never, for now.
+/// It would apply under lld's rules, to a full link without a linker script
+/// (whose alias edges rewrite precomputed targets), but measured, it paid
+/// only where most sections die (stage-gc x16 -2.2 ms with keyed
+/// resolution): on Zed's debug link the mark walked every live section's
+/// relocations on the critical path, 89 ms of GC against 8, where the eager
+/// precompute does that walk beside the parse.
 pub fn lazy_policy(ld_lld: bool, relocatable: bool, scripted: bool) -> bool {
-    ld_lld && !relocatable && !scripted
+    const MEASURED_LOSS_ON_LIVE_LINKS: bool = true;
+    !MEASURED_LOSS_ON_LIVE_LINKS && ld_lld && !relocatable && !scripted
 }
 
 /// [`precompute`], or with `lazy` without ordinary sections' edges (see
