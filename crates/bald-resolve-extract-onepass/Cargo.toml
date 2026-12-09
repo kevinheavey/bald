@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-names.workspace = true
+bald-resolve-name-keys.workspace = true
+bald-parallel-write.workspace = true
 bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 bald-env.workspace = true

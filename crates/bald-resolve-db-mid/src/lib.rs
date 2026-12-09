@@ -10,60 +10,25 @@
 //! Globals are numbered by shard: every shard's defined names, in their
 //! first definition's input order, then every shard's undefined names, in
 //! their first occurrence's.
-use bald_elf_types::{EM_AARCH64, EM_RISCV, SHF_EXCLUDE, STB_GNU_UNIQUE, STB_WEAK, STT_NOTYPE, STT_TLS};
-use bald_global_record::{Definition, PositionalHistory, RANK_STRONG, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE};
+use bald_elf_types::{EM_AARCH64, EM_RISCV, STB_GNU_UNIQUE, STB_WEAK, STT_NOTYPE, STT_TLS};
+use bald_global_record::PositionalHistory;
 use bald_global_table::{Global, GlobalTable};
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, NAME_SHARDS};
+use bald_input_types::{FileRef, GlobalId, NAME_SHARDS};
 use bald_resolve_names::{Shard, ShardEntry};
 use bald_resolve_shard_state::ShardOut;
 use bald_resolve_shards::{ResolveMid, ResolvePolicy};
+use bald_resolve_replay::{Fact, NO_FACT, NO_POSITION, Occurrence, Replayed, dropped, excludes, plain, position, row_name, strength};
 use rayon::prelude::*;
 
 pub mod compare;
-mod replay;
 
 const NSHARDS: usize = NAME_SHARDS;
 const GROUP: usize = 64;
-const ROW_BITS: u32 = 28;
 
 #[inline]
 fn shard_of(hash: u64) -> usize {
     (hash as usize) & (NSHARDS - 1)
-}
-
-/// An occurrence's input position; smaller is earlier.
-#[inline]
-fn position(file: usize, row: usize) -> u64 {
-    debug_assert!(row < 1 << ROW_BITS);
-    ((file as u64) << ROW_BITS) | row as u64
-}
-
-/// Whether a defined row is no definition at all for resolution: its
-/// section was discarded with a COMDAT group or by `SHF_EXCLUDE`.
-#[inline]
-pub(crate) fn dropped(file: FileRef<'_>, symbol: usize, mask: Option<&[bool]>, excludes: bool) -> bool {
-    (mask.is_some() || excludes)
-        && file.sym_real_section(symbol).is_some_and(|section| {
-            mask.is_some_and(|mask| mask[section.index()])
-                || (excludes && file.sections[section.index()].sh_flags & SHF_EXCLUDE != 0)
-        })
-}
-
-#[inline]
-pub(crate) fn excludes(file: FileRef<'_>, relocatable: bool, lld: bool) -> bool {
-    !relocatable && file.section_features.has_excluded(lld)
-}
-
-/// The name of a global row; empty for an empty or unreadable one.
-#[inline]
-pub(crate) fn row_name<'link>(file: FileRef<'link>, row: usize) -> &'link [u8] {
-    let len = file.gsym_meta_all()[row].len as usize;
-    if len == 0 {
-        return b"";
-    }
-    let start = file.symbols[file.first_global + row].st_name as usize;
-    file.strtab.get(start..start + len).unwrap_or(b"")
 }
 
 /// A global row routed to its name's shard: name identity, kind, input
@@ -112,23 +77,6 @@ impl Routed {
     }
 }
 
-/// The order-free facts a plain name's references contribute, folded in
-/// input order by the name's shard.
-#[derive(Clone, Copy)]
-pub(crate) struct Fact {
-    /// The first strong reference's position, or `NO_POSITION`.
-    strong: u64,
-    /// The first reference's `(position << 4) | type`, or `NO_POSITION`.
-    first: u64,
-    /// GNU: the first typed reference's `(position << 4) | type`.
-    typed: u64,
-    /// The strictest reference visibility, as `strength`.
-    visibility: u8,
-}
-
-const NO_POSITION: u64 = u64::MAX;
-
-const NO_FACT: Fact = Fact { strong: NO_POSITION, first: NO_POSITION, typed: NO_POSITION, visibility: 0 };
 struct ShardNames {
     table: Shard,
     /// Per defined name (local index): its first definition (file, row).
@@ -137,22 +85,6 @@ struct ShardNames {
     flagged: Vec<bool>,
     /// Per defined name: its references' facts (plain names only).
     facts: Vec<Fact>,
-}
-
-/// One row of a replayed name.
-pub(crate) struct Occurrence {
-    pub global: u32,
-    pub file: u32,
-    pub row: u32,
-}
-
-/// What a replayed name contributes to `ResolveMid`.
-pub(crate) struct Replayed<'link> {
-    pub global: Global<'link>,
-    pub errors: Vec<bald_args_diagnostics::ResolveError>,
-    pub history: Vec<PositionalHistory>,
-    pub tls_candidate: bool,
-    pub saw_common: bool,
 }
 
 /// Phases 1-2 of resolution through the symbol db.
@@ -403,28 +335,43 @@ pub fn finish<'link>(
     let mut globals = GlobalTable::with_capacity(total as usize + total as usize / 64 + 4096);
     let spare = globals.spare(total as usize);
     let spare = &spare;
-    let mut history: Vec<PositionalHistory> = shards
+    // Runs of each shard's names, for balance; each prefetches the defining
+    // symbols (and their name metadata) of the names a few ahead.
+    const RUN: usize = 4096;
+    const AHEAD: usize = 8;
+    let runs: Vec<(usize, usize)> = (shards.iter().enumerate())
+        .flat_map(|(shard, names)| (0..names.first.len()).step_by(RUN).map(move |start| (shard, start)))
+        .collect();
+    let mut history: Vec<PositionalHistory> = runs
         .par_iter()
-        .enumerate()
-        .map(|(shard, names)| {
+        .map(|&(shard, start)| {
+            let names = &shards[shard];
+            let end = (start + RUN).min(names.first.len());
+            let fetch = |local: usize| {
+                if let Some(&(file_idx, row)) = names.first.get(local) {
+                    let file = files[file_idx as usize];
+                    if let Some(symbol) = file.symbols.get(file.first_global + row as usize) {
+                        bald_parallel_write::prefetch_read(symbol);
+                    }
+                    if let Some(meta) = file.gsym_meta_all().get(row as usize) {
+                        bald_parallel_write::prefetch_read(meta);
+                    }
+                }
+            };
+            (start..(start + AHEAD).min(end)).for_each(fetch);
             let mut demands = Vec::new();
-            for (local, &(file_idx, row)) in names.first.iter().enumerate() {
+            for local in start..end {
+                if local + AHEAD < end {
+                    fetch(local + AHEAD);
+                }
+                let (file_idx, row) = names.first[local];
                 let global = def_base[shard] + local as u32;
                 let file = files[file_idx as usize];
                 let mut g = Global::undefined(row_name(file, row as usize));
                 if !names.flagged[local] {
-                    plain(
-                        &mut g,
-                        files,
-                        file_idx as usize,
-                        row as usize,
-                        global,
-                        &names.facts[local],
-                        lld,
-                        &mut demands,
-                    );
+                    plain(&mut g, files, file_idx as usize, row as usize, global, &names.facts[local], lld, &mut demands);
                 }
-                // SAFETY: in the room, and this shard's alone.
+                // SAFETY: in the room, and this run's alone.
                 unsafe { spare.write(global as usize, g) };
             }
             demands
@@ -435,7 +382,7 @@ pub fn finish<'link>(
         .par_chunk_by(|a, b| a.global == b.global)
         .map(|occurrences| {
             let global = occurrences[0].global;
-            let mut replayed = replay::replay(files, discarded, &policy, occurrences);
+            let mut replayed = bald_resolve_replay::replay::replay(files, discarded, &policy, occurrences);
             // SAFETY: in the room; each name's chunk is its own, and the
             // defined pass above is done.
             unsafe { spare.write(global as usize, replayed.global) };
@@ -500,67 +447,6 @@ pub fn finish<'link>(
     }
 }
 
-#[inline]
-pub(crate) fn strength(visibility: u8) -> u8 {
-    match visibility {
-        1 => 3,
-        2 => 2,
-        3 => 1,
-        _ => 0,
-    }
-}
-
-#[inline]
-fn visibility_of(strength: u8) -> u8 {
-    match strength {
-        3 => 1,
-        2 => 2,
-        1 => 3,
-        _ => 0,
-    }
-}
-
-/// A plain name's global: its one definition, and its references' facts as
-/// the walk would have folded them in input order.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-fn plain(
-    g: &mut Global<'_>,
-    files: &[FileRef<'_>],
-    file_idx: usize,
-    row: usize,
-    global: u32,
-    fact: &Fact,
-    lld: bool,
-    demands: &mut Vec<PositionalHistory>,
-) {
-    let file = files[file_idx];
-    let symbol_idx = file.first_global + row;
-    let symbol = &file.symbols[symbol_idx];
-    g.set_def(Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, symbol_idx)));
-    g.set_rank(if symbol.binding() == STB_WEAK { RANK_WEAK } else { RANK_STRONG });
-    g.set_visibility(symbol.st_other & 3);
-    if fact.first == NO_POSITION {
-        return;
-    }
-    let first = fact.first;
-    let strong = (fact.strong != NO_POSITION).then_some(fact.strong);
-    if let Some(at) = strong {
-        let first = FileId::from_u32((at >> ROW_BITS) as u32);
-        if at < position(file_idx, row) {
-            demands.push(PositionalHistory::Demand { global: GlobalId::from_u32(global), file: first });
-        }
-        g.set_strong_ref(Some(StrongReference::File(first)));
-    }
-    let visibility = strength(symbol.st_other & 3).max(fact.visibility);
-    g.set_visibility(visibility_of(visibility));
-    g.set_tls(g.tls() | TLS_PLAIN_REFERENCE);
-    let typed = if lld { Some(first) } else { (fact.typed != NO_POSITION).then_some(fact.typed) };
-    if let Some(typed) = typed {
-        g.set_unresolved_type((typed & 15) as u8);
-    }
-}
-
 /// What resolution's first phase produced: today's occurrence lists, or
 /// nothing, when the symbol db resolves (after COMDAT selection, in the
 /// resolution arm: beside GC's precompute it only contends for memory).
@@ -594,12 +480,16 @@ pub fn resolve<'link>(
     wrap_empty: bool,
 ) -> ResolveMid<'link> {
     let phase1 = match early {
-        Early::Db => return resolve_mid(storage, files, discarded, policy),
+        Early::Db => {
+            return bald_resolve_db_keyed::resolve_mid(storage, files, discarded, policy)
+                .unwrap_or_else(|| resolve_mid(storage, files, discarded, policy));
+        }
         Early::Phase1(phase1) => *phase1,
     };
     let old = bald_resolve_shards::resolve_mid(storage, files, discarded, phase1, policy);
     if wrap_empty && bald_env::db_mid() == Some(true) {
-        let new = resolve_mid(storage, files, discarded, policy);
+        let new = bald_resolve_db_keyed::resolve_mid(storage, files, discarded, policy)
+            .unwrap_or_else(|| resolve_mid(storage, files, discarded, policy));
         let lines = compare::differences(files, &old, &new, 20);
         assert!(lines.is_empty(), "symbol db resolution differs:\n{}", lines.join("\n"));
     }

@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-db-keyed.workspace = true
+bald-resolve-replay.workspace = true
+bald-parallel-write.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
 bald-elf-error-policy.workspace = true

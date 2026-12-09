@@ -157,12 +157,6 @@ vars! {
     InternalNoOnepass = "BALD_INTERNAL_NO_ONEPASS",
     /// Select archive members both ways and panic if the member sets differ.
     InternalVerifyOnepass = "BALD_INTERNAL_VERIFY_ONEPASS",
-    /// Resolve with the symbol-model rewrite's resolver too and panic if
-    /// any symbol's definition differs.
-    InternalVerifySymbolDb = "BALD_INTERNAL_VERIFY_SYMBOL_DB",
-    /// Resolve through the symbol db (`1`), or both ways, panicking if the
-    /// results differ (`verify`); for the symbol-model rewrite.
-    InternalDbMid = "BALD_INTERNAL_DB_MID",
     /// Cargo's inherited GNU jobserver description.
     CargoMakeFlags = "CARGO_MAKEFLAGS",
     /// GNU Make flags, including jobserver authentication.
