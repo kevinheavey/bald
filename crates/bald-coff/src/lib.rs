@@ -34,6 +34,7 @@ pub struct CoffObject<'a> {
     string_table_off: usize,
     section_names: Vec<SectionName>,
     droppable_sections: Vec<u8>,
+    gnu_lto_sections: bool,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
@@ -263,6 +264,7 @@ impl<'a> CoffObject<'a> {
         }
         let mut section_names = Vec::with_capacity(sections.len());
         let mut droppable_sections = Vec::with_capacity(sections.len());
+        let mut gnu_lto_sections = false;
         let mut directives = Vec::new();
         let mut directive_start = 0;
         let mut raw_directives = RawSectionsCache::default();
@@ -311,6 +313,7 @@ impl<'a> CoffObject<'a> {
             } else {
                 0
             });
+            gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
             section_names.push(cached);
         }
         Ok(CoffObject {
@@ -330,6 +333,7 @@ impl<'a> CoffObject<'a> {
             string_table_off,
             section_names,
             droppable_sections,
+            gnu_lto_sections,
             directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
@@ -418,6 +422,10 @@ impl<'a> CoffObject<'a> {
         }
         let end = sh.name.iter().position(|&c| c == 0).unwrap_or(8);
         &sh.name[..end]
+    }
+    /// Whether any section is named `.gnu.lto_*`, GCC's LTO GIMPLE.
+    pub fn has_gnu_lto_sections(&self) -> bool {
+        self.gnu_lto_sections
     }
     /// Resolve a section name from metadata cached while parsing the object.
     #[inline]
