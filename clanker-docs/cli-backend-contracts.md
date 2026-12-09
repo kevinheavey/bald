@@ -70,6 +70,25 @@ cargo test --locked -p bald-archive-providers --test positional_extraction
 python3 scripts/verify-wasm-archive-scopes.py --linker target/release/bald
 ```
 
+## GNU PE emulation, image base and error order
+
+GNU ld 2.44 accepts a bare `--enable-auto-image-base` for both x86 PE emulations. Only i386pe accepts an attached starting address. A reference link first exposed Bald accepting the attached value for i386pep. A second comparison found that Bald could print help after an earlier incompatible high-entropy switch. With a known target, GNU rejects the first incompatible spelling before reading input files or processing a later help request. An earlier help or version request exits successfully.
+
+A Kani harness on the pre-fix production diagnostic state failed to retain the seeded option for PE32+. On the correction it checks both widths and every two-request history over six spellings, including an empty seed, a nonempty seed, bare enable, disable and two other width-dependent switches. When the target is known, rejection returns the original string and the deferred state stays empty. For inferred targets, each width retains its first incompatible spelling through the second request. Kani checked 406 properties with five unreachable and reached both cover probes. This proof starts after canonicalization.
+
+The selector harness varies two explicit x86 emulations and whether the second separate `-m` token belongs to `-o`. It checks the spelling returned by the production selector for the winning option. The fixture supplies the operand counts for its fixed vocabulary, GNU program identity and the absence of joined selectors. With unwind eight, 325 checks completed with two unreachable and both probes reached. The reference survey exercises the full grammar including joined selectors.
+
+The survey makes 346 comparisons with BFD. It crosses explicit, seeded, disabled and default bases with EXE and DLL output. It reads the PE32 or PE32+ image base for successful links. It also checks error identity, missing inputs, help and version order, target-prefixed driver defaults, and `LDEMULATION` overrides. Coverage of one-dash options is spelling-specific. A separate probe found that GNU ld reads `-large-address-aware` as a library request for `arge-address-aware`; Bald currently treats it as a switch. That lexical difference is open.
+
+Three alternating Callgrind pairs compared optimized public parsers built from the same checkout before and after the change. Each invocation parses one command 100 times. Median guest instructions changed by +0.10% for ordinary GNU ELF, +0.12% for LLVM ELF, +0.07% for implicit x64 PE, +0.23% for a seeded i386 DLL and +0.11% for LLVM MinGW. The 64-switch DLL case changed by +0.17% and alternating PE selectors by −0.08%. These measurements cover parsing on the Cloud host.
+
+```sh
+cargo kani --tests -p bald-args-pe --harness first_incompatible_gnu_pe_spelling_depends_on_the_selected_emulation
+cargo kani --tests -Z stubbing -p bald-driver-options --harness only_an_owned_selector_can_change_the_pe_option_table
+cargo test -p bald-args --test pe_numeric_policies
+python3 scripts/verify-pe-image-base.py --linker target/debug/bald
+```
+
 ## PE base relocations and image protection
 
 The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. Its drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.

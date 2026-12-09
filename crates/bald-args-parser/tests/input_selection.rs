@@ -36,6 +36,7 @@ fn gnu_operand_ownership_and_scopes_reach_the_input_records() {
                 let parsed = parse_options(
                     &Diagnostics::default(),
                     (None, false, Default::default(), false, Driver::Gnu),
+                    None,
                     Default::default(),
                     None,
                     None,
@@ -108,6 +109,7 @@ fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
             let parsed = parse_options(
                 &diagnostics,
                 (None, false, Default::default(), false, Driver::Gnu),
+                None,
                 Default::default(),
                 None,
                 None,

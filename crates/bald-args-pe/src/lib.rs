@@ -16,7 +16,7 @@ pub fn coff_output_with_extension(path: &Path, extension: &str) -> PathBuf {
     unsafe { std::ffi::OsString::from_encoded_bytes_unchecked(name) }.into()
 }
 
-/// GNU defers these option errors until it knows which PE emulation is in use.
+/// First incompatible GNU option for each target when inputs determine the PE machine.
 #[derive(Default)]
 pub struct EmulationOptions {
     invalid_on_i386: Option<Box<str>>,
@@ -24,13 +24,21 @@ pub struct EmulationOptions {
 }
 
 impl EmulationOptions {
-    pub fn record(&mut self, option: &str, spelling: &str) {
-        let first = match option {
-            "--high-entropy-va" | "--disable-high-entropy-va" | "--no-high-entropy-va" => &mut self.invalid_on_i386,
-            "--large-address-aware" | "--disable-large-address-aware" => &mut self.invalid_on_pep,
-            _ => return,
+    /// Reject at the option when the command selected a GNU x86 emulation.
+    /// Otherwise retain the first incompatible spelling for each possible machine.
+    pub fn check_or_record<'a>(&mut self, option: &str, spelling: &'a str, i386: Option<bool>) -> Result<(), &'a str> {
+        let invalid_on_i386 = match option {
+            "--high-entropy-va" | "--disable-high-entropy-va" | "--no-high-entropy-va" => true,
+            "--large-address-aware" | "--disable-large-address-aware" => false,
+            _ if option.starts_with("--enable-auto-image-base=") => false,
+            _ => return Ok(()),
         };
+        if let Some(i386) = i386 {
+            return if i386 == invalid_on_i386 { Err(spelling) } else { Ok(()) };
+        }
+        let first = if invalid_on_i386 { &mut self.invalid_on_i386 } else { &mut self.invalid_on_pep };
         first.get_or_insert_with(|| spelling.into());
+        Ok(())
     }
 
     pub fn invalid_for(&self, i386: bool) -> Option<&str> {

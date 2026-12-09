@@ -4,11 +4,15 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     (arg, spelling): (&str, &str),
     argv: &mut I,
     lld: bool,
+    gnu_pe_i386: Option<bool>,
     pe: &mut PeArgs,
 ) -> Result<bool> {
     let handled = handle_option(arg, argv, lld, pe)?;
-    if handled && !lld {
-        pe.gnu_emulation_options.record(arg, spelling);
+    if handled
+        && !lld
+        && let Err(option) = pe.gnu_emulation_options.check_or_record(arg, spelling, gnu_pe_i386)
+    {
+        bail!("unrecognized option: {option}");
     }
     // GNU ld's ELF emulations also take lexsup.c's generic --force-exe-suffix.
     if handled

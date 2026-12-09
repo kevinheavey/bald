@@ -14,6 +14,38 @@ pub fn elf_short_operand(arg: &str) -> bool {
         && !bald_args_spelling::known_gnu_long_option(arg)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Emulation {
+    Other,
+    /// PE without an identified GNU x86 option table.
+    Pe,
+    I386Pe,
+    I386Pep,
+}
+
+impl Emulation {
+    fn named(name: &str) -> Self {
+        match name {
+            "i386pe" => Self::I386Pe,
+            "i386pep" => Self::I386Pep,
+            _ if bald_driver_options::scan::pe_emulation(name) => Self::Pe,
+            _ => Self::Other,
+        }
+    }
+
+    pub fn is_pe(self) -> bool {
+        self != Self::Other
+    }
+
+    pub fn i386(self) -> Option<bool> {
+        match self {
+            Self::I386Pe => Some(true),
+            Self::I386Pep => Some(false),
+            _ => None,
+        }
+    }
+}
+
 /// Whether the command line selects a PE emulation before any option is
 /// parsed: `-m i386pep` (or `i386pe`, or ld.lld's `arm64pe`), or a MinGW
 /// linker's name (`x86_64-w64-mingw32-ld`), whose default it is. Unlike GNU
@@ -24,9 +56,19 @@ pub fn emulation(
     argv: &[&str],
     default_pe: bool,
     environment: Option<&str>,
-) -> bool {
-    let default = default_pe || bald_driver_options::scan::configured_pe(program, environment);
-    bald_driver_options::scan::select_pe(program, argv, default)
+) -> Emulation {
+    let configured = if let Some(name) = environment {
+        Emulation::named(name.strip_prefix("gld").unwrap_or(name))
+    } else {
+        match bald_driver_options::scan::program_machine(program) {
+            Some(0x14c) => Emulation::I386Pe,
+            Some(0x8664) => Emulation::I386Pep,
+            Some(_) => Emulation::Pe,
+            None => Emulation::Other,
+        }
+    };
+    let default = if default_pe && !configured.is_pe() { Emulation::Pe } else { configured };
+    bald_driver_options::scan::selected_pe_override(program, argv, default.is_pe()).map_or(default, Emulation::named)
 }
 
 /// `--name[=value]` for a one-dash `-name[=value]` naming one of the PE
@@ -159,10 +201,10 @@ mod tests {
 
     #[test]
     fn option_separator_prevents_file_names_from_selecting_an_emulation() {
-        assert!(!emulation(None, &["--", "-mi386pep"], false, None));
-        assert!(!emulation(None, &["--", "-m", "i386pe"], false, None));
-        assert!(emulation(None, &["-m", "i386pep", "--", "file.o"], false, None));
-        assert!(emulation(Some("x86_64-w64-mingw32-ld".as_ref()), &["--", "a.o"], false, None));
+        assert!(!emulation(None, &["--", "-mi386pep"], false, None).is_pe());
+        assert!(!emulation(None, &["--", "-m", "i386pe"], false, None).is_pe());
+        assert!(emulation(None, &["-m", "i386pep", "--", "file.o"], false, None).is_pe());
+        assert!(emulation(Some("x86_64-w64-mingw32-ld".as_ref()), &["--", "a.o"], false, None).is_pe());
     }
 
     #[test]
@@ -183,10 +225,10 @@ mod tests {
         assert_eq!(long_option("--heap"), None);
         assert_eq!(long_option("-hfoo"), None);
         assert_eq!(long_option("-o"), None);
-        assert!(emulation(None, &["-m", "i386pep", "a.o"], false, None));
-        assert!(emulation(None, &["-mi386pe", "a.o"], false, None));
-        assert!(emulation(Some("x86_64-w64-mingw32-ld".as_ref()), &["a.o"], false, None));
-        assert!(!emulation(Some("ld".as_ref()), &["-m", "elf_x86_64", "-m"], false, None));
+        assert!(emulation(None, &["-m", "i386pep", "a.o"], false, None).is_pe());
+        assert!(emulation(None, &["-mi386pe", "a.o"], false, None).is_pe());
+        assert!(emulation(Some("x86_64-w64-mingw32-ld".as_ref()), &["a.o"], false, None).is_pe());
+        assert!(!emulation(Some("ld".as_ref()), &["-m", "elf_x86_64", "-m"], false, None).is_pe());
     }
 
     #[test]

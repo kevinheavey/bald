@@ -83,15 +83,18 @@ fn owned_terminators_and_owned_options_do_not_control_the_following_word() {
 
 // Isolate selector precedence from the lexical tables. These are the full
 // arities for the words used below; ownership.rs checks the production lookup.
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn selection_arity(_: Driver, word: &str, _: Option<&str>) -> usize {
     usize::from(matches!(word.as_bytes(), b"-o" | b"-m"))
 }
 
 // The harness supplies exactly two program identities (None or ld.lld).
 // Don't unwind the platform path parser to recover a known personality.
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn explicit_lld(_: &std::ffi::OsStr) -> bool {
     true
 }
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn program_grammar(_: Option<&std::ffi::OsStr>, pe: bool, lld: bool) -> Driver {
     match (lld, pe) {
         (true, true) => Driver::Mingw,
@@ -101,6 +104,7 @@ fn program_grammar(_: Option<&std::ffi::OsStr>, pe: bool, lld: bool) -> Driver {
     }
 }
 // None of this corpus has a joined -m. The separate -m is handled before this call.
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn no_joined(_: &str) -> Option<&str> {
     None
 }
@@ -127,4 +131,21 @@ fn native_export_claims_a_switch_looking_symbol() {
     let words = ["--export", symbol, "entry.o"];
     let (_, values) = Options::new(&words, Driver::Native).next().unwrap();
     assert_eq!(values, &words[1..2]);
+}
+
+#[kani::proof]
+#[kani::stub(bald_driver_options::scan::operand_count, selection_arity)]
+#[kani::stub(bald_args_spelling::names_ld_lld, explicit_lld)]
+#[kani::stub(Driver::for_program, program_grammar)]
+#[kani::stub(bald_args_spelling::scan::joined_emulation, no_joined)]
+#[kani::unwind(8)]
+fn only_an_owned_selector_can_change_the_pe_option_table() {
+    use bald_driver_options::scan::selected_pe_override;
+    let (first32, last32, claimed): (bool, bool, bool) = kani::any();
+    let name = |n| if n { "i386pe" } else { "i386pep" };
+    let args = ["-m", name(first32), if claimed { "-o" } else { "input.o" }, "-m", name(last32)];
+    let selected = selected_pe_override(None, &args, true);
+    assert_eq!(selected, Some(name(if claimed { first32 } else { last32 })));
+    kani::cover!(claimed && first32 != last32);
+    kani::cover!(!claimed && first32 != last32);
 }
