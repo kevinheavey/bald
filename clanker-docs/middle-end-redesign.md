@@ -1241,3 +1241,49 @@ ids must stay dense. The usable form is the keyed resolver's: plain names take d
 selection map's keys, with no per-row hashing of definitions. What that resolver still pays per
 row (a fold into per-key cells) or per name (records) moves between stages rather than vanishing
 as long as consumers read records; see "Route 2 results".
+
+## Rewrite: Wild's model without per-name records (branch `rewrite/wild-model`, 2026-12-09)
+
+Why (measured on stage-gc x16, clean memory, main 8b99d26902): everything both linkers do
+costs Bald 37.8 ms against Wild's 46.6 (open, read, select, classify sections); Bald then
+spends 21 ms in a resolve stage Wild does not have, and layout + write are level. The keyed
+route (`rewrite/symbol-model-2`) shrank that stage but, made correct, came out level with main:
+publishing keys and numbering like the walk cost what the keyed fold saved. What remains in it
+(keyed path, stage-gc x16): per-key cells 2.0, per-row fold 2.4, per-name records 2.0, unkeyed
+names 0.8, per-row ids 0.8, numbering 2; before it COMDAT dedup + GC precompute + member
+reorder + options 4.8; after it `gc_early` 2.7. Wild pays for its counterpart of the per-row
+ids (`definitions_out[i]`) and of the map; it has no records, no numbering, no per-key cells
+apart from its map, and no GC precompute (its traversal is layout's).
+
+Target:
+
+- A symbol is a link-wide row (file base + index; `Rows` in the keyed resolver). Resolution's
+  output is `definitions[row]` = the row of the symbol it resolves to (a definer is its own),
+  or a marker for undefined, dynamic, absolute or linker-defined targets, filled while
+  selection builds its map (first definition wins; precedence ties replay as today).
+- No `GlobalId` numbering and no per-name `Global` record for plain names: a name's identity is
+  its canonical row. Per-name state that some names need (COMMON size, TLS, versions, merged
+  visibility, strong reference for `-u`, dynamic binding) lives in a side table keyed by
+  canonical row, for those names only.
+- Per-global arrays become per-canonical-row (sparse over rows, or dense by rank of canonical
+  rows where a pass iterates names).
+- GC traverses from reached sections through `definitions` (Wild's layout traversal), no
+  precomputed target tables.
+- Output symbol order follows canonical rows (deterministic, input order), not shard-first-
+  occurrence numbering. Byte identity with main is lost on symbol order only; every step is
+  checked by an output comparison that ignores symbol order (step 0) plus the suite.
+
+Steps (each: correctness against main by the order-insensitive comparison and the suite under
+a switch; timing on stage-gc x16, stage-gc, stage-select-x16, dead-4000, rustc-driver, Zed):
+
+0. `scripts/elf-same.py A B`: equal ELF outputs up to symbol order (sections byte-equal where
+   no symbol index lands; symbol sets equal by name/value/size/type/bind/visibility/section;
+   relocations equal by offset/type/symbol name/addend; hash sections rebuilt and compared).
+1. Canonical-row numbering behind a switch: global ids by canonical row order, so the walk's
+   shard numbering goes; measure what dropping it alone buys (keyed: ~2 ms).
+2. `definitions[row]` from selection for plain names; per-row ids read from it (the keyed
+   fold's per-key cells and the records for plain names go).
+3. Consumers off records, hottest first: GC (traversal through definitions, no `gc_early`),
+   relocation scan, layout values and global flags, symbol tables, dynamic symbols, versions.
+4. Drop the global table and numbering for links whose names are all plain; replay keeps the
+   rest. Land when it beats main on the scorecard and the dense shapes.
