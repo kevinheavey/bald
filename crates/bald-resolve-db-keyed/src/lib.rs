@@ -147,6 +147,10 @@ unsafe trait Zeroed {
 unsafe impl Zeroed for AtomicU8 {
     type Plain = u8;
 }
+// SAFETY: AtomicU32 has u32's layout.
+unsafe impl Zeroed for AtomicU32 {
+    type Plain = u32;
+}
 // SAFETY: both are 16 bytes aligned to 16, of atomics zero is valid for.
 unsafe impl Zeroed for DefCell {
     type Plain = Zero;
@@ -283,6 +287,9 @@ pub fn resolve_mid<'link>(
         defs: zeroed(key_count),
         refs: if facts { zeroed(key_count) } else { Vec::new() },
     };
+    // With `def_sections`, a plain name's section + 1, from its one
+    // definition's row while the fold has its symbol at hand.
+    let sections: Vec<AtomicU32> = if policy.def_sections && !facts { zeroed(key_count) } else { Vec::new() };
     let policy_bits = |index: usize| {
         (discarded.get(index).and_then(Option::as_deref), excludes(files[index], policy.relocatable, lld))
     };
@@ -319,6 +326,10 @@ pub fn resolve_mid<'link>(
                         } else {
                             let name = row_name(file, row);
                             let symbol = &file.symbols[file.first_global + row];
+                            if let Some(slot) = sections.get(key) {
+                                let section = file.sym_real_section(file.first_global + row);
+                                slot.store(section.map_or(0, |section| section.get() + 1), Relaxed);
+                            }
                             let bits = u32::from(symbol.binding() == STB_WEAK) | u32::from(symbol.st_other & 3) << 1;
                             match u32::try_from(name.len()) {
                                 Ok(len) if len < 1 << 24 => {
@@ -484,6 +495,8 @@ pub fn resolve_mid<'link>(
     }
     let spare = globals.spare(total);
     let spare = &spare;
+    let mut def_sections = vec![0u32; if sections.is_empty() { 0 } else { total }];
+    let recorded = bald_parallel_write::SharedMut::new(&mut def_sections);
     let located = |at: u64| {
         ((at >> bald_resolve_replay::ROW_BITS) as usize, (at & ((1 << bald_resolve_replay::ROW_BITS) - 1)) as usize)
     };
@@ -552,9 +565,14 @@ pub fn resolve_mid<'link>(
                             files[file_idx].first_global + row,
                         ));
                     let word = bald_global_plain::plain_word(weak, visibility, len).expect("a name under 16 MiB");
+                    let global = global_of(key) as usize;
                     // SAFETY: in the room, this name's alone; a section
                     // definition of an input the table's sources cover.
-                    unsafe { spare.write_plain(global_of(key) as usize, def, word) };
+                    unsafe { spare.write_plain(global, def, word) };
+                    if let Some(section) = sections.get(key) {
+                        // SAFETY: this name's slot alone, within `total`.
+                        unsafe { recorded.write(global, section.load(Relaxed)) };
+                    }
                     continue;
                 }
                 let def_at = least(&cell.first_def).map_or(NO_POSITION, |at| link_rows.position(at));
@@ -629,6 +647,6 @@ pub fn resolve_mid<'link>(
         file_globals: slots.into_iter().map(bytemuck::cast_slice_mut).collect(),
         errors: Vec::new(),
         keyed: Some(KeyedNames::new(probe, word_globals, word_bits)),
-        def_sections: Vec::new(),
+        def_sections,
     })
 }

@@ -1542,3 +1542,39 @@ Against main (`BALD_INTERNAL_DB_MID=1`, 31 rounds; Zed 25): stage-gc -1.1 ms, Ze
 stage-select +0.6, stage-resolve +0.9, dead-4000 +0.8..+2.5. Extract stays ~+2.5 ms over main
 (publishing a key per row), resolve ~-4 ms. Every design pays one random access per row
 somewhere; the remaining gap to Wild before layout (~12 ms on stage-gc) is not in this stretch.
+
+## Consumer migration: where stage-gc x16 stands (2026-12-09)
+
+Phase map, stage-gc x16 (11 runs, medians, ms). Wild's `--time` stretch that matches Bald's
+extract + resolve + gc is symbol-map population 5.8 + resolve symbols 7.75 + resolve sections
+15.85 = 29.4; its open + read symbols (15.1) matches Bald's startup + expand (14.1), and its
+layout (10.4, graph traversal 2.8 included) Bald's gc + layout.
+
+| stretch | main | branch (keyed) | Wild |
+|---|---|---|---|
+| extract | 27.1 | 29.2 (per-row keys published) | 29.4 (map + resolve + sections) |
+| resolve: before `resolution::run` | 4.8 | 3.1 | - |
+| resolve: phase 1 + walk / keyed mid | 13.3 | 8.7 | - |
+| resolve: `gc_early` | 2.7 | 4.5 -> 3.5 (below) | - |
+| layout | 12.1 | 14.7 -> 13.5 (below) | 10.4 |
+
+Keyed mid on this shape: zeroed per-key cells 2.0 (page faults on 16 MB; huge-page advice
+and arena zero pages measured: no gain, and arena pages are worse, the fold 2.4 -> 6.8 ms),
+per-row fold 2.4, records 2.0, unkeyed names 0.8, per-row ids 0.8.
+
+Tried and dropped on main (outputs identical):
+
+- Lazy GC targets on the early path (tables left zeroed, the drain resolves a target on first
+  read through `mid` and the walk's sections, the drain before `finish`): stage-gc -0.26,
+  dead-4000 +0.26, stage-select +0.20 in the resolve arm; x16: stage-gc -0.6, select +1.2.
+  The eager fill is parallel and prefetched; the drain's first reads are dependent misses,
+  and the drain no longer overlaps `finish`, which consumes `mid`.
+- Per-global target prefill (one sequential sweep over globals, then one L3 read per
+  referenced symbol): sweep 0.75 + fill 1.3 = the old fill. The fill's cost is walking the
+  referenced bits and writing the tables, not chasing definitions.
+
+Landed on the branch: the keyed fold records each plain name's section from its one
+definition's row while its symbol is at hand, so `def_sections` covers plain names (it was
+empty on the keyed path, so GC read every target's defining symbol and layout lost the
+dead-globals bits from definitions' sections). stage-gc x16 -1.9 ms (resolve -1.0, layout
+-1.0), others neutral, outputs identical.
