@@ -3871,7 +3871,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-names"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-input-storage",
  "hashbrown 0.15.5",

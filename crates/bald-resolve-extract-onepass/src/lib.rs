@@ -231,6 +231,15 @@ type MemberRefs = OnceLock<(Box<[Ref]>, Vec<u32>)>;
 
 /// The members lld loads, or None where the engine must decide (`simple`:
 /// the caller asks for nothing the engine alone records).
+/// Whether [`select`] takes up this link (it may still find a tie only
+/// the engine decides): a link it takes publishes row keys, which a link
+/// replaying a retained selection would not.
+pub fn applies<'link, T: ExtractionInput<'link>>(files: &[T], roots: &Roots<'_>, simple: bool) -> bool {
+    // Links without archive members are the engine's at no cost.
+    let lazy = |file: &T| matches!(file.extraction_view(), ExtractionView::Summary { lazy: true, .. });
+    simple && files.iter().any(lazy) && eligible(files, roots)
+}
+
 pub fn select<'link, T: ExtractionInput<'link>>(
     storage: &'link bald_input_storage::LinkStorage,
     files: &[T],
@@ -238,9 +247,7 @@ pub fn select<'link, T: ExtractionInput<'link>>(
     parse: Parse<'_, 'link>,
     simple: bool,
 ) -> Option<Selection> {
-    // Links without archive members are the engine's at no cost.
-    let lazy = |file: &T| matches!(file.extraction_view(), ExtractionView::Summary { lazy: true, .. });
-    if !simple || !files.iter().any(lazy) || !eligible(files, roots) {
+    if !applies(files, roots, simple) {
         return None;
     }
     let (selection, names) = decide(storage, files, roots, parse)?;

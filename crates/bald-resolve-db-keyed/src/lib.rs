@@ -29,9 +29,8 @@ const AHEAD: usize = 16;
 /// row numbers (`Rows`), stored complemented so `fetch_max` keeps the
 /// smallest. A definition's fold touches one cell, a reference's two.
 struct Keys {
-    /// The key's first row (link-wide, complemented as `keep_least`), or
-    /// zero: names are numbered by first occurrence, as the walk numbers them.
-    first: Vec<AtomicU32>,
+    /// Whether the key occurs: dense, for numbering.
+    seen: Vec<AtomicU8>,
     defs: Vec<DefCell>,
     refs: Vec<RefCell>,
 }
@@ -206,94 +205,9 @@ fn kind(file: FileRef<'_>, row: usize, (mask, excludes): (Option<&[bool]>, bool)
     }
 }
 
-/// Per name shard: where its names start in the unkeyed list, and each
-/// file's rows' local indices.
-type ShardLocals = (u32, Vec<Vec<u32>>);
-/// A file's first occurrences per shard, and each (shard, name) in row order.
-type Firsts = ([u32; NAME_SHARDS], Vec<(u8, u32)>);
-
-/// Every name's global, as the walk numbers them: shard by shard (by name
-/// hash), each shard's names in the order they first occur. Returns each
-/// key's global (`u32::MAX` for none) and each unkeyed name's.
-fn number(
-    files: &[FileRef<'_>],
-    words: &[&[u32]],
-    (link_rows, first): (&Rows, &[AtomicU32]),
-    (unkeyed, shard_locals): (&[Unkeyed], &[ShardLocals]),
-) -> (Vec<u32>, Vec<u32>) {
-    // Per file, its rows that are a name's first occurrence (a key, or
-    // `UNKEYED` and an index into `unkeyed`) with their shard, in row order.
-    const UNKEYED: u32 = 1 << 31;
-    let firsts: Vec<Firsts> = (files.par_iter().zip(words).enumerate())
-        .map(|(index, (&file, words))| {
-            let meta = file.gsym_meta_all();
-            let mut counts = [0u32; NAME_SHARDS];
-            let mut found = Vec::new();
-            let mut cursors = [0usize; NAME_SHARDS];
-            for (row, &word) in words.iter().enumerate() {
-                let at = link_rows.base[index] + row as u32;
-                let shard = (meta[row].h as usize) & (NAME_SHARDS - 1);
-                let name = match (word as usize >> 2).checked_sub(1) {
-                    Some(key) => (least(&first[key]) == Some(at)).then_some(key as u32),
-                    None => {
-                        let (start, locals) = &shard_locals[shard];
-                        let name = start + locals[index][cursors[shard]];
-                        cursors[shard] += 1;
-                        (unkeyed[name as usize].first == at).then_some(UNKEYED | name)
-                    }
-                };
-                if let Some(name) = name {
-                    counts[shard] += 1;
-                    found.push((shard as u8, name));
-                }
-            }
-            (counts, found)
-        })
-        .collect();
-    // Each file's first global per shard.
-    let mut next = [0u32; NAME_SHARDS];
-    let mut base = 0u32;
-    for (shard, next) in next.iter_mut().enumerate() {
-        *next = base;
-        base += firsts.iter().map(|(counts, _)| counts[shard]).sum::<u32>();
-    }
-    let starts: Vec<[u32; NAME_SHARDS]> = firsts
-        .iter()
-        .map(|(counts, _)| {
-            let start = next;
-            for (next, count) in next.iter_mut().zip(counts) {
-                *next += count;
-            }
-            start
-        })
-        .collect();
-    let mut key_ids = vec![u32::MAX; first.len()];
-    let mut unkeyed_ids = vec![0u32; unkeyed.len()];
-    let (key_out, unkeyed_out) =
-        (bald_parallel_write::SharedMut::new(&mut key_ids), bald_parallel_write::SharedMut::new(&mut unkeyed_ids));
-    firsts.par_iter().zip(&starts).for_each(|((_, found), start)| {
-        let mut next = *start;
-        for &(shard, name) in found {
-            let id = next[shard as usize];
-            next[shard as usize] += 1;
-            // SAFETY: a name has one first occurrence, so one write each.
-            unsafe {
-                if name & UNKEYED != 0 {
-                    unkeyed_out.write((name & !UNKEYED) as usize, id);
-                } else {
-                    key_out.write(name as usize, id);
-                }
-            }
-        }
-    });
-    (key_ids, unkeyed_ids)
-}
-
 /// One name the map lacks, numbered in first-occurrence order in its shard.
 struct Unkeyed {
     first_def: u64,
-    /// Its first row, link-wide.
-    first: u32,
     defs: u8,
     flag: bool,
     fact: Fact,
@@ -340,15 +254,29 @@ fn fold_unkeyed(
     }
 }
 
-/// Whether `resolve_mid` can resolve these files: one-pass selection
-/// published every input's row keys and the rows fit its positions. Checked
+/// Whether `resolve_mid` resolves these files: one-pass selection published
+/// every input's row keys, most rows have one, and the rows fit its
+/// positions. Decided from the inputs alone, so a relink decides alike. Checked
 /// before choosing it, so a link never falls back halfway (the fallback
 /// would number globals another way).
 pub fn ready(storage: &LinkStorage, files: &[FileRef<'_>]) -> bool {
     let metadata = files.iter().map(|file| (file.gsym_meta_all().as_ptr() as usize, file.gsym_meta_all().len()));
     bald_resolve_name_keys::probe(storage).is_some()
         && bald_resolve_name_keys::rows32(storage, metadata).is_some_and(|(_, rows)| {
-            rows.iter().zip(files).all(|(rows, file)| rows.is_some() || file.gsym_meta_all().is_empty())
+            // Names the map lacks fold through name shards, which cost more
+            // than the walk where they are many: more than one row in eight.
+            let (mut all, mut unkeyed) = (0usize, 0usize);
+            for (rows, file) in rows.iter().zip(files) {
+                match rows {
+                    Some(rows) => {
+                        all += rows.len();
+                        unkeyed += rows.iter().filter(|&&word| word >> 2 == 0).count();
+                    }
+                    None if file.gsym_meta_all().is_empty() => {}
+                    None => return false,
+                }
+            }
+            unkeyed * 8 <= all
         })
         && Rows::new(files).is_some()
 }
@@ -381,7 +309,7 @@ pub fn resolve_mid<'link>(
     let facts = !lld;
     let link_rows = Rows::new(files)?;
     let keys = Keys {
-        first: zeroed(key_count),
+        seen: zeroed(key_count),
         defs: zeroed(key_count),
         refs: if facts { zeroed(key_count) } else { Vec::new() },
     };
@@ -405,9 +333,11 @@ pub fn resolve_mid<'link>(
                     unkeyed.push(row as u32);
                     continue;
                 };
+                if keys.seen[key].load(Relaxed) == 0 {
+                    keys.seen[key].store(1, Relaxed);
+                }
                 let cell = &keys.defs[key];
                 let at = link_rows.base[index] + row as u32;
-                keep_least(&keys.first[key], at);
                 match kind(file, row, bits) {
                     Kind::Def => {
                         // The first definition here writes the name; any
@@ -479,16 +409,25 @@ pub fn resolve_mid<'link>(
         }
     }
     let unkeyed_count: usize = unkeyed_rows.iter().map(Vec::len).sum();
-    // Which keys occur, per word of keys.
+    // Keyed names, in key order: per word of keys, the first's global and
+    // which occur.
     let word_bits: Vec<u64> = keys
-        .first
+        .seen
         .par_chunks(KEY_WORD)
-        .map(|first| {
-            first.iter().enumerate().fold(0u64, |bits, (bit, cell)| bits | u64::from(cell.load(Relaxed) != 0) << bit)
-        })
+        .map(|seen| seen.iter().enumerate().fold(0u64, |bits, (bit, cell)| bits | u64::from(cell.load(Relaxed)) << bit))
         .collect();
-    let keyed_globals: u32 = word_bits.iter().map(|bits| bits.count_ones()).sum();
-    // Names the map lacks, per name shard in input order.
+    let mut word_globals = Vec::with_capacity(word_bits.len());
+    let mut keyed_globals = 0u32;
+    for bits in &word_bits {
+        word_globals.push(keyed_globals);
+        keyed_globals += bits.count_ones();
+    }
+    let global_of = |key: usize| {
+        let (word, bit) = (key / KEY_WORD, 1u64 << (key % KEY_WORD));
+        word_globals[word] + (word_bits[word] & (bit - 1)).count_ones()
+    };
+    // Names the map lacks, per name shard in input order, numbered after the
+    // keyed ones shard by shard.
     let shards: Vec<(Shard, Vec<Unkeyed>, Vec<Vec<u32>>)> = (0..NAME_SHARDS)
         .into_par_iter()
         .map(|shard| {
@@ -511,13 +450,7 @@ pub fn resolve_mid<'link>(
                             None => {
                                 let local = names.len() as u32;
                                 map.insert_unique(m.c, ShardEntry::new(m.c, m.len, local), ShardEntry::table_hash);
-                                names.push(Unkeyed {
-                                    first_def: NO_POSITION,
-                                    first: link_rows.base[index] + row,
-                                    defs: 0,
-                                    flag: false,
-                                    fact: NO_FACT,
-                                });
+                                names.push(Unkeyed { first_def: NO_POSITION, defs: 0, flag: false, fact: NO_FACT });
                                 local
                             }
                         };
@@ -532,19 +465,15 @@ pub fn resolve_mid<'link>(
         .collect();
     let mut maps: Vec<Shard> = Vec::with_capacity(NAME_SHARDS);
     let mut unkeyed: Vec<Unkeyed> = Vec::new();
-    // Per shard, where its names start in `unkeyed`, and each file's locals.
-    let mut shard_locals: Vec<ShardLocals> = Vec::with_capacity(NAME_SHARDS);
-    for (map, names, locals) in shards {
+    let mut shard_locals: Vec<(u32, Vec<Vec<u32>>)> = Vec::with_capacity(NAME_SHARDS);
+    for (mut map, names, locals) in shards {
+        let base = keyed_globals + unkeyed.len() as u32;
+        map.iter_mut().for_each(|entry| entry.rebase(base));
         maps.push(map);
-        shard_locals.push((unkeyed.len() as u32, locals));
         unkeyed.extend(names);
+        shard_locals.push((base, locals));
     }
     let total = keyed_globals as usize + unkeyed.len();
-    let (key_ids, unkeyed_ids) = number(files, &words, (&link_rows, &keys.first), (&unkeyed, &shard_locals));
-    for (map, (start, _)) in maps.iter_mut().zip(&shard_locals) {
-        map.iter_mut().for_each(|entry| entry.set_global(unkeyed_ids[(start + entry.global_index()) as usize]));
-    }
-    let global_of = |key: usize| key_ids[key];
     let flagged_key = |key: usize| {
         let cell = &keys.defs[key];
         cell.flag.load(Relaxed) != 0 || cell.more.load(Relaxed) != 0 || cell.first_def.load(Relaxed) == 0
@@ -565,10 +494,10 @@ pub fn resolve_mid<'link>(
                     Some(key) => (global_of(key), flagged_key(key)),
                     None => {
                         let shard = (meta[row].h as usize) & (NAME_SHARDS - 1);
-                        let (start, locals) = &shard_locals[shard];
-                        let name = (start + locals[index][cursors[shard]]) as usize;
+                        let (base, locals) = &shard_locals[shard];
+                        let global = base + locals[index][cursors[shard]];
                         cursors[shard] += 1;
-                        (unkeyed_ids[name], flagged_unkeyed(name))
+                        (global, flagged_unkeyed((global - keyed_globals) as usize))
                     }
                 };
                 *slot = global;
@@ -685,7 +614,7 @@ pub fn resolve_mid<'link>(
         })
         .collect();
     for (local, name) in unkeyed.iter().enumerate() {
-        record(unkeyed_ids[local], name.first_def, flagged_unkeyed(local), &name.fact, &mut history);
+        record(keyed_globals + local as u32, name.first_def, flagged_unkeyed(local), &name.fact, &mut history);
     }
     let policy = &policy;
     let replayed: Vec<(u32, bool, Replayed<'link>)> = occurrences
@@ -740,7 +669,7 @@ pub fn resolve_mid<'link>(
         shard_out,
         file_globals: slots.into_iter().map(bytemuck::cast_slice_mut).collect(),
         errors: Vec::new(),
-        keyed: Some(KeyedNames::from_ids(probe, key_ids)),
+        keyed: Some(KeyedNames::new(probe, word_globals, word_bits)),
         def_sections,
     })
 }

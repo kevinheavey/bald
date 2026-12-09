@@ -359,7 +359,15 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     // Eager objects are already parsed. Their edge scan shares the extraction
     // window, whose serial reachability drain would otherwise leave workers
     // idle. Both population adapters expose only their eager object variant.
-    let mut selection = if let Some(retained) = retained {
+    // A link the one-pass selection takes up selects afresh, as a scratch
+    // link does: its row keys number the globals, and a replayed selection
+    // publishes none (the walk would number them another way).
+    let onepass = bald_resolve_extract_onepass::applies(
+        population.units(),
+        &bald_resolve_extract_types::Roots { undefined: &roots, ..root_options },
+        !want_why && globs.is_none(),
+    );
+    let mut selection = if let Some(retained) = retained.filter(|_| !onepass) {
         replayed = true;
         why_records = retained.why;
         bald_resolve_extract_types::Selection {
