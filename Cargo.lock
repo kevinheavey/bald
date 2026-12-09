@@ -13936,6 +13936,7 @@ dependencies = [
  "bald-pe-driver-types",
  "bald-pe-incr",
  "bald-pe-incr-container",
+ "bald-pe-incr-expand",
  "bald-pe-incr-files",
  "bald-pe-incr-image",
  "bald-pe-incr-narrow",

@@ -118,7 +118,7 @@ fn once<D: AsRef<[u8]>>(
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
     bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
     let (mut found, archives, gone, selection_proven) =
-        expand::changed_objects(&state, changed, source.selected.as_ref())?;
+        expand::changed_objects(&state, changed, source.selected.as_ref(), &source.proved)?;
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;
     if selection_proven {

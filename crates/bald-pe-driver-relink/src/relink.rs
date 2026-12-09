@@ -10,6 +10,27 @@ use std::path::Path;
 
 use bald_pe_driver_relink_commit::{Commit, PDB_KEPT, commit};
 
+/// A changed input as a first attempt read it: identity, bytes, time and
+/// content hash.
+type Carried = (bald_input_name::MetadataIdentity, InputBytes, bald_input_name::NoteTime, u64);
+
+/// What a first attempt that declined because archive selection changed
+/// leaves the retry with that selection, which reads the same inputs: its
+/// changed inputs, and the objects it showed unchanged in their bytes. The
+/// retry reuses an input only at the same identity and revision, and the
+/// proofs only when it reuses every input, whose bytes they point into.
+struct Carry {
+    revision: [u8; 16],
+    inputs: std::collections::BTreeMap<String, Carried>,
+    proved: std::sync::Arc<bald_pe_incr_expand::Proved>,
+}
+
+static CARRY: std::sync::Mutex<Option<Carry>> = std::sync::Mutex::new(None);
+
+fn carry() -> std::sync::MutexGuard<'static, Option<Carry>> {
+    CARRY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Attempt the early native route and report whether fresh extraction can help.
 pub fn try_relink(
     context: &InputContext<'_>,
@@ -19,6 +40,7 @@ pub fn try_relink(
     timer: &mut bald_timing::Timer,
     retry_selection: &mut bool,
 ) -> Option<bald_error_core::Result<()>> {
+    drop(carry().take());
     attempt(context, cache, request, stats, timer, None, retry_selection)
 }
 /// Retry after extraction, without repeating layout or full image emission.
@@ -29,7 +51,10 @@ pub fn try_selected(
     timer: &mut bald_timing::Timer,
     selected: bald_pe_incr_selection::Selected,
 ) -> Option<bald_error_core::Result<()>> {
-    attempt(context, cache, request, request.stats, timer, Some(selected), &mut false)
+    let result = attempt(context, cache, request, request.stats, timer, Some(selected), &mut false);
+    // A carry this retry did not take holds mapped inputs: release them.
+    drop(carry().take());
+    result
 }
 /// Prove all PE side outputs before allowing the shared cache to reuse an image.
 fn attempt(
@@ -266,6 +291,11 @@ fn patch(
     let mut changed = BTreeMap::new();
     let mut repairs = Vec::new();
     let mut budget = 0u64;
+    let first = selected.is_none();
+    let mut carried = carry().take().filter(|carry| !first && carry.revision == loaded.code_root);
+    // Whether every carried input this attempt meets is reused as it was.
+    let mut reused = carried.is_some();
+    let mut facts = BTreeMap::new();
     let mut extra_inputs = Vec::new();
     let mut removed = Vec::new();
     let mut recorded = Vec::with_capacity(notes.counts.notes);
@@ -367,7 +397,11 @@ fn patch(
         }
         // Map large inputs (rebuilt Debug libraries): the patches compare
         // their objects' digests, so their whole-file hash is not needed.
-        let (data, time, digest) = if id.size >= 4 << 20 {
+        let entry = carried.as_mut().and_then(|carry| carry.inputs.remove(name.as_ref()));
+        reused &= entry.as_ref().is_none_or(|entry| entry.0 == id);
+        let (data, time, digest) = if let Some((_, data, time, digest)) = entry.filter(|entry| entry.0 == id) {
+            (data, time, digest)
+        } else if id.size >= 4 << 20 {
             let (map, time) = bald_input_cache_io::open_stable_patch_candidate(path, id)
                 // SAFETY: a read-only map of an input whose identity was just
                 // checked; the patch only reads it.
@@ -387,9 +421,16 @@ fn patch(
         repairs.push((note.content_hash_field_offset, digest.to_le_bytes().to_vec()));
         // An unknown hash (an unhashed large input) proves nothing.
         if digest == bald_input_fingerprint::UNKNOWN_CONTENT_HASH || digest != note.content_hash {
+            facts.insert(name.to_string(), (id, time, digest));
             changed.insert(name.into_owned(), data);
         }
     }
+    // Proofs point into the carried bytes: only while all of them are kept.
+    let carried = carried.filter(|carry| reused && carry.inputs.is_empty());
+    if stats && carried.is_some() {
+        eprintln!("bald: pe-relink-carried: {} changed inputs and their proofs", changed.len());
+    }
+    let proved = carried.map(|carry| carry.proved).unwrap_or_default();
     // Codegen-unit objects the cache has no record of: whole, as objects
     // the patch adds (or added before, and proves by their bytes).
     let mut added = false;
@@ -493,7 +534,7 @@ fn patch(
             encoded.as_deref(),
             recorded,
             timer,
-            selected,
+            (selected, &proved),
         )
     };
     let replace_miss = match replacing {
@@ -508,6 +549,18 @@ fn patch(
             bald_relink_reason::Cause::InputManifest | bald_relink_reason::Cause::ArchiveSelectionChanged
         )
     {
+        // The retry with the archives' selection reads the same inputs.
+        if first
+            && replace_miss.cause == bald_relink_reason::Cause::ArchiveSelectionChanged
+            && facts.len() == changed.len()
+        {
+            let inputs = (changed.into_iter())
+                .filter_map(|(name, data)| {
+                    facts.remove(&name).map(|(id, time, digest)| (name, (id, data, time, digest)))
+                })
+                .collect();
+            *carry() = Some(Carry { revision: loaded.code_root, inputs, proved });
+        }
         return Err(replace_miss);
     }
     if stats {
@@ -638,7 +691,7 @@ fn replace(
     snapshot: Option<&[u8]>,
     preloaded: Option<Vec<u8>>,
     timer: &mut bald_timing::Timer,
-    selected: Option<bald_pe_incr_selection::Selected>,
+    (selected, proved): (Option<bald_pe_incr_selection::Selected>, &std::sync::Arc<bald_pe_incr_expand::Proved>),
 ) -> Result<bald_error_core::Result<()>, bald_pe_incremental::incremental::Miss> {
     if !bald_env::pe_replace() {
         return Err("re-placing is off (BALD_INTERNAL_TEST_PE_REPLACE=0)".into());
@@ -771,6 +824,7 @@ fn replace(
             Some(c.extra_inputs.iter().map(|n| bald_input_name::stable_input_name(&n.path).into_owned()).collect());
         source.removed_paths = c.removed_paths.clone();
         source.selected = selected;
+        source.proved = proved.clone();
         bald_pe_incr::replay::patch(&state, changed, removed, source, input, &resolve, &mut |name| timer.phase(name))
     }
     .map_err(|miss| bald_pe_incremental::incremental::Miss {

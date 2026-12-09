@@ -726,6 +726,15 @@ fn a_selection_change_replays_unchanged_members_recorded_facts() {
     assert!(stderr(&out).contains("pe-selection-replayed:"), "{}", stderr(&out));
     assert_exit(&t, 42);
     equal_to_scratch(&t, &object, &extra);
+    // With the library rebuilt too, the retry takes the inputs the declined
+    // first attempt read, and the linked members it showed unchanged.
+    let unused = t.cc("unused.c", "int unused(void){return 2;}");
+    t.llvm_ar("peer.lib", &[&peer, &other, &unused]);
+    let object = compile("int entry(void){return peer()+other()+2;}");
+    let out = checked(&object);
+    assert!(stderr(&out).contains("pe-relink-carried:"), "{}", stderr(&out));
+    assert_exit(&t, 42);
+    equal_to_scratch(&t, &object, &extra);
 }
 
 #[test]
