@@ -387,7 +387,7 @@ fn section_name_or_empty<'a>(view: Elf64View<'a>, section: SectionHeader<'a>) ->
 /// Checked zero-copy section walk. Malformed or unpatchable inputs decline;
 /// the cached architecture is compared before any patch judgment.
 pub fn fingerprint(data: &[u8]) -> Option<Fingerprint> {
-    fingerprint_keeping(data, true, None, &[], None, None, false)
+    fingerprint_keeping::<false>(data, true, None, &[], None, None)
 }
 
 /// A fingerprint for the cache, which needs decoded CREL records only for
@@ -402,13 +402,13 @@ pub fn fingerprint_for_cache(
     opaque: &[SectionId],
 ) -> Option<Fingerprint> {
     let placed = (!incremental).then_some(placed);
-    fingerprint_keeping(data, incremental, placed, opaque, None, None, true)
+    fingerprint_keeping::<true>(data, incremental, placed, opaque, None, None)
 }
 
 /// Skip selected body hashes; callers must compare these bytes with a proved
 /// output. Structural and relocation-window proofs remain complete.
 pub fn fingerprint_for_patch(data: &[u8], output_compared: &dyn Fn(usize) -> bool) -> Option<Fingerprint> {
-    fingerprint_keeping(data, true, None, &[], Some(output_compared), None, false)
+    fingerprint_keeping::<false>(data, true, None, &[], Some(output_compared), None)
 }
 
 /// Reuse checked cache proofs for unchanged tables and protected bytes.
@@ -417,7 +417,7 @@ pub fn fingerprint_for_patch_reusing(
     output_compared: &dyn Fn(usize) -> bool,
     proofs: &WindowProofs<'_>,
 ) -> Option<Fingerprint> {
-    fingerprint_keeping(data, true, None, &[], Some(output_compared), Some(proofs), false)
+    fingerprint_keeping::<false>(data, true, None, &[], Some(output_compared), Some(proofs))
 }
 
 /// Cross-object size dependencies survive even when an object's patch
@@ -449,14 +449,13 @@ pub fn size_dependencies(data: &[u8]) -> Option<bool> {
     Some(false)
 }
 
-fn fingerprint_keeping(
+fn fingerprint_keeping<const RECORD_PROOFS: bool>(
     data: &[u8],
     keep_decoded: bool,
     placed: Option<&dyn Fn(usize) -> bool>,
     opaque: &[SectionId],
     output_compared: Option<&dyn Fn(usize) -> bool>,
     cached_windows: Option<&WindowProofs<'_>>,
-    record_proofs: bool,
 ) -> Option<Fingerprint> {
     let view = Elf64View::parse(data).ok()?;
     let arch = Arch::from_machine(view.machine())?;
@@ -659,7 +658,7 @@ fn fingerprint_keeping(
                 for &(lo, hi) in &windows {
                     h = mix_bytes(h ^ (lo as u64), &bytes[lo..hi]);
                 }
-                if record_proofs && eligible && table.sh_type == SHT_RELA {
+                if RECORD_PROOFS && eligible && table.sh_type == SHT_RELA {
                     bald_input_window_proof::record(
                         &mut window_proof_bytes,
                         ProofInput {

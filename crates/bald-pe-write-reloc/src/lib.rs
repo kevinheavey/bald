@@ -559,9 +559,9 @@ fn apply_absolute_arm64(file: &mut [u8], input: RelocInput) -> Result<()> {
             apply_arm64_imm12(output_field::<4>(file, field)?, value & 0xfff, 0);
         }
         IMAGE_REL_ARM64_PAGEOFFSET_12L => apply_arm64_ldr_offset(file, field, value & 0xfff)?,
-        IMAGE_REL_ARM64_BRANCH26 => apply_arm64_branch(file, field, value, site, 28, 0, "BRANCH26")?,
-        IMAGE_REL_ARM64_BRANCH19 => apply_arm64_branch(file, field, value, site, 21, 5, "BRANCH19")?,
-        IMAGE_REL_ARM64_BRANCH14 => apply_arm64_branch(file, field, value, site, 16, 5, "BRANCH14")?,
+        IMAGE_REL_ARM64_BRANCH26 => apply_arm64_branch::<28, 0>(file, field, value, site, "BRANCH26")?,
+        IMAGE_REL_ARM64_BRANCH19 => apply_arm64_branch::<21, 5>(file, field, value, site, "BRANCH19")?,
+        IMAGE_REL_ARM64_BRANCH14 => apply_arm64_branch::<16, 5>(file, field, value, site, "BRANCH14")?,
         IMAGE_REL_ARM64_REL32 => {
             let mut output = output_field::<4>(file, field)?;
             let delta = value.wrapping_sub(site.wrapping_add(4));
@@ -572,29 +572,27 @@ fn apply_absolute_arm64(file: &mut [u8], input: RelocInput) -> Result<()> {
     Ok(())
 }
 
-/// Patch a B/BL, B.cond/CBZ or TBZ/TBNZ word offset of `bits - 2` bits
-/// starting at instruction bit `lsb`.
+/// Patch a B/BL, B.cond/CBZ or TBZ/TBNZ word offset of `BITS - 2` bits
+/// starting at instruction bit `LSB`.
 #[inline(always)]
-fn apply_arm64_branch(
+fn apply_arm64_branch<const BITS: u32, const LSB: u32>(
     file: &mut [u8],
     field: usize,
     target_rva: u64,
     site_rva: u64,
-    bits: u32,
-    lsb: u32,
     name: &str,
 ) -> Result<()> {
     let mut output = output_field::<4>(file, field)?;
     let orig = output.read_le();
-    let effective = target_rva.wrapping_add_signed(arm64_branch_addend(orig, bits));
+    let effective = target_rva.wrapping_add_signed(arm64_branch_addend(orig, BITS));
     let delta = i128::from(effective) - i128::from(site_rva);
     let delta = i64::try_from(delta).map_err(|conversion_error| {
         int_context_message(conversion_error, format!("ARM64 {name} relocation offset exceeds i64"))
     })?;
-    check_arm64_branch_offset(delta, bits, name)?;
-    let width = bits - 2;
+    check_arm64_branch_offset(delta, BITS, name)?;
+    let width = BITS - 2;
     let imm = ((delta >> 2) & ((1 << width) - 1)) as u32;
-    output.write_le(bald_aarch64_encoding::patch_field(orig, lsb, width, imm));
+    output.write_le(bald_aarch64_encoding::patch_field(orig, LSB, width, imm));
     Ok(())
 }
 
@@ -635,15 +633,15 @@ fn apply_reloc_arm64(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(
         }
         // B/BL: 26-bit signed word offset into bits 25:0.
         IMAGE_REL_ARM64_BRANCH26 => {
-            apply_arm64_branch(file, field, target_rva, site_rva, 28, 0, "BRANCH26")?;
+            apply_arm64_branch::<28, 0>(file, field, target_rva, site_rva, "BRANCH26")?;
         }
         // B.cond / CBZ: 19-bit offset into bits 23:5.
         IMAGE_REL_ARM64_BRANCH19 => {
-            apply_arm64_branch(file, field, target_rva, site_rva, 21, 5, "BRANCH19")?;
+            apply_arm64_branch::<21, 5>(file, field, target_rva, site_rva, "BRANCH19")?;
         }
         // TBZ/TBNZ: 14-bit offset into bits 18:5.
         IMAGE_REL_ARM64_BRANCH14 => {
-            apply_arm64_branch(file, field, target_rva, site_rva, 16, 5, "BRANCH14")?;
+            apply_arm64_branch::<16, 5>(file, field, target_rva, site_rva, "BRANCH14")?;
         }
         IMAGE_REL_ARM64_REL32 => {
             let output = output_field::<4>(file, field)?;

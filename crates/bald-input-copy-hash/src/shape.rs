@@ -26,9 +26,9 @@ pub(super) fn body(data: &[u8]) -> Option<Range<usize>> {
                 }
                 headers.push(at);
             } else if header.name_field().starts_with(b"/SYM64/") {
-                index_references(member.data, 8, &mut references)?;
+                index_references::<8>(member.data, &mut references)?;
             } else if header.name_field().starts_with(b"/ ") {
-                index_references(member.data, 4, &mut references)?;
+                index_references::<4>(member.data, &mut references)?;
             }
             if let Some(range) = object_body(member.data) {
                 if found.is_some() {
@@ -115,21 +115,21 @@ fn object_body(data: &[u8]) -> Option<Range<usize>> {
 
 // An index must not reinterpret bytes inside the writable data body as a
 // member header. Unsupported dialects keep their original eager digest.
-fn index_references(data: &[u8], width: usize, offsets: &mut Vec<usize>) -> Option<()> {
+fn index_references<const WIDTH: usize>(data: &[u8], offsets: &mut Vec<usize>) -> Option<()> {
     if data.len() > 64 << 10 {
         return None;
     }
     let word = |bytes: &[u8]| -> Option<usize> {
-        let value = if width == 4 {
+        let value = if WIDTH == 4 {
             u64::from(u32::from_be_bytes(bytes.try_into().ok()?))
         } else {
             u64::from_be_bytes(bytes.try_into().ok()?)
         };
         usize::try_from(value).ok()
     };
-    let count = word(data.get(..width)?)?;
-    let size = count.checked_mul(width)?.checked_add(width)?;
-    for entry in data.get(width..size)?.chunks_exact(width) {
+    let count = word(data.get(..WIDTH)?)?;
+    let size = count.checked_mul(WIDTH)?.checked_add(WIDTH)?;
+    for entry in data.get(WIDTH..size)?.chunks_exact(WIDTH) {
         offsets.push(word(entry)?);
     }
     Some(())

@@ -874,7 +874,7 @@ pub fn load<'link>(
             Some(SUBSYSTEM_GUI)
         } else {
             let mains = main_definitions(&mut eager_entry_definitions, &mut extraction_cache, prefix);
-            infer_subsystem(false, mains)
+            infer_subsystem(mains)
         }
     } else {
         None
