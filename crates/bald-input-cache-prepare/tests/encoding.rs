@@ -10,9 +10,7 @@ fn object(relocations: usize, sized: bool) -> Vec<u8> {
     assemble(relocations, sized, false)
 }
 
-/// `gnu`: assembled by GNU as, whose x86-64 `.eh_frame` is PROGBITS, the
-/// type whose unwind entries a fingerprint records.
-fn assemble(relocations: usize, sized: bool, gnu: bool) -> Vec<u8> {
+fn assemble(relocations: usize, sized: bool, progbits_eh_frame: bool) -> Vec<u8> {
     let directory = tempfile::tempdir().unwrap();
     let size = if sized { ".quad entry@SIZE\n" } else { "" };
     std::fs::write(
@@ -22,16 +20,21 @@ fn assemble(relocations: usize, sized: bool, gnu: bool) -> Vec<u8> {
         ),
     )
     .unwrap();
-    let output = if gnu {
-        Command::new("as").current_dir(directory.path()).args(["--64", "input.s", "-o", "input.o"]).output().unwrap()
-    } else {
-        Command::new("clang")
-            .current_dir(directory.path())
-            .args(["-target", "x86_64-linux-gnu", "-c", "input.s", "-o", "input.o"])
-            .output()
-            .unwrap()
-    };
+    let output = Command::new("clang")
+        .current_dir(directory.path())
+        .args(["-target", "x86_64-linux-gnu", "-c", "input.s", "-o", "input.o"])
+        .output()
+        .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    if progbits_eh_frame {
+        // GNU as marks .eh_frame SHT_PROGBITS (1). Exercise that encoding on every host.
+        let output = Command::new("llvm-objcopy")
+            .current_dir(directory.path())
+            .args(["--set-section-type=.eh_frame=1", "input.o"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
     std::fs::read(directory.path().join("input.o")).unwrap()
 }
 
@@ -167,8 +170,8 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
             dynsym_off: geometry.dynsym_off,
         }
     }
-    for (relocations, sized, gnu) in [(0, false, false), (513, false, true), (513, true, false)] {
-        let data = assemble(relocations, sized, gnu);
+    for (relocations, sized, progbits_eh_frame) in [(0, false, false), (513, false, true), (513, true, false)] {
+        let data = assemble(relocations, sized, progbits_eh_frame);
         let fingerprint = fingerprint_for_cache(&data, true, &|_| false, &[]).unwrap();
         let (section, body) = fingerprint
             .secs
@@ -178,7 +181,7 @@ fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
             .unwrap();
         let section = bald_input_types::SectionId::from_usize_unchecked(section);
         // The unwind entry of `entry`, where the fingerprint reads one.
-        assert_eq!(fingerprint.eh.is_some(), gnu);
+        assert_eq!(fingerprint.eh.is_some(), progbits_eh_frame);
         let fde = fingerprint.eh.as_ref().and_then(|eh| eh.fdes.first()).map_or(0, |fde| fde.in_off);
         for has_dynsym in [false, true] {
             let mut before = record(&data);
