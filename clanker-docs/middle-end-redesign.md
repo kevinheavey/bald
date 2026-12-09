@@ -1810,3 +1810,20 @@ Selection then writes one per-key summary sequentially per bucket (keys are buck
 instead of the fold's random per-row cell updates; the zeroed per-key cell arrays go. Unkeyed
 names keep their shard fold. Bound: stage-gc x16 alloc 2.0 + fold 2.4 ms, Zed 5.9 + 9.1 ms,
 minus the per-bucket summary pass and the record-time reads of chosen definitions.
+
+### Stage C result (2026-12-10): C1 landed, C2/C3 dropped
+
+C1 (e79e225fa4; main dc4ebe0e83): the one-pass map's hash table holds 4-byte indices into a
+per-bucket entry vector (key order). Keyed branch: stage-gc x16 -1.8 ms, dead-4000 -0.3, Zed
+-16; on main: stage-gc x16 -1.3, others level.
+
+C2/C3 (patch `/root/scratch/stage-c2c3.patch`): entries carried a summary (seen, definitions
+counted at object probes and from loaded definers, one definition's place, reference
+visibilities, a replay bit), checked equal to the fold's on the scorecard (Zed: 2,169,811 plain
+names either way, 56 more left to the record-time check), and the keyed resolver dropped its
+cells and fold for a key-order pass deciding plain names from summaries and the chosen
+definitions' symbols. Outputs byte-identical, but slower: stage-gc x16 +7 ms over C1 even
+with bulk summaries and prefetching (extract +2.5: summary updates and the settle pass; resolve
++4.4: two key-order passes over ~64-byte entries and a cold read of each chosen definition),
+Zed +16. The fold reads each row's symbol in file order and touches a 16-byte cell; any design
+that decides per name from per-row data pays a cold read per name instead.
