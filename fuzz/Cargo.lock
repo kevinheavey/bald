@@ -2161,7 +2161,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-name"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "bald-binary-read",
  "bald-rustc-unit-name",
@@ -3421,7 +3421,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-index"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3552,7 +3552,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-uses"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
