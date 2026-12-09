@@ -1170,7 +1170,7 @@ bald-script-pattern-order = { path = "crates/bald-script-pattern-order", version
 bald-script-rejected = { path = "crates/bald-script-rejected", version = "1.0.0" }
 bald-script-relocation-inputs = { path = "crates/bald-script-relocation-inputs", version = "1.0.0" }
 bald-script-relro-types = { path = "crates/bald-script-relro-types", version = "1.0.0" }
-bald-script-sections = { path = "crates/bald-script-sections", version = "1.0.0" }
+bald-script-sections = { path = "crates/bald-script-sections", version = "1.1.0" }
 bald-script-sort-kind = { path = "crates/bald-script-sort-kind", version = "1.0.0" }
 bald-script-sort-policy = { path = "crates/bald-script-sort-policy", version = "1.0.0" }
 bald-script-sort-section = { path = "crates/bald-script-sort-section", version = "1.0.0" }
