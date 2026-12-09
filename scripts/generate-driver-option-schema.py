@@ -21,8 +21,37 @@ EXTENSIONS = {
 }
 
 
-def render(driver, source, include):
+def check_alias_families(driver, data):
+    inventory = (Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data"
+                 / f"{driver.lower()}-option-effects.txt")
+    families = {}
+    for line in inventory.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        family, _, *words = line.split()
+        for word in words:
+            if word in families:
+                raise ValueError(f"{driver}: duplicate reviewed spelling {word}")
+            families[word] = family
+
+    for key in data["!instanceof"]["Option"]:
+        row = data[key]
+        if row["Kind"]["def"] in ("KIND_INPUT", "KIND_UNKNOWN"):
+            continue
+        # Prefixes of a row and spellings of its declared alias target refer
+        # to one effect. Checking each direct edge also covers alias chains.
+        target = data[row["Alias"]["def"]] if row["Alias"] else row
+        words = {prefix + entry["Name"] for entry in (row, target) for prefix in entry["Prefixes"]}
+        if not words <= families.keys():
+            raise ValueError(f"{driver}: missing effect families for {sorted(words - families.keys())}")
+        if len({families[word] for word in words}) != 1:
+            raise ValueError(f"{driver}: inconsistent effect families for equivalent spellings {sorted(words)}")
+
+
+def render(driver, source, include, *, check=False):
     data = json.loads(subprocess.check_output(["llvm-tblgen", "--dump-json", "-I", str(include), str(source)]))
+    if check and driver in ("ELF", "MachO"):
+        check_alias_families(driver, data)
     rules = {}
     for key in data["!instanceof"]["Option"]:
         row = data[key]
@@ -62,7 +91,7 @@ def main():
     args = parser.parse_args()
     for driver in EXTENSIONS:
         path = args.output / (driver.lower() + ".txt")
-        result = render(driver, args.source_dir / (driver + ".td"), args.llvm_include)
+        result = render(driver, args.source_dir / (driver + ".td"), args.llvm_include, check=args.check)
         if args.check:
             if not path.exists() or path.read_text() != result:
                 raise SystemExit(f"{path} differs from the LLVM table and Bald extensions")

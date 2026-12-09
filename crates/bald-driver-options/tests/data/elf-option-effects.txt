@@ -1,0 +1,204 @@
+# ELF grammar, including Bald extensions. Family, operand form and exact spellings.
+android-memtag flag --android-memtag-note --no-android-memtag-note
+archive-backreferences flag --no-warn-backrefs --warn-backrefs
+archive-backreferences joined --warn-backrefs-exclude=
+archive-backreferences separate --warn-backrefs-exclude
+archive-extraction flag --no-whole-archive --whole-archive -no-whole-archive -whole-archive
+archive-group flag -( -) --end-group --start-group -end-group -start-group
+archive-report joined --print-archive-stats= --why-extract= -print-archive-stats=
+arm-errata flag --fix-cortex-a53-843419 --fix-cortex-a8 -fix-cortex-a53-843419 -fix-cortex-a8
+arm-exidx flag --merge-exidx-entries --no-merge-exidx-entries -merge-exidx-entries -no-merge-exidx-entries
+arm-secure-import-library flag --cmse-implib
+arm-secure-import-library joined --in-implib= --out-implib=
+arm-secure-import-library separate --in-implib --out-implib
+arm-target-relocations flag --target1-abs --target1-rel -target1-abs -target1-rel
+arm-target-relocations joined --target2= -target2=
+arm-target-relocations separate --target2 -target2
+arm-veneers flag --pic-veneer -pic-veneer
+branch-relaxation flag --branch-to-branch --no-branch-to-branch --no-optimize-bb-jumps --no-relax --no-relax-gp --optimize-bb-jumps --relax --relax-gp
+build-id flag --build-id -build-id
+build-id joined --build-id= -build-id=
+common-symbols flag --fortran-common --no-fortran-common --no-warn-common --sort-common --warn-common -d -no-warn-common -sort-common -warn-common
+debug-compatibility flag -g
+debug-index flag --debug-names --gdb-index --no-debug-names --no-gdb-index
+dependency-file joined --dependency-file=
+dependency-file separate --dependency-file
+dependent-libraries flag --dependent-libraries --no-dependent-libraries
+diagnostic-format flag --color-diagnostics --demangle --no-color-diagnostics --no-demangle --vs-diagnostics -demangle -no-demangle
+diagnostic-format joined --color-diagnostics=
+diagnostic-limit flag --warn-once -warn-once
+diagnostic-limit joined --error-limit=
+diagnostic-limit separate --error-limit
+diagnostic-script joined --error-handling-script=
+diagnostic-script separate --error-handling-script
+dynamic-filter joined --auxiliary= --filter= -auxiliary= -filter=
+dynamic-filter separate --auxiliary --filter -F -auxiliary -f -filter
+dynamic-relocations flag --apply-dynamic-relocs --check-dynamic-relocations --no-apply-dynamic-relocs --no-check-dynamic-relocations --no-use-android-relr-tags --use-android-relr-tags
+dynamic-relocations joined --pack-dyn-relocs=
+dynamic-relocations separate --pack-dyn-relocs
+dynamic-symbol-hash joined --hash-style= -hash-style=
+dynamic-symbol-hash separate --hash-style -hash-style
+dynamic-tags flag --disable-new-dtags --enable-new-dtags -disable-new-dtags -enable-new-dtags
+entry-point joined --entry= -entry=
+entry-point joined-or-separate -e
+entry-point separate --entry -entry
+fat-lto-objects flag --fat-lto-objects --no-fat-lto-objects
+gnu-unique flag --gnu-unique --no-gnu-unique
+help flag --help -help
+identical-code-folding flag --icf=all --icf=none --icf=safe --ignore-data-address-equality --ignore-function-address-equality --no-print-icf-sections --print-icf-sections -icf=all -icf=none -icf=safe -no-print-icf-sections -print-icf-sections
+identical-code-folding joined --keep-unique= -keep-unique=
+identical-code-folding separate --keep-unique -keep-unique
+image-base joined --image-base=
+image-base separate --image-base
+image-kind flag --Bshareable --no-pie --pic-executable --pie --relocatable --shared -Bshareable -no-pie -pic-executable -pie -r -relocatable -shared
+init-fini flag --no-ctors-in-init-array -no-ctors-in-init-array
+init-fini joined --fini= --init= -fini= -init=
+init-fini separate --fini --init -fini -init
+input-compatibility-diagnostics flag --no-warn-mismatch -no-warn-mismatch
+input-format joined --format= -format=
+input-format separate --format -b -format
+input-remapping joined --remap-inputs-file= --remap-inputs=
+input-remapping separate --chroot --remap-inputs
+input-state flag --pop-state --push-state -pop-state -push-state
+input-trace flag --trace -t -trace
+interpreter flag --no-dynamic-linker -no-dynamic-linker
+interpreter joined --dynamic-linker= -dynamic-linker=
+interpreter separate --dynamic-linker -dynamic-linker
+library-input joined --library= -library=
+library-input joined-or-separate -l
+library-input separate --library -library
+library-search-mode flag --Bdynamic --Bstatic --call_shared --dn --dy --non_shared --static -Bdynamic -Bstatic -call_shared -dn -dy -non_shared -static
+library-search-path flag --nostdlib -nostdlib
+library-search-path joined --library-path= --sysroot= -library-path= -sysroot=
+library-search-path joined-or-separate -L
+library-search-path separate --library-path --sysroot -library-path -sysroot
+link-map flag --cref --print-map -M -print-map
+link-map joined --Map= -Map=
+link-map separate --Map -Map
+linker-plugin joined --plugin-opt= --plugin-opt=- --plugin-opt=-fresolution= --plugin-opt=-pass-through= --plugin= -plugin-opt= -plugin-opt=- -plugin-opt=-fresolution= -plugin-opt=-pass-through= -plugin=
+linker-plugin separate --plugin --plugin-opt -plugin -plugin-opt
+linker-script joined --default-script= --script= -script=
+linker-script joined-or-separate -T
+linker-script separate --default-script --script -dT -script
+llvm-backend-options joined --mllvm= --plugin-opt=mcpu= -mllvm= -plugin-opt=mcpu=
+llvm-backend-options separate --mllvm -mllvm
+llvm-pass-pipeline flag --lto-debug-pass-manager --plugin-opt=debug-pass-manager -plugin-opt=debug-pass-manager
+llvm-pass-pipeline joined --load-pass-plugin= --lto-aa-pipeline= --lto-newpm-passes=
+llvm-pass-pipeline separate --load-pass-plugin
+lto-basic-blocks flag --lto-basic-block-address-map --lto-unique-basic-block-section-names --no-lto-basic-block-address-map --no-lto-unique-basic-block-section-names
+lto-basic-blocks joined --lto-basic-block-sections=
+lto-mode joined --lto= --plugin-opt=thinlto -plugin-opt=thinlto
+lto-optimization joined --lto-CGO --lto-O --plugin-opt=O -plugin-opt=O
+lto-output flag --lto-emit-asm --lto-emit-llvm --plugin-opt=emit-asm --plugin-opt=emit-llvm -plugin-opt=emit-asm -plugin-opt=emit-llvm
+lto-output joined --lto-obj-path= --plugin-opt=dwo_dir= --plugin-opt=obj-path= -plugin-opt=dwo_dir= -plugin-opt=obj-path=
+lto-partitions joined --lto-partitions= --plugin-opt=lto-partitions= -plugin-opt=lto-partitions=
+lto-type-visibility flag --lto-validate-all-vtables-have-type-infos --lto-whole-program-visibility --no-lto-validate-all-vtables-have-type-infos --no-lto-whole-program-visibility
+lto-type-visibility joined --lto-known-safe-vtables=
+lto-type-visibility separate --lto-known-safe-vtables
+lto-verification flag --disable-verify --plugin-opt=disable-verify -disable-verify -plugin-opt=disable-verify
+memory-regions flag --enable-non-contiguous-regions
+memory-usage flag --no-keep-memory --print-memory-usage -no-keep-memory -print-memory-usage
+mips-got joined --mips-got-size= -mips-got-size=
+mips-got separate --mips-got-size -mips-got-size
+multiple-definition flag --allow-multiple-definition --no-allow-multiple-definition -allow-multiple-definition -no-allow-multiple-definition
+needed-libraries flag --as-needed --no-add-needed --no-as-needed --no-copy-dt-needed-entries -as-needed -no-as-needed -no-copy-dt-needed-entries
+object-library flag --end-lib --start-lib -end-lib -start-lib
+optimization-level joined-or-separate -O
+optimization-remarks flag --opt-remarks-with-hotness --plugin-opt=opt-remarks-with-hotness -plugin-opt=opt-remarks-with-hotness
+optimization-remarks joined --opt-remarks-hotness-threshold= --plugin-opt=opt-remarks-filename= --plugin-opt=opt-remarks-format= --plugin-opt=opt-remarks-hotness-threshold= --plugin-opt=opt-remarks-passes= -plugin-opt=opt-remarks-filename= -plugin-opt=opt-remarks-format= -plugin-opt=opt-remarks-hotness-threshold= -plugin-opt=opt-remarks-passes=
+optimization-remarks separate --opt-remarks-filename --opt-remarks-format --opt-remarks-hotness-threshold --opt-remarks-passes
+orphan-sections flag --unique -unique
+orphan-sections joined --orphan-handling= -orphan-handling=
+orphan-sections separate --orphan-handling -orphan-handling
+output-format joined --oformat=
+output-format separate --oformat
+output-io flag --mmap-output-file --no-mmap-output-file
+output-on-error flag --noinhibit-exec -noinhibit-exec
+output-path joined --output=
+output-path joined-or-separate -o
+output-path separate --output
+package-metadata joined --package-metadata=
+parallelism joined --plugin-opt=jobs= --thinlto-jobs= --threads= -plugin-opt=jobs=
+parallelism separate --threads
+powerpc-relocations flag --no-pcrel-optimize --no-power10-stubs --no-toc-optimize --pcrel-optimize --power10-stubs --toc-optimize
+powerpc-relocations joined --power10-stubs=
+procedure-linkage-table flag --long-plt --secure-plt -long-plt -secure-plt
+profile-data flag --lto-cs-profile-generate --lto-pgo-warn-mismatch --no-lto-pgo-warn-mismatch --plugin-opt=cs-profile-generate -plugin-opt=cs-profile-generate
+profile-data joined --irpgo-profile= --lto-cs-profile-file= --lto-sample-profile= --plugin-opt=cs-profile-path= --plugin-opt=sample-profile= -plugin-opt=cs-profile-path= -plugin-opt=sample-profile=
+profile-data separate --irpgo-profile
+relocation-emission flag --emit-relocs -emit-relocs -q
+reproduction joined --reproduce=
+reproduction separate --reproduce
+required-symbols joined --undefined-glob= --undefined= -undefined=
+required-symbols joined-or-separate -u
+required-symbols separate --undefined --undefined-glob -undefined
+response-syntax joined --rsp-quoting=
+response-syntax separate --rsp-quoting
+runtime-search-path joined --rpath-link= --rpath= -rpath-link= -rpath=
+runtime-search-path joined-or-separate -R
+runtime-search-path separate --rpath --rpath-link -rpath -rpath-link
+section-address joined --Tbss= --Tdata= --Ttext-segment= --Ttext= --section-start= -Tbss= -Tdata= -Ttext-segment= -Ttext= -section-start=
+section-address separate --Tbss --Tdata --Ttext --Ttext-segment --section-start -Tbss -Tdata -Ttext -Ttext-segment -section-start
+section-compression joined --compress-debug-sections= --compress-sections= -compress-debug-sections=
+section-compression separate --compress-debug-sections --compress-sections -compress-debug-sections
+section-gc flag --gc-sections --no-gc-sections --no-print-gc-sections --print-gc-sections -gc-sections -no-gc-sections -no-print-gc-sections -print-gc-sections
+section-gc joined --print-gc-sections= --why-live=
+section-gc separate --why-live
+section-groups flag --force-group-allocation
+section-order flag --bp-compression-sort-startup-functions --no-bp-compression-sort-startup-functions --no-call-graph-profile-sort --no-warn-symbol-ordering --verbose-bp-section-orderer --warn-symbol-ordering
+section-order joined --bp-compression-sort-section= --bp-compression-sort= --bp-startup-sort= --call-graph-ordering-file= --call-graph-profile-sort= --print-symbol-order= --shuffle-sections= --sort-section= --symbol-ordering-file= -call-graph-ordering-file= -print-symbol-order= -sort-section=
+section-order separate --call-graph-ordering-file --print-symbol-order --shuffle-sections --sort-section --symbol-ordering-file -call-graph-ordering-file -print-symbol-order -sort-section
+section-overlap flag --check-sections --no-check-sections -check-sections -no-check-sections
+section-padding joined --randomize-section-padding=
+segment-alignment flag --nmagic --no-nmagic --no-omagic --omagic -N -n -nmagic -no-nmagic -no-omagic
+segment-permissions flag --execute-only --no-execute-only --no-rosegment --no-xosegment --rosegment --xosegment
+shared-object-name joined --soname= -soname=
+shared-object-name joined-or-separate -h
+shared-object-name separate --soname -soname
+small-data-limit joined-or-separate -G
+split-stack joined --split-stack-adjust-size= -split-stack-adjust-size=
+split-stack separate --split-stack-adjust-size -split-stack-adjust-size
+stack-execution-diagnostic flag --warn-execstack -warn-execstack
+statistics flag --stats -stats
+statistics joined --plugin-opt=stats-file= -plugin-opt=stats-file=
+symbol-assignment joined --defsym= -defsym=
+symbol-assignment separate --defsym -defsym
+symbol-export flag --export-dynamic --no-export-dynamic -E -export-dynamic -no-export-dynamic
+symbol-export joined --dynamic-list= --exclude-libs= --export-dynamic-symbol-list= --export-dynamic-symbol= -dynamic-list= -exclude-libs=
+symbol-export separate --dynamic-list --exclude-libs --export-dynamic-symbol --export-dynamic-symbol-list -dynamic-list -exclude-libs
+symbol-only-input joined --just-symbols= -just-symbols=
+symbol-only-input separate --just-symbols -just-symbols
+symbol-preemption flag --Bno-symbolic --Bsymbolic --Bsymbolic-functions --Bsymbolic-non-weak --Bsymbolic-non-weak-functions -Bno-symbolic -Bsymbolic -Bsymbolic-functions -Bsymbolic-non-weak -Bsymbolic-non-weak-functions
+symbol-table flag --discard-all --discard-locals --discard-none --strip-all --strip-debug -S -X -discard-all -discard-locals -discard-none -s -strip-all -strip-debug -x
+symbol-table joined --retain-symbols-file= -retain-symbols-file=
+symbol-table separate --retain-symbols-file -retain-symbols-file
+symbol-trace joined --trace-symbol= -trace-symbol=
+symbol-trace joined-or-separate -y
+symbol-trace separate --trace-symbol -trace-symbol
+symbol-versioning flag --no-undefined-version --undefined-version -no-undefined-version -undefined-version
+symbol-versioning joined --version-script= -version-script=
+symbol-versioning separate --version-script -version-script
+symbol-wrap joined --wrap= -wrap=
+symbol-wrap separate --wrap -wrap
+target-emulation joined-or-separate -m
+target-endianness flag --EB --EL --be8 -EB -EL -be8
+temporary-files flag --plugin-opt=save-temps --save-temps -plugin-opt=save-temps -save-temps
+temporary-files joined --save-temps=
+text-relocation-diagnostics flag --no-warn-ifunc-textrel --warn-ifunc-textrel --warn-shared-textrel -warn-shared-textrel
+thinlto-cache joined --thinlto-cache-dir= --thinlto-cache-policy=
+thinlto-cache separate --thinlto-cache-policy
+thinlto-distribution joined --thinlto-distributor-arg= --thinlto-distributor= --thinlto-remote-compiler-arg= --thinlto-remote-compiler-prepend-arg= --thinlto-remote-compiler=
+thinlto-distribution separate --thinlto-distributor-arg --thinlto-remote-compiler-arg --thinlto-remote-compiler-prepend-arg
+thinlto-index flag --plugin-opt=thinlto-emit-imports-files --plugin-opt=thinlto-index-only --thinlto-emit-imports-files --thinlto-emit-index-files --thinlto-index-only -plugin-opt=thinlto-emit-imports-files -plugin-opt=thinlto-index-only
+thinlto-index joined --plugin-opt=thinlto-index-only= --plugin-opt=thinlto-object-suffix-replace= --plugin-opt=thinlto-prefix-replace= --thinlto-index-only= --thinlto-object-suffix-replace= --thinlto-prefix-replace= --thinlto-single-module= -plugin-opt=thinlto-index-only= -plugin-opt=thinlto-object-suffix-replace= -plugin-opt=thinlto-prefix-replace=
+time-trace flag --time-trace
+time-trace joined --plugin-opt=time-trace= --time-trace-granularity= --time-trace= -plugin-opt=time-trace=
+time-trace separate --time-trace-granularity
+undefined-symbols flag --allow-shlib-undefined --error-unresolved-symbols --no-allow-shlib-undefined --no-undefined --warn-unresolved-symbols -allow-shlib-undefined -error-unresolved-symbols -no-allow-shlib-undefined -no-undefined -warn-unresolved-symbols
+undefined-symbols joined --unresolved-symbols= -unresolved-symbols=
+undefined-symbols separate --unresolved-symbols -unresolved-symbols
+unwind-header flag --eh-frame-hdr --no-eh-frame-hdr -eh-frame-hdr -no-eh-frame-hdr
+verbose flag --verbose -verbose
+version flag --version -V -v -version
+warning-severity flag --fatal-warnings --no-fatal-warnings --no-warnings -fatal-warnings -no-fatal-warnings -w
+z-keyword joined-or-separate -z

@@ -48,23 +48,47 @@ fn gnu_pe_emulation_table_matches_reviewed_effects_and_word_counts() {
 
 #[test]
 fn llvm_mingw_effects_preserve_every_exact_spelling_and_operand_form() {
+    check_spelling_families(include_str!("data/mingw-option-effects.txt"), include_str!("../src/mingw.txt"));
+}
+
+#[test]
+fn elf_effects_preserve_every_exact_spelling_and_operand_form() {
+    check_spelling_families(include_str!("data/elf-option-effects.txt"), include_str!("../src/elf.txt"));
+}
+
+#[test]
+fn macho_effects_preserve_every_exact_spelling_and_operand_form() {
+    check_spelling_families(include_str!("data/macho-option-effects.txt"), include_str!("../src/macho.txt"));
+}
+
+fn check_spelling_families(inventory: &str, table: &str) {
     let mut expected = BTreeMap::new();
-    for line in include_str!("data/mingw-option-effects.txt").lines().filter(|line| !line.starts_with('#')) {
+    let mut groups = BTreeSet::new();
+    for line in inventory.lines().filter(|line| !line.starts_with('#')) {
         let mut fields = line.split_whitespace();
         let family = fields.next().unwrap();
-        let kind = match fields.next().unwrap() {
+        let form = fields.next().unwrap();
+        assert!(groups.insert((family, form)), "duplicate {family} {form} row");
+        let kind = match form {
             "flag" => "0",
             "separate" => "1",
             "joined" => "2",
             "joined-or-separate" => "3",
+            "two" => "6",
+            "three" => "7",
+            "four" => "8",
             unknown => panic!("unknown operand form {unknown}"),
         };
+        assert!(fields.clone().next().is_some(), "missing spellings for {family} {form}");
         for spelling in fields {
             assert!(expected.insert(spelling.to_owned(), kind).is_none(), "duplicate {spelling} in {family}");
         }
     }
-    let actual = entries(include_str!("../src/mingw.txt"));
-    assert_eq!(expected, actual, "review the LLVM MinGW option families and operand forms");
+    let mut actual = entries(table);
+    for (spelling, kind) in expected {
+        assert_eq!(actual.remove(&spelling), Some(kind), "review the operand form of {spelling}");
+    }
+    assert!(actual.is_empty(), "spellings missing from the effect inventory: {:?}", actual.keys());
 }
 
 fn entries(table: &str) -> BTreeMap<String, &str> {

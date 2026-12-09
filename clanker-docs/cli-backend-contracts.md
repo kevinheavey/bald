@@ -104,6 +104,14 @@ python3 scripts/generate-driver-option-schema.py --source-dir "$llvm_option_sour
 
 Regeneration produced byte-identical ELF (657 rows), Mach-O (387), COFF (900) and LLVM MinGW (311) tables. Deleting a MinGW compatibility alias in a scratch copy made the check fail. This checks spellings and argument forms. The per-family proofs and reference links above establish behavior for their stated inputs.
 
+The ELF and Mach-O inventories now give each of those 657 and 387 spellings a primary effect family (112 ELF families and 124 Mach-O families). The Rust test compares the exact spellings and operand counts with the tables used to build the driver. This includes Mach-O options taking two, three or four following operands. The generator's `--check` also walks upstream TableGen alias edges and alternate prefixes. For example, moving `--output=` from the output-path family to the entry-point family is inconsistent with the `-o` alias target. In scratch copies, redirecting that upstream alias to `entry` failed the generator check, and changing Mach-O `-alias` from two to four operands failed the Rust test.
+
+```sh
+cargo test --locked -p bald-driver-options --test coff_effects --test inventory --test gnu_operand_roles --test table_equivalence
+```
+
+The family is an index for semantic verification. An option can affect several output fields. The inventory checks spelling, arity and alias-family agreement; the per-family evidence gives the covered precedence, diagnostics and output fields. GNU-only options outside the LLVM-derived tables and nested keyword sets such as `-z` have separate grammars.
+
 ## Automatic backend selection
 
 Eighty links exercise ELF, PE/COFF, Mach-O and Wasm through the universal binary. Each uses an extensionless object or one bearing another format's suffix. Five output names look like selectors or a terminator. The object appears on either side of the output option. The survey verifies that the requested literal output exists and reads its file header to check the resulting format and architecture where encoded. A Mach-O object alone must reach the Darwin deployment-target diagnostic. Successful Mach-O links supply the required platform and use static output. Twelve further links check an empty archive on either side of a loose object and a single-member archive as the sole input. The archive-only Mach-O case specifies arm64. With an arm64-only archive and no architecture option, Bald on this x86-64 host reported a missing entry. The explicit architecture selected the member. This survey leaves architecture inference from archives open.

@@ -1,0 +1,181 @@
+# MachO grammar, including Bald extensions. Family, operand form and exact spellings.
+application-extension flag -application_extension -no_application_extension
+architecture flag -allow_sub_type_mismatches -arch_errors_fatal -arch_multiple -force_cpusubtype_ALL -no_arch_warnings
+architecture separate -arch
+archive-extraction flag -all_load -force_load_swift_libs -noall_load
+archive-extraction separate -force_load
+autolink flag --strict-auto-link -ignore_auto_link
+autolink joined --ignore-auto-link-option=
+autolink separate --ignore-auto-link-option
+binding flag -bind_at_load -no_implicit_dylibs
+branch-islands flag -no_branch_islands
+branch-islands joined --slop_scale=
+bundle-loader separate -bundle_loader
+chained-fixups flag -fixup_chains -fixup_chains_section -no_fixup_chains -threaded_starts_section
+code-signature flag -adhoc_codesign -no_adhoc_codesign
+codegen-data joined --codegen-data-generate-path=
+codegen-data separate --codegen-data-generate-path
+common-symbols flag -d -warn_commons
+common-symbols separate -commons -max_default_common_align
+data-in-code flag -data_in_code_info -no_data_in_code_info
+data-segments flag -data_const -no_data_const -page_align_data_atoms
+data-segments separate -dirty_data_list
+data-segments two -move_to_ro_segment -move_to_rw_segment
+debug-pause flag -pause
+debug-symbols flag -S -warn_stabs
+debug-symbols separate -add_ast_path -oso_prefix
+dependency-file separate -dependency_info
+dependent-code-signatures flag -dependent_dr_info -no_dependent_dr_info
+deployment-target flag -version_load_command
+deployment-target separate -bridgeos_version_min -driverkit_version_min -ios_simulator_version_min -ios_version_min -iosmac_version_min -iphoneos_version_min -maccatalyst_version_min -macos_version_min -macosx_version_min -sdk_version -tvos_simulator_version_min -tvos_version_min -uikitformac_version_min -watchos_simulator_version_min -watchos_version_min
+deployment-target three -platform_version
+diagnostic-format flag --color-diagnostics --no-color-diagnostics -demangle
+diagnostic-format joined --color-diagnostics=
+diagnostic-limit joined --error-limit=
+dtrace flag -no_dtrace_dof
+dtrace separate -dtrace
+duplicate-symbols flag --dead-strip-duplicates -allow_dead_duplicates -nomultidefs
+duplicate-symbols separate -multiply_defined -multiply_defined_unused
+dyld-environment separate -dyld_env
+dylib-clients separate -allowable_client -client_name
+dylib-install-name flag --no-warn-dylib-install-name --warn-dylib-install-name
+dylib-install-name separate -dylib_install_name -dylinker_install_name -final_output -install_name
+dylib-location flag -executable_path
+dylib-location separate -dylib_file
+dylib-modules flag -single_module
+dylib-reachability flag -dead_strip_dylibs -mark_dead_strippable_dylib
+dylib-search-report flag --print-dylib-search
+dylib-version separate -compatibility_version -current_version -dylib_compatibility_version -dylib_current_version
+embedded-bitcode flag -bitcode_bundle -bitcode_hide_symbols -bitcode_verify
+embedded-bitcode separate -bitcode_process_mode -bitcode_symbol_map
+embedded-linker-options flag -add_linker_option
+encryption flag -encryptable -no_encryption
+entry-point flag -no_new_main
+entry-point separate -e
+framework-input separate -framework
+framework-search joined-or-separate -F
+function-starts flag -function_starts -no_function_starts
+guard-page separate -pagezero_size
+header-padding flag -headerpad_max_install_names
+header-padding separate -headerpad
+heap-execution flag -allow_heap_execute
+help flag --help --help-hidden -help
+hidden-library joined -hidden-l
+hidden-library separate -load_hidden
+identical-code-folding flag -deduplicate -no_deduplicate -verbose_deduplicate
+identical-code-folding joined --icf= --keep-icf-stabs
+image-base separate -image_base -seg1addr
+image-kind flag -bundle -dylib -dylinker -dynamic -execute -fvmlib -kext -preload -private_bundle -r -static
+initializers flag -init_offsets -no_inits -no_warn_inits -run_init_lazily
+initializers separate -init
+input-trace flag -t -whatsloaded -why_load -whyload
+interposition flag -interposable -multi_module
+interposition separate -interposable_list
+kernel-extension flag -kext_objects_dir -kexts_use_stubs -no_kext_objects
+lazy-dependencies joined -lazy-l
+lazy-dependencies separate -lazy_framework -lazy_library
+legacy-driver-options flag -M -Si -Sn -Sp -X -b -i -m -s
+legacy-driver-options joined -y
+legacy-driver-options separate -A -Y
+library-diagnostics flag -no_warn_duplicate_libraries -no_warn_unused_dylibs -warn_duplicate_libraries -warn_unused_dylibs
+library-input joined -l
+library-search flag -Z -search_dylibs_first -search_paths_first
+library-search joined-or-separate -L
+library-search separate -syslibroot
+link-map separate -map
+link-snapshot flag -debug_snapshot -snapshot_dir
+linkedit flag -no_compact_linkedit -noseglinkedit -seglinkedit
+linker-selection flag -classic_linker -new_linker
+llvm-codegen separate -mcpu -mllvm
+llvm-pass-pipeline flag --lto-debug-pass-manager
+llvm-pass-pipeline joined --load-pass-plugin= --lto-newpm-passes=
+llvm-pass-pipeline separate --load-pass-plugin
+lto-implementation separate -lto_library
+lto-optimization joined --lto-CGO --lto-O
+lto-output flag --lto-emit-llvm -flto-codegen-only
+lto-output separate -object_path_lto
+lto-verification flag --disable_verify
+namespace flag -flat_namespace -force_flat_namespace -twolevel_namespace -twolevel_namespace_hints
+needed-dependencies joined -needed-l
+needed-dependencies separate -needed_framework -needed_library
+objc-abi separate -objc_abi_version
+objc-archive-extraction flag -ObjC
+objc-categories flag --check-category-conflicts -no_objc_category_merging -objc_category_merging
+objc-garbage-collection flag -objc_gc -objc_gc_compaction -objc_gc_only
+objc-method-lists flag -no_objc_relative_method_lists -objc_relative_method_lists
+objc-stubs flag -objc_stubs_fast -objc_stubs_small
+object-library flag --end-lib --start-lib
+optimization-hints flag -ignore_optimization_hints -verbose_optimization_hints
+optimization-level joined-or-separate -O
+ordered-inputs separate -filelist
+output-path separate -o
+parallelism joined --read-workers= --thinlto-jobs= --threads=
+position-independence flag -no_pie -pie
+prebinding flag -nofixprebinding -noprebind -noprebind_all_twolevel_modules -prebind -prebind_all_twolevel_modules -prebind_allow_overlap
+private-symbols flag -keep_private_externs -x
+private-symbols separate -non_global_symbols_no_strip_list -non_global_symbols_strip_list
+profile-data flag --cs-profile-generate --no-pgo-warn-mismatch --pgo-warn-mismatch
+profile-data joined --cs-profile-path= --irpgo-profile=
+profile-data separate --irpgo-profile
+reexport-dependencies joined -reexport-l
+reexport-dependencies separate -reexport_framework -reexport_library -reexported_symbols_list -sub_library -sub_umbrella -umbrella
+relocation-emission flag -keep_relocs
+relocation-policy separate -read_only_relocs -sect_diff_relocs -unaligned_pointers
+reproducibility flag -reproducible
+reproduction joined --reproduce=
+reproduction separate --reproduce
+required-symbols separate -u
+runtime-search-path flag --no-warn-duplicate-rpath --warn-duplicate-rpath
+runtime-search-path separate -rpath
+safe-header-flags flag -root_safe -setuid_safe
+section-gc flag -dead_strip -no_dead_strip_inits_and_terms
+section-gc separate -why_live
+section-layout three -sectalign -sectcreate -segcreate
+section-layout two -add_empty_section -sectobjectsymbols
+section-naming four -rename_section
+section-naming two -rename_segment
+section-order flag --bp-compression-sort-startup-functions --call-graph-profile-sort --compression-sort-startup-functions --no-bp-compression-sort-startup-functions --no-call-graph-profile-sort --no-compression-sort-startup-functions --verbose-bp-section-orderer -no_order_data -no_order_inits -order_file_statistics -sectorder_detail
+section-order joined --bp-compression-sort-section= --bp-compression-sort= --bp-startup-sort= --compression-sort= --irpgo-profile-sort= --print-symbol-order=
+section-order separate --irpgo-profile-sort -order_file -segment_order
+section-order three -sectorder
+section-order two -section_order
+segment-layout separate -seg_addr_table_filename -segalign -segs_read_only_addr -segs_read_write_addr
+segment-layout two -seg_page_size -segaddr
+segment-protection flag -text_exec
+segment-protection three -segprot
+shared-cache flag -add_split_seg_info -not_for_dyld_shared_cache
+simulator-compatibility flag -allow_simulator_linking_to_macosx_dylibs -simulator_support
+source-version flag -add_source_version -no_source_version -source_version
+stack-address separate -stack_addr
+stack-execution flag -allow_stack_execute
+stack-size separate -stack_size
+statistics flag -print_statistics
+string-merging flag --deduplicate-strings --no-deduplicate-strings --no-separate-cstring-literal-sections --no-tail-merge-strings --separate-cstring-literal-sections --tail-merge-strings -no-deduplicate-symbol-strings
+symbol-alias separate -alias_list
+symbol-alias two -alias
+symbol-export flag -export_dynamic -no_exported_symbols
+symbol-export separate -exported_symbol -exported_symbols_list -exported_symbols_order -unexported_symbol -unexported_symbols_list
+symbol-layout-trace flag -trace_symbol_layout
+symbol-reference-graph separate -dot
+symbol-stubs flag -read_only_stubs -slow_stubs
+temporary-files flag -save-temps
+thin-archive-diagnostics flag --no-warn-thin-archive-missing-members --warn-thin-archive-missing-members
+thinlto-cache joined --thinlto-cache-policy=
+thinlto-cache separate -cache_path_lto -max_relative_cache_size_lto -prune_after_lto -prune_interval_lto
+thinlto-index flag --thinlto-emit-imports-files --thinlto-emit-index-files --thinlto-index-only
+thinlto-index joined --thinlto-index-only= --thinlto-object-suffix-replace= --thinlto-prefix-replace=
+time-trace flag --time-trace
+time-trace joined --time-trace-granularity= --time-trace=
+undefined-symbols separate -U -undefined
+unwind-info flag -keep_dwarf_unwind -no_compact_unwind -no_eh_labels -no_keep_dwarf_unwind -warn_compact_unwind
+upward-dependencies joined -upward-l
+upward-dependencies separate -upward_framework -upward_library
+uuid flag -no_uuid -random_uuid
+verbose flag --verbose
+version flag --version -v -version_details
+warning-policy flag -debug_variant -fatal_warnings -w
+weak-dependencies joined -weak-l
+weak-dependencies separate -weak_framework -weak_library
+weak-symbols flag -force_symbol_not_weak -force_symbol_weak -force_symbols_coalesce_list -no_weak_exports -no_weak_imports -warn_weak_exports
+weak-symbols separate -force_symbols_not_weak_list -force_symbols_weak_list -weak_reference_mismatches
+zero-fill flag -merge_zero_fill_sections -no_zero_fill_sections
