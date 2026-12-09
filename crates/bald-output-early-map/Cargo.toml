@@ -16,7 +16,13 @@ bald-output-io.workspace = true
 bald-alloc-pages.workspace = true
 bald-execution.workspace = true
 bald-output-windows-map.workspace = true
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Memory", "Win32_System_Threading"] }
+windows-sys = { version = "0.61.2", features = [
+    "Wdk_System_SystemInformation",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+] }
 
 [dev-dependencies]
 tempfile.workspace = true

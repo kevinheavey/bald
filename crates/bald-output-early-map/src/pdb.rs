@@ -10,9 +10,10 @@ use std::path::Path;
 /// Smaller PDBs fault in in a few milliseconds: not worth the helpers.
 #[cfg(windows)]
 const EARLY_MIN: usize = 64 << 20;
-/// Large pages a link may hold and still fault its PDB in ahead (see `hint`).
+/// With large pages, free memory the helpers leave for them beyond half of
+/// what the link holds (see `hint`).
 #[cfg(windows)]
-const LARGE_PAGES_MAX_MIB: u64 = 16 << 10;
+const LARGE_RESERVE: usize = 4 << 30;
 
 pub struct PdbOutput<'a> {
     path: &'a Path,
@@ -50,20 +51,36 @@ impl<'a> PdbOutput<'a> {
             // One helper faulted file pages in at 4.3 GiB/s, eight at 8.8,
             // more no faster; an explicit worker count bounds them.
             let helpers = bald_execution::helpers(8);
-            // The helpers' pages come from the free memory large pages need.
-            // Chromium's link, holding 40 GiB of them by its PDB, took 17%
-            // longer with helpers: acquiring its large pages took 4.7-6.4 s
-            // of its threads' time, not 1.1, and its PDB phases stalled for
-            // seconds. Clang's, holding 4.6 GiB, took 7% less.
             let (large_mib, _, large_too_slow) = bald_alloc_pages::large_page_report();
-            if helpers == 0 || lower < EARLY_MIN || large_too_slow || large_mib >= LARGE_PAGES_MAX_MIB {
+            if helpers == 0 || lower < EARLY_MIN || large_too_slow {
                 return;
             }
+            // The helpers' pages come from the free (zeroed and free-list)
+            // memory large pages need. Chromium's link holds 34 GiB of them
+            // at its first hint, 11.5 GiB free, and took 8 GiB more: faulting
+            // its whole 5 GiB PDB in made the link 17% slower, acquiring its
+            // large pages taking 4.7-6.4 s of its threads' time, not 1.1, and
+            // its PDB phases stalling for seconds; 2.3 GiB of it, still 5.1 s.
+            // Links took up to 23% more large pages after their first hint;
+            // half of what they hold, and LARGE_RESERVE, stay free. Chromium's
+            // then faults nothing in; Clang's (4.3 GiB of large pages, 34 GiB
+            // free), Blender's and O3DE's fault their PDBs in whole, 3-5% faster.
+            let room = if large_mib == 0 {
+                usize::MAX
+            } else {
+                // Half of `large_mib` MiB, in bytes.
+                let reserve = (large_mib as usize) << 19;
+                free_memory().map_or(0, |free| free.saturating_sub(reserve + LARGE_RESERVE))
+            };
             let mut early = self.early.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            let early = early.get_or_insert_with(|| self.begin());
-            if let Early::Mapped(map) = early {
-                // A failure only leaves the rest for `write` to map.
-                let _ = map.grow(lower, helpers);
+            if early.is_none() && room < EARLY_MIN {
+                return;
+            }
+            if let Early::Mapped(map) = early.get_or_insert_with(|| self.begin()) {
+                // Pages mapped but not yet faulted in will still take from
+                // the free memory `room` counts. A failure only leaves the
+                // rest for `write` to map.
+                let _ = map.grow(lower.min(map.faulted().saturating_add(room)), helpers);
             }
         }
         #[cfg(not(windows))]
@@ -120,4 +137,36 @@ impl<'a> PdbOutput<'a> {
         }
         bald_output_io::write_pdb_artifact(self.path, size, self.transaction, populate).with_context(context)
     }
+}
+
+/// Bytes on the zeroed and free page lists, which fresh pages, large ones
+/// included, come from (the standby list must first be repurposed). An
+/// undocumented query RAMMap makes too; it needs no privilege, and took
+/// under a microsecond here.
+#[cfg(windows)]
+fn free_memory() -> Option<usize> {
+    use windows_sys::Wdk::System::SystemInformation::NtQuerySystemInformation;
+    /// SystemMemoryListInformation, and the start of what it fills.
+    const MEMORY_LISTS: i32 = 80;
+    #[repr(C)]
+    struct MemoryLists {
+        zero_pages: usize,
+        free_pages: usize,
+        /// Modified, modified-no-write and bad pages; standby and
+        /// repurposed pages by priority; modified pages for the page file.
+        rest: [usize; 20],
+    }
+    let mut lists = MemoryLists { zero_pages: 0, free_pages: 0, rest: [0; 20] };
+    let mut written = 0;
+    // SAFETY: fills a local record of the size passed.
+    let status = unsafe {
+        NtQuerySystemInformation(
+            MEMORY_LISTS,
+            (&raw mut lists).cast(),
+            std::mem::size_of::<MemoryLists>() as u32,
+            &mut written,
+        )
+    };
+    // Page-list counts are of 4 KiB pages.
+    (status == 0).then(|| (lists.zero_pages + lists.free_pages).saturating_mul(4096))
 }
