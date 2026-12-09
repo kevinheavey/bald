@@ -946,6 +946,11 @@ pub fn lld_empty_header(
         (section.size != 0 && section.flags & SHF_ALLOC != 0)
             || section.inputs.any()
             || section.backend_metadata.produced()
+            // LLD's empty `.got` or `.got.plt`, kept by its description's commands.
+            || bald_gnu_section_policy::name_flags(&section.name, true, false) != 0
+                && output_description(script, section).is_some_and(|description| {
+                    description.body.iter().any(|item| !matches!(item, bald_script_sections::SecCommand::Input(_)))
+                })
     };
     let predecessor = if script.insert().is_some() {
         // INSERT descriptions are interleaved with builtin outputs, which have
@@ -963,7 +968,12 @@ pub fn lld_empty_header(
             .filter(eligible)
             .max_by_key(|section| section.script_index())
     };
-    let flags = predecessor.map_or(SHF_ALLOC, |section| section.flags & (SHF_ALLOC | SHF_WRITE));
+    // LLD's own `.got` and `.got.plt` exist in every link: even empty, they
+    // are inputs that make a section of their name writable.
+    let flags = match bald_gnu_section_policy::name_flags(&outsecs[plan.out_sec].name, true, false) {
+        0 => predecessor.map_or(SHF_ALLOC, |section| section.flags & (SHF_ALLOC | SHF_WRITE)),
+        named => named,
+    };
     let output = &mut outsecs[plan.out_sec];
     let Some(description) = output_description(script, output) else {
         return;
