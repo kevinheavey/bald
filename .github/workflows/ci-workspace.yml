@@ -27,7 +27,8 @@ jobs:
         include:
           - {os: ubuntu-24.04, suite: workspace}
           - {os: macos-15, suite: workspace}
-          - {os: macos-15, suite: linker}
+          - {os: macos-15, suite: linker, shard: '1'}
+          - {os: macos-15, suite: linker, shard: '2'}
           - {os: ubuntu-24.04, suite: linker, shard: '1'}
           - {os: ubuntu-24.04, suite: linker, shard: '2'}
     runs-on: ${{ matrix.os }}
@@ -51,6 +52,7 @@ jobs:
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
       SCCACHE_SUBDIR: ${{ matrix.suite == 'workspace' && 'bald-workspace-sccache' || 'bald-sccache' }}
       TEST_SUITE: ${{ matrix.suite }}
+      LINKER_SHARD: ${{ matrix.shard }}
       SCCACHE_CACHE_SIZE: 2G
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
@@ -128,19 +130,28 @@ jobs:
           [[ -n "${ImageVersion:-}" ]] || exit 0
           stamp=$(printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$BUILD_CONFIG" | shasum -a 256 | cut -d' ' -f1)
           name="macos-$TEST_SUITE-$RUNNER_ARCH-$stamp"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          candidates=("$name")
+          if [[ -n "$LINKER_SHARD" ]]; then
+            # Each shard publishes its own build; either can start from the previous full build.
+            candidates=("$name-shard-$LINKER_SHARD" "$name")
+          fi
+          echo "name=${candidates[0]}" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
             echo PUBLISH_BUILD=true >> "$GITHUB_ENV"
           fi
           # The executable snapshot must come from this workflow on the repository's default branch.
-          if run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="$name" |
-              jq -r --arg branch "$SOURCE_BRANCH" --argjson repo "$GITHUB_REPOSITORY_ID" '
-                first(.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch and
-                      .workflow_run.head_repository_id == $repo) | .workflow_run.id) // empty') &&
-              [[ -n "$run" ]] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
-              jq -e '.path == ".github/workflows/ci-workspace.yml" and (.event == "schedule" or .event == "workflow_dispatch")' >/dev/null; then
-            echo "run=$run" >> "$GITHUB_OUTPUT"
-          fi
+          for name in "${candidates[@]}"; do
+            if run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="$name" |
+                jq -r --arg branch "$SOURCE_BRANCH" --argjson repo "$GITHUB_REPOSITORY_ID" '
+                  first(.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch and
+                        .workflow_run.head_repository_id == $repo) | .workflow_run.id) // empty') &&
+                [[ -n "$run" ]] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+                jq -e '.path == ".github/workflows/ci-workspace.yml" and (.event == "schedule" or .event == "workflow_dispatch")' >/dev/null; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              echo "restore-name=$name" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
       - name: Download macOS test build
         if: steps.test-build.outputs.run
         uses: actions/download-artifact@v8
@@ -148,7 +159,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.test-build.outputs.run }}
-          name: ${{ steps.test-build.outputs.name }}
+          name: ${{ steps.test-build.outputs.restore-name }}
           path: ${{ runner.temp }}
       - name: Workspace crates
         id: workspace-tests
@@ -162,8 +173,6 @@ jobs:
       - name: Linker executable and integration tests
         id: linker-tests
         if: matrix.suite == 'linker'
-        env:
-          LINKER_SHARD: ${{ matrix.shard }}
         run: |
           export RUSTC_WRAPPER=sccache
           targets=()
@@ -187,7 +196,7 @@ jobs:
               echo "No linker test targets selected for shard $LINKER_SHARD" >&2
               exit 1
             fi
-            mapfile -t targets <<< "$selection"
+            while IFS= read -r arg; do targets+=("$arg"); done <<< "$selection"
           fi
           # The bald package contains the test harnesses and a thin driver. Its linker libraries
           # keep their own optimization levels.
