@@ -59,15 +59,15 @@ fn section_offset_addends_cross_signed_leb_boundaries_through_partial_links() {
             symbols(&obj, &[cat(&[b"\x03\x02", &u(custom_index(&obj, ".debug_line"))])]);
             relocate_custom(&obj, ".debug_info", &[&cat(&[b"\x09\0\0", &sleb(addend)])]);
             for linker in LINKERS {
-                let depths: &[usize] = if linker == Linker::Lld && size == 0 { &[0] } else { &[0, 1, 2] };
-                for &depth in depths {
-                    let mut objects = vec![obj.clone()];
-                    for stage in 0..depth {
-                        objects = vec![t.link_with(linker, &objects, &["-r"], &format!("offset-{stage}.o"))];
-                    }
-                    let out = t.link_with(linker, &objects, &[], "out.wasm");
+                let max_depth = if linker == Linker::Lld && size == 0 { 0 } else { 2 };
+                let mut input = obj.clone();
+                for depth in 0..=max_depth {
+                    let out = t.link_with(linker, std::slice::from_ref(&input), &[], "out.wasm");
                     let field = u32::from_le_bytes(custom(&out, ".debug_info").try_into().unwrap());
                     assert_eq!(field, addend as u32, "addend {addend}, size {size}, {linker:?}, depth {depth}");
+                    if depth < max_depth {
+                        input = t.link_with(linker, &[input], &["-r"], &format!("offset-{depth}.o"));
+                    }
                 }
             }
         }

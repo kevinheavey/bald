@@ -1,5 +1,5 @@
 use crate::harness::{BALD, LLD, W, execute, p, read, tool, tool_in, width, yaml_values};
-use bald_test_support_wasm_objects::node_runs_wasm64;
+use bald_test_support_wasm_objects::{execute_modules, node_runs_wasm64};
 use bald_test_support_wasm_reader::sections;
 use serde_json::json;
 use std::path::PathBuf;
@@ -255,6 +255,7 @@ fn partial_ignores_final_memory_layout_options() {
         ];
         let sets: Vec<Vec<&str>> =
             options.iter().map(|flag| vec![*flag]).chain([vec!["--page-size=1", "--import-memory"]]).collect();
+        let mut outputs = Vec::new();
         for flags in &sets {
             for linker in [BALD, LLD] {
                 if linker == LLD && flags.iter().any(|flag| !lld_help.contains(flag.split('=').next().unwrap())) {
@@ -262,10 +263,18 @@ fn partial_ignores_final_memory_layout_options() {
                 }
                 let partial = w.partial(&[&obj], &[&flags[..], link64].concat(), linker);
                 for consumer in [BALD, LLD] {
-                    let out = w.link(&[&partial], &[&["--export=result"][..], link64].concat(), consumer);
-                    assert_eq!(execute(&out, "e.result()"), json!(42), "{wide} {flags:?} {linker:?} {consumer:?}");
+                    let name = format!("{}-{linker:?}-{consumer:?}.wasm", flags.join("_"));
+                    outputs.push(w.link_named(
+                        &[&partial],
+                        &[&["--export=result"][..], link64].concat(),
+                        consumer,
+                        &name,
+                    ));
                 }
             }
+        }
+        for (out, result) in outputs.iter().zip(execute_modules(&outputs, "e.result()", "{}")) {
+            assert_eq!(result, 42, "wide {wide} {out:?}");
         }
     }
 }
