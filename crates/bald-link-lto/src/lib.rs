@@ -128,18 +128,7 @@ fn claim_inputs<'link: 'names, 'names>(
         native.references.insert(undefined.as_bytes());
     }
     for wrapped in symbol_options.wrap {
-        if !symbol_options.extraction.ld_lld {
-            native.references.insert(wrapped.as_bytes());
-        }
-        for name in [format!("__wrap_{wrapped}"), format!("__real_{wrapped}")] {
-            let name = storage.retain(name.into_bytes()).as_slice();
-            if !symbol_options.extraction.ld_lld {
-                native.references.insert(name);
-            }
-            if name.starts_with(b"__real_") {
-                native.redefined.insert(name);
-            }
-        }
+        native.redefined.insert(storage.retain(format!("__real_{wrapped}").into_bytes()).as_slice());
     }
     for (_, target) in symbol_options.defsym_aliases {
         native.references.insert(target.as_bytes());
@@ -315,24 +304,34 @@ fn claim_inputs<'link: 'names, 'names>(
         |file| plugins[file.plugin].plugin.comdat_keys(file.handle / plugin_count),
         (&mut native, selection.map_or(&[], |selection| selection.runtime.call_members.as_slice())),
     )?;
-    if symbol_options.extraction.ld_lld {
-        for name in symbol_options.wrap {
-            // Wrapping redirects real references; listing a name alone does
-            // not make an otherwise unused bitcode wrapper externally used.
-            let wrapper = storage.retain(format!("__wrap_{name}").into_bytes()).as_slice();
-            let real = storage.retain(format!("__real_{name}").into_bytes()).as_slice();
-            if native.references.contains(name.as_bytes())
-                || claimed.iter().any(|file| {
-                    file.symbols
-                        .iter()
-                        .any(|symbol| symbol.kind == bald_lto_abi::LDPK_UNDEF && symbol.name == name.as_bytes())
+    for name in symbol_options.wrap {
+        // Wrapping redirects real references; listing a name alone does not
+        // make an otherwise unused bitcode wrapper externally used (GNU ld PR
+        // 31956), so an unreferenced one is IR-only and LTO may drop it.
+        // GCC lists no builtin (`malloc`) its IR calls, so there a wrapper
+        // that calls `__real_` counts as used.
+        let gnu = !symbol_options.extraction.ld_lld;
+        let wrapper = storage.retain(format!("__wrap_{name}").into_bytes()).as_slice();
+        let real = storage.retain(format!("__real_{name}").into_bytes()).as_slice();
+        let ir_reference = |wanted: &[u8]| {
+            claimed.iter().any(|file| {
+                file.symbols.iter().any(|symbol| {
+                    (symbol.kind == bald_lto_abi::LDPK_UNDEF || gnu && symbol.kind == bald_lto_abi::LDPK_WEAKUNDEF)
+                        && symbol.name == wanted
                 })
-            {
-                native.references.insert(wrapper);
-            }
-            if native.references.contains(real) || native.references.contains(wrapper) {
-                native.references.insert(name.as_bytes());
-            }
+            })
+        };
+        if native.references.contains(name.as_bytes())
+            || ir_reference(name.as_bytes())
+            || gnu && (native.references.contains(real) || ir_reference(real))
+        {
+            native.references.insert(wrapper);
+        }
+        if gnu {
+            native.references.insert(real);
+        }
+        if gnu || native.references.contains(real) || native.references.contains(wrapper) {
+            native.references.insert(name.as_bytes());
         }
     }
     if index_order.is_some() && !symbol_options.extraction.ld_lld {

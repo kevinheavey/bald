@@ -584,7 +584,6 @@ fn pr_32341_alloc_section_indices_stay_contiguous() {
 /// must not be reported to the LTO plugin as referenced, so LTO drops it.
 /// Checks an unused `__wrap_parse_line` is not in the output.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 31956): GCC LTO: unused __wrap_parse_line reported PREVAILING_DEF so kept (upstream expects removal)"]
 fn pr_31956_unused_lto_wrapper_is_dropped() {
     if !elf_x86_64_host() {
         return;

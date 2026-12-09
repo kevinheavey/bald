@@ -395,6 +395,10 @@ which plugin Bald selected.
   member.
 - GNU mode keeps a shared library needed by strong IR references even if
   optimization removes them; LLD mode decides from the generated objects.
+- With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
+  reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
+  for builtins such as `malloc` GCC's IR does not list) is reported IR-only,
+  so LTO may drop it (GNU ld PR 31956, follow-up).
 - An IR reference keeps an `--as-needed` library and binds its symbols as a
   native reference does, also when the library defines the name at a default
   version (`foo@@V`); GNU ld 2.44 let a later archive member win (PR 32854).
