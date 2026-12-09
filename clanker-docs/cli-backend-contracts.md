@@ -189,3 +189,11 @@ A second harness starts with an encoded dash followed by any byte from 80 throug
 ```sh
 cargo kani --tests -Z stubbing -p bald-native-argv --harness native_dash_word_has_identical_bytes_as_a_diagnostic_or_a_claimed_path
 ```
+
+On production commit `8b79842613` all eight harnesses in `bald-native-argv` passed. The long joined output property reached all four combinations (2,399 checks), the short joined output property reached both roles (2,357 checks), and the dash-word property reached all four endpoint/role combinations (2,672 checks). A mutation that trimmed the equals sign at the suffix boundary passed token accounting but failed the short-output byte assertion in both roles.
+
+Paired Callgrind runs compared this change with its parent, `ec007aefd3`, using the median of three alternating pairs on one CPU. In optimized builds, 50 argument loads with 64 native short output options used 2.410% fewer instructions. The corresponding ASCII workload used 0.008% more. The largest increase among the other argument-loading workloads was 0.491% for 64 ordinary native input names. Five optimized whole-image Mach-O links ranged from 0.062% to 0.400% more instructions. These are instruction counts. Bare-metal elapsed time was not measured.
+
+For whole ELF and Wasm links the comparison used debug binaries. Separate output, short joined output, and 64 short joined outputs changed ELF instruction counts by −0.010%, −0.009% and +0.075% respectively. The same three Wasm workloads changed by −0.012%, −0.012% and −0.016%.
+
+A further 216 links check precedence. After a fallback destination, two output options name files differing only in the final byte (FE or FF). The input object lies between the two requests. Either request can come from its own response file. The survey exercises all ordered pairs of three ELF spellings, two Wasm spellings, two COFF spellings and Mach-O's separate `-o`. For each format the named driver, the automatic driver and the pinned LLD all wrote a recognizable image only at the last destination. This is executable evidence for those histories.

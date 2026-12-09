@@ -199,9 +199,42 @@ def short_output_links(linker, named, reference, flags, fmt, work):
     return checked, failures
 
 
+def competing_output_links(linker, named, reference, flags, fmt, work):
+    spellings = {
+        "coff": ((b"/out:",), (b"-OuT:",)),
+        "macho": ((b"-o", b""),),
+        "elf": ((b"-o", b""), (b"-o",), (b"--output=",)),
+        "wasm": ((b"-o", b""), (b"-o",)),
+    }[fmt]
+    names = (b"result-\xfe", b"result-\xff")
+    destinations = [work / os.fsdecode(name) for name in names]
+    fallback = work / "image"
+    count, failures = 0, []
+    for forms in product(spellings, repeat=2):
+        for from_response in product((False, True), repeat=2):
+            arguments = []
+            for index, (form, name) in enumerate(zip(forms, names)):
+                words = [*form[:-1], form[-1] + name]
+                if from_response[index]:
+                    rsp = work / f"selection-{index}.rsp"
+                    rsp.write_bytes(b" ".join(words))
+                    words = ["@" + rsp.name]
+                arguments.append(words)
+            for driver in (reference, named, linker):
+                for path in [fallback, *destinations]:
+                    path.unlink(missing_ok=True)
+                run = subprocess.run([driver, *flags, *arguments[0], "entry.o", *arguments[1]],
+                                     cwd=work, capture_output=True, timeout=20)
+                count += 1
+                if (run.returncode or fallback.exists() or destinations[0].exists()
+                        or not destinations[1].is_file() or image_format(destinations[1]) != fmt):
+                    failures.append((fmt, forms, from_response, str(driver), run.returncode, run.stderr[:160]))
+    return count, failures
+
+
 def native_operand_links(linker, work):
     if os.name != "posix":
-        return 0
+        return 0, 0
     work.mkdir()
     probe = work / os.fsdecode(b"-n\xff")
     try:
@@ -209,9 +242,9 @@ def native_operand_links(linker, work):
         probe.unlink()
     except OSError as error:
         if error.errno == errno.EILSEQ:
-            return 0
+            return 0, 0
         raise
-    failures, checked = [], 0
+    failures, checked, competing = [], 0, 0
     cases = (("elf", "x86_64-linux-gnu"), ("macho", "arm64-apple-macos11"),
              ("coff", "x86_64-windows-msvc"), ("wasm", "wasm32"))
     for fmt, target in cases:
@@ -267,6 +300,9 @@ def native_operand_links(linker, work):
         short_count, short_failures = short_output_links(linker, named, reference, flags, fmt, work)
         checked += short_count
         failures.extend(short_failures)
+        precedence_count, precedence_failures = competing_output_links(linker, named, reference, flags, fmt, work)
+        competing += precedence_count
+        failures.extend(precedence_failures)
         replay_roles = {"macho": ("archive", "output"), "wasm": ("tail", "short-output"),
                         "elf": ("short-output",)}.get(fmt, ())
         for role in replay_roles:
@@ -276,7 +312,7 @@ def native_operand_links(linker, work):
                 failures.append((fmt, "replay", role, error.returncode, error.stderr))
     if failures:
         raise ValueError(f"{len(failures)} native operand cases failed; first cases: {failures[:8]!r}")
-    return checked
+    return checked, competing
 
 
 def mixed_archive_links(linker, work, objects, archives, empty):
@@ -474,8 +510,8 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         if not args.native_responses_only:
-            operands = native_operand_links(args.linker.resolve(strict=True), work / "operands")
-            print(f"Verified {operands} native option operand invocations.", flush=True)
+            operands, competing = native_operand_links(args.linker.resolve(strict=True), work / "operands")
+            print(f"Verified {operands} native option operand invocations and {competing} competing output links.", flush=True)
         if args.native_operands_only:
             raise SystemExit(0)
         responses = native_response_links(args.linker.resolve(strict=True), work / "responses")
