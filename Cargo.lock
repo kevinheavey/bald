@@ -12301,6 +12301,7 @@ dependencies = [
  "bald-alloc-pages",
  "bald-execution",
  "bald-output-io",
+ "bald-output-unmap",
  "bald-output-windows-map",
  "tempfile",
  "windows-sys",
@@ -12508,6 +12509,7 @@ dependencies = [
  "bald-output-clone",
  "bald-output-rename",
  "bald-output-stage",
+ "bald-output-unmap",
  "bald-output-windows-map",
  "bald-rayon",
  "bald-special-output",
@@ -13128,7 +13130,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-unmap"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-execution",
  "bald-output-digest",

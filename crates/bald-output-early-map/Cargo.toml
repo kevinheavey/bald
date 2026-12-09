@@ -16,6 +16,7 @@ bald-output-io.workspace = true
 bald-alloc-pages.workspace = true
 bald-execution.workspace = true
 bald-output-windows-map.workspace = true
+bald-output-unmap.workspace = true
 windows-sys = { version = "0.61.2", features = [
     "Wdk_System_SystemInformation",
     "Win32_Foundation",

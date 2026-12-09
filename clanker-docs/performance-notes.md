@@ -311,12 +311,17 @@ What did not pay, or was set aside:
   IDs.
 - A step that removes many names from a globals-hash bucket still hashes
   each record's name there; comparing in place only pays for a few.
-- Relinks of body, line and helper edits (~0.5 s) sometimes stall 0.2-0.5 s
-  before re-placing starts, at 0.00-0.3 CPUs: in the open and stat of the
-  PDB (`stat_path` up to 94 ms) and earlier in startup. No bald process is
-  running meanwhile; the disk writes the previous links' dirty PDB pages
-  back in bursts of up to 1 GB/s. Not attributed further (it needs
-  context-switch stacks, which the export does not take).
+- Relinks of body, line and helper edits (~0.5 s) stalled 0.2-0.5 s, at no
+  CPU, in roughly every other replay: closing a PDB handle (NTFS cleanup)
+  waited for the file's paging lock while the mapped page writer wrote the
+  PDB back, zero-filling on disk (`CcZeroDataOnDisk`). A full link creating
+  the 1.1 GB PDB (or image) through a mapping leaves its valid data length
+  at 0 for ~20-30 s, until Windows writes the pages back late and in no
+  order. The early-exit worker now flushes those views in order after it
+  releases the build (`bald_output_unmap::flush_after_release`): valid
+  data is whole when the link returns, the worker lives ~1.5 s longer, and
+  12 relinks in four replays showed no stall. Found with thread-time
+  stacks (`scripts/windows-cpu-stacks.md`, `BaldWaits`).
 - Placement (`pe-replace-place`, ~50 ms) is serial and diffuse: cold-object
   detail, `place`, section and symbol keys, each a few milliseconds.
 
