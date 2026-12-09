@@ -675,8 +675,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             Definition::DeferredUndef => {
                 global.set_symbol_value(SymbolValue::ZERO);
                 // Relaxation consumed every reference (a survivor fails the
-                // link), so nothing names it (GNU ld PR 4317), unless kept
-                // relocations or `-u` do.
+                // link), so nothing names it (GNU ld PR 4317), unless kept relocations or `-u` do.
                 if self.unused_discarded_copy(global_index, global.as_ref())
                     || !self.prep.emit_relocs && global.strong_ref() != Some(StrongReference::Forced)
                 {

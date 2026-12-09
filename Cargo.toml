@@ -1221,6 +1221,8 @@ bald-resolve-db-keyed = { path = "crates/bald-resolve-db-keyed", version = "0.1.
 bald-resolve-replay = { path = "crates/bald-resolve-replay", version = "0.1.0" }
 bald-resolve-name-rules = { path = "crates/bald-resolve-name-rules", version = "1.0.0" }
 bald-global-record = { path = "crates/bald-global-record", version = "1.0.0" }
+bald-global-accessors = { path = "crates/bald-global-accessors", version = "0.1.0" }
+bald-global-plain = { path = "crates/bald-global-plain", version = "0.1.0" }
 bald-global-table = { path = "crates/bald-global-table", version = "1.0.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "1.0.0" }
 bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.0.0" }
