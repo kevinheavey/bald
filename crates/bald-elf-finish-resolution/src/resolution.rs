@@ -305,18 +305,6 @@ pub fn run<'link>(
                 resolve.wrap.is_empty(),
                 &force_undefined.iter().map(|name| name.as_bytes()).collect::<Vec<_>>(),
             );
-            if bald_env::verify_symbol_db() && resolve.wrap.is_empty() {
-                bald_resolve_symbol_db::check::verify(
-                    files,
-                    symbol_discarded.as_deref().unwrap_or(&discarded),
-                    &mid,
-                    bald_resolve_symbol_db::Policy {
-                        relocatable: resolve.relocatable,
-                        lld_duplicates: resolve.lld_duplicates,
-                        allow_multiple_def: resolve.allow_multiple_definitions,
-                    },
-                );
-            }
             match gc_work {
                 GcWork::Ready(gc_pre)
                     if overlap_gc

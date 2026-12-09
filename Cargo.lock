@@ -2439,7 +2439,6 @@ dependencies = [
  "bald-resolve-dso-types",
  "bald-resolve-run",
  "bald-resolve-shards",
- "bald-resolve-symbol-db",
  "bald-resolve-types",
  "bald-script-gc-roots",
  "bald-script-name",

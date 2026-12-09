@@ -28,7 +28,6 @@ bald-layout-bin-names.workspace = true
 bald-layout-control.workspace = true
 bald-icf-types.workspace = true
 bald-resolve-shards.workspace = true
-bald-resolve-symbol-db.workspace = true
 bald-resolve-db-mid.workspace = true
 bald-env.workspace = true
 bald-layout-placement.workspace = true
