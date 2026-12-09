@@ -2,6 +2,7 @@
 import argparse
 from itertools import product
 from pathlib import Path
+import os
 import struct
 import subprocess
 import tempfile
@@ -22,9 +23,36 @@ def image_format(path):
     raise ValueError(f"unrecognized linked image {path}")
 
 
+def native_path_links(linker, work, obj, fmt, platform, name):
+    if os.name != "posix":
+        return 0
+    # Distinct invalid bytes collapse to the same Unicode replacement character.
+    # Incorrect input selection fails at the linker. Incorrect output selection
+    # leaves the requested path missing or overwrites the sentinel.
+    wrong_input = work / os.fsdecode(b"input-\xfe")
+    wrong_input.write_bytes(b"not an object")
+    wrong_output = work / os.fsdecode(b"output-\xfe")
+    wrong_output.write_bytes(b"sentinel")
+    count = 0
+    for raw_input, raw_output in ((True, False), (False, True), (True, True)):
+        src = work / (os.fsdecode(b"input-\xff") if raw_input else "ordinary-input")
+        dest = work / (os.fsdecode(b"output-\xff") if raw_output else "ordinary-output")
+        src.write_bytes(obj.read_bytes())
+        for input_first in (False, True):
+            dest.unlink(missing_ok=True)
+            operands = [src.name, "-o", dest.name] if input_first else ["-o", dest.name, src.name]
+            args = [linker, "--no-fork", *platform, "-e", name, *operands]
+            subprocess.run(args, cwd=work, check=True, capture_output=True, timeout=20)
+            if image_format(dest) != fmt or wrong_output.read_bytes() != b"sentinel":
+                raise ValueError((fmt, args))
+            count += 1
+    return count
+
+
 def survey(linker, work):
     count = 0
     archive_links = 0
+    native_links = 0
     bitcode_links = 0
     rejected = 0
     for fmt, target, name in [("elf", "x86_64-linux-gnu", "entry"), ("coff", "x86_64-windows-msvc", "entry"),
@@ -57,6 +85,7 @@ def survey(linker, work):
                 if result.returncode or not dest.is_file() or image_format(dest) != fmt:
                     raise ValueError((fmt, args, result.returncode, result.stderr))
                 count += 1
+        native_links += native_path_links(linker, work, obj, fmt, platform, name)
         member_archive = work / "members"
         empty_archive = work / "empty"
         member_archive.unlink(missing_ok=True)
@@ -96,7 +125,7 @@ def survey(linker, work):
         if image_format(out) != fmt:
             raise ValueError((fmt, args))
         bitcode_links += 1
-    return count, archive_links, bitcode_links, rejected
+    return count, archive_links, bitcode_links, native_links, rejected
 
 
 if __name__ == "__main__":
@@ -104,5 +133,5 @@ if __name__ == "__main__":
     parser.add_argument("--linker", required=True, type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        count, archives, bitcode, rejected = survey(args.linker.resolve(strict=True), Path(directory))
-    print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links and {rejected} rejected invocations.")
+        count, archives, bitcode, native, rejected = survey(args.linker.resolve(strict=True), Path(directory))
+    print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links, {native} native-path links and {rejected} rejected invocations.")
