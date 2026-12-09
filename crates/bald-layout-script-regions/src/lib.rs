@@ -80,7 +80,9 @@ impl RegionChecks {
                 index,
                 &output.name,
                 (output.addr, output.size),
-                (lld || !(output.flags & SHF_TLS != 0 && output.sh_type == SHT_NOBITS), overlay, lld),
+                // `.tbss` takes no address space after it, as in GNU ld: LLD
+                // moved the region past it (LLD #80336).
+                (!(output.flags & SHF_TLS != 0 && output.sh_type == SHT_NOBITS), overlay, lld),
             )?;
         }
         Ok(())
@@ -753,7 +755,7 @@ pub fn advance_load_region(
         && (!outsec.is_nobits() || lld || output.is_some_and(|o| o.align_with_input))
     {
         let shared = lld && lma_region == vma_region;
-        let advances = !shared && (lld || !(outsec.flags & bald_elf_types::SHF_TLS != 0 && outsec.is_nobits()));
+        let advances = !shared && !(outsec.flags & bald_elf_types::SHF_TLS != 0 && outsec.is_nobits());
         regions[index].cursor =
             load_cursor(outsec, output, &regions[index], (vma_region == lma_region, lld), (padding, lma), advances);
         checks.check(&regions[index], index, &outsec.name);

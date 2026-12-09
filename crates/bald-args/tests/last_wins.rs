@@ -138,7 +138,7 @@ fn lld_ignores_collect2_plugin_routing_but_keeps_llvm_options() {
         "ld.lld",
         &[
             "-plugin",
-            "gcc.so",
+            "liblto_plugin.so",
             "-plugin-opt=/gcc/lto-wrapper",
             "-plugin-opt=-fresolution=x",
             "-plugin-opt=-pass-through=-lgcc",

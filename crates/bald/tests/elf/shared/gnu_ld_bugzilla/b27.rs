@@ -576,7 +576,6 @@ fn pr_24146_aarch64_abs64_to_tls_symbol_in_debug_info() {
 /// wrong section, discarded the referenced one and left the symbol at 0.
 /// Checks `foo` resolves to `test1`, which is kept, and `test0` is dropped.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 23648): --gc-sections: foo = LENGTH(code) != 8M ? test0 : test1 gives foo=ABS 0 and test1 GC'd"]
 fn pr_23648_gc_sections_evaluates_memory_region_lengths() {
     if !elf_x86_64_host() {
         return;

@@ -56,7 +56,10 @@ fn check_link(dir: &Path, objects: &[PathBuf], expected: i64, patch: bool, extra
     assert_eq!(log.contains("patch-link:"), patch, "{flags:?}: {log}");
     let fresh = dir.join("scratch/out.wasm");
     link(&fresh, OsStr::new("0"));
-    assert!(std::fs::read(&output).unwrap() == std::fs::read(&fresh).unwrap(), "{flags:?}: {log}");
+    assert!(
+        bald_test_support_incremental::read_output(&output).unwrap() == std::fs::read(&fresh).unwrap(),
+        "{flags:?}: {log}"
+    );
     let mut image = output;
     if flags.contains(&"-r") {
         let executable = dir.join("executable.wasm");
@@ -178,7 +181,10 @@ fn collected_function_relocations_still_prove_signature_selection() {
             assert!(!log.contains("patch-link:"), "step {step}: {log}");
         } else {
             assert!(cached.status.success(), "step {step}: {log}");
-            assert!(std::fs::read(&output).unwrap() == std::fs::read(&fresh).unwrap(), "step {step}");
+            assert!(
+                bald_test_support_incremental::read_output(&output).unwrap() == std::fs::read(&fresh).unwrap(),
+                "step {step}"
+            );
             assert_eq!(log.contains("patch-link:"), step > 0, "step {step}: {log}");
         }
     }

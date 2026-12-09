@@ -224,12 +224,12 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
         &source,
         "int ga = 1;\nint fa(int x){ return ga + x; }\nint fc(int x){ return ga + x; }\n\
          int sa(int x){ return ga * x + 7; }\nint sc(int x){ return ga * x + 7; }\n\
-         void _start(void){}\n",
+         void _start(void){}\nint __aeabi_unwind_cpp_pr0(void){ return 3; }\n",
     )
     .unwrap();
     let object = t.path("m.o");
     let target = "--target=armv7a-linux-gnueabi";
-    let flags = ["-ffreestanding", "-nostdlib", "-O2", "-ffunction-sections", "-c"];
+    let flags = ["-ffreestanding", "-nostdlib", "-O2", "-ffunction-sections", "-funwind-tables", "-c"];
     let built = clang(&[&[target][..], &flags, &[source.to_str().unwrap(), "-o", object.to_str().unwrap()]].concat());
     if !built.is_ok_and(|output| output.status.success()) {
         eprintln!("skipping: clang cannot target armv7a");
@@ -240,14 +240,16 @@ fn icf_on_arm_drops_the_unwind_entries_of_folded_functions() {
         output_ok(
             Command::new(bald_bfd_executable())
                 .env("BALD_CACHE", "0")
-                .args(["-static", icf, "-o"])
+                .args(["-static", "--no-merge-exidx-entries", icf, "-o"])
                 .arg(&output)
                 .arg(&object),
             "link folded ARM functions",
         );
         section_size(&output, ".ARM.exidx").unwrap()
     };
-    // Each of the two folds takes its function's entry with it.
+    // Each of the two folds takes its function's entry with it. Every
+    // function has the same inline description, which merging would keep
+    // only once with or without folding.
     let unfolded = size("--icf=none");
     for icf in ["--icf=all", "--icf=safe"] {
         assert_eq!(size(icf), unfolded - 16, "{icf}");

@@ -103,6 +103,7 @@ pub fn select(
     Ok(selection)
 }
 
+/// IR references nothing defines before code generation, with their objects.
 /// Weak IR declarations remain optional even when another IR module has a
 /// plain undefined declaration, as in lld-link's merged symbol table.
 pub fn undefined_with_weak(
@@ -110,7 +111,7 @@ pub fn undefined_with_weak(
     summaries: &FxHashSet<usize>,
     imports: &[bald_coff_archive::ShortImport],
     weak_undefined: &FxHashSet<&[u8]>,
-) -> Result<()> {
+) -> Result<Vec<(Vec<u8>, String)>> {
     let mut defined: FxHashSet<Vec<u8>> = objects
         .iter()
         .flat_map(|object| {
@@ -141,6 +142,7 @@ pub fn undefined_with_weak(
         }
     }
     let mut seen = FxHashSet::default();
+    let mut undefined = Vec::new();
     for object in objects {
         if !summaries.contains(&(object.data.as_ptr() as usize)) {
             continue;
@@ -158,11 +160,38 @@ pub fn undefined_with_weak(
             {
                 continue;
             }
-            let message = format!("undefined symbol `{}` referenced by {}", String::from_utf8_lossy(name), object.name);
-            return Err(bald_error::resolution(message));
+            undefined.push((name.to_vec(), object.name.clone()));
         }
     }
-    Ok(())
+    Ok(undefined)
+}
+
+/// Report an IR reference that code generation did not define either:
+/// inline assembly in a function can define a label, possibly a local one,
+/// that the bitcode symbol table does not list (LLD #76046 rejects it before
+/// code generation).
+pub fn undefined_after_codegen(undefined: &[(Vec<u8>, String)], generated: &[Vec<u8>]) -> Result<()> {
+    if undefined.is_empty() {
+        return Ok(());
+    }
+    let mut defined = FxHashSet::default();
+    for data in generated {
+        let object = CoffObject::parse("lto", data)?;
+        defined.extend(
+            object
+                .symbols
+                .iter()
+                .filter(|s| s.section_number != 0 || (s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.value != 0))
+                .map(|s| object.symbol_name(s).to_vec()),
+        );
+    }
+    match undefined.iter().find(|(name, _)| !defined.contains(name)) {
+        Some((name, object)) => {
+            let message = format!("undefined symbol `{}` referenced by {object}", String::from_utf8_lossy(name));
+            Err(bald_error::resolution(message))
+        }
+        None => Ok(()),
+    }
 }
 fn synthetic(name: &[u8]) -> bool {
     let name = name.strip_prefix(b"__imp_").unwrap_or(name);

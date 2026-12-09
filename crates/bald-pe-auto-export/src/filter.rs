@@ -3,6 +3,10 @@ pub struct AutoExportFilter<'a> {
     pub lld: bool,
     pub eager_members: Option<&'a rustc_hash::FxHashSet<String>>,
     pub symbols: &'a [String],
+    /// `symbols` as a set, for a long list: rustc's objects exclude every
+    /// symbol of their own, and scanning them for each candidate export
+    /// is quadratic.
+    pub symbol_set: Option<&'a rustc_hash::FxHashSet<Vec<u8>>>,
     pub excluded_bytes: &'a [Vec<u8>],
     pub raw_symbols: Option<&'a rustc_hash::FxHashSet<Vec<u8>>>,
     pub libraries: &'a [String],
@@ -28,7 +32,9 @@ impl AutoExportFilter<'_> {
     pub fn allows(self, object: &str, symbol: &[u8]) -> bool {
         let c_name = if self.i386 { symbol.strip_prefix(b"_").unwrap_or(symbol) } else { symbol };
         let excluded = !(self.lld && self.i386 && !symbol.starts_with(b"_"))
-            && (self.symbols.iter().any(|name| name.as_bytes() == c_name)
+            && (self
+                .symbol_set
+                .map_or_else(|| self.symbols.iter().any(|name| name.as_bytes() == c_name), |set| set.contains(c_name))
                 || self.excluded_bytes.iter().any(|name| name.as_slice() == c_name));
         if excluded || symbol.starts_with(b"__imp_") || self.raw_symbols.is_some_and(|symbols| symbols.contains(symbol))
         {

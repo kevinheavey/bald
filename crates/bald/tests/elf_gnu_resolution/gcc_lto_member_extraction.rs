@@ -276,16 +276,15 @@ fn lto_objects_for_an_archive_member_follow_the_last_object_before_its_archive()
     assert_eq!(stdout, "ctor ir\nctor native\n7\n", "GNU ld 2.44 places the LTO output after main.o");
 }
 
-/// GNU ld extracts a plugin-claimed archive member for a name that is
+/// GNU ld 2.44 with LLVMgold claims an archive member for a name that is
 /// currently common when the member's IR defines it weakly or as a common
 /// (the plugin symbol table holds no "is this a real definition" bit): with
 /// `main.o lib.a`, `main.o` holding `int v1;` as a common and the bitcode
-/// `lib.a(a.o)` holding `__attribute__((weak)) int v1 = 193;` (or a common
-/// `v1`) and a constructor, GNU ld 2.44 with LLVMgold extracts `a.o` and its
-/// constructor runs (`ctor a00`, then `0`). A native member, or a strong
-/// bitcode definition, behaves the same in both linkers.
+/// `lib.a(a.o)` holding `__attribute__((weak)) int v1 = 193;` and a
+/// constructor, its constructor runs. A native member is not extracted, and
+/// Bald does not claim the bitcode one either (GNU ld PR 32083): `0`.
 #[test]
-fn bitcode_weak_member_extracts_for_a_common_in_gnu_mode() {
+fn bitcode_weak_member_is_not_claimed_for_a_common_in_gnu_mode() {
     let llvm_gold = Path::new("/usr/lib/llvm-18/lib/LLVMgold.so").exists()
         || Command::new("llvm-config").arg("--libdir").output().is_ok_and(|output| {
             output.status.success()
@@ -331,5 +330,5 @@ fn bitcode_weak_member_extracts_for_a_common_in_gnu_mode() {
     let run = ok(&mut Command::new(dir.join("prog")), "program");
     let stdout = String::from_utf8_lossy(&run.stdout).into_owned();
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(stdout, "ctor a00\n0\n", "GNU ld 2.44 with LLVMgold extracts the bitcode member");
+    assert_eq!(stdout, "0\n", "the bitcode member is not linked, as a native one is not");
 }

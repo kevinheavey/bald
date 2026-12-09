@@ -548,7 +548,6 @@ fn pr_11946_binary_input_named_binary() {
 /// Checks only the relocations against kept symbols remain (a leftover
 /// `R_X86_64_NONE` is harmless and allowed).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 11542): ld -r with /DISCARD/ leaves a reloc against a now-undefined symbol"]
 fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
     if !elf_x86_64_host() || !have(&["as"]) {
         return;
@@ -588,7 +587,6 @@ fn pr_11542_relocatable_link_drops_relocs_against_discarded_section() {
 /// rounded otherwise).
 /// Checks the warning for an executable and a shared library.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 11628): -Ttext-segment not a multiple of max-page-size is silently rounded down (no warning)"]
 fn pr_11628_unaligned_text_segment_warns() {
     if !elf_x86_64_host() || !have(&["as"]) {
         return;

@@ -580,7 +580,6 @@ fn pr_32772_riscv_calls_to_local_and_undefined_weak_functions() {
 /// took an R_X86_64_RELATIVE (or the load was relaxed to a PC-relative lea).
 /// Checks the library returns 42 both with and without relaxation.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32443): x86-64 -shared: hidden absolute symbol via GOT gets load address added (lea relax or RELATIVE 0x2a)"]
 fn pr_32443_hidden_absolute_symbol_through_got_in_shared_library() {
     if !elf_x86_64_host() {
         return;

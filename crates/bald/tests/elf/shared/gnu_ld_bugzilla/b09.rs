@@ -398,7 +398,6 @@ fn pr_11088_ppc64_gc_sections_collects_call_to_hidden_function() {
 /// Checks a relocation overflow and an undefined reference both report
 /// `(.text+0x...)`.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 10957): relocation overflow error lacks (section+offset) location"]
 fn pr_10957_relocation_errors_report_section_and_offset() {
     if !elf_x86_64_host() {
         return;
@@ -426,7 +425,6 @@ fn pr_10957_relocation_errors_report_section_and_offset() {
 /// property of a definition only.
 /// Checks executables and a shared library have no undefined IFUNC symbol.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 10426): -shared keeps an undefined symbol typed IFUNC (GNU writes FUNC; LLD keeps IFUNC too)"]
 fn pr_10426_undefined_symbols_are_never_ifunc() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;

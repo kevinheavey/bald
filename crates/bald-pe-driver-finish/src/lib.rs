@@ -92,7 +92,11 @@ pub fn finish<'link>(
     );
     directives::validate(&objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)?;
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
-    directives::excluded_symbols(&objects, &mut excluded_symbols);
+    // Read only by the automatic exports of a DLL or --export-all-symbols:
+    // rustc's objects list thousands each.
+    if dll || pe_args.export_all_symbols {
+        directives::excluded_symbols(&objects, &mut excluded_symbols);
+    }
     if !pe_args.lld_link
         && !ld_lld
         && let Some(definition) = &module_definition
@@ -198,7 +202,7 @@ pub fn finish<'link>(
     }
     let mut warnings = load_warnings;
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
-    let resource_data = resources::build(
+    let resource_data = resources::build_inputs(
         &resource_paths,
         &mut objects,
         pe_args,
@@ -456,6 +460,8 @@ pub fn finish<'link>(
             mingw: pe_args.stdcall.mingw || ld_lld,
             ..pe_args.stdcall
         },
+        excluded_symbol_set: (excluded_symbols.len() > 32)
+            .then(|| excluded_symbols.iter().map(|name| name.as_bytes().to_vec()).collect()),
         excluded_symbols,
         excluded_bytes: module_definition
             .as_ref()

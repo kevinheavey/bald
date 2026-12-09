@@ -354,7 +354,7 @@ fn dedup_linkonce<'link>(
         let Some(found) = found.next_if(|found| found.file.index() == fi) else {
             continue;
         };
-        for hit in found.sections {
+        for hit in &found.sections {
             let shndx = hit.section.index();
             if !lld && files[fi].sections[shndx].sh_flags & bald_elf_types::SHF_GROUP != 0 {
                 continue;
@@ -378,8 +378,28 @@ fn dedup_linkonce<'link>(
                 lose(&mut masks, shndx);
             }
         }
+        if !lld {
+            lose_orphaned_rodata(&found.sections, &mut masks[fi]);
+        }
     }
     masks
+}
+
+/// `.gnu.linkonce.r.X` holds the PIC tables of its file's `.gnu.linkonce.t.X`
+/// and refers into it: when the code lost to an earlier copy, its tables go
+/// too, as in GNU ld (PR 6996), not left pointing into discarded code.
+#[cold]
+fn lose_orphaned_rodata(hits: &[LinkonceSection<'_>], mask: &mut Option<Vec<bool>>) {
+    let Some(mask) = mask else { return };
+    for hit in hits {
+        let Some(suffix) = hit.name.strip_prefix(b".gnu.linkonce.r.") else { continue };
+        let code = hits
+            .iter()
+            .find(|other| other.name.strip_prefix(b".gnu.linkonce.t.") == Some(suffix) && mask[other.section.index()]);
+        if code.is_some() {
+            mask[hit.section.index()] = true;
+        }
+    }
 }
 
 type Owner = (usize, SectionId, bool);

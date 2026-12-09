@@ -4,7 +4,7 @@
 
 use bald_test_support_host_tools::asm_links::AsmLinks;
 use bald_test_support_host_tools::gnu_ld;
-use bald_test_support_lld::Flavor;
+use bald_test_support_lld::{Flavor, reference_lld_path};
 
 #[test]
 fn placed_data_stays_out_of_the_code_segment() {
@@ -134,4 +134,48 @@ fn nobits_placed_in_code_is_written_as_zeros() {
     let (warm, addresses) = (t.dump(".text"), t.symbols());
     t.link_to_ok(&bald, "out", &["--incremental", &obj, "-T", "s.ld"], false);
     assert_eq!((t.dump(".text"), t.symbols()), (warm, addresses));
+}
+
+/// A `--defsym` given after `-T` is assigned after the script's SECTIONS,
+/// so an output section body that sets `.` from it reads it before it is
+/// assigned. GNU ld 2.44 and LLD use its value anyway (LLD reports a
+/// backwards `.` only once the layout has settled); Bald under its LLD
+/// names read it as 0 and refused the link with "`.` moved backwards".
+/// A number assigned to `.` in a section is an offset from the section's
+/// start in every Bald personality, as in GNU ld, so GNU ld is the
+/// reference for the values; real LLD reads the same numbers as addresses
+/// and refuses these scripts.
+#[test]
+fn dot_set_from_a_later_defsym_reads_its_value() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
+    let obj = t.obj("payload", ".section .a,\"a\"\n.byte 1\n");
+    let cases: [(&str, &str, &[&str]); 4] = [
+        ("", ". = SIZE;", &["--defsym=SIZE=0x40"]),
+        ("", ". = SIZE + 0x10;", &["--defsym", "SIZE=0x40"]),
+        ("", ". = A;", &["--defsym=B=0x3c", "--defsym=A=B+4"]),
+        ("FROM_SCRIPT = SIZE;", ". = FROM_SCRIPT;", &["--defsym=SIZE=0x40"]),
+    ];
+    for (top, body, defsyms) in cases {
+        let sections = format!(".text 0x400000 : {{ *(.text) }} .a 0x500000 : {{ *(.a) {body} here = .; }}");
+        t.write("s.ld", &format!("{top} SECTIONS {{ {sections} }}"));
+        t.link_ok(&gnu_ld(), &[&["entry.o", &obj, "-T", "s.ld"], defsyms].concat());
+        let expected = t.symbols()["here"];
+        assert!(expected == 0x500040 || expected == 0x500050, "GNU ld {body}: {expected:#x}");
+        for name in ["ld.lld", "ld.gold", "ld", "ld.bfd"] {
+            for after in [false, true] {
+                let script = ["entry.o", &obj, "-T", "s.ld"];
+                let args = if after { [&script[..], defsyms].concat() } else { [defsyms, &script[..]].concat() };
+                t.link_ok(&t.bald(name), &args);
+                assert_eq!(t.symbols()["here"], expected, "{name} {body} {defsyms:?} after -T: {after}");
+            }
+        }
+    }
+    // An address read from the later `--defsym` still moves `.` back; the
+    // diagnostic names its real value, as LLD's does.
+    t.write("s.ld", "SECTIONS { .text 0x400000 : { *(.text) } .a 0x500000 : { *(.a) . = ABSOLUTE(SIZE); } }");
+    for linker in [reference_lld_path(Flavor::LdLld), t.bald("ld.lld"), t.bald("ld.gold")] {
+        let output = t.link(&linker, &["entry.o", &obj, "-T", "s.ld", "--defsym=SIZE=0x40"]);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains("to 0x40"), "{}: {stderr}", linker.display());
+    }
 }

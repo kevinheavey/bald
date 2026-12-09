@@ -20,8 +20,9 @@ fn repeated_entry_keeps_the_last_gnu_and_first_lld_occurrence() {
     }
     let sections = "ENTRY(one) SECTIONS { ENTRY(two) .text : { *(.text) } }";
     assert_eq!(entry(sections, false).unwrap(), b"two");
-    // LLD reads `ENTRY(two)` inside SECTIONS as an output section name.
-    assert!(parse_linking_for(sections, None, false, true).is_err());
+    // LLD mode reads `ENTRY(two)` inside SECTIONS as a top-level ENTRY (lld
+    // refuses it), and its first ENTRY still wins.
+    assert_eq!(entry(sections, true).unwrap(), b"one");
 }
 
 #[test]

@@ -23,6 +23,8 @@ pub(super) fn keep(name: &[u8], replacement: bool) -> bool {
             | b".rdata_runtime_pseudo_reloc"
             | b".tls"
             | b".rsrc"
+            // A dlltool export object's table (GNU ld PR 33187).
+            | b".edata"
             | b".idata$2"
             | b".idata$3"
             | b".idata$4"
@@ -45,9 +47,16 @@ mod tests {
         for name in [b".data$x".as_slice(), b".rdata$x", b".rdata$zzz", b".text$unused", b".bss$x"] {
             assert!(!keep(name, false));
         }
-        for name in
-            [b".CRT$XCU".as_slice(), b".idata$5", b".tls$AAA", b".ctors.10", b".rsrc$01", b".pdata$f", b".xdata$f"]
-        {
+        for name in [
+            b".CRT$XCU".as_slice(),
+            b".idata$5",
+            b".tls$AAA",
+            b".ctors.10",
+            b".rsrc$01",
+            b".pdata$f",
+            b".xdata$f",
+            b".edata",
+        ] {
             assert!(keep(name, false));
         }
     }

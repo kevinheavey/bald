@@ -113,6 +113,17 @@ fn read_sections(data: &[u8]) -> Option<Table> {
 /// `None` when there is nothing to change or the object is not one this
 /// understands.
 pub fn strengthen_references(data: &[u8], strong: impl Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
+    strengthen(data, strong, false)
+}
+
+/// Rewrite `data` so that its weak definitions that `strong` names are
+/// strong: LTO weakens a `--wrap`ped definition to keep it from being
+/// inlined, and the output must still carry the IR's binding (LLD #51346).
+pub fn strengthen_definitions(data: &[u8], strong: impl Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
+    strengthen(data, strong, true)
+}
+
+fn strengthen(data: &[u8], strong: impl Fn(&[u8]) -> bool, defined: bool) -> Option<Vec<u8>> {
     const STB_WEAK: u8 = 2;
     let Table { layout, sections, .. } = read_sections(data)?;
     let symtab = sections.iter().find(|s| s.kind == SHT_SYMTAB)?;
@@ -123,7 +134,7 @@ pub fn strengthen_references(data: &[u8], strong: impl Fn(&[u8]) -> bool) -> Opt
     for index in symtab.info..symtab.size / symbol_size {
         let symbol = symtab.offset.checked_add(index * symbol_size)?;
         let info = *data.get(symbol + info_at)?;
-        if info >> 4 != STB_WEAK || layout.get(data, symbol + shndx_at, 2)? != 0 {
+        if info >> 4 != STB_WEAK || (layout.get(data, symbol + shndx_at, 2)? != 0) != defined {
             continue;
         }
         let name = strings.get(layout.get(data, symbol, 4)? as usize..)?;

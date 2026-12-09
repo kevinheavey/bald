@@ -1,29 +1,41 @@
 use crate::names::ArchiveNames;
-use rustc_hash::FxHashMap;
+use rayon::prelude::*;
 use std::borrow::Cow;
 
-pub fn aliases(names: &mut ArchiveNames<'_>) -> FxHashMap<usize, usize> {
+/// Each `__imp_` name's bare spelling and slot, as `(public, slot)` pairs.
+pub fn aliases(names: &mut ArchiveNames<'_>) -> Vec<(usize, usize)> {
     // Intern bare spellings up front, including names first referenced by
     // a lazy member, so selecting members needs no additional symbol scans.
-    let mut aliases = FxHashMap::with_capacity_and_hasher(names.import_names().len(), Default::default());
+    // The lookups, one per import of every import library, run in parallel.
+    let looked: Vec<_> = (names.import_names().collect::<Vec<_>>().into_par_iter())
+        .map(|(slot, name)| {
+            let public = &name[6..];
+            let hash = ArchiveNames::hash(public);
+            (slot, name, hash, names.lookup_hashed(public, hash))
+        })
+        .map(|(slot, name, hash, found)| match found {
+            Some(public) => (slot, Ok(public)),
+            None => {
+                let public = match name {
+                    Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[6..]),
+                    Cow::Owned(bytes) => Cow::Owned(bytes[6..].to_vec()),
+                };
+                (slot, Err((public, hash)))
+            }
+        })
+        .collect();
+    let mut aliases = Vec::with_capacity(looked.len());
     let mut missing = Vec::new();
-    for (slot, name) in names.import_names() {
-        let public = &name[6..];
-        let hash = ArchiveNames::hash(public);
-        if let Some(public) = names.lookup_hashed(public, hash) {
-            aliases.insert(public, slot);
-        } else {
-            let public = match name {
-                Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[6..]),
-                Cow::Owned(_) => Cow::Owned(public.to_vec()),
-            };
-            missing.push((slot, public, hash));
+    for (slot, found) in looked {
+        match found {
+            Ok(public) => aliases.push((public, slot)),
+            Err(public) => missing.push((slot, public)),
         }
     }
-    for (slot, public, hash) in missing {
+    for (slot, (public, hash)) in missing {
         // Distinct import spellings have distinct bare names. Nothing added
         // after the first lookup can have inserted another missing name.
-        aliases.insert(names.insert_missing_hashed(public, hash), slot);
+        aliases.push((names.insert_missing_hashed(public, hash), slot));
     }
     aliases
 }

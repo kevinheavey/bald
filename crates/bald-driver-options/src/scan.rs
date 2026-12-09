@@ -1,6 +1,7 @@
 //! Identify options without interpreting their operands as new switches.
 use crate::bounds::{may_be_owned, value_range};
-use crate::{Driver, GNU, Node, trie::exact};
+use crate::{Driver, GNU, Node};
+use bald_driver_options_trie::exact;
 use std::ffi::OsStr;
 
 fn native_exact(arg: &str, coff_flags: bool) -> Option<(usize, u8)> {

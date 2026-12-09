@@ -359,6 +359,8 @@ pub struct PeOptions {
     pub stdcall: bald_pe_write_types::StdcallExports,
     pub auto_export_eager_members: FxHashSet<String>,
     pub excluded_symbols: Vec<String>,
+    /// `excluded_symbols` as a set when the list is long (see `AutoExportFilter::symbol_set`).
+    pub excluded_symbol_set: Option<rustc_hash::FxHashSet<Vec<u8>>>,
     pub excluded_bytes: Vec<Vec<u8>>,
     pub excluded_raw_symbols: FxHashSet<Vec<u8>>,
     pub excluded_libraries: Vec<String>,
@@ -490,6 +492,7 @@ impl Default for PeOptions {
             stdcall: bald_pe_write_types::StdcallExports::default(),
             auto_export_eager_members: FxHashSet::default(),
             excluded_symbols: Vec::new(),
+            excluded_symbol_set: None,
             excluded_bytes: Vec::new(),
             excluded_raw_symbols: FxHashSet::default(),
             excluded_libraries: Vec::new(),

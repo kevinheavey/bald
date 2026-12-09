@@ -45,12 +45,12 @@ fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
     };
     fs::copy(dir.join("base.o"), dir.join("input.o")).unwrap();
     link(false);
-    let old = fs::read(dir.join("out")).unwrap();
+    let old = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     fs::copy(dir.join("body.o"), dir.join("input.o")).unwrap();
     let log = link(false);
     assert!(log.contains("exceeds the 67108864-byte budget"), "{log}");
     assert!(!log.contains("patch-link"), "{log}");
-    let output = fs::read(dir.join("out")).unwrap();
+    let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     assert_ne!(old, output);
     link(true);
     assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
@@ -60,7 +60,7 @@ fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
     // A filesystem with coarse timestamps may still require inspection.
     assert!(unchanged.contains("null-link:") || unchanged.contains("exceeds the 67108864-byte budget"), "{unchanged}");
     assert!(!unchanged.contains("patch-link"));
-    assert_eq!(output, fs::read(dir.join("out")).unwrap());
+    assert_eq!(output, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     // Identical bytes with a new identity must still respect the independent
     // inspection ceiling instead of hashing an oversized candidate for a null link.
     // Only Unix sees one: on Windows the copy keeps the file and its mtime,
@@ -72,5 +72,5 @@ fn an_oversized_candidate_rebuilds_without_bypassing_the_byte_limit() {
         assert!(!reinspected.contains("null-link:"), "{reinspected}");
     }
     assert!(!reinspected.contains("patch-link:"), "{reinspected}");
-    assert_eq!(output, fs::read(dir.join("out")).unwrap());
+    assert_eq!(output, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
 }

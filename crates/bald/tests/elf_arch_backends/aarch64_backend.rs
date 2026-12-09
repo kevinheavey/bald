@@ -228,15 +228,13 @@ fn a34_aarch64_06_gnu_shared_initial_exec_sets_no_static_tls_flag() {
 }
 
 /// GNU mode `-shared`: references to the library's own protected thread-local
-/// (TLSDESC, traditional GD, initial-exec) or protected untyped (`STT_NOTYPE`)
-/// data symbol bind locally: `R_AARCH64_TLSDESC`/`TLS_DTPMOD64`/`TLS_TPREL64`
-/// with no symbol and `R_AARCH64_RELATIVE`. GNU ld 2.44 and 2.42 keep them
-/// symbolic (`R_AARCH64_TLSDESC hv`, `TLS_TPREL64 hw`, traditional GD's
-/// `TLS_DTPMOD64`/`DTPREL64`, `R_AARCH64_ABS64 pd`), as bald already does for
-/// protected `STT_OBJECT` and `STT_FUNC` symbols; GNU ld 2.42 for x86-64 keeps
-/// `R_X86_64_TPOFF64 hv` etc. too.
+/// (TLSDESC, initial-exec) or protected untyped (`STT_NOTYPE`) data symbol
+/// bind locally: `R_AARCH64_TLSDESC`/`TLS_TPREL64` with no symbol and
+/// `R_AARCH64_RELATIVE`, as for every protected symbol (GNU ld PR 33260).
+/// GNU ld 2.44 and 2.42 keep them symbolic (`R_AARCH64_TLSDESC hv`,
+/// `TLS_TPREL64 hw`, `R_AARCH64_ABS64 pd`).
 #[test]
-fn a34_aarch64_07_gnu_shared_protected_tls_and_untyped_data_stay_symbolic() {
+fn a34_aarch64_07_gnu_shared_protected_tls_and_untyped_data_bind_locally() {
     if !tools() {
         return;
     }
@@ -253,9 +251,12 @@ fn a34_aarch64_07_gnu_shared_protected_tls_and_untyped_data_stay_symbolic() {
         relocs.lines().any(|line| line.contains(rtype) && line.split_whitespace().any(|word| word == name))
     };
     assert!(
-        named("R_AARCH64_TLSDESC", "hv") && named("R_AARCH64_TLS_TPREL64", "hw") && named("R_AARCH64_ABS64", "pd"),
-        "GNU ld 2.44 keeps protected TLS and untyped data symbolic: {relocs}"
+        !named("R_AARCH64_TLSDESC", "hv") && !named("R_AARCH64_TLS_TPREL64", "hw") && !named("R_AARCH64_ABS64", "pd"),
+        "protected TLS and untyped data bind locally: {relocs}"
     );
+    for rtype in ["R_AARCH64_TLSDESC", "R_AARCH64_TLS_TPREL64", "R_AARCH64_RELATIVE"] {
+        assert!(relocs.contains(rtype), "no local {rtype}: {relocs}");
+    }
 }
 
 /// GNU mode `--no-relax`: an executable's initial-exec pair (`adrp x2,

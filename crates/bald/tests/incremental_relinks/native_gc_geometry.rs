@@ -73,7 +73,10 @@ fn run(triple: &str, pe: bool) {
             bald_test_support_incremental::loader_view::assert_loads_like(&dir.join("out"), &dir.join("scratch/out"));
             continue;
         }
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }
 #[test]

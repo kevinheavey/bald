@@ -72,7 +72,9 @@ fn gnu_ppc_loader_bound_ifunc_word_does_not_allocate_a_local_resolver_slot() {
                                 "{symbols}"
                             );
                         }
-                        if lld || visibility == "hidden" || policy.is_some() {
+                        // Bald binds a protected IFUNC locally in both modes
+                        // (GNU ld PR 33260); GNU ld 2.44 leaves it to the loader.
+                        if lld || visibility == "hidden" || policy.is_some() || !is_reference {
                             assert!(
                                 relocs.contains("IRELATIVE"),
                                 "local resolver mapping {target} {visibility} {policy:?} lld={lld} reference={is_reference}: {relocs}"
@@ -120,10 +122,11 @@ fn ppc64_mixed_ifunc_calls_got_loads_and_words_keep_their_function_addresses() {
             for policy in [None, Some("-Bsymbolic"), Some("-Bsymbolic-functions")] {
                 let library = dir.path().join("libcheck.so");
                 let mut command = Command::new(&linker);
-                command.args(["-shared", "-o"]).arg(&library).arg(&definition).arg(&uses).args(policy);
+                // `-flavor` must come first.
                 if linker == bald_bfd_executable() {
                     command.args(["-flavor", if lld { "ld.lld" } else { "ld.bfd" }]).env("BALD_CACHE", "0");
                 }
+                command.args(["-shared", "-o"]).arg(&library).arg(&definition).arg(&uses).args(policy);
                 checked(&mut command);
                 let executable = dir.path().join("program");
                 checked(

@@ -20,7 +20,9 @@ fn a_plain_definition_and_a_default_version_share_one_object() {
     );
     for (script, exports) in [
         ("VA { global: foo_impl; local: *; };", &["foo_impl@@VA"][..]),
-        ("VA { }; VB { global: foo; };", &["foo@@VA", "foo@@VB", "foo_impl"]),
+        // One name has one default version (GNU ld PR 34550): the script
+        // gives plain foo the non-default foo@VB.
+        ("VA { }; VB { global: foo; };", &["foo@@VA", "foo@VB", "foo_impl"]),
     ] {
         let map = t.path("v.map");
         std::fs::write(&map, script).unwrap();
@@ -47,7 +49,7 @@ fn a_plain_definition_and_a_default_version_share_one_object() {
         }
         if script.contains("VB") {
             assert_eq!(value("foo@@VA"), value("foo_impl"), "{symbols}");
-            assert_ne!(value("foo@@VA"), value("foo@@VB"), "{symbols}");
+            assert_ne!(value("foo@@VA"), value("foo@VB"), "{symbols}");
         }
     }
 }

@@ -29,7 +29,7 @@ pub struct InputContext<'a> {
     opened: OpenedInputs<'a>,
     lld: bool,
     no_standard_libraries: bool,
-    diagnostics: Option<&'a bald_args_diagnostics::Diagnostics>,
+    pub diagnostics: Option<&'a bald_args_diagnostics::Diagnostics>,
     wrap: Option<Box<bald_resolve_types::WrapRenames<'a>>>,
     cache_paths: Option<Box<bald_cache_path_policy::CachePaths>>,
     script_pages: Option<Box<(Option<u64>, Option<u64>)>>,

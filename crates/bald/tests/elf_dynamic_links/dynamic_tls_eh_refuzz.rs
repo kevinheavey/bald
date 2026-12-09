@@ -301,9 +301,10 @@ fn gc_tools() -> bool {
 
 /// Direct undefined CIE personalities resolve to another object's weak
 /// definition. GNU follows the dead FDE and drops the personality; LLD roots
-/// the direct CIE reference even when no function using that CIE survives.
+/// the direct CIE reference even when no function using that CIE survives
+/// (LLD #165097). Bald drops it in both personalities.
 #[test]
-fn direct_cie_personalities_of_dead_fdes_follow_the_linker_flavor() {
+fn direct_cie_personalities_of_dead_fdes_are_collected() {
     if !gc_tools() {
         return;
     }
@@ -318,7 +319,9 @@ fn direct_cie_personalities_of_dead_fdes_follow_the_linker_flavor() {
         );
     }
     for (bald, reference, keep_personality) in gc_flavors(path) {
-        for (linker, output) in [(Path::new(reference), "reference"), (bald.as_path(), "bald")] {
+        for (linker, output, keep_personality) in
+            [(Path::new(reference), "reference", keep_personality), (bald.as_path(), "bald", false)]
+        {
             gc_command(
                 path,
                 linker,
@@ -331,7 +334,7 @@ fn direct_cie_personalities_of_dead_fdes_follow_the_linker_flavor() {
             assert_eq!(
                 contains("personality"),
                 keep_personality,
-                "{} must follow {reference}'s direct-CIE rooting policy: {symbols}",
+                "{} direct-CIE rooting (reference {reference}): {symbols}",
                 linker.display()
             );
         }

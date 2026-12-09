@@ -3509,3 +3509,50 @@ fn lld_script_layout_keeps_sections_on_one_page_in_one_load() {
         assert_eq!(run(&ours).status, run(&reference).status, "{body}");
     }
 }
+
+/// LLD creates `.got` and `.got.plt` for every link and places them by name,
+/// empty or not, so a description of that name is writable (`WA`) even when
+/// only script data fills it, and a later inputless section inherits that.
+/// Bald as ld.lld gave them the predecessor's read-only flags.
+#[test]
+fn lld_got_descriptions_are_writable_even_when_empty() {
+    if !x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let obj = t.obj("got.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let ld_lld = bald_as(t.dir.path(), "ld.lld");
+    let flags = |path: &Path, name: &str| {
+        let table = readelf_ok(&["-SW"], path);
+        let row = table.lines().find(|line| line.split_whitespace().any(|word| word == name));
+        row.map(|row| {
+            let words: Vec<_> = row.replace("[ ", "[").split_whitespace().map(str::to_owned).collect();
+            (words[2].clone(), words[7].clone())
+        })
+    };
+    for shared in [false, true] {
+        for name in [".got", ".got.plt"] {
+            for body in ["LONG(1)", "s = .; LONG(1)", "s = .;", ""] {
+                let script = write_file(
+                    &t,
+                    "got.ld",
+                    format!(
+                        "SECTIONS {{ .text 0x400000 : {{ *(.text) }} {name} : {{ {body} }} .after : {{ BYTE(1) }} }}"
+                    ),
+                );
+                let observed = [(Command::new(&ld_lld), "bald"), (reference_lld(Flavor::LdLld), "lld")].map(
+                    |(mut linker, who)| {
+                        let out = t.path(&format!("got.{who}"));
+                        if shared {
+                            linker.arg("-shared");
+                        }
+                        let output = linker.arg("-T").arg(&script).arg(&obj).arg("-o").arg(&out).output().unwrap();
+                        assert_success(&output);
+                        (flags(&out, name), flags(&out, ".after"))
+                    },
+                );
+                assert_eq!(observed[0], observed[1], "shared={shared} {name} {{ {body} }}");
+            }
+        }
+    }
+}

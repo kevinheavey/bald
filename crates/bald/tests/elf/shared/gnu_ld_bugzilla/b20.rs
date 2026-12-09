@@ -584,7 +584,6 @@ fn pr_19254_pe_link_with_more_input_sections_than_coff_limit() {
 /// Checks six functions' identical EXIDX_CANTUNWIND entries, merged as ld
 /// does by default, fit a region sized for the merged table.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 19106): ARM .ARM.exidx identical adjacent entries never merged (--merge-exidx-entries no-op): region overflow GNU fits"]
 fn pr_19106_arm_region_check_uses_merged_exidx_size() {
     if !have(&["arm-linux-gnueabihf-as"]) {
         return;

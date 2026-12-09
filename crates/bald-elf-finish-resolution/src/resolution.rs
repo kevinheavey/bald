@@ -29,8 +29,6 @@ pub struct ResolveOptions<'a> {
     pub no_undefined: bool,
     pub unresolved: Unresolved,
     pub symbols: SymbolPolicy,
-    /// Numeric GNU linker assignments move in GOT slots on this target.
-    pub moving_got: bool,
     pub undef_action: UndefAction,
     pub ignore_unresolved: &'a [String],
     pub require_defined: &'a bald_dso_selection_policy::required::RequiredSymbols<'a>,
@@ -80,7 +78,6 @@ enum ResolveArm<'link> {
     },
 }
 /// How GC marks once resolution is final.
-#[expect(clippy::large_enum_variant, reason = "one short-lived value per link, moved straight into marking")]
 enum GcMarking<'link> {
     Early(bald_gc_mark::GcEarly<'link>),
     AfterResolve(GcPre<'link>),
@@ -273,6 +270,9 @@ pub fn run<'link>(
         if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
             resolve_types::redirect_wrapped_definitions(files, &mut result, resolve.wrap);
         }
+        if !resolve.wrap.is_empty() && !resolve.relocatable {
+            result.debug_unwraps = resolve_types::debug_unwraps(files, &result, resolve.wrap);
+        }
         if late_constraints {
             bald_script_rejected::install_potential(rejected, &mut result);
         } else {
@@ -300,6 +300,7 @@ pub fn run<'link>(
                     duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
                     lld_duplicates: resolve.lld_duplicates,
                     demangle: diag.demangles(),
+                    def_sections: overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
                 },
             );
             match gc_work {
@@ -586,18 +587,19 @@ pub fn run<'link>(
     if let Some(script) = resolve.script {
         let kinds =
             bald_elf_absolute_assignments::absolute_assignments(script, files, &resolution, resolve.symbols.ld_lld);
-        resolution.moving_absolute_assigned = kinds.moving_absolute(resolve.symbols.ld_lld, resolve.moving_got);
-        resolution.absolute_assigned = kinds.absolute;
-        resolution.fixed_assigned = kinds.fixed;
+        resolution.moving_absolute_assigned = kinds.moving_absolute(resolve.symbols.ld_lld);
+        // Linker definitions that are numbers (`.sizeof.X`) stay absolute.
+        for (kept, assigned) in
+            [(&mut resolution.absolute_assigned, kinds.absolute), (&mut resolution.fixed_assigned, kinds.fixed)]
+        {
+            kept.extend(assigned);
+            kept.sort_unstable();
+            kept.dedup();
+        }
         resolution.script_symbols =
             bald_script_symbol_types::script_symbols(script, files, &mut resolution, resolve.symbols.ld_lld);
     }
-    bald_elf_absolute_assignments::numeric_assignments(
-        resolve.defsyms,
-        &mut resolution,
-        resolve.symbols.ld_lld,
-        resolve.moving_got,
-    );
+    bald_elf_absolute_assignments::numeric_assignments(resolve.defsyms, &mut resolution, resolve.symbols.ld_lld);
     bald_elf_common_policy::warnings::warn_common(
         diag,
         files,
@@ -607,4 +609,12 @@ pub fn run<'link>(
         resolve.warn_common,
     );
     Ok(ResolutionOutput { discarded, resolution, pre_core })
+}
+
+/// Whether GC looks up the targets of a quarter of the global rows or more:
+/// then the walk's note of each definition's section (`def_sections`), one
+/// write per definition, saves GC a read of each target's symbol.
+fn gc_looks_up_many(pre: &bald_gc_pre::GcPre<'_>, files: &[FileRef<'_>]) -> bool {
+    let referenced: u64 = pre.rank.iter().map(|rank| u64::from(rank.last().copied().unwrap_or(0))).sum();
+    4 * referenced >= files.iter().map(|file| file.symbols.len() as u64).sum::<u64>()
 }

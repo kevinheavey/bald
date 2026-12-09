@@ -690,7 +690,6 @@ fn pr_34860_gotpcrel_to_excluded_definition() {
 /// cleanly rejected or `__start_data` is the start of that section's
 /// contents (not an absolute 0).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34803): __start_data for SHF_GNU_MBIND section becomes ABS 0 instead of .mbind.data address"]
 fn pr_34803_mbind_start_symbol() {
     if !elf_x86_64_host() {
         return;
@@ -714,7 +713,6 @@ fn pr_34803_mbind_start_symbol() {
 /// GOT accounting and crashed GNU ld. Checks R_390_GOTOFF64 in a debug-like
 /// section resolves to `_start - _GLOBAL_OFFSET_TABLE_`.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34851): s390x R_390_GOTOFF64 in non-alloc section: no GOT created, absolute value written"]
 fn pr_34851_s390x_gotoff_in_nonalloc_section() {
     if !have(&["s390x-linux-gnu-as"]) {
         return;
@@ -733,7 +731,6 @@ fn pr_34851_s390x_gotoff_in_nonalloc_section() {
 /// Checks R_390_PLTOFF64/32 resolve to `_start - _GLOBAL_OFFSET_TABLE_` (no
 /// PLT entry is needed in a static link).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34854): s390x static PLTOFF64/32: no GOT symbol, absolute _start written"]
 fn pr_34854_s390x_static_pltoff() {
     if !have(&["s390x-linux-gnu-as"]) {
         return;
@@ -759,9 +756,11 @@ fn b47_section(image: &Path, name: &str) -> Option<(u64, String)> {
         (fields.first() == Some(&name)).then(|| (u64::from_str_radix(fields[2], 16).unwrap(), fields[6].to_owned()))
     })
 }
-/// `sym - _GLOBAL_OFFSET_TABLE_` for an s390x image.
+/// `sym - _GLOBAL_OFFSET_TABLE_` for an s390x image. The GOT base is the
+/// start of `.got`; a link that never names the symbol need not define it.
 fn b47_s390_gotoff(out: &Path, symbol: &str) -> u64 {
     let got = b47_symbol(out, "_GLOBAL_OFFSET_TABLE_")
-        .unwrap_or_else(|| panic!("no _GLOBAL_OFFSET_TABLE_: {}", readelf_ok(&["-sSW"], out)));
+        .or_else(|| b47_section(out, ".got").map(|(address, _)| address))
+        .unwrap_or_else(|| panic!("no GOT: {}", readelf_ok(&["-sSW"], out)));
     b47_symbol(out, symbol).unwrap().wrapping_sub(got)
 }

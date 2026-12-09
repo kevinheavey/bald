@@ -203,6 +203,7 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                     bald_layout_placement::legacy::Array::for_section(obj, shndx, &outsecs[output_section], lld)?;
                 let relas = obj.relas_for(shndx)?;
                 let mut relative_fields = None;
+                let mut lui_pairs = None;
                 let mut ppc64_tls = ppc64_tls::Records::default();
                 for (relocation_index, rela) in relas.iter().enumerate() {
                     if sec_dels.is_some_and(|sd| !sd.emits_record(rela.r_offset)) {
@@ -237,6 +238,12 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                             R_RISCV_JAL
                         }
                         t => t,
+                    };
+                    let rela = if !lld && !pic && obj.e_machine == bald_elf_types::EM_RISCV && !obj.elf32 {
+                        let values = (values[fi], symbol_flags[fi], sec_dels, sec_addr + p.offset);
+                        bald_riscv_emit_relocs::record(obj, (shndx, relas), rela, values, &mut lui_pairs, &mut rtype)
+                    } else {
+                        rela
                     };
                     let si = SymbolId::from_u32(rela.sym()).index();
                     // Non-alloc (debug) relocations are exempt from parse-time

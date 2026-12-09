@@ -199,6 +199,7 @@ pub struct GlobalPrepRequest<'a, 'link> {
     pub ldata_segment: Option<u64>,
     pub bss_placed: bool,
     pub data_cursor_placed: bool,
+    pub placed_data: Option<u64>,
     pub empty_text_cursor: Option<u64>,
     pub empty_rodata_cursor: Option<u64>,
     pub empty_data_cursor: bald_layout_user_placement::empty_data::Cursor,
@@ -236,6 +237,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         ldata_segment,
         bss_placed,
         data_cursor_placed,
+        placed_data,
         empty_text_cursor,
         empty_rodata_cursor,
         empty_data_cursor,
@@ -337,9 +339,10 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         });
     let real_bss = image.iter().any(|section| section.is_nobits() && section.flags & bald_elf_types::SHF_WRITE != 0);
     let virtual_empty_data = empty_data && !lld && script.is_none() && (!real_bss || data_cursor_placed || bss_placed);
-    let rodata_bounds = empty_rodata_cursor
+    // An empty `.data` the default script keeps at its -Tdata address moves _edata there (GNU ld PR 3223).
+    let rodata_bounds = placed_data.map(|at| (at, if real_bss { bss_start } else { at })).or(empty_rodata_cursor
         .filter(|_| empty_data && file.is_none_or(|s| s.flags & SHF_EXECINSTR != 0))
-        .map(|address| empty_data_cursor.bounds(address, bald_elf_types::PF_R, bss.map_or(1, |s| s.align)));
+        .map(|address| empty_data_cursor.bounds(address, bald_elf_types::PF_R, bss.map_or(1, |s| s.align))));
     if virtual_empty_data {
         // Empty -Tdata descriptions move their successor, not the preceding
         // _edata assignment. A zero-size output may still have address zero.
@@ -563,10 +566,9 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     let tls_base = tls.map(|t| t.vaddr);
     let (empty_statement_dots, tls_vaddr) = if !lld && script.is_none() {
         let prior = image.iter().take_while(|s| s.rank <= 29 && s.flags & SHF_TLS == 0).last();
-        let data = prior.map_or_else(
-            || image.first().map_or(base, |s| s.addr),
-            |s| empty_data_cursor.at(end_of(s), s.perm_for(false)),
-        );
+        let data = bald_layout_symbol_range::empty_data_dot(&image, prior, base, |end, flags| {
+            empty_data_cursor.at(end, flags)
+        });
         let (readonly, tls_base) =
             bald_layout_symbol_range::default_statement_metadata(outsecs, [exec_end, headers_end], tls_base);
         ([data, readonly[0], readonly[1]], tls_base)

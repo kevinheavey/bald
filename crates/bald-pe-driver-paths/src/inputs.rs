@@ -55,14 +55,15 @@ pub fn deduplicate_objects(
     aliases.contents
 }
 
-/// Expand whole archives into eager `archive(member)` inputs and short imports.
-/// Keep the archive for stable member identity.
+/// Expand whole archives into eager `archive(member)` inputs and short imports,
+/// and add their `.res` members, which link.exe takes as resources (LLD
+/// #56906), to `resources`. Keep the archive for stable member identity.
 pub fn expand_whole_archives<'a>(
     paths: &mut Vec<PathBuf>,
     datas: &mut Vec<&'a [u8]>,
     modes: Vec<InputMode>,
-    origins: &mut rustc_hash::FxHashMap<PathBuf, u32>,
-    groups: &mut rustc_hash::FxHashMap<usize, u32>,
+    (origins, groups): (&mut rustc_hash::FxHashMap<PathBuf, u32>, &mut rustc_hash::FxHashMap<usize, u32>),
+    resources: &mut Vec<(PathBuf, &'a [u8])>,
     mut load_thin: impl FnMut(&std::path::Path) -> Result<&'a [u8]>,
 ) -> Result<(Vec<bool>, Vec<coff_archive::ShortImport>)> {
     let mut out_paths = Vec::with_capacity(paths.len());
@@ -99,6 +100,10 @@ pub fn expand_whole_archives<'a>(
                 member_path.push(bald_input_file_name::path(name).as_os_str());
                 member_path.push(")");
                 let member_path = PathBuf::from(member_path);
+                if bald_coff::is_resource(bytes) {
+                    resources.push((member_path, bytes));
+                    continue;
+                }
                 if mode.group != 0 {
                     groups.insert(out_paths.len(), mode.group);
                 }

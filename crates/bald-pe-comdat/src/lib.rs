@@ -112,7 +112,12 @@ pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
         if info[sidx].is_some() {
             bail!("{}: COMDAT section {} has multiple section-definition symbols", o.name, sidx + 1);
         }
-        let selection = aux[14];
+        // link.exe takes selection 0, which some vendor libraries carry, as
+        // LARGEST (LLD #211317 rejects it).
+        let selection = match aux[14] {
+            0 => IMAGE_COMDAT_SELECT_LARGEST,
+            selection => selection,
+        };
         if selection == IMAGE_COMDAT_SELECT_ASSOCIATIVE {
             // Only bigobj's 20-byte aux record has a high half (bytes
             // 16-17); in an ordinary 18-byte one those bytes are padding.

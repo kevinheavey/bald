@@ -5,7 +5,7 @@ use std::process::Command;
 /// LLD #31950: `lld-link foo1.lib main.obj foo2.obj`, with `foo` in both the
 /// library member and foo2.obj, reports a duplicate symbol. link.exe reads
 /// every object before any library, so foo2.obj's `foo` wins and the
-/// library member is never loaded.
+/// library member is never loaded. Bald does too, where lld-link would fail.
 #[test]
 fn lld_31950_object_definition_beats_earlier_library() {
     let Some(t) = ready() else { return };

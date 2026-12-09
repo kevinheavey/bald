@@ -190,10 +190,10 @@ fn include_accepts_fallback_aliases_to_absolute_symbols() {
 
 /// Aliases to the linker-defined header address remain image addresses,
 /// including loader base relocations, rather than becoming absolute constants.
-/// A two-hop chain resolves only as lld-link 23 applies one: `chosen=middle`
-/// is refused while `middle` is still a bare undefined name, but
-/// `chosen=base_alias` takes the `/include`d `base_alias`, whose own
-/// alternate name sorts, and so applies, first.
+/// Bald follows a two-hop chain as link.exe does; lld-link 23 applies one hop
+/// (LLD #159669): it refuses `chosen=middle` while `middle` is still a bare
+/// undefined name, but `chosen=base_alias` takes the `/include`d
+/// `base_alias`, whose own alternate name sorts, and so applies, first.
 #[test]
 fn image_base_aliases_and_forced_roots_resolve_to_the_header() {
     if !tools() {
@@ -241,7 +241,7 @@ fn image_base_aliases_and_forced_roots_resolve_to_the_header() {
                     linker.arg("/safeseh:no");
                 }
                 let inputs = if reverse { [&weak, &probe, &entry] } else { [&entry, &probe, &weak] };
-                if chain == "middle" && tag != "gnu" {
+                if chain == "middle" && tag == "lld" {
                     let output = linker.args(inputs).output().unwrap();
                     let error = stderr(&output);
                     assert!(
@@ -345,16 +345,17 @@ int chosen(void);
 int mainCRTStartup(void){ return chosen(); }
 "#,
     );
-    // lld-link 23 applies one /alternatename hop here: `middle` is still a
-    // bare undefined name when `chosen=middle` is considered.
-    for (tag, mut linker) in [
-        ("bald", bald_lld_link(&t, "mainCRTStartup", &t.path("alternate_chain.exe"))),
-        ("lld", lld_link("mainCRTStartup", &t.path("alternate_chain_lld.exe"))),
-    ] {
-        let linked = linker.args([&chain, &library]).output().unwrap();
-        let error = stderr(&linked);
-        assert!(!linked.status.success() && error.contains("chosen"), "{tag} alternate_chain: {error}");
-    }
+    // Bald follows the chain, as link.exe does. lld-link 23 applies one
+    // /alternatename hop here (LLD #159669): `middle` is still a bare
+    // undefined name when `chosen=middle` is considered.
+    let chained = t.path("alternate_chain.exe");
+    run(bald_lld_link(&t, "mainCRTStartup", &chained).args([&chain, &library]));
+    assert_exit_in_prefix(&chained, &prefix, 42);
+    assert!(file_has_u64(&chained, FALLBACK_MARKER));
+    let linked =
+        lld_link("mainCRTStartup", &t.path("alternate_chain_lld.exe")).args([&chain, &library]).output().unwrap();
+    let error = stderr(&linked);
+    assert!(!linked.status.success() && error.contains("chosen"), "lld alternate_chain: {error}");
 
     let strong = t.cc("alternate_strong.c", "int chosen(void){ return 19; }\n");
     let strong_pair = link_pair("alternate_strong", &[&direct, &strong, &library]);
@@ -419,10 +420,20 @@ fn same_as_lld_link(t: &P, name: &str, args: &[std::ffi::OsString], error: Optio
     assert!(texts.is_empty() || texts[0] == texts[1], "{name}: .text differs");
 }
 
+/// Bald, like link.exe, links `x=y`, `y=z` chains whatever else refers to
+/// `y`, where lld-link 23 leaves `x` undefined (LLD #159669).
+fn chain_links_where_lld_link_stops(t: &P, name: &str, args: &[std::ffi::OsString]) {
+    let out = t.path(&format!("{name}_bald.dll"));
+    assert_ok(&bald_as_lld_link(t.dir.path()).args(args).arg(format!("/out:{}", out.display())).output().unwrap());
+    let out = t.path(&format!("{name}_lld.dll"));
+    let linked = reference_lld(Flavor::LldLink).args(args).arg(format!("/out:{}", out.display())).output().unwrap();
+    assert!(!linked.status.success() && stderr(&linked).contains("undefined symbol"), "{name} lld");
+}
+
 /// lld-link 23 applies `/ALTERNATENAME:z=c` when `c` is by then more than a
 /// bare undefined name: an export or entry point already gave `c` its own
 /// alias `c=d`, or an import library holds `c` (whose own alias then never
-/// applies).
+/// applies). Bald follows the chain either way.
 #[test]
 fn alternatename_chains_through_exports_entries_and_import_libraries() {
     if !tools() || !has("llvm-dlltool") {
@@ -458,14 +469,14 @@ fn alternatename_chains_through_exports_entries_and_import_libraries() {
     entry.retain(|arg| arg != "/dll" && arg != "/noentry");
     same_as_lld_link(&t, "entry", &entry, None);
     let unreferenced = dll(&[&plain], &[]);
-    same_as_lld_link(&t, "unreferenced", &unreferenced, Some("undefined symbol"));
+    chain_links_where_lld_link_stops(&t, "unreferenced", &unreferenced);
     same_as_lld_link(&t, "import", &dll(&[&plain, &library], &[]), None);
     same_as_lld_link(&t, "import_alias", &dll(&[&direct, &library], &[]), None);
 }
 
 /// lld-link 23 repeats its `/ALTERNATENAME` pass only when applying a pair
 /// loads an archive member, not when the target's member was already
-/// loaded for another name (`d`).
+/// loaded for another name (`d`). Bald follows the chain either way.
 #[test]
 fn alternatename_targets_in_loaded_members_load_nothing_more() {
     if !tools() || !has("llvm-lib") {
@@ -496,9 +507,12 @@ fn alternatename_targets_in_loaded_members_load_nothing_more() {
                 .chain([object.into_os_string(), library.clone().into_os_string()])
                 .collect();
             // With `d` referenced the member is loaded before any pair
-            // applies, so `b`'s chain stays unapplied.
-            let error = loaded.then_some("undefined symbol");
-            same_as_lld_link(&t, &tag, &args, error);
+            // applies, so lld-link leaves `b`'s chain unapplied.
+            if loaded {
+                chain_links_where_lld_link_stops(&t, &tag, &args);
+            } else {
+                same_as_lld_link(&t, &tag, &args, None);
+            }
         }
     }
 }

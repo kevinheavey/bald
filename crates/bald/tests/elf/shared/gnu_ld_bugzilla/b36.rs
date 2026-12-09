@@ -386,7 +386,6 @@ fn pr_30004_pe_exclude_all_symbols_writes_no_export_table() {
 /// saying which input was not an ELF object.
 /// Checks the link fails cleanly and the diagnostic names the bad member.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 30063): archive of foreign (COFF) members: error doesn't name the archive/member"]
 fn pr_30063_archive_of_foreign_objects_names_the_member() {
     if !have(&["x86_64-w64-mingw32-as", "ar"]) {
         return;
@@ -409,7 +408,6 @@ fn pr_30063_archive_of_foreign_objects_names_the_member() {
 /// not driven by Bald, so the bitcode comes from clang.
 /// Checks the link succeeds, keeping the relocator and a pseudo-reloc list.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 30343): PE LTO drops bitcode _pei386_runtime_relocator -> auto-import error"]
 fn pr_30343_pe_lto_keeps_pseudo_reloc_runtime_relocator() {
     if !have(&["clang"]) {
         return;

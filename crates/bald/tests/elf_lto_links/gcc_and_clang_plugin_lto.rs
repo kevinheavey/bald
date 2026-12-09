@@ -75,7 +75,8 @@ fn lld_thinlto_wrapped_bitcode_definition_keeps_a_strong_wrapper_import() {
             .expect("wrapped compute definition")
     };
     assert_eq!(compute_binding("ref"), "WEAK", "ThinLTO weakens the wrapped definition");
-    assert_eq!(compute_binding("out"), "WEAK", "preserve wrapper demand without strengthening compute");
+    // LLD #51346: the binding LTO weakened is restored afterwards.
+    assert_eq!(compute_binding("out"), "GLOBAL", "the wrapped definition keeps its own binding");
     let run = work.run(&work.path("out"), &[]);
     assert!(
         got == want && String::from_utf8_lossy(&run.stdout) == "1004\n",

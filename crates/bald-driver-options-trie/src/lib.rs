@@ -1,15 +1,18 @@
+//! The byte trie the linker option tables are walked with: one node per
+//! prefix, a mask per vocabulary of names that end, join or take '=' there.
+
 // Parent slot + 1, child base, exact mask, joined mask, Separate '=' mask, operands.
-pub(crate) type Node = (u16, u16, u8, u8, u8, u8);
+pub type Node = (u16, u16, u8, u8, u8, u8);
 
 #[inline]
-pub(crate) fn transition(nodes: &[Node], index: usize, node: Node, byte: u8, coff: bool) -> Option<(usize, Node)> {
+pub fn transition(nodes: &[Node], index: usize, node: Node, byte: u8, coff: bool) -> Option<(usize, Node)> {
     let byte = if coff { byte.to_ascii_lowercase() } else { byte };
     let next = usize::from(node.1) + usize::from(byte);
     let child = *nodes.get(next)?;
     (usize::from(child.0) == index + 1).then_some((next, child))
 }
 
-pub(crate) fn exact(nodes: &[Node], bytes: impl Iterator<Item = u8>, coff: bool) -> Option<(usize, u8)> {
+pub fn exact(nodes: &[Node], bytes: impl Iterator<Item = u8>, coff: bool) -> Option<(usize, u8)> {
     let (mut index, mut node) = (0, nodes[0]);
     for byte in bytes {
         (index, node) = transition(nodes, index, node, byte, coff)?;
@@ -19,7 +22,7 @@ pub(crate) fn exact(nodes: &[Node], bytes: impl Iterator<Item = u8>, coff: bool)
 
 /// Match each participating vocabulary in one byte walk. A longer joined
 /// prefix supersedes a shorter one; a complete exact name supersedes both.
-pub(crate) fn lookup(nodes: &[Node], arg: &str, coff: bool) -> (u8, u8) {
+pub fn lookup(nodes: &[Node], arg: &str, coff: bool) -> (u8, u8) {
     let (mut index, mut node) = (0, nodes[0]);
     let (mut matched, mut short) = (0, 0);
     let long_equals = arg.starts_with("--");

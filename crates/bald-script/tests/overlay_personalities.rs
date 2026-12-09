@@ -91,10 +91,11 @@ fn overlay_trailers_preserve_frontend_support_and_header_load_address() {
             for (at, trailer, expected) in [
                 ("", ">RAM", true),
                 ("AT(0x9000)", ">RAM", true),
-                ("", "AT>ROM", !lld),
-                ("", ">RAM AT>ROM", !lld),
-                ("", ":text", !lld),
-                ("", "=0x90", !lld),
+                // GNU's OVERLAY trailer in both personalities (LLD #222577).
+                ("", "AT>ROM", true),
+                ("", ">RAM AT>ROM", true),
+                ("", ":text", true),
+                ("", "=0x90", true),
                 ("AT(0x9000)", "AT>ROM", false),
             ] {
                 let text =

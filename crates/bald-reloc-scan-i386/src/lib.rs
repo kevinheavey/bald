@@ -51,6 +51,22 @@ impl I386<'_, '_> {
     }
 }
 
+/// `foo@GOT` with no base register (`lea foo@GOT, %ecx`, `movl foo@GOT,
+/// %eax`) asks for the GOT slot's absolute address, which PIC output cannot
+/// provide; -fPIC would not help, the operand has to name a GOT base register.
+#[cold]
+#[inline(never)]
+fn got32_without_base_error(obj: &ObjectFile, rtype: u32, si: usize) -> anyhow::Error {
+    let name = bald_reloc_scan::symbol_name(obj, si);
+    bald_error::unsupported(format!(
+        "{}: {} against `{name}` without a base register needs the GOT's absolute address, \
+         which position-independent output cannot provide; address the slot through the GOT \
+         base register instead (`{name}@GOT(%reg)`)",
+        obj.name,
+        bald_elf_i386::rtype_name(rtype),
+    ))
+}
+
 /// The refusal for an `R_386_16`/`R_386_8` in PIC output, out of line so
 /// the scan loop keeps its `Site` in registers.
 #[cold]
@@ -371,13 +387,7 @@ impl RelocScan for I386<'_, '_> {
             // the slot's absolute address, which a PIC image does not have.
             R_386_GOT32 | R_386_GOT32X => {
                 if s.cx.common.pic && !bald_elf_i386::got32_has_base(s.section_bytes()?, s.rela.r_offset) {
-                    return Err(bald_reloc_scan::pic_error(
-                        bald_elf_i386::rtype_name,
-                        s.cx.obj,
-                        rtype,
-                        s.si(),
-                        "without a base register cannot be used in a position-independent output",
-                    ));
+                    return Err(got32_without_base_error(s.cx.obj, rtype, s.si()));
                 }
                 // This image's GNU PIC IFUNC uses its existing resolver slot,
                 // even when its data-word binding remains interposable.
@@ -465,6 +475,18 @@ impl RelocScan for I386<'_, '_> {
                 }
                 return Ok(1);
             }
+            // `@tlsgd` names the tls_index for `leal` to pass by address.
+            // Any other instruction (`movl x@tlsgd(,%ebx,1), %eax`) passes
+            // its contents: neither relaxable nor correct as it stands.
+            R_386_TLS_GD if !tlsgd_lea(s.section_bytes()?, s.rela.r_offset) => {
+                anyhow::bail!(
+                    "{}: R_386_TLS_GD against `{}` at offset {:#x} is not in a `leal` instruction, \
+                     which the general-dynamic sequence needs",
+                    s.cx.obj.name,
+                    String::from_utf8_lossy(s.cx.obj.sym_name(&s.cx.obj.symbols[s.si()])),
+                    { s.rela.r_offset }
+                );
+            }
             R_386_TLS_GD | R_386_TLS_GD_32 => {
                 self.3 |= 2;
                 out.tls_index(s);
@@ -524,4 +546,14 @@ impl RelocScan for I386<'_, '_> {
             &mut out.imports,
         )
     }
+}
+
+/// Whether the field at `offset` is the displacement of a `leal`: after
+/// its ModRM byte, or after a SIB byte (`x@tlsgd(,%ebx,1)`).
+#[cold]
+fn tlsgd_lea(section: &[u8], offset: u64) -> bool {
+    let Ok(offset) = usize::try_from(offset) else { return false };
+    let byte = |back: usize| offset.checked_sub(back).and_then(|at| section.get(at).copied());
+    byte(2) == Some(0x8d) && byte(1).is_some_and(|modrm| modrm & 7 != 4)
+        || byte(3) == Some(0x8d) && byte(2).is_some_and(|modrm| modrm & 0xc7 != 0xc4 && modrm & 7 == 4)
 }

@@ -2,7 +2,6 @@
 pub mod fat;
 pub mod generated;
 pub mod runtime;
-pub mod saved;
 use anyhow::{Result, bail};
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_gcc_lto_discovery::{default_lto_wrapper, default_plugin, select_llvm_plugin};
@@ -48,6 +47,7 @@ pub struct PluginOptions<'a> {
     pub kind: OutputKind,
     pub save_temps: bool,
     pub lld: bool,
+    pub script: bool, // A linker script's SECTIONS lay out the output.
 }
 pub struct PluginSetup<'link> {
     pub plugin: Host<'link>,
@@ -177,11 +177,10 @@ fn load_plugin<'link>(
     }
     bald_elf_lto_relink::thinlto_cache(input_context, &mut options, gcc_wrapper.as_mut())?;
     if config.lld && !gcc {
-        options.extend([
-            "-function-sections".to_owned(),
-            "-data-sections".to_owned(),
-            Control::SectionPolicy.to_string(),
-        ]);
+        // A SECTIONS script places LTO code as it would native code (LLD #64573); explicit options still win.
+        let split = if config.script { "=0" } else { "" };
+        options.splice(0..0, ["-function-sections", "-data-sections"].map(|option| format!("{option}{split}")));
+        options.push(Control::SectionPolicy.to_string());
     }
     if config.lld
         && !gcc
@@ -320,13 +319,22 @@ pub fn load_plugins<'link>(
     config: PluginOptions<'_>,
     wrap: &[String],
 ) -> Result<Vec<PluginSetup<'link>>> {
+    // GNU ld warns about a repeated plugin; its later options go to the first.
+    let (mut config, mut seen, mut unique) = (config, Vec::new(), Vec::<(String, Vec<String>)>::new());
     if !config.previous.is_empty() {
-        let mut seen = std::collections::HashSet::new();
-        for path in config.previous.iter().map(|(path, _)| path.as_str()).chain(config.path) {
-            let path = PathBuf::from(path);
-            let path = path.canonicalize().unwrap_or(path);
-            anyhow::ensure!(seen.insert(path.clone()), "LTO plugin {} is already loaded", path.display());
+        let last = config.path.map(|path| (path, config.arguments));
+        for (path, arguments) in config.previous.iter().map(|(p, a)| (p.as_str(), a.as_slice())).chain(last) {
+            let canonical = PathBuf::from(path).canonicalize().unwrap_or_else(|_| PathBuf::from(path));
+            if let Some(first) = seen.iter().position(|seen| *seen == canonical) {
+                input_context.warn(format_args!("duplicated plugin: {}", canonical.display()));
+                unique[first].1.extend_from_slice(arguments);
+            } else {
+                seen.push(canonical);
+                unique.push((path.to_owned(), arguments.to_vec()));
+            }
         }
+        let (last, previous) = unique.split_last().expect("at least one plugin");
+        (config.path, config.arguments, config.previous) = (Some(last.0.as_str()), &last.1, previous);
     }
     let session = bald_dynamic_library::library::plugin_session();
     let mut plugins = Vec::new();

@@ -113,3 +113,40 @@ fn dedup_unordered<T: Copy + Ord + std::hash::Hash>(members: &mut Vec<T>) {
         members.retain(|&member| seen.insert(member));
     }
 }
+
+/// Order each output section's relocations by offset. They are gathered one
+/// input section at a time (`runs`: output section, input offset there,
+/// first record), so a script placing inputs out of file order leaves the
+/// table unsorted (GNU ld PR 29259). Whole runs move, keeping each input's
+/// own record order (MIPS HI16/LO16 and other pairs depend on it); with
+/// alignment padding records interleaved, every record is sorted instead.
+pub fn order(out_relas: &mut [Vec<bald_elf_abi::Rela>], runs: &[(usize, u64, usize)], padding: bool) {
+    if padding {
+        out_relas.iter_mut().for_each(|records| records.sort_by_key(|record| record.r_offset));
+        return;
+    }
+    let mut last = vec![0u64; out_relas.len()];
+    let mut unsorted = Vec::new();
+    for &(section, offset, _) in runs {
+        if offset < last[section] && !unsorted.contains(&section) {
+            unsorted.push(section);
+        }
+        last[section] = last[section].max(offset);
+    }
+    for section in unsorted {
+        let records = std::mem::take(&mut out_relas[section]);
+        let mut spans: Vec<(u64, usize, usize)> = Vec::new();
+        let starts: Vec<_> = runs.iter().filter(|run| run.0 == section).map(|run| (run.1, run.2)).collect();
+        for (index, &(offset, start)) in starts.iter().enumerate() {
+            let end = starts.get(index + 1).map_or(records.len(), |next| next.1);
+            spans.push((offset, start, end));
+        }
+        spans.sort_by_key(|span| span.0);
+        let mut sorted = Vec::with_capacity(records.len());
+        sorted.extend_from_slice(&records[..starts.first().map_or(records.len(), |first| first.1)]);
+        for (_, start, end) in spans {
+            sorted.extend_from_slice(&records[start..end]);
+        }
+        out_relas[section] = sorted;
+    }
+}

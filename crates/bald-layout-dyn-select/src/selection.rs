@@ -48,6 +48,14 @@ pub fn select_needed<'link>(
         &mut state,
         &mut schedule,
     );
+    let demands = (&mut state, &mut schedule);
+    bald_dso_selection_policy::forced::requested_demands(
+        options.undefined,
+        dsos,
+        resolution,
+        options.order.positional,
+        demands,
+    );
     if options.order.positional && (resolution.has_common || !resolution.positional_history.is_empty()) {
         collect_history_events(files, dsos, resolution, options.order, &mut schedule);
         if resolution.has_common {

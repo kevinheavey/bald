@@ -233,7 +233,15 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> RelocScan for Riscv
                     // or need the moving-image binding check. Skip the cache.
                     true
                 } else if (PIC || IMPORTS) && alloc {
-                    let symbol = (u64::from(rela.sym()) << 1) | u64::from(gnu_local_direct(cx, rtype));
+                    // Keyed by what `check_direct_binding` branches on: in a
+                    // library GNU's local binding, in an executable whether
+                    // the field takes an address (`weak_zero`).
+                    let kind = if PIC {
+                        gnu_local_direct(cx, rtype)
+                    } else {
+                        matches!(rtype, R_RISCV_PCREL_HI20 | R_RISCV_32_PCREL)
+                    };
+                    let symbol = (u64::from(rela.sym()) << 1) | u64::from(kind);
                     if symbol != self.direct_symbol.get() {
                         let import = check_direct_binding::<PIC>(cx, rela, self.files)?;
                         self.direct_symbol.set(symbol);
@@ -325,12 +333,21 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> RelocScan for Riscv
             // offset — a link-time constant for a module-local
             // thread-local, or a loader-filled TLS_TPREL64 for an import.
             R_RISCV_TLS_GOT_HI20 if alloc => {
-                out.tp_offset(s);
+                if s.rela.r_addend == 0 {
+                    out.tp_offset(s);
+                } else {
+                    // `la.tls.ie a0, tls+4`: the slot holds the offset of
+                    // tls+4, not tls's, so it is keyed by the addend too.
+                    addended_tp_offset(s, out);
+                }
             }
             // TLS general-dynamic: a 16-byte tls_index GOT entry
             // (DTPMOD64/DTPREL64) plus a __tls_get_addr call. bald does not
             // relax riscv TLS, so the sequence is kept as emitted.
             R_RISCV_TLS_GD_HI20 if alloc => {
+                if s.rela.r_addend != 0 {
+                    return Err(tls_addend_error(s));
+                }
                 out.tls_index(s);
             }
             // lui/addi (and the store form, and a 32-bit word on RV64)
@@ -362,6 +379,7 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> RelocScan for Riscv
                     let low = !s.cx.common.lld && matches!(rtype, R_RISCV_LO12_I | R_RISCV_LO12_S);
                     out.absolute_field(s, PIC && !low, rtype_name)?;
                 }
+                weak_code_zero::<PIC>(s, out);
             }
             R_RISCV_ADD8 | R_RISCV_ADD16 | R_RISCV_ADD32 | R_RISCV_ADD64 | R_RISCV_SUB8 | R_RISCV_SUB16
             | R_RISCV_SUB32 | R_RISCV_SUB64 | R_RISCV_SET6 | R_RISCV_SUB6 | R_RISCV_SET8 | R_RISCV_SET16
@@ -385,6 +403,7 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> RelocScan for Riscv
             // import's address: publish a canonical PLT for a function,
             // or a copy for data. Branches only need a callable PLT entry.
             R_RISCV_PCREL_HI20 | R_RISCV_32_PCREL if alloc && (IMPORTS || self.ifunc(s)) => {
+                weak_code_zero::<PIC>(s, out);
                 let target = if gnu_ifunc_direct(s.cx, s.rela, self.files) {
                     // Protected IFUNCs use their local resolver stub, while
                     // absolute data words retain the symbol's loader binding.
@@ -414,7 +433,19 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> RelocScan for Riscv
             }
             // TLS descriptors, as for aarch64. The low parts name the
             // auipc's label and need no slot.
-            R_RISCV_TLSDESC_HI20 if alloc => out.tls_descriptor(s),
+            R_RISCV_TLSDESC_HI20 if alloc && s.rela.r_addend == 0 => out.tls_descriptor(s),
+            // An executable relaxes the descriptor to a TP offset, which
+            // carries the addend: built in place (local-exec) or loaded
+            // from a slot keyed by it (initial-exec). A library's
+            // descriptor slot has no addended form, so that is refused.
+            R_RISCV_TLSDESC_HI20 if alloc => {
+                if shared {
+                    return Err(tls_addend_error(s));
+                }
+                if s.interposable().is_some() {
+                    addended_tp_offset(s, out);
+                }
+            }
             R_RISCV_TLS_DTPREL32 | R_RISCV_TLS_DTPREL64 if !alloc => {}
             // GNU ld applies one in allocated data too, as a constant offset
             // in this module's block; lld refuses it.
@@ -509,6 +540,48 @@ impl<const RV32: bool, const PIC: bool, const IMPORTS: bool> Riscv<'_, RV32, PIC
     }
 }
 
+/// Position-dependent code settles an undefined weak's address to zero at
+/// link time, so its GOT slot and PLT must agree rather than let the loader
+/// bind a later library's definition there (GNU ld PR 32983).
+#[inline(always)]
+fn weak_code_zero<const PIC: bool>(s: &Site<'_>, out: &mut Demands) {
+    if !PIC
+        && s.flags() & GF_UNDEFINED_WEAK != 0
+        && !s.cx.common.lld
+        && let Some(global) = s.interposable()
+    {
+        out.import(global, ImportKind::WeakCodeZero);
+    }
+}
+
+/// A TP-offset GOT slot for a thread-local plus a non-zero addend.
+#[cold]
+#[inline(never)]
+fn addended_tp_offset(s: &Site<'_>, out: &mut Demands) {
+    out.got.push(bald_got_types::GotEntry::TpOffAt(
+        s.cx.file,
+        bald_input_types::SectionRelocationId::from_usize_unchecked(s.shndx, s.index),
+    ));
+    out.import_if(s.interposable(), ImportKind::Tls);
+}
+
+/// A general-dynamic `tls_index` or a library's TLS descriptor names the
+/// variable itself; neither has room for an offset into it, so rather than
+/// silently address the variable's start, refuse.
+#[cold]
+#[inline(never)]
+fn tls_addend_error(s: &Site<'_>) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{}: {} against `{}` with a non-zero addend ({}) is not supported: the {} cannot hold an offset into \
+         the thread-local; address the variable and add the offset in code",
+        s.cx.obj.name,
+        if s.rtype() == R_RISCV_TLS_GD_HI20 { "R_RISCV_TLS_GD_HI20" } else { "R_RISCV_TLSDESC_HI20" },
+        s.symbol_name(),
+        { s.rela.r_addend },
+        if s.rtype() == R_RISCV_TLS_GD_HI20 { "tls_index" } else { "TLS descriptor" },
+    )
+}
+
 #[cold]
 fn ifunc_error(s: &Site<'_>, what: &str) -> anyhow::Error {
     anyhow::anyhow!(
@@ -532,7 +605,6 @@ fn check_direct_binding<const PIC: bool>(cx: &FileCx<'_>, rela: &Rela, files: &[
             && !(gnu_local_direct(cx, rela.rtype())
                 && flags & (GF_DYNAMIC | GF_UNDEFINED_WEAK) == 0
                 && !defined_ifunc(cx, rela, files))
-            && !gnu_ifunc_direct(cx, rela, files)
         {
             return Err(pic_error(
                 rtype_name,
@@ -561,7 +633,13 @@ fn check_direct_binding<const PIC: bool>(cx: &FileCx<'_>, rela: &Rela, files: &[
                         | Definition::Dynamic { .. }
                         | Definition::DiscardedCommon { .. } => false,
                     });
-        (absolute, flags & GF_DYNAMIC != 0 || gnu_ifunc_direct(cx, rela, files))
+        // A position-dependent address of an undefined weak is settled to
+        // zero, which the scan must hear about (`weak_code_zero`).
+        let weak_zero = !PIC
+            && flags & GF_UNDEFINED_WEAK != 0
+            && !cx.common.lld
+            && matches!(rela.rtype(), R_RISCV_PCREL_HI20 | R_RISCV_32_PCREL);
+        (absolute, flags & GF_DYNAMIC != 0 || weak_zero || gnu_ifunc_direct(cx, rela, files))
     } else {
         (PIC && cx.obj.symbols.get(si).is_some_and(|symbol| symbol.is_abs()), false)
     };

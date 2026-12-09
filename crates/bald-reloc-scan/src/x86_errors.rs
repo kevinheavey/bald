@@ -41,7 +41,7 @@ pub fn shared_local_exec(
         diagnostics.filter(|_| lld),
         lld,
         bald_error::unsupported(format!(
-            "{}: local-exec TLS access {} against `{}` cannot be used in a shared library (recompile with -fPIC)",
+            "{}: local-exec TLS {} against `{}` cannot be used in a shared library (non-PIC code or local-exec TLS model)",
             obj.name,
             rtype_name(relocation.rtype()),
             symbol_name(obj, relocation)

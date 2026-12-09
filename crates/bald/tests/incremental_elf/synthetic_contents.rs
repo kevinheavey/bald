@@ -16,7 +16,10 @@ fn link(dir: &Path, args: &[&str], fresh: bool, range: Option<u64>) -> String {
 }
 fn equal(dir: &Path, args: &[&str], range: Option<u64>) {
     link(dir, args, true, range);
-    assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+    assert_eq!(
+        bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+        bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+    );
 }
 #[test]
 fn aarch64_body_patches_preserve_trailing_veneers() {

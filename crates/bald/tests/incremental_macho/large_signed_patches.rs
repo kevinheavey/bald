@@ -73,9 +73,9 @@ fn large_loose_and_archived_patches_preserve_relocations_and_signatures() {
         let input = stage(2, true, false);
         let log = link(false, &input);
         assert!(log.contains("patch-link:"), "{log}");
-        let patched = std::fs::read(t.path("out")).unwrap();
+        let patched = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         link(true, &input);
-        assert_eq!(patched, std::fs::read(t.path("out")).unwrap());
+        assert_eq!(patched, bald_test_support_incremental::read_output(t.path("out")).unwrap());
         link(false, &input);
         // After an ordinary archive patch the member digest is unknown.
         // A same-size edit under a relocation must still be refused.
@@ -94,9 +94,9 @@ fn large_loose_and_archived_patches_preserve_relocations_and_signatures() {
         };
         let log = link(false, &input);
         assert!(!log.contains("patch-link:"), "{log}");
-        let replanned = std::fs::read(t.path("out")).unwrap();
+        let replanned = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         link(true, &input);
-        assert!(replanned == std::fs::read(t.path("out")).unwrap());
+        assert!(replanned == bald_test_support_incremental::read_output(t.path("out")).unwrap());
         link(false, &input);
         let input = stage(4, false, true);
         let log = link(false, &input);
@@ -104,9 +104,9 @@ fn large_loose_and_archived_patches_preserve_relocations_and_signatures() {
         if archive {
             assert!(log.contains("changed inputs are not safely patchable"), "{log}");
         }
-        let replanned = std::fs::read(t.path("out")).unwrap();
+        let replanned = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         link(true, &input);
-        assert_eq!(replanned, std::fs::read(t.path("out")).unwrap());
+        assert_eq!(replanned, bald_test_support_incremental::read_output(t.path("out")).unwrap());
     }
 }
 
@@ -164,9 +164,9 @@ fn ordinary_patches_keep_archives_with_resized_unselected_members() {
     let archive = stage(3 << 20);
     let log = link(&archive, false);
     assert!(log.contains("patch-link:"), "{log}");
-    let patched = std::fs::read(t.path("out")).unwrap();
+    let patched = bald_test_support_incremental::read_output(t.path("out")).unwrap();
     link(&archive, true);
-    assert_eq!(patched, std::fs::read(t.path("out")).unwrap());
+    assert_eq!(patched, bald_test_support_incremental::read_output(t.path("out")).unwrap());
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -231,7 +231,7 @@ fn native_copy_hashes_are_persisted_and_null_relinks_keep_their_proof() {
                 }
             }
             let cache = copied.expect("no copy-time digest observed");
-            let warm = std::fs::read(t.path("out")).unwrap();
+            let warm = bald_test_support_incremental::read_output(t.path("out")).unwrap();
             let null = link(cache.as_os_str());
             assert!(null.contains("null-link:"), "{null}");
             let bytes = std::fs::read(&cache).unwrap();
@@ -246,7 +246,7 @@ fn native_copy_hashes_are_persisted_and_null_relinks_keep_their_proof() {
             }
             assert_eq!(hash, Some(probe_hash(&original)));
             link(std::ffi::OsStr::new("0"));
-            assert_eq!(warm, std::fs::read(t.path("out")).unwrap());
+            assert_eq!(warm, bald_test_support_incremental::read_output(t.path("out")).unwrap());
         }
     }
 }

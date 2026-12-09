@@ -1,0 +1,56 @@
+//! The symbol tables debug sections read under `--wrap` (GNU PR 16910).
+//!
+//! `--wrap foo` sends references to `foo` to `__wrap_foo`, but a debug
+//! section's reference to `foo` describes `foo` itself (a compile unit's
+//! `DW_AT_low_pc`), so it keeps resolving to `foo`. Only the files with such
+//! a reference get a second value table, which relocation application picks
+//! per non-allocated section; links without `--wrap` build nothing.
+
+use bald_input_types::SymbolValue;
+use bald_layout_assign_locals::{FileSymbolContext, global_slot};
+use bald_layout_types::DebugTables;
+
+/// Copies of the per-file `values` and `symbol_flags` tables with every
+/// slot in `resolution.debug_unwraps` resolved to the unwrapped global, or
+/// None when there are none.
+pub fn tables<'link>(
+    context: &FileSymbolContext<'_, 'link, '_>,
+    values: &[&'link [SymbolValue]],
+    symbol_flags: &[&'link [u8]],
+) -> Option<Box<DebugTables<'link>>> {
+    let unwraps = &context.resolution.debug_unwraps;
+    if unwraps.is_empty() {
+        return None;
+    }
+    let wide =
+        context.prep.arch == bald_elf_types::Arch::X86_64 && !context.layout.synthetic.got.no_relaxable_addresses;
+    let (mut debug_values, mut debug_flags) = (values.to_vec(), symbol_flags.to_vec());
+    for file_unwraps in unwraps.chunk_by(|a, b| a.file == b.file) {
+        let file_index = file_unwraps[0].file as usize;
+        let object = context.files[file_index];
+        let mut file_values = values[file_index].to_vec();
+        let mut file_flags = symbol_flags[file_index].to_vec();
+        for unwrap in file_unwraps {
+            let index = object.first_global + unwrap.offset as usize;
+            let (value, flags) = match unwrap.real {
+                Some(real) => {
+                    let symbol_type = object.symbols[index].sym_type();
+                    let slot = (file_index, object);
+                    if wide {
+                        global_slot::<true>(context, slot, index, real, (symbol_type, false))
+                    } else {
+                        global_slot::<false>(context, slot, index, real, (symbol_type, false))
+                    }
+                }
+                // Nothing defines or names the real symbol: an undefined
+                // reference, written as zero.
+                None => (SymbolValue::ZERO, bald_input_types::symbol_flags::UNBOUND_IMPORT),
+            };
+            file_values[index] = value;
+            file_flags[index] = flags;
+        }
+        debug_values[file_index] = context.storage.with_arena(|arena| &*arena.copy_slice(&file_values));
+        debug_flags[file_index] = context.storage.with_arena(|arena| &*arena.copy_slice(&file_flags));
+    }
+    Some(Box::new(DebugTables { values: debug_values, symbol_flags: debug_flags }))
+}

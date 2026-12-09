@@ -14,7 +14,3 @@ pub fn symbol_policy(
     }
     symbols
 }
-/// GNU backend policy for constant linker-assigned GOT addresses.
-pub fn moving_got(arch: bald_elf_types::Arch, relr: bool) -> bool {
-    !arch.is_loongarch() && arch != bald_elf_types::Arch::Ppc32 && !arch.is_ppc64() && !(arch.is_aarch64() && relr)
-}

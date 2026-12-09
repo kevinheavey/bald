@@ -174,7 +174,7 @@ fn x86_64_patched_tlv_loads_of_defined_variables_become_leaq() {
             ),
         );
         let log = link();
-        let image = std::fs::read(t.path("out")).unwrap();
+        let image = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         let symbols = symbol_table(&image);
         let address = |name| symbols.iter().find(|s| s.name == name).unwrap().n_value;
         let tpick = address("_tpick");

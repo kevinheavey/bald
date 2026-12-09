@@ -41,7 +41,10 @@ fn run(triple: &str, arm: bool) {
         }
         link(dir, false);
         link(dir, true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }
 #[test]
@@ -77,6 +80,9 @@ fn lld_cached_candidates_merge_after_code_edits() {
                     .env("BALD_CACHE", cache(dir, fresh)),
             );
         }
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }

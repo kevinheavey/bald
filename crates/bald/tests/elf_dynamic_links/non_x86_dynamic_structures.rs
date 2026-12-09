@@ -168,9 +168,10 @@ fn gnu_mode_data_word_to_a_library_function_uses_a_canonical_plt() {
 /// `R_PC` against a non-preemptible-in-place function needs a canonical
 /// address; GNU: `ref_regular_nonweak` keeps the PLT value). s390x GNU ld does
 /// the same for every PLT-called function in an executable (`brasl %r14,
-/// f@PLT`, `R_390_PLT32DBL`): `st_value` = PLT entry.
+/// f@PLT`, `R_390_PLT32DBL`), which gives the function two addresses once its
+/// library compares a hidden alias (GNU ld PR 34151): Bald leaves that 0.
 #[test]
-fn sparc64_and_s390x_plt_calls_in_executables_give_a_canonical_address() {
+fn sparc64_plain_calls_in_executables_give_a_canonical_address() {
     if !available("llvm-mc") || !available("llvm-readelf") {
         return;
     }
@@ -194,10 +195,10 @@ fn sparc64_and_s390x_plt_calls_in_executables_give_a_canonical_address() {
             linked(dir, flavor, &["-shared", "-soname", &lib, &format!("{tag}-lib.o"), "-o", &lib]);
             let exe = format!("{tag}-{flavor}.out");
             linked(dir, flavor, &[&format!("{tag}-main.o"), &lib, "-o", &exe]);
-            assert_ne!(
-                dynamic_symbol_value(&dir.join(&exe), "lib_func"),
-                0,
-                "{tag} as {flavor}: the PLT entry is lib_func's canonical address"
+            assert_eq!(
+                dynamic_symbol_value(&dir.join(&exe), "lib_func") != 0,
+                tag == "sparc64",
+                "{tag} as {flavor}: only a plain call makes the PLT entry lib_func's canonical address"
             );
         }
     }

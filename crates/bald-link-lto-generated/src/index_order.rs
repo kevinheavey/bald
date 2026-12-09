@@ -99,6 +99,14 @@ pub fn ordinary_position(claimed: &[bald_lto_resolution::ClaimedFile<'_>]) -> us
     claimed.iter().find(|file| !file.probed).map_or(usize::MAX, |file| file.position.index)
 }
 
+/// ld.lld's generated objects go in command-line order at the first claimed
+/// file, as GNU ld puts them, so their sections (`.init_array` entries)
+/// precede later native objects' (LLD #38738 appended them after them all).
+pub fn lld_position(positions: &[usize], claimed: &[bald_lto_resolution::ClaimedFile<'_>]) -> usize {
+    let first = ordinary_position(claimed);
+    positions.partition_point(|&position| position < first)
+}
+
 /// A group-revisit claim arrives after the plain inputs already read, even
 /// when its archive is physically before them. Keep layout positions separate
 /// from this replacement frontier.

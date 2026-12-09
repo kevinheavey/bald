@@ -14,10 +14,11 @@ pub fn elf_short_operand(arg: &str) -> bool {
         && !bald_args_spelling::known_gnu_long_option(arg)
 }
 
-/// Whether the command line selects a PE emulation, as GNU ld decides
-/// before it parses any option: `-m i386pep` (or `i386pe`, or ld.lld's
-/// `arm64pe`) anywhere, or a
-/// MinGW linker's name (`x86_64-w64-mingw32-ld`), whose default it is.
+/// Whether the command line selects a PE emulation before any option is
+/// parsed: `-m i386pep` (or `i386pe`, or ld.lld's `arm64pe`), or a MinGW
+/// linker's name (`x86_64-w64-mingw32-ld`), whose default it is. Unlike GNU
+/// ld and ld.lld, which take a `-m` anywhere in argv, a `-m` word that is
+/// another option's operand (`--soname -m`) selects nothing.
 pub fn emulation(
     program: Option<&std::ffi::OsStr>,
     argv: &[&str],

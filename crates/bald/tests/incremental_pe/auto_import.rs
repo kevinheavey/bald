@@ -1,5 +1,5 @@
 use crate::common_providers::{FixtureInputs, TARGETS, Target};
-use crate::support::pdb_publics;
+use crate::support::{coff_imports, pdb_publics};
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_pseudo_state::{View, runtime_table};
 use bald_pe_incr_state::state::{State, name_key};
@@ -9,12 +9,10 @@ use std::process::Command;
 
 // Fresh links are also the oracle for loader effects: matching pseudo rows
 // alone would miss retaining a DLL after its last generated import disappeared.
-fn loader_imports(path: &std::path::Path) -> std::collections::BTreeMap<String, Vec<String>> {
-    let output = Command::new("llvm-readobj").arg("--coff-imports").arg(path).output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+fn loader_imports(report: &str) -> std::collections::BTreeMap<String, Vec<String>> {
     let mut imports = std::collections::BTreeMap::<String, Vec<String>>::new();
     let mut dll = None;
-    for line in String::from_utf8(output.stdout).unwrap().lines().map(str::trim) {
+    for line in report.lines().map(str::trim) {
         if let Some(name) = line.strip_prefix("Name: ") {
             dll = Some(name.to_owned());
             imports.entry(name.to_owned()).or_default();
@@ -198,8 +196,8 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                 };
                 fixture.compile("config", config.into());
             }
-            let link = |fresh: bool| {
-                let prefix = if fresh { "fresh" } else { "warm" };
+            let compile_input = |source| {
+                fixture.compile("input", source);
                 if let Some(thin) = archive {
                     let _ = std::fs::remove_file(t.path("input.lib"));
                     run(Command::new("llvm-ar").current_dir(t.path("")).args([
@@ -208,6 +206,9 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                         "input.obj",
                     ]));
                 }
+            };
+            let link = |fresh: bool| {
+                let prefix = if fresh { "fresh" } else { "warm" };
                 let mut command = Command::new(bald_executable());
                 command
                     .args([
@@ -264,12 +265,9 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                 } else {
                     String::new()
                 };
-                fixture.compile(
-                    "input",
-                    format!(
-                        ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n{body}.long {step}\n{guard_metadata}"
-                    ),
-                );
+                compile_input(format!(
+                    ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n{body}.long {step}\n{guard_metadata}"
+                ));
                 let log = link(false);
                 if step != 0 {
                     assert!(
@@ -278,8 +276,7 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                     );
                 }
                 link(true);
-                let warm_imports = loader_imports(&t.path("warm.exe"));
-                let fresh_imports = loader_imports(&t.path("fresh.exe"));
+                let [warm_imports, fresh_imports] = coff_imports(t, loader_imports);
                 if warm_imports != fresh_imports {
                     let bytes = std::fs::read(t.path("warm.cache.pe-incr")).unwrap();
                     let state = State::decode(&bytes).unwrap();
@@ -363,8 +360,7 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                     }
                 }
                 if pdb {
-                    let warm = pdb_publics(&t.path("warm.pdb"), &t.path("warm.exe"));
-                    let fresh = pdb_publics(&t.path("fresh.pdb"), &t.path("fresh.exe"));
+                    let [warm, fresh] = pdb_publics(t);
                     assert_eq!(
                         warm.keys().collect::<Vec<_>>(),
                         fresh.keys().collect::<Vec<_>>(),
@@ -419,29 +415,25 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                 }
             }
             // Real definitions retire generated binding ownership and runtime sites.
-            fixture.compile(
-                "input",
-                format!(
-                    ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n.globl {imported}\n{imported}: .long 99\n{pointer} {imported}+12\n"
-                ),
-            );
+            compile_input(format!(
+                ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n.globl {imported}\n{imported}: .long 99\n{pointer} {imported}+12\n"
+            ));
             let log = link(false);
             link(true);
-            assert_eq!(loader_imports(&t.path("warm.exe")), loader_imports(&t.path("fresh.exe")));
+            let [warm_imports, fresh_imports] = coff_imports(t, loader_imports);
+            assert_eq!(warm_imports, fresh_imports);
             assert!(log.contains("patch-link:"), "{target} derived={derived}: {log}");
             let encoded = std::fs::read(t.path("warm.cache.pe-incr")).unwrap();
             let state = State::decode(&encoded).unwrap();
             assert_eq!(View::parse(state.pseudo.as_deref().unwrap()).unwrap().table.used, 0);
             // Later real-body updates retain the new class and source provenance.
-            fixture.compile(
-                "input",
-                format!(
-                    ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n.globl {imported}\n{imported}: .long 100\n{pointer} {imported}+12\n"
-                ),
-            );
+            compile_input(format!(
+                ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n.globl {imported}\n{imported}: .long 100\n{pointer} {imported}+12\n"
+            ));
             let log = link(false);
             link(true);
-            assert_eq!(loader_imports(&t.path("warm.exe")), loader_imports(&t.path("fresh.exe")));
+            let [warm_imports, fresh_imports] = coff_imports(t, loader_imports);
+            assert_eq!(warm_imports, fresh_imports);
             assert!(log.contains("patch-link:"), "{target} derived={derived}: {log}");
             let encoded = std::fs::read(t.path("warm.cache.pe-incr")).unwrap();
             let state = State::decode(&encoded).unwrap();
@@ -465,17 +457,13 @@ fn auto_import_lifecycle(archive: Option<bool>) {
                 } else {
                     String::new()
                 };
-                fixture.compile(
-                    "input",
-                    format!(
-                        ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n{definition}{pointer} {source}+12\n.long {source}-.-4\n"
-                    ),
-                );
+                compile_input(format!(
+                    ".text\n.globl entry,{runtime}\nentry:\n{runtime}: ret\n.data\n{definition}{pointer} {source}+12\n.long {source}-.-4\n"
+                ));
                 let log = link(false);
                 assert!(log.contains("patch-link:"), "{target} derived={derived} class-step={step}: {log}");
                 link(true);
-                let warm_imports = loader_imports(&t.path("warm.exe"));
-                let fresh_imports = loader_imports(&t.path("fresh.exe"));
+                let [warm_imports, fresh_imports] = coff_imports(t, loader_imports);
                 if warm_imports != fresh_imports {
                     let bytes = std::fs::read(t.path("warm.cache.pe-incr")).unwrap();
                     let state = State::decode(&bytes).unwrap();

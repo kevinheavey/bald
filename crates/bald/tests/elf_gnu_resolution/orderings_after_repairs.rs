@@ -56,16 +56,15 @@ fn gnu_gcc_lto_common_probe_member_keeps_gnu_claim_and_insertion_order() {
     ]);
 }
 
-/// GNU ld 2.44 with LLVMgold: GNU looks inside an IR archive member for a
+/// GNU ld 2.44 with LLVMgold looks inside an IR archive member for a
 /// definition of a name that is currently COMMON and claims it through the
-/// plugin while doing so, whichever plugin owns it. `main.o` has the COMMON
-/// `va`; `libb.a(b.o)` (clang `-flto`) has another COMMON (or a weak
-/// definition of) `va`, a function `g2` and a constructor. LLVM keeps the
-/// member's `llvm.global_ctors` entry although `g2` and `va` do not
-/// prevail, so GNU ld prints `ctor m, ctor x, ctor b` and `0 -1` (the weak
-/// `g2` stays null).
+/// plugin while doing so: `main.o` has the COMMON `va`; `libb.a(b.o)` (clang
+/// `-flto`) has another COMMON (or a weak definition of) `va`, a function `g2`
+/// and a constructor, and GNU ld runs `ctor b`. Without LTO the member is not
+/// extracted, and Bald does not claim it either (GNU ld PR 32083): `ctor m,
+/// ctor x` and `0 -1`.
 #[test]
-fn gnu_clang_lto_common_probe_member_contributes_its_constructor() {
+fn gnu_clang_lto_common_probe_member_contributes_nothing() {
     let Some(case) = LtoCase::new_lto(STYLE, true) else { return };
     case.write(
         "m.c",
@@ -89,19 +88,19 @@ fn gnu_clang_lto_common_probe_member_contributes_its_constructor() {
     case.run(&compiler_archiver("clang"), &["rcs", "libb.a", "b.o"]);
     case.run(&compiler_archiver("clang"), &["rcs", "libw.a", "w.o"]);
     assert_clean(&[
-        case.check(
+        case.check_bald(
             "clang",
             "common",
             &["-flto", "m.o", "libb.a", "x.o"],
-            "ctor m\nctor x\nctor b\n0 -1\n",
-            "the probed bitcode COMMON member keeps its constructor",
+            "ctor m\nctor x\n0 -1\n",
+            "the probed bitcode COMMON member is not linked",
         ),
-        case.check(
+        case.check_bald(
             "clang",
             "weak",
             &["-flto", "m.o", "libw.a", "x.o"],
-            "ctor m\nctor x\nctor b\n0 -1\n",
-            "the probed bitcode weak member keeps its constructor",
+            "ctor m\nctor x\n0 -1\n",
+            "the probed bitcode weak member is not linked",
         ),
     ]);
 }

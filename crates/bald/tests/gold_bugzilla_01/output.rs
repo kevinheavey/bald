@@ -64,7 +64,6 @@ fn pr_10133_shstrtab_names_every_section() {
 /// stabs readers found no names (no FILE lines, unnamed functions). The
 /// output must keep `.stabstr` and point `.stab`'s sh_link at it.
 #[test]
-#[ignore = "Bald has this bug (gold PR 10219): .stabstr is dropped from the output, so stab entries lose their names"]
 fn pr_10219_stab_links_to_stabstr() {
     let Some(f) = Fixture::new(&["as", "objdump"]) else { return };
     f.gas(

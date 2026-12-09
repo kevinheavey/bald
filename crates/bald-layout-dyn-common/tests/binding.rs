@@ -89,9 +89,9 @@ fn default_export_binding_preserves_visibility_and_symbol_types() {
                         Definition::Section(InputSymbolId::from_usize_unchecked(0, 1)),
                         visibility,
                     );
-                    // GNU AArch64 keeps symbol-indexed address relocations for
-                    // all five protected types, including NOTYPE and TLS.
-                    let expected = visibility == 0 || !lld;
+                    // A protected definition binds locally in both modes, for
+                    // all five types (GNU ld 2.44 kept AArch64's symbolic).
+                    let expected = visibility == 0;
                     assert_eq!(
                         policy(lld, &excluded).preemptible_export(&[file], &resolution, id, true),
                         expected,
@@ -217,7 +217,7 @@ fn missing_raw_metadata_script_types_and_start_stop_keep_their_binding() {
         section: ScriptSection::Evaluated,
         alias: None,
     });
-    assert!(policy(false, &excluded).preemptible_export(&[], &scripted, id, true));
+    assert!(!policy(false, &excluded).preemptible_export(&[], &scripted, id, true));
     assert!(!policy(true, &excluded).preemptible_export(&[], &scripted, id, true));
     scripted.globals[0].visibility = 0;
     scripted.start_stop_defined.push(id);
@@ -318,7 +318,7 @@ fn gnu_arm_ifunc_binding_keeps_function_weak_and_dynamic_list_rules() {
 }
 
 #[test]
-fn gnu_protected_word_binding_follows_the_target_backend() {
+fn gnu_protected_word_binding_is_local_on_every_target() {
     let storage = LinkStorage::new();
     let keys = NameHashContext::default();
     let excluded = FxHashSet::default();
@@ -328,9 +328,8 @@ fn gnu_protected_word_binding_follows_the_target_backend() {
             let bytes = object(machine, STB_GLOBAL, kind);
             let file = parse_object(&storage, "protected.o", &bytes).unwrap();
             let resolution = resolution(keys.keys(), Definition::Section(InputSymbolId::from_usize_unchecked(0, 1)), 3);
-            assert_eq!(
-                policy(false, &excluded).preemptible_export(&[file], &resolution, id, true),
-                machine == bald_elf_types::EM_X86_64 || kind == STT_FUNC,
+            assert!(
+                !policy(false, &excluded).preemptible_export(&[file], &resolution, id, true),
                 "machine={machine}, kind={kind}",
             );
             assert!(!policy(true, &excluded).preemptible_export(&[file], &resolution, id, true));

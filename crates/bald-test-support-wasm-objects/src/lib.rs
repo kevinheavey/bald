@@ -216,10 +216,13 @@ fn run(command: &mut Command) -> Output {
 
 /// Whether Node runs memory64 and table64 modules (Node 24 or later).
 pub fn node_runs_wasm64() -> bool {
-    let version =
-        Command::new("node").arg("--version").output().map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
-    let major = version.ok().and_then(|v| v.trim().trim_start_matches('v').split('.').next()?.parse::<u32>().ok());
-    let runs = major.is_some_and(|major| major >= 24);
+    static RUNS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        let version =
+            Command::new("node").arg("--version").output().map(|out| String::from_utf8_lossy(&out.stdout).into_owned());
+        let major = version.ok().and_then(|v| v.trim().trim_start_matches('v').split('.').next()?.parse::<u32>().ok());
+        major.is_some_and(|major| major >= 24)
+    });
+    let runs = *RUNS;
     if !runs {
         eprintln!("skipping: memory64 and table64 modules need Node 24 or later");
     }
@@ -444,6 +447,35 @@ pub fn execute(path: &Path, expression: &str, imports: &str) -> Value {
     let result = run(Command::new("node").arg("-e").arg(js).arg(path));
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     serde_json::from_slice(&result.stdout).unwrap()
+}
+
+/// Evaluate an expression for each linked module in one Node process. Each
+/// module gets fresh globals, imports and exports, including when an import
+/// sets properties on globalThis.
+pub fn execute_modules(paths: &[PathBuf], expression: &str, imports: &str) -> Vec<Value> {
+    let evaluate = format!(
+        "const bytes=require('fs').readFileSync(path);\
+         if(!WebAssembly.validate(bytes))throw Error('invalid module');\
+         const m=new WebAssembly.Module(bytes);\
+         const e=new WebAssembly.Instance(m,{imports}).exports;\
+         JSON.stringify({expression})"
+    );
+    let runner = r"
+        const script = new (require('node:vm').Script)(process.argv[1]);
+        for (const path of process.argv.slice(2)) {
+            try {
+                console.log(script.runInNewContext({path, require}));
+            } catch (error) {
+                console.error(path);
+                throw error;
+            }
+        }";
+    let output = run(Command::new("node").arg("-e").arg(runner).arg(evaluate).args(paths));
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let results: Vec<_> =
+        std::str::from_utf8(&output.stdout).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(results.len(), paths.len(), "expected one Node result per module");
+    results
 }
 
 /// The import field names of the module `path`, given `imports`.

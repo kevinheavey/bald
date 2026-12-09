@@ -328,7 +328,8 @@ if [ "$MODE" = "--full" ] || [ "$MODE" = "--deep-tests" ]; then
              fuzz-init-order.py fuzz-version-binding.py fuzz-as-needed-semantic.py \
              fuzz-response.py fuzz-macho.py \
              fuzz-macho-semantic.py fuzz-coff.py fuzz-gc-semantic-pe.py fuzz-icf-semantic-pe.py \
-             fuzz-init-order-pe.py fuzz-tls-semantic-pe.py fuzz-unwind-semantic-pe.py; do
+             fuzz-init-order-pe.py fuzz-tls-semantic-pe.py fuzz-unwind-semantic-pe.py \
+             fuzz-archive-members-pe.py; do
         printf '  %-24s ' "$f"
         out=$(uv run --managed-python --script "scripts/$f" "$FUZZ_SECS" 2>&1) || fuzz_fail=1
         echo "$out" | tail -1

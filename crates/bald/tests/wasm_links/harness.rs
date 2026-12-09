@@ -6,7 +6,7 @@
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_lld::Flavor;
 use bald_test_support_lld::reference_lld_path;
-use bald_test_support_wasm_objects::{LINKERS, Linker, node_runs_wasm64, parts};
+use bald_test_support_wasm_objects::{LINKERS, Linker, execute_modules, node_runs_wasm64, parts};
 use serde_json::Value;
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -221,11 +221,11 @@ impl W {
 
     /// `new`, when `tools` also exist.
     pub(crate) fn with(tools: &[&str]) -> Option<W> {
-        for tool in ["clang", "llvm-ar", "node"].iter().chain(tools) {
-            if !available(tool) {
-                eprintln!("skipping: {tool} not available");
-                return None;
-            }
+        static MISSING: OnceLock<Option<&'static str>> = OnceLock::new();
+        let missing = MISSING.get_or_init(|| ["clang", "llvm-ar", "node"].into_iter().find(|tool| !available(tool)));
+        if let Some(tool) = missing.or_else(|| tools.iter().copied().find(|tool| !available(tool))) {
+            eprintln!("skipping: {tool} not available");
+            return None;
         }
         if !reference_lld_path(Flavor::WasmLd).exists() {
             eprintln!("skipping: reference wasm-ld not available");
@@ -375,9 +375,9 @@ impl W {
         expected: Value,
         imports: &str,
     ) {
-        for &linker in linkers {
-            let out = self.link(inputs, flags, linker);
-            assert_eq!(execute_with(&out, expression, imports), expected, "{linker:?} {flags:?}");
+        let outputs: Vec<_> = linkers.iter().map(|&linker| self.link(inputs, flags, linker)).collect();
+        for (linker, result) in linkers.iter().zip(execute_modules(&outputs, expression, imports)) {
+            assert_eq!(result, expected, "{linker:?} {flags:?}");
         }
     }
 
@@ -398,9 +398,15 @@ impl W {
     ) -> Value {
         let saved = self.path("side-module.wasm");
         std::fs::copy(path, &saved).unwrap();
-        let helper = self.obj("host_callback", "int callback(int x) { return x*2; }", &[]);
+        // Every loader uses the same wasm32 host function, including when the side module is wasm64.
+        static HOST_CALLBACK: OnceLock<Vec<u8>> = OnceLock::new();
         let host = self.path("host-callback.wasm");
-        self.run_ok(LLD, &argv(&[&"--no-entry", &"--export=callback", &helper, &"-o", &host]));
+        let bytes = HOST_CALLBACK.get_or_init(|| {
+            let helper = self.obj("host_callback", "int callback(int x) { return x*2; }", &[]);
+            self.run_ok(LLD, &argv(&[&"--no-entry", &"--export=callback", &helper, &"-o", &host]));
+            read(&host)
+        });
+        std::fs::write(&host, bytes).unwrap();
         let table64 = indirect_table_is_64(&saved);
         let js = SHARED_LOADER
             .replace("EXPRESSION", expression)

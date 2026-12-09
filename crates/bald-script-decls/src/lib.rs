@@ -81,7 +81,7 @@ impl MemoryAttributes {
                 b'w' => MEMORY_WRITABLE,
                 b'x' => MEMORY_EXECUTABLE,
                 b'a' => MEMORY_ALLOCATABLE,
-                b'i' | b'l' if !lld => MEMORY_INITIALIZED,
+                b'i' | b'l' => MEMORY_INITIALIZED,
                 _ => {
                     return Err(format!(
                         "unknown MEMORY attribute `{}` (expected r, w, x, a, i, l or !)",

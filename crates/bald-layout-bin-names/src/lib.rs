@@ -191,9 +191,13 @@ impl OrphanNaming {
         if !matches!(name.get(1), Some(b'g' | b'f')) {
             return false;
         }
-        !self.lld
-            && !self.replacing_script
+        // An input's `.gnu_debuglink` names that input's own debug file; a
+        // final image keeping it points debuggers at the wrong file and makes
+        // `objcopy --add-gnu-debuglink` fail (gold PR 11072). GNU ld's
+        // default script discards it, and so does every personality here.
+        !self.replacing_script
             && !self.relocatable
+            && (!self.lld || name == b".gnu_debuglink")
             && bald_layout_default_names::discarded(name, object.e_machine)
     }
     pub fn of(keep_text_prefix: bool, script: Option<&bald_script_sections::Sections>, lld: bool) -> Self {

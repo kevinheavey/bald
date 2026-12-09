@@ -162,7 +162,15 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
         sym_idx,
     )
     .filter(|_| !via_plt)
-    .map(|caller| caller && branch::place_state::<BE>(dst, off, rtype));
+    .map(|caller| {
+        caller
+            && if bald_arm_symbol_state::state_changing_branch(rtype) {
+                bald_arm_symbol_state::mapped_thumb(layout.files, Some(resolution), job.section.file().index(), sym_idx)
+                    .unwrap_or_else(|| branch::place_state::<BE>(dst, off, rtype))
+            } else {
+                branch::place_state::<BE>(dst, off, rtype)
+            }
+    });
     let place_state = if layout.lld
         && rtype == bald_elf_arm::R_ARM_THM_CALL
         && branch::BranchContext::no_blx(layout.arm_cpu_arch, layout.arm.fix_arm1176)

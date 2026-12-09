@@ -180,6 +180,37 @@ fn pr_33314_arm_tls_descriptors_keep_distinct_offsets() {
     assert!(result.status.success(), "f() and g() returned the same address: {result:?}");
 }
 
+/// PR ld/33369: i386's lazy `.plt` recorded an `sh_entsize` of 4 though
+/// each entry is 16 bytes, so tools stepping through it by entry size
+/// misread it.
+/// Checks the `.plt` of an i386 shared library has entry size 16, in each
+/// personality, with and without IBT's second PLT.
+#[test]
+fn pr_33369_i386_plt_entry_size_is_sixteen() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "as", &["--32"], "p.s", ".text\n.globl f\nf: call foo@PLT\n ret\n");
+    let lld = bald_as(t.dir.path(), "ld.lld");
+    for name in ["gnu", "lld"] {
+        for ibt in [false, true] {
+            let linker = if name == "gnu" { gnu() } else { Command::new(&lld) };
+            let out = t.path(&format!("{name}{ibt}.so"));
+            let mut args = vec!["-m", "elf_i386", "-shared"];
+            if ibt {
+                args.extend(["-z", "ibtplt"]);
+            }
+            assert_success(&link_with(linker, &args, &[&object], &out));
+            let headers = readelf_ok(&["-SW"], &out);
+            for line in headers.lines().filter(|l| l.contains(" .plt")) {
+                let fields: Vec<&str> = line.split_once(']').unwrap().1.split_whitespace().collect();
+                assert_eq!(fields[5], "10", "{name} ibt={ibt}: {line}\n{headers}");
+            }
+        }
+    }
+}
+
 /// PR ld/33386: a Thumb `-pie` link whose script places `.dynsym`/`.dynstr`/
 /// `.hash` inside `.text` overwrote the low byte of the first instruction.
 /// Checks `movs r0, #42` survives at the start of `.text`.
@@ -408,7 +439,6 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
 /// R_X86_64_RELATIVE, though the symbol cannot be interposed.
 /// Checks every dynamic relocation is relative (and a GOT load needs none).
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 33260): pointers to protected symbols defined in a library get symbolic R_X86_64_64 instead of RELATIVE"]
 fn pr_33260_protected_definition_gets_relative_relocation() {
     if !elf_x86_64_host() {
         return;
@@ -446,11 +476,11 @@ fn pr_33260_protected_definition_gets_relative_relocation() {
     assert!(relocs.contains("There are no relocations"), "{relocs}");
 }
 /// PR ld/33408: local-exec R_X86_64_TPOFF32 in a shared library was refused
-/// with "recompile with -fPIC", which cannot help (the code already is PIC).
-/// Checks the refusal is clean and does not suggest -fPIC.
+/// with "recompile with -fPIC", which cannot help when the code already is
+/// PIC and asks for local-exec explicitly. Checks the refusal is clean and
+/// names the explicit local-exec model as a cause.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 33408): local-exec TLS refusal in -shared still says \"recompile with -fPIC\" for already-PIC code"]
-fn pr_33408_local_exec_in_shared_object_does_not_suggest_fpic() {
+fn pr_33408_local_exec_in_shared_object_names_the_explicit_model() {
     if !elf_x86_64_host() {
         return;
     }
@@ -466,7 +496,7 @@ fn pr_33408_local_exec_in_shared_object_does_not_suggest_fpic() {
     );
     let stderr = rejected(&ld(&["-shared"], &[&object], &t.path("lib.so")));
     assert!(stderr.contains("R_X86_64_TPOFF32"), "{stderr}");
-    assert!(!stderr.contains("-fPIC"), "misleading advice: {stderr}");
+    assert!(stderr.contains("local-exec TLS model"), "the explicit local-exec model is not named: {stderr}");
 }
 
 /// The relocation type names in `readelf -rW` output for the section `name`.

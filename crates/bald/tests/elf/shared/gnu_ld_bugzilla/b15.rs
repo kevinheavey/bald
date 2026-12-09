@@ -626,7 +626,6 @@ fn pr_14851_pe_weak_alias_calls() {
 /// symbol) or the missing `onload`.
 /// Checks both failures are clean errors that say why.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 14904): LTO plugin dlopen failure message omits dlerror reason (undefined symbol: ...)"]
 fn pr_14904_plugin_load_errors_say_why() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;

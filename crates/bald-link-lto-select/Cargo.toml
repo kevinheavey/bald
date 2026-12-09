@@ -11,7 +11,6 @@ description.workspace = true
 [dependencies]
 bald-lto-abi.workspace = true
 bald-dynamic.workspace = true
-bald-resolve-group-growing.workspace = true
 bald-script-name.workspace = true
 bald-elf-types.workspace = true
 bald-link-lto-generated.workspace = true

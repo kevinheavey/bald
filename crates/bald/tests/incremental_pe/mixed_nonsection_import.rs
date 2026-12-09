@@ -77,9 +77,9 @@ fn mixed_nonsection_providers_coalesce_select_retire_and_restore_imports() {
                                 "{} generation={generation} {variant} absolute_first={absolute_first}: IAT binding membership",
                                 target.target
                             );
+                            let [warm_imports, fresh_imports] = fx.imports();
                             assert_eq!(
-                                fx.imports("warm"),
-                                fx.imports("fresh"),
+                                warm_imports, fresh_imports,
                                 "{} generation={generation} {variant} absolute_first={absolute_first}: loader import membership",
                                 target.target
                             );
@@ -156,13 +156,12 @@ fn late_real_provider_import_consistency(common: bool) {
                 fresh.resolve(import.as_bytes()).is_some(),
                 "{target_name} common={common} generation={generation}: IAT membership"
             );
+            let [warm_imports, fresh_imports] = fx.imports();
             assert_eq!(
-                fx.imports("warm"),
-                fx.imports("fresh"),
+                warm_imports, fresh_imports,
                 "{target_name} common={common} generation={generation}: loader import membership"
             );
-            let publics = pdb_publics(&fx.path("warm.pdb"), &fx.exe("warm"));
-            let expected = pdb_publics(&fx.path("fresh.pdb"), &fx.exe("fresh"));
+            let [publics, expected] = pdb_publics(&fx.t);
             assert_eq!(
                 publics.keys().collect::<Vec<_>>(),
                 expected.keys().collect::<Vec<_>>(),

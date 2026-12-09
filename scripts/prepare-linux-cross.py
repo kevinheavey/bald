@@ -23,6 +23,10 @@ Microsoft's CRT and SDK cannot be redistributed, so it compiles against
 Wine's MSVC-compatible headers and links Wine's import libraries (LGPL), from
 a pinned libwine-dev package, plus a few-line stand-in for the static
 `atexit` and `_fltused` of MSVC's runtime. The result runs under Wine.
+The workloads built here are published in the captures-any release (see
+scripts/publish-linux-cross.py) under a key of everything that builds them:
+they are fetched when published for this key, and built otherwise (or with
+--build).
 Each prepared workload is replayed with its reference LLD, which must read
 nothing outside the directory but the linker's own files. `workload.json`
 also records the architecture and the symbol names the output of the linker
@@ -407,6 +411,33 @@ def msvc_workload(work: Path, clang: str, name: str):
     print(f'prepared {d.name}', flush=True)
 
 
+# Built here, and published under recipe_key() in the captures-any release.
+PUBLISHED = (*(f'synthetic-{fmt}-{arch}' for fmt, arch, _ in SYNTHETIC),
+             *(name for _, name in RUST_TARGETS.values()), 'sqlite-msvc-x86_64', 'zstd-msvc-x86_64')
+
+
+def recipe_key(objects: int) -> str:
+    """What the published workloads depend on: the scripts that build and
+    record them, the pinned Rust toolchain and the synthetic object count."""
+    digest = hashlib.sha256(f'objects={objects}'.encode())
+    for path in (Path(__file__), ROOT / 'scripts/macho_stubs.py', ROOT / 'scripts/bench-linux-cross.py',
+                 ROOT / 'rust-toolchain.toml'):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def fetch_published(work: Path, name: str, key: str) -> bool:
+    """Fetch `name` as published for `key`; False when it is not."""
+    shutil.rmtree(work / name, ignore_errors=True)
+    result = subprocess.run(['uv', 'run', '--script', ROOT / 'scripts/artifacts.py', 'fetch', name, '--kind', 'captures',
+                             '--platform', 'any', '--root', work / name, '--key', key])
+    if result.returncode == 3:  # artifacts.UNAVAILABLE
+        return False
+    result.check_returncode()
+    print(f'fetched {name}', flush=True)
+    return True
+
+
 def fetch_macos_captures(work: Path, names: list[str]):
     for name in names:
         shutil.rmtree(work / name, ignore_errors=True)
@@ -424,18 +455,32 @@ def main():
     p.add_argument('--only', nargs='+', choices=['synthetic', *RUST_TARGETS, *MACOS_CAPTURES, *MSVC_WORKLOADS])
     p.add_argument('--objects', type=int, default=500)
     p.add_argument('--clang', default='clang')
+    p.add_argument('--build', action='store_true', help='build every workload, even one published for this recipe')
+    p.add_argument('--fetch-only', action='store_true',
+                   help='build nothing: exit 3 if a workload is not published for this recipe (CI then installs '
+                        'the build tools and runs again)')
     args = p.parse_args()
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     only = set(args.only or ['synthetic', *RUST_TARGETS, *MACOS_CAPTURES, *MSVC_WORKLOADS])
-    if 'synthetic' in only:
+    key = recipe_key(args.objects)
+    # A request names a group (synthetic) or a Rust target; each yields workloads.
+    names = {'synthetic': [f'synthetic-{fmt}-{arch}' for fmt, arch, _ in SYNTHETIC],
+             **{target: [name] for target, (_, name) in RUST_TARGETS.items()},
+             **{name: [name] for name in MSVC_WORKLOADS}}
+    built = {request for request in only if request in names
+             and (args.build or not all([fetch_published(work, name, key) for name in names[request]]))}
+    fetch_macos_captures(work, [name for name in MACOS_CAPTURES if name in only])
+    if built and args.fetch_only:
+        print(f'not published for recipe {key}: {", ".join(sorted(built))}', flush=True)
+        raise SystemExit(3)
+    if 'synthetic' in built:
         synthetic(work, args.objects, args.clang)
-    targets = [t for t in RUST_TARGETS if t in only]
+    targets = [t for t in RUST_TARGETS if t in built]
     if targets:
         ripgrep(work, targets)
-    fetch_macos_captures(work, [name for name in MACOS_CAPTURES if name in only])
     for name in MSVC_WORKLOADS:
-        if name in only:
+        if name in built:
             msvc_workload(work, args.clang, name)
 
 

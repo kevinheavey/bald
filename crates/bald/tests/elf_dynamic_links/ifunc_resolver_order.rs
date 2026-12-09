@@ -52,9 +52,15 @@ fn ifunc_binding_aliases_and_slot_order() {
         let exe = dir.path().join("protected.so");
         output(Command::new(bald_bfd_executable()).args(["--no-fork", "-shared", "-o"]).arg(&exe).arg(protected));
         let syms = output(Command::new("readelf").args(["--dyn-syms", "-W"]).arg(&exe));
-        assert!(syms.lines().any(|l| l.contains("IFUNC") && l.ends_with(" p")), "{syms}");
+        // RISC-V's PC-relative `addr` takes the local stub, so the exported
+        // symbol must be that same plain address (GNU ld PR 34256).
+        let kind = if target.starts_with("riscv") { "FUNC" } else { "IFUNC" };
+        assert!(syms.lines().any(|l| l.contains(kind) && l.ends_with(" p")), "{syms}");
+        // A protected IFUNC binds locally (GNU ld PR 33260): its GOT slot
+        // and word take the resolver's result, not a record naming `p`.
         let relocs = output(Command::new("readelf").args(["-rW"]).arg(&exe));
-        assert!(relocs.lines().any(|l| l.contains(" p ")), "{relocs}");
+        assert!(!relocs.lines().any(|l| l.contains(" p ")), "{relocs}");
+        assert!(relocs.contains("IRELATIVE"), "{relocs}");
         let script = dir.path().join("alias.ld");
         std::fs::write(&script, "alias = g; PROVIDE(alias2 = g);\n").unwrap();
         let uses = object(
@@ -197,16 +203,19 @@ fn lld_resolvers_observe_previously_bound_symbols() {
 
 #[test]
 #[cfg(target_os = "linux")]
-fn riscv_direct_ifunc_address_allocates_a_dynamic_plt() {
+fn riscv_direct_preemptible_ifunc_address_is_refused_in_a_library() {
     let dir = tempfile::tempdir().unwrap();
     let src = dir.path().join("direct.s");
     let obj = dir.path().join("direct.o");
     std::fs::write(&src, ".text\n.globl f,get\n.type f,@gnu_indirect_function\nf: ret\nget: lla a0,f\nret\n").unwrap();
     output(Command::new("clang").args(["-target", "riscv64-linux-gnu", "-c"]).arg(src).arg("-o").arg(&obj));
+    // `lla` would read this library's PLT entry while another module could
+    // bind `f` elsewhere: two addresses for one function (GNU ld PR 34252).
     let so = dir.path().join("direct.so");
-    output(Command::new(bald_bfd_executable()).args(["--no-fork", "-shared", "-o"]).arg(&so).arg(obj));
-    let relocs = output(Command::new("readelf").arg("-rW").arg(so));
-    assert!(relocs.lines().any(|l| l.contains("JUMP_SLOT") && l.contains(" f ")), "{relocs}");
+    let out =
+        Command::new(bald_bfd_executable()).args(["--no-fork", "-shared", "-o"]).arg(&so).arg(obj).output().unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("recompile with -fPIC"));
 }
 
 #[test]

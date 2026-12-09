@@ -26,12 +26,12 @@ fn members(script: &Sections, outputs: &[OutputSection]) -> Vec<Vec<usize>> {
 }
 
 #[test]
-fn rejected_middle_seed_and_final_active_tags_have_distinct_roles() {
+fn rejected_tag_seeds_the_prefix_independently_of_declaration_order() {
     for (declarations, expected) in [
-        ("bad PT_LOAD; good PT_LOAD;", vec![vec![0], vec![0, 1]]),
-        ("good PT_LOAD; bad PT_LOAD;", vec![vec![1], vec![]]),
-        ("meta PT_NULL; bad PT_LOAD; good PT_LOAD;", vec![vec![], vec![], vec![0, 1]]),
-        ("meta PT_INTERP; bad PT_LOAD; good PT_LOAD;", vec![vec![], vec![], vec![0, 1]]),
+        ("bad PT_LOAD; good PT_LOAD;", vec![vec![0], vec![1]]),
+        ("good PT_LOAD; bad PT_LOAD;", vec![vec![1], vec![0]]),
+        ("meta PT_NULL; bad PT_LOAD; good PT_LOAD;", vec![vec![], vec![0], vec![1]]),
+        ("meta PT_INTERP; bad PT_LOAD; good PT_LOAD;", vec![vec![], vec![0], vec![1]]),
     ] {
         let script =
             parse(declarations, ".text : { *(.text) } .drop : ONLY_IF_RW { *(.text) } :bad .data : { *(.data) } :good");
@@ -41,14 +41,14 @@ fn rejected_middle_seed_and_final_active_tags_have_distinct_roles() {
 }
 
 #[test]
-fn ordinary_forward_prefix_is_duplicated_across_declarations() {
+fn ordinary_forward_prefix_belongs_to_the_first_tagged_load() {
     let script = parse(
         "bad PT_LOAD; good PT_LOAD;",
         ".text : { *(.text) } .rodata : { *(.rodata) } :bad .data : { *(.data) } :good",
     );
     assert_eq!(
         members(&script, &[output(b".text", Some(1), 1), output(b".rodata", Some(2), 1), output(b".data", Some(3), 1)]),
-        vec![vec![0, 1], vec![0, 2]]
+        vec![vec![0, 1], vec![2]]
     );
 }
 
@@ -73,7 +73,7 @@ fn only_a_future_rejected_tag_can_seed_the_prefix() {
 }
 
 #[test]
-fn trailing_active_empty_none_changes_the_next_declarations_prefix() {
+fn trailing_empty_none_does_not_change_the_leading_prefix() {
     let script = parse(
         "bad PT_LOAD; good PT_LOAD;",
         ".text : { *(.text) } .data : { *(.data) } :bad .empty : { *(.missing) } :NONE",
@@ -105,9 +105,9 @@ fn stripped_zero_input_seeds_state_and_keep_retains_its_anchor() {
             let expected = if !present {
                 vec![vec![], vec![1, 2]]
             } else if keep {
-                vec![vec![0, 1], vec![0, 1, 2]]
+                vec![vec![0, 1], vec![2]]
             } else {
-                vec![vec![1], vec![1, 2]]
+                vec![vec![1], vec![2]]
             };
             assert_eq!(phdr_members_with_anchors(&script, &outputs, &order, &[]).unwrap(), expected);
         }
@@ -130,6 +130,6 @@ fn positional_default_prefix_ignores_appended_orphan_anchors() {
     let order: Vec<_> = (0..4).map(OutputSectionId::from_usize_unchecked).collect();
     assert_eq!(
         phdr_members_with_anchors(&script, &outputs, &order, &[0, 0, 1, 2]).unwrap(),
-        vec![vec![0, 1], vec![2], vec![0, 3]]
+        vec![vec![0, 1], vec![2], vec![3]]
     );
 }

@@ -128,9 +128,11 @@ fn wild_2837_shared_memory_initializes_main_thread_tls() {
 #[test]
 fn wild_2802_features_archive_exports_and_custom_sections() {
     let Some(dir) = tools(&["clang", "llvm-ar", "node"]) else { return };
-    let member = compile(dir.path(), "member", "int exported_fn(void) { return 7; }\n", &["-O1"]);
+    // Match the explicit linker feature list even when clang enables more features by default.
+    let flags = ["-O1", "-mcpu=mvp", "-mmutable-globals", "-msign-ext"];
+    let member = compile(dir.path(), "member", "int exported_fn(void) { return 7; }\n", &flags);
     let library = archive(dir.path(), "libx.a", &[member]);
-    let entry = compile(dir.path(), "entry", "void entry(void) {}\n", &["-O1"]);
+    let entry = compile(dir.path(), "entry", "void entry(void) {}\n", &flags);
     let custom_source = dir.path().join("custom.s");
     std::fs::write(&custom_source, ".section .custom_section.my_custom,\"\",@\n.ascii \"hello-meta\"\n").unwrap();
     let custom = dir.path().join("custom.o");

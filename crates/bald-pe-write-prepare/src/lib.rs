@@ -48,7 +48,7 @@ pub struct Prepared<'a> {
     pub weak_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub local_weak: Vec<bald_pe_weak::Alias<'a>>,
     pub coff_weak_by_source: FxHashMap<&'a [u8], &'a [u8]>,
-    /// lld-link's one-pass `/ALTERNATENAME` (`PrepareOptions`).
+    /// An lld-link-style link (`PrepareOptions`).
     pub one_hop_alternates: bool,
     pub ctor_list_out: Option<OutputSectionId>,
     pub dtor_list_out: Option<OutputSectionId>,
@@ -163,7 +163,10 @@ pub struct PrepareOptions<'a> {
     pub validation: ValidationOptions,
     pub exports: bald_pe_write_exports::ExportOptions<'a>,
     pub synthetics: SyntheticOptions<'a>,
-    /// lld-link's `/ALTERNATENAME`, which follows no chain of directives.
+    /// An lld-link-style (not GNU ld) symbol table: weak defaults pull no
+    /// members and `__imp_` names may resolve locally. Named for lld-link's
+    /// one-pass `/ALTERNATENAME`, which Bald no longer copies: it follows
+    /// chains as link.exe does (LLD #159669).
     pub one_hop_alternates: bool,
     /// GNU ld's PE driver, rather than either LLD frontend.
     pub gnu_ld: bool,
@@ -293,13 +296,11 @@ pub fn prepare_timed<'a>(
         bald_pe_script_plan::apply(objects, script, &mut sections, sect_align, opts.image_base)?;
     }
     phase("pe-section-layout");
-    let one_hop = opts.one_hop_alternates.then_some(symbols::OneHop { roots: &roots, imports: source_imports });
     let mut symbols = symbols::plan(
         objects,
         opts.script_sections,
         &mut sections,
         source_imports,
-        one_hop,
         opts.exports.stdcall,
         (
             !opts.gnu_ld && opts.duplicate_weak.is_none(),

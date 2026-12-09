@@ -177,14 +177,12 @@ pub struct ScriptMergeBlock {
 /// The body of one script output section, ready to replay.
 #[derive(Clone, Debug)]
 pub struct ScriptSecPlan {
-    /// A NOLOAD description suppresses input relocation records.
-    /// Bit 0: NOLOAD; bit 1: KEEP matched a regular or COMMON input.
-    /// Bit 2: partial-link header removed after property merging.
-    /// Bit 3: a property input was available during core binning.
-    /// Bit 4: generated notes or attributes can be present.
-    /// Bit 5: the output name selects NOTE without a typed input.
-    /// Bit 6: a sorted wildcard contains backend input placeholders.
-    /// Bit 7: LLD fills restart after each real input contribution.
+    /// A NOLOAD description suppresses input relocation records. Bits: 0 NOLOAD;
+    /// 1 KEEP matched a regular or COMMON input; 2 partial-link header removed
+    /// after property merging; 3 a property input was available during core
+    /// binning; 4 generated notes or attributes can be present; 5 the output name
+    /// selects NOTE without a typed input; 6 a sorted wildcard contains backend
+    /// input placeholders; 7 LLD fills restart after each real input contribution.
     pub input_policy: u8,
     /// Allocation before an INFO-like type suppresses it; MEMORY still applies.
     pub memory_eligible: bool,
@@ -318,9 +316,9 @@ const _: [(); 56] = [(); std::mem::size_of::<LinkerMade>()];
 /// What replaying a section's body produced.
 #[derive(Default)]
 pub struct ReplayOut {
-    /// A `. = <expr>` that tried to move the counter backwards, as
-    /// (assignment id, from, to). ld refuses this and so does layout; the
-    /// replay only reports it.
+    /// A `. = <expr>` moving the counter backwards, as (assignment id, from, to),
+    /// only reported here. Layout ignores it on a first pass (which reads later
+    /// `--defsym`s as 0) and refuses it on the second, as ld and LLD do.
     pub moved_back: Option<(AssignId, u64, u64)>,
     /// (assignment id, output section, offset).
     pub dots: Vec<ScriptDot>,
@@ -820,6 +818,10 @@ pub fn update_output_size(
     output.flags = bald_elf_types::SHF_WRITE
         | if !script.lld && output.name.as_ref() == b".tbss" { SHF_TLS } else { 0 }
         | if size == 0 || description.nonalloc { 0 } else { bald_elf_types::SHF_ALLOC };
+    // The declared READONLY type still applies (GNU ld PR 30875).
+    if description.readonly {
+        output.flags &= !SHF_WRITE;
+    }
     if size == 0 && !description.nonalloc {
         let named = bald_gnu_section_policy::name_flags(&output.name, script.lld, false);
         if named != 0 {
@@ -918,7 +920,13 @@ pub fn lld_empty_header(
     (order, by_command): (&[OutputSectionId], &[(usize, OutputSectionId)]),
 ) {
     let output = &outsecs[plan.out_sec];
-    if output.inputs.any()
+    // Space made by moving `.` alone is NOBITS, as in GNU ld: LLD wrote it
+    // as PROGBITS zeros (LLD #108482, #81657).
+    let reserved_only = output.size != 0
+        && output.sh_type == bald_elf_types::SHT_NOBITS
+        && plan.items.iter().all(|item| item.assignment_only_or_absent(made));
+    if reserved_only
+        || output.inputs.any()
         || output.backend_metadata.produced()
         || plan
             .items
@@ -930,10 +938,15 @@ pub fn lld_empty_header(
     let Some(command) = output.script_index() else {
         return;
     };
+    // LLD's `.got`/`.got.plt` are inputs of every link: WA even empty, and kept by commands.
+    let got = |section: &OutputSection| bald_gnu_section_policy::name_flags(&section.name, true, false);
+    let kept =
+        |s: &OutputSection| output_description(script, s).is_some_and(|d| d.body.iter().any(|c| c.input().is_none()));
     let eligible = |section: &&OutputSection| {
         (section.size != 0 && section.flags & SHF_ALLOC != 0)
             || section.inputs.any()
             || section.backend_metadata.produced()
+            || got(section) != 0 && kept(section)
     };
     let predecessor = if script.insert().is_some() {
         // INSERT descriptions are interleaved with builtin outputs, which have
@@ -951,7 +964,7 @@ pub fn lld_empty_header(
             .filter(eligible)
             .max_by_key(|section| section.script_index())
     };
-    let flags = predecessor.map_or(SHF_ALLOC, |section| section.flags & (SHF_ALLOC | SHF_WRITE));
+    let flags = got(&outsecs[plan.out_sec]) | predecessor.map_or(SHF_ALLOC, |s| s.flags & (SHF_ALLOC | SHF_WRITE));
     let output = &mut outsecs[plan.out_sec];
     let Some(description) = output_description(script, output) else {
         return;

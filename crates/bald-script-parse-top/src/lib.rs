@@ -383,9 +383,11 @@ impl<'a> TopParser for Parser<'a> {
                     out.push(Command::Assert(e, msg));
                 }
                 // As anywhere else: GNU ld's grammar reads it as a
-                // statement that may stand inside SECTIONS. LLD reads an
-                // output section named ENTRY there instead.
-                "ENTRY" if !self.st.lld => {
+                // statement that may stand inside SECTIONS, and scripts
+                // written for it use that. LLD reads an output section
+                // named ENTRY there; LLD mode still does when the name is
+                // followed by `:` (`ENTRY (addr) : { ... }`).
+                "ENTRY" if !self.st.lld || entry_statement_ahead(self) => {
                     entry_command(self)?;
                 }
                 "/DISCARD/" => {
@@ -585,6 +587,14 @@ impl<'a> TopParser for Parser<'a> {
         section_trailer(self, &mut sec)?;
         Ok(sec)
     }
+}
+/// Whether `(symbol)` follows, not then `:`: in LLD mode, an ENTRY
+/// statement inside SECTIONS rather than an output section named ENTRY.
+fn entry_statement_ahead(p: &mut Parser<'_>) -> bool {
+    let save = p.pos;
+    let statement = p.eat("(") && p.symbol_name().is_ok() && p.eat(")") && p.peek() != Some(b':');
+    p.pos = save;
+    statement
 }
 /// `ENTRY(symbol)`, after its keyword.
 fn entry_command(p: &mut Parser<'_>) -> Result<()> {

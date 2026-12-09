@@ -37,7 +37,7 @@ fn restored_old_state_cannot_follow_a_new_full_record() {
         compile("entry", "int entry(void){return 7;}");
         compile("dead", "int dead_one(void){return 1;}");
         link(true);
-        let image = std::fs::read(t.path("out.exe")).unwrap();
+        let image = bald_test_support_incremental::read_output(t.path("out.exe")).unwrap();
         let old = std::fs::read(t.path("cache.pe-incr")).unwrap();
         let old_check = std::fs::read(t.path("cache.pe-incr-check")).unwrap();
         let first = generation();
@@ -50,11 +50,11 @@ fn restored_old_state_cannot_follow_a_new_full_record() {
         assert!(!log.contains("null-link:") && !log.contains("patch-link:"), "{target}: {log}");
         let same_inputs = generation();
         assert_ne!(first, same_inputs, "{target}");
-        assert_eq!(image, std::fs::read(t.path("out.exe")).unwrap(), "{target}");
+        assert_eq!(image, bald_test_support_incremental::read_output(t.path("out.exe")).unwrap(), "{target}");
         compile("dead", "int dead_two(void){return 1;}");
         let log = link(false);
         assert!(!log.contains("patch-link:"), "{target}: {log}");
-        assert_eq!(image, std::fs::read(t.path("out.exe")).unwrap(), "{target}");
+        assert_eq!(image, bald_test_support_incremental::read_output(t.path("out.exe")).unwrap(), "{target}");
         assert_ne!(same_inputs, generation(), "{target}");
         // Restored whole, its checksum with it: only the generation tells.
         std::fs::write(t.path("cache.pe-incr"), &old).unwrap();
@@ -115,7 +115,10 @@ fn a_damaged_replacing_state_is_not_read() {
         std::fs::copy(t.path("second.obj"), t.path("entry.obj")).unwrap();
         let (linked, log) = link("cache", "out.exe");
         assert!(linked && !log.contains("panicked"), "byte {damage:?}: {log}");
-        assert!(std::fs::read(t.path("out.exe")).unwrap() == cold, "byte {damage:?}: {log}");
+        assert!(
+            bald_test_support_incremental::read_output(t.path("out.exe")).unwrap() == cold,
+            "byte {damage:?}: {log}"
+        );
         Some(log)
     };
     assert!(relink(None).unwrap().contains("patch-link"), "an undamaged state patches");

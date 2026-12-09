@@ -28,7 +28,9 @@ fn dropped_as_needed_libraries_do_not_make_gnu_executables_dynamic() {
             (vec!["--no-dynamic-linker"], lld, false),
             (vec!["-pie"], true, true),
             (vec!["-pie", "--no-dynamic-linker"], true, false),
-            (vec!["-shared"], true, false),
+            // A shared library takes the interpreter --dynamic-linker
+            // names (GNU ld PR 16710).
+            (vec!["-shared"], true, true),
             (vec!["--no-as-needed"], true, true),
         ] {
             let image = t.path("image");
