@@ -193,6 +193,15 @@ impl LayoutPrepopulate {
             cleanup();
             return Ok(None);
         };
+        // Writers fault a moderate fresh output in large folios faster than
+        // preparation fills it page by page (see the crate's limit).
+        if !reused
+            && len <= bald_large_folio_output::UNPREPARED_MAX_BYTES
+            && bald_large_folio_output::large_folios(&file)
+        {
+            cleanup();
+            return Ok(None);
+        }
         // tmpfs reservation eagerly zeroes pages, so tmpfs prepares half the
         // estimate sparsely; keep normal copy scheduling because these pages
         // need no disk ordering. Unprepared, the write faults every page under

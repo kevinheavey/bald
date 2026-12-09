@@ -231,6 +231,37 @@ blocks at all, Chrome release takes about 1.05 s instead of 0.75 s (its 2 GiB
 of input copies fault 600,000 small pages); smaller read cutoffs did not help
 (64, 16, 4 KiB: 1.33, 1.05, 1.14).
 
+## Fresh output preparation against large folios (i9, 6.17, 2026-12-10)
+
+Wild 0.10.0 links ClickHouse release in ~500 ms to Bald's ~595 ms. Its GC
+keeps more and it writes fewer locals, but the measurable difference was the
+fresh output: Bald prepared its 1.3 GB, 4 KiB page by page during input
+processing (`bald-output-populate`), 350k of the link's 600k faults and
+memory bandwidth taken from the front end. Wild only advises
+`MADV_HUGEPAGE` and lets its writers fault: ext4 from 6.16 maps up to 2 MiB
+per fault. Huge-page advice on Bald's preparation map instead cut the faults
+to Wild's level but ran preparation fast enough to slow expand and layout by
+~30 ms. Skipping preparation and faulting at write time (the non-streaming
+route already advises) took ClickHouse release to ~575 ms.
+
+The catch is contiguous memory. With 60 GB in the page cache the i9 had
+~350 MB in free 2 MiB blocks, and faulting a large output's folios stalled
+in direct compaction and reclaim: ClickHouse debug (6.0 GB) +49%, PyTorch
+debug (3.8 GB) +24%, Blender and Clang debug +4%, while TensorFlow release
+(0.78 GB) gained 10% and Godot debug (1.09 GB) stayed level. Bald with
+preparation beats Wild on ClickHouse debug there (1.62 against 1.85 s), so
+Wild's way is the fragile one for big outputs on a lived-in machine. Fresh
+estimates up to 1.5 GiB on large-folio ext4 are now not prepared
+(`bald_large_folio_output::UNPREPARED_MAX_BYTES`); 17-workload sweep, 4
+rounds: TensorFlow release -9%, ClickHouse release -4%, Clang and Firefox
+release ~-5%, nothing beyond +-1.6% noise otherwise (Godot debug's median
++4% had a +1% minimum). Busy CPUs: ClickHouse release -11%, TensorFlow
+release -8%; dirty backlog -4% and -7%.
+
+Left open: Bald's write gets slower beyond 16 workers (ClickHouse release
+204 ms at 16, 218 at 32) while Wild's runs on 31 threads in 151 ms; spin
+locks were ~2% of that profile.
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.

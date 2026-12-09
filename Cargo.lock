@@ -5777,7 +5777,7 @@ dependencies = [
 
 [[package]]
 name = "bald-large-folio-output"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libc",
 ]
@@ -12733,6 +12733,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-execution",
+ "bald-large-folio-output",
  "bald-output-compare-policy",
  "bald-output-io",
  "bald-output-populate",

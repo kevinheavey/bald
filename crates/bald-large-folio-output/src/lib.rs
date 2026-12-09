@@ -10,6 +10,21 @@
 //! libmergedlo under 1%. On the EPYC's 6.8, where ext4 has no large folios,
 //! the same advice made those links 2-6.5% slower.
 
+/// The largest fresh output whose writers should fault its large folios
+/// themselves rather than have 4 KiB pages prepared during input processing.
+///
+/// Preparation overlaps the front end but competes with it for memory
+/// bandwidth and adds a fault per page (ClickHouse release: 350k of the
+/// link's 600k faults). Faulting 2 MiB folios at write time avoids that, but
+/// needs contiguous free memory: on a machine whose memory is fragmented by
+/// a full page cache (the i9 with 60 GB cached, 350 MB in free 2 MiB blocks)
+/// the writers then stall in direct compaction and reclaim, which grows with
+/// the output. i9 (6.17), fork mode, 4 rounds: unprepared TensorFlow release
+/// (0.78 GB) -10%, libmergedlo debug (0.80 GB) -19%, ClickHouse release
+/// (1.31 GB) -4%, Godot debug (1.09 GB) level; above this, Blender debug
+/// (2.6 GB) +4%, PyTorch debug (3.8 GB) +24%, ClickHouse debug (6.0 GB) +49%.
+pub const UNPREPARED_MAX_BYTES: usize = 3 << 29;
+
 /// The first kernel whose ext4 caches regular files in large folios.
 #[cfg(any(target_os = "linux", test))]
 const EXT4_LARGE_FOLIOS: (u32, u32) = (6, 16);
