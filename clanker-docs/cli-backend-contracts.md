@@ -261,3 +261,16 @@ python3 scripts/verify-pe-output-names.py --linker target/debug/bald
 ```
 
 On `4210753bbd`, instruction counts measured only while the optimized production name resolver was executing fell by 12.961% for an ordinary input, 42.373% for explicit output, 42.923% for a DLL, 24.887% for a native first input, and 1.895% for an object preceded by 16 excluded definition inputs. Each workload calls the resolver 100 times. The whole-link runs used debug builds and counted startup through exit. The four PE workloads (ordinary, explicit, DLL, and native) each increased by 0.003%, rounded to three decimal places. Both measurements use the median of three alternating Callgrind pairs on one CPU. Elapsed time on bare metal is unmeasured. A temporary merge with main at `ec179c9505` passed all 22 spelling and option-role tests and the three PE defaults regressions.
+
+### ELF stack options, image headers and per-input diagnostics
+
+On x86-64, ELF links can produce a read/write stack, an executable stack, or no stack program header. The outcome depends on the driver, the order of `-z` keywords and the stack notes in the objects. The executable survey uses all 47 histories in its table (zero, one or two keywords and four three-keyword reversals) with 12 ordered input selections. Each object explicitly requests an executable stack, declares a non-executable stack, or lacks the note. The check reads the presence, flags and memory size of `PT_GNU_STACK` and checks the diagnostic text against the responsible inputs. GNU links name the first executable-note input in binutils and list all such inputs together in Bald's GNU mode. GNU's missing-note default depends on the binutils build. The survey probes it on the reference linker. Bald follows the upstream x86-64 default, and the Debian binutils 2.44 reference here disables it.
+
+When two different inputs requested an executable stack without permission, pinned ld.lld reported both. Bald stopped at the first, including when `--noinhibit-exec` allowed the link to continue. Production commit `becaf9d795` reports each requesting input. The error limit applies to hard errors and to recovered warnings promoted by `--fatal-warnings`. Ordinary recovered warnings retain both filenames even at `--error-limit=1`. Ignoring warnings and requesting an executable stack are also checked. Single-threaded reference diagnostics make the two input orders reproducible.
+
+The survey passed 2,964 links on that revision. Each GNU driver ran 564 cases. Pinned ld.lld, Bald as ld.lld and Bald's automatic driver each ran 612, including 48 combinations of error limit, warning suppression, fatal warnings, recovery and input order. The previous production commit failed 72 of the 96 diagnostic cases run against the named and automatic Bald drivers. Reference linking exposed this bug. The survey covers x86-64 executables. Relocatable output, other architectures and other `-z` keywords remain open.
+
+```sh
+cargo test --locked -p bald --test elf_options lld_noinhibit_downgrades_executable_stack_with_counted_warning
+python3 scripts/verify-elf-stack-options.py --linker target/debug/bald
+```
