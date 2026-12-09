@@ -24,7 +24,7 @@ if [[ "${PUBLISH_BUILD:-false}" == true ]]; then
     # Build before tests can create fixtures. Refresh a restored snapshot when
     # subsequent runs would otherwise repeat at least a minute of compilation.
     start=$SECONDS
-    BALD_REQUIRE_NATIVE_LTO=1 cargo test --locked --profile ci-test --no-run "$@" --quiet
+    scripts/test-all.sh --workspace-tests --no-run "$@" --quiet
     elapsed=$((SECONDS - start))
     echo "Preparing the $RUNNER_OS test binaries took ${elapsed}s"
     if [[ ! -f "$archive" ]] || (( elapsed >= 60 )); then
