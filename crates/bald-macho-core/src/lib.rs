@@ -379,7 +379,7 @@ pub struct MachoOpts<'a> {
     /// snapshot that lets a later link patch this output.
     pub record_patch: bool,
     /// `-rpath`: directories dyld searches for `@rpath/...` dependencies.
-    pub rpaths: &'a [String],
+    pub rpaths: &'a [Vec<u8>],
     pub ast_paths: &'a [String],
     /// `-dead_strip`: drop atoms nothing reaches.
     pub dead_strip: bool,
@@ -809,8 +809,8 @@ fn align_u32(v: u32, a: u32) -> u32 {
 
 /// Size of a load command whose fixed header is followed by a NUL-terminated
 /// string and padding to eight bytes.
-pub fn command_string_size(value: &str, header_size: u32, field: &str) -> Result<u32> {
-    let string_size = u32::try_from(value.len())
+pub fn command_string_size(len: usize, header_size: u32, field: &str) -> Result<u32> {
+    let string_size = u32::try_from(len)
         .map_err(|conversion_error| int_context_message(conversion_error, format!("Mach-O {field} exceeds 4 GiB")))?;
     let unaligned = header_size
         .checked_add(string_size)
@@ -858,8 +858,7 @@ pub fn put_load_dylib_kind(
 }
 
 /// One `LC_RPATH`: cmd, cmdsize, the offset of the path, then the path.
-pub fn put_rpath(out: &mut [u8], off: &mut usize, path: &str) {
-    let n = path.as_bytes();
+pub fn put_rpath(out: &mut [u8], off: &mut usize, n: &[u8]) {
     let cmdsize = align_u32(12 + n.len() as u32 + 1, 8);
     put(out, off, &LC_RPATH.to_le_bytes());
     put(out, off, &cmdsize.to_le_bytes());
@@ -871,9 +870,9 @@ pub fn put_rpath(out: &mut [u8], off: &mut usize, path: &str) {
     }
 }
 
-pub fn rpaths_size(paths: &[String]) -> Result<u32> {
+pub fn rpaths_size(paths: &[Vec<u8>]) -> Result<u32> {
     paths.iter().try_fold(0u32, |total, path| {
-        let size = command_string_size(path, 12, "rpath")?;
+        let size = command_string_size(path.len(), 12, "rpath")?;
         total.checked_add(size).context("Mach-O rpath load commands exceed u32")
     })
 }

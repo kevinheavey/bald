@@ -115,6 +115,39 @@ fn force_load_opens_the_exact_native_archive_name() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn runtime_search_paths_keep_distinct_native_bytes_and_drop_exact_repeats() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    if !have_arm64_clang() {
+        return;
+    }
+    let t = Md::new();
+    let root = t.cc("root.c", "int anchor;");
+    let expected = [b"dir/\xfe".as_slice(), b"dir/\xff"];
+    for linker in [std::path::PathBuf::from(env!("CARGO_BIN_EXE_bald")), ld64()] {
+        let image = t.path("native-rpaths.dylib");
+        let mut command = Command::new(linker);
+        command.args(["-dylib", "-arch", "arm64", "-platform_version", "macos", "11", "11"]).arg(&root);
+        for path in [expected[0], expected[1], expected[0]] {
+            command.arg("-rpath").arg(OsStr::from_bytes(path));
+        }
+        success(command.arg("-o").arg(&image));
+        let bytes = std::fs::read(image).unwrap();
+        let paths: Vec<_> = load_commands(&bytes)
+            .into_iter()
+            .filter(|cmd| cmd.cmd == 0x8000_001c)
+            .map(|cmd| {
+                let start = cmd.offset + Le::get_at::<u32>(&bytes, cmd.offset + 8) as usize;
+                let value = &bytes[start..cmd.offset + cmd.size];
+                &value[..value.iter().position(|&b| b == 0).unwrap()]
+            })
+            .collect();
+        assert_eq!(paths, expected);
+    }
+}
+
 #[test]
 fn library_warnings_follow_live_references_and_warning_controls() {
     if !have_arm64_clang() {

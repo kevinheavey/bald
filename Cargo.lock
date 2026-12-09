@@ -9452,6 +9452,7 @@ dependencies = [
  "anyhow",
  "bald-args-diagnostics",
  "bald-args-macho",
+ "bald-input-file-name",
  "bald-macho-core",
  "bald-macho-dylib",
  "bald-macho-input",

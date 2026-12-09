@@ -44,7 +44,7 @@ pub struct DylibRequest<'a, 'link> {
     /// The output, when it is an executable: what `@executable_path` in a
     /// re-exported library's install name names.
     pub executable: Option<&'a Path>,
-    pub runtime_paths: &'a [String],
+    pub runtime_paths: &'a [Vec<u8>],
     pub flat_namespace: bool,
     /// Re-exported stubs already located and parsed in this link.
     pub reexports: &'a bald_macho_reexport_memo::Memo,

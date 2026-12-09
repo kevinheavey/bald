@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-file-name.workspace = true
 bald-output-stage.workspace = true
 bald-symbol-pattern.workspace = true
 anyhow.workspace = true

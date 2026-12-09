@@ -57,7 +57,7 @@ pub struct EmitCommandOptions<'a> {
     pub compatibility_version: Option<u32>,
     pub current_version: Option<u32>,
     pub platform_version: (u32, u32, u32),
-    pub rpaths: &'a [String],
+    pub rpaths: &'a [Vec<u8>],
 }
 pub struct EmitSymbols<'a> {
     pub dyld: DyldBlobs,
@@ -583,7 +583,7 @@ fn emit_parts(
                     .iter()
                     .map(|dylib| (dylib.compatibility_version, dylib.current_version))
                     .collect(),
-                rpaths: options.commands.rpaths.to_vec(),
+                rpaths: options.commands.rpaths,
                 chained,
                 cputype: arch.cputype(),
                 cpusubtype: options.commands.header.cpu_subtype.unwrap_or_else(|| {

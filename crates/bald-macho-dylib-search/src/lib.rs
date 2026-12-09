@@ -119,7 +119,7 @@ pub fn find_reexport_fallback(
     install: &str,
     (from, from_data, cputype, subtype): (&Path, &[u8], i32, Option<i32>),
     executable: Option<&Path>,
-    runtime_paths: &[String],
+    runtime_paths: &[Vec<u8>],
     arch: Option<&str>,
     mut exists: impl FnMut(&Path) -> bool,
 ) -> Option<PathBuf> {
@@ -129,14 +129,14 @@ pub fn find_reexport_fallback(
     let real_from = std::fs::canonicalize(from).unwrap_or_else(|_| from.to_owned());
     let parent = |path: &Path| path.parent().map(Path::to_path_buf).unwrap_or_default();
     // `@loader_path` or `@executable_path`, alone or followed by a path.
-    let expand = |path: &str| {
-        let (base, rest) = if let Some(rest) = path.strip_prefix("@loader_path") {
+    let expand = |path: &[u8]| {
+        let (base, rest) = if let Some(rest) = path.strip_prefix(b"@loader_path") {
             (parent(&real_from), rest)
         } else {
-            (parent(executable?), path.strip_prefix("@executable_path")?)
+            (parent(executable?), path.strip_prefix(b"@executable_path")?)
         };
-        match rest.strip_prefix('/') {
-            Some(rest) => Some(base.join(rest)),
+        match rest.strip_prefix(b"/") {
+            Some(rest) => Some(base.join(host_path(rest)?)),
             None => rest.is_empty().then_some(base),
         }
     };
@@ -144,15 +144,27 @@ pub fn find_reexport_fallback(
         Some(rest) => bald_macho_dylib::rpaths(from_data, cputype, subtype, arch)
             .iter()
             .chain(runtime_paths)
-            .filter_map(|rpath| match rpath.starts_with('@') {
+            .filter_map(|rpath| match rpath.starts_with(b"@") {
                 true => expand(rpath),
-                false => Some(PathBuf::from(rpath)),
+                false => Some(host_path(rpath)?.to_owned()),
             })
             .map(|dir| dir.join(rest))
             .collect(),
-        None => expand(install).into_iter().collect(),
+        None => expand(install.as_bytes()).into_iter().collect(),
     };
     candidates.into_iter().flat_map(|path| [path.with_extension("tbd"), path]).find(|candidate| exists(candidate))
+}
+
+fn host_path(bytes: &[u8]) -> Option<&Path> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Some(Path::new(std::ffi::OsStr::from_bytes(bytes)))
+    }
+    #[cfg(not(unix))]
+    {
+        std::str::from_utf8(bytes).ok().map(Path::new)
+    }
 }
 
 /// The matching platform's deployment minimum, gathered during validation.

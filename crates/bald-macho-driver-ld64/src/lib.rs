@@ -154,15 +154,19 @@ pub fn warn_hidden_exports(diagnostics: &Diagnostics, args: &MachoArgs, objects:
 
 /// `-rpath`s, each once: dyld rejects an image that repeats one. lld drops
 /// the repeats and, unless `--no-warn-duplicate-rpath`, says so.
-pub fn rpaths(diagnostics: &Diagnostics, args: &MachoArgs, rpaths: &[String]) -> Vec<String> {
-    let mut unique: Vec<String> = Vec::with_capacity(rpaths.len());
+pub fn rpaths(diagnostics: &Diagnostics, args: &MachoArgs, rpaths: &[String]) -> Vec<Vec<u8>> {
+    let mut unique: Vec<Vec<u8>> = Vec::with_capacity(rpaths.len());
     for rpath in rpaths {
-        if unique.contains(rpath) {
+        let bytes = bald_input_file_name::decode(rpath);
+        if unique.iter().any(|seen| seen.as_slice() == bytes.as_ref()) {
             if args.warn_duplicate_rpath {
-                diagnostics.warn(format_args!("duplicate -rpath '{rpath}' ignored [--warn-duplicate-rpath]"));
+                diagnostics.warn(format_args!(
+                    "duplicate -rpath '{}' ignored [--warn-duplicate-rpath]",
+                    String::from_utf8_lossy(&bytes)
+                ));
             }
         } else {
-            unique.push(rpath.clone());
+            unique.push(bytes.into_owned());
         }
     }
     unique

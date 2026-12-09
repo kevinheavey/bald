@@ -83,7 +83,7 @@ impl<'a> Yaml<'a> {
 pub mod graph;
 
 /// Binary dylib runtime search paths, read only after an external lookup miss.
-pub fn binary_rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>) -> Vec<String> {
+pub fn binary_rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>) -> Vec<Vec<u8>> {
     use bald_macho_fat::{fat_slice_for, is_fat};
     use bald_macho_read::{command_iter, read_at};
     use bald_macho_types::{LC_RPATH, MH_MAGIC_64, MachHeader64};
@@ -101,7 +101,7 @@ pub fn binary_rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>) -> Vec<St
             let offset = Le::read::<u32>(command, 8)? as usize;
             let rest = command.get(offset..)?;
             let end = rest.iter().position(|&byte| byte == 0).unwrap_or(rest.len());
-            String::from_utf8(rest[..end].to_vec()).ok()
+            Some(rest[..end].to_vec())
         })
         .collect()
 }

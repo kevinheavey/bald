@@ -55,7 +55,7 @@ pub struct CommandHeader<'a> {
     /// version, taken from its own LC_ID_DYLIB or text stub.
     pub dylib_versions: Vec<(u32, u32)>,
     /// `-rpath` entries, emitted as LC_RPATH.
-    pub rpaths: Vec<String>,
+    pub rpaths: &'a [Vec<u8>],
     /// Emit LC_DYLD_CHAINED_FIXUPS + LC_DYLD_EXPORTS_TRIE instead of
     /// LC_DYLD_INFO_ONLY.
     pub chained: bool,
@@ -129,12 +129,12 @@ pub fn write_header_and_commands(
             out.len()
         );
     }
-    command_string_size(header.install_name, 24, "install name")?;
+    command_string_size(header.install_name.len(), 24, "install name")?;
     for name in &header.dylib_names {
-        command_string_size(name, 24, "dependency name")?;
+        command_string_size(name.len(), 24, "dependency name")?;
     }
-    for path in &header.rpaths {
-        command_string_size(path, 12, "rpath")?;
+    for path in header.rpaths {
+        command_string_size(path.len(), 12, "rpath")?;
     }
 
     let mach_header = build_mach_header(header, segments, linkedit, out_secs)?;
@@ -156,14 +156,14 @@ pub fn write_header_and_commands(
     if matches!(header.mode, OutputMode::Dylib)
         && let Some(umbrella) = &header.options.umbrella
     {
-        let cmdsize = command_string_size(umbrella, 12, "umbrella name")?;
+        let cmdsize = command_string_size(umbrella.len(), 12, "umbrella name")?;
         put(out, &mut offset, &LC_SUB_FRAMEWORK.to_le_bytes());
         put(out, &mut offset, &cmdsize.to_le_bytes());
         put(out, &mut offset, &12u32.to_le_bytes());
         put_padded_string(out, &mut offset, umbrella.as_bytes(), cmdsize, 12);
     }
     for (cmd, string) in &header.options.string_commands {
-        let cmdsize = command_string_size(string, 12, "load-command string")?;
+        let cmdsize = command_string_size(string.len(), 12, "load-command string")?;
         put(out, &mut offset, &cmd.to_le_bytes());
         put(out, &mut offset, &cmdsize.to_le_bytes());
         put(out, &mut offset, &12u32.to_le_bytes());
@@ -501,7 +501,7 @@ fn write_dylib_identity(out: &mut [u8], offset: &mut usize, header: &CommandHead
     if !matches!(header.mode, OutputMode::Dylib) {
         return Ok(());
     }
-    let cmdsize = command_string_size(header.install_name, 24, "install name")?;
+    let cmdsize = command_string_size(header.install_name.len(), 24, "install name")?;
     let command = DylibCommand {
         cmd: LC_ID_DYLIB,
         cmdsize,
@@ -525,7 +525,7 @@ fn write_dependencies(out: &mut [u8], offset: &mut usize, header: &CommandHeader
             header.dylib_versions.get(index).copied().unwrap_or((0x1_0000, 0x1_0000)),
         );
     }
-    for rpath in &header.rpaths {
+    for rpath in header.rpaths {
         put_rpath(out, offset, rpath);
     }
 }
@@ -594,7 +594,7 @@ fn write_dynamic_executable_commands(
     segments: &CommandSegments,
 ) -> Result<()> {
     const DYLD_PATH: &str = "/usr/lib/dyld";
-    let cmdsize = command_string_size(DYLD_PATH, 12, "dynamic-linker path")?;
+    let cmdsize = command_string_size(DYLD_PATH.len(), 12, "dynamic-linker path")?;
     let dylinker = DylinkerCommand { cmd: LC_LOAD_DYLINKER, cmdsize, name_off: 12 };
     put(out, offset, bytemuck::bytes_of(&dylinker));
     put_padded_string(out, offset, DYLD_PATH.as_bytes(), cmdsize, 12);
@@ -737,7 +737,7 @@ mod tests {
                 binds_to_weak: false,
                 dylib_names: Vec::new(),
                 dylib_versions: Vec::new(),
-                rpaths: Vec::new(),
+                rpaths: &[],
                 chained: false,
                 cputype: Arch::X86_64.cputype(),
                 cpusubtype: Arch::X86_64.cpusubtype(),
@@ -811,7 +811,7 @@ mod tests {
 
     #[test]
     fn validates_variable_command_string_sizes() {
-        assert_eq!(command_string_size("/usr/lib/dyld", 12, "path").unwrap(), 32);
-        assert_eq!(command_string_size("libx.dylib", 24, "name").unwrap(), 40);
+        assert_eq!(command_string_size("/usr/lib/dyld".len(), 12, "path").unwrap(), 32);
+        assert_eq!(command_string_size("libx.dylib".len(), 24, "name").unwrap(), 40);
     }
 }
