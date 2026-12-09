@@ -319,3 +319,29 @@ What did not pay, or was set aside:
   context-switch stacks, which the export does not take).
 - Placement (`pe-replace-place`, ~50 ms) is serial and diffuse: cold-object
   detail, `place`, section and symbol keys, each a few milliseconds.
+
+## Degraded machines (i9, 32 CPUs, 2026-12-09)
+
+Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of
+3 alternating rounds, against Mold 3.0.0 (PGO), Wild 0.10.0 and LLD 23.
+`dirty`: a writer keeps ~8 GB of dirty page cache during the link. `cold`:
+inputs evicted (`bench-cold-inputs.py`'s method). `cpu`: one busy loop per
+CPU. Slowdown is against each linker's own warm time.
+
+| Clang debug | Bald | Mold | Wild | LLD |
+|---|---|---|---|---|
+| warm | 1.67 s | 2.14 s | 2.04 s | 5.31 s |
+| cold inputs | x2.3 | x1.8 | x2.0 | x1.5 |
+| dirty backlog | x1.1 | x1.3 | x1.1 | x1.2 |
+| busy CPUs, before the fair share | x9.2 | x2.0 | x2.8 | x2.0 |
+
+Godot debug and Firefox release were alike: Bald x9-11 on busy CPUs, the
+others x2-4. The load gate (`bald-jobserver/src/load.rs`) gave a link only
+the CPUs other runnable tasks left idle: one worker beside 32 busy threads.
+Mold and Wild start their whole pool and get the scheduler's share. The gate
+now never budgets below that share (`fair_share`): busy-CPU Clang debug
+16.6 -> 4.2 s (Mold 6.2, Wild 6.1), Godot debug 5.1 -> 1.7 s (2.6, 2.5),
+Firefox release 1.85 -> 1.2 s (Mold 1.1, Wild 0.8). Firefox still loses:
+under load its gc and layout phases run at 0.4-0.7 CPUs with 15 tokens held,
+so serial stretches, not worker count, bound it there. Short links (< 256
+MiB) keep their one-shot idle-CPU sizing, tuned for many concurrent links.
