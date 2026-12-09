@@ -232,9 +232,46 @@ def competing_output_links(linker, named, reference, flags, fmt, work):
     return count, failures
 
 
+def pe_default_output_links(linker, named, reference, work):
+    objects = work / "coff-inputs"
+    objects.mkdir()
+    native = os.fsdecode(b"n\xfd")
+    shutil.copyfile(work / "entry.o", objects / (native + ".obj"))
+    shutil.copyfile(work / "member.o", objects / "text.obj")
+    common = ["/entry:entry", "/nodefaultlib", "/subsystem:console"]
+    count, failures = 0, []
+    modes = [(".exe", []), (".sys", ["/driver"]), (".dll", ["/dll", "/export:entry"]),
+             (".dll", ["/dll", "/export:entry", "/noimplib"])]
+    inputs = [(native,), (native, "text"), ("text", native)]
+    for (extension, flags), objects_in_order, explicit, response in product(modes, inputs, (False, True), (False, True)):
+        words = [*common, *flags, *(f"../coff-inputs/{stem}.obj" for stem in objects_in_order)]
+        if explicit:
+            words.append("/out:chosen.bin")
+        image_name = "chosen.bin" if explicit else objects_in_order[0] + extension
+        library = None
+        if "/export:entry" in flags and "/noimplib" not in flags:
+            library = Path(image_name).with_suffix(".lib").name
+        expected = {image_name} if library is None else {image_name, library}
+        for driver in (reference, named, linker):
+            with tempfile.TemporaryDirectory(dir=work) as directory:
+                cwd = Path(directory)
+                args = words
+                if response:
+                    (cwd / "case.rsp").write_bytes(b" ".join(map(os.fsencode, words)))
+                    args = ["@case.rsp"]
+                run = subprocess.run([driver, *args], cwd=cwd, capture_output=True, timeout=20)
+                count += 1
+                created = {item.name for item in cwd.iterdir() if item.name != "case.rsp"}
+                if run.returncode or created != expected or image_format(cwd / image_name) != "coff":
+                    failures.append((str(driver), flags, objects_in_order, explicit, response, created, run.stderr[:160]))
+                elif library and not (cwd / library).read_bytes().startswith(b"!<arch>\n"):
+                    failures.append((str(driver), os.fsencode(library), "invalid import library"))
+    return count, failures
+
+
 def native_operand_links(linker, work):
     if os.name != "posix":
-        return 0, 0
+        return 0, 0, 0
     work.mkdir()
     probe = work / os.fsdecode(b"-n\xff")
     try:
@@ -242,9 +279,9 @@ def native_operand_links(linker, work):
         probe.unlink()
     except OSError as error:
         if error.errno == errno.EILSEQ:
-            return 0, 0
+            return 0, 0, 0
         raise
-    failures, checked, competing = [], 0, 0
+    failures, checked, competing, defaults = [], 0, 0, 0
     cases = (("elf", "x86_64-linux-gnu"), ("macho", "arm64-apple-macos11"),
              ("coff", "x86_64-windows-msvc"), ("wasm", "wasm32"))
     for fmt, target in cases:
@@ -303,6 +340,9 @@ def native_operand_links(linker, work):
         precedence_count, precedence_failures = competing_output_links(linker, named, reference, flags, fmt, work)
         competing += precedence_count
         failures.extend(precedence_failures)
+        if fmt == "coff":
+            defaults, default_failures = pe_default_output_links(linker, named, reference, work)
+            failures.extend(default_failures)
         replay_roles = {"macho": ("archive", "output"), "wasm": ("tail", "short-output"),
                         "elf": ("short-output",)}.get(fmt, ())
         for role in replay_roles:
@@ -312,7 +352,7 @@ def native_operand_links(linker, work):
                 failures.append((fmt, "replay", role, error.returncode, error.stderr))
     if failures:
         raise ValueError(f"{len(failures)} native operand cases failed; first cases: {failures[:8]!r}")
-    return checked, competing
+    return checked, competing, defaults
 
 
 def mixed_archive_links(linker, work, objects, archives, empty):
@@ -510,8 +550,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         if not args.native_responses_only:
-            operands, competing = native_operand_links(args.linker.resolve(strict=True), work / "operands")
-            print(f"Verified {operands} native option operand invocations and {competing} competing output links.", flush=True)
+            operands, competing, defaults = native_operand_links(args.linker.resolve(strict=True), work / "operands")
+            print(f"Verified {operands} native option operand invocations, {competing} competing output links "
+                  f"and {defaults} PE output-name links.", flush=True)
         if args.native_operands_only:
             raise SystemExit(0)
         responses = native_response_links(args.linker.resolve(strict=True), work / "responses")
