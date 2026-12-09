@@ -9,6 +9,17 @@
 //! memory before it signals its parent; a link's load snapshot subtracts the
 //! threads of those still alive. A dead pid's entry counts for nothing.
 
+/// Map the tables and fault the tearing-down table's page in for writing,
+/// in a forked link process before its work starts, so that [`register`]
+/// runs without a page fault. A fault takes the address-space lock, which a
+/// finished link's teardown threads hold for long stretches: `register`
+/// runs just before the build is told the link is done, and its first write
+/// there waited ~9 ms on rustc's own link.
+pub fn prepare() {
+    #[cfg(target_os = "linux")]
+    linux::prepare();
+}
+
 /// Record this process as tearing down with `threads` busy threads.
 pub fn register(threads: usize) {
     #[cfg(target_os = "linux")]
@@ -113,6 +124,32 @@ mod linux {
         }
     }
 
+    // SAFETY: the table is a shared mapping of atomics, valid while mapped;
+    // the process-wide ones never unmap.
+    unsafe impl Send for Table {}
+    // SAFETY: as above; every access is atomic.
+    unsafe impl Sync for Table {}
+
+    /// `f` over table `name`: this process's lasting mapping of the
+    /// tearing-down and linking tables (mapping takes the address-space
+    /// lock, as faults do: see `prepare`), any other opened for the call.
+    fn with_table<R>(name: &str, create: bool, f: impl FnOnce(&Table) -> R) -> Option<R> {
+        static EXITING_TABLE: std::sync::OnceLock<Option<Table>> = std::sync::OnceLock::new();
+        static LINKING_TABLE: std::sync::OnceLock<Option<Table>> = std::sync::OnceLock::new();
+        let lasting = match name {
+            EXITING => &EXITING_TABLE,
+            LINKING => &LINKING_TABLE,
+            _ => return Table::open_named(name, create).as_ref().map(f),
+        };
+        lasting.get_or_init(|| Table::open_named(name, true)).as_ref().map(f)
+    }
+
+    pub(super) fn prepare() {
+        // A write the table's readers cannot see: adding zero.
+        with_table(EXITING, true, |table| table.slots()[0].fetch_add(0, Ordering::Relaxed));
+        with_table(LINKING, true, |_| ());
+    }
+
     fn alive(pid: u32) -> bool {
         // SAFETY: signal 0 only checks that the process exists.
         let sent = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
@@ -124,20 +161,21 @@ mod linux {
     }
 
     pub(super) fn register_in(name: &str, threads: usize) {
-        let Some(table) = Table::open_named(name, true) else { return };
         let entry = (u64::from(std::process::id()) << 32) | threads.min(u32::MAX as usize) as u64;
-        // A free slot first, without a syscall; reclaim a dead pid's only
-        // when none is (readers free them as they pass).
-        for reclaim in [false, true] {
-            for slot in table.slots() {
-                let current = slot.load(Ordering::Relaxed);
-                if (current == 0 || reclaim && !alive((current >> 32) as u32))
-                    && slot.compare_exchange(current, entry, Ordering::AcqRel, Ordering::Relaxed).is_ok()
-                {
-                    return;
+        with_table(name, true, |table| {
+            // A free slot first, without a syscall; reclaim a dead pid's only
+            // when none is (readers free them as they pass).
+            for reclaim in [false, true] {
+                for slot in table.slots() {
+                    let current = slot.load(Ordering::Relaxed);
+                    if (current == 0 || reclaim && !alive((current >> 32) as u32))
+                        && slot.compare_exchange(current, entry, Ordering::AcqRel, Ordering::Relaxed).is_ok()
+                    {
+                        return;
+                    }
                 }
             }
-        }
+        });
     }
 
     #[cfg(test)]
@@ -169,7 +207,10 @@ mod linux {
     /// Other live processes of table `name`, and their threads. A dead
     /// pid's slot is freed as it is passed.
     pub(super) fn live(name: &str) -> Option<(usize, usize)> {
-        let table = Table::open_named(name, false)?;
+        with_table(name, false, live_in)
+    }
+
+    fn live_in(table: &Table) -> (usize, usize) {
         let me = std::process::id();
         let (mut threads, mut live) = (0, 0);
         for slot in table.slots() {
@@ -185,7 +226,7 @@ mod linux {
                 let _ = slot.compare_exchange(entry, 0, Ordering::AcqRel, Ordering::Relaxed);
             }
         }
-        Some((live, threads))
+        (live, threads)
     }
 }
 

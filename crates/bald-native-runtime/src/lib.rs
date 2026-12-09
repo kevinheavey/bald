@@ -269,6 +269,7 @@ fn run(
     };
     if done_fd.is_some() {
         bald_input_cache_io::output_digest::note_forked();
+        bald_exiting::prepare();
     }
     // Reserve a plugin process while the CLI is still single-threaded.
     // Format detection uses only serial or joined, scoped work.
