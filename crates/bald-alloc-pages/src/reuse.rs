@@ -19,8 +19,11 @@
 use std::sync::Mutex;
 
 const SLOTS: usize = 64;
-/// Bytes of freed buffers kept committed for reuse.
-const BUDGET: usize = 1 << 30;
+/// Bytes of freed buffers kept committed for reuse. Against 1 GiB, 256 MiB
+/// took Clang's, DuckDB's and Blender's peak commit down 310-510 MiB, with
+/// link times within 2% (medians of 6 rounds; no cache was 2-11% slower,
+/// 128 MiB up to 4%): the buffers a link reuses are mostly its recent ones.
+const BUDGET: usize = 256 << 20;
 
 #[derive(Clone, Copy)]
 struct Block {
