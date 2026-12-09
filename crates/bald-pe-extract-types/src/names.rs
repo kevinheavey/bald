@@ -259,7 +259,7 @@ mod tests {
         let aliases = crate::auto_import::aliases(&mut names);
         for (slot, name) in slots {
             let public = names.lookup(&name[6..]).expect("bare names are interned before lazy references");
-            assert_eq!(aliases.get(&public), Some(&slot));
+            assert!(aliases.contains(&(public, slot)));
         }
     }
 

@@ -182,7 +182,7 @@ pub struct ExtractionCache<'a> {
     /// The GNU provider candidates and auto-import aliases of the last round,
     /// with the archive and `__imp_` name counts they were built from.
     pub provider_candidates: Option<(usize, Arc<ProviderCandidates>)>,
-    pub import_aliases: Option<(usize, rustc_hash::FxHashMap<usize, usize>)>,
+    pub import_aliases: Option<(usize, Vec<(usize, usize)>)>,
 }
 
 impl<'a> ExtractionCache<'a> {
