@@ -52,11 +52,21 @@ struct Plan {
 /// would (SECREL's section offset; ADDR64's address or, between debug
 /// sections, offset). Debug data is not loaded: its base relocations are
 /// discarded, so ADDR64 records none.
+///
+/// Loaded fields of the ordinary AMD64 forms to a non-absolute target also
+/// apply here when they fit; a field that does not takes the full path for
+/// its diagnostic.
 #[derive(Clone, Copy)]
 enum Fast {
     No,
     Add32(u32),
     Add64(u64),
+    /// REL32 to REL32_5 at this target RVA.
+    Rel32(u64),
+    /// ADDR64 at this address, with a DIR64 base relocation.
+    Address64(u64),
+    /// ADDR32NB at this target RVA.
+    Rva32(u64),
 }
 struct SectionJob {
     object: usize,
@@ -324,8 +334,18 @@ fn apply_section(
                 .out
                 .is_some_and(|out| bald_coff_types::section_family::is_dwarf(&prepared.outsecs[out.index()].name));
         let routed_absolute = target.absolute && !gnu_section_relative;
-        let fast = if !dwarf || gnu_unresolved || opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
+        let fast = if gnu_unresolved || opts.machine != bald_coff_types::IMAGE_FILE_MACHINE_AMD64 {
             Fast::No
+        } else if !dwarf {
+            match reloc.rtype {
+                _ if target.absolute => Fast::No,
+                bald_coff_types::IMAGE_REL_AMD64_REL32..=bald_coff_types::IMAGE_REL_AMD64_REL32_5 => {
+                    Fast::Rel32(target.rva)
+                }
+                bald_coff_types::IMAGE_REL_AMD64_ADDR64 => Fast::Address64(target.rva.wrapping_add(opts.image_base)),
+                bald_coff_types::IMAGE_REL_AMD64_ADDR32NB => Fast::Rva32(target.rva),
+                _ => Fast::No,
+            }
         } else {
             match reloc.rtype {
                 bald_coff_types::IMAGE_REL_AMD64_SECREL if !routed_absolute => {
@@ -418,7 +438,6 @@ fn apply_section(
             code,
             fast,
         } = plan;
-        let symbol = &object.symbols[reloc.symbol.index()];
         deferred |= defers;
         if let Some(proof) = &mut proof {
             proof.record(reloc, local_rvas[reloc.symbol.index()], target.rva, code);
@@ -445,8 +464,37 @@ fn apply_section(
                     continue;
                 }
             }
+            Fast::Rel32(target) => {
+                if (target | site_rva) <= u64::from(u32::MAX)
+                    && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
+                {
+                    let extra = i64::from(reloc.rtype - bald_coff_types::IMAGE_REL_AMD64_REL32);
+                    let value = target as i64 - site_rva as i64 - 4 - extra + i64::from(i32::from_le_bytes(*field));
+                    if let Ok(value) = i32::try_from(value) {
+                        *field = value.to_le_bytes();
+                        continue;
+                    }
+                }
+            }
+            Fast::Address64(address) => {
+                if let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<8>) {
+                    *field = u64::from_le_bytes(*field).wrapping_add(address).to_le_bytes();
+                    base_relocations.push((site_rva, bald_pe_write_plan::IMAGE_REL_BASED_DIR64));
+                    continue;
+                }
+            }
+            Fast::Rva32(target) => {
+                if target <= u64::from(u32::MAX)
+                    && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
+                    && let Ok(value) = u32::try_from(target as i64 + i64::from(i32::from_le_bytes(*field)))
+                {
+                    *field = value.to_le_bytes();
+                    continue;
+                }
+            }
             Fast::No => {}
         }
+        let symbol = &object.symbols[reloc.symbol.index()];
         let (target_rva, target_absolute) = maybe_write_range_thunk(
             output,
             prepared,
