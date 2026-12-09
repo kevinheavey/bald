@@ -1234,3 +1234,10 @@ Milestones (each measured on stage-gc, dead-4000, stage-select, stage-resolve, w
    references resolved by one probe, flagged names replayed into records; plain names never
    numbered.
 3. Layout's per-global passes iterate plain definitions per file (Wild's per-file symbol pass).
+
+Correction (same day): tagged ids do not work as written. Per-global side arrays (global flags,
+dynamic-symbol maps, GOT maps, version ids, dead bits) are indexed by `GlobalId::index()`, so
+ids must stay dense. The usable form is the keyed resolver's: plain names take dense ids from the
+selection map's keys, with no per-row hashing of definitions. What that resolver still pays per
+row (a fold into per-key cells) or per name (records) moves between stages rather than vanishing
+as long as consumers read records; see "Route 2 results".
