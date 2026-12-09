@@ -49,12 +49,16 @@ fn the_error_budget_limits_the_emitted_lines_and_work_done_by_the_producer() {
     let reported = if budget != 0 && budget < length { budget + 1 } else { length };
     assert_eq!(output.size_hint(), (reported, Some(reported)));
     assert_eq!(consumed.get(), 0);
-    for index in 0..12 {
-        check(output.next(), index, length, budget);
-        let read = (index + 1).min(reported);
-        assert_eq!(consumed.get(), read);
-        assert_eq!(output.size_hint(), (reported - read, Some(reported - read)));
+    // A symbolic position checks every prefix through twelve reads with one
+    // comparison of the diagnostic text and iterator state.
+    let index = usize::from(kani::any::<u8>() % 12);
+    for _ in 0..index {
+        let _ = output.next();
     }
+    check(output.next(), index, length, budget);
+    let read = (index + 1).min(reported);
+    assert_eq!(consumed.get(), read);
+    assert_eq!(output.size_hint(), (reported - read, Some(reported - read)));
     kani::cover!(length == usize::MAX && budget == usize::MAX);
     kani::cover!(length == usize::MAX && budget == usize::MAX - 1);
     kani::cover!(length > 12 && budget == 0 && consumed.get() == 12);

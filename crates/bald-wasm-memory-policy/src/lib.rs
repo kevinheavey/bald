@@ -117,57 +117,107 @@ impl fmt::Display for LimitError {
 }
 impl std::error::Error for LimitError {}
 
+/// A rejected layout. Only callers displaying its diagnostics need the complete list.
+#[derive(Debug)]
+pub struct LimitErrors<'a> {
+    config: &'a MemoryConfig,
+    heap_base: u64,
+    memory64: bool,
+    shared: bool,
+    pic: bool,
+}
+
+impl LimitErrors<'_> {
+    #[cold]
+    pub fn diagnostics(self) -> Vec<LimitError> {
+        // At most two heap, three initial and three maximum diagnostics.
+        let mut errors = Vec::with_capacity(8);
+        let format = self.config.check_limits(self.heap_base, self.memory64, self.shared, self.pic, |error| {
+            errors.push(error);
+            Ok(())
+        });
+        // Report an unencodable descriptor when the CLI fields themselves passed.
+        if errors.is_empty()
+            && let Err(error) = format
+        {
+            errors.push(error);
+        }
+        errors
+    }
+}
+
 impl MemoryConfig {
-    pub fn limits(self, heap_base: u64, memory64: bool, shared: bool, pic: bool) -> Result<MemoryType, LimitError> {
+    pub fn limits(
+        &self,
+        heap_base: u64,
+        memory64: bool,
+        shared: bool,
+        pic: bool,
+    ) -> Result<MemoryType, LimitErrors<'_>> {
+        self.check_limits(heap_base, memory64, shared, pic, Err).map_err(|_| LimitErrors {
+            config: self,
+            heap_base,
+            memory64,
+            shared,
+            pic,
+        })
+    }
+
+    fn check_limits(
+        self,
+        heap_base: u64,
+        memory64: bool,
+        shared: bool,
+        pic: bool,
+        mut report: impl FnMut(LimitError) -> Result<(), LimitError>,
+    ) -> Result<MemoryType, LimitError> {
         let page = self.page.bytes();
-        // LLD caps explicit requests at 16 GiB for memory64. With one-byte
-        // pages a memory32 count must also fit in a u32.
-        let max_pages = if memory64 { (1u64 << 34) / page } else { ((1u64 << 32) / page).min(u64::from(u32::MAX)) };
-        let max_bytes = max_pages * page;
+        let cli_bytes = if memory64 { 1u64 << 34 } else { 1u64 << 32 };
+        let max_pages = if memory64 { cli_bytes / page } else { (cli_bytes / page).min(u64::from(u32::MAX)) };
         if !self.heap.is_multiple_of(page) {
-            return Err(LimitError::HeapAlignment(self.page));
+            report(LimitError::HeapAlignment(self.page))?;
         }
-        let max_heap = max_bytes.saturating_sub(heap_base);
+        let max_heap = cli_bytes.saturating_sub(heap_base);
         if self.heap > max_heap {
-            return Err(LimitError::HeapTooLarge(max_heap));
+            report(LimitError::HeapTooLarge(max_heap))?;
         }
-        let needed = heap_base + self.heap;
-        let initial = if let Some(n) = self.initial {
+        // LLD continues checking the next field with its unsigned layout cursor
+        // even after an oversized heap. Overflow here already implies a heap error.
+        let needed = heap_base.wrapping_add(self.heap);
+        let initial_bytes = if let Some(n) = self.initial {
             let bytes = n.get();
             if !bytes.is_multiple_of(page) {
-                return Err(LimitError::InitialAlignment(self.page));
+                report(LimitError::InitialAlignment(self.page))?;
             }
             if bytes < needed {
-                return Err(LimitError::InitialTooSmall(needed));
+                report(LimitError::InitialTooSmall(needed))?;
             }
-            if bytes > max_bytes {
-                return Err(LimitError::InitialTooLarge(max_bytes));
+            if bytes > cli_bytes {
+                report(LimitError::InitialTooLarge(cli_bytes))?;
             }
-            bytes / page
+            bytes
         } else {
-            needed.div_ceil(page)
+            needed
         };
+        let initial = initial_bytes.div_ceil(page);
         // Layout alone may request more than the CLI cap, up to the format limit.
         let encodable = match (memory64, self.page) {
             (true, PageSize::Byte) => u64::MAX,
             (true, PageSize::Standard) => 1u64 << 48,
             (false, _) => max_pages,
         };
-        if initial > encodable {
-            return Err(LimitError::InitialTooLarge(encodable.saturating_mul(page)));
-        }
         let growth = match self.maximum {
             Maximum::Bytes(n) => {
                 let bytes = n.get();
                 if !bytes.is_multiple_of(page) {
-                    return Err(LimitError::MaximumAlignment(self.page));
+                    report(LimitError::MaximumAlignment(self.page))?;
                 }
-                let needed = initial.saturating_mul(page);
+                let needed = initial.wrapping_mul(page);
                 if bytes < needed {
-                    return Err(LimitError::MaximumTooSmall(needed));
+                    report(LimitError::MaximumTooSmall(needed))?;
                 }
-                if bytes > max_bytes {
-                    return Err(LimitError::MaximumTooLarge(max_bytes));
+                if bytes > cli_bytes {
+                    report(LimitError::MaximumTooLarge(cli_bytes))?;
                 }
                 Growth::bounded(bytes / page, shared)
             }
@@ -175,13 +225,29 @@ impl MemoryConfig {
             Maximum::Fixed if initial != 0 => Growth::bounded(initial, shared),
             Maximum::Automatic | Maximum::Fixed if shared => {
                 let limit = if pic { max_pages } else { initial };
-                if limit < initial {
-                    return Err(LimitError::InitialExceedsMaximum);
-                }
                 Growth::Shared(limit)
             }
             Maximum::Automatic | Maximum::Fixed => Growth::Unbounded,
         };
+        if initial > encodable {
+            return Err(LimitError::InitialTooLarge(encodable.saturating_mul(page)));
+        }
+        if let Maximum::Bytes(n) = self.maximum
+            && n.get() / page > encodable
+        {
+            return Err(LimitError::MaximumTooLarge(encodable.saturating_mul(page)));
+        }
+        if let Growth::Bounded(limit) | Growth::Shared(limit) = growth
+            && limit < initial
+        {
+            return Err(match self.maximum {
+                Maximum::Bytes(_) => LimitError::MaximumTooSmall(initial.saturating_mul(page)),
+                Maximum::Automatic | Maximum::Fixed => LimitError::InitialExceedsMaximum,
+            });
+        }
         Ok(MemoryType { initial, growth, page: self.page, memory64 })
     }
 }
+
+#[cfg(kani)]
+mod proofs;

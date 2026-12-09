@@ -5,6 +5,8 @@ import re
 import subprocess
 import tempfile
 
+from reference_lld import reference_lld
+
 
 def memory_type(image):
     yaml = subprocess.check_output(["obj2yaml", image], text=True)
@@ -99,11 +101,57 @@ def compare(linker, reference, work):
     return count
 
 
+def layout_reports(driver, flags, obj, image):
+    image.unlink(missing_ok=True)
+    result = subprocess.run([driver, *flags, obj, "-o", image], text=True, capture_output=True, timeout=10)
+    if result.returncode <= 0 or result.stdout or image.exists():
+        raise ValueError((driver, flags, result.returncode, result.stdout, result.stderr))
+    return [re.sub(r"^(?:wasm-ld(?:\.exe)?: error: |bald: error\[[^]]+\]: )", "", line)
+            for line in result.stderr.splitlines()]
+
+
+def compare_limit_reports(linker, reference, work):
+    count = 0
+    for width in (32, 64):
+        obj = work / f"data{width}.o"
+        cap = 1 << (32 if width == 32 else 34)
+        histories = (
+            ["--initial-heap=1", "--initial-memory=1", "--max-memory=1"],
+            ["--initial-heap=131072", "--initial-memory=65536", "--max-memory=1"],
+            ["--initial-memory=65537", "--max-memory=65536"],
+            [f"--initial-heap={cap + 65536}", f"--initial-memory={cap + 1}", f"--max-memory={cap + 3}"],
+            ["--page-size=1", "--initial-heap=-1", "--max-memory=1"],
+            [f"--max-memory={cap + 65536}", "--initial-memory=1"],
+            ["--initial-memory=-1", "--max-memory=1"],
+        )
+        for mode in ([], ["-r"]):
+            for history in histories:
+                for ordered in (history, history[::-1]):
+                    base = ["--no-entry", f"-mwasm{width}", *mode, *ordered]
+                    unlimited = layout_reports(reference, [*base, "--error-limit=0"], obj, work / "ref.wasm")
+                    if len(unlimited) < 2 or not all(re.match(r"(initial (heap|memory)|maximum memory) ", s)
+                                                     for s in unlimited):
+                        raise ValueError((base, unlimited))
+                    for limit in sorted({0, 1, 2, len(unlimited), len(unlimited) + 1}):
+                        flags = [*base, f"--error-limit={limit}"]
+                        expected = unlimited if limit == 0 or limit >= len(unlimited) else [
+                            *unlimited[:limit], "too many errors emitted, stopping now (use -error-limit=0 to see all errors)"]
+                        actual = layout_reports(linker, flags, obj, work / "bald.wasm")
+                        reference_reports = layout_reports(reference, flags, obj, work / "ref.wasm")
+                        if actual != expected or reference_reports != expected:
+                            raise ValueError((flags, expected, actual, reference_reports))
+                        count += 1
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True, help="path to bald-wasm")
-    parser.add_argument("--reference", default="wasm-ld")
+    parser.add_argument("--reference", help="override the pinned wasm-ld")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        pairs = compare(args.linker.resolve(strict=True), args.reference, Path(directory))
-    print(f"Verified {pairs} WebAssembly command lines on both linkers.")
+        linker = args.linker.absolute()
+        reference = args.reference or reference_lld("wasm-ld")
+        pairs = compare(linker, reference, Path(directory))
+        reports = compare_limit_reports(linker, reference, Path(directory))
+    print(f"Verified {pairs} memory configurations and {reports} ordered error reports on both linkers.")

@@ -37,6 +37,24 @@ Use the pinned toolchain's LLD for the reference survey. The native tests requir
 
 The full Wasm survey made 2,819 comparisons on this branch. In disposable checkouts, forcing a named entry to `main` failed the existing symbol proof, and moving worker errors after all output errors failed the new diagnostic proof.
 
+## Wasm memory size diagnostics at layout
+
+With `--initial-heap=1 --initial-memory=1 --max-memory=1` and a 65536-byte layout base, pinned LLVM 23.1.5 reports five errors. Heap alignment comes first. Initial alignment and size follow, with 65537 bytes required. Then maximum alignment and size follow, with 65536 bytes required because the explicit initial request rounds up to one page. Bald previously returned just the heap error. The public-entry Kani assertion also failed on that result from the parent revision. Production commit `5f332f4dfb` corrects it. Commit `d996e501c7` makes a failed check return a typed rejection that borrows the memory configuration and retains its layout inputs. Its diagnostics method uses the same checks to collect the ordered errors only when requested. The existing Wasm error budget applies before formatting the final report.
+
+Four Kani harnesses check the production evaluator for memory32 and memory64 with standard and one-byte pages. Each heap, initial and maximum request independently takes one of seven byte counts (zero, one, 65535, 65536, 65537, the CLI cap minus 65536, or the cap plus one). The layout base ranges from 1 through 65536 bytes. At every message position the proof checks the typed error and its numeric payload. This diagnostic matrix uses non-shared memory and an explicit or automatic maximum. A separate public-entry proof checks that the returned list has five entries for the one-byte-request example. The production regression asserts each entry and payload. A native table test compares the complete returned vectors in 6,860 configurations. Using the layout base plus heap instead of the winning initial request for maximum validation failed both the report count and message-position checks in the Wasm32 standard-page proof. Modeling the returned vectors directly for the whole symbolic matrix exceeded the local solver memory limit.
+
+Four existing arithmetic harnesses independently compare success, failure and all successfully resolved fields with a 128-bit byte-count model across arbitrary 64-bit inputs, page sizes, address widths, fixed and automatic growth, explicit maxima, shared memory and PIC. The encoder proofs cover the order of the flags and counts, each unsigned encoded field and the longest 22-byte descriptor. The independent input bounds for ordered diagnostic payloads are narrower. A Wasm32 memory with one-byte pages still needs a representable page count even at the 4 GiB boundary.
+
+Both the named and automatically selected Bald drivers ran 192 memory configurations and 264 ordered diagnostic comparisons against pinned `wasm-ld` apiece. The latter use 32- and 64-bit objects, final and relocatable output, both argument orders, and unlimited, truncated, exact and excess error budgets. The survey checks the absence of an output file on failure. Cases include signed operands whose conversion and subsequent page rounding wrap on LLVM's rejected path.
+
+The optimized descriptor microbenchmark called the policy 10,000 times per process. Compared with the parent, default pages used 1.30% fewer guest instructions, shared PIC used 1.26% fewer, and fixed growth used 0.55% fewer. An explicit maximum with one-byte pages used 2.76% more (about four instructions per call). Across three alternating Callgrind pairs of complete debug-build links, median instruction counts changed by −0.004% for default pages, −0.005% for fixed growth, −0.012% for shared PIC and −0.004% for the explicit one-byte-page maximum. These are Cloud instruction counts.
+
+```sh
+python3 scripts/kani.py bald-wasm-memory-policy
+cargo test --locked -p bald-wasm-memory-policy
+python3 scripts/verify-wasm-memory-options.py --linker target/debug/bald
+```
+
 ## Wasm strip modes and named section retention
 
 The final and partial writers treat input custom sections and synthesized metadata differently. The custom-section proof passes every valid UTF-8 name of up to 13 bytes to the production filter under each validated stripping policy. Exact bitcode section names are discarded. The debug prefix includes its trailing underscore, so stripping drops `.debug_info` and retains `.debug`. An ordinary section such as `.llvmbc.extra` survives with its payload. Thirteen bytes includes that longer near-match. The proof uses the first valid UTF-8 chunk of 13 arbitrary bytes, allowing any shorter name to end at an invalid byte. Hash seed initialization is deterministic and the unwind bound is 16.
