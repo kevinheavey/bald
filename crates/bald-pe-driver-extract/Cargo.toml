@@ -27,6 +27,7 @@ bald-pe-extract-traverse.workspace = true
 bald-pe-extract-types.workspace = true
 bald-pe-library-index.workspace = true
 anyhow.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]

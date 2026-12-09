@@ -90,17 +90,23 @@ impl Fixups {
         {
             return Ok(None);
         }
+        let key = |object: &ParsedCoff<'_>| (object.data.as_ptr() as usize, object.data.len());
+        if self.x64 && !entry.contains('@') {
+            // Each object's names are read once, those not read yet in parallel.
+            use rayon::prelude::*;
+            let unread: Vec<_> = objects.iter().filter(|object| !self.decorated.contains_key(&key(object))).collect();
+            self.decorated.par_extend(unread.into_par_iter().map(|object| {
+                let decorated = object.symbols.iter().any(|symbol| {
+                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && object.symbol_name(symbol).contains(&b'@')
+                });
+                (key(object), decorated)
+            }));
+        }
         if self.x64
             && !entry.contains('@')
             && !exports.clone().any(|name| name.contains(&b'@'))
             && !imports.iter().any(|import| import.name.contains(&b'@'))
-            && !objects.iter().any(|object| {
-                *self.decorated.entry((object.data.as_ptr() as usize, object.data.len())).or_insert_with(|| {
-                    object.symbols.iter().any(|symbol| {
-                        symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && object.symbol_name(symbol).contains(&b'@')
-                    })
-                })
-            })
+            && !objects.iter().any(|object| self.decorated[&key(object)])
         {
             return Ok(None);
         }

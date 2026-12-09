@@ -8,7 +8,7 @@ fn indexed(names: &[&[u8]], i386: bool) -> [bool; 4] {
         cache.definers.resize(id + 1, None);
         cache.definers[id] = Some((0, 0));
     }
-    main_definitions(&mut None, &cache, i386)
+    main_definitions(&mut None, &mut cache, i386)
 }
 
 #[test]
@@ -30,5 +30,5 @@ fn prefix_lookalikes_and_undefined_names_do_not_infer_a_main() {
     );
     let mut cache = ExtractionCache::default();
     cache.names.intern(b"main");
-    assert_eq!(main_definitions(&mut None, &cache, false), [false; 4]);
+    assert_eq!(main_definitions(&mut None, &mut cache, false), [false; 4]);
 }

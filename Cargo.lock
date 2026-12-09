@@ -13643,6 +13643,7 @@ dependencies = [
  "bald-pe-extract-types",
  "bald-pe-library-index",
  "bald-pe-warning",
+ "bald-rayon",
  "rustc-hash",
 ]
 

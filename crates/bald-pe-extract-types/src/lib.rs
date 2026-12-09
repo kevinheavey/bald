@@ -183,6 +183,9 @@ pub struct ExtractionCache<'a> {
     /// with the archive and `__imp_` name counts they were built from.
     pub provider_candidates: Option<(usize, Arc<ProviderCandidates>)>,
     pub import_aliases: Option<(usize, Vec<(usize, usize)>)>,
+    /// Entry inference's scan of archive definitions: the archives indexed
+    /// and names read when it ran, and the `main`-family spellings it found.
+    pub entry_scan: Option<(usize, usize, [bool; 4])>,
 }
 
 impl<'a> ExtractionCache<'a> {

@@ -156,7 +156,7 @@ pub fn i386_entry(entry: &str, defaulted: bool, dll: bool, msvc: bool, lld_link:
 
 pub fn main_definitions(
     eager: &mut Option<[bool; 4]>,
-    cache: &bald_pe_extract_types::ExtractionCache<'_>,
+    cache: &mut bald_pe_extract_types::ExtractionCache<'_>,
     i386: bool,
 ) -> [bool; 4] {
     const PLAIN: [&[u8]; 4] = [b"main", b"wmain", b"WinMain", b"wWinMain"];
@@ -210,18 +210,27 @@ pub fn main_definitions(
             cache.names.lookup(names[index]).is_some_and(|id| cache.definers.get(id).is_some_and(Option::is_some));
     }
     if found != [true; 4] {
-        let known = found;
-        let defined = (cache.names.par_iter())
-            .filter(|&(id, _)| cache.definers.get(id).is_some_and(Option::is_some))
+        // Archive definitions change only as archives are indexed: a later
+        // round reads only the names interned since (a restart's second
+        // scan of every name was a third of the time between its rounds).
+        let (scanned, archive) = match cache.entry_scan {
+            Some((archives, scanned, archive)) if archives == cache.archives.len() => (scanned, archive),
+            _ => (0, [false; 4]),
+        };
+        // Seeded with archive finds only: what eager objects found is read
+        // again each round, so the scan must record the archives' own.
+        let archive = (cache.names.par_iter())
+            .filter(|&(id, _)| id >= scanned && cache.definers.get(id).is_some_and(Option::is_some))
             .fold(
-                || known,
+                || archive,
                 |mut found, (_, name)| {
                     mark(name, &mut found);
                     found
                 },
             )
-            .reduce(|| known, or);
-        found = or(found, defined);
+            .reduce(|| archive, or);
+        cache.entry_scan = Some((cache.archives.len(), cache.names.symbol_count(), archive));
+        found = or(found, archive);
     }
     found
 }

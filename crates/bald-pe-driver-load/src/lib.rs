@@ -685,7 +685,7 @@ pub fn load<'link>(
             // Infer the CRT startup from application definitions, including lazy archive symbols.
             // Do this before discovering more CRT libraries: pulling mainCRTStartup for a wmain
             // application otherwise creates an unresolved reference to main.
-            let mains = main_definitions(&mut eager_entry_definitions, &extraction_cache, prefix);
+            let mains = main_definitions(&mut eager_entry_definitions, &mut extraction_cache, prefix);
             // GNU ld's entries for `--subsystem native`, `posix` and `wince`.
             use bald_args_pe::Subsystem;
             let gnu = subsystem.filter(|_| gnu);
@@ -861,7 +861,7 @@ pub fn load<'link>(
     let warn = !gnu && !pe_args.ignore_imported_dll_main();
     warnings.extend(bald_pe_driver_extract::imported_dll_main_warnings(&extraction_cache, &paths, i386, warn));
     if msvc_entries && !dll && !wdm {
-        let mains = main_definitions(&mut eager_entry_definitions, &extraction_cache, prefix);
+        let mains = main_definitions(&mut eager_entry_definitions, &mut extraction_cache, prefix);
         warnings.extend(bald_pe_driver_entry::inference_warnings(
             mains,
             settings.subsystem(pe_args.subsystem).map(|subsystem| subsystem.0),
@@ -874,7 +874,7 @@ pub fn load<'link>(
         if dll {
             Some(SUBSYSTEM_GUI)
         } else {
-            let mains = main_definitions(&mut eager_entry_definitions, &extraction_cache, prefix);
+            let mains = main_definitions(&mut eager_entry_definitions, &mut extraction_cache, prefix);
             infer_subsystem(false, mains)
         }
     } else {
