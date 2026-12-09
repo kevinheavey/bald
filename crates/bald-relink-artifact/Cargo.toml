@@ -17,6 +17,8 @@ bald-input-cache-notes.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-fingerprint.workspace = true
+bald-input-name.workspace = true
+bald-input-cache-format.workspace = true
 bald-output-io.workspace = true
 
 [lints]
