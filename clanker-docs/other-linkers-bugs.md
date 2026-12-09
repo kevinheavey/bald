@@ -3,10 +3,10 @@
 Bug reports from other linkers' trackers that Bald's tests reproduce. Each
 entry links the report, says what went wrong in that linker, and names the
 Bald test that checks Bald gets it right. A report counts as handled when
-its tests pass, or when the only ones skipped are deliberate differences,
-which the entry notes. It is partly handled when some of its tests are
-skipped as bugs Bald still has, and open or a deliberate difference when all
-of them are skipped, by the label of the `#[ignore]` reason.
+its tests pass. "Won't fix" marks a report whose requested behaviour Bald
+declines on purpose: its test is skipped as a deliberate choice, with the
+reason given. A handled report can also carry a won't-fix note for one part
+of it.
 
 A report's status comes from its own tests (named for it, or documented as
 it); a test that only mentions a report in passing does not count. The list
@@ -14,7 +14,7 @@ was built from the test sources on 2026-12-09. Other linkers' own test suites,
 which run against Bald separately (`scripts/expectations/`), are not listed
 here.
 
-| Linker | Handled | Deliberate difference |
+| Linker | Handled | Won't fix |
 | --- | ---: | ---: |
 | GNU ld | 864 | 1 |
 | GNU gold | 382 | 4 |
@@ -894,7 +894,7 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/35125](https://sourceware.org/bugzilla/show_bug.cgi?id=35125): `ld -pie -z undefs` on RISC-V refused an `R_RISCV_CALL_PLT` to an undefined function with a misleading "can not be used when making a shared object; recompile with -fPIC". Test: [`elf_shared::pr_35125_riscv_pie_z_undefs_accepts_call_plt_to_undefined`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b49.rs).
 - [PR ld/35132](https://sourceware.org/bugzilla/show_bug.cgi?id=35132): x86-64 large-code-model references to a local IFUNC (clang's `R_X86_64_GOTOFF64`, and `R_X86_64_GOT64` / `R_X86_64_PLTOFF64` from a separate `-fPIC` caller) were refused as unsupported. Test: [`elf_shared::pr_35132_x86_64_large_model_local_ifunc_references_link_and_run`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b49.rs).
 
-### Deliberate differences (1)
+### Won't fix (1)
 
 - [PR ld/32867](https://sourceware.org/bugzilla/show_bug.cgi?id=32867): in `. = MAX(., SYM + N)` inside an output section, a SYM assigned from `.` outside any section clause got the wrong value (the section address was added twice), unlike the same symbol assigned inside the preceding section. Test: [`elf_shared::pr_32867_max_with_symbol_assigned_outside_section`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs). Why: MAX() with symbol assigned outside section: THE_END 0x410 vs 0x408 (matches GNU 2.44, unfixed upstream; lld 0x408)
 
@@ -965,7 +965,7 @@ Source: sourceware.org Bugzilla, product binutils, component gold.
 - [gold PR 11985](https://sourceware.org/bugzilla/show_bug.cgi?id=11985): `SECTIONS { /DISCARD/ : { *(*) } }` on a dynamically linked program made gold dereference the missing `.dynamic`/`.dynstr` output sections and segfault. Test: [`gold_bugzilla_03::pr_11985_discarding_every_section_does_not_crash`](../crates/bald/tests/gold_bugzilla_03/scripts.rs).
 - [gold PR 12010](https://sourceware.org/bugzilla/show_bug.cgi?id=12010): gold 2.20 rejected STB_GNU_UNIQUE symbols ("unsupported symbol binding"), which g++ emits for template statics. Test: [`gold_bugzilla_03::pr_12010_gnu_unique_symbols_link_and_run`](../crates/bald/tests/gold_bugzilla_03/dynamic.rs), [`gold_bugzilla_03::pr_12010_gnu_unique_output_is_marked_gnu_osabi`](../crates/bald/tests/gold_bugzilla_03/dynamic.rs).
 - [gold PR 12163](https://sourceware.org/bugzilla/show_bug.cgi?id=12163): `--start-group --whole-archive t.a --no-whole-archive --end-group` loaded the archive twice and reported "multiple definition of 'foo()'". Test: [`gold_bugzilla_03::pr_12163_whole_archive_inside_group_is_loaded_once`](../crates/bald/tests/gold_bugzilla_03/dynamic.rs).
-- [gold PR 12220](https://sourceware.org/bugzilla/show_bug.cgi?id=12220): with a SECTIONS clause gold neither renamed `.zdebug_*` input sections to `.debug_*` nor sized the output from the uncompressed contents, and hit an internal error in write_sections. Test: [`gold_bugzilla_03::pr_12220_zdebug_inputs_with_sections_script`](../crates/bald/tests/gold_bugzilla_03/scripts.rs). Deliberate difference: [`gold_bugzilla_03::pr_12220_undefined_reference_reports_line_from_zdebug_line`](../crates/bald/tests/gold_bugzilla_03/diagnostics.rs) (no source line in diagnostics when the line table is in .zdebug_line)
+- [gold PR 12220](https://sourceware.org/bugzilla/show_bug.cgi?id=12220): with a SECTIONS clause gold neither renamed `.zdebug_*` input sections to `.debug_*` nor sized the output from the uncompressed contents, and hit an internal error in write_sections. Test: [`gold_bugzilla_03::pr_12220_zdebug_inputs_with_sections_script`](../crates/bald/tests/gold_bugzilla_03/scripts.rs). Won't fix: [`gold_bugzilla_03::pr_12220_undefined_reference_reports_line_from_zdebug_line`](../crates/bald/tests/gold_bugzilla_03/diagnostics.rs) (no source line in diagnostics when the line table is in .zdebug_line)
 - [gold PR 12256](https://sourceware.org/bugzilla/show_bug.cgi?id=12256): `-r --gc-sections --entry=bar` gave "cannot mix -r with --gc-sections" followed by an internal error in do_layout. Test: [`gold_bugzilla_03::pr_12256_relocatable_gc_sections_from_entry`](../crates/bald/tests/gold_bugzilla_03/relocatable.rs).
 - [gold PR 12261](https://sourceware.org/bugzilla/show_bug.cgi?id=12261): `.symver original_foo,foo@` (the base version, as the GNU ld manual documents) was rejected with version "" undefined. Test: [`gold_bugzilla_03::pr_12261_symver_to_base_version`](../crates/bald/tests/gold_bugzilla_03/dynamic.rs).
 - [gold PR 12279](https://sourceware.org/bugzilla/show_bug.cgi?id=12279): a TLS definition (`__thread int n`) used through a non-TLS reference (`extern int n`) linked silently into a program that crashed. Test: [`gold_bugzilla_03::pr_12279_tls_definition_with_non_tls_reference_is_an_error`](../crates/bald/tests/gold_bugzilla_03/diagnostics.rs).
@@ -1287,7 +1287,7 @@ Source: sourceware.org Bugzilla, product binutils, component gold.
 - [gold PR 32113](https://sourceware.org/bugzilla/show_bug.cgi?id=32113): in a non-PIE AArch64 executable that takes the address of `printf`, gold left the dynamic symbol's value 0 instead of the PLT entry, so the executable's `&printf` and a library's disagreed. Test: [`gold_bugzilla_16::pr_32113_aarch64_plt_entry_is_canonical_function_address`](../crates/bald/tests/gold_bugzilla_16/cross.rs).
 - [gold PR 33262](https://sourceware.org/bugzilla/show_bug.cgi?id=33262): gold warned "unknown program property type" for GNU_PROPERTY_1_NEEDED (an OR-merged property, from `-mno-direct-extern-access`) and dropped it. Test: [`gold_bugzilla_16::pr_33262_gnu_property_1_needed_is_merged`](../crates/bald/tests/gold_bugzilla_16/x86.rs).
 
-### Deliberate differences (4)
+### Won't fix (4)
 
 - [gold PR 6048](https://sourceware.org/bugzilla/show_bug.cgi?id=6048): gold crashed on objects from g++ 2.95, whose `.eh_frame` CIEs use the old "eh" augmentation it cannot parse, when no `.eh_frame_hdr` was requested. Test: [`gold_bugzilla_01::pr_6048_old_eh_augmentation_links`](../crates/bald/tests/gold_bugzilla_01/inputs.rs). Why: rejects the pre-GCC-3 "eh" CIE augmentation instead of linking the object
 - [gold PR 13764](https://sourceware.org/bugzilla/show_bug.cgi?id=13764): gold ignores `LD_RUN_PATH`, which GNU ld uses as the output's run path when no `-rpath` is given (MPFR's configure relies on it). Test: [`gold_bugzilla_05::pr_13764_ld_honours_ld_run_path`](../crates/bald/tests/gold_bugzilla_05/inputs.rs). Why: ld.lld ignores LD_RUN_PATH; the `ld.bfd` name honours it (gold PR 13764)
@@ -1546,7 +1546,7 @@ Source: github.com/llvm/llvm-project issues (ELF, COFF, Mach-O and WebAssembly).
 - [LLD #248603](https://github.com/llvm/llvm-project/issues/248603): with `-n`, ld.lld put an R E and an RW PT_LOAD in the same page, so mapping the data removed execute permission from the entry point and the program died with SIGSEGV before running. Test: [`lld_issues_elf_x86_c::lld_248603_nmagic_program_reaches_its_entry_point`](../crates/bald/tests/lld_issues_elf_x86_c/layout.rs).
 - [LLD #248619](https://github.com/llvm/llvm-project/issues/248619): a local-dynamic TLS access (TLSLD + DTPOFF32) to a variable defined only in a shared library linked `-pie` without a diagnostic and read thread-pointer offset 0; GNU ld rejects it. Test: [`lld_issues_elf_x86_c::lld_248619_local_dynamic_access_to_shared_library_tls_is_an_error`](../crates/bald/tests/lld_issues_elf_x86_c/diagnostics.rs).
 
-### Deliberate differences (1)
+### Won't fix (1)
 
 - [LLD #193627](https://github.com/llvm/llvm-project/issues/193627): with `link main.obj a.lib b.lib`, where a.lib holds fa.dll's import members plus a dllimport caller of `print` and b.lib holds fb.dll's import members plus the object main pulls in (calling `print` directly), link.exe binds `print` to fb.dll but lld-link to fa.dll. Test: [`lld_issues_coff_c::lld_193627_import_from_the_library_of_the_referencing_member`](../crates/bald/tests/lld_issues_coff_c/option_semantics.rs). Why: print binds to fa.dll from the earlier library, not fb.dll as link.exe does
 
