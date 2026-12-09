@@ -1616,3 +1616,22 @@ rows' fold (most of 2.4 ms) on stage-gc x16, minus a random symbol read per plai
 Against main d380bf4caa (21 rounds; Zed and rustc-driver 15): stage-gc x16 -1.5, stage-gc
 -0.3, stage-select +0.0, stage-resolve +0.05, dead-4000 +0.4, Zed -7 (IQR wide),
 rustc-driver +0.7 (IQR -0.2..+1.9). Outputs identical.
+
+### Keyed numbering made correct (2026-12-09, night)
+
+Keyed resolution numbered globals in map-key order; the walk numbers them by name shard, then
+first occurrence. Output symbol tables follow global numbering, so keyed links differed from
+main's in `.symtab`/`.strtab` order on 11 of 18 scorecard links, and cached relinks (which
+reuse their archive selection and take the walk) differed from scratch links: seven relink and
+warm/cold tests failed under `BALD_INTERNAL_DB_MID=1`. Earlier "outputs identical" checks had
+compared the branch with itself. Fixed (2455545971, ff2a1e6b0c): the walk's numbering, and the
+keyed path only when every input's row keys are published (no symbol-db fallback, which
+numbered differently again). Keyed outputs are now byte-identical to main's on all 18
+scorecard links and 5 shapes; the suite under the keyed path fails nothing the default path
+does not.
+
+Cost of the correct numbering, and where the branch stands against main d380bf4caa (clean
+memory; 21 rounds, real links 15): stage-gc -0.5, stage-gc x16 +0.4..+0.8, dead-4000 +0.4,
+Zed +7 (IQR +3..+19), rustc-driver +1.5, bevy +0.7 (noise). Prefetching the first-row cells in
+the numbering pass made it worse. With map-key numbering gone, the keyed path no longer beats
+main on real links.
