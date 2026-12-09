@@ -1740,3 +1740,45 @@ compacting the key space saves nothing. Cells on the arena's fresh pages (no up-
 faults in the fold) lost again: stage-gc x16 +2.3 ms, dead-4000 +0.6, Zed and rustc-driver
 level. Their cost is touching per-name memory at all; only a model without per-name cells
 (each row's definition decided where selection already holds the name) removes it.
+
+## Big-bang plan (2026-12-10, user chose the full rewrite; lands only when it beats main overall)
+
+Why big-bang: the per-name costs depend on one another (cells and the per-row fold exist to find
+each name's definition and first occurrence; first occurrence exists for numbering; numbering
+sets symbol-table order, which the walk path must match or cached relinks differ from scratch
+links; records exist because consumers read them). Removed one at a time, each moved its cost
+or broke relink/scratch equality (keyed branch, lazy GC, numbering experiments above).
+
+Model (lld personality, one-pass-selected links first; every other link keeps today's path):
+
+- Rows: link-wide symbol rows (file base + global index), as `Rows` in the keyed resolver.
+- `definition: Vec<u32>` per row, the row it resolves to, written where selection already
+  holds the name (map entry or object probe), plus markers: undefined, dynamic, absolute,
+  linker-defined, COMMON.
+- A name's identity is its canonical row: its definition's row, else its first reference's.
+  `GlobalId` becomes the canonical row (sparse over rows; no numbering pass). Per-global arrays
+  become per-row or per-canonical-rank (one popcount table over a canonical-row bitmap).
+- Per-name state only for names that need it (COMMON size, TLS, versions, merged visibility,
+  `-u` strong reference, dynamic binding, duplicates): a side table keyed by canonical row,
+  filled by today's replay for flagged names.
+- Values per canonical row (layout writes them), flags per canonical row (`global_flags`
+  already is one byte per global).
+- Symbol tables: written in canonical-row order (input order of definitions), the same on the
+  walk path, which numbers by canonical row too (so relinks equal scratch links); outputs then
+  differ from main in symbol order only, checked with `scripts/elf-same.py`.
+
+Order of work (each stage compiles and passes the suite on its own; speed only counts at the
+end, but every stage is timed so regressions are seen):
+
+A. A view API over resolution output (definition, value, flags, name, visibility, state by
+   `GlobalId`; iteration over globals) that consumers use instead of `Global` records and
+   `file_globals`; backed by today's tables. Migrate consumers crate by crate (the ~280 sites
+   / 87 crates of the survey), hottest first: relocation scan and global flags, layout values
+   and symbol records, dynamic symbols and versions, GC, ICF, scripts, output.
+B. Canonical-row ids on both paths (walk and keyed) behind the view; symbol tables in
+   canonical-row order; numbering passes deleted.
+C. Definitions from selection: onepass writes `definition[row]` for keyed names (objects at
+   their probe, members from their definers once selection settles); the per-key cells and the
+   per-row fold go; flagged names still replay.
+D. Records only for flagged names; plain names served from rows by the view.
+E. Re-measure; then GC's fused traversal (lazy targets per file) on top of `definition`.
