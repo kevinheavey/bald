@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-macho.workspace = true
 bald-error.workspace = true
 bald-macho-reloc-target.workspace = true
 bald-macho-aliases.workspace = true

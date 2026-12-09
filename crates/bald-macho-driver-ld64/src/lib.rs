@@ -2,7 +2,7 @@
 use anyhow::Context as _;
 use anyhow::{Result, bail};
 use bald_args_diagnostics::Diagnostics;
-use bald_args_macho::{MachoArgs, UndefinedTreatment};
+use bald_args_macho::MachoArgs;
 use bald_macho_core::{Arch, DylibUse, OutputKind};
 use bald_symbol_pattern::bytes::{BytePattern, PatternSet};
 use std::path::{Path, PathBuf};
@@ -70,16 +70,16 @@ pub fn commons<'a>(
 /// Check after parsing every option: either namespace spelling may follow
 /// `-undefined`, and a later treatment replaces an earlier one.
 pub fn validate_namespace(args: &MachoArgs, shared: bool) -> Result<()> {
-    if args.exported_symbols.is_some() && args.unexported_symbols.is_some() {
-        bail!("cannot use both exported and unexported symbol lists");
-    }
-    if (!shared || args.bundle) && (args.current_version.is_some() || args.compatibility_version.is_some()) {
-        bail!("-current_version and -compatibility_version require -dylib");
-    }
     if !args.flat_namespace
         && let Some(treatment) = args.undefined.flat_only()
     {
         bail!("'-undefined {treatment}' only valid with '-flat_namespace'");
+    }
+    if (!shared || args.bundle) && (args.current_version.is_some() || args.compatibility_version.is_some()) {
+        bail!("-current_version and -compatibility_version require -dylib");
+    }
+    if args.exported_symbols.is_some() && args.unexported_symbols.is_some() {
+        bail!("cannot use both exported and unexported symbol lists");
     }
     Ok(())
 }
@@ -401,42 +401,6 @@ pub fn validate_clients(args: &MachoArgs, output: &Path, dylibs: &[bald_macho_dy
         }
     }
     Ok(())
-}
-
-/// Forced undefined names produce the same warning as an object reference.
-pub fn warn_undefined_roots(
-    diagnostics: &Diagnostics,
-    args: &MachoArgs,
-    roots: &[String],
-    objects: &[bald_macho_input::MachoObject<'_>],
-    dylibs: &[bald_macho_dylib::MachoDylib],
-) {
-    if args.undefined != UndefinedTreatment::Warning || roots.is_empty() {
-        return;
-    }
-    let definitions: std::collections::HashSet<&[u8]> = objects
-        .iter()
-        .flat_map(|object| {
-            object
-                .symbols
-                .iter()
-                .filter(|symbol| {
-                    !symbol.is_stab()
-                        && symbol.is_ext()
-                        && (symbol.is_defined_sect()
-                            || symbol.is_absolute()
-                            || symbol.is_common()
-                            || symbol.n_type_field() == bald_macho_types::N_INDR)
-                })
-                .map(|symbol| object.sym_name(symbol))
-        })
-        .chain(dylibs.iter().flat_map(|dylib| dylib.exports.iter().map(Vec::as_slice)))
-        .collect();
-    for root in roots {
-        if !definitions.contains(root.as_bytes()) && !root.starts_with("section$") && !root.starts_with("segment$") {
-            diagnostics.warn(format_args!("undefined symbol {root}, referenced from -u"));
-        }
-    }
 }
 
 #[cfg(unix)]
