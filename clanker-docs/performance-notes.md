@@ -366,8 +366,31 @@ What did not pay, or was set aside:
   data is whole when the link returns, the worker lives ~1.5 s longer, and
   12 relinks in four replays showed no stall. Found with thread-time
   stacks (`scripts/windows-cpu-stacks.md`, `BaldWaits`).
-- Placement (`pe-replace-place`, ~50 ms) is serial and diffuse: cold-object
-  detail, `place`, section and symbol keys, each a few milliseconds.
+- Placement (`pe-replace-place`, ~46 ms) is serial and diffuse: `place`,
+  selection, section and symbol keys, each a few milliseconds. A first-
+  edited object's cold detail (127K symbols) runs its lookups in parallel,
+  13 -> 7 ms.
+
+Body, line and helper relinks later reached ~0.31 s: the DBI section
+contributions merged in parallel parts, the ~1M-record exception table
+rebuilt and mapped by runs instead of per record (tables ~17.5 -> 9.5 ms,
+the PDB patch's start ~17 -> 3 ms), and the patch's disjoint mapped writes
+copied in parallel (write ~14 -> 9 ms; its page faults were most of it).
+Set aside then:
+
+- Reading a rebuilt `clangSema.lib` (672 MB) whole is ~40 ms of every such
+  relink, at ~17 GB/s from the cache: bandwidth-bound. Proving members
+  unchanged without reading them would trust archive metadata.
+- Reading PDB streams into uninitialized memory (`ReadFile` on a raw
+  pointer) instead of zeroing ~600 MB first changed nothing measurable:
+  the cache copy is the bound, not the zeroing.
+- `write_back` hashes the 386 MB global-records stream (~7 ms) to find its
+  few hundred changed pages; skipping that needs every writer of the stream
+  (procedures, references, publics, reindexing) to record its ranges.
+- The retained side-output map seals itself with a content digest of the
+  image (~52 CPU-ms at startup). An identity seal is unsafe on Windows,
+  where the mtime may move at write-back and the save can run in the
+  early-exit worker.
 
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
