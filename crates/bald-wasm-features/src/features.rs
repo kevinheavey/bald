@@ -7,6 +7,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// The features the output allows, all of them used (`+`).
 pub fn collect(opts: &Options, objects: &[Object], active: &[bool]) -> Result<BTreeSet<String>> {
+    collect_after(opts, objects, active, Vec::new())
+}
+
+/// Missing exports precede target-feature violations and share their error budget.
+pub fn collect_after(
+    opts: &Options,
+    objects: &[Object],
+    active: &[bool],
+    earlier_errors: Vec<String>,
+) -> Result<BTreeSet<String>> {
+    if opts.error_limit != 0 && earlier_errors.len() > opts.error_limit {
+        return Err(anyhow::Error::msg(error_report(earlier_errors, std::iter::empty(), opts.error_limit)));
+    }
     let live = objects.iter().zip(&active[..objects.len()]).filter_map(|(object, &on)| on.then_some(object));
     let mut used = BTreeSet::new();
     let mut disallowed = BTreeSet::new();
@@ -33,7 +46,10 @@ pub fn collect(opts: &Options, objects: &[Object], active: &[bool]) -> Result<BT
                     || !allowed.contains("atomics")
                     || !allowed.contains("bulk-memory"))))
     {
-        return Err(feature_errors(opts, live, &allowed));
+        return Err(feature_errors(opts, live, &allowed, earlier_errors));
+    }
+    if !earlier_errors.is_empty() {
+        return Err(anyhow::Error::msg(error_report(earlier_errors, std::iter::empty(), opts.error_limit)));
     }
     Ok(allowed.into_iter().map(str::to_owned).collect())
 }
@@ -45,6 +61,7 @@ fn feature_errors<'a, 'data: 'a>(
     opts: &Options,
     live: impl Iterator<Item = &'a Object<'data>> + Clone,
     allowed: &BTreeSet<&str>,
+    earlier_errors: Vec<String>,
 ) -> anyhow::Error {
     let mut used_by = BTreeMap::new();
     let mut denied_by = BTreeMap::new();
@@ -83,5 +100,10 @@ fn feature_errors<'a, 'data: 'a>(
         })
     });
     let messages = shared_denied.into_iter().chain(missing_shared).chain(not_allowed).chain(conflicts);
-    anyhow::Error::msg(bald_wasm_output_kind::limit_errors(messages, opts.error_limit).collect::<Vec<_>>().join("\n"))
+    anyhow::Error::msg(error_report(earlier_errors, messages, opts.error_limit))
+}
+
+fn error_report(earlier: Vec<String>, features: impl Iterator<Item = String>, limit: usize) -> String {
+    let messages = earlier.into_iter().chain(features);
+    bald_wasm_output_kind::limit_errors(messages, limit).collect::<Vec<_>>().join("\n")
 }

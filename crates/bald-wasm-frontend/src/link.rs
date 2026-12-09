@@ -283,7 +283,6 @@ fn link_impl<'a>(
         }
     }
     roots.retain(|name| !suppressed_exports.contains(name));
-    let features = features::collect(opts, &objects, &active)?;
     // LLD checks the original declarations before wrapping redirects them.
     // A redirected reference then takes the wrapper's import attributes.
     if !opts.wrap.is_empty()
@@ -299,20 +298,34 @@ fn link_impl<'a>(
         recover_signature_mismatches(&mut objects, &active, &defs, diagnostics, storage, None, None)?;
         // As in wasm-ld, a partial link holds --export to the same
         // unresolved-symbol policy as a final link.
+        let mut export_errors = Vec::new();
         for name in roots.iter().filter(|name| opts.exports.contains(name)) {
             let defined = defs.get(name).is_some_and(|&(o, s)| !objects[o].symbols[s].undefined());
             if defined || !opts.reports_unresolved() {
                 continue;
             }
-            let message = format!("symbol exported via --export not found: {name}");
-            anyhow::ensure!(opts.warns_unresolved(), "{message}");
-            diagnostics.warn(format_args!("{message}"));
+            bald_wasm_select::select::missing_export(opts, diagnostics, name, &mut export_errors);
         }
         timer.phase("wasm-partial-prepare");
-        let result = partial::link(opts, &objects, &active, &defs, &roots);
+        let features = features::collect_after(opts, &objects, &active, export_errors)?;
+        let result = partial::link(opts, &objects, &active, &defs, &roots, features);
         timer.phase("wasm-partial-link");
         return result;
     }
+    let (prepared, features) = bald_wasm_gc_roots::prepare(bald_wasm_gc_types::LiveInputs {
+        active,
+        archive_pool,
+        definition_stubs,
+        defs,
+        diagnostics,
+        libraries,
+        objects,
+        opts,
+        roots,
+        storage,
+        suppressed_exports,
+        timer,
+    })?;
     let bald_wasm_gc_types::Live {
         selection:
             bald_wasm_gc_types::SelectionState {
@@ -346,20 +359,7 @@ fn link_impl<'a>(
         type_maps,
         types,
         void_type,
-    } = bald_wasm_gc_walk::walk(bald_wasm_gc_roots::prepare(bald_wasm_gc_types::LiveInputs {
-        active,
-        archive_pool,
-        definition_stubs,
-        defs,
-        diagnostics,
-        libraries,
-        objects,
-        opts,
-        roots,
-        storage,
-        suppressed_exports,
-        timer,
-    })?)?;
+    } = bald_wasm_gc_walk::walk(prepared)?;
     reports::garbage_collection(opts, &objects, &active, &live_code, &live_data, &live_globals, &live_tags);
     let bald_wasm_imports::imports::Imports {
         active,

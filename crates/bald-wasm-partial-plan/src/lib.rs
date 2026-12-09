@@ -36,6 +36,7 @@ pub fn plan<'view, 'a>(
     objects: &'view [Object<'a>],
     active: &[bool],
     defs: &bald_wasm_definitions::definitions::Definitions<'a>,
+    features: std::collections::BTreeSet<String>,
 ) -> Result<Plan<'view, 'a>> {
     let import_names = bald_wasm_import_names::import_names(objects, active, defs)?;
     let live: Vec<_> = objects.iter().enumerate().filter(|(i, _)| active[*i]).collect();
@@ -55,7 +56,6 @@ pub fn plan<'view, 'a>(
     let table64 =
         live.iter().any(|(_, o)| o.tables.iter().any(|t| t.name == bald_wasm_types::table_type::INDIRECT && t.ty == 4));
     let ptr_type = if memory64 { 0x7e } else { 0x7f };
-    let features = bald_wasm_features::features::collect(opts, objects, active)?;
     let mut types = bald_wasm_types::types::Types::default();
     let mut type_maps = vec![vec![]; objects.len()];
     let mut canonical = defs.clone();

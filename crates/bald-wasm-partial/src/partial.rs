@@ -10,6 +10,7 @@ pub fn link<'a>(
     active: &[bool],
     defs: &bald_wasm_definitions::definitions::Definitions<'a>,
     roots: &[String],
+    features: std::collections::BTreeSet<String>,
 ) -> Result<bald_wasm_output::output::Linked> {
     if opts.cooperative_threading() {
         for (object, _) in objects.iter().zip(active).filter(|(_, live)| **live) {
@@ -24,7 +25,7 @@ pub fn link<'a>(
         }
     }
     check_position_independence(opts, objects, active, defs)?;
-    let plan = bald_wasm_partial_plan::plan(opts, objects, active, defs)?;
+    let plan = bald_wasm_partial_plan::plan(opts, objects, active, defs, features)?;
     let placed = if opts.record_patch {
         use bald_wasm_incr_snapshot::record::{Spot, place_mapped};
         let (_, addresses, _) = plan.data_layout.addresses(objects)?;

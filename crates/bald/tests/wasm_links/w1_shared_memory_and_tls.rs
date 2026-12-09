@@ -2,7 +2,7 @@
 //! instances, concurrent workers and the features shared and mutable
 //! imports need, against wasm-ld.
 
-use crate::harness::{W, argv, execute_flags, execute_with, memory64_node_flags, node, tool};
+use crate::harness::{W, argv, diagnostics, execute_flags, execute_with, memory64_node_flags, node, tool};
 use bald_test_support_wasm_objects::{LINKERS, Linker};
 use serde_json::json;
 
@@ -271,6 +271,40 @@ fn shared_memory_empty_tls_and_feature_errors() {
     let grows =
         execute_with(&out, "(() => { try { e.memory.grow(1); return false; } catch (_) { return true; } })()", "{}");
     assert_eq!(grows, json!(true));
+}
+
+#[test]
+fn missing_entry_and_exports_have_distinct_priority_over_feature_errors() {
+    let Some(t) = W::new() else { return };
+    let input = t.assembled(
+        "uses",
+        ".section .custom_section.target_features,\"\",@\n.int8 1\n.int8 43\n.int8 7\n.ascii \"atomics\"\n",
+        &[],
+    );
+    let out = t.path("out.wasm");
+    let feature = format!("Target feature 'atomics' used by {} is not allowed.", input.display());
+    let export = "symbol exported via --export not found: missing";
+    let notice = "too many errors emitted, stopping now (use -error-limit=0 to see all errors)";
+    for (flags, expected) in [
+        (
+            vec!["--entry=unknown", "--export=missing"],
+            vec!["entry symbol not defined (pass --no-entry to suppress): unknown"],
+        ),
+        (vec!["--export=missing"], vec![export, &feature]),
+        (vec!["-r", "--export=missing", "--error-limit=1"], vec![export, notice]),
+        (vec!["--export=missing", "--export=missing", "--no-check-features"], vec![export, export]),
+    ] {
+        for driver in LINKERS {
+            std::fs::write(&out, b"previous output").unwrap();
+            let mut args = argv(&[&"--no-entry", &"--features="]);
+            args.extend(flags.iter().map(Into::into));
+            args.extend(argv(&[&input, &"-o", &out]));
+            let result = t.run(driver, &args);
+            assert!(result.failed(), "{driver:?} {flags:?}: {}", result.stderr);
+            assert_eq!(diagnostics(&result), expected, "{driver:?} {flags:?}");
+            assert_eq!(std::fs::read(&out).unwrap(), b"previous output");
+        }
+    }
 }
 
 /// As in wasm-ld, without mutable-globals no mutable global may be

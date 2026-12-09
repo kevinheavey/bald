@@ -15,7 +15,6 @@ bald-wasm-binary.workspace = true
 bald-wasm-data-order.workspace = true
 bald-wasm-definitions.workspace = true
 bald-wasm-dwarf.workspace = true
-bald-wasm-features.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 bald-wasm-partial-types.workspace = true
