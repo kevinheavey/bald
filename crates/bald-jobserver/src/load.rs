@@ -34,8 +34,22 @@ struct Shared {
 /// counting them capped back-to-back links on small hosts (`bald_exiting`).
 pub(super) fn idle_cpus() -> Option<usize> {
     let (others, cpus) = others()?;
+    // The link's own helpers (input header reads) finished just before this
+    // reading, and Linux 7.0 still counts them for about a millisecond: a
+    // 4-CPU runner read 5 to 9 runnable tasks with this link's one thread,
+    // and 2 a millisecond later. A reading from before they started is
+    // free of them; a crowded machine raises both.
+    let others = STARTED.get().copied().flatten().map_or(others, |(started, _)| others.min(started));
     let others = others.saturating_sub(bald_exiting::tearing_down().unwrap_or(0));
     Some(cpus.saturating_sub(others.max(1)))
+}
+
+/// `others()` as the link started, before it ran helper threads.
+static STARTED: std::sync::OnceLock<Option<(usize, usize)>> = std::sync::OnceLock::new();
+
+/// Take the starting load reading (`idle_cpus`).
+pub(super) fn note_start() {
+    STARTED.get_or_init(others);
 }
 
 /// Runnable tasks other than this process's own, and the CPUs this process
