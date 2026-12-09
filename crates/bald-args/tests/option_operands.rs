@@ -56,3 +56,39 @@ fn output_operands_do_not_select_an_emulation() {
         }
     }
 }
+
+#[test]
+fn pe_drivers_keep_the_entire_joined_library_operand() {
+    use bald_args_common::InputKind;
+
+    for (program, emulation) in
+        [("ld.bfd", "i386pe"), ("ld.bfd", "i386pep"), ("ld.lld", "i386pe"), ("ld.lld", "i386pep")]
+    {
+        let args = parse(
+            program,
+            &[
+                "-m",
+                emulation,
+                "-large-address-aware",
+                "-leading-underscore",
+                "-lto-library=provider",
+                "-l",
+                "-m",
+                "-o",
+                "-large-address-aware",
+            ],
+        );
+        let libraries: Vec<_> = args
+            .common
+            .inputs
+            .iter()
+            .filter_map(|input| match &input.kind {
+                InputKind::Lib(name) => Some(name.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(libraries, ["arge-address-aware", "eading-underscore", "to-library=provider", "-m"]);
+        assert_eq!(args.common.output, Path::new("-large-address-aware"));
+        assert_eq!(args.pe.large_address_aware, None);
+    }
+}
