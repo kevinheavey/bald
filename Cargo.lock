@@ -4848,7 +4848,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-fingerprint"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -4938,7 +4938,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-prepare"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-fingerprint",
@@ -4951,7 +4951,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-refresh"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
@@ -5037,7 +5037,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-types"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-types",
