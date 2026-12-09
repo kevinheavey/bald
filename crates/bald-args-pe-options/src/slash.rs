@@ -214,6 +214,13 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     }
     // lld-link writes a PDB for /DEBUG[:FULL|GHASH|NOGHASH] only, and
     // ignores /PDB otherwise; an empty /PDB: is the default name.
+    let side_output = |extension: &str| {
+        if state.pe.lld_link {
+            bald_args_pe::coff_output_with_extension(&state.common.output, extension)
+        } else {
+            state.common.output.with_extension(extension)
+        }
+    };
     let unnamed = (state.pe.pdb.as_ref()).is_some_and(|pdb| pdb.as_os_str().is_empty());
     if state.pe.lld_link && !state.pe.debug {
         state.pe.pdb = None;
@@ -224,12 +231,12 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
         name.push(".pdb");
         state.pe.pdb = Some(name.into());
     } else if state.pe.debug && state.pe.pdb.is_none() || unnamed {
-        state.pe.pdb = Some(state.common.output.with_extension("pdb"));
+        state.pe.pdb = Some(side_output("pdb"));
     }
     // lld-link: a map without a file name goes beside the output, as `.map`.
     for map in [&mut state.pe.lld_map, &mut state.pe.map].into_iter().flatten() {
         if map.as_os_str().is_empty() {
-            *map = state.common.output.with_extension("map");
+            *map = side_output("map");
         }
     }
     let pending = flags.pending;

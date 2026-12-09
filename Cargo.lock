@@ -653,6 +653,7 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
+ "bald-args-pe",
  "bald-args-spelling",
  "bald-args-state",
  "bald-chroot",

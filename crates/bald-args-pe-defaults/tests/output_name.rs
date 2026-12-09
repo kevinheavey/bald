@@ -4,24 +4,28 @@ use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
-// This fixture uses one directory and one object extension. Preserve all
-// bytes between them, including the byte that cannot be converted to UTF-8.
+// Both object inputs sit under d/. Compare the modeled operations against
+// their production implementations for every path and extension used below.
 #[cfg_attr(kani, allow(dead_code, reason = "called by the Kani stub"))]
-fn object_stem(path: &Path) -> Option<&OsStr> {
-    let filename = path.as_os_str().as_bytes().strip_prefix(b"d/").unwrap();
-    Some(OsStr::from_bytes(filename.strip_suffix(b".obj").unwrap()))
+fn object_file_name(path: &Path) -> Option<&OsStr> {
+    Some(OsStr::from_bytes(path.as_os_str().as_bytes().strip_prefix(b"d/").unwrap()))
 }
 
 #[cfg_attr(kani, allow(dead_code, reason = "called by the Kani stub"))]
-fn import_library_name<S: AsRef<OsStr>>(path: &Path, extension: S) -> PathBuf {
-    assert_eq!(extension.as_ref(), "lib");
-    let library: &[u8] = match path.as_os_str().as_bytes() {
-        b"n\xff.dll" => b"n\xff.lib",
-        b"text.dll" => b"text.lib",
-        b"d/chosen.bin" => b"d/chosen.lib",
-        _ => panic!("unexpected import-library source name"),
+fn fixture_extension(path: &Path, ext: &str) -> PathBuf {
+    let name: &[u8] = match (path.as_os_str().as_bytes(), ext) {
+        (b"n\xff.obj", "exe") => b"n\xff.exe",
+        (b"n\xff.obj", "sys") => b"n\xff.sys",
+        (b"n\xff.obj", "dll") => b"n\xff.dll",
+        (b"text.obj", "exe") => b"text.exe",
+        (b"text.obj", "sys") => b"text.sys",
+        (b"text.obj", "dll") => b"text.dll",
+        (b"n\xff.dll", "lib") => b"n\xff.lib",
+        (b"text.dll", "lib") => b"text.lib",
+        (b"d/chosen.bin", "lib") => b"d/chosen.lib",
+        _ => panic!("unexpected name or extension"),
     };
-    OsStr::from_bytes(library).into()
+    OsStr::from_bytes(name).into()
 }
 
 #[cfg(kani)]
@@ -30,22 +34,33 @@ fn unexpected_definition_read<P: AsRef<Path>>(_: P) -> std::io::Result<Vec<u8>> 
     panic!("no module-definition file was passed")
 }
 
+#[cfg(kani)]
+#[allow(dead_code, reason = "called by the Kani stub")]
+fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
+    panic!("both input paths have a filename");
+}
+
 #[test]
-fn fixture_path_models_agree_with_std() {
+fn fixture_path_models_agree_with_production() {
     for bytes in [b"d/n\xff.obj".as_slice(), b"d/text.obj"] {
         let path = Path::new(OsStr::from_bytes(bytes));
-        assert_eq!(object_stem(path), path.file_stem());
+        let leaf = Path::new(path.file_name().unwrap());
+        assert_eq!(object_file_name(path), path.file_name());
+        for ext in ["exe", "sys", "dll"] {
+            assert_eq!(fixture_extension(leaf, ext), bald_args_pe::coff_output_with_extension(leaf, ext));
+        }
     }
     for bytes in [b"n\xff.dll".as_slice(), b"text.dll", b"d/chosen.bin"] {
         let path = Path::new(OsStr::from_bytes(bytes));
-        assert_eq!(import_library_name(path, "lib"), path.with_extension("lib"));
+        assert_eq!(fixture_extension(path, "lib"), bald_args_pe::coff_output_with_extension(path, "lib"));
     }
 }
 
 #[cfg(kani)]
 #[kani::proof]
-#[kani::stub(std::path::Path::file_stem, object_stem)]
-#[kani::stub(std::path::Path::with_extension, import_library_name)]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::path::Path::file_name, object_file_name)]
+#[kani::stub(bald_args_pe::coff_output_with_extension, fixture_extension)]
 #[kani::stub(std::fs::read, unexpected_definition_read)]
 #[kani::unwind(14)]
 fn first_object_and_explicit_out_determine_pe_image_and_import_library_names() {
@@ -76,7 +91,7 @@ fn first_object_and_explicit_out_determine_pe_image_and_import_library_names() {
         (false, false, false, true) => b"text.sys",
         (false, false, false, false) => b"text.exe",
     };
-    assert_eq!(state.common.output.as_os_str().as_bytes(), image);
+    assert!(state.common.output.as_os_str().as_bytes() == image);
     if dll && !no_implib {
         let library: &[u8] = if explicit {
             b"d/chosen.lib"
@@ -85,7 +100,7 @@ fn first_object_and_explicit_out_determine_pe_image_and_import_library_names() {
         } else {
             b"text.lib"
         };
-        assert_eq!(state.pe.out_implib.as_deref().unwrap().as_os_str().as_bytes(), library);
+        assert!(state.pe.out_implib.as_deref().unwrap().as_os_str().as_bytes() == library);
     } else {
         assert!(state.pe.out_implib.is_none());
     }

@@ -1,6 +1,7 @@
 pub mod gnu;
 
 use bald_args_common::{IcfArg, InputKind};
+use bald_args_pe::coff_output_with_extension;
 use bald_args_state::ParseState;
 use std::path::Path;
 
@@ -11,20 +12,10 @@ use std::path::Path;
 /// `main.sys` with `/DRIVER`), and a DLL gets an import library beside it
 /// unless `/NOIMPLIB` is given.
 pub fn apply(state: &mut ParseState<'_>) {
-    let definition = (!state.common.output_explicit).then(|| definition_output(state)).flatten();
-    let derive_input_name = !state.common.output_explicit && definition.is_none();
-    if let Some(name) = definition {
-        state.common.output = name;
-    }
-    let extension = if state.common.mode.shared() {
-        "dll"
-    } else if state.pe.driver {
-        "sys"
-    } else {
-        "exe"
-    };
-    if derive_input_name
-        && let Some(first) = state.input.inputs.iter().find_map(|input| {
+    if !state.common.output_explicit {
+        if let Some(name) = definition_output(state) {
+            state.common.output = name;
+        } else if let Some(first) = state.input.inputs.iter().find_map(|input| {
             match &input.kind {
                 InputKind::File(path) => Some(Path::new(path.as_ref())),
                 InputKind::NativeFile(path) => Some(path.as_path()),
@@ -32,15 +23,22 @@ pub fn apply(state: &mut ParseState<'_>) {
                 InputKind::Lib(_) | InputKind::Framework(_) => None,
             }
             .filter(|path| !state.pe.definitions.iter().any(|definition| definition == *path))
-        })
-    {
-        let mut name = first.file_stem().unwrap_or_default().to_owned();
-        name.push(".");
-        name.push(extension);
-        state.common.output = name.into();
+        }) {
+            let extension = if state.common.mode.shared() {
+                "dll"
+            } else if state.pe.driver {
+                "sys"
+            } else {
+                "exe"
+            };
+            state.common.output = first.file_name().map_or_else(
+                || format!(".{extension}").into(),
+                |name| coff_output_with_extension(Path::new(name), extension),
+            );
+        }
     }
     if state.common.mode.shared() && !state.pe.lld_mingw && !state.pe.no_implib && state.pe.out_implib.is_none() {
-        state.pe.out_implib = Some(state.common.output.with_extension("lib"));
+        state.pe.out_implib = Some(coff_output_with_extension(&state.common.output, "lib"));
     }
 }
 
@@ -87,6 +85,24 @@ pub fn optimization(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leading_dot_starts_the_extension_for_the_image_and_import_library() {
+        let mut state = ParseState::default();
+        state.pe.lld_link = true;
+        state.common.mode.set_platform_shared(true);
+        state.input.push_file("input.dir/.obj");
+        apply(&mut state);
+        assert_eq!(state.common.output, Path::new(".dll"));
+        assert_eq!(state.pe.out_implib.as_deref(), Some(Path::new(".lib")));
+
+        state.common.output = "out.dir/.api".into();
+        state.common.output_explicit = true;
+        state.pe.out_implib = None;
+        apply(&mut state);
+        assert_eq!(state.common.output, Path::new("out.dir/.api"));
+        assert_eq!(state.pe.out_implib.as_deref(), Some(Path::new("out.dir/.lib")));
+    }
 
     #[cfg(unix)]
     #[test]
