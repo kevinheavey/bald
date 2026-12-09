@@ -3,7 +3,8 @@
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_base::elf_tools::available;
 use bald_test_support_elf::elf_harness::{assert_success, driver, readelf_ok, write_file, x86_64_host};
-use bald_test_support_elf::elf_script::{section_table, symbol_value, symbol_values, system_ld};
+use bald_test_support_elf::elf_script::{section_table, symbol_value, system_ld};
+use bald_test_support_host_tools::elf_image::Image;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
@@ -2875,10 +2876,7 @@ type SectionSnapshot = (String, u64, u64, String, u64, Vec<String>);
 
 /// Snapshot every section bearing a name, including each distinct contents block.
 fn repeated_section_snapshots(path: &Path, name: &str) -> Vec<SectionSnapshot> {
-    section_snapshots_from_table(path, &readelf_ok(&["-SW"], path), name)
-}
-
-fn section_snapshots_from_table(path: &Path, table: &str, name: &str) -> Vec<SectionSnapshot> {
+    let table = readelf_ok(&["-SW"], path);
     let mut result: Vec<_> = table
         .lines()
         .filter_map(|line| {
@@ -2905,18 +2903,39 @@ fn section_snapshots_from_table(path: &Path, table: &str, name: &str) -> Vec<Sec
     result
 }
 
-fn sorted_note_snapshot(
-    path: &Path,
-    host: &str,
-    names: [&str; 5],
-) -> (Vec<SectionSnapshot>, Vec<SectionSnapshot>, [u64; 5]) {
-    let sections = readelf_ok(&["-SW"], path);
-    let values = symbol_values(path, names);
-    (
-        section_snapshots_from_table(path, &sections, host),
-        section_snapshots_from_table(path, &sections, ".tail"),
-        std::array::from_fn(|i| values[i].unwrap_or_else(|| panic!("no symbol {}", names[i]))),
-    )
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct NoteSection {
+    kind: u32,
+    address: u64,
+    size: u64,
+    flags: u64,
+    alignment: u64,
+    bytes: Vec<u8>,
+}
+
+/// Read each image once in the wildcard-sort matrices, keeping every section
+/// with the requested name, including repeated output sections.
+fn sorted_note_snapshot(path: &Path, host: &str, names: [&str; 5]) -> (Vec<NoteSection>, Vec<NoteSection>, [u64; 5]) {
+    let image = Image::read(path);
+    let sections = |name: &str| {
+        let mut matches: Vec<_> = image
+            .sections
+            .iter()
+            .filter(|section| section.name == name)
+            .map(|section| NoteSection {
+                kind: section.kind,
+                address: section.addr,
+                size: section.size,
+                flags: section.flags,
+                alignment: section.align,
+                bytes: image.contents(section).to_vec(),
+            })
+            .collect();
+        matches.sort();
+        matches
+    };
+    let symbols = image.symbols();
+    (sections(host), sections(".tail"), names.map(|name| symbols[name]))
 }
 
 /// Compare a symbol's actual section identity, allowing unrelated section indices to differ.
