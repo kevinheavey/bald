@@ -107,8 +107,8 @@ impl ImageBuf {
 
     /// Publish the image in its file, made executable: a mapped image's file
     /// cut to the image's length (its view stays readable up to it), or a heap
-    /// image written into `fallback`, the file made for a mapping that
-    /// failed. False when there is neither, and the caller writes it out.
+    /// image written into `fallback` when mapping failed or a layout retry
+    /// discarded the mapping. False when the caller still needs to write it.
     pub fn publish_to(&self, fallback: Option<&std::fs::File>) -> std::io::Result<bool> {
         use std::io::Write as _;
         let len = u64::try_from(self.len()).map_err(std::io::Error::other)?;

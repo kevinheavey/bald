@@ -546,18 +546,17 @@ pub fn finish<'link>(
     let write_image = |image: &[u8]| {
         bald_output_io::write_fresh_file(output, image, output_transaction, bald_output_io::OutputMode::Executable)
     };
-    // Without a PDB the image is built in the output file's mapping (`bald_pe_image_buf`); a file made but
-    // left unmapped takes the heap image, as this link's tracked output. Views unmap at exit.
+    // Keep the tracked file even if mapping succeeds. A linker script can discard
+    // the mapped layout and produce the final image on the heap on its next pass.
     let mapped_output = bald_pe_image_buf::mapping_pays()
         && pe_args.pdb.is_none()
         && !bald_special_output::names_stdout(output)
         && !bald_special_output::is_special(output);
-    let unmapped_output = std::sync::Mutex::new(None);
+    let image_file = std::sync::Mutex::new(None);
     let map_output = |len: usize, room: usize| {
         let file = bald_output_io::create_artifact(output, output_transaction).ok()?;
-        let spare = file.try_clone().ok();
-        let image = bald_pe_image_buf::ImageBuf::mapped(file, len, room);
-        *unmapped_output.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = spare.filter(|_| image.is_none());
+        let image = file.try_clone().ok().and_then(|view| bald_pe_image_buf::ImageBuf::mapped(view, len, room));
+        *image_file.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(file);
         image
     };
     // Compiler PDBs are read during PDB writing: record them for the cache
@@ -776,8 +775,8 @@ pub fn finish<'link>(
                 .with_context(|| format!("cannot create import library {}", path.display()))?;
         }
     }
-    let unmapped_output = unmapped_output.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let published = linked.image.publish_to(unmapped_output.as_ref());
+    let image_file = image_file.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let published = linked.image.publish_to(image_file.as_ref());
     if !published.with_context(|| format!("cannot write {}", output.display()))?
         && (!overlap_image || mapped_output || linked.image.len() > MAX_PARALLEL_IMAGE_BYTES)
     {
