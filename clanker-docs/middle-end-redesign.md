@@ -1203,3 +1203,34 @@ the prefetched single pass saves. Wild's per-file order is cheap because
 its per-symbol arrays are already in file order and it has no per-name
 record array to visit. Transplanted one consumer at a time, each piece of
 the model pays for the `Global` array it does not remove.
+
+## Plan: plain names without records (2026-12-09, track 1)
+
+Why the earlier routes moved cost instead of removing it: about 1,100 sites read per-name
+records and 269 read per-row global ids, so every resolver had to number every row (definitions
+included) and write a record per name. On stage-gc that is ~17 ms of resolution against Wild's ~7:
+Wild resolves only undefined rows (one map probe each); a defined row is its own id.
+
+Target, keeping the consumer API:
+
+- A plain name (one live section definition, nothing that needs per-name state) has a tagged
+  `GlobalId`: top bit set, low 31 bits the defining row's link-wide global-row index
+  (`base[file] + row`). `file_globals` rows hold it, so references resolve straight to the
+  definition and definitions need no numbering.
+- `GlobalTable` views decode a tagged id from the defining symbol (name, section definition,
+  binding, visibility); values of plain names live in a per-global-row column.
+- Every other name keeps a dense id and a record, as today.
+
+Feasibility facts (main 0a3f5650d5): 27 mutation sites (`at_mut`/`get_mut`); ~40 ELF sites
+iterate all globals; the rest are views. Plain names must never be written except their value:
+names the options touch (exports, versions, scripts, `--defsym`, `-u`, wraps, excluded libs)
+are classified named up front.
+
+Milestones (each measured on stage-gc, dead-4000, stage-select, stage-resolve, w8-gc, Zed):
+
+1. Tagged ids in the table and views; iteration sites visit plain definitions; a checking mode
+   compares every view against today's records.
+2. Producer: definitions map over objects and members (the onepass map plus object definitions),
+   references resolved by one probe, flagged names replayed into records; plain names never
+   numbered.
+3. Layout's per-global passes iterate plain definitions per file (Wild's per-file symbol pass).
