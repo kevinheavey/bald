@@ -6,14 +6,22 @@ runs:
     - uses: actions/cache/restore@v5
       id: cache
       with:
-        path: ${{ runner.temp }}/bald-test
-        key: binutils-2.44-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-gnu-ld.sh') }}
+        path: /opt/bald-test
+        key: binutils-opt-2.44-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-gnu-ld.sh') }}
     - shell: bash
       run: |
-        if [ "${{ steps.cache.outputs.cache-hit }}" != true ]; then
-          sudo apt-get install -y bison flex texinfo
+        prefix=/opt/bald-test
+        if [[ "${{ steps.cache.outputs.cache-hit }}" != true ]]; then
+          # This prefix is in the toolchain's RUNPATH and cross-linker wrappers.
+          # Only a source build needs the parser and documentation tools.
+          if [[ -n "${BALD_NO_FETCH:-}" ]] ||
+             ! key=$(uv run --script scripts/artifacts.py key scripts/build-gnu-ld.sh --extra "$prefix") ||
+             ! uv run --script scripts/artifacts.py fetch binutils-2.44 --kind tools --root "$prefix" --key "$key"; then
+            sudo apt-get install -y bison flex texinfo
+            export BALD_NO_FETCH=1
+          fi
         fi
-        scripts/build-gnu-ld.sh "$RUNNER_TEMP/bald-test" > "$RUNNER_TEMP/binutils-paths"
+        scripts/build-gnu-ld.sh "$prefix" > "$RUNNER_TEMP/binutils-paths"
         mapfile -t built < "$RUNNER_TEMP/binutils-paths"
         echo "BALD_REFERENCE_GNU_LD=${built[0]}" >> "$GITHUB_ENV"
         echo "BALD_REFERENCE_MINGW_LD=${built[1]}" >> "$GITHUB_ENV"
@@ -22,5 +30,5 @@ runs:
     - uses: actions/cache/save@v5
       if: steps.cache.outputs.cache-hit != 'true'
       with:
-        path: ${{ runner.temp }}/bald-test
+        path: /opt/bald-test
         key: ${{ steps.cache.outputs.cache-primary-key }}
