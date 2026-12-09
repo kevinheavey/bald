@@ -702,36 +702,31 @@ pub fn write<'link>(
     let alignment_padding = output.alignment_padding;
     let (symbols, mut options, deletions) = (output.script_symbols, output.symbols, output.deletions);
     options.elf32 = arch.is_32bit();
-    let mut plan = plan_relocatable(
+    // GNU ld silently uses a global named "start" when a partial link has no -e.
+    let name = output.entry.map(|(name, _)| name).or_else(|| (!options.lld).then_some(b"start".as_slice()));
+    let entry_id = name.and_then(|name| resolution.lookup_idx(name));
+    let (mut plan, selected) = plan_relocatable(
         storage,
         files,
         resolution,
         bin,
-        symbols,
+        (symbols, entry_id),
         (options, alignment_padding, deletions),
         reuse.as_deref(),
     )?;
     let exidx_gaps = add_exidx_gaps(files, bin, &mut plan)?;
-    // The plan already contains the final section-relative values, including
-    // script assignments and rebased concatenated inputs. Only explicit
-    // entries apply to a partial link; there is no default entry or fallback.
-    let entry = output.entry.map_or(0, |(name, thumb)| {
-        let value = plan.syms.iter().find_map(|symbol| {
-            let start = symbol.st_name as usize;
-            let tail = plan.strtab.get(start..)?;
-            let end = tail.iter().position(|&byte| byte == 0)?;
-            (symbol.st_shndx != 0 && &tail[..end] == name).then_some(symbol.st_value)
-        });
-        match value {
-            Some(value) if thumb => value | 1,
-            Some(value) => value,
-            None => bald_layout_assign_finish::missing_entry(name, true, options.lld, arch, &[], |what| {
+    let entry = match (selected, output.entry) {
+        (Some(address), Some((_, true))) => address | 1,
+        (Some(address), _) => address,
+        (None, None) => 0,
+        (None, Some((name, _))) => {
+            bald_layout_assign_finish::missing_entry(name, true, options.lld, arch, &[], |what| {
                 output
                     .diagnostics
                     .warn(format_args!("cannot find entry symbol {}; {what}", String::from_utf8_lossy(name)));
-            }),
+            })
         }
-    });
+    };
     let crel = if options.lld && files.iter().any(|f| f.name_flags.crel()) {
         let mut enabled = vec![false; bin.outsecs.secs.len()];
         for (file, placements) in files.iter().zip(&bin.placements).filter(|(file, _)| file.name_flags.crel()) {

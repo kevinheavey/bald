@@ -47,19 +47,14 @@ pub fn plan<'link>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     bin: &Bin<'link>,
-    script_symbols: Option<ScriptSymbols<'_>>,
-    (options, alignment_padding, deletions): (
-        SymbolOptions<'_>,
-        &[bald_elf_partial_align::Padding],
-        &bald_layout_placement::Deletions,
-    ),
+    symbols: (Option<ScriptSymbols<'_>>, Option<GlobalId>),
+    settings: (SymbolOptions<'_>, &[bald_elf_partial_align::Padding], &bald_layout_placement::Deletions),
     reuse: Option<&bald_relink_reuse::Session>,
-) -> Result<RelPlan> {
-    let settings = (options, alignment_padding, deletions);
-    if options.lld {
-        plan_for::<true>(storage, files, resolution, bin, script_symbols, settings, reuse)
+) -> Result<(RelPlan, Option<u64>)> {
+    if settings.0.lld {
+        plan_for::<true>(storage, files, resolution, bin, symbols, settings, reuse)
     } else {
-        plan_for::<false>(storage, files, resolution, bin, script_symbols, settings, reuse)
+        plan_for::<false>(storage, files, resolution, bin, symbols, settings, reuse)
     }
 }
 fn plan_for<'link, const LLD: bool>(
@@ -67,14 +62,14 @@ fn plan_for<'link, const LLD: bool>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     bin: &Bin<'link>,
-    script_symbols: Option<ScriptSymbols<'_>>,
+    (script_symbols, entry): (Option<ScriptSymbols<'_>>, Option<GlobalId>),
     (options, alignment_padding, deletions): (
         SymbolOptions<'_>,
         &[bald_elf_partial_align::Padding],
         &bald_layout_placement::Deletions,
     ),
     reuse: Option<&bald_relink_reuse::Session>,
-) -> Result<RelPlan> {
+) -> Result<(RelPlan, Option<u64>)> {
     let outsecs = &bin.outsecs.secs;
     let placements = &bin.placements;
     bald_output_rel_policy::validate(files, bin, deletions)?;
@@ -399,7 +394,16 @@ fn plan_for<'link, const LLD: bool>(
             input_order.extend((0..resolution.globals.len()).filter(|&index| global_map[index] == 0));
         }
     }
+    // GNU visits globals in index order. LLD visits them in input order.
+    let mut record_global = |index: usize, symbol| {
+        if LLD {
+            global_map[index] = symbol;
+        } else {
+            global_map.push(symbol);
+        }
+    };
     let mut script_locals = false;
+    let mut filtered_entry = None;
     let count = if LLD { input_order.len() } else { resolution.globals.len() };
     #[expect(
         clippy::needless_range_loop,
@@ -408,22 +412,19 @@ fn plan_for<'link, const LLD: bool>(
     for position in 0..count {
         let index = if LLD { input_order[position] } else { position };
         let g = &resolution.globals[index];
+        let filtered = retained.get(index) == Some(&false);
         if !LLD
             && g.lost_copy == bald_resolve_types::LostCopy::Strong
             && !matches!(g.def, Definition::Section(_) | Definition::Absolute { .. })
             && g.strong_ref().is_none()
-            || retained.get(index) == Some(&false)
+            || filtered && entry.is_none_or(|id| id.index() != index)
             || omitted[index]
                 && !(g.lost_copy != bald_resolve_types::LostCopy::None
                     && (LLD || g.lost_copy == bald_resolve_types::LostCopy::Weak))
             || (LLD && !object_references[index] || needed.get(index) == Some(&false))
                 && matches!(g.def, Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
         {
-            if LLD {
-                global_map[index] = 0;
-            } else {
-                global_map.push(0);
-            }
+            record_global(index, 0);
             continue;
         }
         let unresolved_binding = || {
@@ -439,11 +440,7 @@ fn plan_for<'link, const LLD: bool>(
         };
         let (st_info, st_other, shndx, value, size) = match g.def {
             Definition::DiscardedCommon { .. } => {
-                if LLD {
-                    global_map[index] = 0;
-                } else {
-                    global_map.push(0);
-                }
+                record_global(index, 0);
                 continue;
             }
             Definition::Section(r) => {
@@ -478,11 +475,7 @@ fn plan_for<'link, const LLD: bool>(
                         // GC or `/DISCARD/` removes the definition, including its
                         // debug references (GNU ld PR 11542); a reference from
                         // anywhere else is refused below.
-                        if LLD {
-                            global_map[index] = 0;
-                        } else {
-                            global_map.push(0);
-                        }
+                        record_global(index, 0);
                         continue;
                     } else {
                         let (output_index, mapped_value) = if p.out_sec == MERGE_SEC {
@@ -584,6 +577,12 @@ fn plan_for<'link, const LLD: bool>(
                 ((unresolved_binding() << 4) | g.unresolved_type(), g.visibility(), SecIdx::Reserved(SHN_UNDEF), 0, 0)
             }
         };
+        if filtered {
+            // The selected entry can be absent from the output symbol table.
+            filtered_entry = Some((shndx, value));
+            record_global(index, 0);
+            continue;
+        }
         // Preserve the alias's own binding and size through partial links.
         let (st_info, size) = if resolution.is_defsym_alias(GlobalId::from_usize_unchecked(index)) {
             ((STB_GLOBAL << 4) | (st_info & 0xf), 0)
@@ -591,11 +590,7 @@ fn plan_for<'link, const LLD: bool>(
             (st_info, size)
         };
         let output_index = symbol_index(syms.len())?;
-        if LLD {
-            global_map[index] = output_index;
-        } else {
-            global_map.push(output_index);
-        }
+        record_global(index, output_index);
         sym_sec.push(shndx);
         let st_other = st_other | if g.variant_cc { 0x80 } else { 0 };
         syms.push(Sym {
@@ -607,6 +602,13 @@ fn plan_for<'link, const LLD: bool>(
             st_size: size,
         });
     }
+    let entry_record = filtered_entry.or_else(|| {
+        let symbol = *global_map.get(entry?.index())? as usize;
+        (symbol != 0).then(|| (sym_sec[symbol], syms[symbol].st_value))
+    });
+    let entry_value = entry_record.and_then(|(section, value)| {
+        section.entry_address(value, LLD, |index| shndx_of.iter().position(|&s| s == index).map(|i| outsecs[i].addr))
+    });
     if script_locals || !resolution.rejected_symbols.is_empty() {
         let start = first_global as usize;
         let locals: Vec<_> = (start..syms.len()).filter(|&i| syms[i].binding() == bald_elf_types::STB_LOCAL).collect();
@@ -960,7 +962,7 @@ fn plan_for<'link, const LLD: bool>(
             .collect()
     });
     bald_output_rel_policy::order(&mut out_relas, &runs, !alignment_padding.is_empty());
-    Ok(RelPlan {
+    let plan = RelPlan {
         n_groups,
         n_content,
         n_hidden: u32::try_from(n_content - n_headers).map_err(|e| integer(e, "hidden section count exceeds u32"))?,
@@ -972,7 +974,8 @@ fn plan_for<'link, const LLD: bool>(
         out_relas,
         sym_xindex,
         tombstones,
-    })
+    };
+    Ok((plan, entry_value))
 }
 
 /// GNU ld refuses references to a discarded global outside debug and unwind sections.

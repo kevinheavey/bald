@@ -87,6 +87,41 @@ fn relocatable_link_honours_an_explicit_entry() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn partial_entry_uses_the_driver_section_address_and_a_defined_global() {
+    let scratch = TestDir::new();
+    let dir = scratch.dir.path();
+    let obj = assemble(
+        dir,
+        "entries",
+        ".text\n.globl start, f, absolute\n.byte 0\nstart: nop\nlocal: nop\nf: ret\nabsolute = 0x789\n.comm common,64,16\n",
+    );
+    std::fs::write(dir.join("address.ld"), "SECTIONS { . = 0x400000; .text : { *(.text) } }").unwrap();
+    std::fs::write(dir.join("keep"), "start\n").unwrap();
+    for (driver, gnu) in [("ld.bfd", true), ("ld.lld", false)] {
+        for (flags, address, warn) in [
+            (&[][..], if gnu { "0x400001" } else { "0x0" }, false),
+            (&["-e", "f"], if gnu { "0x400003" } else { "0x3" }, false),
+            (&["--retain-symbols-file=keep", "-e", "f"], if gnu { "0x400003" } else { "0x3" }, false),
+            (&["-e", "absolute"], "0x789", false),
+            (&["-e", "local"], "0x0", true),
+            (&["-e", "common"], "0x0", gnu),
+        ] {
+            let args = [&["-r", "-T", "address.ld", obj.to_str().unwrap()][..], flags, &["-o", "out.o"]].concat();
+            let stderr = linked(dir, driver, &args);
+            assert_eq!(entry_point(&dir.join("out.o")), address, "{driver} {flags:?}");
+            assert_eq!(stderr.contains("cannot find entry symbol"), warn, "{driver} {flags:?}: {stderr}");
+            if flags.contains(&"--retain-symbols-file=keep") {
+                let symbols = Command::new("readelf").args(["-Ws"]).arg(dir.join("out.o")).output().unwrap();
+                assert!(symbols.status.success());
+                let table = String::from_utf8(symbols.stdout).unwrap();
+                assert!(table.lines().any(|line| line.split_whitespace().last() == Some("start")));
+                assert!(!table.lines().any(|line| line.split_whitespace().last() == Some("f")));
+            }
+        }
+    }
+}
+
 /// LLD 23 warns "cannot find entry symbol _start; not setting
 /// start address" whenever an entry was named explicitly, and a linker
 /// script's `ENTRY(_start)` names it, so `ld.lld -shared a.o e.ld` (with
