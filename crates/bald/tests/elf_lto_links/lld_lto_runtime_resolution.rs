@@ -81,8 +81,10 @@ fn link_and_run(dir: &Path, linker: &Path, args: &[&str], out: &str) -> Result<S
 /// symbol, `s0` is not exported, `libd.so` reads its own `7000` and the
 /// program prints `7000 0 0`; with `i.o` (`long s0[1]`) first and the
 /// member's `long s0[4]` second, `i.o` keeps it and `0 0 0` is printed. LLD
-/// 18 agrees, and so does bald when the library's `s0` is no larger than the
-/// COMMONs.
+/// 18 agrees. Bald's ld.lld lets the library's initialized `s0` win over a
+/// COMMON that `--exclude-libs` leaves exported, as GNU ld does
+/// (LLD #73693), so the second case prints `7000 7000 7000`; the first
+/// one's COMMON is hidden and stays local, as in GNU ld.
 #[test]
 fn lld_exclude_libs_common_owner_counts_an_earlier_shared_definitions_size() {
     if !tools_available(&["clang", "llvm-ar"]) {
@@ -101,9 +103,10 @@ fn lld_exclude_libs_common_owner_counts_an_earlier_shared_definitions_size() {
     let reference = reference_lld_path(Flavor::LdLld);
     let bald = bald_as(&dir, "ld.lld");
     // (archive COMMON size, object COMMON size, archive first, LLD output)
-    let cases = [(1, 2, true, "7000 0 0\n"), (4, 1, false, "0 0 0\n")];
+    // (.., LLD output, bald output)
+    let cases = [(1, 2, true, "7000 0 0\n", "7000 0 0\n"), (4, 1, false, "0 0 0\n", "7000 7000 7000\n")];
     for lto in [&["-flto"][..], &["-flto=thin"], &[]] {
-        for (archive_size, object_size, archive_first, want) in cases {
+        for (archive_size, object_size, archive_first, want, bald_want) in cases {
             exclude_libs_common_case(
                 &dir,
                 &reference,
@@ -111,7 +114,7 @@ fn lld_exclude_libs_common_owner_counts_an_earlier_shared_definitions_size() {
                 (archive_size, lto),
                 (object_size, lto),
                 archive_first,
-                want,
+                (want, bald_want),
             );
         }
     }
@@ -120,7 +123,8 @@ fn lld_exclude_libs_common_owner_counts_an_earlier_shared_definitions_size() {
 
 /// Build `libA.a(a.o)` with a `long s0[N]` COMMON, `i.o` with another, link
 /// `libd.so m.o` plus both (in the given order) with `--exclude-libs=ALL`
-/// and compare the program output with `want` and LLD 23's.
+/// and compare the program output with `want` for LLD 23 and `bald_want`
+/// for bald's ld.lld.
 fn exclude_libs_common_case(
     dir: &Path,
     reference: &Path,
@@ -128,7 +132,7 @@ fn exclude_libs_common_case(
     (archive_size, member_flags): (usize, &[&str]),
     (object_size, object_flags): (usize, &[&str]),
     archive_first: bool,
-    want: &str,
+    (want, bald_want): (&str, &str),
 ) {
     compile(
         dir,
@@ -151,8 +155,8 @@ fn exclude_libs_common_case(
     assert_eq!(expected, want, "LLD 23 ({what})");
     assert_eq!(
         link_and_run(dir, bald, &args, "bald"),
-        Ok(expected),
-        "bald must export s0 exactly when its COMMON's owner is outside the excluded archive ({what})"
+        Ok(bald_want.to_owned()),
+        "bald must bind an exported s0 to libd.so's definition ({what})"
     );
 }
 
@@ -164,7 +168,8 @@ fn exclude_libs_common_case(
 /// `libd.so m.o i.o libA.a --exclude-libs=ALL` with equal `long s0[4]` COMMONs
 /// and for `libd.so m.o libA.a i.o` with the member's `long s0[1]` and `i.o`'s
 /// `long s0[2]`, the owner is `i.o`, `s0` is exported and `libd.so` reads the
-/// executable's `0`: `0 0 0`.
+/// executable's `0`: `0 0 0`. Bald's ld.lld binds `s0` to the library's
+/// definition instead, as GNU ld does (LLD #73693): `7000 7000 7000`.
 #[test]
 fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_commons() {
     if !tools_available(&["clang", "llvm-ar"]) {
@@ -192,7 +197,7 @@ fn lld_exclude_libs_common_owner_is_the_same_for_mixed_bitcode_and_native_common
                 (archive_size, member_flags),
                 (object_size, object_flags),
                 archive_first,
-                "0 0 0\n",
+                ("0 0 0\n", "7000 7000 7000\n"),
             );
         }
     }

@@ -1,6 +1,7 @@
 //! Mach-O `-r` keeps the inputs' linker optimization hints, at their
 //! instructions' new addresses, as ld64 does: a final link of the partial
 //! object can then relax the code as a direct link would.
+#![cfg(any(target_os = "linux", windows))]
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;

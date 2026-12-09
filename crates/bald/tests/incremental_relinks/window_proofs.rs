@@ -68,7 +68,7 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
             assert_eq!(log.contains("patch-link"), patch, "incremental={incremental}, value={value}: {log}");
             assert!(!log.contains("null-link"), "{log}");
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(value));
-            let expected = fs::read(dir.join("out")).unwrap();
+            let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             link(true);
             assert_eq!(expected, fs::read(dir.join("fresh")).unwrap());
             assert!(link(false).contains("null-link"));
@@ -82,13 +82,13 @@ fn cached_windows_keep_real_execution_and_full_link_bytes_through_protected_edit
         stage(9, false, 0);
         let log = link(false);
         assert!(!log.contains("patch-link") && !log.contains("null-link"), "{log}");
-        let expected = fs::read(dir.join("out")).unwrap();
+        let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
         assert_eq!(expected, fs::read(dir.join("fresh")).unwrap());
         assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(9));
         stage(10, false, 0);
         assert!(link(false).contains("patch-link"));
-        let expected = fs::read(dir.join("out")).unwrap();
+        let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
         assert_eq!(expected, fs::read(dir.join("fresh")).unwrap());
     }
@@ -149,7 +149,7 @@ fn certified_size32_windows_preserve_cross_object_size_dependencies() {
                 assert_eq!(log.contains("patch-link"), patch, "{log}");
             }
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(size));
-            let expected = fs::read(dir.join("out")).unwrap();
+            let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             link(true);
             assert_eq!(expected, fs::read(dir.join("fresh")).unwrap());
             assert!(fs::read(dir.join("cache")).unwrap().windows(8).any(|w| w == b"BWINPRF\0"));

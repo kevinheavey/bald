@@ -8,6 +8,25 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
 
+/// Read a link's output without opening it in this process. These tests
+/// spawn processes from many threads, and a child holds a copy of every
+/// descriptor this process has open until its exec completes, tens of
+/// milliseconds under load. An output open there makes the next link's
+/// in-place patch decline: its lease check refuses an output another process
+/// has open. `cat` opens the output in a process of its own instead.
+pub fn read_output(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
+    let path = path.as_ref();
+    if !cfg!(target_os = "linux") {
+        return std::fs::read(path);
+    }
+    std::fs::metadata(path)?;
+    let output = Command::new("cat").arg(path).output()?;
+    if !output.status.success() {
+        return Err(std::io::Error::other(String::from_utf8_lossy(&output.stderr).into_owned()));
+    }
+    Ok(output.stdout)
+}
+
 pub fn checked(command: &mut Command) -> String {
     let output = command.env("DEBUGINFOD_URLS", "").output().unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -49,7 +68,7 @@ pub fn null_link(dir: &Path, args: &[&str]) {
 
 pub fn fresh_equal(dir: &Path, args: &[&str]) {
     link(dir, args, true);
-    assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+    assert_eq!(read_output(dir.join("out")).unwrap(), read_output(dir.join("scratch/out")).unwrap());
 }
 
 pub fn relocated(log: &str) -> usize {

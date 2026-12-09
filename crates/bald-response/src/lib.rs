@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use bald_driver_options::scan::{ResponseContext, ResponseOptions};
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
 use bald_response_bytes::{nul_len, response_whitespace, windows_response_whitespace};
@@ -66,6 +67,7 @@ pub struct Arguments {
     expanded: Vec<Span>,
     quoting: Quoting,
     gnu_response: bool,
+    pe_frontend: bool,
 }
 
 /// How response files split into arguments.
@@ -97,16 +99,19 @@ impl Arguments {
     /// Read the process command line and recursively expand GNU `@file`
     /// arguments. All I/O and syntax failures are returned to the caller.
     pub fn load() -> bald_error_core::Result<Self> {
-        Self::load_inner(None::<fn(Option<&str>) -> Result<()>>).with_kind(ErrorKind::InvalidInvocation)
+        Self::load_inner(false, None::<fn(Option<&str>) -> Result<()>>).with_kind(ErrorKind::InvalidInvocation)
     }
 
     /// Inspect the raw first argument before response expansion, reusing the
     /// same command-line buffer the linker will parse and hash.
-    pub fn load_with_raw_first(before: impl FnOnce(Option<&str>) -> Result<()>) -> bald_error_core::Result<Self> {
-        Self::load_inner(Some(before)).with_kind(ErrorKind::InvalidInvocation)
+    pub fn load_with_raw_first(
+        pe_frontend: bool,
+        before: impl FnOnce(Option<&str>) -> Result<()>,
+    ) -> bald_error_core::Result<Self> {
+        Self::load_inner(pe_frontend, Some(before)).with_kind(ErrorKind::InvalidInvocation)
     }
-    fn load_inner(before: Option<impl FnOnce(Option<&str>) -> Result<()>>) -> Result<Self> {
-        let mut arguments = Self::default();
+    fn load_inner(pe_frontend: bool, before: Option<impl FnOnce(Option<&str>) -> Result<()>>) -> Result<Self> {
+        let mut arguments = Self { pe_frontend, ..Self::default() };
         #[cfg(target_os = "linux")]
         let mut unexpanded = match std::fs::read("/proc/self/cmdline") {
             Ok(data) if !data.is_empty() => {
@@ -173,7 +178,7 @@ impl Arguments {
         let has_defaults = has_defaults && !options.ignore_link_env;
         let msvc = named || options.msvc;
         let quoting = if msvc {
-            self.add_link_environment(&mut spans, std::mem::take(&mut settings), !named)?;
+            self.add_link_environment(&mut spans, std::mem::take(&mut settings))?;
             if has_defaults {
                 self.response_options(&spans, false, false).windows_quoting
             } else {
@@ -196,7 +201,7 @@ impl Arguments {
             self.buffers.truncate(buffers);
             self.decoded.truncate(decoded);
             self.native_argv = native;
-            self.add_link_environment(&mut spans, settings, true)?;
+            self.add_link_environment(&mut spans, settings)?;
             let quoting = self.response_options(&spans, false, false).windows_quoting;
             self.set_quoting(true, explicit, gnu, quoting);
             return self.expand_all(spans, 0);
@@ -218,17 +223,11 @@ impl Arguments {
         .with_kind(ErrorKind::InvalidInvocation)
     }
 
-    fn response_options(
-        &self,
-        spans: &[Span],
-        automatic: bool,
-        defaults: bool,
-    ) -> bald_driver_options::scan::ResponseOptions {
+    fn response_options(&self, spans: &[Span], automatic: bool, link_defaults: bool) -> ResponseOptions {
         bald_driver_options::scan::response_options(
             spans.iter().map(|&span| self.text(span)),
             self.program(),
-            automatic,
-            defaults,
+            ResponseContext { automatic, link_defaults, pe_frontend: self.pe_frontend },
         )
     }
 
@@ -244,14 +243,10 @@ impl Arguments {
         self.gnu_response = gnu && !windows && self.quoting != Quoting::Windows;
     }
 
-    /// Add the Windows-quoted defaults in lld-link's `_LINK_ LINK argv`
-    /// order, or for Bald under its own name in link.exe's `LINK argv _LINK_`.
-    fn add_link_environment(
-        &mut self,
-        spans: &mut Vec<Span>,
-        settings: [Option<std::ffi::OsString>; 2],
-        link_exe: bool,
-    ) -> Result<()> {
+    /// Add the Windows-quoted defaults in link.exe's `LINK argv _LINK_` order:
+    /// `_LINK_` follows the command line so that it can override it (LLD
+    /// #220973 prepends both).
+    fn add_link_environment(&mut self, spans: &mut Vec<Span>, settings: [Option<std::ffi::OsString>; 2]) -> Result<()> {
         if let Some(&first) = spans.first()
             && ["/lib", "-lib"].iter().any(|lib| self.text(first).eq_ignore_ascii_case(lib))
         {
@@ -267,8 +262,7 @@ impl Arguments {
             let buffer = self.buffers.len();
             self.buffers.push(value);
             let tokens = self.tokenize_windows_response(buffer)?;
-            if link_exe && variable == bald_env::Var::UnderscoreLink { &mut appended } else { &mut defaults }
-                .extend(tokens);
+            if variable == bald_env::Var::UnderscoreLink { &mut appended } else { &mut defaults }.extend(tokens);
         }
         let at = usize::from(spans.first().is_some_and(|&span| self.text(span) == bald_native_argv::HEADER));
         spans.splice(at..at, defaults);
@@ -481,8 +475,7 @@ impl Arguments {
             if bald_driver_options::scan::response_options(
                 tokens.iter().map(String::as_str),
                 self.program(),
-                true,
-                false,
+                ResponseContext { automatic: true, pe_frontend: self.pe_frontend, ..Default::default() },
             )
             .msvc
             {
@@ -575,35 +568,7 @@ impl Arguments {
 
             index = start;
             let decoded_start = self.decoded.len();
-            let mut quote = None;
-            while index < bytes.len() {
-                let byte = bytes[index];
-                if quote.is_none() && response_whitespace(byte, GNU) {
-                    break;
-                }
-                if byte == b'\\'
-                    && (!GNU || bald_response_bytes::gnu_response_escapes(quote, bytes.get(index + 1).copied()))
-                {
-                    index += 1;
-                    if index < bytes.len() {
-                        if !GNU || bytes[index] != b'\n' {
-                            self.decoded.push(bytes[index]);
-                        }
-                        index += 1;
-                    } else if !GNU {
-                        self.decoded.push(b'\\');
-                    }
-                } else if quote == Some(byte) {
-                    quote = None;
-                    index += 1;
-                } else if quote.is_none() && matches!(byte, b'"' | b'\'') {
-                    quote = Some(byte);
-                    index += 1;
-                } else {
-                    self.decoded.push(byte);
-                    index += 1;
-                }
-            }
+            index += bald_response_bytes::quoting::posix_word::<GNU>(&bytes[index..], &mut self.decoded);
             std::str::from_utf8(&self.decoded[decoded_start..])
                 .map_err(|_| anyhow::anyhow!("non-UTF-8 argument in response file"))?;
             spans.push(Span::decoded(decoded_start, self.decoded.len()));
@@ -636,32 +601,7 @@ impl Arguments {
             }
             index = start;
             let decoded_start = self.decoded.len();
-            let mut quoted = false;
-            while index < bytes.len() && (quoted || !windows_response_whitespace(bytes[index])) {
-                let slash_start = index;
-                while index < bytes.len() && bytes[index] == b'\\' {
-                    index += 1;
-                }
-                let slashes = index - slash_start;
-                if index < bytes.len() && bytes[index] == b'"' {
-                    self.decoded.extend(std::iter::repeat_n(b'\\', slashes / 2));
-                    index += 1;
-                    if slashes % 2 != 0 || (quoted && index < bytes.len() && bytes[index] == b'"') {
-                        self.decoded.push(b'"');
-                        if slashes % 2 == 0 {
-                            index += 1;
-                        }
-                    } else {
-                        quoted = !quoted;
-                    }
-                } else {
-                    self.decoded.extend_from_slice(&bytes[slash_start..index]);
-                    if index < bytes.len() && (quoted || !windows_response_whitespace(bytes[index])) {
-                        self.decoded.push(bytes[index]);
-                        index += 1;
-                    }
-                }
-            }
+            index += bald_response_bytes::quoting::windows_word(&bytes[index..], &mut self.decoded);
             std::str::from_utf8(&self.decoded[decoded_start..])?;
             spans.push(Span::decoded(decoded_start, self.decoded.len()));
         }

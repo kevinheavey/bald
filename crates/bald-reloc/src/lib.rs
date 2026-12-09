@@ -616,10 +616,12 @@ pub struct RelrLayout<'view, 'link> {
     pub deletions: &'view Deletions,
 }
 
-/// RELR writes a whole ABI word; x86-64's accepted narrow fields stay RELA.
+/// RELR writes a whole ABI word; x86-64's and sparc64's accepted narrow
+/// fields stay RELA.
 #[inline]
 pub fn relr_word_site(arch: Arch, rtype: u32) -> bool {
-    rtype != bald_elf_types::R_X86_64_32 || arch != Arch::X86_64
+    (rtype != bald_elf_types::R_X86_64_32 || arch != Arch::X86_64)
+        && (arch != Arch::Sparc64 || !bald_elf_arch_dynamic::typed_relative_site(arch, true, rtype))
 }
 
 /// GNU loaders require bytewise stores for misaligned SPARC/PowerPC words.
@@ -747,7 +749,7 @@ fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: b
                 let natural = obj.sections[shndx].sh_addralign;
                 let pack = (if CAPPED { relr_input_alignment(osec, natural) } else { natural }) >= 2;
                 let legacy = if matches!(osec.name.as_ref(), b".init_array" | b".fini_array") {
-                    bald_layout_placement::legacy::Array::for_section(obj, shndx, &osec.name, layout.lld)?
+                    bald_layout_placement::legacy::Array::for_section(obj, shndx, osec, layout.lld)?
                 } else {
                     None
                 };
@@ -833,7 +835,7 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
             rela.r_offset
         };
         let offset = if matches!(output.name.as_ref(), b".init_array" | b".fini_array") {
-            bald_layout_placement::legacy::offset(obj, shndx, &output.name, offset, layout.lld)?
+            bald_layout_placement::legacy::offset(obj, shndx, output, offset, layout.lld)?
         } else {
             offset
         };
@@ -922,13 +924,10 @@ pub fn got_target_value(target: GotTarget, resolution: &Resolution, values: &[&[
         GotTarget::Local(file, symbol) => values[file.index()][symbol.index()].resolved_value(),
     }
 }
-/// GNU imports ignored strong undefineds on RISC-V when a loader runs.
-pub fn imports_ignored_strong(files: &[FileRef<'_>], shared: bool, lld: bool, loader: bool) -> bool {
-    shared
-        || lld
-        || loader
-            && files
-                .iter()
-                .find(|file| file.e_machine != 0)
-                .is_some_and(|file| file.e_machine == bald_elf_types::EM_RISCV)
+/// Whether an undefined reference the user chose to ignore
+/// (`--unresolved-symbols`, `--noinhibit-exec`) stays a dynamic import, so
+/// that the loader binds it or reports it. GNU ld resolves it to 0 outside
+/// RISC-V, which can only crash; Bald imports it wherever a loader runs.
+pub fn imports_ignored_strong(shared: bool, lld: bool, loader: bool) -> bool {
+    shared || lld || loader
 }

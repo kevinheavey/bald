@@ -34,6 +34,8 @@ pub struct DeclaredPhdrInputs<'a> {
 /// Cold per-pass LLD declared LOAD bindings. Ordinary/GNU/partial walks allocate nothing.
 pub struct LldLoadLmas {
     groups: Vec<Option<usize>>,
+    /// Sections with their own `AT`/`AT>`, which keep that load address.
+    explicit: Vec<bool>,
     anchors: Vec<Option<(u64, u64)>>,
 }
 impl LldLoadLmas {
@@ -80,12 +82,26 @@ impl LldLoadLmas {
                 groups[section.index()] = load_binding(sc, command);
             }
         }
-        Ok(Some(Box::new(Self { groups, anchors: vec![None; sc.phdrs().len()] })))
+        let explicit = outputs
+            .iter()
+            .map(|output| {
+                matches!(output.script_index().and_then(|index| sc.commands().get(index)),
+                    Some(Command::Output(description)) if description.at.is_some() || description.lma_region.is_some())
+            })
+            .collect();
+        Ok(Some(Box::new(Self { groups, explicit, anchors: vec![None; sc.phdrs().len()] })))
     }
     pub fn place(&mut self, section: usize, address: u64, proposed: u64) -> u64 {
         let Some(group) = self.groups.get(section).copied().flatten() else {
             return proposed;
         };
+        // A section's own load address holds even inside one segment, as in
+        // GNU ld; LLD gave every section of a LOAD its first section's
+        // LMA-VMA offset (LLD #222593). Later members continue from it.
+        if self.explicit.get(section).copied().unwrap_or(false) {
+            self.anchors[group] = Some((address, proposed));
+            return proposed;
+        }
         let (vma, lma) = *self.anchors[group].get_or_insert((address, proposed));
         lma.wrapping_add(address.wrapping_sub(vma))
     }
@@ -166,15 +182,6 @@ pub fn load_groups_at(
         )
     });
     Ok(groups)
-}
-
-fn omitted_load(sc: &Sections, index: usize, members: &[usize], outputs: &[OutputSection]) -> bool {
-    let declaration = &sc.phdrs()[index];
-    sc.lld
-        && declaration.p_type == PT_LOAD
-        && members.iter().all(|&index| outputs[index].size == 0)
-        && !declaration.filehdr
-        && !declaration.phdrs
 }
 
 /// Header expressions count declarations before unused LOADs are removed.
@@ -270,6 +277,10 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
         // LLD starts every segment readable; GNU derives empty flags from zero.
         let mut flags = if lld { PF_R } else { 0 };
         let mut align = 0u64;
+        // An empty member (an input's empty `.data` placed after `.text`)
+        // puts nothing in the segment, so it gives no permission, unless
+        // nothing else does.
+        let sized = secs.iter().any(|&si| outsecs[si].size != 0);
         for &si in secs {
             let o = &outsecs[si];
             vaddr = Some(vaddr.map_or(o.addr, |current| current.min(o.addr)));
@@ -285,7 +296,9 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
                 offset = Some(offset.map_or(o.offset.get(), |current| current.min(o.offset.get())));
                 file_end = file_end.max((o.offset + o.size).get());
             }
-            flags |= o.perm();
+            if o.size != 0 || !sized {
+                flags |= o.perm();
+            }
             align = align.max(o.align);
         }
         if lld && let (Some(&first), Some(&last)) = (secs.first(), secs.last()) {
@@ -427,6 +440,10 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             empty: &EmptySections::default(),
         };
         let load_base = paddr;
+        let uniform = secs.windows(2).all(|pair| {
+            let delta = |section: &OutputSection| section.lma.get().wrapping_sub(section.addr);
+            delta(&outsecs[pair[0]]) == delta(&outsecs[pair[1]])
+        });
         if let Some(e) = &d.at {
             paddr = phdr_expr::evaluate(e, &env, false, ehdr_size(arch), Some(sc), Some(&warnings))
                 .map_err(|m| bald_error::implementation::message(format!("PHDRS AT: {m}")))?;
@@ -448,7 +465,10 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             p_vaddr: vaddr,
             p_paddr: paddr,
             p_filesz: file_end.saturating_sub(offset),
-            p_memsz: if d.p_type == PT_LOAD && !lld {
+            // Where the members keep different load-address offsets (OVERLAY
+            // members, their own AT), the LOAD spans their load addresses as
+            // in GNU ld, not the gap between their addresses (LLD #222593).
+            p_memsz: if d.p_type == PT_LOAD && (!lld || !uniform) {
                 u64::try_from(lma_end.saturating_sub(u128::from(load_base))).map_err(|error| {
                     bald_error::implementation::integer_context(
                         error,
@@ -604,14 +624,47 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             }
         }
     }
-    let mut index = 0;
-    out.retain(|_| {
-        let keep = !omitted_load(sc, index, &members[index], outsecs);
-        index += 1;
-        keep
-    });
+    warn_unallocatable(&members, outsecs, &out, &warnings);
+    // Every declared segment is emitted, even a LOAD whose sections are all
+    // empty, as GNU ld does: LLD dropped it (LLD #94668).
     out.extend(implicit_phdrs(sc, outsecs, order, arch));
     Ok((out, warnings.into_inner()))
+}
+
+/// A LOAD maps its file bytes linearly from p_vaddr. A member whose address
+/// it does not cover, or whose bytes it maps at another address (its AT()
+/// keeps a different load-address offset from its neighbours', GNU ld PR
+/// 11219), is not where it says at run time: report it as GNU ld does. A
+/// segment of packed overlays (members sharing an address) is checked by
+/// file position only, as BFD does.
+#[cold]
+fn warn_unallocatable(
+    members: &[Vec<usize>],
+    outsecs: &[OutputSection],
+    out: &[Phdr],
+    warnings: &RefCell<Vec<String>>,
+) {
+    for (index, (members, header)) in members.iter().zip(out).enumerate() {
+        if header.p_type != PT_LOAD {
+            continue;
+        }
+        let held: Vec<&OutputSection> = (members.iter().map(|&si| &outsecs[si]))
+            .filter(|o| o.size != 0 && o.flags & SHF_ALLOC != 0 && !(o.flags & SHF_TLS != 0 && o.is_nobits()))
+            .collect();
+        let overlays = held.windows(2).any(|pair| pair[0].addr == pair[1].addr);
+        for o in held {
+            let covered = header.p_vaddr <= o.addr
+                && u128::from(o.addr) + u128::from(o.size) <= u128::from(header.p_vaddr) + u128::from(header.p_memsz);
+            let mapped =
+                o.is_nobits() || o.offset.get().wrapping_sub(header.p_offset) == o.addr.wrapping_sub(header.p_vaddr);
+            if !(overlays || covered && mapped) || overlays && !o.is_nobits() && o.offset.get() < header.p_offset {
+                warnings.borrow_mut().push(format!(
+                    "section `{}' can't be allocated in segment {index}",
+                    String::from_utf8_lossy(&o.name)
+                ));
+            }
+        }
+    }
 }
 
 /// Apply BFD's physical-address padding after all LOAD memberships are settled.

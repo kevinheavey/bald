@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-args-brackets.workspace = true
 bald-args-targets.workspace = true
 bald-lto-control.workspace = true
+bald-lto-abi.workspace = true
 bald-error.workspace = true
 bald-args-script-files.workspace = true
 bald-driver-options.workspace = true

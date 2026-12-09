@@ -118,7 +118,6 @@ fn pr_27615_trace_goes_to_stdout() {
 /// discarded section. As in GNU ld (ld PR 12851), note sections keep what
 /// they reference: `.stapsdt.base` survives and the note holds its address.
 #[test]
-#[ignore = "Bald shares gold PR 27775: --gc-sections drops .stapsdt.base and the note's reference resolves to 0"]
 fn pr_27775_gc_sections_keeps_section_referenced_by_note() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(

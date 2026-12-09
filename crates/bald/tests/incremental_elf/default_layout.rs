@@ -27,7 +27,7 @@ fn links_are_incremental_by_default_and_release_links_are_not() {
             .unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(run(&t.path("out")).status.code(), Some(42));
-        std::fs::read(t.path("out")).unwrap()
+        bald_test_support_incremental::read_output(t.path("out")).unwrap()
     };
     let incremental = link(&["--incremental"]);
     let full = link(&["--no-incremental"]);
@@ -69,7 +69,7 @@ fn objects_without_debug_information_link_in_full_by_default() {
             .unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(run(&t.path("out")).status.code(), Some(42));
-        std::fs::read(t.path("out")).unwrap()
+        bald_test_support_incremental::read_output(t.path("out")).unwrap()
     };
     assert_eq!(link(&["debug.o"], &[]), link(&["debug.o"], &["--incremental"]));
     assert_eq!(link(&["release.o"], &[]), link(&["release.o"], &["--no-incremental"]));
@@ -99,7 +99,7 @@ fn incremental_variable_stands_for_the_options() {
         let output = command.output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(run(&t.path("out")).status.code(), Some(42));
-        std::fs::read(t.path("out")).unwrap()
+        bald_test_support_incremental::read_output(t.path("out")).unwrap()
     };
     let incremental = link(&["--incremental"], None);
     let full = link(&["--no-incremental"], None);

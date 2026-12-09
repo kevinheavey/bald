@@ -34,9 +34,8 @@ fn environment_and_nested_responses_preserve_literal_argv_order() {
         .unwrap();
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    // link.exe's order: LINK, the command line, then _LINK_ (LLD #220973).
     let expected = [
-        "/out:late name.dll",
-        "/stack:0x300000",
         "/out:early name.dll",
         "literal value",
         "",
@@ -45,6 +44,8 @@ fn environment_and_nested_responses_preserve_literal_argv_order() {
         "--exact",
         "child_dump",
         "--nocapture",
+        "/out:late name.dll",
+        "/stack:0x300000",
     ];
     assert!(String::from_utf8_lossy(&output.stdout).contains(&format!("EXPANDED={expected:?}")));
 }

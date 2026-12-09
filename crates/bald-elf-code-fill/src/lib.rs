@@ -2,7 +2,7 @@ use bald_elf_loongarch as la;
 use bald_elf_types::Arch;
 
 /// Fill executable padding with the target's GNU default: multi-byte no-ops
-/// on x86 (so objtool stays synchronized), zeros on ARM, AArch64 and RISC-V.
+/// on x86-64 (so objtool stays synchronized), two-byte ones on i386, zeros on ARM, AArch64 and RISC-V.
 ///
 /// `at` is `dst`'s file offset (or any position with its alignment): no-ops
 /// start on an instruction boundary, and bytes before the first boundary and
@@ -30,7 +30,15 @@ pub fn code_fill_for(arch: Arch, lld: bool, dst: &mut [u8], at: u64) {
         // The multi-byte no-ops binutils emits, longest first. Ten is the
         // longest form it uses, and a 13-byte gap comes out as 10 + 3 —
         // which is what ld writes.
-        Arch::X86_64 | Arch::X86 => {
+        // i386 code may run on CPUs before the i686, which lack the long
+        // `0f 1f` no-ops (GNU ld PR 13675): pad with `xchg %ax,%ax` and
+        // `nop`, which every x86 decodes.
+        Arch::X86 => {
+            let (pairs, tail) = dst.as_chunks_mut::<2>();
+            pairs.fill([0x66, 0x90]);
+            tail.fill(0x90);
+        }
+        Arch::X86_64 => {
             const NOPS: [&[u8]; 10] = [
                 &[0x90],
                 &[0x66, 0x90],

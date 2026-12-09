@@ -56,7 +56,10 @@ fn damaged_cache_records_rebuild_to_the_cold_image() {
     for (name, damaged) in mutations {
         std::fs::write(t.path("cache"), damaged).unwrap();
         link(&t, &inputs, "out", true, true);
-        assert!(std::fs::read(t.path("out")).unwrap() == expected, "{name}: warm output differs from cold");
+        assert!(
+            bald_test_support_incremental::read_output(t.path("out")).unwrap() == expected,
+            "{name}: warm output differs from cold"
+        );
         assert_eq!(t.exit_code("out"), Some(23), "{name}");
     }
 }
@@ -80,7 +83,11 @@ fn renamed_inputs_and_malformed_cache_recovery_keep_cold_semantics() {
         let inputs = [name, "b.o"];
         link(&t, &inputs, "out", true, true);
         link(&t, &inputs, "fresh", false, true);
-        assert!(std::fs::read(t.path("out")).unwrap() == std::fs::read(t.path("fresh")).unwrap(), "{name}");
+        assert!(
+            bald_test_support_incremental::read_output(t.path("out")).unwrap()
+                == std::fs::read(t.path("fresh")).unwrap(),
+            "{name}"
+        );
         assert!(link(&t, &inputs, "out", true, true).contains("null-link:"), "{name}");
     }
     t.obj("b", ".globl _start\n_start: ret\n");

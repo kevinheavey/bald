@@ -627,7 +627,18 @@ fn parse_inner<'a>(name: String, bytes: &'a [u8], strip_debug: bool) -> Result<O
     }
     o.runtime_data_segments =
         o.data_passive.iter().enumerate().map(|(di, &passive)| passive && (modern || !addressable[di])).collect();
-    if modern || o.code_ref_funcs || o.runtime_data_segments.contains(&true) || o.elements.iter().any(Option::is_some) {
+    // `data.drop` or `memory.init` of an active segment cannot be relinked:
+    // its index has no relocation, and wasm-ld writes a module that does not
+    // validate (LLD #54363). Scan code that may hold one, to reject it.
+    let data_instructions = || {
+        data_count.is_some() && o.code.iter().any(|c| c.bytes.windows(2).any(|w| w[0] == 0xfc && matches!(w[1], 8 | 9)))
+    };
+    if modern
+        || o.code_ref_funcs
+        || o.runtime_data_segments.contains(&true)
+        || o.elements.iter().any(Option::is_some)
+        || data_instructions()
+    {
         let mut element_symbols = hashbrown::HashMap::new();
         for (si, s) in o.symbols.iter().enumerate().filter(|(_, s)| matches!(s.kind, 0 | 2)) {
             element_symbols.entry((s.kind, s.index)).or_insert(si as u32);

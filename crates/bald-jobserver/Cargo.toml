@@ -13,6 +13,7 @@ bald-cache-placement.workspace = true
 bald-execution.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+bald-exiting.workspace = true
 bald-pool-topology.workspace = true
 rayon.workspace = true
 

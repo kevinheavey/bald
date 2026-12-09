@@ -19,20 +19,12 @@ fn raw_file_selectors_and_exclusions_do_not_match_utf8_decoys() {
             let _registration = bald_input_origin::native::register(&display, b"raw-\xff.o".to_vec(), 0);
             let raw = Origin::default().with_native(true).source(&display);
             let chosen = |file| matches!(sections.place(file, b".text", 0), Some(Place::Into { name, .. }) if name == b".chosen");
-            let outer_lld = lld && selector.starts_with(b"EXCLUDE_FILE");
             let quoted_glob_lld = lld && selector.contains(&b'?');
-            let raw_expected = if outer_lld {
-                true
-            } else if quoted_glob_lld {
-                false
-            } else {
-                expected
-            };
-            assert_eq!(chosen(raw), raw_expected);
+            assert_eq!(chosen(raw), expected && !quoted_glob_lld);
             // This pattern has a wildcard, so the actual replacement character
             // legitimately matches '?' only according to the byte glob grammar.
             if !selector.contains(&b'?') {
-                assert_eq!(chosen("raw-�.o".into()), outer_lld || !expected);
+                assert_eq!(chosen("raw-�.o".into()), !expected);
             }
         }
     }
@@ -52,16 +44,19 @@ fn raw_archive_member_file_selectors_preserve_both_halves() {
     }
 }
 
+/// LLD #115266: LLD refused `SORT(*)(.ctors)`; both frontends take GNU's
+/// filename wrappers.
 #[test]
-fn filename_wrappers_are_gnu_only_and_raw_names_remain_named_inputs() {
+fn filename_wrappers_follow_gnu_and_raw_names_remain_named_inputs() {
     for wrapper in ["SORT", "SORT_BY_NAME", "SORT_NONE", "REVERSE", "SORT_BY_ALIGNMENT", "SORT_BY_INIT_PRIORITY"] {
         for name in [b"a.o".as_slice(), b"raw-\xff.o"] {
             let mut script = format!("SECTIONS {{ .chosen : {{ {wrapper}(\"").into_bytes();
             script.extend_from_slice(name);
             script.extend_from_slice(b"\")(.text) } }");
-            assert!(parse_linking_bytes_for(&script, None, false, true).is_err());
+            let gnu = parse_linking_bytes_for(&script, None, false, false);
+            assert_eq!(parse_linking_bytes_for(&script, None, false, true).is_ok(), gnu.is_ok(), "{wrapper}");
             if matches!(wrapper, "SORT" | "SORT_BY_NAME" | "SORT_NONE" | "REVERSE") {
-                let sections = parse_linking_bytes_for(&script, None, false, false).unwrap().sections.unwrap();
+                let sections = gnu.unwrap().sections.unwrap();
                 assert_eq!(sections.named_files_bytes(), [name]);
             }
         }
@@ -70,14 +65,17 @@ fn filename_wrappers_are_gnu_only_and_raw_names_remain_named_inputs() {
 }
 
 #[test]
-fn lld_quoted_file_globs_are_literal_and_outer_exclusions_are_consumed() {
+fn lld_quoted_file_globs_are_literal_and_outer_exclusions_apply() {
     for lld in [false, true] {
         for (body, expected) in [
             ("\"*.o\"(.text)", !lld),
             ("*(EXCLUDE_FILE(\"*.o\") .text)", lld),
-            ("EXCLUDE_FILE(a.o) *(.text)", lld),
-            ("EXCLUDE_FILE(a.o) EXCLUDE_FILE(b.o) *(.text)", lld),
-            ("EXCLUDE_FILE(a.o) a.o(.text)", lld),
+            // An EXCLUDE_FILE before the file pattern excludes from it (LLD
+            // #45109, #100109); LLD mode also takes several.
+            ("EXCLUDE_FILE(a.o) *(.text)", false),
+            ("EXCLUDE_FILE(a.o) EXCLUDE_FILE(b.o) *(.text)", false),
+            ("EXCLUDE_FILE(b.o) EXCLUDE_FILE(a.o) *(.text)", false),
+            ("EXCLUDE_FILE(a.o) a.o(.text)", false),
         ] {
             let script = format!("SECTIONS {{ .chosen : {{ {body} }} .other : {{ *(.text) }} }}");
             let parsed = parse_linking_bytes_for(script.as_bytes(), None, false, lld);

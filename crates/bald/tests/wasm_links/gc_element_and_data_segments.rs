@@ -79,20 +79,14 @@ fn array_new_elem_keeps_its_function_alive_through_partial_shared_and_pic_links(
             },
         );
         for inputs in [[pad.clone(), obj.clone()], [obj.clone(), pad.clone()]] {
-            for out in g.roundtrips(&inputs, &["--emit-relocs"]) {
-                g.check(&out);
-            }
+            g.check_roundtrips(&inputs, &["--emit-relocs"], "e.result()", "{}");
         }
         let combined = g.link(&[pad, obj.clone()], &["-r"], "first-elements.o");
         let combined = g.link(&[combined], &["-r"], "second-elements.o");
         let shared_memory = ["--shared-memory", "--max-memory=131072", "--emit-relocs"];
-        for out in g.roundtrips(std::slice::from_ref(&combined), &shared_memory) {
-            g.check(&out);
-        }
+        g.check_roundtrips(std::slice::from_ref(&combined), &shared_memory, "e.result()", "{}");
         let env = format!("{{env:{{{}}}}}", g.shared_env());
-        for out in g.roundtrips(&[combined], &["--shared", "--emit-relocs"]) {
-            assert_eq!(g.run(&out, "e.result()", &env), 42, "{}", out.display());
-        }
+        g.check_roundtrips(&[combined], &["--shared", "--emit-relocs"], "e.result()", &env);
         g.check(&g.link(&[obj], &["--export=result", "--emit-relocs"], "out.wasm"));
     });
 }
@@ -169,9 +163,7 @@ fn element_constant_expressions_remap_and_evaluate() {
                 },
             );
             let inputs = if padded { vec![pad.clone(), obj] } else { vec![obj] };
-            for out in g.roundtrips(&inputs, flags) {
-                g.check(&out);
-            }
+            g.check_roundtrips(&inputs, flags, "e.result()", "{}");
         }
     });
 }
@@ -190,16 +182,17 @@ fn element_global_references_bind_imports_and_definitions() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(std::slice::from_ref(&obj), &["--allow-undefined", "--emit-relocs"]) {
-            assert_eq!(g.run(&out, "e.result()", "{env:{seed:42}}"), 42, "{}", out.display());
-        }
+        g.check_roundtrips(
+            std::slice::from_ref(&obj),
+            &["--allow-undefined", "--emit-relocs"],
+            "e.result()",
+            "{env:{seed:42}}",
+        );
         let provider = g.object(
             "global-provider",
             GcObject { globals: vec![("seed", b"\x7f\x00".to_vec(), b"\x41\x2a\x0b".to_vec())], ..GcObject::default() },
         );
-        for out in g.roundtrips(&[obj, provider], &["--emit-relocs"]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[obj, provider], &["--emit-relocs"], "e.result()", "{}");
     });
 }
 
@@ -216,9 +209,7 @@ fn nested_element_function_references_stay_callable() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(&[obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[obj], &[], "e.result()", "{}");
     });
 }
 
@@ -279,9 +270,7 @@ fn table_init_from_legacy_passive_elements() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(&[obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[obj], &[], "e.result()", "{}");
     });
 }
 
@@ -314,9 +303,7 @@ fn array_init_elem_and_elem_drop_act_on_their_own_segments() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(&[obj], &[]) {
-            assert_eq!(g.run(&out, RESULT_THEN_TRAP, "{}"), 42, "{}", out.display());
-        }
+        g.check_roundtrips(&[obj], &[], RESULT_THEN_TRAP, "{}");
     });
 }
 
@@ -379,17 +366,16 @@ fn array_new_data_keeps_segment_identity_among_active_and_padding_segments() {
             },
         );
         for inputs in [[pad.clone(), obj.clone()], [obj.clone(), pad.clone()]] {
-            for out in g.roundtrips(&inputs, &[]) {
-                g.check(&out);
-            }
+            g.check_roundtrips(&inputs, &[], "e.result()", "{}");
         }
-        for out in g.roundtrips(&[pad.clone(), obj.clone()], &["--shared-memory", "--max-memory=131072"]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(
+            &[pad.clone(), obj.clone()],
+            &["--shared-memory", "--max-memory=131072"],
+            "e.result()",
+            "{}",
+        );
         let env = format!("{{env:{{{}}}}}", g.shared_env());
-        for out in g.roundtrips(&[pad, obj.clone()], &["--shared"]) {
-            assert_eq!(g.run(&out, "e.result()", &env), 42, "{}", out.display());
-        }
+        g.check_roundtrips(&[pad, obj.clone()], &["--shared"], "e.result()", &env);
         g.check(&g.link(&[obj], &["--export=result", "--emit-relocs"], "out.wasm"));
     });
 }
@@ -414,9 +400,7 @@ fn passive_data_feeds_memory_init() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(&[obj], &[]) {
-            g.check(&out);
-        }
+        g.check_roundtrips(&[obj], &[], "e.result()", "{}");
     });
 }
 
@@ -443,9 +427,7 @@ fn core_passive_data_links_with_or_without_feature_metadata() {
                 strip_features(&pad);
                 strip_features(&obj);
             }
-            for out in g.roundtrips(&[pad.clone(), obj.clone()], &[]) {
-                assert_eq!(g.run(&out, RESULT_THEN_TRAP, "{}"), 42, "features {features}: {}", out.display());
-            }
+            g.check_roundtrips(&[pad.clone(), obj.clone()], &[], RESULT_THEN_TRAP, "{}");
         }
         let bad = g.object(
             "bad-core-data",
@@ -661,9 +643,7 @@ fn array_init_data_then_data_drop_traps_the_next_call() {
                 ..GcObject::default()
             },
         );
-        for out in g.roundtrips(&[obj], &[]) {
-            assert_eq!(g.run(&out, RESULT_THEN_TRAP, "{}"), 42, "{}", out.display());
-        }
+        g.check_roundtrips(&[obj], &[], RESULT_THEN_TRAP, "{}");
     });
 }
 

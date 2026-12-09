@@ -891,6 +891,22 @@ pub struct SymbolLayout<'link> {
     /// `bald_layout_local_value::eligible` admits unvalued (and their flags
     /// zero): ask `bald_layout_local_value::value` for them.
     pub lazy_locals: bool,
+    /// `values` and `symbol_flags` as non-allocated sections read them
+    /// under `--wrap`: see `bald_layout_debug_unwrap`. None without it.
+    pub debug: Option<Box<DebugTables<'link>>>,
+}
+
+/// Per-file value and flag tables, indexed like `SymbolLayout`'s.
+pub struct DebugTables<'link> {
+    pub values: Vec<&'link [SymbolValue]>,
+    pub symbol_flags: Vec<&'link [u8]>,
+}
+impl DebugTables<'_> {
+    /// Whether a non-allocated input section named `name` is debugging
+    /// information (GNU's SEC_DEBUGGING), which reads these tables.
+    pub fn read_by(name: &[u8]) -> bool {
+        [&b".debug"[..], b".zdebug", b".gnu.linkonce.wi.", b".line", b".stab"].iter().any(|p| name.starts_with(p))
+    }
 }
 
 #[derive(Clone)]

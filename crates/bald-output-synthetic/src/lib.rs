@@ -241,6 +241,12 @@ pub fn write(
 ) -> anyhow::Result<()> {
     write_debug_blobs(out, outsecs, debug_blobs);
     if let Some(iplt) = iplt {
+        let (stubs, slots) = (iplt.outsecs[iplt.sections.iplt].addr, iplt.outsecs[iplt.sections.igot].addr);
+        // An RV64 stub's auipc pair reaches ±2 GiB, which a script can exceed.
+        let reach = bald_riscv_encoding::stubs_reach(stubs, 16, slots, 8, iplt.resolvers.len() as u64);
+        if matches!(iplt.arch, Arch::Riscv64 | Arch::Riscv64Be) && !reach {
+            anyhow::bail!("the .iplt at {stubs:#x} cannot reach .igot at {slots:#x}");
+        }
         write_iplt(out, iplt)?;
     }
     write_veneers(out, veneers)?;

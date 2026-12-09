@@ -66,9 +66,10 @@ pub struct LoadTracking {
     pub assigned: Vec<Option<usize>>,
     /// TLS NOBITS extent independent of the image location counter.
     pub tls_bss_end: u64,
-    /// Last loaded INSERT output's u32 ID and whether its LMA resets.
+    /// Last loaded output's u32 ID and whether its LMA resets, tracked for
+    /// LLD's INSERT and for paged dynamic LLD scripts (see `tracking`).
     pub recent: Vec<Option<(u32, bool)>>,
-    lld_insert: bool,
+    track_loads: bool,
     /// The previous output section's run-time and load regions.
     pub previous: Option<(Option<usize>, Option<usize>)>,
     /// Permissions of the preceding nonempty allocated output. LLD starts a
@@ -85,7 +86,7 @@ impl LoadTracking {
             self.assigned.resize(self.assigned.len().max(section + 1), None);
             self.assigned[section] = region;
         }
-        if self.lld_insert
+        if self.track_loads
             && output.size != 0
             && output.flags & bald_elf_types::SHF_ALLOC != 0
             && !(output.is_nobits() && output.flags & bald_elf_types::SHF_TLS != 0)
@@ -96,7 +97,11 @@ impl LoadTracking {
                 Some((section, self.previous.is_some_and(|(_, load)| load.is_some())));
         }
     }
-    pub fn new(regions: usize, lld_insert: bool) -> Self {
+    /// Whether `recent` follows the loaded outputs.
+    pub fn tracking(&self) -> bool {
+        self.track_loads
+    }
+    pub fn new(regions: usize, track_loads: bool) -> Self {
         Self {
             last: vec![None; regions + 1],
             last_end: vec![None; regions + 1],
@@ -105,7 +110,7 @@ impl LoadTracking {
             assigned: Vec::new(),
             tls_bss_end: 0,
             recent: Vec::new(),
-            lld_insert,
+            track_loads,
         }
     }
 }

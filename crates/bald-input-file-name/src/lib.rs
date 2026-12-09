@@ -95,6 +95,49 @@ pub fn split_paths(value: &std::ffi::OsStr, separator: u8) -> Vec<PathBuf> {
     }
 }
 
+/// Split a Windows search list such as `LIB` at `;` as Windows does: double
+/// quotes (which Visual Studio's environment scripts may write around a
+/// directory) group an entry, may protect a `;`, and are removed.
+pub fn split_windows_list(value: &std::ffi::OsStr) -> Vec<PathBuf> {
+    fn split<T: Copy + PartialEq>(units: &[T], separator: T, quote: T) -> Vec<Vec<T>> {
+        let mut entries = vec![Vec::new()];
+        let mut quoted = false;
+        for &unit in units {
+            if unit == quote {
+                quoted = !quoted;
+            } else if unit == separator && !quoted {
+                entries.push(Vec::new());
+            } else {
+                entries.last_mut().expect("one entry").push(unit);
+            }
+        }
+        entries
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bytes = value.as_encoded_bytes();
+        split(bytes, b';', b'"').into_iter().map(|entry| PathBuf::from(std::ffi::OsString::from_vec(entry))).collect()
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let wide: Vec<_> = value.encode_wide().collect();
+        split(&wide, u16::from(b';'), u16::from(b'"'))
+            .into_iter()
+            .map(|entry| PathBuf::from(std::ffi::OsString::from_wide(&entry)))
+            .collect()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let text = value.to_str().expect("unsupported native path encoding");
+        split(text.as_bytes(), b';', b'"')
+            .into_iter()
+            .map(|entry| PathBuf::from(String::from_utf8(entry).expect("split at ASCII")))
+            .collect()
+    }
+}
+
 /// Whether a retained negative probe still holds. A native name this platform
 /// cannot reopen losslessly fails closed rather than probing a lossy alias.
 pub fn absent(name: &str) -> bool {
@@ -126,7 +169,14 @@ pub fn restore(text: &[u8]) -> Cow<'_, [u8]> {
 
 #[cfg(test)]
 mod tests {
-    use super::{decode, encode};
+    use super::{decode, encode, split_windows_list};
+    use std::path::PathBuf;
+    #[test]
+    fn windows_lists_drop_quotes_and_keep_quoted_separators() {
+        let entries = split_windows_list("\"C:\\VS\\lib\";D:\\x;\"E:\\a;b\"".as_ref());
+        let expected: Vec<PathBuf> = ["C:\\VS\\lib", "D:\\x", "E:\\a;b"].into_iter().map(PathBuf::from).collect();
+        assert_eq!(entries, expected);
+    }
     #[test]
     fn invalid_native_names_never_alias_unicode_or_display_escapes() {
         for bytes in [b"x\xff.o".as_slice(), b"x\xc3.o", b"x\xef\xbf\xbd.o", br"x\xff.o", b"\0ff"] {

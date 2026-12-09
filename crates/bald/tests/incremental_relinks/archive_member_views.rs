@@ -51,10 +51,10 @@ fn shifted_large_member_views_preserve_native_and_converted_patches() {
         stage(3 << 20);
         let log = link(false);
         assert!(log.contains("patch-link"), "{triple}: {log}");
-        let patched = std::fs::read(dir.join("out")).unwrap();
+        let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         assert!(link(false).contains("null-link"));
         link(true);
-        assert_eq!(patched, std::fs::read(dir.join("out")).unwrap());
+        assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         link(false);
         // Raw member growth without section growth must also remain patchable.
         let mut padded = std::fs::read(dir.join("selected.o")).unwrap();
@@ -63,8 +63,8 @@ fn shifted_large_member_views_preserve_native_and_converted_patches() {
         stage(3 << 20);
         let log = link(false);
         assert!(log.contains("patch-link"), "{triple}: {log}");
-        let padded_output = std::fs::read(dir.join("out")).unwrap();
+        let padded_output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
-        assert_eq!(padded_output, std::fs::read(dir.join("out")).unwrap());
+        assert_eq!(padded_output, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     }
 }

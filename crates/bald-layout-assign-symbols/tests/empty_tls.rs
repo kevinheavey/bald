@@ -38,6 +38,7 @@ fn prepare(outputs: &[OutputSection], order: &[OutputSectionId], lld: bool, tls:
         dyn_info: &mut None,
         common_sec: None,
         tls_common_sec: None,
+        placed_data: None,
         common_sec_base: None,
         common_offsets: &[],
         order,

@@ -233,6 +233,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
                     sh_type: h[1],
                     sh_link: h[6],
                     lto: names.get(h[0] as usize..).is_some_and(|name| name.starts_with(b".gnu.lto_")),
+                    warning: names.get(h[0] as usize..).is_some_and(|name| name.starts_with(b".gnu.warning.")),
                 })
                 .collect();
             keeps(&sections, shstrndx, partial)

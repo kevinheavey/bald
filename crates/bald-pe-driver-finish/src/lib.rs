@@ -92,7 +92,11 @@ pub fn finish<'link>(
     );
     directives::validate(&objects, !pe_args.lld_link && !ld_lld, pe_args.native_msvc, diagnostics)?;
     let mut excluded_symbols = pe_args.excluded_symbols.clone();
-    directives::excluded_symbols(&objects, &mut excluded_symbols);
+    // Read only by the automatic exports of a DLL or --export-all-symbols:
+    // rustc's objects list thousands each.
+    if dll || pe_args.export_all_symbols {
+        directives::excluded_symbols(&objects, &mut excluded_symbols);
+    }
     if !pe_args.lld_link
         && !ld_lld
         && let Some(definition) = &module_definition
@@ -144,9 +148,11 @@ pub fn finish<'link>(
         .or(pe_args.machine)
         .unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
-    if !pe_args.lld_link && !ld_lld {
-        ensure!(!i386 || pe_args.gnu_emulation_options & 1 == 0, "unrecognized option: --high-entropy-va");
-        ensure!(i386 || pe_args.gnu_emulation_options & 2 == 0, "unrecognized option: --large-address-aware");
+    if !pe_args.lld_link
+        && !ld_lld
+        && let Some(option) = pe_args.gnu_emulation_options.invalid_for(i386)
+    {
+        anyhow::bail!("unrecognized option: {option}");
     }
 
     if (pe_args.lld_link || ld_lld) && !request.wrap.is_empty() {
@@ -198,7 +204,7 @@ pub fn finish<'link>(
     }
     let mut warnings = load_warnings;
     bald_pe_option_warnings::collect(&objects, pe_args, ld_lld, &mut warnings);
-    let resource_data = resources::build(
+    let resource_data = resources::build_inputs(
         &resource_paths,
         &mut objects,
         pe_args,
@@ -442,6 +448,7 @@ pub fn finish<'link>(
         guard_longjmp: pe_args.guard_longjmp,
         guard_ehcont: pe_args.guard_ehcont,
         delay_load: pe_args.delay_load.clone(),
+        delay_unload: pe_args.delay_unload,
         collect_export_metadata: out_implib.is_some() || pe_args.output_def.is_some(),
         base_file: pe_args.base_file.is_some(),
         // GNU ld's --exclude-all-symbols wins in either order; lld-link's does not.
@@ -455,6 +462,8 @@ pub fn finish<'link>(
             mingw: pe_args.stdcall.mingw || ld_lld,
             ..pe_args.stdcall
         },
+        excluded_symbol_set: (excluded_symbols.len() > 32)
+            .then(|| excluded_symbols.iter().map(|name| name.as_bytes().to_vec()).collect()),
         excluded_symbols,
         excluded_bytes: module_definition
             .as_ref()
@@ -631,7 +640,10 @@ pub fn finish<'link>(
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
             link_with_pdb_timed(objects, &imports, opts, timer, image)?
         })
-    })?;
+    })
+    // A failed link still reports what loading found, as lld-link and
+    // link.exe do: a library for another machine explains undefined symbols.
+    .inspect_err(|_| warnings.iter().for_each(|warning| diagnostics.warn(format_args!("{warning}"))))?;
     timer.phase("pe-link");
     if let Some(reuse) = &opts.replan {
         // The deferred record adds to the store: it saves it once done.

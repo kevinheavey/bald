@@ -5,7 +5,6 @@ use std::os::unix::process::ExitStatusExt;
 /// program header `:C` linked silently; GNU ld reports the non-existent
 /// phdr.
 #[test]
-#[ignore = "Bald shares LLD #142927: a section assigned to a non-existent phdr links without a diagnostic"]
 fn lld_142927_section_assigned_to_undefined_phdr_is_an_error() {
     if !host_has(&["cc"]) {
         return;
@@ -38,7 +37,6 @@ fn lld_234724_failed_only_if_ro_with_symbol_address_links() {
 /// page, so mapping the data removed execute permission from the entry
 /// point and the program died with SIGSEGV before running.
 #[test]
-#[ignore = "Bald shares LLD #248603: -n puts R E and RW PT_LOADs in one page; the program faults before _start"]
 fn lld_248603_nmagic_program_reaches_its_entry_point() {
     if !host_has(&["cc"]) {
         return;
@@ -91,7 +89,6 @@ fn lld_168720_plt_records_its_entry_size() {
 /// `ulimit -d`, LLD 21 failed with that flag ("Cannot allocate memory") and
 /// only succeeded with `--no-mmap-output-file`.
 #[test]
-#[ignore = "Bald shares LLD #207459: with --mmap-output-file a large output still needs anonymous memory (Bald dies with SIGSEGV under ulimit -d)"]
 fn lld_207459_mmap_output_file_needs_no_anonymous_memory_for_the_output() {
     if !host_has(&["cc"]) {
         return;

@@ -45,7 +45,10 @@ fn coordinate_proof(triple: &str, macho: bool, arm: bool) {
             assert_eq!(relocated(&log), 0, "changed addend must miss: {log}");
         }
         link(dir, macho, arm, true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
     assert!(link(dir, macho, arm, false).contains("null-link:"));
 }
@@ -88,7 +91,10 @@ fn field_proof(arm: bool, pcrel: bool) {
             assert_eq!(relocated(&log), 1, "arm={arm}, pcrel={pcrel}: {log}");
         }
         link(dir, true, arm, true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }
 #[test]
@@ -188,7 +194,10 @@ fn symbol_proof(macho: bool, arm: bool) {
             assert_eq!(relocated(&log), 1, "macho={macho}, arm={arm}: {log}");
         }
         link(dir, macho, arm, true);
-        assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+        );
     }
 }
 #[test]

@@ -1,5 +1,6 @@
 //! Warnings bald shares with ld64.lld, and their promotion to errors by
 //! `-fatal_warnings`, with warm and fresh incremental bald links agreeing.
+#![cfg(any(target_os = "linux", windows))]
 
 use crate::support::macho_tools;
 use bald_test_support_host_tools::asm_links::AsmLinks;

@@ -1,5 +1,6 @@
 //! `-dead_strip` over x86-64 literal sections, by bald and ld64.lld, with
 //! warm and fresh incremental bald links agreeing.
+#![cfg(any(target_os = "linux", windows))]
 
 use crate::support::macho_tools;
 use bald_test_support_host_tools::asm_links::AsmLinks;

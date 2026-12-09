@@ -278,9 +278,9 @@ lib_addr:
 /// 2.44 gives a library's GOT slot of its protected IFUNC `g` a symbolic
 /// record (`R_SPARC_GLOB_DAT g` in `elfxx-sparc.c`, `R_LARCH_64 g` in
 /// `elfnn-loongarch.c`), which glibc resolves by running the resolver;
-/// bald's GNU mode does write records for hidden (`R_*_RELATIVE` to the
-/// `.iplt` entry) and default-visibility IFUNCs, and bald's ld.lld mode for
-/// protected ones too.
+/// bald binds protected symbols locally in both modes (GNU ld PR 33260),
+/// so its slot gets a local record (IRELATIVE or RELATIVE to the `.iplt`
+/// entry) instead.
 #[test]
 fn a34_dynrunarch_04_protected_ifunc_got_slot_is_relocated() {
     if !available("llvm-mc") || !available("llvm-readelf") {
@@ -299,9 +299,13 @@ fn a34_dynrunarch_04_protected_ifunc_got_slot_is_relocated() {
         assert!(lld.contains("_RELATIVE") || lld.contains(" g + 0"), "{triple}: {lld}");
         case.link("ld", &["-shared", "-o", "gnu.so", &obj]);
         let gnu = case.dynamic_relocations("gnu.so");
+        // A protected IFUNC binds locally (GNU ld PR 33260 applied to every
+        // target): the slot may also take the resolver's result directly
+        // through an IRELATIVE record (sparc64's has no name in readelf).
         let relocated = gnu.lines().any(|line| {
             line.contains(symbolic) && line.contains(" g + 0")
-                || line.contains("_RELATIVE ") && !line.contains("IRELATIVE")
+                || line.contains("_RELATIVE ")
+                || line.contains("00000000000000f9 Unknown")
         });
         assert!(
             relocated,

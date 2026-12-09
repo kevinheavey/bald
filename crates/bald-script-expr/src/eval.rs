@@ -33,6 +33,9 @@ pub enum SymbolSection {
     Input(SectionRef),
 }
 type Error = bald_error::Diagnostic;
+fn forced(base: &Base) -> bool {
+    matches!(base, Base::ForcedAbsolute(_) | Base::ForcedInput(_))
+}
 fn malformed(diagnostic: Error) -> bald_error_core::Error {
     bald_error::categorize(bald_error_core::ErrorKind::InvalidInput, diagnostic)
 }
@@ -262,6 +265,8 @@ impl<'a> Evaluator<'a> {
                 | (_, forced @ (Base::ForcedAbsolute(_) | Base::ForcedInput(_) | Base::ForcedOffset(_))) => forced,
                 _ => Base::Absolute,
             },
+            // `ABSOLUTE(a) - ABSOLUTE(b)` is a number, as in GNU ld (gold PR 16389).
+            BinOp::Sub if forced(&l.base) && forced(&r.base) => Base::Absolute,
             BinOp::Sub => match l.base {
                 Base::ForcedAbsolute(s) => Base::Section(s),
                 Base::ForcedInput(s) => Base::Input(s),
@@ -381,15 +386,9 @@ impl<'a> Evaluator<'a> {
             Expr::Length(name) => self.plain(
                 env.region_length(name.as_bytes()).ok_or_else(|| format!("LENGTH({name}): no such memory region"))?,
             ),
-            Expr::SizeOf(name) => {
-                let size = match self.section {
-                    Some(section) if self.lld && *section == env.section_identity(name) => {
-                        env.dot().saturating_sub(vma(self.env, section))
-                    }
-                    _ => env.section(name).map_or(0, |(_, size)| size),
-                };
-                self.plain(size)
-            }
+            // The section's final size, even inside its own body, as in GNU
+            // ld; LLD gave the size so far there (LLD #107064).
+            Expr::SizeOf(name) => self.plain(env.section(name).map_or(0, |(_, size)| size)),
             Expr::AlignOf(name) => self.plain(env.section_align(name).unwrap_or(0)),
             Expr::SizeOfHeaders => {
                 env.note_headers_read();

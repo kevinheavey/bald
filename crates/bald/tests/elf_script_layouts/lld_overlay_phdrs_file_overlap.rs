@@ -1,12 +1,13 @@
 #![cfg(target_os = "linux")]
-//! OVERLAY members placed in one `PHDRS` LOAD got the same file offset in
-//! LLD mode, so the later member's bytes overwrote the earlier one's (and
-//! sometimes an internal "overlapping output ranges" error fired instead).
-//! lld rejects the layout: "section .ov1 file range overlaps with .ov2".
-use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host};
+//! OVERLAY members placed in one `PHDRS` LOAD share an address, so LLD gave
+//! them the same file offset and rejected the layout ("section .ov1 file
+//! range overlaps with .ov2"). GNU ld lays them out by load address, one after
+//! the other in the file, and so does Bald (LLD #222577).
+use bald_test_support_base::elf_core::{TestDir, elf_x86_64_host, output_ok};
+use std::process::Command;
 
 #[test]
-fn overlapping_file_ranges_are_rejected() {
+fn overlay_members_follow_each_other_in_the_file() {
     if !elf_x86_64_host() {
         return;
     }
@@ -24,10 +25,20 @@ fn overlapping_file_ranges_are_rejected() {
          .text : { *(.text*) } :hdr\nOVERLAY 0x500000 : AT(0x600000) { .ov1 { *(.fast) } .ov2 { *(.mydata) } } }",
     )
     .unwrap();
-    for _ in 0..4 {
-        let (_, output) = t.link(&["-flavor", "ld.lld", "-T", script.to_str().unwrap()]);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(!output.status.success(), "{stderr}");
-        assert!(stderr.contains("section .ov1 file range overlaps with .ov2"), "{stderr}");
-    }
+    let (image, output) = t.link(&["-flavor", "ld.lld", "-T", script.to_str().unwrap()]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let headers = output_ok(Command::new("readelf").args(["-SW"]).arg(&image), "readelf");
+    let headers = String::from_utf8_lossy(&headers.stdout);
+    let field = |name: &str| -> (u64, u64, u64) {
+        let line = headers.lines().find(|line| line.contains(&format!(" {name} "))).expect(name);
+        let fields: Vec<&str> = line.split(']').nth(1).unwrap().split_whitespace().collect();
+        let hex = |index: usize| u64::from_str_radix(fields[index], 16).unwrap();
+        (hex(2), hex(3), hex(4))
+    };
+    let (ov1, ov2) = (field(".ov1"), field(".ov2"));
+    assert_eq!((ov1.0, ov2.0), (0x500000, 0x500000), "{headers}");
+    assert_eq!(ov2.1, ov1.1 + ov1.2, "{headers}");
+    let bytes = std::fs::read(&image).unwrap();
+    assert_eq!(bytes[ov1.1 as usize], 1);
+    assert_eq!(bytes[ov2.1 as usize], 2);
 }

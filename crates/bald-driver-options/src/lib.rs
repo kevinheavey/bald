@@ -1,15 +1,18 @@
 #![forbid(clippy::pub_use)]
 use std::ffi::OsStr;
+mod bounds;
 pub mod info;
 pub mod scan;
-// Parent slot + 1, child base, exact mask, joined mask, Separate '=' mask, operands.
-type Node = (u16, u16, u8, u8, u8, u8);
+use bald_driver_options_trie::{Node, lookup};
 include!(concat!(env!("OUT_DIR"), "/schema.rs"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Driver {
     Native,
+    /// Explicit GNU BFD personality.
     Gnu,
+    /// Conventional ld name: GNU spelling with LLD ELF semantics.
+    Ld,
     GnuPe,
     Elf,
     Macho,
@@ -20,20 +23,27 @@ impl Driver {
     pub fn for_program(program: Option<&OsStr>, pe: bool, elf: bool) -> Self {
         let name = bald_args_spelling::program::name(program).unwrap_or("");
         let flavor = bald_args_spelling::program::flavor(program);
-        if flavor == Some(bald_args_spelling::program::Flavor::Coff) {
+        let base = if flavor == Some(bald_args_spelling::program::Flavor::Coff) {
             Self::Coff
         } else if flavor == Some(bald_args_spelling::program::Flavor::Macho) {
             Self::Macho
-        } else if elf && pe {
-            Self::Mingw
         } else if elf {
             Self::Elf
-        } else if pe {
-            Self::GnuPe
         } else if name == "ld" || name.ends_with("-ld") || name.ends_with("ld.bfd") || name == "ld.gold" {
-            Self::Gnu
+            if program.is_some_and(bald_args_spelling::names_ld_bfd) { Self::Gnu } else { Self::Ld }
         } else {
             Self::Native
+        };
+        base.with_pe(pe)
+    }
+    fn with_pe(self, pe: bool) -> Self {
+        if !pe {
+            return self;
+        }
+        match self {
+            Self::Elf => Self::Mingw,
+            Self::Native | Self::Ld | Self::Gnu => Self::GnuPe,
+            Self::Mingw | Self::GnuPe | Self::Macho | Self::Coff => self,
         }
     }
     pub fn llvm(self) -> bool {
@@ -45,7 +55,7 @@ impl Driver {
             Self::Macho => MACHO,
             Self::Coff => COFF,
             Self::Mingw => MINGW,
-            Self::Native | Self::Gnu | Self::GnuPe => &[],
+            Self::Native | Self::Ld | Self::Gnu | Self::GnuPe => &[],
         }
     }
 }
@@ -54,40 +64,6 @@ impl Driver {
 pub struct Matched {
     /// A short joined option must reach the short-option parser unchanged.
     pub short_joined: bool,
-}
-/// Match each participating vocabulary in one byte walk. A longer joined
-/// prefix supersedes a shorter one; a complete exact name supersedes both.
-fn lookup(nodes: &[Node], arg: &str, coff: bool) -> (u8, u8) {
-    let (mut index, mut node) = (0, nodes[0]);
-    let (mut matched, mut short) = (0, 0);
-    let long_equals = arg.starts_with("--");
-    for (depth, mut byte) in arg.bytes().enumerate() {
-        if node.3 != 0 {
-            matched |= node.3;
-            if depth == 2 && arg.len() > 2 {
-                short |= node.3;
-            } else {
-                short &= !node.3;
-            }
-        }
-        if long_equals && byte == b'=' {
-            matched |= node.4;
-            short &= !node.4;
-        }
-        if coff {
-            byte = byte.to_ascii_lowercase();
-        }
-        let next = node.1 as usize + byte as usize;
-        let Some(&child) = nodes.get(next) else {
-            return (matched, short);
-        };
-        if child.0 as usize != index + 1 {
-            return (matched, short);
-        }
-        index = next;
-        node = child;
-    }
-    (matched | node.2, short & !node.2)
 }
 fn matched(driver: Driver, arg: &str) -> Option<Matched> {
     let (accepted, short) = lookup(driver.schema(), arg, driver == Driver::Coff);
@@ -138,7 +114,7 @@ fn extension(driver: Driver, arg: &str) -> bool {
             | "--mmap-output-file"
             | "--no-mmap-output-file"
     ) || name.starts_with("--bald-")
-        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O"))
+        || driver == Driver::Coff && (name == "--verbose" || arg.starts_with("--lto-O") || link_exe_option(arg))
         // Documented native layout/report controls extend only the ELF driver.
         || driver == Driver::Elf
             && matches!(
@@ -157,6 +133,29 @@ fn extension(driver: Driver, arg: &str) -> bool {
                     | "--print-dependencies"
                     | "--print-symbol-counts"
             )
+}
+
+/// link.exe options lld-link lacks, which the PE parser ignores: `/CLR...`,
+/// for CLR images only (LLD #35687), and `/WINMD:NO` (LLD #58445).
+fn link_exe_option(arg: &str) -> bool {
+    let option = arg.get(1..).unwrap_or_default();
+    let (name, value) = option.split_once(':').unwrap_or((option, ""));
+    ["clrthreadattribute", "clrimagetype", "clrsupportlasterror", "clrunmanagedcodecheck"]
+        .iter()
+        .any(|option| option.eq_ignore_ascii_case(name))
+        || name.eq_ignore_ascii_case("winmd") && value.eq_ignore_ascii_case("no")
+}
+
+/// GNU ld's `-T FILE`, `-TFILE` and `--script[=]FILE` (not `-Ttext`, `-Tdata`
+/// or `-Tbss`), which LLD's MinGW driver lacks (LLD #185312), for PE scripts.
+fn mingw_script(driver: Driver, arg: &str) -> Option<Matched> {
+    let separate = matches!(arg, "-T" | "--script" | "-script") || arg.starts_with("--script=");
+    if driver != Driver::Mingw || separate || arg.starts_with("-script=") {
+        return (driver == Driver::Mingw).then_some(Matched { short_joined: false });
+    }
+    let file = arg.strip_prefix("-T").filter(|file| !file.is_empty())?;
+    let address = ["text", "data", "bss"].iter().any(|section| file.starts_with(section));
+    (!address).then_some(Matched { short_joined: true })
 }
 
 /// `None` means a token is outside this driver's prefix/arity table.
@@ -185,7 +184,10 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
     {
         return Some(Matched { short_joined: false });
     }
-    if matches!(driver, Driver::Gnu | Driver::GnuPe) {
+    if let Some(matched) = mingw_script(driver, arg) {
+        return Some(matched);
+    }
+    if matches!(driver, Driver::Ld | Driver::Gnu | Driver::GnuPe) {
         if !arg.starts_with('-') {
             return None;
         }
@@ -229,6 +231,3 @@ pub fn normalize_coff(arg: &str) -> Option<String> {
 pub fn report_path(value: &str) -> Option<std::path::PathBuf> {
     (!value.is_empty()).then(|| value.into())
 }
-
-#[cfg(test)]
-mod tests;

@@ -1,6 +1,6 @@
 use bald_test_support_pe::pe::{
-    P, bald, bald_as_lld_link, lld_link, pe_data_directory, pe_has_section, pe_section, readobj, run, run_err, stderr,
-    tools,
+    P, bald, bald_as_lld_link, export_rva, lld_link, pe_data_directory, pe_has_section, pe_section, readobj, run,
+    run_err, stderr, tools,
 };
 use std::path::Path;
 
@@ -210,7 +210,7 @@ bar: ret
 }
 
 #[test]
-fn link_environment_variables_precede_the_command_line() {
+fn link_precedes_and_underscore_link_follows_the_command_line() {
     if !tools() {
         return;
     }
@@ -227,9 +227,11 @@ fn link_environment_variables_precede_the_command_line() {
             .arg(&object);
         command
     };
-    // Both environment variables precede explicit arguments, as in LLD.
+    // LINK precedes explicit arguments; _LINK_ follows them, as in link.exe
+    // (LLD #220973 prepends both).
     run(command().env("LINK", "/entry:nothere \"/subsystem:console\""));
-    run(command().env("_LINK_", "/entry:nothere /subsystem:console"));
+    run_err(command().env("_LINK_", "/entry:nothere /subsystem:console"));
+    run(command().env("_LINK_", "/subsystem:console"));
 }
 
 #[test]
@@ -326,34 +328,53 @@ fn link_exe_spellings_and_non_descriptor_idata() {
     run(&mut link(&["/NOD:missing.lib", "/defaultlib:PROVIDER"]));
 }
 
-/// link.exe takes the later of `/ENTRY` and `/NOENTRY`; lld-link always
-/// takes `/NOENTRY`.
+/// link.exe takes the later of `/ENTRY` and `/NOENTRY`. lld-link gives
+/// `/NOENTRY` precedence wherever it appears. In either case a surviving
+/// `/ENTRY` must identify the right function in the image.
 #[test]
-fn the_later_of_entry_and_noentry_wins_under_bald_s_own_name() {
+fn named_and_disabled_entry_requests_reach_the_pe_header() {
     if !tools() {
         return;
     }
     let t = P::new();
-    let object = t.assemble("dll.obj", TRIPLE, ".text\nret\n.globl custom\ncustom: ret\n");
-    let image = t.path("a.dll");
-    let entry = |native: bool, options: &[&str]| {
-        let mut command = if native {
-            let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
-            command.arg("--no-fork");
-            command
-        } else {
-            bald_as_lld_link(t.dir.path())
-        };
-        run(command
-            .args(["/dll", "/nodefaultlib"])
-            .args(options)
-            .arg(format!("/out:{}", image.display()))
-            .arg(&object));
-        let headers = readobj(&["--file-headers"], &image);
-        headers.lines().find(|line| line.contains("AddressOfEntryPoint")).unwrap().ends_with(" 0x0")
-    };
-    assert!(!entry(true, &["/noentry", "/entry:custom"]));
-    for (native, options) in [(true, ["/entry:custom", "/noentry"]), (false, ["/noentry", "/entry:custom"])] {
-        assert!(entry(native, &options), "{options:?}");
+    let object = t.assemble("dll.obj", TRIPLE, ".text\n.globl first, second\nfirst: ret\nsecond: nop\nret\n");
+    let cases: &[(&[&str], Option<&str>, Option<&str>)] = &[
+        (&["/entry:first", "/ENTRY:second"], Some("second"), Some("second")),
+        (&["/ENTRY:second", "/entry:first"], Some("first"), Some("first")),
+        (&["/noentry", "/entry:first"], Some("first"), None),
+        (&["/entry:first", "/noentry"], None, None),
+        (&["/ENTRY:first", "/NOENTRY", "/ENTRY:second"], Some("second"), None),
+        (&["/NOENTRY", "/entry:first", "/NOENTRY"], None, None),
+    ];
+    for (index, &(flags, native, llvm)) in cases.iter().enumerate() {
+        for driver in ["bald", "bald-lld", "reference"] {
+            let image = t.path(&format!("entry-{index}-{driver}.dll"));
+            let mut command = match driver {
+                "bald" => {
+                    let mut command = std::process::Command::new(bald_test_support_base::bald_executable());
+                    command.arg("--no-fork");
+                    command
+                }
+                "bald-lld" => bald_as_lld_link(t.dir.path()),
+                _ => lld_link("first", &image),
+            };
+            run(command
+                .args(["/dll", "/nodefaultlib", "/subsystem:console", "/export:first", "/export:second"])
+                .args(flags)
+                .arg(format!("/out:{}", image.display()))
+                .arg(&object));
+            let headers = readobj(&["--file-headers"], &image);
+            let entry = headers.lines().find_map(|s| s.trim().strip_prefix("AddressOfEntryPoint: 0x")).unwrap();
+            let first = export_rva(&image, "first");
+            let second = export_rva(&image, "second");
+            assert!(first != 0 && second != 0 && first != second, "fixture must distinguish both symbols and zero");
+            let expected = match if driver == "bald" { native } else { llvm } {
+                Some("first") => first,
+                Some("second") => second,
+                None => 0,
+                other => panic!("unexpected fixture symbol {other:?}"),
+            };
+            assert_eq!(u64::from_str_radix(entry, 16).unwrap(), expected, "{driver} {flags:?}");
+        }
     }
 }

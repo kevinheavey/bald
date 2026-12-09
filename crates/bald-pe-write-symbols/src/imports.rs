@@ -20,12 +20,12 @@ pub struct ImportPlan<'a> {
     pub mixed_out: Option<OutputSectionId>,
 }
 
-type ImportOptions<'a> = (&'a [ShortImport], &'a [String], u16, bool, bool, Option<bool>, bool, bool);
+type ImportOptions<'a> = (&'a [ShortImport], (&'a [String], bool), u16, bool, bool, Option<bool>, bool, bool);
 
 pub fn plan<'a>(
     objects: &'a [CoffObject<'a>],
     // The short imports available, and the DLLs `/DELAYLOAD` names.
-    (imports, delay_load, machine, safe_seh, guard_cf, duplicate_imports, gc, gnu_ld): ImportOptions<'_>,
+    (imports, (delay_load, unload), machine, safe_seh, guard_cf, duplicate_imports, gc, gnu_ld): ImportOptions<'_>,
     sections: &mut SectionPlan<'a>,
     defined: &bald_pe_names::names::NameMap<'a, ()>,
     alternate_by_source: &FxHashMap<&'a [u8], &'a [u8]>,
@@ -144,7 +144,10 @@ pub fn plan<'a>(
     }
     // A PE32 image's lookup and address entries are 4 bytes.
     let i386 = machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
-    let delay = import::delay::plan_with_guard(&delayed, machine == IMAGE_FILE_MACHINE_ARM64, i386, guard_cf)?;
+    let mut delay = import::delay::plan_with_guard(&delayed, machine == IMAGE_FILE_MACHINE_ARM64, i386, guard_cf)?;
+    if unload {
+        delay = delay.with_unload()?;
+    }
     if gnu_ld && needed.is_empty() {
         sections.adopt_script_null_import();
     }

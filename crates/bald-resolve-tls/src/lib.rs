@@ -43,7 +43,11 @@ pub fn diagnose_tls_mismatches(
             Definition::WeakUndef | Definition::DeferredUndef => true,
             // LLD's `-r` imports an unresolved name with no library behind it.
             Definition::Dynamic { source, .. } => source.dso().is_none(),
-            _ => false,
+            Definition::Section(_)
+            | Definition::Common { .. }
+            | Definition::LinkerDefined
+            | Definition::Absolute { .. }
+            | Definition::DiscardedCommon { .. } => false,
         };
         // Nothing defines the name (`-r`, or a library importing it): a TLS
         // and a non-TLS reference still disagree, as GNU ld reports. LLD

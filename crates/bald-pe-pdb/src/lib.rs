@@ -414,12 +414,23 @@ pub fn write_pdb_with_prepared_types_timed(
     phase("pe-pdb-streams");
     bald_pdb_msf_write::write::write_msf(&streams, options.page_size.map(|size| size as usize), writer)?;
     phase("pe-pdb-msf");
-    drop(streams);
+    release(streams);
     phase("pe-pdb-free-streams");
-    drop(merged.maps);
-    drop(name_ids);
+    release((merged.maps, name_ids));
     phase("pe-pdb-free-maps");
     Ok(Written { incremental, reference_bytes, uses, warnings, crc_positions })
+}
+
+/// Free what the PDB no longer needs. A command-line link exits soon after,
+/// and its exit releases these buffers far faster than freeing them now
+/// (Blender's streams: 25-30 ms of VirtualFree on the critical path). A link
+/// inside a host process frees them.
+fn release<T>(value: T) {
+    if bald_execution::embedded() {
+        drop(value);
+    } else {
+        std::mem::forget(value);
+    }
 }
 
 /// Each /names string's ID. Its keys are owned, so modules can release

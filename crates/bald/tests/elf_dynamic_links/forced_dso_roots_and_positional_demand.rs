@@ -43,14 +43,16 @@ fn forced_dso_roots_follow_gc_and_as_needed_selection() {
             }
         }
     }
+    // `-u foo` is a reference of its own: the --as-needed library defining
+    // it is needed (GNU ld PR 32816).
     for gc in [false, true] {
         let mut flags = vec!["-shared", "--as-needed", "-u", "foo"];
         if gc {
             flags.push("--gc-sections");
         }
-        let out = link(&t, "dropped", &[&main, &lib], &flags);
-        let syms = readelf_stdout(&["--dyn-syms", "-W"], &out);
-        assert!(!syms.contains(" foo"), "{syms}");
+        let out = link(&t, "kept", &[&main, &lib], &flags);
+        let dynamic = readelf_stdout(&["-dW"], &out);
+        assert!(dynamic.contains("[libA.so]"), "{dynamic}");
     }
 }
 

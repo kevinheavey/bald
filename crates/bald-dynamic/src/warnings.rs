@@ -8,6 +8,8 @@ pub(super) struct Sections<'link> {
     pub has_common: bool,
     pub headers: &'link [Shdr],
     pub warnings: &'link [(&'link [u8], &'link [u8])],
+    /// A ppc32 library's `.gnu.attributes`, for its float ABI.
+    pub gnu_attributes: &'link [u8],
 }
 /// Keep optional diagnostics outside the hot DSO record, with its existing
 /// headers. Libraries without warning names need no per-section name scan.
@@ -46,8 +48,16 @@ pub(super) fn sections<'link>(
             }
         }
     }
+    let mut gnu_attributes: &[u8] = &[];
+    if !lld
+        && ehdr.e_machine == bald_elf_types::EM_PPC
+        && let Some(header) = headers.iter().find(|header| header.sh_type == 0x6fff_fff5)
+    {
+        gnu_attributes =
+            super::cast_slice(data, header.sh_offset, usize::try_from(header.sh_size)?, "GNU attributes section")?;
+    }
     Ok(storage.with_arena(|arena| {
         let warnings = arena.copy_slice(&warnings);
-        &arena.slice(1, Sections { headers, warnings, osabi: ehdr.e_ident[7], has_common })[0]
+        &arena.slice(1, Sections { headers, warnings, gnu_attributes, osabi: ehdr.e_ident[7], has_common })[0]
     }))
 }

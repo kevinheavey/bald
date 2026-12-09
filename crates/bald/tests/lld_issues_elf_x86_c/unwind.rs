@@ -59,7 +59,7 @@ fn lld_158011_emit_relocs_eh_frame_relocations_avoid_record_headers() {
     let relocations = list.iter().find(|s| s.kind == 4 && s.name == ".rela.eh_frame").expect(".rela.eh_frame");
     let records = &bytes[relocations.offset as usize..(relocations.offset + relocations.size) as usize];
     let mut checked = 0;
-    for record in records.chunks_exact(24) {
+    for record in records.as_chunks::<24>().0 {
         let kind = u64_at(record, 8) as u32;
         if kind == 0 {
             continue; // R_X86_64_NONE
@@ -110,7 +110,6 @@ fn lld_162610_emit_relocs_rewrites_relaxed_gotpcrel() {
 /// function was collected) still kept its personality routine alive; GNU ld
 /// drops the CIE and the personality.
 #[test]
-#[ignore = "Bald shares LLD #165097: --gc-sections keeps the personality routine of a dead function's CIE"]
 fn lld_165097_gc_drops_the_personality_of_a_dead_cie() {
     if !host_has(&["llvm-mc", "readelf"]) {
         return;
@@ -133,7 +132,6 @@ fn lld_165097_gc_drops_the_personality_of_a_dead_cie() {
 /// `.gcc_except_table` as a GC root, so `--gc-sections` never removes the
 /// unused foo.
 #[test]
-#[ignore = "Bald shares LLD #165139: --gc-sections drops foo but keeps its split cold part foo.cold and its .gcc_except_table"]
 fn lld_165139_gc_collects_a_dead_function_with_split_eh_code() {
     if !host_has(&["clang++", "readelf"]) {
         return;

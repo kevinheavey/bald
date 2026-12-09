@@ -46,6 +46,9 @@ pub struct Located {
 pub struct External {
     pub misses: Vec<PathBuf>,
     pub found: Option<PathBuf>,
+    /// Whether `found` is in a `-L`/`-F` directory rather than the SDK.
+    /// Only such a file outranks the stub's own document for the library.
+    pub searched: bool,
 }
 
 type Table<T> = Mutex<FxHashMap<(Context, String), Arc<OnceLock<Option<Arc<T>>>>>>;
@@ -205,7 +208,11 @@ mod tests {
         let runs = std::cell::Cell::new(0);
         let search = || {
             runs.set(runs.get() + 1);
-            External { misses: vec![PathBuf::from("/sdk/missing.tbd")], found: Some(PathBuf::from("/sdk/libA.tbd")) }
+            External {
+                misses: vec![PathBuf::from("/sdk/missing.tbd")],
+                found: Some(PathBuf::from("/sdk/libA.tbd")),
+                searched: false,
+            }
         };
         assert!(memo.external(&context(), "/usr/lib/libA.dylib", search).found.is_some());
         assert!(memo.external(&context(), "/usr/lib/libA.dylib", search).found.is_some());

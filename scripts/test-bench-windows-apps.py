@@ -32,6 +32,24 @@ class CorpusTests(unittest.TestCase):
             self.assertTrue((sample_dir / 'link.log').exists())
             self.assertEqual(json.loads((sample_dir / 'sample.json').read_text()), sample)
 
+    def test_only_the_small_pages_arm_turns_bald_large_pages_off(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = {'name': 'sqlite', 'arguments': ['/machine:x64'], 'cwd': str(root)}
+            seen = {}
+
+            def run(command, env, **kwargs):
+                seen[arm] = env.get('BALD_LARGE_PAGES')
+                raise subprocess.TimeoutExpired('bald', 600)
+
+            for arm in ['bald', 'bald-no-large-pages']:
+                with patch.object(bench.subprocess, 'run', side_effect=run),                         patch.dict(bench.os.environ, {}, clear=False) as environ:
+                    environ.pop('BALD_LARGE_PAGES', None)
+                    sample = bench.run_sample(manifest, arm, root / 'bald.exe', root / arm, 0, probe,
+                                              root / 'lldb.exe', root)
+                self.assertEqual(sample['environment'], bench.ARM_ENVIRONMENT.get(arm, {}))
+            self.assertEqual(seen, {'bald': None, 'bald-no-large-pages': '0'})
+
     def test_a_shared_link_path_validates_and_keeps_each_distinct_output_once(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -176,7 +194,8 @@ class CorpusTests(unittest.TestCase):
 
     def test_execution_order_balances_positions_and_predecessors(self):
         for arms, valid, invalid in [(bench.ARMS, [6, 12, 18], [-6, 4, 8]),
-                                     (bench.ARMS_WITH_LLD, [8, 16, 24], [-8, 4, 12])]:
+                                     (bench.ARMS_WITH_LLD, [8, 16, 24], [-8, 4, 12]),
+                                     (bench.ARMS_WITH_BALD_SMALL_PAGES, [8, 16], [-8, 4, 12])]:
             for rounds in valid:
                 orders = bench.comparison_orders(rounds, arms)
                 previous = orders[0][-1]

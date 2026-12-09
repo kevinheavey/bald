@@ -52,6 +52,10 @@ fn link(t: &TestDir, linker: &Path, tag: &str, files: &[&str], options: &[&str])
     String::from_utf8(output_ok(&mut Command::new(t.path(tag)), "run fixture").stdout).unwrap()
 }
 const DEAD: &str = "#include <stdio.h>\n__attribute__((section(\"ds_a\"))) int g=7;\n__attribute__((noinline,section(\"handlers\"))) int live(int x){return x+1;}\n__attribute__((noinline,section(\"handlers\"))) int dead(void){return g;}\nextern char __start_ds_a[] __attribute__((weak)),__stop_ds_a[] __attribute__((weak));\nint main(int c,char**v){printf(\"%ld %d\\n\",(long)(__stop_ds_a-__start_ds_a),live(c));return 0;}\n";
+/// LLD 13+'s default marker policy, explicit: Bald defaults to
+/// `-z nostart-stop-gc` in every personality (gold PR 31415), which keeps
+/// `ds_a` through `main`'s `__start_ds_a` reference.
+const LLD_GC: &str = "-Wl,--gc-sections,-z,start-stop-gc";
 const ENTRY: &str = "__attribute__((section(\"entries\"))) int entry=7;\n";
 const READER: &str = "#include <stdio.h>\nextern int __start_entries[],__stop_entries[];\nint main(void){printf(\"%ld %d\\n\",(long)(__stop_entries-__start_entries),__start_entries[0]);return 0;}\n";
 
@@ -63,11 +67,9 @@ fn full_and_thin_lto_drop_unreferenced_sections_with_rebuilt_tables() {
             compile(&t, mode, DEAD, "dead");
             vary(&t.path("dead.o"), kind);
             let input = std::fs::read(t.path("dead.o")).unwrap();
-            let expected =
-                link(&t, &reference_lld_path(Flavor::LdLld), "ref", &["dead.o"], &["-flto", "-Wl,--gc-sections"]);
+            let expected = link(&t, &reference_lld_path(Flavor::LdLld), "ref", &["dead.o"], &["-flto", LLD_GC]);
             assert_eq!(expected, "0 2\n", "{mode} {kind}");
-            let actual =
-                link(&t, &bald_as(t.dir.path(), "ld.lld"), "out", &["dead.o"], &["-flto", "-Wl,--gc-sections"]);
+            let actual = link(&t, &bald_as(t.dir.path(), "ld.lld"), "out", &["dead.o"], &["-flto", LLD_GC]);
             assert_eq!(actual, expected, "{mode} {kind}");
             assert_eq!(std::fs::read(t.path("dead.o")).unwrap(), input, "inputs remain unchanged");
         }
@@ -111,7 +113,7 @@ fn index_and_saved_temporary_routes_apply_the_same_policy() {
     let t = TestDir::new();
     compile(&t, "-flto=thin", DEAD, "dead");
     vary(&t.path("dead.o"), "missing");
-    let options = ["-flto=thin", "-Wl,--gc-sections,--save-temps,--thinlto-emit-index-files"];
+    let options = ["-flto=thin", LLD_GC, "-Wl,--save-temps,--thinlto-emit-index-files"];
     let expected = link(&t, &reference_lld_path(Flavor::LdLld), "ref", &["dead.o"], &options);
     let actual = link(&t, &bald_as(t.dir.path(), "ld.lld"), "out", &["dead.o"], &options);
     assert_eq!(actual, expected);
@@ -159,7 +161,7 @@ fn rebuilt_metadata_keeps_non_utf8_input_names() {
                 .env("BALD_CACHE", "0")
                 .arg(format!("--ld-path={}", linker.display()))
                 .arg(&object)
-                .args(["-flto=thin", "-Wl,--gc-sections", "-o", tag]),
+                .args(["-flto=thin", LLD_GC, "-o", tag]),
             "link non-UTF-8 input",
         );
         assert_eq!(

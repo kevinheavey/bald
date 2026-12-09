@@ -22,6 +22,12 @@ from script_support import load_script, save_json
 # (--include-lld); Chromium's benchmark keeps it, as LLD beats RAD there.
 ARMS = ('bald', 'rad', 'rad-large-pages')
 ARMS_WITH_LLD = (*ARMS, 'lld')
+# Bald without large pages, as an ordinary desktop terminal runs it (UAC
+# drops the lock-memory privilege from its token); its paired ratio over
+# `bald` is the cost of their absence. RAD's large pages are opt-in, Bald's
+# are taken whenever the privilege is there.
+ARMS_WITH_BALD_SMALL_PAGES = (*ARMS, 'bald-no-large-pages')
+ARM_ENVIRONMENT = {'bald-no-large-pages': {'BALD_LARGE_PAGES': '0'}}
 
 
 # Each block (six rounds of three linkers, eight of four) balances both
@@ -124,6 +130,8 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
         # Cold links leave no slack for relinks, as the other linkers' links have
         # none: a /DEBUG link without /OPT:REF would otherwise be incremental.
         env['BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL'] = '0'
+        env.update(ARM_ENVIRONMENT.get(arm, {}))
+        sample['environment'] = ARM_ENVIRONMENT.get(arm, {})
         sample['timings_seconds']['setup'] = time.perf_counter() - start
         with (directory / 'link.log').open('wb') as log:
             start = time.perf_counter()
@@ -204,6 +212,8 @@ def main():
                         default=['sqlite', 'ripgrep', 'godot', 'clang', 'lld', 'blender', 'o3de'])
     parser.add_argument('--rounds', type=int, help='A multiple of the balanced block: 6 rounds, or 8 with LLD (default: 12, or 8 with LLD)')
     parser.add_argument('--include-lld', action='store_true', help='Also time LLD')
+    parser.add_argument('--bald-no-large-pages', action='store_true',
+                        help='Also time Bald with BALD_LARGE_PAGES=0 (not with --include-lld)')
     parser.add_argument('--diagnostic', action='store_true', help='One untimed-claim warmup per arm; allows an explicit existing Bald binary')
     parser.add_argument('--bald', type=Path)
     parser.add_argument('--output', type=Path)
@@ -212,10 +222,12 @@ def main():
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Run on native Windows after loading windows-env.ps1')
-    arms = ARMS_WITH_LLD if args.include_lld else ARMS
+    if args.include_lld and args.bald_no_large_pages:
+        parser.error('--bald-no-large-pages and --include-lld make five linkers, which have no balanced order')
+    arms = ARMS_WITH_LLD if args.include_lld else ARMS_WITH_BALD_SMALL_PAGES if args.bald_no_large_pages else ARMS
     block = block_rounds(arms)
     if args.rounds is None:
-        args.rounds = 8 if args.include_lld else 12
+        args.rounds = 8 if len(arms) == 4 else 12
     if not args.diagnostic and (args.rounds < block or args.rounds % block or args.bald):
         parser.error(f'Comparisons require a multiple of {block} balanced rounds and a fresh Bald build')
     rounds = 0 if args.diagnostic else args.rounds
@@ -256,6 +268,8 @@ def main():
                 bald = directory / 'bald.exe'
                 shutil.copyfile(target / 'release/bald.exe', bald)
             binaries = {'bald': bald, 'rad': args.rad, 'rad-large-pages': args.rad}
+            if args.bald_no_large_pages:
+                binaries['bald-no-large-pages'] = bald
             if args.include_lld:
                 binaries['lld'] = args.llvm / 'bin/lld-link.exe'
             lldb = args.llvm / 'bin/lldb.exe'

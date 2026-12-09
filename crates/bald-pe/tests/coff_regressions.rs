@@ -399,3 +399,84 @@ fn native_absolute_conflicts_follow_link_order_and_preserve_absolute_relocations
         }
     }
 }
+
+#[test]
+fn gnu_pe_reports_the_first_spelling_rejected_by_the_selected_emulation() {
+    let dir = tempfile::tempdir().unwrap();
+    let obj = dir.path().join("entry.obj");
+    let image = dir.path().join("out.exe");
+    for (machine, emulation, entry, valid, first, later) in [
+        (0x14c, "i386pe", "_entry", "--large-address-aware", "--disable-high-entropy-va", "--high-entropy-va"),
+        (0x14c, "i386pe", "_entry", "--large-address-aware", "--high-entropy-va", "--no-high-entropy-va"),
+        (0x14c, "i386pe", "_entry", "--large-address-aware", "-disable-high-ent", "--disable-high-entropy-va"),
+        (0x8664, "i386pep", "entry", "--high-entropy-va", "--disable-large-address-aware", "--large-address-aware"),
+        (0x8664, "i386pep", "entry", "--high-entropy-va", "--large-address-aware", "--disable-large-address-aware"),
+    ] {
+        object(&obj, machine, &[Section(".text", vec![0xc3], 0x60000020, vec![])], &[symbol(entry, 0, 1)]);
+        // The first -o consumes an option-looking operand. Only a switch in option position can be rejected.
+        let output = Command::new(env!("CARGO_BIN_EXE_bald-pe"))
+            .current_dir(dir.path())
+            .args(["--no-fork", "-e", entry, "-o", later, "-o"])
+            .arg(&image)
+            .arg(&obj)
+            .args([valid, first, later, "-m", emulation])
+            .output()
+            .unwrap();
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && !image.exists(), "{diagnostic}");
+        assert!(
+            diagnostic.lines().any(|line| line.ends_with(&format!("unrecognized option: {first}"))),
+            "{diagnostic}"
+        );
+    }
+}
+
+#[test]
+fn mingw_relocation_and_aslr_requests_are_resolved_independently() {
+    let dir = tempfile::tempdir().unwrap();
+    let obj = dir.path().join("pointer.obj");
+    let out = dir.path().join("linked.exe");
+    for (machine, emulation, entry, width, relocation, directories) in
+        [(0x14c, "i386pe", "_entry", 4, 6, 96), (0x8664, "i386pep", "entry", 8, 1, 112)]
+    {
+        object(
+            &obj,
+            machine,
+            &[
+                Section(".text", vec![0xc3], 0x60000020, vec![]),
+                Section(".data", vec![0; width], 0xc0000040, vec![(0, 0, relocation)]),
+            ],
+            &[symbol(entry, 0, 1)],
+        );
+        for (flags, relocations, aslr) in [
+            (&["--disable-reloc-section", "--enable-reloc-section"][..], true, true),
+            (&["--disable-reloc-section", "--dynamicbase"], false, false),
+            (&["--dynamicbase", "--disable-reloc-section"], false, false),
+            (&["--disable-reloc-section", "--disable-dynamicbase", "--enable-reloc-section"], true, false),
+            (&["--disable-dynamicbase", "--enable-reloc-section", "--dynamicbase"], true, true),
+        ] {
+            let mut bald = Command::new(env!("CARGO_BIN_EXE_bald-pe"));
+            bald.args(["-flavor", "ld.lld", "--no-fork"]);
+            for mut command in [bald, reference_lld(Flavor::LdLld)] {
+                let result = command
+                    .args(["-m", emulation, "-e", entry, "--subsystem", "console"])
+                    .args(flags)
+                    .arg(&obj)
+                    .arg("-o")
+                    .arg(&out)
+                    .output()
+                    .unwrap();
+                assert!(result.status.success(), "{command:?}: {}", String::from_utf8_lossy(&result.stderr));
+                let image = std::fs::read(&out).unwrap();
+                std::fs::remove_file(&out).unwrap();
+                let pe = get32(&image, 0x3c) as usize;
+                let optional = pe + 24;
+                let base_reloc = optional + directories + 5 * 8;
+                assert_eq!(get16(&image, pe + 22) & 1 == 0, relocations, "{command:?}");
+                assert_eq!(get16(&image, optional + 70) & 0x40 != 0, aslr, "{command:?}");
+                assert_eq!(get32(&image, base_reloc) != 0, relocations, "{command:?}");
+                assert_eq!(get32(&image, base_reloc + 4) != 0, relocations, "{command:?}");
+            }
+        }
+    }
+}

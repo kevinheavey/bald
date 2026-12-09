@@ -264,19 +264,25 @@ fn got_and_tls_slot_addends_match_reference_in_final_and_partial_links() {
                         .arg(t.path("got-lld"))
                         .output()
                         .unwrap();
-                    let valid = match kind {
+                    // LLD addresses GOT(S) + A, so an unaligned addend
+                    // misaligns its load. Bald gives an address form's
+                    // S + A a slot of its own (GDAT(S+A), as the AArch64
+                    // ELF ABI defines these relocations), always aligned.
+                    let lld_valid = match kind {
                         1 => addend & 7 == 0,
                         2 => addend & 3 == 0,
                         _ => true,
                     };
-                    // Both links use LLD's GOT and descriptor addend rules.
-                    for (result, valid) in [(&out, valid), (&reference, valid)] {
+                    let own_slot = !tls && addend != 0;
+                    let bald_valid = own_slot || lld_valid;
+                    for (result, valid) in [(&out, bald_valid), (&reference, lld_valid)] {
                         assert_eq!(result.status.success(), valid, "{relocation} {addend}: {result:?}");
                     }
-                    for name in ["got-bald", "got-lld"] {
+                    for (name, valid) in [("got-bald", bald_valid), ("got-lld", lld_valid)] {
                         if !valid {
                             continue;
                         }
+                        let own_slot = own_slot && name == "got-bald";
                         let image = t.path(name);
                         let place = sym_addr(&image, "_start");
                         // GNU reserves GOT[0]; LLD may start with the first slot.
@@ -286,12 +292,14 @@ fn got_and_tls_slot_addends_match_reference_in_final_and_partial_links() {
                             .lines()
                             .find_map(|line| {
                                 let columns: Vec<_> = line.split_whitespace().collect();
-                                (columns.get(4).copied() == Some(symbol))
+                                let field = columns.get(6).and_then(|value| i64::from_str_radix(value, 16).ok());
+                                let field = if columns.get(5) == Some(&"-") { field.map(|v| -v) } else { field };
+                                (columns.get(4).copied() == Some(symbol) && (!own_slot || field == Some(addend)))
                                     .then(|| u64::from_str_radix(columns[0], 16).ok())
                                     .flatten()
                             })
                             .expect("symbol's dynamic GOT slot")
-                            .wrapping_add_signed(addend);
+                            .wrapping_add_signed(if own_slot { 0 } else { addend });
                         let word = u32::from_le_bytes(read_at_va(&image, place, 4).try_into().unwrap());
                         let actual = match kind {
                             0 => {

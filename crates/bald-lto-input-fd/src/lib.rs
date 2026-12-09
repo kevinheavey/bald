@@ -54,6 +54,42 @@ pub fn claim_fd(name: &str, data: &[u8]) -> Result<OwnedFd> {
     Ok(fd)
 }
 
+/// Descriptors for claimed inputs a plugin rereads through
+/// `get_input_file` (LLVMgold), each open only from that call until its
+/// `release_input_file`. Holding one per claim until the plugin finished ran
+/// out of descriptors once a link claimed many archive members (GNU ld PR
+/// 28040); reopening keeps offset 0, so module names stay the same.
+#[derive(Default)]
+pub struct Reopen(Vec<(Box<str>, Option<OwnedFd>)>);
+
+impl Reopen {
+    /// Note that claim `idx`, named `name`, may be reopened later.
+    pub fn retain(&mut self, idx: usize, name: &str) {
+        if self.0.len() <= idx {
+            self.0.resize_with(idx + 1, Default::default);
+        }
+        self.0[idx].0 = name.into();
+    }
+
+    /// A descriptor holding `data` from offset 0, the bytes of retained claim
+    /// `idx`; `None` when that claim was not retained.
+    pub fn open(&mut self, idx: usize, data: &[u8]) -> Result<Option<std::os::fd::RawFd>> {
+        let Some((name, fd)) = self.0.get_mut(idx).filter(|(name, _)| !name.is_empty()) else { return Ok(None) };
+        let fd = match fd {
+            Some(fd) => fd,
+            None => fd.insert(claim_fd(name, data)?),
+        };
+        Ok(Some(fd.as_raw_fd()))
+    }
+
+    /// Close the descriptor `open` gave claim `idx`.
+    pub fn release(&mut self, idx: usize) {
+        if let Some((_, fd)) = self.0.get_mut(idx) {
+            *fd = None;
+        }
+    }
+}
+
 #[cfg(not(target_os = "linux"))]
 pub fn anon_fd() -> Result<OwnedFd> {
     let mut tmpl: Vec<u8> = b"/tmp/bald-lto-input.XXXXXX\0".to_vec();
@@ -74,10 +110,9 @@ pub fn anon_fd() -> Result<OwnedFd> {
 
 /// Raise the soft open-file limit to the hard one, once per process.
 ///
-/// LLVMgold rereads each claimed input through its descriptor during code
-/// generation, so every one stays open until the plugin finishes: a link of
-/// a thousand bitcode files would exceed the usual soft limit of 1024. GNU ld
-/// and lld raise the limit the same way. A failure leaves it as it was.
+/// Plugins and the code generation they run open files of their own while
+/// the linker holds its inputs open. GNU ld and lld raise the limit the same
+/// way. A failure leaves it as it was.
 pub fn raise_fd_limit() {
     static RAISED: std::sync::Once = std::sync::Once::new();
     RAISED.call_once(|| {

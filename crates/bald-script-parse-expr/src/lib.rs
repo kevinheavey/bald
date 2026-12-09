@@ -322,18 +322,20 @@ impl<'a> ExprParser for Parser<'a> {
             let mut bytes = bald_script_parse_selectors::filename_token(self)?;
             let mut w = std::str::from_utf8(bytes).unwrap_or("");
             let mut prefix = bald_script_clause_policy::Sequence::default();
-            while !quoted && (w == "INPUT_SECTION_FLAGS" || (!self.st.lld && w == "EXCLUDE_FILE")) {
-                if !prefix.advance(if w == "EXCLUDE_FILE" { 2 } else { 1 }, false) {
+            while !quoted && matches!(w, "INPUT_SECTION_FLAGS" | "EXCLUDE_FILE") {
+                // LLD takes repeated leading EXCLUDE_FILEs, excluding them all.
+                let repeat = self.st.lld && w == "EXCLUDE_FILE";
+                if !repeat && !prefix.advance(if w == "EXCLUDE_FILE" { 2 } else { 1 }, false) {
                     if self.st.lld {
                         break;
                     }
                     return Err(format!("repeated or misordered `{w}` before the input file").into());
                 }
                 if w == "EXCLUDE_FILE" {
+                    // GNU's `EXCLUDE_FILE(f) *(.text)`: the exclusion
+                    // applies to the file pattern that follows.
                     let exclude = self.input_exclusions()?;
-                    if !self.st.lld {
-                        spec.exclude.extend(exclude);
-                    }
+                    spec.exclude.extend(exclude);
                 } else {
                     self.input_flags(&mut spec)?;
                 }
@@ -342,9 +344,6 @@ impl<'a> ExprParser for Parser<'a> {
                 w = std::str::from_utf8(bytes).unwrap_or("");
             }
             if !quoted && is_sort_keyword(w) && self.peek() == Some(b'(') {
-                if self.st.lld {
-                    return Err("filename sorting wrappers are not supported by LLD".into());
-                }
                 // SORT_BY_NAME(file)(sections): the files are put in order, and the section order applies within each one.
                 let keyword = SortWord::parse(w).expect("a sort keyword");
                 let (chain, names) = bald_script_parse_selectors::sort_group(self, keyword, true)?;

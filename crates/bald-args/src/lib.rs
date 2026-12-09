@@ -78,28 +78,24 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     let native_argv = bald_native_argv::Parse::prepare(&mut argv);
     let bfd = program.is_some_and(names_ld_bfd);
     let gnu_emulation = bfd.then(|| bald_env::get_string(bald_env::Var::LdEmulation)).flatten();
+    let pe_gnu = bald_args_pe_gnu::emulation(program, &argv, default_pe, gnu_emulation.as_deref());
     let gnu_emulation = gnu_emulation.as_deref().map(|name| name.strip_prefix("gld").unwrap_or(name));
-    let pe_gnu = bald_args_pe_gnu::emulation(program, &argv, default_pe, gnu_emulation);
     if default_pe && !pe_gnu {
         bail!("this PE/COFF driver requires a PE emulation");
     }
     // The program name picks the option grammar; ld.lld's is LLVM's.
     let syntax = program.is_some_and(names_ld_lld);
-    let driver = bald_driver_options::Driver::for_program(program, pe_gnu, syntax);
-    let driver = if driver == bald_driver_options::Driver::Gnu && !bfd && scan::macho_options(&argv) {
-        bald_driver_options::Driver::Macho
-    } else {
-        driver
-    };
+    let driver = scan::selected_driver(program, &argv, pe_gnu);
     // `--chroot` applies to every parser read, wherever the option appears.
     let chroot = bald_chroot::prescan(scan::chroot_args_with_driver(&argv, driver));
     let script_remap = if syntax { remap::option_files(&mut argv, chroot.as_deref())? } else { None };
     // ELF links behave as LLD unless the caller asks for GNU ld; other
     // formats and GNU-style PE keep their own drivers' behaviour.
     let lld = match driver {
-        bald_driver_options::Driver::Native | bald_driver_options::Driver::Gnu | bald_driver_options::Driver::Elf => {
-            !bfd
-        }
+        bald_driver_options::Driver::Native
+        | bald_driver_options::Driver::Gnu
+        | bald_driver_options::Driver::Ld
+        | bald_driver_options::Driver::Elf => !bfd,
         bald_driver_options::Driver::Mingw => true,
         bald_driver_options::Driver::GnuPe | bald_driver_options::Driver::Macho | bald_driver_options::Driver::Coff => {
             false
@@ -243,7 +239,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 let selected = gnu_emulation.map(bald_args_values::emulation).transpose()?;
                 state.pe.machine = selected
                     .and_then(|emulation| emulation.pe_machine)
-                    .or_else(|| bald_args_pe_gnu::program_machine(program));
+                    .or_else(|| bald_driver_options::scan::program_machine(program));
             }
             if let Some(request) = state.common.deferred_print.take() {
                 return Ok(ControlFlow::Break(render(request)));
@@ -480,8 +476,10 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         bail!("unknown --orphan-handling mode: discard");
     }
     state.finish_output_format()?;
-    if !state.common.mode.lld() && state.optimization.oformat.is_some() {
-        // Keep the requested address origin while suppressing ELF-only tables.
+    if state.optimization.oformat.is_some() {
+        // A raw image has no loader: -pie and -shared cannot apply (gold PR
+        // 21518), so keep the requested address origin while suppressing
+        // ELF-only tables such as .interp and .dynamic.
         if state.common.mode.shared() || state.common.mode.pie() {
             state.common.image_base.get_or_insert(0);
         }
@@ -506,9 +504,6 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
             || state.script.script_sections.as_ref().is_some_and(|sc| sc.insert().is_none()))
     {
         state.elf_layout.eh_frame_hdr = false;
-    }
-    if state.macho.ld64_syntax && state.macho.arch.is_none() {
-        bail!("must specify -arch");
     }
     if state.macho.icf_safe_thunks && state.macho.arch.is_some_and(|arch| !arch.is_arm64()) {
         bail!("--icf=safe_thunks is only supported on arm64 targets");
@@ -778,9 +773,9 @@ fn finish_parse<'arg>(
         common.mode.resolve(macho.ld64_syntax || macho.output_option.is_some()).map_err(anyhow::Error::msg)?;
     let common =
         build_common_args(inputs, lib_dirs, common, aux_files, time_trace, no_section_headers, allow_multiple_def);
-    let (gcc_plugin, llvm_options) = (elf_link.plugin.is_some(), &common.llvm_options);
+    let (plugins, llvm_options) = ((elf_link.plugin.as_deref(), &elf_link.plugins[..]), &common.llvm_options);
     let plugin_opts = &elf_link.plugin_opts;
-    bald_args_pe_compat::mingw_lto(gcc_plugin, pe_gnu, plugin_opts, llvm_options, &mut pe)?;
+    bald_args_pe_compat::mingw_lto(plugins, pe_gnu, plugin_opts, llvm_options, (&mut pe, warn))?;
     pe.excluded_libraries = elf_dynamic.exclude_libs.clone();
     pe.call_graph_profile_sort = optimization.call_graph_profile_sort.enabled();
     pe.call_graph_order = optimization.call_graph_order.clone();

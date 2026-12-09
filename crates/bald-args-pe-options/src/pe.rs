@@ -209,8 +209,14 @@ pub fn handle(
             .pe
             .set_manifest_uac(required()?)
             .map_err(|option| msg(format!("/MANIFESTUAC: invalid option {option}")))?,
-        // lld-link takes these and does nothing more with them.
-        "delay" | "verbose" => {}
+        "delay" => match value.map(str::to_ascii_lowercase).as_deref() {
+            Some("unload") => state.pe.delay_unload = true,
+            // Delay IATs are never bound, as link.exe's /DELAY:NOBIND makes them.
+            Some("nobind") => {}
+            _ => return Err(msg(format!("{arg}: expected /DELAY:UNLOAD or /DELAY:NOBIND"))),
+        },
+        // lld-link takes this and does nothing more with it.
+        "verbose" => {}
         "lldignoreenv" => {
             no_value()?;
             state.pe.ignore_env = true;

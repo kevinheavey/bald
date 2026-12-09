@@ -62,9 +62,9 @@ fn closed_rows_track_imports_roots_targets_directives_and_corruption() {
         String::from_utf8_lossy(&output.stderr).into_owned()
     };
     let compare = |input: &std::path::Path, arch, min, extra: &[&str]| {
-        let bytes = std::fs::read(t.path("out")).unwrap();
+        let bytes = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         run(input, arch, min, extra, true);
-        assert!(bytes == std::fs::read(t.path("fresh/out")).unwrap());
+        assert!(bytes == bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap());
     };
     write_stub(false, false);
     let stage = |arch, count, name| {

@@ -543,9 +543,9 @@ fn section_based_literal_relocation_outside_the_section_is_an_error() {
 }
 
 /// The `to` end of a SUBTRACTOR pair names `__cstring` by section, the field
-/// holding its in-object address: one at or past the section's end, or
-/// before it, names no string, and ld64.lld refuses it as for a lone
-/// relocation. arm64 has the same pair, so the x86-64 object is retargeted
+/// holding its in-object address: one past the section's end, or before
+/// it, names no string, and is refused as for a lone relocation. The end
+/// itself names the last string's end, as ld64 allows (LLD #139439). arm64 has the same pair, so the x86-64 object is retargeted
 /// (its SUBTRACTOR type renumbered) to cover that path too.
 #[test]
 fn subtractor_pair_literal_target_outside_the_section_is_an_error() {
@@ -570,7 +570,7 @@ fn subtractor_pair_literal_target_outside_the_section_is_an_error() {
     let (relocs, count) = (word(&original, header + 56) as usize, word(&original, header + 60));
     // __cstring follows the one-byte retq: "pad" at 1, L_str at 5, size 7.
     for (arch, cpu) in [("x86_64", None), ("arm64", Some(0x0100_000c_u32))] {
-        for (delta, ok) in [(0, true), (2, true), (-4, true), (3, false), (100, false), (-5, false)] {
+        for (delta, ok) in [(0, true), (2, true), (-4, true), (3, true), (4, false), (100, false), (-5, false)] {
             let mut bytes = original.clone();
             let value = i64::from_le_bytes(bytes[field..field + 8].try_into().unwrap()) + delta;
             bytes[field..field + 8].copy_from_slice(&value.to_le_bytes());

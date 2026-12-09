@@ -20,6 +20,44 @@ pub fn name(input: &str, tls: bool, merge: bool) -> &str {
     input
 }
 
+/// Which input data segments are members of a COMDAT group.
+pub fn comdat_data(objects: &[crate::object::Object]) -> Result<bald_ragged_table::RaggedTable<bool>> {
+    let mut comdat_data = bald_ragged_table::RaggedTable::filled(objects.iter().map(|o| o.data.len()), false);
+    for (oi, object) in objects.iter().enumerate() {
+        for group in &object.comdats {
+            for &(kind, index) in &group.entries {
+                if kind == 0 {
+                    *comdat_data[oi].get_mut(index as usize).context("COMDAT data index out of range")? = true;
+                }
+            }
+        }
+    }
+    Ok(comdat_data)
+}
+
+/// The output segment name of each input data segment. Under
+/// `--emit-relocs` a COMDAT member keeps a segment of its own, since the
+/// linking section lists each output segment in one COMDAT; wasm-ld merges
+/// it, listing the merged segment in one COMDAT and losing the others
+/// (LLD #134809).
+pub struct Names {
+    merge: bool,
+    comdat: Option<bald_ragged_table::RaggedTable<bool>>,
+}
+impl Names {
+    pub fn new(opts: &crate::Options, objects: &[crate::object::Object]) -> Result<Self> {
+        let comdat = (opts.emit_relocs && opts.merge_data_segments && objects.iter().any(|o| !o.comdats.is_empty()))
+            .then(|| comdat_data(objects))
+            .transpose()?;
+        Ok(Self { merge: opts.merge_data_segments, comdat })
+    }
+
+    pub fn get<'a>(&self, objects: &[crate::object::Object<'a>], (oi, di): (usize, usize)) -> &'a str {
+        let merge = self.merge && !self.comdat.as_ref().is_some_and(|comdat| comdat[oi][di]);
+        name(objects[oi].data_names[di], objects[oi].data[di].tls, merge)
+    }
+}
+
 pub struct Output<'a> {
     pub name: String,
     pub runtime: crate::runtime::Segment,
@@ -264,16 +302,7 @@ impl Partial {
             offsets: crate::values::IndexedValues::new(objects.iter().map(|o| o.data.len())),
         };
         let mut groups = hashbrown::HashMap::new();
-        let mut comdat_data = bald_ragged_table::RaggedTable::filled(objects.iter().map(|o| o.data.len()), false);
-        for (oi, object) in objects.iter().enumerate() {
-            for group in &object.comdats {
-                for &(kind, index) in &group.entries {
-                    if kind == 0 {
-                        *comdat_data[oi].get_mut(index as usize).context("COMDAT data index out of range")? = true;
-                    }
-                }
-            }
-        }
+        let comdat_data = comdat_data(objects)?;
         for &key @ (oi, di) in data {
             let o = &objects[oi];
             let d = &o.data[di];

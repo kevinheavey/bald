@@ -67,7 +67,8 @@ fn run(triple: &str, dwarf: &str, edited_first: bool) {
         }
         link(dir, true, edited_first);
         assert!(
-            std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
             "fresh image differs: {triple} {dwarf} {step}"
         );
     }
@@ -140,7 +141,8 @@ fn cached_public_names_follow_current_cu_indices_after_insertion_and_removal() {
         }
         link(dir, true, true);
         assert!(
-            std::fs::read(dir.join("out")).unwrap() == std::fs::read(dir.join("scratch/out")).unwrap(),
+            bald_test_support_incremental::read_output(dir.join("out")).unwrap()
+                == bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap(),
             "CU insertion changed the current index"
         );
     }

@@ -136,7 +136,14 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
     let exported_functions = std::cell::OnceCell::new();
     let called_directly = || {
         called_directly.get_or_init(|| {
-            bald_wasm_import_names::direct_calls(&objects, &active, live_code.iter(), live_globals, resolve)
+            bald_wasm_import_names::direct_calls(
+                &objects,
+                &active,
+                live_code.iter(),
+                live_data.iter(),
+                live_globals,
+                resolve,
+            )
         })
     };
     // Cache lazily: a strong reference wins even in collected code, as in wasm-ld.

@@ -102,7 +102,7 @@ fn patched_loads_relax_local_definitions_and_keep_weak_thread_cells() {
         );
         let (out, stats) = link(&t, &sdk, &[&main, &a, &b], platform, true);
         assert!(stats.contains("patch-link"), "{platform}: {stats}");
-        let image = std::fs::read(&out).unwrap();
+        let image = bald_test_support_incremental::read_output(&out).unwrap();
         let address = |name: &str| symbol_table(&image).into_iter().find(|s| s.name == name).unwrap().n_value;
         let sections = macho_sections(&image).1;
         let within =

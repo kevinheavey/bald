@@ -8,7 +8,8 @@
 //! the final link to resolve. COMDAT groups were already deduplicated, so
 //! the surviving copy is emitted without its SHT_GROUP wrapper.
 use anyhow::{Context, Result, bail};
-use bald_elf_abi::{Ehdr, Ehdr32, Shdr, Shdr32, Sym32};
+use bald_elf_abi::{Ehdr, Ehdr32, Rela, Shdr, Shdr32, Sym32};
+use bald_elf_arm::{EXIDX_CANTUNWIND, R_ARM_PREL31};
 use bald_elf_types::{
     Arch, EI_OSABI, ELF_MAGIC, ELFCLASS32, ELFCLASS64, ELFDATA2LSB, ELFOSABI_GNU, ET_REL, EV_CURRENT, SHF_EXECINSTR,
     SHF_GROUP, SHF_INFO_LINK, SHF_LINK_ORDER, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP, SHT_LLVM_CALL_GRAPH_PROFILE,
@@ -665,6 +666,26 @@ fn clear_alignment_gaps(
     out.gaps(0..out.len(), spans)
 }
 
+/// Relocate the CANTUNWIND entries `bald_arm_exidx_relocatable` made room
+/// for, returning each one's (table, offset) for its unwind word.
+fn add_exidx_gaps(files: &[FileRef<'_>], bin: &Bin<'_>, plan: &mut RelPlan) -> Result<Vec<(usize, u64)>> {
+    let gaps = bald_arm_exidx_relocatable::gaps(files, &bin.placements, &bin.outsecs.secs);
+    gaps.iter()
+        .map(|gap| {
+            let at = bald_arm_exidx_relocatable::offset(files, &bin.placements, gap);
+            let symbol = (plan.shndx_of.get(gap.text))
+                .and_then(|index| index.checked_sub(plan.n_groups as u32))
+                .filter(|&index| index != 0)
+                .context(".ARM.exidx entry describes a hidden output section")?;
+            let relocations = &mut plan.out_relas[gap.table];
+            let position = relocations.partition_point(|r| r.r_offset <= at);
+            let r_info = u64::from(symbol) << 32 | u64::from(R_ARM_PREL31);
+            relocations.insert(position, Rela { r_offset: at, r_info, r_addend: i64::try_from(gap.offset)? });
+            Ok((gap.table, at))
+        })
+        .collect()
+}
+
 pub fn write<'link>(
     storage: &'link LinkStorage,
     output: RelocatableOutput<'_, '_>,
@@ -681,35 +702,38 @@ pub fn write<'link>(
     let alignment_padding = output.alignment_padding;
     let (symbols, mut options, deletions) = (output.script_symbols, output.symbols, output.deletions);
     options.elf32 = arch.is_32bit();
-    let mut plan = plan_relocatable(
+    // GNU ld silently uses a global named "start" when a partial link has no -e.
+    let name = output.entry.map(|(name, _)| name).or_else(|| (!options.lld).then_some(b"start".as_slice()));
+    let entry_id = name.and_then(|name| resolution.lookup_idx(name));
+    let (mut plan, selected) = plan_relocatable(
         storage,
         files,
         resolution,
         bin,
-        symbols,
+        (symbols, entry_id),
         (options, alignment_padding, deletions),
         reuse.as_deref(),
     )?;
-    // The plan already contains the final section-relative values, including
-    // script assignments and rebased concatenated inputs. Only explicit
-    // entries apply to a partial link; there is no default entry or fallback.
-    let entry = output.entry.map_or(0, |(name, thumb)| {
-        let value = plan.syms.iter().find_map(|symbol| {
-            let start = symbol.st_name as usize;
-            let tail = plan.strtab.get(start..)?;
-            let end = tail.iter().position(|&byte| byte == 0)?;
-            (symbol.st_shndx != 0 && &tail[..end] == name).then_some(symbol.st_value)
-        });
-        match value {
-            Some(value) if thumb => value | 1,
-            Some(value) => value,
-            None => bald_layout_assign_finish::missing_entry(name, true, options.lld, arch, &[], |what| {
+    let exidx_gaps = add_exidx_gaps(files, bin, &mut plan)?;
+    let entry = match (selected, output.entry) {
+        (Some((address, _)), Some((_, true))) => address | 1,
+        // GNU's implicit `start` is ARM's internal value, Thumb bit clear;
+        // armelf.em puts the bit back only for an entry the link names.
+        (Some((address, st_info)), None)
+            if matches!(arch, Arch::Arm | Arch::ArmBe) && st_info & 0xf == bald_elf_types::STT_FUNC =>
+        {
+            address & !1
+        }
+        (Some((address, _)), _) => address,
+        (None, None) => 0,
+        (None, Some((name, _))) => {
+            bald_layout_assign_finish::missing_entry(name, true, options.lld, arch, &[], |what| {
                 output
                     .diagnostics
                     .warn(format_args!("cannot find entry symbol {}; {what}", String::from_utf8_lossy(name)));
-            }),
+            })
         }
-    });
+    };
     let crel = if options.lld && files.iter().any(|f| f.name_flags.crel()) {
         let mut enabled = vec![false; bin.outsecs.secs.len()];
         for (file, placements) in files.iter().zip(&bin.placements).filter(|(file, _)| file.name_flags.crel()) {
@@ -743,6 +767,10 @@ pub fn write<'link>(
     bald_output_rel_copy::copy(files, bin, &layout.sections, recorder, (arch, options.lld, deletions), &mut output)?;
     bald_elf_partial_align::fill(alignment_padding, arch, bin, &layout.sections, &mut output)?;
     write_tombstones(&plan.tombstones, arch, &bin.outsecs.secs, &layout.sections, &mut output)?;
+    let cantunwind = if arch.big_endian() { EXIDX_CANTUNWIND.to_be_bytes() } else { EXIDX_CANTUNWIND.to_le_bytes() };
+    for &(table, at) in &exidx_gaps {
+        copy_output(&mut output, layout.sections[table] + at + 4, &cantunwind, ".ARM.exidx entry")?;
+    }
     if !options.lld {
         merge_sframe(bin, &mut plan, &layout, arch, &mut output)?;
     }

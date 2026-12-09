@@ -8,8 +8,7 @@ use bald_coff_types::{
     IMAGE_SYM_CLASS_WEAK_EXTERNAL, ObjectHeader, Reloc, RelocationTable, RelocationTableError, SYMBOL_SIZE,
     SectionHeader, Symbol, SymbolId, SymbolRecord,
 };
-use bald_error::ResultExt as _;
-use bald_error::implementation::integer_context as int_context;
+use bald_error::{ResultExt as _, implementation::integer_context as int_context};
 use bald_error_core::ErrorKind;
 use std::collections::HashMap;
 #[derive(Clone)]
@@ -37,6 +36,7 @@ pub struct CoffObject<'a> {
     droppable_sections: Vec<u8>,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
+    directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
     raw_directives: RawSectionsCache<'a>,
     relocations: Vec<RelocationTable<'a>>,
 }
@@ -319,6 +319,7 @@ impl<'a> CoffObject<'a> {
             string_table_off,
             section_names,
             droppable_sections,
+            directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
             raw_directives,
@@ -503,7 +504,6 @@ impl<'a> CoffObject<'a> {
     pub fn directives(&self) -> impl ExactSizeIterator<Item = (&[u8], Option<&[u8]>)> + '_ {
         (self.directives[self.directive_start..].iter()).map(|directive| (directive.name(), directive.value()))
     }
-
     pub fn directive_sources(&self) -> impl Iterator<Item = &Directive<'a>> {
         self.directives.iter()
     }
@@ -520,10 +520,11 @@ impl<'a> CoffObject<'a> {
             (DirectiveOption::Export.is(name) && (!gnu || !directive.gnu_export())).then_some(value).flatten()
         })
     }
-
     /// Values of one MSVC linker option embedded in `.drectve` sections.
     pub fn directive_values(&self, option: DirectiveOption) -> impl Iterator<Item = &[u8]> + '_ {
-        self.directives().filter_map(move |(name, value)| option.is(name).then_some(value).flatten())
+        let start =
+            if self.directive_options & option.mask() != 0 { self.directive_start } else { self.directives.len() };
+        (self.directives[start..].iter()).filter_map(move |d| option.is(d.name()).then_some(d.value()).flatten())
     }
 
     /// Iterate a section's already-validated relocation records without
@@ -537,7 +538,8 @@ impl<'a> CoffObject<'a> {
 /// IMAGE_SCN_LNK_INFO alone keeps a section, as lld-link and GNU ld do.
 fn section_is_droppable(section: &SectionHeader, name: &[u8]) -> bool {
     section.characteristics & IMAGE_SCN_LNK_REMOVE != 0
-        || matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata")
+        // `.voltbl` is MSVC's volatile metadata, which link.exe consumes (LLD #44456).
+        || matches!(name, b".gfids$y" | b".giats$y" | b".gljmp$y" | b".gehcont$y" | b".sxdata" | b".voltbl")
         || name == b".llvm_addrsig"
         || name == b".llvm.call-graph-profile"
         || name == b".debug"

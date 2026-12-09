@@ -96,10 +96,8 @@ fn gnu_lto_output_of_a_member_the_group_rescan_extracts_follows_the_objects_befo
 /// GCC claim hook keeps `w.o`: `ctor w`, `303 3 4`. GCC's claim-file-v2
 /// hook receives `known_used = false` and discards the probe: no `ctor w`,
 /// `303 3 -1`. LLVMgold keeps the constructor: `ctor w`, `303 3 -1`.
-/// Compare with the installed plugin's GNU reference so both GCC hook
-/// generations retain exact constructor, value and weak-binding checks. In
-/// particular, LLVMgold must see the group-end probe before `s.o` upgrades
-/// the COMMON; probing against final definitions loses `ctor w`.
+/// Bald never claims the probed member, with any plugin: `w.o` contributes
+/// nothing, as without LTO (GNU ld PR 32083).
 #[test]
 fn gnu_lto_group_rescan_probes_an_ir_member_before_a_later_archive_upgrades_the_common() {
     let Some(linker) = bald_test_support_elf::elf_script::system_ld() else {
@@ -141,15 +139,17 @@ fn gnu_lto_group_rescan_probes_an_ir_member_before_a_later_archive_upgrades_the_
         }
         let (weak, strong) = (format!("libw_{driver}.a"), format!("libs_{driver}.a"));
         let args = ["-O1", "-pie", "-flto", "-Wl,--start-group", &weak, "m.o", "-Wl,--end-group", &strong];
-        let expected = case.link_and_run("gnu", driver, &format!("probe_{driver}.gnu"), &args);
+        let gnu = case.link_and_run("gnu", driver, &format!("probe_{driver}.gnu"), &args);
         let known: &[&str] = match driver {
             "gcc" => &["ctor m\nctor s\nctor w\n303 3 4\nneeded: \n", "ctor m\nctor s\n303 3 -1\nneeded: \n"],
             _ => &["ctor m\nctor w\nctor s\n303 3 -1\nneeded: \n"],
         };
-        assert!(known.contains(&expected.as_str()), "GNU reference probe behavior changed ({driver}): {expected:?}");
+        assert!(known.contains(&gnu.as_str()), "GNU reference probe behavior changed ({driver}): {gnu:?}");
+        // The probed w.o contributes nothing, as without LTO (GNU ld PR 32083).
+        let expected = "ctor m\nctor s\n303 3 -1\nneeded: \n";
         let bald = case.link_and_run("bald", driver, &format!("probe_{driver}.bald"), &args);
         if bald != expected {
-            failures.push(format!("probe_{driver}: group-end IR probe: GNU gave {expected:?}, bald gave {bald:?}"));
+            failures.push(format!("probe_{driver}: group-end IR probe: expected {expected:?}, bald gave {bald:?}"));
         }
     }
     assert_clean(&failures);
@@ -198,9 +198,9 @@ fn gnu_lto_reload_needs_an_as_needed_library_defining_a_name_later_native_object
     assert_clean(&failures);
 }
 
-/// The shared library must supply `fn`, including calls from a retained
-/// legacy GCC probe. Claim-file-v2 drops the optional member instead. Compare
-/// exact constructor, call, weak-result and DT_NEEDED output with GNU.
+/// The shared library must supply `fn`. A legacy GCC claim hook under GNU ld
+/// keeps the probed member's code; claim-file-v2 drops the optional member,
+/// as Bald always does.
 #[test]
 fn gnu_gcc_lto_common_probe_member_weak_definition_yields_to_a_shared_library() {
     let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {

@@ -239,3 +239,23 @@ link) makes all three cold: Chrome release then takes 1.26-1.91 s against
 Mold's 3.96-4.27 s, and reading every file with 48 `cat` processes takes
 0.54 s, so the input phases are near what the device allows. Without direct
 I/O the loop device itself serializes reads, which says nothing about a disk.
+
+## Windows full-PDB links on 8 cores (Ryzen 7700X, 16 threads)
+
+Clang's link waits on its type merge, which runs from comdat planning to
+past section planning in the background pool (two thirds of the threads,
+below normal priority): `pe-sections` is mostly that wait. Ratios are
+candidate/main paired medians over 15 alternating runs.
+
+| Candidate | Observation | Decision |
+|---|---|---|
+| Merge pool at full width, below normal priority | Clang 0.98, LLD 0.97, Godot 1.03-1.05 | Keep two thirds |
+| Full width, the last third held at a gate until planning returns | Clang 1.04, Blender 1.03 | Keep two thirds: at 10 threads the merge already fills the 8 cores |
+| CodeView GUID input hashing (0.8 CPU-s on Clang) moved from planning into the merge wait, on the threads the merge pool leaves idle | Clang 1.05; `pe-sections` unchanged | Keep it in planning: it never delayed the merge |
+| COMMON chunks: skip references and dropped COMDAT copies before hashing names | `pe-symbol-plan` unchanged within noise | Not kept |
+| Previous outputs deleted by a detached helper after the link exits | Blender 0.995, O3DE 1.00 over 25 runs | Not kept |
+
+The deletion looked like 55 ms of Blender's exit in a WPR trace, purging the
+old PDB's cached pages, but the trace's page-fault events inflate that
+kernel work: untraced, a link's exit costs about 40 ms with either policy.
+Check exit-time costs against untraced wall time before acting on a trace.

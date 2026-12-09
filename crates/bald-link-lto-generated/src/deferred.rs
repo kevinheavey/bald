@@ -11,7 +11,7 @@ pub fn references<'link: 'names, 'names>(
     native: &mut NativeSymbols<'names>,
 ) {
     if (undefined.is_empty() && native.shared_references.is_empty())
-        || !inputs.iter().any(|input| matches!(input, RawInput::Dso(dso) if dso.as_needed && !dso.refs.is_empty() && !dso.defs.is_empty()))
+        || !inputs.iter().any(|input| matches!(input, RawInput::Dso(dso) if dso.as_needed && !dso.defs.is_empty()))
     {
         return;
     }
@@ -45,10 +45,10 @@ pub fn references<'link: 'names, 'names>(
             Some(((&name[..split], &name[split + 2..]), at))
         })
         .collect();
-    let mut callbacks = FxHashSet::default();
+    let (mut callbacks, mut needed) = (FxHashSet::default(), Vec::new());
     for (index, input) in inputs.iter().enumerate() {
         let RawInput::Dso(dso) = input else { continue };
-        if !dso.as_needed || dso.refs.is_empty() {
+        if !dso.as_needed {
             continue;
         }
         let at = rank(positions[index]);
@@ -62,20 +62,30 @@ pub fn references<'link: 'names, 'names>(
                         .is_some_and(|version| defaults.get(&(name, version)).is_some_and(|&read| read < at))
             })
         };
+        if demanded {
+            needed.push(dso);
+        }
         callbacks.extend(dso.refs.iter().filter_map(|reference| {
             (reference.kind != bald_dynamic::DsoRefKind::Needed
                 && (demanded || reads.get(reference.name).is_some_and(|&read| read < at)))
             .then_some(reference.name)
         }));
     }
-    if callbacks.is_empty() {
+    if callbacks.is_empty() && needed.is_empty() {
         return;
     }
     // Store only callback names, not the potentially much larger IR definition
     // table. Shared references request IRONLY_EXP, leaving COMDAT omission legal.
+    // A library the IR needs also defines names for the IR to export, as it
+    // would without --as-needed: one copy of an inline function's static
+    // (GNU ld PR 22220).
     for symbol in claimed.iter().flat_map(|file| &file.symbols) {
-        if matches!(symbol.kind, LDPK_DEF | LDPK_WEAKDEF | LDPK_COMMON)
-            && let Some(&name) = callbacks.get(symbol.name.as_slice())
+        if !matches!(symbol.kind, LDPK_DEF | LDPK_WEAKDEF | LDPK_COMMON) {
+            continue;
+        }
+        let name = symbol.name.as_slice();
+        if let Some(&name) =
+            callbacks.get(name).or_else(|| needed.iter().find_map(|dso| dso.defs.get_key_value(name).map(|(n, _)| n)))
         {
             native.dynamic.insert(name);
         }

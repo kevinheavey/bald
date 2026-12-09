@@ -1,3 +1,4 @@
+#![cfg(any(target_os = "linux", windows))]
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_macho::image::{read_at_vmaddr, section};
 use bald_test_support_macho::macho::{Md, Sdk, have_tools, sym_addr};

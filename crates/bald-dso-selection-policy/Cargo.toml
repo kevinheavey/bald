@@ -1,6 +1,6 @@
 [package]
 name = "bald-dso-selection-policy"
-version = "1.0.0"
+version = "4.0.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-name.workspace = true
 bald-args-elf.workspace = true
 bald-args-diagnostics.workspace = true
 rayon.workspace = true

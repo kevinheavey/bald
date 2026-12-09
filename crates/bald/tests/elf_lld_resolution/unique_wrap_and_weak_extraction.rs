@@ -77,7 +77,11 @@ fn lld_dso_reference_preserves_a_prior_weak_undefined() {
     ];
     for (inputs, extracted) in orders {
         for linker in &linkers {
-            t.link_ok(linker, &["--why-extract=why", "entry.o", inputs[0], inputs[1], inputs[2]]);
+            // libuser's strong `value` stays unanswered when nothing is
+            // extracted, which bald reports (gold PR 15153); this test is
+            // about extraction only.
+            let args = ["--allow-shlib-undefined", "--why-extract=why", "entry.o", inputs[0], inputs[1], inputs[2]];
+            t.link_ok(linker, &args);
             let why = format!("{} {inputs:?}", linker.display());
             assert_eq!(t.has_symbol("extracted"), extracted, "{why}");
             assert_eq!(std::fs::read_to_string(t.path("why")).unwrap().contains("value"), extracted, "{why}");

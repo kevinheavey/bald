@@ -5,12 +5,13 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_FINI_ARRA
 /// section initialized: `.data : { QUAD(0) }` is writable, `.text.x` executable.
 /// Entries are exact (`=`), a prefix (`*`), or the name and its `.`-suffixed
 /// children (`.`), as BFD's suffix lengths 0, -1 and -2 match. ld.lld
-/// derives nothing from the name.
+/// derives nothing from the name, but every link has its `.got` and
+/// `.got.plt`: placed by name even when empty, they make those writable.
 pub fn name_flags(name: &[u8], lld: bool, x86_64: bool) -> u64 {
-    if lld {
-        return 0;
-    }
     const WA: u64 = SHF_ALLOC | SHF_WRITE;
+    if lld {
+        return if matches!(name, b".got" | b".got.plt") { WA } else { 0 };
+    }
     const AX: u64 = SHF_ALLOC | SHF_EXECINSTR;
     const LARGE: u64 = 0x1000_0000;
     const GENERIC: &[(&[u8], u8, u64)] = &[

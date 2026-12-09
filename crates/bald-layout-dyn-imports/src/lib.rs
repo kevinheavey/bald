@@ -563,18 +563,11 @@ fn classify_executable(candidate: ImportCandidate<'_>, policy: ImportPolicy<'_>)
             );
         }
         // Address-taking references need a process-wide canonical stub. GNU's
-        // RISC-V backend publishes one for every reference from a non-PIE
-        // executable, a call too (but not from a PIE: a library binding the
-        // function locally, -Bsymbolic, keeps its own address).
-        Ok(Slot::Plt {
-            canonical: takes_address(candidate.flags, arch)
-                || (!policy.lld
-                    && (arch.is_riscv()
-                        || arch.is_loongarch()
-                        || matches!(arch, Arch::S390x | Arch::M68k)
-                        || arch.is_sh4())
-                    && !policy.pie),
-        })
+        // RISC-V, LoongArch, s390x, m68k and SH-4 backends publish one for
+        // every reference from a non-PIE executable, a call or GOT load too,
+        // which gives the function two addresses once its library compares
+        // a hidden alias (GNU ld PR 34151); Bald does not.
+        Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })
     }
 }
 

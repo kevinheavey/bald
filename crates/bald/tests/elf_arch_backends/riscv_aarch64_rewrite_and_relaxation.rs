@@ -287,8 +287,10 @@ fn aarch64_literal_got_load_reaches_slot_after_reserved_word() {
     assert_eq!(t.word(&exe, "_start", 4), 0x58800000); // loads .got + 8.
 }
 
+/// The high image base is kept; the interpreter is not, since the program has
+/// no shared libraries and so no PT_DYNAMIC (LLD #107749, #109896).
 #[test]
-fn lld_explicit_interpreter_and_high_image_base_are_both_preserved() {
+fn lld_high_image_base_is_preserved_and_a_static_program_gets_no_interpreter() {
     let Some(t) = T::new("aarch64-linux-gnu") else {
         return;
     };
@@ -298,7 +300,8 @@ fn lld_explicit_interpreter_and_high_image_base_are_both_preserved() {
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
     let exe = t.path("exe");
     assert!(sym_addr(&exe, "_start") >= 0xffffffff80000000);
-    assert!(readelf_stdout(&["-Wl"], &exe).contains("/lib/test-loader"));
+    let headers = readelf_stdout(&["-Wl"], &exe);
+    assert!(!headers.contains("INTERP") && !headers.contains("/lib/test-loader"), "{headers}");
 }
 
 #[test]

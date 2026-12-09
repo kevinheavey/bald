@@ -426,3 +426,33 @@ fn pr_21274_pe_auto_import_long_symbol_name() {
         assert!(section.split("DLL Name:").next().unwrap().contains(&format!(" {name}\n")), "{imports}");
     }
 }
+
+/// PR ld/21168: i386 `lea foo@GOT, %ecx` (R_386_GOT32 with no base register)
+/// in a shared object. GNU ld takes it as the old GOT offset; Bald refuses
+/// it, as the field is defined as the slot's absolute address, which PIC
+/// output does not have. Checks the refusal explains that rather than
+/// suggesting -fPIC (the code already is PIC).
+#[test]
+fn pr_21168_i386_lea_got_without_base_register_in_shared_object() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &["--32"],
+        "b.S",
+        "\t.text\n\t.globl\tbar\n\t.type\tbar, @function\nbar:\n\tcall\t__x86.get_pc_thunk.ax\n\
+         \taddl\t$_GLOBAL_OFFSET_TABLE_, %eax\n\tlea\tfoo@GOT, %ecx\n\tmov\t(%eax,%ecx,1), %eax\n\tret\n\
+         \t.section\t.text.__x86.get_pc_thunk.ax,\"axG\",@progbits,__x86.get_pc_thunk.ax,comdat\n\
+         \t.globl\t__x86.get_pc_thunk.ax\n\t.hidden\t__x86.get_pc_thunk.ax\n\
+         \t.type\t__x86.get_pc_thunk.ax, @function\n__x86.get_pc_thunk.ax:\n\tmovl\t(%esp), %eax\n\tret\n\
+         \t.section\t.note.GNU-stack,\"\",@progbits\n",
+    );
+    let lib = t.path("libpr21168.so");
+    let stderr = rejected(&ld(&["-m", "elf_i386", "-shared"], &[&object], &lib));
+    assert!(stderr.contains("R_386_GOT32") && stderr.contains("without a base register"), "{stderr}");
+    assert!(stderr.contains("foo@GOT(%reg)"), "no hint to use a base register: {stderr}");
+    assert!(!stderr.contains("-fPIC"), "misleading advice: {stderr}");
+}

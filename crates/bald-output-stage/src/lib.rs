@@ -12,6 +12,7 @@
 pub mod cleanup;
 pub mod staging;
 
+use bald_output_rename::rename;
 use std::path::{Path, PathBuf};
 
 /// The working file of `path` for the link process `pid`, or for the first
@@ -73,7 +74,7 @@ fn clear(path: &Path, aside: Option<PathBuf>, working: Option<PathBuf>) {
         && std::fs::symlink_metadata(&aside).is_ok()
     {
         if std::fs::symlink_metadata(path).is_err() {
-            let _ = std::fs::rename(&aside, path);
+            let _ = rename(&aside, path);
         } else {
             let _ = std::fs::remove_file(&aside);
         }
@@ -92,7 +93,7 @@ fn clear(path: &Path, aside: Option<PathBuf>, working: Option<PathBuf>) {
 pub fn publish(working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> {
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::fs::rename(working, path)?;
+            rename(working, path)?;
             return Ok(None);
         }
         Err(error) => return Err(error),
@@ -108,9 +109,9 @@ pub fn publish(working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> 
         return Ok(Some(working.to_owned()));
     }
     let aside = aside_path(path, working).ok_or_else(|| std::io::Error::other("output has no file name"))?;
-    std::fs::rename(path, &aside)?;
-    if let Err(error) = std::fs::rename(working, path) {
-        let _ = std::fs::rename(&aside, path);
+    rename(path, &aside)?;
+    if let Err(error) = rename(working, path) {
+        let _ = rename(&aside, path);
         return Err(error);
     }
     Ok(Some(aside))
@@ -292,7 +293,7 @@ pub fn restore_absent(saved: &Path, destination: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         // Windows rename refuses an occupied destination.
-        std::fs::rename(saved, destination)
+        rename(saved, destination)
     }
 }
 

@@ -216,7 +216,6 @@ fn lld_60310_conflicting_lto_module_flags_fail_cleanly() {
 /// ld's rules for hex-literal fills (the bytes of the literal, repeated);
 /// LLD filled with the 4-byte big-endian word 00 00 00 ff.
 #[test]
-#[ignore = "Bald shares LLD #63919: `=0xFF` fills with 00 00 00 ff instead of ff bytes"]
 fn lld_63919_one_byte_fill_expression_repeats_the_byte() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -270,7 +269,6 @@ fn lld_62816_bad_max_page_size_diagnostic_shows_trailing_space() {
 /// no longer separated `main` from `bar`: LTO code went to `.text.main`, an
 /// orphan placed after the whole `.text`. Without LTO they are 1 MiB apart.
 #[test]
-#[ignore = "Bald shares LLD #64573: LTO code goes to .text.<fn> orphans, so the script's dot move no longer separates main from bar"]
 fn lld_64573_lto_keeps_script_dot_move_between_functions_and_data() {
     if !ready(&["clang"]) {
         return;
@@ -384,7 +382,6 @@ fn lld_86047_just_symbols_do_not_clash_with_object_definitions() {
 /// archive, but not when they were LTO bitcode and a version script named
 /// them global; GNU ld (and LLD without LTO) make them local.
 #[test]
-#[ignore = "Bald shares LLD #91460: LTO archive members stay exported despite --exclude-libs ALL with a version script"]
 fn lld_91460_exclude_libs_hides_lto_archive_members_despite_version_script() {
     if !ready(&["clang++", "llvm-ar"]) {
         return;

@@ -180,6 +180,37 @@ fn pr_33314_arm_tls_descriptors_keep_distinct_offsets() {
     assert!(result.status.success(), "f() and g() returned the same address: {result:?}");
 }
 
+/// PR ld/33369: i386's lazy `.plt` recorded an `sh_entsize` of 4 though
+/// each entry is 16 bytes, so tools stepping through it by entry size
+/// misread it.
+/// Checks the `.plt` of an i386 shared library has entry size 16, in each
+/// personality, with and without IBT's second PLT.
+#[test]
+fn pr_33369_i386_plt_entry_size_is_sixteen() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(&t, "as", &["--32"], "p.s", ".text\n.globl f\nf: call foo@PLT\n ret\n");
+    let lld = bald_as(t.dir.path(), "ld.lld");
+    for name in ["gnu", "lld"] {
+        for ibt in [false, true] {
+            let linker = if name == "gnu" { gnu() } else { Command::new(&lld) };
+            let out = t.path(&format!("{name}{ibt}.so"));
+            let mut args = vec!["-m", "elf_i386", "-shared"];
+            if ibt {
+                args.extend(["-z", "ibtplt"]);
+            }
+            assert_success(&link_with(linker, &args, &[&object], &out));
+            let headers = readelf_ok(&["-SW"], &out);
+            for line in headers.lines().filter(|l| l.contains(" .plt")) {
+                let fields: Vec<&str> = line.split_once(']').unwrap().1.split_whitespace().collect();
+                assert_eq!(fields[5], "10", "{name} ibt={ibt}: {line}\n{headers}");
+            }
+        }
+    }
+}
+
 /// PR ld/33386: a Thumb `-pie` link whose script places `.dynsym`/`.dynstr`/
 /// `.hash` inside `.text` overwrote the low byte of the first instruction.
 /// Checks `movs r0, #42` survives at the start of `.text`.
@@ -401,4 +432,87 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
         unwind.lines().any(|line| line.contains("<bar>:") && line.contains("cantunwind")),
         "bar is not marked cantunwind:\n{unwind}"
     );
+}
+
+/// PR ld/33260: a pointer in writable data to a protected symbol defined in
+/// the shared library itself got a symbolic R_X86_64_64 instead of a
+/// R_X86_64_RELATIVE, though the symbol cannot be interposed.
+/// Checks every dynamic relocation is relative (and a GOT load needs none).
+#[test]
+fn pr_33260_protected_definition_gets_relative_relocation() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let data = gas(
+        &t,
+        "as",
+        &["--64", "-mrelax-relocations=yes"],
+        "a.s",
+        ".text\n.globl my_func\n.protected my_func\n.type my_func,@function\nmy_func: ret\n\
+         .globl f\n.type f,@function\nf: leaq vtable(%rip), %rax\nret\n\
+         .section .data.rel,\"aw\"\n.align 16\nvtable: .quad my_func\n.quad my_data\n\
+         .bss\n.globl my_data\n.protected my_data\n.type my_data,@object\n.size my_data,4\nmy_data: .zero 4\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let lib = t.path("a.so");
+    assert_success(&ld(&["-shared"], &[&data], &lib));
+    let relocs = readelf_stdout(&["-rW"], &lib);
+    let types = b42_reloc_types(&relocs, ".rela.dyn");
+    assert_eq!(types, ["R_X86_64_RELATIVE", "R_X86_64_RELATIVE"], "{relocs}");
+
+    let got = gas(
+        &t,
+        "as",
+        &["--64", "-mrelax-relocations=yes"],
+        "b.s",
+        ".text\n.globl my_func\n.type my_func,@function\nmy_func: movq my_data@GOTPCREL(%rip), %rax\nret\n\
+         .bss\n.globl my_data\n.protected my_data\n.type my_data,@object\n.size my_data,4\nmy_data: .zero 4\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let lib = t.path("b.so");
+    assert_success(&ld(&["-shared"], &[&got], &lib));
+    let relocs = readelf_stdout(&["-rW"], &lib);
+    assert!(relocs.contains("There are no relocations"), "{relocs}");
+}
+/// PR ld/33408: local-exec R_X86_64_TPOFF32 in a shared library was refused
+/// with "recompile with -fPIC", which cannot help when the code already is
+/// PIC and asks for local-exec explicitly. Checks the refusal is clean and
+/// names the explicit local-exec model as a cause.
+#[test]
+fn pr_33408_local_exec_in_shared_object_names_the_explicit_model() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &["--64"],
+        "a.s",
+        ".text\n.globl func\n.type func,@function\nfunc:\nmovq %fs:0, %rax\naddq $foo@tpoff, %rax\nret\n\
+         .section .tbss,\"awT\",@nobits\n.align 4\n.globl foo\n.type foo,@object\n.size foo,4\nfoo: .zero 4\n\
+         .section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let stderr = rejected(&ld(&["-shared"], &[&object], &t.path("lib.so")));
+    assert!(stderr.contains("R_X86_64_TPOFF32"), "{stderr}");
+    assert!(stderr.contains("local-exec TLS model"), "the explicit local-exec model is not named: {stderr}");
+}
+
+/// The relocation type names in `readelf -rW` output for the section `name`.
+fn b42_reloc_types(relocs: &str, name: &str) -> Vec<String> {
+    let header = format!("Relocation section '{name}'");
+    let mut types = Vec::new();
+    let mut inside = false;
+    for line in relocs.lines() {
+        if line.starts_with("Relocation section") {
+            inside = line.starts_with(&header);
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if inside && fields.len() >= 3 && fields[2].starts_with("R_") {
+            types.push(fields[2].to_owned());
+        }
+    }
+    types
 }

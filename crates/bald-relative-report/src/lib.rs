@@ -92,7 +92,7 @@ pub fn report(
                 + bald_layout_placement::legacy::offset(
                     object,
                     section,
-                    &output_section.name,
+                    output_section,
                     relocation.r_offset,
                     layout.target.lld,
                 )?;

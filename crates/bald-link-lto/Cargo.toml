@@ -27,6 +27,7 @@ bald-lto-comdat.workspace = true
 bald-elf-reports.workspace = true
 bald-llvm-irsymtab.workspace = true
 bald-link-lto-plugin.workspace = true
+bald-lto-saved-objects.workspace = true
 bald-lto-symbols.workspace = true
 bald-input-origin.workspace = true
 bald-gcc-lto-discovery.workspace = true

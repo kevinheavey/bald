@@ -65,10 +65,9 @@ pub fn layout<'ctx, 'a>(input: MemoryInputs<'ctx, 'a>) -> Result<LaidOut<'ctx, '
     let element_ids = segment_limits.assign_elements(&mut passive_elements);
     // As in current wasm-ld: read-only data, data, other names, TLS, then
     // BSS, each output segment in input order.
+    let names = segments::Names::new(opts, objects)?;
     let segment_starts = bald_wasm_data_order::data_order::by_output_segment(&mut data, |(oi, di)| {
-        let tls = objects[oi].data[di].tls;
-        let name = objects[oi].data_names[di];
-        (segments::name(name, tls, opts.merge_data_segments), tls)
+        (names.get(objects, (oi, di)), objects[oi].data[di].tls)
     });
     let mut strings = bald_wasm_strings::strings::Strings::new(opts, objects, &data)?;
     let mut data_addrs = RaggedTable::filled(objects.iter().map(|object| object.data.len()), None);

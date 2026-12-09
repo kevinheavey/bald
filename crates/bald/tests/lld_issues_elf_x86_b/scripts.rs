@@ -120,7 +120,6 @@ fn lld_65159_backwards_dot_keeps_file_offsets_and_sizes_sane() {
 /// the boot sector came out 9 bytes long with 55 aa right after the code,
 /// not 512 bytes ending in 55 aa as with GNU ld (and LLD's own ELF output).
 #[test]
-#[ignore = "Bald shares LLD #62728: --oformat=binary lays sections out by VMA, ignoring AT() load addresses"]
 fn lld_62728_oformat_binary_honours_at_load_addresses() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -145,7 +144,6 @@ fn lld_62728_oformat_binary_honours_at_load_addresses() {
 /// placed `.data` by its RAM address instead of its flash load address
 /// (LLD reported flash overflow). GNU ld writes `.text` then `.data`.
 #[test]
-#[ignore = "Bald shares LLD #114141: --oformat binary places `> ram AT > flash` data at its VMA, padding up to RAM"]
 fn lld_114141_region_load_address_used_by_oformat_binary() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -189,7 +187,6 @@ fn lld_77286_memory_region_names_may_contain_dashes() {
 /// before the file pattern) excluded nothing, so `2.o`'s `.text` went to
 /// FOO instead of the following BAR as with GNU ld.
 #[test]
-#[ignore = "Bald shares LLD #100109: a leading EXCLUDE_FILE(...) before the file pattern excludes nothing"]
 fn lld_100109_leading_exclude_file_excludes_from_following_pattern() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -213,7 +210,6 @@ fn lld_100109_leading_exclude_file_excludes_from_following_pattern() {
 /// evaluated to 0 (the size so far); GNU ld defers it and gives the final
 /// size, as for the same assignment at the end or outside the section.
 #[test]
-#[ignore = "Bald shares LLD #107064: SIZEOF(.osec) inside .osec before its inputs evaluates to 0, not the final size"]
 fn lld_107064_sizeof_inside_its_section_is_the_final_size() {
     if !ready(&["llvm-mc"]) {
         return;
@@ -245,7 +241,6 @@ fn lld_107064_sizeof_inside_its_section_is_the_final_size() {
 /// LLD #108482: an output section holding nothing but `. = . + 100;` was
 /// written as 100 bytes of PROGBITS; GNU ld makes it NOBITS.
 #[test]
-#[ignore = "Bald shares LLD #108482: a section with only a dot move is PROGBITS with file data, not NOBITS"]
 fn lld_108482_dot_only_output_section_is_nobits() {
     if !ready(&["llvm-mc"]) {
         return;

@@ -185,8 +185,11 @@ versions already on crates.io, so it can be rerun after an interruption. Each
 crate gets the checks above; binary-only crates are accepted for their first
 release, which has no API baseline. A dry run can only check crates whose
 dependencies are already published, and reports how many wait. With
-`--publish`, a crates.io rate limit is waited out and the upload retried;
-any other failure stops the batch. `--limit N` stops after releasing N crates; a
+`--publish`, a crate that crates.io refuses for its rate limit waits, with
+the crates that depend on it, while the rest go ahead. crates.io limits new
+crates and new versions of existing ones separately, so version bumps keep
+going up while new crates wait. The batch sleeps only when nothing else can
+go, then retries. Any other failure stops the batch. `--limit N` stops after releasing N crates; a
 rerun with a larger limit, or none, continues from there. Install the toolchain for every declared
 `rust-version` first (1.85.0, 1.87.0, 1.88.0 and 1.97.0).
 

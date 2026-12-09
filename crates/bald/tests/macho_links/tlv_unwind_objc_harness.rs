@@ -1,3 +1,4 @@
+#![cfg(any(target_os = "linux", windows))]
 use crate::support::system_tbd;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;

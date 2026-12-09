@@ -806,7 +806,7 @@ fn open_in_place(
         transaction.ensure_path_untracked(path)?;
         if !metadata.is_dir() {
             let temporary = displaced_path(path);
-            std::fs::rename(path, &temporary)
+            bald_output_rename::rename(path, &temporary)
                 .map_err(|error| io_msg(error, format!("cannot replace output file {}", path.display())))?;
             transaction.record_displaced(path, temporary);
         }

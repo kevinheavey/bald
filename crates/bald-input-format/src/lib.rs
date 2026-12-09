@@ -87,6 +87,18 @@ fn header_evidence(data: &[u8]) -> HeaderEvidence {
     }
 }
 
+/// Refuses a link whose inputs are `found` for a `target` executable,
+/// naming the first such command-line file (GNU ld PR 30063).
+#[cold]
+pub fn wrong_format(inputs: &[Input<'_>], target: InputFormat, found: InputFormat) -> String {
+    let path = inputs.iter().find_map(|input| {
+        let InputKind::File(path) = &input.kind else { return None };
+        (detect_paths(std::iter::once(Path::new(path.as_ref()))) == Some(found)).then_some(path)
+    });
+    let path = path.map_or_else(String::new, |path| format!("{path}: "));
+    format!("{path}this executable links {target:?} inputs; detected {found:?}")
+}
+
 /// Detect a backend from paths found during a speculative parse or search.
 pub fn detect_paths<'a>(paths: impl Iterator<Item = &'a Path>) -> Option<InputFormat> {
     let mut archives = Vec::new();

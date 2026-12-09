@@ -38,21 +38,19 @@ fn pr_23870_aarch64_movw_abs_address_of_shared_function() {
 
 /// Gold PR 24479: gold rejects the local-exec TLS relocations
 /// R_AARCH64_TLSLE_ADD_TPREL_HI12/LO12_NC in a `-shared -z notext` link
-/// ("unsupported TLSLE reloc 549 in shared code") that GNU ld accepts and
-/// resolves as for an executable (usable by a library loaded at startup);
-/// gold's maintainer agreed gold should allow them. The library must link
-/// and work.
+/// ("unsupported TLSLE reloc 549 in shared code"), which GNU ld accepts.
+/// Local-exec offsets are only known for the executable's own TLS block, so
+/// a library using them reads the wrong address unless it happens to be the
+/// first one loaded; rejecting the link with a diagnostic is correct.
 #[test]
-#[ignore = "Bald follows LLD here: ld.lld 18 also rejects R_AARCH64_TLSLE_* in -shared links; only ld.bfd accepts them (gold PR 24479)"]
-fn pr_24479_aarch64_tlsle_in_shared_library() {
-    let Some(f) = Fixture::new(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) else { return };
+fn pr_24479_aarch64_tlsle_in_shared_library_is_rejected() {
+    let Some(f) = Fixture::new(&["aarch64-linux-gnu-gcc"]) else { return };
     let cc = "aarch64-linux-gnu-gcc";
     f.cc(cc, "tls.c", "__thread int v = 7;\nint getv(void) { return v; }\n", &["-O2", "-ftls-model=local-exec"]);
-    f.gold_ok(&["-shared", "-z", "notext", "tls.o", "-o", "libtls.so"]);
-    f.cc(cc, "m.c", "int getv(void);\nint main(void) { return getv() == 7 ? 0 : 1; }\n", &[]);
-    f.run_ok(cc, &["m.o", "-L.", "-ltls", "-Wl,-rpath,.", "-o", "m"]);
-    let out = f.qemu("qemu-aarch64-static", AARCH64_SYSROOT, "m");
-    assert_eq!(out.status.code(), Some(0), "{:?} {}", out.status, stderr(&out));
+    let out = f.gold(&["-shared", "-z", "notext", "tls.o", "-o", "libtls.so"]);
+    no_crash(&out, "TLSLE in -shared");
+    assert!(!out.status.success(), "local-exec TLS in a shared library must be refused");
+    assert!(stderr(&out).contains("TLSLE") || stderr(&out).contains("shared"), "{}", stderr(&out));
 }
 
 /// Gold PR 24642: for Armv8 objects gold's `may_use_v5t_interworking` was

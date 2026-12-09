@@ -46,12 +46,20 @@ jobs:
         run: uv python install
       - name: Prepare the universal release linker
         uses: ./.github/actions/linux-release-linker
+      - name: Install the pinned Rust toolchain
+        # rust-toolchain.toml's: it holds the reference LLD (and builds ripgrep below if need be).
+        run: rustup toolchain install
+      # The workloads are published in bald-artifacts for the current recipe
+      # (scripts/publish-linux-cross.py); a changed recipe builds them instead.
+      - name: Fetch the prepared workloads
+        id: fetch
+        continue-on-error: true
+        run: uv run --managed-python --script scripts/prepare-linux-cross.py "$RUNNER_TEMP/cross" --fetch-only
       - name: Install workload toolchains
-        run: |
-          sudo apt-get update && sudo apt-get install --no-install-recommends -y clang mingw-w64 strace
-          # rust-toolchain.toml's: it builds the ripgrep workloads and holds the reference LLD.
-          rustup toolchain install
+        if: steps.fetch.outcome == 'failure'
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y clang mingw-w64 strace
       - name: Prepare the workloads
+        if: steps.fetch.outcome == 'failure'
         run: uv run --managed-python --script scripts/prepare-linux-cross.py "$RUNNER_TEMP/cross"
       - name: Link them with bald and LLD
         run: |

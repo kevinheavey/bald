@@ -44,7 +44,7 @@ pub(super) fn bin<'link>(
     let mut priority_inputs = Vec::new();
     let mut link_order_inputs = Vec::new();
     let mut link_warnings = Vec::new();
-    let file_bins: Vec<&'link mut FileBin<'link>> = match pre {
+    let mut file_bins: Vec<&'link mut FileBin<'link>> = match pre {
         Some(p) => par_collect_ok(files.par_iter().enumerate().map(|(fi, obj)| {
             let pf = p.per_file[fi];
             pack_file(
@@ -236,36 +236,6 @@ pub(super) fn bin<'link>(
     if gnu_text_groups & !bald_layout_bin_classify::gnu_text::DEFERRED != 0 {
         crate::gnu_text::place(&file_bins, &mut chunk_places, &mut outsecs.secs)?;
     }
-    let placements = files
-        .par_iter()
-        .enumerate()
-        .map(|(fi, _)| {
-            let fb = &file_bins[fi];
-            let places = &chunk_places[fi];
-            let out = storage.with_arena(|arena| arena.slice_zeroed::<Placement>(fb.classes.len()));
-            let placement = |class: SecClass| match class {
-                SecClass::Dropped | SecClass::Property | SecClass::RiscvAttrs => {
-                    Placement { out_sec: DROPPED, offset: 0 }
-                }
-                SecClass::Merge => Placement { out_sec: MERGE_SEC, offset: 0 },
-                SecClass::EhFrame => Placement { out_sec: EH_FRAME_SEC, offset: 0 },
-                SecClass::Normal { chunk, rel } => {
-                    let (idx, base) = places[chunk.index()];
-                    Placement { out_sec: idx.into(), offset: base + rel as u64 }
-                }
-            };
-            if let Some(active) = fb.active_secs {
-                for (shndx, _) in active.iter() {
-                    out[shndx] = placement(fb.classes[shndx].get());
-                }
-            } else {
-                for (shndx, &class) in fb.classes.iter().enumerate() {
-                    out[shndx] = placement(class.get());
-                }
-            }
-            out
-        })
-        .collect();
     let script_plans = match script {
         None => Vec::new(),
         Some(sc) => {
@@ -349,6 +319,39 @@ pub(super) fn bin<'link>(
             )?
         }
     };
+    // Each file's class table becomes its placements in place (12 bytes each;
+    // untouched entries are zero, `DROPPED`).
+    let placements: Vec<&'link mut [Placement]> = file_bins
+        .par_iter_mut()
+        .enumerate()
+        .map(|(fi, fb)| {
+            let places = &chunk_places[fi];
+            let classes = std::mem::take(&mut fb.classes);
+            let placement = |class: SecClass| match class {
+                SecClass::Dropped | SecClass::Property | SecClass::RiscvAttrs => {
+                    Placement { out_sec: DROPPED, offset: 0 }
+                }
+                SecClass::Merge => Placement { out_sec: MERGE_SEC, offset: 0 },
+                SecClass::EhFrame => Placement { out_sec: EH_FRAME_SEC, offset: 0 },
+                SecClass::Normal { chunk, rel } => {
+                    let (idx, base) = places[chunk.index()];
+                    Placement { out_sec: idx.into(), offset: base + rel as u64 }
+                }
+            };
+            let (len, slots) = (classes.len(), classes.as_mut_ptr());
+            // SAFETY: in the table; a class is read, then its slot rewritten
+            // as the placement of the same size and alignment.
+            let rewrite =
+                |i: usize| unsafe { slots.add(i).cast::<Placement>().write(placement(slots.add(i).read().get())) };
+            match fb.active_secs {
+                Some(active) => active.iter().for_each(|(shndx, _)| rewrite(shndx)),
+                None => (0..len).for_each(rewrite),
+            }
+            // SAFETY: every entry is now a placement: rewritten above, or
+            // zero (`DROPPED`); the table is this file's alone.
+            unsafe { std::slice::from_raw_parts_mut(slots.cast::<Placement>(), len) }
+        })
+        .collect();
     let placement_candidates = (file_bins.iter())
         .map(|fb| match fb.active_secs {
             Some(bald_layout_bin_classify::ActiveSet::Packed(words)) => Some(words),

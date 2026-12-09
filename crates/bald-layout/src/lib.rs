@@ -871,9 +871,7 @@ fn prepare_shape<'d, 'link>(
     if shape.dyn_info.as_ref().is_some_and(|info| info.layout.input_relocations.is_some()) {
         bald_layout_dyn_claims::refresh(&bin.script_plans, &mut bin.outsecs, &mut bin.placements)?;
     }
-    if !dynamic_options.output.lld
-        && let (Some(note), Some(info)) = (&mut bin.metadata.gnu_property, &shape.dyn_info)
-    {
+    if let (Some(note), Some(info)) = (&mut bin.metadata.gnu_property, &shape.dyn_info) {
         bald_gnu_properties::finish_bindings(
             &mut note.value,
             bin_finish.cet.indirect_extern_access,
@@ -946,7 +944,7 @@ fn finish<'link>(
     resolution: &mut Resolution<'link>,
     prepared: Prepared<'link>,
     stubs: Option<Stubs<'_>>,
-    deletions: Deletions,
+    mut deletions: Deletions,
 ) -> Result<Layout<'link>> {
     let Prepared { mut bin, mut shape, jump_sites } = prepared;
     if let Some(stubs) = stubs {
@@ -956,7 +954,7 @@ fn finish<'link>(
         stubs.patches.apply(inputs.files, &mut bin);
         let mut groups = stubs.islands.groups();
         groups.extend(stubs.patches.stub_starts(inputs.files, &bin.placements));
-        bald_arm_exidx::reserve_thunks(inputs.files, &mut bin, &groups, assign.sections.lld);
+        bald_arm_exidx::reserve_thunks(inputs.files, &mut bin, &groups);
         stubs.islands.apply(&mut bin);
         if let Some((hints, exact_count, header)) = stubs.unwind
             && !stubs.islands.unwind().is_empty()
@@ -976,7 +974,8 @@ fn finish<'link>(
         }
     }
     bald_layout_placement::apply_folds(&mut bin.placements, inputs.folds);
-    let lazy_locals = assign.lazy_local_values && deletions.is_empty();
+    deletions.absorb(std::mem::take(&mut bin.arm_exidx_deletions));
+    let lazy_locals = assign.lazy_local_values && !deletions.moves_symbols();
     let stripped_debug = assign.stripped_debug.with_masks(inputs.discarded);
     let assign = bald_layout_assign::AssignOptions { lazy_local_values: lazy_locals, stripped_debug, ..assign };
     let mut layout = assign_addresses(

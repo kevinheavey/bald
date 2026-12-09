@@ -91,6 +91,38 @@ fn requires_storage(script: &Sections, files: &[FileRef], resolution: &Resolutio
     }
 }
 
+/// The largest COMMON alignment accepted: a COMMON's st_value is its
+/// alignment, and a larger one (an object asking for 2^63, say) can only be
+/// corrupt input, which would put the storage beyond any loadable address.
+const MAX_COMMON_ALIGN: u64 = 1 << 32;
+
+/// Refuse a COMMON whose alignment exceeds [`MAX_COMMON_ALIGN`].
+pub fn check_alignments(files: &[FileRef], resolution: &Resolution, commons: &[&[Common]]) -> Result<()> {
+    let Some(&(id, _, align)) = commons.iter().flat_map(|list| list.iter()).find(|c| c.2 > MAX_COMMON_ALIGN) else {
+        return Ok(());
+    };
+    Err(alignment_error(files, &owners(files, resolution), id, resolution.globals[id.index()].name(), align))
+}
+
+#[cold]
+fn alignment_error(
+    files: &[FileRef],
+    owners: &FxHashMap<GlobalId, InputSymbolId>,
+    id: GlobalId,
+    name: &[u8],
+    align: u64,
+) -> anyhow::Error {
+    let file = owners.get(&id).map_or("<unknown>", |owner| files[owner.file.index()].name);
+    bald_error::message(
+        bald_error_core::ErrorKind::InvalidInput,
+        format!(
+            "{file}: COMMON symbol `{}` asks for alignment {align:#x}; its st_value is corrupt",
+            String::from_utf8_lossy(name),
+        ),
+    )
+    .into_anyhow()
+}
+
 /// Largest declarations own merged COMMON; equal sizes keep the first input.
 /// A later declaration can raise alignment without changing ownership.
 pub fn owners(files: &[FileRef], resolution: &Resolution) -> FxHashMap<GlobalId, InputSymbolId> {
@@ -252,6 +284,9 @@ fn materialize_owned<'link>(
             let global = &mut resolution.globals[id.index()];
             let Definition::Common { size, align } = global.def else { unreachable!() };
             let align = align.max(1);
+            if align > MAX_COMMON_ALIGN {
+                return Err(alignment_error(files, &owners, *id, global.name(), align));
+            }
             block_size = block_size
                 .checked_add(align - 1)
                 .ok_or_else(|| bald_error::implementation::missing("COMMON alignment overflows"))?

@@ -26,15 +26,18 @@ pub enum SecClass {
     },
 }
 
-/// A `SecClass` in the 8 bytes its per-section tables store: the tag and
+/// A `SecClass` in the 12 bytes its per-section tables store: the tag and
 /// the chunk share one word, so a chunk index is limited to `u32::MAX - 5`.
 /// All-zero bytes are `Dropped`, so a fresh zeroed table already drops every
-/// section and only the sections a file keeps touch memory.
+/// section and only the sections a file keeps touch memory. Twelve bytes,
+/// aligned to 4, are a placement's: binning rewrites a file's table into
+/// its placements in place.
 #[derive(Clone, Copy, bytemuck::Zeroable)]
 #[repr(C)]
 pub struct PackedClass {
     code: u32,
     rel: u32,
+    spare: u32,
 }
 
 impl PackedClass {
@@ -55,7 +58,7 @@ impl PackedClass {
                 (chunk.get() + Self::NORMAL, rel)
             }
         };
-        Self { code, rel }
+        Self { code, rel, spare: 0 }
     }
 
     #[inline]
@@ -71,7 +74,7 @@ impl PackedClass {
     }
 }
 
-const _: [(); 8] = [(); std::mem::size_of::<PackedClass>()];
+const _: [(); 12] = [(); std::mem::size_of::<PackedClass>()];
 
 /// One file's contribution to one output section: every same-named placed
 /// section of the file, laid out relative to a base the serial fold aligns

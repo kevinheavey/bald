@@ -478,11 +478,15 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             })
             .map(|o| o.as_ref())
             .collect();
-        let native_ids = native_objects.iter().map(|object| object.data.as_ptr() as usize).collect::<Vec<_>>();
+        // The set of native objects, not their order: a round may load the
+        // same members in another order, which needs no new compile.
+        let mut native_ids = native_objects.iter().map(|object| object.data.as_ptr() as usize).collect::<Vec<_>>();
+        native_ids.sort_unstable();
         if !added && (self.selected.is_empty() || self.selected_native == native_ids) {
             return Ok(None);
         }
         self.selected_native = native_ids;
+        let mut undefined = Vec::new();
         if roots.filter.lld && !unresolved.1 {
             let mut weak_undefined = rustc_hash::FxHashSet::default();
             for key in &self.selected {
@@ -495,7 +499,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                         .filter_map(|(name, flags)| (flags & 0x700 == 0x500).then_some(name.as_slice())),
                 );
             }
-            bald_pe_lto_policy::undefined_with_weak(
+            undefined = bald_pe_lto_policy::undefined_with_weak(
                 &objects.iter().map(Arc::as_ref).collect::<Vec<_>>(),
                 &self.summaries.keys().copied().collect(),
                 unresolved.0,
@@ -698,6 +702,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             generated.push(includes);
         }
         ensure!(generated.iter().all(|object| coff::is_coff(object)), "libLTO did not produce a supported COFF object");
+        bald_pe_lto_policy::undefined_after_codegen(&undefined, &generated)?;
         Ok(Some(
             generated
                 .into_iter()

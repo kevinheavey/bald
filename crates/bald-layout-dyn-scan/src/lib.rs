@@ -313,12 +313,10 @@ pub fn scan_prepare(
                 }
                 let unversioned = matches!(g.def, Definition::Section(o) if !files[o.file.index()].versioned_globals);
                 let symver = if unversioned { None } else { split_symver(g.name()).1 };
-                let version = if lld_exports
-                    && matches!(g.def, Definition::LinkerDefined)
-                    && bald_resolve_types::start_stop_suffix(g.name()).is_some()
-                {
-                    Some(bald_version_script::ExportVersion::Base)
-                } else if matches!(g.def, Definition::Absolute { version_name: true, .. }) {
+                // Linker-made `__start_`/`__stop_` symbols obey the script
+                // too, in both personalities (gold PR 18548): ld.lld 18
+                // exports them past `local: *;`.
+                let version = if matches!(g.def, Definition::Absolute { version_name: true, .. }) {
                     vs.nodes
                         .iter()
                         .position(|node| node.name().is_some_and(|name| name == g.name()))
@@ -366,10 +364,18 @@ pub fn scan_prepare(
     if shared {
         bald_layout_version_checks::undeclared(version_script, resolution, files, &explicit_ver, lld_exports)?;
     }
+    let hidden_base = bald_layout_version_checks::defaults::hidden_base_versions(&explicit_ver);
     explicit_ver.retain(|_, (version, _)| !version.is_empty());
     if let Some(script) = version_script {
         bald_layout_version_checks::check(script, resolution, files, no_undefined_version, &explicit_ver, diagnostics)?;
     }
+    bald_layout_version_checks::defaults::settle_defaults(
+        resolution,
+        version_script,
+        &export_node,
+        &mut explicit_ver,
+        hidden_base,
+    );
     if !shared
         && !export_dynamic
         && !lld_exports
@@ -440,12 +446,9 @@ pub fn scan_prepare(
             if !exported_vis {
                 return;
             }
-            if let Some(script) = version_script.filter(|_| {
-                !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some())
-                    && !(lld_exports
-                        && matches!(g.def, Definition::LinkerDefined)
-                        && bald_resolve_types::start_stop_suffix(g.name()).is_some())
-            }) {
+            if let Some(script) =
+                version_script.filter(|_| !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some()))
+            {
                 let Some(version) = script.classify_global(&resolution.globals, gidx.index(), g.name(), false) else {
                     return;
                 };
@@ -520,7 +523,7 @@ pub fn scan_prepare(
         resolution,
         &preemptible,
         loader_weak,
-        bald_reloc::imports_ignored_strong(files, shared, lld_exports, loader_present),
+        bald_reloc::imports_ignored_strong(shared, lld_exports, loader_present),
         !lld_exports
             && !shared
             && dynamic_undefined_weak != Some(true)
@@ -550,9 +553,14 @@ pub fn scan_prepare(
     let has_interposable = gflags.iter().any(|&f| {
         f & bald_reloc_scan::GF_INTERPOSABLE != 0 || !lld_exports && pie && f & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
     });
-    let has_absolute = gflags
-        .chunks(256)
-        .any(|chunk| chunk.iter().fold(false, |found, &f| found | bald_reloc_scan::absolute_global(f)));
+    // In a position-independent output a weak undefined bound locally is
+    // the absolute 0, as unreachable from PC-relative code as an absolute.
+    let pic = pie || shared;
+    let has_absolute = gflags.chunks(256).any(|chunk| {
+        chunk.iter().fold(false, |found, &f| {
+            found | bald_reloc_scan::absolute_global(f) | (pic && bald_reloc_scan::local_zero_weak(f))
+        })
+    });
     Ok(ScanPrepare {
         exports,
         dso_name_globals,

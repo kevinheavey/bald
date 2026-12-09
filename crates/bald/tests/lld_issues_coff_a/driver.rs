@@ -7,7 +7,6 @@ const MAIN: &str = ".text\n.globl mainCRTStartup\nmainCRTStartup: movl $42, %eax
 /// LLD #35687: `/CLRTHREADATTRIBUTE:STA` was taken for an input file name;
 /// link.exe accepts the option (it only matters for CLR images).
 #[test]
-#[ignore = "Bald shares LLD #35687: /CLRTHREADATTRIBUTE is rejected as an unknown option"]
 fn lld_35687_clrthreadattribute_is_accepted() {
     let Some(t) = ready() else { return };
     let main = asm(&t, "main", MAIN);
@@ -19,7 +18,6 @@ fn lld_35687_clrthreadattribute_is_accepted() {
 /// when it has no directory part; link.exe also finds `.\main` and
 /// `sub\main` as `main.obj`.
 #[test]
-#[ignore = "Bald shares LLD #35850: ./main is not resolved to ./main.obj (only bare and some relative names are)"]
 fn lld_35850_extensionless_inputs_with_a_path_get_obj() {
     let Some(t) = ready() else { return };
     let object = asm(&t, "main", MAIN);
@@ -36,7 +34,6 @@ fn lld_35850_extensionless_inputs_with_a_path_get_obj() {
 /// (as Visual Studio's environment scripts may write them) are not stripped,
 /// so libraries in those directories are not found.
 #[test]
-#[ignore = "Bald shares LLD #35851: quoted LIB entries are not unquoted, so the library is not found"]
 fn lld_35851_quoted_lib_environment_directories() {
     let Some(t) = ready() else { return };
     let foo = asm(&t, "foo", ".text\n.globl foo\nfoo: movl $42, %eax\n ret\n");
@@ -70,7 +67,6 @@ fn lld_37507_release_option_is_accepted_and_sets_the_checksum() {
 /// such as `NAME x WINDOWAPI`, `DESCRIPTION` and `STACKSIZE`, are fatal
 /// "unknown directive" errors.
 #[test]
-#[ignore = "Bald shares LLD #48151: reserved .def keywords (WINDOWAPI, DESCRIPTION) are fatal errors"]
 fn lld_48151_reserved_def_keywords_are_not_fatal() {
     let Some(t) = ready() else { return };
     let main = asm(&t, "main", MAIN);

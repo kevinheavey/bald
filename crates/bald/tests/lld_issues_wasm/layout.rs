@@ -57,23 +57,73 @@ fn lld_43861_debug_addresses_are_code_section_offsets() {
 
 /// LLD #54363: code using `data.drop` (bulk memory) needs a DataCount
 /// section, but wasm-ld only writes one with shared memory, leaving an
-/// invalid module.
+/// invalid module. A passive segment's code must get one; a `data.drop` of an
+/// active segment, whose index no relocation lets the linker renumber, must be
+/// diagnosed rather than written into an invalid module.
 #[test]
-#[ignore = "Bald shares LLD #54363: no DataCount section without --shared-memory, so data.drop fails validation"]
 fn lld_54363_data_drop_gets_a_data_count_section() {
-    let Some(t) = setup(&["llvm-mc"]) else { return };
-    let object = t.mc(
+    let Some(t) = setup(&["llvm-mc", "yaml2obj"]) else { return };
+    let passive = t.yaml(
+        "passive",
+        r#"--- !WASM
+FileHeader:
+  Version:         0x1
+Sections:
+  - Type:            TYPE
+    Signatures:
+      - Index:           0
+        ParamTypes:      []
+        ReturnTypes:     []
+  - Type:            FUNCTION
+    FunctionTypes:   [ 0 ]
+  - Type:            DATACOUNT
+    Count:           1
+  - Type:            CODE
+    Functions:
+      - Index:           0
+        Locals:          []
+        Body:            FC09000B
+  - Type:            DATA
+    Segments:
+      - SectionOffset:   3
+        InitFlags:       1
+        Content:         2A000000
+  - Type:            CUSTOM
+    Name:            linking
+    Version:         2
+    SymbolTable:
+      - Index:           0
+        Kind:            FUNCTION
+        Name:            drop
+        Flags:           [  ]
+        Function:        0
+    SegmentInfo:
+      - Index:           0
+        Name:            .data.blob
+        Alignment:       0
+        Flags:           [  ]
+...
+"#,
+    );
+    t.link_ok(&["--no-entry", "--export=drop", &passive, "-o", "out.wasm"]);
+    let ids: Vec<u8> = sections(&t.read("out.wasm")).iter().map(|(id, _, _)| *id).collect();
+    assert!(ids.contains(&12), "no DataCount section: {ids:?}");
+    assert!(t.validates("out.wasm"));
+
+    let active = t.mc(
         "drop",
         "  .globl drop\ndrop:\n  .functype drop () -> ()\n  data.drop 0\n  end_function\n\n\
          \x20 .section .data.blob,\"\",@\n  .globl blob\nblob:\n  .int32 42\n  .size blob, 4\n",
         &["-mattr=+bulk-memory"],
     );
-    let out = t.link(&["--no-entry", "--export=drop", "--export=blob", &object, "-o", "out.wasm"]);
+    let out = t.link(&["--no-entry", "--export=drop", "--export=blob", &active, "-o", "out.wasm"]);
     assert!(!out.crashed(), "{}", out.stderr);
     if out.ok() {
         let ids: Vec<u8> = sections(&t.read("out.wasm")).iter().map(|(id, _, _)| *id).collect();
         assert!(ids.contains(&12), "no DataCount section: {ids:?}");
         assert!(t.validates("out.wasm"));
+    } else {
+        assert!(out.stderr.contains("drop.o"), "{}", out.stderr);
     }
 }
 
@@ -105,7 +155,6 @@ fn lld_127355_pie_with_tls_addresses_data_correctly() {
 /// in a COMDAT must hold only that COMDAT's data, and every COMDAT must keep
 /// its data.
 #[test]
-#[ignore = "Bald shares LLD #134809: merged .rodata segment is listed in one COMDAT and the other COMDAT is lost"]
 fn lld_134809_emit_relocs_keeps_comdat_segments_apart() {
     let Some(t) = setup(&["llvm-mc"]) else { return };
     let object = t.mc(
@@ -137,7 +186,6 @@ fn lld_134809_emit_relocs_keeps_comdat_segments_apart() {
 /// imported function crashes wasm-ld. The function index of an import is
 /// known at link time, so the link should succeed.
 #[test]
-#[ignore = "Bald shares LLD #146923: it rejects the link with \"missing relocation value\" instead of linking"]
 fn lld_146923_pie_function_index_in_data_for_an_import() {
     let Some(t) = setup(&["llvm-mc"]) else { return };
     let object = t.mc(

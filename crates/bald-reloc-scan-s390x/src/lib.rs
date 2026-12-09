@@ -47,9 +47,9 @@ pub fn scan_file_s390x(
     }
 }
 
-/// Debug sections resolve to link-time values only; the writer refuses
-/// anything there but absolute and DTP-relative fields, so the scan leaves
-/// them alone.
+/// Debug sections resolve to link-time values only. The scan reads them
+/// for one thing: a GOT-relative field (`sym@GOTOFF`) there still needs the
+/// GOT base, which a link without other GOT users would not have.
 struct S390x<const NOCOPY: bool> {
     pie: bool,
 }
@@ -58,14 +58,20 @@ impl<const NOCOPY: bool> RelocScan for S390x<NOCOPY> {
     type Class = u32;
     type Section<'a> = ();
 
+    const DEBUG: bool = true;
+    const IFUNC: bald_reloc_scan_loop::Ifunc = bald_reloc_scan_loop::Ifunc::CollectAllocated;
+
     #[inline(always)]
     fn section(&self, _: &FileCx<'_>, _: usize, _: &Relocations<'_>) -> Result<()> {
         Ok(())
     }
 
     #[inline(always)]
-    fn classify<const IFUNCS: bool>(&self, _: &FileCx<'_>, rela: &Rela, _: bool) -> Result<Option<u32>> {
+    fn classify<const IFUNCS: bool>(&self, _: &FileCx<'_>, rela: &Rela, alloc: bool) -> Result<Option<u32>> {
         let rtype = rela.rtype();
+        if !alloc {
+            return Ok(got_base(rtype).then_some(rtype));
+        }
         Ok((!matches!(rtype, R_390_NONE | R_390_TLS_LOAD | R_390_TLS_GDCALL | R_390_TLS_LDCALL)).then_some(rtype))
     }
 
@@ -81,6 +87,8 @@ impl<const NOCOPY: bool> RelocScan for S390x<NOCOPY> {
         let shared = s.shared();
         let pic = shared || self.pie;
         match rtype {
+            // A debug field relative to the GOT base needs a GOT, slots or not.
+            _ if !s.alloc => out.toc_base = true,
             R_390_8 | R_390_12 | R_390_16 | R_390_20 | R_390_32 | R_390_64 | R_390_PC12DBL | R_390_PC16
             | R_390_PC16DBL | R_390_PC24DBL | R_390_PC32 | R_390_PC32DBL | R_390_PC64
                 if NOCOPY
@@ -160,8 +168,14 @@ impl<const NOCOPY: bool> RelocScan for S390x<NOCOPY> {
                 }
             }
             // Calls, and PLT-relative words.
-            R_390_PLT12DBL | R_390_PLT16DBL | R_390_PLT24DBL | R_390_PLT32 | R_390_PLT32DBL | R_390_PLT64
-            | R_390_PLTOFF16 | R_390_PLTOFF32 | R_390_PLTOFF64 => {
+            R_390_PLTOFF16 | R_390_PLTOFF32 | R_390_PLTOFF64 => {
+                out.toc_base = true;
+                if s.cx.common.lld {
+                    s.not_absolute(rtype_name)?;
+                }
+                out.call(s);
+            }
+            R_390_PLT12DBL | R_390_PLT16DBL | R_390_PLT24DBL | R_390_PLT32 | R_390_PLT32DBL | R_390_PLT64 => {
                 if s.cx.common.lld {
                     s.not_absolute(rtype_name)?;
                 }
@@ -175,9 +189,10 @@ impl<const NOCOPY: bool> RelocScan for S390x<NOCOPY> {
             // export cannot be baked in, and an executable needs a copy
             // or canonical PLT address for an import.
             R_390_GOTOFF16 | R_390_GOTOFF32 | R_390_GOTOFF64 => {
+                out.toc_base = true;
                 out.pc_relative(s, rtype_name)?;
             }
-            R_390_GOTPC | R_390_GOTPCDBL => {}
+            R_390_GOTPC | R_390_GOTPCDBL => out.toc_base = true,
             // The slot's absolute address: nothing relocates it.
             R_390_TLS_IE32 | R_390_TLS_IE64 if pic && !s.cx.common.lld => {
                 return Err(pic_error(
@@ -262,6 +277,22 @@ fn tp_offset(s: &Site<'_>, out: &mut Demands) {
     } else {
         out.tp_offset(s);
     }
+}
+
+/// A field relative to the GOT base, which exists only if something makes it.
+#[inline(always)]
+fn got_base(rtype: u32) -> bool {
+    matches!(
+        rtype,
+        R_390_GOTOFF16
+            | R_390_GOTOFF32
+            | R_390_GOTOFF64
+            | R_390_PLTOFF16
+            | R_390_PLTOFF32
+            | R_390_PLTOFF64
+            | R_390_GOTPC
+            | R_390_GOTPCDBL
+    )
 }
 
 fn takes_address(s: &Site<'_>) -> bool {

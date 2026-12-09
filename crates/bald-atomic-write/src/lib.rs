@@ -40,7 +40,7 @@ fn replace_impl(path: &Path, exchange: bool, write: impl FnOnce(&mut File) -> io
     // mapped (POSIX semantics on Windows, as on Unix), so older readers keep
     // their view. tempfile's persist uses MoveFileEx there, which refuses.
     let temporary = file.into_temp_path();
-    std::fs::rename(&temporary, path)?;
+    bald_output_rename::rename(&temporary, path)?;
     // The name is gone; nothing is left for the guard to remove.
     drop(temporary.keep());
     Ok(())

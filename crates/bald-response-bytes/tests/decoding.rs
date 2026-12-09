@@ -31,3 +31,17 @@ fn llvm_native_posix_tokens_keep_vertical_whitespace() {
         }
     }
 }
+
+#[test]
+fn utf8_bom_is_removed_when_an_input_name_needs_native_bytes() {
+    use bald_response_bytes::{Content, read};
+
+    let payload = b"-r input-\xff.o";
+    let marked = [b"\xef\xbb\xbf".as_slice(), payload].concat();
+    for gnu in [false, true] {
+        let Content::Native(bytes) = read(marked.clone(), gnu, true).unwrap() else {
+            panic!("the filename must select native decoding");
+        };
+        assert_eq!(bytes, payload);
+    }
+}

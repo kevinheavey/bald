@@ -253,6 +253,47 @@ fn pr_15146_dead_ir_reference_adds_no_indirect_dt_needed() {
     assert!(stderr.contains("xxx"), "{stderr}");
 }
 
+/// PR ld/15217: a Thumb `bl` to a global ARM routine assembled without
+/// `.type %function` (clang's integrated assembler, hand-written assembly)
+/// stayed a Thumb BL, so the ARM code ran as Thumb. The object's `$a`
+/// mapping symbol says the label is ARM code.
+/// Checks the call interworks (BLX or a veneer) and the program returns 42,
+/// in each personality.
+#[test]
+fn pr_15217_thumb_call_to_untyped_arm_label_interworks() {
+    if !have(&["arm-linux-gnueabihf-as", "qemu-arm-static"]) {
+        return;
+    }
+    let t = TestDir::new();
+    let caller = gas(
+        &t,
+        "arm-linux-gnueabihf-as",
+        &[],
+        "caller.s",
+        ".syntax unified\n.arch armv7-a\n.thumb\n.text\n.globl _start\n.type _start, %function\n\
+         .thumb_func\n_start:\n\tbl armfunc\n\tmovs r7, #1\n\tsvc #0\n",
+    );
+    let callee = gas(
+        &t,
+        "arm-linux-gnueabihf-as",
+        &[],
+        "callee.s",
+        ".syntax unified\n.arch armv7-a\n.arm\n.text\n.globl armfunc\narmfunc:\n\tmov r0, #42\n\tbx lr\n",
+    );
+    let lld = bald_as(t.dir.path(), "ld.lld");
+    for (name, linker) in [("gnu", gnu()), ("lld", Command::new(&lld))] {
+        let exe = t.path(name);
+        assert_success(&link_with(linker, &[], &[&caller, &callee], &exe));
+        let ran = Command::new("qemu-arm-static").arg(&exe).output().unwrap();
+        assert_eq!(
+            ran.status.code(),
+            Some(42),
+            "{name}: {}",
+            tool_stdout("arm-linux-gnueabihf-objdump", &["-d"], &exe)
+        );
+    }
+}
+
 /// PR ld/15222: with `> region AT> other_region`, the LMA of an aligned
 /// output section was padded to the VMA's alignment, wasting flash.
 /// Checks ld-scripts rgn-at6 (same region: LMA aligned like the VMA) and

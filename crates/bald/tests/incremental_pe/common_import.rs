@@ -1,4 +1,4 @@
-use crate::common_providers::{Fixture, TARGETS, Variant, common_directive};
+use crate::common_providers::{FixtureInputs, TARGETS, Variant, common_directive};
 use bald_pe_incr_state::state::State;
 use bald_test_support_pe::pe::{has, tools};
 #[test]
@@ -7,6 +7,7 @@ fn common_providers_coalesce_grow_align_retire_and_restore_imports() {
         return;
     }
     for target in &TARGETS {
+        let inputs = FixtureInputs::new(target);
         for (derived, pdb) in [(false, false), (true, false), (false, true), (true, true)] {
             for merged in [None, Some(".bss=.data"), Some(".bss=.text")] {
                 for start_common in [false, true] {
@@ -14,7 +15,7 @@ fn common_providers_coalesce_grow_align_retire_and_restore_imports() {
                         continue;
                     }
                     let variant = Variant { derived, pdb, hashed: false, merged, start_common };
-                    let fx = Fixture::new(target);
+                    let fx = inputs.fixture();
                     fx.compile_consumer(variant.source(target), "");
                     fx.compile_unchanged();
                     let link = |fresh: bool| {

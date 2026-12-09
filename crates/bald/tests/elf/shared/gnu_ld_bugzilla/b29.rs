@@ -901,3 +901,26 @@ fn pr_25294_lto_shared_library_keeps_symver_definitions() {
     let out = Command::new(&exe).arg(&lib).output().unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "2 1 2\n");
 }
+
+/// PR ld/25151: `--oformat binary -Ttext 0xFFFFFFFFFF840000` left the
+/// default-placed `.note.gnu.property` near the usual base, so the raw image
+/// had to span almost the whole address space. Checks the link fails with a
+/// diagnostic naming the sections whose load addresses are that far apart.
+#[test]
+fn pr_25151_far_raw_image_names_the_spanning_sections() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let object = gas(
+        &t,
+        "as",
+        &[],
+        "far.s",
+        ".text\n.globl _start\n_start: ret\n.section .note.gnu.property,\"a\",@note\n.p2align 3\n\
+         .long 4, 16, 5\n.string \"GNU\"\n.long 0xc0000002, 4, 3\n.p2align 3\n",
+    );
+    let out = ld(&["--oformat", "binary", "-Ttext", "0xFFFFFFFFFF840000"], &[&object], &t.path("far.bin"));
+    let stderr = rejected(&out);
+    assert!(stderr.contains(".text") && stderr.contains(".note.gnu.property"), "{stderr}");
+}

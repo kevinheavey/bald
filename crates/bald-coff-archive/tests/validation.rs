@@ -185,3 +185,57 @@ fn final_odd_member_may_end_without_an_alignment_byte() {
     bytes.pop();
     assert!(Archive::parse(&bytes).is_err());
 }
+
+/// A GNU archive of `count` one-symbol members whose index lists them in
+/// `order`; `extra` adds an index entry at that byte offset.
+fn indexed_archive(count: usize, order: &[usize], extra: Option<u32>) -> Vec<u8> {
+    let entries = order.len() + usize::from(extra.is_some());
+    let names: Vec<String> = (0..count).map(|i| format!("s{i}")).collect();
+    let mut table_len = 4 + 4 * entries;
+    table_len += order.iter().map(|&i| names[i].len() + 1).sum::<usize>() + usize::from(extra.is_some()) * 2;
+    let first = 8 + 60 + table_len.next_multiple_of(2);
+    let mut members = Vec::new();
+    let mut offsets = Vec::new();
+    for name in &names {
+        offsets.push((first + members.len()) as u32);
+        member(&mut members, &format!("{name}.o/"), b"object!");
+    }
+    let mut index = (entries as u32).to_be_bytes().to_vec();
+    for &i in order {
+        index.extend_from_slice(&offsets[i].to_be_bytes());
+    }
+    if let Some(at) = extra {
+        index.extend_from_slice(&at.to_be_bytes());
+    }
+    for &i in order {
+        index.extend_from_slice(names[i].as_bytes());
+        index.push(0);
+    }
+    if extra.is_some() {
+        index.extend_from_slice(b"x\0");
+    }
+    let mut bytes = b"!<arch>\n".to_vec();
+    member(&mut bytes, "/", &index);
+    assert_eq!(bytes.len(), first);
+    bytes.extend_from_slice(&members);
+    bytes
+}
+
+#[test]
+fn symbol_index_order_need_not_follow_member_order() {
+    let count = 200;
+    let forward: Vec<usize> = (0..count).collect();
+    let backward: Vec<usize> = (0..count).rev().collect();
+    let scattered: Vec<usize> = (0..count).map(|i| (i * 37) % count).chain([count - 1, 0, count / 2]).collect();
+    for order in [&forward, &backward, &scattered] {
+        let bytes = indexed_archive(count, order, None);
+        let archive = Archive::parse(&bytes).unwrap();
+        assert_eq!(archive.members.len(), count + 1);
+        assert_eq!(archive.index.len(), order.len());
+    }
+    // An entry between two members, or past the last, names no member.
+    let archive = indexed_archive(count, &scattered, None);
+    let inside = u32::try_from(archive.len() - 30).unwrap();
+    assert!(Archive::parse(&indexed_archive(count, &scattered, Some(inside))).is_err());
+    assert!(Archive::parse(&indexed_archive(count, &backward, Some(u32::MAX))).is_err());
+}

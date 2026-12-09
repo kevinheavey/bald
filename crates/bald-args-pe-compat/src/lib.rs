@@ -101,20 +101,31 @@ fn jobs(text: &str, option: &str) -> Result<Option<usize>> {
 /// In a GNU-style link, ld.lld's LTO options, which reach Bald as the
 /// LLVMgold `-plugin-opt=` spellings (`--thinlto-cache-dir=DIR` is
 /// `cache-dir=DIR`), and which a PE link takes as ld.lld's MinGW driver
-/// passes them to lld-link. Those for GCC's plugin (`gcc_plugin`) are
-/// GCC's.
+/// passes them to lld-link. Those for a GNU-style `-plugin` (`plugins`, the
+/// last and the earlier ones) are GCC's.
 /// `-mllvm` options are among `plugin_opts` too, and are in `llvm_options`
 /// already. The cache directory is taken only in a PE emulation
 /// (`pe_emulation`): a cache directory marks the link as PE/COFF before any
 /// input is read, and ld.lld's ELF driver reads `--thinlto-cache-dir` too.
+///
+/// A PE link loads no `-plugin`: `warn` reports each named in a PE
+/// emulation that is not a compiler's, by its name alone, since MinGW GCC
+/// passes its own `liblto_plugin` on every link.
 pub fn mingw_lto(
-    gcc_plugin: bool,
+    plugins: (Option<&str>, &[(String, Vec<String>)]),
     pe_emulation: bool,
     plugin_opts: &[String],
     llvm_options: &[String],
-    pe: &mut PeArgs,
+    (pe, warn): (&mut PeArgs, impl Fn(&str)),
 ) -> Result<()> {
-    if gcc_plugin {
+    if let Some(last) = plugins.0 {
+        if pe_emulation {
+            for path in plugins.1.iter().map(|(path, _)| path.as_str()).chain([last]) {
+                if !bald_lto_abi::plugin::compiler_plugin(path) {
+                    warn(&bald_lto_abi::plugin::undriven_plugin_warning(path, bald_lto_abi::plugin::Undriven::Pe));
+                }
+            }
+        }
         return Ok(());
     }
     let mut from_mllvm = llvm_options.to_vec();
@@ -247,8 +258,12 @@ pub fn cache_policy(policy: &str) -> Result<()> {
 /// Whether lld-link 23 takes `/name` (`value` `None`) or `/name:value`, with
 /// `name` in lower case, as a link.exe option it ignores. MSBuild passes
 /// several of these on every link (`/ERRORREPORT:PROMPT`, `/TLBID:1`).
+/// The `/CLR...` options only affect images with a CLR header, which Bald
+/// never writes, so they are accepted and ignored too (LLD #35687), as is
+/// `/WINMD:NO` (which MSBuild passes), asking for no metadata file (LLD #58445).
 pub fn ignored(name: &str, value: Option<&str>) -> bool {
     match value {
+        Some(value) if name == "winmd" => value.eq_ignore_ascii_case("no"),
         None => matches!(
             name,
             "ignoreidl"
@@ -263,6 +278,7 @@ pub fn ignored(name: &str, value: Option<&str>) -> bool {
                 | "nocoffgrpinfo"
                 | "noexp"
                 | "novcfeature"
+                | "clrunmanagedcodecheck"
         ),
         Some(_) => matches!(
             name,
@@ -276,6 +292,10 @@ pub fn ignored(name: &str, value: Option<&str>) -> bool {
                 | "tlbid"
                 | "tlbout"
                 | "guardsym"
+                | "clrthreadattribute"
+                | "clrimagetype"
+                | "clrsupportlasterror"
+                | "clrunmanagedcodecheck"
         ),
     }
 }
@@ -428,6 +448,9 @@ mod tests {
         assert!(ignored("ltcg", None) && ignored("ltcg", Some("incremental")));
         assert!(ignored("noexp", None));
         assert!(!ignored("noexp", Some("x")));
+        assert!(ignored("clrthreadattribute", Some("STA")));
         assert!(!ignored("nologo", None), "taken by the core options");
+        assert!(ignored("winmd", Some("NO")));
+        assert!(!ignored("winmd", None) && !ignored("winmd", Some("only")));
     }
 }

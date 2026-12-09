@@ -75,15 +75,15 @@ fn body_patch_and_new_section_fallback_agree_with_cold_output() {
         std::fs::copy(dir.join("body.o"), dir.join("input.o")).unwrap();
         let log = link(false);
         assert!(log.contains("patch-link"), "{log}");
-        let patched = std::fs::read(dir.join("out")).unwrap();
+        let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
-        assert_eq!(patched, std::fs::read(dir.join("out")).unwrap());
+        assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         link(false);
         std::fs::copy(dir.join("extra.o"), dir.join("input.o")).unwrap();
         let log = link(false);
         assert!(!log.contains("patch-link"), "{log}");
-        let replanned = std::fs::read(dir.join("out")).unwrap();
+        let replanned = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
-        assert_eq!(replanned, std::fs::read(dir.join("out")).unwrap());
+        assert_eq!(replanned, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
     }
 }

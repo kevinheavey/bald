@@ -55,21 +55,25 @@ fn b39_sframe_tools(t: &TestDir) -> bool {
     ok
 }
 
+/// An SFrame FDE: `(pc, size, [(start, cfa)])`.
+type SframeFde = (u64, u64, Vec<(u64, String)>);
+
 /// SFrame FDEs from `objdump --sframe`: `(pc, size, [(start, cfa)])`, where `start` is
 /// an offset for a repeated (`[m]`) FDE.
-fn b39_sframe_fdes(image: &Path) -> Vec<(u64, u64, Vec<(u64, String)>)> {
-    let mut fdes: Vec<(u64, u64, Vec<(u64, String)>)> = Vec::new();
+fn b39_sframe_fdes(image: &Path) -> Vec<SframeFde> {
+    let mut fdes: Vec<SframeFde> = Vec::new();
     for line in objdump(&["--sframe"], image).lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("func idx [") {
             let pc = rest.split("pc = 0x").nth(1).unwrap().split(',').next().unwrap();
             let size = rest.split("size = ").nth(1).unwrap().split(' ').next().unwrap();
             fdes.push((u64::from_str_radix(pc, 16).unwrap(), size.parse().unwrap(), Vec::new()));
-        } else if let (Some(fde), Some(start)) = (fdes.last_mut(), line.split_whitespace().next()) {
-            if start.len() == 16 && start.bytes().all(|b| b.is_ascii_hexdigit()) {
-                let cfa = line.split_whitespace().nth(1).unwrap().to_owned();
-                fde.2.push((u64::from_str_radix(start, 16).unwrap(), cfa));
-            }
+        } else if let (Some(fde), Some(start)) = (fdes.last_mut(), line.split_whitespace().next())
+            && start.len() == 16
+            && start.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            let cfa = line.split_whitespace().nth(1).unwrap().to_owned();
+            fde.2.push((u64::from_str_radix(start, 16).unwrap(), cfa));
         }
     }
     fdes
@@ -427,7 +431,8 @@ fn pr_32191_rosegment_keeps_the_property_note_out_of_the_code_segment() {
 }
 
 fn b39_plt_objects(t: &TestDir) -> (PathBuf, PathBuf) {
-    let foo = gas(t, "as", &["--gsframe"], "foo.s", ".globl foo\nfoo:\n.section .note.GNU-stack,\"\",@progbits\n");
+    let foo_object =
+        gas(t, "as", &["--gsframe"], "foo.s", ".globl foo\nfoo:\n.section .note.GNU-stack,\"\",@progbits\n");
     let bar = cc(
         t,
         "gcc",
@@ -435,7 +440,7 @@ fn b39_plt_objects(t: &TestDir) -> (PathBuf, PathBuf) {
         "bar.c",
         "void foo();\nunsigned long var;\nvoid test () {\n  var = (unsigned long)foo;\n  foo ();\n}\n",
     );
-    (foo, bar)
+    (foo_object, bar)
 }
 
 /// PR ld/32296: for `-z ibtplt`, the SFrame FDE of the lazy PLT entries
@@ -451,7 +456,7 @@ fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
     if !b39_sframe_tools(&t) {
         return;
     }
-    let foo = gas(
+    let foo_object = gas(
         &t,
         "as",
         &["--gsframe"],
@@ -469,7 +474,7 @@ fn pr_32296_sframe_for_ibt_plt_entries_and_plt_sec() {
          .cfi_endproc\n.size foo, .-foo\n.section .note.GNU-stack,\"\",@progbits\n",
     );
     let out = t.path("pltsec.so");
-    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo, &bar], &out));
+    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo_object, &bar], &out));
     let fdes = b39_sframe_fdes(&out);
     let (plt, _, plt_size) = b39_section(&out, ".plt");
     let (sec, _, _) = b39_section(&out, ".plt.sec");
@@ -493,9 +498,9 @@ fn pr_32297_sframe_ibtplt_with_address_taken_function() {
     if !b39_sframe_tools(&t) {
         return;
     }
-    let (foo, bar) = b39_plt_objects(&t);
+    let (foo_object, bar) = b39_plt_objects(&t);
     let out = t.path("pltsec.so");
-    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo, &bar], &out));
+    assert_success(&ld(&["-shared", "-z", "ibtplt"], &[&foo_object, &bar], &out));
     b39_assert_plt_sframe_coverage(&out, "-z ibtplt");
 }
 
@@ -510,10 +515,10 @@ fn pr_32298_sframe_covers_every_plt_section() {
     if !b39_sframe_tools(&t) {
         return;
     }
-    let (foo, bar) = b39_plt_objects(&t);
+    let (foo_object, bar) = b39_plt_objects(&t);
     for bind in ["now", "lazy"] {
         let out = t.path(&format!("plt-{bind}.so"));
-        assert_success(&ld(&["-shared", "-z", bind], &[&foo, &bar], &out));
+        assert_success(&ld(&["-shared", "-z", bind], &[&foo_object, &bar], &out));
         b39_assert_plt_sframe_coverage(&out, bind);
     }
 }
@@ -527,8 +532,8 @@ fn pr_32300_dependency_file_lists_objects_and_libraries() {
         return;
     }
     let t = TestDir::new();
-    let foo = cc(&t, "gcc", &["-fPIC"], "foo.c", "int foo(void){return 1;}\n");
-    assert_success(&ld(&["-shared"], &[&foo], &t.path("libfoo.so")));
+    let foo_object = cc(&t, "gcc", &["-fPIC"], "foo.c", "int foo(void){return 1;}\n");
+    assert_success(&ld(&["-shared"], &[&foo_object], &t.path("libfoo.so")));
     let main = cc(&t, "gcc", &["-fPIC"], "main.c", "int foo(void); int bar(void){return foo()-1;}\n");
     let deps = t.path("link.d");
     let dir = t.dir.path().to_str().unwrap().to_owned();
@@ -572,5 +577,143 @@ fn pr_32341_alloc_section_indices_stay_contiguous() {
             let loads = b39_loads(&out);
             assert!(loads.len() <= 3, "{name}: an extra PT_LOAD {loads:x?}");
         }
+    }
+}
+
+/// PR ld/31956 (follow-up): a wrapper whose wrapped symbol nothing references
+/// must not be reported to the LTO plugin as referenced, so LTO drops it.
+/// Checks an unused `__wrap_parse_line` is not in the output.
+#[test]
+fn pr_31956_unused_lto_wrapper_is_dropped() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let source = "void __wrap_parse_line(void) {}\nint main (void) { return 0; }\n";
+    let d = cc(&t, "gcc", &["-O2", "-flto"], "pr31956d.c", source);
+    let exe = t.path("d");
+    assert_success(&link_with(driver(&t, "gcc"), &["-O2", "-flto", "-Wl,--wrap=parse_line"], &[&d], &exe));
+    let symbols = nm(&[], &exe);
+    assert!(!symbols.lines().any(|l| l.ends_with("parse_line")), "an unused wrapper survived LTO:\n{symbols}");
+}
+
+/// PR ld/32100: `--rosegment` moved `.note.gnu.build-id` away from the start
+/// of the file; core dumps include only the first page, where GDB looks for it.
+/// Checks the build-id note lies within the first page, in the PT_LOAD at file offset 0.
+#[test]
+fn pr_32100_rosegment_keeps_the_build_id_in_the_first_page() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let obj = gas(&t, "as", &[], "s.s", ".globl _start\n_start: ret\n.section .note.GNU-stack,\"\",@progbits\n");
+    for (name, flags) in [
+        ("exe", &["--rosegment", "-z", "separate-code"][..]),
+        ("pie", &["--rosegment", "-pie"]),
+        ("so", &["--rosegment", "-shared"]),
+    ] {
+        let out = t.path(name);
+        assert_success(&ld(&[&["--build-id"][..], flags].concat(), &[&obj], &out));
+        let (_, offset, size) = b39_section(&out, ".note.gnu.build-id");
+        let first = b39_loads(&out).into_iter().find(|l| l.0 == 0).expect("a PT_LOAD at offset 0");
+        assert!(
+            offset + size <= first.2.min(0x1000),
+            "{name}: build-id at file offset {offset:#x} is not in the first page / first PT_LOAD {first:x?}"
+        );
+    }
+}
+
+/// PR ld/32123: `call *x@tlscall(%rcx)` (descriptor not in RAX/EAX) was
+/// only rejected when a TLS transition happened; in a shared library it
+/// linked and crashed in `_dl_tlsdesc_return`.
+/// Checks x86-64 and i386 shared links of such calls are refused.
+#[test]
+fn pr_32123_tlsdesc_call_through_the_wrong_register_is_rejected_without_relaxation() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let cases = [
+        (
+            "x64.s",
+            "--64",
+            "-melf_x86_64",
+            ".text\n.globl get_ld\n.type get_ld, @function\nget_ld:\n subq $8, %rsp\n\
+             leaq ld@TLSDESC(%rip), %rcx\n call *ld@TLSCALL(%rcx)\n addq %fs:0, %rax\n addq $8, %rsp\n ret\n\
+             .section .tbss,\"awT\",@nobits\n.globl ld\nld: .zero 8\n",
+        ),
+        (
+            "x86.s",
+            "--32",
+            "-melf_i386",
+            ".text\n.globl get_ld\nget_ld:\n leal ld@tlsdesc(%ebx), %ecx\n call *ld@tlscall(%ecx)\n ret\n\
+             .section .tbss,\"awT\",@nobits\n.globl ld\nld: .zero 4\n",
+        ),
+    ];
+    for (name, mode, emulation, src) in cases {
+        let obj = gas(&t, "as", &[mode], name, src);
+        let out = t.path(&format!("{name}.so"));
+        rejected(&ld(&[emulation, "-shared"], &[&obj], &out));
+    }
+}
+
+/// PR ld/32083: an archive member whose only match is a common symbol is not
+/// extracted (as without LTO), so the unused LTO member is not in the output.
+/// Checks `func` from the unused member is not defined in the executable.
+#[test]
+fn pr_32083_common_does_not_pull_an_lto_archive_member() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let (exec, lib) = b39_pr32083_inputs(&t);
+    let exe = t.path("y1");
+    assert_success(&link_with(driver(&t, "gcc"), &["-fcommon", "-flto"], &[&exec, &lib], &exe));
+    let symbols = nm(&[], &exe);
+    assert!(!symbols.lines().any(|l| l.ends_with(" func")), "the unused LTO member was linked in:\n{symbols}");
+}
+
+/// PR ld/32131: an i386 general-dynamic sequence written with `movl` instead
+/// of `leal` cannot be relaxed; GNU ld rejects the executable link, while
+/// linking it unrelaxed gives a program that crashes.
+/// Checks the link is refused or the program works.
+#[test]
+fn pr_32131_i386_gd_sequence_with_mov_is_not_silently_broken() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let main = t.path("m.c");
+    std::fs::write(
+        &main,
+        "extern int * get_gd (void);\n__thread int gd = 4;\nint main () { return get_gd () == &gd ? 0 : 1; }\n",
+    )
+    .unwrap();
+    let probe = t.path("probe.c");
+    std::fs::write(&probe, "int main (void) { return 0; }\n").unwrap();
+    if !link_with(driver(&t, "gcc"), &["-m32"], &[&probe], &t.path("probe")).status.success() {
+        eprintln!("skipping: no i386 C library");
+        return;
+    }
+    let gd = gas(
+        &t,
+        "as",
+        &["--32"],
+        "tls-gd1.s",
+        ".text\n.globl get_gd\n.type get_gd, @function\nget_gd:\n pushl %ebx\n call __x86.get_pc_thunk.bx\n\
+         addl $_GLOBAL_OFFSET_TABLE_, %ebx\n subl $8, %esp\n movl gd@tlsgd(,%ebx,1), %eax\n\
+         call ___tls_get_addr@PLT\n addl $8, %esp\n popl %ebx\n ret\n\
+         .section .text.__x86.get_pc_thunk.bx,\"axG\",@progbits,__x86.get_pc_thunk.bx,comdat\n\
+         .globl __x86.get_pc_thunk.bx\n.hidden __x86.get_pc_thunk.bx\n.type __x86.get_pc_thunk.bx, @function\n\
+         __x86.get_pc_thunk.bx:\n movl (%esp), %ebx\n ret\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    let exe = t.path("x");
+    let out = link_with(driver(&t, "gcc"), &["-m32"], &[&main, &gd], &exe);
+    if out.status.success() {
+        let ran = run(&exe);
+        assert_eq!(ran.status.code(), Some(0), "an unrelaxable GD sequence was linked into a broken program: {ran:?}");
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("panicked"), "{stderr}");
     }
 }

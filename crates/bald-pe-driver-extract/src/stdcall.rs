@@ -23,6 +23,9 @@ pub struct Fixups {
     /// its undecorated definition, never a cdecl one to a stdcall symbol.
     pub undecorated_only: bool,
     pub x64: bool,
+    /// Whether an object names an external symbol with an `@`, by its
+    /// bytes (retained for the link): every extraction round asks again.
+    pub decorated: FxHashMap<(usize, usize), bool>,
 }
 
 /// `name` without its stdcall or fastcall decoration, as a cdecl symbol:
@@ -87,15 +90,23 @@ impl Fixups {
         {
             return Ok(None);
         }
+        let key = |object: &ParsedCoff<'_>| (object.data.as_ptr() as usize, object.data.len());
+        if self.x64 && !entry.contains('@') {
+            // Each object's names are read once, those not read yet in parallel.
+            use rayon::prelude::*;
+            let unread: Vec<_> = objects.iter().filter(|object| !self.decorated.contains_key(&key(object))).collect();
+            self.decorated.par_extend(unread.into_par_iter().map(|object| {
+                let decorated = object.symbols.iter().any(|symbol| {
+                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && object.symbol_name(symbol).contains(&b'@')
+                });
+                (key(object), decorated)
+            }));
+        }
         if self.x64
             && !entry.contains('@')
             && !exports.clone().any(|name| name.contains(&b'@'))
             && !imports.iter().any(|import| import.name.contains(&b'@'))
-            && !objects.iter().any(|object| {
-                object.symbols.iter().any(|symbol| {
-                    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && object.symbol_name(symbol).contains(&b'@')
-                })
-            })
+            && !objects.iter().any(|object| self.decorated[&key(object)])
         {
             return Ok(None);
         }

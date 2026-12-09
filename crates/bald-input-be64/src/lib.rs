@@ -338,6 +338,7 @@ fn sections(plan: &Plan, data: &[u8]) -> Vec<Section> {
             sh_type: h.sh_type,
             sh_link: h.sh_link,
             lto: names.get(h.sh_name as usize..).is_some_and(|name| name.starts_with(b".gnu.lto_")),
+            warning: names.get(h.sh_name as usize..).is_some_and(|name| name.starts_with(b".gnu.warning.")),
         })
         .collect()
 }
@@ -484,6 +485,9 @@ pub struct Section {
     pub sh_type: u32,
     pub sh_link: u32,
     pub lto: bool,
+    /// Named `.gnu.warning.*`: a library's link warning, whose text the
+    /// link reports.
+    pub warning: bool,
 }
 
 /// Which sections a partial image carries: those its use reads, the string
@@ -493,19 +497,22 @@ pub fn keeps(sections: &[Section], shstrndx: usize, partial: Partial) -> Vec<boo
     let mut keep: Vec<bool> = sections
         .iter()
         .map(|s| match partial {
-            Partial::Library => !matches!(
-                s.sh_type,
-                SHT_NOBITS
-                    | SHT_PROGBITS
-                    | SHT_STRTAB
-                    | SHT_SYMTAB
-                    | SHT_SYMTAB_SHNDX
-                    | SHT_REL
-                    | SHT_RELA
-                    | SHT_RELR
-                    | SHT_HASH
-                    | SHT_GNU_HASH
-            ),
+            Partial::Library => {
+                s.warning
+                    || !matches!(
+                        s.sh_type,
+                        SHT_NOBITS
+                            | SHT_PROGBITS
+                            | SHT_STRTAB
+                            | SHT_SYMTAB
+                            | SHT_SYMTAB_SHNDX
+                            | SHT_REL
+                            | SHT_RELA
+                            | SHT_RELR
+                            | SHT_HASH
+                            | SHT_GNU_HASH
+                    )
+            }
             Partial::Summary => matches!(s.sh_type, SHT_SYMTAB | SHT_SYMTAB_SHNDX | 0x6fff_fff9) || s.lto,
         })
         .collect();

@@ -778,7 +778,10 @@ fn text_placed_with_nothing_ahead_maps_the_headers_below_it() {
 /// The headers below such a `-Ttext` follow GNU ld in each mode: under
 /// `-z separate-code` (x86's default) a read-only LOAD of their own on the
 /// page below the code; with `-z noseparate-code`, the code's; under -N/-n
-/// (multiboot kernels, boot sectors) none at all.
+/// (multiboot kernels, boot sectors) none at all. GNU ld packs that -N/-n
+/// segment right after the headers (offset 0x78 for 0x100000), which the
+/// kernel cannot map, so its program faults before `_start`; Bald keeps the
+/// offset congruent to the address modulo the page instead, and runs.
 #[test]
 fn headers_below_a_placed_text_follow_the_separation_mode() {
     if !x86_64_host() {
@@ -820,8 +823,9 @@ fn headers_below_a_placed_text_follow_the_separation_mode() {
     for magic in ["-N", "-n"] {
         let exe = t.link_ok(&["-static", magic, "-Ttext=0x100000"]);
         let l = loads(&exe);
+        assert_eq!(run(&exe).status.code(), Some(42), "{magic}");
         assert_eq!(l[0].vaddr, 0x10_0000, "{magic}: {l:#x?}");
-        assert!(0 < l[0].offset && l[0].offset < PAGE, "{magic}: {l:#x?}");
+        assert_eq!(l[0].offset, PAGE, "{magic}: {l:#x?}");
         assert!(l.iter().all(|load| load.vaddr >= 0x10_0000), "{magic}: {l:#x?}");
     }
 }
@@ -1127,9 +1131,10 @@ fn lld_script_segments_follow_permissions_not_page_gaps() {
 }
 
 /// Under `-N` LLD 23 writes one RWE LOAD starting at the code: the headers
-/// stay unloaded. Under `-n` LLD's separate LOADs share a page and fault;
-/// ld.lld mode preserves that compatibility behavior. GNU -N also leaves
-/// its headers unloaded, at its own compact file offset.
+/// stay unloaded. Under `-n` LLD's separate R, R E and RW LOADs share pages,
+/// so the code loses execute permission and the program faults; that is an
+/// LLD bug, and Bald gives `-n` one LOAD that runs in both modes. GNU -N also
+/// leaves its headers unloaded, at its own compact file offset.
 #[test]
 fn lld_magic_layouts_leave_the_headers_unloaded() {
     if !x86_64_host() {
@@ -1154,18 +1159,13 @@ fn lld_magic_layouts_leave_the_headers_unloaded() {
     let lld_n = loads(&lld_n);
     let lld_small_n =
         link(&mut bald_test_support_lld::reference_lld(bald_test_support_lld::Flavor::LdLld), &[], "-n", "lld-n");
-    let small_n_status = run(&lld_small_n).status;
-    let small_n_loads = loads(&lld_small_n);
+    assert_ne!(run(&lld_small_n).status.code(), Some(34), "LLD 23's -n output now runs");
+    assert!(loads(&lld_small_n).len() > 1, "LLD 23 now writes one -n LOAD");
     for magic in ["-N", "-n"] {
         let exe = link(&mut Command::new(bald_bfd_executable()), &["-flavor", "gnu"], magic, "bald-magic");
-        let status = run(&exe).status;
-        if magic == "-N" {
-            assert_eq!(status.code(), Some(34));
-        } else {
-            assert_eq!(status, small_n_status, "{magic}");
-        }
+        assert_eq!(run(&exe).status.code(), Some(34), "{magic}");
         let l = loads(&exe);
-        assert_eq!(l.len(), if magic == "-N" { 1 } else { small_n_loads.len() }, "{magic}: {l:x?}");
+        assert_eq!(l.len(), 1, "{magic}: {l:x?}");
         let text = section(&exe, ".text");
         assert_eq!((l[0].offset, l[0].vaddr), (text.offset, text.addr), "{magic}: {l:x?}");
         if magic == "-N" {

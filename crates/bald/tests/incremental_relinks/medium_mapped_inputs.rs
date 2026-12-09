@@ -54,7 +54,7 @@ fn medium_batches_match_full_links_and_keep_relocation_changes_out_of_patches() 
             )
         };
         let fresh_equal = |exit| {
-            let output = std::fs::read(dir.join("out")).unwrap();
+            let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(exit));
             link(true);
             assert_eq!(output, std::fs::read(dir.join("fresh")).unwrap());

@@ -1,8 +1,8 @@
 //! Mach-O `-dependency_info` records the output as `-o` named it, as
 //! ld64.lld does; a link to `/dev/null` writes a temporary file and copies
 //! it there, and that file's name is no output anyone asked for.
-// Names /dev/null, which Windows lacks.
-#![cfg(unix)]
+// Names /dev/null, which Windows lacks; ran only on Linux before.
+#![cfg(target_os = "linux")]
 
 use bald_test_support_base::bald_executable;
 use bald_test_support_base::elf_core::TestDir;

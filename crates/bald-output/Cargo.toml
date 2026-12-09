@@ -60,6 +60,7 @@ bald-build-id-ledger.workspace = true
 bald-layout-unloaded.workspace = true
 bald-output-digest.workspace = true
 bald-output-prepare.workspace = true
+bald-output-oversized.workspace = true
 bald-output-tail.workspace = true
 bald-parallel-write.workspace = true
 

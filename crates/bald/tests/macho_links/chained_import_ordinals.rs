@@ -1,5 +1,6 @@
 //! The library ordinal of a chained-fixups import from a dylib or bundle,
 //! under two-level and flat lookup, against ld64.lld.
+#![cfg(any(target_os = "linux", windows))]
 
 use bald_test_support_macho::image::chained_imports;
 use bald_test_support_macho::lld_pairs::LldPairs;

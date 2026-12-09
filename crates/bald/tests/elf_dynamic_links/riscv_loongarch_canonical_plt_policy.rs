@@ -52,7 +52,7 @@ fn canonical_plt_addresses_follow_address_uses_and_the_personality() {
                     let linker = t.bald(if lld { "ld.lld" } else { "ld.bfd" });
                     t.link_to_ok(&linker, "image", &[mode, "-z", "text", &consumer, "provider.so"], false);
                     let value = import_value(&t, "image");
-                    assert_eq!(value != 0, address || (!lld && !pie), "{why}");
+                    assert_eq!(value != 0, address, "{why}");
                     if address {
                         let image = Image::read(&t.path("image"));
                         let word = image.contents(image.expect(".rodata"))[..8].try_into().unwrap();
@@ -81,7 +81,10 @@ fn canonical_plt_addresses_follow_address_uses_and_the_personality() {
                             "{relocations}"
                         );
                     }
-                    assert_eq!(value != 0, import_value(&t, "reference") != 0, "{why}");
+                    // GNU ld also publishes a call's PLT entry from a
+                    // non-PIE executable (PR 34151), which Bald does not.
+                    let gnu_bug = !lld && !pie && !address;
+                    assert_eq!(value != 0, import_value(&t, "reference") != 0 && !gnu_bug, "{why}");
                 }
             }
         }

@@ -19,6 +19,7 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
         2,
         bald_pe_extract_types::CachedArchive {
             index: vec![(b"__imp_value".as_slice(), 10)],
+            index_ids: vec![indirect],
             members: vec![],
             names: vec![],
             lazy_object: false,
@@ -27,10 +28,17 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
     )]
     .into_iter()
     .collect();
-    let mut providers =
-        Providers::new(&paths, &Default::default(), &archives, &names, &summaries, &slots, &index).unwrap();
+    let mut providers = Providers::new(
+        &paths,
+        &Default::default(),
+        std::sync::Arc::new(Providers::candidates(&archives, &index)),
+        &names,
+        &summaries,
+        &slots,
+    )
+    .unwrap();
     if enabled {
-        providers.auto_imports(bald_pe_extract_types::auto_import::aliases(&mut names), &index);
+        providers.auto_imports(&bald_pe_extract_types::auto_import::aliases(&mut names), &index);
     }
     let reads =
         Reads::new(&providers, &summaries, (&slots, &[], &slots, 2), &Symbols::default(), &[(public, false)], &[]);
@@ -79,6 +87,7 @@ fn archive_provider(import_slot: usize, direct_slot: usize, reference_slot: usiz
             (
                 slot,
                 bald_pe_extract_types::CachedArchive {
+                    index_ids: index.iter().map(|(name, _)| names.lookup(name).unwrap()).collect(),
                     index,
                     members: vec![],
                     names: vec![],
@@ -90,9 +99,16 @@ fn archive_provider(import_slot: usize, direct_slot: usize, reference_slot: usiz
         .collect();
     let summaries = [Arc::new(ArchiveSymbols { undefined: vec![public], ..Default::default() })];
     let slots = [reference_slot];
-    let mut providers =
-        Providers::new(&paths, &Default::default(), &archives, &names, &summaries, &slots, &index).unwrap();
-    providers.auto_imports(bald_pe_extract_types::auto_import::aliases(&mut names), &index);
+    let mut providers = Providers::new(
+        &paths,
+        &Default::default(),
+        std::sync::Arc::new(Providers::candidates(&archives, &index)),
+        &names,
+        &summaries,
+        &slots,
+    )
+    .unwrap();
+    providers.auto_imports(&bald_pe_extract_types::auto_import::aliases(&mut names), &index);
     let reads =
         Reads::new(&providers, &summaries, (&slots, &[], &slots, 1), &Symbols::default(), &[(public, false)], &[]);
     let mut selected = Vec::new();

@@ -1,6 +1,6 @@
 use bald_args_elf::Bsymbolic;
 use bald_args_elf::ElfArgs;
-use bald_elf_types::{STB_GNU_UNIQUE, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, STT_TLS};
+use bald_elf_types::{STB_GNU_UNIQUE, STB_WEAK, STT_GNU_IFUNC, STT_OBJECT, STT_TLS};
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Definition, Resolution};
@@ -106,6 +106,12 @@ impl<'a> BindingPolicy<'a> {
         if !self.lld && matches!(global.def, Definition::LinkerDefined) && resolution.start_stop_defined.contains(&id) {
             return false;
         }
+        // A protected definition cannot be interposed, so its pointers and
+        // GOT slots bind locally (RELATIVE), in GNU mode too: GNU ld 2.44
+        // kept protected addresses symbolic (PR 33260).
+        if global.visibility() == 3 {
+            return false;
+        }
         let symbol =
             global.def.section().map(|reference| &files[reference.file.index()].symbols[reference.sym.index()]);
         let sym_type = symbol.map(|symbol| symbol.sym_type()).or_else(|| {
@@ -113,37 +119,6 @@ impl<'a> BindingPolicy<'a> {
                 .then(|| resolution.script_symbol(id).map(|symbol| symbol.sym_type))
                 .flatten()
         });
-        // GNU AArch64 and x86 leave protected TLS and untyped data symbolic,
-        // like their protected OBJECT/FUNC addresses. Other GNU backends
-        // (notably PPC, LoongArch and m68k TLS) retain their local rules.
-        let protected_address = matches!(sym_type, Some(STT_FUNC | STT_OBJECT | STT_GNU_IFUNC))
-            || matches!(sym_type, Some(STT_TLS | bald_elf_types::STT_NOTYPE))
-                && files.first().is_some_and(|file| {
-                    matches!(
-                        file.e_machine,
-                        bald_elf_types::EM_AARCH64 | bald_elf_types::EM_X86_64 | bald_elf_types::EM_386
-                    )
-                });
-        if !self.lld
-            && global.visibility() == 3
-            && sym_type == Some(STT_OBJECT)
-            && files
-                .first()
-                .is_some_and(|file| matches!(file.e_machine, bald_elf_types::EM_PPC | bald_elf_types::EM_PPC64))
-        {
-            return false;
-        }
-        if !self.lld
-            && global.visibility() == 3
-            && protected_address
-            && self.bsymbolic == Bsymbolic::Off
-            && !self.dynamic_list_symbolic
-        {
-            return true;
-        }
-        if global.visibility() == 3 && (self.lld || !protected_address) {
-            return false;
-        }
         if self.lld && self.dynamic_list_symbolic {
             let is_data = sym_type.is_some_and(|kind| matches!(kind, STT_OBJECT | STT_TLS))
                 || matches!(global.def, Definition::Common { .. } | Definition::DiscardedCommon { .. });
@@ -243,11 +218,8 @@ impl<'a> BindingPolicy<'a> {
                 return false;
             }
         }
-        self.lld
-            && matches!(global.def, Definition::LinkerDefined)
-            && bald_resolve_types::start_stop_suffix(global.name()).is_some()
-            || !self
-                .version_script
-                .is_some_and(|script| script.classify_global(&resolution.globals, id, global.name(), false).is_none())
+        !self
+            .version_script
+            .is_some_and(|script| script.classify_global(&resolution.globals, id, global.name(), false).is_none())
     }
 }

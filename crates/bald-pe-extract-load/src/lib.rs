@@ -114,7 +114,8 @@ pub fn prepare<'a>(
                 }
             }
         }
-        for (rank, (&(_, off), id)) in ar.index.iter().zip(ids.by_ref()).enumerate() {
+        let index_ids: Vec<usize> = ids.by_ref().take(ar.index.len()).collect();
+        for (rank, (&(_, off), &id)) in ar.index.iter().zip(&index_ids).enumerate() {
             if ar_index[id].is_none() {
                 unchanged = unchanged && !missing_definers.contains(&id);
                 ar_index[id] = Some((i, off));
@@ -131,6 +132,7 @@ pub fn prepare<'a>(
                 names: ar.names,
                 lazy_object,
                 index: ar.index,
+                index_ids,
                 sorted_index: ar.sorted_index,
             },
         );

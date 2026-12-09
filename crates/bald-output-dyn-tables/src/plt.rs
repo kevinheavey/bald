@@ -100,6 +100,22 @@ fn check_x86_64_reach(plt: &OutputSection, lazy: Option<&OutputSection>, got_plt
     Ok(())
 }
 
+/// Each RV64 PLT entry, and PLT0, reaches its `.got.plt` slot with an
+/// `auipc` pair (±2 GiB), which a linker script can exceed: refuse rather
+/// than wrap. RV32's auipc wraps with the address space.
+fn riscv_plt_reach(arch: Arch, plt: &OutputSection, got_plt: &OutputSection, entries: usize) -> Result<()> {
+    if arch.is_32bit()
+        || bald_riscv_encoding::stubs_reach(plt.addr, 0, got_plt.addr, 0, 1)
+            && bald_riscv_encoding::stubs_reach(plt.addr + 32, 16, got_plt.addr + 16, 8, entries as u64)
+    {
+        return Ok(());
+    }
+    Err(bald_error::unsupported(format!(
+        "the PLT at {:#x} cannot reach .got.plt at {:#x}: an auipc spans only +-2 GiB",
+        plt.addr, got_plt.addr
+    )))
+}
+
 #[inline]
 fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3], emission: Emission<'_>) -> Result<()> {
     if rela_plt
@@ -138,6 +154,7 @@ fn write_payloads(out: &mut [u8], [plt, got_plt, rela_plt]: [&OutputSection; 3],
         Arch::Riscv64 | Arch::Riscv32 | Arch::Riscv64Be | Arch::Riscv32Be => {
             // riscv .got.plt[0]/[1] are loader-filled (resolver, link_map),
             // left zero here; entry slots begin at [2].
+            riscv_plt_reach(arch, plt, got_plt, layout.symbols.len())?;
             write_plt_riscv64(out, arch, symbols, plt, got_plt, rela_plt)?;
         }
         Arch::LoongArch64 | Arch::LoongArch32 => {

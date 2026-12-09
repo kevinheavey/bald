@@ -1,4 +1,4 @@
-use crate::common_providers::{Fixture, TARGETS, Variant, common_directive};
+use crate::common_providers::{FixtureInputs, TARGETS, Variant, common_directive};
 use bald_pe_incr_state::state::State;
 use bald_test_support_pe::pe::{has, run, tools};
 use std::process::Command;
@@ -8,6 +8,7 @@ fn archive_common_providers_coalesce_grow_align_retire_and_restore_imports() {
         return;
     }
     for target in &TARGETS {
+        let inputs = FixtureInputs::new(target);
         for thin in [false, true] {
             for (derived, pdb, hashed) in
                 [(false, false, false), (true, true, false), (false, false, true), (true, false, true)]
@@ -18,7 +19,7 @@ fn archive_common_providers_coalesce_grow_align_retire_and_restore_imports() {
                             continue;
                         }
                         let variant = Variant { derived, pdb, hashed, merged, start_common };
-                        let fx = Fixture::new(target);
+                        let fx = inputs.fixture();
                         fx.compile_consumer(
                             variant.source(target),
                             &format!("{0} provider_one\n{0} provider_two\n", target.pointer),

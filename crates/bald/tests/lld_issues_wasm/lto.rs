@@ -6,10 +6,13 @@ use serde_json::json;
 
 /// LLD #53544: linking a program built with `-fsanitize=cfi -flto
 /// -fvisibility=hidden` that calls through a function pointer crashes in LTO
-/// code generation; the link should succeed.
+/// code generation. The crash is LLVM's: its type-test lowering gives each
+/// checked function a fixed table index (`wasm.index`), which the wasm object
+/// writer cannot encode (and the object format has no way to ask the linker
+/// for). CFI cannot work for wasm until LLVM supports that, so the link must
+/// fail with a diagnostic saying so rather than crash.
 #[test]
-#[ignore = "Bald shares LLD #53544: LTO code generation of the CFI-instrumented module crashes the link"]
-fn lld_53544_cfi_lto_link_does_not_crash() {
+fn lld_53544_cfi_lto_link_is_diagnosed_not_crashed() {
     let Some(t) = setup(&["clang"]) else { return };
     let object = t.clang(
         "cfi",
@@ -19,8 +22,12 @@ fn lld_53544_cfi_lto_link_does_not_crash() {
     );
     let out = t.link(&["--entry=main", &object, "-o", "out.wasm"]);
     assert!(!out.crashed(), "link crashed: {}", out.stderr);
-    assert!(out.ok(), "{:?}: {}", out.code, out.stderr);
-    assert!(t.validates("out.wasm"));
+    if out.ok() {
+        assert!(t.validates("out.wasm"));
+    } else {
+        assert!(out.stderr.contains("-fsanitize=cfi"), "{}", out.stderr);
+        assert!(out.stderr.contains("custom_function"), "{}", out.stderr);
+    }
 }
 
 /// LLD #93446: `extern void *__stack_pointer __attribute__((address_space(1)))`

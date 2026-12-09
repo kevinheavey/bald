@@ -1,7 +1,11 @@
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_core::TestDir;
+use std::io::{Read, Seek};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::{Duration, Instant};
 
 pub fn bald(dir: &Path, driver: &str, args: &[&str]) -> Output {
     Command::new(bald_as(dir, if driver == "ld" { "ld.bfd" } else { driver }))
@@ -44,5 +48,74 @@ pub fn elf_flavor(name: &str) -> &'static str {
         "gnu" | "ld" | "ld.bfd" => "ld.bfd",
         "lld" | "ld.lld" => "ld.lld",
         _ => panic!("unknown ELF driver {name}"),
+    }
+}
+
+/// Captured process execution with a portable deadline. The polling is test
+/// harness only; production linker timing is unaffected.
+pub fn output_with_timeout(command: &mut Command, timeout: Duration) -> (Output, bool) {
+    // A full pipe can stall a verbose tool, and a surviving descendant can keep a pipe open.
+    let stdout = tempfile::tempfile().unwrap();
+    let stderr = tempfile::tempfile().unwrap();
+    command.stdout(stdout.try_clone().unwrap()).stderr(stderr.try_clone().unwrap());
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command.spawn().unwrap();
+    let start = Instant::now();
+    let (status, timed_out) = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break (status, false);
+        }
+        if start.elapsed() >= timeout {
+            #[cfg(unix)]
+            // SAFETY: process_group(0) made the unreaped child's PID its process group ID.
+            unsafe {
+                libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+            }
+            let _ = child.kill();
+            break (child.wait().unwrap(), true);
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let read = |mut file: std::fs::File| {
+        file.rewind().unwrap();
+        let mut bytes = Vec::new();
+        let length = file.metadata().unwrap().len();
+        file.take(length).read_to_end(&mut bytes).unwrap();
+        bytes
+    };
+    (Output { status, stdout: read(stdout), stderr: read(stderr) }, timed_out)
+}
+
+#[cfg(all(test, unix))]
+mod timeout_tests {
+    use super::output_with_timeout;
+    use std::io::Read as _;
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
+    use std::process::Command;
+    use std::time::Duration;
+
+    #[test]
+    fn captures_output_larger_than_a_pipe() {
+        let mut command = Command::new("dd");
+        command.args(["if=/dev/zero", "bs=1024", "count=256"]);
+        let (output, timed_out) = output_with_timeout(&mut command, Duration::from_secs(10));
+        assert!(!timed_out && output.status.success());
+        assert_eq!(output.stdout.len(), 256 * 1024);
+    }
+
+    #[test]
+    fn times_out_a_tool_and_its_child() {
+        let (mut socket, child_socket) = UnixStream::pair().unwrap();
+        socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut command = Command::new("sh");
+        command.stdin(OwnedFd::from(child_socket));
+        command.args(["-c", "exec 3<&0; (sleep 5; echo survived >&3) & echo waiting >&2; wait"]);
+        let (output, timed_out) = output_with_timeout(&mut command, Duration::from_secs(1));
+        drop(command);
+        assert!(timed_out && !output.status.success());
+        assert_eq!(output.stderr, b"waiting\n");
+        assert_eq!(socket.read(&mut [0]).unwrap(), 0, "the grandchild survived its deadline");
     }
 }

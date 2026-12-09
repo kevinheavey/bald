@@ -89,10 +89,9 @@ impl Case {
     }
 }
 
-/// A COMMON probe's dead `lib_fn` reference must not retain libext.so. Legacy
-/// GCC hooks retain the member's live body; claim-file-v2 drops an unused
-/// probe. Compare the complete runtime and DT_NEEDED result with GNU using
-/// the installed plugin, including the optional weak `member_fn` result.
+/// A COMMON probe's dead `lib_fn` reference must not retain libext.so. Under
+/// GNU ld legacy GCC hooks retain the member's live body; claim-file-v2 drops
+/// an unused probe. Bald never claims it, as without LTO (GNU ld PR 32083).
 #[test]
 fn gnu_gcc_lto_common_probed_member_references_do_not_need_an_as_needed_library() {
     let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
@@ -140,19 +139,16 @@ fn gnu_gcc_lto_common_probed_member_references_do_not_need_an_as_needed_library(
     );
     let bald = case.link_and_run(&["gcc"], "bald", "app.bald", &args);
     assert_eq!(
-        bald, expected,
-        "the probe follows the installed plugin and its dead reference must not demand libext.so"
+        bald, "member_fn -1\nlib_fn -1\ncommon 0\nneeded: libc.so.6\n",
+        "the probe is not linked and its dead reference must not demand libext.so"
     );
 }
 
-/// Rule (GNU ld 2.44 with LLVMgold): the COMMON makes GNU ld show the IR
-/// member to the plugin, but none of the member's definitions enter GNU
-/// ld's symbol table, so `member_fn` stays undefined weak: the plugin's
-/// resolution gives `main.o`'s `member_fn` no flags (not final in the
-/// linkage unit) and the member's `member_fn` is not prevailing. LLVM then
-/// reaches `member_fn` through the GOT, and the PIE links and prints
-/// `member ctor` (LLVM keeps the probed module's constructor), then
-/// `member_fn -1 common 0`.
+/// GNU ld 2.44 with LLVMgold shows the IR member to the plugin for the
+/// COMMON, and LLVM keeps the probed module's constructor (`member ctor`).
+/// Without LTO the member is not extracted, and Bald does not claim it
+/// either (GNU ld PR 32083): `member_fn` stays undefined weak, reached
+/// through the GOT, and the PIE prints `member_fn -1 common 0`.
 #[test]
 fn gnu_clang_lto_common_probed_member_definition_is_not_final_for_a_weak_reference() {
     let Some(case) = Case::new(&["clang", "llvm-ar"]) else { return };
@@ -184,9 +180,9 @@ fn gnu_clang_lto_common_probed_member_definition_is_not_final_for_a_weak_referen
         return;
     }
     let args = ["-O2", "-flto", "-pie", "main.o", "-lprobe"];
-    let expected = "member ctor\nmember_fn -1 common 0\nneeded: libc.so.6\n";
-    let bald = case.reference_then_bald(&["clang", "-fuse-ld=bfd"], "app", &args, expected);
-    assert_eq!(bald, expected, "the probed member's `member_fn` must not be final in the linkage unit");
+    let bald = case.link_and_run(&["clang", "-fuse-ld=bfd"], "bald", "app.bald", &args);
+    let expected = "member_fn -1 common 0\nneeded: libc.so.6\n";
+    assert_eq!(bald, expected, "the probed member is not linked and `member_fn` is not final");
 }
 
 /// Rule (GNU ld 2.44, GCC plugin and LLVMgold alike): `gcc -flto=auto

@@ -1,4 +1,38 @@
 {
+ "captures-any": {
+  "ripgrep-macho-arm64": {
+   "manifest": "ripgrep-macho-arm64-58cfdc22421512d3.json",
+   "sha256": "811939aeb63d58d8716128272d75b7fbf950b4dcfc11a53b6f6f431bef0d91d9"
+  },
+  "ripgrep-mingw-x86_64": {
+   "manifest": "ripgrep-mingw-x86_64-58cfdc22421512d3.json",
+   "sha256": "5c732e2d6c0cf6a804ff57cc8fccf125522128260db861473e6682dc88dfb77d"
+  },
+  "sqlite-msvc-x86_64": {
+   "manifest": "sqlite-msvc-x86_64-58cfdc22421512d3.json",
+   "sha256": "ac34c3b007220585dd8f4cf2f07c56dda4045161bb9bc9be9c0e7efa23a0cafd"
+  },
+  "synthetic-macho-arm64": {
+   "manifest": "synthetic-macho-arm64-58cfdc22421512d3.json",
+   "sha256": "fdffea271850e4b8e41f1b0e3d1d2c0a05800c84a05efcaa1d09009e35912cd4"
+  },
+  "synthetic-macho-x86_64": {
+   "manifest": "synthetic-macho-x86_64-58cfdc22421512d3.json",
+   "sha256": "36f7f45beb1e8e8e0aca1d3512708a456d4751bebf4c229d0f86fa36da8e268f"
+  },
+  "synthetic-pe-arm64": {
+   "manifest": "synthetic-pe-arm64-58cfdc22421512d3.json",
+   "sha256": "f4aa5b0d09b0de8e67ba52fafe5f3198238c3bada0681a5d671b58509e43802a"
+  },
+  "synthetic-pe-x86_64": {
+   "manifest": "synthetic-pe-x86_64-58cfdc22421512d3.json",
+   "sha256": "f8955fe980d16836adf48c0c8b6e5a5077741ef859312586181d1a277e995f7f"
+  },
+  "zstd-msvc-x86_64": {
+   "manifest": "zstd-msvc-x86_64-58cfdc22421512d3.json",
+   "sha256": "83fb5cfe02c540aca8df6bf8fada0a62fb7bcbc6a8a46794b01e2089056c87be"
+  }
+ },
  "captures-linux-x64": {
   "bevy-dylib": {
    "manifest": "bevy-dylib-f421f4529edffa92.json",
@@ -172,6 +206,22 @@
   "crates-mpl": {
    "manifest": "crates-mpl-0a91b8d19b2c1be6.json",
    "sha256": "2a3dc3edf149e6a5fa14643735d2eed30c509b1b00f8602f8ae586ac404a2c36"
+  },
+  "gcc-13-13.2.0-6ubuntu1": {
+   "manifest": "gcc-13-13.2.0-6ubuntu1-ubuntu.json",
+   "sha256": "c787d79a86ba770c7c8a854d3907a807f5a69b803839e8915ba9622689fae3a1"
+  },
+  "gcc-mingw-w64-26.1": {
+   "manifest": "gcc-mingw-w64-26.1-ubuntu.json",
+   "sha256": "aaa1e28c529829a29fc98fa93cc4219f1cfcd53da0a18d7fb6338555c01fffa5"
+  },
+  "mingw-w64-11.0.1-3build1": {
+   "manifest": "mingw-w64-11.0.1-3build1-ubuntu.json",
+   "sha256": "055e977978887a83557fcf63c61e156b163fa860802fc86513390f38eb2307ed"
+  },
+  "wine-9.0-repack-4build3": {
+   "manifest": "wine-9.0-repack-4build3-ubuntu.json",
+   "sha256": "a0749c87684c84eee1998f4409eff1c974bf42aee97db52d8053f54643a89729"
   },
   "zed-f6b2faf8": {
    "manifest": "zed-f6b2faf8-f6b2faf8e992.json",

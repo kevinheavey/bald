@@ -3,8 +3,9 @@ use anyhow::{Context, Result};
 use bald_coff::CoffObject;
 use bald_error::implementation::integer_context as int_context;
 use bald_pe_image_layout::{layout, symbols};
-use bald_pe_image_relocations::{pseudo_reloc, relocations};
+use bald_pe_image_relocations::relocations;
 use bald_pe_incr_refs::RelocationOptions;
+use bald_pe_pseudo_reloc as pseudo_reloc;
 use bald_pe_write_plan::{NO_RVA, aligned_size};
 use bald_pe_write_prepare::Prepared;
 

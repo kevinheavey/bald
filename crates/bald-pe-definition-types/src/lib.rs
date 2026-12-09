@@ -18,6 +18,8 @@ pub struct ModuleDefinition {
     pub excluded_symbols: Vec<Vec<u8>>,
     pub directives: Vec<String>,
     pub imports: Vec<DefImport>,
+    /// Statements link.exe ignores with a warning (LNK4017), as messages.
+    pub warnings: Vec<String>,
 }
 /// A `SECTIONS` entry: name, `CLASS`, and its attributes as `RWES` letters.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

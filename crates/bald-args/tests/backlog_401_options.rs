@@ -82,12 +82,18 @@ fn lld_refuses_gnu_only_switches() {
         "--accept-unknown-input-arch",
         "--warn-constructors",
         "--require-defined=foo",
-        "--fix-cortex-a53-835769",
         "-Ur",
     ] {
         let error = parsed("ld.lld", &[option, "a.o"]).err().unwrap();
         assert!(error.contains("unknown argument"), "{option}: {error}");
     }
+}
+
+#[test]
+fn lld_accepts_the_cortex_a53_835769_compatibility_switch() {
+    let args = parsed("ld.lld", &["--fix-cortex-a53-835769", "a.o"]).unwrap();
+    assert!(args.elf.optimization.fix_cortex_a53_835769);
+    assert_eq!(args.common.inputs.len(), 1);
 }
 
 #[test]

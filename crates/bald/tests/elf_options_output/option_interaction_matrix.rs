@@ -70,7 +70,7 @@ fn entry_point(image: &Path) -> String {
 fn relocatable_link_honours_an_explicit_entry() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path().to_path_buf();
-    let obj = assemble(&dir, "b", ".text\nnop\nnop\n.globl f\nf: ret\n");
+    let obj = assemble(&dir, "b", ".text\nnop\nnop\n.globl f, g\nf: ret\ng: ret\n");
     let obj = obj.to_str().unwrap();
     std::fs::write(dir.join("en.ld"), "ENTRY(f)\n").unwrap();
     for personality in ["ld", "ld.lld"] {
@@ -78,6 +78,16 @@ fn relocatable_link_honours_an_explicit_entry() {
         assert_eq!(entry_point(&dir.join("r.o")), "0x2", "{personality} -r -e f: e_entry is f (GNU ld 2.44, LLD 23)");
         linked(&dir, personality, &["-r", obj, "-T", "en.ld", "-o", "r2.o"]);
         assert_eq!(entry_point(&dir.join("r2.o")), "0x2", "{personality} -r with ENTRY(f): e_entry is f");
+        for (flags, address) in [
+            (&["-T", "en.ld", "-e", "g"][..], "0x3"),
+            (&["--entry=g", "-T", "en.ld"], "0x3"),
+            (&["--entry=g", "-T", "en.ld", "-e", "f"], "0x2"),
+            (&["-e", "f", "-T", "en.ld", "--entry=g"], "0x3"),
+        ] {
+            let argv = [&["-r", obj][..], flags, &["-o", "picked.o"]].concat();
+            linked(&dir, personality, &argv);
+            assert_eq!(entry_point(&dir.join("picked.o")), address, "{personality} {flags:?}");
+        }
         let stderr = linked(&dir, personality, &["-r", obj, "-e", "nosuch", "-o", "r3.o"]);
         assert!(
             stderr.contains("cannot find entry symbol nosuch; not setting start address"),
@@ -85,6 +95,73 @@ fn relocatable_link_honours_an_explicit_entry() {
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn partial_entry_uses_the_driver_section_address_and_a_defined_global() {
+    let scratch = TestDir::new();
+    let dir = scratch.dir.path();
+    let obj = assemble(
+        dir,
+        "entries",
+        ".text\n.globl start, f, absolute\n.byte 0\nstart: nop\nlocal: nop\nf: ret\nabsolute = 0x789\n.comm common,64,16\n",
+    );
+    std::fs::write(dir.join("address.ld"), "SECTIONS { . = 0x400000; .text : { *(.text) } }").unwrap();
+    std::fs::write(dir.join("keep"), "start\n").unwrap();
+    for (driver, gnu) in [("ld.bfd", true), ("ld.lld", false)] {
+        for (flags, address, warn) in [
+            (&[][..], if gnu { "0x400001" } else { "0x0" }, false),
+            (&["-e", "f"], if gnu { "0x400003" } else { "0x3" }, false),
+            (&["--retain-symbols-file=keep", "-e", "f"], if gnu { "0x400003" } else { "0x3" }, false),
+            (&["-e", "absolute"], "0x789", false),
+            (&["-e", "local"], "0x0", true),
+            (&["-e", "common"], "0x0", gnu),
+        ] {
+            let args = [&["-r", "-T", "address.ld", obj.to_str().unwrap()][..], flags, &["-o", "out.o"]].concat();
+            let stderr = linked(dir, driver, &args);
+            assert_eq!(entry_point(&dir.join("out.o")), address, "{driver} {flags:?}");
+            assert_eq!(stderr.contains("cannot find entry symbol"), warn, "{driver} {flags:?}: {stderr}");
+            if flags.contains(&"--retain-symbols-file=keep") {
+                let symbols = Command::new("readelf").args(["-Ws"]).arg(dir.join("out.o")).output().unwrap();
+                assert!(symbols.status.success());
+                let table = String::from_utf8(symbols.stdout).unwrap();
+                assert!(table.lines().any(|line| line.split_whitespace().last() == Some("start")));
+                assert!(!table.lines().any(|line| line.split_whitespace().last() == Some("f")));
+            }
+        }
+    }
+}
+
+/// GNU ld writes ARM's internal value for the implicit `start`: a Thumb
+/// function's mode bit clear (armelf.em restores it only for a named entry),
+/// an odd data address as it is.
+#[test]
+fn partial_entry_clears_the_thumb_bit_of_an_implicit_arm_start() {
+    let assembler = "arm-linux-gnueabihf-as";
+    if Command::new(assembler).arg("--version").output().is_err() {
+        return;
+    }
+    let scratch = TestDir::new();
+    let dir = scratch.dir.path();
+    let object = |name: &str, source: &str| {
+        std::fs::write(dir.join(format!("{name}.s")), source).unwrap();
+        let built =
+            Command::new(assembler).current_dir(dir).args([&format!("{name}.s"), "-o", &format!("{name}.o")]).status();
+        assert!(built.unwrap().success());
+        format!("{name}.o")
+    };
+    let thumb = object(
+        "thumb",
+        ".syntax unified\n.thumb\n.text\nnop\nnop\n.global start\n.thumb_func\n.type start,%function\nstart:\nbx lr\n",
+    );
+    let data = object("data", ".data\n.global start\n.byte 1\nstart: .byte 2\n");
+    for (args, address) in
+        [(vec![thumb.as_str()], "0x4"), (vec![data.as_str()], "0x1"), (vec!["-e", "start", thumb.as_str()], "0x5")]
+    {
+        let args = [&["-r"][..], &args, &["-o", "out.o"]].concat();
+        linked(dir, "ld.bfd", &args);
+        assert_eq!(entry_point(&dir.join("out.o")), address, "{args:?}");
+    }
 }
 
 /// LLD 23 warns "cannot find entry symbol _start; not setting

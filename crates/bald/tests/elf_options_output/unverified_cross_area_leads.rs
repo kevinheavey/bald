@@ -154,9 +154,11 @@ fn lld_sections_before_any_phdr_go_to_the_first_load() {
     assert_eq!(case.segment_sections("later")[..2], [".text", ".data"], "LLD 23: .text in text, .data in data");
 }
 
-/// GNU's forward seed includes failed descriptions. Its `last` list also
-/// survives across PHDR declarations, so an initial untagged section may
-/// reserve bytes in several LOADs while its final owner writes the payload.
+/// GNU's forward seed includes failed descriptions. GNU ld 2.44's `last`
+/// list also survives across PHDR declarations, so an initial untagged
+/// section reserves bytes in several LOADs (PR 33720, which made programs
+/// crash); Bald puts it only in the segments of the first tagged section
+/// after it.
 #[test]
 fn gnu_forward_phdr_scan_sees_a_failed_constraint_statement() {
     let case = Case::new();
@@ -215,17 +217,21 @@ fn gnu_forward_phdr_scan_sees_a_failed_constraint_statement() {
         ),
     ] {
         case.write(name, &format!("PHDRS {{ {declarations} }} SECTIONS {{ . = {base}; {body} }}\n"));
+        case.link("ld", &["-T", name, "a.o", "-o", "out"]);
+        if name == "duplicate.ld" {
+            // `.text` is in `text` only, not reserved again in `data`.
+            let images = load_images("out");
+            assert_eq!(images.len(), 2);
+            assert_eq!(images[0].1, [0xc3], "text LOAD holds the code");
+            assert_eq!(images[1].1, 1u64.to_le_bytes(), "data LOAD holds only .data");
+            continue;
+        }
         case.tool("ld", &["-T", name, "a.o", "-o", "native"]);
         let expected = load_images("native");
-        if name == "duplicate.ld" {
-            assert_eq!(expected.len(), 2);
-            assert!(!expected[0].1.is_empty() && expected[0].1.iter().all(|&byte| byte == 0));
-            assert!(expected[1].1.iter().any(|&byte| byte != 0));
-        } else {
+        {
             assert_eq!(expected.len(), 1);
             assert!(expected[0].1.iter().any(|&byte| byte != 0), "GNU actually loaded the inputs");
         }
-        case.link("ld", &["-T", name, "a.o", "-o", "out"]);
         assert_eq!(load_images("out"), expected, "GNU ld 2.44 raw LOADs with {name}");
     }
 }

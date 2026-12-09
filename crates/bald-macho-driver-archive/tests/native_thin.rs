@@ -36,7 +36,7 @@ fn thin_members_use_the_native_archive_parent_instead_of_its_display_name() {
         let storage = LinkStorage::new();
         let context = InputContext::new(&storage, Default::default(), false, false, None);
         let data = storage.retain(data.clone());
-        let result = load_archive(&context, &path, data, whole, false, &Default::default()).unwrap();
+        let result = load_archive(&context, &path, data, whole, false, None, &Default::default()).unwrap();
         let object = match result {
             LoadedInput::Archive(members) => members.into_iter().next().unwrap().materialize().unwrap(),
             LoadedInput::WholeArchive(mut members) => members.remove(0),

@@ -41,6 +41,7 @@ pub fn link(
     let color = bald_args_diagnostics::color_from(bald_driver_options::scan::controls_for_program(
         invocation.program(),
         argv,
+        target == Some(InputFormat::Coff),
         bald_args_diagnostics::is_color_option,
     ));
     bald_execution::install(|| run(argv, invocation, color, target, backend))
@@ -298,12 +299,11 @@ fn run(
     // assignment bursts. Skip epoch pinning for empty queues between those bursts.
     let riscv64_input = elf_arch.is_some_and(ElfArch::is_riscv);
     let bitcode_input = matches!(&detection, Detection::AmbiguousBitcode { .. });
+    let macho_cli = parsed.macho.arch.is_some() || parsed.macho.ld64_syntax;
     let input_format = match detection {
         Detection::Recognized(format) => format,
         // The ELF input layer recognizes GNU linker scripts.
-        Detection::Unknown { .. } => {
-            target.unwrap_or(if parsed.macho.arch.is_some() { InputFormat::Macho } else { InputFormat::Elf })
-        }
+        Detection::Unknown { .. } => target.unwrap_or(if macho_cli { InputFormat::Macho } else { InputFormat::Elf }),
         // lld-link searches /LIBPATH and LIB for a name the working
         // directory lacks (and tries `NAME.obj`); its loader reports it.
         Detection::Unreadable(_) if parsed.pe.lld_link => InputFormat::Coff,
@@ -324,7 +324,7 @@ fn run(
         Detection::AmbiguousBitcode { path } => {
             if let Some(target) = target {
                 target
-            } else if parsed.macho.arch.is_some() {
+            } else if macho_cli {
                 InputFormat::Macho
             } else if !parsed.pe.definitions.is_empty() || parsed.pe.lld_link {
                 // An lld-link command line, which takes the machine from the
@@ -356,7 +356,7 @@ fn run(
         failure_cleanup.commit();
         return Err(CliFailure::categorized(
             ErrorKind::InvalidInvocation,
-            anyhow::anyhow!("this executable links {target:?} inputs; detected {input_format:?}"),
+            anyhow::anyhow!(bald_input_format::wrong_format(&parsed.common.inputs, target, input_format)),
             1,
         ));
     }
@@ -705,8 +705,9 @@ fn run(
         #[cfg(windows)]
         if parsed.common.stats {
             let (mib, ms, slow) = bald_alloc_pages::large_page_report();
+            let prefaulted = bald_alloc_pages::prefault::FAULTED.load(std::sync::atomic::Ordering::Relaxed) >> 20;
             eprintln!(
-                "bald: large pages: {mib} MiB in {ms:.1} ms{}",
+                "bald: large pages: {mib} MiB in {ms:.1} ms{}; prefaulted {prefaulted} MiB",
                 if slow { " (then too slow: stopped)" } else { "" }
             );
         }

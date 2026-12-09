@@ -182,8 +182,6 @@ fn assign_options<'opts>(opts: &Options<'opts>) -> bald_layout_assign::AssignOpt
                 arch: opts.target.arch,
                 lld: opts.dynamic.lld_exports,
                 handling: opts.script.orphan_handling,
-                symbol_tables: !opts.sections.strip_all || opts.sections.emit_relocs,
-                section_headers: !opts.image.no_section_headers,
                 relocatable: false,
             },
             magic: opts.image.magic,
@@ -251,6 +249,7 @@ where
         selection: bald_layout_dyn_select::SelectionOptions {
             script_facts: opts.script.early_defined.map(Vec::as_slice),
             undefined_glob: opts.dynamic.undefined_glob,
+            undefined: opts.dynamic.undefined,
             gc_sections: opts.sections.gc_sections,
             order: bald_dso_selection_policy::order::InputOrder {
                 positional: opts.dynamic.positional_input_order,
@@ -423,9 +422,13 @@ where
         assign: assign_options(opts),
         eh_frame_hdr: opts.sections.eh_frame_hdr
             && (opts.dynamic.lld_exports || bald_layout_bin_names::gnu_frame_header(opts.script.sections)),
+        // GNU ld's `--ld-generated-unwind-info`, its default. On x86 every
+        // personality has it, though ld.lld does not (gold PR 12571): a
+        // debugger or profiler must unwind from inside a PLT entry.
         plt_unwind: !opts.image.relocatable
-            && !opts.dynamic.lld_exports
             && !opts.sections.no_ld_generated_unwind_info
+            && (!opts.dynamic.lld_exports
+                || matches!(opts.target.arch, bald_elf_types::Arch::X86 | bald_elf_types::Arch::X86_64))
             && matches!(
                 opts.target.arch,
                 bald_elf_types::Arch::X86

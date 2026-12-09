@@ -61,6 +61,20 @@ fn snapshot(t: &AsmLinks, linker: &Path, script: &str, partial: bool) -> Snapsho
         .collect()
 }
 
+/// Bald fills holes by GNU ld's rules in both personalities: a hex literal
+/// is its own byte pattern, each FILL covers only later holes and each hole
+/// starts the pattern afresh. LLD writes 4-byte words, applies the last FILL
+/// everywhere and phases the pattern by section offset (LLD #63919,
+/// #130058). So in `expected` (from LLD) take `.probe`'s bytes from GNU ld.
+fn gnu_fills(t: &AsmLinks, gnu: &Path, script: &str, partial: bool, mut expected: Snapshot) -> Snapshot {
+    let reference = snapshot(t, gnu, script, partial);
+    for section in expected.iter_mut().filter(|section| section.0 == ".probe") {
+        let gnu = reference.iter().find(|gnu| gnu.0 == ".probe").expect("GNU ld's .probe");
+        section.3 = gnu.3.clone();
+    }
+    expected
+}
+
 /// GNU rejects unassigned zero-size data/bss regions in -r.
 #[test]
 fn include_inside_each_script_context_matches_inline_text() {
@@ -86,8 +100,11 @@ fn include_inside_each_script_context_matches_inline_text() {
                     continue;
                 }
                 let why = format!("{context} lld={} partial={partial}", pair.lld);
-                let expected = snapshot(&t, &pair.reference, &inline, partial);
+                let mut expected = snapshot(&t, &pair.reference, &inline, partial);
                 assert_eq!(snapshot(&t, &pair.reference, &included, partial), expected, "{why} reference");
+                if pair.lld && context == "output" {
+                    expected = gnu_fills(&t, &pairs[0].reference, &inline, partial, expected);
+                }
                 assert_eq!(snapshot(&t, &pair.bald, &included, partial), expected, "{why}");
                 if t.has_symbol("value") {
                     assert_eq!(t.symbol_value("value"), 42, "{why}");
@@ -221,7 +238,10 @@ fn fill_expression_spellings_match_the_references() {
                     "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .probe : {{ {body} .tail : {{ BYTE(0xbb); }} }}"
                 );
                 for partial in [false, true] {
-                    let expected = snapshot(&t, &pair.reference, &script, partial);
+                    let mut expected = snapshot(&t, &pair.reference, &script, partial);
+                    if pair.lld {
+                        expected = gnu_fills(&t, &pairs[0].reference, &script, partial, expected);
+                    }
                     let why = format!("lld={} {body} partial={partial}", pair.lld);
                     assert_eq!(snapshot(&t, &pair.bald, &script, partial), expected, "{why}");
                 }
@@ -256,10 +276,11 @@ fn fill_patterns_keep_big_endian_byte_order() {
     };
     let [gnu, lld] = &pairs;
     for partial in [false, true] {
-        assert_eq!(probe(&lld.bald, partial), probe(&lld.reference, partial), "partial={partial}");
         let mut expected = vec![0xaa];
         expected.extend(b"\x12\x34".iter().cycle().take(17));
         assert_eq!(probe(&gnu.bald, partial), expected, "partial={partial}");
+        // GNU ld's byte pattern in LLD mode too (LLD #63919).
+        assert_eq!(probe(&lld.bald, partial), expected, "partial={partial}");
     }
 }
 
@@ -277,7 +298,10 @@ fn fill_resets_in_unaligned_sections_match_the_references() {
                     let script = format!(
                         "SECTIONS {{ .text 0x400000 : {{ *(.text) }} .probe {address:#x} : {{ {body} }} {trailer} }}"
                     );
-                    let expected = snapshot(&t, &pair.reference, &script, false);
+                    let mut expected = snapshot(&t, &pair.reference, &script, false);
+                    if pair.lld {
+                        expected = gnu_fills(&t, &pairs[0].reference, &script, false, expected);
+                    }
                     let why = format!("lld={} address={address:#x} prefix={prefix} trailer={trailer}", pair.lld);
                     assert_eq!(snapshot(&t, &pair.bald, &script, false), expected, "{why}");
                 }

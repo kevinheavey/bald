@@ -47,19 +47,14 @@ pub fn plan<'link>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     bin: &Bin<'link>,
-    script_symbols: Option<ScriptSymbols<'_>>,
-    (options, alignment_padding, deletions): (
-        SymbolOptions<'_>,
-        &[bald_elf_partial_align::Padding],
-        &bald_layout_placement::Deletions,
-    ),
+    symbols: (Option<ScriptSymbols<'_>>, Option<GlobalId>),
+    settings: (SymbolOptions<'_>, &[bald_elf_partial_align::Padding], &bald_layout_placement::Deletions),
     reuse: Option<&bald_relink_reuse::Session>,
-) -> Result<RelPlan> {
-    let settings = (options, alignment_padding, deletions);
-    if options.lld {
-        plan_for::<true>(storage, files, resolution, bin, script_symbols, settings, reuse)
+) -> Result<(RelPlan, Option<(u64, u8)>)> {
+    if settings.0.lld {
+        plan_for::<true>(storage, files, resolution, bin, symbols, settings, reuse)
     } else {
-        plan_for::<false>(storage, files, resolution, bin, script_symbols, settings, reuse)
+        plan_for::<false>(storage, files, resolution, bin, symbols, settings, reuse)
     }
 }
 fn plan_for<'link, const LLD: bool>(
@@ -67,14 +62,14 @@ fn plan_for<'link, const LLD: bool>(
     files: &[FileRef<'link>],
     resolution: &Resolution<'link>,
     bin: &Bin<'link>,
-    script_symbols: Option<ScriptSymbols<'_>>,
+    (script_symbols, entry): (Option<ScriptSymbols<'_>>, Option<GlobalId>),
     (options, alignment_padding, deletions): (
         SymbolOptions<'_>,
         &[bald_elf_partial_align::Padding],
         &bald_layout_placement::Deletions,
     ),
     reuse: Option<&bald_relink_reuse::Session>,
-) -> Result<RelPlan> {
+) -> Result<(RelPlan, Option<(u64, u8)>)> {
     let outsecs = &bin.outsecs.secs;
     let placements = &bin.placements;
     bald_output_rel_policy::validate(files, bin, deletions)?;
@@ -399,7 +394,16 @@ fn plan_for<'link, const LLD: bool>(
             input_order.extend((0..resolution.globals.len()).filter(|&index| global_map[index] == 0));
         }
     }
+    // GNU visits globals in index order. LLD visits them in input order.
+    let mut record_global = |index: usize, symbol| {
+        if LLD {
+            global_map[index] = symbol;
+        } else {
+            global_map.push(symbol);
+        }
+    };
     let mut script_locals = false;
+    let mut filtered_entry = None;
     let count = if LLD { input_order.len() } else { resolution.globals.len() };
     #[expect(
         clippy::needless_range_loop,
@@ -408,22 +412,19 @@ fn plan_for<'link, const LLD: bool>(
     for position in 0..count {
         let index = if LLD { input_order[position] } else { position };
         let g = &resolution.globals[index];
+        let filtered = retained.get(index) == Some(&false);
         if !LLD
             && g.lost_copy == bald_resolve_types::LostCopy::Strong
             && !matches!(g.def, Definition::Section(_) | Definition::Absolute { .. })
             && g.strong_ref().is_none()
-            || retained.get(index) == Some(&false)
+            || filtered && entry.is_none_or(|id| id.index() != index)
             || omitted[index]
                 && !(g.lost_copy != bald_resolve_types::LostCopy::None
                     && (LLD || g.lost_copy == bald_resolve_types::LostCopy::Weak))
             || (LLD && !object_references[index] || needed.get(index) == Some(&false))
                 && matches!(g.def, Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
         {
-            if LLD {
-                global_map[index] = 0;
-            } else {
-                global_map.push(0);
-            }
+            record_global(index, 0);
             continue;
         }
         let unresolved_binding = || {
@@ -439,11 +440,7 @@ fn plan_for<'link, const LLD: bool>(
         };
         let (st_info, st_other, shndx, value, size) = match g.def {
             Definition::DiscardedCommon { .. } => {
-                if LLD {
-                    global_map[index] = 0;
-                } else {
-                    global_map.push(0);
-                }
+                record_global(index, 0);
                 continue;
             }
             Definition::Section(r) => {
@@ -475,16 +472,11 @@ fn plan_for<'link, const LLD: bool>(
                             )
                         })?;
                     if p.out_sec == DROPPED {
-                        // GC removes the definition, including its debug references.
-                        if LLD || options.gc_sections {
-                            if LLD {
-                                global_map[index] = 0;
-                            } else {
-                                global_map.push(0);
-                            }
-                            continue;
-                        }
-                        (g.defined_info(sym.st_info), g.visibility(), SecIdx::Reserved(SHN_UNDEF), 0, 0)
+                        // GC or `/DISCARD/` removes the definition, including its
+                        // debug references (GNU ld PR 11542); a reference from
+                        // anywhere else is refused below.
+                        record_global(index, 0);
+                        continue;
                     } else {
                         let (output_index, mapped_value) = if p.out_sec == MERGE_SEC {
                             let map = &bin.merge[p.merge_map().index()];
@@ -585,6 +577,12 @@ fn plan_for<'link, const LLD: bool>(
                 ((unresolved_binding() << 4) | g.unresolved_type(), g.visibility(), SecIdx::Reserved(SHN_UNDEF), 0, 0)
             }
         };
+        if filtered {
+            // The selected entry can be absent from the output symbol table.
+            filtered_entry = Some((shndx, value, st_info));
+            record_global(index, 0);
+            continue;
+        }
         // Preserve the alias's own binding and size through partial links.
         let (st_info, size) = if resolution.is_defsym_alias(GlobalId::from_usize_unchecked(index)) {
             ((STB_GLOBAL << 4) | (st_info & 0xf), 0)
@@ -592,11 +590,7 @@ fn plan_for<'link, const LLD: bool>(
             (st_info, size)
         };
         let output_index = symbol_index(syms.len())?;
-        if LLD {
-            global_map[index] = output_index;
-        } else {
-            global_map.push(output_index);
-        }
+        record_global(index, output_index);
         sym_sec.push(shndx);
         let st_other = st_other | if g.variant_cc { 0x80 } else { 0 };
         syms.push(Sym {
@@ -608,6 +602,12 @@ fn plan_for<'link, const LLD: bool>(
             st_size: size,
         });
     }
+    let entry_record = filtered_entry.or_else(|| {
+        let symbol = *global_map.get(entry?.index())? as usize;
+        (symbol != 0).then(|| (sym_sec[symbol], syms[symbol].st_value, syms[symbol].st_info))
+    });
+    let base = |index| shndx_of.iter().position(|&s| s == index).map(|i| outsecs[i].addr);
+    let entry_value = entry_record.and_then(|(sec, value, info)| Some((sec.entry_address(value, LLD, base)?, info)));
     if script_locals || !resolution.rejected_symbols.is_empty() {
         let start = first_global as usize;
         let locals: Vec<_> = (start..syms.len()).filter(|&i| syms[i].binding() == bald_elf_types::STB_LOCAL).collect();
@@ -756,7 +756,7 @@ fn plan_for<'link, const LLD: bool>(
         });
     }
     let noload: FxHashSet<_> = bin.script_plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
-    let mut tombstones = Vec::new();
+    let (mut tombstones, mut runs) = (Vec::new(), Vec::new());
     for (fi, obj) in files.iter().enumerate() {
         // A nonzero `R_PPC_PLTREL24` addend is r30's offset into the object's
         // `.got2`, which moves to where that `.got2` lands in the output's,
@@ -784,6 +784,7 @@ fn plan_for<'link, const LLD: bool>(
             // contents (the gABI's rule).
             let (input_size, _) = obj.section_geometry(shndx);
             let input_id = InputSectionId::from_usize_unchecked(fi, shndx);
+            runs.push((p.out_sec.output_index(), p.offset, out_relas[p.out_sec.output_index()].len()));
             for rela in obj.relas_for(shndx)? {
                 if deletions.section(input_id).is_some_and(|ranges| ranges.erased(rela.r_offset)) {
                     continue;
@@ -827,89 +828,102 @@ fn plan_for<'link, const LLD: bool>(
                     );
                 }
                 let mut mapped_addend = rela.r_addend;
-                let target = if discarded_alloc {
-                    None
-                } else if si == 0 {
-                    Some((0, 0))
-                } else if si < obj.first_global {
-                    if sym.sym_type() == STT_SECTION && sym.is_abs() {
-                        // A section symbol of SHN_ABS has no output section
-                        // to name: write against symbol 0 with its value in
-                        // the addend, as GNU ld does (Mold #1741).
-                        Some((
-                            0,
-                            i64::try_from(sym.st_value)
-                                .map_err(|e| integer(e, "absolute section symbol value exceeds i64"))?,
-                        ))
-                    } else if sym.sym_type() == STT_SECTION {
-                        // Redirect to the output section's symbol; the input
-                        // section's position inside it moves into the addend.
-                        let Some(teff) = obj.sym_real_section(si) else {
-                            bail!("{}: section symbol with reserved index", obj.name);
-                        };
-                        let tp = placements[fi].get(teff.index()).with_context(|| {
-                            format!("{}: section symbol references missing input section {}", obj.name, teff.index())
-                        })?;
-                        if tp.out_sec == DROPPED {
-                            // Point at the copy that won the election — but
-                            // only from a non-allocated section. `.eh_frame`
-                            // is allocated and the surviving copy carries its
-                            // own FDE, so redirecting there produces two FDEs
-                            // for one function and the next link refuses the
-                            // image outright ("overlapping FDEs"). Debug
-                            // sections are the opposite: their reference is
-                            // still in the output and still needs a target.
-                            let holder_alloc = input_section.sh_flags & SHF_ALLOC != 0;
-                            // Only elected COMDAT/linkonce copies have a survivor;
-                            // ordinary discarded sections cannot borrow a same-name target.
-                            let twin = obj.sections[teff.index()].sh_flags & SHF_GROUP != 0
-                                || obj.section_name(&obj.sections[teff.index()]).starts_with(b".gnu.linkonce.");
-                            match (!holder_alloc && !LLD && twin)
-                                .then(|| survivors.find(files, placements, fi, teff))
-                                .flatten()
-                            {
-                                Some((out_sec, offset)) => Some((
-                                    section_symbol(out_sec)?,
-                                    i64::try_from(add_u64(offset, sym.st_value, "COMDAT survivor value")?)
-                                        .map_err(|e| integer(e, "COMDAT survivor offset exceeds i64"))?,
-                                )),
-                                None => None,
+                let target = 'target: {
+                    if discarded_alloc {
+                        None
+                    } else if si == 0 {
+                        Some((0, 0))
+                    } else if si < obj.first_global {
+                        if sym.sym_type() == STT_SECTION {
+                            // Redirect to the output section's symbol; the input
+                            // section's position inside it moves into the addend.
+                            let Some(teff) = obj.sym_real_section(si) else {
+                                // A section symbol of SHN_ABS has no output
+                                // section to name: write against symbol 0 with
+                                // its value in the addend, as GNU ld does (Mold
+                                // #1741). Checked here, off the per-relocation
+                                // path.
+                                if sym.is_abs() {
+                                    break 'target Some((
+                                        0,
+                                        i64::try_from(sym.st_value)
+                                            .map_err(|e| integer(e, "absolute section symbol value exceeds i64"))?,
+                                    ));
+                                }
+                                bail!("{}: section symbol with reserved index", obj.name);
+                            };
+                            let tp = placements[fi].get(teff.index()).with_context(|| {
+                                format!(
+                                    "{}: section symbol references missing input section {}",
+                                    obj.name,
+                                    teff.index()
+                                )
+                            })?;
+                            if tp.out_sec == DROPPED {
+                                // Point at the copy that won the election — but
+                                // only from a non-allocated section. `.eh_frame`
+                                // is allocated and the surviving copy carries its
+                                // own FDE, so redirecting there produces two FDEs
+                                // for one function and the next link refuses the
+                                // image outright ("overlapping FDEs"). Debug
+                                // sections are the opposite: their reference is
+                                // still in the output and still needs a target.
+                                let holder_alloc = input_section.sh_flags & SHF_ALLOC != 0;
+                                // Only elected COMDAT/linkonce copies have a survivor;
+                                // ordinary discarded sections cannot borrow a same-name target.
+                                let twin = obj.sections[teff.index()].sh_flags & SHF_GROUP != 0
+                                    || obj.section_name(&obj.sections[teff.index()]).starts_with(b".gnu.linkonce.");
+                                match (!holder_alloc && !LLD && twin)
+                                    .then(|| survivors.find(files, placements, fi, teff))
+                                    .flatten()
+                                {
+                                    Some((out_sec, offset)) => Some((
+                                        section_symbol(out_sec)?,
+                                        i64::try_from(add_u64(offset, sym.st_value, "COMDAT survivor value")?)
+                                            .map_err(|e| integer(e, "COMDAT survivor offset exceeds i64"))?,
+                                    )),
+                                    None => None,
+                                }
+                            } else if tp.out_sec == MERGE_SEC {
+                                let map = &bin.merge[tp.merge_map().index()];
+                                let offset = sym
+                                    .st_value
+                                    .checked_add_signed(rela.r_addend)
+                                    .context("merged section reference overflows")?;
+                                mapped_addend = 0;
+                                Some((section_symbol(map.outsec.get())?, i64::try_from(map.map_offset(offset)?)?))
+                            } else if let Some(output_section) = tp.out_sec.output_section() {
+                                Some((
+                                    section_symbol(output_section.get())?,
+                                    i64::try_from(add_u64(tp.offset, sym.st_value, "section-symbol value")?)
+                                        .map_err(|e| integer(e, "section-symbol addend exceeds i64"))?,
+                                ))
+                            } else {
+                                Some((0, 0))
                             }
-                        } else if tp.out_sec == MERGE_SEC {
-                            let map = &bin.merge[tp.merge_map().index()];
-                            let offset = sym
-                                .st_value
-                                .checked_add_signed(rela.r_addend)
-                                .context("merged section reference overflows")?;
-                            mapped_addend = 0;
-                            Some((section_symbol(map.outsec.get())?, i64::try_from(map.map_offset(offset)?)?))
-                        } else if let Some(output_section) = tp.out_sec.output_section() {
-                            Some((
-                                section_symbol(output_section.get())?,
-                                i64::try_from(add_u64(tp.offset, sym.st_value, "section-symbol value")?)
-                                    .map_err(|e| integer(e, "section-symbol addend exceeds i64"))?,
-                            ))
                         } else {
-                            Some((0, 0))
+                            let mapped = *local_map
+                                .get(fi)
+                                .and_then(|symbols| symbols.get(si))
+                                .with_context(|| format!("{}: missing local symbol mapping {si}", obj.name))?;
+                            // Zero: a local defined in a discarded COMDAT copy.
+                            (mapped != 0).then_some((mapped, 0))
                         }
                     } else {
-                        let mapped = *local_map
+                        let gidx = resolution
+                            .file_globals
                             .get(fi)
-                            .and_then(|symbols| symbols.get(si))
-                            .with_context(|| format!("{}: missing local symbol mapping {si}", obj.name))?;
-                        // Zero: a local defined in a discarded COMDAT copy.
+                            .and_then(|globals| globals.get(si - obj.first_global))
+                            .with_context(|| format!("{}: missing global symbol mapping {si}", obj.name))?;
+                        let mapped = *global_map
+                            .get(gidx.index())
+                            .with_context(|| format!("{}: unmapped global symbol {si}", obj.name))?;
+                        let holder = obj.section_name(input_section);
+                        if !LLD && mapped == 0 && !bald_output_apply_routing::discarded::gnu_ignored(holder) {
+                            discarded_global(files, bin, resolution, *gidx, (obj.name, holder))?;
+                        }
                         (mapped != 0).then_some((mapped, 0))
                     }
-                } else {
-                    let gidx = resolution
-                        .file_globals
-                        .get(fi)
-                        .and_then(|globals| globals.get(si - obj.first_global))
-                        .with_context(|| format!("{}: missing global symbol mapping {si}", obj.name))?;
-                    let mapped = *global_map
-                        .get(gidx.index())
-                        .with_context(|| format!("{}: unmapped global symbol {si}", obj.name))?;
-                    (mapped != 0).then_some((mapped, 0))
                 };
                 let r_offset = add_u64(p.offset, deletions.remap(input_id, rela.r_offset), "relocation output offset")?;
                 let got2 = if rela.rtype() == R_PPC_PLTREL24 && rela.r_addend != 0 {
@@ -946,12 +960,8 @@ fn plan_for<'link, const LLD: bool>(
             })
             .collect()
     });
-    if !alignment_padding.is_empty() {
-        for entries in &mut out_relas {
-            entries.sort_by_key(|entry| entry.r_offset);
-        }
-    }
-    Ok(RelPlan {
+    bald_output_rel_policy::order(&mut out_relas, &runs, !alignment_padding.is_empty());
+    let plan = RelPlan {
         n_groups,
         n_content,
         n_hidden: u32::try_from(n_content - n_headers).map_err(|e| integer(e, "hidden section count exceeds u32"))?,
@@ -963,5 +973,27 @@ fn plan_for<'link, const LLD: bool>(
         out_relas,
         sym_xindex,
         tombstones,
-    })
+    };
+    Ok((plan, entry_value))
+}
+
+/// GNU ld refuses references to a discarded global outside debug and unwind sections.
+#[cold]
+fn discarded_global(
+    files: &[FileRef<'_>],
+    bin: &Bin,
+    resolution: &Resolution<'_>,
+    global: GlobalId,
+    (file, holder): (&str, &[u8]),
+) -> Result<()> {
+    let Definition::Section(r) = resolution.globals[global.index()].def else { return Ok(()) };
+    let Some(section) = files[r.file.index()].sym_real_section(r.sym.index()) else { return Ok(()) };
+    if bin.placements[r.file.index()].get(section.index()).is_some_and(|p| p.out_sec == DROPPED) {
+        bail!(
+            "{file}: symbol `{}` referenced in section `{}` is defined in a discarded section",
+            String::from_utf8_lossy(resolution.globals[global.index()].name()),
+            String::from_utf8_lossy(holder)
+        );
+    }
+    Ok(())
 }

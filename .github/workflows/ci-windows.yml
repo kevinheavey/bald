@@ -17,7 +17,7 @@ concurrency:
 # other linkers' and recorded expectations: the layout without slack.
 env:
   BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: "0"
-  # Match the ci-test settings used by the Linux and macOS workspace tests.
+  # Use the same ci-test settings as the macOS linker suite.
   CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
   CARGO_PROFILE_CI_TEST_DEBUG: '0'
 
@@ -145,6 +145,59 @@ jobs:
       - name: Report compiler cache statistics
         if: matrix.job != 'windows-release'
         run: sccache --stop-server
+
+  windows-arm64:
+    # Windows on ARM64 exists only as desktop Windows 11 (Snapdragon X
+    # laptops), where the npm package's aarch64-pc-windows-msvc linker runs.
+    # The jobs above are x64 throughout (toolset, LLVM, PE LTO SDK, and the
+    # linker suite's x64 fixtures), so this one builds natively and runs the
+    # workspace tests: the host code (allocators, affinity, output mapping,
+    # publication) behind every link.
+    runs-on: windows-11-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: arm64
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Install uv-managed Python
+        run: uv python install
+      # The LTO helper must share LLVM's runtime with libLTO: a shared SDK,
+      # which the image's static C:\Program Files\LLVM is not. As the npm
+      # release's win32-arm64 build, use MSYS2's (it also brings clang and
+      # the LLVM tools the tests run).
+      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
+        with:
+          msystem: CLANGARM64
+          update: true
+          # paccache can fail after a successful SDK install on Windows ARM64.
+          cache: false
+          install: >-
+            mingw-w64-clang-aarch64-clang
+            mingw-w64-clang-aarch64-llvm
+      - name: Select the packaged SDK
+        shell: msys2 {0}
+        run: |
+          prefix=$(cygpath -m /clangarm64)
+          echo "LLVM_CONFIG=$prefix/bin/llvm-config.exe" >> "$GITHUB_ENV"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+      - name: Native ARM64 Rust host
+        shell: bash
+        run: |
+          rustup set default-host aarch64-pc-windows-msvc
+          rustup toolchain install
+          rustc --version --verbose
+          rustc --version --verbose | grep -q 'host: aarch64-pc-windows-msvc'
+          "$LLVM_CONFIG" --host-target --version --shared-mode lto all-targets
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Workspace tests
+        run: cargo test --profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast -- --nocapture
 
   windows-msys2-lto:
     # Use the prebuilt SDK with the ordinary MSVC Rust host. LLVM and the
