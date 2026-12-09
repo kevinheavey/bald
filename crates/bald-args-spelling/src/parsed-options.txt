@@ -550,7 +550,6 @@ single detach
 single disable-auto-image-base
 single disable-auto-import
 single disable-dynamicbase
-single disable-high-entropy-va
 single disable-large-address-aware
 single disable-long-section-names
 single disable-reloc-section
@@ -573,11 +572,13 @@ single dylib_install_name
 single dylinker_install_name
 single dynamic
 single dynamic-linker
+single dynamicbase
 single enable-auto-image-base
 single enable-auto-import
 single enable-extra-pe-debug
 single enable-extra-pep-debug
 single enable-long-section-names
+single enable-reloc-section
 single enable-runtime-pseudo-reloc
 single enable-runtime-pseudo-reloc-v1
 single enable-runtime-pseudo-reloc-v2
@@ -671,7 +672,6 @@ single no-detach
 single no-dynamicbase
 single no-export-dynamic
 single no-fork
-single no-high-entropy-va
 single no-leading-underscore
 single no-pgo-warn-mismatch
 single no-pie
