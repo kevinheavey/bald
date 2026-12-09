@@ -1733,3 +1733,10 @@ rustc-driver +1.4..2.3, mold +3..6, w8-gc +0.6..1.2. Liveness is not known befor
 and every cheap predictor (pipelined parse, archive bytes) holds for Zed too, so the policy is
 off; the code stays for a per-file hybrid (eager edges where the parse computes them, lazy
 targets) or for Wild's fused layout traversal.
+
+Per-key cells, measured (2026-12-10, clean memory): the selection map's keys are nearly all used
+(Zed 2,174,045 of 2,197,630; bevy 993,621 of 994,863; stage-gc x16 all 1,024,000), so
+compacting the key space saves nothing. Cells on the arena's fresh pages (no up-front zeroing,
+faults in the fold) lost again: stage-gc x16 +2.3 ms, dead-4000 +0.6, Zed and rustc-driver
+level. Their cost is touching per-name memory at all; only a model without per-name cells
+(each row's definition decided where selection already holds the name) removes it.
