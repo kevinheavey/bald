@@ -919,7 +919,7 @@ fn plan_for<'link, const LLD: bool>(
                             .with_context(|| format!("{}: unmapped global symbol {si}", obj.name))?;
                         let holder = obj.section_name(input_section);
                         if !LLD && mapped == 0 && !bald_output_apply_routing::discarded::gnu_ignored(holder) {
-                            discarded_global(files, bin, resolution, *gidx, (&obj.name.to_string(), holder))?;
+                            discarded_global(files, bin, resolution, *gidx, (obj.name, holder))?;
                         }
                         (mapped != 0).then_some((mapped, 0))
                     }

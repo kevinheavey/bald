@@ -130,7 +130,7 @@ fn x86_64_gnu_narrow_script_constant_is_stored_unmoved() {
     let t = AsmLinks::new();
     let source = ".text\n.globl _start\n_start: ret\n.data\n.long sz_lo\n";
     let script = format!("{SCRIPT_HEAD} sz_lo = 0x1234; }}");
-    let object = t.obj_for("a", "x86_64-linux-gnu", &[], &source);
+    let object = t.obj_for("a", "x86_64-linux-gnu", &[], source);
     t.write("s.ld", &script);
     let output = t.link(&t.bald("ld"), &["-shared", "-Bsymbolic", "-T", "s.ld", &object]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));

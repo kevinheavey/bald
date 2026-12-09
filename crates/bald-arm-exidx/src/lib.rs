@@ -232,6 +232,8 @@ fn grow(files: &[FileRef], plans: &mut [ScriptSecPlan], outsecs: &mut [OutputSec
 /// inputs and used thunks have one-based order.
 type Entries = Vec<Entry>;
 type Entry = (u32, u64, u32, Description, (u32, u32));
+/// Input entries a walk drops, as (file, section, entry).
+type Dropped = Vec<(usize, usize, usize)>;
 
 const NO_INPUT: (u32, u32) = (u32::MAX, u32::MAX);
 
@@ -345,12 +347,7 @@ fn room(entries: &mut Entries, copied: u64, terminated: bool, merge: bool) -> u6
 /// it can. Before the first input or used thunk the unwinder already has
 /// no program, so synthetic prefix coverage needs no room.
 /// Also says whether every output section's last entry is a CANTUNWIND.
-fn walk(
-    entries: &mut Entries,
-    terminated: bool,
-    merge: bool,
-    dropping: bool,
-) -> ((u64, bool), Vec<(usize, usize, usize)>) {
+fn walk(entries: &mut Entries, terminated: bool, merge: bool, dropping: bool) -> ((u64, bool), Dropped) {
     // Stable, so an entry listed first stays first at its offset.
     entries.par_sort_by_key(|&(output, offset, entry, ..)| (output, offset, entry));
     let mut kept = u64::from(terminated);
