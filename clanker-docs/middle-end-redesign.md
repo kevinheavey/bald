@@ -1490,3 +1490,33 @@ live sections), FDE arming and GNU frame roots (need `.eh_frame` relocations reg
 rank-total heuristics (gc_looks_up_many, the dead_globals gate), deferred relocation checks
 (every alloc table is checked today; LLD checks only scanned sections), the input-cache blob
 (edges cached per file, codec version 6), and elf-gc-backrefs' proof (full-file edges).
+
+## Route 2: resolution in selection, plain names without records (2026-12-09)
+
+Measured on stage-gc x16 (keyed path, 91dc22c003): before layout Bald matches or beats Wild
+everywhere except the stretch after extraction (~17.5 ms; Wild has none): per-name records
+10.5 (zeroed per-key state 2.7, per-row fold 2.9, records 3.9, per-row ids 0.7), `gc_early`
+3.8 (Wild's layout traversal, equivalent), COMDAT dedup + GC precompute 1.5, member reorder
+0.75, link options 0.6. Wild resolves undefined symbols inside selection and keeps no
+per-name record. Skipping every reference fact alone saves nothing: the per-row pass, the
+per-key state and the records remain.
+
+Target, behind the `GlobalTable` views (consumers unchanged):
+
+- A plain name (one live regular section definition, not COMMON/TLS/UNIQUE/variant, not
+  dropped, no hidden or protected reference, no reference fact any consumer needs) is its
+  definition's symbol: the table stores that `InputSymbolId` per key, filled while selection
+  builds its map; name, rank and visibility decode from the symbol on read; a write promotes
+  the name to a full record.
+- Global ids follow the map's keys, so selection's per-row keys are the per-row ids.
+- Every other name (unkeyed, several or special definitions, special references) replays
+  into a full record as today.
+
+Steps, each measured on stage-gc, dead-4000, stage-select, stage-resolve and Zed:
+
+1. Audit: which reference facts a plain defined name's consumers read (strong reference,
+   unresolved type, the plain-reference TLS bit, Demand history).
+2. Compact plain tier in `bald-global-table` (definition symbol + value; full records apart).
+3. Selection fills the plain tier and the per-row ids; the per-key state and the per-row
+   fold go (special rows flag their name during selection).
+4. The small serial items after extraction (member reorder copies, link options).

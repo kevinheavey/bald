@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-name.workspace = true
 bald-parallel-write.workspace = true
 bald-elf-types.workspace = true
 bald-global-record.workspace = true

@@ -135,6 +135,9 @@ pub fn plain_of(
     g.set_def(Definition::Section(InputSymbolId::from_usize_unchecked(file_idx, symbol_idx)));
     g.set_rank(if weak { RANK_WEAK } else { RANK_STRONG });
     g.set_visibility(other & 3);
+    if fact.visibility != 0 {
+        g.set_visibility(visibility_of(strength(other & 3).max(fact.visibility)));
+    }
     if fact.first == NO_POSITION {
         return;
     }

@@ -98,9 +98,8 @@ impl Rows {
             return None;
         }
         base.push(total);
-        let chunk_file = (0..=(total >> CHUNK_BITS) + 1)
-            .map(|chunk| Self::file_in(&base, 0, chunk << CHUNK_BITS))
-            .collect();
+        let chunk_file =
+            (0..=(total >> CHUNK_BITS) + 1).map(|chunk| Self::file_in(&base, 0, chunk << CHUNK_BITS)).collect();
         Some(Self { base, chunk_file })
     }
     #[inline]
@@ -177,7 +176,9 @@ enum Kind {
     Ref,
     /// A row that makes its name replay: a special definition or
     /// reference, or a dropped definition.
-    Flag { def: bool },
+    Flag {
+        def: bool,
+    },
 }
 
 #[inline]
@@ -206,7 +207,13 @@ struct Unkeyed {
 }
 
 /// Fold `(file, row)` into `name`, the walk's way in input order.
-fn fold_unkeyed(name: &mut Unkeyed, file: FileRef<'_>, (index, row): (usize, usize), bits: (Option<&[bool]>, bool), lld: bool) {
+fn fold_unkeyed(
+    name: &mut Unkeyed,
+    file: FileRef<'_>,
+    (index, row): (usize, usize),
+    bits: (Option<&[bool]>, bool),
+    lld: bool,
+) {
     let at = position(index, row);
     match kind(file, row, bits) {
         Kind::Def => {
@@ -249,6 +256,7 @@ pub fn resolve_mid<'link>(
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
     policy: ResolvePolicy<'_>,
+    forced: &[&[u8]],
 ) -> Option<ResolveMid<'link>> {
     let probe = bald_resolve_name_keys::probe(storage)?;
     let metadata = files.iter().map(|file| (file.gsym_meta_all().as_ptr() as usize, file.gsym_meta_all().len()));
@@ -260,9 +268,18 @@ pub fn resolve_mid<'link>(
         .collect::<Option<_>>()?;
     let key_count = (bound >> 2).saturating_sub(1);
     let lld = policy.lld_duplicates;
+    // Under lld's rules a plain defined name's consumers read no reference
+    // fact (its first strong reference, type or plain-reference bit, nor a
+    // demand), but for `-u` names (flagged below): references only mark
+    // their name and fold their visibility.
+    let facts = !lld;
     let rows: usize = files.iter().map(|file| file.gsym_meta_all().len()).sum();
     let link_rows = Rows::new(files)?;
-    let keys = Keys { seen: zeroed(key_count), defs: zeroed(key_count), refs: zeroed(key_count) };
+    let keys = Keys {
+        seen: zeroed(key_count),
+        defs: zeroed(key_count),
+        refs: if facts { zeroed(key_count) } else { Vec::new() },
+    };
     let policy_bits = |index: usize| {
         (discarded.get(index).and_then(Option::as_deref), excludes(files[index], policy.relocatable, lld))
     };
@@ -286,7 +303,8 @@ pub fn resolve_mid<'link>(
                         // The first definition here writes the name; any
                         // other finds it (or a smaller one) and marks more.
                         let held = cell.first_def.load(Relaxed);
-                        let before = if held == 0 || held < !at { cell.first_def.fetch_max(!at, Relaxed) } else { held };
+                        let before =
+                            if held == 0 || held < !at { cell.first_def.fetch_max(!at, Relaxed) } else { held };
                         if before != 0 {
                             if cell.more.load(Relaxed) == 0 {
                                 cell.more.store(1, Relaxed);
@@ -310,6 +328,12 @@ pub fn resolve_mid<'link>(
                         }
                         cell.flag.store(1, Relaxed);
                     }
+                    Kind::Ref if !facts => {
+                        let visibility = file.symbols[file.first_global + row].st_other & 3;
+                        if visibility != 0 {
+                            cell.visibility.fetch_max(bald_resolve_replay::strength(visibility), Relaxed);
+                        }
+                    }
                     Kind::Ref => {
                         let symbol = &file.symbols[file.first_global + row];
                         let kind = u32::from(symbol.sym_type() & 15);
@@ -328,6 +352,16 @@ pub fn resolve_mid<'link>(
             unkeyed
         })
         .collect();
+    // A `-u` name keeps its first strong reference (`force_names` reads it).
+    if !facts {
+        let hash_keys = storage.name_hash().keys();
+        for name in forced {
+            let confirm = bald_input_name::name_confirm(hash_keys, name);
+            if let Some(key) = probe.key(bald_input_name::name_bytes_hash(name), confirm, name.len()) {
+                keys.defs[key - 1].flag.store(1, Relaxed);
+            }
+        }
+    }
     let unkeyed_count: usize = unkeyed_rows.iter().map(Vec::len).sum();
     if unkeyed_count * 8 > rows {
         return None;
@@ -433,7 +467,9 @@ pub fn resolve_mid<'link>(
     let mut globals = GlobalTable::with_capacity(total + total / 64 + 4096);
     let spare = globals.spare(total);
     let spare = &spare;
-    let located = |at: u64| ((at >> bald_resolve_replay::ROW_BITS) as usize, (at & ((1 << bald_resolve_replay::ROW_BITS) - 1)) as usize);
+    let located = |at: u64| {
+        ((at >> bald_resolve_replay::ROW_BITS) as usize, (at & ((1 << bald_resolve_replay::ROW_BITS) - 1)) as usize)
+    };
     let record = |global: u32, first_def: u64, flagged: bool, fact: &Fact, demands: &mut Vec<PositionalHistory>| {
         if flagged || first_def == NO_POSITION {
             // The replay writes this record.
@@ -456,22 +492,29 @@ pub fn resolve_mid<'link>(
                 let bit = remaining.trailing_zeros() as usize;
                 remaining &= remaining - 1;
                 let key = word * KEY_WORD + bit;
-                let (cell, refs) = (&keys.defs[key], &keys.refs[key]);
+                let cell = &keys.defs[key];
                 if flagged_key(key) {
                     continue;
                 }
-                let typed = |cell: &AtomicU32| least(cell).map_or(NO_POSITION, |at| link_rows.position(at >> 4) << 4 | u64::from(at & 15));
-                let fact = Fact {
-                    strong: match refs.first.load(Relaxed) as u32 {
-                        0 => NO_POSITION,
-                        complement => link_rows.position(!complement),
-                    },
-                    first: match (refs.first.load(Relaxed) >> 32) as u32 {
-                        0 => NO_POSITION,
-                        complement => link_rows.position(!complement >> 4) << 4 | u64::from(!complement & 15),
-                    },
-                    typed: if lld { NO_POSITION } else { typed(&refs.typed) },
-                    visibility: cell.visibility.load(Relaxed),
+                let typed = |cell: &AtomicU32| {
+                    least(cell).map_or(NO_POSITION, |at| link_rows.position(at >> 4) << 4 | u64::from(at & 15))
+                };
+                let fact = if !facts {
+                    Fact { visibility: cell.visibility.load(Relaxed), ..NO_FACT }
+                } else {
+                    let refs = &keys.refs[key];
+                    Fact {
+                        strong: match refs.first.load(Relaxed) as u32 {
+                            0 => NO_POSITION,
+                            complement => link_rows.position(!complement),
+                        },
+                        first: match (refs.first.load(Relaxed) >> 32) as u32 {
+                            0 => NO_POSITION,
+                            complement => link_rows.position(!complement >> 4) << 4 | u64::from(!complement & 15),
+                        },
+                        typed: if lld { NO_POSITION } else { typed(&refs.typed) },
+                        visibility: cell.visibility.load(Relaxed),
+                    }
                 };
                 // One definition: its row left the name and bits here.
                 let def_at = least(&cell.first_def).map_or(NO_POSITION, |at| link_rows.position(at));
@@ -479,7 +522,8 @@ pub fn resolve_mid<'link>(
                 let word = cell.len.load(Relaxed);
                 let len = (word & ((1 << 24) - 1)) as usize;
                 let start = cell.name.load(Relaxed) as usize;
-                let name: &'link [u8] = if len == 0 { b"" } else { files[file_idx].strtab.get(start..start + len).unwrap_or(b"") };
+                let name: &'link [u8] =
+                    if len == 0 { b"" } else { files[file_idx].strtab.get(start..start + len).unwrap_or(b"") };
                 let mut g = Global::undefined(name);
                 let at = (file_idx, files[file_idx].first_global + row, def_at);
                 let global = global_of(key);

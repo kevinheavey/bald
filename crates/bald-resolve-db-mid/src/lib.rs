@@ -16,9 +16,11 @@ use bald_global_table::{Global, GlobalTable};
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileRef, GlobalId, NAME_SHARDS};
 use bald_resolve_names::{Shard, ShardEntry};
+use bald_resolve_replay::{
+    Fact, NO_FACT, NO_POSITION, Occurrence, Replayed, dropped, excludes, plain, position, row_name, strength,
+};
 use bald_resolve_shard_state::ShardOut;
 use bald_resolve_shards::{ResolveMid, ResolvePolicy};
-use bald_resolve_replay::{Fact, NO_FACT, NO_POSITION, Occurrence, Replayed, dropped, excludes, plain, position, row_name, strength};
 use rayon::prelude::*;
 
 pub mod compare;
@@ -369,7 +371,16 @@ pub fn finish<'link>(
                 let file = files[file_idx as usize];
                 let mut g = Global::undefined(row_name(file, row as usize));
                 if !names.flagged[local] {
-                    plain(&mut g, files, file_idx as usize, row as usize, global, &names.facts[local], lld, &mut demands);
+                    plain(
+                        &mut g,
+                        files,
+                        file_idx as usize,
+                        row as usize,
+                        global,
+                        &names.facts[local],
+                        lld,
+                        &mut demands,
+                    );
                 }
                 // SAFETY: in the room, and this run's alone.
                 unsafe { spare.write(global as usize, g) };
@@ -478,19 +489,20 @@ pub fn resolve<'link>(
     early: Early<'link>,
     policy: ResolvePolicy<'_>,
     wrap_empty: bool,
+    forced: &[&[u8]],
 ) -> ResolveMid<'link> {
     let phase1 = match early {
         Early::Db => {
-            return bald_resolve_db_keyed::resolve_mid(storage, files, discarded, policy)
+            return bald_resolve_db_keyed::resolve_mid(storage, files, discarded, policy, forced)
                 .unwrap_or_else(|| resolve_mid(storage, files, discarded, policy));
         }
         Early::Phase1(phase1) => *phase1,
     };
     let old = bald_resolve_shards::resolve_mid(storage, files, discarded, phase1, policy);
     if wrap_empty && bald_env::db_mid() == Some(true) {
-        let new = bald_resolve_db_keyed::resolve_mid(storage, files, discarded, policy)
+        let new = bald_resolve_db_keyed::resolve_mid(storage, files, discarded, policy, forced)
             .unwrap_or_else(|| resolve_mid(storage, files, discarded, policy));
-        let lines = compare::differences(files, &old, &new, 20);
+        let lines = compare::differences(files, &old, &new, 20, policy.lld_duplicates);
         assert!(lines.is_empty(), "symbol db resolution differs:\n{}", lines.join("\n"));
     }
     old
