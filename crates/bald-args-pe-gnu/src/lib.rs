@@ -1,70 +1,32 @@
 use bald_args_pe::PeArgs;
 
-/// The configured PE target retained in a MinGW driver's program name.
-pub fn program_machine(program: Option<&std::ffi::OsStr>) -> Option<u16> {
-    let name = bald_args_spelling::program::target(program)?;
-    if !name.contains("mingw32") && !name.contains("cygwin") {
-        return None;
+/// A single-dash PE spelling with a valued GNU short prefix has a joined
+/// operand in ELF emulation. The shared --base-file extension accepts both
+/// dash forms. GNU's own long names (e.g. out-implib) still take precedence.
+pub fn elf_short_operand(arg: &str) -> bool {
+    let [b'-', short, _, ..] = arg.as_bytes() else { return false };
+    if !bald_args_spelling::scan::gnu_short_takes_value(*short) {
+        return false;
     }
-    Some(match name.split('-').next()? {
-        "i386" | "i486" | "i586" | "i686" => 0x14c,
-        "x86_64" | "amd64" => 0x8664,
-        "aarch64" | "arm64" => 0xaa64,
-        _ => return None,
-    })
+    let name = arg[1..].split_once('=').map_or(&arg[1..], |(name, _)| name);
+    name != "base-file"
+        && bald_driver_options::scan::pe_arity(name).is_some()
+        && !bald_args_spelling::known_gnu_long_option(arg)
 }
 
-include!(concat!(env!("OUT_DIR"), "/long_options.rs"));
-
-/// The long options GNU ld's PE emulations add (`ld/emultempl/pep.em`),
-/// with `out-implib`.
-pub fn long_options() -> impl Iterator<Item = &'static str> + Clone {
-    LONG_OPTIONS.iter().map(|&(at, len)| &NAMES[usize::from(at)..usize::from(at) + usize::from(len)])
-}
-
-fn long_option_name(name: &str) -> bool {
-    LONG_OPTIONS
-        .binary_search_by(|&(at, len)| NAMES[usize::from(at)..usize::from(at) + usize::from(len)].cmp(name))
-        .is_ok()
-}
-
-/// Whether the command line selects a PE emulation, as GNU ld decides
-/// before it parses any option: `-m i386pep` (or `i386pe`, or ld.lld's
-/// `arm64pe`) anywhere, or a
-/// MinGW linker's name (`x86_64-w64-mingw32-ld`), whose default it is.
+/// Whether the command line selects a PE emulation before any option is
+/// parsed: `-m i386pep` (or `i386pe`, or ld.lld's `arm64pe`), or a MinGW
+/// linker's name (`x86_64-w64-mingw32-ld`), whose default it is. Unlike GNU
+/// ld and ld.lld, which take a `-m` anywhere in argv, a `-m` word that is
+/// another option's operand (`--soname -m`) selects nothing.
 pub fn emulation(
     program: Option<&std::ffi::OsStr>,
     argv: &[&str],
     default_pe: bool,
     environment: Option<&str>,
 ) -> bool {
-    let pe = |name: &str| matches!(name, "i386pep" | "i386pe" | "arm64pe" | "thumb2pe");
-    let default = default_pe || environment.map_or_else(|| program_machine(program).is_some(), pe);
-    if !argv.iter().any(
-        |arg| {
-            if default { arg.starts_with("-m") } else { pe(arg) || arg.strip_prefix("-m").is_some_and(pe) }
-        },
-    ) {
-        return default;
-    }
-    let mut selected = None;
-    let lld = program.is_some_and(bald_args_spelling::names_ld_lld);
-    let driver = bald_driver_options::Driver::for_program(program, default, lld);
-    let mut options = bald_driver_options::scan::Options::new(argv, driver);
-    while let Some((arg, values)) = options.next() {
-        if arg == "-m" {
-            selected = values.first().copied();
-            if lld {
-                break;
-            }
-        } else if !lld && let Some(name) = bald_args_spelling::scan::joined_emulation(arg) {
-            selected = Some(name);
-        } else {
-            continue;
-        }
-        options.set_driver(bald_driver_options::Driver::for_program(program, selected.map_or(default, pe), false));
-    }
-    selected.map_or(default, pe)
+    let default = default_pe || bald_driver_options::scan::configured_pe(program, environment);
+    bald_driver_options::scan::select_pe(program, argv, default)
 }
 
 /// `--name[=value]` for a one-dash `-name[=value]` naming one of the PE
@@ -74,7 +36,7 @@ pub fn emulation(
 pub fn long_option(arg: &str) -> Option<String> {
     let rest = arg.strip_prefix('-').filter(|rest| !rest.starts_with('-'))?;
     let name = rest.split_once('=').map_or(rest, |(name, _)| name);
-    long_option_name(name).then(|| format!("-{arg}"))
+    bald_driver_options::scan::pe_arity(name).is_some().then(|| format!("-{arg}"))
 }
 
 /// Take one of GNU ld's PE image header switches. Each sets or clears its
@@ -257,7 +219,6 @@ mod tests {
 
 #[cfg(test)]
 mod packed_tests {
-    use super::long_options;
     const LONG_OPTIONS: &[&str] = &[
         "add-stdcall-alias",
         "base-file",
@@ -333,14 +294,17 @@ mod packed_tests {
     ];
     #[test]
     fn all_pe_prefixes_keep_the_original_ambiguity_and_identity_rules() {
-        assert_eq!(long_options().collect::<Vec<_>>(), LONG_OPTIONS);
+        assert_eq!(bald_driver_options::scan::pe_long_options().collect::<Vec<_>>(), LONG_OPTIONS);
         for name in LONG_OPTIONS {
             for length in 2..=name.len() {
                 for dash in ["-", "--"] {
                     for suffix in ["", "=value"] {
                         let arg = format!("{dash}{}{suffix}", &name[..length]);
                         assert_eq!(
-                            bald_args_spelling::gnu_abbreviation_iter(&arg, long_options()),
+                            bald_args_spelling::gnu_abbreviation_iter(
+                                &arg,
+                                bald_driver_options::scan::pe_long_options()
+                            ),
                             bald_args_spelling::gnu_abbreviation_with(&arg, LONG_OPTIONS),
                             "{arg}"
                         );

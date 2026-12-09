@@ -1,5 +1,8 @@
 # ELF command-line interaction verification
 
+For operand ownership and library search across GNU ELF and WebAssembly, see
+[CLI argument consumption and input selection](cli-input-selection.md).
+
 ## Mixed ELF options from a library request to an output file
 
 For an entry object that calls `choice`, both `libchoice.a` and `libchoice.so`

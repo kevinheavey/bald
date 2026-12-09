@@ -78,28 +78,24 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     let native_argv = bald_native_argv::Parse::prepare(&mut argv);
     let bfd = program.is_some_and(names_ld_bfd);
     let gnu_emulation = bfd.then(|| bald_env::get_string(bald_env::Var::LdEmulation)).flatten();
+    let pe_gnu = bald_args_pe_gnu::emulation(program, &argv, default_pe, gnu_emulation.as_deref());
     let gnu_emulation = gnu_emulation.as_deref().map(|name| name.strip_prefix("gld").unwrap_or(name));
-    let pe_gnu = bald_args_pe_gnu::emulation(program, &argv, default_pe, gnu_emulation);
     if default_pe && !pe_gnu {
         bail!("this PE/COFF driver requires a PE emulation");
     }
     // The program name picks the option grammar; ld.lld's is LLVM's.
     let syntax = program.is_some_and(names_ld_lld);
-    let driver = bald_driver_options::Driver::for_program(program, pe_gnu, syntax);
-    let driver = if driver == bald_driver_options::Driver::Gnu && !bfd && scan::macho_options(&argv) {
-        bald_driver_options::Driver::Macho
-    } else {
-        driver
-    };
+    let driver = scan::selected_driver(program, &argv, pe_gnu);
     // `--chroot` applies to every parser read, wherever the option appears.
     let chroot = bald_chroot::prescan(scan::chroot_args_with_driver(&argv, driver));
     let script_remap = if syntax { remap::option_files(&mut argv, chroot.as_deref())? } else { None };
     // ELF links behave as LLD unless the caller asks for GNU ld; other
     // formats and GNU-style PE keep their own drivers' behaviour.
     let lld = match driver {
-        bald_driver_options::Driver::Native | bald_driver_options::Driver::Gnu | bald_driver_options::Driver::Elf => {
-            !bfd
-        }
+        bald_driver_options::Driver::Native
+        | bald_driver_options::Driver::Gnu
+        | bald_driver_options::Driver::Ld
+        | bald_driver_options::Driver::Elf => !bfd,
         bald_driver_options::Driver::Mingw => true,
         bald_driver_options::Driver::GnuPe | bald_driver_options::Driver::Macho | bald_driver_options::Driver::Coff => {
             false
@@ -243,7 +239,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 let selected = gnu_emulation.map(bald_args_values::emulation).transpose()?;
                 state.pe.machine = selected
                     .and_then(|emulation| emulation.pe_machine)
-                    .or_else(|| bald_args_pe_gnu::program_machine(program));
+                    .or_else(|| bald_driver_options::scan::program_machine(program));
             }
             if let Some(request) = state.common.deferred_print.take() {
                 return Ok(ControlFlow::Break(render(request)));
