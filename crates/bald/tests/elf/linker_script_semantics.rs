@@ -2130,10 +2130,11 @@ fn output_section_types_and_script_data_match_gnu() {
                             let zeros = if bald { ["212223"] } else { ["000000"] };
                             assert_eq!(std::mem::take(&mut observed.0.4), zeros, "partial={partial}, bald={bald}");
                         }
-                        assert_reference_snapshot(
+                        assert_reference_snapshot_data_read_only(
                             &mut expected,
                             observed,
                             format_args!("partial={partial}, {kind}, {input}, data={writes_bytes}"),
+                            |o| unwritable(&mut o.0.3),
                         );
                     }
                 }
@@ -2731,7 +2732,7 @@ fn insert_trailing_commands_run_before_the_following_allocated_sections() {
 }
 
 #[test]
-fn script_only_storage_flags_follow_the_first_initializing_command() {
+fn script_only_storage_with_data_is_read_only_whatever_comes_first() {
     if !x86_64_host() {
         return;
     }
@@ -2765,10 +2766,11 @@ fn script_only_storage_flags_follow_the_first_initializing_command() {
                             .unwrap(),
                     );
                     let observed = script_section_snapshot(&output, ".storage");
-                    assert_reference_snapshot(
+                    assert_reference_snapshot_data_read_only(
                         &mut expected,
                         observed,
                         format_args!("{args:?} {kind} {prefix} {linker:?}"),
+                        |o| unwritable(&mut o.3),
                     );
                 }
             }
@@ -3275,10 +3277,14 @@ fn adjacent_nonallocated_sections_resume_the_counter_unless_a_command_commits_it
                             script_section_snapshot(&output, ".metadata"),
                             script_section_snapshot(&output, ".tail"),
                         );
-                        assert_reference_snapshot(
+                        assert_reference_snapshot_data_read_only(
                             &mut expected,
                             observed,
                             format_args!("{insert} {partial} {address} {separator}"),
+                            |o| {
+                                unwritable(&mut o.1.3);
+                                unwritable(&mut o.2.3);
+                            },
                         );
                     }
                 }
@@ -4271,10 +4277,11 @@ fn file_selected_linker_storage_belongs_to_the_first_regular_input() {
                     );
                     let bytes = contents(&output, ".host");
                     assert_eq!(&bytes[bytes.len() - 4..], &0x12345678u32.to_le_bytes());
-                    assert_reference_snapshot(
+                    assert_reference_snapshot_data_read_only(
                         &mut expected,
                         observed,
                         format_args!("{reversed} {symbolic} {selector}"),
+                        |o| unwritable(&mut o.2.2),
                     );
                 }
             }
@@ -4386,10 +4393,11 @@ fn empty_backend_inputs_keep_permissions_alignment_and_do_not_pad_data() {
                             sym(&output, "end") - sym(&output, "begin"),
                             contents(&output, ".host"),
                         );
-                        assert_reference_snapshot(
+                        assert_reference_snapshot_data_read_only(
                             &mut expected,
                             observed,
                             format_args!("elf32={elf32} shared={shared} {name} {prefix}"),
+                            |o| unwritable(&mut o.0.2),
                         );
                     }
                 }
@@ -4481,10 +4489,11 @@ fn script_selected_got_plt_keeps_reserved_loader_words_without_call_entries() {
                         run_script(command.arg("-shared"), &script, &inputs, &output);
                         let span = sym(&output, "end") - sym(&output, "begin");
                         let observed = (span, synthetic_header(&output, ".host"));
-                        assert_reference_snapshot(
+                        assert_reference_snapshot_data_read_only(
                             &mut expected,
                             observed,
                             format_args!("elf32={elf32} {reversed} {selector} {prefix}"),
+                            |o| unwritable(&mut o.1.2),
                         );
                         let bytes = contents(&output, ".host");
                         assert_eq!(&bytes[bytes.len() - 4..], &0x12345678u32.to_le_bytes());
@@ -5752,7 +5761,7 @@ fn cancelled_property_notes_drop_partial_headers_unless_addresses_are_read() {
                         &t,
                         "cancelled-property.ld",
                         format!(
-                            "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ {selector} }} .tail : {{ here = .; BYTE(0xee); }} {read} }}"
+                            "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9000 : {{ {selector} }} .tail : {{ BYTE(0xee); }} here = ADDR(.tail); {read} }}"
                         ),
                     );
                     let mut expected = None;
@@ -5862,7 +5871,7 @@ fn absent_property_padding_preserves_following_section_addresses() {
                         &t,
                         "absent-padding.ld",
                         format!(
-                            "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 : {{ *(.note.gnu.property) {padding} }} .tail : {{ here = .; BYTE(0x5a); }} probe = ALIGNOF({host}); late = 7; }}"
+                            "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 : {{ *(.note.gnu.property) {padding} }} .tail : {{ BYTE(0x5a); }} here = ADDR(.tail); probe = ALIGNOF({host}); late = 7; }}"
                         ),
                     );
                     let mut expected = None;
@@ -5899,10 +5908,11 @@ fn absent_property_padding_preserves_following_section_addresses() {
                             sym(&output, "here"),
                             sym(&output, "probe"),
                         );
-                        assert_reference_snapshot(
+                        assert_reference_snapshot_data_read_only(
                             &mut expected,
                             observed,
                             format_args!("{elf32} {own} {mode} {padding}"),
+                            |o| o.0.iter_mut().chain(o.1.iter_mut()).for_each(|s| unwritable(&mut s.3)),
                         );
                     }
                 }
@@ -6098,10 +6108,11 @@ fn script_only_note_storage_uses_name_derived_types() {
                         run_script(&mut command, &script, [&object].as_slice(), &output);
                         let observed =
                             (repeated_section_snapshots(&output, name), sym(&output, "begin"), sym(&output, "end"));
-                        assert_reference_snapshot(
+                        assert_reference_snapshot_data_read_only(
                             &mut expected,
                             observed,
                             format_args!("{elf32} {partial} {name} {kind} {body}"),
+                            |o| o.0.iter_mut().for_each(|s| unwritable(&mut s.3)),
                         );
                     }
                 }
@@ -6223,7 +6234,7 @@ fn nonallocated_allocated_inputs_advance_following_sections() {
                                 &t,
                                 "typed-counter.ld",
                                 format!(
-                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host 0x9001 ({kind}) : {{ {before} begin = .; *({input}) end = .; {after} }} {} .tail : {{ tail = .; BYTE(0x5a); }} /DISCARD/ : {{ *(.payload .note.sample .init_array .debug_info COMMON) }} }}",
+                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} .host 0x9001 ({kind}) : {{ {before} begin = .; *({input}) end = .; {after} }} {} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.payload .note.sample .init_array .debug_info COMMON) }} }}",
                                     if commit { "observed = ABSOLUTE(.);" } else { "" }
                                 ),
                             );
@@ -6336,7 +6347,7 @@ fn attribute_section_kinds_preserve_types_and_following_addresses() {
                             &t,
                             "attribute-kinds.ld",
                             format!(
-                                "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ {before} begin = .; *(.riscv.attributes) end = .; }} .tail : {{ tail = .; BYTE(0x5a); }} }}"
+                                "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ {before} begin = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
                             ),
                         );
                         let mut expected = None;
@@ -6396,19 +6407,20 @@ fn readonly_noload_blocks_do_not_capture_writable_orphans() {
     let Some(ld) = system_ld() else { return };
     let mut t = TestDir::new();
     for elf32 in [false, true] {
-        let object = t.obj("readonly-noload.s", ".text\n.globl _start\n_start: ret\n.section .payload,\"a\"\n.byte 1,2,3\n.section .instructions,\"ax\"\n.byte 0x90,0x90,0x90\n.section .writable,\"aw\"\n.byte 4,5,6\n.section .note.sample,\"a\",@note\n.long 4,4,1\n.asciz \"GNU\"\n.long 1234\n", if elf32 { &["-m32"] } else { &[] });
+        let object = t.obj("readonly-noload.s", ".text\n.globl _start\n_start: ret\n.section .payload,\"a\"\n.byte 1,2,3\n.section .instructions,\"ax\"\n.byte 0x90,0x90,0x90\n.section .writable,\"aw\"\n.byte 4,5,6\n.section .note.sample,\"a\",@note\n.long 4,4,1\n.asciz \"GNU\"\n.long 1234\n.section .tailw,\"aw\"\n.byte 7\n", if elf32 { &["-m32"] } else { &[] });
         for partial in [false, true] {
             for input in [".payload", ".instructions", ".writable", ".note.sample"] {
                 for own in [false, true] {
                     let host = if own { input } else { ".host" };
                     for prefix in ["", "BYTE(0xee);", ". += 3;"] {
                         for writable_tail in [false, true] {
-                            let marker = if writable_tail { "tail = .;" } else { "" };
+                            // A writable input makes the tail writable.
+                            let marker = if writable_tail { "*(.tailw)" } else { "" };
                             let script = write_file(
                                 &t,
                                 "readonly-noload.ld",
                                 format!(
-                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 (NOLOAD) : {{ {prefix} begin = .; *({input}) end = .; }} .tail : {{ {marker} BYTE(0x5a); }} /DISCARD/ : {{ *(.payload .instructions .writable .note.sample) }} }}"
+                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 (NOLOAD) : {{ {prefix} begin = .; *({input}) end = .; }} .tail : {{ {marker} BYTE(0x5a); }} /DISCARD/ : {{ *(.payload .instructions .writable .note.sample .tailw) }} }}"
                                 ),
                             );
                             let mut expected = None;
@@ -6470,7 +6482,7 @@ fn attribute_hosts_preserve_ordinary_input_permissions() {
                                 &t,
                                 "mixed-attributes.ld",
                                 format!(
-                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ begin = .; {body} end = .; }} .tail : {{ tail = .; BYTE(0x5a); }} /DISCARD/ : {{ *(.ro_payload .rw_payload .debug_payload) }} }}"
+                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ begin = .; {body} end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.ro_payload .rw_payload .debug_payload) }} }}"
                                 ),
                             );
                             let mut expected = None;
@@ -6574,7 +6586,7 @@ fn rebuilt_notes_honor_subalignment() {
                                     &t,
                                     "subalign-notes.ld",
                                     format!(
-                                        "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : SUBALIGN({subalign}) {{ {prefix} begin = .; *({name}) end = .; }} .tail : {{ tail = .; BYTE(0x5a); }} }}"
+                                        "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : SUBALIGN({subalign}) {{ {prefix} begin = .; *({name}) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
                                     ),
                                 );
                                 let mut expected = None;
@@ -6668,7 +6680,7 @@ fn rebuilt_attributes_distinguish_subalignment_from_script_storage() {
                                 &t,
                                 "subalign-attributes.ld",
                                 format!(
-                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : SUBALIGN({subalign}) {{ {prefix} begin = .; *(.riscv.attributes) end = .; }} .tail : {{ tail = .; BYTE(0x5a); }} }}"
+                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : SUBALIGN({subalign}) {{ {prefix} begin = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
                                 ),
                             );
                             let mut expected = None;
@@ -6763,7 +6775,7 @@ fn generated_note_hosts_anchor_note_orphans_before_header_typing() {
                                 &t,
                                 "metadata-orphan.ld",
                                 format!(
-                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ {before} begin = .; *({metadata}) end = .; {after} }} .tail : {{ tail = .; BYTE(0x5a); }} }}"
+                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} 0x9001 {kind} : {{ {before} begin = .; *({metadata}) end = .; {after} }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
                                 ),
                             );
                             let mut expected = None;
@@ -6850,7 +6862,7 @@ fn attribute_alignment_at_symbolic_addresses_preserves_section_order() {
                                     &t,
                                     "symbolic-attributes.ld",
                                     format!(
-                                        "SECTIONS {{ attraddr = {address}; .text 0x8000 : {{ *(.text) }} {host} {declared} {kind} : SUBALIGN({subalign}) {{ begin = .; . = ALIGN(16); aligned = .; *(.riscv.attributes) end = .; }} .tail : {{ tail = .; BYTE(0x5a); }} /DISCARD/ : {{ *(.data .bss) }} }}"
+                                        "SECTIONS {{ attraddr = {address}; .text 0x8000 : {{ *(.text) }} {host} {declared} {kind} : SUBALIGN({subalign}) {{ begin = .; . = ALIGN(16); aligned = .; *(.riscv.attributes) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
                                     ),
                                 );
                                 let mut expected = None;
@@ -6925,7 +6937,7 @@ fn explicit_script_addresses_keep_compatible_header_alignment() {
                                 &t,
                                 "address-alignment.ld",
                                 format!(
-                                    "SECTIONS {{ base = 0x9000; .text 0x8000 : {{ *(.text) }} .host {address} {kind} : SUBALIGN({subalign}) {{ begin = .; *(.payload) end = .; }} .tail : {{ tail = .; BYTE(0x5a); }} /DISCARD/ : {{ *(.data .bss) }} }}"
+                                    "SECTIONS {{ base = 0x9000; .text 0x8000 : {{ *(.text) }} .host {address} {kind} : SUBALIGN({subalign}) {{ begin = .; *(.payload) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
                                 ),
                             );
                             let mut expected = None;
@@ -7011,7 +7023,7 @@ fn rebuilt_notes_obey_wildcard_sort_modes() {
                                             &t,
                                             "sorted-notes.ld",
                                             format!(
-                                                "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} {address} : SUBALIGN({subalign}) {{ begin = .; *({sort}) end = .; }} .tail : {{ tail = .; BYTE(0x5a); }} /DISCARD/ : {{ *(.data .bss) }} }}"
+                                                "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} {address} : SUBALIGN({subalign}) {{ begin = .; *({sort}) end = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
                                             ),
                                         );
                                         let mut expected = None;
@@ -7071,7 +7083,7 @@ fn metadata_hosts_retain_natural_alignment_and_body_boundaries() {
                                     &t,
                                     "metadata-host-alignment.ld",
                                     format!(
-                                        "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} {address} : SUBALIGN({subalign}) {{ {prefix} begin = .; *({sort}) end = .; BYTE(0x7b); after = .; }} .tail : {{ tail = .; BYTE(0x5a); }} /DISCARD/ : {{ *(.data .bss) }} }}"
+                                        "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {host} {address} : SUBALIGN({subalign}) {{ {prefix} begin = .; *({sort}) end = .; BYTE(0x7b); after = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
                                     ),
                                 );
                                 let mut expected = None;
@@ -7248,7 +7260,7 @@ fn reserved_section_names_do_not_create_phantom_backend_storage() {
                             &t,
                             "reserved-storage.ld",
                             format!(
-                                "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {name} 0x9000 : {{ {prefix} begin = .; *(.payload) end = .; BYTE(0x7b); }} .tail : {{ tail = .; BYTE(0x5a); }} /DISCARD/ : {{ *(.data .bss) }} }}"
+                                "SECTIONS {{ .text 0x8000 : {{ *(.text) }} {name} 0x9000 : {{ {prefix} begin = .; *(.payload) end = .; BYTE(0x7b); }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.data .bss) }} }}"
                             ),
                         );
                         let mut expected = None;
@@ -7317,7 +7329,7 @@ fn rebuilt_input_sorts_preserve_merged_blocks_and_scope_boundaries() {
                                 &t,
                                 "sorted-merged.ld",
                                 format!(
-                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} /DISCARD/ : {{ *(.data .bss) }} {host} 0x9000 : SUBALIGN({subalign}) {{ BYTE(0x5d); begin = .; *({sort}) end = .; BYTE(0x7b); after = .; }} .tail : {{ tail = .; BYTE(0x5a); }} }}"
+                                    "SECTIONS {{ .text 0x8000 : {{ *(.text) }} /DISCARD/ : {{ *(.data .bss) }} {host} 0x9000 : SUBALIGN({subalign}) {{ BYTE(0x5d); begin = .; *({sort}) end = .; BYTE(0x7b); after = .; }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); }}"
                                 ),
                             );
                             let mut expected = None;
@@ -7416,7 +7428,7 @@ fn file_sort_uses_archive_provenance_instead_of_parentheses() {
                                         &t,
                                         "file-origin.ld",
                                         format!(
-                                            "SECTIONS {{ {host} 0x9001 : SUBALIGN({subalign}) {{ begin = .; {sort} end = .; BYTE(0x7b); }} .tail : {{ tail = .; BYTE(0x5a); }} /DISCARD/ : {{ *(.text .data .bss) }} }}"
+                                            "SECTIONS {{ {host} 0x9001 : SUBALIGN({subalign}) {{ begin = .; {sort} end = .; BYTE(0x7b); }} .tail : {{ BYTE(0x5a); }} tail = ADDR(.tail); /DISCARD/ : {{ *(.text .data .bss) }} }}"
                                         ),
                                     );
                                     let mut expected = None;
@@ -7570,6 +7582,31 @@ fn assemble_attributes(t: &TestDir, name: &str, source: &str, elf32: bool) -> Pa
     object
 }
 
+/// [`assert_reference_snapshot`] for a section that may hold only script
+/// data. GNU ld makes such a section writable when any command comes before
+/// the data, and read-only when the data comes first (PR 34024). Bald, like
+/// LLD, keeps it read-only either way, so Bald's snapshot may differ from
+/// GNU ld's only by the `W` that `drop_write` removes.
+fn assert_reference_snapshot_data_read_only<T: std::fmt::Debug + PartialEq + Clone>(
+    expected: &mut Option<T>,
+    observed: T,
+    context: std::fmt::Arguments<'_>,
+    drop_write: impl Fn(&mut T),
+) {
+    match expected.as_ref() {
+        Some(previous) if observed != *previous => {
+            let mut read_only = previous.clone();
+            drop_write(&mut read_only);
+            assert_eq!(observed, read_only, "{context}");
+        }
+        _ => *expected = Some(observed),
+    }
+}
+
+fn unwritable(flags: &mut String) {
+    flags.retain(|flag| flag != 'W');
+}
+
 fn assert_reference_snapshot<T: std::fmt::Debug + PartialEq>(
     expected: &mut Option<T>,
     observed: T,
@@ -7606,8 +7643,8 @@ fn section_flags(exe: &Path, section: &str) -> String {
 /// A body of nothing but data commands takes the flags BFD's special-section
 /// table gives its name, as GNU ld's does: `.data : { QUAD(0) }` is writable
 /// (a program incrementing it must not fault), `.text.x` executable, `.tdata`
-/// TLS and x86-64's `.ldata` writable. Other names stay read-only, and an
-/// assignment ahead of the data still makes them writable.
+/// TLS and x86-64's `.ldata` writable. Other names stay read-only, even after
+/// an assignment (GNU ld then makes them writable, PR 34024; LLD does not).
 #[test]
 fn data_only_bodies_take_their_flags_from_their_names() {
     if !x86_64_host() {
@@ -7630,7 +7667,7 @@ fn data_only_bodies_take_their_flags_from_their_names() {
         &[],
     );
     let flags = [".data", ".text.x", ".tdata", ".foo", ".bar"].map(|name| section_flags(&exe, name));
-    assert_eq!(flags, ["WA", "AX", "WAT", "A", "WA"]);
+    assert_eq!(flags, ["WA", "AX", "WAT", "A", "A"]);
     // x86-64's `.ldata` is writable too (ld also marks it large, `l`).
     assert!(section_flags(&exe, ".ldata").starts_with("WA"));
     assert_eq!(std::process::Command::new(&exe).status().unwrap().code(), Some(42));
