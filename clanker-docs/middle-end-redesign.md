@@ -1680,3 +1680,13 @@ memory; 21 rounds, real links 15): stage-gc -0.5, stage-gc x16 +0.4..+0.8, dead-
 Zed +7 (IQR +3..+19), rustc-driver +1.5, bevy +0.7 (noise). Prefetching the first-row cells in
 the numbering pass made it worse. With map-key numbering gone, the keyed path no longer beats
 main on real links.
+
+Step 1 measured, then deferred (2026-12-09): with global ids in selection's map-key order
+(the keyed resolver before 2455545971), all 18 scorecard links and the synthetic shapes are
+equal to main's up to symbol order (`scripts/elf-same.py`; 8 byte-identical): numbering
+reaches the output only through symbol-table order. Dropping the walk-matching numbering
+(~2 ms on stage-gc x16) needs the walk to number the same way, or symbol tables to be written
+in an order of their own; the latter is step 3's per-file symbol emission (Wild writes each
+file's symbols from its own rows), which removes numbering altogether. So numbering stays as
+is until then; next is GC's traversal through definitions (step 3's first consumer), which
+needs step 2's `definitions[row]`.
