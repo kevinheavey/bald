@@ -18,6 +18,7 @@ pub type OptionsOutcome<'arg> = ControlFlow<PrintRequest, ParseState<'arg>>;
 pub fn parse_options<'arg>(
     diagnostics: &Diagnostics,
     (chroot, pe_gnu, mut pe_flags, lld, driver): (Option<PathBuf>, bool, slash::Flags, bool, Driver),
+    gnu_pe_i386: Option<bool>,
     native_argv: bald_native_argv::Parse,
     script_remap: Option<bald_args_elf::InputRemap>,
     requested_incremental: Option<bool>,
@@ -332,6 +333,7 @@ pub fn parse_options<'arg>(
             (arg, source),
             argv,
             bald_args_parse_b::State {
+                gnu_pe_i386,
                 input: &mut state.input,
                 input_stack: &mut state.input_stack,
                 common: &mut state.common,

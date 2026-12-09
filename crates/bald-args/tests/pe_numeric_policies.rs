@@ -115,3 +115,24 @@ fn lld_link_versions_read_decimal_u32_before_narrowing() {
         }
     }
 }
+
+#[test]
+fn a_seeded_auto_image_base_uses_the_final_gnu_emulation_before_input() {
+    let flag = "-enable-auto-image-base=0x30000000";
+    let program = Some(OsStr::new("x86_64-w64-mingw32-ld.bfd"));
+    let diagnostics = Diagnostics::default();
+    let parse = |words: &[&str]| {
+        parse_with_diagnostics_and_program(&diagnostics, words.iter().copied(), program)
+            .map(|outcome| matches!(outcome, ControlFlow::Break(_)))
+    };
+    for words in [
+        vec![flag, "--version"],
+        vec!["-mi386pe", "absent.obj", flag, "-m", "i386pep"],
+        vec![flag, "--large-address-aware", "-mi386pep"],
+    ] {
+        assert_eq!(parse(&words).unwrap_err().to_string(), format!("unrecognized option: {flag}"));
+    }
+    assert!(parse(&["--version", flag]).unwrap());
+    assert!(parse(&[flag, "-mi386pe", "--version"]).unwrap());
+    assert!(parse(&["--enable-auto-image-base", "--version"]).unwrap());
+}

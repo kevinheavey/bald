@@ -97,6 +97,7 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
                 let parsed = parse_options(
                     &diagnostics,
                     (None, pe, Default::default(), lld, driver),
+                    None,
                     Default::default(),
                     None,
                     None,

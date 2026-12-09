@@ -78,8 +78,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     let native_argv = bald_native_argv::Parse::prepare(&mut argv);
     let bfd = program.is_some_and(names_ld_bfd);
     let gnu_emulation = bfd.then(|| bald_env::get_string(bald_env::Var::LdEmulation)).flatten();
-    let pe_gnu = bald_args_pe_gnu::emulation(program, &argv, default_pe, gnu_emulation.as_deref());
+    let selected = bald_args_pe_gnu::emulation(program, &argv, default_pe, gnu_emulation.as_deref());
     let gnu_emulation = gnu_emulation.as_deref().map(|name| name.strip_prefix("gld").unwrap_or(name));
+    let pe_gnu = selected.is_pe();
     if default_pe && !pe_gnu {
         bail!("this PE/COFF driver requires a PE emulation");
     }
@@ -151,6 +152,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     let parsed = bald_args_parser::parse_options(
         diagnostics,
         (chroot, pe_gnu, slash::Flags::for_program(program), lld, driver),
+        if driver == bald_driver_options::Driver::GnuPe { selected.i386() } else { None },
         native_argv,
         script_remap,
         incremental.requested,

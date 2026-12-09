@@ -505,6 +505,11 @@ pub fn selected_driver(program: Option<&OsStr>, args: &[&str], pe: bool) -> Driv
 
 /// Resolve PE emulation using the grammar in effect at each selector.
 pub fn select_pe(program: Option<&OsStr>, args: &[&str], default: bool) -> bool {
+    selected_pe_override(program, args, default).map_or(default, pe_emulation)
+}
+
+/// Last visible selector that can override the default PE grammar, including its exact emulation.
+pub fn selected_pe_override<'a>(program: Option<&OsStr>, args: &[&'a str], default: bool) -> Option<&'a str> {
     if !args.iter().any(|arg| {
         if default {
             arg.starts_with("-m")
@@ -512,35 +517,38 @@ pub fn select_pe(program: Option<&OsStr>, args: &[&str], default: bool) -> bool 
             pe_emulation(arg) || arg.strip_prefix("-m").is_some_and(pe_emulation)
         }
     }) {
-        return default;
+        return None;
     }
     let lld = program.is_some_and(bald_args_spelling::names_ld_lld);
     let base = Driver::for_program(program, false, lld);
     let mut selected = default;
+    let mut winner = None;
     let mut options = Options::new(args, base.with_pe(default));
     let mut grammars = [Options::new(args, base), Options::new(args, base.with_pe(true))];
     while options.at < args.len() {
         let head = options.at;
         let Some((arg, values)) = options.next() else { break };
-        let next = if arg == "-m" {
-            values.first().map_or(default, |name| pe_emulation(name))
+        let name = if arg == "-m" {
+            values.first().copied()
         } else if !lld && let Some(name) = bald_args_spelling::scan::joined_emulation(arg) {
-            pe_emulation(name)
+            Some(name)
         } else {
             continue;
         };
+        let next = name.map_or(default, pe_emulation);
         // Changing personality cannot make its own selector an operand.
         // Each destination cursor visits a raw word at most once.
         if next != selected && !grammars[usize::from(next)].reaches(head) {
             continue;
         }
         selected = next;
+        winner = name;
         if lld {
             break;
         }
         options.driver = base.with_pe(selected);
     }
-    selected
+    winner
 }
 
 pub fn macho_options(args: &[&str]) -> bool {

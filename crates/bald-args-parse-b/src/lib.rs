@@ -23,6 +23,7 @@ pub struct State<'state, 'arg> {
     pub elf_link: &'state mut ElfLinkState,
     pub macho: &'state mut MachoArgs,
     pub optimization: &'state mut OptimizationState,
+    pub gnu_pe_i386: Option<bool>,
     pub pe: &'state mut PeArgs,
 }
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
@@ -72,7 +73,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(ParseAction::Handled);
     }
     let lld = state.common.mode.lld() || state.pe.lld_link;
-    Ok(if pe::handle((arg, spelling), argv, lld, &mut *state.pe)? {
+    Ok(if pe::handle((arg, spelling), argv, lld, state.gnu_pe_i386, &mut *state.pe)? {
         ParseAction::Handled
     } else {
         ParseAction::Unrecognized
