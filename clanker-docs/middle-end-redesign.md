@@ -1690,3 +1690,30 @@ in an order of their own; the latter is step 3's per-file symbol emission (Wild 
 file's symbols from its own rows), which removes numbering altogether. So numbering stays as
 is until then; next is GC's traversal through definitions (step 3's first consumer), which
 needs step 2's `definitions[row]`.
+
+### GC through definitions: design (2026-12-09)
+
+Today (map from the code): `bald-gc-pre` turns every allocated section's relocations into
+compact edges (local section ids, or global symbols renumbered to dense ranks with
+`referenced`/`rank` bitmaps), plus pins, collectable bits and the `.eh_frame` FDE skeleton;
+`gc_early` then resolves every referenced global into per-file target tables before the
+drain. On stage-gc x16 (85% of sections die) that is the precompute inside resolve's first
+4.8 ms, `gc_early` 2.7 ms, and edge building for sections that die.
+
+Needs for every section, and what they become:
+- `__start_`/`__stop_` referrers scan all sections of files that reference a marker: those
+  files' edges only, built on demand.
+- The FDE skeleton (`.eh_frame` only) and pins/collectable (headers and names): kept.
+- The backrefs proof calls `precompute` on single objects: unchanged.
+- The script alias rewrite re-expands live sections: reads their relocations again.
+- Deferred relocation-table checks: the relocation scan, ICF and COMMON collection read only
+  live sections' tables; each table is checked when the drain first reads it, and options
+  with other readers (why-live, -r) keep the full check.
+- The relink cache stores edges per file; relinks do not read them. A link with cached
+  edges keeps today's engine.
+
+Lazy drain: marking a section reads its relocations (`relas_for`); a local symbol gives its
+section, a global goes through the resolution (row -> global -> definition, the walk's
+`def_sections` first) with a per-global target cache; group rings and FDE arming as today;
+dead-globals bits from `def_sections` (`recorded_dead_globals`). First gate: lld personality,
+not `-r`, no cached edges, no start/stop referrers, no script alias edges.
