@@ -68,6 +68,12 @@ fn owned_values_require_current_identity_and_digest_and_append_only_changes() {
     assert_eq!(read.data, original);
     assert_eq!(read.data.as_ptr() as usize % 8, 0);
     assert_eq!(pool.hits(), 1);
+    let storage = bald_input_storage::LinkStorage::new();
+    let first = pool.read_retained(&notes[0].path, &inputs[0], &storage).unwrap();
+    let second = pool.read_retained(&notes[1].path, &inputs[1], &storage).unwrap();
+    assert_ne!(first.data.as_ptr(), second.data.as_ptr());
+    assert!(first.stable && second.stable);
+    assert_eq!(first.data, second.data);
     let modified = read.metadata.modified().unwrap();
     std::fs::write(&inputs[0], &changed).unwrap();
     std::fs::File::options().write(true).open(&inputs[0]).unwrap().set_modified(modified).unwrap();

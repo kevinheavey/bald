@@ -319,6 +319,14 @@ impl<'link> LinkArena<'_, 'link> {
         &*buf
     }
 
+    /// Copy into the existing arena, advising pages funded by a dense input stream.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub fn aligned_copy_dense(&mut self, data: &[u8], budget: &std::sync::atomic::AtomicUsize) -> &'link [u8] {
+        let buf = self.state.alloc_dense(self.storage, data.len(), budget);
+        buf.copy_from_slice(data);
+        buf
+    }
+
     /// Move a value into the arena and return a link-lifetime reference to it.
     /// Values must be `Send`: the last storage owner may drop on another thread.
     /// ```compile_fail,E0277

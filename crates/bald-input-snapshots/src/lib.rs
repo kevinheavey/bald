@@ -26,6 +26,8 @@ pub struct Snapshots<'a> {
     words: Vec<u64>,
     entries: FxHashMap<u64, Entry>,
     notes: FxHashMap<&'a str, CacheNoteView<'a>>,
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    copy_budget: AtomicUsize,
     #[cfg(target_os = "linux")]
     records: usize,
     #[cfg(target_os = "linux")]
@@ -77,6 +79,8 @@ impl<'a> Snapshots<'a> {
         let (words, entries, _records, _complete) = pool::load(&path(cache))?;
         let mut current = FxHashMap::default();
         let mut bytes = 0usize;
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let mut copy_bytes = 0usize;
         for note in decoded.into_notes() {
             if current.contains_key(note.path) {
                 return None;
@@ -87,6 +91,10 @@ impl<'a> Snapshots<'a> {
                 && current.len() < MAX_RECORDS
             {
                 bytes = bytes.saturating_add(note.size as usize);
+                #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                if note.stamp != 0 {
+                    copy_bytes += (note.size as usize).next_multiple_of(8);
+                }
                 if current.insert(note.path, note).is_some() {
                     return None;
                 }
@@ -103,6 +111,8 @@ impl<'a> Snapshots<'a> {
             #[cfg(target_os = "linux")]
             complete: _complete,
             notes: current,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            copy_budget: AtomicUsize::new(copy_bytes.min(MAX_BYTES)),
             hits: AtomicUsize::new(0),
         })
     }
@@ -124,6 +134,23 @@ impl<'a> Snapshots<'a> {
         }
         self.hits.fetch_add(1, Ordering::Relaxed);
         Some(Read { stable: false, data, metadata, hash: note.content_hash })
+    }
+
+    /// Copy a verified snapshot to a distinct address for each input.
+    #[inline(never)]
+    pub fn read_retained<'link>(
+        &'link self,
+        name: &str,
+        disk: &Path,
+        storage: &'link bald_input_storage::LinkStorage,
+    ) -> Option<Read<'link>> {
+        let hit = self.read(name, disk)?;
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if self.copy_budget.load(Ordering::Relaxed) >= 2 << 20 {
+            let data = storage.with_arena(|arena| arena.aligned_copy_dense(hit.data, &self.copy_budget));
+            return Some(Read { data, stable: true, ..hit });
+        }
+        Some(hit.retain(storage))
     }
     fn bytes(&self, size: u64, hash: u64) -> Option<&[u8]> {
         let entry = self.entries.get(&hash)?;

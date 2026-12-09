@@ -158,7 +158,8 @@ pub unsafe fn heap(address: *mut libc::c_void, bytes: usize) {
 }
 
 /// # Safety
-/// The range must be a page-aligned part of a live heap allocation.
+/// The range must consist of whole pages inside a live heap allocation or a
+/// retained private anonymous mapping.
 pub unsafe fn large_heap(address: *mut libc::c_void, bytes: usize) {
     #[cfg(target_os = "linux")]
     pressure::poll();

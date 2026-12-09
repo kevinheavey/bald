@@ -585,8 +585,7 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
                 context
                     .cache_read()
                     .input_snapshots()
-                    .and_then(|p| p.read(name, &context.resolve(path)))
-                    .map(|hit| hit.retain(context.storage()))
+                    .and_then(|p| p.read_retained(name, &context.resolve(path), context.storage()))
             })
     {
         if let Some(paths) = &context.cache_paths {
