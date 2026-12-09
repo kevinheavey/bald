@@ -15478,6 +15478,7 @@ dependencies = [
  "bald-pe-write-prepare",
  "bald-pe-write-reloc",
  "bald-pe-write-types",
+ "bald-rayon",
  "bald-test-support-pe-prepared",
  "bstr",
  "rustc-hash",
