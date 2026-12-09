@@ -6,7 +6,7 @@ fn later_memory_errors_use_the_requested_initial_size() {
     let one = NonZeroU64::new(1).unwrap();
     let config = MemoryConfig { page: PageSize::Standard, heap: 1, initial: Some(one), maximum: Maximum::Bytes(one) };
     assert_eq!(
-        config.limits(65536, false, false, false),
+        config.limits(65536, false, false, false).map_err(|errors| errors.diagnostics()),
         Err(vec![
             LimitError::HeapAlignment(PageSize::Standard),
             LimitError::InitialAlignment(PageSize::Standard),
@@ -30,6 +30,6 @@ fn byte_pages_cannot_encode_a_four_gib_memory32_count() {
             LimitError::MaximumTooLarge(u64::from(u32::MAX)),
         ),
     ] {
-        assert_eq!(config.limits(0, false, false, false), Err(vec![expected]));
+        assert_eq!(config.limits(0, false, false, false).map_err(|errors| errors.diagnostics()), Err(vec![expected]));
     }
 }

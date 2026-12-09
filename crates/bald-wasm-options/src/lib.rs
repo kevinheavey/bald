@@ -182,7 +182,7 @@ impl Options {
 
     pub fn memory_type(&self, heap_base: u64, memory64: bool) -> anyhow::Result<bald_wasm_memory_policy::MemoryType> {
         self.memory.limits(heap_base, memory64, self.shared_memory(), self.pic()).map_err(|errors| {
-            let messages = errors.into_iter().map(|error| error.to_string());
+            let messages = errors.diagnostics().into_iter().map(|error| error.to_string());
             anyhow::anyhow!(
                 bald_wasm_output_kind::limit_errors(messages, self.error_limit).collect::<Vec<_>>().join("\n")
             )

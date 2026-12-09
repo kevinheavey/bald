@@ -117,25 +117,22 @@ impl fmt::Display for LimitError {
 }
 impl std::error::Error for LimitError {}
 
-impl MemoryConfig {
-    pub fn limits(
-        self,
-        heap_base: u64,
-        memory64: bool,
-        shared: bool,
-        pic: bool,
-    ) -> Result<MemoryType, Vec<LimitError>> {
-        // The successful path never builds a diagnostic list. Only a rejected
-        // configuration repeats the checks with a collector.
-        self.check_limits(heap_base, memory64, shared, pic, Err)
-            .map_err(|_| self.limit_errors(heap_base, memory64, shared, pic))
-    }
+/// A rejected layout. Only callers displaying its diagnostics need the complete list.
+#[derive(Debug)]
+pub struct LimitErrors<'a> {
+    config: &'a MemoryConfig,
+    heap_base: u64,
+    memory64: bool,
+    shared: bool,
+    pic: bool,
+}
 
+impl LimitErrors<'_> {
     #[cold]
-    fn limit_errors(self, heap_base: u64, memory64: bool, shared: bool, pic: bool) -> Vec<LimitError> {
+    pub fn diagnostics(self) -> Vec<LimitError> {
         // At most two heap, three initial and three maximum diagnostics.
         let mut errors = Vec::with_capacity(8);
-        let format = self.check_limits(heap_base, memory64, shared, pic, |error| {
+        let format = self.config.check_limits(self.heap_base, self.memory64, self.shared, self.pic, |error| {
             errors.push(error);
             Ok(())
         });
@@ -146,6 +143,24 @@ impl MemoryConfig {
             errors.push(error);
         }
         errors
+    }
+}
+
+impl MemoryConfig {
+    pub fn limits(
+        &self,
+        heap_base: u64,
+        memory64: bool,
+        shared: bool,
+        pic: bool,
+    ) -> Result<MemoryType, LimitErrors<'_>> {
+        self.check_limits(heap_base, memory64, shared, pic, Err).map_err(|_| LimitErrors {
+            config: self,
+            heap_base,
+            memory64,
+            shared,
+            pic,
+        })
     }
 
     fn check_limits(
