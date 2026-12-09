@@ -19,6 +19,25 @@ use bald_output_apply_aarch64_rare as rare;
 use bald_output_apply_types::site::Site;
 use bald_reloc::got_target;
 
+/// Whether a PC-relative field at `place` reaches the undefined weak
+/// symbol's own value, 0 plus `addend`.
+#[cold]
+fn weak_zero_reachable(rtype: u32, addend: i64, place: i64) -> bool {
+    let distance = addend.wrapping_sub(place);
+    match rtype {
+        R_AARCH64_ADR_PREL_PG_HI21 | R_AARCH64_ADR_PREL_PG_HI21_NC => {
+            (-(1 << 20)..(1 << 20)).contains(&((addend & !0xfff).wrapping_sub(place & !0xfff) >> 12))
+        }
+        R_AARCH64_ADR_PREL_LO21 => (-(1 << 20)..(1 << 20)).contains(&distance),
+        R_AARCH64_LD_PREL_LO19 => (-(1 << 20)..(1 << 20)).contains(&distance) && distance & 3 == 0,
+        R_AARCH64_PREL64 => true,
+        bald_elf_types::R_AARCH64_PREL32 => i32::try_from(distance).is_ok(),
+        R_AARCH64_PREL16 => i16::try_from(distance).is_ok(),
+        // R_AARCH64_PLT32 names a call target, as a branch does.
+        _ => false,
+    }
+}
+
 /// Apply one AArch64 relocation; whether it consumed the next one (an IE
 /// pair or a rewritten general-dynamic call, which then needs no
 /// `__tls_get_addr`). `original` is the caller's immutable input section, shared by both pair
@@ -237,9 +256,11 @@ pub fn apply_site<const BE: bool>(
     );
     let (mut branch_symbol, mut branch_addend) = (symbol, addend);
     // An undefined weak symbol nothing bound — no PLT entry took it, so it
-    // is still zero — as GNU ld and lld have it: a branch to it goes
-    // nowhere, ADRP addresses its own page, in reach from anywhere, and
-    // ADR, a literal load or a relative word reach the place plus addend.
+    // is still zero: a branch to it goes nowhere. In an executable at a
+    // fixed address, ADRP, ADR, a literal load or a relative word reach 0
+    // itself when the field can (GNU ld PR 22589: `&w` must read as null).
+    // Otherwise, as GNU ld and lld have it, ADRP addresses its own page,
+    // in reach from anywhere, and the rest the place plus addend.
     if (branch || page || relative)
         && symbol == 0
         && (bald_output_apply_routing::undefined_weak(obj, resolution, job, sym_idx).is_some()
@@ -254,7 +275,7 @@ pub fn apply_site<const BE: bool>(
             }
             branch_symbol = place + 4;
             branch_addend = 0;
-        } else {
+        } else if layout.pie || layout.shared || !weak_zero_reachable(rtype, addend, place) {
             branch_symbol = if page { place & !0xfff } else { place };
         }
     }

@@ -42,6 +42,14 @@ pub fn integrate_generated<'link>(
     let parse_generated = |(index, path): (usize, &PathBuf)| -> Result<RawInput<'link>> {
         let mut data = bald_input_load::mmap_host_input(input_context, path)
             .with_context(|| format!("reading LTO-generated object {}", path.display()))?;
+        if !data.starts_with(b"\x7fELF") {
+            // GNU ld also takes linker scripts and archives here (PR 33764).
+            return Err(bald_error::unsupported(format!(
+                "{}: a linker plugin added this input with add_input_file, but it is not an ELF object; \
+                 Bald takes only ELF objects from plugins, not linker scripts or archives",
+                path.display()
+            )));
+        }
         if !gcc_objects.contains(path)
             && let Some(rewritten) = redirect_wrapped_references(data, redirect_wrap)
         {

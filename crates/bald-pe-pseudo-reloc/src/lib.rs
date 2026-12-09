@@ -10,6 +10,7 @@ use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::PeOptions;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
+use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 struct Entry<'a> {
     input: (usize, usize, usize),
@@ -53,9 +54,9 @@ pub fn reserve<'a>(
         .chain(prepared.weak_aliases.iter().chain(&prepared.directive_aliases).map(|&(from, _)| from))
         .collect();
     let defined: FxHashSet<_> = objects
-        .iter()
+        .par_iter()
         .enumerate()
-        .flat_map(|(oi, object)| {
+        .flat_map_iter(|(oi, object)| {
             object
                 .symbols
                 .iter()
@@ -94,8 +95,11 @@ pub fn reserve<'a>(
     if let Some(recorder) = &mut table.record {
         recorder.aliases(&imported);
     }
-    for (oi, object) in objects.iter().enumerate() {
-        let keys = std::cell::OnceCell::new();
+    // Every relocation is read, in parallel; the few against an imported
+    // name are then handled in input order, which keeps entries and the
+    // first error as a serial pass gives them.
+    let sites = |oi: usize, object: &CoffObject<'_>| -> Result<Vec<(usize, usize)>> {
+        let mut sites = Vec::new();
         for (si, section) in object.sections.iter().enumerate() {
             let placement = prepared.placements[oi][si];
             if placement.dropped
@@ -110,12 +114,29 @@ pub fn reserve<'a>(
                     .symbols
                     .get(reloc.symbol.index())
                     .context("auto-import relocation symbol is out of range")?;
-                if symbol.section_number != 0 || symbol.value != 0 {
-                    continue;
+                if symbol.section_number == 0 && symbol.value == 0 && imported.contains_key(object.symbol_name(symbol))
+                {
+                    sites.push((si, ri));
                 }
-                let Some(&import) = imported.get(object.symbol_name(symbol)) else {
-                    continue;
-                };
+            }
+        }
+        Ok(sites)
+    };
+    let sites: Vec<_> = if imported.is_empty() {
+        Vec::new()
+    } else {
+        objects.par_iter().enumerate().map(|(oi, object)| sites(oi, object)).collect()
+    };
+    for (oi, sites) in sites.into_iter().enumerate() {
+        let object = &objects[oi];
+        let keys = std::cell::OnceCell::new();
+        for (si, ri) in sites? {
+            let section = &object.sections[si];
+            let placement = prepared.placements[oi][si];
+            {
+                let reloc = object.relocs(si).nth(ri).expect("a relocation read above");
+                let symbol = &object.symbols[reloc.symbol.index()];
+                let import = imported[object.symbol_name(symbol)];
                 let display = bstr::BStr::new(import);
                 let i386 = matches!(
                     reloc.rtype,

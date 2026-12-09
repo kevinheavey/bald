@@ -107,16 +107,14 @@ fn versioned_library(case: &Case, name: &str) {
     );
 }
 
-/// GNU ld does not count an IR object's plain reference to a default-version
-/// definition (`f@@L1_1`) as `--as-needed` demand, so the later library's
-/// definition binds first and the post-LTO rescan finds `f` defined. In `gcc
-/// -flto mm.o -L. -Wl,--as-needed -lL1 -Wl,--no-as-needed -lL0` (`libL1.so`
-/// defines `f@@L1_1`, `libL0.so` defines `f@@L0_1`), GNU ld 2.44 writes only
-/// `NEEDED libL0.so`, imports `f@L0_1` and the program prints `L0`. With an
-/// unversioned `libL0.so`, without `-flto`, with clang's LLVMgold, or with both
-/// libraries `--as-needed` both linkers agree.
+/// An IR object's plain reference to a default-version definition (`f@@L1_1`)
+/// is `--as-needed` demand like a native one. In `gcc -flto mm.o -L.
+/// -Wl,--as-needed -lL1 -Wl,--no-as-needed -lL0` (`libL1.so` defines
+/// `f@@L1_1`, `libL0.so` defines `f@@L0_1`), Bald needs both libraries, binds
+/// `f@L1_1` and the program prints `L1`, as without `-flto`. GNU ld 2.44 did
+/// not count the IR reference and printed `L0` (PR 32854).
 #[test]
-fn gnu_ir_default_version_reference_binds_the_later_needed_library() {
+fn gnu_ir_default_version_reference_binds_the_first_library() {
     if !have(&["gcc", "readelf"]) {
         return;
     }
@@ -137,18 +135,13 @@ fn gnu_ir_default_version_reference_binds_the_later_needed_library() {
         let text = String::from_utf8_lossy(&dynamic.stdout).into_owned();
         ["libL1.so", "libL0.so"].into_iter().filter(|lib| text.contains(lib)).collect::<Vec<_>>()
     };
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!((case.run("ref.out"), needed("ref.out")), ("L0\n".to_owned(), vec!["libL0.so"]), "GNU ld 2.44");
-    }
     case.link("bald", "bald.out", &args);
     assert_eq!(
         (case.run("bald.out"), needed("bald.out")),
-        ("L0\n".to_owned(), vec!["libL0.so"]),
-        "the IR reference to f@@L1_1 is not as-needed demand: libL0.so binds f"
+        ("L1\n".to_owned(), vec!["libL1.so", "libL0.so"]),
+        "the IR reference to f@@L1_1 keeps libL1.so, as a native reference does"
     );
-    // When generated code needs the first library for another name, it is
-    // loaded by the post-LTO rescan, after libL0.so has settled `f`.
+    // The same when the IR also needs the first library for another name.
     case.compile(
         &["-fPIC"],
         "l1g.c",
@@ -166,12 +159,8 @@ fn gnu_ir_default_version_reference_binds_the_later_needed_library() {
         "#include <stdio.h>\nconst char *f(void);\nconst char *g(void);\n\
          int main(void) { printf(\"%s %s\\n\", f(), g()); return 0; }\n",
     );
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "L0 g\n", "GNU ld 2.44 binds f to libL0.so");
-    }
     case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "L0 g\n", "libL1.so is loaded after libL0.so settled f");
+    assert_eq!(case.run("bald.out"), "L1 g\n", "libL1.so binds f and g");
 }
 
 /// GNU ld activates a positional PROVIDE whose symbol is still undefined when

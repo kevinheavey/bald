@@ -126,7 +126,7 @@ fn coalesced_objc_records_refresh_flags_and_validate_swift_versions() {
         for flags in [0x640, 0x600, 0x640] {
             t.compile("b", &source(flags));
             t.agrees(&["a.o", "b.o"], incremental);
-            let bytes = std::fs::read(t.path().join("out")).unwrap();
+            let bytes = bald_test_support_incremental::read_output(t.path().join("out")).unwrap();
             let info = section(&bytes, "__objc_imageinfo").unwrap();
             assert_eq!(Le::get_at::<u32>(&bytes, info.file_offset as usize + 4), flags);
         }
@@ -149,7 +149,7 @@ fn repeated_objects_update_every_contribution() {
         for value in [42u64, 43, 44] {
             t.compile("a", &format!(".data\n.quad {value}\n"));
             t.agrees(&["a.o", "a.o"], incremental);
-            let bytes = std::fs::read(t.path().join("out")).unwrap();
+            let bytes = bald_test_support_incremental::read_output(t.path().join("out")).unwrap();
             let data = section(&bytes, "__data").unwrap();
             let start = data.file_offset as usize;
             for offset in [0, 8] {

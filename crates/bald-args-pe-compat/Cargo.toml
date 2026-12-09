@@ -4,12 +4,13 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "3.0.0"
+version = "4.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 bald-lto-control.workspace = true
+bald-lto-abi.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 bald-lld-lto-options.workspace = true

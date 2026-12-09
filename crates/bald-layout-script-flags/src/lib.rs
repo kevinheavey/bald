@@ -118,9 +118,16 @@ pub fn input_relocations_discarded(
     name: &[u8],
     flags: u64,
 ) -> bool {
+    // A non-allocated input keeps its bytes under NOLOAD, relocated.
+    (flags & SHF_ALLOC != 0 || matches!(script.place(file, name, flags), Some(Place::Discard)))
+        && unreferenced_input(script, file, name, flags)
+}
+
+/// Is this input section discarded or placed in a NOLOAD output, allocated
+/// or not?
+pub fn unreferenced_input(script: &Sections, file: bald_input_origin::Source<'_>, name: &[u8], flags: u64) -> bool {
     match script.place(file, name, flags) {
-        // A non-allocated input keeps its bytes under NOLOAD, relocated.
-        Some(Place::Into { rank, .. }) => flags & SHF_ALLOC != 0 && script.commands().iter().enumerate().any(|(index, command)| {
+        Some(Place::Into { rank, .. }) => script.commands().iter().enumerate().any(|(index, command)| {
             matches!(command, Command::Output(output) if !script.dropped(index) && output.noload && output.body.iter().any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
         }),
         Some(Place::Discard) => true,
@@ -128,12 +135,14 @@ pub fn input_relocations_discarded(
     }
 }
 
-/// A data command creates read-only storage. An earlier assignment or FILL
-/// initializes the section as writable instead; unmatched input specs do not.
-/// `name_flags` adds what the output's name implies (see [`bald_gnu_section_policy::name_flags`]).
+/// A data command (`LONG`, `BYTE`, ...) creates read-only storage, whatever
+/// assignments or FILL come before it (GNU ld PR 34024 made such a section
+/// writable). A section that only reserves space with assignments stays
+/// writable; unmatched input specs do not count. `name_flags` adds what the
+/// output's name implies (see [`bald_gnu_section_policy::name_flags`]).
 pub fn script_only_flags(description: &bald_script_sections::OutputSection, name_flags: u64) -> u64 {
-    let first = description.body.iter().find(|command| !matches!(command, SecCommand::Input(_)));
-    SHF_ALLOC | name_flags | if matches!(first, Some(SecCommand::Data(_))) { 0 } else { SHF_WRITE }
+    let data = description.body.iter().any(|command| matches!(command, SecCommand::Data(_)));
+    SHF_ALLOC | name_flags | if data { 0 } else { SHF_WRITE }
 }
 
 #[cold]

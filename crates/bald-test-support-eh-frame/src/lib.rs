@@ -141,6 +141,7 @@ impl Fixture {
             undefined_assigned: vec![],
             script_sections: None,
             cross_ref_sections: None,
+            debug_unwraps: Vec::new(),
             lazy_definitions: Vec::new(),
             lazy_default_versions: Vec::new(),
         };

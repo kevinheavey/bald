@@ -17,7 +17,6 @@ bald-output-prepopulate.workspace = true
 bald-bucket-sort.workspace = true
 bald-elf-types.workspace = true
 bald-elf-code-fill.workspace = true
-bald-large-folio-output.workspace = true
 bald-layout-merge-types.workspace = true
 bald-output-policy.workspace = true
 anyhow.workspace = true
@@ -32,6 +31,9 @@ bald-output-apply-types.workspace = true
 bald-output-build.workspace = true
 bald-output-io.workspace = true
 bald-parallel-write.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-large-folio-output.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -179,6 +179,19 @@ pub struct Resolution<'link> {
     pub script_sections: Option<Box<FxHashMap<GlobalId, u32>>>,
     /// Exact non-object owners for requested NOCROSSREFS checks; absent otherwise.
     pub cross_ref_sections: Option<Box<CrossRefOwners>>,
+    /// The global slots `--wrap` sent to `__wrap_foo` from a reference
+    /// spelled `foo`, ascending: debug sections still name `foo` there
+    /// (GNU PR 16910). Empty without `--wrap`.
+    pub debug_unwraps: Vec<DebugUnwrap>,
+}
+
+/// One file's global slot that `--wrap` redirected: `offset` counts from
+/// the file's `first_global`; `real` is the unwrapped name's global, if any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DebugUnwrap {
+    pub file: u32,
+    pub offset: u32,
+    pub real: Option<GlobalId>,
 }
 
 pub struct InheritedVersionNodes {
@@ -369,6 +382,40 @@ pub fn redirect_wrapped_definitions(
             }
         }
     });
+}
+
+/// The slots for `Resolution::debug_unwraps`: each reference spelled `foo`
+/// that resolves to `__wrap_foo`, where a wrapper replaced it. References
+/// spelled `__wrap_foo` or `__real_foo` keep their resolution.
+pub fn debug_unwraps(
+    files: &[bald_input_types::FileRef<'_>],
+    resolution: &Resolution<'_>,
+    wrap: &[String],
+) -> Vec<DebugUnwrap> {
+    use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+    let wrappers: Vec<(GlobalId, &[u8], Option<GlobalId>)> = (wrap.iter())
+        .filter_map(|name| {
+            let wrapper = resolution.lookup_idx(format!("__wrap_{name}").as_bytes())?;
+            let real = resolution.lookup_idx(name.as_bytes());
+            (real != Some(wrapper)).then_some((wrapper, name.as_bytes(), real))
+        })
+        .collect();
+    if wrappers.is_empty() {
+        return Vec::new();
+    }
+    (files.par_iter())
+        .zip(resolution.file_globals.par_iter())
+        .enumerate()
+        .flat_map_iter(|(file, (object, slots))| {
+            let symbols = &object.symbols[object.first_global.min(object.symbols.len())..];
+            let wrappers = &wrappers;
+            (symbols.iter().zip(slots.iter()).enumerate()).filter_map(move |(offset, (symbol, slot))| {
+                let &(_, _, real) =
+                    wrappers.iter().find(|(wrapper, name, _)| wrapper == slot && object.sym_name(symbol) == *name)?;
+                Some(DebugUnwrap { file: file as u32, offset: offset as u32, real })
+            })
+        })
+        .collect()
 }
 
 /// What first marked each section a garbage collection kept: a chain of

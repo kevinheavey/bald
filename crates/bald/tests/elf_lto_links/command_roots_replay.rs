@@ -101,17 +101,15 @@ fn gnu_rescan_member_of_an_archive_without_first_pass_loads_follows_earlier_memb
     assert_eq!(case.run("bald.out"), "ctor a01\nctor a21\n", "the rescanned a21.o follows a01.o");
 }
 
-/// GNU ld does not count an IR object's plain reference to a default-version
-/// definition (`f@@L2_1`) as `--as-needed` demand, so `libL2.so` contributes no
-/// definitions when it is read; the later library then defines `f`, and when
-/// `libL2.so` becomes needed for that library's reference to `h`, it only
-/// supplies names that are still undefined. In `gcc -flto mf.o -L.
-/// -Wl,--as-needed -lL2 -Wl,--no-as-needed -lL0` (`libL2.so` defines `f@@L2_1`
-/// and `h@@L2_1`; `libL0.so` defines `f@@L0_1` and calls `h`), GNU ld 2.44
-/// writes `NEEDED libL2.so, libL0.so`, imports `f@L0_1` and the program prints
-/// `L0`. Without `-flto` both linkers bind `f@L2_1`.
+/// An IR object's plain reference to a default-version definition (`f@@L2_1`)
+/// is `--as-needed` demand like a native one, so `f` binds the first library.
+/// In `gcc -flto mf.o -L. -Wl,--as-needed -lL2 -Wl,--no-as-needed -lL0`
+/// (`libL2.so` defines `f@@L2_1` and `h@@L2_1`; `libL0.so` defines `f@@L0_1`
+/// and calls `h`), Bald imports `f@L2_1` and the program prints `L2`, as
+/// without `-flto`. GNU ld 2.44 did not count the IR reference (PR 32854) and
+/// bound `f@L0_1`.
 #[test]
-fn gnu_ir_default_version_reference_stays_with_the_later_library_when_a_dso_needs_the_first() {
+fn gnu_ir_default_version_reference_binds_the_first_library_like_a_native_one() {
     if !have(&["gcc", "readelf"]) {
         return;
     }
@@ -154,32 +152,22 @@ fn gnu_ir_default_version_reference_stays_with_the_later_library_when_a_dso_need
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(
-            (case.run("ref.out"), imports("ref.out")),
-            ("L0\n".to_owned(), vec!["f@L0_1".to_owned()]),
-            "GNU ld 2.44"
-        );
-    }
     case.link("bald", "bald.out", &args);
     assert_eq!(
         (case.run("bald.out"), imports("bald.out")),
-        ("L0\n".to_owned(), vec!["f@L0_1".to_owned()]),
-        "libL0.so settled f before libL2.so became needed"
+        ("L2\n".to_owned(), vec!["f@L2_1".to_owned()]),
+        "the IR reference keeps libL2.so, as a native reference does"
     );
 }
 
-/// GNU ld does not count an IR object's plain reference to a default-version
-/// definition as `--as-needed` demand, weak or not: `libW2.so` contributes no
-/// definitions when it is read, `libW0.so` defines `f`, and the post-LTO rescan
-/// reopens `libW2.so` only for `g`. In `gcc -flto mw.o -L. -Wl,--as-needed -lW2
-/// -Wl,--no-as-needed -lW0` (`mw.o` weakly references `f` and calls `g`;
-/// `libW2.so` defines `f@@L2_1` and `g@@L2_1`; `libW0.so` defines `f@@L0_1`),
-/// GNU ld 2.44 imports `f@L0_1` and the program prints `L0 g`. With a strong
-/// reference to `f` or without `-flto` both linkers agree.
+/// A weak IR reference to a default-version definition binds the first
+/// library defining it once that library is needed. In `gcc -flto mw.o -L.
+/// -Wl,--as-needed -lW2 -Wl,--no-as-needed -lW0` (`mw.o` weakly references `f`
+/// and calls `g`; `libW2.so` defines `f@@L2_1` and `g@@L2_1`; `libW0.so`
+/// defines `f@@L0_1`), the program prints `L2 g`, as without `-flto`. GNU ld
+/// 2.44 bound `f@L0_1` (PR 32854).
 #[test]
-fn gnu_weak_ir_default_version_reference_binds_the_later_needed_library() {
+fn gnu_weak_ir_default_version_reference_binds_the_first_needed_library() {
     if !have(&["gcc", "readelf"]) {
         return;
     }
@@ -210,12 +198,8 @@ fn gnu_weak_ir_default_version_reference_binds_the_later_needed_library() {
          int main(void) { printf(\"%s %s\\n\", f ? f() : \"none\", g()); return 0; }\n",
     );
     let args = ["-flto", "mw.o", "-L.", "-Wl,--as-needed", "-lW2", "-Wl,--no-as-needed", "-lW0"];
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!(case.run("ref.out"), "L0 g\n", "GNU ld 2.44");
-    }
     case.link("bald", "bald.out", &args);
-    assert_eq!(case.run("bald.out"), "L0 g\n", "the weak IR reference to f@@L2_1 is not demand: libW0.so binds f");
+    assert_eq!(case.run("bald.out"), "L2 g\n", "libW2.so is needed for g and binds f first");
 }
 
 /// Neither a `-u` name alone (no object references it) nor an IR object's plain
@@ -279,18 +263,15 @@ fn gnu_undefined_root_beside_ir_reference_needs_the_first_versioned_library() {
     );
 }
 
-/// GNU ld does not count an IR object's plain reference to a default-version
-/// definition (`f@@V_1`) as `--as-needed` demand, so `libV.so` is not needed
-/// when it is read; the archive member then defines `f` for the program, and
-/// the later library's reference to `f` is already satisfied by that regular
-/// definition, so nothing reopens `libV.so`. In `gcc -flto m.o -L.
-/// -Wl,--as-needed -lV -lD -lA` (IR `m.o` calls `f` and `d`; `libV.so` defines
-/// `f@@V_1` beside a constructor; `libD.so` defines `d` calling `f`;
-/// `libA.a(a.o)` defines `f`), GNU ld 2.44 writes only `NEEDED libD.so`,
-/// exports the program's `f` and prints `A A`. Without `libD.so`'s reference,
-/// without `-flto`, or with an unversioned `libV.so` both linkers agree.
+/// An IR object's plain reference to a default-version definition (`f@@V_1`)
+/// keeps an `--as-needed` library like a native reference. In `gcc -flto m.o
+/// -L. -Wl,--as-needed -lV -lD -lA` (IR `m.o` calls `f` and `d`; `libV.so`
+/// defines `f@@V_1` beside a constructor; `libD.so` defines `d` calling `f`;
+/// `libA.a(a.o)` defines `f`), Bald needs `libV.so` and `libD.so` and prints
+/// `ctor V`, `V V`, as without `-flto`. GNU ld 2.44 dropped `libV.so`, took
+/// `libA.a(a.o)` and printed `A A` (PR 32854).
 #[test]
-fn gnu_dso_reference_settled_by_an_archive_member_does_not_retain_an_earlier_versioned_library() {
+fn gnu_ir_reference_to_a_versioned_library_keeps_it_before_an_archive_member() {
     if !have(&["gcc", "ar", "readelf"]) {
         return;
     }
@@ -330,15 +311,11 @@ fn gnu_dso_reference_settled_by_an_archive_member_does_not_retain_an_earlier_ver
         let text = String::from_utf8_lossy(&dynamic.stdout).into_owned();
         ["libV.so", "libD.so"].into_iter().filter(|lib| text.contains(lib)).collect::<Vec<_>>()
     };
-    if case.reference() {
-        case.link("ref", "ref.out", &args);
-        assert_eq!((case.run("ref.out"), needed("ref.out")), ("A A\n".to_owned(), vec!["libD.so"]), "GNU ld 2.44");
-    }
     case.link("bald", "bald.out", &args);
     assert_eq!(
         (case.run("bald.out"), needed("bald.out")),
-        ("A A\n".to_owned(), vec!["libD.so"]),
-        "libA.a(a.o) settles libD.so's reference to f"
+        ("ctor V\nV V\n".to_owned(), vec!["libV.so", "libD.so"]),
+        "m.o's reference to f keeps libV.so, as without -flto (GNU ld 2.44: A A, PR 32854)"
     );
 }
 

@@ -179,6 +179,23 @@ impl Section<'_, '_> {
     }
 }
 
+/// `.stab`-style debugging tables, whose 32-bit value fields GNU ld lets
+/// overflow rather than fail the link.
+#[cold]
+fn stab_section(obj: &ObjectFile<'_>, shndx: usize) -> bool {
+    obj.section_name(&obj.sections[shndx]).starts_with(b".stab")
+}
+
+#[cold]
+#[inline(never)]
+fn warn_stab_truncated(layout: &RelocationLayout<'_, '_>, error: &anyhow::Error) {
+    let what = format_args!("{error}; truncating stab values to 32 bits");
+    match layout.report_errors {
+        Some(diagnostics) => diagnostics.warn(what),
+        None => eprintln!("bald: warning: {what}"),
+    }
+}
+
 /// Apply every relocation of one input section. `merged` answers `S + A`
 /// for a relocation against a section symbol of an SHF_MERGE section,
 /// whose value depends on the addend.
@@ -207,6 +224,7 @@ pub fn apply_section<'link>(
     let bias8 = 1u64 << (7 + gnu_bitfield);
     let bias16 = 1u64 << (15 + gnu_bitfield);
     let bias32 = if layout.lld { 0 } else { 1u64 << 32 };
+    let mut stab_truncated = false;
 
     for rela in relas.iter().rev() {
         let rela = &rela;
@@ -313,7 +331,20 @@ pub fn apply_section<'link>(
             }
             R_SPARC_32 | R_SPARC_UA32 => {
                 let sa = sa.wrapping_sub(tls::tls_base(layout, unallocated, symbol_flags[sym]));
-                Be::put_at::<u32>(dst, off, absolute_field(sa as i64, 32)? as u32);
+                let v = match absolute_field(sa as i64, 32) {
+                    Ok(v) => v,
+                    // A stab's 32-bit value field cannot hold an address
+                    // above 4 GiB (GNU ld PR 12152): keep the low bits.
+                    Err(error) if unallocated && stab_section(obj, shndx) => {
+                        if !stab_truncated {
+                            stab_truncated = true;
+                            warn_stab_truncated(layout, &error);
+                        }
+                        sa as i64
+                    }
+                    Err(error) => return Err(error),
+                };
+                Be::put_at::<u32>(dst, off, v as u32);
             }
             R_SPARC_16 | R_SPARC_UA16 => {
                 let v = absolute_field(sa as i64, 16)?;

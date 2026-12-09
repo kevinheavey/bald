@@ -584,7 +584,6 @@ fn pr_32341_alloc_section_indices_stay_contiguous() {
 /// must not be reported to the LTO plugin as referenced, so LTO drops it.
 /// Checks an unused `__wrap_parse_line` is not in the output.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 31956): GCC LTO: unused __wrap_parse_line reported PREVAILING_DEF so kept (upstream expects removal)"]
 fn pr_31956_unused_lto_wrapper_is_dropped() {
     if !elf_x86_64_host() {
         return;
@@ -662,7 +661,6 @@ fn pr_32123_tlsdesc_call_through_the_wrong_register_is_rejected_without_relaxati
 /// extracted (as without LTO), so the unused LTO member is not in the output.
 /// Checks `func` from the unused member is not defined in the executable.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32083): with LTO a common symbol pulls an archive member defining func (not without LTO)"]
 fn pr_32083_common_does_not_pull_an_lto_archive_member() {
     if !elf_x86_64_host() {
         return;

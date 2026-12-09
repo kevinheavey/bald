@@ -352,6 +352,20 @@ pub enum SymbolSection {
     Reserved(u16),
 }
 
+impl SymbolSection {
+    /// ET_REL stores section-relative symbol values. A GNU partial link can
+    /// assign a VMA to the entry section. LLD leaves its VMA at zero.
+    pub fn entry_address(self, value: u64, lld: bool, base: impl FnOnce(u32) -> Option<u64>) -> Option<u64> {
+        match self {
+            Self::Reserved(bald_elf_types::SHN_ABS) => Some(value),
+            Self::Reserved(bald_elf_types::SHN_COMMON) if lld => Some(0),
+            Self::Real(0) | Self::Reserved(_) => None,
+            Self::Real(_) if lld => Some(value),
+            Self::Real(index) => base(index).map(|address| address.wrapping_add(value)),
+        }
+    }
+}
+
 pub fn common_symbol(
     g: bald_global_table::GlobalRef<'_, '_>,
     bin: &Bin<'_>,

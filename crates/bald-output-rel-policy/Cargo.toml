@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-error.workspace = true
+bald-elf-abi.workspace = true
 anyhow.workspace = true
 bald-input-types.workspace = true
 bald-layout-bin-types.workspace = true

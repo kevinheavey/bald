@@ -1,5 +1,5 @@
 //! Batch b50: GNU ld bugzilla PRs whose symbol handling a review found
-//! fixed in Bald (757, 5789, 22126, 31067, 33665) or still open (16710).
+//! fixed in Bald (757, 5789, 16710, 22126, 31067, 33665).
 
 use super::*;
 
@@ -80,7 +80,6 @@ fn pr_5789_pc_relative_reference_to_hidden_undefined_weak_is_refused() {
 /// Checks that the library gets the requested interpreter, in both
 /// personalities.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 16710): -shared ignores --dynamic-linker; fixed in GNU master, but the GNU ld 2.44 reference and lld also ignore it"]
 fn pr_16710_shared_library_honours_dynamic_linker() {
     if !elf_x86_64_host() {
         return;

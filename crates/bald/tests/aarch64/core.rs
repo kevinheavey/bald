@@ -487,10 +487,11 @@ fn branches_to_unresolved_weak_symbols_become_nops() {
 }
 
 #[test]
-fn adrp_to_an_unresolved_weak_symbol_addresses_its_own_page() {
-    // GNU ld and lld resolve an ADRP to an undefined weak symbol to the
-    // instruction's own page, which is in range wherever the code sits;
-    // page(0) is not from code above 4 GiB.
+fn adrp_to_an_unresolved_weak_symbol_is_null_in_reach_and_its_own_page_beyond() {
+    // In a fixed-address executable an ADRP to an undefined weak symbol
+    // addresses page 0, so `&w` reads as null (GNU ld PR 22589). Where page
+    // 0 is out of reach, from code above 4 GiB, it addresses its own page
+    // instead, as GNU ld and lld always do.
     if !tools() {
         eprintln!("skipping: tools unavailable");
         return;
@@ -498,13 +499,16 @@ fn adrp_to_an_unresolved_weak_symbol_addresses_its_own_page() {
     let t = A::new();
     let object =
         t.cc("weakpage.s", " .weak wv\n .text\n .globl _start\n_start: adrp x0, wv\n add x0, x0, :lo12:wv\n ret\n");
-    for (name, flags) in [("low", &[][..]), ("high", &["-Ttext=0x200000000"][..])] {
+    for (name, flags, null) in [("low", &[][..], true), ("high", &["-Ttext=0x200000000"][..], false)] {
         let image = t.path(name);
         bald_ok(&image, &[&["-e", "_start"], flags].concat(), &[&object]);
         let start = sym_addr(&image, "_start");
         let adrp = insn_at(&image, start);
         let pages = ((adrp >> 29) & 3) | ((adrp >> 5) & 0x7_ffff) << 2;
-        assert_eq!(pages, 0, "{name}: adrp {adrp:#x}");
+        // Sign-extend the 21-bit page count.
+        let pages = (i64::from(pages) << 43) >> 43;
+        let target = (start & !0xfff).wrapping_add((pages << 12) as u64);
+        assert_eq!(target, if null { 0 } else { start & !0xfff }, "{name}: adrp {adrp:#x}");
         assert_eq!((insn_at(&image, start + 4) >> 10) & 0xfff, 0, "{name}");
     }
 }

@@ -62,6 +62,33 @@ pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::Ext
     });
     found.map(|name| String::from_utf8_lossy(name).into_owned())
 }
+/// The CRT startup an executable without /ENTRY gets, from which of `main`,
+/// `wmain`, `WinMain` and `wWinMain` it defines: GNU ld's own entries for
+/// `--subsystem native`, `posix` and `wince` (`gnu` is the subsystem in GNU
+/// mode), else a GUI or console one, wide where only the wide main exists.
+pub fn crt_startup(
+    mains: [bool; 4],
+    gnu: Option<bald_args_pe::Subsystem>,
+    subsystem: Option<bald_args_pe::Subsystem>,
+    (msvc_entries, lld_link_inference): (bool, bool),
+) -> &'static str {
+    use bald_args_pe::Subsystem;
+    if gnu == Some(Subsystem::NATIVE) {
+        "NtProcessStartup"
+    } else if gnu == Some(Subsystem::POSIX) {
+        "__PosixProcessStartup"
+    } else if gnu == Some(Subsystem::WINDOWS_CE) {
+        "WinMainCRTStartup"
+    } else if bald_pe_driver_types::is_gui_subsystem(subsystem)
+        || (lld_link_inference && infer_subsystem(false, mains) == Some(SUBSYSTEM_GUI))
+    {
+        if msvc_entries && !mains[2] && mains[3] { "wWinMainCRTStartup" } else { "WinMainCRTStartup" }
+    } else if msvc_entries && !mains[0] && mains[1] {
+        "wmainCRTStartup"
+    } else {
+        "mainCRTStartup"
+    }
+}
 /// lld-link's subsystem for an image without /SUBSYSTEM: a DLL is a GUI
 /// image; otherwise `main` or `wmain` makes a console one, `WinMain` or
 /// `wWinMain` a GUI one, and anything else cannot be inferred.
@@ -154,9 +181,12 @@ pub fn i386_entry(entry: &str, defaulted: bool, dll: bool, msvc: bool, lld_link:
     }
 }
 
+/// Which of `main`, `wmain`, `WinMain` and `wWinMain` the command line's
+/// objects or the archives define: in lld-link mode, only those read before
+/// the entry root, from which lld-link infers it.
 pub fn main_definitions(
     eager: &mut Option<[bool; 4]>,
-    cache: &bald_pe_extract_types::ExtractionCache<'_>,
+    cache: &mut bald_pe_extract_types::ExtractionCache<'_>,
     i386: bool,
 ) -> [bool; 4] {
     const PLAIN: [&[u8]; 4] = [b"main", b"wmain", b"WinMain", b"wWinMain"];
@@ -205,23 +235,34 @@ pub fn main_definitions(
             .reduce(|| [false; 4], or)
     });
     let mut found = *eager;
-    for (index, found) in found.iter_mut().enumerate() {
-        *found |=
-            cache.names.lookup(names[index]).is_some_and(|id| cache.definers.get(id).is_some_and(Option::is_some));
-    }
     if found != [true; 4] {
-        let known = found;
-        let defined = (cache.names.par_iter())
-            .filter(|&(id, _)| cache.definers.get(id).is_some_and(Option::is_some))
-            .fold(
-                || known,
-                |mut found, (_, name)| {
-                    mark(name, &mut found);
-                    found
-                },
-            )
-            .reduce(|| known, or);
-        found = or(found, defined);
+        // An archive's index never changes: scan each one once (a restart's
+        // second scan of every name was a third of the time between rounds).
+        let new: Vec<usize> =
+            cache.archives.keys().copied().filter(|slot| !cache.entry_archives.contains_key(slot)).collect();
+        let scanned: Vec<(usize, [bool; 4])> = (new.par_iter())
+            .map(|&slot| {
+                let index = &cache.archives[&slot].index;
+                let found = (index.par_iter())
+                    .fold(
+                        || [false; 4],
+                        |mut found, &(name, _)| {
+                            mark(name, &mut found);
+                            found
+                        },
+                    )
+                    .reduce(|| [false; 4], or);
+                (slot, found)
+            })
+            .collect();
+        cache.entry_archives.extend(scanned);
+        // lld-link infers the entry from the libraries it has read by then,
+        // not from those only a member the entry pulls names.
+        let archive = |slot: &usize| cache.entry_archives.get(slot).copied().unwrap_or_default();
+        found = match &cache.stage_one {
+            Some((_, slots)) => slots.iter().map(archive).fold(found, or),
+            None => cache.archives.keys().map(archive).fold(found, or),
+        };
     }
     found
 }

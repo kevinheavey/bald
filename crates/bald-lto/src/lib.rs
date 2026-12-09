@@ -8,7 +8,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_void};
 #[cfg(unix)]
 mod plugin_copy;
 #[cfg(unix)]
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 
 use bald_input_file_name::path as native_path;
@@ -18,10 +18,6 @@ use bald_lto_abi::OnloadFailed;
 use bald_lto_abi::format_message;
 use bald_lto_abi::{LDPL_ERROR, LDPL_FATAL, LDPL_WARNING, PluginSym};
 use std::{cell::Cell, ptr};
-
-// The Unix plugin ABI keeps an uninhabited descriptor placeholder on Windows.
-#[cfg(windows)]
-struct OwnedFd;
 
 pub const ENABLED: bool = cfg!(feature = "lto");
 const LDPS_OK: c_int = 0;
@@ -71,6 +67,8 @@ struct Claims {
     input_names: Vec<CString>,
     input_fds: Vec<c_int>,
     input_sizes: Vec<i64>,
+    #[cfg(unix)]
+    reopen: bald_lto_input_fd::Reopen,
     /// Filled by the host before all_symbols_read: LDPR_* per (handle, sym).
     resolutions: Vec<Vec<c_int>>,
     /// Set while claim_file runs: the handle add_symbols may target.
@@ -300,8 +298,8 @@ unsafe extern "C" fn cb_set_extra_library_path(path: *const c_char) -> c_int {
 
 /// Hand the plugin a real fd + name + size for a claimed handle. LLVMgold
 /// requires this callback to be registered (it fails onload otherwise) and
-/// re-reads the IR through it during codegen. The retained staging descriptor
-/// is rewound before each handoff.
+/// re-reads the IR through it during codegen, after `claim` closed the claim
+/// descriptor: a retained claim then gets one until release_input_file.
 unsafe extern "C" fn cb_get_input_file(handle: *const c_void, file: *mut LdPluginInputFile) -> c_int {
     #[cfg(windows)]
     {
@@ -320,8 +318,12 @@ unsafe extern "C" fn cb_get_input_file(handle: *const c_void, file: *mut LdPlugi
             else {
                 return LDPS_ERR;
             };
-            // SAFETY: `fd` is a retained descriptor recorded by `claim`; no
-            // Rust object borrows its seek position.
+            // SAFETY: `views[idx]` points at the `size` claimed bytes, which
+            // outlive the plugin (`LtoPlugin<'link>`).
+            let data = || unsafe { std::slice::from_raw_parts(claims.views[idx], size as usize) };
+            let fd = if fd >= 0 { fd } else { claims.reopen.open(idx, data()).ok().flatten().unwrap_or(-1) };
+            // SAFETY: `fd` is the claim descriptor (live while `claim` runs the
+            // hook that called back) or a reopened one; nothing borrows its seek position.
             if fd < 0 || unsafe { libc::lseek(fd, 0, libc::SEEK_SET) } < 0 {
                 return LDPS_ERR;
             }
@@ -339,9 +341,11 @@ unsafe extern "C" fn cb_get_input_file(handle: *const c_void, file: *mut LdPlugi
     }
 }
 
-/// Counterpart to get_input_file. We keep the fd open for the plugin's whole
-/// lifetime, so there is nothing to release per call.
-unsafe extern "C" fn cb_release_input_file(_handle: *const c_void) -> c_int {
+/// Counterpart to get_input_file: close the descriptor it opened.
+unsafe extern "C" fn cb_release_input_file(handle: *const c_void) -> c_int {
+    #[cfg(unix)]
+    with_active_claims(|claims| claims.reopen.release(handle as usize));
+    let _ = handle;
     LDPS_OK
 }
 
@@ -469,8 +473,6 @@ pub struct LtoPlugin<'link> {
     host: HostState,
     /// CStrings the transfer vector points into; kept alive for the plugin.
     _strings: Vec<CString>,
-    /// Staging descriptors retained for plugins that reread claimed inputs.
-    _fds: Vec<OwnedFd>,
     input_fd_policy: InputFdPolicy,
     section_policy: Option<Box<bald_lto_section_metadata::Policy>>,
     onload_complete: bool,
@@ -529,7 +531,7 @@ impl<'link> LtoPlugin<'link> {
         }
         bald_memory_advice::process_heap::advise();
         Self::prepare_runtime()?;
-        bald_lto_input_fd::raise_fd_limit(); // Claimed descriptors stay open.
+        bald_lto_input_fd::raise_fd_limit();
         let session = session.unwrap_or_else(bald_dynamic_library::library::plugin_session);
         let original = CString::new(path)?;
         let copy = plugin_copy::resident_copy(path, &original)?;
@@ -550,7 +552,6 @@ impl<'link> LtoPlugin<'link> {
             hooks: Hooks::default(),
             host: HostState::default(),
             _strings: Vec::new(),
-            _fds: Vec::new(),
             input_fd_policy,
             section_policy: bald_lto_section_metadata::Policy::from_options(
                 path,
@@ -720,14 +721,11 @@ impl<'link> LtoPlugin<'link> {
         {
             policy.complete_common_sizes(original, &mut self.claims.syms[idx])?;
         }
-        let retain = is_claimed && matches!(self.input_fd_policy, InputFdPolicy::RetainThroughFinish);
-        if retain {
-            self._fds.push(fd);
-        } else {
-            // Prevent a later get_input_file callback from returning a stale
-            // descriptor number after `fd` is dropped.
-            self.claims.input_fds[idx] = -1;
+        if is_claimed && matches!(self.input_fd_policy, InputFdPolicy::RetainThroughFinish) {
+            self.claims.reopen.retain(idx, name);
         }
+        // `fd` closes now: a later get_input_file must not see its number.
+        self.claims.input_fds[idx] = -1;
         Ok(is_claimed.then_some(idx))
     }
 
@@ -865,7 +863,10 @@ impl<'link> LtoPlugin<'link> {
         // SAFETY: `dl` is the non-null handle uniquely owned by this plugin;
         // it was replaced before closing to make teardown idempotent.
         let close_rc = unsafe { libc::dlclose(dl) };
-        self._fds.clear();
+        #[cfg(unix)]
+        {
+            self.claims.reopen = Default::default();
+        }
 
         match (cleanup_rc, close_rc) {
             (Some(rc), close) if rc != LDPS_OK && close != 0 => {

@@ -467,10 +467,10 @@ fn pr_32789_relocatable_sframe_not_marked_sorted() {
 
 /// PR ld/32816: `-u SYM` did not make an `--as-needed` shared library that
 /// defines SYM needed, unlike the archive case (fixed in GNU ld by making
-/// `-u` symbols count as references).
-/// Checks the library gets a DT_NEEDED entry and its constructor runs.
+/// `-u` symbols count as references; ld.lld drops the library too).
+/// Checks the library gets a DT_NEEDED entry and its constructor runs, under
+/// both personalities.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32816): -u SYM doesn't make an --as-needed DSO defining SYM DT_NEEDED (GNU master 2026-09 behaviour; 2.44/lld lack it)"]
 fn pr_32816_undefined_option_marks_as_needed_library_needed() {
     if !elf_x86_64_host() {
         return;
@@ -486,18 +486,23 @@ fn pr_32816_undefined_option_marks_as_needed_library_needed() {
     write(&t, "prog.c", "#include <stdio.h>\nint main(void) { puts(\"main\"); return 0; }\n");
     let lib = driver(&t, "gcc").args(["-shared", "-fPIC", "profiler.c", "-o", "libprofiler.so"]).output().unwrap();
     assert_success(&lib);
+    bald_as(bald_as_ld(&t).as_path(), "ld.lld");
     let rpath = format!("-Wl,-rpath,{}", t.dir.path().display());
-    let out = driver(&t, "gcc")
-        .args(["-Wl,--as-needed", "-Wl,-uProfilerStart", "prog.c", "-L.", "-lprofiler", rpath.as_str()])
-        .args(["-o", "prog"])
-        .output()
-        .unwrap();
-    assert_success(&out);
-    let exe = t.path("prog");
-    let dynamic = readelf_stdout(&["-d"], &exe);
-    assert!(dynamic.contains("[libprofiler.so]"), "{dynamic}");
-    let ran = run(&exe);
-    assert_eq!(String::from_utf8_lossy(&ran.stdout), "start p\nmain\n");
+    for personality in ["bfd", "lld"] {
+        let exe = t.path(&format!("prog-{personality}"));
+        let out = driver(&t, "gcc")
+            .arg(format!("-fuse-ld={personality}"))
+            .args(["-Wl,--as-needed", "-Wl,-uProfilerStart", "prog.c", "-L.", "-lprofiler", rpath.as_str()])
+            .arg("-o")
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert_success(&out);
+        let dynamic = readelf_stdout(&["-d"], &exe);
+        assert!(dynamic.contains("[libprofiler.so]"), "{personality}: {dynamic}");
+        let ran = run(&exe);
+        assert_eq!(String::from_utf8_lossy(&ran.stdout), "start p\nmain\n", "{personality}");
+    }
 }
 
 /// PR ld/32867: in `. = MAX(., SYM + N)` inside an output section, a SYM
@@ -539,7 +544,6 @@ fn pr_32867_max_with_symbol_assigned_outside_section() {
 /// `foo@@FOO` ahead of an archive defining `foo` lost to the archive member.
 /// Checks the program binds to the shared library's definition.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 32854): LTO + --as-needed: archive foo wins over shared foo@@FOO (program prints FAIL)"]
 fn pr_32854_lto_prefers_default_versioned_shared_definition() {
     if !elf_x86_64_host() {
         return;
@@ -611,7 +615,6 @@ fn pr_32983_riscv_weak_undefined_function_consistent() {
 /// did not pull the archive member defining it (an object file worked).
 /// Checks the link with the archive succeeds (x86-64 PE).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33180): PE x86-64: auto-import doesn't pull _pei386_runtime_relocator from archive"]
 fn pr_33180_pe_runtime_relocator_from_archive() {
     if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-ar"]) {
         return;
@@ -649,7 +652,6 @@ fn pr_33180_pe_runtime_relocator_from_archive() {
 /// exported nothing.
 /// Checks the export directory lists both functions (x86-64 PE).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 33187): PE x86-64: --gc-sections drops dlltool .edata, export directory empty"]
 fn pr_33187_pe_gc_sections_keeps_export_table() {
     if !have(&["x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-dlltool", "x86_64-w64-mingw32-objdump"]) {
         return;

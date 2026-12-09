@@ -808,52 +808,11 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
             None
         };
         let global_index = file_globals[global_offset];
-        // A global the GC sweep dropped is a section definition with value
-        // zero, discarded and no import: its record is not read.
-        let swept =
-            dead.get(global_index.index() / 64).is_some_and(|word| word & (1 << (global_index.index() % 64)) != 0);
-        let (value, discarded, import_flags) = if swept {
-            (bald_input_types::SymbolValue::ZERO, true, 0)
-        } else {
-            let global = context.resolution.globals.at(global_index.index());
-            // A surviving definition at address zero is not a discarded target.
-            let discarded =
-                global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def());
-            use bald_input_types::symbol_flags::{DEFERRED, UNBOUND_IMPORT};
-            // Value assignment leaves every unbound/deferred import at zero.
-            let import_flags = if global.symbol_value().resolved_value() != 0 {
-                0
-            } else {
-                match global.def() {
-                    bald_global_record::Definition::WeakUndef => UNBOUND_IMPORT,
-                    bald_global_record::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
-                    bald_global_record::Definition::Dynamic { .. } => {
-                        u8::from(context.layout.synthetic.dyn_info.as_ref().is_none_or(|dynamic| {
-                            dynamic.metadata.shared
-                                || (global.symbol_value().resolved_value() == 0
-                                    && !dynamic.metadata.canonical_plts.contains(&global_index)
-                                    && !dynamic.metadata.copies.iter().any(|copy| copy.global == global_index))
-                        })) * UNBOUND_IMPORT
-                    }
-                    bald_global_record::Definition::Section(_)
-                    | bald_global_record::Definition::Common { .. }
-                    | bald_global_record::Definition::LinkerDefined
-                    | bald_global_record::Definition::Absolute { .. }
-                    | bald_global_record::Definition::DiscardedCommon { .. } => 0,
-                }
-            };
-            (global.symbol_value(), discarded, import_flags)
-        };
+        let merge = symbol_type == STT_SECTION && placed.is_some_and(|(_, placement)| placement.out_sec == MERGE_SEC);
+        let (value, flags) =
+            global_slot::<WIDE>(context, (file_index, object), index, global_index, (symbol_type, merge));
         values[index] = value;
-        symbol_flags[index].write(
-            (u8::from(
-                symbol_type == STT_SECTION && placed.is_some_and(|(_, placement)| placement.out_sec == MERGE_SEC),
-            ) * MERGE)
-                | (u8::from(WIDE && value.resolved_value() >= SMALL_ADDRESS_LIMIT) * WIDE_ADDRESS)
-                | import_flags
-                | (u8::from(discarded) * DISCARDED)
-                | (u8::from(symbol_type == STT_TLS) * TLS),
-        );
+        symbol_flags[index].write(flags);
     }
     // SAFETY: each slot below local_count was initialized exactly
     // once; the MaybeUninit suffix is never exposed.
@@ -892,6 +851,60 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         });
     }
     FileSymbols { values, symbol_flags, local_symbols, local_indices: indices }
+}
+
+/// The value and flag byte a file's global symbol `index` reads when it
+/// resolves to `global_index` (`build_object_symbols` fills the globals
+/// with these); `merge` is a section symbol placed in a merged section.
+#[inline(always)]
+pub fn global_slot<const WIDE: bool>(
+    context: &FileSymbolContext<'_, '_, '_>,
+    (file_index, object): (usize, FileRef<'_>),
+    index: usize,
+    global_index: bald_input_types::GlobalId,
+    (symbol_type, merge): (u8, bool),
+) -> (SymbolValue, u8) {
+    let dead = &context.resolution.gc_dead_globals;
+    let swept = dead.get(global_index.index() / 64).is_some_and(|word| word & (1 << (global_index.index() % 64)) != 0);
+    let (value, discarded, import_flags) = if swept {
+        (bald_input_types::SymbolValue::ZERO, true, 0)
+    } else {
+        let global = context.resolution.globals.at(global_index.index());
+        // A surviving definition at address zero is not a discarded target.
+        let discarded = global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def());
+        use bald_input_types::symbol_flags::{DEFERRED, UNBOUND_IMPORT};
+        // Value assignment leaves every unbound/deferred import at zero.
+        let import_flags = if global.symbol_value().resolved_value() != 0 {
+            0
+        } else {
+            match global.def() {
+                bald_global_record::Definition::WeakUndef => UNBOUND_IMPORT,
+                bald_global_record::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
+                bald_global_record::Definition::Dynamic { .. } => {
+                    u8::from(context.layout.synthetic.dyn_info.as_ref().is_none_or(|dynamic| {
+                        dynamic.metadata.shared
+                            || (global.symbol_value().resolved_value() == 0
+                                && !dynamic.metadata.canonical_plts.contains(&global_index)
+                                && !dynamic.metadata.copies.iter().any(|copy| copy.global == global_index))
+                    })) * UNBOUND_IMPORT
+                }
+                bald_global_record::Definition::Section(_)
+                | bald_global_record::Definition::Common { .. }
+                | bald_global_record::Definition::LinkerDefined
+                | bald_global_record::Definition::Absolute { .. }
+                | bald_global_record::Definition::DiscardedCommon { .. } => 0,
+            }
+        };
+        (global.symbol_value(), discarded, import_flags)
+    };
+    (
+        value,
+        (u8::from(merge) * MERGE)
+            | (u8::from(WIDE && value.resolved_value() >= SMALL_ADDRESS_LIMIT) * WIDE_ADDRESS)
+            | import_flags
+            | (u8::from(discarded) * DISCARDED)
+            | (u8::from(symbol_type == STT_TLS) * TLS),
+    )
 }
 
 /// The zero-valued global's winning definition determines whether it was

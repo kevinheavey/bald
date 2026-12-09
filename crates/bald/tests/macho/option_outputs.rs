@@ -1,4 +1,6 @@
-use bald_test_support_macho::macho::{Md, have_arm64_clang, ld64, sdk_path};
+use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_macho::image::{load_commands, segments};
+use bald_test_support_macho::macho::{Md, Sdk, have_arm64_clang, ld64, sdk_path, sym_addr};
 use std::path::Path;
 use std::process::Command;
 
@@ -6,6 +8,43 @@ fn success(command: &mut Command) -> String {
     let output = command.output().unwrap();
     assert!(output.status.success(), "{command:?}: {}", String::from_utf8_lossy(&output.stderr));
     String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn the_last_entry_operand_names_the_function_in_lc_main() {
+    if !have_arm64_clang() {
+        return;
+    }
+    let t = Md::new();
+    let sdk = Sdk::or_stand_in();
+    let object = t.cc("entries.c", "int main(void){return 1;} int first(void){return 2;} int second(void){return 3;}");
+    let cases: &[(&[&str], &str)] = &[
+        (&[], "_main"),
+        (&["-e", "_first", "-e", "_second"], "_second"),
+        (&["-e", "_second", "-e", "_first"], "_first"),
+        (&["-e", "_missing", "-e", "_second"], "_second"),
+    ];
+    for linker in [std::path::PathBuf::from(env!("CARGO_BIN_EXE_bald")), ld64()] {
+        for (index, &(flags, expected)) in cases.iter().enumerate() {
+            let image = t.path(&format!("entry-{index}"));
+            success(
+                Command::new(&linker)
+                    .args(["-arch", "arm64", "-platform_version", "macos", "11", "11", "-dead_strip"])
+                    .args(flags)
+                    .arg(&object)
+                    .args(sdk.libs())
+                    .arg("-o")
+                    .arg(&image),
+            );
+            let data = std::fs::read(&image).unwrap();
+            let text = segments(&data).into_iter().find(|s| s.name == "__TEXT").unwrap();
+            let commands: Vec<_> = load_commands(&data).into_iter().filter(|c| c.cmd == 0x8000_0028).collect();
+            let [main] = commands.as_slice() else { panic!("expected one LC_MAIN for {linker:?} {flags:?}") };
+            let offset = Le::get_at::<u64>(&data, main.offset + 8);
+            assert!(offset >= text.fileoff && offset - text.fileoff < text.filesize);
+            assert_eq!(text.vmaddr + (offset - text.fileoff), sym_addr(&image, expected), "{linker:?} {flags:?}");
+        }
+    }
 }
 
 #[test]

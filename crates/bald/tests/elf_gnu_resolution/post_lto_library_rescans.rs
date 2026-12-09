@@ -188,8 +188,9 @@ fn default_version_helper_without_an_archive_imports_the_version() {
     }
 }
 
-/// An IR reference to `anchor` keeps `libversioned.so` without importing
-/// the helper; a native reference to it also imports the helper.
+/// An IR or a native reference to `anchor` keeps `libversioned.so`, which
+/// then answers the helper. GNU ld 2.44 imports the helper only after a
+/// native reference (PR 32854).
 #[test]
 fn ir_and_native_anchor_references_differ_for_a_default_version_helper() {
     let Some(t) = Links::new() else { return };
@@ -211,7 +212,8 @@ fn ir_and_native_anchor_references_differ_for_a_default_version_helper() {
             t.link(linker, &[&["-O2", "-flto"], anchor, &tail].concat());
             let why = format!("native={native} {linker}");
             assert!(t.needs("libversioned.so"), "{why}");
-            t.assert_helper(&why, native, if native { 42 } else { 128 }, "libversioned.so");
+            let dynamic = native || linker == "bald";
+            t.assert_helper(&why, dynamic, if dynamic { 42 } else { 128 }, "libversioned.so");
         }
     }
 }
@@ -230,10 +232,11 @@ fn ir_and_native_helper_references_differ_for_a_default_version_helper() {
         );
         for linker in LINKERS {
             t.link(linker, &["-O2", "-flto", "call.o", "main.o", "-Wl,--as-needed", "./libversioned.so", &t.rpath()]);
+            let dynamic = native || linker == "bald";
             t.assert_helper(
                 &format!("native={native} {linker}"),
-                native,
-                if native { 42 } else { 128 },
+                dynamic,
+                if dynamic { 42 } else { 128 },
                 "libversioned.so",
             );
         }
@@ -257,10 +260,10 @@ fn first_of_default_version_and_plain_helper_libraries_answers() {
 }
 
 /// A plugin-claimed reference to a function an `--as-needed` DSO defines at
-/// a default version does not keep that DSO; a later archive answers. A
-/// native reference or an unversioned definition keeps the DSO.
+/// a default version keeps that DSO, as a native reference or an unversioned
+/// definition does. GNU ld 2.44 let a later archive answer it (PR 32854).
 #[test]
-fn ir_reference_to_a_default_version_function_falls_through_to_an_archive() {
+fn ir_reference_to_a_default_version_function_keeps_its_library() {
     let Some(t) = Links::new() else { return };
     t.source("foo.map", "FOO_1 { global: foo; local: *; };");
     t.archive("libfoo.a", "archive", "int foo(void){return 43;}");
@@ -275,7 +278,7 @@ fn ir_reference_to_a_default_version_function_falls_through_to_an_archive() {
             );
             for linker in LINKERS {
                 t.link(linker, &["-O2", "-flto", "main.o", "-Wl,--as-needed", "./libfoo.so", "./libfoo.a", &t.rpath()]);
-                let dynamic = native || !versioned;
+                let dynamic = native || !versioned || linker == "bald";
                 let why = format!("versioned={versioned} native={native} {linker}");
                 assert_eq!(t.needs("libfoo.so"), dynamic, "{why}");
                 assert_eq!(t.exit_code(), if dynamic { 42 } else { 43 }, "{why}");
@@ -291,10 +294,10 @@ fn foo_providers(t: &Links) {
     t.shared("plain", "libplain.so", &[], "int foo(void){return 44;}");
 }
 
-/// The plain definition keeps its DSO on the initial IR scan; the preceding
-/// default-version alias never acquires that IR flag.
+/// The first definition keeps its DSO on the initial IR scan, versioned or
+/// not. GNU ld 2.44 skips a preceding default-version alias (PR 32854).
 #[test]
-fn ir_reference_binds_the_plain_provider_in_either_order() {
+fn ir_reference_binds_the_first_provider() {
     let Some(t) = Links::new() else { return };
     foo_providers(&t);
     t.archive("libfoo.a", "archive", "int foo(void){return 43;}");
@@ -307,15 +310,17 @@ fn ir_reference_binds_the_plain_provider_in_either_order() {
                 &["-O2", "-flto", "main.o", "-Wl,--as-needed", &first_lib, &other_lib, "./libfoo.a", &t.rpath()],
             );
             let why = format!("first={first} {linker}");
-            assert!(t.needs("libplain.so"), "{why}");
-            assert!(!t.needs("libversioned.so"), "{why}");
-            assert_eq!(t.exit_code(), 44, "{why}");
+            let versioned = first == "versioned" && linker == "bald";
+            assert_eq!(t.needs("libplain.so"), !versioned, "{why}");
+            assert_eq!(t.needs("libversioned.so"), versioned, "{why}");
+            assert_eq!(t.exit_code(), if versioned { 42 } else { 44 }, "{why}");
         }
     }
 }
 
-/// A native reference read before the versioned DSO binds it; read later, the
-/// IR binding to the plain DSO stands.
+/// The IR reference read before the versioned DSO binds it wherever the
+/// native reference is. GNU ld 2.44 binds the plain DSO unless the native
+/// reference comes first (PR 32854).
 #[test]
 fn ir_binding_preserves_native_reference_read_positions() {
     let Some(t) = Links::new() else { return };
@@ -327,15 +332,17 @@ fn ir_binding_preserves_native_reference_read_positions() {
         for linker in LINKERS {
             t.link(linker, &[&["-O2", "-flto", "-Wl,--as-needed"], &inputs[..], &[&t.rpath()]].concat());
             let why = format!("{position} {linker}");
-            assert_eq!(t.needs("libversioned.so"), position == "before", "{why}");
-            assert_eq!(t.needs("libplain.so"), position != "before", "{why}");
-            assert_eq!(t.exit_code(), if position == "before" { 42 } else { 44 }, "{why}");
+            let versioned = position == "before" || linker == "bald";
+            assert_eq!(t.needs("libversioned.so"), versioned, "{why}");
+            assert_eq!(t.needs("libplain.so"), !versioned, "{why}");
+            assert_eq!(t.exit_code(), if versioned { 42 } else { 44 }, "{why}");
         }
     }
 }
 
-/// The initial foo binding stays unversioned; the later compiler helper
-/// independently retains the versioned DSO.
+/// The IR's foo binds the first library; the later compiler helper
+/// independently retains the versioned DSO. (GNU ld 2.44 skips a first
+/// default-version foo: PR 32854.)
 #[test]
 fn ir_binding_keeps_a_late_library_needed_for_another_symbol() {
     let Some(t) = Links::new() else { return };
@@ -359,11 +366,16 @@ fn ir_binding_keeps_a_late_library_needed_for_another_symbol() {
             let args = ["-O2", "-flto", "main.o", "-Wl,--as-needed", &first_lib, &other_lib, "-nodefaultlibs", "-lc"];
             t.link(linker, &[&args[..], &[&t.rpath()]].concat());
             let why = format!("first={first} {linker}");
-            assert!(t.needs("libplain.so"), "{why}");
+            let versioned = first == "versioned" && linker == "bald";
+            assert_eq!(t.needs("libplain.so"), !versioned, "{why}");
             assert!(t.needs("libversioned.so"), "{why}");
             let symbols = t.tool("readelf", &["--dyn-syms", "-W"]);
-            assert!(symbols.lines().any(|line| line.trim_end().ends_with("UND foo")), "{why}:\n{symbols}");
-            assert!(!symbols.contains("foo@FOO_1"), "{why}:\n{symbols}");
+            if versioned {
+                assert!(symbols.contains("foo@FOO_1"), "{why}:\n{symbols}");
+            } else {
+                assert!(symbols.lines().any(|line| line.trim_end().ends_with("UND foo")), "{why}:\n{symbols}");
+                assert!(!symbols.contains("foo@FOO_1"), "{why}:\n{symbols}");
+            }
             assert_eq!(t.exit_code(), code, "{why}");
         }
     }

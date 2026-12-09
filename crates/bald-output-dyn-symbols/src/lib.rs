@@ -224,6 +224,8 @@ pub fn write_symbols<'link>(
                     }
                     None => (SHN_UNDEF, 0, 0),
                 };
+                // IFUNC is a property of a definition (GNU ld PR 10426).
+                let sym_type = undefined_type(sym_type, shndx);
                 let weak = if !layout.lld
                     && let Some(&(_, _, weak)) = copy
                 {
@@ -526,7 +528,7 @@ pub fn write_symbols<'link>(
                     .get(&gidx)
                     .map(|metadata| metadata.0 as u8)
                     .unwrap_or_else(|| g.unresolved_type());
-                ((bind << 4) | sym_type, SHN_UNDEF, 0, 0)
+                ((bind << 4) | undefined_type(sym_type, SHN_UNDEF), SHN_UNDEF, 0, 0)
             }
         };
         if !layout.lld
@@ -760,7 +762,13 @@ fn exports_ifunc_resolver(layout: &SymbolLayout<'_, '_>, visibility: u8, canonic
         return false;
     }
     layout.arch == Arch::X86_64 && !canonical
-        || !layout.lld && layout.shared && visibility == 3
+        // A protected IFUNC binds locally (GNU ld PR 33260): export the
+        // address the library's own words use. s390x and LoongArch words
+        // name the `.iplt` stub, so those export it as a function.
+        || !layout.lld
+            && layout.shared
+            && visibility == 3
+            && !matches!(layout.arch, Arch::S390x | Arch::LoongArch64 | Arch::LoongArch32)
         || layout.arch == Arch::Ppc64V1
         || (!layout.lld || !canonical)
             && (layout.pic || (layout.arch.is_aarch64() || layout.arch.is_riscv()) && !canonical)
@@ -797,4 +805,11 @@ pub fn write_static_interpreter(out: &mut [u8], section: &OutputSection, path: &
     bytes[..path.len()].copy_from_slice(path.as_bytes());
     bytes[path.len()] = 0;
     Ok(())
+}
+
+/// An undefined symbol is a function, never an IFUNC: IFUNC is a property of
+/// a definition, which the loader finds elsewhere (GNU ld PR 10426).
+#[inline(always)]
+pub fn undefined_type(sym_type: u8, shndx: u16) -> u8 {
+    if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF { STT_FUNC } else { sym_type }
 }

@@ -1,0 +1,91 @@
+# Primary CLI effect of each named Wasm spelling. A row groups related requests, including overrides.
+# -z and -mllvm can dispatch to additional policies according to their operands.
+archive-extraction-report --why-extract
+bind-symbolic --Bsymbolic -Bsymbolic
+build-cache --cache
+build-id --build-id -build-id
+check-features --check-features --no-check-features
+collect-sections --gc-sections --no-gc-sections -gc-sections -no-gc-sections
+compress-relocations --compress-relocations -compress-relocations
+demangle --demangle --no-demangle -demangle -no-demangle
+dependency-file --dependency-file -dependency-file
+diagnostic-color --color-diagnostics --no-color-diagnostics -color-diagnostics -no-color-diagnostics
+emit-relocations --emit-relocs -emit-relocs
+emulation -m -mwasm32 -mwasm64
+entry --entry --no-entry -e -entry
+error-limit --error-limit
+export-all --export-all
+export-dynamic --export-dynamic --no-export-dynamic -E -export-dynamic -no-export-dynamic
+export-symbol --export -export
+extra-features --extra-features -extra-features
+fatal-warnings --fatal-warnings --no-fatal-warnings -fatal-warnings -no-fatal-warnings
+features --features -features
+force-output --noinhibit-exec -noinhibit-exec
+fork --fork --no-fork -fork -no-fork
+global-base --global-base
+help --help --help-all --help-hidden -h -help
+ignored-compatibility --experimental-pic
+incremental --incremental --no-incremental
+initial-heap --initial-heap
+initial-memory --initial-memory
+input-search-mode --Bdynamic --Bstatic --call_shared --dn --dy --non_shared --static -Bdynamic -Bstatic -call_shared -dn -dy -non_shared -static
+keep-section --keep-section -keep-section
+lazy-inputs --end-lib --start-lib -end-lib -start-lib
+library-input --library -l -library
+library-search-dir --library-path -L -library-path
+llvm-options --disable-verify --mllvm -disable-verify -mllvm
+lto-adapter --lto-adapter
+lto-backend --lto-backend
+lto-codegen --lto-CGO
+lto-library --lto-library
+lto-object --lto-obj-path
+lto-optimization --lto-O
+lto-partitions --lto-partitions
+lto-pass-debug --lto-debug-pass-manager
+map-file --Map --print-map -M -Map -print-map
+maximum-memory --max-memory
+memory-growth --no-growable-memory
+memory-interface --export-memory --import-memory
+merge-data --merge-data-segments --no-merge-data-segments
+multiple-definitions --allow-multiple-definition --no-allow-multiple-definition -allow-multiple-definition -no-allow-multiple-definition
+optimization -O
+optional-export --export-if-defined -export-if-defined
+output-kind --no-pie --pie --relocatable --shared -no-pie -pie -r -relocatable -shared
+output-path --output -o
+page-size --page-size
+report-gc --no-print-gc-sections --print-gc-sections -no-print-gc-sections -print-gc-sections
+reproduce-file --repro --reproduce -repro
+required-symbol --undefined -u -undefined
+response-quoting --rsp-quoting -rsp-quoting
+runtime-search-path --rpath -rpath
+save-temporaries --save-temps -save-temps
+shared-object-name --soname -soname
+shared-signatures --no-shlib-sigcheck
+silence-warnings --no-warnings
+stack-position --no-stack-first --stack-first -no-stack-first -stack-first
+statistics --perf --stats -perf
+strip-sections --strip-all --strip-debug -S -s -strip-all -strip-debug
+symbol-wrapping --wrap -wrap
+table-base --table-base
+table-interface --export-table --growable-table --import-table
+thin-cache-path --thinlto-cache-dir
+thin-cache-policy --thinlto-cache-policy
+thin-import-files --thinlto-emit-imports-files
+thin-index-files --thinlto-emit-index-files
+thin-index-only --thinlto-index-only
+thin-jobs --thinlto-jobs
+thin-prefix --thinlto-prefix-replace
+thin-suffix --thinlto-object-suffix-replace
+threading --cooperative-threading --shared-memory
+time-trace --time-trace
+timing --time
+trace-inputs --trace -t -trace
+trace-symbol --trace-symbol -trace-symbol -y
+undefined-allowlist --allow-undefined-file -allow-undefined-file
+unresolved-policy --allow-undefined --error-unresolved-symbols --import-undefined --unresolved-symbols --warn-unresolved-symbols -allow-undefined -error-unresolved-symbols -import-undefined -unresolved-symbols -warn-unresolved-symbols
+verbose --verbose -verbose
+version --version -version
+version-and-link -V -v
+whole-archive --no-whole-archive --whole-archive -no-whole-archive -whole-archive
+worker-threads --no-threads --threads -threads
+z-suboption -z

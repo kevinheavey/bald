@@ -408,7 +408,6 @@ fn pr_30063_archive_of_foreign_objects_names_the_member() {
 /// not driven by Bald, so the bitcode comes from clang.
 /// Checks the link succeeds, keeping the relocator and a pseudo-reloc list.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 30343): PE LTO drops bitcode _pei386_runtime_relocator -> auto-import error"]
 fn pr_30343_pe_lto_keeps_pseudo_reloc_runtime_relocator() {
     if !have(&["clang"]) {
         return;

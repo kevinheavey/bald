@@ -70,6 +70,12 @@ reference linkers and known limitations.
   refuses it in a PIE). A direct reference to an `STT_NOTYPE` library symbol is
   refused as by lld (m68k and SH-4 keep GNU ld's behaviour).
 - `--emit-relocs` is refused with `-s`/`--strip-all` (outside `-r`), as by lld.
+- `-r` writes each output relocation section in offset order even when a
+  script places input sections out of file order (GNU ld PR 29259); each
+  input section's records keep their own order.
+- `--gc-sections` keeps a `__patchable_function_entries` section that has
+  no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
+  silently; GNU ld refuses the link (PR 25490).
 - Under `-z start-stop-gc` marker references retain nothing (bald omits GNU
   ld's repeated-reference retention), but an explicit `-u` of a marker does.
 - Both ELF drivers define GNU ld's hidden `.startof.SEC` and `.sizeof.SEC`
@@ -98,7 +104,9 @@ reference linkers and known limitations.
   reference cannot reach (it would read the load address). GNU ld refuses it
   in a shared library; lld links it.
 - Local-exec TLS against a shared library's thread-local is refused on every
-  target, as by lld; run as ld.lld, `--noinhibit-exec` only warns.
+  target, as by lld; run as ld.lld, `--noinhibit-exec` only warns. A shared
+  library's own local-exec access is refused with a message naming both
+  causes: code built without -fPIC, or an explicit local-exec TLS model.
 - IE in a library uses TPOFF64 with DF_STATIC_TLS in both ELF drivers, as
   lld does (GNU ld 2.44 sets no DF_STATIC_TLS on AArch64).
 - APX (`R_X86_64_CODE_4_*`, `CODE_5_*`, `CODE_6_*`): REX2 `mov` forms relax
@@ -120,6 +128,11 @@ reference linkers and known limitations.
   libraries gets no PT_INTERP, giving a static-PIE-shaped image the kernel
   loads directly. GNU ld 2.44 names `/lib/ld64.so.1`, which does not exist on
   Linux. With shared-library inputs bald names the target's glibc loader.
+- Deliberate difference: `-shared --dynamic-linker PATH` gives the library a
+  `.interp` and PT_INTERP naming PATH, in both modes, so a library that also
+  runs as a program (like glibc's libc.so.6) can say which loader runs it
+  (GNU ld PR 16710; GNU ld 2.44 and lld drop the option without a word). A
+  library's own `.interp` input still wins.
 - Symbol versions (both modes, where GNU ld 2.44 differs): a plain `foo` that
   is `foo@@V`'s own definition folds into `foo@@V` whatever node the script
   names it in (GNU ld refuses the link or exports a second default); a
@@ -137,7 +150,20 @@ reference linkers and known limitations.
   IFUNCs and thread-locals (GNU ld leaves those interposable), as lld does.
 - `.symtab` writes hidden, internal and version-script-localized definitions
   as `STB_LOCAL` (keeping visibility, as lld does), and lists undefined
-  globals without a version suffix, as lld and mold do.
+  globals without a version suffix, as lld and mold do. An undefined symbol
+  in `.symtab` or `.dynsym` is `FUNC`, never `IFUNC` (GNU ld PR 10426; lld
+  keeps the reference's IFUNC type). `__tls_get_addr` that TLS relaxation
+  left unreferenced in a static link is not listed (GNU ld PR 4317; lld
+  lists it), unless `--emit-relocs` or `-u` keeps it.
+- A shared library's protected symbols bind locally in both modes: pointers
+  to them are `RELATIVE` relocations and their GOT slots need no dynamic
+  relocation or relax away, on every target. GNU ld 2.44 keeps them
+  symbolic (`R_X86_64_64`, `GLOB_DAT`; PR 33260). A protected IFUNC's words
+  take the resolver's result (`IRELATIVE`) and it stays an IFUNC export; on
+  s390x and LoongArch, whose words name the `.iplt` stub, the library exports
+  that stub as a `FUNC` instead, so every module sees one address. A
+  position-dependent executable's canonical PLT address for such a function
+  differs from the library's (glibc warns), as with any protected function.
   `--retain-symbols-file` keeps only the imports it names.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
@@ -146,6 +172,11 @@ reference linkers and known limitations.
 - Under `--gc-sections` a name only collected code referenced is no import,
   and an `--as-needed` library nothing live uses is not needed (lld; GNU ld
   keeps the library).
+- `-u SYM` (EXTERN, `--require-defined`, and GNU mode's entry symbol with
+  them) is a reference: an `--as-needed` library defining SYM is needed in
+  both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
+  drop it). No `.dynsym` import is added for it in LLD mode. Under
+  `--wrap=SYM` with a defined `__wrap_SYM` the wrapper answers it instead.
 - An undefined reference ignored with `--unresolved-symbols` or
   `--noinhibit-exec` stays a dynamic import wherever a loader runs, so the
   loader binds or reports it; GNU ld 2.44 resolves it to 0 outside RISC-V.
@@ -175,6 +206,12 @@ reference linkers and known limitations.
 - `--debug-names` merges compiler-provided DWARF 5 `.debug_names` (it does not
   generate one from plain DWARF). DWARF64, type-unit indexes and `-r` are
   refused.
+- Under `--wrap=foo`, references to `foo` from debug sections (`.debug*`,
+  `.zdebug*`, `.stab*`, `.line`, `.gnu.linkonce.wi.*`) still resolve to
+  `foo`, so a unit's `DW_AT_low_pc` names the function it describes, as GNU
+  ld does (PR 16910); only references spelled `foo` are unwrapped, so
+  `__wrap_foo` and `__real_foo` keep their targets. LLD mode does the same,
+  although ld.lld wraps there too.
 
 ### Identical code folding and ordering
 
@@ -193,6 +230,18 @@ reference linkers and known limitations.
 - Under a `-z now` script's `.got` the GOT's own slots precede `.got.plt` (ld
   puts `.got.plt` first).
 - Without a script, strings are not tail-merged, in both modes.
+- An output section with no input sections that a script fills with data
+  statements (`LONG`, `BYTE`, ...) is read-only (`A`) in both modes, even
+  after a symbol assignment or `FILL`, unless its name implies otherwise
+  (`.data`); GNU ld 2.44 makes it writable (PR 34024). One that only
+  reserves space with assignments stays writable.
+- `ENTRY(sym)` inside `SECTIONS`, which GNU ld documents and scripts use,
+  is read in both modes as a top-level `ENTRY` (lld refuses it). In LLD mode
+  `ENTRY` followed by `:` there is still an output section of that name.
+- An empty (0-byte) input file is read as an empty linker script, as GNU ld
+  and lld do, but warns ("empty file treated as an empty linker script; was
+  it truncated?") when its name ends in `.o`, `.obj`, `.a`, `.so` or
+  `.so.N` (GNU ld PR 29284).
 - `OUTPUT_FORMAT` class conversions (including x32) and `OUTPUT_FORMAT` for
   another machine are not supported. `TARGET(binary)` applies only to the
   script's later `INPUT`/`GROUP` entries (GNU ld also applies it to the
@@ -240,7 +289,8 @@ reference linkers and known limitations.
   does, when a member's address and file position disagree with its LOAD
   (`AT()` load offsets that differ within one segment).
 - `NOLOAD` on a non-allocated section (`.debug_info 0 (NOLOAD)`) keeps its
-  relocated bytes; GNU ld fills it with zeros and LLD makes it NOBITS.
+  relocated bytes; GNU ld fills it with zeros and LLD makes it NOBITS. Unlike in
+  GNU ld, the names it references must be defined, as outside `NOLOAD`.
 
 ### mold output options
 
@@ -257,6 +307,8 @@ reference linkers and known limitations.
   reports.
 - Maps open with GNU ld's "Archive member included to satisfy reference"
   section, which tools parse.
+- Every missing `-l` library and input file is reported before the link
+  fails, in both modes, as GNU ld (PR 4437) and lld do.
 
 ### Command-line compatibility
 
@@ -355,7 +407,8 @@ incremental linking.
 several `-plugin` entries may be given, each `--plugin-opt` belonging to the
 preceding one, and GCC and LLVM IR may coexist. In LLD mode the driver's
 `-plugin` and collect2's `lto-wrapper`, `-fresolution=` and `-pass-through=`
-options are ignored.
+options are ignored (a `-plugin` that is not a compiler's gets a warning,
+below).
 
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
@@ -372,6 +425,27 @@ link's minimum. Otherwise it lets the plugin read the bitcode.
 In GNU mode an explicit `-plugin` takes precedence. Use `--verbose` to see
 which plugin Bald selected.
 
+Bald supports compiler LTO plugins only, not arbitrary `ld-plugin.h`
+plugins. In GNU mode it loads the named plugins only when the link has LTO
+IR inputs. A loaded plugin's `onload`, `claim_file`, `all_symbols_read` and
+cleanup hooks run, but `claim_file` sees only IR inputs, not ELF objects or
+other files. Files a plugin adds with `add_input_file` must be ELF objects:
+a linker script or archive fails the link (GNU ld PR 33764), and so does an
+IR input that no plugin claims. Plugins are never ignored silently:
+
+- In a GNU-mode link without IR, Bald warns about each named plugin that is
+  not GCC's `liblto_plugin` or LLVM's `LLVMgold`, saying its hooks do not
+  run. The check uses only the file name, or the name a symlink resolves to.
+- In LLD mode, `-plugin` is never loaded; Bald runs its own LTO. It warns
+  the same way about a plugin that is not a compiler's.
+- A PE/COFF (MinGW) link loads no `-plugin` either, in a GNU-style PE
+  emulation (`-m i386pep`, `i386pe`, ...) as in ld.lld's MinGW driver: Bald
+  runs its own LTO for LLVM bitcode and refuses GCC's slim LTO objects
+  ([below](#llvm-lto-mach-o-and-pe)). It warns the same way about a plugin
+  that is not a compiler's. As no plugin runs, none can add input files.
+- Compiler drivers pass their own plugin on every link, so GCC's and LLVM's
+  plugins stay silent and cost nothing when there is no IR.
+
 - The plugin's objects take the place of the first claimed IR file, as in GNU
   ld (lld appends them), so `.init_array` follows GNU ld's order. References
   code generation adds (`memset`) are resolved after every input and bind to a
@@ -379,6 +453,18 @@ which plugin Bald selected.
   member.
 - GNU mode keeps a shared library needed by strong IR references even if
   optimization removes them; LLD mode decides from the generated objects.
+- With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
+  reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
+  for builtins such as `malloc` GCC's IR does not list) is reported IR-only,
+  so LTO may drop it (GNU ld PR 31956, follow-up).
+- An IR reference keeps an `--as-needed` library and binds its symbols as a
+  native reference does, also when the library defines the name at a default
+  version (`foo@@V`); GNU ld 2.44 let a later archive member win (PR 32854).
+  A definition the IR shares with such a library is exported, as without
+  `--as-needed` (PR 22220).
+- An IR archive member is claimed only when it is extracted. GNU ld also
+  hands the plugin a member it only inspected for a COMMON upgrade, whose
+  constructors and weak definitions then reach the program (PR 32083).
 - ld.lld's LTO options become LLVMgold options. `--lto-CGO`,
   `--lto-newpm-passes`, `--lto-aa-pipeline`, the vtable checks,
   `--thinlto-single-module` and `--load-pass-plugin` have no plugin
@@ -394,7 +480,9 @@ which plugin Bald selected.
 - `R_386_SIZE32` works as on x86-64 (lld has no i386 SIZE32).
 - `R_386_GOT32`/`GOT32X` without a base register is refused in PIC output
   (LLD 23 links it). GNU ld refuses it on a `mov` but takes `lea foo@GOT` as
-  the old GOT offset; Bald refuses both.
+  the old GOT offset; Bald refuses both, explaining that the field needs the
+  GOT's absolute address and that `foo@GOT(%reg)` is the PIC form (not
+  "recompile with -fPIC").
 - An `R_386_32` word naming an import is a symbolic dynamic relocation in PIC
   output and in an executable's writable data (an i386 PIC PLT entry needs
   %ebx, so its address is useless elsewhere); only an executable's read-only
@@ -585,10 +673,14 @@ been run on a native Windows loader.
   GNU ld's and LLD's stale upper bits from an unmatched MOVK.
 - **Undefined weak symbols.** A `b`/`bl` to one with no PLT entry (static
   links) becomes a NOP, as in GNU ld (lld branches to the next instruction).
-  `adrp`, `adr`, literal `ldr` and relative words to one resolve to the place
-  itself plus addend, so they are always in range; a PIE whose loader may
-  bind it refuses them ("recompile with -fPIC"). An undefined weak
-  thread-local sits at TP offset 0.
+  In a static or non-PIE executable, where 0 is a fixed address, `adrp`,
+  `adr`, literal `ldr` and relative words to one resolve to 0 plus addend
+  when the field reaches it, so `&w` reads as null (GNU ld PR 22589; GNU ld
+  2.44 and lld use the place). Otherwise, in PIC output, and for a call-like
+  `R_AARCH64_PLT32` word, they resolve to the place itself plus addend
+  (AAELF64's rule), so they are always in range; a PIE whose loader may bind
+  it refuses them ("recompile with -fPIC"). An undefined weak thread-local
+  sits at TP offset 0.
 - **`--fix-cortex-a53-843419`** works as in lld, with GNU ld's `full`
   (default), `=adr` and `=adrp` forms. Stub room is reserved for every site,
   so `=adr` does not shrink the image as ld's does. Sections without mapping
@@ -878,7 +970,9 @@ refused.
   `GOTDATA_OP` loads relax only where `%hix`/`%lox` reach (mold truncates).
   Every GOTDATA_OP target therefore gets a GOT slot, as GNU ld allocates one.
   `SIZE32`/`SIZE64` give the definition's size, a shared library's included
-  (GNU ld 2.42 writes the address).
+  (GNU ld 2.42 writes the address). An `R_SPARC_32`/`UA32` value that
+  overflows in a `.stab*` section (code above 4 GiB) is truncated with a
+  warning, as GNU ld ignores it (PR 12152); elsewhere it is an error.
 - **PLT.** `.plt` is writable code; beyond 32764 entries mold's large form.
   Canonical PLT entries and COPY for non-PIE imports.
 - **Dynamic relocations** leave places zero (glibc adds the contents to the

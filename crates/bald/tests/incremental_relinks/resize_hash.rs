@@ -97,9 +97,9 @@ fn resized_patches_publish_digests_and_following_timestamp_repairs_stay_null() {
                     let log = link(false);
                     assert!(log.contains("null-link"), "{log}");
                 }
-                let patched = std::fs::read(dir.join("out")).unwrap();
+                let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
                 link(true);
-                assert_eq!(patched, std::fs::read(dir.join("out")).unwrap());
+                assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
                 // Restore a cache generation for the output the next edit will patch.
                 link(false);
             }
@@ -113,9 +113,9 @@ fn resized_patches_publish_digests_and_following_timestamp_repairs_stay_null() {
             assert_digests(dir, "padded", changed);
             stage("padded", changed);
             assert!(link(false).contains("null-link"));
-            let patched = std::fs::read(dir.join("out")).unwrap();
+            let patched = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             link(true);
-            assert_eq!(patched, std::fs::read(dir.join("out")).unwrap());
+            assert_eq!(patched, bald_test_support_incremental::read_output(dir.join("out")).unwrap());
         }
     }
 }

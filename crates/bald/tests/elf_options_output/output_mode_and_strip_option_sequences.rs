@@ -61,10 +61,16 @@ fn output_mode_sequences_match_the_reference() {
                         }
                         let kind = output.status.success().then(|| {
                             let data = std::fs::read(t.path(&image)).unwrap();
-                            (
-                                u16::from_le_bytes([data[16], data[17]]),
-                                Image::read(&t.path(&image)).segments.iter().any(|s| s.kind == 3),
-                            )
+                            let e_type = u16::from_le_bytes([data[16], data[17]]);
+                            let read = Image::read(&t.path(&image));
+                            let interp = read.segments.iter().any(|s| s.kind == 3);
+                            // Bald gives a shared library the interpreter
+                            // --dynamic-linker names (GNU ld PR 16710); GNU
+                            // ld 2.44 and LLD drop it. A PIE has DF_1_PIE.
+                            let library = e_type == 3
+                                && read.has(".dynamic")
+                                && read.dynamic().get(&0x6fff_fffb).is_none_or(|flags| flags & 0x0800_0000 == 0);
+                            (e_type, interp || index == 0 && library)
                         });
                         (output.status.success(), kind)
                     })

@@ -98,8 +98,12 @@ const PROTECTED_IFUNC_LIB: &str = "static int impl(void) { return 3; }\n\
      __attribute__((visibility(\"protected\"))) int prot(void) __attribute__((ifunc(\"res\")));\n\
      ";
 
+/// A protected IFUNC cannot be interposed, so a library's own word naming
+/// it binds locally in GNU mode too (GNU ld 2.44 writes a symbolic word; PR
+/// 33260): the resolver's result (IRELATIVE) with an IFUNC export, or on
+/// s390x the `.iplt` stub, which the library then exports as a function.
 #[test]
-fn gnu_shared_protected_ifunc_address_stays_preemptible_on_other_targets() {
+fn gnu_shared_protected_ifunc_address_binds_locally_on_other_targets() {
     let Some(t) = ClangDir::new(&["clang", "llvm-readelf"]) else {
         return;
     };
@@ -119,17 +123,12 @@ fn gnu_shared_protected_ifunc_address_stays_preemptible_on_other_targets() {
         let dynsym = t.tool("llvm-readelf", &["--dyn-syms", "-W"], &lib);
         let relocs = t.tool("llvm-readelf", &["-rW"], &lib);
         let export = dynsym.lines().find(|line| line.split_whitespace().last() == Some("prot"));
-        if !export.is_some_and(|line| line.contains("IFUNC")) {
-            failures.push(format!("{triple}: `prot` must stay an IFUNC export: {export:?}"));
+        let kind = if triple.starts_with("s390x") { "FUNC" } else { "IFUNC" };
+        if !export.is_some_and(|line| line.split_whitespace().nth(3) == Some(kind)) {
+            failures.push(format!("{triple}: `prot` must be a {kind} export: {export:?}"));
         }
-        if !triple.starts_with("s390x") {
-            assert!(
-                !relocs.contains("IRELATIVE"),
-                "{triple}: an unused local resolver slot would run an extra resolver: {relocs}"
-            );
-        }
-        if !relocs.lines().any(|line| line.contains(word) && line.contains("prot")) {
-            failures.push(format!("{triple}: `tab[0]` must be a symbolic {word} prot:\n{relocs}"));
+        if relocs.lines().any(|line| line.contains(word) && line.contains("prot")) || !relocs.contains("IRELATIVE") {
+            failures.push(format!("{triple}: `tab[0]` must bind locally, not be a symbolic {word} prot:\n{relocs}"));
         }
     }
     if let Some(cross) = Cross::glibc(
@@ -147,7 +146,10 @@ fn gnu_shared_protected_ifunc_address_stays_preemptible_on_other_targets() {
              int main(void) { printf(\"%d %d\\n\", tab[0] == (void *)prot, prot()); return 0; }\n",
         );
         cross.cc(&["-O1", "-fPIC", "-shared", "-Wl,-soname,libl.so", "l.c", "-o", "lib/libl.so"]);
-        cross.ok("gcc", Ld::Gnu, &["-O1", "-no-pie", "m.c", "-Llib", "-ll", "-o", "m"]);
+        // A position-dependent program would take a canonical PLT address
+        // for the protected function, which glibc warns breaks pointer
+        // equality with a library binding it locally; a PIE goes through its GOT.
+        cross.ok("gcc", Ld::Gnu, &["-O1", "-fPIE", "-pie", "m.c", "-Llib", "-ll", "-o", "m"]);
         let (out, code) = cross.run_in("m", "lib", &[]);
         if code != Some(0) || !out.starts_with("1 3\n") {
             failures.push(format!("s390x: GNU-linked program with bald's library printed {out:?} ({code:?})"));

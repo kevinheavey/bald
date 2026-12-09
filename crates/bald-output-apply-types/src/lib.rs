@@ -255,6 +255,8 @@ pub struct RelocationLayout<'a, 'link> {
     pub merge: &'a [FragMap<'link>],
     pub values: &'a [&'link [SymbolValue]],
     pub symbol_flags: &'a [&'link [u8]],
+    /// The tables non-allocated sections read instead under `--wrap`.
+    pub debug: Option<&'a bald_layout_types::DebugTables<'link>>,
     pub many_merge_frags: bool,
     pub got: &'a GotTable,
     pub got_addr: u64,
@@ -321,6 +323,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             merge: &layout.sections.merge,
             values: &layout.symbols.values,
             symbol_flags: &layout.symbols.symbol_flags,
+            debug: layout.symbols.debug.as_deref(),
             many_merge_frags: layout.sections.many_merge_frags,
             got: &layout.synthetic.got,
             got_addr: layout.synthetic.got_addr,
@@ -370,6 +373,13 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             iplt_addr: layout.synthetic.iplt_addr,
             igot_addr: layout.synthetic.igot_addr,
         }
+    }
+
+    /// The view debug sections read under `--wrap`, if it differs.
+    #[inline]
+    pub fn debug_view(&self) -> Option<Self> {
+        let debug = self.debug?;
+        Some(Self { values: &debug.values, symbol_flags: &debug.symbol_flags, ..*self })
     }
 
     /// Supply the defining objects for size relocations and ELFv1 descriptors.

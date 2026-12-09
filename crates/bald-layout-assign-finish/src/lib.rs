@@ -68,6 +68,7 @@ pub struct FinishInputs<'a, 'link> {
     pub emit_relocs: Vec<OutputRelocationSection>,
     pub values: Vec<&'link [SymbolValue]>,
     pub symbol_flags: Vec<&'link [u8]>,
+    pub debug: Option<Box<bald_layout_types::DebugTables<'link>>>,
     pub gp_addr: Option<u64>,
     /// Raw values evaluated before IFUNC symbols acquire canonical stubs.
     pub script_syms: &'a FxHashMap<Vec<u8>, u64>,
@@ -90,6 +91,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         emit_relocs,
         values,
         symbol_flags,
+        debug,
         gp_addr,
         script_syms,
     } = inputs;
@@ -441,7 +443,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             incremental: incremental.0,
             slots: incremental.1,
         },
-        symbols: SymbolLayout { values, symtab, symbol_flags, lazy_locals: false },
+        symbols: SymbolLayout { values, symtab, symbol_flags, lazy_locals: false, debug },
         metadata,
     })
 }

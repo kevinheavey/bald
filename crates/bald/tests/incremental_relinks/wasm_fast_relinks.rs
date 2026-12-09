@@ -203,7 +203,7 @@ fn output_edits_that_restore_the_mtime_relink_in_full() {
     // PE test of the same name).
     let output = t.path("out.wasm");
     let mtime = std::fs::metadata(&output).unwrap().modified().unwrap();
-    let mut bytes = std::fs::read(&output).unwrap();
+    let mut bytes = bald_test_support_incremental::read_output(&output).unwrap();
     let last = bytes.len() - 1;
     bytes[last] ^= 1;
     std::thread::sleep(std::time::Duration::from_millis(20));
@@ -658,7 +658,7 @@ fn coarse_times_prove_the_output_by_the_digest_it_was_written_with() {
     t.add("main.c", MAIN_C, &["-O1"]);
     let output = t.path("out.wasm");
     let flip_last_byte = || {
-        let bytes = std::fs::read(&output).unwrap();
+        let bytes = bald_test_support_incremental::read_output(&output).unwrap();
         let last = bytes.len() - 1;
         let file = std::fs::File::options().write(true).open(&output).unwrap();
         std::os::unix::fs::FileExt::write_all_at(&file, &[bytes[last] ^ 1], last as u64).unwrap();
@@ -728,7 +728,7 @@ fn maps_follow_code_reframing_and_are_retained_after_resizing() {
     let flag = format!("--Map={}", map.display());
     let scratch = format!("--Map={}", t.path("scratch.map").display());
     assert_eq!(verdict(&t.link("out.wasm", &[&flag])), Verdict::Full);
-    let initial_image = std::fs::read(t.path("out.wasm")).unwrap();
+    let initial_image = bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap();
     let node = Command::new("node").arg("--version").output().is_ok_and(|o| o.status.success());
     if !node {
         eprintln!("skipping: Node unavailable for the optional Wasm execution check");
@@ -740,7 +740,7 @@ fn maps_follow_code_reframing_and_are_retained_after_resizing() {
         t.compile("data.c", &format!("volatile int table[3] = {{{}, 2, 3}};", count + 1), &["-O1"]);
         assert_eq!(verdict(&t.link("out.wasm", &[&flag])), Verdict::Patch);
         let written = std::fs::read(&map).unwrap();
-        let image = std::fs::read(t.path("out.wasm")).unwrap();
+        let image = bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap();
         if count == 12_000 {
             assert!(image.len() > initial_image.len() + 12_000);
         }
@@ -751,7 +751,10 @@ fn maps_follow_code_reframing_and_are_retained_after_resizing() {
             assert_eq!(run(&t.path("out.wasm")).as_deref(), Some("50"));
         }
         assert_eq!(verdict(&t.link("scratch/out.wasm", &[&scratch])), Verdict::Full);
-        assert_eq!(std::fs::read(t.path("out.wasm")).unwrap(), std::fs::read(t.path("scratch/out.wasm")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(t.path("scratch/out.wasm")).unwrap()
+        );
         assert_eq!(written, std::fs::read(t.path("scratch.map")).unwrap());
         std::fs::remove_file(&map).unwrap();
         assert_eq!(verdict(&t.link("out.wasm", &[&flag])), Verdict::Null);
@@ -782,7 +785,10 @@ fn emitted_and_partial_relocations_follow_reframed_code_and_moved_fields() {
             t.compile("value.c", &source(count), &["-O1"]);
             assert_eq!(verdict(&t.link("out.wasm", &[&actual])), Verdict::Patch);
             assert_eq!(verdict(&t.link("scratch/out.wasm", &[&scratch])), Verdict::Full);
-            assert_eq!(std::fs::read(t.path("out.wasm")).unwrap(), std::fs::read(t.path("scratch/out.wasm")).unwrap());
+            assert_eq!(
+                bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap(),
+                bald_test_support_incremental::read_output(t.path("scratch/out.wasm")).unwrap()
+            );
             let expected = std::fs::read(t.path("scratch.map")).unwrap();
             assert_eq!(std::fs::read(&map).unwrap(), expected);
             std::fs::remove_file(&map).unwrap();
@@ -824,7 +830,10 @@ fn structural_replans_reuse_bindings_and_rebuild_current_metadata() {
         let output = t.link("out.wasm", &[]);
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
-        assert_eq!(std::fs::read(t.path("out.wasm")).unwrap(), std::fs::read(t.path("scratch/out.wasm")).unwrap());
+        assert_eq!(
+            bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap(),
+            bald_test_support_incremental::read_output(t.path("scratch/out.wasm")).unwrap()
+        );
         assert_eq!(
             run(&t.path("out.wasm")).as_deref().unwrap_or(if call { "60" } else { "52" }),
             if call { "60" } else { "52" }
@@ -993,7 +1002,7 @@ ptr:
             t.compile("grow.s", &grow_source.replace("GROW", &"nop\n".repeat(count)), &[]);
             let linked = t.link("out.wasm", &[]);
             verdict(&linked);
-            let image = std::fs::read(t.path("out.wasm")).unwrap();
+            let image = bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap();
             if !tls
                 && mode != "-r"
                 && mode != "--shared-memory"
@@ -1187,7 +1196,7 @@ fn incremental_images_reserve_room_after_code_data_and_debug_sections() {
     t.add("value.c", &VALUE_C.replace("VALUE", "8"), &["-O1", "-g"]);
     t.add("main.c", MAIN_C, &["-O1", "-g"]);
     relink(&t, &[], Verdict::Full);
-    let image = std::fs::read(t.path("out.wasm")).unwrap();
+    let image = bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap();
     let mut at = 8;
     let mut order = Vec::new();
     let uleb = |at: &mut usize| {
@@ -1233,9 +1242,9 @@ fn incremental_images_reserve_room_after_code_data_and_debug_sections() {
     // A patch leaves the image a full link of its objects writes.
     t.compile("value.c", &VALUE_C.replace("VALUE", "9"), &["-O1", "-g"]);
     relink(&t, &[], Verdict::Patch);
-    let patched = std::fs::read(t.path("out.wasm")).unwrap();
+    let patched = bald_test_support_incremental::read_output(t.path("out.wasm")).unwrap();
     assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
-    assert_eq!(patched, std::fs::read(t.path("scratch/out.wasm")).unwrap());
+    assert_eq!(patched, bald_test_support_incremental::read_output(t.path("scratch/out.wasm")).unwrap());
 }
 
 /// rustc repartitions a crate's codegen units as an edit changes its

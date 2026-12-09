@@ -248,35 +248,38 @@ fn gnu_mode_misaligned_dynamic_words_use_unaligned_relocation_types() {
 const PROTECTED_WORDS: &str = ".text\n.globl pf\n.protected pf\n.type pf,@function\npf: nop\n\
 .data\n.globl pd\n.protected pd\n.type pd,@object\n.size pd,8\npd: .zero 8\n.p2align 3\nWORD pd\nWORD pf\n";
 
+/// A protected symbol cannot be interposed, so words naming one are
+/// RELATIVE in GNU mode too (GNU ld 2.44 writes symbolic R_X86_64_64 /
+/// R_386_32 and, on PowerPC, for the function; PR 33260).
 #[test]
-fn gnu_mode_x86_data_words_naming_protected_symbols_stay_symbolic() {
+fn gnu_mode_x86_data_words_naming_protected_symbols_are_relative() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path();
-    for (triple, emulation, word, absolute) in
-        [("x86_64-linux-gnu", "elf_x86_64", ".quad", 1u64), ("i386-linux-gnu", "elf_i386", ".long", 1)]
+    for (triple, emulation, word, relative) in
+        [("x86_64-linux-gnu", "elf_x86_64", ".quad", 8u64), ("i386-linux-gnu", "elf_i386", ".long", 8)]
     {
         assemble(dir, triple, "t", &PROTECTED_WORDS.replace("WORD", word));
         linked(dir, "ld", &["-m", emulation, "-shared", "t.o", "-o", "t.so"]);
         let kinds: Vec<_> =
             dynamic_types(&dir.join("t.so"), triple.starts_with("x86_64")).into_iter().map(|(_, kind)| kind).collect();
-        assert_eq!(kinds, [absolute, absolute], "{emulation}");
+        assert_eq!(kinds, [relative, relative], "{emulation}");
     }
 }
 
 #[test]
-fn gnu_mode_ppc_data_words_bind_protected_objects_locally() {
+fn gnu_mode_ppc_data_words_bind_protected_symbols_locally() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path();
-    for (triple, emulation, wide, word, relative, absolute) in [
-        ("powerpc64le-linux-gnu", "elf64lppc", true, ".quad", 22u64, 38u64),
-        ("powerpc-linux-gnu", "elf32ppclinux", false, ".long", 22, 1),
+    for (triple, emulation, wide, word, relative) in [
+        ("powerpc64le-linux-gnu", "elf64lppc", true, ".quad", 22u64),
+        ("powerpc-linux-gnu", "elf32ppclinux", false, ".long", 22),
     ] {
         assemble(dir, triple, "t", &PROTECTED_WORDS.replace("WORD", word));
         linked(dir, "ld", &["-m", emulation, "-shared", "t.o", "-o", "t.so"]);
         let mut relocs = dynamic_types(&dir.join("t.so"), wide);
         relocs.sort_unstable();
         let kinds: Vec<_> = relocs.into_iter().map(|(_, kind)| kind).collect();
-        assert_eq!(kinds, [relative, absolute], "{emulation}: (pd, pf)");
+        assert_eq!(kinds, [relative, relative], "{emulation}: (pd, pf)");
     }
 }
 

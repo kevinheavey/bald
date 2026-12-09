@@ -33,6 +33,17 @@ pub fn apply_relocations<'link>(
         None => None,
     };
     let obj = filtered.as_ref().unwrap_or(obj);
+    let shndx = job.section.section().index();
+    let unwrapped = match layout.debug_view() {
+        Some(view)
+            if obj.sections[shndx].sh_flags & bald_elf_types::SHF_ALLOC == 0
+                && bald_layout_types::DebugTables::read_by(obj.section_name(&obj.sections[shndx])) =>
+        {
+            Some(view)
+        }
+        _ => None,
+    };
+    let layout = unwrapped.as_ref().unwrap_or(layout);
     apply_section(job, dst, obj, resolution, layout, src)?;
     match layout.unapplied {
         Some(unapplied) if !unapplied.apply_relative || layout.arch != bald_elf_types::Arch::X86_64 => {

@@ -30,7 +30,7 @@ fn setup(dir: &Path) {
     object(dir, "fill", ".data\n.globl _padding\n_padding:.space 16384\n");
 }
 fn image(dir: &Path, fresh: bool) -> Vec<u8> {
-    std::fs::read(dir.join(if fresh { "scratch/out" } else { "out" })).unwrap()
+    bald_test_support_incremental::read_output(dir.join(if fresh { "scratch/out" } else { "out" })).unwrap()
 }
 fn metadata(image: &[u8], name: &str) -> (u32, u32) {
     for cmd in load_commands(image).into_iter().filter(|c| c.cmd == 0x19) {

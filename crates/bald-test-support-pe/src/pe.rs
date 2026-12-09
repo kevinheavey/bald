@@ -2,7 +2,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_lld::{Flavor, reference_lld};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bald_test_support_base::elf_core::output_ok;
 use bald_test_support_base::elf_tools::available;
@@ -24,21 +24,9 @@ pub fn pe_command(image: &Path) -> Option<Command> {
     }
 }
 
-/// Captured process execution with a portable deadline. The polling is test
-/// harness only; production linker timing is unaffected.
+/// Run a PE tool or image and capture its output up to the deadline.
 pub fn output_with_timeout(command: &mut Command, timeout: Duration) -> (Output, bool) {
-    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
-    let start = Instant::now();
-    loop {
-        if child.try_wait().unwrap().is_some() {
-            return (child.wait_with_output().unwrap(), false);
-        }
-        if start.elapsed() >= timeout {
-            let _ = child.kill();
-            return (child.wait_with_output().unwrap(), true);
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    bald_test_support_drivers::output_with_timeout(command, timeout)
 }
 
 /// clang can emit COFF for the MSVC target, and the LLVM binutils understand

@@ -303,6 +303,7 @@ fn apply(
             bald_layout_dyn_select::SelectionOptions {
                 script_facts: None,
                 undefined_glob: &[],
+                undefined: &[],
                 gc_sections: false,
                 order: bald_dso_selection_policy::order::InputOrder { positional: true, file_positions, dso_positions },
                 unresolved: bald_layout_dyn_select::UnresolvedPolicy {

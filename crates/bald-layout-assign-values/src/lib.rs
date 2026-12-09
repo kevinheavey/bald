@@ -674,7 +674,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             Definition::DeferredUndef => {
                 global.set_symbol_value(SymbolValue::ZERO);
-                if self.unused_discarded_copy(global_index, global.as_ref()) {
+                // Relaxation consumed every reference (a survivor fails the
+                // link), so nothing names it (GNU ld PR 4317), unless kept
+                // relocations or `-u` do.
+                if self.unused_discarded_copy(global_index, global.as_ref())
+                    || !self.prep.emit_relocs && global.strong_ref() != Some(StrongReference::Forced)
+                {
                     return Ok(None);
                 }
                 self.prep.emit_symtab.then_some(GlobalOut {
@@ -757,7 +762,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                             } else {
                                 STB_GLOBAL
                             } << 4)
-                                | sym_type,
+                                | if sym_type == STT_GNU_IFUNC && st_shndx == SHN_UNDEF { STT_FUNC } else { sym_type },
                             st_other,
                             st_shndx,
                             st_value,

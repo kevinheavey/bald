@@ -60,7 +60,7 @@ fn first_middle_last_and_all_gaps_match_full_links_and_run() {
             stage(first, middle, tail, all, 0);
             let patched = link(false);
             assert!(patched.contains("patch-link"), "{patched}");
-            let output = fs::read(dir.join("out")).unwrap();
+            let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             assert_eq!(
                 Command::new(dir.join("out")).status().unwrap().code(),
                 Some(if all != 0 { all } else { first })
@@ -71,7 +71,7 @@ fn first_middle_last_and_all_gaps_match_full_links_and_run() {
         }
         stage(1, 0, 0, 0, 8);
         assert!(!link(false).contains("patch-link"));
-        let output = fs::read(dir.join("out")).unwrap();
+        let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         link(true);
         assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
     }

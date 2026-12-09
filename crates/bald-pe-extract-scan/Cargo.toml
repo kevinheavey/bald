@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "5.0.0"
+version = "9.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -12,12 +12,11 @@ rust-version.workspace = true
 bald-archive-extract.workspace = true
 bald-archive-providers.workspace = true
 bald-pe-extract-types.workspace = true
-bald-coff-archive.workspace = true
+bald-pe-library-index.workspace = true
 bald-coff-types.workspace = true
 bald-coff-directive-option.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
-rayon.workspace = true
 
 [lints]
 workspace = true

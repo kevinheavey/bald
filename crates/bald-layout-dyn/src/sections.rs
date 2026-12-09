@@ -64,13 +64,19 @@ pub(super) fn configure_dynamic_sections(
     }
     let nsym = metadata.dynsym_len() as u64;
     let word = opts.arch.word_size();
+    // A shared library gets an interpreter only when `--dynamic-linker`
+    // names one (a library such as libc.so.6 also runs as a program; GNU ld
+    // PR 16710), and not over its own `.interp` input.
+    let wanted = match opts.shared {
+        true => opts.interp_given && !plan.interp_inputs,
+        false => plan.has_dsos || opts.pie_loader || opts.force_dynamic,
+    };
     let interp = configure_interpreter(
         outsecs,
-        (plan.has_dsos || opts.pie_loader || opts.force_dynamic)
+        wanted
             && !plan.script.is_some_and(|script| {
                 script.place(script.linker_file(), b".interp", SHF_ALLOC) == Some(bald_script_sections::Place::Discard)
             }),
-        opts.shared,
         opts.interp,
     );
     let symbols = configure_symbol_tables(&metadata, outsecs, nsym, opts);

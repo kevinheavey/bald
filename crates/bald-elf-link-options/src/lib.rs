@@ -604,6 +604,7 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         undef_action: args.elf.linking.undef_action,
         no_combreloc: args.elf.linking.z_flags.no_combreloc,
         undefined_glob: &args.elf.dynamic.undefined_glob,
+        undefined: &args.elf.dynamic.undefined,
         required_providers: None,
         interp: bald_elf_target_defaults::dynamic_linker(args, arch, e_flags),
         interp_given: args.elf.layout.dynamic_linker_given,

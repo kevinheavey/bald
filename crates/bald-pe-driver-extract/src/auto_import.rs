@@ -16,8 +16,28 @@ pub type Alias = (Vec<u8>, Vec<u8>);
 pub struct Aliases {
     pub names: Vec<Vec<u8>>,
     seen: FxHashSet<Vec<u8>>,
+    relocator_referenced: bool,
 }
 impl Aliases {
+    /// The synthetic object for `aliases`. Auto-import needs the MinGW
+    /// runtime's pseudo-relocation function, so the first object that can
+    /// also references it, loading an archive member that defines it and
+    /// keeping a bitcode definition through LTO (GNU ld PRs 33180, 30343).
+    /// A name no input mentions stays unreferenced: the writer reports it if
+    /// the image needs it.
+    pub fn object(
+        &mut self,
+        machine: u16,
+        aliases: &[Alias],
+        cache: &ExtractionCache<'_>,
+        i386: bool,
+    ) -> Result<Vec<u8>> {
+        let relocator: &[u8] = if i386 { b"__pei386_runtime_relocator" } else { b"_pei386_runtime_relocator" };
+        let reference = !self.relocator_referenced && cache.names.lookup(relocator).is_some();
+        self.relocator_referenced |= reference;
+        let references = [relocator];
+        object_with_references(machine, aliases, &references[..usize::from(reference)])
+    }
     pub fn discover(
         &mut self,
         objects: &[ParsedCoff<'_>],
@@ -107,11 +127,20 @@ impl Aliases {
 
 /// Encode generated aliases as weak externals, without directive name grammar.
 pub fn object(machine: u16, aliases: &[Alias]) -> Result<Vec<u8>> {
+    object_with_references(machine, aliases, &[])
+}
+
+/// [`object`], plus an undefined external reference to each of `references`
+/// (after the aliases), so archive members defining them are loaded and LTO
+/// keeps their definitions.
+pub fn object_with_references(machine: u16, aliases: &[Alias], references: &[&[u8]]) -> Result<Vec<u8>> {
     let mut out = vec![0; 20];
     Le::put_at::<u16>(&mut out, 0, machine);
     Le::put_at(&mut out, 8, 20u32);
-    let count =
-        u32::try_from(aliases.len())?.checked_mul(3).ok_or_else(|| anyhow::anyhow!("too many auto-import aliases"))?;
+    let count = u32::try_from(aliases.len())?
+        .checked_mul(3)
+        .and_then(|count| count.checked_add(u32::try_from(references.len()).ok()?))
+        .ok_or_else(|| anyhow::anyhow!("too many auto-import aliases"))?;
     Le::put_at::<u32>(&mut out, 12, count);
     let mut strings = vec![0; 4];
     for (index, (from, to)) in aliases.iter().enumerate() {
@@ -127,6 +156,13 @@ pub fn object(machine: u16, aliases: &[Alias]) -> Result<Vec<u8>> {
         Le::put_at(&mut aux, 0, u32::try_from(index * 3)?);
         Le::put_at(&mut aux, 4, 3u32); // IMAGE_WEAK_EXTERN_SEARCH_ALIAS
         out.extend_from_slice(&aux);
+    }
+    for name in references {
+        ensure!(!name.is_empty() && !name.contains(&0), "invalid auto-import symbol");
+        let mut record = [0; 18];
+        write_name(&mut record, &mut strings, name)?;
+        record[16] = IMAGE_SYM_CLASS_EXTERNAL;
+        out.extend_from_slice(&record);
     }
     append_strings(&mut out, strings)?;
     Ok(out)

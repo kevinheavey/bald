@@ -69,13 +69,16 @@ fn a_patch_dropping_an_explicit_export_fails_without_publishing_changed_bytes() 
         let compile = |source| edit(&t, arch, "edit-export", source);
         let obj = compile(".text\n.globl _api\n_api:ret\n");
         incremental_ok(&t, arch, &out, &[&padding, &obj], &flags);
-        let previous = std::fs::read(&out).unwrap();
+        let previous = bald_test_support_incremental::read_output(&out).unwrap();
         compile(".text\n.globl _other\n_other:ret\n");
         let output = incremental(&t, arch, &out, &[&padding, &obj], &flags);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(!output.status.success() && stderr.contains("_api"), "{arch}:\n{stderr}");
         if out.exists() {
-            assert!(std::fs::read(&out).unwrap() == previous, "{arch}: a failed link published changed bytes");
+            assert!(
+                bald_test_support_incremental::read_output(&out).unwrap() == previous,
+                "{arch}: a failed link published changed bytes"
+            );
         }
     }
 }

@@ -1,0 +1,41 @@
+# GNU PE emulation table. A trailing = marks an option owning one following raw word.
+stdcall-alias add-stdcall-alias
+base-file base-file=
+build-id build-id
+import-library-layout compat-implib use-nul-prefixed-import-tables
+automatic-image-base disable-auto-image-base enable-auto-image-base
+automatic-import disable-auto-import enable-auto-import
+dynamic-base disable-dynamicbase dynamicbase no-dynamicbase
+force-integrity disable-forceinteg forceinteg
+high-entropy disable-high-entropy-va high-entropy-va no-high-entropy-va
+long-section-names disable-long-section-names enable-long-section-names
+bound-imports disable-no-bind no-bind
+isolation disable-no-isolation no-isolation
+exception-handling disable-no-seh no-seh
+nx disable-nxcompat no-nxcompat nxcompat
+relocation-section disable-reloc-section enable-reloc-section
+runtime-pseudo-relocations disable-runtime-pseudo-reloc enable-runtime-pseudo-reloc enable-runtime-pseudo-reloc-v1 enable-runtime-pseudo-reloc-v2
+stdcall-fixups disable-stdcall-fixup enable-stdcall-fixup
+terminal-server disable-tsaware tsaware
+wdm-driver disable-wdmdriver wdmdriver
+image-kind dll
+dll-search-prefix dll-search-prefix=
+pe-debug enable-extra-pep-debug
+exports exclude-all-symbols exclude-libs= exclude-modules-for-implib= exclude-symbols= export-all-symbols no-default-excludes
+file-alignment file-alignment=
+heap heap=
+image-base image-base=
+timestamp insert-timestamp no-insert-timestamp
+export-decoration kill-at
+leading-underscore leading-underscore no-leading-underscore
+image-version major-image-version= minor-image-version=
+os-version major-os-version= minor-os-version=
+subsystem-version major-subsystem-version= minor-subsystem-version=
+import-library-output out-implib=
+definition-output output-def=
+pdb pdb=
+section-alignment section-alignment=
+stack stack=
+subsystem subsystem=
+old-code support-old-code
+duplicate-export-warning warn-duplicate-exports

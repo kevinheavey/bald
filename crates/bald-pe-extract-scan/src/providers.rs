@@ -30,17 +30,16 @@ impl Providers {
         }
     }
     /// `cached`'s auto-import aliases when built from as many `__imp_` names.
-    pub fn cached_aliases(
-        cached: &mut Option<(usize, FxHashMap<usize, usize>)>,
+    pub fn cached_aliases<'c>(
+        cached: &'c mut Option<(usize, Vec<(usize, usize)>)>,
         names: &mut ArchiveNames<'_>,
-    ) -> FxHashMap<usize, usize> {
-        match cached {
-            Some((count, aliases)) if *count == names.import_names().len() => aliases.clone(),
-            _ => {
-                let aliases = bald_pe_extract_types::auto_import::aliases(names);
-                cached.insert((names.import_names().len(), aliases)).1.clone()
-            }
+    ) -> &'c [(usize, usize)] {
+        let count = names.import_names().len();
+        if cached.as_ref().is_none_or(|(built, _)| *built != count) {
+            let aliases = bald_pe_extract_types::auto_import::aliases(names);
+            *cached = Some((names.import_names().len(), aliases));
         }
+        &cached.as_ref().expect("just built").1
     }
     /// The providers of every archive's index names beyond each name's first
     /// definer. It depends only on the archives: a restart that adds an
@@ -101,14 +100,16 @@ impl Providers {
         }
         Ok(this)
     }
-    pub fn auto_imports(&mut self, mut aliases: FxHashMap<usize, usize>, fallback: &[Option<Member>]) {
+    /// `aliases`: `(public, __imp_ slot)` pairs, as `auto_import::aliases`.
+    pub fn auto_imports(&mut self, aliases: &[(usize, usize)], fallback: &[Option<Member>]) {
         // A code-import member defines both spellings. Only distinct IAT
         // providers need the chronological alternative to a public provider.
-        aliases.retain(|&public, indirect| {
-            let direct = fallback.get(public).copied().flatten();
-            direct.is_none() || direct != fallback.get(*indirect).copied().flatten()
-        });
-        self.auto_imports = aliases;
+        self.auto_imports = (aliases.iter().copied())
+            .filter(|&(public, indirect)| {
+                let direct = fallback.get(public).copied().flatten();
+                direct.is_none() || direct != fallback.get(indirect).copied().flatten()
+            })
+            .collect();
     }
     fn references(&self, symbols: &ArchiveSymbols, slot: usize) {
         self.references_at(symbols, slot, self.event(slot));
@@ -290,7 +291,7 @@ mod tests {
             let fallback = [Some((native, 42)), Some((import, 84))];
             let mut providers =
                 Providers::new(&paths, &FxHashMap::default(), Default::default(), &names, &read, &[reference]).unwrap();
-            providers.auto_imports([(public, indirect)].into_iter().collect(), &fallback);
+            providers.auto_imports(&[(public, indirect)], &fallback);
             assert_eq!(providers.resolve(public, &fallback).unwrap().0, expected, "{paths:?}");
         }
     }

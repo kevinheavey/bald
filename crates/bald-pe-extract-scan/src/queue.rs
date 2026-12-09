@@ -18,70 +18,38 @@
 use anyhow::Result;
 use bald_archive_extract::{Frontier, IdState};
 use bald_coff_directive_option::DirectiveOption;
-use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff};
+use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff, names::ArchiveNames};
+use bald_pe_library_index::LibraryIndex;
 use rustc_hash::FxHashSet;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
 type Member = (usize, u64);
 
+/// A name's word in `Queue::lazy`: its provider, packed, and whether it is
+/// settled; one word, as a separate table and flag cost the walk much time.
+const SETTLED: u64 = 1 << 63;
+/// A provider kept in `Queue::spilled`, at the index in the low bits.
+const SPILLED: u64 = 1 << 62;
 /// No library read provides the name.
-const NONE: u32 = u32::MAX;
+const NONE: u64 = SETTLED - 1;
+/// Below `SPILLED`, a provider is its slot above its offset's bits.
+const OFFSET_BITS: u32 = 43;
 
-/// A library's names, in its walk order, each with its member.
-pub type LibraryIndex = Vec<(usize, Member)>;
+/// An `/ALTERNATENAME` pair: a name's spelling, the name and its fallback.
+pub type Alternate = (Arc<[u8]>, usize, usize);
 
-/// `archive`'s names in lld-link's walk order (by name for a sorted second
-/// linker member), each with its member at input `slot`.
-pub fn library_index(
-    archive: &bald_pe_extract_types::CachedArchive<'_>,
-    slot: usize,
-    i386: bool,
-    lookup: impl Fn(&[u8]) -> Option<usize>,
-) -> LibraryIndex {
-    let mut index = archive.index.clone();
-    if archive.sorted_index {
-        index.sort_by(|a, b| a.0.cmp(b.0));
-    }
-    index.retain(|&(name, offset)| !imported_dll_main(archive, name, offset, i386));
-    index.into_iter().filter_map(|(name, offset)| lookup(name).map(|id| (id, (slot, offset)))).collect()
+/// `declared` in lld-link's order (a map by source name): its targets'
+/// members load and initialize in it.
+fn sorted(declared: &[Alternate]) -> Vec<Alternate> {
+    let mut sorted = declared.to_vec();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    sorted.dedup_by(|a, b| a.0 == b.0);
+    sorted
 }
 
-/// Index, in parallel, every library in `archives` not yet in `indexes`.
-pub fn index_libraries(
-    archives: &rustc_hash::FxHashMap<usize, bald_pe_extract_types::CachedArchive<'_>>,
-    indexes: &mut rustc_hash::FxHashMap<usize, LibraryIndex>,
-    i386: bool,
-    lookup: impl Fn(&[u8]) -> Option<usize> + Sync,
-) {
-    use rayon::prelude::*;
-    let missing: Vec<usize> = archives.keys().copied().filter(|slot| !indexes.contains_key(slot)).collect();
-    let built: Vec<_> =
-        (missing.into_par_iter()).map(|slot| (slot, library_index(&archives[&slot], slot, i386, &lookup))).collect();
-    indexes.extend(built);
-}
-
-/// Whether `name` at `offset` is `DllMain` (or its `__imp_` spelling) that an
-/// import library provides. lld-link skips those, so a program's own
-/// `DllMain` is never another DLL's: Xinput.lib exports one, and binding to it
-/// crashed XInput1_4.dll on load (LLD #82050, #146610).
-pub fn imported_dll_main(
-    archive: &bald_pe_extract_types::CachedArchive<'_>,
-    name: &[u8],
-    offset: u64,
-    i386: bool,
-) -> bool {
-    let name = name.strip_prefix(b"__imp_").unwrap_or(name);
-    let name = if i386 { name.strip_prefix(b"_") } else { Some(name) };
-    name == Some(b"DllMain") && matches!(archive.member(offset), Some(bald_coff_archive::Member::Import(_)))
-}
-
-/// An `/ALTERNATENAME` pair: a name and its fallback.
-pub type Alternate = (usize, usize);
-
-/// What a parsed object contributes: its symbols, the libraries its
-/// directives queue and the fallbacks they declare.
-#[derive(Clone)]
+/// An object's symbols, the libraries it queues and fallbacks it declares.
+#[derive(Clone, Default)]
 pub struct Parsed {
     pub symbols: Arc<ArchiveSymbols>,
     pub libraries: Vec<usize>,
@@ -98,7 +66,7 @@ pub fn alternates(
     (object.directive_values(DirectiveOption::AlternateName).filter(|_| symbols.alternate_names))
         .filter_map(|value| {
             let equal = value.iter().position(|&byte| byte == b'=')?;
-            Some((intern(&value[..equal]), intern(&value[equal + 1..])))
+            Some((Arc::from(&value[..equal]), intern(&value[..equal]), intern(&value[equal + 1..])))
         })
         .collect()
 }
@@ -137,11 +105,11 @@ struct Queue<'s> {
     tasks: VecDeque<Task<'s>>,
     state: IdState,
     /// The provider of each name some read library defines, first read
-    /// first: an index into `members`, or `NONE`.
-    lazy: Vec<u32>,
-    members: Vec<Member>,
-    /// Names a fetch is queued for, or that have a fallback: no fetch.
-    settled: Vec<bool>,
+    /// first, or `NONE`; `SETTLED` marks names a fetch is queued for, or
+    /// that have a fallback: no fetch.
+    lazy: Vec<u64>,
+    /// Providers too large to pack.
+    spilled: Vec<Member>,
     read: FxHashSet<usize>,
     pulled: FxHashSet<Member>,
     order: Vec<Member>,
@@ -162,8 +130,33 @@ impl Queue<'_> {
     fn grow(&mut self, id: usize) {
         if id >= self.lazy.len() {
             self.lazy.resize(id + 1, NONE);
-            self.settled.resize(id + 1, false);
         }
+    }
+
+    fn settled(&self, id: usize) -> bool {
+        self.lazy[id] & SETTLED != 0
+    }
+
+    fn settle(&mut self, id: usize) {
+        self.grow(id);
+        self.lazy[id] |= SETTLED;
+    }
+
+    /// Whether a read library provides `id`.
+    fn provides(&self, id: usize) -> bool {
+        self.lazy.get(id).is_some_and(|&word| word & !SETTLED != NONE)
+    }
+
+    /// Make `member` `id`'s provider, keeping whether `id` is settled.
+    fn provide(&mut self, id: usize, (slot, offset): Member) {
+        let packed = match u64::try_from(slot) {
+            Ok(slot) if slot < SPILLED >> OFFSET_BITS && offset < 1 << OFFSET_BITS => (slot << OFFSET_BITS) | offset,
+            _ => {
+                self.spilled.push((slot, offset));
+                SPILLED | (self.spilled.len() - 1) as u64
+            }
+        };
+        self.lazy[id] = (self.lazy[id] & SETTLED) | packed;
     }
 
     /// A reference to `id`: fetch its provider if a read library has one.
@@ -173,9 +166,9 @@ impl Queue<'_> {
         }
         self.state.reference(id)?;
         self.grow(id);
-        if !self.settled[id] {
+        if !self.settled(id) {
             if let Some(member) = self.provider(id) {
-                self.settled[id] = true;
+                self.lazy[id] |= SETTLED;
                 self.fetching.push(id);
                 self.tasks.push_back(Task::Member(member, id));
             } else {
@@ -208,7 +201,14 @@ impl Queue<'_> {
     }
 
     fn provider(&self, id: usize) -> Option<Member> {
-        self.lazy.get(id).filter(|&&at| at != NONE).map(|&at| self.members[at as usize])
+        let word = self.lazy.get(id)? & !SETTLED;
+        if word == NONE {
+            None
+        } else if word & SPILLED != 0 {
+            Some(self.spilled[(word & !SPILLED) as usize])
+        } else {
+            Some(((word >> OFFSET_BITS) as usize, word & ((1 << OFFSET_BITS) - 1)))
+        }
     }
 
     fn queue_library(&mut self, library: usize) {
@@ -230,13 +230,28 @@ pub struct Outcome {
     /// with that name: lld-link reports a duplicate if neither is a COMDAT
     /// (LLD #31950), where link.exe, reading objects first, loads neither.
     pub suspects: Vec<(Member, usize)>,
+    /// How many of `order` loaded before the entry point and the other late roots.
+    pub stage_one: usize,
 }
 
-/// Run the queue; `index` lists a library's names in its walk order with
-/// each one's member, and `load` parses a member.
-pub fn walk<'s, 'i>(
+/// Run the queue; `index` lists a library's names (if any) with each one's member,
+/// `name` gives the name at a position of a library's archive index, and
+/// `load` parses a member.
+pub fn walk<'s, 'i, 'n>(
     walk: Walk<'s>,
-    index: impl Fn(usize) -> &'i [(usize, Member)],
+    lookups: (impl Fn(usize) -> Option<&'i LibraryIndex>, impl Fn(usize, usize) -> &'n [u8]),
+    load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
+) -> Result<Outcome> {
+    walk_with_optional(walk, &[], lookups, load)
+}
+
+/// [`walk`] with `/INCLUDEOPTIONAL` roots: like lld-link, each round fetches
+/// those a read library provides after setting that round's fallbacks, so a
+/// fallback's member loads first.
+pub fn walk_with_optional<'s, 'i, 'n>(
+    walk: Walk<'s>,
+    optional: &[usize],
+    (index, name): (impl Fn(usize) -> Option<&'i LibraryIndex>, impl Fn(usize, usize) -> &'n [u8]),
     mut load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
 ) -> Result<Outcome> {
     let Walk { symbol_count, defined, command_line, deferred_libraries, stage_two, fallbacks, banned } = walk;
@@ -244,8 +259,7 @@ pub fn walk<'s, 'i>(
         tasks: VecDeque::new(),
         state: IdState::new(symbol_count)?,
         lazy: vec![NONE; symbol_count],
-        members: Vec::new(),
-        settled: vec![false; symbol_count],
+        spilled: Vec::new(),
         read: FxHashSet::default(),
         pulled: FxHashSet::default(),
         order: Vec::new(),
@@ -271,18 +285,29 @@ pub fn walk<'s, 'i>(
             match task {
                 Task::Object(parsed) => queue.parse(parsed, true)?,
                 Task::Library(slot) => {
-                    for &(id, member) in index(slot) {
+                    // Which names a library provides and fetches does not
+                    // depend on its walk order (a repeated name keeps its
+                    // first entry either way); the fetches' order does.
+                    let Some(library) = index(slot) else { continue };
+                    let mut fetches = Vec::new();
+                    for (at, &(id, member)) in library.entries.iter().enumerate() {
                         queue.grow(id);
-                        if queue.state.is_defined(id) || queue.lazy[id] != NONE {
+                        if queue.state.is_defined(id) || queue.provides(id) {
                             continue;
                         }
-                        queue.lazy[id] = u32::try_from(queue.members.len())?;
-                        queue.members.push(member);
-                        if queue.state.referenced_undefined(id) && !queue.settled[id] {
-                            queue.settled[id] = true;
-                            queue.fetching.push(id);
-                            queue.tasks.push_back(Task::Member(member, id));
+                        queue.provide(id, member);
+                        if queue.state.referenced_undefined(id) && !queue.settled(id) {
+                            queue.lazy[id] |= SETTLED;
+                            fetches.push((at, id, member));
                         }
+                    }
+                    if !library.positions.is_empty() {
+                        let name = |at: usize| name(slot, library.positions[at]);
+                        fetches.sort_by(|a, b| name(a.0).cmp(name(b.0)));
+                    }
+                    for (_, id, member) in fetches {
+                        queue.fetching.push(id);
+                        queue.tasks.push_back(Task::Member(member, id));
                     }
                 }
                 Task::Member(member, reason) => {
@@ -316,6 +341,7 @@ pub fn walk<'s, 'i>(
         queue.queue_library(library);
     }
     drain(&mut queue)?;
+    let stage_one = queue.order.len();
     for &id in stage_two {
         queue.reference(id)?;
     }
@@ -324,7 +350,7 @@ pub fn walk<'s, 'i>(
     let mut aliased = FxHashSet::default();
     loop {
         let mut new = false;
-        for (from, to) in queue.declared.clone() {
+        for (_, from, to) in sorted(&queue.declared) {
             if !fallbacks || !queue.state.referenced_undefined(from) || aliased.contains(&from) {
                 continue;
             }
@@ -332,15 +358,15 @@ pub fn walk<'s, 'i>(
             // itself aliased (lld-link's resolveAlternateNames); later rounds
             // try the others again.
             queue.grow(to);
-            if !(queue.state.is_defined(to) || queue.lazy[to] != NONE || aliased.contains(&to)) {
+            if !(queue.state.is_defined(to) || queue.provides(to) || aliased.contains(&to)) {
                 continue;
             }
             aliased.insert(from);
-            queue.grow(from);
-            queue.settled[from] = true;
+            queue.settle(from);
             queue.reference(to)?;
             new = true;
         }
+        reference_optional(&mut queue, optional)?;
         let busy = !queue.tasks.is_empty();
         drain(&mut queue)?;
         if !new && !busy {
@@ -353,25 +379,24 @@ pub fn walk<'s, 'i>(
         if !fallbacks {
             break;
         }
-        let declared = queue.declared.clone();
+        let declared = sorted(&queue.declared);
         let target = |queue: &Queue<'_>, mut name: usize| {
             for _ in 0..=declared.len() {
-                if queue.state.is_defined(name) || queue.lazy.get(name).is_some_and(|&at| at != NONE) {
+                if queue.state.is_defined(name) || queue.provides(name) {
                     return true;
                 }
-                match declared.iter().find(|&&(from, _)| from == name) {
-                    Some(&(_, to)) => name = to,
+                match declared.iter().find(|&&(_, from, _)| from == name) {
+                    Some(&(_, _, to)) => name = to,
                     None => return false,
                 }
             }
             false
         };
         let mut new = false;
-        for &(from, to) in &declared {
+        for &(_, from, to) in &declared {
             if queue.state.referenced_undefined(from) && !aliased.contains(&from) && target(&queue, to) {
                 aliased.insert(from);
-                queue.grow(from);
-                queue.settled[from] = true;
+                queue.settle(from);
                 queue.reference(to)?;
                 new = true;
             }
@@ -379,9 +404,21 @@ pub fn walk<'s, 'i>(
         if !new {
             break;
         }
+        reference_optional(&mut queue, optional)?;
         drain(&mut queue)?;
     }
-    Ok(Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects })
+    Ok(Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects, stage_one })
+}
+
+/// Fetch each of `optional` that is undefined and that a read library
+/// provides; lld-link adds no reference for the others.
+fn reference_optional(queue: &mut Queue<'_>, optional: &[usize]) -> Result<()> {
+    for &id in optional {
+        if !queue.state.is_defined(id) && queue.provider(id).is_some() {
+            queue.reference(id)?;
+        }
+    }
+    Ok(())
 }
 
 /// The `suspects` lld-link would report as duplicates (LLD #31950): the
@@ -391,7 +428,7 @@ pub fn duplicates<'o, 'a: 'o>(
     suspects: impl Iterator<Item = (Member, usize)>,
     (objects, summaries): (&[ParsedCoff<'a>], &[Arc<ArchiveSymbols>]),
     member: impl Fn(Member) -> Option<&'o ParsedCoff<'a>>,
-    names: &bald_pe_extract_types::names::ArchiveNames<'_>,
+    names: &ArchiveNames<'_>,
 ) -> Vec<(Member, usize)> {
     suspects
         .filter(|&(loc, reason)| {
@@ -407,11 +444,7 @@ pub fn duplicates<'o, 'a: 'o>(
 
 /// Whether `object` defines `id` as an ordinary external (`Some(true)`), only
 /// in a COMDAT (`Some(false)`), or not at all.
-fn plain_definition(
-    object: &ParsedCoff<'_>,
-    id: usize,
-    names: &bald_pe_extract_types::names::ArchiveNames<'_>,
-) -> Option<bool> {
+fn plain_definition(object: &ParsedCoff<'_>, id: usize, names: &ArchiveNames<'_>) -> Option<bool> {
     let mut found = None;
     let external = |symbol: &&bald_coff_types::Symbol| {
         symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0

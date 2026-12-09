@@ -297,6 +297,9 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
     let mut renumber = bald_input_rank::Renumber::default();
     let mut deferred = Vec::new();
     let mut formats = format_events.iter().cloned().peekable();
+    if collect_stats && groups.iter().filter(|group| group.is_err()).nth(1).is_some() {
+        return Err(report_input_errors(input_context, groups));
+    }
     for (index, g) in groups.into_iter().enumerate() {
         if !format_events.is_empty() {
             bald_input_script::push_format_events(&mut formats, index, true, &mut scripts);
@@ -341,6 +344,21 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
         object_bytes: object_bytes.saturating_sub(removed),
         scripts,
     })
+}
+/// GNU ld (PR 4437) and lld name every missing or unreadable input before
+/// failing: report all but the last failure here, and return that one.
+#[cold]
+#[inline(never)]
+fn report_input_errors(input_context: &InputContext<'_>, groups: Vec<Result<RawGroup<'_>>>) -> anyhow::Error {
+    let mut errors: Vec<anyhow::Error> = groups.into_iter().filter_map(Result::err).collect();
+    let last = errors.pop().expect("at least two input errors");
+    for error in errors {
+        match input_context.diagnostics {
+            Some(diagnostics) => diagnostics.recovered_error(format_args!("{error:#}")),
+            None => eprintln!("bald: error: {error:#}"),
+        }
+    }
+    last
 }
 #[inline(always)]
 fn resolve_input<'arg: 'link, 'link>(
@@ -402,6 +420,18 @@ fn resolve_input<'arg: 'link, 'link>(
         remapped: !input_context.lld() && matches!(input.kind, InputKind::Lib(_)),
     })
 }
+/// Whether a file's name says it is an object, archive or shared library
+/// (`.o`, `.obj`, `.a`, `.so`, `.so.N...`), so that reading it as an empty
+/// script more likely hides a truncated file than a deliberate one.
+fn looks_like_object_name(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
+    if [".o", ".obj", ".a", ".so"].iter().any(|suffix| name.len() > suffix.len() && name.ends_with(suffix)) {
+        return true;
+    }
+    name.rsplit_once(".so.").is_some_and(|(stem, version)| {
+        !stem.is_empty() && version.split('.').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
 fn expand_input_script<'link>(
     input: ExpansionPath<'link>,
     data: &'link [u8],
@@ -434,6 +464,12 @@ fn expand_input_script<'link>(
             .with_kind(ErrorKind::Environment)?;
         Ok(text)
     };
+    if data.is_empty() && !input.script_applied && looks_like_object_name(path.as_path()) {
+        context.input.warn(format_args!(
+            "{}: empty file treated as an empty linker script; was it truncated?",
+            path.as_path().display()
+        ));
+    }
     let Some(mut script) = bald_input_script::parse_with_memory_and_dirs(
         data,
         Some(&load),

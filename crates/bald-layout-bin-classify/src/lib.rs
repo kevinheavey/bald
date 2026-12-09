@@ -16,7 +16,7 @@ use bald_layout_bin_names::{
     is_riscv_attributes_section, scripted_orphan_name, section_disposition_in,
 };
 use bald_layout_bin_script::ContribRank;
-use bald_layout_placement::Deletions;
+use bald_layout_placement::{Deletions, Placement};
 use bald_layout_types::LinkWarning;
 use bald_merge_eligibility::is_mergeable;
 use bald_parallel_write::{assume_init_prefix, prefetch_ahead, prefetch_read};
@@ -614,7 +614,7 @@ pub fn pack_file<'link>(
         let classes = arena.slice_zeroed::<PackedClass>(obj.sections.len());
         let fb = unsafe {
             arena.boxed_borrowed(FileBin {
-                classes: &[],
+                classes: &mut [],
                 active_secs: Some(active),
                 chunks: Chunks::new(),
                 stack_exec,
@@ -726,8 +726,12 @@ pub fn pack_file<'link>(
     Ok(fb)
 }
 
+// Binning rewrites a file's class table into its placements in place.
+const _: () =
+    assert!(size_of::<Placement>() == size_of::<PackedClass>() && align_of::<Placement>() == align_of::<PackedClass>());
+
 pub struct FileBin<'link> {
-    pub classes: &'link [PackedClass],
+    pub classes: &'link mut [PackedClass],
     /// Compact classification stream from `PreClass`. When present, the
     /// placement scatter can leave the pre-filled Dropped entries alone and
     /// visit only sections which classification said could be placed.
@@ -810,7 +814,7 @@ fn classify_file_impl<'link, const COMMON: bool>(
         let classes = arena.slice_zeroed::<PackedClass>(obj.sections.len());
         let fb = unsafe {
             arena.boxed_borrowed(FileBin {
-                classes: &[],
+                classes: &mut [],
                 active_secs: None,
                 chunks: Chunks::new(),
                 stack_exec: false,

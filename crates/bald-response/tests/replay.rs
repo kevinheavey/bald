@@ -1,0 +1,93 @@
+//! Round-trip the reproducer's words through actual nested response files and
+//! the expanded argv handoff, including the native-byte path on Unix.
+use bald_response::Arguments;
+use bald_response_bytes::quoting::write_argument;
+use std::process::Command;
+
+fn words(native: bool) -> Vec<Vec<u8>> {
+    let alphabet = b"x\\\"' \t\n\r\x0b\x0c$`";
+    let mut words = vec![Vec::new()];
+    let mut start = 0;
+    for _ in 0..3 {
+        let end = words.len();
+        for i in start..end {
+            for &byte in alphabet {
+                let mut next = words[i].clone();
+                next.push(byte);
+                words.push(next);
+            }
+        }
+        start = end;
+    }
+    for n in [1, 2, 63, 64, 255, 4096] {
+        for suffix in ["", "\"", " ", "é"] {
+            let mut word = vec![b'\\'; n];
+            word.extend(suffix.bytes());
+            words.push(word);
+        }
+    }
+    words.push(b"--bald-internal-native-file=ff".to_vec());
+    if native {
+        words.push(b"path with \"quotes\" and \\slashes\xff.o".to_vec());
+    }
+    words
+}
+
+// An overridden mode and an option-looking output filename must both leave
+// the last effective quoting switch in control of the nested file.
+fn switches(pe: bool) -> Vec<&'static str> {
+    if pe {
+        vec!["--rsp-quoting=posix", "--rsp-quoting=windows"]
+    } else {
+        vec!["--rsp-quoting=windows", "--rsp-quoting=posix", "-o", "--rsp-quoting=windows"]
+    }
+}
+
+fn main() {
+    if let Some(mode) = std::env::var_os("BALD_RESPONSE_REPLAY_CHILD") {
+        let actual = Arguments::load().unwrap();
+        let snapshot = actual.iter().flat_map(|arg| arg.bytes().chain([0])).collect();
+        let restored = Arguments::from_expanded(actual.program().map(ToOwned::to_owned), snapshot).unwrap();
+        assert!(actual.iter().eq(restored.iter()));
+        let mut argv: Vec<_> = actual.iter().collect();
+        let mut parse = bald_native_argv::Parse::prepare(&mut argv);
+        let expected = words(mode == "native");
+        let prefix = switches(actual.program() == Some(std::ffi::OsStr::new("lld-link")));
+        let words = argv.strip_prefix(prefix.as_slice()).expect("driver switches must survive expansion");
+        assert_eq!(words.len(), expected.len());
+        for (i, (&word, bytes)) in words.iter().zip(&expected).enumerate() {
+            let path = parse.file(word).unwrap();
+            let actual = path.as_ref().map_or(word.as_bytes(), |p| p.as_os_str().as_encoded_bytes());
+            assert_eq!(actual, bytes, "word {i}");
+        }
+        parse.finish().unwrap();
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("bald-response-replay-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (driver, quoting) in
+        [("ld.bfd", "posix"), ("ld.lld", "posix"), ("ld64.lld", "posix"), ("wasm-ld", "posix"), ("lld-link", "windows")]
+    {
+        let windows = quoting == "windows";
+        for native in [false, true].into_iter().filter(|n| !n || cfg!(unix)) {
+            let mut inner = b"\xef\xbb\xbf".to_vec();
+            for word in words(native) {
+                write_argument(&mut inner, &word, windows);
+            }
+            std::fs::write(dir.join("inner.rsp"), inner).unwrap();
+            std::fs::write(dir.join("outer.rsp"), b"\"@inner.rsp\"\n").unwrap();
+            let output = Command::new(std::env::current_exe().unwrap())
+                .current_dir(&dir)
+                .args(["--flavor", driver])
+                .args(switches(windows))
+                .arg("@outer.rsp")
+                .env("BALD_RESPONSE_REPLAY_CHILD", if native { "native" } else { "text" })
+                .env_remove("LINK")
+                .env_remove("_LINK_")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{driver} native={native}: {}", String::from_utf8_lossy(&output.stderr));
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

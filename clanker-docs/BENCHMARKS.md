@@ -15,6 +15,29 @@ measured tree and builds Wild and Mold, all as plain release builds (no PGO
 for any linker). Results recorded before 2026-10-09 compared PGO builds and are
 not comparable.
 
+## Links of PGO-instrumented inputs
+
+On Linux, run this benchmark with a release Bald binary, Clang and its
+profiling runtime, and a matching `llvm-profdata`.
+
+```sh
+uv run --script scripts/bench-pgo-instrumentation.py \
+  --bald target/release/bald --reference-lld ld.lld --rounds 12 \
+  --output-dir /tmp/bald-pgo-links
+```
+
+The benchmark generates the same C workload as plain, Clang front-end PGO,
+and Clang IR PGO objects. It measures fresh links with warm inputs, with
+section GC on and off. Both linkers use `-z nostart-stop-gc` so references to
+section boundary symbols retain the same profile sections. The harness runs
+the executables and checks that Bald and LLD emit identical profile counters.
+Omit `--reference-lld` to measure Bald alone.
+
+Compilation and profile collection happen outside the timed samples. The new
+output directory contains the commands, paired timings, and file sizes in
+`results.json`. The report measures instrumentation overhead against each
+linker's own plain inputs and compares those multipliers when LLD is enabled.
+
 ## Cargo workspace rebuilds on Linux
 
 Run `scripts/bench-cargo-workspace.py target/release/bald --jobs 4` with

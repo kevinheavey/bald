@@ -73,7 +73,7 @@ fn deferred_scalar_routes_require_the_invocations_binding_proof() {
                 }
             }
             assert_eq!(Command::new(dir.join("out")).status().unwrap().code(), Some(exit));
-            let bytes = std::fs::read(dir.join("out")).unwrap();
+            let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             link(true);
             assert_eq!(bytes, std::fs::read(dir.join("fresh")).unwrap());
             assert!(link(false).contains("null-link"));
@@ -148,7 +148,7 @@ fn pie_retargets_repair_explicit_and_packed_loader_addends() {
             if step != 0 {
                 assert!(log.contains("patch-link"), "step={step}, packed={packed}: {log}");
             }
-            let bytes = std::fs::read(dir.join("out")).unwrap();
+            let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             let view = Elf64View::parse(&bytes).unwrap();
             let size = |name| view.sections().find(|&s| view.section_name_eq(s, name)).map_or(0, |s| s.size());
             assert_eq!(size(b".rela.dyn"), if packed { 72 } else { 96 });

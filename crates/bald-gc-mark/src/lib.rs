@@ -27,6 +27,9 @@ pub struct GcEarly<'link> {
     fdes: ArmedFdes,
     /// Each global's definition section, where a reference resolved it.
     cache: TargetCache<'link>,
+    /// The walk's note of each global's section definition's section + 1
+    /// (`ResolveMid::def_sections`), or empty.
+    def_sections: Vec<u32>,
 }
 /// A resolved global edge target. Zero means unresolved; non-zero words pack
 /// an [`InputSectionId`] plus one so the hot table stays one `u64` per entry.
@@ -331,11 +334,34 @@ where
         if !partial_array && !bald_section_class::keeps_pin(name, header, lld, replacing) {
             continue;
         }
+        if bald_section_class::unlinked_patchable_entries(name, header) {
+            warn_unlinked_patchable_entries(object);
+        }
         if live.mark_root(section) {
             worklist.push(section);
         }
     }
-    GcEarly { storage, pre, live, worklist, targets, rings, fdes: ArmedFdes::default(), cache }
+    GcEarly {
+        storage,
+        pre,
+        live,
+        worklist,
+        targets,
+        rings,
+        fdes: ArmedFdes::default(),
+        cache,
+        def_sections: Vec::new(),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn warn_unlinked_patchable_entries(object: &FileRef<'_>) {
+    eprintln!(
+        "bald: warning: {}: __patchable_function_entries has no SHF_LINK_ORDER link to its \
+         functions, so --gc-sections keeps all of it (rebuild with a newer compiler)",
+        object.name
+    );
 }
 
 /// Stage 1 of the staged gc, between resolve's phase 2 and its merge:
@@ -349,7 +375,7 @@ where
 pub fn gc_early<'link>(
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
-    mid: &bald_resolve_shards::ResolveMid<'link>,
+    (mid, def_sections): (&bald_resolve_shards::ResolveMid<'link>, Vec<u32>),
     pre: GcPre<'link>,
     entry: &[u8],
     policy: (bool, bool, bool, bool),
@@ -368,10 +394,11 @@ pub fn gc_early<'link>(
                 let local = symbol.index().checked_sub(obj.first_global)?;
                 Some((mid.def_slot(file.index(), local), DefSource::Global(mid.peek_global(file.index(), local))))
             },
-            &mid.def_sections,
+            &def_sections,
         ),
         discarded,
     );
+    early.def_sections = def_sections;
     if let Some(Definition::Section(r)) = mid.lookup_def(entry)
         && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
         && early.live.mark_root(InputSectionId::new(r.file, x))
@@ -500,7 +527,7 @@ fn fde_fixpoint(graph: GcGraphView<'_, '_>, live: &Live, fdes: &ArmedFdes, workl
 
 /// Run the FDE fixpoint on GC-owned targets, concurrently with resolution finish.
 pub fn gc_drain(early: &mut GcEarly<'_>, files: &[FileRef<'_>]) {
-    let GcEarly { storage: _, pre, live, worklist, targets, rings, fdes, cache: _ } = early;
+    let GcEarly { pre, live, worklist, targets, rings, fdes, .. } = early;
     let pre: &GcPre = pre;
     let graph = GcGraphView::new(pre, targets, rings, files);
     let (armed, ()) = rayon::join(|| arm(pre, targets, files), || drain_pre(graph, live, worklist));
@@ -701,7 +728,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
             late_roots.extend(&markers.targets[at as usize]);
         }
     }
-    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, cache } = early;
+    let GcEarly { storage, pre, live, mut worklist, mut targets, rings, mut fdes, cache, def_sections } = early;
     let alias_edges = bald_script_gc_roots::edges(script, resolution, files);
     for name in std::iter::once(entry)
         .chain(undefined.iter().map(|name| name.as_bytes()))
@@ -773,7 +800,10 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
     // The bits pay for their pass only where most sections died and most
     // globals are referenced (only a referenced global's section is known).
     let referenced: usize = pre.rank.iter().map(|rank| rank.last().map_or(0, |&count| count as usize)).sum();
-    let dead = if swept * 2 >= collectable && referenced * 2 >= cache.0.len() {
+    let dead = if swept * 2 >= collectable && !def_sections.is_empty() && def_sections.len() <= resolution.globals.len()
+    {
+        recorded_dead_globals(resolution, &def_sections, &pre, &live)
+    } else if swept * 2 >= collectable && referenced * 2 >= cache.0.len() {
         dead_globals(&cache, &pre, &live)
     } else {
         Vec::new()
@@ -783,6 +813,25 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
     }
     bald_gc_state::sweep_link_order(files, discarded);
     (live.into_parents().map(Box::new), dead)
+}
+
+/// `dead_globals` for every global, from the walk's note of each section
+/// definition's section (`def_sections`), not only referenced ones.
+fn recorded_dead_globals(resolution: &Resolution<'_>, sections: &[u32], pre: &GcPre<'_>, live: &Live) -> Vec<u64> {
+    let mut dead = vec![0u64; sections.len().div_ceil(64)];
+    dead.par_iter_mut().enumerate().for_each(|(word, bits)| {
+        let at = word * 64..((word + 1) * 64).min(sections.len());
+        for (offset, (&section, global)) in sections[at.clone()].iter().zip(at.map(|g| resolution.globals.at(g))).enumerate() {
+            let (Some(index), Definition::Section(r)) = (section.checked_sub(1), global.def()) else { continue };
+            let index = index as usize;
+            let collectable =
+                pre.collectable[r.file.index()].get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0);
+            if collectable && !live.get(InputSectionId::new(r.file, SectionId::from_usize_unchecked(index))) {
+                *bits |= 1 << offset;
+            }
+        }
+    });
+    dead
 }
 
 /// One bit per global whose definition, as a reference resolved it, lies in

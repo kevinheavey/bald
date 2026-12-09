@@ -268,7 +268,9 @@ fn lld_exclude_libs_does_not_hide_the_wrap_import() {
 /// LLD 23 adds `-u` names as unused undefined symbols (`addUnusedUndefined`)
 /// before reading the inputs: one that only a shared library defines is not a
 /// use, so `--as-needed libl2.so` is dropped and no `.dynsym` import is
-/// written.
+/// written. Bald keeps the library `-u` asks for (GNU ld PR 32816), still
+/// without an import; a `-u` name `--wrap` answers with a defined wrapper is
+/// no use of the library, as in LLD.
 #[test]
 fn lld_wrap_does_not_turn_undefined_roots_into_shared_imports() {
     if !available("clang") {
@@ -296,11 +298,15 @@ fn lld_wrap_does_not_turn_undefined_roots_into_shared_imports() {
     );
     t.cc("plain", "#include <stdio.h>\nint main(void) { puts(\"wrapped\"); return 0; }\n", &[]);
     let (reference, bald) = t.both_ok(&["plain.o", "-Wl,-ufoo", "-Wl,--as-needed", "./libl2.so"]);
-    assert_eq!(bald, reference, "without --wrap bald already matches LLD");
-    let (reference, bald) = t.both_ok(&["main.o", "-Wl,-ufoo", "-Wl,--wrap=malloc", "-Wl,--as-needed", "./libl2.so"]);
     assert_eq!(reference, "wrapped\n", "LLD 23 drops the --as-needed library that only -u names");
-    assert_eq!(t.needed("prog_bald"), t.needed("prog_ref"), "a -u root defined only by a DSO is no use of it");
-    assert_eq!(bald, reference);
+    assert_eq!(bald, "libl2 ctor\nwrapped\n", "-u foo needs the library defining foo");
+    let (reference, bald) = t.both_ok(&["main.o", "-Wl,-ufoo", "-Wl,--wrap=malloc", "-Wl,--as-needed", "./libl2.so"]);
+    assert_eq!(reference, "wrapped\n");
+    // The constructor's stdio buffer comes from the wrapped malloc.
+    assert_eq!(bald, "wrapped\nlibl2 ctor\n");
+    assert!(t.needed("prog_bald").contains(&"libl2.so".to_string()));
+    let imports = Command::new("llvm-readelf").arg("--dyn-syms").arg(t.dir.join("prog_bald")).output().unwrap();
+    assert!(!String::from_utf8_lossy(&imports.stdout).contains(" foo"), "-u writes no import");
 
     // A literal wrapped root is not a use of the original DSO definition,
     // even when an ordinary native reference is redirected to its wrapper.

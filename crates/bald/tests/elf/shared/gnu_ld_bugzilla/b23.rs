@@ -428,11 +428,11 @@ fn pr_21274_pe_auto_import_long_symbol_name() {
 }
 
 /// PR ld/21168: i386 `lea foo@GOT, %ecx` (R_386_GOT32 with no base register)
-/// in a shared object was refused, though it only loads the GOT offset and
-/// is used with a GOT base register later. Checks the library links and
-/// returns `&foo`.
+/// in a shared object. GNU ld takes it as the old GOT offset; Bald refuses
+/// it, as the field is defined as the slot's absolute address, which PIC
+/// output does not have. Checks the refusal explains that rather than
+/// suggesting -fPIC (the code already is PIC).
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 21168): i386 -shared: lea foo@GOT,%reg (R_386_GOT32 no base) refused; GNU accepts (compatibility.md claims GNU parity, wrong for lea)"]
 fn pr_21168_i386_lea_got_without_base_register_in_shared_object() {
     if !elf_x86_64_host() {
         return;
@@ -451,20 +451,8 @@ fn pr_21168_i386_lea_got_without_base_register_in_shared_object() {
          \t.section\t.note.GNU-stack,\"\",@progbits\n",
     );
     let lib = t.path("libpr21168.so");
-    let out = ld(&["-m", "elf_i386", "-shared"], &[&object], &lib);
-    assert_success(&out);
-    write(
-        &t,
-        "a.c",
-        "#include <stdio.h>\nint foo = 1;\nextern int *bar(void);\n\
-         int main(void) { if (bar() == &foo) printf(\"PASS\\n\"); return 0; }\n",
-    );
-    let probe = Command::new("gcc").args(["-m32", "-c", "-o"]).arg(t.path("probe.o")).arg(t.path("a.c")).output();
-    if !probe.is_ok_and(|out| out.status.success()) {
-        eprintln!("skipping run: no -m32 toolchain");
-        return;
-    }
-    let exe = b23_driver_link(&t, "gcc", &["-m32", "a.c", "-L.", "-lpr21168"], "a");
-    let out = run_with_library_path(&exe, t.dir.path());
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "PASS\n");
+    let stderr = rejected(&ld(&["-m", "elf_i386", "-shared"], &[&object], &lib));
+    assert!(stderr.contains("R_386_GOT32") && stderr.contains("without a base register"), "{stderr}");
+    assert!(stderr.contains("foo@GOT(%reg)"), "no hint to use a base register: {stderr}");
+    assert!(!stderr.contains("-fPIC"), "misleading advice: {stderr}");
 }

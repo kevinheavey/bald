@@ -82,6 +82,7 @@ mod mingw_build_id_and_symbols;
 mod mingw_clang_cl_programs;
 mod mingw_export_and_section_flag_matrices;
 mod mingw_gnu_and_lld;
+mod mingw_linker_plugins;
 mod mingw_lto_auto_export;
 mod mingw_output_features;
 mod mingw_parity;

@@ -63,7 +63,7 @@ fn dense_field_runs_patch_the_gap_and_refuse_paired_window_edits() {
     fs::copy(dir.join("body.o"), dir.join("input.o")).unwrap();
     let patched = link(false);
     assert!(patched.contains("patch-link"), "{patched}");
-    let output = fs::read(dir.join("out")).unwrap();
+    let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     link(true);
     assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
     assert!(link(false).contains("null-link"));
@@ -73,7 +73,7 @@ fn dense_field_runs_patch_the_gap_and_refuse_paired_window_edits() {
     fs::write(dir.join("input.o"), body).unwrap();
     let declined = link(false);
     assert!(!declined.contains("patch-link") && !declined.contains("null-link"), "{declined}");
-    let output = fs::read(dir.join("out")).unwrap();
+    let output = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     link(true);
     assert_eq!(output, fs::read(dir.join("fresh")).unwrap());
 }

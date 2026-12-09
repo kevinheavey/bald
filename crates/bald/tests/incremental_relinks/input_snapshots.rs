@@ -76,7 +76,7 @@ fn exercise(thin: bool, relocations: usize) {
         if step == 1 {
             assert!(log.contains("patch-link"), "{log}");
         }
-        let expected = std::fs::read(dir.join("out")).unwrap();
+        let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(link(false).contains("null-link"));
         link(true);
@@ -89,7 +89,7 @@ fn exercise(thin: bool, relocations: usize) {
     std::fs::write(dir.join("cache.inputs"), pool).unwrap();
     stage("base", 2);
     link(false);
-    let expected = std::fs::read(dir.join("out")).unwrap();
+    let expected = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
     link(true);
     assert_eq!(expected, std::fs::read(dir.join("cold-out")).unwrap());
 }

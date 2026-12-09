@@ -439,7 +439,6 @@ fn pr_33489_arm_exidx_cantunwind_after_relocatable_link() {
 /// R_X86_64_RELATIVE, though the symbol cannot be interposed.
 /// Checks every dynamic relocation is relative (and a GOT load needs none).
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 33260): pointers to protected symbols defined in a library get symbolic R_X86_64_64 instead of RELATIVE"]
 fn pr_33260_protected_definition_gets_relative_relocation() {
     if !elf_x86_64_host() {
         return;
@@ -477,11 +476,11 @@ fn pr_33260_protected_definition_gets_relative_relocation() {
     assert!(relocs.contains("There are no relocations"), "{relocs}");
 }
 /// PR ld/33408: local-exec R_X86_64_TPOFF32 in a shared library was refused
-/// with "recompile with -fPIC", which cannot help (the code already is PIC).
-/// Checks the refusal is clean and does not suggest -fPIC.
+/// with "recompile with -fPIC", which cannot help when the code already is
+/// PIC and asks for local-exec explicitly. Checks the refusal is clean and
+/// names the explicit local-exec model as a cause.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 33408): local-exec TLS refusal in -shared still says \"recompile with -fPIC\" for already-PIC code"]
-fn pr_33408_local_exec_in_shared_object_does_not_suggest_fpic() {
+fn pr_33408_local_exec_in_shared_object_names_the_explicit_model() {
     if !elf_x86_64_host() {
         return;
     }
@@ -497,7 +496,7 @@ fn pr_33408_local_exec_in_shared_object_does_not_suggest_fpic() {
     );
     let stderr = rejected(&ld(&["-shared"], &[&object], &t.path("lib.so")));
     assert!(stderr.contains("R_X86_64_TPOFF32"), "{stderr}");
-    assert!(!stderr.contains("-fPIC"), "misleading advice: {stderr}");
+    assert!(stderr.contains("local-exec TLS model"), "the explicit local-exec model is not named: {stderr}");
 }
 
 /// The relocation type names in `readelf -rW` output for the section `name`.

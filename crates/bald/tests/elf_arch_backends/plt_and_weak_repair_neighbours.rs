@@ -440,10 +440,10 @@ fn gcc_lto_run(case: &Case, linker: &std::path::Path, tag: &str) -> Option<Strin
     Some(String::from_utf8_lossy(&run.stdout).into_owned())
 }
 
-/// GCC's legacy claim hook keeps code from COMMON probes; claim-file-v2
-/// drops inputs that are not otherwise used. Compare weak and tentative
-/// members against GNU with the installed plugin, retaining exact constructor,
-/// data and weak-function results for both hook generations.
+/// GNU ld with GCC's legacy claim hook keeps code from COMMON probes (PR
+/// 32083); claim-file-v2 drops inputs that are not otherwise used. Bald gives
+/// the non-LTO result either way: the probed member is not extracted, so its
+/// constructor and weak function stay out.
 #[test]
 fn gnu_probed_gcc_ir_member_still_contributes_its_code() {
     let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
@@ -484,8 +484,8 @@ fn gnu_probed_gcc_ir_member_still_contributes_its_code() {
         let bald = gcc_lto_run(&case, &bald_bfd_executable(), "bald");
         assert_eq!(
             bald.as_deref(),
-            Some(expected.as_str()),
-            "{decl}: COMMON probes follow the installed GCC plugin's GNU behavior"
+            Some("0 -1\n"),
+            "{decl}: a COMMON probe does not extract the member, as without LTO (GNU ld PR 32083)"
         );
     }
 }

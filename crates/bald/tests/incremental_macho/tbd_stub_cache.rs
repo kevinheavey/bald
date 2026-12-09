@@ -74,9 +74,9 @@ fn warm_stub_rows_match_cold_and_invalidate_changed_content_targets_and_modes() 
             String::from_utf8_lossy(&result.stderr).into_owned()
         };
         let compare = |input: &std::path::Path| {
-            let warm = std::fs::read(t.path("out")).unwrap();
+            let warm = bald_test_support_incremental::read_output(t.path("out")).unwrap();
             link(input, true);
-            assert!(warm == std::fs::read(t.path("fresh/out")).unwrap());
+            assert!(warm == bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap());
         };
         stub(false);
         let before = rows();

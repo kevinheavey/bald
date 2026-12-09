@@ -14,7 +14,8 @@ fn stub(install: &str, symbols: &str) -> String {
 }
 
 fn ordinal(dir: &Path, fresh: bool) -> u8 {
-    let image = std::fs::read(dir.join(if fresh { "scratch/out" } else { "out" })).unwrap();
+    let image =
+        bald_test_support_incremental::read_output(dir.join(if fresh { "scratch/out" } else { "out" })).unwrap();
     let table = load_commands(&image).into_iter().find(|c| c.cmd == 2).unwrap();
     let symbols = Le::get_at::<u32>(&image, table.offset + 8) as usize;
     let strings = Le::get_at::<u32>(&image, table.offset + 16) as usize;

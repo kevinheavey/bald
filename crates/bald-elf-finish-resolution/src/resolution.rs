@@ -79,7 +79,7 @@ enum ResolveArm<'link> {
 }
 /// How GC marks once resolution is final.
 enum GcMarking<'link> {
-    Early(bald_gc_mark::GcEarly<'link>),
+    Early(Box<bald_gc_mark::GcEarly<'link>>),
     AfterResolve(GcPre<'link>),
 }
 pub struct ResolutionOutput<'link> {
@@ -270,6 +270,9 @@ pub fn run<'link>(
         if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
             resolve_types::redirect_wrapped_definitions(files, &mut result, resolve.wrap);
         }
+        if !resolve.wrap.is_empty() && !resolve.relocatable {
+            result.debug_unwraps = resolve_types::debug_unwraps(files, &result, resolve.wrap);
+        }
         if late_constraints {
             bald_script_rejected::install_potential(rejected, &mut result);
         } else {
@@ -286,7 +289,7 @@ pub fn run<'link>(
     let (resolve_arm, pre_core) = bald_join::join(
         rayon::current_num_threads() == 1,
         || -> anyhow::Result<ResolveArm<'link>> {
-            let mid = bald_resolve_db_mid::resolve(
+            let mut mid = bald_resolve_db_mid::resolve(
                 input_context.storage(),
                 files,
                 symbol_discarded.as_deref().unwrap_or(&discarded),
@@ -321,10 +324,11 @@ pub fn run<'link>(
                             || dsos.is_empty()
                             || !mid.shard_out.iter().any(|shard| shard.saw_common)) =>
                 {
+                    let def_sections = std::mem::take(&mut mid.def_sections);
                     let mut early = bald_gc_mark::gc_early(
                         input_context.storage(),
                         files,
-                        &mid,
+                        (&mid, def_sections),
                         gc_pre,
                         gc.entry,
                         (
@@ -409,7 +413,7 @@ pub fn run<'link>(
     let mut with_roots = None;
     let mut exports = bald_elf_common_policy::gc_exports::Roots { keep_exported: gc.keep_exported, dynamic_list: None };
     let (mut resolution, marking) = match resolve_arm {
-        ResolveArm::GcOverlapped { resolution, early } => (*resolution, Some(GcMarking::Early(early))),
+        ResolveArm::GcOverlapped { resolution, early } => (*resolution, Some(GcMarking::Early(Box::new(early)))),
         ResolveArm::GcAfterResolve(mid, gc_pre) => (finish(mid)?, Some(GcMarking::AfterResolve(gc_pre))),
         ResolveArm::WithoutGc(mid) => (finish(mid)?, None),
     };
@@ -441,7 +445,7 @@ pub fn run<'link>(
             exports,
         );
         (resolution.gc_parents, resolution.gc_dead_globals) = match marking {
-            GcMarking::Early(early) => bald_gc_mark::gc_finish(early, inputs),
+            GcMarking::Early(early) => bald_gc_mark::gc_finish(*early, inputs),
             GcMarking::AfterResolve(gc_pre) => bald_gc_mark::collect_after_resolve(
                 input_context.storage(),
                 gc_pre,

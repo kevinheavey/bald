@@ -33,7 +33,8 @@ fn table(groups: &[(&str, bool)]) -> String {
             let operands = match kind {
                 1 | 3 => 1,
                 6..=8 => kind - 4,
-                _ => 0,
+                0 | 2 => 0,
+                _ => panic!("unclassified ownership kind {kind} for {name}"),
             };
             trie[index].operands = trie[index].operands.max(operands);
             let separator = if coff && !name.starts_with("--") { ':' } else { '=' };
@@ -106,6 +107,23 @@ fn main() {
         })
         .collect::<Vec<_>>();
     output.push_str(&format!("const NATIVE_NAMES:&str={names:?};\nconst NATIVE:&[(u16,u8,bool)]=&{entries:?};\n"));
+    println!("cargo:rerun-if-changed=src/gnu-pe.txt");
+    let mut pe_names = String::new();
+    let mut ranges = Vec::new();
+    let pe = std::fs::read_to_string("src/gnu-pe.txt").unwrap();
+    let mut previous = "";
+    for row in pe.lines().filter(|row| !row.starts_with('#')) {
+        let (arity, name) = row.split_once(' ').unwrap();
+        assert!(name > previous && matches!(arity, "0" | "1"), "invalid GNU PE row: {row}");
+        ranges.push((u16::try_from(pe_names.len()).unwrap(), u8::try_from(name.len()).unwrap(), arity == "1"));
+        pe_names.push_str(name);
+        previous = name;
+    }
+    output.push_str(&format!(
+        "const PE_NAMES:&str={pe_names:?};
+const PE_OPTIONS:&[(u16,u8,bool)]=&{ranges:?};
+"
+    ));
     let path = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("schema.rs");
     std::fs::write(path, output).unwrap();
 }

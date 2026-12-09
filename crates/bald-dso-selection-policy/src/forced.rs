@@ -116,3 +116,40 @@ fn script_commons<'link>(
     }
     events
 }
+
+/// `-u SYM` (with EXTERN and `--require-defined`, which GNU ld lists with
+/// it) is a reference the user asked for, so the `--as-needed` library
+/// that supplies SYM is needed, as for an object's reference (GNU ld PR
+/// 32816; ld.lld and GNU ld 2.44 drop the library). GNU ld meets it from
+/// the start of the line; ld.lld binds it to the first library defining it
+/// unless an object does.
+pub fn requested_demands<'link>(
+    names: &[bald_script_name::Name],
+    dsos: &[bald_dynamic::SharedObject<'link>],
+    resolution: &Resolution<'link>,
+    positional: bool,
+    (state, schedule): (
+        &mut bald_layout_dyn_demand::DemandState<'link>,
+        &mut bald_layout_dyn_demand::RegularSchedule<'link>,
+    ),
+) {
+    for name in names.iter().map(bald_script_name::Name::as_bytes) {
+        // Under `--wrap=SYM` a defined `__wrap_SYM` answers the request.
+        let mut wrapper = b"__wrap_".to_vec();
+        wrapper.extend_from_slice(name);
+        if resolution.lookup(&wrapper).is_some_and(|wrapper| wrapper.rank() != bald_global_record::RANK_UNDEF) {
+            continue;
+        }
+        let global = resolution.lookup(name);
+        if positional {
+            if let Some(global) = global {
+                schedule.events.push((0, bald_layout_dyn_demand::RegularEvent::Demand(global.name(), false)));
+            }
+        } else if global.is_none_or(|global| {
+            matches!(global.def(), bald_global_record::Definition::Dynamic { source, .. } if source.dso().is_some())
+        }) && let Some((&name, _)) = dsos.iter().find_map(|dso| dso.defs.get_key_value(name))
+        {
+            state.unresolved.entry(name).or_default().regular = true;
+        }
+    }
+}
