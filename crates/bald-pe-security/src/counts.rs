@@ -94,7 +94,19 @@ pub(super) fn direct<'a, 'p: 'a>(
     if names.iter().any(Option::is_none) {
         return None;
     }
-    let mut wanted: FxHashSet<&'a [u8]> = names.into_par_iter().flatten().flatten().collect();
+    // Per-thread sets merged pairwise: collecting straight into one set
+    // inserts every entry's name, repeats and all, on one thread (80 ms of
+    // Chromium's link).
+    let mut wanted: FxHashSet<&'a [u8]> = (names.into_par_iter().flatten().flatten())
+        .fold(FxHashSet::default, |mut set, name| {
+            set.insert(name);
+            set
+        })
+        .reduce(FxHashSet::default, |a, b| {
+            let (mut large, small) = if a.len() >= b.len() { (a, b) } else { (b, a) };
+            large.extend(small);
+            large
+        });
     // A weak or alternate name resolves through its fallback: want those too.
     let mut changed = true;
     while changed {
