@@ -258,9 +258,21 @@ release ~-5%, nothing beyond +-1.6% noise otherwise (Godot debug's median
 +4% had a +1% minimum). Busy CPUs: ClickHouse release -11%, TensorFlow
 release -8%; dirty backlog -4% and -7%.
 
-Left open: Bald's write gets slower beyond 16 workers (ClickHouse release
-204 ms at 16, 218 at 32) while Wild's runs on 31 threads in 151 ms; spin
-locks were ~2% of that profile.
+Why more workers do not help (same day): the link is DRAM-bandwidth bound.
+`perf stat` on ClickHouse release counted ~500M last-level misses for Bald
+(about 32 GB, ~56 GB/s over the link) and ~450M for Wild (29 GB, ~58 GB/s).
+From 16 to 32 workers Bald's instructions stay at ~50G while its cycles
+double: P-core IPC 1.36 -> 0.70, E-core 0.73 -> 0.46, every function about
+1.6-2x slower per unit (`clear_page_erms` 2.4x, the build-id digest 2x).
+Wild runs 61G instructions at IPC 0.94 / 0.62. Wild's lead at full width is
+its ~10% lower traffic, not its thread count. Bald's misses are spread over
+many passes that each walk input data (GC precompute ~2%, relocation scan,
+member and section scans, layout prepass, `.eh_frame`, local symbols, all
+1-3%); there is no single pass to remove. Gains need fused passes.
+
+Not reached by the 1.5 GiB limit: libmergedlo debug (0.80 GB output, -19%
+unprepared) because its pre-layout estimate is the 2 GiB cap, as for the
+2.5-6 GB debug outputs.
 
 ## Fully cold inputs
 
