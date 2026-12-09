@@ -177,14 +177,12 @@ pub struct ScriptMergeBlock {
 /// The body of one script output section, ready to replay.
 #[derive(Clone, Debug)]
 pub struct ScriptSecPlan {
-    /// A NOLOAD description suppresses input relocation records.
-    /// Bit 0: NOLOAD; bit 1: KEEP matched a regular or COMMON input.
-    /// Bit 2: partial-link header removed after property merging.
-    /// Bit 3: a property input was available during core binning.
-    /// Bit 4: generated notes or attributes can be present.
-    /// Bit 5: the output name selects NOTE without a typed input.
-    /// Bit 6: a sorted wildcard contains backend input placeholders.
-    /// Bit 7: LLD fills restart after each real input contribution.
+    /// A NOLOAD description suppresses input relocation records. Bits: 0 NOLOAD;
+    /// 1 KEEP matched a regular or COMMON input; 2 partial-link header removed
+    /// after property merging; 3 a property input was available during core
+    /// binning; 4 generated notes or attributes can be present; 5 the output name
+    /// selects NOTE without a typed input; 6 a sorted wildcard contains backend
+    /// input placeholders; 7 LLD fills restart after each real input contribution.
     pub input_policy: u8,
     /// Allocation before an INFO-like type suppresses it; MEMORY still applies.
     pub memory_eligible: bool,
@@ -318,11 +316,9 @@ const _: [(); 56] = [(); std::mem::size_of::<LinkerMade>()];
 /// What replaying a section's body produced.
 #[derive(Default)]
 pub struct ReplayOut {
-    /// A `. = <expr>` that tried to move the counter backwards, as
-    /// (assignment id, from, to). ld refuses this and so does layout; the
-    /// replay only reports it. Layout ignores it on a first pass, which reads
-    /// symbols assigned later (`--defsym` after `-T`) as 0; every walk has a
-    /// second pass, as in ld and LLD, which refuse it only when settled.
+    /// A `. = <expr>` moving the counter backwards, as (assignment id, from, to),
+    /// only reported here. Layout ignores it on a first pass (which reads later
+    /// `--defsym`s as 0) and refuses it on the second, as ld and LLD do.
     pub moved_back: Option<(AssignId, u64, u64)>,
     /// (assignment id, output section, offset).
     pub dots: Vec<ScriptDot>,
@@ -942,15 +938,15 @@ pub fn lld_empty_header(
     let Some(command) = output.script_index() else {
         return;
     };
+    // LLD's `.got`/`.got.plt` are inputs of every link: WA even empty, and kept by commands.
+    let got = |section: &OutputSection| bald_gnu_section_policy::name_flags(&section.name, true, false);
+    let kept =
+        |s: &OutputSection| output_description(script, s).is_some_and(|d| d.body.iter().any(|c| c.input().is_none()));
     let eligible = |section: &&OutputSection| {
         (section.size != 0 && section.flags & SHF_ALLOC != 0)
             || section.inputs.any()
             || section.backend_metadata.produced()
-            // LLD's empty `.got` or `.got.plt`, kept by its description's commands.
-            || bald_gnu_section_policy::name_flags(&section.name, true, false) != 0
-                && output_description(script, section).is_some_and(|description| {
-                    description.body.iter().any(|item| !matches!(item, bald_script_sections::SecCommand::Input(_)))
-                })
+            || got(section) != 0 && kept(section)
     };
     let predecessor = if script.insert().is_some() {
         // INSERT descriptions are interleaved with builtin outputs, which have
@@ -968,12 +964,7 @@ pub fn lld_empty_header(
             .filter(eligible)
             .max_by_key(|section| section.script_index())
     };
-    // LLD's own `.got` and `.got.plt` exist in every link: even empty, they
-    // are inputs that make a section of their name writable.
-    let flags = match bald_gnu_section_policy::name_flags(&outsecs[plan.out_sec].name, true, false) {
-        0 => predecessor.map_or(SHF_ALLOC, |section| section.flags & (SHF_ALLOC | SHF_WRITE)),
-        named => named,
-    };
+    let flags = got(&outsecs[plan.out_sec]) | predecessor.map_or(SHF_ALLOC, |s| s.flags & (SHF_ALLOC | SHF_WRITE));
     let output = &mut outsecs[plan.out_sec];
     let Some(description) = output_description(script, output) else {
         return;
