@@ -206,6 +206,8 @@ The survey places `n<FD>.obj` alone, before `text.obj`, or after it, in an input
 
 The Kani harness starts with two parsed direct object inputs, one text and one containing byte FF. It varies their order, DLL mode, driver mode, explicit image name, and suppression of the import library. The resolver chooses the first eligible input, the image extension, and whether to derive a library name. At the standard library boundary, two path-operation models are restricted to the fixture's directory and extensions. An ordinary test compares them with `Path::file_stem` and `Path::with_extension` on every path they receive. An attempted module-definition file read fails the proof. Kani reported zero failed checks out of 37,823 and reached all four coverage probes at unwind bound 14. User-supplied import-library paths and module-definition files are outside this proof.
 
+The original discrepancy was found with the reference linker. Kani independently rejected the previous resolver when the native object came first in a DLL link with an implicit output and enabled import library. The exact image-name assertion failed. Checking all five symbolic choices on that previous implementation exceeded the cloud host's memory, so the negative run fixes the five choices to that single case. The positive run on the correction keeps all five symbolic.
+
 ```sh
 cargo kani --tests -Z stubbing -p bald-args-pe-defaults --harness first_object_and_explicit_out_determine_pe_image_and_import_library_names
 cargo test --locked -p bald-args-pe-defaults
