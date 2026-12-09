@@ -357,9 +357,19 @@ fn emulation(state: &mut State<'_, '_>, emulation: &str) -> Result<()> {
 }
 fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state: &mut State<'_, '_>) -> Result<()> {
     let (link, lld) = (&mut *state.elf_link, state.common.mode.lld());
-    if lld && value == "lrodata-after-bss" {
-        state.elf_layout.control.lrodata_after_bss = true;
-        return Ok(());
+    if lld {
+        match value {
+            "lrodata-after-bss" | "nolrodata-after-bss" => {
+                state.elf_layout.control.lrodata_after_bss = value == "lrodata-after-bss";
+                return Ok(());
+            }
+            "nopac-plt" => {
+                link.z.flags.cet.pac_plt = false;
+                link.target_options.retain(|&option| option != bald_args_targets::TargetOption::PacPlt);
+                return Ok(());
+            }
+            _ => {}
+        }
     }
     if lld && state.optimization.memtag.z_keyword(value)? {
         return Ok(());

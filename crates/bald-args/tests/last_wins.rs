@@ -203,3 +203,26 @@ fn macho_checks_only_the_selected_icf_mode() {
         assert!(parse_as("ld64.lld", &argv).is_err_and(|error| error.to_string().contains("only supported on arm64")));
     }
 }
+
+#[test]
+fn lld_z_cancellations_restore_section_order_and_remove_only_the_pac_target_request() {
+    for (argv, enabled) in [
+        (["-zlrodata-after-bss", "-zpac-plt", "-zforce-bti", "-znolrodata-after-bss", "-znopac-plt", "a.o"], false),
+        (["-znolrodata-after-bss", "-znopac-plt", "-zforce-bti", "-zlrodata-after-bss", "-zpac-plt", "a.o"], true),
+    ] {
+        let diag = Diagnostics::default();
+        let args = parse_with_diagnostics_and_program(&diag, argv.into_iter(), Some(OsStr::new("ld.lld")))
+            .unwrap()
+            .continue_value()
+            .unwrap();
+        assert_eq!(diag.warnings(), 0);
+        assert_eq!(args.elf.layout.control.lrodata_after_bss, enabled);
+        assert_eq!(args.elf.linking.z_flags.cet.pac_plt, enabled);
+        let targets: Vec<_> = args.elf.linking.target_options.iter().map(|option| option.name()).collect();
+        if enabled {
+            assert_eq!(targets, ["force-bti", "pac-plt"]);
+        } else {
+            assert_eq!(targets, ["force-bti"]);
+        }
+    }
+}
