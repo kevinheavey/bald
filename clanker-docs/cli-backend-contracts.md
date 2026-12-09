@@ -1,6 +1,6 @@
 # CLI effects at the backend boundary
 
-The [argument ownership checks](cli-argument-ownership.md) establish which words belong to each option. This stage follows the entry option from the command line to the symbol or address used by the linker. It also checks which Wasm diagnostic survives when several requests conflict.
+The [argument ownership checks](cli-argument-ownership.md) establish which words belong to each option. These checks follow entry selection across object formats, Wasm diagnostic precedence, PE image protection flags and Mach-O deployment targets.
 
 | Boundary | Evidence |
 | --- | --- |
@@ -29,3 +29,54 @@ python3 scripts/verify-wasm-output-kinds.py --linker target/debug/bald --referen
 Use the pinned toolchain's LLD for the reference survey. The native tests require the target assembler and object inspection tools.
 
 The full Wasm survey made 2,819 comparisons on this branch. In disposable checkouts, forcing a named entry to `main` failed the existing symbol proof, and moving worker errors after all output errors failed the new diagnostic proof.
+
+## PE base relocations and image protection
+
+The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. Its drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.
+
+Kani checks the GNU PE handler's initial defaults and one transition from **every** previous combination of relocation, dynamic-base, high-entropy and NX settings. Switching off relocations must clear dynamic base and high entropy. Switching high entropy back on must restore both prerequisites. NX must survive either change. This step composes for any finite history of the eleven spellings in the harness. Removing the relocation update from the real high-entropy handler in a disposable build made Kani fail the relocation assertion.
+
+For COFF, a second Kani proof takes every previous combination of fixed and dynamic-base state through the real slash handler. Each of its four switches changes only its own field. An ordinary test exhausts all 24 transitions through the full finalizer. It checks the exact conflict diagnostic when fixed and explicitly dynamic, and acceptance of an omitted dynamic base. The whole-finalizer Kani attempt exceeded its 5 GB process limit.
+
+The image survey compares GNU PE with binutils ld, LLVM MinGW with pinned ld.lld, and COFF with pinned lld-link. Its object contains an absolute pointer that requires a base relocation. It checks the presence of an actual relocation directory, four header flags, image bitness and EXE versus DLL. It also checks that a conflicting COFF command fails with the expected diagnostic and leaves no image. The 2,596 comparisons cover x86 and x86-64, single switches, all ordered pairs in each applicable vocabulary, selected three-switch histories, and explicit COFF switches forwarded through LLVM MinGW with joined or separate `--Xlink`. Both named and automatic drivers run the ordinary GNU PE and COFF cases. LLVM MinGW runs under its named and explicit personalities. The LLVM question-mark spellings run under the named and explicit COFF drivers. Where a reference lacks a Bald negative alias, the reference receives its equivalent disable spelling. High entropy on GNU PE32 is outside the successful-link matrix. A separate reference check found that Bald lost the spelling of a rejected negative option on that target. The correction is [PR #24](https://github.com/kevinheavey/bald/pull/24).
+
+On verification commit 959f648bca, 40 of the 2,596 comparisons exposed the LLVM MinGW precedence bug. Re-enabling relocations after disabling them left ASLR off, while requesting dynamic base after disabling relocations restored both in error. All 2,596 comparisons passed with the standalone PE binary built from the production correction. The survey retains the LLVM expectations on the verification branch. [PR #25](https://github.com/kevinheavey/bald/pull/25)
+
+```sh
+cargo test --locked -p bald-driver-options --test coff_effects --test inventory
+cargo test --locked -p bald-args-pe-options --test relocation_policy
+cargo kani --tests -p bald-args-pe-options --harness coff_fixed_and_dynamicbase_replace_only_their_own_option
+cargo kani --tests -p bald-args-pe-gnu --harness gnu_pe_relocation_defaults_and_dependency_step
+python3 scripts/verify-pe-relocation-options.py --linker target/release/bald --gnu-ld ld.bfd
+```
+
+The reference GNU linker must support both i386pe and i386pep. These image comparisons use concrete objects and histories. The option proofs cover the named production handlers.
+
+## Mach-O deployment targets
+
+The platform resolver must retain a separate minimum OS and SDK for macOS and Mac Catalyst when both are requested in one image. Kani starts from every valid empty, single-platform or paired state, with arbitrary 32-bit version words and platform IDs. It checks whether the next `-platform_version` succeeds, that macOS becomes primary in either order, that updating one platform preserves the other's values, and that a separate SDK override rules out pairing. This induction covers finite successful histories and the first rejected transition. It starts after deployment-version text has been parsed. The harness substitutes disabled host backtraces for backtrace capture.
+
+In a disposable copy, assigning the incoming macOS version to both platforms when macOS came second failed the Kani assertion on the retained Catalyst tuple. The image survey checks every one-, two- and three-request history over four distinct version tuples. It reads every `LC_BUILD_VERSION` and its order in 1,008 arm64 and x86-64 dylibs and bundles produced by pinned ld64.lld, named Bald and automatic Bald. Another 30 links check rejected platform combinations and absence of output. With three distinct platforms, LLD reports the count and Bald reports the first incompatible pair. Apple ld64's separate SDK override policy is covered by the Bald checks. LLVM ld64.lld ignores that switch with a warning.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-args-macho --harness explicit_platform_versions_preserve_the_last_request_for_each_allowed_platform
+python3 scripts/verify-macho-platform-versions.py --linker target/release/bald
+```
+
+## Rebuilding the native option inventories
+
+The checked-in grammar contains compatibility spellings outside the four upstream LLVM tables. Regenerating previously omitted two ELF spellings, six Mach-O spellings and four LLVM MinGW spellings. The generator now includes those extensions and preserves the order of each table. With the four `Options.td` files from the revision in the table headers, named `ELF.td`, `COFF.td`, `MachO.td` and `MinGW.td`, the following checks all four tables without rewriting them.
+
+```sh
+python3 scripts/generate-driver-option-schema.py --source-dir "$llvm_option_sources" --llvm-include "$llvm_include" --check
+```
+
+Regeneration produced byte-identical ELF (657 rows), Mach-O (387), COFF (900) and LLVM MinGW (311) tables. Deleting a MinGW compatibility alias in a scratch copy made the check fail. This checks spellings and argument forms. The per-family proofs and reference links above establish behavior for their stated inputs.
+
+## Automatic backend selection
+
+Eighty links exercise ELF, PE/COFF, Mach-O and Wasm through the universal binary. Each uses an extensionless object or one bearing another format's suffix. Five output names look like selectors or a terminator. The object appears on either side of the output option. The survey verifies that the requested literal output exists and reads its file header to check the resulting format and architecture where encoded. A Mach-O object alone must reach the Darwin deployment-target diagnostic. Successful Mach-O links supply the required platform and use static output. These cases cover loose objects and UTF-8 arguments. Mixed-format archives, ambiguous bitcode and invalid native paths need separate evidence at this boundary.
+
+```sh
+python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald
+```
