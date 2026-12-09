@@ -145,12 +145,15 @@ python3 scripts/generate-driver-option-schema.py --source-dir "$llvm_option_sour
 
 Regeneration produced byte-identical ELF (657 rows), Mach-O (387), COFF (900) and LLVM MinGW (311) tables. Deleting a MinGW compatibility alias in a scratch copy made the check fail. This checks spellings and argument forms. The per-family proofs and reference links above establish behavior for their stated inputs.
 
-For ELF and Mach-O, `--check` walks the pinned TableGen alias edges and alternate prefixes against the reviewed families above. It identified seven spellings in the existing inventory whose families disagreed with their alias targets. The ELF plugin spellings for ThinLTO jobs, saved temporaries and time traces now share their targets’ families. Mach-O `-multi_module` shares interposition with `-interposable`. The Rust tests continue to check every spelling and operand count. In scratch copies, redirecting the upstream `--output=` alias to `entry` failed the generator check, and changing Mach-O `-alias` from two operands to four failed the Rust test. These checks establish alias-family agreement and operand ownership. Each family's behavior still needs its own evidence.
+For all four LLVM grammars, `--check` follows the pinned TableGen alias edges and alternate prefixes and compares them with the reviewed families above. Its initial ELF and Mach-O run identified seven spellings in the existing inventory whose families disagreed with their alias targets. The ELF plugin spellings for ThinLTO jobs, saved temporaries and time traces now share their targets’ families. Mach-O `-multi_module` shares interposition with `-interposable`. The Rust tests continue to check every spelling and operand count. In scratch copies, redirecting the upstream `--output=` alias to `entry` failed the generator check, and changing Mach-O `-alias` from two operands to four failed the Rust test. These checks establish alias-family agreement and operand ownership. Each family's behavior still needs its own evidence.
 
-Ordinary Cargo tests also check the reviewed family of every spelling in the 205 ELF and 22 Mach-O groups with multiple spellings. The test fixtures come from the pinned TableGen records. Running the generator with `--check` verifies the fixtures themselves. Moving only Mach-O `-multi_module` back to the legacy module family failed the ordinary Cargo test without reading LLVM sources.
+Ordinary Cargo tests check the reviewed family of every spelling in the 205 ELF, 22 Mach-O, 220 COFF and 107 MinGW groups with multiple spellings. The two Windows grammars add 894 and 288 spellings respectively to this check. COFF comparison uses the same case-insensitive spelling convention as its table. The fixtures cover upstream alias groups. The spelling inventories also cover Bald extensions. Moving only Mach-O `-multi_module` back to the legacy module family failed the ordinary Cargo test. Retargeting COFF `/disallowlib:` to the output filename or MinGW `--dll` to strip-all failed the generator’s family check.
+
+Nine pinned TableGen records supply fixed operands. The generator records each alias and its expanded argument. Changing the operand of `/swaprun:cd` to `net` changes this fixture even though its family and arity stay the same. A parser test compares all 16 spellings with their expansions alone, before a competing setter, and after it. It checks the affected ELF build ID, call-graph ordering, POWER10 stub and diagnostic color policies, Mach-O ICF and deduplication, and both PE swap bits. This test ends at parsed state. The native image checks below reach symbol addresses and header bits.
 
 ```sh
-cargo test --locked -p bald-driver-options --test llvm_aliases
+cargo test --locked -p bald-driver-options --test llvm_aliases --test coff_effects
+cargo test --locked -p bald-args --test llvm_fixed_aliases
 ```
 
 ## Automatic backend selection
@@ -390,3 +393,24 @@ python3 scripts/kani.py bald-wasm-output-kind bald-wasm-options bald-wasm-unreso
 python3 scripts/verify-wasm-feature-options.py --linker target/debug/bald
 cargo bench --locked -p bald-wasm-features --bench collect -- 2048 4 sparse-last 15
 ```
+
+## Native fixed-operand aliases and image effects
+
+A reference link found that `-O2 --icf=none` folded two private functions in Bald while `-O2 -no_deduplicate` kept separate addresses. Pinned ld64.lld kept both symbols distinct with either spelling. A second reference check found that an earlier `--icf=safe_thunks` could still reject a valid x86-64 link after the user selected a different ICF mode. Bald now retains one ICF request through parsing and checks the architecture and issues its implementation warning only for the final thunk request. The existing optimization default when neither disable spelling is present is outside this comparison.
+
+The Mach-O Kani proof calls the production option handler with either disable spelling, all four prior ICF requests, any prior deduplication setting, any eight-bit optimization level, and either syntax mode. The handler must consume only the switch, disable both explicit and optimization-driven folding, clear a prior thunk request, and preserve the optimization level. It starts after argument recognition and ends before the writer. It traps unexpected diagnostic formatting and disables backtrace capture. With unwind 24, Kani reported zero failures in 37,698 checks (2,311 unreachable) and reached both coverage probes.
+
+The Mach-O survey checks 108 links. It varies arm64 versus x86-64, the presence of `-O2`, and earlier all-fold or safe-thunk requests. The final switch is one of the two disable spellings or `--icf=all`. For every case, the reference, named Bald and explicitly selected Bald must produce the expected equality or inequality of the two private symbol addresses and leave no superseded thunk diagnostic.
+
+The COFF survey checks 360 links for x86-64 executables and DLLs. It varies all four COFF prefixes, mixed case, repeated and comma-separated swap requests, and simultaneous driver, binding, isolation, integrity, app-container and terminal-server settings. It reads the file and optional-header bits and checks three malformed values for the exact diagnostic suffix and absence of an output image. The reference check exposed two diagnostic differences. An empty operand now reports a missing argument, and an invalid comma-separated item retains its original case.
+
+Kani checks the production PE functions that supply these two fields to the writer for all combinations of their boolean inputs, all three terminal-server settings and both image kinds. It checks seven optional-header bits, three file-header bits and the absence of any other bits in either contribution. It starts from resolved PE options, with the remaining fields held at their defaults. With unwind 12, all 422 checks passed (four unreachable) and both coverage probes were reached. Wiring the removable-media bit to the network setting failed the corresponding assertion.
+
+```sh
+cargo kani --tests -p bald-pe-driver-finish --harness resolved_pe_options_select_only_their_documented_header_bits
+cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness explicit_icf_disable_overrides_every_prior_request
+cargo build --locked -p bald --bin bald
+python3 scripts/verify-native-fixed-aliases.py --bald target/debug/bald
+```
+
+Across seven parser workloads, the optimized fix used fewer Callgrind guest instructions than its production parent `6a024a972f`. Each process parsed the command 100 times. The median of three alternating, CPU-pinned pairs changed by −0.038% for an ordinary Mach-O parse, −0.035% with the disable alias, and −26.439% with 64 alternating all-fold and disable switches. COFF changed by −0.014% for an ordinary parse, −1.199% for one mixed-case swap list, and −9.656% for 64 lists. An ordinary ELF parse changed by −0.033%. These counts include process startup, parser finalization and drop. Whole-link elapsed time on bare metal remains unmeasured.

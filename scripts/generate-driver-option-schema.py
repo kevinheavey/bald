@@ -21,7 +21,27 @@ EXTENSIONS = {
 }
 
 
-def alias_groups(data):
+def spellings(driver, row):
+    for prefix in row["Prefixes"]:
+        word = prefix + row["Name"]
+        yield word.lower() if driver == "COFF" else word
+
+
+def fixed_aliases(driver, data):
+    for key in data["!instanceof"]["Option"]:
+        row = data[key]
+        if not row["AliasArgs"]:
+            continue
+        target = data[row["Alias"]["def"]]
+        # This fixture represents flags that expand to one joined argument.
+        if (row["Kind"]["def"] != "KIND_FLAG" or len(row["AliasArgs"]) != 1
+                or target["Kind"]["def"] != "KIND_JOINED" or target["Alias"]):
+            raise ValueError(f"{driver}: review fixed alias operands for {key}")
+        canonical = next(spellings(driver, target)) + row["AliasArgs"][0]
+        yield (driver, canonical, *sorted(spellings(driver, row)))
+
+
+def alias_groups(driver, data):
     groups = {}
     for key in data["!instanceof"]["Option"]:
         row = data[key]
@@ -34,8 +54,20 @@ def alias_groups(data):
                 raise ValueError(f"cyclic LLVM option alias: {target}")
             seen.add(target)
             target = alias["def"]
-        groups.setdefault(target, set()).update(prefix + row["Name"] for prefix in row["Prefixes"])
+        groups.setdefault(target, set()).update(spellings(driver, row))
     return sorted(sorted(words) for words in groups.values())
+
+
+def reviewed_spellings(driver, fields):
+    if driver != "COFF":
+        yield from fields[1:]  # Skip the operand form.
+        return
+    for form in fields:
+        if form.startswith("/"):
+            for prefix in ("/", "-", "/?", "-?"):
+                yield prefix + form[1:]
+        elif not form.startswith("+/"):  # Bald-only slash handler
+            yield form
 
 
 def check_alias_families(driver, groups):
@@ -45,8 +77,8 @@ def check_alias_families(driver, groups):
     for line in inventory.read_text().splitlines():
         if not line or line.startswith("#"):
             continue
-        family, _, *words = line.split()
-        for word in words:
+        family, *fields = line.split()
+        for word in reviewed_spellings(driver, fields):
             if word in families:
                 raise ValueError(f"{driver}: duplicate reviewed spelling {word}")
             families[word] = family
@@ -67,10 +99,7 @@ def render(driver, source, data):
         if kind in ("KIND_INPUT", "KIND_UNKNOWN"):
             continue
         arity = 4 + row["NumArgs"] if kind == "KIND_MULTIARG" else KINDS[kind]
-        for prefix in row["Prefixes"]:
-            token = prefix + row["Name"]
-            if driver == "COFF":
-                token = token.lower()
+        for token in spellings(driver, row):
             if rules.setdefault(token, arity) != arity:
                 raise ValueError(f"{driver} declares conflicting arities for {token}")
     extensions = EXTENSIONS[driver]
@@ -102,24 +131,30 @@ def main():
     alias_dir = args.alias_output
     if alias_dir is None and args.output.resolve() == crate / "src":
         alias_dir = crate / "tests/data"
+    outputs = {}
+    fixed = []
     for driver in EXTENSIONS:
         source = args.source_dir / (driver + ".td")
         data = json.loads(subprocess.check_output(["llvm-tblgen", "--dump-json", "-I", str(args.llvm_include), str(source)]))
-        outputs = {args.output / (driver.lower() + ".txt"): render(driver, source, data)}
-        if driver in ("ELF", "MachO"):
-            groups = alias_groups(data)
-            if args.check:
-                check_alias_families(driver, groups)
-            if alias_dir is not None:
-                path = alias_dir / (driver.lower() + "-alias-groups.txt")
-                outputs[path] = (f"# Generated from lld/{driver}/Options.td at {REVISION}.\n"
-                                 + "".join(" ".join(words) + "\n" for words in groups if len(words) > 1))
-        for path, result in outputs.items():
-            if args.check:
-                if not path.exists() or path.read_text() != result:
-                    raise SystemExit(f"{path} differs from the LLVM table and Bald extensions")
-            else:
-                path.write_text(result)
+        outputs[args.output / (driver.lower() + ".txt")] = render(driver, source, data)
+        groups = alias_groups(driver, data)
+        if args.check:
+            check_alias_families(driver, groups)
+        if alias_dir is not None:
+            fixed.extend(fixed_aliases(driver, data))
+            path = alias_dir / (driver.lower() + "-alias-groups.txt")
+            outputs[path] = (f"# Generated from lld/{driver}/Options.td at {REVISION}.\n"
+                             + "".join(" ".join(words) + "\n" for words in groups if len(words) > 1))
+    if alias_dir is not None:
+        outputs[alias_dir / "llvm-fixed-aliases.txt"] = (
+            f"# Driver, expanded argument, equivalent flag spellings. LLVM {REVISION}.\n"
+            + "".join(" ".join(row) + "\n" for row in sorted(fixed)))
+    for path, result in outputs.items():
+        if args.check:
+            if not path.exists() or path.read_text() != result:
+                raise SystemExit(f"{path} differs from the LLVM table and Bald extensions")
+        else:
+            path.write_text(result)
 
 
 if __name__ == "__main__":

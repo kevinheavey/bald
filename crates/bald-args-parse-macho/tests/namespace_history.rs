@@ -15,6 +15,7 @@ fn treatment(index: u8) -> UndefinedTreatment {
 }
 
 // Valid namespace and treatment switches never construct a formatted diagnostic.
+#[allow(dead_code, reason = "called through a Kani stub")]
 fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
     panic!("unexpected formatting")
 }
@@ -64,4 +65,41 @@ fn a_namespace_or_treatment_switch_preserves_the_other_request() {
     assert!(macho.warnings.is_empty());
     kani::cover!(change_namespace && macho.flat_namespace != old_flat);
     kani::cover!(!change_namespace && macho.undefined != old_treatment);
+}
+
+#[kani::proof]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::unwind(24)]
+fn explicit_icf_disable_overrides_every_prior_request() {
+    use bald_args_common::IcfArg;
+    use bald_args_state::IcfRequest;
+
+    let mut common = ManuallyDrop::new(CommonState::default());
+    let mut elf = ManuallyDrop::new(ElfLinkState::default());
+    let mut macho = ManuallyDrop::new(MachoArgs::default());
+    let previous = match kani::any::<u8>() & 3 {
+        0 => IcfRequest::SafeThunks,
+        1 => IcfRequest::Mode(IcfArg::All),
+        2 => IcfRequest::Mode(IcfArg::Safe),
+        _ => IcfRequest::Mode(IcfArg::None),
+    };
+    common.icf = previous;
+    macho.deduplicate = kani::any();
+    let optimization: u8 = kani::any();
+    macho.optimize = optimization;
+    macho.ld64_syntax = kani::any();
+    let alias: bool = kani::any();
+    let mut words = ["object.o"].into_iter();
+    let state = State { common: &mut common, elf_link: &mut elf, macho: &mut macho };
+    let result =
+        if alias { handle("-no_deduplicate", &mut words, state) } else { handle("--icf=none", &mut words, state) };
+    assert!(matches!(result, Ok(true)));
+    assert_eq!(words.len(), 1);
+    assert!(common.icf == IcfRequest::Mode(IcfArg::None));
+    assert_eq!(macho.deduplicate, Some(false));
+    assert_eq!(macho.optimize, optimization);
+    assert!(macho.warnings.is_empty());
+    kani::cover!(alias && previous == IcfRequest::SafeThunks);
+    kani::cover!(!alias && optimization > 0 && previous == IcfRequest::Mode(IcfArg::All));
 }

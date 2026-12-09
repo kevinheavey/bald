@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 fn coff_effect_inventory_matches_every_pinned_spelling_and_operand_form() {
     let mut expected = BTreeMap::new();
     let mut families = BTreeSet::new();
+    let mut family_by_word = BTreeMap::new();
     let mut forms_seen = BTreeSet::new();
     for line in include_str!("data/coff-option-effects.txt").lines().filter(|line| !line.starts_with('#')) {
         let (family, forms) = line.split_once(' ').unwrap();
@@ -15,7 +16,10 @@ fn coff_effect_inventory_matches_every_pinned_spelling_and_operand_form() {
             }
             // LLVM's codes here are Flag (0) and Joined (2).
             let kind = if form.ends_with([':', '=']) { "2" } else { "0" };
-            let mut add = |word| assert!(expected.insert(word, kind).is_none(), "duplicate form {form}");
+            let mut add = |word: String| {
+                family_by_word.insert(word.clone(), family);
+                assert!(expected.insert(word, kind).is_none(), "duplicate form {form}");
+            };
             if let Some(key) = form.strip_prefix('/') {
                 for prefix in ["/", "-", "/?", "-?"] {
                     add(format!("{prefix}{key}"));
@@ -24,6 +28,13 @@ fn coff_effect_inventory_matches_every_pinned_spelling_and_operand_form() {
                 assert!(form.starts_with("--"), "{form}");
                 add(form.to_owned());
             }
+        }
+    }
+    for line in include_str!("data/coff-alias-groups.txt").lines().filter(|line| !line.starts_with('#')) {
+        let mut group = line.split_whitespace();
+        let first = group.next().unwrap();
+        for word in group {
+            assert_eq!(family_by_word[word], family_by_word[first], "COFF aliases {first} and {word}");
         }
     }
     let actual = entries(include_str!("../src/coff.txt"));

@@ -28,3 +28,8 @@ fn elf_aliases_belong_to_their_targets_family() {
 fn macho_aliases_belong_to_their_targets_family() {
     check_aliases(include_str!("data/macho-option-effects.txt"), include_str!("data/macho-alias-groups.txt"));
 }
+
+#[test]
+fn mingw_aliases_belong_to_their_targets_family() {
+    check_aliases(include_str!("data/mingw-option-effects.txt"), include_str!("data/mingw-alias-groups.txt"));
+}

@@ -1,0 +1,108 @@
+# Generated from lld/MinGW/Options.td at 1b9c0d5ff9bbe7634aead059efe6b11a7eeba145.
+--Bdynamic -Bdynamic -call_shared -dy
+--Bstatic -Bstatic -dn -non_shared -static
+--Map --Map= -Map -Map=
+--Xlink --Xlink= -Xlink -Xlink=
+--allow-multiple-definition -allow-multiple-definition
+--appcontainer -appcontainer
+--as-needed -as-needed
+--build-id --build-id= -build-id -build-id=
+--delayload --delayload= -delayload -delayload=
+--demangle -demangle
+--dependent-load-flag --dependent-load-flag=
+--disable-auto-image-base -disable-auto-image-base
+--disable-auto-import -disable-auto-import
+--disable-dynamicbase --no-dynamicbase -disable-dynamicbase -no-dynamicbase
+--disable-high-entropy-va -disable-high-entropy-va
+--disable-no-seh -disable-no-seh
+--disable-nxcompat -disable-nxcompat
+--disable-reloc-section -disable-reloc-section
+--disable-runtime-pseudo-reloc -disable-runtime-pseudo-reloc
+--disable-stdcall-fixup -disable-stdcall-fixup
+--disable-tsaware -disable-tsaware
+--dll --shared -dll -shared
+--dll-search-prefix --dll-search-prefix= -dll-search-prefix -dll-search-prefix=
+--dynamicbase -dynamicbase
+--enable-auto-image-base -enable-auto-image-base
+--enable-auto-import -enable-auto-import
+--enable-reloc-section -enable-reloc-section
+--enable-runtime-pseudo-reloc -enable-runtime-pseudo-reloc
+--enable-stdcall-fixup -enable-stdcall-fixup
+--end-group -end-group
+--entry --entry= -e -entry -entry=
+--error-limit --error-limit=
+--exclude-all-symbols -exclude-all-symbols
+--exclude-symbols --exclude-symbols= -exclude-symbols -exclude-symbols=
+--export-all-symbols -export-all-symbols
+--fatal-warnings -fatal-warnings
+--file-alignment --file-alignment= -file-alignment -file-alignment=
+--functionpadmin --functionpadmin= -functionpadmin -functionpadmin=
+--gc-sections -gc-sections
+--guard-cf -guard-cf
+--guard-longjmp -guard-longjmp
+--heap --heap= -heap -heap=
+--help -help
+--high-entropy-va -high-entropy-va
+--icf --icf= -icf -icf=
+--image-base --image-base= -image-base -image-base=
+--insert-timestamp -insert-timestamp
+--kill-at -kill-at
+--lto-O --plugin-opt=O -plugin-opt=O
+--lto-cs-profile-file= --plugin-opt=cs-profile-path= -plugin-opt=cs-profile-path=
+--lto-cs-profile-generate --plugin-opt=cs-profile-generate -plugin-opt=cs-profile-generate
+--lto-emit-asm --plugin-opt=emit-asm -plugin-opt=emit-asm
+--major-image-version --major-image-version= -major-image-version -major-image-version=
+--major-os-version --major-os-version=
+--major-subsystem-version --major-subsystem-version=
+--minor-image-version --minor-image-version= -minor-image-version -minor-image-version=
+--minor-os-version --minor-os-version=
+--minor-subsystem-version --minor-subsystem-version=
+--mllvm --mllvm= -mllvm -mllvm=
+--native-def --native-def=
+--no-allow-multiple-definition -no-allow-multiple-definition
+--no-demangle -no-demangle
+--no-fatal-warnings -no-fatal-warnings
+--no-gc-sections -no-gc-sections
+--no-guard-cf -no-guard-cf
+--no-guard-longjmp -no-guard-longjmp
+--no-insert-timestamp -no-insert-timestamp
+--no-seh -no-seh
+--no-undefined -no-undefined
+--no-whole-archive -no-whole-archive
+--nxcompat -nxcompat
+--out-implib --out-implib= -out-implib -out-implib=
+--output-def --output-def= -output-def -output-def=
+--pdb --pdb= -pdb -pdb=
+--pic-executable -pic-executable
+--plugin --plugin= -plugin -plugin=
+--plugin-opt= -plugin-opt=
+--plugin-opt=- -plugin-opt=-
+--plugin-opt=-fresolution= -plugin-opt=-fresolution=
+--plugin-opt=-pass-through= -plugin-opt=-pass-through=
+--plugin-opt=dwo_dir= -plugin-opt=dwo_dir=
+--plugin-opt=emit-llvm -plugin-opt=emit-llvm
+--plugin-opt=jobs= --thinlto-jobs= -plugin-opt=jobs=
+--plugin-opt=mcpu= -plugin-opt=mcpu=
+--plugin-opt=thinlto -plugin-opt=thinlto
+--pop-state -pop-state
+--push-state -push-state
+--reproduce --reproduce= -reproduce -reproduce=
+--require-defined --require-defined= -require-defined -require-defined=
+--rpath --rpath= -rpath -rpath=
+--section-alignment --section-alignment= -section-alignment -section-alignment=
+--sort-common -sort-common
+--stack --stack= -stack -stack=
+--start-group -start-group
+--strip-all -s -strip-all
+--strip-debug -S -strip-debug
+--subsystem --subsystem= -subsystem -subsystem=
+--sysroot --sysroot= -sysroot -sysroot=
+--thinlto-cache-policy --thinlto-cache-policy=
+--threads --threads=
+--tsaware -tsaware
+--undefined --undefined= -u -undefined -undefined=
+--undefined-glob --undefined-glob=
+--verbose -verbose
+--version -version
+--whole-archive -whole-archive
+--wrap --wrap= -wrap -wrap=

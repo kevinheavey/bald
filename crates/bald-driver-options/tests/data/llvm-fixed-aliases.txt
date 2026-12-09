@@ -1,0 +1,10 @@
+# Driver, expanded argument, equivalent flag spellings. LLVM 1b9c0d5ff9bbe7634aead059efe6b11a7eeba145.
+COFF /swaprun:cd -?swaprun:cd -swaprun:cd /?swaprun:cd /swaprun:cd
+COFF /swaprun:net -?swaprun:net -swaprun:net /?swaprun:net /swaprun:net
+ELF --build-id=sha1 --build-id -build-id
+ELF --call-graph-profile-sort=none --no-call-graph-profile-sort
+ELF --color-diagnostics=always --color-diagnostics
+ELF --color-diagnostics=never --no-color-diagnostics
+ELF --power10-stubs=no --no-power10-stubs
+ELF --power10-stubs=yes --power10-stubs
+MachO --icf=none -no_deduplicate

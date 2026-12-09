@@ -103,7 +103,8 @@ fn relocatable_compression_reports_both_reasons() {
         panic!("accepted compression with debug information in a relocatable link");
     };
     let limit = kani::any();
-    let mut messages = crate::limit_errors(super::Errors::with_workers(Some(errors), std::iter::empty::<&str>()), limit);
+    let mut messages =
+        crate::limit_errors(super::Errors::with_workers(Some(errors), std::iter::empty::<&str>()), limit);
     crate::proofs::same_text(
         messages.next().unwrap(),
         "--compress-relocations is incompatible with output debug information. Please pass --strip-debug or --strip-all",

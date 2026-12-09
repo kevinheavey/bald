@@ -12,7 +12,10 @@ use bald_pe_write_link::{link_with_outputs_timed, link_with_pdb_output_timed, li
 use bald_pe_write_plan::{PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
 use rayon::iter::{IntoParallelRefMutIterator as _, ParallelIterator as _};
+#[cfg(not(kani))]
 mod lld_options;
+#[cfg(kani)]
+pub mod lld_options;
 use bald_pe_definition_types::override_sizes;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
 pub fn finish<'link>(
