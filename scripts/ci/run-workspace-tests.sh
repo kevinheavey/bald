@@ -3,7 +3,7 @@
 # of byte-identical inputs and writes changed inputs after the restored build.
 set -euo pipefail
 
-if [[ "$RUNNER_OS" != macOS ]]; then
+if [[ "$RUNNER_OS" != macOS && "$TEST_SUITE" != workspace ]]; then
     exec scripts/test-all.sh --workspace-tests "$@"
 fi
 
@@ -26,7 +26,7 @@ if [[ "${PUBLISH_BUILD:-false}" == true ]]; then
     start=$SECONDS
     BALD_REQUIRE_NATIVE_LTO=1 cargo test --locked --profile ci-test --no-run "$@" --quiet
     elapsed=$((SECONDS - start))
-    echo "Preparing the macOS test binaries took ${elapsed}s"
+    echo "Preparing the $RUNNER_OS test binaries took ${elapsed}s"
     if [[ ! -f "$archive" ]] || (( elapsed >= 60 )); then
         # Only tracked files and Cargo outputs belong in the snapshot.
         rm -f "$archive"
