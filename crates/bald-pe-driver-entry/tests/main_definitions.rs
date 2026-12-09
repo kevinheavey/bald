@@ -3,8 +3,7 @@ use bald_pe_extract_types::{CachedArchive, ExtractionCache};
 
 fn archive(names: &[&'static [u8]]) -> CachedArchive<'static> {
     CachedArchive {
-        members: Vec::new(),
-        names: Vec::new(),
+        members: Default::default(),
         lazy_object: false,
         index: names.iter().map(|&name| (name, 0)).collect(),
         index_ids: Vec::new(),

@@ -37,9 +37,8 @@ pub fn explicit_local_export_target(request: &bald_pe_export_request::ExportRequ
 }
 
 pub struct CachedArchive<'a> {
-    pub members: Vec<(u64, coff_archive::Member<'a>)>,
-    /// Stored member names, parallel to `members`.
-    pub names: Vec<std::borrow::Cow<'a, str>>,
+    /// Its members, walked or read as extraction asks for them.
+    pub members: coff_archive::Members<'a>,
     /// A `/START-LIB` object: one member, at offset 0, named by its path.
     pub lazy_object: bool,
     /// The symbol index in first-linker-member order, and whether a sorted
@@ -51,9 +50,8 @@ pub struct CachedArchive<'a> {
 }
 
 impl<'a> CachedArchive<'a> {
-    pub fn member(&self, offset: u64) -> Option<&coff_archive::Member<'a>> {
-        let index = self.members.binary_search_by_key(&offset, |(at, _)| *at).ok()?;
-        Some(&self.members[index].1)
+    pub fn member(&self, offset: u64) -> Option<coff_archive::Member<'a>> {
+        self.members.get(offset).map(|(member, _)| member)
     }
     /// A thin archive's member at `offset`: its file, beside `archive`, and
     /// the object name a link gives it.
@@ -74,12 +72,9 @@ impl CachedArchive<'_> {
         if self.lazy_object {
             return bald_input_name::stable_input_name(&bald_input_file_name::of_path(archive)).into_owned();
         }
-        let name = self
-            .members
-            .binary_search_by_key(&offset, |(offset, _)| *offset)
-            .ok()
-            .and_then(|index| self.names.get(index))
-            .filter(|name| !name.is_empty());
+        // A walked archive leaves a name members share empty; one read
+        // lazily names each member by its own name, as lld does.
+        let name = self.members.get(offset).map(|(_, name)| name).filter(|name| !name.is_empty());
         match name {
             Some(name) => format!("{}({name})", bald_input_file_name::of_path(archive)),
             None => format!("{}(member at {offset:#x})", bald_input_file_name::of_path(archive)),

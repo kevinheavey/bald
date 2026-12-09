@@ -438,11 +438,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     }
                 }
             }
-            let members = &archives[&loc.0].members;
-            let member =
-                members.binary_search_by_key(&loc.1, |(offset, _)| *offset).ok().map(|index| &members[index].1);
+            let member = archives[&loc.0].member(loc.1);
             let (bytes, thin_path) = match member {
-                Some(coff_archive::Member::Coff(bytes)) => (*bytes, None),
+                Some(coff_archive::Member::Coff(bytes)) => (bytes, None),
                 Some(coff_archive::Member::Import(bytes)) => {
                     // Import libraries take part in the same lazy, ordered
                     // archive resolution as object members, so the first

@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use std::sync::Arc;
 
 use bald_pe_driver_lto::lto;
-use bald_pe_extract_types::{CachedArchive, ExtractionCache, ParsedCoff};
+use bald_pe_extract_types::{CachedArchive, ExtractionCache, MemberRewrite, ParsedCoff};
 pub enum Prepared<'a> {
     Complete(Vec<ParsedCoff<'a>>, Vec<coff_archive::ShortImport>),
     Eager(Vec<ParsedCoff<'a>>),
@@ -64,11 +64,11 @@ pub fn prepare<'a>(
             }
             match candidate.filter(|&first| datas[first] == data) {
                 Some(first) => (None, Some(first)),
-                None => (Some(coff_archive::Archive::parse(data)), None),
+                None => (Some(index_archive(data, *rewrite_member)), None),
             }
         })
         .unzip();
-    let mut parsed: Vec<(usize, coff_archive::Archive<'a>, bool)> = Vec::new();
+    let mut parsed: Vec<(usize, Indexed<'a>, bool)> = Vec::new();
     // Each parsed archive's position in `parsed`, and the repeat's source.
     let mut parsed_at = rustc_hash::FxHashMap::default();
     let mut repeat_of = Vec::new();
@@ -105,16 +105,11 @@ pub fn prepare<'a>(
                 .collect();
             cached_objects.insert((i, 0), object.clone());
             repeat_of.push(None);
-            parsed.push((
-                i,
-                coff_archive::Archive {
-                    members: vec![(0, coff_archive::Member::Coff(d))],
-                    names: vec![std::borrow::Cow::Borrowed("")],
-                    index,
-                    sorted_index: false,
-                },
-                true,
-            ));
+            let members = coff_archive::Members::walked(
+                vec![(0, coff_archive::Member::Coff(d))],
+                vec![std::borrow::Cow::Borrowed("")],
+            );
+            parsed.push((i, (index, false, members), true));
         } else if coff::is_coff(d) {
             object_slots.push(i);
         } else if bald_llvm_lto::is_bitcode(d) {
@@ -128,31 +123,21 @@ pub fn prepare<'a>(
         .iter()
         .zip(&repeat_of)
         .filter(|(_, repeat)| repeat.is_none())
-        .flat_map(|((_, ar, _), _)| ar.index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
+        .flat_map(|((_, (index, ..), _), _)| index.iter().map(|&(name, _)| std::borrow::Cow::Borrowed(name)))
         .collect();
     let mut ids = names.intern_all(batch).into_iter();
     ar_index.resize(ar_index.len().max(names.symbol_count()), None);
     definer_ranks.resize(ar_index.len(), 0);
     let mut ids_of: Vec<Vec<usize>> = Vec::with_capacity(parsed.len());
-    for ((_, ar, _), repeat) in parsed.iter().zip(&repeat_of) {
+    for ((_, (index, ..), _), repeat) in parsed.iter().zip(&repeat_of) {
         let index_ids = match repeat {
             Some(at) => ids_of[*at].clone(),
-            None => ids.by_ref().take(ar.index.len()).collect(),
+            None => ids.by_ref().take(index.len()).collect(),
         };
         ids_of.push(index_ids);
     }
-    for ((i, mut ar, lazy_object), index_ids) in parsed.into_iter().zip(ids_of) {
-        // A lazy object's bytes are an input's, which the driver renamed.
-        if let Some(rewrite) = rewrite_member.filter(|_| !lazy_object) {
-            for (_, member) in &mut ar.members {
-                if let coff_archive::Member::Coff(bytes) = member
-                    && let Some(renamed) = rewrite(bytes)
-                {
-                    *bytes = renamed;
-                }
-            }
-        }
-        for (rank, (&(_, off), &id)) in ar.index.iter().zip(&index_ids).enumerate() {
+    for ((i, (index, sorted_index, members), lazy_object), index_ids) in parsed.into_iter().zip(ids_of) {
+        for (rank, (&(_, off), &id)) in index.iter().zip(&index_ids).enumerate() {
             if ar_index[id].is_none() {
                 unchanged = unchanged && !missing_definers.contains(&id);
                 ar_index[id] = Some((i, off));
@@ -162,17 +147,7 @@ pub fn prepare<'a>(
                 unchanged = false;
             }
         }
-        archives.insert(
-            i,
-            CachedArchive {
-                members: ar.members,
-                names: ar.names,
-                lazy_object,
-                index: ar.index,
-                index_ids,
-                sorted_index: ar.sorted_index,
-            },
-        );
+        archives.insert(i, CachedArchive { members, lazy_object, index, index_ids, sorted_index });
     }
     *indexed_inputs = datas.len();
     phase("pe-archive-index");
@@ -249,4 +224,26 @@ pub fn prepare<'a>(
         return Ok(Prepared::Complete(objects, cache.eager_imports.clone()));
     }
     Ok(Prepared::Eager(objects))
+}
+
+/// An archive's symbol index, whether a sorted second linker member follows,
+/// and its members.
+type Indexed<'a> = (coff_archive::SymbolIndex<'a>, bool, coff_archive::Members<'a>);
+
+/// `data`'s symbol index, with members read as extraction pulls them in, as
+/// lld reads an archive. Rewritten members (`MemberRewrite`) are walked and
+/// rewritten here, once each.
+fn index_archive<'a>(data: &'a [u8], rewrite: Option<&MemberRewrite<'a>>) -> Result<Indexed<'a>> {
+    let Some(rewrite) = rewrite else {
+        return coff_archive::Archive::parse_index(data);
+    };
+    let mut archive = coff_archive::Archive::parse(data)?;
+    for (_, member) in &mut archive.members {
+        if let coff_archive::Member::Coff(bytes) = member
+            && let Some(renamed) = rewrite(bytes)
+        {
+            *bytes = renamed;
+        }
+    }
+    Ok((archive.index, archive.sorted_index, coff_archive::Members::walked(archive.members, archive.names)))
 }

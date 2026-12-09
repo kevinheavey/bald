@@ -218,7 +218,11 @@ fn link_output<'a>(
     let mut security = security::reserve(objects, &mut prepared, opts)?;
     let record_candidate = prepared.native_candidate(opts, objects);
     let pseudo_relocs = pseudo_reloc::reserve(objects, &mut prepared, opts, record_candidate)?;
-    let record_candidate = record_candidate && !pseudo_relocs.loader();
+    // Recorded state names objects; members read lazily may share a name.
+    let record_candidate = record_candidate && !pseudo_relocs.loader() && {
+        let mut seen = rustc_hash::FxHashSet::default();
+        objects.iter().all(|object| seen.insert(object.name.as_str()))
+    };
     let local_imports = bald_pe_local_imports::reserve(objects, &mut prepared, imports, !opts.gnu_symbols)?;
     if opts.incremental
         && let Some(slotted) = &opts.incremental_inputs

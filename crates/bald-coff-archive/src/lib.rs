@@ -132,6 +132,75 @@ impl<'a> Archive<'a> {
     }
 }
 
+/// Members in file order, by header offset.
+pub type MemberList<'a> = Vec<(u64, Member<'a>)>;
+/// A symbol index: each name and its member's header offset.
+pub type SymbolIndex<'a> = Vec<(&'a [u8], u64)>;
+
+/// An archive's members: all of them, walked, or read one at a time at the
+/// offsets its symbol index gives, as lld reads a member only when a link
+/// pulls it in (a ripgrep MinGW link pulls a few hundred of 30,000).
+#[derive(Clone)]
+pub struct Members<'a> {
+    data: &'a [u8],
+    long_names: &'a [u8],
+    thin: bool,
+    walked: Option<(MemberList<'a>, Vec<std::borrow::Cow<'a, str>>)>,
+}
+
+impl Default for Members<'_> {
+    /// No members.
+    fn default() -> Self {
+        Members::walked(Vec::new(), Vec::new())
+    }
+}
+
+impl<'a> Members<'a> {
+    /// Members already walked, with their names (`Archive`'s).
+    pub fn walked(members: MemberList<'a>, names: Vec<std::borrow::Cow<'a, str>>) -> Self {
+        Members { data: &[], long_names: &[], thin: false, walked: Some((members, names)) }
+    }
+
+    /// The member whose header is at `offset`, and its stable name: a walked
+    /// archive's ("" for a name members share), or else this member's own.
+    pub fn get(&self, offset: u64) -> Option<(Member<'a>, std::borrow::Cow<'a, str>)> {
+        if let Some((members, names)) = &self.walked {
+            let at = members.binary_search_by_key(&offset, |&(at, _)| at).ok()?;
+            return Some((members[at].1, names[at].clone()));
+        }
+        let at = usize::try_from(offset).ok().filter(|&at| at >= ARCHIVE_MAGIC.len() && at < self.data.len())?;
+        let walked =
+            walk(self.data, at, at + 1, self.thin, &mut { self.long_names }, &mut Linker::Refuse, false).ok()??;
+        let ((read, member), name) = walked.members.into_iter().zip(walked.names).next()?;
+        (read == offset && !matches!(member, Member::Meta)).then_some((member, name))
+    }
+
+    /// Every member, in file order, when walked (`None` when read lazily).
+    pub fn all(&self) -> Option<&[(u64, Member<'a>)]> {
+        self.walked.as_ref().map(|(members, _)| members.as_slice())
+    }
+}
+
+impl<'a> Archive<'a> {
+    /// The symbol index and the members read lazily from it; a walk of every
+    /// member (`Archive::parse`) for an archive without an index.
+    pub fn parse_index(data: &'a [u8]) -> Result<(SymbolIndex<'a>, bool, Members<'a>)> {
+        if !is_archive(data) {
+            bail!("not an archive");
+        }
+        let (mut index, mut seen, mut sorted_index) = (Vec::new(), false, false);
+        let thin = data.starts_with(THIN_MAGIC);
+        let mut long_names = &[][..];
+        let mut linker = Linker::Read { index: &mut index, seen: &mut seen, sorted: &mut sorted_index };
+        walk(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker, true)?;
+        if index.is_empty() {
+            let archive = Archive::parse(data)?;
+            return Ok((archive.index, archive.sorted_index, Members::walked(archive.members, archive.names)));
+        }
+        Ok((index, sorted_index, Members { data, long_names, thin, walked: None }))
+    }
+}
+
 /// What the leading members (linker members, long names) set, for a walk.
 enum Linker<'s, 'a> {
     /// Read them, as the serial walk does.

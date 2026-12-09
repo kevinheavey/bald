@@ -28,12 +28,7 @@ pub(super) fn roots(
             known
         } else {
             let archive = &archives[&location.0];
-            let Some(member) = archive
-                .members
-                .binary_search_by_key(&location.1, |(off, _)| *off)
-                .ok()
-                .map(|index| &archive.members[index].1)
-            else {
+            let Some(member) = archive.member(location.1) else {
                 continue;
             };
             let bitcode = match member {
