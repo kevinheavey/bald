@@ -361,7 +361,7 @@ Native Windows links of public applications replayed with
 `scripts/bench-windows-apps.py --bald-no-large-pages`: fresh full links
 with a full PDB, `BALD_CACHE=0`, warm inputs; every output passed runtime
 and LLDB checks. 2026-12-09, AMD EPYC 9254 (24 cores, 48 threads, Windows
-Server 2025), Bald f17760f88, medians of 8 rounds in position- and
+Server 2025), Bald debcfd8cf, medians of 8 rounds in position- and
 predecessor-balanced order, paired median ratios over Bald with 95%
 bootstrap intervals. "Fastest RAD" is the faster of RAD 0.9.28-alpha's two
 page modes; Bald beat both in all 96 rounds. "No large pages" is the same
