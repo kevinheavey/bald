@@ -145,6 +145,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     let mut alternate_roots = export_roots::Ordered::default();
     let mut pending_optional = (!optional_roots.is_empty())
         .then(|| optional_roots.iter().map(|name| (names.intern(name), name)).collect::<Vec<_>>());
+    let mut optional: Vec<usize> = Vec::new();
     let mut export_scanned = 0;
     let mut decorated_roots = export_roots::Ordered::default();
     // The archive index is untrusted metadata: a corrupt index can claim that
@@ -350,12 +351,11 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 })
                 .collect();
             let defined: Vec<usize> = eager.defined.iter().copied().filter(|id| !archive_claims.contains(id)).collect();
-            // The queue references a fallback itself, once it applies; other
-            // roots (optional ones) stay.
-            let fallback_targets: rustc_hash::FxHashSet<usize> =
-                aliases.alternates().iter().filter_map(|(_, to)| names.lookup(to)).collect();
+            // The queue references fallbacks and optional roots at lld-link's points.
+            let queued: rustc_hash::FxHashSet<usize> =
+                aliases.alternates().iter().filter_map(|(_, to)| names.lookup(to)).chain(optional.clone()).collect();
             let stage_two: Vec<usize> = (eager.undefined.iter().copied())
-                .filter(|id| !(alternate_roots.ordered.contains(id) && fallback_targets.contains(id)))
+                .filter(|id| !(alternate_roots.ordered.contains(id) && queued.contains(id)))
                 .chain(helper_root)
                 .collect();
             (names.symbol_count(), eager_parsed, defined, stage_two)
@@ -534,7 +534,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             let replay = &mut replay;
             let fresh = &fresh;
             let index = |slot| library_indexes.get(&slot).map_or(&[][..], Vec::as_slice);
-            let outcome = queue::walk(walk, index, |loc, reason: &usize, frontier: &_| {
+            let outcome = queue::walk_with_optional(walk, &optional, index, |loc, reason: &usize, frontier: &_| {
                 if let Some(known) = replay.get(&loc) {
                     return Ok(known.clone());
                 }
@@ -657,12 +657,13 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             }
         }
         if !added {
-            if let Some(optional) = pending_optional.take() {
-                for (id, name) in optional {
+            if let Some(pending) = pending_optional.take() {
+                for (id, name) in pending {
                     if !live_state.is_defined(id) {
                         optional_gc_roots.insert(name.clone());
                     }
                     alternate_roots.insert(id);
+                    optional.push(id);
                 }
             } else {
                 break;

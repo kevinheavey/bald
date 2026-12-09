@@ -237,6 +237,18 @@ pub struct Outcome {
 pub fn walk<'s, 'i>(
     walk: Walk<'s>,
     index: impl Fn(usize) -> &'i [(usize, Member)],
+    load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
+) -> Result<Outcome> {
+    walk_with_optional(walk, &[], index, load)
+}
+
+/// [`walk`] with `/INCLUDEOPTIONAL` roots: like lld-link, each round fetches
+/// those a read library provides after setting that round's fallbacks, so a
+/// fallback's member loads first.
+pub fn walk_with_optional<'s, 'i>(
+    walk: Walk<'s>,
+    optional: &[usize],
+    index: impl Fn(usize) -> &'i [(usize, Member)],
     mut load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
 ) -> Result<Outcome> {
     let Walk { symbol_count, defined, command_line, deferred_libraries, stage_two, fallbacks, banned } = walk;
@@ -341,6 +353,7 @@ pub fn walk<'s, 'i>(
             queue.reference(to)?;
             new = true;
         }
+        reference_optional(&mut queue, optional)?;
         let busy = !queue.tasks.is_empty();
         drain(&mut queue)?;
         if !new && !busy {
@@ -379,9 +392,21 @@ pub fn walk<'s, 'i>(
         if !new {
             break;
         }
+        reference_optional(&mut queue, optional)?;
         drain(&mut queue)?;
     }
     Ok(Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects })
+}
+
+/// Fetch each of `optional` that is undefined and that a read library
+/// provides; lld-link adds no reference for the others.
+fn reference_optional(queue: &mut Queue<'_>, optional: &[usize]) -> Result<()> {
+    for &id in optional {
+        if !queue.state.is_defined(id) && queue.provider(id).is_some() {
+            queue.reference(id)?;
+        }
+    }
+    Ok(())
 }
 
 /// The `suspects` lld-link would report as duplicates (LLD #31950): the
