@@ -70,7 +70,7 @@ fn entry_point(image: &Path) -> String {
 fn relocatable_link_honours_an_explicit_entry() {
     let scratch = TestDir::new();
     let dir = scratch.dir.path().to_path_buf();
-    let obj = assemble(&dir, "b", ".text\nnop\nnop\n.globl f\nf: ret\n");
+    let obj = assemble(&dir, "b", ".text\nnop\nnop\n.globl f, g\nf: ret\ng: ret\n");
     let obj = obj.to_str().unwrap();
     std::fs::write(dir.join("en.ld"), "ENTRY(f)\n").unwrap();
     for personality in ["ld", "ld.lld"] {
@@ -78,6 +78,16 @@ fn relocatable_link_honours_an_explicit_entry() {
         assert_eq!(entry_point(&dir.join("r.o")), "0x2", "{personality} -r -e f: e_entry is f (GNU ld 2.44, LLD 23)");
         linked(&dir, personality, &["-r", obj, "-T", "en.ld", "-o", "r2.o"]);
         assert_eq!(entry_point(&dir.join("r2.o")), "0x2", "{personality} -r with ENTRY(f): e_entry is f");
+        for (flags, address) in [
+            (&["-T", "en.ld", "-e", "g"][..], "0x3"),
+            (&["--entry=g", "-T", "en.ld"], "0x3"),
+            (&["--entry=g", "-T", "en.ld", "-e", "f"], "0x2"),
+            (&["-e", "f", "-T", "en.ld", "--entry=g"], "0x3"),
+        ] {
+            let argv = [&["-r", obj][..], flags, &["-o", "picked.o"]].concat();
+            linked(&dir, personality, &argv);
+            assert_eq!(entry_point(&dir.join("picked.o")), address, "{personality} {flags:?}");
+        }
         let stderr = linked(&dir, personality, &["-r", obj, "-e", "nosuch", "-o", "r3.o"]);
         assert!(
             stderr.contains("cannot find entry symbol nosuch; not setting start address"),

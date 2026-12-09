@@ -1,8 +1,13 @@
 use bald_wasm_args::parse;
+use bald_wasm_output_kind::OutputKind::{Executable, Pie, Relocatable, RelocatableShared, Shared};
 
 #[test]
 fn last_entry_operand_controls_the_link_and_its_diagnostic() {
     let events: &[(&[&str], Option<&str>)] = &[
+        (&[], None),
+        (&["--entry="], Some("")),
+        (&["--entry", "-r"], Some("-r")),
+        (&["-entry", "--"], Some("--")),
         (&["--entry=first"], Some("first")),
         (&["-entry", "second"], Some("second")),
         (&["-e=third"], Some("=third")),
@@ -15,12 +20,13 @@ fn last_entry_operand_controls_the_link_and_its_diagnostic() {
         (&["--no-entry"], Some("")),
         (&["--export-if-defined", "--no-entry"], None),
     ];
-    for (mode, default, reloc) in [
-        (&[][..], Some("_start"), false),
-        (&["--pie"][..], Some("_start"), false),
-        (&["--pie", "--shared", "--no-pie"][..], Some("__wasm_call_ctors"), false),
-        (&["-r"][..], None, true),
-        (&["--pie", "-r", "--shared", "--no-pie"][..], None, true),
+    for (mode, default, kind) in [
+        (&[][..], Some("_start"), Executable),
+        (&["--pie"][..], Some("_start"), Pie),
+        (&["--pie", "-no-pie"][..], Some("_start"), Executable),
+        (&["--pie", "--shared", "--no-pie"][..], Some("__wasm_call_ctors"), Shared),
+        (&["-r"][..], None, Relocatable),
+        (&["--pie", "-r", "--shared", "--no-pie"][..], None, RelocatableShared),
     ] {
         for &(first, a) in events {
             for &(second, b) in events {
@@ -30,7 +36,7 @@ fn last_entry_operand_controls_the_link_and_its_diagnostic() {
                 args.extend_from_slice(second);
                 let result = parse(&args, false);
                 match b.or(a) {
-                    Some(name) if reloc && !name.is_empty() => {
+                    Some(name) if matches!(kind, Relocatable | RelocatableShared) && !name.is_empty() => {
                         assert_eq!(
                             result.err().unwrap().to_string(),
                             "entry point specified for relocatable output file",
@@ -39,7 +45,9 @@ fn last_entry_operand_controls_the_link_and_its_diagnostic() {
                     }
                     explicit => {
                         let expected = explicit.or(default).filter(|name| !name.is_empty());
-                        assert_eq!(result.unwrap().unwrap().0.entry.as_deref(), expected, "{args:?}");
+                        let (opts, _) = result.unwrap().unwrap();
+                        assert_eq!(opts.output_kind, kind, "{args:?}");
+                        assert_eq!(opts.entry.as_deref(), expected, "{args:?}");
                     }
                 }
             }
