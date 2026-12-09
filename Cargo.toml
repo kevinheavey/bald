@@ -139,7 +139,7 @@ bald-codeview-incremental = { path = "crates/bald-codeview-incremental", version
 bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "1.0.0" }
 bald-codeview-types = { path = "crates/bald-codeview-types", version = "1.0.0" }
 bald-coff = { path = "crates/bald-coff", version = "3.0.0" }
-bald-coff-archive = { path = "crates/bald-coff-archive", version = "1.1.0" }
+bald-coff-archive = { path = "crates/bald-coff-archive", version = "2.0.0" }
 bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "2.0.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }
 bald-coff-directives = { path = "crates/bald-coff-directives", version = "1.0.0" }
@@ -903,7 +903,7 @@ bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "5.
 bald-pe-gnu-reach = { path = "crates/bald-pe-gnu-reach", version = "1.0.0" }
 bald-pe-gnu-symbols = { path = "crates/bald-pe-gnu-symbols", version = "1.0.0" }
 bald-pe-guard-proof = { path = "crates/bald-pe-guard-proof", version = "1.0.0" }
-bald-pe-guid = { path = "crates/bald-pe-guid", version = "1.0.0" }
+bald-pe-guid = { path = "crates/bald-pe-guid", version = "2.0.0" }
 bald-pe-guid-policy = { path = "crates/bald-pe-guid-policy", version = "1.0.0" }
 bald-pe-icf-candidates = { path = "crates/bald-pe-icf-candidates", version = "1.0.0" }
 bald-pe-icf-refine = { path = "crates/bald-pe-icf-refine", version = "1.0.0" }
