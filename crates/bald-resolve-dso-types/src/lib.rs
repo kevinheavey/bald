@@ -1,7 +1,7 @@
 //! GNU read-time type compatibility, shared by export nomination and diagnostics.
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
-use bald_global_record::{Definition, RANK_COMMON, RANK_STRONG, RANK_WEAK, merge_visibility};
+use bald_global_record::{Definition, RANK_COMMON, RANK_STRONG, RANK_WEAK, TLS_COMMON, merge_visibility};
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -80,9 +80,7 @@ fn kind(files: &[FileRef<'_>], resolution: &Resolution<'_>, id: GlobalId) -> Opt
     let global = resolution.globals.at(id.index());
     match global.def() {
         Definition::Section(r) => Some(files[r.file.index()].symbols[r.sym.index()].sym_type()),
-        Definition::Common { .. } => {
-            Some(if global.tls() & bald_global_record::TLS_COMMON != 0 { STT_TLS } else { STT_OBJECT })
-        }
+        Definition::Common { .. } => Some(if global.tls() & TLS_COMMON != 0 { STT_TLS } else { STT_OBJECT }),
         Definition::Absolute { sym_type, .. } => Some(sym_type),
         Definition::LinkerDefined
         | Definition::DiscardedCommon { .. }

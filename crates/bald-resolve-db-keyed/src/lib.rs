@@ -475,6 +475,11 @@ pub fn resolve_mid<'link>(
     occurrences.par_sort_unstable_by_key(|occurrence| (occurrence.global, occurrence.file, occurrence.row));
     // Records: plain names from their definition, flagged ones replayed.
     let mut globals = GlobalTable::with_capacity(total + total / 64 + 4096);
+    if !facts {
+        globals.set_sources(
+            files.iter().map(|file| bald_global_plain::Source { symbols: file.symbols, strtab: file.strtab }).collect(),
+        );
+    }
     let spare = globals.spare(total);
     let spare = &spare;
     let located = |at: u64| {
@@ -532,6 +537,24 @@ pub fn resolve_mid<'link>(
                 let word = cell.len.load(Relaxed);
                 let len = (word & ((1 << 24) - 1)) as usize;
                 let start = cell.name.load(Relaxed) as usize;
+                let (weak, other) = (word >> 24 & 1 != 0, (word >> 25) as u8 & 3);
+                if !facts && len != 0 && files[file_idx].strtab.get(start..start + len).is_some() {
+                    // A plain global: its definition and a plain word.
+                    let visibility = match fact.visibility {
+                        0 => other,
+                        refs => bald_resolve_replay::visibility_of(bald_resolve_replay::strength(other).max(refs)),
+                    };
+                    let def =
+                        bald_global_record::Definition::Section(bald_input_types::InputSymbolId::from_usize_unchecked(
+                            file_idx,
+                            files[file_idx].first_global + row,
+                        ));
+                    let word = bald_global_plain::plain_word(weak, visibility, len).expect("a name under 16 MiB");
+                    // SAFETY: in the room, this name's alone; a section
+                    // definition of an input the table's sources cover.
+                    unsafe { spare.write_plain(global_of(key) as usize, def, word) };
+                    continue;
+                }
                 let name: &'link [u8] =
                     if len == 0 { b"" } else { files[file_idx].strtab.get(start..start + len).unwrap_or(b"") };
                 let mut g = Global::undefined(name);

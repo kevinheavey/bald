@@ -8,10 +8,9 @@ use bald_input_types::{FileRef, GlobalId, SectionFold, SymbolValue};
 use bald_layout_assign_finish::{FinishInputs, FinishOptions, finish};
 use bald_layout_assign_link_order::prepare;
 use bald_layout_assign_locals::{FileSymbolContext, build_file_symbols};
-use bald_layout_assign_records::order;
 use bald_layout_assign_records::{
-    alias_records, bulk_copy_records, filter_global_records, localize_export_records, symtab_local, symtab_record,
-    symtab_record_unless, symtab_visibility,
+    alias_records, bulk_copy_records, filter_global_records, localize_export_records, order, symtab_local,
+    symtab_record, symtab_record_unless, symtab_visibility,
 };
 use bald_layout_assign_relocs::{EmitRelocInputs, EmitRelocOutput, build as build_emit_relocs};
 use bald_layout_assign_sections::SectionOptions;
@@ -762,8 +761,7 @@ pub fn assign_addresses<'link>(
     }
     // End the last FILE scope before the linker's locals and demoted globals,
     // when there is one (GNU ld: only after some FILE symbol), so they do not
-    // seem to come from the last file, under ld.lld too (LLD #191478); a
-    // file's FILE record leads its chunk.
+    // seem to come from the last file, under ld.lld too (LLD #191478); a file's FILE record leads its chunk.
     let file_scope = || {
         local_chunks.iter().any(|chunk| chunk.first().is_some_and(|(s, _)| s.sym_type() == bald_elf_types::STT_FILE))
     };

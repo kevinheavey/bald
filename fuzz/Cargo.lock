@@ -1682,8 +1682,20 @@ name = "bald-gcc-options"
 version = "1.0.0"
 
 [[package]]
+name = "bald-global-accessors"
+version = "0.1.0"
+
+[[package]]
 name = "bald-global-name"
 version = "1.0.0"
+
+[[package]]
+name = "bald-global-plain"
+version = "0.1.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-global-record",
+]
 
 [[package]]
 name = "bald-global-record"
@@ -1697,8 +1709,11 @@ dependencies = [
 name = "bald-global-table"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-elf-types",
+ "bald-global-accessors",
  "bald-global-name",
+ "bald-global-plain",
  "bald-global-record",
  "bald-input-types",
  "bald-rayon",

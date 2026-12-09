@@ -9,6 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-global-accessors.workspace = true
+bald-global-plain.workspace = true
+bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-global-name.workspace = true
 bald-global-record.workspace = true
