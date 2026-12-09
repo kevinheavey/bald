@@ -13,7 +13,6 @@ bald-binary-read.workspace = true
 bald-coff-directive-option.workspace = true
 bald-coff-types.workspace = true
 bald-args-pe.workspace = true
-bald-coff-directive-sources.workspace = true
 bald-args-diagnostics.workspace = true
 bald-input-file-name.workspace = true
 bald-pe-gnu-directives.workspace = true

@@ -16,20 +16,18 @@ pub fn validate(
     let mut unsupported = std::collections::BTreeMap::new();
     for object in objects {
         if gnu && !bald_coff_types::SyntheticObject::from_options(&object.name) {
-            for bytes in object.raw_directives() {
-                let mut sources = Vec::new();
-                bald_coff_directive_sources::append_section(bytes, 0, &mut sources);
-                for source in sources.iter().filter(|source| !source.name().is_empty() && !source.gnu_supported()) {
-                    // GNU ld quotes the option up to the next one, trailing
-                    // blanks included; the section's NUL padding ends it.
-                    let tail = source.raw_tail();
-                    let tail = &tail[..tail.iter().position(|&b| b == 0).unwrap_or(tail.len())];
-                    let end = (1..tail.len())
-                        .find(|&at| tail[at] == b'-' && tail[at - 1].is_ascii_whitespace())
-                        .unwrap_or(tail.len());
-                    let text = &tail[..end];
-                    diagnostics.warn(format_args!(".drectve `{}' unrecognized", String::from_utf8_lossy(text)));
-                }
+            // Every `.drectve` section's options, as parsed with the object.
+            let sources = object.directive_sources();
+            for source in sources.filter(|source| !source.name().is_empty() && !source.gnu_supported()) {
+                // GNU ld quotes the option up to the next one, trailing
+                // blanks included; the section's NUL padding ends it.
+                let tail = source.raw_tail();
+                let tail = &tail[..tail.iter().position(|&b| b == 0).unwrap_or(tail.len())];
+                let end = (1..tail.len())
+                    .find(|&at| tail[at] == b'-' && tail[at - 1].is_ascii_whitespace())
+                    .unwrap_or(tail.len());
+                let text = &tail[..end];
+                diagnostics.warn(format_args!(".drectve `{}' unrecognized", String::from_utf8_lossy(text)));
             }
             continue;
         }

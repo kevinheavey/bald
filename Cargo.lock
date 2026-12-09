@@ -13714,7 +13714,6 @@ dependencies = [
  "bald-binary-read",
  "bald-coff",
  "bald-coff-directive-option",
- "bald-coff-directive-sources",
  "bald-coff-types",
  "bald-input-file-name",
  "bald-pe-gnu-directives",
