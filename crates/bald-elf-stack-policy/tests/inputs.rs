@@ -5,6 +5,7 @@ use bald_input_relocations::RelaTables;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{ComdatGroup, NAME_SHARDS, ObjectFile};
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Note {
     #[default]
@@ -13,6 +14,7 @@ enum Note {
     Executable,
 }
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Source {
     #[default]
@@ -22,6 +24,7 @@ enum Source {
     ComdatHolder,
 }
 
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 #[derive(Clone, Copy, Default)]
 struct Input {
     note: Note,
@@ -125,6 +128,8 @@ fn check(
         )]
     });
     let names = ["first.o", "second.o", "third.o"];
+    // Keep each ObjectFile in its own place. Kani 0.68 misreads the COMMON
+    // owner in this proof when the objects are built with array::map / each_ref.
     let first = file(&storage, &sections[0], names[0], inputs[0]);
     let second = file(&storage, &sections[1], names[1], inputs[1]);
     let third = file(&storage, &sections[2], names[2], inputs[2]);
@@ -170,21 +175,24 @@ impl<T: 'static> FixtureKeys<T> {
 #[kani::proof]
 #[kani::stub(std::thread::LocalKey::<std::cell::Cell<(u64, u64)>>::with, FixtureKeys::<std::cell::Cell<(u64, u64)>>::read)]
 #[kani::unwind(17)]
-fn stack_permissions_and_last_missing_input_survive_a_request_between_two_missing_notes() {
-    let note = match kani::any::<u8>() {
-        0 => Note::Missing,
-        1 => Note::Plain,
-        _ => Note::Executable,
-    };
-    let middle = Input { note, ..Input::default() };
-    let machine = kani::any();
+fn input_admission_controls_the_stack_header_and_warning_origin() {
+    let inputs: [Input; 3] = kani::any();
+    let count = usize::from(kani::any::<u8>() & 3);
     let size = kani::any();
     let notes_only = kani::any();
-    let (header, explicit, missing) = check([Input::default(), middle, Input::default()], 3, machine, size, notes_only);
-    kani::cover!(explicit && notes_only, "an explicit executable note survives notes-only mode");
-    kani::cover!(missing == Some("third.o"), "the last missing input supplies the warning");
-    kani::cover!(header && note == Note::Missing, "a positive stack size creates a header without any notes");
-    kani::cover!(!header, "three missing notes can leave the output without a stack header");
+    let (header, explicit, missing) = check(inputs, count, kani::any(), size, notes_only);
+    kani::cover!(explicit && notes_only, "an executable note survives notes-only mode");
+    kani::cover!(count == 3 && missing == Some("third.o"), "third missing contributor is reported");
+    kani::cover!(explicit && inputs[0].source == Source::Common, "a regular request follows excluded COMMON");
+    kani::cover!(
+        !header
+            && count == 3
+            && inputs[0].source == Source::Common
+            && inputs[0].note == Note::Executable
+            && !inputs[0].metadata_only,
+        "an executable COMMON note is excluded"
+    );
+    kani::cover!(header && count == 0, "stack size alone requests a header");
 }
 
 #[test]

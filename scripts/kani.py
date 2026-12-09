@@ -62,7 +62,7 @@ def verify_stack_policy(command: list[str], env: dict[str, str]) -> int:
 
     for harness, report in zip(parts[1::2], parts[2::2], strict=True):
         args = [*command, "--exact", "--harness", harness]
-        if harness == "stack_permissions_and_last_missing_input_survive_a_request_between_two_missing_notes":
+        if harness == "input_admission_controls_the_stack_header_and_warning_origin":
             bounds = []
             for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
                 if function == "bald_elf_stack_policy::gnu" or "closure@bald_elf_stack_policy::gnu::" in function:
