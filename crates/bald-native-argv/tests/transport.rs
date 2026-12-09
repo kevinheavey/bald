@@ -39,8 +39,15 @@ fn option_operands_cannot_silently_become_surrogate_paths() {
     let mut argv: Vec<_> = args.iter().map(String::as_str).collect();
     let parse = Parse::prepare(&mut argv);
     assert!(parse.finish().is_err());
-    assert!(transport(vec![raw(b"--bad\xff")]).is_err());
-    assert!(transport(vec![raw(b"@raw\xff.rsp")]).is_err());
+    for word in [b"--bad\xff".as_slice(), b"@raw\xff.rsp"] {
+        let args = transport(vec![raw(word)]).unwrap();
+        let mut argv: Vec<_> = args.iter().map(String::as_str).collect();
+        let mut parse = Parse::prepare(&mut argv);
+        assert!(parse.finish().is_err());
+        let name = parse.unclaimed_option(argv[0]).unwrap().unwrap();
+        assert_eq!(bald_input_file_name::decode(&name).as_ref(), word);
+        parse.finish().unwrap();
+    }
     assert!(transport(vec!["--".into(), raw(b"--bad\xff")]).is_ok());
 }
 
@@ -130,4 +137,20 @@ fn path_options_after_double_dash_are_inputs() {
     assert_eq!(argv[..2], ["--", "-rpath"]);
     assert_eq!(parse.file(argv[2]).unwrap().unwrap().as_os_str().as_bytes(), b"lib\xff");
     parse.finish().unwrap();
+}
+
+#[test]
+fn quoted_option_markers_cannot_claim_native_bytes_from_another_word() {
+    for decoy in ["--bald-internal-native-option=2dff", "--rpath=--bald-internal-native-file=ff"] {
+        let words = transport(vec![decoy.into(), raw(b"-\xff")]).unwrap();
+        let mut argv: Vec<_> = words.iter().map(String::as_str).collect();
+        let mut parse = Parse::prepare(&mut argv);
+        assert_eq!(argv[0], decoy);
+        assert!(parse.unclaimed_option(argv[0]).unwrap().is_none());
+        assert!(parse.path_option(argv[0]).unwrap().is_none());
+        assert_eq!(parse.output(argv[0]).unwrap().as_os_str(), decoy);
+        assert!(parse.finish().is_err());
+        assert_eq!(parse.output(argv[1]).unwrap().as_os_str().as_bytes(), b"-\xff");
+        parse.finish().unwrap();
+    }
 }

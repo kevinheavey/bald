@@ -30,7 +30,7 @@ fn response_mode(dir: &Path, read: &[&str], argv: &[&str], elf: bool, pe: bool) 
         &transaction,
         None,
         elf,
-        pe,
+        if pe { bald_reproduce::ResponseSyntax::Coff } else { bald_reproduce::ResponseSyntax::Linker(None) },
         &[],
         |file, error| panic!("{}: {error}", file.display()),
     );

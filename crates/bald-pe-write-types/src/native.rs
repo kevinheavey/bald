@@ -70,14 +70,13 @@ pub(super) fn command_line<'a>(
         .filter_map(|(head, values)| {
             let pos = at;
             at += 1 + values.len();
-            bald_native_argv::PathOption::separate(head).map(|_| pos)
+            (bald_native_argv::PathOption::separate(head).is_some() || matches!(head, "-o" | "--output")).then_some(pos)
         })
         .peekable();
     let mut words = args.iter().copied().enumerate().peekable();
     let mut options = Vec::new();
     while let Some((pos, arg)) = words.next() {
-        if bald_native_argv::PathOption::separate(arg).is_some()
-            && path_heads.next_if_eq(&pos).is_some()
+        if path_heads.next_if_eq(&pos).is_some()
             && let Some((_, next)) = words.peek()
             && let Some(value) = native.separate_path_value(next).ok().flatten()
         {
@@ -88,6 +87,10 @@ pub(super) fn command_line<'a>(
                 _ => arg,
             };
             options.extend([flag.to_owned(), value]);
+            continue;
+        }
+        if let Some(name) = native.unclaimed_option(arg).ok().flatten() {
+            options.push(name);
             continue;
         }
         if native.file(arg).ok().flatten().is_some() {
@@ -102,7 +105,8 @@ pub(super) fn command_line<'a>(
                 PathOption::OsoPrefix => options.extend(["-oso_prefix".to_owned(), value]),
             }
         } else if keep(&arg) {
-            options.push(arg.to_owned());
+            let word = native.separate_path_value(arg).ok().flatten();
+            options.push(word.unwrap_or_else(|| arg.to_owned()));
         }
     }
     // lld's PDB quote() doubles quotes inside a quoted word; apply it to
@@ -142,6 +146,9 @@ mod tests {
         let path = OsString::from_vec(b"dir\xff".to_vec());
         for (words, expected) in [
             (vec!["-o".into(), "-rpath".into(), path.clone()], b"-o -rpath".as_slice()),
+            (vec!["-o".into(), OsString::from_vec(b"--output=q\xff".to_vec())], b"-o --output=q\xff"),
+            (vec![OsString::from_vec(b"-OuT:q\xff".to_vec())], b"-OuT:q\xff"),
+            (vec![OsString::from_vec(b"-unknown\xff".to_vec())], b"-unknown\xff"),
             (vec!["-rpath".into(), path.clone()], b"--rpath dir\xff"),
             (
                 vec!["-o".into(), "-rpath".into(), path.clone(), "-rpath".into(), path.clone()],

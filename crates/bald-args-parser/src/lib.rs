@@ -66,8 +66,17 @@ pub fn parse_options<'arg>(
         #[cfg(test)]
         ownership::dispatched(source);
         let arg = expanded.as_deref().unwrap_or(source);
-        if state.input.native_argv.active() && bald_args_native::handle(&mut state, arg, argv)? {
-            continue;
+        if state.input.native_argv.active() {
+            if let Some(name) = state.input.native_argv.unclaimed_option(arg).map_err(anyhow::Error::msg)? {
+                if driver == Driver::Coff {
+                    diagnostics.warn(format_args!("ignoring unknown argument '{name}'"));
+                    continue;
+                }
+                bail!("unknown argument: {name}");
+            }
+            if bald_args_native::handle(&mut state, arg, argv)? {
+                continue;
+            }
         }
         if arg.is_empty() {
             // ld.lld skips an empty argument (`-Wl,` leaves one); GNU ld
