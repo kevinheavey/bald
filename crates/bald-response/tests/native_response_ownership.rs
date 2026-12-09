@@ -30,11 +30,20 @@ pub mod response {
         panic!("unexpected driver discovery")
     }
 
-    pub(super) fn expanded(word: &str) -> Arguments {
+    #[allow(dead_code, reason = "the fixture's only readable response contains zero tokens")]
+    fn expand_empty(_: &mut Arguments, spans: Vec<Span>, depth: usize) -> Result<()> {
+        assert!(spans.is_empty() && depth == 1);
+        Ok(())
+    }
+
+    pub(super) fn expanded(word: &str) -> std::mem::ManuallyDrop<Arguments> {
         let mut args = Arguments { native_argv: true, quoting: Quoting::Posix, ..Default::default() };
-        let spans = args.push_joined(&[word]);
-        assert!(args.expand_response(spans[0], 0).is_ok());
-        args
+        args.buffers.push(word.into());
+        args.expand_response(Span::buffer(0, 0, word.len()), 0).unwrap_or_else(|error| {
+            std::mem::forget(error);
+            panic!("unexpected expansion failure");
+        });
+        std::mem::ManuallyDrop::new(args)
     }
 }
 
@@ -84,6 +93,21 @@ pub fn word<const GNU: bool>(bytes: &[u8], out: &mut Vec<u8>) -> usize {
     }
 }
 
+// The byte-identity harness checks the production lookup independently for all
+// one-byte non-UTF-8 filenames. Here the filesystem model has two entries.
+pub fn lookup(word: &str) -> Result<Option<(std::path::PathBuf, &str)>, String> {
+    assert_eq!(word.len(), OPEN.len());
+    let raw = match word.as_bytes().last() {
+        Some(b'e') => 0xfe,
+        Some(b'f') => 0xff,
+        _ => panic!("unexpected response token"),
+    };
+    let expected = if raw == 0xfe { OPEN } else { MISSING };
+    let i = usize::from(kani::any::<u8>()) % expected.len();
+    assert_eq!(word.as_bytes()[i], expected.as_bytes()[i]);
+    Ok(Some((OsString::from_vec(vec![raw]).into(), &word[2..])))
+}
+
 pub fn plain_option(word: &str) -> bool {
     assert!(word == "-rpath");
     false
@@ -92,6 +116,10 @@ pub fn plain_option(word: &str) -> bool {
 pub fn empty_contents(bytes: Vec<u8>, _: bool, _: bool) -> anyhow::Result<bald_response_bytes::Content> {
     assert!(bytes.is_empty());
     Ok(bald_response_bytes::Content::Text(String::new(), false))
+}
+
+pub fn unexpected_error_drop(_: &mut anyhow::Error) {
+    panic!("successful response expansion constructed and discarded a diagnostic")
 }
 
 pub fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
@@ -128,6 +156,9 @@ fn check_transport(source: &[u8], expected: &str) {
 
 #[kani::proof]
 #[kani::stub(std::fs::read, read_fixture)]
+#[kani::stub(bald_native_argv::response::native_reference, lookup)]
+#[kani::stub(response::Arguments::expand_all, response::expand_empty)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error_drop)]
 #[kani::stub(bald_response_bytes::read, empty_contents)]
 #[kani::stub(response::Arguments::tokenize_response, response::empty_words)]
 #[kani::stub(response::Arguments::tokenize_windows_response, response::windows)]
@@ -141,7 +172,11 @@ fn native_response_expansion_opens_the_byte_name_or_keeps_the_entire_literal() {
     let expanded = response::expanded(if readable { OPEN } else { MISSING });
     let mut words = expanded.iter();
     if !readable {
-        assert!(words.next() == Some("--bald-internal-native-file=40ff"), "retain the literal at-sign and byte FF");
+        let literal = words.next().unwrap();
+        let expected = "--bald-internal-native-file=40ff";
+        assert_eq!(literal.len(), expected.len());
+        let i = usize::from(kani::any::<u8>()) % expected.len();
+        assert_eq!(literal.as_bytes()[i], expected.as_bytes()[i], "retain the literal at-sign and byte FF");
     }
     assert!(words.next().is_none(), "a readable empty response contributes no words");
     kani::cover!(readable);

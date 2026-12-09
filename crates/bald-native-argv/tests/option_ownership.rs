@@ -5,12 +5,14 @@ use std::ffi::OsString;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 
 // None of the three UTF-8 words begins with a reserved internal marker.
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn plain_spelling(_: &str) -> bool {
     false
 }
 
 // Transport examines only the leading control words after appending this
 // final native argument. Its encoded payload is opaque to the word-count rule.
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn encoded_final_word(_: &str, bytes: &[u8]) -> String {
     assert!(bytes == b"i\xff");
     String::from("encoded")
@@ -18,6 +20,7 @@ fn encoded_final_word(_: &str, bytes: &[u8]) -> String {
 
 // In this corpus all option words are ASCII and the two-byte input is
 // invalid UTF-8. The native executable check uses the real OS conversion.
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn decode_word(word: OsString) -> Result<String, OsString> {
     match word.as_bytes() {
         b"-o" => Ok("-o".into()),

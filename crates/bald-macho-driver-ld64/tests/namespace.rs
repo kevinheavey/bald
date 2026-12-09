@@ -5,6 +5,7 @@ use bald_macho_driver_ld64::validate_namespace;
 use std::mem::ManuallyDrop;
 
 // These diagnostics display one treatment name and use no debug formatting.
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn unexpected_debug(_: &str, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
     panic!("unexpected debug formatting in a namespace diagnostic")
 }
@@ -32,6 +33,7 @@ impl std::fmt::Write for RenderedByte {
     }
 }
 
+#[allow(dead_code, reason = "called through Kani stubbing")]
 fn render_namespace(arguments: std::fmt::Arguments<'_>) -> String {
     let mut rendered = RenderedByte { at: kani::any(), len: 0, byte: None };
     std::fmt::write(&mut rendered, arguments).unwrap();
