@@ -156,4 +156,19 @@ RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani
 
 In an uncommitted integration with main at `49cfdadb87`, 21 inventory, table-equivalence, operand-role and effect tests passed for the native and Wasm drivers.
 
-A separate Unix probe compared a dash-leading output name containing byte FF with the ASCII control `-name`. Pinned ELF, Wasm and Mach-O LLD accepted both as operands of `-o`. Bald accepted the ASCII name and rejected the native name during transport. The same difference occurs for Mach-O `-force_load`. Without an owning option, all three references reject the dash-leading spelling. These remaining ownership cases are outside the response correction. Paired performance results for the correction are recorded in [PR #37](https://github.com/kevinheavey/bald/pull/37).
+## Native path operands and option boundaries
+
+On Unix a separate `-o` can claim a filename such as `--output=x<FE>`, where FE denotes the byte 0xFE. The same word at the beginning of an option group sets the output to `x<FE>`. A Mach-O `-force_load` can claim the entire word as an archive name, and an actual positional separator can give it to the input loader. The original implementation rejected some of these invocations before the driver obtained its operands. It also registered only the suffix of a joined-looking output name.
+
+The joined-output harness passes the real native argument registry one word. Kani chooses both the spelling (`--output=` or mixed-case `-OuT:`) and the parser's claim (whole word or suffix). The one-byte filename is FF. The harness checks the exact bytes and completion of the native argument accounting. It uses the production registry and decoder without stubs, with an unwind bound of 35. Both whole-word cases failed on the previous commit. All four choices reached their cover point on the fix, with zero of 1,370 checks failing. A mutation that lowercased the reconstructed prefix still consumed the word and failed specifically on the bytes of the mixed-case filename.
+
+The executable matrix runs 160 invocations across ELF, COFF, Mach-O and Wasm with direct process arguments and response-file contents. It checks output names, image formats and bare-switch diagnostics. The Mach-O cases also inspect the actual runtime search path or require the symbol from the force-loaded archive. All 160 passed on the fix. The previous binary failed 72. Three more captures and their replays verify the Mach-O output filename, the archive member and the Wasm positional input. The complete automatic-selection and native-response surveys passed again. An integration with main at `72f0bc6a8e` passed 22 inventory, spelling, table-equivalence, operand-role and effect tests.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-native-argv --harness joined_output_filename_identity_depends_on_which_word_the_parser_claims
+python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald --native-operands-only
+```
+
+The paired argument-loading and whole-link instruction counts are recorded with the production change. [PR #37](https://github.com/kevinheavey/bald/pull/37)
+
+A separate reference probe exercised the short joined spelling `-ox<FF>`. Pinned ELF and Wasm LLD accepted it and created the correctly named image. The named and automatic Bald drivers rejected it on this revision. Mach-O LLD also rejected the ASCII control `-ox`. This spelling needs its own driver-specific registration and diagnostic checks.

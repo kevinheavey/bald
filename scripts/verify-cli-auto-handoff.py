@@ -7,6 +7,7 @@ from pathlib import Path
 import os
 import struct
 import subprocess
+import tarfile
 import tempfile
 
 from reference_lld import reference_lld
@@ -128,6 +129,111 @@ def native_response_links(linker, work):
                         bad.append(("LC_RPATH", os.fsencode(spelling), nested, readable, str(driver), actual, run.stderr[:200]))
     if bad:
         raise ValueError(f"{len(bad)} of {checked} response links disagreed; first cases: {bad[:6]!r}")
+    return checked
+
+
+
+def replay_native_operands(driver, work, fmt, flags, role):
+    name = os.fsdecode(b"--output=x\xfe")
+    if role == "output":
+        words = ["entry.o", "-o", name]
+    elif role == "archive":
+        shutil.copyfile(work / "member.a", work / name)
+        words = ["entry.o", "-force_load", name]
+    else:
+        shutil.copyfile(work / "member.o", work / name)
+        words = ["entry.o", "--", name]
+    out = name if role == "output" else "image"
+    (work / "capture.tar").unlink(missing_ok=True)
+    subprocess.run([driver, *flags, "--reproduce=capture.tar", *words], cwd=work, check=True, capture_output=True)
+    with tempfile.TemporaryDirectory() as directory:
+        dest = Path(directory)
+        with tarfile.open(work / "capture.tar") as capture:
+            capture.extractall(dest, filter="data")
+        replay = dest / "capture"
+        subprocess.run([driver, "@response.txt"], cwd=replay, check=True, capture_output=True)
+        if image_format(replay / out) != fmt:
+            raise ValueError((fmt, role, os.fsencode(out)))
+        if role == "archive":
+            symbols = subprocess.check_output(["llvm-nm", replay / out])
+            if not any(row.split()[-2:] == [b"T", b"_forced"] for row in symbols.splitlines()):
+                raise ValueError("replay lost the force-loaded archive member")
+    return 2
+
+
+def native_operand_links(linker, work):
+    if os.name != "posix":
+        return 0
+    work.mkdir()
+    probe = work / os.fsdecode(b"-n\xff")
+    try:
+        probe.touch()
+        probe.unlink()
+    except OSError as error:
+        if error.errno == errno.EILSEQ:
+            return 0
+        raise
+    failures, checked = [], 0
+    cases = (("elf", "x86_64-linux-gnu"), ("macho", "arm64-apple-macos11"),
+             ("coff", "x86_64-windows-msvc"), ("wasm", "wasm32"))
+    for fmt, target in cases:
+        for source, obj in ((b"int entry(void){return 0;}", "entry.o"),
+                            (b"int forced(void){return 2;}", "member.o")):
+            subprocess.run(["clang", "--target=" + target, "-x", "c", "-c", "-", "-o", obj],
+                           cwd=work, input=source, check=True)
+        archive = work / "member.a"
+        archive.unlink(missing_ok=True)
+        subprocess.run(["llvm-ar", "rcs", archive, "member.o"], cwd=work, check=True)
+        reference, *flags = reference_output(fmt, "_entry" if fmt == "macho" else "entry", "image")
+        named = work / Path(reference).name
+        named.symlink_to(linker)
+        for role in (["output", "unknown", "force_load", "rpath"] if fmt == "macho" else ["output", "unknown"]):
+            names = (b"-n\xff",) if role == "unknown" else (b"-n\xff", b"--output=x\xfe", b"-OuT:x\xff", b"--rpath=x\xfd")
+            for raw, nested in product(names, (False, True)):
+                name = os.fsdecode(raw)
+                if role == "output":
+                    tail = ["/out:" + name] if fmt == "coff" else ["-o", name]
+                elif role == "force_load":
+                    shutil.copyfile(archive, work / name)
+                    tail = ["-force_load", name]
+                elif role == "rpath":
+                    tail = ["-rpath", name]
+                else:
+                    tail = [name]
+                if nested:
+                    (work / "operand.rsp").write_bytes(b" ".join(os.fsencode(w) for w in tail))
+                    tail = ["@operand.rsp"]
+                # The universal driver's default unknown-option policy is independent
+                # of its selected image format. Check that policy via its named drivers.
+                for driver in ((reference, named) if role == "unknown" else (reference, named, linker)):
+                    image = work / "image"
+                    image.unlink(missing_ok=True)
+                    out = work / name if role == "output" else image
+                    out.unlink(missing_ok=True)
+                    run = subprocess.run([driver, *flags, "entry.o", *tail], cwd=work, capture_output=True, timeout=20)
+                    checked += 1
+                    if role == "unknown":
+                        ok = (run.returncode == 0) == (fmt == "coff") and raw in run.stderr
+                        ok = ok and (image.is_file() and image_format(image) == fmt if fmt == "coff" else not image.exists())
+                    else:
+                        ok = run.returncode == 0 and out.is_file() and image_format(out) == fmt
+                        if ok and role == "output":
+                            ok = not image.exists()
+                        if ok and role == "rpath":
+                            ok = macho_rpaths(out) == [raw]
+                        if ok and role == "force_load":
+                            symbols = subprocess.check_output(["llvm-nm", out])
+                            ok = any(row.split()[-2:] == [b"T", b"_forced"] for row in symbols.splitlines())
+                    if not ok:
+                        failures.append((fmt, role, raw, nested, str(driver), run.returncode, run.stderr[:160]))
+        replay_roles = {"macho": ("archive", "output"), "wasm": ("tail",)}.get(fmt, ())
+        for role in replay_roles:
+            try:
+                checked += replay_native_operands(named, work, fmt, flags, role)
+            except subprocess.CalledProcessError as error:
+                failures.append((fmt, "replay", role, error.returncode, error.stderr))
+    if failures:
+        raise ValueError(f"{len(failures)} native operand cases failed; first cases: {failures[:8]!r}")
     return checked
 
 
@@ -321,9 +427,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", required=True, type=Path)
     parser.add_argument("--native-responses-only", action="store_true", help="run the response precedence matrix alone")
+    parser.add_argument("--native-operands-only", action="store_true", help="run the native option operand matrix alone")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
+        if not args.native_responses_only:
+            operands = native_operand_links(args.linker.resolve(strict=True), work / "operands")
+            print(f"Verified {operands} native option operand invocations.", flush=True)
+        if args.native_operands_only:
+            raise SystemExit(0)
         responses = native_response_links(args.linker.resolve(strict=True), work / "responses")
         print(f"Verified {responses} native-response precedence links.", flush=True)
         if args.native_responses_only:
