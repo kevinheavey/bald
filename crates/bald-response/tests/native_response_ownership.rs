@@ -1,11 +1,28 @@
 #![cfg(all(kani, unix))]
 
 use std::ffi::OsString;
-use std::io;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 
 pub mod response {
+    // The production reader branches only on success or failure. Model that
+    // boundary without bringing the standard library's boxed error destructor
+    // into CBMC. Both uses of fs::read in the included module typecheck against
+    // this model; any new use of an error payload must revisit the contract.
+    mod std {
+        pub(super) use ::std::{env, ffi, mem, path, str};
+        #[cfg(test)]
+        pub(super) use ::std::{process, sync, time};
+        pub(super) mod fs {
+            #[cfg(test)]
+            pub(in super::super) use ::std::fs::{remove_file, write};
+
+            pub(in super::super) fn read(path: impl AsRef<::std::path::Path>) -> Result<Vec<u8>, ()> {
+                super::super::super::read_fixture(path)
+            }
+        }
+    }
+
     include!("../src/lib.rs");
 
     // The readable fixture has exactly zero bytes and therefore yields no words.
@@ -49,14 +66,12 @@ pub mod response {
 
 // Both fixtures use a one-byte response filename. The first file expands to
 // an empty word list. The second cannot be opened and must remain a literal.
-pub fn read_empty(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
-    assert!(path.as_ref().as_os_str().as_bytes() == [0xfe]);
-    Ok(Vec::new())
-}
-
-pub fn read_missing(path: impl AsRef<Path>) -> io::Result<Vec<u8>> {
-    assert!(path.as_ref().as_os_str().as_bytes() == [0xff]);
-    Err(io::Error::from_raw_os_error(libc::ENOENT))
+pub fn read_fixture(path: impl AsRef<Path>) -> Result<Vec<u8>, ()> {
+    match path.as_ref().as_os_str().as_bytes() {
+        [0xfe] => Ok(Vec::new()),
+        [0xff] => Err(()),
+        _ => panic!("unexpected response filename"),
+    }
 }
 
 // The byte-identity harness checks the production lookup independently for all
@@ -90,42 +105,30 @@ pub fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
 const OPEN: &str = "@\0--bald-internal-native-file=40fe";
 const MISSING: &str = "@\0--bald-internal-native-file=40ff";
 
-// Specialize the two file lookups so each proof uses a concrete I/O result.
-macro_rules! expansion {
-    ($name:ident, $read:ident, $word:expr, $literal:expr) => {
-        #[kani::proof]
-        #[kani::stub(std::fs::read, $read)]
-        #[kani::stub(bald_native_argv::response::native_reference, lookup)]
-        #[kani::stub(response::Arguments::expand_all, response::expand_empty)]
-        #[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error_drop)]
-        #[kani::stub(bald_response_bytes::read, empty_contents)]
-        #[kani::stub(response::Arguments::tokenize_response, response::empty_words)]
-        #[kani::stub(response::Arguments::tokenize_windows_response, response::windows)]
-        #[kani::stub(response::Arguments::expand_native_response, response::nonempty_native)]
-        #[kani::stub(response::Arguments::response_options, response::discover)]
-        #[kani::stub(std::fmt::format, unexpected_format)]
-        #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
-        #[kani::unwind(2)]
-        fn $name() {
-            let expanded = response::expanded($word);
-            let mut words = expanded.iter();
-            if let Some(expected) = $literal {
-                let literal = words.next().unwrap();
-                let expected: &str = expected;
-                assert_eq!(literal.len(), expected.len());
-                let i = usize::from(kani::any::<u8>()) % expected.len();
-                assert_eq!(literal.as_bytes()[i], expected.as_bytes()[i], "retain the literal at-sign and byte FF");
-            }
-            assert!(words.next().is_none());
-            kani::cover!(true);
-        }
-    };
+#[kani::proof]
+#[kani::stub(bald_native_argv::response::native_reference, lookup)]
+#[kani::stub(response::Arguments::expand_all, response::expand_empty)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error_drop)]
+#[kani::stub(bald_response_bytes::read, empty_contents)]
+#[kani::stub(response::Arguments::tokenize_response, response::empty_words)]
+#[kani::stub(response::Arguments::tokenize_windows_response, response::windows)]
+#[kani::stub(response::Arguments::expand_native_response, response::nonempty_native)]
+#[kani::stub(response::Arguments::response_options, response::discover)]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::unwind(2)]
+fn native_response_expansion_opens_the_readable_file_or_retains_the_missing_filename() {
+    let readable: bool = kani::any();
+    let expanded = response::expanded(if readable { OPEN } else { MISSING });
+    let mut words = expanded.iter();
+    if !readable {
+        let literal = words.next().unwrap();
+        let expected = "--bald-internal-native-file=40ff";
+        assert_eq!(literal.len(), expected.len());
+        let i = usize::from(kani::any::<u8>()) % expected.len();
+        assert_eq!(literal.as_bytes()[i], expected.as_bytes()[i]);
+    }
+    assert!(words.next().is_none());
+    kani::cover!(readable);
+    kani::cover!(!readable);
 }
-
-expansion!(native_response_expansion_opens_a_readable_empty_file, read_empty, OPEN, None::<&str>);
-expansion!(
-    native_response_expansion_retains_the_entire_missing_filename,
-    read_missing,
-    MISSING,
-    Some("--bald-internal-native-file=40ff")
-);
