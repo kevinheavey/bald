@@ -360,6 +360,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         referencers,
         referencer_objects,
         in_patch: Default::default(),
+        section_keys: Default::default(),
         kept_aliases: kept_aliases(inputs),
         local_imports: local_imports(inputs),
         weak_defaults,

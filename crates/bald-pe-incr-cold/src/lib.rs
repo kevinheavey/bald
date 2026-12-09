@@ -17,7 +17,7 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>) -> Result<Cold,
         state.ordered.as_ref().into_iter().flat_map(|g| &g.previous).filter(|r| r.owner as usize == oi).collect();
     let ordered_key = |key: &[u8]| ordered.iter().any(|r| r.key == key);
     let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
-    let keys = bald_pe_incr_model::keys::section_keys(object, &roles);
+    let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(object, &roles));
     let private_starts: FxHashMap<_, _> = state
         .roots
         .as_ref()
