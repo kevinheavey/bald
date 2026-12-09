@@ -321,19 +321,50 @@ pub fn select(
     live: &dyn Fn(usize) -> bool,
     pic: bool,
 ) -> Result<Selected, String> {
+    use std::collections::hash_map::Entry;
     let frames = parse(data)?;
     // A relocation of type zero (`R_X86_64_NONE`) relocates nothing. A
     // field may have several, which apply in the table's order: RISC-V
     // gives a range as one label added and another subtracted.
     let mut sorted: Vec<&Rela> = relocations.iter().filter(|r| r.kind != 0).collect();
     sorted.sort_by_key(|r| r.offset);
+    let mut placed_cies = FxHashMap::default();
+    let place_cie = |cie, next| match placed_cies.entry(cie) {
+        Entry::Occupied(entry) => CiePlacement::Placed(*entry.get()),
+        Entry::Vacant(entry) => {
+            entry.insert(next);
+            CiePlacement::CopyThrough(frames.cies[&cie].0)
+        }
+    };
+    select_fdes(data, &frames.fdes, &sorted, section_of, live, pic, place_cie)
+}
+
+enum CiePlacement {
+    Placed(usize),
+    CopyThrough(usize),
+}
+
+/// A DWARF32 FDE stores the distance from its ID field back to its CIE.
+/// Copying CIEs on first use can increase that distance in the output.
+fn cie_pointer(fde: usize, cie: usize) -> Option<u32> {
+    u32::try_from(fde.checked_sub(cie)?).ok()?.checked_add(4)
+}
+
+fn select_fdes(
+    data: &[u8],
+    fdes: &[Fde],
+    sorted: &[&Rela],
+    section_of: &dyn Fn(&Rela) -> Option<usize>,
+    live: &dyn Fn(usize) -> bool,
+    pic: bool,
+    mut place_cie: impl FnMut(usize, usize) -> CiePlacement,
+) -> Result<Selected, String> {
     let within = |start: usize, end: usize| {
         let from = sorted.partition_point(|r| r.offset < start as u64);
         &sorted[from..from + sorted[from..].partition_point(|r| r.offset < end as u64)]
     };
     let mut selected =
         Selected { bytes: Vec::new(), relocations: Vec::new(), functions: Vec::new(), lsdas: Vec::new() };
-    let mut placed_cies: FxHashMap<usize, usize> = FxHashMap::default();
     let copy = |selected: &mut Selected, start: usize, end: usize| -> usize {
         let at = selected.bytes.len();
         selected.bytes.extend_from_slice(&data[start..end]);
@@ -341,7 +372,7 @@ pub fn select(
         selected.relocations.extend(within(start, end).iter().map(moved));
         at
     };
-    for fde in &frames.fdes {
+    for fde in fdes {
         if pic && fde.encoding & 0x70 == 0 {
             return Err("absolute FDE conversion requires a full PIC layout".into());
         }
@@ -356,17 +387,12 @@ pub fn select(
         if !live(function) {
             continue;
         }
-        let cie_end = frames.cies[&fde.cie].0;
-        let cie_at = match placed_cies.get(&fde.cie) {
-            Some(&at) => at,
-            None => {
-                let at = copy(&mut selected, fde.cie, cie_end);
-                placed_cies.insert(fde.cie, at);
-                at
-            }
+        let cie_at = match place_cie(fde.cie, selected.bytes.len()) {
+            CiePlacement::Placed(at) => at,
+            CiePlacement::CopyThrough(end) => copy(&mut selected, fde.cie, end),
         };
         let at = copy(&mut selected, fde.start, fde.end);
-        let pointer = (at + 4 - cie_at) as u32;
+        let pointer = cie_pointer(at, cie_at).ok_or("a selected FDE cannot reach its CIE")?;
         Le::put_at::<u32>(&mut selected.bytes, at + 4, pointer);
         selected.functions.push(function);
         if let Some((lsda_at, _)) = fde.lsda
