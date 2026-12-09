@@ -7,6 +7,8 @@ import struct
 import subprocess
 import tempfile
 
+from reference_lld import reference_lld
+
 
 def image_format(path):
     data = path.read_bytes()
@@ -25,7 +27,7 @@ def image_format(path):
 
 def native_path_links(linker, work, obj, fmt, platform, name, failures):
     if os.name != "posix":
-        return 0
+        return 0, 0
     # Distinct invalid bytes collapse to the same Unicode replacement character.
     # Incorrect input selection fails at the linker. Incorrect output selection
     # leaves the requested path missing or overwrites the sentinel.
@@ -46,18 +48,31 @@ def native_path_links(linker, work, obj, fmt, platform, name, failures):
             if image_format(dest) != fmt or wrong_output.read_bytes() != b"sentinel":
                 raise ValueError((fmt, args))
             count += 1
+    reference, flags = {
+        "elf": ("ld.lld", ["-e", name, "-o", "-rpath"]),
+        "wasm": ("wasm-ld", ["-e", name, "-o", "-rpath"]),
+        "macho": ("ld64.lld", ["-arch", "arm64", "-platform_version", "macos", "11", "11", "-dylib", "-o", "-rpath"]),
+        "coff": ("lld-link", ["/entry:entry", "/nodefaultlib", "/subsystem:console", "/out:-rpath"]),
+    }[fmt]
+    reference_count = 0
     for filename in ("input", os.fsdecode(b"i\xff")):
         src = work / filename
         src.write_bytes(obj.read_bytes())
         dest = work / "-rpath"
         dest.unlink(missing_ok=True)
+        ref_args = [reference_lld(reference), *flags, src.name]
+        subprocess.run(ref_args, cwd=work, check=True, capture_output=True, timeout=20)
+        if image_format(dest) != fmt:
+            raise ValueError((fmt, ref_args))
+        reference_count += 1
+        dest.unlink()
         args = [linker, "--no-fork", *platform, "-e", name, "-o", dest.name, src.name]
         result = subprocess.run(args, cwd=work, capture_output=True, timeout=20)
         if result.returncode or not dest.exists() or image_format(dest) != fmt:
             failures.append((fmt, os.fsencode(filename), result.returncode, result.stderr))
         else:
             count += 1
-    return count
+    return count, reference_count
 
 
 def survey(linker, work):
@@ -65,6 +80,7 @@ def survey(linker, work):
     archive_links = 0
     native_links = 0
     native_failures = []
+    native_references = 0
     bitcode_links = 0
     rejected = 0
     for fmt, target, name in [("elf", "x86_64-linux-gnu", "entry"), ("coff", "x86_64-windows-msvc", "entry"),
@@ -97,7 +113,9 @@ def survey(linker, work):
                 if result.returncode or not dest.is_file() or image_format(dest) != fmt:
                     raise ValueError((fmt, args, result.returncode, result.stderr))
                 count += 1
-        native_links += native_path_links(linker, work, obj, fmt, platform, name, native_failures)
+        linked, references = native_path_links(linker, work, obj, fmt, platform, name, native_failures)
+        native_links += linked
+        native_references += references
         member_archive = work / "members"
         empty_archive = work / "empty"
         member_archive.unlink(missing_ok=True)
@@ -139,7 +157,7 @@ def survey(linker, work):
         bitcode_links += 1
     if native_failures:
         raise SystemExit("native output ownership mismatches:\n" + "\n".join(map(str, native_failures)))
-    return count, archive_links, bitcode_links, native_links, rejected
+    return count, archive_links, bitcode_links, native_links, native_references, rejected
 
 
 if __name__ == "__main__":
@@ -147,5 +165,5 @@ if __name__ == "__main__":
     parser.add_argument("--linker", required=True, type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        count, archives, bitcode, native, rejected = survey(args.linker.resolve(strict=True), Path(directory))
-    print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links, {native} native-path links and {rejected} rejected invocations.")
+        count, archives, bitcode, native, references, rejected = survey(args.linker.resolve(strict=True), Path(directory))
+    print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links, {native} native-path links, {references} reference links and {rejected} rejected invocations.")
