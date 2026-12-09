@@ -400,19 +400,29 @@ fn patch(
             )
             .into());
         }
-        // Map large inputs (rebuilt Debug libraries): the patches compare
-        // their objects' digests, so their whole-file hash is not needed.
+        // Large inputs (rebuilt Debug libraries) are not hashed whole: the
+        // patches compare their objects' digests. They are read in parallel,
+        // a handle per thread, rather than mapped: hashing a mapped library
+        // faulted its pages in one by one, two thirds of that pass's time.
+        // One past 1 GiB is mapped, not to hold it all in memory.
         let entry = carried.as_mut().and_then(|carry| carry.inputs.remove(name.as_ref()));
         reused &= entry.as_ref().is_none_or(|entry| entry.0 == id);
         let (data, time, digest) = if let Some((_, data, time, digest)) = entry.filter(|entry| entry.0 == id) {
             (data, time, digest)
         } else if id.size >= 4 << 20 {
-            let (map, time) = bald_input_cache_io::open_stable_patch_candidate(path, id)
+            let (file, time) = bald_input_cache_io::open_stable_patch_candidate(path, id)
+                .ok_or_else(|| format!("{path} changed while it was read"))?;
+            let data = if id.size > 1 << 30 {
                 // SAFETY: a read-only map of an input whose identity was just
                 // checked; the patch only reads it.
-                .and_then(|(file, time)| Some((unsafe { memmap2::Mmap::map(&file) }.ok()?, time)))
-                .ok_or_else(|| format!("{path} changed while it was read"))?;
-            (InputBytes::Mapped(map), time, bald_input_fingerprint::UNKNOWN_CONTENT_HASH)
+                InputBytes::Mapped(unsafe { memmap2::Mmap::map(&file) }.map_err(|_| format!("cannot map {path}"))?)
+            } else {
+                let data = read_whole(&file, id.size)
+                    .filter(|_| bald_input_cache_io::stat_file(&file) == Some(id))
+                    .ok_or_else(|| format!("{path} changed while it was read"))?;
+                InputBytes::Owned(data)
+            };
+            (data, time, bald_input_fingerprint::UNKNOWN_CONTENT_HASH)
         } else {
             let (data, time) = read_stable_patch_candidate(path, id, BUDGET)
                 .ok_or_else(|| format!("{path} changed while it was read"))?;
@@ -926,7 +936,18 @@ impl Drop for Unmapping {
     }
 }
 
-/// A changed input: read whole, or mapped when large.
+/// The `size` bytes of `file`, read in parallel.
+fn read_whole(file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
+    use rayon::prelude::*;
+    let mut data = vec![0u8; usize::try_from(size).ok()?];
+    let reads = bald_parallel_reads::ParallelReads::new(file);
+    (data.par_chunks_mut(1 << 20).enumerate())
+        .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
+        .ok()?;
+    Some(data)
+}
+
+/// A changed input: read whole, or mapped when past 1 GiB.
 enum InputBytes {
     Owned(Vec<u8>),
     Mapped(memmap2::Mmap),

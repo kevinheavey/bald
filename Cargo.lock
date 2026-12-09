@@ -13957,6 +13957,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-output-retain",
+ "bald-parallel-reads",
  "bald-pe-driver-relink-commit",
  "bald-pe-driver-types",
  "bald-pe-incr",
