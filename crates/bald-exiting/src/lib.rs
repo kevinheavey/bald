@@ -31,6 +31,25 @@ pub fn tearing_down() -> Option<usize> {
     }
 }
 
+/// Record this process as a link in progress, for [`other_links`].
+pub fn register_linking() {
+    #[cfg(target_os = "linux")]
+    linux::register_in(linux::LINKING, 0);
+}
+
+/// Other live Bald processes that registered as links ([`register_linking`]):
+/// a build's links beside this one, as against other programs' work.
+pub fn other_links() -> usize {
+    #[cfg(target_os = "linux")]
+    {
+        linux::live(linux::LINKING).map_or(0, |(live, _)| live)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        0
+    }
+}
+
 /// The most tearing-down processes a link discounts. One or two are the
 /// links just before it; more run beside it.
 pub const FEW: usize = 2;
@@ -47,11 +66,15 @@ mod linux {
         slots: *const AtomicU64,
     }
 
+    /// The tables' names: processes tearing down, and links in progress.
+    pub(super) const EXITING: &str = "exiting";
+    pub(super) const LINKING: &str = "linking";
+
     impl Table {
-        fn open(create: bool) -> Option<Table> {
+        fn open_named(name: &str, create: bool) -> Option<Table> {
             // SAFETY: getuid cannot fail.
             let uid = unsafe { libc::getuid() };
-            let path = std::ffi::CString::new(format!("/dev/shm/bald-exiting-{uid}")).ok()?;
+            let path = std::ffi::CString::new(format!("/dev/shm/bald-{name}-{uid}")).ok()?;
             let flags = libc::O_RDWR | libc::O_CLOEXEC | if create { libc::O_CREAT } else { 0 };
             // SAFETY: a NUL-terminated path; the descriptor is closed below.
             let fd = unsafe { libc::open(path.as_ptr(), flags, 0o600) };
@@ -97,7 +120,11 @@ mod linux {
     }
 
     pub(super) fn register(threads: usize) {
-        let Some(table) = Table::open(true) else { return };
+        register_in(EXITING, threads);
+    }
+
+    pub(super) fn register_in(name: &str, threads: usize) {
+        let Some(table) = Table::open_named(name, true) else { return };
         let entry = (u64::from(std::process::id()) << 32) | threads.min(u32::MAX as usize) as u64;
         // A free slot first, without a syscall; reclaim a dead pid's only
         // when none is (readers free them as they pass).
@@ -114,8 +141,15 @@ mod linux {
     }
 
     #[cfg(test)]
+    pub(super) fn register_in_for_test(name: &str, pid: u32) {
+        let table = Table::open_named(name, true).expect("a writable /dev/shm");
+        let free = table.slots().iter().find(|slot| slot.load(Ordering::Relaxed) == 0).expect("a free slot");
+        free.store(u64::from(pid) << 32, Ordering::Release);
+    }
+
+    #[cfg(test)]
     pub(super) fn table_for_test() -> Table {
-        Table::open(true).expect("a writable /dev/shm")
+        Table::open_named(EXITING, true).expect("a writable /dev/shm")
     }
 
     #[cfg(test)]
@@ -128,7 +162,14 @@ mod linux {
     }
 
     pub(super) fn tearing_down() -> Option<usize> {
-        let Some(table) = Table::open(false) else { return Some(0) };
+        let Some((live, threads)) = live(EXITING) else { return Some(0) };
+        (live <= super::FEW).then_some(threads)
+    }
+
+    /// Other live processes of table `name`, and their threads. A dead
+    /// pid's slot is freed as it is passed.
+    pub(super) fn live(name: &str) -> Option<(usize, usize)> {
+        let table = Table::open_named(name, false)?;
         let me = std::process::id();
         let (mut threads, mut live) = (0, 0);
         for slot in table.slots() {
@@ -139,15 +180,12 @@ mod linux {
             }
             if alive(pid) {
                 live += 1;
-                if live > super::FEW {
-                    return None;
-                }
                 threads += (entry & u64::from(u32::MAX)) as usize;
             } else {
                 let _ = slot.compare_exchange(entry, 0, Ordering::AcqRel, Ordering::Relaxed);
             }
         }
-        Some(threads)
+        Some((live, threads))
     }
 }
 
@@ -167,5 +205,17 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(super::tearing_down(), before);
+    }
+
+    #[test]
+    fn other_live_links_count_and_this_one_does_not() {
+        super::register_linking();
+        let before = super::other_links();
+        let mut child = std::process::Command::new("sleep").arg("5").spawn().unwrap();
+        super::linux::register_in_for_test(super::linux::LINKING, child.id());
+        assert_eq!(super::other_links(), before + 1);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert_eq!(super::other_links(), before);
     }
 }

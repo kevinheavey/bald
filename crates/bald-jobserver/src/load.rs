@@ -52,6 +52,13 @@ pub(super) fn note_start() {
     STARTED.get_or_init(others);
 }
 
+/// A full pool's fair share of the machine now ([`fair_share`]), beside
+/// the runnable tasks of other programs.
+pub(super) fn fair_share_now() -> Option<usize> {
+    let (others, cpus) = others()?;
+    Some(fair_share(cpus, others.saturating_sub(bald_exiting::tearing_down().unwrap_or(0))))
+}
+
 /// Runnable tasks other than this process's own, and the CPUs this process
 /// may use. This process's runnable threads (this one, helpers it started)
 /// are not competition; early in a link there are few to look at.

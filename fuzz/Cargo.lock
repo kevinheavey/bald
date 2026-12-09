@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "bald-exiting"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libc",
 ]
@@ -3262,6 +3262,7 @@ dependencies = [
  "bald-output-clone",
  "bald-output-rename",
  "bald-output-stage",
+ "bald-output-unmap",
  "bald-output-windows-map",
  "bald-rayon",
  "bald-special-output",
@@ -3284,6 +3285,10 @@ dependencies = [
  "libc",
  "memmap2",
 ]
+
+[[package]]
+name = "bald-output-policy"
+version = "1.2.0"
 
 [[package]]
 name = "bald-output-rename"
@@ -3353,6 +3358,18 @@ version = "2.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-name",
+]
+
+[[package]]
+name = "bald-output-unmap"
+version = "1.2.0"
+dependencies = [
+ "bald-execution",
+ "bald-output-digest",
+ "bald-output-policy",
+ "bald-rayon",
+ "libc",
+ "memmap2",
 ]
 
 [[package]]

@@ -356,9 +356,14 @@ slice. Workers now spin instead for a while after a yield is descheduled
 0.47 s (Wild 0.74), Godot debug 1.79 -> 1.21 s (Wild 1.74), Clang debug
 3.90 -> 3.59 s (Wild 5.73), idle links neutral.
 
-Not changed: a short link (ripgrep debug, 162 MB, 32 ms idle) takes
-~0.26-0.29 s beside busy CPUs at any Bald worker count, Wild 0.28, while LLD
-takes 0.20 s; one Bald worker takes 129 ms idle against LLD's 205 ms with
-one thread, so LLD wins there only by degrading less. Incremental relinks of
+A short link (< 256 MiB, ripgrep debug, 32 ms idle) sized itself by idle
+CPUs alone and ran on one worker beside busy CPUs: 0.26 s, Wild 0.27, LLD
+0.19 (one Bald worker takes 129 ms idle against LLD's 205 ms on one thread;
+LLD only degraded less). Once workers spin rather than yield, more help
+(8 workers: 0.12 s), so a short link beside other programs' work also takes
+the fair share: 0.11 s. Links of one build keep to the idle CPUs: each
+registers in a per-user table (`bald_exiting::register_linking`), and one
+that finds another live link sizes as before (32 concurrent ripgrep links:
+0.52 s either way). Incremental relinks of
 Bald's own debug build slow by x2-3 (patches 0.4 s, null links 0.33 s) and
 full links by x4 under the same load.
