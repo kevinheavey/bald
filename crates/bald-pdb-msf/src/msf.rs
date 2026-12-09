@@ -523,39 +523,35 @@ impl<'a> Reader<'a> {
             if let Some(source) = &self.source {
                 let bs = self.block_size;
                 let failed = std::sync::atomic::AtomicBool::new(false);
-                out.spare_capacity_mut()[..*size]
-                    .par_chunks_mut(group * bs)
-                    .zip(pages.par_chunks(group))
-                    .for_each_init(
-                        || source.handle(),
-                        |handle, (chunk, pages)| {
-                            // SAFETY: zeroed, every byte of the chunk is initialized.
-                            let chunk: &mut [u8] = unsafe {
-                                std::ptr::write_bytes(chunk.as_mut_ptr(), 0, chunk.len());
-                                std::slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), chunk.len())
-                            };
-                            let mut first = 0;
-                            while first < pages.len() {
-                                let mut end = first + 1;
-                                while end < pages.len() && pages[end] == pages[end - 1] + 1 {
-                                    end += 1;
-                                }
-                                let start = first * bs;
-                                let len = (end * bs).min(chunk.len()) - start;
-                                let at = pages[first] as u64 * bs as u64;
-                                if source.read(handle.as_ref(), at, &mut chunk[start..start + len]).is_err() {
-                                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
-                                    return;
-                                }
-                                for (k, &page) in pages[first..end].iter().enumerate() {
-                                    if let Some(whole) = chunk.get(start + k * bs..start + (k + 1) * bs) {
-                                        source.note(page as usize, whole);
-                                    }
-                                }
-                                first = end;
+                out.spare_capacity_mut()[..*size].par_chunks_mut(group * bs).zip(pages.par_chunks(group)).for_each(
+                    |(chunk, pages)| {
+                        // SAFETY: zeroed, every byte of the chunk is initialized.
+                        let chunk: &mut [u8] = unsafe {
+                            std::ptr::write_bytes(chunk.as_mut_ptr(), 0, chunk.len());
+                            std::slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), chunk.len())
+                        };
+                        let mut first = 0;
+                        while first < pages.len() {
+                            let mut end = first + 1;
+                            while end < pages.len() && pages[end] == pages[end - 1] + 1 {
+                                end += 1;
                             }
-                        },
-                    );
+                            let start = first * bs;
+                            let len = (end * bs).min(chunk.len()) - start;
+                            let at = pages[first] as u64 * bs as u64;
+                            if source.read(at, &mut chunk[start..start + len]).is_err() {
+                                failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                                return;
+                            }
+                            for (k, &page) in pages[first..end].iter().enumerate() {
+                                if let Some(whole) = chunk.get(start + k * bs..start + (k + 1) * bs) {
+                                    source.note(page as usize, whole);
+                                }
+                            }
+                            first = end;
+                        }
+                    },
+                );
                 ensure!(!failed.into_inner(), "cannot read PDB stream {index}");
                 // SAFETY: construction checked exactly ceil(size/block_size)
                 // pages. The joined jobs initialized every byte of 0..size.

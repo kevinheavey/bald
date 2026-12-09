@@ -4884,6 +4884,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-digest",
  "bald-output-stat",
+ "bald-parallel-reads",
  "bald-relink-args",
  "libc",
  "tempfile",
@@ -13149,6 +13150,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-parallel-reads"
+version = "1.0.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "bald-parallel-write"
 version = "2.0.0"
 dependencies = [
@@ -13344,6 +13352,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-parallel-reads",
  "bald-pdb-model",
  "bald-pdb-msf-write",
  "bald-rayon",
@@ -16513,6 +16522,7 @@ dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
  "bald-env",
+ "bald-input-cache-format",
  "bald-input-cache-io",
  "bald-input-cache-notes",
  "bald-input-cache-state",

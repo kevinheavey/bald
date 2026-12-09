@@ -325,6 +325,7 @@ bald-cache-placement = { path = "crates/bald-cache-placement", version = "1.0.0"
 bald-jobserver = { path = "crates/bald-jobserver", version = "1.0.0" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "1.0.0" }
 bald-pe-selection-facts = { path = "crates/bald-pe-selection-facts", version = "1.0.0" }
+bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "1.0.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "1.0.0" }
 bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "1.0.0" }
 bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }

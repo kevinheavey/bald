@@ -15,6 +15,7 @@ bald-codeview-types.workspace = true
 bald-pdb-model.workspace = true
 bald-pdb-msf-write.workspace = true
 anyhow.workspace = true
+bald-parallel-reads.workspace = true
 rayon.workspace = true
 twox-hash.workspace = true
 
