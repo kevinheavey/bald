@@ -390,6 +390,9 @@ pub fn resolve_mid<'link>(
         .map(|shard| {
             let mut map = Shard::new_in(ArenaAlloc::new(storage));
             let mut names: Vec<Unkeyed> = Vec::new();
+            if unkeyed_count == 0 {
+                return (map, names, Vec::new());
+            }
             let locals = (files.iter().zip(&unkeyed_rows).enumerate())
                 .map(|(index, (&file, list))| {
                     let meta = file.gsym_meta_all();
