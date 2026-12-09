@@ -407,7 +407,8 @@ incremental linking.
 several `-plugin` entries may be given, each `--plugin-opt` belonging to the
 preceding one, and GCC and LLVM IR may coexist. In LLD mode the driver's
 `-plugin` and collect2's `lto-wrapper`, `-fresolution=` and `-pass-through=`
-options are ignored.
+options are ignored (a `-plugin` that is not a compiler's gets a warning,
+below).
 
 LLVM reads bitcode only from its own release or older, so bald checks the
 found plugin's LLVM against the newest bitcode in the link and, if it is
@@ -423,6 +424,22 @@ dependencies name a libLLVM release, Bald checks that release against the
 link's minimum. Otherwise it lets the plugin read the bitcode.
 In GNU mode an explicit `-plugin` takes precedence. Use `--verbose` to see
 which plugin Bald selected.
+
+Bald supports compiler LTO plugins only, not arbitrary `ld-plugin.h`
+plugins. In GNU mode it loads the named plugins only when the link has LTO
+IR inputs. A loaded plugin's `onload`, `claim_file`, `all_symbols_read` and
+cleanup hooks run, but `claim_file` sees only IR inputs, not ELF objects or
+other files. Files a plugin adds with `add_input_file` must be ELF objects:
+a linker script or archive fails the link (GNU ld PR 33764), and so does an
+IR input that no plugin claims. Plugins are never ignored silently:
+
+- In a GNU-mode link without IR, Bald warns about each named plugin that is
+  not GCC's `liblto_plugin` or LLVM's `LLVMgold`, saying its hooks do not
+  run. The check uses only the file name, or the name a symlink resolves to.
+- In LLD mode, `-plugin` is never loaded; Bald runs its own LTO. It warns
+  the same way about a plugin that is not a compiler's.
+- Compiler drivers pass their own plugin on every link, so GCC's and LLVM's
+  plugins stay silent and cost nothing when there is no IR.
 
 - The plugin's objects take the place of the first claimed IR file, as in GNU
   ld (lld appends them), so `.init_array` follows GNU ld's order. References

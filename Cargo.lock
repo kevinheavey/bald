@@ -543,6 +543,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-layout-control",
+ "bald-lto-abi",
  "bald-lto-control",
 ]
 
@@ -2940,6 +2941,7 @@ dependencies = [
  "bald-link-lto-generated",
  "bald-link-lto-plugin",
  "bald-llvm-irsymtab",
+ "bald-lto-abi",
  "bald-output-io",
  "bald-output-prepopulate",
  "bald-parallel-write",
@@ -8422,6 +8424,7 @@ dependencies = [
  "bald-binary-read",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-error",
  "bald-input",
  "bald-input-file-name",
  "bald-input-load",

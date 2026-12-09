@@ -209,7 +209,15 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.input_group,
             diagnostics,
         )?,
-        "-plugin" => state.elf_link.set_plugin(next("-plugin")?.to_string(), state.common.mode.lld()),
+        "-plugin" => {
+            let (path, lld) = (next("-plugin")?, state.common.mode.lld());
+            // ld.lld mode runs its own LTO; only a compiler's plugin, which
+            // compiler drivers pass on every link, may be dropped silently.
+            if lld && !bald_lto_abi::plugin::compiler_plugin(path) {
+                diagnostics.warn(format_args!("{}", bald_lto_abi::plugin::undriven_plugin_warning(path, true)));
+            }
+            state.elf_link.set_plugin(path.to_string(), lld);
+        }
         "--sysroot" => state.elf_link.sysroot = Some(PathBuf::from(next(arg)?)),
         "-dynamic-linker" | "--dynamic-linker" => {
             state.elf_layout.dynamic_linker = next(arg)?.to_string();

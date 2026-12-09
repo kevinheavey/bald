@@ -126,6 +126,15 @@ pub fn prepare_link_expanded<'link>(
         bald_link_lto_plugin::fat::extract(input_context.storage(), &mut raw)?;
         has_original_ir = raw.iter().any(|unit| matches!(unit, input_types::RawInput::Lto(_)));
     }
+    // Without IR no plugin is loaded. Compiler drivers pass their own on
+    // every link, so only another plugin is reported, by its name alone.
+    if !has_original_ir && !linking.ld_lld {
+        for path in linking.plugins.iter().map(|(path, _)| path.as_str()).chain(linking.plugin.as_deref()) {
+            if !bald_lto_abi::plugin::compiler_plugin(path) {
+                input_context.warn(format_args!("{}", bald_lto_abi::plugin::undriven_plugin_warning(path, false)));
+            }
+        }
+    }
     let original_positions = positions::capture(
         &raw,
         has_original_ir
