@@ -276,3 +276,34 @@ The deletion looked like 55 ms of Blender's exit in a WPR trace, purging the
 old PDB's cached pages, but the trace's page-fault events inflate that
 kernel work: untraced, a link's exit costs about 40 ms with either policy.
 Check exit-time costs against untraced wall time before acting on a trace.
+
+## PE `#include` relinks (Debug Clang replay, Ryzen 7700X)
+
+`scripts/bench-incremental-windows.py --kinds print --steps 3
+--edits-per-file 3`: an edit that changes archive selection, so the first
+re-placing attempt declines and a retry selects archive members again.
+Relinks went from about 1.27 s to about 0.88 s through selection replay
+(`clanker-docs/pe-selection-replay-design.md`), handing the declined
+attempt's reads to the retry, skipping the retained-map manifest on a
+retry, PDB streams read with room to grow, and cheaper PDB hash edits.
+
+What did not pay, or was set aside:
+
+- Unmapping the patch's views of the image and PDB on a thread while the
+  bookkeeping before the commit ran: nothing gained, as little work comes
+  between the patch and the commit. That unmap is about 80 ms of
+  `pe-patch-write`, for every page the patch read. Windows lets a file
+  grow while a view of it is mapped (only shrinking fails, error 1224), so
+  the unmap could overlap the commit's writes, but the commit's staging,
+  publication and use-table rewrites (which may shrink) would need to wait
+  for it.
+- A replayed member's light parse (`CoffObject::parse_light`) is about
+  20 ns per section, ~0.35 CPU-s across Clang's 2,142 replayed members;
+  reading the headers alone is 1.1 ms of its 30 ms on `clangSema.lib`, and
+  allocating and filling the per-section vectors is about half. Only
+  objects that parse their sections lazily would remove it.
+- `pe-archive-index` (~73 ms) is name parsing and first touches of the
+  archives' indexes, in parallel already; reusing it needs persistent name
+  IDs.
+- A step that removes many names from a globals-hash bucket still hashes
+  each record's name there; comparing in place only pays for a few.
