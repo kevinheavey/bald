@@ -14,14 +14,14 @@ was built from the test sources on 2026-12-09. Other linkers' own test suites,
 which run against Bald separately (`scripts/expectations/`), are not listed
 here.
 
-| Linker | Handled | Partly | Bald has the bug | Deliberate difference |
-| --- | ---: | ---: | ---: | ---: |
-| GNU ld | 864 | 0 | 0 | 1 |
-| GNU gold | 382 | 0 | 0 | 4 |
-| LLD | 245 | 0 | 0 | 1 |
-| mold | 32 | 0 | 0 | 0 |
-| Wild | 101 | 0 | 0 | 0 |
-| Total | 1624 | 0 | 0 | 6 |
+| Linker | Handled | Bald has the bug | Deliberate difference |
+| --- | ---: | ---: | ---: |
+| GNU ld | 864 | 0 | 1 |
+| GNU gold | 382 | 0 | 4 |
+| LLD | 245 | 0 | 1 |
+| mold | 32 | 0 | 0 |
+| Wild | 101 | 0 | 0 |
+| Total | 1624 | 0 | 6 |
 
 ## GNU ld
 
