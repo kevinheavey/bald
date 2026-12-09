@@ -1,6 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_format::{Detection, InputFormat, detect_with_elf_arch};
-use std::path::PathBuf;
+use bald_input_format::{Detection, InputFormat, detect_with_elf_arch, detect_with_remap};
+use std::path::{Path, PathBuf};
 
 fn discover(paths: &[PathBuf]) -> Option<InputFormat> {
     let names: Vec<_> = paths.iter().map(|path| path.to_str().unwrap()).collect();
@@ -60,6 +60,41 @@ fn weak_evidence_never_overrides_concrete_loose_or_archive_headers() {
                 std::fs::write(&library, archive(&members)).unwrap();
                 assert_eq!(discover(&[library]), Some(expected), "archive {index}");
             }
+        }
+    }
+}
+
+#[test]
+fn weak_archives_yield_to_the_first_archive_with_concrete_members() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty = dir.path().join("empty");
+    let bitcode = dir.path().join("bc");
+    let coff = dir.path().join("coff");
+    let wasm = dir.path().join("wasm");
+    std::fs::write(&empty, archive(&[])).unwrap();
+    std::fs::write(&bitcode, archive(&[b"BC\xc0\xde".to_vec()])).unwrap();
+    let mut member = vec![0; 20];
+    Le::put_at(&mut member, 0, 0x8664u16);
+    std::fs::write(&coff, archive(&[member])).unwrap();
+    std::fs::write(&wasm, archive(&[b"\0asm\x01\0\0\0".to_vec()])).unwrap();
+    // The archive reread must use the same positional remap as its header.
+    let remapped = bald_args::parse(["logical"; 17].into_iter()).unwrap().continue_value().unwrap();
+    let lookup = |_: &Path, position: usize| Some(if position == 16 { coff.clone() } else { empty.clone() });
+    assert!(matches!(
+        detect_with_remap(None, &remapped.common.inputs, &[], Some(&lookup), true).0,
+        Detection::Recognized(InputFormat::Coff)
+    ));
+    let weak = [empty.to_str().unwrap(), bitcode.to_str().unwrap(), empty.to_str().unwrap()];
+    let parsed = bald_args::parse(weak.into_iter()).unwrap().continue_value().unwrap();
+    assert!(matches!(
+        detect_with_elf_arch(None, &parsed.common.inputs, &[]).0,
+        Detection::AmbiguousBitcode { path } if path == bitcode
+    ));
+    for (first, second, format) in [(&wasm, &coff, InputFormat::Wasm), (&coff, &wasm, InputFormat::Coff)] {
+        for padding in [0, 1, 16] {
+            let mut paths = vec![empty.clone(); padding];
+            paths.extend([bitcode.clone(), first.clone(), second.clone()]);
+            assert_eq!(discover(&paths), Some(format));
         }
     }
 }

@@ -250,6 +250,40 @@ fn archive_input_format<'input, const COFF_MACHINE: bool>(
     inspect_archive(&input_context, path, data, metadata)
 }
 
+// Only a link without decisive loose-object evidence gets here. The common
+// path retains just the first archive. Revisit later headers only when that
+// archive cannot choose a backend.
+#[cold]
+fn later_archives<'a, const COFF_MACHINE: bool>(
+    root: Option<&Path>,
+    inputs: &'a [Input<'_>],
+    definitions: &[PathBuf],
+    metadata: &mut Metadata<COFF_MACHINE>,
+    remap: Option<InputRemap<'_>>,
+    lld: bool,
+    (position, mut weak): (usize, Detection<'a>),
+) -> Detection<'a> {
+    for (index, input) in inputs.iter().enumerate().skip(position + 1) {
+        let Some(path) = header_path(input, definitions) else { continue };
+        let (bytes, n) = match read_remapped_header(root, path, remap, index) {
+            Ok(header) => header,
+            Err(source) => return Detection::Unreadable(UnreadableInput { path, source }),
+        };
+        if bytes[..n].starts_with(bald_ar::ARCHIVE_MAGIC) || bytes[..n].starts_with(bald_ar::THIN_MAGIC) {
+            match archive_input_format(root, path, metadata, remap, (lld, index)) {
+                Detection::Unknown { .. } => {}
+                candidate @ Detection::AmbiguousBitcode { .. } => {
+                    if matches!(weak, Detection::Unknown { .. }) {
+                        weak = candidate;
+                    }
+                }
+                found @ (Detection::Recognized(_) | Detection::Unreadable(_)) => return found,
+            }
+        }
+    }
+    weak
+}
+
 fn inspect_archive<'input, 'data, const COFF_MACHINE: bool>(
     input_context: &bald_input_load::InputContext<'data>,
     path: &'input Path,
@@ -439,7 +473,13 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
         }
     }
     if let Some((position, path)) = first_archive {
-        match archive_input_format(root, path, metadata, remap, (lld, position)) {
+        let mut found = archive_input_format(root, path, metadata, remap, (lld, position));
+        if position + 1 < inputs.len()
+            && matches!(found, Detection::Unknown { .. } | Detection::AmbiguousBitcode { .. })
+        {
+            found = later_archives(root, inputs, pe_definitions, metadata, remap, lld, (position, found));
+        }
+        match found {
             Detection::Unknown { .. } => {
                 first_unknown.get_or_insert(path);
             }
@@ -521,6 +561,19 @@ fn read_header(root: Option<&Path>, path: &Path) -> std::io::Result<Header> {
     Ok((header, n))
 }
 
+fn header_path<'a>(input: &'a Input<'_>, definitions: &[PathBuf]) -> Option<&'a Path> {
+    if input.binary {
+        return None;
+    }
+    let path = match &input.kind {
+        InputKind::NativeFile(path) => path.as_path(),
+        InputKind::ScriptFile(file) if !file.producer => &file.path,
+        InputKind::File(path) => Path::new(path.as_ref()),
+        InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => return None,
+    };
+    (!is_module_definition_input(definitions, path)).then_some(path)
+}
+
 /// `read_header` for every file input of `inputs` that detection would read,
 /// on up to 16 threads; `None` for the rest.
 fn read_headers(
@@ -530,21 +583,8 @@ fn read_headers(
     remap: Option<InputRemap<'_>>,
     base: usize,
 ) -> Vec<Option<std::io::Result<Header>>> {
-    let read = |(index, input): (usize, &Input<'_>)| match &input.kind {
-        InputKind::NativeFile(path) if !input.binary => Some(read_remapped_header(root, path, remap, base + index)),
-        InputKind::ScriptFile(file) if !input.binary && !file.producer => {
-            Some(read_remapped_header(root, &file.path, remap, base + index))
-        }
-        InputKind::File(path) if !input.binary => {
-            let path = Path::new(path.as_ref());
-            (!is_module_definition_input(pe_definitions, path))
-                .then(|| read_remapped_header(root, path, remap, base + index))
-        }
-        InputKind::File(_)
-        | InputKind::NativeFile(_)
-        | InputKind::ScriptFile(_)
-        | InputKind::Lib(_)
-        | InputKind::Framework(_) => None,
+    let read = |(index, input): (usize, &Input<'_>)| {
+        header_path(input, pe_definitions).map(|path| read_remapped_header(root, path, remap, base + index))
     };
     let workers = (inputs.len() / 64).clamp(1, 16);
     if workers == 1 {
