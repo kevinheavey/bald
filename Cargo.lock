@@ -3469,7 +3469,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-moves"
-version = "1.1.0"
+version = "1.0.0"
 dependencies = [
  "bald-ar",
  "bald-elf-replace",
