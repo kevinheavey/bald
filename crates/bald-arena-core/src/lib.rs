@@ -338,6 +338,30 @@ impl AlignArena {
         }
     }
 
+    /// Reserve bytes for a dense stream of copies. At a huge-page boundary,
+    /// use the stream's budget to advise only a whole page in this block.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[expect(clippy::mut_from_ref, reason = "alloc reserves a fresh disjoint range")]
+    pub fn alloc_dense<'link>(
+        &self,
+        storage: &'link StorageOwner,
+        len: usize,
+        budget: &AtomicUsize,
+    ) -> &'link mut [u8] {
+        let data = self.alloc(storage, len);
+        let start = data.as_mut_ptr();
+        let offset = start as usize;
+        if offset.is_multiple_of(Self::BLOCK)
+            && (self.end.get() as usize).saturating_sub(offset) >= Self::BLOCK
+            && budget.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(Self::BLOCK)).is_ok()
+        {
+            // SAFETY: this aligned page belongs to the current arena block.
+            // Advice neither reads nor writes the allocation's neighbors.
+            unsafe { bald_memory_advice::large_heap(start.cast(), Self::BLOCK) };
+        }
+        data
+    }
+
     /// Start a fresh block and serve `len` from it. Any tail left in the old
     /// block is abandoned (at most a probe's worth — see `mmap_input`).
     #[cold]
