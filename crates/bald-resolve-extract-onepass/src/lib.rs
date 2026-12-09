@@ -30,8 +30,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 const BUCKETS: usize = 64;
 /// Inputs per summary-reading task.
 const GROUP: usize = 64;
-/// A listed definition: its name's confirm and length (the length later
-/// its name's local index) and its place (`ORDINAL_BITS`).
+/// A listed definition: its name's confirm and length and its place
+/// (`ORDINAL_BITS`).
 type Listed = (u64, u32, u32);
 /// Bits of a listed definition's ordinal in its group (the rest: its
 /// input's place in the group).
@@ -337,62 +337,51 @@ fn decide<'link, T: ExtractionInput<'link>>(
     if blocked.load(Relaxed) {
         return None;
     }
-    // Per bucket, its list of each group: built into the bucket's names, each
-    // listed definition's length then giving way to its name's local index.
-    let mut lists: Vec<Vec<Vec<(u64, u32, u32)>>> = (0..buckets).map(|_| Vec::with_capacity(groups.len())).collect();
-    let mut starts: Vec<Vec<u32>> = Vec::with_capacity(groups.len());
-    for (group, group_starts) in groups {
-        starts.push(group_starts);
-        for (bucket, list) in group.into_iter().enumerate() {
-            lists[bucket].push(list);
-        }
-    }
-    let map = Map {
-        buckets: lists
-            .par_iter_mut()
-            .enumerate()
-            .map(|(bucket, lists)| {
-                let count: usize = lists.iter().map(Vec::len).sum();
-                let mut table: hashbrown::HashTable<Entry> = hashbrown::HashTable::with_capacity(count);
-                let mut definers: Vec<Vec<u32>> = Vec::new();
-                for (group, list) in lists.iter_mut().enumerate() {
-                    for listed in list.iter_mut() {
-                        let (confirm, len, packed) = *listed;
-                        let file = (group * GROUP) as u32 + (packed >> ORDINAL_BITS);
-                        let next = table.len() as u32;
-                        let entry = table
-                            .entry(confirm, |e| e.confirm == confirm && e.len == len, |e| e.confirm)
-                            .or_insert(Entry {
-                                confirm,
-                                len,
-                                first: file,
-                                object: AtomicU32::new(NONE),
-                                shared: AtomicU32::new(NONE),
-                                local_ref: AtomicBool::new(false),
-                                definers: NONE,
-                                bucket: bucket as u8,
-                                local: next,
-                            })
-                            .into_mut();
-                        listed.1 = entry.local;
-                        if entry.first != file {
-                            if entry.definers == NONE {
-                                entry.definers = definers.len() as u32;
-                                definers.push(vec![entry.first]);
-                            }
-                            let list = &mut definers[entry.definers as usize];
-                            if list.last() != Some(&file) {
-                                list.push(file);
-                            }
+    // Per bucket, its names built from each group's list in turn, and each
+    // listed definition's name's local index in that order.
+    let built: Vec<(Bucket, Vec<u32>)> = (0..buckets)
+        .into_par_iter()
+        .map(|bucket| {
+            let count: usize = groups.iter().map(|group| group.0[bucket].len()).sum();
+            let mut table: hashbrown::HashTable<Entry> = hashbrown::HashTable::with_capacity(count);
+            let mut definers: Vec<Vec<u32>> = Vec::new();
+            let mut locals = Vec::with_capacity(count);
+            for (group, (lists, _)) in groups.iter().enumerate() {
+                for &(confirm, len, packed) in &lists[bucket] {
+                    let file = (group * GROUP) as u32 + (packed >> ORDINAL_BITS);
+                    let next = table.len() as u32;
+                    let entry = table
+                        .entry(confirm, |e| e.confirm == confirm && e.len == len, |e| e.confirm)
+                        .or_insert(Entry {
+                            confirm,
+                            len,
+                            first: file,
+                            object: AtomicU32::new(NONE),
+                            shared: AtomicU32::new(NONE),
+                            local_ref: AtomicBool::new(false),
+                            definers: NONE,
+                            bucket: bucket as u8,
+                            local: next,
+                        })
+                        .into_mut();
+                    locals.push(entry.local);
+                    if entry.first != file {
+                        if entry.definers == NONE {
+                            entry.definers = definers.len() as u32;
+                            definers.push(vec![entry.first]);
+                        }
+                        let list = &mut definers[entry.definers as usize];
+                        if list.last() != Some(&file) {
+                            list.push(file);
                         }
                     }
                 }
-                Bucket { table, definers }
-            })
-            .collect(),
-        base: Vec::new(),
-    };
-    let mut map = map;
+            }
+            (Bucket { table, definers }, locals)
+        })
+        .collect();
+    let (buckets_built, locals): (Vec<Bucket>, Vec<Vec<u32>>) = built.into_iter().unzip();
+    let mut map = Map { buckets: buckets_built, base: Vec::new() };
     map.base = map
         .buckets
         .iter()
@@ -404,13 +393,27 @@ fn decide<'link, T: ExtractionInput<'link>>(
         .collect();
     // Per group, its listed definitions' words by ordinal: members read
     // them in row order.
-    let def_words: Vec<Vec<u32>> = (0..starts.len())
+    // (A bucket's locals run group by group: each group's start in them.)
+    let offsets: Vec<Vec<usize>> = (0..buckets)
+        .map(|bucket| {
+            groups
+                .iter()
+                .scan(0usize, |at, group| {
+                    let start = *at;
+                    *at += group.0[bucket].len();
+                    Some(start)
+                })
+                .collect()
+        })
+        .collect();
+    let def_words: Vec<Vec<u32>> = (0..groups.len())
         .into_par_iter()
         .map(|group| {
-            let count: usize = lists.iter().map(|lists| lists[group].len()).sum();
-            let mut words = vec![0u32; count];
-            for (bucket, lists) in lists.iter().enumerate() {
-                for &(_, local, packed) in &lists[group] {
+            let lists = &groups[group].0;
+            let mut words = vec![0u32; lists.iter().map(Vec::len).sum()];
+            for (bucket, list) in lists.iter().enumerate() {
+                let locals = &locals[bucket][offsets[bucket][group]..];
+                for (&(_, _, packed), &local) in list.iter().zip(locals) {
                     words[(packed & ((1 << ORDINAL_BITS) - 1)) as usize] =
                         ((map.base[bucket] + local as usize + 1) << 2) as u32;
                 }
@@ -418,6 +421,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
             words
         })
         .collect();
+    let starts: Vec<Vec<u32>> = groups.into_iter().map(|(_, starts)| starts).collect();
+    drop((locals, offsets));
 
     // Objects' and shared libraries' definitions of archive names, and the
     // objects' references to them (the roots, made when the object is read);
@@ -644,11 +649,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
             load_at.push((index, read));
         }
     }
-    let member_words = member_refs.into_iter().map(|refs| refs.into_inner().map(|(_, words)| words));
-    let mut words: Vec<Vec<u32>> = object_words
-        .iter_mut()
-        .zip(member_words)
-        .map(|(object, member)| member.unwrap_or_else(|| std::mem::take(object)))
+    let mut words: Vec<Vec<u32>> = (object_words.par_iter_mut().zip(member_refs.into_par_iter()))
+        .map(|(object, member)| member.into_inner().map_or_else(|| std::mem::take(object), |(_, words)| words))
         .collect();
     drop(object_words);
     let names = (row_names(files, &map, &live, &mut words), map);
