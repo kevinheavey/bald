@@ -20,17 +20,24 @@ rsync -rlpc --delete --exclude='/.git' --exclude='/target' "$checkout/" "$work/"
 printf 'gitdir: %s\n' "$(git rev-parse --absolute-git-dir)" > "$work/.git"
 cd "$work"
 
-if [[ ! -f "$archive" && "${PUBLISH_BUILD:-false}" == true ]]; then
-    # Snapshot before tests can create fixtures. Only tracked files and Cargo
-    # outputs are included, so the checkout's .git and credentials stay out.
+if [[ "${PUBLISH_BUILD:-false}" == true ]]; then
+    # Build before tests can create fixtures. Refresh a restored snapshot when
+    # subsequent runs would otherwise repeat at least a minute of compilation.
+    start=$SECONDS
     BALD_REQUIRE_NATIVE_LTO=1 cargo test --locked --profile ci-test --no-run "$@" --quiet
-    if { git ls-files -z && printf 'target/ci-test\0'; } |
-        tar -cf - --format=pax --null -T - | zstd -T0 -1 --long=27 -o "$archive.tmp"; then
-        mv "$archive.tmp" "$archive"
-        echo "snapshot=true" >> "$GITHUB_OUTPUT"
-    else
-        rm -f "$archive.tmp"
-        echo "::warning::Could not save the test build"
+    elapsed=$((SECONDS - start))
+    echo "Preparing the macOS test binaries took ${elapsed}s"
+    if [[ ! -f "$archive" ]] || (( elapsed >= 60 )); then
+        # Only tracked files and Cargo outputs belong in the snapshot.
+        rm -f "$archive"
+        if { git ls-files -z && printf 'target/ci-test\0'; } |
+            tar -cf - --format=pax --null -T - | zstd -T0 -1 --long=27 -o "$archive.tmp"; then
+            mv "$archive.tmp" "$archive"
+            echo "snapshot=true" >> "$GITHUB_OUTPUT"
+        else
+            rm -f "$archive.tmp"
+            echo "::warning::Could not save the test build"
+        fi
     fi
 fi
 
