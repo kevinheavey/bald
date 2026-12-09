@@ -618,7 +618,6 @@ fn link_inner(
             .collect::<Vec<_>>(),
     })?;
     bald_macho_driver_ld64::validate_clients(macho_args, output, &parsed_dylibs.dylibs[..explicit_dylibs])?;
-    bald_macho_driver_ld64::warn_undefined_roots(diagnostics, macho_args, undefined, &objects, &parsed_dylibs.dylibs);
     bald_macho_driver_ld64::warn_dylibs(diagnostics, macho_args, &parsed_dylibs.dylibs);
     paths.extend(parsed_dylibs.dependency_paths);
     let (dylibs, implicit_parents) = (parsed_dylibs.dylibs, parsed_dylibs.implicit_parents);
@@ -728,7 +727,7 @@ fn link_inner(
         rpaths,
         ast_paths: &macho_args.ast_paths,
         dead_strip: macho_args.dead_strip,
-        undefined_dynamic: macho_args.undefined.dynamic(),
+        undefined_treatment: macho_args.undefined,
         flat_namespace: macho_args.flat_namespace,
         compatibility_version: macho_args.compatibility_version,
         current_version: macho_args.current_version,
@@ -863,7 +862,7 @@ fn link_inner(
         let reuse = reuse.clone();
         input_context.defer_before_cache(move |_| reuse.save());
     }
-    for warning in &linked.alias_warnings {
+    for warning in &linked.warnings {
         diagnostics.warn(format_args!("{warning}"));
     }
     for name in &linked.unused_dylibs {

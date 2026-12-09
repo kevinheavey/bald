@@ -385,9 +385,8 @@ pub struct MachoOpts<'a> {
     pub dead_strip: bool,
     /// `-x` (or `-s`): omit local symbols from the output symbol table.
     pub discard_locals: bool,
-    /// `-undefined dynamic_lookup` / `-flat_namespace`: a symbol nothing
-    /// defines becomes a runtime flat lookup rather than a link error.
-    pub undefined_dynamic: bool,
+    /// Treatment of an unresolved name after the input files have been searched.
+    pub undefined_treatment: bald_args_macho::UndefinedTreatment,
     /// `-flat_namespace`: clears MH_TWOLEVEL.
     pub flat_namespace: bool,
     /// `-compatibility_version` / `-current_version` for LC_ID_DYLIB.

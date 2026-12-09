@@ -9264,6 +9264,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
+ "bald-args-macho",
  "bald-arithmetic",
  "bald-binary-read",
  "bald-error",
@@ -10338,6 +10339,7 @@ name = "bald-macho-link"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-macho",
  "bald-error",
  "bald-macho-aliases",
  "bald-macho-core",
@@ -10651,6 +10653,7 @@ name = "bald-macho-prepare"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-macho",
  "bald-error",
  "bald-incremental-slots",
  "bald-input-types",

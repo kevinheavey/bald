@@ -14,7 +14,7 @@ use bald_macho_names::{NameId, NameTable, ObjectNames};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct Prepared<'link> {
-    pub alias_warnings: Vec<String>,
+    pub warnings: Vec<String>,
     pub init_offsets: bald_macho_init_offsets::Plan,
     pub arch: Arch,
     pub page: u64,
@@ -57,7 +57,7 @@ pub struct PrepareOptions<'a> {
     pub flat_namespace: bool,
     pub dead_strip: bool,
     pub dead_strip_dylibs: bool,
-    pub undefined_dynamic: bool,
+    pub undefined_treatment: bald_args_macho::UndefinedTreatment,
     /// `-U`: names left for dyld to find by flat lookup.
     pub dynamic_lookup: &'a [String],
     /// `-bundle_loader`: the loading executable's exports.
@@ -264,7 +264,7 @@ pub fn prepare<'link>(
     let sections::Plan { output: mut out_secs, placements } = merged?;
     phase("macho-merge");
     let symbols::Plan {
-        alias_warnings,
+        alias_warnings: mut warnings,
         mut globals,
         commons,
         alias_common_targets,
@@ -334,27 +334,50 @@ pub fn prepare<'link>(
         if globals.contains_key(&id) || commons.contains_key(&id) || import_aliases.contains_key(&id) {
             continue;
         }
+        if name.starts_with(b"___dtrace_") {
+            continue;
+        }
         if let std::collections::hash_map::Entry::Vacant(slot) = dylib_plan.import_ordinal.entry(id) {
-            if !opts.undefined_dynamic {
+            if bald_macho_names::unreported_undefined(name) {
+                if opts.undefined_treatment.dynamic() {
+                    slot.insert(DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)));
+                }
+                continue;
+            }
+            if !opts.undefined_treatment.dynamic() {
                 let name = String::from_utf8_lossy(name);
                 return Err(resolution(format!("undefined symbol {name}, referenced from {source}")));
+            }
+            if opts.undefined_treatment == bald_args_macho::UndefinedTreatment::Warning {
+                let name = bald_macho_names::diagnostic_symbol(name, opts.demangle);
+                warnings.push(format!("undefined symbol {name}, referenced from {source}"));
             }
             slot.insert(DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)));
         }
     }
-    for name in opts
-        .exported
-        .into_iter()
-        .flatten()
-        .filter(|name| !opts.undefined_dynamic && !name.bytes().any(|byte| b"*?[".contains(&byte)))
-    {
-        if !names.find(name.as_bytes()).is_some_and(|id| {
-            globals.contains_key(&id)
-                || commons.contains_key(&id)
-                || dylib_plan.import_ordinal.contains_key(&id)
-                || import_aliases.contains_key(&id)
-        }) {
-            return Err(resolution(format!("undefined symbol {name}, referenced from -exported_symbol(s_list)")));
+    if matches!(
+        opts.undefined_treatment,
+        bald_args_macho::UndefinedTreatment::Error | bald_args_macho::UndefinedTreatment::Warning
+    ) {
+        let mut warned = FxHashSet::default();
+        for name in opts.exported.into_iter().flatten().filter(|name| !name.bytes().any(|b| b"*?[".contains(&b))) {
+            if !names.find(name.as_bytes()).is_some_and(|id| {
+                globals.contains_key(&id)
+                    || commons.contains_key(&id)
+                    || dylib_plan.import_ordinal.contains_key(&id)
+                    || import_aliases.contains_key(&id)
+            }) {
+                if !opts.undefined_treatment.dynamic() {
+                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), opts.demangle);
+                    return Err(resolution(format!(
+                        "undefined symbol {name}, referenced from -exported_symbol(s_list)"
+                    )));
+                }
+                if warned.insert(name.as_bytes()) {
+                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), opts.demangle);
+                    warnings.push(format!("undefined symbol {name}, referenced from -exported_symbol(s_list)"));
+                }
+            }
         }
     }
     // Aliases have remapped object names, and native definitions/commons
@@ -366,7 +389,7 @@ pub fn prepare<'link>(
     phase("macho-resolve");
 
     Ok(Prepared {
-        alias_warnings,
+        warnings,
         init_offsets,
         arch,
         page: arch.page(),
@@ -377,7 +400,7 @@ pub fn prepare<'link>(
         names,
         object_names,
         import_ordinal: dylib_plan.import_ordinal,
-        flat_ok: opts.undefined_dynamic,
+        flat_ok: opts.undefined_treatment.dynamic(),
         objects,
         dylibs: dylib_plan.dylibs,
         folds,

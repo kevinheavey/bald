@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-macho.workspace = true
 bald-incremental-slots.workspace = true
 bald-binary-read.workspace = true
 bald-relink-reuse.workspace = true
