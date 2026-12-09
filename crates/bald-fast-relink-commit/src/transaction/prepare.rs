@@ -95,15 +95,6 @@ impl PreparedNull<'_> {
 }
 
 impl<'c> Disowned<'c> {
-    pub fn prepare_churn(
-        self,
-        manifest: &bald_input_cache_manifest::Plan,
-        rename: &CacheRenamePlan,
-        entries: &[(usize, Vec<u8>)],
-    ) -> Option<ReadyToSeal<'c>> {
-        self.prepare_churn_with_state(manifest, rename, entries, None)
-    }
-
     pub fn prepare_churn_with_state(
         mut self,
         manifest: &bald_input_cache_manifest::Plan,

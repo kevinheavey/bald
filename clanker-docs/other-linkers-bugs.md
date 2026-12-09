@@ -5,9 +5,8 @@ entry links the report, says what went wrong in that linker, and names the
 Bald test that checks Bald gets it right. A report counts as handled when
 its tests pass. "Won't fix" marks a report whose requested behaviour Bald
 declines on purpose: its test is skipped as a deliberate choice, with the
-reason given. That reason is a judgment made with what was known then, not a
-rule: revisit it when the reasoning no longer holds. A handled report can
-also carry a won't-fix note for one part of it.
+reason given. A handled report can also carry a won't-fix note for one part
+of it.
 
 A report's status comes from its own tests (named for it, or documented as
 it); a test that only mentions a report in passing does not count. The list
@@ -17,18 +16,18 @@ here.
 
 | Linker | Handled | Won't fix |
 | --- | ---: | ---: |
-| GNU ld | 864 | 1 |
+| GNU ld | 865 | 0 |
 | GNU gold | 382 | 4 |
 | LLD | 245 | 1 |
 | mold | 32 | 0 |
 | Wild | 101 | 0 |
-| Total | 1624 | 6 |
+| Total | 1625 | 5 |
 
 ## GNU ld
 
 Source: sourceware.org Bugzilla, product binutils, component ld.
 
-### Handled (864)
+### Handled (865)
 
 - [PR ld/44](https://sourceware.org/bugzilla/show_bug.cgi?id=44): with stabs debug info, reporting a NOCROSSREFS violation hit an assertion in BFD's stabs code instead of printing the diagnostic. Test: [`elf_shared::pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
 - [PR ld/48](https://sourceware.org/bugzilla/show_bug.cgi?id=48): statically linking sparc PIC code made ld abort in `relocate_section`. Test: [`elf_shared::pr_48_sparc64_static_link_of_pic_code_runs`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
@@ -727,6 +726,7 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/32818](https://sourceware.org/bugzilla/show_bug.cgi?id=32818): on AArch64, `-z memory-seal` made ld pick the PLT without BTI landing pads although every input was BTI-marked. Test: [`elf_shared::pr_32818_aarch64_memory_seal_keeps_bti_plt`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs).
 - [PR ld/32846](https://sourceware.org/bugzilla/show_bug.cgi?id=32846): a regression in GNU ld's archive walk for LTO links made symbols defined by IR members of two archives go undefined when building a shared library with `--no-undefined`. Test: [`elf_shared::pr_32846_lto_archive_members_resolve_in_shared_link`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs).
 - [PR ld/32854](https://sourceware.org/bugzilla/show_bug.cgi?id=32854): with LTO and `--as-needed`, a shared library defining `foo@@FOO` ahead of an archive defining `foo` lost to the archive member. Test: [`elf_shared::pr_32854_lto_prefers_default_versioned_shared_definition`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs).
+- [PR ld/32867](https://sourceware.org/bugzilla/show_bug.cgi?id=32867): inside a section a location symbol (`loc = .` between sections) is an address, as layout reads it, so `r = loc + 4` there is absolute and moves with the image; `s = lit + 4` stays in its section. Test: [`bald-elf-absolute-assignments (crate tests)::location_symbols_are_addresses_inside_sections`](../crates/bald-elf-absolute-assignments/tests/probe.rs), [`elf_script_layouts::gnu_dot_set_to_an_earlier_location_symbol_moves_backwards`](../crates/bald/tests/elf_script_layouts/script_layout_divergences.rs), [`elf_shared::pr_32867_max_with_symbol_assigned_outside_section`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs) ….
 - [PR ld/32870](https://sourceware.org/bugzilla/show_bug.cgi?id=32870): an ARM ThinLTO link through the LLVM gold plugin with `-plugin-opt=save-temps` crashed in elf32_arm_output_arch_local_syms on the plugin's non-ARM dummy BFD. Test: [`elf_shared::pr_32870_arm_thin_lto_with_save_temps`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs).
 - [PR ld/32896](https://sourceware.org/bugzilla/show_bug.cgi?id=32896): the PT_TLS segment's p_offset and p_vaddr were not congruent modulo p_align when an odd-sized section preceded `.tbss` in the TLS PT_LOAD, breaking tools such as patchelf. Test: [`elf_shared::pr_32896_tls_segment_offset_congruent_with_vaddr`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs).
 - [PR ld/32942](https://sourceware.org/bugzilla/show_bug.cgi?id=32942): GNU ld's PDB writer misread the version word of a CodeView DEBUG_S_INLINEELINES subsection and failed to write the DBI stream. Test: [`elf_shared::pr_32942_pdb_keeps_inlinee_lines`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs).
@@ -894,10 +894,6 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/35109](https://sourceware.org/bugzilla/show_bug.cgi?id=35109): a Z-prefixed `Tag_RISCV_arch` name whose second character is a digit (`z9q1p0`) made subset comparison index the extension-order table with -40. Test: [`elf_shared::pr_35109_riscv_z_extension_with_digit_merges_without_crashing`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b49.rs).
 - [PR ld/35125](https://sourceware.org/bugzilla/show_bug.cgi?id=35125): `ld -pie -z undefs` on RISC-V refused an `R_RISCV_CALL_PLT` to an undefined function with a misleading "can not be used when making a shared object; recompile with -fPIC". Test: [`elf_shared::pr_35125_riscv_pie_z_undefs_accepts_call_plt_to_undefined`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b49.rs).
 - [PR ld/35132](https://sourceware.org/bugzilla/show_bug.cgi?id=35132): x86-64 large-code-model references to a local IFUNC (clang's `R_X86_64_GOTOFF64`, and `R_X86_64_GOT64` / `R_X86_64_PLTOFF64` from a separate `-fPIC` caller) were refused as unsupported. Test: [`elf_shared::pr_35132_x86_64_large_model_local_ifunc_references_link_and_run`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b49.rs).
-
-### Won't fix (1)
-
-- [PR ld/32867](https://sourceware.org/bugzilla/show_bug.cgi?id=32867): in `. = MAX(., SYM + N)` inside an output section, a SYM assigned from `.` outside any section clause got the wrong value (the section address was added twice), unlike the same symbol assigned inside the preceding section. Test: [`elf_shared::pr_32867_max_with_symbol_assigned_outside_section`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b41.rs). Why: MAX() with symbol assigned outside section: THE_END 0x410 vs 0x408 (matches GNU 2.44, unfixed upstream; lld 0x408)
 
 ## GNU gold
 
@@ -1549,7 +1545,7 @@ Source: github.com/llvm/llvm-project issues (ELF, COFF, Mach-O and WebAssembly).
 
 ### Won't fix (1)
 
-- [LLD #193627](https://github.com/llvm/llvm-project/issues/193627): with `link main.obj a.lib b.lib`, where a.lib holds fa.dll's import members plus a dllimport caller of `print` and b.lib holds fb.dll's import members plus the object main pulls in (calling `print` directly), link.exe binds `print` to fb.dll but lld-link to fa.dll. Test: [`lld_issues_coff_c::lld_193627_import_from_the_library_of_the_referencing_member`](../crates/bald/tests/lld_issues_coff_c/option_semantics.rs). Why: print binds to fa.dll from the earlier library, not fb.dll as link.exe does
+- [LLD #193627](https://github.com/llvm/llvm-project/issues/193627): with `link main.obj a.lib b.lib`, where a.lib holds fa.dll's import members plus a dllimport caller of `print` and b.lib holds fb.dll's import members plus the object main pulls in (calling `print` directly), link.exe binds `print` to fb.dll but lld-link to fa.dll. Test: [`lld_issues_coff_c::lld_193627_import_from_the_library_of_the_referencing_member`](../crates/bald/tests/lld_issues_coff_c/option_semantics.rs). Why: lld-link mode keeps lld-link's library search (the first library providing a symbol wins), so print binds to fa.dll; link.exe's own-library-first search belongs in a link.exe personality, not mixed into lld-link's
 
 ## mold
 

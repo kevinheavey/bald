@@ -150,6 +150,11 @@ impl BaseEnv for Early<'_> {
     fn lld(&self) -> bool {
         self.lld
     }
+    /// Location symbols (GNU ld PR 32867), as layout reads them. The body
+    /// scope here has address zero, so values do not change.
+    fn symbol_from_dot(&self, name: &[u8]) -> bool {
+        !self.lld && bald_script_locations::is_location(self.sections, name)
+    }
     fn dot(&self) -> u64 {
         self.saw_place.set(true);
         0

@@ -79,6 +79,9 @@ fn prepare_checked(
     let reader = crate::msf::Reader::new(bytes)?;
     reader.unaliased().context("aliased MSF")?;
     let stream = |i| reader.stream(i)?.context("missing PDB stream");
+    // The streams a patch appends to (types, ids, global symbols) are read
+    // with room to grow, so appending does not copy them whole.
+    let spare = |size: usize| size / 16 + (1 << 20);
     let mut streams = BTreeMap::new();
     let mut states = changes
         .iter()
@@ -106,7 +109,7 @@ fn prepare_checked(
     // records in parallel, and appended records keep its old hashes.
     let mut old_hashes: [Option<Vec<u8>>; 2] = [None, None];
     let tpi = if types_changed {
-        let bytes = stream(2)?;
+        let bytes = reader.stream_reserving(2, spare)?.context("missing PDB stream")?;
         hash_streams[0] = u16_at(&bytes, 20)?;
         let hashes = stream(usize::from(hash_streams[0]))?;
         phase("pe-patch-tpi-gather");
@@ -117,7 +120,7 @@ fn prepare_checked(
         types::Records::default()
     };
     phase("pe-patch-tpi-index");
-    let ipi = stream(4)?;
+    let ipi = reader.stream_reserving(4, spare)?.context("missing PDB stream")?;
     hash_streams[1] = u16_at(&ipi, 20)?;
     let ipi_hashes = stream(usize::from(hash_streams[1]))?;
     let mut types = [tpi, bald_pdb_type_index::records(ipi, &ipi_hashes)?];
@@ -318,7 +321,7 @@ fn prepare_checked(
     let module_end = 64usize.checked_add(u32_at(&dbi, 24)? as usize).context("DBI overflow")?;
     let contribution_end = module_end.checked_add(u32_at(&dbi, 28)? as usize).context("DBI overflow")?;
     let records_stream = u16_at(&dbi, 20)? as usize;
-    let mut global = stream(records_stream)?;
+    let mut global = reader.stream_reserving(records_stream, spare)?.context("missing PDB stream")?;
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
     let mut globals_hash: Option<bald_pdb_globals::globals::GlobalsHash> = None;
     if let Some(repair) = &reindexed {

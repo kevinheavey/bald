@@ -3,10 +3,10 @@
 //! against wasm-ld.
 
 use crate::harness::{
-    IMPORT_DYNAMIC, MODULE_EXPORTS, MODULE_IMPORTS, W, argv, dylink_memory_info, entry_names, execute_with,
-    memory64_node_flags, node_json,
+    IMPORT_DYNAMIC, MODULE_EXPORTS, W, argv, dylink_memory_info, entry_names, execute_with, memory64_node_flags,
+    node_json,
 };
-use bald_test_support_wasm_objects::{LINKERS, Linker};
+use bald_test_support_wasm_objects::{LINKERS, Linker, execute_modules};
 use serde_json::{Value, json};
 
 const BALD: Linker = Linker::Bald;
@@ -128,20 +128,18 @@ fn shared_symbolic_binding() {
                         [&["--shared", IMPORT_DYNAMIC, "--export=result", "--export=__wasm_call_ctors"][..], flags]
                             .concat();
                     let out = t.link(&[&input], &all, linker);
+                    let expression = "[[a.result(),b.result()],WebAssembly.Module.imports(module)\
+                        .filter(i=>i.module.startsWith('GOT.')).map(i=>i.name)]";
+                    let value = t.shared_execute(&out, expression, "{value:1024}", false, 0);
+                    assert_eq!(value[0], json!([expected, expected]), "{lto:?} {linker:?} {flags:?}");
                     if !flags.is_empty() {
-                        let imports = node_json(&[], MODULE_IMPORTS, &[&out]);
-                        let got: Vec<&str> = imports
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .filter(|i| i["module"].as_str().unwrap().starts_with("GOT."))
-                            .map(|i| i["name"].as_str().unwrap())
-                            .collect();
-                        assert!(got.contains(&"external"), "{got:?}");
-                        assert!(!got.contains(&"value") && !got.contains(&"callback"), "{lto:?} {linker:?} {got:?}");
+                        let got = value[1].as_array().unwrap();
+                        assert!(got.iter().any(|name| name == "external"), "{got:?}");
+                        assert!(
+                            got.iter().all(|name| name != "value" && name != "callback"),
+                            "{lto:?} {linker:?} {got:?}"
+                        );
                     }
-                    let value = t.shared_execute(&out, "[a.result(),b.result()]", "{value:1024}", false, 0);
-                    assert_eq!(value, json!([expected, expected]), "{lto:?} {linker:?} {flags:?}");
                 }
             }
         }
@@ -234,6 +232,7 @@ fn selected_visibility_survives_partial_links() {
             for (a, b) in [(a, b), (b, a)] {
                 let winner = if a >= 2 || b < 2 { a } else { b };
                 let exported = winner % 2 == 0;
+                let mut outputs = Vec::new();
                 for producer in LINKERS {
                     let mut inputs =
                         vec![caller.clone(), hidden_decl.clone(), definitions[a].clone(), definitions[b].clone()];
@@ -244,12 +243,8 @@ fn selected_visibility_survives_partial_links() {
                     let stages = if producer == Linker::Lld { 2 } else { 3 };
                     for stage in 0..stages {
                         for consumer in LINKERS {
-                            let out = t.link(&inputs, &["--export-dynamic"], consumer);
-                            assert_eq!(
-                                execute_with(&out, "[e.caller(), 'value' in e]", "{}"),
-                                json!([11 + winner, exported]),
-                                "{data} {a} {b} {producer:?} {consumer:?} {stage}"
-                            );
+                            let name = format!("{producer:?}-{stage}-{consumer:?}.wasm");
+                            outputs.push(t.link_named(&inputs, &["--export-dynamic"], consumer, &name));
                         }
                         if stage < stages - 1 {
                             let partial = t.path(&format!("visibility-stage-{stage}.o"));
@@ -260,6 +255,10 @@ fn selected_visibility_survives_partial_links() {
                             inputs = vec![partial];
                         }
                     }
+                }
+                let results = execute_modules(&outputs, "[e.caller(), 'value' in e]", "{}");
+                for (out, value) in outputs.iter().zip(results) {
+                    assert_eq!(value, json!([11 + winner, exported]), "{data} {a} {b} {out:?}");
                 }
             }
         }

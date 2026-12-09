@@ -945,6 +945,85 @@ fn rlib_members_that_come_and_go_are_re_placed() {
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
 
+/// A full link carries the patch records of the rlib members the last full
+/// link read as they are, renamed for a new session or in an archive not
+/// rebuilt, to its own layout, past patches and null links between them:
+/// later edits of each are patched as after any full link.
+#[test]
+fn a_full_link_carries_unchanged_members_records_to_its_layout() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        "#include <stdio.h>\nint f(int);\nint g(int);\nint h(int);\n\
+         int main(int c, char **v) { printf(\"%d %d %d\\n\", f(c), g(c), h(c)); return 0; }\n",
+        FLAGS,
+    );
+    let metadata = t.obj("rmeta.c", "", FLAGS);
+    std::fs::copy(metadata, t.path("lib.rmeta")).unwrap();
+    let (edited, kept) = (t.path("libedited.rlib"), t.path("libkept.rlib"));
+    // A session's build of `archive`: its units, named for the session.
+    let pack = |t: &TestDir, archive: &std::path::Path, units: &[(&str, &str)], session: &str| {
+        let directory = t.path(session);
+        std::fs::create_dir_all(&directory).unwrap();
+        let _ = std::fs::remove_file(archive);
+        let mut command = Command::new("ar");
+        command.arg("rcs").arg(archive).arg(t.path("lib.rmeta"));
+        for (unit, object) in units {
+            let member = directory.join(format!("crate-0123456789abcdef.{unit}.{session}.rcgu.o"));
+            std::fs::copy(t.path(object), &member).unwrap();
+            command.arg(member);
+        }
+        output_ok(&mut command, "pack the rlib");
+    };
+    t.obj("h.c", "int h(int x) { return x - 3; }\n", FLAGS);
+    pack(&t, &kept, &[("hunit", "h.o")], "kkkkkkk");
+    let build = |t: &mut TestDir, f: &str, g: &str, session: &str| {
+        t.obj("f.c", &format!("int f(int x) {{ return {f}; }}\n"), FLAGS);
+        t.obj("g.c", &format!("int g(int x) {{ return {g}; }}\n"), FLAGS);
+        pack(t, &edited, &[("funit", "f.o"), ("gunit", "g.o")], session);
+    };
+    build(&mut t, "x * 5", "x + 7", "aaaaaaa");
+    let inputs = [main, edited.clone(), kept.clone()];
+    // Spaced as a build's links are: a lost patch's record is heeded.
+    let link = |t: &TestDir, inputs: &[std::path::PathBuf], cold: bool| {
+        let image = t.path(if cold { "fresh" } else { "out" });
+        let mut command = driver(t, "cc");
+        command.args(LINK).arg("-o").arg(&image).args(inputs).env_remove("BALD_INTERNAL_REPLACE_SPACING");
+        let out = command.env("BALD_CACHE", if cold { "0".into() } else { t.path("cache") }).output().unwrap();
+        assert_success(&out);
+        (image, String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    assert_eq!(route(&link(&t, &inputs, false).1), "full");
+    // A patch, and a rebuild that changes nothing, between the full links:
+    // what they did not rewrite of the cache is carried all the same.
+    build(&mut t, "x * 5 + 2", "x + 7", "eeeeeee");
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    build(&mut t, "x * 5 + 2", "x + 7", "fffffff");
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "null");
+    // `g` grows, in another session's rebuild; no patch is tried for an
+    // edit as large (the record of a lost patch of 1 KiB): a full link,
+    // which carries the records of the members it read as they are.
+    let lost: Vec<u8> = [0u32, 0, 1000, 1, 0, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+    std::fs::write(t.path("cache.elf-refused"), lost).unwrap();
+    build(&mut t, "x * 5 + 2", "x * x + 7 * (x > 2 ? x : 1)", "bbbbbbb");
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "full");
+    std::fs::remove_file(t.path("cache.elf-refused")).unwrap();
+    // Each unit's edit is then patched, as after any full link.
+    build(&mut t, "x * 6 + 1", "x * x + 7 * (x > 2 ? x : 1)", "ccccccc");
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    t.obj("h.c", "int h(int x) { return x - 4; }\n", FLAGS);
+    pack(&t, &kept, &[("hunit", "h.o")], "ddddddd");
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
+
 #[test]
 fn rebuilt_archives_keep_identically_named_units_separate() {
     if !elf_x86_64_host() {
@@ -5730,11 +5809,76 @@ fn a_quiet_edit_is_patched_while_re_placements_wait() {
     assert!(!log.contains("replace-scan"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
     let after = words(&std::fs::read(t.path("cache.elf-refused")).unwrap());
-    assert_eq!(after[..2], [3, 3], "the quiet patch counts as a link waited, nothing more");
+    assert_eq!(after[..3], [3, 3, 1], "the quiet patch counts as a link waited, nothing more");
     // An edit that grows the code waits.
     t.obj("lib.c", &lib(2, "ho"), FLAGS);
     let log = relink(&t);
     assert!(log.contains("attempts were refused: 2 more links"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "full");
+}
+
+/// While re-placements wait, in an image no re-placing patch laid out, a
+/// rebuild that changed nothing is still a null link: as Cargo rewrites a
+/// library whose code a test-only edit left as it was, renaming its units
+/// for the new session, in more bytes than the patch in place reads. An
+/// edit then still waits, and the record of refusals counts only the links
+/// waited.
+#[test]
+fn an_unchanged_rebuild_is_a_null_link_while_re_placements_wait() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let metadata = t.obj("rmeta.c", "", FLAGS);
+    std::fs::copy(metadata, t.path("lib.rmeta")).unwrap();
+    let archive = t.path("libcrate.rlib");
+    // More than the patch in place hashes: only the re-placing patch's
+    // proof reads it.
+    let big = "char big[65 << 20] = {1}; int big_first(void) { return big[0]; }\n";
+    let lib = |more: i32| {
+        let extra: String = (0..more).map(|m| format!("int more{m}(int x) {{ return x * {m}; }}\n")).collect();
+        let calls: String = (0..more).map(|m| format!(" + more{m}(x)")).collect();
+        format!("{big}{extra}int value(int x) {{ return x * 5{calls}; }} const char *greet(void) {{ return \"hi\"; }}")
+    };
+    // A session's build of the library: its one unit, named for it.
+    let build = |t: &mut TestDir, more: i32, session: &str| {
+        t.obj("unit.c", &lib(more), FLAGS);
+        let directory = t.path(session);
+        std::fs::create_dir_all(&directory).unwrap();
+        let member = directory.join(format!("crate-0123456789abcdef.unit.{session}.rcgu.o"));
+        std::fs::copy(t.path("unit.o"), &member).unwrap();
+        let _ = std::fs::remove_file(&archive);
+        output_ok(Command::new("ar").arg("rcs").arg(&archive).arg(t.path("lib.rmeta")).arg(member), "pack");
+    };
+    build(&mut t, 0, "aaaaaaa");
+    let inputs = [main, archive.clone()];
+    let relink = |t: &TestDir| {
+        let mut command = driver(t, "cc");
+        command.args(LINK).arg("-o").arg(t.path("out")).args(&inputs).env_remove("BALD_INTERNAL_REPLACE_SPACING");
+        let out = command.env("BALD_CACHE", t.path("cache")).output().unwrap();
+        assert_success(&out);
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    assert_eq!(route(&relink(&t)), "full");
+    let words = |record: &[u8]| -> Vec<u32> {
+        record.chunks(4).map(|word| u32::from_le_bytes(word.try_into().unwrap())).collect()
+    };
+    // Three refusals, four links not to lay out again.
+    let record: Vec<u8> = [3u32, 4, 1, 0, 0, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+    std::fs::write(t.path("cache.elf-refused"), record).unwrap();
+    // Rebuilt as it was, by another session.
+    build(&mut t, 0, "bbbbbbb");
+    let log = relink(&t);
+    assert!(log.contains("replace-prove"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "null");
+    let after = words(&std::fs::read(t.path("cache.elf-refused")).unwrap());
+    assert_eq!(after[..3], [3, 3, 1], "the null link counts as a link waited, nothing more");
+    // An edit still waits.
+    build(&mut t, 1, "ccccccc");
+    let log = relink(&t);
+    assert!(log.contains("attempts were refused: 2 more links"), "{log}");
+    assert!(!log.contains("replace-scan"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "full");
 }
 

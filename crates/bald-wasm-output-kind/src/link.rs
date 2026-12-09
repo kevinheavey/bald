@@ -142,10 +142,6 @@ impl Errors<'_> {
         ]
     }
 
-    pub fn messages(self) -> impl Iterator<Item = &'static str> {
-        Self::with_workers(Some(self), std::iter::empty())
-    }
-
     /// wasm-ld checks worker operands after debug compression and before output conflicts.
     pub fn with_workers<T: From<&'static str>>(
         errors: Option<Self>,

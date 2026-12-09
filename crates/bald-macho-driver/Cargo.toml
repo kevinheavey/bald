@@ -22,7 +22,6 @@ bald-relink-artifact.workspace = true
 bald-output-retain.workspace = true
 bald-macho-types.workspace = true
 bald-macho-input.workspace = true
-bald-input-types.workspace = true
 bald-macho-patch.workspace = true
 rayon.workspace = true
 bald-execution.workspace = true

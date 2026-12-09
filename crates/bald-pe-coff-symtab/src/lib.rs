@@ -14,7 +14,7 @@ use bald_coff_types::{
 use bald_pe_names::names::NameMap;
 use bald_pe_write_plan::{Def, OutSec, Placement};
 use bald_pe_write_types::{OutputSectionId, RangeThunk, RelocationSite};
-use bstr::{BString, ByteSlice};
+use bstr::BString;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::borrow::Cow;
@@ -167,7 +167,7 @@ pub fn append(file: &mut Vec<u8>, inputs: &Inputs<'_>, warnings: &mut Vec<bald_p
         symbols(inputs, &mut table);
     }
     if inputs.tail_merge_strings {
-        let (strings, offsets) = merge_strings(&table.strings);
+        let (strings, offsets) = bald_coff_tail_merge::merge_strings(&table.strings);
         let mut symbol = long_names.len();
         for record in table.records.as_chunks_mut::<18>().0 {
             if record[..4] == [0; 4] {
@@ -198,49 +198,6 @@ pub fn append(file: &mut Vec<u8>, inputs: &Inputs<'_>, warnings: &mut Vec<bald_p
 }
 
 // Adjacent names in descending reversed-byte order expose every suffix match.
-fn merge_strings(bytes: &[u8]) -> (Vec<u8>, Vec<u32>) {
-    if bytes.len() == 4 {
-        return (bytes.to_vec(), Vec::new());
-    }
-    // A numeric suffix key compares the first eight reversed bytes at once.
-    // Equal keys compare only the prefix before those already-equal bytes.
-    let mut names = Vec::new();
-    let mut at = 4;
-    for name in bytes[4..].split_str(b"\0").filter(|name| !name.is_empty()) {
-        let mut suffix = [0; 8];
-        let kept = name.len().min(8);
-        suffix[8 - kept..].copy_from_slice(&name[name.len() - kept..]);
-        names.push((u64::from_le_bytes(suffix), at as u32, name.len() as u32, names.len() as u32));
-        at += name.len() + 1;
-    }
-    names.sort_unstable_by(|a, b| {
-        b.0.cmp(&a.0).then_with(|| {
-            let a = &bytes[a.1 as usize..a.1 as usize + (a.2 as usize).saturating_sub(8)];
-            let b = &bytes[b.1 as usize..b.1 as usize + (b.2 as usize).saturating_sub(8)];
-            b.iter().rev().cmp(a.iter().rev())
-        })
-    });
-    let mut strings = Vec::with_capacity(bytes.len());
-    strings.resize(4, 0);
-    let mut offsets = vec![0; names.len()];
-    let mut previous: &[u8] = &[];
-    let mut start = 0;
-    for (_, source, length, id) in names {
-        let name = &bytes[source as usize..source as usize + length as usize];
-        let offset = if previous.ends_with(name) {
-            start + previous.len() - name.len()
-        } else {
-            start = strings.len();
-            previous = name;
-            strings.extend_from_slice(name);
-            strings.push(0);
-            start
-        };
-        offsets[id as usize] = offset as u32;
-    }
-    (strings, offsets)
-}
-
 // COFF reserves // followed by six base-64 digits for large string offsets.
 fn long_section_name(offset: usize) -> Vec<u8> {
     if offset <= 9_999_999 {
@@ -756,7 +713,7 @@ mod tests {
     #[test]
     fn suffix_strings_keep_each_original_offset() {
         let bytes = b"\0\0\0\0abc_longname1\0c_longname1\0zzzzzzzzzzz\0aaaaaaaaaaaaa\0mainCRTStartup\0";
-        let (strings, offsets) = super::merge_strings(bytes);
+        let (strings, offsets) = bald_coff_tail_merge::merge_strings(bytes);
         assert_eq!(strings.len(), 59);
         assert_eq!(&strings[4..16], b"zzzzzzzzzzz\0");
         assert_eq!(offsets[1], offsets[0] + 2);

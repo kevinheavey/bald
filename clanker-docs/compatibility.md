@@ -579,6 +579,13 @@ IR input that no plugin claims. Plugins are never ignored silently:
   provides `DllMain` (LLD #82050), with a warning `/IGNORE:importeddllmain`
   silences. A chain of `/ALTERNATENAME`s lld-link leaves undefined (LLD
   #159669) resolves, as in link.exe.
+- An archive with a symbol index is read as lld-link reads it: a member is
+  read only when a link extracts it, and is named `lib.a(member.o)` in
+  diagnostics, maps and PDB modules even when other members share its name.
+  Until 1.0.1, such members were named `lib.a(member at 0x…)`. A link that
+  extracts two members of one name records no incremental state, so it
+  always links in full. A malformed member the link never reads is not
+  diagnosed, as in lld-link.
 - `.drectve` takes lld-link's image settings (`/SUBSYSTEM`, `/STACK`,
   `/ENTRY`, `/RELEASE`); `/HEAP`, `/GUARD` and `/OPT` there are refused.
   GNU-style links ignore these.

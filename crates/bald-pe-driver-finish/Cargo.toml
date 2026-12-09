@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-driver-options.workspace = true
+bald-output-early-map.workspace = true
 bald-coff-directive-option.workspace = true
 bald-pe-warning.workspace = true
 bald-pe-option-warnings.workspace = true

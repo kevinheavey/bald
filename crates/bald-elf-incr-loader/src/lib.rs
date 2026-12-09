@@ -27,13 +27,6 @@ fn key(generation: [u8; 16], path: &str, member: &str) -> [u8; 16] {
     key.bytes(member.as_bytes());
     key.finish()
 }
-pub fn record(session: &Session, generation: [u8; 16], path: &str, member: &str, sites: Vec<Site>) -> Option<()> {
-    if generation == [0; 16] {
-        return None;
-    }
-    session.record(key(generation, path, member), &encode(sites)?);
-    Some(())
-}
 pub fn load(session: &Session, generation: [u8; 16], path: &str, member: &str) -> Option<Arc<[u8]>> {
     session.retained(key(generation, path, member))
 }

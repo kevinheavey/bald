@@ -69,6 +69,8 @@ pub struct BuildOptions<'a> {
     pub groups: &'a [bald_pdb_model::CoffGroup],
     /// Import thunks' modules, after the objects'.
     pub imports: &'a [bald_pdb_model::ImportModule],
+    /// Told lower bounds on the file's size as its streams are built.
+    pub size_hint: Option<&'a bald_pdb_model::SizeHint<'a>>,
 }
 
 /// What a PDB write reports beyond the file itself.
@@ -159,6 +161,11 @@ pub fn write_pdb_with_prepared_types_timed(
         .incremental_inputs
         .map_or_else(Vec::new, |inputs| bald_pdb_incremental_state::state::record(modules, &merged, inputs));
     phase("pe-pdb-types");
+    // Every stream's bytes take pages of their own, so their sum bounds the file.
+    let types_size = merged.types.bytes.len() + merged.ids.bytes.len();
+    if let Some(hint) = options.size_hint {
+        hint(types_size);
+    }
     let extra_names: Vec<String> =
         options.injected_sources.iter().flat_map(|(name, _)| [name.clone(), injected::virtual_name(name)]).collect();
     let (names_stream, name_ids) = build_names_with_extra(modules, &extra_names)?;
@@ -230,6 +237,9 @@ pub fn write_pdb_with_prepared_types_timed(
         module_globals.push(stream.globals);
     }
     phase("pe-pdb-modules");
+    if let Some(hint) = options.size_hint {
+        hint(types_size + module_streams.iter().map(Vec::len).sum::<usize>());
+    }
 
     // Fixed streams retain the conventional indices. Module streams begin at
     // seven, which keeps the named-stream map in stream 1 stable.

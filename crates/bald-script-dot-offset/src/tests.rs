@@ -1,5 +1,8 @@
 //! Expectations checked against GNU ld 2.42: `b` follows `. = e;` in
 //! `.test 0x3000 : { *(.t1) . = e; *(.t2) }`, at 0x3000 + e for an offset.
+//! Location symbols (`outside`, `rel_sym`, `x_align`) are the exception:
+//! GNU ld reads them as numbers there (PR 32867); Bald, like ld.lld 18,
+//! reads them as addresses, which here moves `.` backwards, an error.
 use super::is_offset;
 use bald_script_env::{BaseEnv, SectionRef};
 use bald_script_sections::{Command, SecCommand, Sections};
@@ -72,12 +75,9 @@ fn numbers_are_offsets() {
         "abs_sym",
         "abs_sym + 0x10",
         "absobj",
-        "outside",
-        "outside + 0x10",
+        // A number less a location symbol is a length (GNU ld PR 32867).
         "0x4000 - outside",
         "abs_sym - outside",
-        "rel_sym",
-        "rel_sym + 0x2000",
         "a_end - a_start",
         "a_dot - a_start",
         "ADDR(.a) - ADDR(.a) + 0x20",
@@ -91,7 +91,6 @@ fn numbers_are_offsets() {
         "DEFINED(abs_sym) * 0x30",
         "abs_sym == 0x500",
         "x_sum",
-        "x_align",
         "in_abs",
         "2 * abs_sym - abs_sym",
     ] {
@@ -122,17 +121,24 @@ fn addresses_stay_addresses() {
         "in_sym + 0x2000",
         "in_diff",
         "SEGMENT_START(\"text-segment\", 0x20)",
+        // Location symbols (GNU ld PR 32867).
+        "outside",
+        "outside + 0x10",
+        "rel_sym",
+        "rel_sym + 0x2000",
+        "x_align",
     ] {
         assert!(!offset(dot, false), "`. = {dot}` is an address");
     }
 }
 
 /// `LD_FEATURE("SANE_EXPR")` keeps numbers outside sections numbers, so a
-/// symbol plus a number there stays in the symbol's section.
+/// symbol plus a number there stays in the symbol's section. `outside`, a
+/// location symbol, is an address (GNU ld PR 32867).
 #[test]
 fn sane_expressions_keep_sections_outside() {
     assert!(!offset("x_sum", true));
     assert!(!offset("rel_sym", true));
-    assert!(offset("outside", true));
+    assert!(!offset("outside", true));
     assert!(offset("abs_sym", true));
 }

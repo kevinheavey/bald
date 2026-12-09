@@ -7,7 +7,8 @@ the same matrix:
 
 * "trained" set: the six workloads the performance gate and the PGO corpus
   use;
-* held-out set: C++ release/function-sections, Rust release, a shared library,
+* held-out set: C++ release/function-sections, C++ ThinLTO and full LTO
+  through clang's LLVMgold plugin, Rust release, a shared library,
   the Rust compiler's driver library, Zed's debug executable, Bevy's
   dynamic-linking library, Mold's own debug executable (a mid-size C++
   link), custom output sections, and 1/25/100-percent
@@ -135,6 +136,21 @@ def expected(path: Path) -> int:
     return int(path.read_text().strip())
 
 
+def lto_link(directory: Path, lto: str) -> tuple[str, ...]:
+    """The cpp-rel program as clang bitcode, linked with the options a clang
+    -flto driver passes to ld, through the LLVMgold plugin that bench-setup.sh
+    recorded for the clang that compiled it."""
+    plugin = directory / "plugin"
+    gold = plugin.read_text().strip() if plugin.is_file() else str(plugin)
+    options = ("-z", "relro", "--hash-style=gnu", "--build-id", "--eh-frame-hdr",
+               "-m", "elf_x86_64", "-static", "-plugin", gold,
+               "-plugin-opt=mcpu=x86-64", "-plugin-opt=O2")
+    if lto == "thin":
+        options += ("-plugin-opt=thinlto",)
+    return (options + (str(directory / "start.cpp.o"),)
+            + objects(directory, "tu*.cpp.o"))
+
+
 def workload_matrix() -> list[Workload]:
     musl = Path(f"/usr/lib/{platform.machine()}-linux-musl")
     w1 = objects(BENCH / "w1", "s*.o") + (str(BENCH / "w1" / "main.o"),)
@@ -161,6 +177,10 @@ def workload_matrix() -> list[Workload]:
                  (f"@{W10_RSP}",), ("version", None)),
         Workload("w7-fsections", "held-out", BENCH / "fs", w7, ("exit", 26), True),
         Workload("cxx-release", "held-out", BENCH / "cpp-rel", cxxr, ("exit", 26), True),
+        Workload("cxx-thinlto", "held-out", BENCH / "cpp-thinlto",
+                 lto_link(BENCH / "cpp-thinlto", "thin"), ("exit", 26), True),
+        Workload("cxx-fulllto", "held-out", BENCH / "cpp-fulllto",
+                 lto_link(BENCH / "cpp-fulllto", "full"), ("exit", 26), True),
         Workload("rust-release", "held-out", BENCH,
                  (), ("version", None), run_with=BENCH / "rg" / "run-with"),
         Workload("shared-dso", "held-out", BENCH / "dso-rel", dso,

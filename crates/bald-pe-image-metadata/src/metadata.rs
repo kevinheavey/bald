@@ -249,7 +249,7 @@ pub fn pdb(
     section_numbers: &[u16],
     image: &[u8],
     phase: &mut dyn FnMut(&str),
-    writer: Option<&mut bald_pdb_model::OutputWriter<'_>>,
+    writer: Option<(&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>)>,
     prepared_types: Option<pdb::PreparedTypes<'_>>,
     data_crcs: Option<&bald_pe_write_prepare::data_crcs::DataCrcs>,
 ) -> Result<PdbOutput> {
@@ -432,7 +432,9 @@ pub fn pdb(
         groups: !options.gnu_symbols,
     });
     phase("pe-pdb-synthetic");
+    let (writer, size_hint) = writer.map_or((None, None), |(writer, hint)| (Some(writer), Some(hint)));
     let build_options = pdb::BuildOptions {
+        size_hint,
         publics: &linker_publics,
         linker_contributions: &synthetic.contributions,
         groups: &synthetic.groups,

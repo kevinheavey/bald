@@ -1,7 +1,7 @@
 use super::Digest;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::{Plan, Plans};
-use bald_binary_read::endian::{Be, ByteOrder, Le};
+use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_fingerprint::probe_hash;
 
 fn object(size: usize) -> Vec<u8> {
@@ -190,19 +190,25 @@ fn absent_jobs_and_alternate_writers_seal_before_observation() {
 fn archive_indexes_cannot_turn_data_bytes_into_member_metadata() {
     let object = object((4 << 20) + 64);
     let header = |name: &str, len| format!("{name:<16}{:<12}{:<6}{:<6}{:<8}{len:<10}`\n", 0, 0, 0, "100644");
-    let mut archive = b"!<arch>\n".to_vec();
-    archive.extend_from_slice(header("/", 16).as_bytes());
-    archive.extend_from_slice(&1u32.to_be_bytes());
-    archive.extend_from_slice(&84u32.to_be_bytes());
-    archive.extend_from_slice(b"payload\0");
-    archive.extend_from_slice(header("member.o/", object.len()).as_bytes());
-    archive.extend_from_slice(&object);
-    if !archive.len().is_multiple_of(2) {
-        archive.push(b'\n');
+    let symbol = b"payload\0";
+    for (name, width) in [("/", 4), ("/SYM64/", 8)] {
+        let index_len = 2 * width + symbol.len();
+        let mut archive = bald_ar::ARCHIVE_MAGIC.to_vec();
+        archive.extend_from_slice(header(name, index_len).as_bytes());
+        let member_at = (archive.len() + index_len) as u64;
+        archive.extend_from_slice(&1u64.to_be_bytes()[8 - width..]);
+        let reference_at = archive.len();
+        archive.extend_from_slice(&member_at.to_be_bytes()[8 - width..]);
+        archive.extend_from_slice(symbol);
+        archive.extend_from_slice(header("member.o/", object.len()).as_bytes());
+        archive.extend_from_slice(&object);
+        if !archive.len().is_multiple_of(2) {
+            archive.push(b'\n');
+        }
+        assert!(super::shape::body(&archive).is_some(), "{name}");
+        archive[reference_at..reference_at + width].copy_from_slice(&256u64.to_be_bytes()[8 - width..]);
+        assert!(super::shape::body(&archive).is_none(), "{name}");
     }
-    assert!(super::shape::body(&archive).is_some());
-    Be::put_at(&mut archive, 72, 256u32);
-    assert!(super::shape::body(&archive).is_none());
     let mut linked = object;
     let table = Le::get_at::<u64>(&linked, 40) as usize;
     Le::put_at(&mut linked, table + 128 + 40, 1u32);

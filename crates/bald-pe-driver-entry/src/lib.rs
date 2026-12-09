@@ -80,7 +80,7 @@ pub fn crt_startup(
     } else if gnu == Some(Subsystem::WINDOWS_CE) {
         "WinMainCRTStartup"
     } else if bald_pe_driver_types::is_gui_subsystem(subsystem)
-        || (lld_link_inference && infer_subsystem(false, mains) == Some(SUBSYSTEM_GUI))
+        || (lld_link_inference && infer_subsystem(mains) == Some(SUBSYSTEM_GUI))
     {
         if msvc_entries && !mains[2] && mains[3] { "wWinMainCRTStartup" } else { "WinMainCRTStartup" }
     } else if msvc_entries && !mains[0] && mains[1] {
@@ -89,14 +89,12 @@ pub fn crt_startup(
         "mainCRTStartup"
     }
 }
-/// lld-link's subsystem for an image without /SUBSYSTEM: a DLL is a GUI
-/// image; otherwise `main` or `wmain` makes a console one, `WinMain` or
-/// `wWinMain` a GUI one, and anything else cannot be inferred.
-pub fn infer_subsystem(dll: bool, [main, wmain, win_main, w_win_main]: [bool; 4]) -> Option<u16> {
-    if dll || (!main && !wmain && (win_main || w_win_main)) {
-        Some(SUBSYSTEM_GUI)
-    } else if main || wmain {
+/// Infer lld-link's executable subsystem from its entry-point definitions.
+pub fn infer_subsystem([main, wmain, win_main, w_win_main]: [bool; 4]) -> Option<u16> {
+    if main || wmain {
         Some(SUBSYSTEM_CONSOLE)
+    } else if win_main || w_win_main {
+        Some(SUBSYSTEM_GUI)
     } else {
         None
     }
@@ -120,7 +118,7 @@ pub fn inference_warnings(
         );
     }
     if default_entry {
-        let pair = match subsystem.or_else(|| infer_subsystem(false, mains)) {
+        let pair = match subsystem.or_else(|| infer_subsystem(mains)) {
             Some(SUBSYSTEM_CONSOLE) if main && wmain => Some(("wmain", "main")),
             Some(SUBSYSTEM_GUI) if win_main && w_win_main => Some(("wWinMain", "WinMain")),
             _ => None,

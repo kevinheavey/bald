@@ -325,6 +325,8 @@ pub fn complete<'a>(
                 pulled.len()
             ));
         }
+        let more = pulled.iter().map(|&index| held[index].data.len());
+        bald_elf_replace_moves::sooner_bytes((image, loaded), "the edit", (more, &changed))?;
         for index in pulled {
             let held = &held[index];
             let key = stable(&held.key);

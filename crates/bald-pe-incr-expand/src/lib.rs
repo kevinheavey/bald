@@ -33,12 +33,33 @@ pub type ArchiveUpdate = (usize, [u8; 16], Option<Selection>);
 pub type Found<'d> = Vec<(usize, &'d [u8])>;
 pub type Expanded<'d> = (Found<'d>, Vec<ArchiveUpdate>, Vec<usize>, bool);
 
+/// Recorded objects shown unchanged, as (index in `state.objects`, address
+/// and length of the bytes compared). A first attempt that declines hands
+/// them to the retry that reads the same, still-mapped bytes, which then
+/// need no second comparison. The owner keeps every listed range's bytes
+/// alive and unchanged while the set is in use.
+#[derive(Default)]
+pub struct Proved(std::sync::Mutex<rustc_hash::FxHashSet<(usize, usize, usize)>>);
+
+impl Proved {
+    fn key(index: usize, data: &[u8]) -> (usize, usize, usize) {
+        (index, data.as_ptr() as usize, data.len())
+    }
+    fn contains(&self, index: usize, data: &[u8]) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).contains(&Self::key(index, data))
+    }
+    fn insert(&self, index: usize, data: &[u8]) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(Self::key(index, data));
+    }
+}
+
 /// The changed objects, by index in `state.objects`, with their new bytes,
 /// and the records of rebuilt archives whose index changed.
 pub fn changed_objects<'d, D: AsRef<[u8]>>(
     state: &State,
     changed: &'d BTreeMap<String, D>,
     selected: Option<&bald_pe_incr_selection::Selected>,
+    proved: &Proved,
 ) -> Result<Expanded<'d>, Refusal> {
     let selected = selected.filter(|proof| proof.matches(state, changed));
     let mut bytes: BTreeMap<String, &'d [u8]> = BTreeMap::new();
@@ -137,8 +158,12 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         .into_par_iter()
         .filter_map(|(index, data)| {
             let object = &state.objects[index];
+            if proved.contains(index, data) {
+                return None;
+            }
             // The same contents are the same object; no need to parse it.
             if bald_pe_write_plan::coff_bytes_digest(data) == Some(object.digest) {
+                proved.insert(index, data);
                 return None;
             }
             // Compiled IR leaves an empty source view beside generated owners.
@@ -150,9 +175,11 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
                 return Some(Err(format!("{} requires LTO code generation", object.name)));
             }
             match bald_coff::CoffObject::parse(object.name.clone(), data) {
-                Ok(parsed) => {
-                    (bald_pe_write_plan::coff_content_digest(&parsed) != object.digest).then_some(Ok((index, data)))
+                Ok(parsed) if bald_pe_write_plan::coff_content_digest(&parsed) == object.digest => {
+                    proved.insert(index, data);
+                    None
                 }
+                Ok(_) => Some(Ok((index, data))),
                 Err(_) => Some(Err(format!("{} no longer parses as a COFF object", object.name))),
             }
         })

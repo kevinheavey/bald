@@ -1,6 +1,8 @@
 //! Prestart a plugin host before threads; late discoveries use a fresh exec.
 #![cfg(unix)]
 use anyhow::{Context, Result};
+#[cfg(target_os = "linux")]
+use std::os::unix::process::CommandExt;
 use std::{
     fs::File,
     io,
@@ -115,11 +117,28 @@ pub fn spawn(argument: &str) -> Result<(Process, File)> {
         return Ok(early);
     }
     let (parent, worker) = channel()?;
-    let child = Command::new(std::env::current_exe()?)
-        .arg(argument)
-        .env_remove("BALD_INTERNAL_VERIFY_OUTPUT")
-        .stdin(Stdio::from(worker))
-        .spawn()
-        .context("starting isolated LTO session")?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command.arg(argument).env_remove("BALD_INTERNAL_VERIFY_OUTPUT").stdin(Stdio::from(worker));
+    // The session's code generation runs on the CPUs bald was given, not on
+    // its own narrowed placement (affinity survives exec, and LLVM sizes its
+    // backend pool from it).
+    #[cfg(target_os = "linux")]
+    if let Some(cpus) = bald_pool_topology::inherited_cpus() {
+        // SAFETY: an all-zero cpu_set_t is empty; CPU_SET stays in bounds.
+        let mut mask: libc::cpu_set_t = unsafe { std::mem::zeroed() };
+        for &cpu in cpus.iter().filter(|&&cpu| cpu < libc::CPU_SETSIZE as usize) {
+            // SAFETY: cpu is below CPU_SETSIZE.
+            unsafe { libc::CPU_SET(cpu, &mut mask) };
+        }
+        // SAFETY: the hook only calls sched_setaffinity, async-signal-safe,
+        // on a mask built before fork.
+        unsafe {
+            command.pre_exec(move || {
+                libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mask);
+                Ok(())
+            });
+        }
+    }
+    let child = command.spawn().context("starting isolated LTO session")?;
     Ok((Process(Some(Kind::Exec(child))), parent))
 }

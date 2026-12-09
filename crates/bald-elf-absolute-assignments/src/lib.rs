@@ -363,6 +363,16 @@ struct At<'a, 'script, 'link> {
     index: usize,
 }
 
+impl At<'_, '_, '_> {
+    /// Rejected descriptions are evaluated in the undefined section.
+    fn in_section(&self) -> bool {
+        self.probe.nodes.get(self.index).is_none_or(|(_, section)| section.is_some())
+    }
+    fn location(&self, name: &[u8]) -> bool {
+        !self.probe.lld && bald_script_locations::is_location(self.probe.script, name)
+    }
+}
+
 impl BaseEnv for At<'_, '_, '_> {
     fn lld(&self) -> bool {
         self.probe.lld
@@ -405,6 +415,8 @@ impl BaseEnv for At<'_, '_, '_> {
         if let Some(index) = self.probe.symbol_index(name, self.index) {
             return match self.probe.values.borrow()[index].section()?.clone() {
                 SymbolSection::Absolute => None,
+                // A location symbol is an address inside a section (GNU ld PR 32867), as in layout.
+                SymbolSection::Dot if self.in_section() && self.location(name) => None,
                 SymbolSection::Dot => Some(SectionRef::Output(u32::MAX)),
                 SymbolSection::DotIn(section)
                 | SymbolSection::Section(section)
@@ -440,6 +452,9 @@ impl BaseEnv for At<'_, '_, '_> {
         };
         self.probe.native_sections.borrow_mut().insert(id, section.clone());
         section
+    }
+    fn symbol_from_dot(&self, name: &[u8]) -> bool {
+        self.location(name)
     }
     fn section_identity(&self, name: &[u8]) -> SectionRef {
         self.probe.identity(name)

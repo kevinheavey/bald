@@ -30,8 +30,6 @@ bald-link-lto-plugin.workspace = true
 bald-lto-saved-objects.workspace = true
 bald-lto-symbols.workspace = true
 bald-input-origin.workspace = true
-bald-gcc-lto-discovery.workspace = true
-bald-resolve-extract.workspace = true
 bald-dynamic.workspace = true
 anyhow.workspace = true
 bald-input-rank.workspace = true
@@ -52,5 +50,7 @@ tempfile.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-gcc-lto-discovery.workspace = true
+bald-resolve-extract.workspace = true
 bald-binary-read.workspace = true
 bald-test-support-elf-images = { path = "../bald-test-support-elf-images" }

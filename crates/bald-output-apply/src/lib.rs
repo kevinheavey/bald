@@ -135,7 +135,7 @@ fn apply_section<'link>(
                 { matches!(Arch::$target, Arch::S390x) },
                 { matches!(Arch::$target, Arch::M68k) },
                 { matches!(Arch::$target, Arch::ArmBe | Arch::Sh4Be) },
-            >(job, dst, obj, resolution, layout, src, (), WHOLE)
+            >(job, dst, obj, resolution, layout, src, ())
         };
     }
     if layout.arch == Arch::Aarch64 {
@@ -308,11 +308,9 @@ impl<const BE: bool> Aarch64Section<'_, '_, '_, BE> {
             self.layout,
             self.src,
             backend,
-            WHOLE,
         )
     }
 }
-#[expect(clippy::too_many_arguments, reason = "one section's fixed applier inputs plus its share")]
 fn apply_relocations_arch<
     'link,
     const A64: bool,
@@ -331,12 +329,11 @@ fn apply_relocations_arch<
     layout: &RelocationLayout<'_, 'link>,
     src: &'link [u8],
     backend: impl Backend,
-    part: Part,
 ) -> Result<()> {
     let discarded_location = apply_relocations_dispatch::<A64, MERGE_FIRST, X86, ARM, SH4, S390, M68K, BE>(
-        job, dst, obj, resolution, layout, src, backend, part,
+        job, dst, obj, resolution, layout, src, backend, WHOLE,
     )?;
-    if part == WHOLE && discarded_location {
+    if discarded_location {
         preserve_debug_locations(job, dst, obj, layout, src)?;
     }
     Ok(())

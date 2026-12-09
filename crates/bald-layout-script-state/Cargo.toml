@@ -14,7 +14,6 @@ bald-layout-script-phdr-members.workspace = true
 bald-layout-script-empty.workspace = true
 bald-script-empty-policy.workspace = true
 bald-script-type-choices.workspace = true
-bald-address-domains.workspace = true
 bald-script-symbol-types.workspace = true
 bald-script-decls.workspace = true
 bald-script-early.workspace = true
@@ -26,6 +25,7 @@ bald-error.workspace = true
 bald-layout-placement.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
+bald-script-locations.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
 bald-layout-merge-types.workspace = true
@@ -36,6 +36,7 @@ bald-script-expr.workspace = true
 bald-script-env.workspace = true
 
 [dev-dependencies]
+bald-address-domains.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-script-operators = { path = "../bald-script-operators" }
 

@@ -154,7 +154,6 @@ fn assign_options<'opts>(opts: &Options<'opts>) -> bald_layout_assign::AssignOpt
         } else {
             bald_layout_assign_locals::StrippedDebug::Off
         },
-        noinhibit_exec: opts.image.noinhibit_exec,
         no_cross_refs: opts.script.no_cross_refs,
         localize_hidden: opts.dynamic.export_dynamic,
         dynamic_list: opts.symbols.dynamic_list,

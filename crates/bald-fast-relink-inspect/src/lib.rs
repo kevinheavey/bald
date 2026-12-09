@@ -35,6 +35,10 @@ pub struct Reads<'proof> {
     pub rebuilt_limit: Option<u64>,
     /// The most loose objects that changed that it places sooner.
     pub rebuilt_most: usize,
+    /// Whether the proof is only of a rebuild that changed nothing: a loose
+    /// object, or an archive member, of another size than the link recorded
+    /// refuses it before any input is read.
+    pub sizes_unchanged: bool,
 }
 
 enum Inspected<P> {
@@ -185,6 +189,14 @@ pub fn inspect<P: Send>(
     let bytes = inspection_bytes(candidates);
     if bytes > limit.limit {
         return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit: limit.limit });
+    }
+    if limit.sizes_unchanged {
+        for candidate in candidates.iter().filter(|c| c.kind == CandidateKind::SizeChanged) {
+            let changed = if loose(loaded, candidate) { 1 } else { resized(loaded, candidate).1 };
+            if changed != 0 {
+                return Err(FastRelinkMiss::InspectionFilePolicy { candidates: changed, limit: 0 });
+            }
+        }
     }
     if let Some(most) = limit.rebuilt_limit {
         let rebuilt = |c: &&Candidate<'_, '_>| c.kind == CandidateKind::SizeChanged && loose(loaded, c);
@@ -601,6 +613,7 @@ mod tests {
             max_files: 1024,
             rebuilt_limit: None,
             rebuilt_most: usize::MAX,
+            sizes_unchanged: false,
         };
         let (local, _) = read_candidate(&check, Some(observed), reads).unwrap();
         let mapped_reads = Reads { map_medium: true, ..reads };

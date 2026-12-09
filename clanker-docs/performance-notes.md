@@ -276,3 +276,72 @@ The deletion looked like 55 ms of Blender's exit in a WPR trace, purging the
 old PDB's cached pages, but the trace's page-fault events inflate that
 kernel work: untraced, a link's exit costs about 40 ms with either policy.
 Check exit-time costs against untraced wall time before acting on a trace.
+
+## PE `#include` relinks (Debug Clang replay, Ryzen 7700X)
+
+`scripts/bench-incremental-windows.py --kinds print --steps 3
+--edits-per-file 3`: an edit that changes archive selection, so the first
+re-placing attempt declines and a retry selects archive members again.
+Relinks went from about 1.27 s to about 0.88 s through selection replay
+(`clanker-docs/pe-selection-replay-design.md`), handing the declined
+attempt's reads to the retry, skipping the retained-map manifest on a
+retry, PDB streams read with room to grow, and cheaper PDB hash edits.
+
+What did not pay, or was set aside:
+
+- The PDB view's unmap (~50 ms, for every page the patch read; the image
+  view's is ~1.5 ms) now runs on a thread during the commit, joined after
+  it: Windows lets a file with a mapped view grow and be renamed away and
+  back (only shrinking fails, error 1224), and a PDB that shrinks drops its
+  view first. About 30 ms off every step. Unmapping before the commit, on a
+  thread joined before it, had gained nothing.
+- Reading the PDB's large streams with positional reads (a `ReOpenFile`
+  handle per thread, page hashes standing in for `write_back`'s compare)
+  instead of through the map: no unmap cost, and 17 ms better than the
+  above at later steps, but the first relink after a full link was ~90 ms
+  slower (reads of the PDB the full link had just written through its map).
+  Not kept.
+- A replayed member's light parse (`CoffObject::parse_light`) is about
+  20 ns per section, ~0.35 CPU-s across Clang's 2,142 replayed members;
+  reading the headers alone is 1.1 ms of its 30 ms on `clangSema.lib`, and
+  allocating and filling the per-section vectors is about half. Only
+  objects that parse their sections lazily would remove it.
+- `pe-archive-index` (~73 ms) is name parsing and first touches of the
+  archives' indexes, in parallel already; reusing it needs persistent name
+  IDs.
+- A step that removes many names from a globals-hash bucket still hashes
+  each record's name there; comparing in place only pays for a few.
+- Relinks of body, line and helper edits (~0.5 s) sometimes stall 0.2-0.5 s
+  before re-placing starts, at 0.00-0.3 CPUs: in the open and stat of the
+  PDB (`stat_path` up to 94 ms) and earlier in startup. No bald process is
+  running meanwhile; the disk writes the previous links' dirty PDB pages
+  back in bursts of up to 1 GB/s. Not attributed further (it needs
+  context-switch stacks, which the export does not take).
+- Placement (`pe-replace-place`, ~50 ms) is serial and diffuse: cold-object
+  detail, `place`, section and symbol keys, each a few milliseconds.
+
+## Degraded machines (i9, 32 CPUs, 2026-12-09)
+
+Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of
+3 alternating rounds, against Mold 3.0.0 (PGO), Wild 0.10.0 and LLD 23.
+`dirty`: a writer keeps ~8 GB of dirty page cache during the link. `cold`:
+inputs evicted (`bench-cold-inputs.py`'s method). `cpu`: one busy loop per
+CPU. Slowdown is against each linker's own warm time.
+
+| Clang debug | Bald | Mold | Wild | LLD |
+|---|---|---|---|---|
+| warm | 1.67 s | 2.14 s | 2.04 s | 5.31 s |
+| cold inputs | x2.3 | x1.8 | x2.0 | x1.5 |
+| dirty backlog | x1.1 | x1.3 | x1.1 | x1.2 |
+| busy CPUs, before the fair share | x9.2 | x2.0 | x2.8 | x2.0 |
+
+Godot debug and Firefox release were alike: Bald x9-11 on busy CPUs, the
+others x2-4. The load gate (`bald-jobserver/src/load.rs`) gave a link only
+the CPUs other runnable tasks left idle: one worker beside 32 busy threads.
+Mold and Wild start their whole pool and get the scheduler's share. The gate
+now never budgets below that share (`fair_share`): busy-CPU Clang debug
+16.6 -> 4.2 s (Mold 6.2, Wild 6.1), Godot debug 5.1 -> 1.7 s (2.6, 2.5),
+Firefox release 1.85 -> 1.2 s (Mold 1.1, Wild 0.8). Firefox still loses:
+under load its gc and layout phases run at 0.4-0.7 CPUs with 15 tokens held,
+so serial stretches, not worker count, bound it there. Short links (< 256
+MiB) keep their one-shot idle-CPU sizing, tuned for many concurrent links.

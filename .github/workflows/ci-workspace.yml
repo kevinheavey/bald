@@ -27,7 +27,8 @@ jobs:
         include:
           - {os: ubuntu-24.04, suite: workspace}
           - {os: macos-15, suite: workspace}
-          - {os: macos-15, suite: linker}
+          - {os: macos-15, suite: linker, shard: '1'}
+          - {os: macos-15, suite: linker, shard: '2'}
           - {os: ubuntu-24.04, suite: linker, shard: '1'}
           - {os: ubuntu-24.04, suite: linker, shard: '2'}
     runs-on: ${{ matrix.os }}
@@ -51,6 +52,7 @@ jobs:
       CARGO_PROFILE_CI_TEST_DEBUG: '0'
       SCCACHE_SUBDIR: ${{ matrix.suite == 'workspace' && 'bald-workspace-sccache' || 'bald-sccache' }}
       TEST_SUITE: ${{ matrix.suite }}
+      LINKER_SHARD: ${{ matrix.shard }}
       SCCACHE_CACHE_SIZE: 2G
       SCCACHE_IDLE_TIMEOUT: '0'
     steps:
@@ -63,7 +65,7 @@ jobs:
           # The linker tests need 32-bit startup files and libstdc++. PGO tests use clang's profile runtime.
           packages: >-
             clang llvm llvm-dev lld sccache libclang-rt-18-dev
-            ${{ matrix.suite == 'linker' && 'libc6-dev-i386 lib32stdc++-13-dev' || '' }}
+            ${{ matrix.suite == 'linker' && 'libc6-dev-i386 lib32stdc++-13-dev' || 'rsync' }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           resolution-strategy: lowest
@@ -113,43 +115,67 @@ jobs:
           export SCCACHE_DIR="$RUNNER_TEMP/$SCCACHE_SUBDIR"
           echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
           sccache --start-server
-      - name: Prepare the macOS build directory and find its snapshot
+      - name: Prepare the test build directory and find its snapshot
         id: test-build
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' || matrix.suite == 'workspace'
         env:
           GH_TOKEN: ${{ github.token }}
           SOURCE_BRANCH: ${{ github.event.repository.default_branch }}
-          BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/actions/pinned-macos/action.yml', 'scripts/ci/run-workspace-tests.sh') }}
+          BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', format('.github/actions/pinned-{0}/action.yml', runner.os == 'macOS' && 'macos' || 'ubuntu'), 'scripts/ci/run-workspace-tests.sh') }}
         run: |
           # Cargo creates CARGO_TARGET_TMPDIR when compiling integration tests.
           # Fully restored harnesses need the empty directory on this runner too.
           mkdir -p "$RUNNER_TEMP/bald-$TEST_SUITE-build/target/tmp"
           # Harnesses embed absolute paths. Only reuse builds from the same runner image.
-          [[ -n "${ImageVersion:-}" ]] || exit 0
-          stamp=$(printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$BUILD_CONFIG" | shasum -a 256 | cut -d' ' -f1)
-          name="macos-$TEST_SUITE-$RUNNER_ARCH-$stamp"
-          echo "name=$name" >> "$GITHUB_OUTPUT"
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            [[ -n "${ImageVersion:-}" ]] || exit 0
+            stamp=$(printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$BUILD_CONFIG" | shasum -a 256 | cut -d' ' -f1)
+            name="macos-$TEST_SUITE-$RUNNER_ARCH-$stamp"
+          else
+            # The pinned container supplies the compiler and system libraries.
+            stamp=$({
+              dpkg-query -W
+              printf '%s\n' "$BUILD_CONFIG" "$RUNNER_TEMP" "$HOME" "$GITHUB_WORKSPACE"
+            } | sha256sum | cut -d' ' -f1)
+            name="linux-$TEST_SUITE-$RUNNER_ARCH-$stamp"
+          fi
+          candidates=("$name")
+          if [[ -n "$LINKER_SHARD" ]]; then
+            # Each shard publishes its own build; either can start from the previous full build.
+            candidates=("$name-shard-$LINKER_SHARD" "$name")
+          fi
+          echo "name=${candidates[0]}" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == "refs/heads/$SOURCE_BRANCH" ]]; then
             echo PUBLISH_BUILD=true >> "$GITHUB_ENV"
           fi
           # The executable snapshot must come from this workflow on the repository's default branch.
-          if run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="$name" |
-              jq -r --arg branch "$SOURCE_BRANCH" --argjson repo "$GITHUB_REPOSITORY_ID" '
-                first(.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch and
-                      .workflow_run.head_repository_id == $repo) | .workflow_run.id) // empty') &&
-              [[ -n "$run" ]] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
-              jq -e '.path == ".github/workflows/ci-workspace.yml" and (.event == "schedule" or .event == "workflow_dispatch")' >/dev/null; then
-            echo "run=$run" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Download macOS test build
+          for name in "${candidates[@]}"; do
+            if run=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/artifacts" -f name="$name" |
+                jq -r --arg branch "$SOURCE_BRANCH" --argjson repo "$GITHUB_REPOSITORY_ID" '
+                  first(.artifacts[] | select(.expired == false and .workflow_run.head_branch == $branch and
+                        .workflow_run.head_repository_id == $repo) | .workflow_run.id) // empty') &&
+                [[ -n "$run" ]] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" |
+                jq -e '.path == ".github/workflows/ci-workspace.yml" and (.event == "schedule" or .event == "workflow_dispatch")' >/dev/null; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              echo "restore-name=$name" >> "$GITHUB_OUTPUT"
+              break
+            fi
+          done
+      - name: Download test build
+        id: download-build
         if: steps.test-build.outputs.run
         uses: actions/download-artifact@v8
+        # A stalled Ubuntu download can take longer than a cold build.
+        timeout-minutes: ${{ runner.os == 'Linux' && 3 || 90 }}
         continue-on-error: true
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.test-build.outputs.run }}
-          name: ${{ steps.test-build.outputs.name }}
+          name: ${{ steps.test-build.outputs.restore-name }}
           path: ${{ runner.temp }}
+      - name: Discard incomplete test build
+        if: steps.download-build.outcome == 'failure'
+        run: rm -f "$RUNNER_TEMP/bald-test-build.tar.zst"
       - name: Workspace crates
         id: workspace-tests
         if: matrix.suite == 'workspace'
@@ -162,8 +188,6 @@ jobs:
       - name: Linker executable and integration tests
         id: linker-tests
         if: matrix.suite == 'linker'
-        env:
-          LINKER_SHARD: ${{ matrix.shard }}
         run: |
           export RUSTC_WRAPPER=sccache
           targets=()
@@ -187,20 +211,21 @@ jobs:
               echo "No linker test targets selected for shard $LINKER_SHARD" >&2
               exit 1
             fi
-            mapfile -t targets <<< "$selection"
+            while IFS= read -r arg; do targets+=("$arg"); done <<< "$selection"
           fi
           # The bald package contains the test harnesses and a thin driver. Its linker libraries
           # keep their own optimization levels.
           bash scripts/ci/run-workspace-tests.sh -p bald \
             --config 'profile.ci-test.package.bald.opt-level=0' \
             --config 'profile.ci-test.package.bald.debug=0' "${targets[@]}"
-      - name: Save macOS test build
+      - name: Save test build
         if: ${{ !cancelled() && (steps.workspace-tests.outputs.snapshot == 'true' || steps.linker-tests.outputs.snapshot == 'true') }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.test-build.outputs.name }}
           path: ${{ runner.temp }}/bald-test-build.tar.zst
           compression-level: 0
+          overwrite: true
           retention-days: 7
       - name: Linux portability regressions
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}

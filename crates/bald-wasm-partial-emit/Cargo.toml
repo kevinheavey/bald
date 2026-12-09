@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-wasm-values.workspace = true
 bald-binary-write.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-emit.workspace = true

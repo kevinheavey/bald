@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "8.0.0"
+version = "11.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -13,6 +13,7 @@ anyhow.workspace = true
 bald-coff-directive-option.workspace = true
 bald-input-file-name.workspace = true
 bald-pe-export-request.workspace = true
+bald-pe-symbol-plan.workspace = true
 memchr.workspace = true
 bald-input-name.workspace = true
 bald-archive-extract.workspace = true
@@ -25,6 +26,7 @@ hashbrown.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-pe-symbol-plan = { path = "../bald-pe-symbol-plan" }
 bald-pe-definition = { path = "../bald-pe-definition" }
 bald-llvm-lto-types = { path = "../bald-llvm-lto-types" }
 bald-pe-driver-lto = { path = "../bald-pe-driver-lto" }

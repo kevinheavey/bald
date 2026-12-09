@@ -7,6 +7,10 @@ use bald_input_types::{DynamicSymbolId, SymbolId, SymbolTableId};
 use std::process::Command;
 
 fn object(relocations: usize, sized: bool) -> Vec<u8> {
+    assemble(relocations, sized, false)
+}
+
+fn assemble(relocations: usize, sized: bool, progbits_eh_frame: bool) -> Vec<u8> {
     let directory = tempfile::tempdir().unwrap();
     let size = if sized { ".quad entry@SIZE\n" } else { "" };
     std::fs::write(
@@ -22,6 +26,15 @@ fn object(relocations: usize, sized: bool) -> Vec<u8> {
         .output()
         .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    if progbits_eh_frame {
+        // GNU as marks .eh_frame SHT_PROGBITS (1). Exercise that encoding on every host.
+        let output = Command::new("llvm-objcopy")
+            .current_dir(directory.path())
+            .args(["--set-section-type=.eh_frame=1", "input.o"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
     std::fs::read(directory.path().join("input.o")).unwrap()
 }
 
@@ -92,6 +105,7 @@ fn direct_encoding_matches_the_existing_wire_bytes_and_bounds_memory() {
                     has_dynsym,
                     symtab_off: geometry.symtab_off,
                     dynsym_off: geometry.dynsym_off,
+                    opaque: false,
                 })
                 .unwrap();
                 let mut expected = vec![0; plan.encoded_len()];
@@ -127,4 +141,94 @@ fn borrowed_inputs_encode_eagerly_and_keep_symbol_size_dependencies() {
     let (prepared, sized) = fresh(&record, b"not an ELF object", geometry, true).unwrap();
     assert!(prepared.is_none());
     assert!(sized);
+}
+
+/// An unchanged object's blob, carried to another link's placement, is
+/// the blob that link encodes for it.
+#[test]
+fn a_blob_moved_to_another_placement_is_that_placements_encoding() {
+    use bald_input_cache_fingerprint::geometry::{Placement, write_placement};
+    let replace_placement = |old: &[u8], placement: &Placement<'_>| {
+        let mut blob = vec![0; old.len()];
+        write_placement(old, placement, &mut blob).map(|()| blob)
+    };
+    use bald_input_cache_types::FdeOutputSlot;
+    let encode = |record: &Record<'_>, data: &[u8], geometry: OutputGeometry| {
+        let prepared = fresh(record, data, geometry, false).unwrap().0.unwrap();
+        let mut bytes = vec![0; prepared.encoded_len()];
+        prepared.encode_into(record, geometry, &mut bytes).unwrap();
+        bytes
+    };
+    fn placement<'a>(record: &'a Record<'_>, geometry: OutputGeometry) -> Placement<'a> {
+        Placement {
+            jobs: &record.jobs,
+            symtab_slots: &record.sym_slots,
+            dynsym_slots: &record.dynsym_slots,
+            fde_slots: &record.fde_slots,
+            has_dynsym: geometry.has_dynsym,
+            symtab_off: geometry.symtab_off,
+            dynsym_off: geometry.dynsym_off,
+        }
+    }
+    for (relocations, sized, progbits_eh_frame) in [(0, false, false), (513, false, true), (513, true, false)] {
+        let data = assemble(relocations, sized, progbits_eh_frame);
+        let fingerprint = fingerprint_for_cache(&data, true, &|_| false, &[]).unwrap();
+        let (section, body) = fingerprint
+            .secs
+            .iter()
+            .enumerate()
+            .find(|(_, section)| section.eligible && section.body.len >= 4096)
+            .unwrap();
+        let section = bald_input_types::SectionId::from_usize_unchecked(section);
+        // The unwind entry of `entry`, where the fingerprint reads one.
+        assert_eq!(fingerprint.eh.is_some(), progbits_eh_frame);
+        let fde = fingerprint.eh.as_ref().and_then(|eh| eh.fdes.first()).map_or(0, |fde| fde.in_off);
+        for has_dynsym in [false, true] {
+            let mut before = record(&data);
+            before.jobs.push(SectionCopyRecord::new(section, 0x1000, body.body.len as u64));
+            before.sym_slots.push(SymbolSlot::new(SymbolId::from_u32(1), SymbolTableId::from_u32(9)));
+            before.fde_slots.push(FdeOutputSlot::new(fde, 0x5000));
+            let mut after = record(&data);
+            after.sym_slots.push(SymbolSlot::new(SymbolId::from_u32(1), SymbolTableId::from_u32(77)));
+            if has_dynsym {
+                before.dynsym_slots.push(SymbolSlot::new(SymbolId::from_u32(1), DynamicSymbolId::from_u32(4)));
+                after.dynsym_slots.push(SymbolSlot::new(SymbolId::from_u32(1), DynamicSymbolId::from_u32(5)));
+            }
+            let was = OutputGeometry { incremental: true, slots: false, has_dynsym, symtab_off: 123, dynsym_off: 456 };
+            let now = OutputGeometry { symtab_off: 999, dynsym_off: 888, ..was };
+            let old = encode(&before, &data, was);
+            // Moved, its unwind entry dropped; or its section dropped too.
+            for offset in [0x8000, u64::MAX] {
+                after.jobs = vec![SectionCopyRecord::new(section, offset, body.body.len as u64)];
+                let expected = encode(&after, &data, now);
+                assert_eq!(replace_placement(&old, &placement(&after, now)).as_deref(), Some(&expected[..]));
+                // And back.
+                let back = replace_placement(&expected, &placement(&before, was)).unwrap();
+                assert_eq!(back, old);
+            }
+            // Another shape is no placement of this blob.
+            let shorter = vec![SectionCopyRecord::new(section, 0x8000, body.body.len as u64 - 1)];
+            let other = Record { jobs: shorter, ..record(&data) };
+            assert!(
+                replace_placement(&old, &Placement { symtab_slots: &after.sym_slots, ..placement(&other, now) })
+                    .is_none()
+            );
+            assert!(replace_placement(&old, &Placement { jobs: &[], ..placement(&after, now) }).is_none());
+            assert!(
+                replace_placement(&old, &Placement { has_dynsym: !has_dynsym, ..placement(&after, now) }).is_none()
+            );
+            assert!(replace_placement(&old, &Placement { symtab_slots: &[], ..placement(&after, now) }).is_none());
+            // Nor are a blob of sections a link took as opaque, a link
+            // without `--incremental`'s, or a torn one.
+            let mut opaque = record(&data);
+            opaque.jobs.clone_from(&before.jobs);
+            opaque.sym_slots.clone_from(&before.sym_slots);
+            opaque.dynsym_slots.clone_from(&before.dynsym_slots);
+            opaque.opaque = vec![section].into_boxed_slice();
+            assert!(replace_placement(&encode(&opaque, &data, was), &placement(&after, now)).is_none());
+            let full = OutputGeometry { incremental: false, ..was };
+            assert!(replace_placement(&encode(&before, &data, full), &placement(&after, now)).is_none());
+            assert!(replace_placement(&old[..old.len() / 2], &placement(&after, now)).is_none());
+        }
+    }
 }

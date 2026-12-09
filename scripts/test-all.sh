@@ -127,6 +127,11 @@ linux_portability_tests() {
 
 if [ "$MODE" = "--workspace-tests" ]; then
     export BALD_REQUIRE_NATIVE_LTO=1
+    # Prepare snapshots under the same tool PATH that Cargo sees when running the tests.
+    if [ "${1:-}" = --no-run ]; then
+        cargo test --profile ci-test --locked "$@"
+        exit $?
+    fi
     # The portability checks reuse the workspace test build.
     workspace_tests "$@"
     workspace_rc=$?

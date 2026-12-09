@@ -1,4 +1,4 @@
-use bald_pe_extract_types::coff_local_export_target;
+use bald_pe_symbol_plan::coff_local_export_target;
 
 fn reference(value: &[u8]) -> Option<&[u8]> {
     let end = value.iter().position(|&b| b == b',').unwrap_or(value.len());

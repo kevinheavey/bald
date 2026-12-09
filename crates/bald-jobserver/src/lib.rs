@@ -130,6 +130,13 @@ impl JobSlots {
         }
     }
 
+    /// Note the load as a link starts, before it runs helper threads: the
+    /// short-link width check discounts what those helpers leave behind.
+    pub fn note_start() {
+        #[cfg(target_os = "linux")]
+        load::note_start();
+    }
+
     /// Keep a short link on the cores of its local last-level cache domain
     /// (see `bald_cache_placement`). Call as early as the sizes are known,
     /// before the link reads much or starts threads.

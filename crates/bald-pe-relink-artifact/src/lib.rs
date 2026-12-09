@@ -62,7 +62,13 @@ impl Proof {
         let args_hash = bald_input_cache_state::args_identity(cache)?.args_hash();
         let paths: Vec<&Path> = requested.iter().map(PathBuf::as_path).collect();
         let mut sealed = false;
-        let maps = if let Some(data) = bald_relink_artifact::load(cache).and_then(|bytes| {
+        // A retry with the archives' selection relinks inputs of which some
+        // changed contents since the link the retained map is bound to, so
+        // their manifest cannot match it; hashing the changed inputs to find
+        // so (rebuilt Debug libraries run to hundreds of MiB) cost more than
+        // the patch's own preparation.
+        let retained = (!request.retry_archive_selection).then(|| bald_relink_artifact::load(cache)).flatten();
+        let maps = if let Some(data) = retained.and_then(|bytes| {
             decode(&bytes, &paths, args_hash, cache.cache_path()?, |path| {
                 request.map_files().contains(&path)
                     || std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)

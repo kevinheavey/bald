@@ -30,6 +30,24 @@ Use the pinned toolchain's LLD for the reference survey. The native tests requir
 
 The full Wasm survey made 2,819 comparisons on this branch. In disposable checkouts, forcing a named entry to `main` failed the existing symbol proof, and moving worker errors after all output errors failed the new diagnostic proof.
 
+## Wasm positional archive extraction
+
+Two providers and a permanent root distinguish eager loading, lazy extraction and transitive demand. One provider defines `apple`. The other defines `pear` and references `apple`. A separately compiled root either references `pear` or references neither symbol. Each provider can be a loose Wasm object or a single-member archive. Both input orders run through 30 pairs of option sequences. A missing `--end-lib` leaves the scope open at EOF.
+
+For a physical archive, `--whole-archive` controls eager loading, including inside `--start-lib`. For a loose object, the lazy scope controls loading even when whole-archive is on. An eagerly loaded or demanded `pear` requires the definition of `apple` in either order. The independent expectation calculates this closure from the input positions and the explicit dependency. Accepted relocatable links must contain exactly the expected defined functions and no unresolved symbol. Rejected links must report the expected first scope error and leave no output.
+
+That part of the survey checked 960 complete Wasm symbol tables and 480 rejected invocations across automatic Bald, named Bald and pinned wasm-ld. The corpus includes both dash forms and repeated, nested and stray scope controls. A second fixture varies the position of an eager root before, between or after two providers of the same strong symbol. Either provider can be an eager or lazy loose object, a normal archive or a whole archive. A unique function from each provider makes the winner visible in the output. If an earlier lazy provider has already satisfied the root when a later eager provider arrives, both now define the same symbol and the link must fail. If the root arrives after that eager provider, the earlier lazy archive can remain unselected. Both provider orders gave 168 exact symbol tables and 120 duplicate-symbol rejections. The combined 1,728 links use native Wasm objects, regular archives and relocatable output. Rejected links check the first error and absence of an image. LLVM may continue printing later errors.
+
+Two Kani harnesses verify the provider lookup and member-selection operations used by Wasm's resolver. Each uses three input members. One index has three unique definitions in non-sorted order. In the other index the first and third members both define the same symbol. For every machine-sized symbol ID and every prior subset of selected members, lookup must return the earliest available provider or no provider. Forcing or returning any one member must change only that member's eligibility. A second lookup must reflect the change, including exposing an earlier provider again. Both production index constructors and lookups run with unwind five and host backtraces disabled. Kani reached all six coverage probes. Reversing the scan of competing definitions in a disposable index made the earliest-provider assertion fail. The proof fixes the provider lists. It leaves the heap implementation and unbounded archive histories outside its domain.
+
+A native test exercises the production extraction queue directly in 256 cases. It varies both sets of demanded symbols, including an absent symbol, and which member was forced between two extraction decisions. It checks the selected members against a forward scan independent of the heap. Removing the queue update for the next competing provider in a scratch build lost member 2 and failed the test.
+
+```sh
+python3 scripts/kani.py bald-archive-providers
+cargo test --locked -p bald-archive-providers --test positional_extraction
+python3 scripts/verify-wasm-archive-scopes.py --linker target/release/bald
+```
+
 ## PE base relocations and image protection
 
 The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. Its drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.
@@ -92,6 +110,28 @@ On the original binary 104 of 2,328 links disagreed with the expected outcome. O
 cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness a_namespace_or_treatment_switch_preserves_the_other_request
 cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness namespace_validation_prioritizes_undefined_treatment_then_versions_then_exports
 python3 scripts/verify-macho-namespace.py --linker target/release/bald
+```
+
+## Native spelling and operand-form coverage
+
+Each spelling below belongs to a named option family. The drift tests compare the exact spelling and operand form against the driver's grammar. Compatibility-only and rejected options remain in the inventory because they also participate in command-line recognition.
+
+| Vocabulary | Inventory units | Families | What the test preserves |
+| --- | ---: | ---: | --- |
+| LLVM ELF | 657 spellings | 72 | Exact dash prefixes, joined variants including literal plugin suboptions, and operand form |
+| GNU ELF | 228 long names | 63 | GNU dash rules and required, optional or absent arguments |
+| Mach-O | 387 spellings | 85 | Exact names and operand forms, including options that own two, three or four following words |
+| LLVM COFF | 900 spellings | 117 | Slash and dash variants, colon values, and separate Bald extensions |
+| LLVM MinGW | 311 spellings | 86 | Exact names, including Bald aliases, and operand forms |
+| Wasm | 218 named spellings | 89 | One primary effect for each spelling in the independent token-role inventory |
+
+The GNU PE emulation inventory separately covers 71 names. The shared native scanner also checks 404 extra words and spelling prefixes from parser sources against their reviewed per-personality operand counts. A source prefix can stand for many concrete words. The table counts grammar spellings and does not measure the fraction of backend behavior proved.
+
+Changing `-platform_version` from three following operands to two in a scratch grammar failed the Mach-O drift test. Two other scratch mutations changed LLVM ELF's joined ThinLTO index-only operand to separate and made GNU ELF's optional `--unique` argument required. The respective vocabulary tests rejected both. A separate test calls both production Mach-O compatibility handlers for every table entry. Whenever either handler claims an ignored option, its consumed word count must match the grammar. It also checks that the five obsolete short names handed back to the GNU parser outside ld64 syntax are exactly `-A`, `-X`, `-Y`, `-b` and `-m`.
+
+```sh
+cargo test --locked -p bald-driver-options --test coff_effects --test inventory
+cargo test --locked -p bald-args-macho --test compatibility_operands
 ```
 
 ## Rebuilding the native option inventories

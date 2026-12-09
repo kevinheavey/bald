@@ -163,3 +163,34 @@ fn gnu_pe_script_dot_symbols_outside_sections_stay_relocatable() {
         assert_eq!(base_relocations(&image), expected, "{linker}: base relocations of the four pointers");
     }
 }
+
+/// GNU ld PR 32867: `loc = ADDR(.text) + 0x10;` between sections is a
+/// location symbol, so `r = loc + 4;` inside `.data` is the address 0x14
+/// past `.text`, not that number plus `.data`'s address. GNU ld 2.42 (mingw)
+/// reports `r` as 0x140001014 but writes `.data`'s start added again
+/// (0x280003014) into `.quad r`.
+#[test]
+fn gnu_pe_script_location_symbol_is_an_address_in_a_section() {
+    if !mc_tools(&[]) {
+        return;
+    }
+    let t = P::new();
+    let object = t.assemble("l", "x86_64-w64-mingw32", "\t.text\n\t.globl start\nstart:\n\tret\n\t.data\n\t.quad r\n");
+    let script = t.path("l.lds");
+    std::fs::write(
+        &script,
+        "SECTIONS\n{\n  . = __image_base__ + 0x1000;\n  .text : { *(.text) }\n  loc = ADDR(.text) + 0x10;\n  \
+         . = ALIGN(0x1000);\n  .data : { *(.data) r = loc + 4; }\n  .reloc : { *(.reloc) }\n}\n",
+    )
+    .unwrap();
+    let image = t.path("l.exe");
+    let mut command = bald_command(&t, "x86_64-w64-mingw32-ld");
+    run(command.args(["-e", "start", "-T"]).arg(&script).arg(&object).arg("-o").arg(&image));
+    let (text, _) = section(&image, ".text").unwrap();
+    let dump = readobj(&["--hex-dump=.data"], &image);
+    let line = dump.lines().find(|line| line.trim_start().starts_with("0x")).unwrap_or_else(|| panic!("{dump}"));
+    let hex: String = line.split_whitespace().skip(1).take(2).collect();
+    let bytes: Vec<u8> = (0..8).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+    let word = u64::from_le_bytes(bytes.try_into().unwrap());
+    assert_eq!(word, 0x1_4000_0000 + text + 0x14, "{dump}");
+}

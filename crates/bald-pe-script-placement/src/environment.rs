@@ -17,6 +17,8 @@ pub struct Environment<'a, 'p> {
     pub prepared: &'a Prepared<'p>,
     pub symbols: Option<&'a Symbols<'p>>,
     pub values: &'a FxHashMap<Vec<u8>, Value>,
+    /// The script, for its location symbols (GNU ld PR 32867).
+    pub script: &'a bald_script_sections::Sections,
 }
 impl BaseEnv for Environment<'_, '_> {
     fn defined(&self, name: &[u8]) -> bool {
@@ -54,6 +56,11 @@ impl BaseEnv for Environment<'_, '_> {
             .and_then(|v| v.out)
             .or_else(|| self.symbols?.definitions.get(name).map(|d| d.out))
             .map(|id| SectionRef::Output(id.index() as u32))
+    }
+    /// A location symbol with no section reads as an address inside a
+    /// section, not as GNU ld's number (PR 32867).
+    fn symbol_from_dot(&self, name: &[u8]) -> bool {
+        self.symbol_section(name).is_none() && bald_script_locations::is_location(self.script, name)
     }
     fn section(&self, name: &[u8]) -> Option<(u64, u64)> {
         let &id = self.prepared.out_index.get(name)?;

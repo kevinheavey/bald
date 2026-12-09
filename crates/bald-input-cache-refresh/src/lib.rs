@@ -1,6 +1,7 @@
 //! Reuse byte-identical ordinary fingerprints while refreshing output geometry.
 
 use bald_binary_read::read_u32_le as u32_at;
+use bald_input_cache_fingerprint::geometry::Placement;
 use bald_input_cache_format::Loaded;
 use bald_input_cache_notes::retained::RetainedNotes;
 use bald_input_cache_state::Record;
@@ -43,6 +44,123 @@ impl<'a> Refresh<'a> {
             return None;
         }
         geometry(entry.patch, &r.jobs, &r.sym_slots, self.symtab_off)
+    }
+}
+
+/// The blobs of archive members the last full link read as they are now,
+/// carried to this link's placement of them.
+///
+/// After a full link of Bald's own debug build (81,000 rlib members) the
+/// teardown took 2.8 s, most of it fingerprinting members no edit had
+/// touched, while the next edit compiled: a quicker one waited for it. The
+/// records that link kept (`bald_input_member_hashes::records`) tell such
+/// a member: from an archive whose file is as it was, or by its hash, by
+/// its codegen unit where rustc renamed it. Its blob is the object's but
+/// for where this link placed it
+/// (`bald_input_cache_fingerprint::geometry::write_placement`), unless a
+/// null link or patch since rewrote it: its checksum then differs from the
+/// one recorded.
+pub struct Members<'a> {
+    loaded: &'a Loaded<'a>,
+    records: bald_input_member_hashes::records::Records,
+    /// Each member's stable key: its recorded key, or None where two
+    /// members share one. Made for the first member of a rebuilt archive.
+    stable: std::sync::OnceLock<rustc_hash::FxHashMap<String, Option<String>>>,
+}
+
+impl<'a> Members<'a> {
+    /// For a link whose arguments (`args`, or with the inputs' names left
+    /// out, `renamed`: rustc names its objects after each session) hash as
+    /// the cache's link's, keeping its blobs as `--incremental` does,
+    /// without `.text` slots or sections it takes as opaque. A blob is its
+    /// object's bytes but for those and the placement.
+    pub fn new(loaded: &'a Loaded<'a>, cache: &std::path::Path, (args, renamed): (u64, u64)) -> Option<Self> {
+        let same = |now: u64, then: u64| now != 0 && now == then;
+        if !(same(args, loaded.args_hash) || same(renamed, loaded.rename_args_hash))
+            || !loaded.incremental
+            || loaded.size_relocations
+        {
+            return None;
+        }
+        let records = bald_input_member_hashes::records::load(cache, &loaded.generation)?;
+        (!records.members.is_empty()).then(|| Self { loaded, records, stable: std::sync::OnceLock::new() })
+    }
+
+    /// The archives of `notes` whose files are as the last full link read
+    /// them: their members are the ones it recorded, by the same keys.
+    /// Most of a Rust program's libraries are, and hashing their members
+    /// took the teardown's one thread most of its time.
+    pub fn unchanged_archives<'n>(&self, notes: &'n [bald_input_note::Note<'_>]) -> std::collections::HashSet<&'n str> {
+        let read = |n: &bald_input_note::Note<'_>| (n.size, n.time.mtime_ns, n.time.stamp);
+        (notes.iter())
+            .filter(|n| !n.racy && n.data.starts_with(b"!<arch>\n"))
+            .filter(|n| self.records.archives.get(n.path.as_str()) == Some(&read(n)))
+            .map(|n| n.path.as_str())
+            .collect()
+    }
+
+    /// The recorded blob of member `r`, whose bytes hash to `hash`, if it
+    /// takes the placement `placement`.
+    pub fn record(&self, r: &Record<'_>, hash: u64, placement: &Placement<'_>) -> Option<&'a [u8]> {
+        let key = match self.records.members.get(r.path) {
+            Some(_) => r.path,
+            None => {
+                let stable = self.stable.get_or_init(|| {
+                    let mut stable: rustc_hash::FxHashMap<String, Option<String>> = rustc_hash::FxHashMap::default();
+                    for key in self.records.members.keys() {
+                        let found = stable.entry(self::stable(key).into_owned()).or_insert_with(|| Some(key.clone()));
+                        if found.as_ref().is_some_and(|recorded| recorded != key) {
+                            *found = None;
+                        }
+                    }
+                    stable
+                });
+                stable.get(&*self::stable(r.path))?.as_deref()?
+            }
+        };
+        let &(recorded, _) = self.records.members.get(key)?;
+        (recorded == hash).then(|| self.blob(r, key, placement))?
+    }
+
+    /// The recorded blob and hash of member `r`, if its archive is among
+    /// those `unchanged` ([`Self::unchanged_archives`]) and it takes the
+    /// placement `placement`.
+    pub fn unchanged(
+        &self,
+        r: &Record<'_>,
+        placement: &Placement<'_>,
+        unchanged: &std::collections::HashSet<&str>,
+    ) -> Option<(&'a [u8], u64)> {
+        let (archive, _) = r.path.strip_suffix(')')?.rsplit_once('(')?;
+        if !unchanged.contains(archive) {
+            return None;
+        }
+        let &(hash, _) = self.records.members.get(r.path)?;
+        Some((self.blob(r, r.path, placement)?, hash))
+    }
+
+    /// The blob recorded for `key`, as the full link wrote it.
+    fn blob(&self, r: &Record<'_>, key: &str, placement: &Placement<'_>) -> Option<&'a [u8]> {
+        if !r.opaque.is_empty() || !r.deletions.is_empty() {
+            return None;
+        }
+        let &(_, check) = self.records.members.get(key)?;
+        let entry = self.loaded.index.get(key.as_bytes())?;
+        if entry.size != r.size || entry.patch_check != check || !entry.patch_intact() {
+            return None;
+        }
+        bald_input_cache_fingerprint::geometry::fits_placement(entry.patch, placement).then_some(entry.patch)
+    }
+}
+
+/// A member key with rustc's session left out of its name.
+fn stable(key: &str) -> std::borrow::Cow<'_, str> {
+    match key.strip_suffix(')').and_then(|head| head.split_once('(')) {
+        Some((archive, member)) => {
+            format!("{}({})", bald_input_name::stable_input_name(archive), bald_rustc_unit_name::unit_name(member))
+                .into()
+        }
+        None => bald_input_name::stable_input_name(key),
     }
 }
 

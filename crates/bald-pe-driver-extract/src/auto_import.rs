@@ -45,15 +45,17 @@ impl Aliases {
         cache: &ExtractionCache<'_>,
         gnu: bool,
     ) -> Result<Option<Vec<Alias>>> {
-        let defined: FxHashSet<_> = objects
-            .iter()
-            .flat_map(|o| {
+        let definitions = || {
+            objects.iter().flat_map(|o| {
                 o.symbols.iter().filter_map(|s| {
                     (s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && (s.section_number != 0 || s.value != 0))
                         .then_some(o.symbol_name(s))
                 })
             })
-            .collect();
+        };
+        // Sized first: grown one insert at a time, it rehashed repeatedly.
+        let mut defined = FxHashSet::with_capacity_and_hasher(definitions().count(), Default::default());
+        defined.extend(definitions());
         let mappings = coff::alternate_names(objects.iter().map(Arc::as_ref))?;
         let aliases: FxHashSet<_> = mappings
             .iter()

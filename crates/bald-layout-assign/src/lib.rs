@@ -28,7 +28,6 @@ use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
 pub struct AssignOptions<'a> {
-    pub noinhibit_exec: bool,
     pub no_cross_refs: bool,
     pub localize_hidden: bool,
     pub dynamic_list: Option<&'a bald_version_script::DynamicList>,
@@ -328,7 +327,6 @@ pub fn assign_addresses<'link>(
                 },
                 symbols.script_syms.contains_key(b"__ehdr_start".as_slice())
                     || resolution.linker_aliases.iter().any(|(alias, _)| *alias == b"__ehdr_start"),
-                options.noinhibit_exec,
             )
         })
         .unwrap_or_else(bald_elf_reserved_symbols::headers::Policy::inactive);

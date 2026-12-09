@@ -10,6 +10,14 @@
 //! every personality (gold PRs 13023 and 13163); ld.lld takes every value
 //! as an address, which errors or silently gives a different layout.
 //!
+//! One exception departs from GNU ld (PR 32867): a location symbol (see
+//! `bald-script-locations`, as `END = .;` between sections) reads as an
+//! address inside a section, as in ld.lld, not as a number that gets the
+//! section's start added a second time. Plus or minus a number it stays an
+//! address; a number or location less it is a length, so gold PR 13163's
+//! `. = RESERVE_TOP - RESERVE_START;` stays an offset; any other operator
+//! reads it as a number.
+//!
 //! Only the number-or-address decision is GNU's here: the LLD evaluator
 //! still computes the value, which for a number is the same in both.
 
@@ -26,6 +34,9 @@ enum Base {
     Number,
     Absolute,
     Section(SectionRef),
+    /// A location symbol read inside a section: an address, unlike GNU ld
+    /// (PR 32867; see `bald-script-locations`).
+    Location,
 }
 
 /// Is `. = e` in output section `section` an offset from its start, as in
@@ -76,8 +87,20 @@ impl<'a> Bases<'a> {
             (l, r)
         }
     }
+    /// Only inside a section is a location distinct from a number.
+    fn located(base: Base) -> Base {
+        if base == Base::Location { Base::Number } else { base }
+    }
     fn binary(&self, op: BinOp, l: Base, r: Base, scope: Option<&SectionRef>) -> Base {
-        let (l, r) = Self::unify(l, r);
+        // A location plus or minus a number is an address; less a location it
+        // is a length; any other use reads it as a number, as GNU ld does.
+        let (l, r) = match (op, l, r) {
+            (BinOp::Add, Base::Location, Base::Number)
+            | (BinOp::Add, Base::Number, Base::Location)
+            | (BinOp::Sub, Base::Location, Base::Number) => return Base::Absolute,
+            (BinOp::Sub, Base::Number | Base::Location, Base::Location) => return Base::Number,
+            (_, l, r) => Self::unify(Self::located(l), Self::located(r)),
+        };
         if op.is_comparison() {
             Base::Number
         } else if l == r {
@@ -101,7 +124,8 @@ impl<'a> Bases<'a> {
             Expr::Addr(name) => Base::Section(self.env.section_identity(name.as_bytes())),
             // `--defsym` gives "the absolute address given by expression".
             Expr::LoadAddr(_) | Expr::Absolute(_) | Expr::CommandLine(_) => Base::Absolute,
-            Expr::Neg(a) | Expr::Not(a) | Expr::LogicalNot(a) | Expr::Assert(a, _) => self.base(a, scope)?,
+            Expr::Neg(a) | Expr::Not(a) | Expr::LogicalNot(a) => Self::located(self.base(a, scope)?),
+            Expr::Assert(a, _) => self.base(a, scope)?,
             Expr::Bin(op, a, b) => {
                 let l = self.base(a, scope)?;
                 let r = self.base(b, scope)?;
@@ -136,7 +160,8 @@ impl<'a> Bases<'a> {
     /// A symbol in an absolute section reads as a number; one in an output
     /// section keeps it. A script symbol takes the section of its value as
     /// GNU ld would give it, which ld.lld does not: there `x = .` between
-    /// sections is in a section, in GNU ld it is absolute.
+    /// sections is in a section, in GNU ld it is absolute. Inside a section
+    /// an absolute location symbol is a location (GNU ld PR 32867).
     fn symbol(&mut self, name: &[u8], scope: Option<&SectionRef>) -> Option<Base> {
         let section = match self.definition(name) {
             Some((assign, at)) => {
@@ -149,13 +174,14 @@ impl<'a> Bases<'a> {
                 match base? {
                     Base::Section(section) => Some(section),
                     Base::Number => at,
-                    Base::Absolute => None,
+                    Base::Absolute | Base::Location => None,
                 }
             }
             None => self.env.symbol_provenance(name).0,
         };
         Some(match section {
             Some(section) => Base::Section(section),
+            None if scope.is_some() && bald_script_locations::is_location(self.script, name) => Base::Location,
             None => self.number(scope),
         })
     }

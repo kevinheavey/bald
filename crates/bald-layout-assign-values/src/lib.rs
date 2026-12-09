@@ -613,7 +613,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     global.value = SymbolValue::ZERO;
                     return Ok(None);
                 }
-                if self.headers.missing(global, false, false)? {
+                if self.headers.missing(global.name()) {
                     global.value = SymbolValue::ZERO;
                     return Ok(None);
                 }
@@ -785,7 +785,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     global.value = SymbolValue::ZERO;
                     return Ok(None);
                 }
-                if self.headers.missing(global, self.relocation_needed.get(global_index) == Some(&true), false)? {
+                if self.headers.missing(global.name()) {
                     global.value = SymbolValue::ZERO;
                     return Ok(None);
                 }

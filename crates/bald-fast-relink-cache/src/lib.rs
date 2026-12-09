@@ -70,6 +70,7 @@ pub fn fast_relink_within<'arg: 'r, 'link: 'r, 'r>(
         max_files: FAST_RELINK_POLICY.patch_count_limit(),
         rebuilt_limit: None,
         rebuilt_most: usize::MAX,
+        sizes_unchanged: false,
     };
     let proved = prove(cache, current_direct_inputs, reads, retry, &|check, data, hash, mtime| {
         let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
@@ -131,6 +132,7 @@ pub fn null_relink<'arg>(
         max_files: FAST_RELINK_POLICY.patch_count_limit(),
         rebuilt_limit: None,
         rebuilt_most: usize::MAX,
+        sizes_unchanged: false,
     };
     match prove::<std::convert::Infallible>(cache, current_direct_inputs, reads, None, &|_, _, _, _| Err(changed)) {
         Ok((plan, _)) => FastVerdict::Null(plan),
@@ -165,6 +167,8 @@ fn replace_reads(cache: CacheRead<'_>) -> inspect::Reads<'_> {
         limit,
         rebuilt_limit,
         rebuilt_most: rebuilt_most.unwrap_or(usize::MAX),
+        // A link that looks only for a rebuild that changed nothing.
+        sizes_unchanged: bald_elf_replace_spaced::looks_for_unchanged(),
         ..foreign_reads(cache, None)
     }
 }
@@ -224,6 +228,7 @@ fn foreign_reads<'a, 'link: 'a>(
         max_files: FAST_RELINK_POLICY.max_foreign_patch_files(),
         rebuilt_limit: None,
         rebuilt_most: usize::MAX,
+        sizes_unchanged: false,
     }
 }
 

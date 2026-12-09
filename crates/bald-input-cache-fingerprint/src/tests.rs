@@ -96,6 +96,7 @@ fn patch_blob_plan_couples_validation_size_and_encoding() {
         has_dynsym: false,
         symtab_off: 41,
         dynsym_off: 0,
+        opaque: false,
     };
     let plan = PatchBlobPlan::new(input).unwrap();
     let mut short = vec![0; plan.encoded_len() - 1];

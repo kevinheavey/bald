@@ -20,8 +20,7 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
         bald_pe_extract_types::CachedArchive {
             index: vec![(b"__imp_value".as_slice(), 10)],
             index_ids: vec![indirect],
-            members: vec![],
-            names: vec![],
+            members: Default::default(),
             lazy_object: false,
             sorted_index: false,
         },
@@ -89,8 +88,7 @@ fn archive_provider(import_slot: usize, direct_slot: usize, reference_slot: usiz
                 bald_pe_extract_types::CachedArchive {
                     index_ids: index.iter().map(|(name, _)| names.lookup(name).unwrap()).collect(),
                     index,
-                    members: vec![],
-                    names: vec![],
+                    members: Default::default(),
                     lazy_object: false,
                     sorted_index: false,
                 },

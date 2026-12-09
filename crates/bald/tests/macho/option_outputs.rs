@@ -452,3 +452,59 @@ fn dependency_info_preserves_native_bytes_for_inputs_and_output() {
 fn libc_eilseq() -> i32 {
     if cfg!(target_os = "linux") { 84 } else { 92 }
 }
+
+#[test]
+fn undefined_warnings_follow_live_imports_and_explicit_exemptions() {
+    if !have_arm64_clang() {
+        return;
+    }
+    let t = Md::new();
+    let object = t.cc("ref.c", "extern int missing; int *refs[2] = {&missing, &missing};");
+    let library = t.cc("lib.c", "int missing = 9;");
+    let provider = t.path("libprovider.dylib");
+    let bald = Path::new(env!("CARGO_BIN_EXE_bald"));
+    let config = ["-arch", "arm64", "-platform_version", "macos", "11", "11", "-dylib"];
+    success(Command::new(bald).args(config).arg(&library).arg("-o").arg(&provider));
+    for (index, (flags, provide, ok, warned)) in [
+        (&[][..], false, true, true),
+        (&["-fatal_warnings"], false, false, true),
+        (&["-fatal_warnings", "-U", "_missing"], false, true, false),
+        (&["-fatal_warnings", "-u", "_missing", "-U", "_missing"], false, true, false),
+        (&["-fatal_warnings"], true, true, false),
+        (&["-u", "_missing"], false, true, true),
+        (&["-undefined", "suppress"], false, true, false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = t.path(&format!("policy-{index}.dylib"));
+        let result = Command::new(bald)
+            .args(config)
+            .args(["-flat_namespace", "-undefined", "warning"])
+            .args(flags)
+            .arg(&object)
+            .args(provide.then_some(&provider))
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!((result.status.success(), out.exists()), (ok, ok), "{flags:?}: {stderr}");
+        assert_eq!(stderr.matches("undefined symbol _missing").count(), usize::from(warned), "{flags:?}: {stderr}");
+    }
+    // ld64.lld synthesizes boundary symbols and ignores DTrace probe names,
+    // so neither is reported as undefined, even when fatal.
+    for (index, name) in ["section$start$bad", "segment$end$bad", "___dtrace_probe"].into_iter().enumerate() {
+        let out = t.path(&format!("unreported-{index}.dylib"));
+        let result = Command::new(bald)
+            .args(config)
+            .args(["-flat_namespace", "-undefined", "warning", "-fatal_warnings", "-U", "_missing", "-u", name])
+            .arg(&object)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success() && out.exists() && stderr.is_empty(), "{name}: {stderr}");
+    }
+}

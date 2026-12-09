@@ -12,6 +12,10 @@
 //! another's take 8), and no fixed share of the image tells it. The
 //! smallest such edit is remembered; every 32nd link it would stop is
 //! tried all the same, and one that then wins forgets it.
+//!
+//! A patch's time is measured less what the whole machine spent stalled on
+//! I/O or memory meanwhile: a patch that waited on a flushing disk is no
+//! loss.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -180,12 +184,17 @@ impl Record {
     /// refers into it is laid out with it, or the thread-local data it
     /// carries is. The object's next edit finds the same, while other
     /// objects as large usually patch fine: so it is the object that is
-    /// remembered, for its next 32 edits.
+    /// remembered, for its next 32 edits. One refused soon is remembered
+    /// too where it cost a quarter of the link in full: a small Rust
+    /// program's edit that reaches too much is found so in 40 ms of a
+    /// 110 ms link, every time it is edited.
     pub fn refused_for(mut self, took: Duration, reason: &str) {
         if waits() {
             return;
         }
-        if reason.contains(REACHES) && took >= 2 * COSTLY {
+        let late =
+            if self.full == 0 { 2 * COSTLY } else { (2 * COSTLY).min(Duration::from_millis(self.full.into()) / 4) };
+        if reason.contains(REACHES) && took >= late {
             let edited = lock(&EDITED).clone();
             self.outgrown.retain(|(object, _)| !edited.contains(object));
             self.outgrown.extend(edited.into_iter().map(|object| (object, 32)));
@@ -231,7 +240,8 @@ impl Record {
         if took >= COSTLY || eager() {
             // One that took twice what the link in full does is as good as
             // three: the next links are not kept waiting to learn it again.
-            let twice = self.full != 0 && took >= 4 * COSTLY && took.as_millis() > 2 * u128::from(self.full);
+            let worked = working(took);
+            let twice = self.full != 0 && worked >= 4 * COSTLY && worked.as_millis() > 2 * u128::from(self.full);
             self.refused = self.refused.saturating_add(1).max(if twice { 3 } else { 0 });
             // Twice as many each time, to 64: a build no patch serves then
             // pays for one attempt in 65 links, and one whose edits become
@@ -274,14 +284,16 @@ impl Record {
     }
 
     pub fn placed(mut self, took: Duration) {
-        if waits() {
-            return;
-        }
+        // (A patch made while waiting is no link in full either: what it
+        // took is not the time the next patch is measured against.)
         if let Some(link) = link().as_mut() {
             link.2 = true;
         }
+        if waits() {
+            return;
+        }
         let size = u32::try_from(EDIT.load(std::sync::atomic::Ordering::Relaxed) >> 10).unwrap_or(u32::MAX);
-        if self.full != 0 && took > Duration::from_millis(self.full.into()) + COSTLY {
+        if self.full != 0 && working(took) > Duration::from_millis(self.full.into()) + COSTLY {
             // (An edit that was not measured has no size to remember.)
             self.lost = if self.lost == 0 || size == 0 { self.lost.max(size) } else { self.lost.min(size) };
             return self.refused(took.max(COSTLY));
@@ -322,6 +334,22 @@ pub fn wait(refused: u32, left: u32) {
 fn waits() -> bool {
     lock(&WAITING).is_some()
 }
+
+/// This link, one not to lay out again ([`wait`]) in an image no
+/// re-placing patch laid out, takes no quiet edit either: its attempt only
+/// looks for a rebuild that changed nothing.
+pub fn wait_for_unchanged() {
+    UNCHANGED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether this process's link looks only for a rebuild that changed
+/// nothing ([`wait_for_unchanged`]): any input whose bytes changed is
+/// refused before it is read in full.
+pub fn looks_for_unchanged() -> bool {
+    UNCHANGED.load(std::sync::atomic::Ordering::Relaxed) && waits()
+}
+
+static UNCHANGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Why this link is not laid out again, if it waits.
 pub fn waiting() -> Result<(), String> {
@@ -378,7 +406,11 @@ fn rested_at(cache: &Path) {
 
 /// A link that may be patched begins: it is measured from here.
 pub fn begin() -> Instant {
-    link().get_or_insert_with(|| (Instant::now(), Duration::ZERO, false)).0
+    let mut link = link();
+    if link.is_none() {
+        *lock(&STALLED) = stalled_total();
+    }
+    link.get_or_insert_with(|| (Instant::now(), Duration::ZERO, false)).0
 }
 
 /// The link is done. If it ran in full, what that took, less the attempt
@@ -390,9 +422,55 @@ pub fn linked(cache: Option<&Path>) {
     }
 }
 
+/// The machine's stall total when this process's link began to look for
+/// a patch ([`stalled_total`]).
+static STALLED: Mutex<Option<Duration>> = Mutex::new(None);
+
+/// How long, in all, every task on the machine that had work waited for
+/// I/O or for memory at once: the kernel's `full` pressure stall totals.
+/// None where the kernel keeps none.
+fn stalled_total() -> Option<Duration> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let full = |path: &str| full_total(&std::fs::read_to_string(path).ok()?);
+    Some(Duration::from_micros(full("/proc/pressure/io")?.saturating_add(full("/proc/pressure/memory")?)))
+}
+
+/// The `full` line's total microseconds of a pressure stall file.
+fn full_total(text: &str) -> Option<u64> {
+    let line = text.lines().find(|line| line.starts_with("full "))?;
+    line.split(' ').find_map(|field| field.strip_prefix("total="))?.parse().ok()
+}
+
+/// `took`, less the time since the link began to look for a patch in which
+/// the whole machine waited on I/O or memory: the patch, which had work,
+/// made no progress then either. A patch that waited on a flushing disk
+/// says nothing of what the next costs: on a host whose writeback had
+/// fallen behind, one object's patch of Bald's own debug build stalled
+/// for 1.7 s, was counted lost against a 1.2 s link, and no edit was
+/// tried again for 31 links. (`some` pressure would count other programs'
+/// waits too, and hide a patch that is slow.)
+fn working(took: Duration) -> Duration {
+    let since = lock(&STALLED).zip(stalled_total()).map(|(began, now)| now.saturating_sub(began));
+    took.saturating_sub(since.unwrap_or_default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{COSTLY, Record};
+
+    #[test]
+    fn pressure_totals_are_read_from_the_full_line() {
+        let text = "some avg10=1.87 avg60=5.70 avg300=5.63 total=15436901630\n\
+                    full avg10=1.83 avg60=5.33 avg300=5.25 total=12841488334\n";
+        assert_eq!(super::full_total(text), Some(12_841_488_334));
+        assert_eq!(super::full_total("some avg10=0.00 avg60=0.00 avg300=0.00 total=7\n"), None);
+        assert_eq!(super::full_total("full avg10=0.00 total=x\n"), None);
+        // Wherever the kernel keeps them, the totals only grow: a stall
+        // never makes a measured time longer.
+        assert!(super::working(COSTLY) <= COSTLY);
+    }
 
     #[test]
     fn a_template_not_laid_out_again_is_told_so_at_once_for_a_while() {
@@ -441,6 +519,13 @@ mod tests {
         of().placed(COSTLY);
         assert!(!edit("wide.o"));
         assert_eq!(std::fs::read(bald_input_cache_io::side_file(&cache, ".elf-refused")).unwrap().len(), 24);
+        // Of a link of 120 ms, one refused in 30 ms is soon enough to count.
+        let quick: Vec<u8> = [0u32, 0, 120, 0, 0, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+        std::fs::write(bald_input_cache_io::side_file(&cache, ".elf-refused"), quick).unwrap();
+        assert!(!edit("wide.o"));
+        of().refused_for(COSTLY * 3 / 5, "the edit reaches 62 MiB of objects (36 changed, 22 more)");
+        assert!(!edit("other.o"));
+        assert!(edit("wide.o"));
     }
 
     #[test]

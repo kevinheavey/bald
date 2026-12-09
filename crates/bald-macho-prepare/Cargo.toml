@@ -9,8 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-macho.workspace = true
 bald-incremental-slots.workspace = true
-bald-input-types.workspace = true
 bald-macho-order-file.workspace = true
 bald-macho-profile-chain.workspace = true
 bald-macho-call-graph-order.workspace = true

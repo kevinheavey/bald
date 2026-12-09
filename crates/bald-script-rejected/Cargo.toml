@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-resolve-shard-state.workspace = true
 bald-dynamic.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true

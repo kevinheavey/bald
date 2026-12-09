@@ -54,9 +54,6 @@ impl InputTypes {
     pub(crate) fn len(&self) -> usize {
         self.positions.len()
     }
-    pub fn is_empty(&self) -> bool {
-        self.positions.is_empty()
-    }
     pub fn read(&mut self, bytes: &[u8]) -> Result<()> {
         let mut reader = wasmparser::BinaryReader::new(bytes, 0);
         let count = reader.read_var_u32()?;

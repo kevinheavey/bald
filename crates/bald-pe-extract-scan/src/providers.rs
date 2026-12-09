@@ -214,8 +214,7 @@ mod tests {
                 (
                     slot,
                     CachedArchive {
-                        members: vec![],
-                        names: vec![],
+                        members: Default::default(),
                         lazy_object: false,
                         index: vec![(b"answer".as_slice(), 42)],
                         index_ids: vec![id],
@@ -303,8 +302,7 @@ mod tests {
         let mut names = ArchiveNames::default();
         let id = names.intern(b"f");
         let archive = || CachedArchive {
-            members: vec![],
-            names: vec![],
+            members: Default::default(),
             lazy_object: false,
             index: vec![(b"f".as_slice(), 42)],
             index_ids: vec![id],
