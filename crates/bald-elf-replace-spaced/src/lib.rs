@@ -184,12 +184,17 @@ impl Record {
     /// refers into it is laid out with it, or the thread-local data it
     /// carries is. The object's next edit finds the same, while other
     /// objects as large usually patch fine: so it is the object that is
-    /// remembered, for its next 32 edits.
+    /// remembered, for its next 32 edits. One refused soon is remembered
+    /// too where it cost a quarter of the link in full: a small Rust
+    /// program's edit that reaches too much is found so in 40 ms of a
+    /// 110 ms link, every time it is edited.
     pub fn refused_for(mut self, took: Duration, reason: &str) {
         if waits() {
             return;
         }
-        if reason.contains(REACHES) && took >= 2 * COSTLY {
+        let late =
+            if self.full == 0 { 2 * COSTLY } else { (2 * COSTLY).min(Duration::from_millis(self.full.into()) / 4) };
+        if reason.contains(REACHES) && took >= late {
             let edited = lock(&EDITED).clone();
             self.outgrown.retain(|(object, _)| !edited.contains(object));
             self.outgrown.extend(edited.into_iter().map(|object| (object, 32)));
@@ -514,6 +519,13 @@ mod tests {
         of().placed(COSTLY);
         assert!(!edit("wide.o"));
         assert_eq!(std::fs::read(bald_input_cache_io::side_file(&cache, ".elf-refused")).unwrap().len(), 24);
+        // Of a link of 120 ms, one refused in 30 ms is soon enough to count.
+        let quick: Vec<u8> = [0u32, 0, 120, 0, 0, 0].iter().flat_map(|word| word.to_le_bytes()).collect();
+        std::fs::write(bald_input_cache_io::side_file(&cache, ".elf-refused"), quick).unwrap();
+        assert!(!edit("wide.o"));
+        of().refused_for(COSTLY * 3 / 5, "the edit reaches 62 MiB of objects (36 changed, 22 more)");
+        assert!(!edit("other.o"));
+        assert!(edit("wide.o"));
     }
 
     #[test]

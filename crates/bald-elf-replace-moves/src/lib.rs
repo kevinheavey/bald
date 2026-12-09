@@ -109,11 +109,7 @@ fn dependents<'a>(
     // Told before a user is read: laying them out is most of what this costs.
     let relocatable = |data: &[u8]| data.get(16..18) == Some(&bald_elf_types::ET_REL.to_le_bytes());
     let fresh = users.iter().filter(|(recorded, data)| relocatable(data) && !held.contains(stable(recorded).as_str()));
-    let bytes = fresh.map(|(_, data)| data.len()).chain(changed.iter().map(|c| c.object.elf.data.len())).sum::<usize>();
-    let rustc = bald_elf_replace_old::rustc(loaded);
-    if bytes as u64 > PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, rustc) {
-        return Err(format!("what moves reaches {} MiB of objects, which a full link places sooner", bytes >> 20));
-    }
+    sooner_bytes((image, loaded), "what moves", (fresh.map(|(_, data)| data.len()), changed))?;
     for (recorded, data) in users {
         adopt(loaded, image, state, changed, &recorded, data, &shelf.copies)?;
     }
@@ -165,6 +161,21 @@ pub fn adopt<'a>(
     changed.push(Changed { key, rekey: None, hash, object, old });
     if changed.len() > MOST_OBJECTS {
         return Err(format!("an edit that lays more than {MOST_OBJECTS} objects out again needs a full link"));
+    }
+    Ok(())
+}
+
+/// Refuse what `what` reaches, `changed` and `more` bytes, past what a full link writes while a patch lays it out
+/// (a Rust edit of wild reached 111 MB, patched in 311 ms after the scan against a 110 ms link).
+pub fn sooner_bytes(
+    (image, loaded): (&Image<'_>, &bald_input_cache_format::Loaded<'_>),
+    what: &str,
+    (more, changed): (impl Iterator<Item = usize>, &[Changed<'_>]),
+) -> Result<(), String> {
+    let bytes = more.chain(changed.iter().map(|c| c.object.elf.data.len())).sum::<usize>();
+    let rustc = bald_elf_replace_old::rustc(loaded);
+    if bytes as u64 > PRODUCTION.replace_sooner_bytes(image.elf.data.len() as u64, rustc) {
+        return Err(format!("{what} reaches {} MiB of objects, which a full link places sooner", bytes >> 20));
     }
     Ok(())
 }
