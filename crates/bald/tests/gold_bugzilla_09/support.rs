@@ -3,12 +3,9 @@
 //! inspect the results. Commands run in the test directory, so relative
 //! file names work in arguments.
 
-#![allow(dead_code)]
-
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
 
 use bald_test_support_base::elf_core::TestDir;
 
@@ -202,21 +199,6 @@ impl Fixture {
         out
     }
 
-    /// Run `ld.gold <args>`, killing it after `limit`: `None` if it hung,
-    /// else whether it succeeded and its stderr.
-    pub fn gold_within<S: AsRef<OsStr>>(&self, args: &[S], limit: Duration) -> Option<(bool, String)> {
-        let mut child =
-            self.command(self.bald("ld.gold")).args(args).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
-        let mut pipe = child.stderr.take().unwrap();
-        let reader = std::thread::spawn(move || {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut pipe, &mut text).ok();
-            text
-        });
-        let status = bald_test_support_base::wait_child(&mut child, limit)?;
-        Some((status.success(), reader.join().unwrap()))
-    }
-
     /// Run a linked program (relative names are taken in the test
     /// directory), with `LD_LIBRARY_PATH` set to the test directory.
     pub fn exec(&self, exe: &str) -> Output {
@@ -313,7 +295,6 @@ pub struct Shdr64 {
     pub kind: u32,
     pub flags: u64,
     pub offset: usize,
-    pub size: usize,
 }
 
 /// The section headers of a 64-bit little-endian ELF image.
@@ -326,13 +307,7 @@ pub fn elf64_sections(bytes: &[u8]) -> Vec<Shdr64> {
     (0..u16_at(0x3c) as usize)
         .map(|i| {
             let at = shoff + i * size;
-            Shdr64 {
-                at,
-                kind: u32_at(at + 4),
-                flags: u64_at(at + 8),
-                offset: u64_at(at + 24) as usize,
-                size: u64_at(at + 32) as usize,
-            }
+            Shdr64 { at, kind: u32_at(at + 4), flags: u64_at(at + 8), offset: u64_at(at + 24) as usize }
         })
         .collect()
 }

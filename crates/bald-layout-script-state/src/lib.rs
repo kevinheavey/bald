@@ -359,10 +359,9 @@ impl BaseEnv for LayoutEnv<'_> {
         self.symbol_provenance(name).0
     }
     fn symbol_from_dot(&self, name: &[u8]) -> bool {
-        matches!(
-            self.symbol_provenance(name).1,
-            bald_script_env::SymbolOrigin::Dot | bald_script_env::SymbolOrigin::Offset
-        )
+        let (section, origin) = self.symbol_provenance(name);
+        matches!(origin, bald_script_env::SymbolOrigin::Dot | bald_script_env::SymbolOrigin::Offset)
+            || section.is_none() && bald_script_locations::is_location(self.sc, name)
     }
     #[expect(clippy::wildcard_enum_match_arm)]
     fn symbol_provenance(&self, name: &[u8]) -> (Option<SectionRef>, bald_script_env::SymbolOrigin) {

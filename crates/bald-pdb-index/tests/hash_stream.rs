@@ -2,11 +2,10 @@ use bald_pdb_index::index::{Entry, compare, hash_stream};
 use bald_pdb_model::hash_string_v1;
 
 fn reference(entries: &[Entry<'_>]) -> Vec<u8> {
-    let mut records: Vec<_> = entries.iter().collect();
-    records.sort_unstable_by(|a, b| {
-        let bucket = |e: &Entry<'_>| hash_string_v1(e.name) % 4096;
-        bucket(a)
-            .cmp(&bucket(b))
+    let mut records: Vec<_> = entries.iter().map(|entry| (hash_string_v1(entry.name) as usize % 4096, entry)).collect();
+    records.sort_unstable_by(|(bucket_a, a), (bucket_b, b)| {
+        bucket_a
+            .cmp(bucket_b)
             .then_with(|| compare(a.name, b.name, a.name.is_ascii() && b.name.is_ascii()))
             .then(a.offset.cmp(&b.offset))
     });
@@ -14,8 +13,7 @@ fn reference(entries: &[Entry<'_>]) -> Vec<u8> {
     let mut buckets = Vec::new();
     let mut out = vec![0; 16];
     let mut previous = None;
-    for (i, record) in records.iter().enumerate() {
-        let bucket = hash_string_v1(record.name) as usize % 4096;
+    for (i, (bucket, record)) in records.into_iter().enumerate() {
         if previous != Some(bucket) {
             bitmap[bucket / 32] |= 1 << (bucket % 32);
             buckets.extend_from_slice(&(i as u32 * 12).to_le_bytes());

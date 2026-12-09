@@ -18,7 +18,7 @@ fn mapped_header_requires_complete_elf_header_and_honors_declared_table() {
             align: 0x1000,
         };
         let address = |segments: &[Segment], raw, declared| {
-            Policy::new(false, None, Geometry { raw, base: 0x400000, arch, segments, declared }, false, false).address
+            Policy::new(false, None, Geometry { raw, base: 0x400000, arch, segments, declared }, false).address
         };
         assert_eq!(address(std::slice::from_ref(&segment), false, None), Some(0x10000));
         assert_eq!(address(std::slice::from_ref(&segment), true, None), None);

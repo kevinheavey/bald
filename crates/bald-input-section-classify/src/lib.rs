@@ -1,7 +1,6 @@
-//! Per-section facts an object parse records: name lengths, classes,
-//! placement hints and the object-wide flags they imply. One huge object (a
-//! Rust fat-LTO crate) has tens of thousands of sections, so both passes run
-//! in chunks across threads; chunks combine in section order.
+//! Classify an object's sections using their recorded name lengths. Large
+//! objects are processed in parallel chunks, with placement hints and
+//! object-wide flags combined in section order.
 
 use anyhow::Result;
 use bald_elf_abi::Shdr;
@@ -16,7 +15,6 @@ use bald_input_types::SectionNameLength;
 use bald_section_class::SectionClass;
 use bald_section_class::features::NameFlags;
 use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
-use rayon::slice::ParallelSliceMut;
 
 /// Objects with at least this many sections are classified in chunks.
 const PARALLEL_SECTIONS: usize = 8192;
@@ -30,26 +28,6 @@ fn chunk_len(sections: usize) -> Option<usize> {
 /// not measured.
 pub fn section_name_is_lazy(sh_type: u32) -> bool {
     matches!(sh_type, SHT_NULL | SHT_SYMTAB | SHT_STRTAB | SHT_RELA | SHT_CREL | SHT_GROUP | SHT_LLVM_ADDRSIG)
-}
-
-/// Each section's name length, or `LAZY` for sections whose names are read
-/// only on demand.
-pub fn name_lengths(sections: &[Shdr], shstrtab: &[u8], lengths: &mut [SectionNameLength]) {
-    let fill = |headers: &[Shdr], lengths: &mut [SectionNameLength]| {
-        for (length, shdr) in lengths.iter_mut().zip(headers) {
-            *length = if section_name_is_lazy(shdr.sh_type) {
-                SectionNameLength::LAZY
-            } else {
-                SectionNameLength::from_validated_length(c_str(shstrtab, shdr.sh_name).len())
-            };
-        }
-    };
-    match chunk_len(sections.len()) {
-        Some(per) => {
-            lengths.par_chunks_mut(per).enumerate().for_each(|(chunk, lengths)| fill(&sections[chunk * per..], lengths))
-        }
-        None => fill(sections, lengths),
-    }
 }
 
 /// What classification needs to know about the object.

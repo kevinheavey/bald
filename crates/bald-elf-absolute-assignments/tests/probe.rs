@@ -45,3 +45,33 @@ fn probes_cache_final_values_and_leave_unseeded_cycles_unknown() {
         assert_eq!(kinds.fixed, kinds.absolute);
     }
 }
+
+/// GNU ld PR 32867: inside a section a location symbol (`loc = .` between
+/// sections) is an address, as layout reads it, so `r = loc + 4` there is
+/// absolute and moves with the image; `s = lit + 4` stays in its section.
+/// LLD keeps `r` in the section.
+#[test]
+fn location_symbols_are_addresses_inside_sections() {
+    let storage = LinkStorage::new();
+    let keys = storage.name_hash().keys();
+    let mut resolution = empty_resolution(keys, Vec::new());
+    resolution.shards = bald_resolve_types::NameIndex::new(
+        (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),
+        None,
+    );
+    let source = "lit = 16;\nSECTIONS {\n .a : { *(.a) }\n loc = .;\n .b : { *(.b) r = loc + 4; s = lit + 4; }\n}\n";
+    let script = bald_script_parse::parse(source).unwrap().sections.unwrap();
+    let ids: Vec<_> = ["lit", "loc", "r", "s"]
+        .iter()
+        .map(|name| {
+            let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name.as_bytes());
+            resolution.globals[id.index()].def = Definition::LinkerDefined;
+            id
+        })
+        .collect();
+    let gnu = absolute_assignments(&script, &[], &resolution, false);
+    assert_eq!(gnu.absolute, [ids[0], ids[2]]);
+    assert_eq!(gnu.fixed, [ids[0]]);
+    let lld = absolute_assignments(&script, &[], &resolution, true);
+    assert!(!lld.absolute.contains(&ids[2]), "{:?}", lld.absolute);
+}

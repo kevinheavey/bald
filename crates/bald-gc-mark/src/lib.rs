@@ -96,10 +96,9 @@ impl<'a, 'link> GcGraphView<'a, 'link> {
         }
     }
 
-    /// Prefetch the first edges of `section` or, with `chase` (its edges
-    /// already prefetched), the global targets its first edges name.
+    /// Prefetch the first edge of `section`.
     #[inline]
-    fn prefetch_edges(self, section: InputSectionId, chase: bool) {
+    fn prefetch_edges(self, section: InputSectionId) {
         let file = section.file().index();
         let Some(graph) = self.files.get(file) else {
             return;
@@ -108,24 +107,8 @@ impl<'a, 'link> GcGraphView<'a, 'link> {
         let (Some(&lo), Some(&hi)) = (graph.offsets().get(input), graph.offsets().get(input + 1)) else {
             return;
         };
-        let Some(edges) = graph.edges().get(lo as usize..hi as usize) else {
-            return;
-        };
-        if !chase {
-            if let Some(edge) = edges.first() {
-                prefetch_read(edge);
-            }
-            return;
-        }
-        let Some(targets) = self.targets.get(file) else {
-            return;
-        };
-        for edge in edges.iter().take(8) {
-            if let GcEdgeTarget::Global(index) = edge.target()
-                && let Some(target) = targets.get(index)
-            {
-                prefetch_read(target);
-            }
+        if let Some(edge) = graph.edges().get(lo as usize..hi as usize).and_then(|edges| edges.first()) {
+            prefetch_read(edge);
         }
     }
 }
@@ -436,14 +419,13 @@ fn drain_pre(graph: GcGraphView<'_, '_>, live: &Live, worklist: &mut Vec<InputSe
         let mut found = Vec::new();
         loop {
             found.clear();
-            // Each section's edge bounds, then its edges, then the global
-            // targets they name are prefetched ahead of its expansion.
+            // Prefetch each section's edge bounds before its first edge.
             for (index, &section) in batch.iter().enumerate() {
                 if let Some(&ahead) = batch.get(index + 8) {
                     graph.prefetch_offsets(ahead);
                 }
                 if let Some(&ahead) = batch.get(index + 4) {
-                    graph.prefetch_edges(ahead, false);
+                    graph.prefetch_edges(ahead);
                 }
                 expand_pre(graph, live, section, &mut found);
             }

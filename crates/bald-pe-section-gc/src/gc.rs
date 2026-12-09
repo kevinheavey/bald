@@ -462,9 +462,15 @@ pub fn retain_reachable_reusing<'a>(
             }
         }
     } else {
+        // Each object's resolved targets by symbol, as `relocation_graph`
+        // keeps them: relocations repeat a symbol many times.
+        let mut resolved: Vec<Vec<Option<Option<InputSectionRef>>>> = vec![Vec::new(); objects.len()];
         while let Some(section) = work.pop() {
             let oi = section.object().index();
             let si = section.section().index();
+            if resolved[oi].is_empty() {
+                resolved[oi] = vec![None; objects[oi].symbols.len()];
+            }
             for relocation in objects[oi].relocs(si) {
                 let symbol = objects[oi]
                     .symbols
@@ -476,7 +482,8 @@ pub fn retain_reachable_reusing<'a>(
                     }
                 }
                 let target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
-                    bindings.resolve(objects[oi].symbol_name(symbol))
+                    *resolved[oi][relocation.symbol.index()]
+                        .get_or_insert_with(|| bindings.resolve(objects[oi].symbol_name(symbol)))
                 } else {
                     let target = symbol.section_number as usize - 1;
                     if *kept[oi].get(target).context("COFF relocation target names a missing input section")? {

@@ -360,11 +360,6 @@ fn commit_state(
     tx.seal(out, None);
 }
 
-/// Commit the cache for `changes`, whose output the patch rewrote at `dirty`.
-pub fn commit_changes(cache: CacheCommit<'_>, changes: &ForeignChanges, dirty: &[std::ops::Range<usize>]) {
-    commit_changes_with_state(cache, changes, dirty, None);
-}
-
 pub fn commit_changes_with_state(
     cache: CacheCommit<'_>,
     changes: &ForeignChanges,

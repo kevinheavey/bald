@@ -3,12 +3,9 @@
 //! inspect the results. Commands run in the test directory, so relative
 //! file names work in arguments.
 
-#![allow(dead_code)]
-
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
 
 use bald_test_support_base::elf_core::TestDir;
 
@@ -143,16 +140,6 @@ impl Fixture {
         obj
     }
 
-    /// `ar rcs <name> <members>`.
-    #[track_caller]
-    pub fn archive(&self, name: &str, members: &[&Path]) -> PathBuf {
-        let archive = self.path(name);
-        let mut args: Vec<&OsStr> = vec!["rcs".as_ref(), archive.as_os_str()];
-        args.extend(members.iter().map(|member| member.as_os_str()));
-        self.run_ok("ar", &args);
-        archive
-    }
-
     /// Bald staged as `name` (`ld.gold`, `ld` or `ld.bfd`).
     pub fn bald(&self, name: &str) -> PathBuf {
         bald_test_support_base::bald_as(&self.bin, name)
@@ -200,21 +187,6 @@ impl Fixture {
         let out = self.driver_link(compiler, args);
         assert!(out.status.success(), "{compiler} (Bald as ld.gold) failed:\n{}", stderr(&out));
         out
-    }
-
-    /// Run `ld.gold <args>`, killing it after `limit`: `None` if it hung,
-    /// else whether it succeeded and its stderr.
-    pub fn gold_within<S: AsRef<OsStr>>(&self, args: &[S], limit: Duration) -> Option<(bool, String)> {
-        let mut child =
-            self.command(self.bald("ld.gold")).args(args).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
-        let mut pipe = child.stderr.take().unwrap();
-        let reader = std::thread::spawn(move || {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut pipe, &mut text).ok();
-            text
-        });
-        let status = bald_test_support_base::wait_child(&mut child, limit)?;
-        Some((status.success(), reader.join().unwrap()))
     }
 
     /// Run a linked program (relative names are taken in the test

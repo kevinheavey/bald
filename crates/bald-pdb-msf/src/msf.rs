@@ -45,6 +45,21 @@ fn kept_pages(kept: &Kept, stream: usize, block_size: usize) -> impl FnMut(usize
     }
 }
 
+/// Which of `data`'s pages, laid on `pages`, a write must change: those
+/// not `kept` whose bytes differ from `file`'s there (a page past its end
+/// differs). Compared in parallel: type and symbol streams run to hundreds
+/// of MiB. `kept` is asked about each page in order.
+fn changed_pages(file: &[u8], bs: usize, pages: &[u32], data: &[u8], kept: impl FnMut(usize) -> bool) -> Vec<bool> {
+    let kept: Vec<bool> = (0..pages.len().min(data.len().div_ceil(bs))).map(kept).collect();
+    (pages.par_iter().zip(data.par_chunks(bs)).zip(kept.par_iter()))
+        .map(|((&page, chunk), &kept)| {
+            let at = page as usize * bs;
+            let same = |old: &[u8]| old[..chunk.len()] == *chunk && old[chunk.len()..].iter().all(|&b| b == 0);
+            !kept && !file.get(at..at + bs).is_some_and(same)
+        })
+        .collect()
+}
+
 /// How `Reader::write_back` changed the file.
 pub struct WriteBack {
     pub writes: Vec<(usize, Vec<u8>)>,
@@ -170,16 +185,10 @@ impl<'a> Reader<'a> {
         let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
         for (&i, data) in updates {
             let (old_len, pages) = self.streams[i].as_ref().unwrap();
-            let mut is_kept = kept_pages(kept, i, self.block_size);
-            for (n, (&page, chunk)) in pages.iter().zip(data.chunks(self.block_size)).enumerate() {
-                if is_kept(n) {
-                    continue;
-                }
+            let changed = changed_pages(self.bytes, self.block_size, pages, data, kept_pages(kept, i, self.block_size));
+            for ((&page, chunk), _) in pages.iter().zip(data.chunks(self.block_size)).zip(&changed).filter(|(_, c)| **c)
+            {
                 let at = page as usize * self.block_size;
-                let old = &self.bytes[at..at + self.block_size];
-                if old[..chunk.len()] == *chunk && old[chunk.len()..].iter().all(|&b| b == 0) {
-                    continue;
-                }
                 // Global type remapping may dirty many adjacent symbol pages.
                 // Bound allocations while avoiding a Windows write per page.
                 if let Some((start, data)) = writes.last_mut()
@@ -275,16 +284,8 @@ impl<'a> Reader<'a> {
             }
             list.truncate(count);
             *size = data.len();
-            let mut is_kept = kept_pages(kept, i, bs);
-            for (n, (&page, chunk)) in list.iter().zip(data.chunks(bs)).enumerate() {
-                if is_kept(n) {
-                    continue;
-                }
-                let at = page as usize * bs;
-                let old = self.bytes.get(at..at + bs);
-                if old.is_some_and(|old| old[..chunk.len()] == *chunk && old[chunk.len()..].iter().all(|&b| b == 0)) {
-                    continue;
-                }
+            let changed = changed_pages(self.bytes, bs, list, data, kept_pages(kept, i, bs));
+            for ((&page, chunk), _) in list.iter().zip(data.chunks(bs)).zip(&changed).filter(|(_, c)| **c) {
                 let mut page_bytes = vec![0; bs];
                 page_bytes[..chunk.len()].copy_from_slice(chunk);
                 pages.insert(page as usize, page_bytes);
@@ -484,12 +485,19 @@ impl<'a> Reader<'a> {
     }
 
     pub fn stream(&self, index: usize) -> Result<Option<Vec<u8>>> {
+        self.stream_reserving(index, |_| 0)
+    }
+
+    /// [`Self::stream`], with room for `spare(size)` more bytes: a stream a
+    /// patch appends to then grows without copying itself.
+    pub fn stream_reserving(&self, index: usize, spare: impl Fn(usize) -> usize) -> Result<Option<Vec<u8>>> {
         let Some(Some((size, pages))) = self.streams.get(index) else {
             return Ok(None);
         };
+        let capacity = size.saturating_add(spare(*size));
         // Type and symbol streams run to hundreds of MiB: gather them in parallel.
         if *size >= 4 << 20 {
-            let mut out = Vec::<u8>::with_capacity(*size);
+            let mut out = Vec::<u8>::with_capacity(capacity);
             // Every block size divides 128 KiB. Schedule bounded runs rather
             // than one job/copy per page; ordinary PDB streams are contiguous
             // except at the reserved free-page maps.
@@ -527,7 +535,7 @@ impl<'a> Reader<'a> {
             unsafe { out.set_len(*size) };
             return Ok(Some(out));
         }
-        let mut out = Vec::with_capacity(*size);
+        let mut out = Vec::with_capacity(capacity);
         for &page in pages {
             let at = page as usize * self.block_size;
             let length = (*size - out.len()).min(self.block_size);

@@ -118,7 +118,7 @@ fn once<D: AsRef<[u8]>>(
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
     bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
     let (mut found, archives, gone, selection_proven) =
-        expand::changed_objects(&state, changed, source.selected.as_ref())?;
+        expand::changed_objects(&state, changed, source.selected.as_ref(), &source.proved)?;
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;
     if selection_proven {
@@ -245,17 +245,20 @@ fn once<D: AsRef<[u8]>>(
             // unchanged; the patch only reads it.
             unsafe { memmap2::Mmap::map(&file) }.ok()
         }));
-        let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = state
-            .archives
-            .iter()
-            .zip(&maps)
+        let reads: Vec<(&str, &[u8])> = (state.archives.iter().zip(&maps))
             .filter_map(|((path, _), map)| {
                 let data: &[u8] = match changed.get(path) {
                     Some(data) => data.as_ref(),
                     None => map.as_deref()?,
                 };
-                Some((path.as_str(), bald_coff_archive::Archive::parse(data).ok()?))
+                Some((path.as_str(), data))
             })
+            .collect();
+        // Debug libraries' indexes run to millions of names: parse them in
+        // parallel, keeping their order.
+        use rayon::prelude::*;
+        let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = (reads.into_par_iter())
+            .filter_map(|(path, data)| Some((path, bald_coff_archive::Archive::parse(data).ok()?)))
             .collect();
         if let Some(reason) = pull::shadowed(&state, &archives, &new_references) {
             return Err(Miss::proof(reason, cold));

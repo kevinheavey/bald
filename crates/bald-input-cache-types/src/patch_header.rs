@@ -7,6 +7,10 @@ pub const PATCH_BLOB_HEADER_LEN: usize = 112;
 /// Optional immutable window-proof suffix, after all other tables and snapshots.
 pub const PATCH_WINDOW_PROOFS: u8 = 4;
 pub const PATCH_MODE_OFFSET: usize = 24;
+/// Mode bit: the link took some of the object's sections as opaque (folded
+/// or compressed sections), which its other inputs or layout decide. The
+/// blob is then the link's own, and is not carried to another layout.
+pub const PATCH_OPAQUE: u8 = 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PatchBlobHeader {
@@ -44,7 +48,7 @@ impl PatchBlobHeader {
         let shdr_hash = cursor.read_u64_le()?;
         let strtab_hash = cursor.read_u64_le()?;
         let mode = cursor.read_u8()?;
-        if mode & !(1 | PATCH_WINDOW_PROOFS) != 0 {
+        if mode & !(1 | PATCH_OPAQUE | PATCH_WINDOW_PROOFS) != 0 {
             return None;
         }
         let incremental = mode & 1 != 0;

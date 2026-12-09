@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-script-sort-kind.workspace = true
 bald-script-sort-policy.workspace = true
 bald-script-sections.workspace = true
 bald-symbol-pattern.workspace = true
@@ -18,4 +17,5 @@ bald-symbol-pattern.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-script-sort-kind.workspace = true
 bald-script-parse = { path = "../bald-script-parse" }

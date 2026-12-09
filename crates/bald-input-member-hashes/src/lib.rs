@@ -12,6 +12,8 @@
 //! The file names its scope, which its writer and its reader make alike
 //! of the cache's generation and the output's identity: what a later
 //! link or patch writes of either leaves the hashes unread.
+pub mod records;
+
 use bald_input_fingerprint::probe_hash;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};

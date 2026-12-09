@@ -190,6 +190,10 @@ pub struct ModuleStream {
 /// callback synchronously, and release/commit any mapping before returning.
 pub type OutputWriter<'a> = dyn FnMut(usize, &mut dyn FnMut(&mut [u8]) -> Result<()>) -> Result<()> + 'a;
 
+/// Told, as the PDB is built, that its file will be at least so many bytes:
+/// an output can prepare that much before the writer runs.
+pub type SizeHint<'a> = dyn Fn(usize) + Sync + 'a;
+
 pub fn info_stream(guid: [u8; 16], named: &[(String, u32)]) -> Result<Vec<u8>> {
     injected::info_stream(guid, named)
 }

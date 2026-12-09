@@ -6,13 +6,6 @@ use bald_resolve_types::GcParents;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
-/// A chain of references from a root to each member of each table the
-/// image has: `None` if a member's is not known, `Some` of nothing for an
-/// image with no table.
-pub fn chains(files: &[FileRef<'_>], layout: &Layout<'_>, parents: &GcParents) -> Option<Kept> {
-    chains_with_owners(files, layout, parents, || owners(files, layout))
-}
-
 fn chains_with_owners<T: AsRef<[u32]>>(
     files: &[FileRef<'_>],
     layout: &Layout<'_>,
@@ -112,25 +105,9 @@ fn owners(files: &[FileRef<'_>], layout: &Layout<'_>) -> Vec<u32> {
     files.iter().enumerate().map(owner).collect()
 }
 
-pub fn reach(
-    files: &[FileRef<'_>],
-    layout: &Layout<'_>,
-    parents: &GcParents,
-    cache: &std::path::Path,
-    generation: [u8; 16],
-) {
-    let count = files.len().min(parents.base.len().saturating_sub(1));
-    let owners = owners(&files[..count], layout);
-    write_reach(&owners, parents, cache, generation);
-}
-
 fn write_reach(owners: &[u32], parents: &GcParents, cache: &std::path::Path, generation: [u8; 16]) {
     let count = owners.len().min(parents.base.len().saturating_sub(1));
     bald_elf_replace_reach::write(cache, generation, &owners[..count], &parents.base[..count + 1], &parents.words);
-}
-
-pub fn write(kept: Option<&Kept>, cache: &std::path::Path, generation: [u8; 16]) {
-    Kept::write(kept, cache, generation);
 }
 
 /// Record placement evidence using one mapping from files to symbol-table
@@ -157,16 +134,6 @@ pub fn record_placements(
     }
     let empty = bald_elf_replace_room::EmptyTables { kept: kept_empty, zeroed: placed.is_empty() };
     bald_elf_replace_room::write_with_tables(cache, generation, available_room(layout), empty);
-}
-
-/// Leave beside `cache` where the link left room at the end of its global
-/// offset table (`bald_layout_unloaded::protected_room`), if it did: the
-/// table is then longer than its slots by just that room, and the slots
-/// end where the room starts. And what its unwind records and their table
-/// may come to where they are, if no other section is in the room after
-/// either.
-pub fn room(layout: &Layout<'_>, cache: &std::path::Path, generation: [u8; 16]) {
-    bald_elf_replace_room::write(cache, generation, available_room(layout));
 }
 
 fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {
@@ -198,14 +165,6 @@ fn available_room(layout: &Layout<'_>) -> bald_elf_replace_room::Room {
     let unwind = capacity(b".eh_frame").zip(capacity(b".eh_frame_hdr"));
     let (relocations, packed) = (capacity(b".rela.dyn"), capacity(b".relr.dyn"));
     bald_elf_replace_room::Room { protected: room, unwind, relocations, packed }
-}
-
-/// Leave beside `cache` where each object's zero-filled sections are, for
-/// the link that records `generation` (`bald_elf_replace_zeroed`): the
-/// image shows where their named symbols are, and not where they are.
-pub fn zeroed(files: &[FileRef<'_>], layout: &Layout<'_>, cache: &std::path::Path, generation: [u8; 16]) {
-    let placed = zeroed_placements(files, layout, &owners(files, layout));
-    bald_elf_replace_zeroed::write(cache, generation, &placed);
 }
 
 fn zeroed_placements(

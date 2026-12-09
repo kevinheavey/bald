@@ -3,7 +3,7 @@ pub mod undefined;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_occ::{FileOccurrences, OccName, WrappedOccurrence};
-use bald_resolve_types::{Global, NSHARDS, NameIndex, PositionalHistory, Shard};
+use bald_resolve_types::{Global, NameIndex, PositionalHistory, Shard};
 use rustc_hash::FxHashMap;
 /// Per-shard phase-2 output, held between `resolve_mid` and
 /// `resolve_finish`. Its globals sit in the link's one table already, and
@@ -48,11 +48,6 @@ impl UnrebasedPositionalHistory {
 
 pub const SHARD_SHIFT: u32 = 28;
 pub const LOCAL_MASK: u32 = (1 << SHARD_SHIFT) - 1;
-// A global reference packs (shard, index-within-shard) into one u32, so the
-// shard count must fit above SHARD_SHIFT; otherwise the index is silently
-// overwritten. Fail the build instead.
-const _: () =
-    assert!(NSHARDS <= 1 << (32 - SHARD_SHIFT), "NSHARDS exceeds the shard bits above SHARD_SHIFT: lower SHARD_SHIFT");
 
 /// Index of a global within one resolution shard, before the shard tables
 /// are concatenated into the final global table.
@@ -64,14 +59,6 @@ impl ShardGlobalId {
     #[inline(always)]
     pub const fn from_u32(value: u32) -> Self {
         Self(value)
-    }
-
-    /// Construct after the shard's occurrence-count bound has proved that
-    /// every distinct-name index fits below `LOCAL_MASK`.
-    #[inline(always)]
-    pub const fn from_usize_unchecked(value: usize) -> Self {
-        debug_assert!(value <= LOCAL_MASK as usize);
-        Self(value as u32)
     }
 
     #[inline(always)]
@@ -91,40 +78,6 @@ impl ShardGlobalId {
 }
 
 const _: [(); 4] = [(); std::mem::size_of::<ShardGlobalId>()];
-
-/// A shard-local global plus its resolution shard, packed into the per-file
-/// symbol map between phase 2 and the final prefix-sum rebase.
-#[repr(transparent)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct ShardedGlobalId(u32);
-
-impl ShardedGlobalId {
-    #[inline(always)]
-    pub const fn new(shard: usize, local: ShardGlobalId) -> Self {
-        debug_assert!(shard < NSHARDS);
-        debug_assert!(local.get() <= LOCAL_MASK);
-        Self(((shard as u32) << SHARD_SHIFT) | local.get())
-    }
-
-    #[inline(always)]
-    pub const fn shard(self) -> usize {
-        (self.0 >> SHARD_SHIFT) as usize
-    }
-
-    #[inline(always)]
-    pub const fn local(self) -> ShardGlobalId {
-        ShardGlobalId(self.0 & LOCAL_MASK)
-    }
-
-    /// Rebase immediately before the backing slice is representation-cast to
-    /// `GlobalId`; this private phase type cannot escape into the resolution.
-    #[inline(always)]
-    pub fn rebase_in_place(&mut self, shard_base: &[u32; NSHARDS]) {
-        self.0 = self.local().rebase(shard_base[self.shard()]).get();
-    }
-}
-
-const _: [(); 4] = [(); std::mem::size_of::<ShardedGlobalId>()];
 
 /// Concatenated shards awaiting synthetic definitions and undefined binding.
 pub struct MergedResolution<'link> {

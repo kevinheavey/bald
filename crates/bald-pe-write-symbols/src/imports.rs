@@ -191,11 +191,17 @@ fn select_relocation_imports(
                 }
                 return Ok(names);
             }
+            // Relocations repeat a symbol (debug fields name a few section
+            // symbols thousands of times): look at each symbol once.
+            let mut visited = vec![false; object.symbols.len()];
             for (section_index, _) in object.sections.iter().enumerate() {
                 if placements[object_index][section_index].dropped {
                     continue;
                 }
                 for relocation in object.relocs(section_index) {
+                    if visited.get(relocation.symbol.index()).is_some_and(|&seen| seen) {
+                        continue;
+                    }
                     let symbol = object.symbols.get(relocation.symbol.index()).with_context(|| {
                         format!(
                             "{}: relocation names symbol {} but the table has {}",
@@ -204,6 +210,7 @@ fn select_relocation_imports(
                             object.symbols.len()
                         )
                     })?;
+                    visited[relocation.symbol.index()] = true;
                     if symbol.section_number == IMAGE_SYM_UNDEFINED {
                         let name = object.symbol_name(symbol);
                         if seen.insert(name) && !defined.contains_key(name) {

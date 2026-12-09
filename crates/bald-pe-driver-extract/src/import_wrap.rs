@@ -125,8 +125,7 @@ impl Roots {
                     .and_then(Option::as_ref)
                     .and_then(|&(input, offset)| {
                         let archive = cache.archives.get(&input)?;
-                        let index = archive.members.binary_search_by_key(&offset, |(offset, _)| *offset).ok()?;
-                        if let Member::Import(bytes) = archive.members[index].1 {
+                        if let Member::Import(bytes) = archive.member(offset)? {
                             Some((input, offset, bytes))
                         } else {
                             None

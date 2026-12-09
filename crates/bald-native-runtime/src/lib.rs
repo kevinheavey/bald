@@ -29,6 +29,9 @@ pub fn link(
         )));
     }
     let target = target.or(invocation.target());
+    if invocation.is_one_shot() {
+        bald_jobserver::JobSlots::note_start();
+    }
     let _scope = if invocation.is_one_shot() {
         None
     } else {

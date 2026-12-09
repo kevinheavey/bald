@@ -597,6 +597,7 @@ pub fn load<'link>(
     extraction_cache.eager_imports = whole_imports.clone();
     extraction_cache.optional_roots = late_includes.clone();
     extraction_cache.script_defined = bald_pe_driver_types::script_definitions(request.script_sections, gnu);
+    extraction_cache.replay = bald_pe_selection_facts::replay::recorded(input_context, request);
     let mut generated_slots: Vec<usize> = Vec::new();
     let mut native_before_lto: Option<rustc_hash::FxHashSet<usize>> = None;
     let mut auto_imports = auto_import::Aliases::default();
@@ -849,6 +850,7 @@ pub fn load<'link>(
         });
     };
     drop(late_wrapping);
+    bald_pe_selection_facts::record(input_context, (&extraction_cache, &paths), pe_args.lld_link, timer);
     let mut imports = imports;
     if !direct_dll_paths.is_empty() {
         for import in &mut imports {
@@ -874,7 +876,7 @@ pub fn load<'link>(
             Some(SUBSYSTEM_GUI)
         } else {
             let mains = main_definitions(&mut eager_entry_definitions, &mut extraction_cache, prefix);
-            infer_subsystem(false, mains)
+            infer_subsystem(mains)
         }
     } else {
         None

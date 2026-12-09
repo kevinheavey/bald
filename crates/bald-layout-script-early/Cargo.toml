@@ -15,13 +15,13 @@ bald-elf-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-script-operators.workspace = true
 bald-script-sections.workspace = true
-bald-layout-script-empty.workspace = true
 bald-script-expr.workspace = true
 bald-script-early.workspace = true
 bald-layout-script-state.workspace = true
 bald-error.workspace = true
 
 [dev-dependencies]
+bald-layout-script-empty.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-script-parse = { path = "../bald-script-parse" }
 bald-script-symbol-types = { path = "../bald-script-symbol-types" }

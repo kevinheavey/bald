@@ -9,6 +9,8 @@
 #   W5   $BENCH/cpp-dbg   300 C++ -g TUs, long mangled names
 #   W7   $BENCH/fs        same TUs, -ffunction-sections -fdata-sections
 #   CXXR $BENCH/cpp-rel   same C++ program without debug information (held out)
+#   LTO  $BENCH/cpp-{thin,full}lto same C++ program as clang ThinLTO/full-LTO
+#                         bitcode, linked through LLVMgold (held out)
 #   AR   $BENCH/archive-density 1200-member archive at 1/25/100% extraction
 #   CSEC $BENCH/custom-sections  one object with 12,288 custom output sections
 #   DSO  $BENCH/dso-rel   400 PIC C objects linked as a shared library
@@ -270,6 +272,24 @@ if [ "$CXXR_COUNT" -ne "$TUS" ] || [ ! -f "$BENCH/cpp-rel/start.cpp.o" ]; then
     ( cd "$BENCH/cpp-rel" && ls *.cpp | TMPDIR=/tmp xargs -P "$(nproc)" -I{} \
         g++ -c -O2 -fno-exceptions -fno-stack-protector -o {}.o {} )
 fi
+
+# Held-out LTO links: the cpp-rel program as clang ThinLTO and full-LTO
+# bitcode, linked through the LLVMgold plugin of the clang that compiled it.
+# The plugin path the clang driver passes to ld is recorded beside the objects.
+for LTO in thin full; do
+    LTO_DIR="$BENCH/cpp-${LTO}lto"
+    mkdir -p "$LTO_DIR"
+    LTO_COUNT=$(find "$LTO_DIR" -maxdepth 1 -name 'tu*.cpp.o' 2>/dev/null | wc -l)
+    if [ "$LTO_COUNT" -ne "$TUS" ] || [ ! -f "$LTO_DIR/start.cpp.o" ] || [ ! -f "$LTO_DIR/plugin" ]; then
+        log "CXX-${LTO^^}LTO: same C++ program as clang -flto=$LTO bitcode"
+        gen_cpp "$LTO_DIR"
+        ( cd "$LTO_DIR" && ls *.cpp | TMPDIR=/tmp xargs -P "$(nproc)" -I{} \
+            clang++ -c -O2 -flto="$LTO" -fno-exceptions -fno-stack-protector -o {}.o {} )
+        clang++ -### -flto="$LTO" -fuse-ld=gold -nostdlib /dev/null -o /dev/null 2>&1 \
+            | tr ' ' '\n' | grep -A1 '^"-plugin"$' | tail -1 | tr -d '"' \
+            | xargs realpath > "$LTO_DIR/plugin"
+    fi
+done
 
 # Held-out shared library: every global is reachable from score(), so no
 # linker wins by dropping inputs.

@@ -173,6 +173,8 @@ vars! {
     /// Windows: `0` stops the allocator faulting fresh memory in ahead of use;
     /// see [`prefault_disabled`].
     InternalPrefault = "BALD_INTERNAL_PREFAULT",
+    /// `1` checks a PE retry's replayed archive-member facts against a full parse.
+    InternalTestPeReplayCheck = "BALD_INTERNAL_TEST_PE_REPLAY_CHECK",
 }
 
 impl Var {
@@ -276,6 +278,7 @@ pub fn check_always() -> Result<(), EnvError> {
     switch(Var::InternalTestDefaultIncremental)?;
     branch_range_value(hook(Var::InternalTestAarch64BranchRange))?;
     hook_switch(Var::InternalTestPeReplace)?;
+    hook_switch(Var::InternalTestPeReplayCheck)?;
     hook_switch(Var::InternalTestCommitCrash)?;
     verify_output_value()?;
     Ok(())
@@ -676,6 +679,13 @@ pub fn macho_zero_ar_date() -> bool {
 /// `BALD_INTERNAL_TEST_PE_REPLACE=0` to prove the in-place patch alone.
 pub fn pe_replace() -> bool {
     checked(hook_switch(Var::InternalTestPeReplace)).unwrap_or(true)
+}
+
+/// Whether a retry that replays recorded archive-member facts also parses
+/// each replayed member and fails if its facts differ. Tests set
+/// `BALD_INTERNAL_TEST_PE_REPLAY_CHECK=1`.
+pub fn pe_replay_check() -> bool {
+    checked(hook_switch(Var::InternalTestPeReplayCheck)).unwrap_or(false)
 }
 
 /// Whether a patch commit aborts just before its final cache marker. Tests

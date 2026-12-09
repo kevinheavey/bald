@@ -19,7 +19,6 @@ bald-input-cache-notes.workspace = true
 bald-timing.workspace = true
 bald-output-io.workspace = true
 bald-reproduce.workspace = true
-bald-special-output.workspace = true
 bald-input-file-name.workspace = true
 bald-wasm-load-order.workspace = true
 bald-wasm-archive.workspace = true

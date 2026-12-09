@@ -12,7 +12,6 @@ rust-version.workspace = true
 bald-layout-script-empty.workspace = true
 bald-script-type-choices.workspace = true
 bald-address-domains.workspace = true
-bald-output-section-bits.workspace = true
 bald-script-symbol-types.workspace = true
 bald-layout-script-phdr.workspace = true
 bald-script-early.workspace = true
@@ -42,6 +41,7 @@ bald-layout-script-order.workspace = true
 bald-script-rejected.workspace = true
 
 [dev-dependencies]
+bald-output-section-bits.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-script-parse = { path = "../bald-script-parse" }
 

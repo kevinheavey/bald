@@ -38,7 +38,7 @@ pub struct LinkedImage<'link> {
     pub early: Option<bald_macho_finish_emit::EarlyWrite>,
     pub map: Option<String>,
     pub unused_dylibs: Vec<String>,
-    pub alias_warnings: Vec<String>,
+    pub warnings: Vec<String>,
     pub signature: bald_macho_finish_emit::PendingSignature,
     pub patch: Option<PatchSource<'link>>,
 }
@@ -116,7 +116,7 @@ pub fn link<'link>(
         &effective
     };
     let Prepared {
-        alias_warnings,
+        mut warnings,
         init_offsets,
         arch,
         page,
@@ -156,7 +156,7 @@ pub fn link<'link>(
             flat_namespace: opts.flat_namespace,
             dead_strip: opts.dead_strip,
             dead_strip_dylibs: opts.dead_strip_dylibs,
-            undefined_dynamic: opts.undefined_dynamic,
+            undefined_treatment: opts.undefined_treatment,
             dynamic_lookup: opts.dynamic_lookup,
             loader_exports: opts.loader_exports,
             why_live: opts.why_live,
@@ -320,6 +320,19 @@ pub fn link<'link>(
         },
         &mut import_all,
     )?;
+    if opts.undefined_treatment == bald_args_macho::UndefinedTreatment::Warning {
+        // Before flattening the ordinals, known dylib exports and explicit -U
+        // exemptions have providers. Only live imports without one need a warning.
+        let mut missing: Vec<_> = import_all
+            .iter()
+            .filter(|&&id| !import_ordinal.contains_key(&id) && !bald_macho_names::unreported_undefined(&names[id]))
+            .collect();
+        missing.sort_unstable_by_key(|&&id| &names[id]);
+        for &id in missing {
+            let name = bald_macho_names::diagnostic_symbol(&names[id], opts.demangle);
+            warnings.push(format!("undefined symbol {name}"));
+        }
+    }
     // Library load policy follows the references that resolution saw,
     // including dead atoms. Emitted symbol/bind tables stay live-only.
     let dylib_imports = || import_all.iter().chain(&resolved_imports);
@@ -727,7 +740,7 @@ pub fn link<'link>(
         early: emitted.early,
         map: emitted.map,
         unused_dylibs,
-        alias_warnings,
+        warnings,
         signature: emitted.signature,
         patch,
     })

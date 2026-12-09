@@ -356,8 +356,10 @@ fn apply_section(
     };
     let mut memo: rustc_hash::FxHashMap<(u32, u16), Step> = rustc_hash::FxHashMap::default();
     // Runs of one pair are common (DWARF fields naming one section symbol),
-    // so the previous pair's step is checked before the map.
+    // so the previous pair's step is checked first, then the symbol's slots.
     let mut last: Option<((u32, u16), Step)> = None;
+    let mut slots = Slots::borrow();
+    let generation = slots.start(object.symbols.len());
     for (reloc_index, reloc) in relocs.enumerate() {
         let site_rva =
             job.rva.checked_add(u64::from(reloc.virtual_address)).context("PE relocation site RVA overflows u64")?;
@@ -365,9 +367,23 @@ fn apply_section(
         let step = match last {
             Some((previous, step)) if previous == key => step,
             _ => {
-                let step = match memo.entry(key) {
-                    std::collections::hash_map::Entry::Occupied(step) => *step.get(),
-                    std::collections::hash_map::Entry::Vacant(slot) => *slot.insert(site_independent(reloc)?),
+                let Slots { pairs, steps, .. } = &mut *slots;
+                let pairs = pairs.get_mut(reloc.symbol.index());
+                let step = match pairs.as_deref().and_then(|pairs| pairs.find(generation, reloc.rtype)) {
+                    Some(at) => steps[at as usize],
+                    None => match memo.get(&key) {
+                        Some(step) => *step,
+                        None => {
+                            let step = site_independent(reloc)?;
+                            let at = u32::try_from(steps.len()).unwrap_or(u32::MAX);
+                            if pairs.is_some_and(|pairs| pairs.insert(generation, reloc.rtype, at)) {
+                                steps.push(step);
+                            } else {
+                                memo.insert(key, step);
+                            }
+                            step
+                        }
+                    },
                 };
                 last = Some((key, step));
                 step
@@ -697,5 +713,93 @@ pub fn finish_absolute_sections(file: &mut [u8], sites: &[usize], has_reloc: boo
             let value = Le::get_at::<u16>(file, at);
             Le::put_at::<u16>(file, at, value.wrapping_add(1));
         }
+    }
+}
+
+/// A symbol's steps in the section being applied: up to two relocation
+/// types (code uses one, DWARF often two), stamped with the section's
+/// generation so a new section needs no clearing.
+#[derive(Clone, Copy, Default)]
+struct Pairs {
+    generation: u32,
+    filled: u32,
+    /// Each relocation type and its step's index in `Slots::steps`.
+    pairs: [(u16, u32); 2],
+}
+
+impl Pairs {
+    fn find(&self, generation: u32, rtype: u16) -> Option<u32> {
+        if self.generation != generation {
+            return None;
+        }
+        self.pairs[..self.filled as usize].iter().find(|(kind, _)| *kind == rtype).map(|&(_, at)| at)
+    }
+    /// Whether the step at `at` found room.
+    fn insert(&mut self, generation: u32, rtype: u16, at: u32) -> bool {
+        if self.generation != generation {
+            (self.generation, self.filled) = (generation, 0);
+        }
+        let Some(slot) = self.pairs.get_mut(self.filled as usize) else { return false };
+        *slot = (rtype, at);
+        self.filled += 1;
+        true
+    }
+}
+
+/// Per-thread `Pairs` by symbol index, reused across sections (the
+/// symbol-and-type memo hashed every relocation that broke a run).
+#[derive(Default)]
+struct Slots {
+    generation: u32,
+    pairs: Vec<Pairs>,
+    /// The section's steps, which `pairs` index.
+    steps: Vec<Step>,
+}
+
+thread_local! {
+    static SLOTS: std::cell::RefCell<Slots> = std::cell::RefCell::default();
+}
+
+/// This thread's `Slots`, returned to it when dropped.
+struct SlotsGuard(Slots);
+
+impl Slots {
+    fn borrow() -> SlotsGuard {
+        SlotsGuard(SLOTS.take())
+    }
+}
+
+impl Drop for SlotsGuard {
+    fn drop(&mut self) {
+        SLOTS.set(std::mem::take(&mut self.0));
+    }
+}
+
+impl std::ops::Deref for SlotsGuard {
+    type Target = Slots;
+    fn deref(&self) -> &Slots {
+        &self.0
+    }
+}
+
+impl std::ops::DerefMut for SlotsGuard {
+    fn deref_mut(&mut self) -> &mut Slots {
+        &mut self.0
+    }
+}
+
+impl Slots {
+    /// A new generation for a section of an object with `symbols` symbols.
+    fn start(&mut self, symbols: usize) -> u32 {
+        if self.pairs.len() < symbols {
+            self.pairs.resize(symbols, Pairs::default());
+        }
+        self.steps.clear();
+        self.generation = self.generation.wrapping_add(1);
+        if self.generation == 0 {
+            self.pairs.fill(Pairs::default());
+            self.generation = 1;
+        }
+        self.generation
     }
 }

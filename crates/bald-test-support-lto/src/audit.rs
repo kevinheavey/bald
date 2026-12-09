@@ -1,6 +1,6 @@
 //! The matched compiler, runtime and helper used by LLVM API regression tests.
 use crate::{helper::native_helper, llvm_config_program, llvm_toolchain};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub struct Toolchain {
     pub library: PathBuf,
@@ -31,10 +31,40 @@ impl Toolchain {
         assert!(library.is_file(), "missing libLTO: {}", library.display());
         assert!(clang.is_file(), "missing Clang: {}", clang.display());
         let executable = std::env::current_exe().unwrap();
-        // Keep helper builds out of deps, and share the ordinary profile lock.
-        let directory = executable.parent().unwrap();
-        let profile = if directory.ends_with("deps") { directory.parent().unwrap() } else { directory };
-        let helper = native_helper(&profile.join("bald"))?;
+        let helper = native_helper(&helper_directory(&executable).join("bald"))?;
         Some(Self { library, helper, clang })
+    }
+}
+
+/// Use one helper and build lock per Cargo profile, including when Cargo puts
+/// each test executable in its own `build/<package>/<hash>/out` directory.
+fn helper_directory(executable: &Path) -> &Path {
+    let directory = executable.parent().unwrap();
+    if directory.ends_with("deps") {
+        return directory.parent().unwrap();
+    }
+    if directory.ends_with("out")
+        && let Some(build) = directory.ancestors().nth(3)
+        && build.ends_with("build")
+        && let Some(profile) = build.parent()
+    {
+        return profile;
+    }
+    directory
+}
+
+#[cfg(test)]
+mod tests {
+    use super::helper_directory;
+    use std::path::Path;
+
+    #[test]
+    fn audit_tests_share_the_cargo_profile_helper() {
+        let profile = Path::new("target/ci-test");
+        for test in ["deps/metadata-hash", "build/pkg/first/out/metadata-hash", "build/other/second/out/discovery-hash"]
+        {
+            assert_eq!(helper_directory(&profile.join(test)), profile);
+        }
+        assert_eq!(helper_directory(Path::new("custom/out/test")), Path::new("custom/out"));
     }
 }

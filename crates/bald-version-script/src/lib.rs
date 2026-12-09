@@ -134,10 +134,6 @@ pub struct CheckedText {
     parsed: Option<(VersionScript, bool)>,
 }
 impl CheckedText {
-    /// Text whose syntax was checked elsewhere.
-    pub fn unparsed(bytes: Vec<u8>) -> Self {
-        CheckedText { bytes: bald_script_bytes::ScriptText::Owned(bytes), parsed: None }
-    }
     /// Parse as a whole script in the `lld` grammar.
     pub fn into_script(self, lld: bool) -> bald_error_core::Result<VersionScript> {
         match self.parsed.filter(|&(_, grammar)| grammar == lld) {

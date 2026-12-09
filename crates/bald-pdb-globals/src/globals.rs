@@ -15,10 +15,15 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 /// The name of a record in the global record stream, for its hash entry.
 fn global_name(record: &[u8]) -> Result<&[u8]> {
+    name(record, name_start(record)?)
+}
+
+/// Where a global record's name starts.
+fn name_start(record: &[u8]) -> Result<usize> {
     match u16_at(record, 2)? {
-        0x1125 | 0x1127 | 0x110c | 0x110d | 0x1112 | 0x1113 | 0x110e => name(record, 14),
-        0x1108 => name(record, 8),
-        0x1107 => name(record, numeric_end(record, 8)?),
+        0x1125 | 0x1127 | 0x110c | 0x110d | 0x1112 | 0x1113 | 0x110e => Ok(14),
+        0x1108 => Ok(8),
+        0x1107 => numeric_end(record, 8),
         kind => anyhow::bail!("unexpected global CodeView record {kind:#x}"),
     }
 }
@@ -100,10 +105,21 @@ impl GlobalsHash {
             .par_iter_mut()
             .flat_map_iter(|(b, bucket)| {
                 let names = &by_bucket[b];
+                // A bucket holds hundreds of records and loses a few names:
+                // compare each record's name with those few in place, rather
+                // than measure and hash it.
+                let few: Vec<&[u8]> = if names.len() <= 4 { names.iter().copied().collect() } else { Vec::new() };
+                let named = |r: &[u8]| {
+                    if few.is_empty() {
+                        return global_name(r).is_ok_and(|n| names.contains(n));
+                    }
+                    name_start(r).is_ok_and(|at| {
+                        few.iter().any(|n| r.get(at..at + n.len()) == Some(n) && r.get(at + n.len()) == Some(&0))
+                    })
+                };
                 let mut removed = Vec::new();
                 bucket.retain(|&offset| {
-                    let gone = record_at(global, offset)
-                        .is_ok_and(|r| global_name(r).is_ok_and(|n| names.contains(n)) && drop(r));
+                    let gone = record_at(global, offset).is_ok_and(|r| named(r) && drop(r));
                     if gone {
                         removed.push(offset);
                     }
@@ -390,16 +406,28 @@ pub fn replace_publics(
     };
     let mut new_keys: Vec<_> = added.iter().map(|&(_, offset)| key(offset)).collect::<Result<_>>()?;
     new_keys.sort_unstable();
+    // Each new entry goes before the first old one ordered after it, found
+    // by bisection: the map holds millions of entries, a patch a few.
     let mut keyed = Vec::with_capacity(map.len() + new_keys.len());
-    let mut next = new_keys.iter().peekable();
-    for &offset in &map {
-        let old = key(offset)?;
-        while let Some(new) = next.next_if(|new| **new < old) {
-            keyed.push(new.3);
+    let mut from = 0;
+    for new in &new_keys {
+        let mut failed = None;
+        let at = from
+            + map[from..].partition_point(|&offset| match key(offset) {
+                Ok(old) => old <= *new,
+                Err(error) => {
+                    failed.get_or_insert(error);
+                    false
+                }
+            });
+        if let Some(error) = failed {
+            return Err(error);
         }
-        keyed.push(offset);
+        keyed.extend_from_slice(&map[from..at]);
+        keyed.push(new.3);
+        from = at;
     }
-    keyed.extend(next.map(|new| new.3));
+    keyed.extend_from_slice(&map[from..]);
     let hash = hash.encode()?;
     let mut out = vec![0u8; 28];
     Le::put_at(&mut out, 0, u32::try_from(hash.len())?);

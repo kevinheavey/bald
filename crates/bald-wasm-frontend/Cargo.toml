@@ -56,7 +56,6 @@ bald-wasm-options.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-incr.workspace = true
 bald-wasm-incr-snapshot.workspace = true
-bald-input-cache-io.workspace = true
 bald-input-name.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true

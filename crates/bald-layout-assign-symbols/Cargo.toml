@@ -14,7 +14,6 @@ bald-layout-user-placement.workspace = true
 bald-layout-insert-contract.workspace = true
 bald-script-sections.workspace = true
 bald-got-types.workspace = true
-bald-output-section-bits.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-segments.workspace = true
 bald-elf-ppc32.workspace = true
@@ -40,6 +39,7 @@ bald-layout-symbol-range.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-output-section-bits.workspace = true
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 bald-input-name = { path = "../bald-input-name" }
 bald-test-support-resolution = { path = "../bald-test-support-resolution" }

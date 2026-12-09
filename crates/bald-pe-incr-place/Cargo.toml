@@ -17,7 +17,6 @@ bald-relink-reason.workspace = true
 bald-pe-incr-refs.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
-bald-input-types.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-write-plan.workspace = true

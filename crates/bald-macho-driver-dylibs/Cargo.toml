@@ -35,7 +35,6 @@ hashbrown.workspace = true
 rayon.workspace = true
 bald-name-table.workspace = true
 rustc-hash.workspace = true
-bald-input-storage.workspace = true
 bald-macho-core.workspace = true
 bald-macho-input.workspace = true
 bald-performance-policy.workspace = true

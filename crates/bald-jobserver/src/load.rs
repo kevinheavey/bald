@@ -3,7 +3,8 @@
 //! runnable tasks system-wide at the moment it is read. While workers wait
 //! for a token, one of them re-reads it each millisecond. So concurrent
 //! links, compilers and tests share the CPUs instead of each starting a full
-//! pool, and a link widens again as they finish.
+//! pool, and a link widens again as they finish. A busy machine's link
+//! still takes the share a scheduler gives a full pool ([`fair_share`]).
 use std::fs::File;
 use std::os::unix::fs::FileExt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,8 +34,22 @@ struct Shared {
 /// counting them capped back-to-back links on small hosts (`bald_exiting`).
 pub(super) fn idle_cpus() -> Option<usize> {
     let (others, cpus) = others()?;
+    // The link's own helpers (input header reads) finished just before this
+    // reading, and Linux 7.0 still counts them for about a millisecond: a
+    // 4-CPU runner read 5 to 9 runnable tasks with this link's one thread,
+    // and 2 a millisecond later. A reading from before they started is
+    // free of them; a crowded machine raises both.
+    let others = STARTED.get().copied().flatten().map_or(others, |(started, _)| others.min(started));
     let others = others.saturating_sub(bald_exiting::tearing_down().unwrap_or(0));
     Some(cpus.saturating_sub(others.max(1)))
+}
+
+/// `others()` as the link started, before it ran helper threads.
+static STARTED: std::sync::OnceLock<Option<(usize, usize)>> = std::sync::OnceLock::new();
+
+/// Take the starting load reading (`idle_cpus`).
+pub(super) fn note_start() {
+    STARTED.get_or_init(others);
 }
 
 /// Runnable tasks other than this process's own, and the CPUs this process
@@ -67,6 +82,19 @@ pub(super) fn contended() -> Option<bool> {
     let mut fields = text.split_ascii_whitespace().map(str::parse::<u64>);
     let (run, wait) = (fields.next()?.ok()?, fields.next()?.ok()?);
     Some(wait.saturating_mul(10) > run)
+}
+
+/// The CPUs a pool of `cpus` workers gets from a scheduler that shares
+/// them among runnable threads, against `others` threads of other
+/// programs: `cpus` * `cpus` / (`cpus` + `others`). Mold and Wild start
+/// their whole pool and get that much; a link that took only the idle CPUs
+/// ran on one worker beside a busy machine's 32 runnable threads, 9-10
+/// times slower than on an idle one where they were 2-4 times slower
+/// (Clang debug 15.3 s against Mold's 4.3 s). Concurrent links each take
+/// their share of the others: four big ones on 32 CPUs settle near 14
+/// workers each rather than 32.
+fn fair_share(cpus: usize, others: usize) -> usize {
+    cpus.saturating_mul(cpus) / cpus.saturating_add(others).max(1)
 }
 
 /// Tasks runnable system-wide now.
@@ -113,11 +141,12 @@ impl Drop for LoadSlots {
 }
 
 impl Shared {
-    /// Tokens for workers beyond worker 0: allowed CPUs not running others.
+    /// Tokens for workers beyond worker 0: allowed CPUs not running others,
+    /// and never fewer than a full pool's fair share of a busy machine.
     fn budget(&self) -> Option<usize> {
         let running = runnable(&self.loadavg)?;
         let others = running.saturating_sub(OWN_UNLEASED + self.gate.leased());
-        Some(self.cpus.saturating_sub(1 + others))
+        Some(self.cpus.saturating_sub(1 + others).max(fair_share(self.cpus, others).saturating_sub(1)))
     }
 
     /// Re-sample at most once per period, whichever waiter asks first.
@@ -134,4 +163,14 @@ impl Shared {
             self.gate.set_tokens(budget);
         }
     }
+}
+
+#[test]
+fn a_busy_machine_leaves_a_full_pool_its_fair_share() {
+    assert_eq!(fair_share(32, 0), 32);
+    assert_eq!(fair_share(32, 32), 16);
+    assert_eq!(fair_share(32, 96), 8);
+    // Four links of 32 CPUs, each running 14 workers: about 14 each.
+    assert_eq!(fair_share(32, 3 * 14), 13);
+    assert_eq!(fair_share(1, 1000), 0);
 }

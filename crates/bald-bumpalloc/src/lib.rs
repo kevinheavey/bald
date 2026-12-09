@@ -857,13 +857,14 @@ mod tests {
         std::thread::spawn(|| unsafe {
             let layout = Layout::from_size_align(1024, 64).unwrap();
             let old = Bump.alloc(layout);
-            assert!(!old.is_null());
+            assert!(in_region(old));
             std::ptr::write_bytes(old, 0x5a, layout.size());
             let old_end = LIM.get();
             retire_current_magazine();
             let next = Bump.alloc_zeroed(layout);
-            assert!(!next.is_null());
-            assert!(next as usize >= old_end);
+            assert!(in_region(next));
+            // A recycled chunk can be below the retired one in the arena.
+            assert_ne!(LIM.get(), old_end);
             assert!(std::slice::from_raw_parts(next, layout.size()).iter().all(|&b| b == 0));
             assert!(std::slice::from_raw_parts(old, layout.size()).iter().all(|&b| b == 0x5a));
             let grown = Bump.realloc(old, layout, 8192);

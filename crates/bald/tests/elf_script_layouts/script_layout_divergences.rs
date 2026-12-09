@@ -296,10 +296,13 @@ fn symtab_entries(image: &Path, names: &[&str]) -> Vec<(String, u64, String)> {
 /// absolute while it evaluates the script (`update_definedness` records the
 /// section `ldexp_finalize_syms` moves it into only for the symbol table), so
 /// inside a later output section, where absolute symbols read as numbers, `s =
-/// s1;` is `.foo + s1`: GNU ld 2.42 gives `s` 0x400108 and `MAX(s1, .)`
-/// 0x400108, with `s1` itself in `.data` (0x200008).
+/// s1;` is `.foo + s1`: GNU ld 2.42 gives `s` and `MAX(s1, .)` 0x400108, the
+/// section address added twice (PR 32867). Bald reads such a location symbol
+/// there as the address it is, as ld.lld 18 does: `s` is 0x200008 and `e` is
+/// `.` (0x200108), both absolute (ld.lld puts `s` in `.foo`), with `s1`
+/// itself in `.data`.
 #[test]
-fn gnu_top_level_dot_symbol_reads_as_a_number_inside_a_later_section() {
+fn gnu_top_level_dot_symbol_reads_as_an_address_inside_a_later_section() {
     if !elf_x86_64_host() {
         eprintln!("skipping: no x86-64 ELF host");
         return;
@@ -313,9 +316,42 @@ fn gnu_top_level_dot_symbol_reads_as_a_number_inside_a_later_section() {
     assert_eq!((data.1, foo.1), (0x200000, 0x200100));
     let entries = symtab_entries(&image, &["after", "e", "s", "s1"]);
     let values: Vec<(&str, u64)> = entries.iter().map(|(name, value, _)| (name.as_str(), *value)).collect();
-    assert_eq!(values, [("after", 0x20000c), ("e", 0x400108), ("s", 0x400108), ("s1", 0x200008)]);
+    assert_eq!(values, [("after", 0x20000c), ("e", 0x200108), ("s", 0x200008), ("s1", 0x200008)]);
     let sections: Vec<&str> = entries.iter().map(|(_, _, ndx)| ndx.as_str()).collect();
-    assert_eq!(sections, ["ABS", "2", "2", "1"], "{entries:?}");
+    assert_eq!(sections, ["ABS", "ABS", "ABS", "1"], "{entries:?}");
+}
+
+/// GNU ld PR 32867: `. = s1;` inside a later output section is the address
+/// `s1` (`s1 = .;` between sections), below that section's start, so `.`
+/// would move backwards: an error in Bald, as in ld.lld 18 ("unable to move
+/// location counter backward"). GNU ld 2.42 reads `s1` as an offset there
+/// and ends `.foo` at 0x400108.
+#[test]
+fn gnu_dot_set_to_an_earlier_location_symbol_moves_backwards() {
+    if !elf_x86_64_host() {
+        eprintln!("skipping: no x86-64 ELF host");
+        return;
+    }
+    let mut t = TestDir::new();
+    let object = t.obj("dotback.s", ".data\n.quad 1\n.section .foo,\"aw\"\n.quad 2\n", &[]);
+    let script = t.path("back.ld");
+    let text =
+        "SECTIONS { . = 0x200000; .data : { *(.data) } s1 = .; . = ALIGN(0x100);\n.foo : { *(.foo) . = s1; } }\n";
+    std::fs::write(&script, text).unwrap();
+    for personality in ["ld", "ld.lld"] {
+        let out = Command::new(bald_as(t.dir.path(), personality))
+            .env("BALD_CACHE", "0")
+            .args(["-e", "0", "-T"])
+            .arg(&script)
+            .arg(&object)
+            .arg("-o")
+            .arg(t.path("back"))
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{personality}: {stderr}");
+        assert!(stderr.contains("moved backwards"), "{personality}: {stderr}");
+    }
 }
 
 /// An output section left empty but for symbol assignments is removed, and GNU

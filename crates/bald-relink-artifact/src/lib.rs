@@ -31,11 +31,21 @@ pub fn input_manifest(cache: CacheRead<'_>) -> Option<u64> {
             inputs.insert(note.path.to_owned(), (note.size, note.content_hash));
         }
     } else {
+        // A full load in this process records its inputs without content
+        // hashes. An input the committed notes name with the same identity
+        // keeps the hash they recorded, as a patch's unchanged inputs do:
+        // hashing every input again cost a PE relink that selects archive
+        // members again 0.3 s on Clang's 3.4 GB of archives.
+        let known = (cache.loaded())
+            .and_then(|loaded| bald_input_cache_notes::retained::RetainedNotes::decode(loaded.notes, loaded.notes_off));
         for note in notes {
-            inputs.insert(
-                note.path,
-                (note.size, note.content_hash.unwrap_or_else(|| bald_input_fingerprint::probe_hash(note.data))),
-            );
+            let hash = note.content_hash.unwrap_or_else(|| {
+                (known.as_ref().filter(|_| !note.racy))
+                    .and_then(|known| known.content_hash(&note.path, note.size, note.time))
+                    .filter(|&hash| hash != 0)
+                    .unwrap_or_else(|| bald_input_fingerprint::probe_hash(note.data))
+            });
+            inputs.insert(note.path, (note.size, hash));
         }
     }
     let mut bytes = Vec::new();

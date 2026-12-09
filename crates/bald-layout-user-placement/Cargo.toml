@@ -4,14 +4,13 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "2.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
 bald-args-elf.workspace = true
 bald-address-domains.workspace = true
-bald-output-section-bits.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 bald-arithmetic.workspace = true
@@ -25,6 +24,7 @@ bald-layout-placement.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-output-section-bits.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-bumpalloc = { path = "../bald-bumpalloc" }
 

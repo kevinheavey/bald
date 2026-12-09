@@ -24,6 +24,7 @@ bald-input-cache-prepare.workspace = true
 bald-input-cache-refresh.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-cache-types.workspace = true
+bald-large-folio-output.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-member-hashes.workspace = true
 bald-input-name.workspace = true

@@ -9,9 +9,9 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-selection-facts.workspace = true
 bald-pe-library-machine.workspace = true
 bald-coff-directive-option.workspace = true
-bald-args-pe.workspace = true
 bald-env.workspace = true
 bald-error.workspace = true
 bald-pe-input-policy.workspace = true

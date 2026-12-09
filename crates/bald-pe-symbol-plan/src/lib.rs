@@ -1,0 +1,134 @@
+//! What a COFF object contributes to lld-link and GNU lazy archive
+//! extraction, without the shared name table: the plan both a full load
+//! and a replay of recorded selection facts build summaries from.
+use bald_coff as coff;
+use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_UNDEFINED, SymbolId};
+use std::borrow::Cow;
+
+/// The local symbol an `/EXPORT:` specification roots, or `None` for a
+/// forwarder.
+pub fn coff_local_export_target(value: &[u8]) -> Option<&[u8]> {
+    match memchr::memchr2(b',', b'=', value) {
+        Some(equal) if value[equal] == b'=' => {
+            let rest = &value[equal + 1..];
+            // A dot before the first comma makes a forwarder. Search both
+            // at once instead of scanning the target again for its dot.
+            match memchr::memchr2(b',', b'.', rest) {
+                Some(at) if rest[at] == b'.' => None,
+                Some(end) => (end != 0).then_some(&rest[..end]),
+                None => (!rest.is_empty()).then_some(rest),
+            }
+        }
+        Some(end) => (end != 0).then_some(&value[..end]),
+        None => (!value.is_empty()).then_some(value),
+    }
+}
+
+/// The names a COFF object contributes to lazy archive extraction, in
+/// interning order, collected without the shared name table.
+pub struct SymbolPlan<'a> {
+    pub names: Vec<Cow<'a, [u8]>>,
+    pub defined: Vec<bool>,
+    pub weak_indices: Vec<usize>,
+    pub alternate_names: bool,
+    pub exports: bool,
+}
+
+impl<'a> SymbolPlan<'a> {
+    /// Translate a COFF object's symbol table into the format-neutral state
+    /// used by lazy archive extraction. A common symbol is a definition for
+    /// this purpose: it satisfies an unresolved reference unless a real
+    /// definition is already present, and must not spuriously pull an archive
+    /// member.
+    pub fn new(o: &coff::CoffObject<'a>, gnu: bool) -> Self {
+        let mut plan = Self {
+            names: Vec::new(),
+            defined: Vec::new(),
+            weak_indices: Vec::new(),
+            alternate_names: o
+                .directive_values(bald_coff_directive_option::DirectiveOption::AlternateName)
+                .next()
+                .is_some(),
+            exports: !gnu && o.export_directives(false).next().is_some(),
+        };
+        let mut push = |name: Cow<'a, [u8]>, defined: bool| {
+            plan.names.push(name);
+            plan.defined.push(defined);
+        };
+        for (index, s) in o.symbols.iter().enumerate() {
+            let id = SymbolId::from_usize_unchecked(index);
+            if s.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
+                // A weak external is an alias record, not an ordinary
+                // definition. Once its member is selected, its auxiliary
+                // target becomes a reachability root (LLVM-MinGW UCRT import
+                // libraries rely on this to pull the underlying short-import
+                // member).
+                if let Some(fallback) = o.weak_fallback_index(id) {
+                    // Retain indices, not new name IDs: default-library
+                    // restarts must preserve the original interning and
+                    // alias-root order.
+                    plan.weak_indices.push(index);
+                    if o.symbols.get(fallback.index()).is_some() {
+                        push(Cow::Borrowed(o.symbol_name_at(fallback)), false);
+                    }
+                }
+                continue;
+            }
+            if s.section_number > 0 || s.section_number == IMAGE_SYM_ABSOLUTE || s.common_size().is_some() {
+                push(Cow::Borrowed(o.symbol_name_at(id)), true);
+            } else if s.section_number == IMAGE_SYM_UNDEFINED {
+                push(Cow::Borrowed(o.symbol_name_at(id)), false);
+            }
+        }
+        // `/INCLUDE:name` in `.drectve` is an artificial undefined reference;
+        // directives in newly extracted members join the same fixpoint.
+        for name in
+            o.directive_values(bald_coff_directive_option::DirectiveOption::Include).filter(|name| !name.is_empty())
+        {
+            push(Cow::Owned(name.to_vec()), false);
+        }
+        if !gnu {
+            for name in
+                o.directive_values(bald_coff_directive_option::DirectiveOption::Entry).filter(|name| !name.is_empty())
+            {
+                let name = if o.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 && !name.starts_with(b"?") {
+                    [b"_".as_slice(), name].concat()
+                } else {
+                    name.to_vec()
+                };
+                push(Cow::Owned(name), false);
+            }
+        }
+        // A local `/EXPORT:public=target` is a reachability root: link.exe/LLD
+        // extract `target`'s archive member though no relocation names it.
+        // Forwarded exports do not. GNU processes .drectve exports after
+        // archive extraction.
+        if gnu {
+            for name in o.export_directives(true).filter_map(coff_local_export_target) {
+                push(Cow::Owned(name.to_vec()), false);
+            }
+        }
+        plan
+    }
+}
+
+/// Selection facts an earlier link recorded for archive members (see
+/// `bald-pe-selection-facts`): what lld-link mode's selection reads from a
+/// member, without parsing it.
+pub trait RecordedMembers<'a>: Send + Sync {
+    /// The lld-link mode plan of the member at `key` (a slot of `paths` and
+    /// an offset in that archive), whose bytes are `member`; `None` unless a
+    /// record holds it for the archive as it is now.
+    fn plan(&self, paths: &[std::path::PathBuf], key: (usize, u64), member: &'a [u8]) -> Option<RecordedPlan<'a>>;
+}
+
+/// A member's recorded plan.
+pub struct RecordedPlan<'a> {
+    pub plan: SymbolPlan<'a>,
+    /// The names its weak externals alias, in symbol order.
+    pub weak: Vec<&'a [u8]>,
+    /// For each of the plan's names, then each weak alias: an archive of
+    /// this link, as it was recorded, and the position in its symbol index
+    /// of an entry with the same name, where the record has one.
+    pub hints: Vec<Option<(usize, u32)>>,
+}

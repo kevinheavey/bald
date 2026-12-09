@@ -332,7 +332,18 @@ impl W {
 
     /// Links `--no-entry`, `flags`, then `inputs` into bald.wasm or lld.wasm.
     pub(crate) fn link<A: AsRef<OsStr>>(&self, inputs: &[A], flags: &[&str], linker: Linker) -> PathBuf {
-        let out = self.path(if linker == BALD { "bald.wasm" } else { "lld.wasm" });
+        self.link_named(inputs, flags, linker, if linker == BALD { "bald.wasm" } else { "lld.wasm" })
+    }
+
+    /// Keep a named output so several links can be checked together.
+    pub(crate) fn link_named<A: AsRef<OsStr>>(
+        &self,
+        inputs: &[A],
+        flags: &[&str],
+        linker: Linker,
+        name: &str,
+    ) -> PathBuf {
+        let out = self.path(name);
         let result = self.try_link(linker, inputs, flags, &out);
         assert!(result.ok(), "{linker:?} {flags:?} {:?}: {}", os_args(inputs), result.stderr);
         out

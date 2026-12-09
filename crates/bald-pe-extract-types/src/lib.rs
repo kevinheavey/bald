@@ -1,9 +1,9 @@
 use bald_archive_extract as archive_extract;
 use bald_coff as coff;
 use bald_coff_archive as coff_archive;
-use bald_coff_types::{IMAGE_SYM_ABSOLUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_UNDEFINED, SymbolId};
+use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_UNDEFINED};
+use bald_pe_symbol_plan::SymbolPlan;
 use rayon::prelude::*;
-use std::borrow::Cow;
 use std::sync::Arc;
 
 pub mod aliases;
@@ -31,34 +31,14 @@ pub struct ExportRoots<'a> {
 pub const COMPACT_INPUT_ARENA_MIN_FILES: usize = 64;
 pub const COMPACT_INPUT_ARENA_BLOCK: usize = 512 * 1024;
 
-/// The local symbol an `/EXPORT:` specification roots, or `None` for a
-/// forwarder.
-pub fn coff_local_export_target(value: &[u8]) -> Option<&[u8]> {
-    match memchr::memchr2(b',', b'=', value) {
-        Some(equal) if value[equal] == b'=' => {
-            let rest = &value[equal + 1..];
-            // A dot before the first comma makes a forwarder. Search both
-            // at once instead of scanning the target again for its dot.
-            match memchr::memchr2(b',', b'.', rest) {
-                Some(at) if rest[at] == b'.' => None,
-                Some(end) => (end != 0).then_some(&rest[..end]),
-                None => (!rest.is_empty()).then_some(rest),
-            }
-        }
-        Some(end) => (end != 0).then_some(&value[..end]),
-        None => (!value.is_empty()).then_some(value),
-    }
-}
-
 /// A structured DEF request's byte-exact native root, excluding forwarders.
 pub fn explicit_local_export_target(request: &bald_pe_export_request::ExportRequest) -> Option<&[u8]> {
     (!request.forwarder).then_some(request.target.as_slice())
 }
 
 pub struct CachedArchive<'a> {
-    pub members: Vec<(u64, coff_archive::Member<'a>)>,
-    /// Stored member names, parallel to `members`.
-    pub names: Vec<std::borrow::Cow<'a, str>>,
+    /// Its members, walked or read as extraction asks for them.
+    pub members: coff_archive::Members<'a>,
     /// A `/START-LIB` object: one member, at offset 0, named by its path.
     pub lazy_object: bool,
     /// The symbol index in first-linker-member order, and whether a sorted
@@ -70,9 +50,8 @@ pub struct CachedArchive<'a> {
 }
 
 impl<'a> CachedArchive<'a> {
-    pub fn member(&self, offset: u64) -> Option<&coff_archive::Member<'a>> {
-        let index = self.members.binary_search_by_key(&offset, |(at, _)| *at).ok()?;
-        Some(&self.members[index].1)
+    pub fn member(&self, offset: u64) -> Option<coff_archive::Member<'a>> {
+        self.members.get(offset).map(|(member, _)| member)
     }
     /// A thin archive's member at `offset`: its file, beside `archive`, and
     /// the object name a link gives it.
@@ -93,12 +72,9 @@ impl CachedArchive<'_> {
         if self.lazy_object {
             return bald_input_name::stable_input_name(&bald_input_file_name::of_path(archive)).into_owned();
         }
-        let name = self
-            .members
-            .binary_search_by_key(&offset, |(offset, _)| *offset)
-            .ok()
-            .and_then(|index| self.names.get(index))
-            .filter(|name| !name.is_empty());
+        // A walked archive leaves a name members share empty; one read
+        // lazily names each member by its own name, as lld does.
+        let name = self.members.get(offset).map(|(_, name)| name).filter(|name| !name.is_empty());
         match name {
             Some(name) => format!("{}({name})", bald_input_file_name::of_path(archive)),
             None => format!("{}(member at {offset:#x})", bald_input_file_name::of_path(archive)),
@@ -185,6 +161,8 @@ pub struct ExtractionCache<'a> {
     pub import_aliases: Option<(usize, Vec<(usize, usize)>)>,
     /// Each archive's `main`-family spellings, by slot, for entry inference.
     pub entry_archives: rustc_hash::FxHashMap<usize, [bool; 4]>,
+    /// A retry's recorded selection facts: unchanged members replay them.
+    pub replay: Option<Box<dyn bald_pe_symbol_plan::RecordedMembers<'a> + 'a>>,
     /// lld-link mode: how many leading objects loaded before the entry root, and the libraries read by then.
     pub stage_one: Option<(usize, Vec<usize>)>,
 }
@@ -281,12 +259,18 @@ pub fn cached_archive_symbols<'a>(
                 .zip(planned.known)
                 .map(|((name, hash), known)| known.unwrap_or_else(|| names.intern_hashed(name.clone(), hash)))
                 .collect();
-            planned.plan.into_symbols(ids)
+            let symbols = plan_symbols(planned.plan, ids);
+            // A replayed member's weak aliases, as its load would intern them.
+            if !planned.weak.is_empty() {
+                let weak = planned.weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name)));
+                let _ = symbols.weak_ids.set(weak.collect());
+            }
+            symbols
         }
         None => {
             let plan = SymbolPlan::new(object, gnu);
             let ids = plan.names.iter().map(|name| names.intern_cow(name.clone())).collect();
-            plan.into_symbols(ids)
+            plan_symbols(plan, ids)
         }
     };
     let symbols = Arc::new(symbols);
@@ -314,7 +298,7 @@ pub fn cached_archive_symbols_all<'a>(
     for (plan, &(_, key)) in plans.into_iter().zip(objects) {
         if let Some(plan) = plan {
             let ids = ids.by_ref().take(plan.names.len()).collect();
-            let symbols = Arc::new(plan.into_symbols(ids));
+            let symbols = Arc::new(plan_symbols(plan, ids));
             cache.summaries.insert(key, symbols);
         }
     }
@@ -327,6 +311,16 @@ pub struct SymbolCache<'a> {
     summaries: rustc_hash::FxHashMap<(usize, u64), Arc<ArchiveSymbols>>,
     pub planned: rustc_hash::FxHashMap<(usize, u64), PlannedSymbols<'a>>,
 }
+impl SymbolCache<'_> {
+    /// Keep a summary made without parsing, as for a replayed member.
+    pub fn insert(&mut self, key: (usize, u64), symbols: Arc<ArchiveSymbols>) {
+        self.summaries.insert(key, symbols);
+    }
+    /// The summary of the member or object at `key`, once it was loaded.
+    pub fn summary(&self, key: (usize, u64)) -> Option<&Arc<ArchiveSymbols>> {
+        self.summaries.get(&key)
+    }
+}
 
 /// A member's plan with the IDs its names already had when it was made.
 /// Names cannot lose IDs, so these stay valid when the member is selected.
@@ -334,13 +328,31 @@ pub struct PlannedSymbols<'a> {
     plan: SymbolPlan<'a>,
     hashes: Vec<u64>,
     known: Vec<Option<usize>>,
+    /// A replayed member's weak aliases' names (its plan has no indices),
+    /// with the IDs its record gave.
+    weak: Vec<(&'a [u8], Option<usize>)>,
 }
 impl<'a> PlannedSymbols<'a> {
     pub fn new(object: &coff::CoffObject<'a>, names: &ArchiveNames<'a>, gnu: bool) -> Self {
-        let plan = SymbolPlan::new(object, gnu);
-        let hashes: Vec<u64> = plan.names.iter().map(|n| ArchiveNames::hash(n)).collect();
-        let known = (plan.names.iter().zip(&hashes)).map(|(name, &hash)| names.lookup_hashed(name, hash)).collect();
-        Self { plan, hashes, known }
+        Self::from_plan(SymbolPlan::new(object, gnu), Vec::new(), Vec::new(), names)
+    }
+    /// A plan made elsewhere, as for a replayed member with its `weak`
+    /// aliases, given the `ids` a record gave its names (or none): only the
+    /// others are hashed and looked up.
+    pub fn from_plan(
+        plan: SymbolPlan<'a>,
+        weak: Vec<(&'a [u8], Option<usize>)>,
+        ids: Vec<Option<usize>>,
+        names: &ArchiveNames<'a>,
+    ) -> Self {
+        let id = |index: usize| ids.get(index).copied().flatten();
+        let hashes: Vec<u64> = (plan.names.iter().enumerate())
+            .map(|(index, name)| if id(index).is_some() { 0 } else { ArchiveNames::hash(name) })
+            .collect();
+        let known = (plan.names.iter().zip(&hashes).enumerate())
+            .map(|(index, (name, &hash))| id(index).or_else(|| names.lookup_hashed(name, hash)))
+            .collect();
+        Self { plan, hashes, known, weak }
     }
     /// Referenced names that already have IDs; only those can have definers.
     pub fn known_references(&self) -> impl Iterator<Item = usize> + '_ {
@@ -348,109 +360,22 @@ impl<'a> PlannedSymbols<'a> {
     }
 }
 
-/// The names a COFF object contributes to lazy archive extraction, in
-/// interning order, collected without the shared name table.
-struct SymbolPlan<'a> {
-    names: Vec<Cow<'a, [u8]>>,
-    defined: Vec<bool>,
-    weak_indices: Vec<usize>,
-    alternate_names: bool,
-    exports: bool,
-}
-
-impl<'a> SymbolPlan<'a> {
-    /// Translate a COFF object's symbol table into the format-neutral state
-    /// used by lazy archive extraction. A common symbol is a definition for
-    /// this purpose: it satisfies an unresolved reference unless a real
-    /// definition is already present, and must not spuriously pull an archive
-    /// member.
-    fn new(o: &coff::CoffObject<'a>, gnu: bool) -> Self {
-        let mut plan = Self {
-            names: Vec::new(),
-            defined: Vec::new(),
-            weak_indices: Vec::new(),
-            alternate_names: o
-                .directive_values(bald_coff_directive_option::DirectiveOption::AlternateName)
-                .next()
-                .is_some(),
-            exports: !gnu && o.export_directives(false).next().is_some(),
-        };
-        let mut push = |name: Cow<'a, [u8]>, defined: bool| {
-            plan.names.push(name);
-            plan.defined.push(defined);
-        };
-        for (index, s) in o.symbols.iter().enumerate() {
-            let id = SymbolId::from_usize_unchecked(index);
-            if s.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
-                // A weak external is an alias record, not an ordinary
-                // definition. Once its member is selected, its auxiliary
-                // target becomes a reachability root (LLVM-MinGW UCRT import
-                // libraries rely on this to pull the underlying short-import
-                // member).
-                if let Some(fallback) = o.weak_fallback_index(id) {
-                    // Retain indices, not new name IDs: default-library
-                    // restarts must preserve the original interning and
-                    // alias-root order.
-                    plan.weak_indices.push(index);
-                    if o.symbols.get(fallback.index()).is_some() {
-                        push(Cow::Borrowed(o.symbol_name_at(fallback)), false);
-                    }
-                }
-                continue;
-            }
-            if s.section_number > 0 || s.section_number == IMAGE_SYM_ABSOLUTE || s.common_size().is_some() {
-                push(Cow::Borrowed(o.symbol_name_at(id)), true);
-            } else if s.section_number == IMAGE_SYM_UNDEFINED {
-                push(Cow::Borrowed(o.symbol_name_at(id)), false);
-            }
+/// `plan`'s names, given their `ids`, as extraction's symbol summary.
+pub fn plan_symbols(plan: SymbolPlan<'_>, ids: Vec<usize>) -> ArchiveSymbols {
+    let mut symbols = ArchiveSymbols {
+        weak_indices: plan.weak_indices,
+        alternate_names: plan.alternate_names,
+        exports: plan.exports,
+        ..Default::default()
+    };
+    for (id, defined) in ids.into_iter().zip(plan.defined) {
+        if defined {
+            symbols.defined.push(id);
+        } else {
+            symbols.undefined.push(id);
         }
-        // `/INCLUDE:name` in `.drectve` is an artificial undefined reference;
-        // directives in newly extracted members join the same fixpoint.
-        for name in
-            o.directive_values(bald_coff_directive_option::DirectiveOption::Include).filter(|name| !name.is_empty())
-        {
-            push(Cow::Owned(name.to_vec()), false);
-        }
-        if !gnu {
-            for name in
-                o.directive_values(bald_coff_directive_option::DirectiveOption::Entry).filter(|name| !name.is_empty())
-            {
-                let name = if o.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 && !name.starts_with(b"?") {
-                    [b"_".as_slice(), name].concat()
-                } else {
-                    name.to_vec()
-                };
-                push(Cow::Owned(name), false);
-            }
-        }
-        // A local `/EXPORT:public=target` is a reachability root: link.exe/LLD
-        // extract `target`'s archive member though no relocation names it.
-        // Forwarded exports do not. GNU processes .drectve exports after
-        // archive extraction.
-        if gnu {
-            for name in o.export_directives(true).filter_map(coff_local_export_target) {
-                push(Cow::Owned(name.to_vec()), false);
-            }
-        }
-        plan
     }
-
-    fn into_symbols(self, ids: Vec<usize>) -> ArchiveSymbols {
-        let mut symbols = ArchiveSymbols {
-            weak_indices: self.weak_indices,
-            alternate_names: self.alternate_names,
-            exports: self.exports,
-            ..Default::default()
-        };
-        for (id, defined) in ids.into_iter().zip(self.defined) {
-            if defined {
-                symbols.defined.push(id);
-            } else {
-                symbols.undefined.push(id);
-            }
-        }
-        symbols
-    }
+    symbols
 }
 
 #[cfg(test)]

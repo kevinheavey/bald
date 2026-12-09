@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-binary-read.workspace = true
+bald-coff-tail-merge.workspace = true
 bald-pe-warning.workspace = true
 bstr.workspace = true
 bald-coff.workspace = true

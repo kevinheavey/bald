@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
 use bald_output_stage::staging::Staging;
+#[cfg(any(windows, target_os = "linux"))]
 use memmap2::MmapMut;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -53,8 +54,9 @@ struct TransactionState {
     /// Retractions of the deferred records a publish ran; a rollback runs
     /// them, and commit, the terminal success, discards them.
     published: Vec<Effect>,
-    /// Written outputs' views, still mapped (see `hold_mapping`).
-    mappings: Vec<MmapMut>,
+    /// Written outputs' views, still mapped: dropped before a rollback
+    /// removes their files, left for process exit to unmap at commit.
+    mappings: Vec<Box<dyn Send>>,
     /// Keys of reports a failed link still leaves behind (see
     /// `create_failure_report`).
     kept_on_failure: Vec<PathBuf>,
@@ -116,6 +118,10 @@ impl OutputTransaction {
         self.staging.claimed_path(path).map(Ok).unwrap_or_else(|| path_key(path))
     }
 
+    /// Keep a written output's view mapped as the transaction's own are.
+    pub fn hold_mapping(&self, mapping: Box<dyn Send>) {
+        self.state().mappings.push(mapping);
+    }
     fn state(&self) -> std::sync::MutexGuard<'_, TransactionState> {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -467,7 +473,7 @@ fn write_file_mode(
         map.par_chunks_mut(1024 * 1024)
             .zip(bytes.par_chunks(1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
-        transaction.state().mappings.push(map);
+        transaction.state().mappings.push(Box::new(map));
         return Ok(());
     }
     // Not for an image written beside PDB or record work: the copy would
@@ -484,7 +490,7 @@ fn write_file_mode(
         map.par_chunks_mut(1024 * 1024)
             .zip(bytes.par_chunks(1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
-        transaction.state().mappings.push(map);
+        transaction.state().mappings.push(Box::new(map));
         if mode == OutputMode::Executable {
             use std::os::unix::fs::PermissionsExt;
             file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))
@@ -692,7 +698,19 @@ pub fn write_pdb_artifact(
     transaction: &OutputTransaction,
     populate: &mut dyn FnMut(&mut [u8]) -> Result<()>,
 ) -> Result<()> {
-    let mut file = create_artifact(path, transaction)?;
+    write_pdb_into(create_artifact(path, transaction)?, path, size, transaction, populate)
+}
+
+/// `write_pdb_artifact` into a file `create_artifact` already made.
+pub fn write_pdb_into(
+    mut file: std::fs::File,
+    path: &Path,
+    size: usize,
+    transaction: &OutputTransaction,
+    populate: &mut dyn FnMut(&mut [u8]) -> Result<()>,
+) -> Result<()> {
+    #[cfg(not(windows))]
+    let _ = transaction;
     #[cfg(windows)]
     if size >= 4 * 1024 * 1024 && bald_output_windows_map::local_mapping(&transaction.resolve(path), &file) {
         file.set_len(size as u64)?;
@@ -700,7 +718,7 @@ pub fn write_pdb_artifact(
         // length fixed before mapping and no concurrent file writers.
         let mut map = unsafe { MmapMut::map_mut(&file) }?;
         populate(&mut map)?;
-        transaction.state().mappings.push(map);
+        transaction.state().mappings.push(Box::new(map));
         return Ok(());
     }
     let mut bytes = vec![0; size];

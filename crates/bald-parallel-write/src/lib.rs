@@ -234,20 +234,6 @@ impl<T> SharedInit<'_, T> {
         // a valid `MaybeUninit<T>` value.
         unsafe { self.slots.write(index, MaybeUninit::new(value)) };
     }
-
-    /// Move a non-overlapping source slice into this allocation.
-    ///
-    /// # Safety
-    ///
-    /// The destination range must be in bounds and exclusively owned by this
-    /// writer. The caller must prevent the moved source values from dropping.
-    #[inline(always)]
-    pub unsafe fn copy_from_nonoverlapping(&self, start: usize, source: *const T, len: usize) {
-        debug_assert!(start <= self.len() && len <= self.len() - start);
-        // SAFETY: `MaybeUninit<T>` has `T`'s layout, and all remaining
-        // requirements are forwarded from the caller.
-        unsafe { self.slots.copy_from_nonoverlapping(start, source.cast::<MaybeUninit<T>>(), len) };
-    }
 }
 
 /// Expose an initialized prefix of a `MaybeUninit` slice.

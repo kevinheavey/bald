@@ -133,6 +133,7 @@ pub fn run<'a>(
                 prepared: p,
                 symbols,
                 values: &values,
+                script,
             };
             match command {
                 Command::Assign(a) if a.is_dot() => {
@@ -212,6 +213,7 @@ pub fn run<'a>(
                             prepared: p,
                             symbols,
                             values: &values,
+                            script,
                         };
                         let context = SectionRef::Output(id.index() as u32);
                         match body {

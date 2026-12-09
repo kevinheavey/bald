@@ -511,7 +511,6 @@ fn pr_32816_undefined_option_marks_as_needed_library_needed() {
 /// the preceding section.
 /// Checks both forms pad `.padding` to the same end address.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 32867): MAX() with symbol assigned outside section: THE_END 0x410 vs 0x408 (matches GNU 2.44, unfixed upstream; lld 0x408)"]
 fn pr_32867_max_with_symbol_assigned_outside_section() {
     if !elf_x86_64_host() {
         return;
@@ -537,6 +536,46 @@ fn pr_32867_max_with_symbol_assigned_outside_section() {
         assert_eq!(b41_nm_value(&syms, "END_OUTSIDE"), Some(8), "{syms}");
         assert_eq!(b41_nm_value(&syms, "END_INSIDE"), Some(8), "{syms}");
         assert_eq!(b41_nm_value(&syms, "THE_END"), Some(0x408), "{end}:\n{syms}");
+    }
+}
+
+/// PR ld/32867 beyond MAX(): a symbol set from `.` between sections stays an
+/// address inside the next section, plus or minus a number, under the
+/// `ld.bfd`, `ld` and `ld.lld` personalities. GNU ld 2.42 adds `.b`'s start
+/// a second time (`R` 0x2014, `.b` ending at 0x2021); ld.lld 18 gives these
+/// values. Symbols set from literals still make `. = e` an offset.
+#[test]
+fn pr_32867_location_symbol_is_an_address_in_a_section() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let source = " .section .text.foo,\"ax\",@progbits\n .global start\nstart:\n .dc.l 2025,411\n";
+    let object = gas(&t, "as", &[], "twodcl.s", source);
+    let script = t.path("locations.t");
+    std::fs::write(
+        &script,
+        "SIZE_A = 0x10;\nSIZE_B = 0x20;\nSECTIONS\n{\n  .text 0x1000 : { *(.text.*) }\n  LOC = .;\n  \
+         .b : { . = LOC + 0x10; R = LOC + 4; BYTE(0) }\n  B_END = .;\n  \
+         .c : { . = SIZE_A + SIZE_B; BYTE(0) }\n  C_END = .;\n  .d : { . = SIZE_A * 2; BYTE(0) }\n  D_END = .;\n}\n",
+    )
+    .unwrap();
+    let script_arg = format!("-T{}", script.display());
+    let drivers = t.path("drivers");
+    std::fs::create_dir(&drivers).unwrap();
+    for driver in ["ld.bfd", "ld", "ld.lld"] {
+        // A plain link: `bald_as` would stage `ld` as the GNU launcher.
+        let linker = drivers.join(driver);
+        std::os::unix::fs::symlink(bald_test_support_base::bald_executable(), &linker).unwrap();
+        let exe = t.path(&format!("{driver}.out"));
+        let mut command = Command::new(&linker);
+        command.arg("--no-fork");
+        assert_success(&link_with(command, &[&script_arg], &[&object], &exe));
+        let syms = nm(&[], &exe);
+        for (symbol, value) in [("LOC", 0x1008), ("R", 0x100c), ("B_END", 0x1019), ("C_END", 0x104a), ("D_END", 0x106b)]
+        {
+            assert_eq!(b41_nm_value(&syms, symbol), Some(value), "{driver} {symbol}:\n{syms}");
+        }
     }
 }
 

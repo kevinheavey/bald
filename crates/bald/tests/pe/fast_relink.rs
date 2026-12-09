@@ -681,6 +681,63 @@ fn archive_member_edits_patch_while_selection_is_unchanged() {
 }
 
 #[test]
+fn a_selection_change_replays_unchanged_members_recorded_facts() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let peer = t.cc("peer.c", "int other(void);int peer(void){return 39;}");
+    let other = t.cc("other.c", "__declspec(selectany) int shared = 1;int other(void){return shared;}");
+    let unused = t.cc("unused.c", "int unused(void){return 1;}");
+    let archive = t.llvm_ar("peer.lib", &[&peer, &other, &unused]);
+    // The directive makes the entry object's edits order-dependent: a new
+    // reference makes a patch work out the selection again.
+    let compile = |body: &str| {
+        let src = format!("#pragma comment(linker, \"/include:peer\")\nint peer(void);int other(void);{body}");
+        t.cc_flags(X64, "entry(member).c", &src, &["-g", "-gcodeview"])
+    };
+    let object = compile("int entry(void){return peer()+3;}");
+    let extra = [archive.to_str().unwrap()];
+    // Check mode compares each replayed member's facts with its own.
+    let checked = |object: &Path| {
+        let out = incremental(&t, "app")
+            .arg("--stats")
+            .arg(object)
+            .args(extra)
+            .env_remove("BALD_CACHE")
+            .env("BALD_INTERNAL_TEST_PE_REPLAY_CHECK", "1")
+            .output()
+            .unwrap();
+        assert_ok(&out);
+        out
+    };
+    checked(&object);
+    assert_exit(&t, 42);
+    // `other` is now referenced: the archives' selection is worked out
+    // again, from `peer.obj`'s recorded facts.
+    let object = compile("int entry(void){return peer()+other()+2;}");
+    let out = checked(&object);
+    assert!(stderr(&out).contains("pe-selection-replayed:"), "{}", stderr(&out));
+    assert_exit(&t, 42);
+    equal_to_scratch(&t, &object, &extra);
+    // And back: `other` leaves the selection.
+    let object = compile("int entry(void){return peer()+3;}");
+    let out = checked(&object);
+    assert!(stderr(&out).contains("pe-selection-replayed:"), "{}", stderr(&out));
+    assert_exit(&t, 42);
+    equal_to_scratch(&t, &object, &extra);
+    // With the library rebuilt too, the retry takes the inputs the declined
+    // first attempt read, and the linked members it showed unchanged.
+    let unused = t.cc("unused.c", "int unused(void){return 2;}");
+    t.llvm_ar("peer.lib", &[&peer, &other, &unused]);
+    let object = compile("int entry(void){return peer()+other()+2;}");
+    let out = checked(&object);
+    assert!(stderr(&out).contains("pe-relink-carried:"), "{}", stderr(&out));
+    assert_exit(&t, 42);
+    equal_to_scratch(&t, &object, &extra);
+}
+
+#[test]
 fn exact_match_debug_comdats_remain_protected() {
     if !tools() {
         return;

@@ -32,7 +32,6 @@ bald-coff.workspace = true
 bald-coff-archive.workspace = true
 bald-pe-import.workspace = true
 bald-pe-write-types.workspace = true
-bald-input-types.workspace = true
 bald-version-script.workspace = true
 
 [lints]

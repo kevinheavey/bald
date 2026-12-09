@@ -13,8 +13,13 @@ pub struct Output<'a, 'c> {
     pub added_units: Option<Vec<String>>,
     pub removed_paths: Vec<String>,
     pub selected: Option<bald_pe_incr_selection::Selected<'a>>,
+    /// Objects already shown unchanged in the changed inputs' bytes; see
+    /// `bald_pe_incr_expand::Proved`.
+    pub proved: std::sync::Arc<bald_pe_incr_expand::Proved>,
     pub(crate) bytes: &'a [u8],
-    pub(crate) chunks: std::cell::OnceCell<Vec<u128>>,
+    /// The output's chunk hashes, made once: an attempt that declines hands
+    /// them to a retry that reads the same output.
+    pub chunks: std::sync::Arc<std::sync::OnceLock<Vec<u128>>>,
     pub(crate) cache: bald_input_cache_state::CacheRead<'c>,
 }
 
@@ -27,8 +32,9 @@ impl<'a, 'c> Output<'a, 'c> {
             added_units: None,
             removed_paths: Vec::new(),
             selected: None,
+            proved: Default::default(),
             cache,
-            chunks: std::cell::OnceCell::new(),
+            chunks: Default::default(),
         }
     }
 }

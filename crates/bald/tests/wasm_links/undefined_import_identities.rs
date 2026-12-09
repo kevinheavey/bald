@@ -1,8 +1,8 @@
 //! Undefined imports from raw objects: names, modules, types and kinds.
 
 use bald_test_support_wasm_objects::{
-    I32_RESULT, LINKERS, Linker, Object, PRODUCER_SEQUENCES, Scratch, cat, execute, import_names, insert_section, name,
-    symbols, u, vec,
+    I32_RESULT, LINKERS, Linker, Object, PRODUCER_SEQUENCES, Scratch, cat, execute, execute_modules, import_names,
+    insert_section, name, symbols, u, vec,
 };
 
 const NONFUNCTION_IMPORTS: [(u8, &[u8], &str); 4] = [
@@ -27,24 +27,18 @@ fn undefined_imports_without_explicit_names_take_the_explicit_field() {
             &Object { types, imports: &[("same", kind, "env", "actual", ty)], ..Object::default() },
         );
         for inputs in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
+            let mut outputs = Vec::new();
             for stages in PRODUCER_SEQUENCES {
                 let objects = t.partials(&inputs, stages);
                 for linker in LINKERS {
-                    let out = t.link_with(linker, &objects, &["--allow-undefined", "--no-gc-sections"], "out.wasm");
-                    let modules = execute(&out, "WebAssembly.Module.imports(m)", &format!("{{env:{{actual:{host}}}}}"));
-                    let modules: Vec<_> = modules
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|i| format!("{}.{}", i["module"].as_str().unwrap(), i["name"].as_str().unwrap()))
-                        .collect();
-                    assert_eq!(
-                        modules,
-                        ["env.actual"],
-                        "kind {kind}, {stages:?} then {linker:?}, first {:?}",
-                        inputs[0]
-                    );
+                    let label = format!("{stages:?}-{linker:?}.wasm");
+                    outputs.push(t.link_with(linker, &objects, &["--allow-undefined", "--no-gc-sections"], &label));
                 }
+            }
+            let fields = "WebAssembly.Module.imports(m).map(i=>i.module+'.'+i.name)";
+            let results = execute_modules(&outputs, fields, &format!("{{env:{{actual:{host}}}}}"));
+            for (out, fields) in outputs.iter().zip(results) {
+                assert_eq!(fields, serde_json::json!(["env.actual"]), "kind {kind}, {out:?}, first {:?}", inputs[0]);
             }
         }
     }
