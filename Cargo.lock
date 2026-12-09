@@ -1024,6 +1024,7 @@ dependencies = [
 name = "bald-atomic-write"
 version = "1.0.0"
 dependencies = [
+ "bald-output-rename",
  "bald-output-stage",
  "tempfile",
 ]
@@ -12411,6 +12412,7 @@ dependencies = [
  "bald-error-core",
  "bald-execution",
  "bald-output-clone",
+ "bald-output-rename",
  "bald-output-stage",
  "bald-output-windows-map",
  "bald-rayon",
@@ -12858,6 +12860,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-rename"
+version = "1.0.0"
+dependencies = [
+ "tempfile",
+ "windows-sys",
+]
+
+[[package]]
 name = "bald-output-retain"
 version = "1.0.0"
 dependencies = [
@@ -12914,6 +12924,7 @@ version = "1.0.0"
 dependencies = [
  "bald-execution",
  "bald-input-name",
+ "bald-output-rename",
  "libc",
  "tempfile",
  "windows-sys",
