@@ -15,18 +15,18 @@ here.
 
 | Linker | Handled | Partly | Bald has the bug | Deliberate difference |
 | --- | ---: | ---: | ---: | ---: |
-| GNU ld | 813 | 3 | 43 | 1 |
+| GNU ld | 814 | 3 | 43 | 1 |
 | GNU gold | 381 | 1 | 0 | 4 |
 | LLD | 243 | 0 | 0 | 2 |
 | mold | 32 | 0 | 0 | 0 |
 | Wild | 101 | 0 | 0 | 0 |
-| Total | 1570 | 4 | 43 | 7 |
+| Total | 1571 | 4 | 43 | 7 |
 
 ## GNU ld
 
 Source: sourceware.org Bugzilla, product binutils, component ld.
 
-### Handled (813)
+### Handled (814)
 
 - [PR ld/44](https://sourceware.org/bugzilla/show_bug.cgi?id=44): with stabs debug info, reporting a NOCROSSREFS violation hit an assertion in BFD's stabs code instead of printing the diagnostic. Test: [`elf_shared::pr_44_nocrossrefs_violation_with_stabs_is_a_clean_error`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
 - [PR ld/48](https://sourceware.org/bugzilla/show_bug.cgi?id=48): statically linking sparc PIC code made ld abort in `relocate_section`. Test: [`elf_shared::pr_48_sparc64_static_link_of_pic_code_runs`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b01.rs).
@@ -622,6 +622,7 @@ Source: sourceware.org Bugzilla, product binutils, component ld.
 - [PR ld/29086](https://sourceware.org/bugzilla/show_bug.cgi?id=29086): with LTO, `--wrap=foo` plus a `__real_foo` reference in IR let the plugin internalize `foo`, leaving "undefined reference to `foo'". Checks ld-plugin pr29086 links and runs. Test: [`elf_shared::pr_29086_lto_wrap_real_reference_keeps_definition`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b35.rs).
 - [PR ld/29087](https://sourceware.org/bugzilla/show_bug.cgi?id=29087): a vtable in a `-mno-direct-extern-access` PIE pointing at a library's protected virtual function was refused as a "non-canonical reference to canonical protected function". Test: [`elf_shared::pr_29087_protected_virtual_function_indirect_extern_access`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b35.rs).
 - [PR ld/29259](https://sourceware.org/bugzilla/show_bug.cgi?id=29259): `ld -r` with a script that reorders input sections wrote the output relocation section out of offset order (which broke `.eh_frame_hdr` creation downstream). Test: [`elf_shared::pr_29259_relocatable_relocs_sorted_after_script_reorder`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b35.rs).
+- [PR ld/29284](https://sourceware.org/bugzilla/show_bug.cgi?id=29284): an empty input file, such as a `.o` truncated by an interrupted build, was silently read as an empty linker script. Test: [`elf_shared::pr_29284_empty_object_named_input_draws_a_warning`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b52.rs).
 - [PR ld/29355](https://sourceware.org/bugzilla/show_bug.cgi?id=29355): `-r` or `-q` with a script output section named `.rel`, `.rela` or `.relocate` crashed GNU ld. Test: [`elf_shared::pr_29355_relocatable_and_emit_relocs_with_rel_named_sections`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b35.rs).
 - [PR ld/29411](https://sourceware.org/bugzilla/show_bug.cgi?id=29411): on SPARC, whose psABI makes `.plt` writable and executable, every dynamic link warned about a RWX LOAD segment. Test: [`elf_shared::pr_29411_sparc64_plt_does_not_trigger_rwx_warning`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b35.rs).
 - [PR ld/29424](https://sourceware.org/bugzilla/show_bug.cgi?id=29424): the DWARF reader rejected `DW_FORM_rnglistx` (clang's DWARF 5 default) with "DWARF error: invalid or unhandled FORM value: 0x23" while reporting undefined references. Test: [`elf_shared::pr_29424_dwarf5_rnglistx_in_diagnostics`](../crates/bald/tests/elf/shared/gnu_ld_bugzilla/b35.rs).

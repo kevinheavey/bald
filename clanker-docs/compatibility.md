@@ -224,6 +224,10 @@ reference linkers and known limitations.
   after a symbol assignment or `FILL`, unless its name implies otherwise
   (`.data`); GNU ld 2.44 makes it writable (PR 34024). One that only
   reserves space with assignments stays writable.
+- An empty (0-byte) input file is read as an empty linker script, as GNU ld
+  and lld do, but warns ("empty file treated as an empty linker script; was
+  it truncated?") when its name ends in `.o`, `.obj`, `.a`, `.so` or
+  `.so.N` (GNU ld PR 29284).
 - `OUTPUT_FORMAT` class conversions (including x32) and `OUTPUT_FORMAT` for
   another machine are not supported. `TARGET(binary)` applies only to the
   script's later `INPUT`/`GROUP` entries (GNU ld also applies it to the
