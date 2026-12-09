@@ -355,12 +355,23 @@ fn apply_section(
         }))
     };
     let mut memo: rustc_hash::FxHashMap<(u32, u16), Step> = rustc_hash::FxHashMap::default();
+    // Runs of one pair are common (DWARF fields naming one section symbol),
+    // so the previous pair's step is checked before the map.
+    let mut last: Option<((u32, u16), Step)> = None;
     for (reloc_index, reloc) in relocs.enumerate() {
         let site_rva =
             job.rva.checked_add(u64::from(reloc.virtual_address)).context("PE relocation site RVA overflows u64")?;
-        let step = match memo.entry((reloc.symbol.get(), reloc.rtype)) {
-            std::collections::hash_map::Entry::Occupied(step) => *step.get(),
-            std::collections::hash_map::Entry::Vacant(slot) => *slot.insert(site_independent(reloc)?),
+        let key = (reloc.symbol.get(), reloc.rtype);
+        let step = match last {
+            Some((previous, step)) if previous == key => step,
+            _ => {
+                let step = match memo.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(step) => *step.get(),
+                    std::collections::hash_map::Entry::Vacant(slot) => *slot.insert(site_independent(reloc)?),
+                };
+                last = Some((key, step));
+                step
+            }
         };
         let plan = match step {
             Step::Skip => continue,
