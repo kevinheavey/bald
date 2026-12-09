@@ -196,6 +196,7 @@ fn parse_with(
     let mut build_id = build_id::Request::default();
     let mut color_option = None;
     let mut option_error = None;
+    let mut binary_scope = bald_input_selection::wasm::BinaryProbeScope::default();
     while let Some(arg) = args.next() {
         if native.active() {
             if let Some(name) = native.unclaimed_option(arg).map_err(anyhow::Error::msg)? {
@@ -483,9 +484,13 @@ fn parse_with(
         })();
         if let Err(error) = parsed {
             option_error.get_or_insert(error);
+            if probe.is_some() {
+                binary_scope.rejected_option(arg, &mut args, &mut inputs);
+            }
         }
     }
     if let Some((probe, detected)) = probe {
+        binary_scope.finish(&mut inputs);
         let mut paths = inputs
             .iter()
             .filter_map(|(input, _)| match input {
