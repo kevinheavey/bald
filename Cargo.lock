@@ -14858,6 +14858,7 @@ dependencies = [
  "bald-pe-write-debug",
  "bald-pe-write-plan",
  "bald-pe-write-types",
+ "bald-rayon",
  "rustc-hash",
  "twox-hash",
 ]
