@@ -69,16 +69,6 @@ fn read(data: &[u8], at: usize, encoding: u8) -> Option<i64> {
     })
 }
 
-fn write(data: &mut [u8], at: usize, encoding: u8, value: i64) -> Option<()> {
-    let field = data.get_mut(at..at + width(encoding)?)?;
-    match field.len() {
-        4 => field.copy_from_slice(&(value as u32).to_le_bytes()),
-        8 => field.copy_from_slice(&value.to_le_bytes()),
-        _ => return None,
-    }
-    Some(())
-}
-
 fn parse_cie(data: &[u8], body: usize, end: usize) -> Option<Cie> {
     let data = data.get(..end)?;
     let mut at = body;
@@ -235,24 +225,53 @@ pub fn fde_at(data: &[u8], at: usize) -> Option<Fde> {
 /// `frames`' section `data` loaded at `to` instead of `from`: every
 /// PC-relative field adjusted so that it names what it did.
 pub fn moved(data: &[u8], frames: &Frames, from: u64, to: u64) -> Option<Vec<u8>> {
+    move_records(data, frames.cies.values().filter_map(|(_, cie)| cie.personality), &frames.fdes, from, to)
+}
+
+fn move_records(
+    data: &[u8],
+    personalities: impl Iterator<Item = (usize, u8)>,
+    fdes: &[Fde],
+    from: u64,
+    to: u64,
+) -> Option<Vec<u8>> {
     let mut out = data.to_vec();
     let delta = from.wrapping_sub(to) as i64;
-    let mut adjust = |at: usize, encoding: u8| -> Option<()> {
-        if encoding & 0x70 == PCREL {
-            let value = read(&out, at, encoding)?;
-            write(&mut out, at, encoding, value.wrapping_add(delta))?;
+    let mut adjust = |at: usize, encoding: u8, lsda: bool| -> Option<()> {
+        if encoding & 0x70 != PCREL {
+            return Some(());
+        }
+        let tail = out.get_mut(at..)?;
+        // A zero LSDA means the function has no exception table. For
+        // other pointers unwinders differ on whether zero takes a base.
+        let rebase = |value: i64| {
+            let next = value.wrapping_add(delta);
+            if value == 0 { (lsda || delta == 0).then_some(0) } else { (next != 0).then_some(next) }
+        };
+        match encoding & 0x0f {
+            0x03 => {
+                let word = tail.first_chunk_mut::<4>()?;
+                *word = u32::try_from(rebase(i64::from(u32::from_le_bytes(*word)))?).ok()?.to_le_bytes();
+            }
+            0x0b => {
+                let word = tail.first_chunk_mut::<4>()?;
+                *word = i32::try_from(rebase(i64::from(i32::from_le_bytes(*word)))?).ok()?.to_le_bytes();
+            }
+            0x00 | 0x04 | 0x0c => {
+                let word = tail.first_chunk_mut::<8>()?;
+                *word = rebase(i64::from_le_bytes(*word))?.to_le_bytes();
+            }
+            _ => return None,
         }
         Some(())
     };
-    for &(_, cie) in frames.cies.values() {
-        if let Some((at, encoding)) = cie.personality {
-            adjust(at, encoding)?;
-        }
+    for (at, encoding) in personalities {
+        adjust(at, encoding, false)?;
     }
-    for fde in &frames.fdes {
-        adjust(fde.begin, fde.encoding)?;
+    for fde in fdes {
+        adjust(fde.begin, fde.encoding, false)?;
         if let Some((at, encoding)) = fde.lsda {
-            adjust(at, encoding)?;
+            adjust(at, encoding, true)?;
         }
     }
     Some(out)
@@ -260,7 +279,13 @@ pub fn moved(data: &[u8], frames: &Frames, from: u64, to: u64) -> Option<Vec<u8>
 
 /// Empty an FDE's address range, so no unwinder takes it for its function.
 pub fn empty(data: &mut [u8], fde: &Fde) -> Option<()> {
-    write(data, fde.range, fde.encoding & 0x0f, 0)
+    let field = data.get_mut(fde.range..)?;
+    match fde.encoding & 0x0f {
+        0x03 | 0x0b => *field.first_chunk_mut::<4>()? = [0; 4],
+        0x00 | 0x04 | 0x0c => *field.first_chunk_mut::<8>()? = [0; 8],
+        _ => return None,
+    }
+    Some(())
 }
 
 /// An FDE's initial location, the section loaded at `address`.
@@ -376,3 +401,6 @@ pub fn header(data: &[u8], frames: &Frames, frame_address: u64, address: u64) ->
     }
     Some(out)
 }
+
+#[cfg(kani)]
+mod proofs;
