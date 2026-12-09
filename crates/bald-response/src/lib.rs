@@ -363,7 +363,8 @@ impl Arguments {
     fn push_environment_args(&mut self) -> Result<Vec<Span>> {
         let mut arguments = std::env::args_os();
         self.program = arguments.next().map(Program::Environment);
-        let (arguments, native) = bald_native_argv::text_arguments(arguments.collect()).map_err(anyhow::Error::msg)?;
+        let (arguments, native) =
+            bald_native_argv::response::arguments(arguments.collect()).map_err(anyhow::Error::msg)?;
         self.native_argv |= native;
         Ok(self.push_joined(&arguments))
     }
@@ -423,16 +424,26 @@ impl Arguments {
     fn expand_response(&mut self, argument: Span, response_depth: usize) -> Result<()> {
         // libiberty's expandargv leaves an `@file` it cannot open as a plain
         // argument, which ld then reports as a missing input.
-        let Ok(bytes) = std::fs::read(&self.text(argument)[1..]) else {
-            self.expanded.push(argument);
+        let word = self.text(argument);
+        let native = if self.native_argv {
+            bald_native_argv::response::native_reference(word).map_err(anyhow::Error::msg)?
+        } else {
+            None
+        };
+        let (path, literal) = match &native {
+            Some((path, literal)) => (path.as_path(), Span { start: argument.end - literal.len(), ..argument }),
+            None => (std::path::Path::new(&word[1..]), argument),
+        };
+        let Ok(bytes) = std::fs::read(path) else {
+            self.expanded.push(literal);
             return Ok(());
         };
         if response_depth >= MAX_RESPONSE_DEPTH {
-            bail!("response-file nesting exceeds {MAX_RESPONSE_DEPTH} levels at {}", self.text(argument));
+            bail!("response-file nesting exceeds {MAX_RESPONSE_DEPTH} levels at @{}", path.display());
         }
         let (data, truncated) =
             match bald_response_bytes::read(bytes, self.gnu_response, self.quoting == Quoting::Undecided)
-                .with_context(|| format!("cannot decode {}", self.text(argument)))?
+                .with_context(|| format!("cannot decode @{}", path.display()))?
             {
                 bald_response_bytes::Content::Text(data, truncated) => (data, truncated),
                 bald_response_bytes::Content::Native(bytes) => {

@@ -29,6 +29,8 @@ fn words(native: bool) -> Vec<Vec<u8>> {
     words.push(b"--bald-internal-native-file=ff".to_vec());
     if native {
         words.push(b"path with \"quotes\" and \\slashes\xff.o".to_vec());
+        words.push(b"-rpath".to_vec());
+        words.push(b"@missing\xff".to_vec());
     }
     words
 }
@@ -55,7 +57,8 @@ fn main() {
         let prefix = switches(actual.program() == Some(std::ffi::OsStr::new("lld-link")));
         let words = argv.strip_prefix(prefix.as_slice()).expect("driver switches must survive expansion");
         assert_eq!(words.len(), expected.len());
-        for (i, (&word, bytes)) in words.iter().zip(&expected).enumerate() {
+        for (i, bytes) in expected.iter().enumerate() {
+            let word = words[i];
             let path = parse.file(word).unwrap();
             let actual = path.as_ref().map_or(word.as_bytes(), |p| p.as_os_str().as_encoded_bytes());
             assert_eq!(actual, bytes, "word {i}");
@@ -75,7 +78,20 @@ fn main() {
                 write_argument(&mut inner, &word, windows);
             }
             std::fs::write(dir.join("inner.rsp"), inner).unwrap();
-            std::fs::write(dir.join("outer.rsp"), b"\"@inner.rsp\"\n").unwrap();
+            let outer = b"\"@inner.rsp\"\n".as_slice();
+            #[cfg(unix)]
+            let outer = if native {
+                use std::os::unix::ffi::OsStrExt;
+                let name = std::ffi::OsStr::from_bytes(b"inner\xff.rsp");
+                match std::fs::copy(dir.join("inner.rsp"), dir.join(name)) {
+                    Ok(_) => b"\"@inner\xff.rsp\"\n".as_slice(),
+                    Err(error) if error.raw_os_error() == Some(libc::EILSEQ) => outer,
+                    Err(error) => panic!("{error}"),
+                }
+            } else {
+                outer
+            };
+            std::fs::write(dir.join("outer.rsp"), outer).unwrap();
             let output = Command::new(std::env::current_exe().unwrap())
                 .current_dir(&dir)
                 .args(["--flavor", driver])

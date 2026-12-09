@@ -2,6 +2,8 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+pub mod response;
+
 pub const HEADER: &str = "--bald-internal-native-argv";
 const FILE: &str = "--bald-internal-native-file=";
 const LITERAL: &str = "--bald-internal-literal-file=";
@@ -72,8 +74,15 @@ fn encode(prefix: &str, bytes: &[u8]) -> String {
 
 /// Convert process arguments only when native bytes require typed transport.
 pub fn text_arguments(arguments: Vec<OsString>) -> Result<(Vec<String>, bool), String> {
+    text_with(arguments, transport)
+}
+
+fn text_with(
+    arguments: Vec<OsString>,
+    native: impl FnOnce(Vec<OsString>) -> Result<Vec<String>, String>,
+) -> Result<(Vec<String>, bool), String> {
     if arguments.iter().any(|arg| arg.to_str().is_none()) {
-        transport(arguments).map(|text| (text, true))
+        native(arguments).map(|text| (text, true))
     } else {
         Ok((arguments.into_iter().map(|arg| arg.into_string().unwrap()).collect(), false))
     }
@@ -82,6 +91,11 @@ pub fn text_arguments(arguments: Vec<OsString>) -> Result<(Vec<String>, bool), S
 /// Called only after whole-buffer UTF-8 validation failed. Ordinary invocations
 /// keep their existing single buffer, spans and allocation count.
 pub fn transport(arguments: Vec<OsString>) -> Result<Vec<String>, String> {
+    transport_words(arguments, false)
+}
+
+#[cold]
+fn transport_words(arguments: Vec<OsString>, expand_responses: bool) -> Result<Vec<String>, String> {
     let mut result = Vec::with_capacity(arguments.len() + 1);
     let mut literal = false;
     let mut preceding_path_option = None;
@@ -99,7 +113,9 @@ pub fn transport(arguments: Vec<OsString>) -> Result<Vec<String>, String> {
             }
             Err(path) => {
                 let bytes = path.as_encoded_bytes();
-                if let Some(option) = preceding_path_option.take() {
+                if let Some(option) = preceding_path_option.take()
+                    && !(expand_responses && bytes.starts_with(b"@"))
+                {
                     // Plain native paths are separate words even when the
                     // preceding spelling looks like a path option. An option
                     // or response-looking value keeps its literal path role.
@@ -144,6 +160,10 @@ pub fn transport(arguments: Vec<OsString>) -> Result<Vec<String>, String> {
                     continue;
                 }
                 if bytes.first() == Some(&b'@') || (!literal && bytes.first() == Some(&b'-')) {
+                    if expand_responses && bytes.first() == Some(&b'@') {
+                        result.push(response::reference(bytes));
+                        continue;
+                    }
                     return Err("non-UTF-8 option or response filename is unsupported".into());
                 }
                 result.push(encode(FILE, bytes));
