@@ -7,7 +7,7 @@
 //! replaces, which the search table finds, appends those of the code it
 //! lays out, and merges both into the table. The records it leaves are
 //! not read, unless a first patch has to move them all.
-use bald_elf_replace_eh::{Selected, empty, fde_at, header, initial_location, moved, parse, range_of};
+use bald_elf_replace_eh::{Selected, append_header_entries, empty, fde_at, header, initial_location, moved, parse};
 use bald_elf_replace_elf::{Rela, Writes, span};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
@@ -175,7 +175,7 @@ fn rebuild(
     }
     for laid in &plan.objects {
         if let Some(selected) = &laid.eh {
-            let base = state.eh_frame.vaddr + records.len() as u64;
+            let base = state.eh_frame.vaddr.checked_add(records.len() as u64).ok_or("the FDE address overflows")?;
             records.extend_from_slice(&relocated(image, laid, selected, base)?);
         }
     }
@@ -247,12 +247,13 @@ fn update(
     let (mut tail, mut added) = (Vec::new(), Vec::new());
     for laid in &plan.objects {
         if let Some(selected) = &laid.eh {
-            let base = frame.vaddr + frame.used + tail.len() as u64;
+            let base = frame
+                .vaddr
+                .checked_add(frame.used)
+                .and_then(|at| at.checked_add(tail.len() as u64))
+                .ok_or_else(malformed)?;
             let bytes = relocated(image, laid, selected, base)?;
-            for fde in parse(&bytes)?.fdes.iter().filter(|fde| range_of(&bytes, fde).is_some_and(|range| range != 0)) {
-                let begin = initial_location(&bytes, fde, base).ok_or("an FDE is malformed")?;
-                added.push((begin, base + fde.start as u64));
-            }
+            append_header_entries(&bytes, &parse(&bytes)?, base, &mut added).ok_or("an FDE is malformed")?;
             tail.extend_from_slice(&bytes);
         }
     }

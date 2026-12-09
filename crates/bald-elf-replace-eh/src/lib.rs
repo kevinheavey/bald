@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_elf_replace_elf::{Rela, u32_at, u64_at};
+use bald_elf_replace_elf::{Rela, u16_at, u32_at, u64_at};
 use rustc_hash::FxHashMap;
 
 const PCREL: u8 = 0x10;
@@ -62,6 +62,8 @@ fn skip_encoded(data: &[u8], at: &mut usize, encoding: u8) -> Option<()> {
 /// The raw signed value of a fixed-width field.
 fn read(data: &[u8], at: usize, encoding: u8) -> Option<i64> {
     Some(match encoding & 0x0f {
+        0x02 => i64::from(u16_at(data, at)?),
+        0x0a => i64::from(u16_at(data, at)? as i16),
         0x03 => i64::from(u32_at(data, at)?),
         0x0b => i64::from(u32_at(data, at)? as i32),
         0x00 | 0x04 | 0x0c => u64_at(data, at)? as i64,
@@ -249,6 +251,14 @@ fn move_records(
             if value == 0 { (lsda || delta == 0).then_some(0) } else { (next != 0).then_some(next) }
         };
         match encoding & 0x0f {
+            0x02 => {
+                let word = tail.first_chunk_mut::<2>()?;
+                *word = u16::try_from(rebase(i64::from(u16::from_le_bytes(*word)))?).ok()?.to_le_bytes();
+            }
+            0x0a => {
+                let word = tail.first_chunk_mut::<2>()?;
+                *word = i16::try_from(rebase(i64::from(i16::from_le_bytes(*word)))?).ok()?.to_le_bytes();
+            }
             0x03 => {
                 let word = tail.first_chunk_mut::<4>()?;
                 *word = u32::try_from(rebase(i64::from(u32::from_le_bytes(*word)))?).ok()?.to_le_bytes();
@@ -281,6 +291,7 @@ fn move_records(
 pub fn empty(data: &mut [u8], fde: &Fde) -> Option<()> {
     let field = data.get_mut(fde.range..)?;
     match fde.encoding & 0x0f {
+        0x02 | 0x0a => *field.first_chunk_mut::<2>()? = [0; 2],
         0x03 | 0x0b => *field.first_chunk_mut::<4>()? = [0; 4],
         0x00 | 0x04 | 0x0c => *field.first_chunk_mut::<8>()? = [0; 8],
         _ => return None,
@@ -291,11 +302,11 @@ pub fn empty(data: &mut [u8], fde: &Fde) -> Option<()> {
 /// An FDE's initial location, the section loaded at `address`.
 pub fn initial_location(data: &[u8], fde: &Fde, address: u64) -> Option<u64> {
     let value = read(data, fde.begin, fde.encoding)?;
-    Some(if fde.encoding & 0x70 == PCREL {
-        address.checked_add(fde.begin as u64)?.wrapping_add(value as u64)
-    } else {
-        value as u64
-    })
+    match fde.encoding & 0xf0 {
+        PCREL => Some(address.checked_add(fde.begin as u64)?.wrapping_add_signed(value)),
+        0 => Some(value as u64),
+        _ => None,
+    }
 }
 
 pub fn range_of(data: &[u8], fde: &Fde) -> Option<u64> {
@@ -404,22 +415,39 @@ fn select_fdes(
     Ok(selected)
 }
 
+/// Append the nonempty FDEs to a header being rebuilt or updated. Both
+/// callers discard the table if a record cannot be decoded.
+pub fn append_header_entries(
+    data: &[u8],
+    frames: &Frames,
+    frame_address: u64,
+    table: &mut Vec<(u64, u64)>,
+) -> Option<()> {
+    for fde in &frames.fdes {
+        if range_of(data, fde)? != 0 {
+            let pc = initial_location(data, fde, frame_address)?;
+            table.push((pc, frame_address.checked_add(fde.start as u64)?));
+        }
+    }
+    Some(())
+}
+
 /// `.eh_frame_hdr` for `frames`, its section loaded at `frame_address`, the
 /// header itself at `address`: every FDE with a non-empty range, sorted.
 pub fn header(data: &[u8], frames: &Frames, frame_address: u64, address: u64) -> Option<Vec<u8>> {
-    let mut table: Vec<(u64, u64)> = frames
-        .fdes
-        .iter()
-        .filter(|fde| range_of(data, fde).is_some_and(|range| range != 0))
-        .map(|fde| Some((initial_location(data, fde, frame_address)?, frame_address + fde.start as u64)))
-        .collect::<Option<_>>()?;
+    let mut table = Vec::new();
+    append_header_entries(data, frames, frame_address, &mut table)?;
     rayon::slice::ParallelSliceMut::par_sort_unstable(table.as_mut_slice());
+    encode_header(&table, frame_address, address)
+}
+
+fn encode_header(table: &[(u64, u64)], frame_address: u64, address: u64) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(12 + table.len() * 8);
     out.extend_from_slice(&[1, 0x1b, 0x03, 0x3b]);
-    let pointer = frame_address.wrapping_sub(address + 4) as i64;
+    let pointer = frame_address.wrapping_sub(address.checked_add(4)?) as i64;
     out.extend_from_slice(&i32::try_from(pointer).ok()?.to_le_bytes());
     out.extend_from_slice(&u32::try_from(table.len()).ok()?.to_le_bytes());
-    for (location, fde) in table {
+    for &(location, fde) in table {
         let location = i32::try_from(location.wrapping_sub(address) as i64).ok()?;
         let fde = i32::try_from(fde.wrapping_sub(address) as i64).ok()?;
         out.extend_from_slice(&location.to_le_bytes());
@@ -430,3 +458,6 @@ pub fn header(data: &[u8], frames: &Frames, frame_address: u64, address: u64) ->
 
 #[cfg(kani)]
 mod proofs;
+
+#[cfg(kani)]
+mod header_proofs;

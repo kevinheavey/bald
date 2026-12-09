@@ -481,13 +481,20 @@ def proofs():
          ["touching allocated neighbor permits growth", "file-only alias occupies the growth tail",
           "same-start section extends into the reservation", "extended section count occupies no file bytes"]),
         ("bald-elf-replace-eh", "--lib", ["moving_unwind_records_preserves_their_encoded_targets",
-         "compacted_cie_pointer_reaches_its_owner_or_declines"] +
+         "compacted_cie_pointer_reaches_its_owner_or_declines", "narrow_record_keeps_its_pc_or_declines_movement",
+         "header_displacements_reach_all_three_elf64_targets_or_decline"] +
+         ["rebuilt_header_keeps_" + case for case in ("neither", "first", "second", "both")] +
          ["collecting_unwind_records_keeps_" + case for case in ("neither", "first", "second", "both")],
          ["signed move preserves absent LSDA", "unsigned move retains three live pointers",
           "LSDA would become the null sentinel", "second live FDE moves into retired first record",
           "both live functions share one emitted CIE", "last dead function drops the CIE",
           "retiring the second function preserves the first", "maximum CIE back-reference remains representable",
-          "first-use placement puts a previously reachable CIE out of range"]),
+          "first-use placement puts a previously reachable CIE out of range",
+          "rebuilt header reverses record order by function address", "equal function addresses retain both FDEs",
+          "rebuilt header retains only the first record", "rebuilt header retains only the second record",
+          "empty rebuilt header still points to the frame section",
+          "moved PC uses the minimum signed halfword", "unsigned halfword movement exceeds its field by one",
+          "table encodes the minimum signed displacement", "frame pointer field crosses the ELF64 address limit"]),
         ("bald-elf-replace-unwind", "--lib", ["rewritten_unwind_table_matches_fresh_rows",
          "indexed_fde_retirement_matches_filtering_the_live_functions"], ["same function PC now finds its new FDE",
          "both FDEs for a common PC retire"]),
