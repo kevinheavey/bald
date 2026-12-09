@@ -438,7 +438,7 @@ scripts, and arbitrary archive graphs remain outside this complete-link family.
 
 LLD's `getZFlag` reads its argument list in order. Each spelling updates one
 boolean, so the last occurrence in a pair wins and the other settings retain
-their values. The proof uses the following pairs and defaults from
+their values. The original proof used the following eight pairs and defaults from
 [LLVM LLD 22.1.8](https://github.com/llvm/llvm-project/blob/llvmorg-22.1.8/lld/ELF/Driver.cpp).
 
 | Positive keyword | Negative keyword | Default |
@@ -452,13 +452,9 @@ their values. The proof uses the following pairs and defaults from
 | `keep-text-section-prefix` | `nokeep-text-section-prefix` | Off |
 | `pack-relative-relocs` | `nopack-relative-relocs` | Off |
 
-The base harness checks Bald's defaults. The step starts with eight arbitrary
-policy values and symbolically chooses any of the 16 keywords. It calls the
-production keyword handler, checks for errors and unknown-option warnings, and
-compares all eight resulting values with the single change allowed by the
-rule. Together the checks cover any finite sequence of these keywords for
-the eight observed settings. The executable check below exercises the COPY
-relocation consequence of that rule.
+The current base harness checks the stored defaults for eleven pairs. The additional pairs select dynamic undefined weak symbols, REL versus RELA relocations, and garbage collection of sections referenced by start/stop symbols. The weak-symbol and relocation requests start unspecified. Bald initially retains sections referenced by start/stop symbols in both personalities. Pinned LLD defaults to garbage collecting them. The transition proof checks explicit requests independently of that default difference.
+
+The step starts from any combination of the eleven policies, including every unset/positive/negative state for text relocations, weak symbols and relocation encoding. Each of the 22 spellings must change exactly its own observed setting and preserve whether each unrelated request was explicit. Either RELRO spelling must also record an explicit RELRO request. Successive steps cover any finite history of the 22 keywords. The [paired-option inventory](cli-backend-contracts.md#elf-loader-flags-and-paired--z-requests) identifies which upstream switches the common keyword handler owns. The executable check below follows the COPY pair into an actual relocation.
 
 **Counterexample before the fix.** Kani chose pair 1 (zero-based), positive
 spelling, with the prior COPY setting disabled. It failed the state assertion.
@@ -481,7 +477,9 @@ Kani toolchain, GNU `as` and `readelf`, GNU ld, LLD, and the glibc
 interpreter at `/lib64/ld-linux-x86-64.so.2`. It runs both proofs and
 checks every sequence of zero, one, or two COPY keywords on Bald and LLVM
 LLD. It also checks that GNU ld and Bald's GNU mode diagnose the LLD-only
-positive spelling. `--linker PATH` runs only the executable cases.
+positive spelling. The reference LLD is selected by the repository’s toolchain. `--linker PATH` runs only the executable cases.
+
+A further 192 links cross the REL/RELA, dynamic weak-symbol and start/stop GC pairs. Each driver sees all eight final policies in all six orders, both directly and after an opposite request for each policy. Live code references a linker set, one of its members, an undefined weak symbol and a pointer with an addend. The image checks cover the retained set bytes, the weak import and its GOT relocation, and the local pointer’s relocation location and addend. Pinned LLD writes both x86-64 encodings. Bald writes RELA and diagnoses an explicit final REL request as unsupported. All 48 such Bald invocations must produce that single diagnostic and leave no image. A superseding RELA request must succeed. A scratch wrapper that reversed the final start/stop collection switch failed the retained-byte assertion.
 
 ## LLD dynamic relocation packing
 

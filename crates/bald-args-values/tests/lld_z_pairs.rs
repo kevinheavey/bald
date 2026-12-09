@@ -3,29 +3,37 @@
 use bald_args_state::ZOptions;
 use bald_args_values::handle_z_with_warning;
 
-// Positive spelling, negative spelling, and default from ELF LLD's getZFlag
-// calls in Driver.cpp. Each pair has its own last occurrence in the argument list.
-const PAIRS: [(&str, &str, bool); 8] = [
-    ("combreloc", "nocombreloc", true),
-    ("copyreloc", "nocopyreloc", true),
-    ("now", "lazy", false),
-    ("relro", "norelro", true),
-    ("text", "notext", true),
-    ("sectionheader", "nosectionheader", true),
-    ("keep-text-section-prefix", "nokeep-text-section-prefix", false),
-    ("pack-relative-relocs", "nopack-relative-relocs", false),
+// Pairs dispatched by the common ELF keyword handler. Layout and PAC
+// cancellation use additional driver state and have separate coverage.
+const PAIRS: [(&str, &str); 11] = [
+    ("combreloc", "nocombreloc"),
+    ("copyreloc", "nocopyreloc"),
+    ("now", "lazy"),
+    ("relro", "norelro"),
+    ("text", "notext"),
+    ("sectionheader", "nosectionheader"),
+    ("keep-text-section-prefix", "nokeep-text-section-prefix"),
+    ("pack-relative-relocs", "nopack-relative-relocs"),
+    ("dynamic-undefined-weak", "nodynamic-undefined-weak"),
+    ("rel", "rela"),
+    ("start-stop-gc", "nostart-stop-gc"),
 ];
 
-fn observe(z: &ZOptions) -> [bool; 8] {
+// None retains the distinction between the target's default and a user's
+// explicit choice, even when both resolve to the same value on one target.
+fn observe(z: &ZOptions) -> [Option<bool>; PAIRS.len()] {
     [
-        !z.flags.no_combreloc,
-        !z.flags.no_copy_reloc,
-        z.now,
-        z.relro,
-        !z.flags.notext.unwrap_or(false),
-        !z.no_section_headers,
-        z.keep_text_section_prefix,
-        z.pack_relative_relocs,
+        Some(!z.flags.no_combreloc),
+        Some(!z.flags.no_copy_reloc),
+        Some(z.now),
+        Some(z.relro),
+        z.flags.notext.map(|notext| !notext),
+        Some(!z.no_section_headers),
+        Some(z.keep_text_section_prefix),
+        Some(z.pack_relative_relocs),
+        z.flags.symbols.dynamic_undefined_weak,
+        z.flags.dynamic_rela.map(|rela| !rela),
+        Some(z.flags.symbols.start_stop_gc),
     ]
 }
 
@@ -34,9 +42,26 @@ fn option() -> (usize, bool) {
 }
 
 #[kani::proof]
-#[kani::unwind(10)]
+#[kani::unwind(16)]
 fn lld_z_pair_defaults() {
-    assert_eq!(observe(&ZOptions::default()), PAIRS.map(|(_, _, default)| default));
+    let z = ZOptions::default();
+    assert_eq!(
+        observe(&z),
+        [
+            Some(true),
+            Some(true),
+            Some(false),
+            Some(true),
+            None,
+            Some(true),
+            Some(false),
+            Some(false),
+            None,
+            None,
+            Some(false)
+        ]
+    );
+    assert!(!z.relro_explicit);
 }
 
 // Keep the strings concrete in each branch: CBMC can prune paths through
@@ -62,6 +87,9 @@ fn dispatch(z: &mut ZOptions, index: usize, enable: bool) -> bool {
         5 => pair!(5),
         6 => pair!(6),
         7 => pair!(7),
+        8 => pair!(8),
+        9 => pair!(9),
+        10 => pair!(10),
         _ => unreachable!(),
     };
     assert!(result.is_ok());
@@ -71,22 +99,30 @@ fn dispatch(z: &mut ZOptions, index: usize, enable: bool) -> bool {
 #[kani::proof]
 #[kani::unwind(32)]
 fn lld_z_pair_transition() {
-    let before: [bool; 8] = kani::any();
     let mut z = ZOptions::default();
-    z.flags.no_combreloc = !before[0];
-    z.flags.no_copy_reloc = !before[1];
-    z.now = before[2];
-    z.relro = before[3];
+    z.flags.no_combreloc = kani::any();
+    z.flags.no_copy_reloc = kani::any();
+    z.now = kani::any();
+    z.relro = kani::any();
     z.relro_explicit = kani::any();
-    z.flags.notext = if before[4] && kani::any() { None } else { Some(!before[4]) };
-    z.no_section_headers = !before[5];
-    z.keep_text_section_prefix = before[6];
-    z.pack_relative_relocs = before[7];
+    z.flags.notext = kani::any();
+    z.no_section_headers = kani::any();
+    z.keep_text_section_prefix = kani::any();
+    z.pack_relative_relocs = kani::any();
+    z.flags.symbols.dynamic_undefined_weak = kani::any();
+    z.flags.dynamic_rela = kani::any();
+    z.flags.symbols.start_stop_gc = kani::any();
 
+    let before = observe(&z);
+    let was_explicit = z.relro_explicit;
     let (index, enable) = option();
-    let recognized = dispatch(&mut z, index, enable);
+    assert!(dispatch(&mut z, index, enable));
     let mut expected = before;
-    expected[index] = enable;
+    expected[index] = Some(enable);
     assert_eq!(observe(&z), expected);
-    assert!(recognized);
+    assert_eq!(z.relro_explicit, was_explicit || index == 3);
+    kani::cover!(index == 9 && before[9].is_none() && z.flags.dynamic_rela == Some(true));
+    kani::cover!(
+        index == 10 && !enable && before[10] == Some(true) && z.flags.symbols.dynamic_undefined_weak.is_none()
+    );
 }
