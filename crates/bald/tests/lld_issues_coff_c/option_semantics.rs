@@ -48,7 +48,7 @@ fn lld_190532_incremental_no_is_accepted_in_drectve() {
 /// import members plus the object main pulls in (calling `print` directly),
 /// link.exe binds `print` to fb.dll but lld-link to fa.dll.
 #[test]
-#[ignore = "Deliberate choice (LLD #193627): print binds to fa.dll from the earlier library, not fb.dll as link.exe does"]
+#[ignore = "Deliberate choice (LLD #193627): lld-link mode keeps lld-link's library search (the first library providing a symbol wins), so print binds to fa.dll; link.exe's own-library-first search belongs in a link.exe personality, not mixed into lld-link's"]
 fn lld_193627_import_from_the_library_of_the_referencing_member() {
     if !coff_tools() || !has("llvm-dlltool") || !has("llvm-lib") {
         eprintln!("skipping: llvm-dlltool or llvm-lib is missing");
