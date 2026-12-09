@@ -52,15 +52,44 @@ pub(super) fn absolute(base: &str, path: &str) -> String {
     bald_input_file_name::encode(&out).into_owned()
 }
 
-pub(super) fn command_line<'a>(args: impl Iterator<Item = &'a str>, keep: impl Fn(&&str) -> bool) -> String {
+pub(super) fn command_line<'a>(
+    args: impl Iterator<Item = &'a str>,
+    keep: impl Fn(&&str) -> bool,
+    driver: bald_driver_options::Driver,
+) -> String {
     let mut args = args.peekable();
     if args.peek().copied() != Some(bald_native_argv::HEADER) {
         return bald_pdb_linker::command_line(&args.filter(keep).collect::<Vec<_>>());
     }
     let mut args: Vec<_> = args.collect();
     let mut native = bald_native_argv::Parse::prepare(&mut args);
+    // Preserve the native spelling of a runtime path in the PDB while
+    // continuing to omit positional input files from the recorded command.
+    let mut at = 0;
+    let mut path_heads = bald_driver_options::scan::Options::new(&args, driver)
+        .filter_map(|(head, values)| {
+            let pos = at;
+            at += 1 + values.len();
+            bald_native_argv::PathOption::separate(head).map(|_| pos)
+        })
+        .peekable();
+    let mut words = args.iter().copied().enumerate().peekable();
     let mut options = Vec::new();
-    for arg in args {
+    while let Some((pos, arg)) = words.next() {
+        if bald_native_argv::PathOption::separate(arg).is_some()
+            && path_heads.next_if_eq(&pos).is_some()
+            && let Some((_, next)) = words.peek()
+            && let Some(value) = native.separate_path_value(next).ok().flatten()
+        {
+            words.next();
+            let flag = match arg {
+                "-rpath" => "--rpath",
+                "-rpath-link" => "--rpath-link",
+                _ => arg,
+            };
+            options.extend([flag.to_owned(), value]);
+            continue;
+        }
         if native.file(arg).ok().flatten().is_some() {
             continue;
         }
@@ -99,4 +128,29 @@ pub(super) fn command_line<'a>(args: impl Iterator<Item = &'a str>, keep: impl F
         }
     }
     bald_input_file_name::encode(&command).into_owned()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::command_line;
+    use bald_driver_options::Driver;
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+
+    #[test]
+    fn pdb_retains_a_native_rpath_value_and_omits_a_native_positional_input() {
+        let path = OsString::from_vec(b"dir\xff".to_vec());
+        for (words, expected) in [
+            (vec!["-o".into(), "-rpath".into(), path.clone()], b"-o -rpath".as_slice()),
+            (vec!["-rpath".into(), path.clone()], b"--rpath dir\xff"),
+            (
+                vec!["-o".into(), "-rpath".into(), path.clone(), "-rpath".into(), path.clone()],
+                b"-o -rpath --rpath dir\xff",
+            ),
+        ] {
+            let argv = bald_native_argv::transport(words).unwrap();
+            let command = command_line(argv.iter().map(String::as_str), |_| true, Driver::GnuPe);
+            assert_eq!(bald_input_file_name::decode(&command).as_ref(), expected);
+        }
+    }
 }

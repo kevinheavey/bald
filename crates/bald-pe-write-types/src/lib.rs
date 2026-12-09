@@ -440,8 +440,12 @@ pub fn name_as_full_link<'a>(
 }
 
 /// PDB command options with native argv transport consumed before persistence.
-pub fn pdb_command_line<'a>(args: impl Iterator<Item = &'a str>, keep: impl Fn(&&str) -> bool) -> String {
-    native::command_line(args, keep)
+pub fn pdb_command_line<'a>(
+    args: impl Iterator<Item = &'a str>,
+    keep: impl Fn(&&str) -> bool,
+    driver: bald_driver_options::Driver,
+) -> String {
+    native::command_line(args, keep, driver)
 }
 
 /// `/LINKREPROFULLPATHRSP`: absolute native input paths, Windows-quoted.

@@ -18,6 +18,26 @@ pub enum PathOption {
     OsoPrefix,
 }
 
+impl PathOption {
+    fn marker(self) -> &'static str {
+        match self {
+            Self::Rpath => RPATH,
+            Self::RpathLink => RPATH_LINK,
+            Self::OsoPrefix => OSO_PREFIX,
+            Self::DefaultLibrary => DEFAULTLIB,
+        }
+    }
+
+    pub fn separate(word: &str) -> Option<Self> {
+        match word {
+            "-rpath" | "--rpath" => Some(Self::Rpath),
+            "-rpath-link" | "--rpath-link" => Some(Self::RpathLink),
+            "-oso_prefix" => Some(Self::OsoPrefix),
+            _ => None,
+        }
+    }
+}
+
 fn marker(text: &str) -> Option<&str> {
     [FILE, LITERAL, RPATH, RPATH_LINK, DEFAULTLIB, OSO_PREFIX].into_iter().find_map(|prefix| text.strip_prefix(prefix))
 }
@@ -64,13 +84,12 @@ pub fn text_arguments(arguments: Vec<OsString>) -> Result<(Vec<String>, bool), S
 pub fn transport(arguments: Vec<OsString>) -> Result<Vec<String>, String> {
     let mut result = Vec::with_capacity(arguments.len() + 1);
     let mut literal = false;
-    let mut path_value = false;
+    let mut preceding_path_option = None;
     for argument in arguments {
         match argument.into_string() {
             Ok(text) => {
                 // After `--` every argument is an input, as for joined paths.
-                path_value = !literal
-                    && matches!(text.as_str(), "-rpath" | "--rpath" | "-rpath-link" | "--rpath-link" | "-oso_prefix");
+                preceding_path_option = if literal { None } else { PathOption::separate(&text) };
                 if needs_escape(&text) {
                     result.push(format!("{LITERAL}{text}"));
                 } else {
@@ -80,15 +99,21 @@ pub fn transport(arguments: Vec<OsString>) -> Result<Vec<String>, String> {
             }
             Err(path) => {
                 let bytes = path.as_encoded_bytes();
-                if path_value {
-                    let flag = result.pop().expect("native path option precedes its value");
-                    let prefix = match flag.as_str() {
-                        "-oso_prefix" => OSO_PREFIX,
-                        "-rpath-link" | "--rpath-link" => RPATH_LINK,
-                        _ => RPATH,
+                if let Some(option) = preceding_path_option.take() {
+                    // Plain native paths are separate words even when the
+                    // preceding spelling looks like a path option. An option
+                    // or response-looking value keeps its literal path role.
+                    let prefix = if bytes.starts_with(b"-")
+                        || bytes.starts_with(b"@")
+                        || output_prefix(bytes).is_some()
+                        || bytes.get(..12).is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"/defaultlib:"))
+                    {
+                        result.pop().expect("native path option precedes its value");
+                        option.marker()
+                    } else {
+                        FILE
                     };
                     result.push(encode(prefix, bytes));
-                    path_value = false;
                     continue;
                 }
                 if !literal && let Some(prefix) = output_prefix(bytes) {
@@ -211,6 +236,10 @@ impl Parse {
 
     pub fn output(&mut self, text: &str) -> Result<PathBuf, String> {
         Ok(self.file(text)?.unwrap_or_else(|| PathBuf::from(text)))
+    }
+    /// A genuine separate option claims its native path after word ownership is known.
+    pub fn separate_path_value(&mut self, text: &str) -> Result<Option<String>, String> {
+        Ok(self.file(text)?.map(|path| bald_input_file_name::of_path(&path).into_owned()))
     }
     pub fn path_option(&mut self, text: &str) -> Result<Option<(PathOption, String)>, String> {
         if !self.active || !self.options.contains(&(text.as_ptr() as usize, text.len())) {

@@ -111,12 +111,12 @@ fn native_path_options_keep_handoff_bytes_free_of_nuls() {
     let snapshot = args.join("\0");
     let mut argv: Vec<_> = snapshot.split('\0').collect();
     let mut parse = Parse::prepare(&mut argv);
-    for (at, expected) in [b"lib\xff".as_slice(), b"other\xc3", b"x\xff.lib"].into_iter().enumerate() {
-        let (kind, value) = parse.path_option(argv[at]).unwrap().unwrap();
-        assert!(matches!(
-            (at, kind),
-            (0, PathOption::Rpath) | (1, PathOption::RpathLink) | (2, PathOption::DefaultLibrary)
-        ));
+    assert_eq!(argv[0], "-rpath");
+    let path = parse.separate_path_value(argv[1]).unwrap().unwrap();
+    assert_eq!(bald_input_file_name::decode(&path).as_ref(), b"lib\xff");
+    for (at, expected) in [b"other\xc3".as_slice(), b"x\xff.lib"].into_iter().enumerate() {
+        let (kind, value) = parse.path_option(argv[at + 2]).unwrap().unwrap();
+        assert!(matches!((at, kind), (0, PathOption::RpathLink) | (1, PathOption::DefaultLibrary)));
         assert_eq!(bald_input_file_name::decode(&value).as_ref(), expected);
     }
     parse.finish().unwrap();

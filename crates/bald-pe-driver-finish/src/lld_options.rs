@@ -88,6 +88,7 @@ pub fn pdb_environment(
     pdb: &std::path::Path,
     source_path: Option<&std::path::Path>,
     inputs: &[bald_args_common::Input<'_>],
+    driver: bald_driver_options::Driver,
 ) -> [String; 4] {
     let cwd =
         std::env::current_dir().map_or_else(|_| String::new(), |cwd| bald_input_file_name::of_path(&cwd).into_owned());
@@ -119,7 +120,7 @@ pub fn pdb_environment(
                 }
                 !["-plugin=", "--plugin=", "-plugin-opt=", "--plugin-opt="].iter().any(|prefix| arg.starts_with(prefix))
             });
-            bald_pe_write_types::pdb_command_line(args, option)
+            bald_pe_write_types::pdb_command_line(args, option, driver)
         })
         .unwrap_or_default();
     [
