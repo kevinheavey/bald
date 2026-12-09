@@ -374,41 +374,52 @@ fn apply_section(
             code,
         }))
     };
-    let mut memo: rustc_hash::FxHashMap<(u32, u16), Step> = rustc_hash::FxHashMap::default();
+    // Pairs beyond a symbol's two slots, by index into the slots' steps.
+    let mut memo: rustc_hash::FxHashMap<(u32, u16), u32> = rustc_hash::FxHashMap::default();
     // Runs of one pair are common (DWARF fields naming one section symbol),
     // so the previous pair's step is checked first, then the symbol's slots.
-    let mut last: Option<((u32, u16), Step)> = None;
+    let mut last: Option<((u32, u16), usize)> = None;
     let mut slots = Slots::borrow();
     let generation = slots.start(object.symbols.len());
     for (reloc_index, reloc) in relocs.enumerate() {
         let site_rva =
             job.rva.checked_add(u64::from(reloc.virtual_address)).context("PE relocation site RVA overflows u64")?;
         let key = (reloc.symbol.get(), reloc.rtype);
-        let step = match last {
-            Some((previous, step)) if previous == key => step,
+        let at = match last {
+            Some((previous, at)) if previous == key => at,
             _ => {
-                let Slots { pairs, steps, .. } = &mut *slots;
+                let Slots { pairs, steps, fasts, .. } = &mut *slots;
                 let pairs = pairs.get_mut(reloc.symbol.index());
-                let step = match pairs.as_deref().and_then(|pairs| pairs.find(generation, reloc.rtype)) {
-                    Some(at) => steps[at as usize],
+                let at = match pairs.as_deref().and_then(|pairs| pairs.find(generation, reloc.rtype)) {
+                    Some(at) => at,
                     None => match memo.get(&key) {
-                        Some(step) => *step,
+                        Some(&at) => at,
                         None => {
                             let step = site_independent(reloc)?;
-                            let at = u32::try_from(steps.len()).unwrap_or(u32::MAX);
-                            if pairs.is_some_and(|pairs| pairs.insert(generation, reloc.rtype, at)) {
-                                steps.push(step);
-                            } else {
-                                memo.insert(key, step);
+                            let at = u32::try_from(steps.len()).context("too many PE relocation pairs")?;
+                            if !pairs.is_some_and(|pairs| pairs.insert(generation, reloc.rtype, at)) {
+                                memo.insert(key, at);
                             }
-                            step
+                            steps.push(step);
+                            // Whatever else the plan asks of a site rules out
+                            // the field-only path.
+                            fasts.push(match step {
+                                Step::Apply(plan) if !plan.defers && plan.unresolved_base.is_none() => plan.fast,
+                                Step::Skip | Step::Discarded { .. } | Step::Apply(_) => Fast::No,
+                            });
+                            at
                         }
                     },
-                };
-                last = Some((key, step));
-                step
+                } as usize;
+                last = Some((key, at));
+                at
             }
         };
+        let field_at = reloc.virtual_address as usize;
+        if proof.is_none() && apply_fast(slots.fasts[at], file, field_at, reloc, site_rva, base_relocations) {
+            continue;
+        }
+        let step = slots.steps[at];
         let plan = match step {
             Step::Skip => continue,
             Step::Discarded { unloaded } => {
@@ -448,51 +459,8 @@ fn apply_section(
         if absolute_section {
             applied.absolute_sections.push(job.file_start + reloc.virtual_address as usize);
         }
-        let at = reloc.virtual_address as usize;
-        match fast {
-            Fast::Add32(addend) => {
-                if let Some(field) = file.get_mut(at..at + 4) {
-                    let value = u32::from_le_bytes(field.try_into().expect("four bytes")).wrapping_add(addend);
-                    field.copy_from_slice(&value.to_le_bytes());
-                    continue;
-                }
-            }
-            Fast::Add64(addend) => {
-                if let Some(field) = file.get_mut(at..at + 8) {
-                    let value = u64::from_le_bytes(field.try_into().expect("eight bytes")).wrapping_add(addend);
-                    field.copy_from_slice(&value.to_le_bytes());
-                    continue;
-                }
-            }
-            Fast::Rel32(target) => {
-                if (target | site_rva) <= u64::from(u32::MAX)
-                    && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
-                {
-                    let extra = i64::from(reloc.rtype - bald_coff_types::IMAGE_REL_AMD64_REL32);
-                    let value = target as i64 - site_rva as i64 - 4 - extra + i64::from(i32::from_le_bytes(*field));
-                    if let Ok(value) = i32::try_from(value) {
-                        *field = value.to_le_bytes();
-                        continue;
-                    }
-                }
-            }
-            Fast::Address64(address) => {
-                if let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<8>) {
-                    *field = u64::from_le_bytes(*field).wrapping_add(address).to_le_bytes();
-                    base_relocations.push((site_rva, bald_pe_write_plan::IMAGE_REL_BASED_DIR64));
-                    continue;
-                }
-            }
-            Fast::Rva32(target) => {
-                if target <= u64::from(u32::MAX)
-                    && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
-                    && let Ok(value) = u32::try_from(target as i64 + i64::from(i32::from_le_bytes(*field)))
-                {
-                    *field = value.to_le_bytes();
-                    continue;
-                }
-            }
-            Fast::No => {}
+        if apply_fast(fast, file, field_at, reloc, site_rva, base_relocations) {
+            continue;
         }
         let symbol = &object.symbols[reloc.symbol.index()];
         let (target_rva, target_absolute) = maybe_write_range_thunk(
@@ -607,6 +575,64 @@ fn apply_section(
         applied.deferred.push((job.object, job.section));
     }
     Ok(())
+}
+/// Apply `fast` to the field at `at`, unless it is `Fast::No` or the field
+/// does not fit, which the full path then reports.
+#[inline]
+fn apply_fast(
+    fast: Fast,
+    file: &mut [u8],
+    at: usize,
+    reloc: bald_coff_types::Reloc,
+    site_rva: u64,
+    base_relocations: &mut Vec<(u64, u16)>,
+) -> bool {
+    match fast {
+        Fast::Add32(addend) => {
+            if let Some(field) = file.get_mut(at..at + 4) {
+                let value = u32::from_le_bytes(field.try_into().expect("four bytes")).wrapping_add(addend);
+                field.copy_from_slice(&value.to_le_bytes());
+                return true;
+            }
+        }
+        Fast::Add64(addend) => {
+            if let Some(field) = file.get_mut(at..at + 8) {
+                let value = u64::from_le_bytes(field.try_into().expect("eight bytes")).wrapping_add(addend);
+                field.copy_from_slice(&value.to_le_bytes());
+                return true;
+            }
+        }
+        Fast::Rel32(target) => {
+            if (target | site_rva) <= u64::from(u32::MAX)
+                && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
+            {
+                let extra = i64::from(reloc.rtype - bald_coff_types::IMAGE_REL_AMD64_REL32);
+                let value = target as i64 - site_rva as i64 - 4 - extra + i64::from(i32::from_le_bytes(*field));
+                if let Ok(value) = i32::try_from(value) {
+                    *field = value.to_le_bytes();
+                    return true;
+                }
+            }
+        }
+        Fast::Address64(address) => {
+            if let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<8>) {
+                *field = u64::from_le_bytes(*field).wrapping_add(address).to_le_bytes();
+                base_relocations.push((site_rva, bald_pe_write_plan::IMAGE_REL_BASED_DIR64));
+                return true;
+            }
+        }
+        Fast::Rva32(target) => {
+            if target <= u64::from(u32::MAX)
+                && let Some(field) = file.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>)
+                && let Ok(value) = u32::try_from(target as i64 + i64::from(i32::from_le_bytes(*field)))
+            {
+                *field = value.to_le_bytes();
+                return true;
+            }
+        }
+        Fast::No => {}
+    }
+    false
 }
 #[expect(clippy::too_many_arguments, reason = "section dispatch carries the reserved runtime ownership proof")]
 fn apply_by_section(
@@ -802,6 +828,8 @@ struct Slots {
     pairs: Vec<Pairs>,
     /// The section's steps, which `pairs` index.
     steps: Vec<Step>,
+    /// Each step's field-only form, read first.
+    fasts: Vec<Fast>,
 }
 
 thread_local! {
@@ -843,6 +871,7 @@ impl Slots {
             self.pairs.resize(symbols, Pairs::default());
         }
         self.steps.clear();
+        self.fasts.clear();
         self.generation = self.generation.wrapping_add(1);
         if self.generation == 0 {
             self.pairs.fill(Pairs::default());
