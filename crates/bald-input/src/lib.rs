@@ -297,6 +297,9 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
     let mut renumber = bald_input_rank::Renumber::default();
     let mut deferred = Vec::new();
     let mut formats = format_events.iter().cloned().peekable();
+    if collect_stats && groups.iter().filter(|group| group.is_err()).nth(1).is_some() {
+        return Err(report_input_errors(input_context, groups));
+    }
     for (index, g) in groups.into_iter().enumerate() {
         if !format_events.is_empty() {
             bald_input_script::push_format_events(&mut formats, index, true, &mut scripts);
@@ -341,6 +344,21 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
         object_bytes: object_bytes.saturating_sub(removed),
         scripts,
     })
+}
+/// GNU ld (PR 4437) and lld name every missing or unreadable input before
+/// failing: report all but the last failure here, and return that one.
+#[cold]
+#[inline(never)]
+fn report_input_errors(input_context: &InputContext<'_>, groups: Vec<Result<RawGroup<'_>>>) -> anyhow::Error {
+    let mut errors: Vec<anyhow::Error> = groups.into_iter().filter_map(Result::err).collect();
+    let last = errors.pop().expect("at least two input errors");
+    for error in errors {
+        match input_context.diagnostics {
+            Some(diagnostics) => diagnostics.recovered_error(format_args!("{error:#}")),
+            None => eprintln!("bald: error: {error:#}"),
+        }
+    }
+    last
 }
 #[inline(always)]
 fn resolve_input<'arg: 'link, 'link>(

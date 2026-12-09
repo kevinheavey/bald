@@ -260,6 +260,8 @@ reference linkers and known limitations.
   reports.
 - Maps open with GNU ld's "Archive member included to satisfy reference"
   section, which tools parse.
+- Every missing `-l` library and input file is reported before the link
+  fails, in both modes, as GNU ld (PR 4437) and lld do.
 
 ### Command-line compatibility
 
