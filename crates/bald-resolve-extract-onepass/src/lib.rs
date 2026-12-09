@@ -59,7 +59,11 @@ struct Entry {
 }
 
 struct Bucket {
-    table: hashbrown::HashTable<Entry>,
+    /// Indices into `entries`, hashed by confirm.
+    table: hashbrown::HashTable<u32>,
+    /// The bucket's names in insertion (input) order: by local index, so by
+    /// key.
+    entries: Vec<Entry>,
     definers: Vec<Vec<u32>>,
 }
 
@@ -89,7 +93,14 @@ impl Map {
     #[inline]
     fn find(&self, hash: u64, confirm: u64, len: usize) -> Option<Name<'_>> {
         let bucket = &self.buckets[hash as usize & (self.buckets.len() - 1)];
-        let entry = bucket.table.find(confirm, |e| e.confirm == confirm && e.len as usize == len)?;
+        let entries = &bucket.entries;
+        let &index = bucket.table.find(confirm, |&i| {
+            // SAFETY: the table holds indices of `entries` alone.
+            let e = unsafe { entries.get_unchecked(i as usize) };
+            e.confirm == confirm && e.len as usize == len
+        })?;
+        // SAFETY: as above.
+        let entry = unsafe { entries.get_unchecked(index as usize) };
         Some(self.name(entry))
     }
 
@@ -350,27 +361,37 @@ fn decide<'link, T: ExtractionInput<'link>>(
         .into_par_iter()
         .map(|bucket| {
             let count: usize = groups.iter().map(|group| group.0[bucket].len()).sum();
-            let mut table: hashbrown::HashTable<Entry> = hashbrown::HashTable::with_capacity(count);
+            let mut table: hashbrown::HashTable<u32> = hashbrown::HashTable::with_capacity(count);
+            let mut entries: Vec<Entry> = Vec::with_capacity(count);
             let mut definers: Vec<Vec<u32>> = Vec::new();
             let mut locals = Vec::with_capacity(count);
             for (group, (lists, _)) in groups.iter().enumerate() {
                 for &(confirm, len, packed) in &lists[bucket] {
                     let file = (group * GROUP) as u32 + (packed >> ORDINAL_BITS);
-                    let next = table.len() as u32;
-                    let entry = table
-                        .entry(confirm, |e| e.confirm == confirm && e.len == len, |e| e.confirm)
-                        .or_insert(Entry {
-                            confirm,
-                            len,
-                            first: file,
-                            object: AtomicU32::new(NONE),
-                            shared: AtomicU32::new(NONE),
-                            local_ref: AtomicBool::new(false),
-                            definers: NONE,
-                            bucket: bucket as u8,
-                            local: next,
-                        })
-                        .into_mut();
+                    let found = table.find(confirm, |&i| {
+                        let e = &entries[i as usize];
+                        e.confirm == confirm && e.len == len
+                    });
+                    let index = match found {
+                        Some(&index) => index as usize,
+                        None => {
+                            let next = entries.len();
+                            entries.push(Entry {
+                                confirm,
+                                len,
+                                first: file,
+                                object: AtomicU32::new(NONE),
+                                shared: AtomicU32::new(NONE),
+                                local_ref: AtomicBool::new(false),
+                                definers: NONE,
+                                bucket: bucket as u8,
+                                local: next as u32,
+                            });
+                            table.insert_unique(confirm, next as u32, |&i| entries[i as usize].confirm);
+                            next
+                        }
+                    };
+                    let entry = &mut entries[index];
                     locals.push(entry.local);
                     if entry.first != file {
                         if entry.definers == NONE {
@@ -384,7 +405,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                     }
                 }
             }
-            (Bucket { table, definers }, locals)
+            (Bucket { table, entries, definers }, locals)
         })
         .collect();
     let (buckets_built, locals): (Vec<Bucket>, Vec<Vec<u32>>) = built.into_iter().unzip();
@@ -394,7 +415,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         .iter()
         .scan(0usize, |total, bucket| {
             let base = *total;
-            *total += bucket.table.len();
+            *total += bucket.entries.len();
             Some(base)
         })
         .collect();
@@ -487,7 +508,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // protected reference then leaves the name undefined without making the
     // member lazy again (LLD's Symbol::resolve): the engine's business.
     let shared_and_local = |bucket: &Bucket| {
-        bucket.table.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
+        bucket.entries.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
     };
     if blocked.load(Relaxed)
         || any_local.load(Relaxed) && any_shared.load(Relaxed) && map.buckets.par_iter().any(shared_and_local)
@@ -690,7 +711,7 @@ fn row_names<'link, T: ExtractionInput<'link>>(
     live: &[bool],
     words: &mut [Vec<u32>],
 ) -> (usize, Vec<(usize, Vec<u32>)>) {
-    let total: usize = map.buckets.iter().map(|bucket| bucket.table.len()).sum();
+    let total: usize = map.buckets.iter().map(|bucket| bucket.entries.len()).sum();
     let meta_of = |index: usize| match files[index].extraction_view() {
         ExtractionView::Object(object) => Some(object.gsym_meta_all()),
         ExtractionView::Summary { meta, .. } => Some(meta),
