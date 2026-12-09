@@ -415,11 +415,35 @@ def required_archive_links(linker, work, archives, empty):
     return checked
 
 
+def check_binary_output(work, output, payloads, alignment):
+    if image_format(output) != "elf":
+        raise ValueError(f"binary input changed the backend for {output}")
+    dump = work / "raw-data"
+    dump.unlink(missing_ok=True)
+    subprocess.run(["llvm-objcopy", "--dump-section", ".data=" + dump.name, output.name, "raw-copy"],
+                   cwd=work, check=True, capture_output=True)
+    data = dump.read_bytes()
+    rows = subprocess.check_output(["llvm-nm", "--format=posix", output], text=True).splitlines()
+    symbols = {row.split()[0]: row.split()[1:3] for row in rows}
+    if symbols.get("entry", [None])[0] != "T":
+        raise ValueError(f"missing entry function in {output}")
+    consumed = 0
+    for name, expected in payloads:
+        start, end, size = (int(symbols[f"_binary_{name}_{key}"][1], 16) for key in ("start", "end", "size"))
+        # Bald uses BFD's byte alignment. Pinned x86-64 ld.lld aligns each binary input to eight.
+        aligned = (consumed + alignment - 1) // alignment * alignment
+        if (start != aligned or any(data[consumed:start]) or size != len(expected)
+                or end != start + size or data[start:end] != expected):
+            raise ValueError(f"incorrect extent or bytes for {name} in {output}")
+        consumed = end
+    if consumed != len(data):
+        raise ValueError(f"unaccounted data in {output}")
+
+
 def binary_payload_links(linker, work, objects, empty):
     # This scope must survive backend selection. A foreign object is input data
     # here, and its byte contents and the ELF entry must both survive the link.
     output = work / "raw-output"
-    dump = work / "raw-data"
     blob = work / "blob"
     checked = 0
     for obj in objects.values():
@@ -432,20 +456,19 @@ def binary_payload_links(linker, work, objects, empty):
             words = [*scoped, loose] if raw_first else [loose, *scoped]
             for driver in (linker, reference_lld("ld.lld")):
                 output.unlink(missing_ok=True)
-                dump.unlink(missing_ok=True)
                 args = [driver, "-r", *([empty] * padding), *words, "-o", output.name]
                 subprocess.run(args, cwd=work, capture_output=True, check=True, timeout=20)
-                if image_format(output) != "elf":
-                    raise ValueError(f"binary input changed the backend: {args}")
-                subprocess.run(["llvm-objcopy", "--dump-section", ".data=" + dump.name, output.name, "raw-copy"],
-                               cwd=work, check=True, capture_output=True)
-                rows = subprocess.check_output(["llvm-nm", "--format=posix", output], text=True).splitlines()
-                symbols = {row.split()[0]: row.split()[1:3] for row in rows}
-                if (dump.read_bytes() != original or symbols.get("entry", [None])[0] != "T"
-                        or int(symbols["_binary_blob_size"][1], 16) != len(original)):
-                    raise ValueError(f"ELF image lost the object or binary payload: {args}")
+                check_binary_output(work, output, [(blob.name, original)], 1 if driver == linker else 8)
                 checked += 1
     return checked
+
+
+def check_dispatch_error(args, work, output, expected):
+    previous = output.read_bytes()
+    run = subprocess.run(args, cwd=work, capture_output=True, timeout=20)
+    if (run.returncode != 1 or expected not in run.stderr.partition(b"\n")[0]
+            or output.read_bytes() != previous):
+        raise ValueError((args, expected, run.returncode, run.stderr[:400]))
 
 
 def binary_failure_links(linker, work, objects):
@@ -463,12 +486,48 @@ def binary_failure_links(linker, work, objects):
         for driver in (reference, linker):
             output.write_bytes(previous)
             args = [driver, "-r", *inputs, bad, "-o", output.name]
-            run = subprocess.run(args, cwd=work, capture_output=True, timeout=20)
-            first = run.stderr.splitlines()[:1]
             expected = (bad.split("=")[0] if fmt == "elf" else scoped[0]).encode()
-            if (run.returncode != 1 or not first or expected not in first[0]
-                    or output.read_bytes() != previous):
-                raise ValueError((fmt, args, expected, run.returncode, run.stderr[:400]))
+            check_dispatch_error(args, work, output, expected)
+            checked += 1
+    return checked
+
+
+def repeated_binary_scopes(linker, work, objects, empty):
+    output = work / "scope-output"
+    checked = 0
+    # A Wasm payload before the ordinary input exposes an incorrectly retained raw scope.
+    # The other payloads use three different file magics and have independent symbol extents.
+    formats = ("wasm", "coff", "macho", "elf")
+    for count, loose_at, final_reset in product((4, 17), (1, 3), (False, True)):
+        words, payloads = [], []
+        for i in range(count):
+            if i == loose_at:
+                words.extend(("-b", "elf", objects["elf"].name))
+            name = f"part{i}"
+            data = objects[formats[i % len(formats)]].read_bytes()
+            (work / name).write_bytes(data)
+            words.extend(("--format=binary", name) if i % 2 else ("-b", "binary", name))
+            payloads.append((name, data))
+        if final_reset:
+            words.append("--format=default")
+        for driver in (linker, reference_lld("ld.lld")):
+            args = [driver, "-r", *words, "-o", output.name]
+            output.unlink(missing_ok=True)
+            subprocess.run(args, cwd=work, check=True, capture_output=True, timeout=20)
+            check_binary_output(work, output, payloads, 1 if driver == linker else 8)
+            # Force the automatic driver's second pass over the same input history.
+            check_dispatch_error([*args, "--error-limit=invalid"], work, output, b"--error-limit")
+            checked += 2
+    # Narrowing the saved input count to a byte loses the decisive object at 256.
+    # Empty archives precede that object, so even retaining one path cannot mask the error.
+    for count, (first, last) in product((255, 256, 257), (("elf", "wasm"), ("wasm", "elf"))):
+        words = [*([empty] * (count - 1)), objects[first], "-b", "binary", objects["wasm"],
+                 "-b", "default", objects[last], "--error-limit=invalid"]
+        reference = reference_lld("ld.lld" if first == "elf" else "wasm-ld")
+        expected = b"--error-limit" if first == "elf" else b"-b"
+        for driver in (reference, linker):
+            output.write_bytes(b"previous output")
+            check_dispatch_error([driver, "-r", *words, "-o", output.name], work, output, expected)
             checked += 1
     return checked
 
@@ -635,10 +694,11 @@ def survey(linker, work):
     required = required_archive_links(linker, work, archives, empty_archive)
     raw = binary_payload_links(linker, work, objects, empty_archive)
     raw_errors = binary_failure_links(linker, work, objects)
+    repeated = repeated_binary_scopes(linker, work, objects, empty_archive)
     if native_failures or archive_failures:
         raise SystemExit("\n".join([*(f"native output ownership mismatch: {case}" for case in native_failures),
                                    *(f"archive selection mismatch: {case}" for case in archive_failures)]))
-    return count, archive_links, bitcode_links, native_links, native_references, rejected, mixed, archive_only, required, raw, raw_errors
+    return count, archive_links, bitcode_links, native_links, native_references, rejected, mixed, archive_only, required, raw, raw_errors, repeated
 
 
 if __name__ == "__main__":
@@ -660,8 +720,9 @@ if __name__ == "__main__":
         if args.native_responses_only:
             raise SystemExit(0)
         (count, archives, bitcode, native, references, rejected, mixed, archive_only,
-         required, raw, raw_errors) = survey(args.linker.resolve(strict=True), work)
+         required, raw, raw_errors, repeated) = survey(args.linker.resolve(strict=True), work)
     print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links, "
           f"{native} native-path links, {references} native-path reference links and {rejected} rejected invocations. "
           f"Compared {mixed} object/archive and {archive_only} archive-only selections with pinned reference links. "
-          f"Checked {required} required-member links, {raw} binary payload links and {raw_errors} binary diagnostic cases.")
+          f"Checked {required} required-member links, {raw} binary payload links and {raw_errors} binary diagnostic cases. "
+          f"Checked {repeated} invocations across repeated binary scopes.")
