@@ -105,16 +105,6 @@ impl Live {
         }
         marked
     }
-    /// [`Self::mark`] for a section the file keeps alive, by no section
-    /// of its own that is marked (a personality its unwind records name).
-    #[inline]
-    pub fn mark_for(&self, section: InputSectionId, file: usize) -> bool {
-        let marked = self.mark(section);
-        if marked {
-            self.note(section, || GcParents::FILE | file as u32);
-        }
-        marked
-    }
     #[inline]
     fn word_and_bit(&self, section: InputSectionId) -> (&AtomicU64, u64) {
         let f = section.file().index();

@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-incremental-slots.workspace = true
-bald-input-types.workspace = true
 bald-id.workspace = true
 bald-symbol-pattern.workspace = true
 bald-macho-types.workspace = true

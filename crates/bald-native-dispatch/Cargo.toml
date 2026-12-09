@@ -12,7 +12,6 @@ rust-version.workspace = true
 bald-args-diagnostics.workspace = true
 bald-error-core.workspace = true
 bald-args-spelling.workspace = true
-bald-driver-options.workspace = true
 bald-elf-frontend.workspace = true
 bald-macho-frontend.workspace = true
 bald-pe-frontend.workspace = true
@@ -26,3 +25,6 @@ bald-bumpalloc.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-driver-options.workspace = true

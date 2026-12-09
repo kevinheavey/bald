@@ -13,7 +13,6 @@ bald-layout-script-empty.workspace = true
 bald-error.workspace = true
 bald-elf-arm.workspace = true
 bald-address-domains.workspace = true
-bald-output-section-bits.workspace = true
 bald-layout-script-phdr-expr.workspace = true
 bald-layout-script-phdr-members.workspace = true
 bald-layout-script-output.workspace = true
@@ -30,5 +29,6 @@ bald-script-sections.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-output-section-bits.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-script-parse = { path = "../bald-script-parse" }

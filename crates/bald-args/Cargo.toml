@@ -20,7 +20,6 @@ bald-args-pe-defaults.workspace = true
 bald-args-parser.workspace = true
 bald-driver-options.workspace = true
 bald-args-implicit-directives.workspace = true
-bald-script-targets.workspace = true
 bald-input-format.workspace = true
 bald-args-gnu-defaults.workspace = true
 bald-args-build-elf.workspace = true
@@ -46,9 +45,9 @@ bald-args-state.workspace = true
 bald-args-values.workspace = true
 bald-llvm-glob.workspace = true
 bald-args-spelling.workspace = true
-bald-version-script.workspace = true
 
 [dev-dependencies]
+bald-version-script.workspace = true
 bald-args-elf-formats.workspace = true
 bald-args-targets = { path = "../bald-args-targets" }
 bald-args-pe = { path = "../bald-args-pe" }

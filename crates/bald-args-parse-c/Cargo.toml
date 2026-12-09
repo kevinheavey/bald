@@ -16,7 +16,6 @@ bald-args-script-command.workspace = true
 bald-args-elf-formats.workspace = true
 bald-args-spelling.workspace = true
 bald-args-pe-values.workspace = true
-bald-chroot.workspace = true
 anyhow.workspace = true
 bald-args-script.workspace = true
 bald-args-state.workspace = true

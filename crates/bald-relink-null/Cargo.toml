@@ -27,12 +27,12 @@ bald-input-name.workspace = true
 bald-input-storage.workspace = true
 bald-output-stat.workspace = true
 bald-relink-lazy-layout.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 bald-fast-relink-cache = { path = "../bald-fast-relink-cache" }
 bald-fast-relink-plan.workspace = true
 bald-input-note = { path = "../bald-input-note" }

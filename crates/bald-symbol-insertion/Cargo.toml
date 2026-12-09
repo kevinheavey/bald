@@ -10,7 +10,6 @@ description.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
 bald-input-types.workspace = true
-bald-input-storage.workspace = true
 bald-resolve-types.workspace = true
 bald-name-routes.workspace = true
 bald-symbol-insertion-names.workspace = true
@@ -18,6 +17,7 @@ bald-symbol-insertion-names.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-input-storage.workspace = true
 bald-binary-read.workspace = true
 bald-input-name = { path = "../bald-input-name" }
 bald-input-parse = { path = "../bald-input-parse" }

@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-version-codes.workspace = true
-bald-error-core.workspace = true
 bald-aarch64-memtag.workspace = true
 bald-elf-reserved-symbols.workspace = true
 bald-layout-gnu-got-exports.workspace = true
@@ -36,7 +35,6 @@ bald-reloc-scan-m68k.workspace = true
 bald-reloc-scan-aarch64.workspace = true
 bald-reloc-scan-ppc64.workspace = true
 bald-layout-placement.workspace = true
-bald-error.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-args-elf.workspace = true

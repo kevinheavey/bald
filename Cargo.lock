@@ -33,7 +33,6 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 name = "bald"
 version = "1.0.0"
 dependencies = [
- "anyhow",
  "bald-aarch64-encoding",
  "bald-args",
  "bald-binary-read",
@@ -300,7 +299,6 @@ dependencies = [
  "bald-script-inserts",
  "bald-script-sections",
  "bald-script-sort-section",
- "bald-script-targets",
  "bald-script-wrap",
  "bald-version-script",
  "tempfile",
@@ -569,7 +567,6 @@ dependencies = [
  "bald-args-values",
  "bald-balanced-order-types",
  "bald-call-graph-types",
- "bald-chroot",
  "bald-error",
  "bald-temporal-profile",
 ]
@@ -3466,7 +3463,6 @@ version = "1.0.0"
 dependencies = [
  "bald-ar",
  "bald-elf-replace",
- "bald-elf-replace-eh",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
@@ -5645,7 +5641,6 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
- "bald-env",
  "bald-error",
  "bald-input-facts",
  "bald-input-name",
@@ -7011,7 +7006,6 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-resolve-types",
- "bald-script-sections",
 ]
 
 [[package]]
@@ -7123,8 +7117,6 @@ dependencies = [
  "bald-elf-ppc64",
  "bald-elf-reserved-symbols",
  "bald-elf-types",
- "bald-error",
- "bald-error-core",
  "bald-got-types",
  "bald-input-origin",
  "bald-input-storage",
@@ -8558,9 +8550,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
- "bald-dynamic",
  "bald-elf-reports",
- "bald-elf-types",
  "bald-input-load",
  "bald-input-scan",
  "bald-input-types",
@@ -9270,7 +9260,6 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-incremental-slots",
- "bald-input-types",
  "bald-macho-atoms",
  "bald-macho-ids",
  "bald-macho-names",
@@ -9349,7 +9338,6 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-file-name",
  "bald-input-load",
- "bald-input-types",
  "bald-macho-atoms",
  "bald-macho-coalesce",
  "bald-macho-core",
@@ -9423,7 +9411,6 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-input-probe",
- "bald-input-storage",
  "bald-macho-core",
  "bald-macho-driver-paths",
  "bald-macho-dylib",
@@ -9679,7 +9666,6 @@ name = "bald-macho-finish"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "bald-execution",
  "bald-macho-atoms",
  "bald-macho-core",
  "bald-macho-dyld",
@@ -10022,7 +10008,6 @@ dependencies = [
  "bald-binary-read",
  "bald-input-file-name",
  "bald-macho-aliases",
- "bald-macho-core",
  "bald-macho-debug",
  "bald-macho-dyld",
  "bald-macho-finish-emit",
@@ -10047,7 +10032,6 @@ version = "1.0.0"
 dependencies = [
  "bald-id",
  "bald-incremental-slots",
- "bald-input-types",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-state",
@@ -10139,7 +10123,6 @@ name = "bald-macho-incr-record"
 version = "1.0.0"
 dependencies = [
  "bald-incremental-slots",
- "bald-input-types",
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-incr-live",
@@ -10657,7 +10640,6 @@ dependencies = [
  "bald-args-macho",
  "bald-error",
  "bald-incremental-slots",
- "bald-input-types",
  "bald-macho-atoms",
  "bald-macho-call-graph-order",
  "bald-macho-coalesce",
@@ -11888,8 +11870,6 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
- "bald-args-elf",
- "bald-arithmetic",
  "bald-elf-abi",
  "bald-elf-replace-folds",
  "bald-elf-types",
@@ -11906,9 +11886,6 @@ dependencies = [
  "bald-output-apply-types",
  "bald-parallel-write",
  "bald-rayon",
- "bald-resolve-types",
- "bald-symbol-pattern",
- "bytemuck",
 ]
 
 [[package]]
@@ -13011,7 +12988,6 @@ name = "bald-output-spare"
 version = "1.1.0"
 dependencies = [
  "bald-input-cache-io",
- "bald-input-name",
  "bald-output-stat",
  "libc",
  "tempfile",
@@ -13816,7 +13792,6 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
- "bald-args-pe",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-directive-option",
@@ -14622,7 +14597,6 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-incremental-slots",
- "bald-input-types",
  "bald-pe-comdat",
  "bald-pe-guard-proof",
  "bald-pe-incr-image",
@@ -14838,7 +14812,6 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-incremental-slots",
- "bald-input-types",
  "bald-pe-comdat",
  "bald-pe-incr-model",
  "bald-pe-incr-refs",
@@ -16143,7 +16116,6 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-incremental-slots",
- "bald-input-types",
  "bald-pe-export-request",
  "bald-pe-guid",
  "bald-pe-import",
@@ -17238,7 +17210,6 @@ dependencies = [
  "bald-script-name",
  "bald-test-support-elf-images",
  "bald-wrap-rename",
- "rustc-hash",
 ]
 
 [[package]]
@@ -17712,7 +17683,6 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-lto-abi",
- "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-bind-undefined",
  "bald-resolve-defsym",
@@ -17729,7 +17699,6 @@ dependencies = [
  "bald-script-sections",
  "bald-undefined-references",
  "bald-version-script",
- "bytemuck",
  "rustc-hash",
 ]
 
@@ -17784,7 +17753,6 @@ dependencies = [
  "bald-resolve-defsym",
  "bald-resolve-occ",
  "bald-resolve-types",
- "bytemuck",
  "rustc-hash",
 ]
 
@@ -17856,11 +17824,9 @@ dependencies = [
  "bald-elf-types",
  "bald-global-name",
  "bald-input-name",
- "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-names",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
@@ -18446,7 +18412,6 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-types",
  "bald-input-types",
- "bald-resolve-shard-state",
  "bald-resolve-shards",
  "bald-resolve-types",
  "bald-script-expr",
@@ -19655,7 +19620,6 @@ dependencies = [
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
- "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-load",
@@ -20327,7 +20291,6 @@ dependencies = [
  "bald-wasm-reports",
  "bald-wasm-segments",
  "bald-wasm-value-types",
- "bald-wasm-values",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
@@ -20531,7 +20494,6 @@ dependencies = [
  "bald-input-load",
  "bald-output-io",
  "bald-reproduce",
- "bald-special-output",
  "bald-timing",
  "bald-wasm-archive",
  "bald-wasm-binary",

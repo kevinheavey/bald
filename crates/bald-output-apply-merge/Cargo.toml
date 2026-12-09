@@ -13,7 +13,6 @@ bald-error.workspace = true
 bald-resolve-types.workspace = true
 bald-output-apply-routing.workspace = true
 bald-elf-types.workspace = true
-bald-output-section-bits.workspace = true
 bald-merge-radix.workspace = true
 anyhow.workspace = true
 bald-input-types.workspace = true
@@ -25,6 +24,7 @@ bald-output-apply-types.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-output-section-bits.workspace = true
 bald-binary-read.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-elf-abi = { path = "../bald-elf-abi" }

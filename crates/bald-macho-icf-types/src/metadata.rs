@@ -348,13 +348,6 @@ impl<T> InlineRecords<T> {
             Self::Many(records) => records,
         }
     }
-    pub fn as_mut_slice(&mut self) -> &mut [T] {
-        match self {
-            Self::Empty => &mut [],
-            Self::One(record) => std::slice::from_mut(record),
-            Self::Many(records) => records,
-        }
-    }
     #[inline]
     pub fn push(&mut self, record: T) {
         match self {

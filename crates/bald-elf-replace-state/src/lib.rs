@@ -185,7 +185,7 @@ pub struct Saved {
     pub revision: Option<std::num::NonZeroU128>,
 }
 
-/// A state being read ([`State::fetch`]).
+/// A state being read ([`State::fetch_for_image`]).
 pub struct Fetching(std::sync::Mutex<Option<Wait>>, bool);
 type Wait = Box<dyn FnOnce() -> Result<Option<State>, String> + Send>;
 impl Fetching {
@@ -363,13 +363,6 @@ impl State {
         std::fs::write(bald_input_cache_io::side_file(cache, ".elf-replace.tmp"), bytes).ok()?;
         Some(Saved { revision: self.selected_members.as_ref().map(|_| revision) })
     }
-    /// Put the state `stage` wrote (`written`) in its place; with none
-    /// written, or no putting it there, no state is left, nor the proof
-    /// of hidden calls that went with the last.
-    pub fn staged(cache: &std::path::Path, written: bool) -> bool {
-        Self::finish_stage(cache, written, false)
-    }
-
     /// Publish a required ledger atomically or retain the last complete one.
     pub fn publish_stage(&self, cache: &std::path::Path, written: bool) -> bool {
         Self::finish_stage(cache, written, self.selected_members.is_some())
@@ -435,14 +428,6 @@ impl State {
             Err(error) => error.kind() != std::io::ErrorKind::NotFound,
         }
     }
-    /// [`Self::read_matching`], on a thread of its own: the state of a
-    /// large program takes 15 ms to take apart, and what reads it first
-    /// waits as long for the changed inputs to be told.
-    pub fn fetch(path: std::path::PathBuf, generation: [u8; 16], output_size: u64, parallel: bool) -> Fetching {
-        let small = path.metadata().is_ok_and(|file| file.len() <= 256 << 10);
-        Self::schedule(parallel, small, move || Self::read_matching(&path, &generation, output_size))
-    }
-
     pub fn fetch_for_image(
         path: std::path::PathBuf,
         (generation, output_size, revision): ([u8; 16], u64, Option<std::num::NonZeroU128>),

@@ -18,7 +18,6 @@ bald-resolve-load-order.workspace = true
 bald-resolve-extract-shadows.workspace = true
 bald-resolve-extract-expressions.workspace = true
 bald-script-name.workspace = true
-rustc-hash.workspace = true
 bald-resolve-extract-worklist.workspace = true
 bald-resolve-extract-unordered.workspace = true
 bald-resolve-queries.workspace = true
@@ -35,9 +34,7 @@ anyhow.workspace = true
 rayon.workspace = true
 bald-input-materialize.workspace = true
 bald-input-storage.workspace = true
-bald-input-name.workspace = true
 bald-input-types.workspace = true
-bald-resolve-types.workspace = true
 bald-performance-policy.workspace = true
 bald-resolve-extract-queue.workspace = true
 
@@ -45,6 +42,8 @@ bald-resolve-extract-queue.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-input-name.workspace = true
+bald-resolve-types.workspace = true
 bald-binary-read.workspace = true
 bald-lto-abi = { path = "../bald-lto-abi" }
 bald-dynamic = { path = "../bald-dynamic" }

@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-relink-reuse.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-options.workspace = true
@@ -25,6 +24,7 @@ name = "producers"
 harness = false
 
 [dev-dependencies]
+bald-relink-reuse.workspace = true
 bald-wasm-output-kind.workspace = true
 bald-test-support-reuse-session = { path = "../bald-test-support-reuse-session" }
 bald-env = { path = "../bald-env" }

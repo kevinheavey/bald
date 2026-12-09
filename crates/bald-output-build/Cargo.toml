@@ -12,12 +12,8 @@ rust-version.workspace = true
 bald-address-domains.workspace = true
 bald-folded-sections.workspace = true
 bald-layout-placement.workspace = true
-bald-arithmetic.workspace = true
-bald-resolve-types.workspace = true
 anyhow.workspace = true
-bytemuck.workspace = true
 rayon.workspace = true
-bald-args-elf.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
 bald-error.workspace = true
@@ -31,7 +27,6 @@ bald-elf-replace-folds.workspace = true
 bald-layout-script-types.workspace = true
 bald-output-apply-types.workspace = true
 bald-parallel-write.workspace = true
-bald-symbol-pattern.workspace = true
 
 [lints]
 workspace = true

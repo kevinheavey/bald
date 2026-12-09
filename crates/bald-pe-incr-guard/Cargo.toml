@@ -22,7 +22,6 @@ bald-pe-incr-place.workspace = true
 bald-pe-incr-state.workspace = true
 bald-pe-incr-tables.workspace = true
 bald-pe-write-plan.workspace = true
-bald-input-types.workspace = true
 bald-relink-reason.workspace = true
 
 [lints]

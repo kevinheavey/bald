@@ -3,12 +3,9 @@
 //! inspect the results. Commands run in the test directory, so relative
 //! file names work in arguments.
 
-#![allow(dead_code)]
-
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
 
 use bald_test_support_base::elf_core::TestDir;
 
@@ -143,16 +140,6 @@ impl Fixture {
         obj
     }
 
-    /// `ar rcs <name> <members>`.
-    #[track_caller]
-    pub fn archive(&self, name: &str, members: &[&Path]) -> PathBuf {
-        let archive = self.path(name);
-        let mut args: Vec<&OsStr> = vec!["rcs".as_ref(), archive.as_os_str()];
-        args.extend(members.iter().map(|member| member.as_os_str()));
-        self.run_ok("ar", &args);
-        archive
-    }
-
     /// Bald staged as `name` (`ld.gold`, `ld` or `ld.bfd`).
     pub fn bald(&self, name: &str) -> PathBuf {
         bald_test_support_base::bald_as(&self.bin, name)
@@ -182,18 +169,6 @@ impl Fixture {
         out
     }
 
-    /// Run Bald as GNU `ld <args>` in the test directory.
-    pub fn ld<S: AsRef<OsStr>>(&self, args: &[S]) -> Output {
-        self.command(self.bald("ld")).args(args).output().expect("run bald as ld")
-    }
-
-    #[track_caller]
-    pub fn ld_ok<S: AsRef<OsStr>>(&self, args: &[S]) -> Output {
-        let out = self.ld(args);
-        assert!(out.status.success(), "ld {:?} failed:\n{}", out.status, stderr(&out));
-        out
-    }
-
     /// A compiler driver (`gcc`, `g++`, `aarch64-linux-gnu-gcc`, ...) that
     /// links with Bald as `ld.gold` (`-fuse-ld=gold`).
     pub fn driver(&self, compiler: &str) -> Command {
@@ -214,31 +189,11 @@ impl Fixture {
         out
     }
 
-    /// Run `ld.gold <args>`, killing it after `limit`: `None` if it hung,
-    /// else whether it succeeded and its stderr.
-    pub fn gold_within<S: AsRef<OsStr>>(&self, args: &[S], limit: Duration) -> Option<(bool, String)> {
-        let mut child =
-            self.command(self.bald("ld.gold")).args(args).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
-        let mut pipe = child.stderr.take().unwrap();
-        let reader = std::thread::spawn(move || {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut pipe, &mut text).ok();
-            text
-        });
-        let status = bald_test_support_base::wait_child(&mut child, limit)?;
-        Some((status.success(), reader.join().unwrap()))
-    }
-
     /// Run a linked program (relative names are taken in the test
     /// directory), with `LD_LIBRARY_PATH` set to the test directory.
     pub fn exec(&self, exe: &str) -> Output {
         let path = self.path(exe);
         self.command(&path).env("LD_LIBRARY_PATH", self.dir()).output().unwrap_or_else(|error| panic!("{exe}: {error}"))
-    }
-
-    /// Run `exe` under a qemu user emulator with `-L sysroot`.
-    pub fn qemu(&self, qemu: &str, sysroot: &str, exe: &str) -> Output {
-        self.command(qemu).args(["-L", sysroot]).arg(self.path(exe)).output().unwrap()
     }
 
     /// `readelf -W <args> <file>` (the host readelf reads every ELF target).
@@ -251,20 +206,6 @@ impl Fixture {
     #[track_caller]
     pub fn objdump(&self, args: &[&str], file: &str) -> String {
         self.stdout("objdump", &[args, &[file]].concat())
-    }
-
-    /// `nm <args> <file>`.
-    #[track_caller]
-    pub fn nm(&self, args: &[&str], file: &str) -> String {
-        self.stdout("nm", &[args, &[file]].concat())
-    }
-
-    /// The value of symbol `name` in `file`'s `.symtab`.
-    pub fn symbol(&self, file: &str, name: &str) -> Option<u64> {
-        self.readelf(&["-s"], file).lines().find_map(|line| {
-            let fields: Vec<&str> = line.split_whitespace().collect();
-            (fields.len() >= 8 && fields[7] == name).then(|| u64::from_str_radix(fields[1], 16).ok()).flatten()
-        })
     }
 
     /// (address, file offset, size) of section `name` in `file`.
@@ -311,8 +252,10 @@ impl Fixture {
 pub struct Load {
     pub offset: u64,
     pub vaddr: u64,
+    #[expect(dead_code, reason = "included in Debug output for failed layout assertions")]
     pub filesz: u64,
     pub memsz: u64,
+    #[expect(dead_code, reason = "included in Debug output for failed layout assertions")]
     pub flags: String,
     pub align: u64,
 }

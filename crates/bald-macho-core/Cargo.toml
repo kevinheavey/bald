@@ -19,7 +19,6 @@ bytemuck.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 rustc-hash.workspace = true
-bald-input-types.workspace = true
 bald-macho-types.workspace = true
 bald-macho-atoms.workspace = true
 bald-macho-ids.workspace = true

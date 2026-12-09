@@ -9,8 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-address-domains.workspace = true
-bald-output-section-bits.workspace = true
 bald-elf-types.workspace = true
 bald-layout-merge-types.workspace = true
 
@@ -18,6 +16,8 @@ bald-layout-merge-types.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-address-domains.workspace = true
+bald-output-section-bits.workspace = true
 bald-binary-read.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 bald-bumpalloc = { path = "../bald-bumpalloc" }

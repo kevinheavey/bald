@@ -3,12 +3,9 @@
 //! inspect the results. Commands run in the test directory, so relative
 //! file names work in arguments.
 
-#![allow(dead_code)]
-
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
 
 use bald_test_support_base::elf_core::TestDir;
 
@@ -143,16 +140,6 @@ impl Fixture {
         obj
     }
 
-    /// `ar rcs <name> <members>`.
-    #[track_caller]
-    pub fn archive(&self, name: &str, members: &[&Path]) -> PathBuf {
-        let archive = self.path(name);
-        let mut args: Vec<&OsStr> = vec!["rcs".as_ref(), archive.as_os_str()];
-        args.extend(members.iter().map(|member| member.as_os_str()));
-        self.run_ok("ar", &args);
-        archive
-    }
-
     /// Bald staged as `name` (`ld.gold`, `ld` or `ld.bfd`).
     pub fn bald(&self, name: &str) -> PathBuf {
         bald_test_support_base::bald_as(&self.bin, name)
@@ -216,21 +203,6 @@ impl Fixture {
         out
     }
 
-    /// Run `ld.gold <args>`, killing it after `limit`: `None` if it hung,
-    /// else whether it succeeded and its stderr.
-    pub fn gold_within<S: AsRef<OsStr>>(&self, args: &[S], limit: Duration) -> Option<(bool, String)> {
-        let mut child =
-            self.command(self.bald("ld.gold")).args(args).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
-        let mut pipe = child.stderr.take().unwrap();
-        let reader = std::thread::spawn(move || {
-            let mut text = String::new();
-            std::io::Read::read_to_string(&mut pipe, &mut text).ok();
-            text
-        });
-        let status = bald_test_support_base::wait_child(&mut child, limit)?;
-        Some((status.success(), reader.join().unwrap()))
-    }
-
     /// Run a linked program (relative names are taken in the test
     /// directory), with `LD_LIBRARY_PATH` set to the test directory.
     pub fn exec(&self, exe: &str) -> Output {
@@ -247,18 +219,6 @@ impl Fixture {
     #[track_caller]
     pub fn readelf(&self, args: &[&str], file: &str) -> String {
         self.stdout("readelf", &[&["-W"], args, &[file]].concat())
-    }
-
-    /// `objdump <args> <file>`.
-    #[track_caller]
-    pub fn objdump(&self, args: &[&str], file: &str) -> String {
-        self.stdout("objdump", &[args, &[file]].concat())
-    }
-
-    /// `nm <args> <file>`.
-    #[track_caller]
-    pub fn nm(&self, args: &[&str], file: &str) -> String {
-        self.stdout("nm", &[args, &[file]].concat())
     }
 
     /// The value of symbol `name` in `file`'s `.symtab`.
@@ -280,13 +240,6 @@ impl Fixture {
             let hex = |i: usize| u64::from_str_radix(fields.get(i)?, 16).ok();
             Some((hex(2)?, hex(3)?, hex(4)?))
         })
-    }
-
-    /// The file bytes of section `name` in `file`.
-    #[track_caller]
-    pub fn section_bytes(&self, file: &str, name: &str) -> Vec<u8> {
-        let (_, offset, size) = self.section(file, name).unwrap_or_else(|| panic!("no {name} in {file}"));
-        std::fs::read(self.path(file)).unwrap()[offset as usize..(offset + size) as usize].to_vec()
     }
 }
 

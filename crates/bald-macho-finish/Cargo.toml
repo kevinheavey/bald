@@ -10,7 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-macho-types.workspace = true
-bald-execution.workspace = true
 bald-relink-reuse.workspace = true
 bald-macho-link-synthetics.workspace = true
 bald-macho-dylib.workspace = true

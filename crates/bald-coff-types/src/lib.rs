@@ -22,11 +22,6 @@ pub const IMAGE_REL_I386_SECTION: u16 = 0x000A;
 pub const IMAGE_REL_I386_SECREL: u16 = 0x000B;
 pub const IMAGE_REL_I386_REL32: u16 = 0x0014;
 
-/// Embedded CodeView types, including the precompiled-header provider stream.
-pub fn is_codeview_type_section(name: &[u8]) -> bool {
-    matches!(name, b".debug$T" | b".debug$P")
-}
-
 /// Stack-local selection for callers already walking an object's debug sections.
 #[derive(Default)]
 pub struct CodeViewTypeSections<'a> {

@@ -173,9 +173,7 @@ dependencies = [
  "bald-script-inserts",
  "bald-script-sections",
  "bald-script-sort-section",
- "bald-script-targets",
  "bald-script-wrap",
- "bald-version-script",
 ]
 
 [[package]]
@@ -439,7 +437,6 @@ dependencies = [
  "bald-args-values",
  "bald-balanced-order-types",
  "bald-call-graph-types",
- "bald-chroot",
  "bald-error",
  "bald-temporal-profile",
 ]
@@ -2054,7 +2051,6 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-crel",
  "bald-elf-types",
- "bald-elf-x86-64",
  "bald-elf64-view",
  "bald-input-patch-spans",
  "bald-input-types",
@@ -2422,7 +2418,6 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-abi",
  "bald-elf-types",
- "bald-env",
  "bald-error",
  "bald-input-facts",
  "bald-input-name",
@@ -3730,7 +3725,6 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-note",
  "bald-input-types",
- "tempfile",
 ]
 
 [[package]]
@@ -3805,11 +3799,9 @@ dependencies = [
  "bald-elf-types",
  "bald-global-name",
  "bald-input-name",
- "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-names",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
@@ -4248,7 +4240,6 @@ name = "bald-script-sort-section"
 version = "1.0.0"
 dependencies = [
  "bald-script-sections",
- "bald-script-sort-kind",
  "bald-script-sort-policy",
  "bald-symbol-pattern",
 ]
@@ -4901,7 +4892,6 @@ dependencies = [
  "bald-fast-relink-cache",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
- "bald-input-cache-io",
  "bald-input-cache-state",
  "bald-input-cache-store",
  "bald-input-load",
@@ -5426,7 +5416,6 @@ version = "1.0.0"
 dependencies = [
  "bald-demangle",
  "bald-rayon",
- "bald-relink-reuse",
  "bald-wasm-binary",
  "bald-wasm-object",
  "bald-wasm-options",
@@ -5545,7 +5534,6 @@ dependencies = [
  "bald-wasm-reports",
  "bald-wasm-segments",
  "bald-wasm-value-types",
- "bald-wasm-values",
  "bald-wasm-wrap",
  "hashbrown 0.15.5",
 ]
@@ -5745,7 +5733,6 @@ dependencies = [
  "bald-input-load",
  "bald-output-io",
  "bald-reproduce",
- "bald-special-output",
  "bald-timing",
  "bald-wasm-archive",
  "bald-wasm-binary",
