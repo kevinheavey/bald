@@ -117,6 +117,16 @@ pub const fn patch_lo12_s(insn: u32, v: i64) -> u32 {
     (insn & 0x01ff_f07f) | (imm11_5 << 25) | (imm4_0 << 7)
 }
 
+/// Whether `count` stubs `stride` bytes apart from `stubs` each reach, with
+/// an RV64 `auipc` pair (±2 GiB), their slot `word` bytes apart from
+/// `slots`. The displacement moves steadily, so the two ends bound it.
+pub fn stubs_reach(stubs: u64, stride: u64, slots: u64, word: u64, count: u64) -> bool {
+    let first = slots.wrapping_sub(stubs) as i64;
+    let step = (word as i64).wrapping_sub(stride as i64);
+    let last = first.wrapping_add(step.wrapping_mul(count.saturating_sub(1) as i64));
+    [first, last].iter().all(|&v| i32::try_from(v.wrapping_add(0x800)).is_ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,14 +160,4 @@ mod tests {
         assert_eq!(patch_hi20(0x397, 2048), 0x1397);
         assert_eq!(patch_lo12_i(0x3be03, 2048), 0x8003_be03);
     }
-}
-
-/// Whether `count` stubs `stride` bytes apart from `stubs` each reach, with
-/// an RV64 `auipc` pair (±2 GiB), their slot `word` bytes apart from
-/// `slots`. The displacement moves steadily, so the two ends bound it.
-pub fn stubs_reach(stubs: u64, stride: u64, slots: u64, word: u64, count: u64) -> bool {
-    let first = slots.wrapping_sub(stubs) as i64;
-    let step = (word as i64).wrapping_sub(stride as i64);
-    let last = first.wrapping_add(step.wrapping_mul(count.saturating_sub(1) as i64));
-    [first, last].iter().all(|&v| i32::try_from(v.wrapping_add(0x800)).is_ok())
 }
