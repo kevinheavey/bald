@@ -5794,6 +5794,7 @@ dependencies = [
  "bald-layout-assign-values",
  "bald-layout-bin-types",
  "bald-layout-control",
+ "bald-layout-debug-unwrap",
  "bald-layout-dyn",
  "bald-layout-placement",
  "bald-layout-script-merge",
@@ -6675,6 +6676,16 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-layout-debug-unwrap"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-assign-locals",
+ "bald-layout-types",
 ]
 
 [[package]]
@@ -11307,6 +11318,7 @@ dependencies = [
  "bald-elf-types",
  "bald-i386-tls",
  "bald-input-types",
+ "bald-layout-types",
  "bald-output-apply-aarch64",
  "bald-output-apply-aarch64-site",
  "bald-output-apply-arm-site",

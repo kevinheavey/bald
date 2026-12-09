@@ -201,6 +201,12 @@ reference linkers and known limitations.
 - `--debug-names` merges compiler-provided DWARF 5 `.debug_names` (it does not
   generate one from plain DWARF). DWARF64, type-unit indexes and `-r` are
   refused.
+- Under `--wrap=foo`, references to `foo` from debug sections (`.debug*`,
+  `.zdebug*`, `.stab*`, `.line`, `.gnu.linkonce.wi.*`) still resolve to
+  `foo`, so a unit's `DW_AT_low_pc` names the function it describes, as GNU
+  ld does (PR 16910); only references spelled `foo` are unwrapped, so
+  `__wrap_foo` and `__real_foo` keep their targets. LLD mode does the same,
+  although ld.lld wraps there too.
 
 ### Identical code folding and ordering
 
