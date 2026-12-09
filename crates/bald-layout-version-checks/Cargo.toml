@@ -17,6 +17,7 @@ anyhow.workspace = true
 bald-symbol-pattern.workspace = true
 bald-version-script.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-layout-dyn-common.workspace = true
 bald-demangle.workspace = true
 bald-error.workspace = true

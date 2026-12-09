@@ -21,6 +21,7 @@ bald-layout-dyn-select.workspace = true
 bald-layout-dyn-strings.workspace = true
 bald-layout-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

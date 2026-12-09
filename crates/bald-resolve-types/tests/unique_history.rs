@@ -1,4 +1,4 @@
-use bald_resolve_types::UniqueState;
+use bald_global_record::UniqueState;
 
 #[test]
 fn inline_provenance_and_overflow_do_not_alias_absent_or_selected() {

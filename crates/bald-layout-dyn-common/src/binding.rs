@@ -1,9 +1,10 @@
 use bald_args_elf::Bsymbolic;
 use bald_args_elf::ElfArgs;
 use bald_elf_types::{STB_GNU_UNIQUE, STB_WEAK, STT_GNU_IFUNC, STT_OBJECT, STT_TLS};
+use bald_global_record::Definition;
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_version_script::{DynamicList, VersionScript};
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
@@ -89,7 +90,7 @@ impl<'a> BindingPolicy<'a> {
         // Ordinary LLD exports interpose without consulting their input type.
         // Protected visibility still binds locally, including COMMON/script symbols.
         if self.lld && self.bsymbolic == Bsymbolic::Off && !self.dynamic_list_symbolic {
-            return resolution.globals[id.index()].visibility() != 3;
+            return resolution.globals.at(id.index()).visibility() != 3;
         }
         self.preemptible_export_general(files, resolution, id, has_plt)
     }
@@ -101,9 +102,10 @@ impl<'a> BindingPolicy<'a> {
         id: GlobalId,
         has_plt: bool,
     ) -> bool {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.at(id.index());
         // Protection applies to COMMON too, before storage is assigned.
-        if !self.lld && matches!(global.def, Definition::LinkerDefined) && resolution.start_stop_defined.contains(&id) {
+        if !self.lld && matches!(global.def(), Definition::LinkerDefined) && resolution.start_stop_defined.contains(&id)
+        {
             return false;
         }
         // A protected definition cannot be interposed, so its pointers and
@@ -113,15 +115,15 @@ impl<'a> BindingPolicy<'a> {
             return false;
         }
         let symbol =
-            global.def.section().map(|reference| &files[reference.file.index()].symbols[reference.sym.index()]);
+            global.def().section().map(|reference| &files[reference.file.index()].symbols[reference.sym.index()]);
         let sym_type = symbol.map(|symbol| symbol.sym_type()).or_else(|| {
-            matches!(global.def, Definition::LinkerDefined)
+            matches!(global.def(), Definition::LinkerDefined)
                 .then(|| resolution.script_symbol(id).map(|symbol| symbol.sym_type))
                 .flatten()
         });
         if self.lld && self.dynamic_list_symbolic {
             let is_data = sym_type.is_some_and(|kind| matches!(kind, STT_OBJECT | STT_TLS))
-                || matches!(global.def, Definition::Common { .. } | Definition::DiscardedCommon { .. });
+                || matches!(global.def(), Definition::Common { .. } | Definition::DiscardedCommon { .. });
             return (self.dynamic_data && is_data)
                 || self.dynamic_list.is_some_and(|list| list.matches(global.name(), is_data));
         }
@@ -170,14 +172,14 @@ impl<'a> BindingPolicy<'a> {
         }
         if self.lld
             && matches!(self.bsymbolic, Bsymbolic::Functions | Bsymbolic::NonWeakFunctions)
-            && (matches!(global.def, Definition::LinkerDefined)
+            && (matches!(global.def(), Definition::LinkerDefined)
                 || resolution.defsym_aliases.binary_search(&id).is_ok()
                 || sym_type != Some(bald_elf_types::STT_FUNC))
         {
             return true;
         }
         let is_data = sym_type.is_some_and(|sym_type| matches!(sym_type, STT_OBJECT | STT_TLS))
-            || matches!(global.def, Definition::Common { .. } | Definition::DiscardedCommon { .. });
+            || matches!(global.def(), Definition::Common { .. } | Definition::DiscardedCommon { .. });
         if (self.dynamic_data && is_data) || self.dynamic_list.is_some_and(|list| list.matches(global.name(), is_data))
         {
             return true;
@@ -199,13 +201,13 @@ impl<'a> BindingPolicy<'a> {
         if !self.may_preempt() {
             return false;
         }
-        let global = &resolution.globals[id];
+        let global = resolution.globals.at(id);
         if global.visibility() != 0
             || !self.preemptible_export(files, resolution, GlobalId::from_usize_unchecked(id), true)
         {
             return false;
         }
-        if let Definition::Section(reference) = global.def {
+        if let Definition::Section(reference) = global.def() {
             let object = &files[reference.file.index()];
             if !(self.lld && resolution.is_defsym_alias(GlobalId::from_usize_unchecked(id)))
                 && (archive_member_is_excluded(
@@ -218,8 +220,8 @@ impl<'a> BindingPolicy<'a> {
                 return false;
             }
         }
-        !self
-            .version_script
-            .is_some_and(|script| script.classify_global(&resolution.globals, id, global.name(), false).is_none())
+        !self.version_script.is_some_and(|script| {
+            script.classify_global(resolution.globals.memo_identity(), id, global.name(), false).is_none()
+        })
     }
 }

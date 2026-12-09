@@ -21,6 +21,7 @@ bald-x86-got-relax.workspace = true
 bald-got-types.workspace = true
 bald-args-elf.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-elf-types.workspace = true

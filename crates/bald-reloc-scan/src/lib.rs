@@ -3,10 +3,11 @@ pub mod x86_errors;
 
 use anyhow::Result;
 use bald_elf_types::{Arch, R_X86_64_CODE_4_GOTTPOFF, STT_FUNC, STT_GNU_IFUNC};
+use bald_global_record::Definition;
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, ObjectFile, SectionRelocationId, SymbolId};
 use bald_layout_types::ImportKind;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_x86_got_relax::rex2_reg_to_rm;
 use rustc_hash::FxHashSet;
 
@@ -115,7 +116,7 @@ pub fn target_is_absolute(
     match gidx {
         Some(g) => {
             flags & (GF_BASE_REL | GF_DYNAMIC) == 0
-                && matches!(resolution.globals[g.index()].def, Definition::Section(_))
+                && matches!(resolution.globals.at(g.index()).def(), Definition::Section(_))
         }
         None => obj.symbols.get(si).is_some_and(|s| s.is_abs()),
     }
@@ -125,7 +126,6 @@ pub fn target_is_absolute(
 pub fn symbol_name(obj: &ObjectFile, si: usize) -> String {
     obj.sym_display_name(si).into_owned()
 }
-
 /// A relocation against symbol `si` that position-independent code would
 /// not have used; `what` says why the output cannot carry it out. `name` is
 /// the target's relocation-name table.
@@ -137,7 +137,6 @@ pub fn pic_error(name: fn(u32) -> String, obj: &ObjectFile, rtype: u32, si: usiz
         symbol_name(obj, si),
     ))
 }
-
 /// What a general-dynamic access becomes on the targets that relax it this
 /// way (s390x, SPARC): the scan and the writer must agree.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -150,7 +149,6 @@ pub enum TlsForm {
     /// An executable's own thread-local: the TP offset itself.
     LocalExec,
 }
-
 /// The form a general-dynamic access takes. `interposable`: the symbol is
 /// imported or preemptible.
 #[inline]
@@ -163,7 +161,6 @@ pub fn tls_form(shared: bool, interposable: bool) -> TlsForm {
         TlsForm::LocalExec
     }
 }
-
 /// Imports named by absolute pointers in `.eh_frame` (a personality routine
 /// or LSDA) on targets whose frame data is otherwise PC-relative. An
 /// executable supplies an imported routine's address itself, from a
@@ -776,14 +773,17 @@ pub fn absolute_pc_error(name: fn(u32) -> String, obj: &ObjectFile, rtype: u32, 
 /// only under `-z notext` in code).
 #[inline]
 pub fn dynamic_pc32(resolution: &Resolution, global: GlobalId) -> bool {
-    matches!(resolution.globals[global.index()].def, Definition::Dynamic { sym_type: STT_FUNC | STT_GNU_IFUNC, .. })
+    matches!(
+        resolution.globals.at(global.index()).def(),
+        Definition::Dynamic { sym_type: STT_FUNC | STT_GNU_IFUNC, .. }
+    )
 }
 
 /// A normal imported function, independently of mutable IFUNC scan flags.
 /// Resolver definitions retain their canonical-address policy.
 #[inline]
 pub fn dynamic_function(resolution: &Resolution, global: GlobalId) -> bool {
-    matches!(resolution.globals[global.index()].def, Definition::Dynamic { sym_type: STT_FUNC, .. })
+    matches!(resolution.globals.at(global.index()).def(), Definition::Dynamic { sym_type: STT_FUNC, .. })
 }
 
 #[cold]
@@ -824,8 +824,8 @@ pub fn record_hidden_call(
     if cx.gnu_hidden_calls
         && let Some(id) = target.0
     {
-        let global = &cx.resolution.globals[id.index()];
-        if matches!(global.visibility(), 1 | 2) && matches!(global.def, Definition::Section(_)) {
+        let global = cx.resolution.globals.at(id.index());
+        if matches!(global.visibility(), 1 | 2) && matches!(global.def(), Definition::Section(_)) {
             calls.get_or_insert_with(Default::default).push((id, target.1, false));
         }
     }

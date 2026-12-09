@@ -13,7 +13,8 @@ bald-args-diagnostics.workspace = true
 bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
-bald-resolve-types.workspace = true
+bald-global-record.workspace = true
+bald-global-table.workspace = true
 rustc-hash.workspace = true
 
 [lints]

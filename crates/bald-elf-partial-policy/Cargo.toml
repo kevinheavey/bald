@@ -22,6 +22,7 @@ bald-output-rel-metadata.workspace = true
 bald-script-name.workspace = true
 anyhow.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-args-elf.workspace = true
 bald-elf-types.workspace = true
 bald-symbol-pattern.workspace = true

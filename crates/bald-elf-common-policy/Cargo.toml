@@ -23,6 +23,7 @@ bald-input-types.workspace = true
 bald-input-origin.workspace = true
 bald-layout-common-storage.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-script-sections.workspace = true
 bald-version-script.workspace = true
 anyhow.workspace = true

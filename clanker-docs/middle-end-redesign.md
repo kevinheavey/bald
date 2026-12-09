@@ -1204,6 +1204,343 @@ its per-symbol arrays are already in file order and it has no per-name
 record array to visit. Transplanted one consumer at a time, each piece of
 the model pays for the `Global` array it does not remove.
 
+## Rewrite: Wild's symbol model wholesale (branch `rewrite/symbol-model`, 2026-12-08)
+
+Lands only when it beats main overall (dense synthetic shapes and the real
+rows, 15+ pairs); intermediate branch states may be slower but stay correct.
+
+### Surface (consumer survey)
+
+139 ELF crates read or write resolution output: ~935 sites name `globals`,
+~248 `file_globals`, ~203 by-name lookups; ~330 lines mutate records (~217
+inside the 17 `bald-resolve-*` crates, the rest post-resolution fix-ups in
+scripts, symver, COMMON, dynamic and GC start/stop). `Global` is 56 bytes.
+No cache persists a `GlobalId`; the relink and incremental paths do not read
+`Resolution`. Hot fields: `def` (per relocation in GC, relocation scan and
+apply), `value`, and visibility/strong/tls/lost_copy for global flags.
+`global_flags` (one byte per global, `bald-reloc`) is already a Wild-style
+flags word. Order dependencies: GNU `.symtab` and `-r` globals in GlobalId
+order; sorted id lists (`undefined`/`undefined_tail`, `defsym_aliases`, the
+`*_assigned` lists, `script_symbols`, version-node bases); version strings in
+first-global order; later interns assumed to get larger ids.
+
+### Target model
+
+- `SymbolId`: a global row of an input, `base[file] + row`; synthetic inputs
+  (COMMON storage, linker objects) appended.
+- Name map: definitions only, sharded by name hash, populated per shard in
+  input order; a name's first definition is its key, others go to an
+  alternatives list (Wild's `alternative_definitions`).
+- `canonical: Vec<SymbolId>`: per symbol, its name's winning definition (or
+  the name's first occurrence when nothing defines it). References resolve by
+  one lookup, only in loaded inputs.
+- Per-symbol flags word (GC liveness, GOT/PLT/dynamic demand, value
+  classification), per-symbol value only for canonical live symbols.
+- Per-name state only where a name needs it: several definitions, COMMON,
+  TLS/visibility conflicts, scripts, `--defsym`, versions, dynamic imports.
+
+### Milestones
+
+1. Go/no-go prototype: a standalone resolver (new crate) computing ids, the
+   definition map and `canonical` on real links' loaded inputs, timed beside
+   today's resolution (phase 1, numbering, walk) with its result discarded.
+   Continue only if it is several times cheaper than that pipeline on
+   `stage-gc` and Zed.
+2. The precedence rules (binding, COMMON, unique, visibility, TLS, lost
+   COMDAT copies) on the new model; a checking build compares every
+   symbol's canonical definition with today's `def` on the README suite,
+   Zed and the synthetic shapes.
+3. Consumers by phase: relocation scan and apply, GC, layout, dynamic,
+   output, then post-resolution fix-ups and diagnostics; `Global` and
+   `file_globals` removed last.
+
+### Milestone 1 result (2026-12-08): go
+
+`bald-resolve-symbol-db` builds per-file symbol id bases, a definitions-only
+name map (64 hash buckets, filled in input order, repeats recorded as
+alternatives) and `canonical` for every undefined row. Timed beside today's
+resolution on the same loaded inputs (medians of 9-11 cold links, CCD0, result
+discarded; timers were a local patch, not committed):
+
+| Link             | prototype | phase 1 | numbering + walk | old / new |
+|------------------|----------:|--------:|-----------------:|----------:|
+| stage-gc x16     |   10.0 ms |  8.2 ms |          25.5 ms |     3.4x  |
+| dead-4000-f128   |    3.4 ms |  1.2 ms |           8.0 ms |     2.7x  |
+| stage-select x16 |    2.4 ms |  1.4 ms |           4.3 ms |     2.4x  |
+| Zed debug        |   24.5 ms |  9.0 ms |          44.9 ms |     2.2x  |
+
+The prototype is unoptimised and has no precedence rules yet (alternatives:
+0 on the synthetic links, 20,523 on Zed). Context: on stage-gc x16 Bald takes
+95.9 ms against pinned Wild's 62.0 ms; Wild's `--time` there shows 16-19 ms
+loading the symbol DB (including reading symbols) and 7 ms resolving. On Zed,
+Wild spends about 130 ms in the same two stages, so Bald's resolution already
+beats Wild's there. The rewrite targets the dense synthetic shapes, where about
+20 ms of the 34 ms stage-gc gap lies in resolution. The 12 B-per-symbol
+downstream model (layout, address assignment) is the rest.
+
+### Milestone 2 result (2026-12-08): canonical definitions agree everywhere
+
+Definitions in discarded COMDAT groups and (outside `-r`) in `SHF_EXCLUDE`
+sections are dropped before the name map, as the walk ignores them; a name
+left with one definition resolves to it; a name with several replays
+`bald_resolve_binding::select` (plus the walk's COMMON branch) over them in
+input order. Zed's names with alternatives fall from 20,523 to 55.
+`BALD_INTERNAL_VERIFY_SYMBOL_DB=1` builds the db beside `resolve_mid` and
+panics if any named global row's canonical definition (section definition,
+COMMON or undefined) differs from today's `def`. It agrees on every row of
+the full `bald` test suite (6,967 pass; the one failure,
+`large_rustc_outputs_left_in_place_take_null_links_and_patches`, fails
+without the check too), all 18 scorecard workloads and all 21 README links.
+Not yet covered: `--wrap` links (the check skips them) and the per-name
+state the walk also merges (visibility, TLS bits, lost copies, strong
+references, COMMON size and alignment, UNIQUE history, duplicate errors).
+
+### Milestone 3 step 1 (2026-12-08): the db builds `ResolveMid`, slower
+
+`bald-resolve-db-mid` produces today's `ResolveMid` (Globals, `file_globals`,
+shard maps, errors, history, undefined and TLS lists) from the symbol db, so
+consumers can move one by one. Names are numbered by shard: defined names in
+first-definition order, then undefined names. A name with one plain
+definition takes it, and its references fold order-free facts (first strong
+reference, first reference type, GNU's first typed one, strictest
+visibility) into per-name atomics. Flagged names (several definitions,
+COMMON, UNIQUE, TLS, variant calling conventions, discarded or excluded
+copies, no definition) replay a port of the walk over their own occurrences.
+`BALD_INTERNAL_DB_MID=verify` runs both and compares every row's record and
+the aggregates by name; `=1` takes the db path alone (outputs differ only in
+`.symtab` order). Off by default.
+
+Timing (11 pairs, CCD0): stage-gc x16 +6..+10 ms, stage-resolve x16 +4 ms,
+dead-4000-f128 +4 ms, Zed debug +43 ms. Stage timers on Zed: definition
+scatter 17 ms, tables 13, row pass 25, undefined 3, replay 1, Global records
+31, rest 4 (93 ms against today's phase 1 + walk at ~54 ms). Running the db
+front inside the COMDAT/GC-precompute join instead made stage-gc worse
+(+16 ms): it only contends for memory there.
+
+What this says about the rewrite's payoff: milestone 1's prototype skipped
+work a complete resolver needs (per-row ids for definitions, flags, facts,
+discarded copies). Re-timed with discarded copies dropped it takes ~31 ms on
+Zed, and the complete front ~58 ms, against ~54 ms for today's phase 1 and
+walk. The cost is memory traffic over every row (three passes over symbols
+and metadata, a hash probe per row), which any design pays; per-occurrence
+precedence was never the expensive part. Records (`Global`, 56 B per name)
+cost another ~31 ms on Zed and ~13 ms on stage-gc and go away only when
+their consumers do.
+
+### Where the walk stands, and the migration plan (2026-12-08, late)
+
+After step 3 (three columns, b0325e9eea) the branch beats main on Zed by
+13 ms and matches it on dead-4000 and stage-gc; stage-resolve x16 is
++0.5..0.7 ms. None of the scorecard shapes uses keyed numbering (names are
+numbered by first occurrence), so the walk's first touches are sequential;
+its remaining cost is a repeat occurrence reading two lines (definition,
+state) instead of one record.
+
+The db path (`BALD_INTERNAL_DB_MID=1`), measured against the walk's mid
+stage plus phase 1's share of the critical path:
+
+| Link          | db mid | walk |
+|---------------|-------:|-----:|
+| Zed debug     |    112 |  ~49 |
+| stage-gc x16  |   32.5 | ~18.6 |
+| stage-resolve |   14.7 |  ~7.5 |
+| dead-4000     |   11.0 |   ~7 |
+
+Zed's db stages: definition scatter 13, tables 11, row pass 29, undefined 3,
+records 32, serial undefined scan 4, `from_records` copy 18. Building 56-byte
+records for every name, then copying them, is half of it; the other half is
+the front (56 ms), which alone exceeds the walk's budget.
+
+Plan, each stage measured on the scorecard shapes and Zed before the next:
+
+- S1. Compact records behind the `GlobalTable` views: a plain name (one
+  section definition, order-free reference facts) is a defining `SymbolId`
+  and a flags word; `def()` decodes it. Every other name keeps full state
+  in cold storage, reached through the same accessors (a write promotes a
+  plain name). Built straight into the table, in parallel, no copy.
+- S2. A fast db front: one pass over rows for definitions and facts, the
+  name map built per shard in input order, references resolved by one
+  probe; target at most the walk's phase 1 + mid on every shape. Then the
+  db is the only path: phase 1, numbering and the walk go.
+- S3. Downstream per-symbol arrays (values per defining symbol in file
+  order, global flags, object symbol tables), then `file_globals` behind an
+  accessor and computed from `canonical`.
+
+S2 result (2026-12-08): the db front cannot beat the walk. Records written
+in place (no `from_records` copy, undefined list from the replay) took the
+db mid stage on Zed from 112 to 92 ms, stage-gc 32.5 to 23.5. A front that
+routes every row to its shard and resolves each shard's rows with that
+shard's table cache-resident (Zed 88 ms) is the walk's own structure: a hash
+per row plus a scattered per-name update per row, which any design that
+outputs per-row name ids and merged per-name state pays. The walk does both
+in one ordered pass. So the walk stays as the front, and the migration's
+payoff is downstream (S3): layout's per-global passes, which Wild does per
+file over dense per-symbol data.
+
+### S3 re-scoped (2026-12-08): the prize is in resolve, at the end state
+
+stage-gc x16 phases (`--stats`, branch): extract 26.6 ms, resolve 24.6,
+layout 16.1, expand 12.3. Layout's per-global passes (GC targets 28 M
+cycles, object symbol tables 22, address records 19, dead-globals bits 18,
+global flags 10) are 1-2 ms of wall time. Wild resolves stage-gc in ~7 ms.
+
+What any design pays is a dense name index: numbering every name needs a
+hash per row, and per-name records need a write per name. Wild has neither:
+a defined row is its own id, only references and repeated definitions are
+resolved, and consumers read per-symbol arrays. The milestone 1 prototype
+(definitions map + references resolved, no records, no per-row ids for
+definitions) is that floor: ~10 ms on stage-gc and ~31 ms on Zed against
+~19 and ~49 for phase 1 + walk. So the migration's prize, if consumers on
+per-symbol data cost what they do now, is about 8 ms on stage-gc and 18 ms
+on Zed, and it arrives only when `GlobalId` and `file_globals` are gone:
+
+1. `SymbolId` (base[file] + row; synthetic inputs appended) and
+   `canonical: [SymbolId]` per row, derived at the end of resolution
+   (transitional, extra cost), plus per-symbol columns that mirror the
+   per-name ones a consumer reads.
+2. Consumers move from `file_globals` + `GlobalId` to `canonical` + per-symbol
+   data, hottest first: relocation scan and apply, GC, layout values and
+   flags, symbol tables, dynamic, then the long tail (fix-ups, scripts,
+   diagnostics).
+3. Resolution produces `canonical` directly (definitions map, references
+   resolved, replay for flagged names) and the walk, `Global` and
+   `file_globals` go.
+
+## Wild's model, read from its source (2026-12-08, late): the migration's stages
+
+Read in `wild/libwild/src` (resolution.rs `resolve_symbols_and_select_archive_entries`,
+`process_object`, `resolve_sections_for_object`; layout.rs `handle_section_load_request`,
+`load_section`; elf.rs `process_relocation`, `classify_symbol_relocation`):
+
+- One resolution: every definition goes into the map once; one parallel traversal resolves
+  undefined symbols (`definitions_out[i] = map lookup`) and requests archive members as it goes.
+  A defined symbol is its own id. No dense name numbering, no per-name merged record.
+- Sections are classified once per loaded object (`resolve_section`: name, alignment, a rule
+  lookup) into `SectionSlot`s; relocations are parsed then.
+- GC is the layout traversal: loading a section walks its relocations once, and per relocation
+  resolves `symbol_db.definition(local_symbol_id)` (one array read), requests the target
+  section's load, and accounts GOT/PLT/dynamic needs (Bald's relocation scan) in the same pass.
+  Only reached sections' relocations are read. Debug relocations are left to write time.
+- Dead symbols cost a flag check in layout's per-file, per-symbol passes.
+
+Bald resolves twice (extraction's onepass map, then phase 1 + numbering + walk), precomputes GC
+edges and referenced-global bits for every section, resolves every referenced global's target
+before marking (`gc_early`), and needs dead-globals bits so layout's per-global passes can skip
+dead definitions. Measured: reusing extraction keys for numbering is slower (key order scatters
+the walk); a db front with today's per-name records is at parity. The gap is the data model.
+
+Stages (each measured on stage-gc, dead-4000, stage-resolve, stage-select and Zed; outputs
+byte-identical):
+
+1. Lazy GC traversal: the per-file precompute keeps only the cheap per-section facts (pins,
+   collectable bits, `.eh_frame` FDE skeleton, personalities); a section's relocation edges are
+   read when the drain first marks it, globals resolved through resolution's output
+   (`file_globals` + `def_sections`) with a per-global target cache. Deferred relocation checks
+   move with them (only reached sections' tables are read). Dead-globals bits come from the
+   definitions' sections after marking. The relink cache's precomputed edges: keep for cached
+   inputs or drop.
+2. Relocation scan fused into the traversal (Wild's `process_relocation`).
+3. Per-file, per-symbol layout values and flags; then retire per-name records and the walk.
+
+Stage 1 bound (measured 2026-12-08): GC's scan with no ordinary-section edges at all (wrong
+output, timing only) saves extract 1.2 ms, resolve 1.6 ms and gc 0.4 ms on stage-gc x16, but
+layout gets 3.7 ms slower because the dead-globals bits switch off (their gate counts referenced
+globals) and layout's per-global passes then read every record. So lazy GC is worth at most
+~3 ms there, and only if dead-globals bits still come cheaply (from definitions' sections after
+marking). Eager consumers to replace (map of 2026-12-08): the target table (gc-mark prepare_gc),
+StartStop::referrers (scans every section's edges), the script alias-edge rewrite (re-expands
+live sections), FDE arming and GNU frame roots (need `.eh_frame` relocations regardless), the
+rank-total heuristics (gc_looks_up_many, the dead_globals gate), deferred relocation checks
+(every alloc table is checked today; LLD checks only scanned sections), the input-cache blob
+(edges cached per file, codec version 6), and elf-gc-backrefs' proof (full-file edges).
+
+## Route 2: resolution in selection, plain names without records (2026-12-09)
+
+Measured on stage-gc x16 (keyed path, 91dc22c003): before layout Bald matches or beats Wild
+everywhere except the stretch after extraction (~17.5 ms; Wild has none): per-name records
+10.5 (zeroed per-key state 2.7, per-row fold 2.9, records 3.9, per-row ids 0.7), `gc_early`
+3.8 (Wild's layout traversal, equivalent), COMDAT dedup + GC precompute 1.5, member reorder
+0.75, link options 0.6. Wild resolves undefined symbols inside selection and keeps no
+per-name record. Skipping every reference fact alone saves nothing: the per-row pass, the
+per-key state and the records remain.
+
+Target, behind the `GlobalTable` views (consumers unchanged):
+
+- A plain name (one live regular section definition, not COMMON/TLS/UNIQUE/variant, not
+  dropped, no hidden or protected reference, no reference fact any consumer needs) is its
+  definition's symbol: the table stores that `InputSymbolId` per key, filled while selection
+  builds its map; name, rank and visibility decode from the symbol on read; a write promotes
+  the name to a full record.
+- Global ids follow the map's keys, so selection's per-row keys are the per-row ids.
+- Every other name (unkeyed, several or special definitions, special references) replays
+  into a full record as today.
+
+Steps, each measured on stage-gc, dead-4000, stage-select, stage-resolve and Zed:
+
+1. Audit: which reference facts a plain defined name's consumers read (strong reference,
+   unresolved type, the plain-reference TLS bit, Demand history).
+2. Compact plain tier in `bald-global-table` (definition symbol + value; full records apart).
+3. Selection fills the plain tier and the per-row ids; the per-key state and the per-row
+   fold go (special rows flag their name during selection).
+4. The small serial items after extraction (member reorder copies, link options).
+
+### Route 2 results (2026-12-09)
+
+Done on the branch, each verified (`BALD_INTERNAL_DB_MID=verify`, whole suite: no differences):
+
+- Audit: under lld's rules a plain defined name's consumers read no reference fact except
+  `force_names` (`-u`); those names replay. References only mark their name and fold
+  visibility (ac72361388). Zed keyed resolution 51 -> 34 ms.
+- 32-bit published row keys; members' definition keys laid out per group by ordinal, so a
+  loaded member reads them in row order (the bucket-list reads missed); the db path only when
+  selection published keys (865328ea6e).
+- Fold prefetches the per-key cell of a row 16 ahead (Zed fold -1.2 ms).
+- Compact plain tier in `bald-global-table` (definition + 4-byte plain word, state and name
+  decoded from the defining symbol, promotion on write): records -1 ms, but layout's
+  per-global passes paid it back (stage-gc +0.76, dead-4000 +0.44 end to end). Reverted.
+- Neutral, not kept: GC `def_sections` from the fold; a dense key -> global array for the
+  per-row pass; moving members' key filling out of selection's rounds.
+
+Against main (`BALD_INTERNAL_DB_MID=1`, 31 rounds; Zed 25): stage-gc -1.1 ms, Zed -4.5,
+stage-select +0.6, stage-resolve +0.9, dead-4000 +0.8..+2.5. Extract stays ~+2.5 ms over main
+(publishing a key per row), resolve ~-4 ms. Every design pays one random access per row
+somewhere; the remaining gap to Wild before layout (~12 ms on stage-gc) is not in this stretch.
+
+## Consumer migration: where stage-gc x16 stands (2026-12-09)
+
+Phase map, stage-gc x16 (11 runs, medians, ms). Wild's `--time` stretch that matches Bald's
+extract + resolve + gc is symbol-map population 5.8 + resolve symbols 7.75 + resolve sections
+15.85 = 29.4; its open + read symbols (15.1) matches Bald's startup + expand (14.1), and its
+layout (10.4, graph traversal 2.8 included) Bald's gc + layout.
+
+| stretch | main | branch (keyed) | Wild |
+|---|---|---|---|
+| extract | 27.1 | 29.2 (per-row keys published) | 29.4 (map + resolve + sections) |
+| resolve: before `resolution::run` | 4.8 | 3.1 | - |
+| resolve: phase 1 + walk / keyed mid | 13.3 | 8.7 | - |
+| resolve: `gc_early` | 2.7 | 4.5 -> 3.5 (below) | - |
+| layout | 12.1 | 14.7 -> 13.5 (below) | 10.4 |
+
+Keyed mid on this shape: zeroed per-key cells 2.0 (page faults on 16 MB; huge-page advice
+and arena zero pages measured: no gain, and arena pages are worse, the fold 2.4 -> 6.8 ms),
+per-row fold 2.4, records 2.0, unkeyed names 0.8, per-row ids 0.8.
+
+Tried and dropped on main (outputs identical):
+
+- Lazy GC targets on the early path (tables left zeroed, the drain resolves a target on first
+  read through `mid` and the walk's sections, the drain before `finish`): stage-gc -0.26,
+  dead-4000 +0.26, stage-select +0.20 in the resolve arm; x16: stage-gc -0.6, select +1.2.
+  The eager fill is parallel and prefetched; the drain's first reads are dependent misses,
+  and the drain no longer overlaps `finish`, which consumes `mid`.
+- Per-global target prefill (one sequential sweep over globals, then one L3 read per
+  referenced symbol): sweep 0.75 + fill 1.3 = the old fill. The fill's cost is walking the
+  referenced bits and writing the tables, not chasing definitions.
+
+Landed on the branch: the keyed fold records each plain name's section from its one
+definition's row while its symbol is at hand, so `def_sections` covers plain names (it was
+empty on the keyed path, so GC read every target's defining symbol and layout lost the
+dead-globals bits from definitions' sections). stage-gc x16 -1.9 ms (resolve -1.0, layout
+-1.0), others neutral, outputs identical.
 ## Plan: plain names without records (2026-12-09, track 1)
 
 Why the earlier routes moved cost instead of removing it: about 1,100 sites read per-name
@@ -1287,3 +1624,59 @@ a switch; timing on stage-gc x16, stage-gc, stage-select-x16, dead-4000, rustc-d
    relocation scan, layout values and global flags, symbol tables, dynamic symbols, versions.
 4. Drop the global table and numbering for links whose names are all plain; replay keeps the
    rest. Land when it beats main on the scorecard and the dense shapes.
+### After rebasing onto main (2026-12-09, `rewrite/symbol-model-2`)
+
+Against main d380bf4caa (15 rounds, `BALD_INTERNAL_DB_MID=1`): stage-gc x16 -1.5 ms, stage-gc -0.2,
+stage-select +0.1, dead-4000 +0.6. Per phase on stage-gc x16: extract +2.3, resolve -5.4,
+layout +1.0, write +0.4.
+
+- Layout +1.0: `collect_global_records`' per-global pass costs 36 Mcycles against main's 19,
+  and page zeroing in layout rises 24 -> 47 Mcycles. Not the compact tier: writing full
+  records instead (an env-switched experiment) makes stage-gc x16 ~10 ms slower and
+  dead-4000 +0.75.
+- Extract +2.3 (77 Mcycles): the map build writing each listed definition's local index back
+  (+31), members' per-row words (+20), objects' per-row words (+19).
+
+Step 3 as scoped (the selection map's entry as the name's definition cell): the map holds
+archive-defined names only, and members' definitions never probe their entries when
+publishing (they take per-group words), so only references' fold work merges into an
+existing probe. Per name after selection: loaded definers come from `definers` and member
+times; objects' definitions need a count per entry (objects probe entries already); special
+kinds need a bit per listed definition; a COMDAT-dropped definition is known only after
+selection, so the one chosen definition per name needs a symbol read then (the fold reads
+it in row order today). Bound: the per-key cells (2.0 ms, page faults) and the definition
+rows' fold (most of 2.4 ms) on stage-gc x16, minus a random symbol read per plain name.
+
+### Regression pass (2026-12-09, late)
+
+- Layout +1.0 on stage-gc x16: the extra page zeroing is layout's first writes of plain
+  globals' values (`write_plain` leaves the value column untouched). Prefaulting the columns
+  at allocation moves it into resolve at a loss (+1.6 / -0.25); a separate 8-byte value
+  column (name start moved into the core) gains nothing. Not fixed.
+- Extract: the map build reads groups' lists in place (no serial regroup) and words gather
+  in parallel (stage-gc x16 extract -0.7); published words go through an Fx map
+  (0.13 -> 0.07 ms on dead-4000). Writing definition words from the map build directly
+  was worse (+0.9: buckets write neighbouring ordinals of one group's array).
+
+Against main d380bf4caa (21 rounds; Zed and rustc-driver 15): stage-gc x16 -1.5, stage-gc
+-0.3, stage-select +0.0, stage-resolve +0.05, dead-4000 +0.4, Zed -7 (IQR wide),
+rustc-driver +0.7 (IQR -0.2..+1.9). Outputs identical.
+
+### Keyed numbering made correct (2026-12-09, night)
+
+Keyed resolution numbered globals in map-key order; the walk numbers them by name shard, then
+first occurrence. Output symbol tables follow global numbering, so keyed links differed from
+main's in `.symtab`/`.strtab` order on 11 of 18 scorecard links, and cached relinks (which
+reuse their archive selection and take the walk) differed from scratch links: seven relink and
+warm/cold tests failed under `BALD_INTERNAL_DB_MID=1`. Earlier "outputs identical" checks had
+compared the branch with itself. Fixed (2455545971, ff2a1e6b0c): the walk's numbering, and the
+keyed path only when every input's row keys are published (no symbol-db fallback, which
+numbered differently again). Keyed outputs are now byte-identical to main's on all 18
+scorecard links and 5 shapes; the suite under the keyed path fails nothing the default path
+does not.
+
+Cost of the correct numbering, and where the branch stands against main d380bf4caa (clean
+memory; 21 rounds, real links 15): stage-gc -0.5, stage-gc x16 +0.4..+0.8, dead-4000 +0.4,
+Zed +7 (IQR +3..+19), rustc-driver +1.5, bevy +0.7 (noise). Prefetching the first-row cells in
+the numbering pass made it worse. With map-key numbering gone, the keyed path no longer beats
+main on real links.

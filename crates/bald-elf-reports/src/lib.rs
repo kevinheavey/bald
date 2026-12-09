@@ -2,10 +2,11 @@ pub mod dependencies;
 pub mod symbol_trace;
 
 use anyhow::{Context, Result};
+use bald_global_record::Definition;
 use bald_input_origin::{Origin, Source};
 use bald_input_types as input;
 use bald_resolve_extract_types::{WhyExtract, WhyReferrer};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 /// A unit's name with the provenance that splits archive from member.
 pub fn raw_unit_name<'a>(unit: &'a input::RawInput<'_>) -> Source<'a> {
@@ -313,7 +314,7 @@ pub fn write_symbol_counts(
     let mut won_by_file = vec![0usize; files.len()];
     let mut won_by_dso = vec![0usize; dsos.len()];
     for global in &resolution.globals {
-        match global.def {
+        match global.def() {
             Definition::Section(r) => {
                 if let Some(slot) = won_by_file.get_mut(r.file.index()) {
                     *slot += 1;

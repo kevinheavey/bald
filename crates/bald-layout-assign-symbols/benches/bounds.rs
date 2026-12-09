@@ -1,13 +1,14 @@
 //! Complete global preparation; section, resolution and order setup are untimed.
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS, SHT_NOBITS, SHT_PROGBITS};
+use bald_global_record::{Definition, TLS_COMMON};
+use bald_global_table::Global;
 use bald_input_name::NameHashContext;
 use bald_input_types::GlobalId;
 use bald_layout_assign_symbols::prep::{GlobalPrep, GlobalPrepRequest, prepare_globals};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::SectionNames;
 use bald_layout_types::{IpltSlotId, TlsInfo};
-use bald_resolve_types::{Definition, Global, TLS_COMMON};
 use bald_test_support_output_section::section;
 use bald_test_support_resolution::empty_resolution;
 use std::{hint::black_box, time::Instant};
@@ -15,7 +16,7 @@ use std::{hint::black_box, time::Instant};
 #[global_allocator]
 static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
 
-fn capture(p: &GlobalPrep, globals: &[Global<'_>]) -> String {
+fn capture(p: &GlobalPrep, globals: &bald_global_table::GlobalTable<'_>) -> String {
     let values = [
         p.image_end,
         p.file_backed_end,
@@ -205,8 +206,8 @@ fn main() {
             (0..8)
                 .map(|i| {
                     let mut g = Global::undefined(b"common");
-                    g.def = Definition::Common { size: 8, align: 8 };
-                    g.tls = if i % 2 == 0 { 0 } else { TLS_COMMON };
+                    g.set_def(Definition::Common { size: 8, align: 8 });
+                    g.set_tls(if i % 2 == 0 { 0 } else { TLS_COMMON });
                     g
                 })
                 .collect()

@@ -14,6 +14,7 @@ use bald_elf_types::{
     R_RISCV_PCREL_LO12_I, R_RISCV_PCREL_LO12_S, R_RISCV_RELAX, R_RISCV_TPREL_ADD, R_RISCV_TPREL_HI20,
     R_RISCV_TPREL_LO12_I, R_RISCV_TPREL_LO12_S, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS,
 };
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId, SectionFold, SymbolId, SymbolValue};
 use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement, SectionDels};
@@ -21,7 +22,7 @@ use bald_layout_relax_drift::{Drift, reaches, tp_reachable};
 use bald_layout_types::Layout;
 use bald_ragged_table::dense::DenseRange;
 use bald_reloc_records::Relocations;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_riscv_encoding::{absolute_or_tls, is_pcrel_hi20, padding_alignment};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -432,7 +433,7 @@ fn movable_globals(layout: &RelaxLayout<'_, '_>) -> Vec<bool> {
         .resolution
         .globals
         .par_iter()
-        .map(|global| match global.def {
+        .map(|global| match global.def() {
             Definition::Section(r) => !layout.files[r.file.index()].symbols[r.sym.index()].is_abs(),
             Definition::Common { .. } | Definition::Dynamic { .. } => true,
             Definition::LinkerDefined

@@ -4,9 +4,10 @@ use bald_binary_read::endian::{Be, ByteOrder};
 use bald_dynamic::SharedObject;
 use bald_elf_ppc32::{R_PPC_ADDR16_HA, R_PPC_ADDR16_LO};
 use bald_elf_types::STT_OBJECT;
+use bald_global_record::Definition;
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::{GF_DYNAMIC, GF_RELAXABLE};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 #[inline]
 pub fn imported(flags: u8) -> bool {
@@ -18,7 +19,7 @@ pub fn imported(flags: u8) -> bool {
 pub fn mark(dsos: &[SharedObject<'_>], resolution: &Resolution<'_>, flags: &mut [u8]) {
     let aliases = bald_dso_aliases::StrongAliases::default();
     for (global, flag) in resolution.globals.iter().zip(flags) {
-        if let Definition::Dynamic { source, sym_type: STT_OBJECT, .. } = global.def
+        if let Definition::Dynamic { source, sym_type: STT_OBJECT, .. } = global.def()
             && let Some(provider) = source.dso()
             && let Some(dso) = dsos.get(provider.index())
             && dso.definition(global.name()).is_some_and(|symbol| {
@@ -36,7 +37,7 @@ pub fn needed(dsos: &[SharedObject<'_>], resolution: &Resolution<'_>) -> bool {
     let aliases = bald_dso_aliases::StrongAliases::default();
     !dsos.is_empty()
         && resolution.globals.iter().any(|global| {
-            matches!(global.def, Definition::Dynamic { source, sym_type: STT_OBJECT, .. }
+            matches!(global.def(), Definition::Dynamic { source, sym_type: STT_OBJECT, .. }
             if source.dso().is_some_and(|provider| dsos.get(provider.index())
                 .and_then(|dso| dso.definition(global.name())).is_some_and(|symbol| symbol.protected
                     || symbol.weak && aliases.find(dsos, provider.index(), symbol).is_some_and(|(_, strong)| strong.protected))))

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 [dependencies]
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-elf-types.workspace = true
 bald-dynamic.workspace = true
 rustc-hash.workspace = true

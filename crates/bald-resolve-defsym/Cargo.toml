@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-name-rules.workspace = true
 bald-graph-components.workspace = true
 bald-script-sections.workspace = true
 bald-script-early.workspace = true
@@ -25,6 +26,8 @@ bald-input-name.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
+bald-global-table.workspace = true
 
 [lints]
 workspace = true

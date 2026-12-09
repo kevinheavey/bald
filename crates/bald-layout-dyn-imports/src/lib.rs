@@ -5,10 +5,11 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use bald_elf_types::{Arch, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
+use bald_global_record::Definition;
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_layout_dyn_select::{EffectiveDynamic, RefFlags};
 use bald_layout_types::{CopyRelocation, GlobalSet, PltSlotId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 
 use bald_layout_dyn_strings::base::dynamic_metadata;
 
@@ -105,16 +106,16 @@ pub fn classify(
                 // loader would call the resolver plus the word's addend.
                 flags.set(RefFlags::DIRECT);
             }
-            let global = &resolution.globals[global_index.index()];
+            let global = resolution.globals.at(global_index.index());
             // A weak reference that no retained library answers (the
             // --as-needed one defining it was left out) is unbound. A
             // version requirement needs a library to record it against, so
             // an unbound `name@VER` is an error even when weak, as in lld
             // and GNU ld; otherwise an executable treats it as if nothing
             // defined it.
-            let unbound_weak = matches!(global.def, Definition::Dynamic { weak: true, .. })
+            let unbound_weak = matches!(global.def(), Definition::Dynamic { weak: true, .. })
                 && effective.get(&global_index).is_some_and(|metadata| metadata.source.dso().is_none());
-            if (unbound_weak || matches!(global.def, Definition::WeakUndef)) && global.name().contains(&b'@') {
+            if (unbound_weak || matches!(global.def(), Definition::WeakUndef)) && global.name().contains(&b'@') {
                 return Err(bald_error::resolution(format!(
                     "undefined symbol: {} (no needed library provides it)",
                     String::from_utf8_lossy(global.name())
@@ -122,7 +123,7 @@ pub fn classify(
             }
             if !policy.lld
                 && !policy.shared
-                && matches!(global.def, Definition::WeakUndef)
+                && matches!(global.def(), Definition::WeakUndef)
                 && global.strong_ref().is_some()
             {
                 return Ok(Outcome::Import {
@@ -130,7 +131,7 @@ pub fn classify(
                     slot: if flags.plt_call() { Slot::Plt { canonical: false } } else { Slot::None },
                 });
             }
-            if matches!(global.def, Definition::WeakUndef)
+            if matches!(global.def(), Definition::WeakUndef)
                 && (global.strong_ref().is_none() || policy.lld || !matches!(policy.arch, Arch::X86 | Arch::X86_64))
                 || (unbound_weak && !policy.shared)
             {
@@ -157,7 +158,7 @@ pub fn classify(
                         && metadata.size == 0;
                     (metadata.sym_type, metadata.size, true)
                 }
-                None => match global.def {
+                None => match global.def() {
                     Definition::Section(reference) => {
                         let symbol = &files[reference.file.index()].symbols[reference.sym.index()];
                         (symbol.sym_type(), symbol.st_size, false)
@@ -297,7 +298,7 @@ pub fn classify(
         {
             diagnostics.warn(format_args!(
                 "type and size of dynamic symbol `{}' are not defined",
-                String::from_utf8_lossy(resolution.globals[global_index.index()].name())
+                String::from_utf8_lossy(resolution.globals.at(global_index.index()).name())
             ));
         }
         let (got, slot) = match outcome {
@@ -375,7 +376,7 @@ fn dso_def<'d, 'link>(
     effective: &FxHashMap<GlobalId, EffectiveDynamic>,
     global_index: GlobalId,
 ) -> Option<(&'d bald_dynamic::SharedObject<'link>, &'link bald_dso_definitions::DsoSym<'link>)> {
-    let name = resolution.globals[global_index.index()].name();
+    let name = resolution.globals.at(global_index.index()).name();
     let source = dynamic_metadata(global_index, resolution, effective)?.source;
     let dso = &dsos[source.dso()?.index()];
     Some((dso, *dso.definition(name)?))
@@ -403,7 +404,7 @@ fn protected_symbol<'d, 'link>(
     policy: ImportPolicy<'_>,
     weak_aliases: &bald_dso_aliases::StrongAliases<'link>,
 ) -> Option<(&'d bald_dynamic::SharedObject<'link>, &'link [u8])> {
-    let global = &resolution.globals[global_index.index()];
+    let global = resolution.globals.at(global_index.index());
     let provider = dynamic_metadata(global_index, resolution, effective)?.source.dso()?;
     let dso = &dsos[provider.index()];
     let symbol = *dso.definition(global.name())?;
@@ -450,7 +451,7 @@ fn canonical_unless_protected<'link>(
     policy: ImportPolicy<'_>,
     weak_aliases: &bald_dso_aliases::StrongAliases<'link>,
 ) -> Result<Slot> {
-    let name = resolution.globals[global_index.index()].name();
+    let name = resolution.globals.at(global_index.index()).name();
     let Some(dso) = protected_dso(dsos, resolution, effective, global_index, policy, weak_aliases) else {
         return Ok(Slot::Plt { canonical: true });
     };

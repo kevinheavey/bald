@@ -25,6 +25,7 @@ bald-input-parse.workspace = true
 bald-input-scan.workspace = true
 bald-lto-wrap.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 
 [lints]
 workspace = true

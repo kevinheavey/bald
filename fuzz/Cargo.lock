@@ -56,6 +56,7 @@ version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-placement",
@@ -1204,6 +1205,8 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
+ "bald-global-table",
  "bald-input-types",
  "bald-layout-placement",
  "bald-resolve-types",
@@ -1679,8 +1682,42 @@ name = "bald-gcc-options"
 version = "1.0.0"
 
 [[package]]
+name = "bald-global-accessors"
+version = "0.1.0"
+
+[[package]]
 name = "bald-global-name"
 version = "1.0.0"
+
+[[package]]
+name = "bald-global-plain"
+version = "0.1.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-global-record",
+]
+
+[[package]]
+name = "bald-global-record"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-types",
+]
+
+[[package]]
+name = "bald-global-table"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-global-accessors",
+ "bald-global-name",
+ "bald-global-plain",
+ "bald-global-record",
+ "bald-input-types",
+ "bald-rayon",
+]
 
 [[package]]
 name = "bald-gnu-default-order"
@@ -2138,7 +2175,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-performance-policy",
  "bald-rayon",
- "bald-resolve-types",
+ "bald-resolve-name-rules",
  "bald-script-targets",
  "bald-script-text",
  "bald-script-types",
@@ -2265,13 +2302,14 @@ dependencies = [
 
 [[package]]
 name = "bald-input-policy"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-input-origin",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -3825,8 +3863,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "bald-resolve-names"
+name = "bald-resolve-name-rules"
 version = "1.0.0"
+dependencies = [
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-resolve-names"
+version = "1.1.0"
 dependencies = [
  "bald-input-storage",
  "hashbrown 0.15.5",
@@ -3838,6 +3883,8 @@ version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
+ "bald-global-record",
+ "bald-global-table",
  "bald-input-name",
  "bald-input-types",
  "bald-rayon",
@@ -4309,6 +4356,7 @@ name = "bald-script-symbol-types"
 version = "2.0.0"
 dependencies = [
  "bald-elf-types",
+ "bald-global-record",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-resolve-types",
@@ -4343,6 +4391,7 @@ dependencies = [
  "bald-elf-types",
  "bald-error",
  "bald-error-core",
+ "bald-global-record",
  "bald-input-types",
  "bald-resolve-types",
  "bald-script-env",
@@ -6022,7 +6071,7 @@ name = "bald-wrap-rename"
 version = "2.0.0"
 dependencies = [
  "bald-input-storage",
- "bald-resolve-types",
+ "bald-resolve-name-rules",
  "rustc-hash",
 ]
 

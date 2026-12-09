@@ -13,6 +13,7 @@ bald-output-unmap.workspace = true
 bald-arm-cmse.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-layout-types.workspace = true
 bald-error.workspace = true
 bald-input-storage.workspace = true

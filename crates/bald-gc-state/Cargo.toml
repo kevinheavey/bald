@@ -10,6 +10,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-elf-types.workspace = true
 rayon.workspace = true
 bald-gc-pre.workspace = true

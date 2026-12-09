@@ -13,5 +13,6 @@ bald-layout-script-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-elf-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 [lints]
 workspace = true

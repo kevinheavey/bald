@@ -1,9 +1,11 @@
 //! Typed state at the ELF resolution and shard boundaries.
 pub mod undefined;
+use bald_global_record::PositionalHistory;
+use bald_global_table::Global;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_occ::{FileOccurrences, OccName, WrappedOccurrence};
-use bald_resolve_types::{Global, NameIndex, PositionalHistory, Shard};
+use bald_resolve_types::{NameIndex, Shard};
 use rustc_hash::FxHashMap;
 /// Per-shard phase-2 output, held between `resolve_mid` and
 /// `resolve_finish`. Its globals sit in the link's one table already, and
@@ -82,7 +84,7 @@ const _: [(); 4] = [(); std::mem::size_of::<ShardGlobalId>()];
 /// Concatenated shards awaiting synthetic definitions and undefined binding.
 pub struct MergedResolution<'link> {
     pub name_hash_keys: &'link NameHashKeys,
-    pub globals: Vec<Global<'link>>,
+    pub globals: bald_global_table::GlobalTable<'link>,
     pub file_globals: Vec<&'link mut [GlobalId]>,
     pub shards: NameIndex<'link>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
@@ -143,7 +145,7 @@ pub fn unique_sources<'a>(
 /// LLD exempts this glibc thunk name from duplicate checks on every target.
 pub fn glibc_thunk_duplicate(
     _files: &[FileRef<'_>],
-    _previous: bald_resolve_types::Definition,
+    _previous: bald_global_record::Definition,
     current: &FileRef<'_>,
     symbol: usize,
 ) -> bool {

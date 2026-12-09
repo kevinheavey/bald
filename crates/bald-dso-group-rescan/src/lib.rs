@@ -2,8 +2,9 @@
 // GNU repeats a group only after an input introduced a strong undefined.
 use bald_dso_selection_policy::order::InputOrder;
 use bald_dynamic::SharedObject;
+use bald_global_record::{Definition, PositionalHistory, StrongReference};
 use bald_input_types::FileRef;
-use bald_resolve_types::{Definition, PositionalHistory, Resolution, StrongReference};
+use bald_resolve_types::Resolution;
 
 pub fn required(
     files: &[FileRef<'_>],
@@ -26,7 +27,7 @@ pub fn required(
             return false;
         }
         let position = order.file_positions[file.index()];
-        match global.def {
+        match global.def() {
             Definition::Section(origin) => order.file_positions[origin.file.index()] > position,
             Definition::Dynamic { source, .. } => {
                 source.dso().is_none_or(|id| dsos[id.index()].as_needed || order.dso_positions[id.index()] > position)

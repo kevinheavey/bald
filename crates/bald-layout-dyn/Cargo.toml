@@ -28,6 +28,7 @@ bald-android-relocs.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-dyn-inputs.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-resolve-defsym.workspace = true
 anyhow.workspace = true
 bald-elf-types.workspace = true

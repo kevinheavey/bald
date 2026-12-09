@@ -1,12 +1,14 @@
 use bald_args_elf::HashStyle;
 use bald_elf_types::{Arch, STT_FUNC};
+use bald_global_record::{Definition, DynamicSource};
+use bald_global_table::Global;
 use bald_input_name::NameHashContext;
 use bald_input_types::GlobalId;
 use bald_layout_dyn_info::{DynInfoOptions, DynInfoRequest, build_dyn_info};
 use bald_layout_dyn_select::{DynamicSelection, ImportFlags, RefFlags};
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{DynamicMetadata, GlobalSet};
-use bald_resolve_types::{Definition, DynamicSource, Global, Resolution};
+use bald_resolve_types::Resolution;
 use bald_test_support_resolution::empty_resolution;
 use bald_version_script::ExportNodes;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -98,12 +100,12 @@ fn run() {
         let id = GlobalId::from_usize_unchecked(i);
         let mut global = Global::undefined(name);
         let exported = (shape == "exports" || shape == "export-only") || shape == "overlap" && i % 3 == 0;
-        global.def = if exported {
+        global.set_def(if exported {
             exports.push(id);
             Definition::LinkerDefined
         } else {
             Definition::Dynamic { source: DynamicSource::UNRESOLVED, sym_type: STT_FUNC, size: 0, weak: false }
-        };
+        });
         let canonical = shape == "canonical" || shape == "mixed" && i % 2 == 0;
         flags.insert(
             id,
@@ -125,7 +127,7 @@ fn run() {
     let mut ordinary = Vec::new();
     let mut canonical = Vec::new();
     for &id in &order {
-        if matches!(resolution.globals[id.index()].def, Definition::LinkerDefined) {
+        if matches!(resolution.globals.at(id.index()).def(), Definition::LinkerDefined) {
             continue;
         }
         if shape == "canonical" || shape == "mixed" && id.index() % 2 == 0 {
@@ -147,7 +149,7 @@ fn run() {
         assert_eq!(output.dynsym_map.index(id).index(), index + 1);
         assert_eq!(
             output.canonical_plts.contains(&id),
-            !matches!(resolution.globals[id.index()].def, Definition::LinkerDefined)
+            !matches!(resolution.globals.at(id.index()).def(), Definition::LinkerDefined)
                 && (shape == "canonical" || shape == "mixed" && id.index() % 2 == 0)
         );
     }

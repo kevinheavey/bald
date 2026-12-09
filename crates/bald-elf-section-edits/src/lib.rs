@@ -13,10 +13,11 @@ use bald_elf_types::{
     SHF_ALLOC, SHF_COMPRESSED, SHF_EXCLUDE, SHF_EXECINSTR, SHF_LINK_ORDER, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_NOBITS,
     SHT_PROGBITS,
 };
+use bald_global_record::Definition;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, ObjectFile};
 use bald_layout_bin_names::{is_eh_frame_section, name_irrelevant_type, output_name};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_sections::{Place, Sections};
 
 /// Discard allocated COMMON after GC has selected the live references. The
@@ -60,16 +61,16 @@ pub fn discard_common(
             if matches!(
                 script.common_place_for(Some(files[owner.file.index()].origin.source(files[owner.file.index()].name))),
                 Some(Place::Discard)
-            ) && let Definition::Common { size, .. } = resolution.globals[id.index()].def
+            ) && let Definition::Common { size, .. } = resolution.globals.at(id.index()).def()
             {
-                resolution.globals[id.index()].def = Definition::DiscardedCommon { size };
+                resolution.globals.at_mut(id.index()).set_def(Definition::DiscardedCommon { size });
                 changed = true;
             }
         }
     } else if all {
-        for global in &mut resolution.globals {
-            if let Definition::Common { size, .. } = global.def {
-                global.def = Definition::DiscardedCommon { size };
+        for mut global in resolution.globals.iter_mut() {
+            if let Definition::Common { size, .. } = global.def() {
+                global.set_def(Definition::DiscardedCommon { size });
                 changed = true;
             }
         }
@@ -93,8 +94,8 @@ pub fn discard_common(
             for relocation in file.relas_for(si)? {
                 let Some(local) = (relocation.sym() as usize).checked_sub(file.first_global) else { continue };
                 let Some(&id) = resolution.file_globals[fi].get(local) else { continue };
-                let global = &resolution.globals[id.index()];
-                if matches!(global.def, Definition::DiscardedCommon { .. }) {
+                let global = resolution.globals.at(id.index());
+                if matches!(global.def(), Definition::DiscardedCommon { .. }) {
                     return Err(bald_error::invalid_invocation(format!(
                         "{}: `{}` referenced in section `{}`: defined in discarded section `COMMON'",
                         file.name,
@@ -178,7 +179,7 @@ pub fn check_script_discarded_references(
         && !dropped_locals
         && excluded.is_empty()
         && !resolution.globals.par_iter().any(|global| {
-            let Definition::Section(id) = global.def else {
+            let Definition::Section(id) = global.def() else {
                 return false;
             };
             let file = &files[id.file.index()];
@@ -209,11 +210,11 @@ pub fn check_script_discarded_references(
     if shared_imports && lld {
         // LLD shared links demote visible excluded definitions to imports.
         // Preserve a real dynamic identity, not a silently zero-valued address.
-        resolution.globals.par_iter_mut().for_each(|global| {
-            if global.visibility != 0 {
+        resolution.globals.par_iter_mut().for_each(|mut global| {
+            if global.visibility() != 0 {
                 return;
             }
-            let Definition::Section(id) = global.def else {
+            let Definition::Section(id) = global.def() else {
                 return;
             };
             let object = &files[id.file.index()];
@@ -229,17 +230,17 @@ pub fn check_script_discarded_references(
                         ) == Some(Place::Discard)
                     })
             }) {
-                global.def = Definition::Dynamic {
-                    source: bald_resolve_types::DynamicSource::UNRESOLVED,
+                global.set_def(Definition::Dynamic {
+                    source: bald_global_record::DynamicSource::UNRESOLVED,
                     sym_type: symbol.sym_type(),
                     size: 0,
                     weak: symbol.binding() == bald_elf_types::STB_WEAK,
-                };
+                });
             }
         });
     }
-    let defined_in_gone = |global: &bald_resolve_types::Global| {
-        global.def.section().is_some_and(|r| {
+    let defined_in_gone = |global: bald_global_table::GlobalRef<'_, '_>| {
+        global.def().section().is_some_and(|r| {
             files[r.file.index()]
                 .sym_real_section(r.sym.index())
                 .is_some_and(|section| gone[r.file.index()].get(section.index()) == Some(&true))
@@ -304,8 +305,8 @@ pub fn check_script_discarded_references(
                 let Some(&id) = resolution.file_globals[fi].get(local) else {
                     continue;
                 };
-                let global = &resolution.globals[id.index()];
-                if let Definition::Section(r) = global.def
+                let global = resolution.globals.at(id.index());
+                if let Definition::Section(r) = global.def()
                     && defined_in_gone(global)
                 {
                     let owner = &files[r.file.index()];

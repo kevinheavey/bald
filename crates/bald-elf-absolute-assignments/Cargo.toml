@@ -12,6 +12,7 @@ rustc-hash.workspace = true
 bald-script-rejected.workspace = true
 bald-input-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-script-expr.workspace = true
 bald-script-env.workspace = true
 bald-script-sections.workspace = true

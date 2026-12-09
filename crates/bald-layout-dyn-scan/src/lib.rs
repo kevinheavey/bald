@@ -3,6 +3,7 @@ mod ifunc_binding;
 mod noload;
 use anyhow::Result;
 use bald_elf_types::{Arch, EM_ARM, EM_PPC, EM_SPARCV9, SHT_NOBITS, STT_OBJECT};
+use bald_global_record::Definition;
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_storage::par_collect_ok;
 use bald_input_types::{DsoId, FileId, FileRef, GlobalId, InputSymbolId};
@@ -12,7 +13,7 @@ use bald_layout_placement::Placement;
 use bald_layout_types::GlobalSet;
 use bald_reloc_scan::{GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_UNDEFINED_WEAK};
 use bald_reloc_scan::{ScanCommonInputs, ScanContext, ScanInputs, ScanResult, X86ScanOptions};
-use bald_resolve_types::{Definition, Global, Resolution};
+use bald_resolve_types::Resolution;
 use dispatch::scan_file;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -137,7 +138,7 @@ pub fn scan_prepare(
         script.map(|sc| sc.symbols().iter().map(|(name, ..)| *name).collect()).unwrap_or_default();
     for (&id, original) in resolution.rejected_symbols.iter() {
         if original.original.is_none() {
-            script_defined.remove(resolution.globals[id.index()].name());
+            script_defined.remove(resolution.globals.at(id.index()).name());
         }
     }
     let (gnu_executable_tls, gnu_weak_executable_tls) =
@@ -149,8 +150,8 @@ pub fn scan_prepare(
         && has_ifuncs
         && files.first().is_some_and(|file| matches!(file.e_machine, EM_ARM | EM_PPC | EM_SPARCV9));
     let ifunc_exports = std::sync::Mutex::new(Vec::new());
-    let record_ifunc = |global: &Global| {
-        if let Definition::Section(origin) = global.def
+    let record_ifunc = |global: bald_global_table::GlobalRef<'_, '_>| {
+        if let Definition::Section(origin) = global.def()
             && files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
             && (global.visibility() == 3 || files[origin.file.index()].e_machine == EM_ARM)
         {
@@ -181,20 +182,25 @@ pub fn scan_prepare(
     let mut explicit_ver: FxHashMap<GlobalId, (Vec<u8>, bool)> = FxHashMap::default();
     if shared || export_dynamic || list_only_exports {
         let nonexported_versions = std::sync::Mutex::new(Vec::new());
-        let remember_nonexported = |index: usize, global: &Global, parsed: Option<Option<(&[u8], bool)>>| {
+        let remember_nonexported = |index: usize,
+                                    global: bald_global_table::GlobalRef<'_, '_>,
+                                    parsed: Option<Option<(&[u8], bool)>>| {
             let unversioned_input =
-                matches!(global.def, Definition::Section(origin) if !files[origin.file.index()].versioned_globals);
+                matches!(global.def(), Definition::Section(origin) if !files[origin.file.index()].versioned_globals);
             let excluded = lld_exports
-                && matches!(global.def, Definition::Section(origin) if {
+                && matches!(global.def(), Definition::Section(origin) if {
                     let obj = &files[origin.file.index()];
                     archive_member_is_excluded(obj.name, obj.origin.archive_name_len(), exclude_libs, true)
                         || has_excluded_lto && excluded_lto_symbols.contains(global.name())
                 });
             if !excluded
-                && !global.version_alias
+                && !global.version_alias()
                 && !unversioned_input
                 && (shared || lld_exports)
-                && !matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
+                && !matches!(
+                    global.def(),
+                    Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }
+                )
                 && let Some((version, default)) = parsed.unwrap_or_else(|| split_symver(global.name()).1)
             {
                 nonexported_versions
@@ -203,16 +209,16 @@ pub fn scan_prepare(
                     .push((GlobalId::from_usize_unchecked(index), (version.to_vec(), default)));
             }
         };
-        let exported_vis = |id: GlobalId, g: &Global| {
-            if g.version_alias {
+        let exported_vis = |id: GlobalId, g: bald_global_table::GlobalRef<'_, '_>| {
+            if g.version_alias() {
                 return false;
             }
             if list_only_exports
                 && !dynamic_list.is_some_and(|list| {
                     list.matches(
                         g.name(),
-                        matches!(g.def, Definition::Common { .. } | Definition::DiscardedCommon { .. }) || {
-                            g.def
+                        matches!(g.def(), Definition::Common { .. } | Definition::DiscardedCommon { .. }) || {
+                            g.def()
                                 .section()
                                 .is_some_and(|r| files[r.file.index()].symbols[r.sym.index()].sym_type() == STT_OBJECT)
                         },
@@ -222,7 +228,7 @@ pub fn scan_prepare(
                 return false;
             }
             let visible = matches!(g.visibility(), 0 | 3);
-            match g.def {
+            match g.def() {
                 Definition::Section(r) => {
                     let obj = &files[r.file.index()];
                     if discarded(r) {
@@ -239,8 +245,8 @@ pub fn scan_prepare(
                 }
                 Definition::Common { .. } | Definition::DiscardedCommon { .. } => visible,
                 Definition::LinkerDefined
-                    if bald_resolve_types::start_stop_suffix(g.name()).is_some()
-                        || ((bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&g.name())
+                    if bald_resolve_name_rules::start_stop_suffix(g.name()).is_some()
+                        || ((bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS.contains(&g.name())
                             || !lld_exports && bald_elf_reserved_symbols::gnu_export_bound(g.name()))
                             || !lld_exports && !shared && g.name() == b"__executable_start")
                         || g.name() == b"__global_pointer$"
@@ -253,7 +259,9 @@ pub fn scan_prepare(
                             && !resolution.is_defsym_alias(id)
                 }
                 Definition::Absolute { .. } => visible,
-                Definition::WeakUndef if gnu_weak_executable_tls && g.tls & bald_resolve_types::TLS_REFERENCE != 0 => {
+                Definition::WeakUndef
+                    if gnu_weak_executable_tls && g.tls() & bald_global_record::TLS_REFERENCE != 0 =>
+                {
                     visible
                 }
                 Definition::LinkerDefined | Definition::WeakUndef => false,
@@ -263,7 +271,7 @@ pub fn scan_prepare(
         if version_script.is_none() {
             use std::sync::atomic::{AtomicBool, Ordering};
             let has_symver = AtomicBool::new(false);
-            let classify = |(gidx, g): (usize, &Global)| {
+            let classify = |(gidx, g): (usize, bald_global_table::GlobalRef<'_, '_>)| {
                 if !exported_vis(GlobalId::from_usize_unchecked(gidx), g) {
                     remember_nonexported(gidx, g, None);
                     return None;
@@ -283,19 +291,19 @@ pub fn scan_prepare(
                     let defaults: FxHashSet<_> = exports
                         .iter()
                         .filter_map(|&id| {
-                            let (base, version) = split_symver(resolution.globals[id.index()].name());
+                            let (base, version) = split_symver(resolution.globals.at(id.index()).name());
                             version.is_some_and(|(_, default)| default).then_some(base)
                         })
                         .collect();
                     exports.retain(|&id| {
-                        let (base, version) = split_symver(resolution.globals[id.index()].name());
+                        let (base, version) = split_symver(resolution.globals.at(id.index()).name());
                         !version.is_some_and(|(_, default)| !default && defaults.contains(base))
                     });
                 }
                 let versions: Vec<_> = exports
                     .par_iter()
                     .filter_map(|&gidx| {
-                        split_symver(resolution.globals[gidx.index()].name())
+                        split_symver(resolution.globals.at(gidx.index()).name())
                             .1
                             .map(|(version, default)| (gidx, version.to_vec(), default))
                     })
@@ -306,17 +314,17 @@ pub fn scan_prepare(
                 }
             }
         } else if let Some(vs) = version_script {
-            let classify = |(gidx, g): (usize, &Global)| {
+            let classify = |(gidx, g): (usize, bald_global_table::GlobalRef<'_, '_>)| {
                 if !exported_vis(GlobalId::from_usize_unchecked(gidx), g) {
                     remember_nonexported(gidx, g, None);
                     return None;
                 }
-                let unversioned = matches!(g.def, Definition::Section(o) if !files[o.file.index()].versioned_globals);
+                let unversioned = matches!(g.def(), Definition::Section(o) if !files[o.file.index()].versioned_globals);
                 let symver = if unversioned { None } else { split_symver(g.name()).1 };
                 // Linker-made `__start_`/`__stop_` symbols obey the script
                 // too, in both personalities (gold PR 18548): ld.lld 18
                 // exports them past `local: *;`.
-                let version = if matches!(g.def, Definition::Absolute { version_name: true, .. }) {
+                let version = if matches!(g.def(), Definition::Absolute { version_name: true, .. }) {
                     vs.nodes
                         .iter()
                         .position(|node| node.name().is_some_and(|name| name == g.name()))
@@ -330,7 +338,7 @@ pub fn scan_prepare(
                 {
                     class
                 } else {
-                    vs.classify_global(&resolution.globals, gidx, g.name(), false)
+                    vs.classify_global(resolution.globals.memo_identity(), gidx, g.name(), false)
                 };
                 let Some(version) = version else {
                     remember_nonexported(gidx, g, Some(symver));
@@ -383,7 +391,7 @@ pub fn scan_prepare(
     {
         for (index, node) in script.nodes.iter().enumerate() {
             if let Some(id) = node.name().and_then(|name| resolution.lookup_idx(name.as_ref()))
-                && matches!(resolution.globals[id.index()].def, Definition::Absolute { version_name: true, .. })
+                && matches!(resolution.globals.at(id.index()).def(), Definition::Absolute { version_name: true, .. })
             {
                 exports.push(id);
                 export_node.insert(resolution.globals.len(), id.index(), index);
@@ -395,7 +403,7 @@ pub fn scan_prepare(
         && !lld_exports
         && let Some(id) = resolution.lookup_idx(b"__global_pointer$")
         && files.iter().find(|file| file.e_machine != 0).is_some_and(|file| file.e_machine == bald_elf_types::EM_RISCV)
-        && matches!(resolution.globals[id.index()].def, Definition::LinkerDefined)
+        && matches!(resolution.globals.at(id.index()).def(), Definition::LinkerDefined)
         && !exports.contains(&id)
     {
         exports.push(id);
@@ -408,9 +416,9 @@ pub fn scan_prepare(
             if !seen.insert(gidx) {
                 return;
             }
-            let g = &resolution.globals[gidx.index()];
+            let g = resolution.globals.at(gidx.index());
             let visible = matches!(g.visibility(), 0 | 3);
-            let exported_vis = match g.def {
+            let exported_vis = match g.def() {
                 Definition::Section(r) => {
                     let obj = &files[r.file.index()];
                     if discarded(r) {
@@ -433,13 +441,13 @@ pub fn scan_prepare(
                                 || script_defined.contains(g.name())
                                 || resolution.is_defsym_alias(gidx)
                                 || resolution.start_stop_defined.contains(&gidx)
-                                || ((bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&g.name())
+                                || ((bald_resolve_name_rules::STANDARD_LINKER_SYMBOLS.contains(&g.name())
                                     || !lld_exports && bald_elf_reserved_symbols::gnu_export_bound(g.name()))
                                     || !lld_exports && !shared && g.name() == b"__executable_start"))
                 }
                 Definition::Absolute { .. } => visible,
                 Definition::WeakUndef => {
-                    gnu_weak_executable_tls && g.tls & bald_resolve_types::TLS_REFERENCE != 0 && g.visibility() == 0
+                    gnu_weak_executable_tls && g.tls() & bald_global_record::TLS_REFERENCE != 0 && g.visibility() == 0
                 }
                 Definition::DeferredUndef | Definition::Dynamic { .. } => false,
             };
@@ -449,7 +457,9 @@ pub fn scan_prepare(
             if let Some(script) =
                 version_script.filter(|_| !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some()))
             {
-                let Some(version) = script.classify_global(&resolution.globals, gidx.index(), g.name(), false) else {
+                let Some(version) =
+                    script.classify_global(resolution.globals.memo_identity(), gidx.index(), g.name(), false)
+                else {
                     return;
                 };
                 if let bald_version_script::ExportVersion::Node(node) = version {
@@ -490,11 +500,11 @@ pub fn scan_prepare(
         let classify = |&gidx: &GlobalId| {
             preempt_exports && binding.preemptible_export(files, resolution, gidx, true)
                 || gnu_executable_tls
-                    && matches!(resolution.globals[gidx.index()].def,
+                    && matches!(resolution.globals.at(gidx.index()).def(),
                     Definition::Section(r) if files[r.file.index()].symbols[r.sym.index()].sym_type() == bald_elf_types::STT_TLS)
                 || gnu_weak_executable_tls
-                    && resolution.globals[gidx.index()].is_undefined_weak()
-                    && resolution.globals[gidx.index()].tls & bald_resolve_types::TLS_REFERENCE != 0
+                    && resolution.globals.at(gidx.index()).is_undefined_weak()
+                    && resolution.globals.at(gidx.index()).tls() & bald_global_record::TLS_REFERENCE != 0
         };
         let indices: Vec<GlobalId> =
             if bald_performance_policy::symbols::PRODUCTION.parallel_export_filter(exports.len()) {

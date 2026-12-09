@@ -170,17 +170,20 @@ pub fn check_shlib_undefined_with_action<'link>(
     let is_satisfied = |name: &[u8], loaded: bool| {
         resolution.lookup(name).is_some_and(|g| {
             !matches!(
-                g.def,
-                resolve::Definition::WeakUndef
-                    | resolve::Definition::DeferredUndef
-                    | resolve::Definition::Dynamic { source: resolve::DynamicSource::UNRESOLVED, .. }
+                g.def(),
+                bald_global_record::Definition::WeakUndef
+                    | bald_global_record::Definition::DeferredUndef
+                    | bald_global_record::Definition::Dynamic {
+                        source: bald_global_record::DynamicSource::UNRESOLVED,
+                        ..
+                    }
             ) || (lld
                 // LLD lets the executable's weak undefined hide a loaded
                 // library's strong reference; nothing defines it, so the
                 // library fails at run time (gold PR 15153). Only GC's
                 // synthetic markers kept that from LLD before.
                 && g.strong_reference().is_none()
-                && !(loaded && matches!(g.def, resolve::Definition::WeakUndef)))
+                && !(loaded && matches!(g.def(), bald_global_record::Definition::WeakUndef)))
                 || (!lld && !gc_sections && g.strong_reference().is_some())
                 || (!lld
                     && ignore_regular
@@ -211,16 +214,16 @@ pub fn check_shlib_undefined_with_action<'link>(
     // answers it, not even the object's plain definition or one a version
     // script versions (`undefined reference to `lfun@V2'`), in GNU ld and
     // LLD 23 alike.
-    let regular = |def: &resolve::Definition| {
+    let regular = |def: &bald_global_record::Definition| {
         matches!(
             def,
-            resolve::Definition::Section(_)
-                | resolve::Definition::Common { .. }
-                | resolve::Definition::LinkerDefined
-                | resolve::Definition::Absolute { .. }
+            bald_global_record::Definition::Section(_)
+                | bald_global_record::Definition::Common { .. }
+                | bald_global_record::Definition::LinkerDefined
+                | bald_global_record::Definition::Absolute { .. }
         )
     };
-    let defined = |name: &[u8]| resolution.lookup(name).is_some_and(|g| regular(&g.def));
+    let defined = |name: &[u8]| resolution.lookup(name).is_some_and(|g| regular(&g.def()));
     let versioned = |name: &[u8], version: &[u8]| -> Option<Vec<u8>> {
         let default = |dso: &&&bald_dynamic::SharedObject| match name.windows(2).any(|pair| pair == b"@@") {
             true => (dso.definition(name)).is_some_and(|symbol| symbol.version == Some(version)),

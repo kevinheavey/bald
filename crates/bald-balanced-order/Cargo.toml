@@ -19,6 +19,7 @@ bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 bald-layout-bin-order.workspace = true
 bald-layout-bin-script.workspace = true
 bald-layout-script-types.workspace = true

@@ -130,9 +130,9 @@ fn defines_global_ifunc(
     files: &[bald_input_types::FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
 ) -> bool {
-    use bald_resolve_types::Definition;
+    use bald_global_record::Definition;
     use rayon::prelude::*;
-    resolution.globals.par_iter().with_min_len(1 << 14).enumerate().any(|(index, global)| match global.def {
+    resolution.globals.par_iter().with_min_len(1 << 14).enumerate().any(|(index, global)| match global.def() {
         Definition::Section(origin) => files
             .get(origin.file.index())
             .and_then(|file| file.symbols.get(origin.sym.index()))

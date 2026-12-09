@@ -2,12 +2,11 @@
 use bald_dso_selection_policy::order::InputOrder;
 use bald_dynamic::SharedObject;
 use bald_elf_types::{SHF_EXCLUDE, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
+use bald_global_record::{Definition, DynamicSource, PositionalHistory, RANK_COMMON, RANK_UNDEF, RANK_WEAK};
 use bald_input_types::{DsoId, FileId, FileRef, GlobalId, InputSymbolId, SymbolId};
 use bald_layout_dyn_select::{ImportFlags, SelectionOptions, UnresolvedPolicy};
 use bald_lto_abi::CommonProvider;
-use bald_resolve_types::{
-    Definition, DynamicSource, PositionalHistory, RANK_COMMON, RANK_UNDEF, RANK_WEAK, Resolution,
-};
+use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 #[derive(Clone, Copy)]
@@ -51,8 +50,8 @@ pub fn bind(
     let mut copy_references = None;
     let mut by_global = FxHashMap::default();
     for (index, global) in resolution.globals.iter().enumerate() {
-        if !matches!(global.def, Definition::Common { .. })
-            && !(global.rank <= RANK_COMMON && original.contains_key(global.name()))
+        if !matches!(global.def(), Definition::Common { .. })
+            && !(global.rank() <= RANK_COMMON && original.contains_key(global.name()))
         {
             continue;
         }
@@ -160,7 +159,7 @@ pub fn bind(
             .collect();
     for mut candidate in candidates {
         candidate.events.sort_by_key(|&(at, within, _)| (at, within));
-        let name = resolution.globals[candidate.global.index()].name();
+        let name = resolution.globals.at(candidate.global.index()).name();
         let preferred = original.get(name).copied();
         let (mut preferred_weak, mut preferred_dso) = (None, None);
         let mut state = Binding::Empty;
@@ -168,7 +167,8 @@ pub fn bind(
         let mut bound_common = false;
         // Native visibility takes effect at its declaration, not retroactively
         // from the final merged symbol. Retain undated archive exclusions.
-        let mut local = !candidate.positioned_local && resolution.globals[candidate.global.index()].visibility() != 0;
+        let mut local =
+            !candidate.positioned_local && resolution.globals.at(candidate.global.index()).visibility() != 0;
         let mut initialized_provider = None;
         let mut common_size = 0;
         let mut common_align = 1;
@@ -417,22 +417,22 @@ pub fn bind(
         {
             state = Binding::Dynamic { source, binding: source };
         }
-        let global = &mut resolution.globals[candidate.global.index()];
+        let mut global = resolution.globals.at_mut(candidate.global.index());
         match state {
             Binding::Common { size, align, .. } => {
-                global.def = Definition::Common { size, align };
-                global.rank = RANK_COMMON;
+                global.set_def(Definition::Common { size, align });
+                global.set_rank(RANK_COMMON);
             }
             Binding::Weak(reference) => {
-                global.def = Definition::Section(reference);
-                global.rank = RANK_WEAK;
+                global.set_def(Definition::Section(reference));
+                global.set_rank(RANK_WEAK);
             }
             Binding::Dynamic { binding: source, .. } => {
                 if matches!(preferred, Some(CommonProvider::Dynamic { .. })) {
-                    global.undef_type |= bald_resolve_types::IR_COMMON_PROVIDER;
+                    global.set_undef_type(global.undef_type() | bald_global_record::IR_COMMON_PROVIDER);
                 }
                 let symbol = dsos[source].defs[name];
-                global.def = Definition::Dynamic {
+                global.set_def(Definition::Dynamic {
                     source: DynamicSource::provider(DsoId::from_usize_unchecked(source)),
                     sym_type: if symbol.sym_type == STT_NOTYPE { STT_OBJECT } else { symbol.import_type() },
                     size: if !symbol.weak && dsos[source].displaces_common(symbol) && symbol.size != 0 {
@@ -441,15 +441,15 @@ pub fn bind(
                         copy_size
                     },
                     weak: false,
-                };
-                global.rank = RANK_UNDEF;
+                });
+                global.set_rank(RANK_UNDEF);
                 resolution.strong_dynamic_references.push(candidate.global);
             }
             Binding::Empty => {}
         }
     }
     resolution.strong_dynamic_references.retain(|id| {
-        !by_global.contains_key(id) || matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. })
+        !by_global.contains_key(id) || matches!(resolution.globals.at(id.index()).def(), Definition::Dynamic { .. })
     });
     Ok(())
 }

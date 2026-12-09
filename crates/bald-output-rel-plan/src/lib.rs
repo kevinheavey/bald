@@ -7,6 +7,7 @@ use bald_elf_types::{
     SHN_XINDEX, SHT_GROUP, STB_GLOBAL, STB_WEAK, STT_FILE, STT_OBJECT, STT_SECTION,
 };
 use bald_error::implementation::integer_context as integer;
+use bald_global_record::Definition;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, SectionId};
 use bald_layout_bin_types::Bin;
@@ -14,7 +15,7 @@ use bald_layout_placement::{DROPPED, MERGE_SEC};
 use bald_layout_script_state::ScriptSymbols;
 use bald_output_rel_metadata::symbol_bounds::{add_u64, push_name, symbol_index};
 use bald_output_rel_metadata::{SymbolOptions, SymbolSection as SecIdx};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub struct GroupPlan {
     pub sig_sym: u32,
@@ -343,12 +344,12 @@ fn plan_for<'link, const LLD: bool>(
     let mut input_bindings = Vec::new();
     if !LLD
         && resolution.globals.iter().any(|global| {
-            global.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
+            global.strong_ref() == Some(bald_global_record::StrongReference::Forced)
                 && matches!(
-                    global.def,
+                    global.def(),
                     Definition::WeakUndef
                         | Definition::DeferredUndef
-                        | Definition::Dynamic { source: bald_resolve_types::DynamicSource::UNRESOLVED, .. }
+                        | Definition::Dynamic { source: bald_global_record::DynamicSource::UNRESOLVED, .. }
                 )
         })
     {
@@ -381,10 +382,10 @@ fn plan_for<'link, const LLD: bool>(
                 // Defined inputs need no name decoding for this retention rule.
                 if symbol.is_undef()
                     || matches!(
-                        resolution.globals[index].def,
+                        resolution.globals.at(index).def(),
                         Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }
-                    ) && (resolution.globals[index].name() != obj.sym_name(symbol)
-                        || resolution.globals[index].lost_copy != bald_resolve_types::LostCopy::None)
+                    ) && (resolution.globals.at(index).name() != obj.sym_name(symbol)
+                        || resolution.globals.at(index).lost_copy() != bald_global_record::LostCopy::None)
                 {
                     object_references[index] = true;
                 }
@@ -411,18 +412,18 @@ fn plan_for<'link, const LLD: bool>(
     )]
     for position in 0..count {
         let index = if LLD { input_order[position] } else { position };
-        let g = &resolution.globals[index];
+        let g = resolution.globals.at(index);
         let filtered = retained.get(index) == Some(&false);
         if !LLD
-            && g.lost_copy == bald_resolve_types::LostCopy::Strong
-            && !matches!(g.def, Definition::Section(_) | Definition::Absolute { .. })
+            && g.lost_copy() == bald_global_record::LostCopy::Strong
+            && !matches!(g.def(), Definition::Section(_) | Definition::Absolute { .. })
             && g.strong_ref().is_none()
             || filtered && entry.is_none_or(|id| id.index() != index)
             || omitted[index]
-                && !(g.lost_copy != bald_resolve_types::LostCopy::None
-                    && (LLD || g.lost_copy == bald_resolve_types::LostCopy::Weak))
+                && !(g.lost_copy() != bald_global_record::LostCopy::None
+                    && (LLD || g.lost_copy() == bald_global_record::LostCopy::Weak))
             || (LLD && !object_references[index] || needed.get(index) == Some(&false))
-                && matches!(g.def, Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
+                && matches!(g.def(), Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
         {
             record_global(index, 0);
             continue;
@@ -432,13 +433,13 @@ fn plan_for<'link, const LLD: bool>(
                 .get(index)
                 .filter(|&&binding| {
                     binding != 0
-                        && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                        && g.lost_copy == bald_resolve_types::LostCopy::None
+                        && g.strong_ref() == Some(bald_global_record::StrongReference::Forced)
+                        && g.lost_copy() == bald_global_record::LostCopy::None
                 })
                 .copied()
                 .unwrap_or_else(|| g.unresolved_binding())
         };
-        let (st_info, st_other, shndx, value, size) = match g.def {
+        let (st_info, st_other, shndx, value, size) = match g.def() {
             Definition::DiscardedCommon { .. } => {
                 record_global(index, 0);
                 continue;
@@ -521,11 +522,11 @@ fn plan_for<'link, const LLD: bool>(
                 ((unresolved_binding() << 4) | g.unresolved_type(), g.visibility(), SecIdx::Reserved(SHN_UNDEF), 0, 0)
             }
             Definition::Dynamic { source, weak, sym_type, .. } => {
-                let bind = if source == bald_resolve_types::DynamicSource::UNRESOLVED
-                    && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
+                let bind = if source == bald_global_record::DynamicSource::UNRESOLVED
+                    && g.strong_ref() == Some(bald_global_record::StrongReference::Forced)
                 {
                     unresolved_binding()
-                } else if g.lost_copy == bald_resolve_types::LostCopy::Unique {
+                } else if g.lost_copy() == bald_global_record::LostCopy::Unique {
                     bald_elf_types::STB_GNU_UNIQUE
                 } else if weak {
                     STB_WEAK
@@ -592,7 +593,7 @@ fn plan_for<'link, const LLD: bool>(
         let output_index = symbol_index(syms.len())?;
         record_global(index, output_index);
         sym_sec.push(shndx);
-        let st_other = st_other | if g.variant_cc { 0x80 } else { 0 };
+        let st_other = st_other | if g.variant_cc() { 0x80 } else { 0 };
         syms.push(Sym {
             st_name: push_name(&mut strtab, g.name())?,
             st_info,
@@ -976,7 +977,6 @@ fn plan_for<'link, const LLD: bool>(
     };
     Ok((plan, entry_value))
 }
-
 /// GNU ld refuses references to a discarded global outside debug and unwind sections.
 #[cold]
 fn discarded_global(
@@ -986,12 +986,12 @@ fn discarded_global(
     global: GlobalId,
     (file, holder): (&str, &[u8]),
 ) -> Result<()> {
-    let Definition::Section(r) = resolution.globals[global.index()].def else { return Ok(()) };
+    let Definition::Section(r) = resolution.globals.at(global.index()).def() else { return Ok(()) };
     let Some(section) = files[r.file.index()].sym_real_section(r.sym.index()) else { return Ok(()) };
     if bin.placements[r.file.index()].get(section.index()).is_some_and(|p| p.out_sec == DROPPED) {
         bail!(
             "{file}: symbol `{}` referenced in section `{}` is defined in a discarded section",
-            String::from_utf8_lossy(resolution.globals[global.index()].name()),
+            String::from_utf8_lossy(resolution.globals.at(global.index()).name()),
             String::from_utf8_lossy(holder)
         );
     }

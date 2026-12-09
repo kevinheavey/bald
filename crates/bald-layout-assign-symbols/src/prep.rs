@@ -1,10 +1,11 @@
 use bald_elf_abi::Sym;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
+use bald_global_record::Definition;
 use bald_input_types::{GlobalId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::SectionNames;
 use bald_layout_types::{DynInfo, IPLT_ENTRY_SIZE, IpltSlotId, TlsInfo};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 /// Keep the missing-placement diagnostic off every resolved global's path.
 #[cold]
 #[inline(never)]
@@ -162,13 +163,11 @@ impl GlobalPrep {
         }
     }
 }
-
 #[cold]
 #[inline(never)]
 fn missing_tls_segment(file: &str) -> anyhow::Error {
     anyhow::anyhow!("{file} has an STT_TLS symbol but doesn't have an SHF_TLS section")
 }
-
 pub struct GlobalPrepRequest<'a, 'link> {
     pub crossrefs: bool,
     pub script: Option<&'a bald_script_sections::Sections>,
@@ -486,7 +485,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     let gp_addr = (arch.is_riscv()
         && relax_gp
         && !shared
-        && resolution.lookup(b"__global_pointer$").is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))
+        && resolution.lookup(b"__global_pointer$").is_some_and(|g| matches!(g.def(), Definition::LinkerDefined)))
     .then_some(gp_anchor);
     // Convert COPY offsets to absolute .bss addresses.
     if let Some(d) = dyn_info.as_mut() {
@@ -528,15 +527,15 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     if tls_base.is_none() {
         if let Some(base) = common_base {
             for (gidx, offset) in common_offsets {
-                resolution.globals[gidx.index()].value = SymbolValue::resolved(base + offset);
+                resolution.globals.at_mut(gidx.index()).set_symbol_value(SymbolValue::resolved(base + offset));
             }
         }
     } else {
         for (gidx, offset) in common_offsets {
-            let global = &mut resolution.globals[gidx.index()];
-            let base = if global.tls & bald_resolve_types::TLS_COMMON != 0 { tls_base } else { common_base };
+            let mut global = resolution.globals.at_mut(gidx.index());
+            let base = if global.tls() & bald_global_record::TLS_COMMON != 0 { tls_base } else { common_base };
             if let Some(base) = base {
-                global.value = SymbolValue::resolved(base + offset);
+                global.set_symbol_value(SymbolValue::resolved(base + offset));
             }
         }
     }

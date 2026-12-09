@@ -1,9 +1,10 @@
 //! Script-readable object definitions, including frontend GC-discard policy.
 use bald_elf_types::{EM_ARM, SHN_ABS, STT_FUNC};
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_placement::Placement;
 use bald_layout_script_state::ObjSym;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_sections::Sections;
 use rustc_hash::FxHashMap;
 
@@ -32,7 +33,7 @@ pub fn object_symbols(
                         .copied()
                         .or_else(|| resolution.rejected_symbols.get(&id).and_then(|original| original.original))
                 })
-                .unwrap_or(g.def);
+                .unwrap_or(g.def());
             let value = match definition {
                 Definition::Absolute { value, .. } => ObjSym::Abs(value),
                 Definition::DiscardedCommon { .. } => ObjSym::Abs(0),
@@ -68,7 +69,7 @@ pub fn object_symbols(
                             ));
                         }
                         let Some(sec) = placement.out_sec.output_section() else {
-                            return if matches!(g.def, Definition::LinkerDefined) {
+                            return if matches!(g.def(), Definition::LinkerDefined) {
                                 Some((name.to_vec(), ObjSym::Undefined(value)))
                             } else if !sc.lld {
                                 Some((name.to_vec(), ObjSym::Abs(0)))

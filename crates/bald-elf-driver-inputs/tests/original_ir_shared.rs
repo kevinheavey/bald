@@ -1,6 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_global_record::StrongReference;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
-use bald_resolve_types::{NSHARDS, Resolution, Shard, StrongReference, intern_extra};
+use bald_resolve_types::{NSHARDS, Resolution, Shard, intern_extra};
 use bald_test_support_resolution::empty_resolution;
 #[test]
 fn original_ir_definitions_only_answer_unversioned_shared_uses() {
@@ -34,7 +35,7 @@ fn original_ir_definitions_only_answer_unversioned_shared_uses() {
                     for gc in [false, true] {
                         for name in ["", "cb", "cb@V1", "other"] {
                             if let Some(id) = current {
-                                r.globals[id.index()].set_strong_ref(strong.then_some(StrongReference::Forced));
+                                r.globals.at_mut(id.index()).set_strong_ref(strong.then_some(StrongReference::Forced));
                             }
                             let names = if name.is_empty() { vec![] } else { vec![name.as_bytes().to_vec()] };
                             let answer = bald_elf_driver_inputs::check_shlib_undefined(

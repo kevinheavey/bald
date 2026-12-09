@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-db-keyed.workspace = true
 bald-elf-gc-report.workspace = true
 bald-dso-selection-policy.workspace = true
 bald-output-compress.workspace = true
@@ -50,6 +51,7 @@ bald-output-binary.workspace = true
 bald-output-records.workspace = true
 bald-output-policy.workspace = true
 bald-resolve-shards.workspace = true
+bald-resolve-db-mid.workspace = true
 bald-elf-common-policy.workspace = true
 bald-elf-finish-resolution.workspace = true
 bald-resolve-comdat.workspace = true

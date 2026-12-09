@@ -11,9 +11,10 @@ use bald_args_elf::Unresolved;
 use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER};
 use bald_gc_edges::GcEdgeTarget;
 use bald_gc_pre::GcPre;
+use bald_global_record::{Definition, DynamicSource};
 use bald_input_types::{FileRef, GlobalId, InputSectionId, ObjectFile};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_types::{Definition, DynamicSource, Resolution};
+use bald_resolve_types::Resolution;
 use bald_section_class::names::identifier_prefix;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -65,8 +66,8 @@ pub fn dynamic_globals(
             let Some(id) = cached else {
                 continue;
             };
-            let global = &resolution.globals[id.index()];
-            if !matches!(global.def, Definition::LinkerDefined) {
+            let global = resolution.globals.at(id.index());
+            if !matches!(global.def(), Definition::LinkerDefined) {
                 continue;
             }
             let markers: &FxHashSet<GlobalId> = marker_ids.get_or_insert_with(|| {
@@ -118,11 +119,11 @@ fn defined_markers<'a>(resolution: &Resolution<'a>, include_renamed: bool) -> (V
     let mut names: Vec<&[u8]> = Vec::new();
     let mut markers: Vec<(GlobalId, u32)> = Vec::new();
     for &gi in &resolution.start_stop_defined {
-        let global = &resolution.globals[gi.index()];
-        if !matches!(global.def, Definition::LinkerDefined) || resolution.is_defsym_alias(gi) {
+        let global = resolution.globals.at(gi.index());
+        if !matches!(global.def(), Definition::LinkerDefined) || resolution.is_defsym_alias(gi) {
             continue;
         }
-        let Some(suffix) = bald_resolve_types::start_stop_suffix(global.name()) else {
+        let Some(suffix) = bald_resolve_name_rules::start_stop_suffix(global.name()) else {
             continue;
         };
         let name = resolution.start_stop_section(suffix);
@@ -196,24 +197,24 @@ fn restore_markers(
     }
     for (gi, name) in markers {
         if !live[name as usize] {
-            let global = &mut resolution.globals[gi.index()];
-            global.def = Definition::WeakUndef;
-            global.rank = bald_resolve_types::RANK_UNDEF;
+            let mut global = resolution.globals.at_mut(gi.index());
+            global.set_def(Definition::WeakUndef);
+            global.set_rank(bald_global_record::RANK_UNDEF);
             if !resolution.undefined.contains(&gi) {
                 resolution.undefined.push(gi);
             }
             if lld_shared {
                 // Undo the synthesized marker visibility; explicit input
                 // declarations still constrain an undefined dynamic reference.
-                global.visibility = visibility[&gi];
+                global.set_visibility(visibility[&gi]);
                 let weak = global.strong_ref().is_none();
-                if global.visibility == 0 && (allow_dynamic || weak) {
-                    global.def = Definition::Dynamic {
+                if global.visibility() == 0 && (allow_dynamic || weak) {
+                    global.set_def(Definition::Dynamic {
                         source: DynamicSource::UNRESOLVED,
                         sym_type: global.unresolved_type(),
                         size: 0,
                         weak,
-                    };
+                    });
                     if !weak {
                         resolution.strong_dynamic_references.push(gi);
                     }
@@ -234,7 +235,7 @@ pub fn unbracket_script(
     unresolved: Unresolved,
 ) {
     let (mut markers, names) = defined_markers(resolution, true);
-    markers.retain(|(id, _)| resolution.globals[id.index()].strong_ref().is_none());
+    markers.retain(|(id, _)| resolution.globals.at(id.index()).strong_ref().is_none());
     if markers.is_empty() {
         return;
     }
@@ -294,13 +295,14 @@ impl<'a> StartStop<'a> {
                     continue;
                 };
                 if !matches!(
-                    resolution.globals[global.index()].def,
+                    resolution.globals.at(global.index()).def(),
                     Definition::LinkerDefined | Definition::Absolute { .. } | Definition::Section(_)
                 ) || markers.iter().any(|&(known, _)| known == global)
                 {
                     continue;
                 }
-                let Some(suffix) = bald_resolve_types::start_stop_target(resolution.globals[global.index()].name())
+                let Some(suffix) =
+                    bald_resolve_name_rules::start_stop_target(resolution.globals.at(global.index()).name())
                 else {
                     continue;
                 };
@@ -346,10 +348,12 @@ impl<'a> StartStop<'a> {
     ) -> bool {
         let mut rooted = vec![false; self.targets.len()];
         for &(id, name) in &self.markers {
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.at(id.index());
             if matches!(global.visibility(), 0 | 3)
                 && script.is_none_or(|script| {
-                    script.classify_global(&resolution.globals, id.index(), global.name(), true).is_some()
+                    script
+                        .classify_global(resolution.globals.memo_identity(), id.index(), global.name(), true)
+                        .is_some()
                 })
             {
                 rooted[name as usize] = true;
@@ -551,12 +555,12 @@ fn selected_file<'a>(
 pub fn unbind_unprovided_markers(resolution: &mut Resolution<'_>, dsos: &[bald_dynamic::SharedObject<'_>]) {
     let mut changed = false;
     for &id in &resolution.start_stop_defined {
-        let global = &mut resolution.globals[id.index()];
-        if matches!(global.def, Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
+        let mut global = resolution.globals.at_mut(id.index());
+        if matches!(global.def(), Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
             && !dsos.iter().any(|dso| dso.defs.contains_key(global.name()))
         {
-            global.def = Definition::WeakUndef;
-            global.rank = bald_resolve_types::RANK_UNDEF;
+            global.set_def(Definition::WeakUndef);
+            global.set_rank(bald_global_record::RANK_UNDEF);
             if !resolution.undefined.contains(&id) {
                 resolution.undefined.push(id);
             }
@@ -566,6 +570,6 @@ pub fn unbind_unprovided_markers(resolution: &mut Resolution<'_>, dsos: &[bald_d
     if changed {
         resolution
             .strong_dynamic_references
-            .retain(|id| matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. }));
+            .retain(|id| matches!(resolution.globals.at(id.index()).def(), Definition::Dynamic { .. }));
     }
 }

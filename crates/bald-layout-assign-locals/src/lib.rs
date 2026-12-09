@@ -157,7 +157,7 @@ fn global_merge_sections<'link>(context: &FileSymbolContext<'_, 'link, '_>, resu
         .iter()
         .enumerate()
         .filter_map(|(index, global)| {
-            let bald_resolve_types::Definition::Section(reference) = global.def else {
+            let bald_global_record::Definition::Section(reference) = global.def() else {
                 return None;
             };
             let object = context.files[reference.file.index()];
@@ -561,8 +561,8 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
     {
         let global = context.resolution.file_globals[file_index][0];
-        let global = &context.resolution.globals[global.index()];
-        let value = global.value;
+        let global = context.resolution.globals.at(global.index());
+        let value = global.symbol_value();
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
         if global.value().is_some_and(|value| value != 0) {
             let mut file_value = SymbolValue::ZERO;
@@ -784,7 +784,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
             && !dead.get(global.index() / 64).is_some_and(|word| word & (1 << (global.index() % 64)) != 0)
             && let Some(global) = context.resolution.globals.get(global.index())
         {
-            prefetch_read(&global.value);
+            prefetch_read(global.value_for_prefetch());
         }
     };
     for offset in 0..AHEAD {
@@ -869,33 +869,33 @@ pub fn global_slot<const WIDE: bool>(
     let (value, discarded, import_flags) = if swept {
         (bald_input_types::SymbolValue::ZERO, true, 0)
     } else {
-        let global = &context.resolution.globals[global_index.index()];
+        let global = context.resolution.globals.at(global_index.index());
         // A surviving definition at address zero is not a discarded target.
-        let discarded = global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def);
+        let discarded = global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def());
         use bald_input_types::symbol_flags::{DEFERRED, UNBOUND_IMPORT};
         // Value assignment leaves every unbound/deferred import at zero.
-        let import_flags = if global.value.resolved_value() != 0 {
+        let import_flags = if global.symbol_value().resolved_value() != 0 {
             0
         } else {
-            match global.def {
-                bald_resolve_types::Definition::WeakUndef => UNBOUND_IMPORT,
-                bald_resolve_types::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
-                bald_resolve_types::Definition::Dynamic { .. } => {
+            match global.def() {
+                bald_global_record::Definition::WeakUndef => UNBOUND_IMPORT,
+                bald_global_record::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
+                bald_global_record::Definition::Dynamic { .. } => {
                     u8::from(context.layout.synthetic.dyn_info.as_ref().is_none_or(|dynamic| {
                         dynamic.metadata.shared
-                            || (global.value.resolved_value() == 0
+                            || (global.symbol_value().resolved_value() == 0
                                 && !dynamic.metadata.canonical_plts.contains(&global_index)
                                 && !dynamic.metadata.copies.iter().any(|copy| copy.global == global_index))
                     })) * UNBOUND_IMPORT
                 }
-                bald_resolve_types::Definition::Section(_)
-                | bald_resolve_types::Definition::Common { .. }
-                | bald_resolve_types::Definition::LinkerDefined
-                | bald_resolve_types::Definition::Absolute { .. }
-                | bald_resolve_types::Definition::DiscardedCommon { .. } => 0,
+                bald_global_record::Definition::Section(_)
+                | bald_global_record::Definition::Common { .. }
+                | bald_global_record::Definition::LinkerDefined
+                | bald_global_record::Definition::Absolute { .. }
+                | bald_global_record::Definition::DiscardedCommon { .. } => 0,
             }
         };
-        (global.value, discarded, import_flags)
+        (global.symbol_value(), discarded, import_flags)
     };
     (
         value,
@@ -915,14 +915,14 @@ fn discarded_global(
     object: FileRef<'_>,
     file_index: usize,
     symbol: usize,
-    definition: bald_resolve_types::Definition,
+    definition: bald_global_record::Definition,
 ) -> bool {
-    use bald_resolve_types::Definition;
+    use bald_global_record::Definition;
     let (object, file, symbol) = match definition {
         Definition::DiscardedCommon { .. } => return true,
         Definition::Section(target) => (context.files[target.file.index()], target.file.index(), target.sym.index()),
         Definition::WeakUndef | Definition::DeferredUndef => (object, file_index, symbol),
-        Definition::Dynamic { source, .. } if source == bald_resolve_types::DynamicSource::UNRESOLVED => {
+        Definition::Dynamic { source, .. } if source == bald_global_record::DynamicSource::UNRESOLVED => {
             // LLD shared output permits this ordinary dynamic import; GNU's
             // deliberate discarded-reference policy diagnoses it instead.
             if context.prep.lld {

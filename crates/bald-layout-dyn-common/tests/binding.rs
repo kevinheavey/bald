@@ -4,20 +4,22 @@ use bald_elf_types::{
     EM_AARCH64, EM_PPC64, STB_GLOBAL, STB_GNU_UNIQUE, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT,
     STT_TLS,
 };
+use bald_global_record::Definition;
+use bald_global_table::Global;
 use bald_input_name::{NameHashContext, NameHashKeys};
 use bald_input_parse::parse_object;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GlobalId, InputSymbolId};
 use bald_layout_dyn_common::binding::BindingPolicy;
-use bald_resolve_types::{Definition, Global, Resolution, ScriptSection, ScriptSymbol};
+use bald_resolve_types::{Resolution, ScriptSection, ScriptSymbol};
 use bald_test_support_resolution::empty_resolution;
 use bald_version_script::DynamicList;
 use rustc_hash::FxHashSet;
 
 fn resolution<'a>(keys: &'a NameHashKeys, definition: Definition, visibility: u8) -> Resolution<'a> {
     let mut global = Global::undefined(b"kept");
-    global.def = definition;
-    global.visibility = visibility;
+    global.set_def(definition);
+    global.set_visibility(visibility);
     empty_resolution(keys, vec![global])
 }
 fn policy(lld: bool, excluded: &FxHashSet<Vec<u8>>) -> BindingPolicy<'_> {
@@ -219,7 +221,7 @@ fn missing_raw_metadata_script_types_and_start_stop_keep_their_binding() {
     });
     assert!(!policy(false, &excluded).preemptible_export(&[], &scripted, id, true));
     assert!(!policy(true, &excluded).preemptible_export(&[], &scripted, id, true));
-    scripted.globals[0].visibility = 0;
+    scripted.globals.at_mut(0).set_visibility(0);
     scripted.start_stop_defined.push(id);
     assert!(!policy(false, &excluded).preemptible_export(&[], &scripted, id, true));
     assert!(policy(true, &excluded).preemptible_export(&[], &scripted, id, true));

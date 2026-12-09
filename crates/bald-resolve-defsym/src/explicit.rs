@@ -1,11 +1,10 @@
 //! Definitions supplied by scripts, --defsym and --just-symbols.
 use bald_elf_types::STT_TLS;
+use bald_global_record::{Definition, RANK_STRONG, RANK_UNDEF, tls_mismatch};
 use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId, SymbolValue};
-use bald_resolve_types::{
-    Definition, Global, NameIndex, ProvideActivation, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, tls_mismatch,
-};
+use bald_resolve_types::{NameIndex, ProvideActivation, intern_extra, lookup_gidx};
 use bald_script_gc_roots::ScriptReads;
 use bald_script_sections::{Command, SecCommand, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -19,7 +18,7 @@ pub struct Injected<'link> {
 /// Preserve PROVIDE demand before unconditional assignments create names.
 fn capture_provides<'a, 'link: 'a>(
     inputs: &Inputs<'a, 'link>,
-    globals: &[Global<'link>],
+    globals: &bald_global_table::GlobalTable<'link>,
     shards: &NameIndex<'_>,
     keys: &NameHashKeys,
 ) -> Option<FxHashSet<&'a [u8]>> {
@@ -38,16 +37,16 @@ fn capture_provides<'a, 'link: 'a>(
     let defaults: FxHashSet<_> = globals
         .iter()
         .take(if versioned { globals.len() } else { 0 })
-        .filter(|g| g.rank != RANK_UNDEF)
+        .filter(|g| g.rank() != RANK_UNDEF)
         .map(|g| g.name())
         .chain(inputs.just_symbols.0.iter().map(|symbol| symbol.name.as_slice()))
         .filter_map(|name| name.windows(2).position(|w| w == b"@@").map(|at| &name[..at]))
         .filter(|name| provided_names.contains(name))
         .collect();
     for &(name, _) in &inputs.script_reads.provides {
-        let global = lookup_gidx(shards, keys, name).map(|index| &globals[index.index()]);
+        let global = lookup_gidx(shards, keys, name).map(|index| globals.at(index.index()));
         if defaults.contains(name)
-            || global.is_some_and(|global| global.rank != RANK_UNDEF)
+            || global.is_some_and(|global| global.rank() != RANK_UNDEF)
             || inputs.just_symbols.0.iter().any(|symbol| symbol.name == name)
         {
             blocked.insert(name);
@@ -120,7 +119,7 @@ pub struct Inputs<'a, 'link> {
 fn intern_default_provide_demand<'link>(
     inputs: &Inputs<'_, 'link>,
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     keys: &NameHashKeys,
 ) {
     if inputs.lld || inputs.script_symbols.is_empty() || !inputs.files.iter().any(|file| file.versioned_globals) {
@@ -138,7 +137,7 @@ fn intern_default_provide_demand<'link>(
         return;
     }
     let mut demanded = Vec::new();
-    for global in globals.iter().filter(|global| global.rank == RANK_UNDEF) {
+    for global in globals.iter().filter(|global| global.rank() == RANK_UNDEF) {
         let Some(at) = global.name().iter().position(|&byte| byte == b'@') else {
             continue;
         };
@@ -164,7 +163,7 @@ fn intern_default_provide_demand<'link>(
         for (name, reference) in demanded {
             let id = intern_extra(shards, globals, keys, arena.aligned_copy(name));
             if reference.is_some() {
-                globals[id.index()].set_strong_ref(reference);
+                globals.at_mut(id.index()).set_strong_ref(reference);
             }
         }
     });
@@ -173,7 +172,7 @@ fn intern_default_provide_demand<'link>(
 /// Install non-object definitions before classifying undefined names.
 pub fn inject<'link>(
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    globals: &mut bald_global_table::GlobalTable<'link>,
     name_hash_keys: &NameHashKeys,
     inputs: Inputs<'_, 'link>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
@@ -208,21 +207,21 @@ pub fn inject<'link>(
             }
             if !conditional
                 && let Some(index) = lookup_gidx(shards, name_hash_keys, name)
-                && matches!(globals[index.index()].def, Definition::Common { .. })
+                && matches!(globals.at(index.index()).def(), Definition::Common { .. })
             {
-                originals.entry(index).or_insert(globals[index.index()].def);
+                originals.entry(index).or_insert(globals.at(index.index()).def());
             }
             if let Some((provider, symbol)) =
                 inputs.dsos.iter().enumerate().find_map(|(i, dso)| dso.defs.get(name).map(|symbol| (i, symbol)))
             {
                 let index = intern_extra(shards, globals, name_hash_keys, arena.aligned_copy(name));
-                if globals[index.index()].rank != RANK_UNDEF {
+                if globals.at(index.index()).rank() != RANK_UNDEF {
                     continue;
                 }
                 originals.insert(
                     index,
                     Definition::Dynamic {
-                        source: bald_resolve_types::DynamicSource::provider(
+                        source: bald_global_record::DynamicSource::provider(
                             bald_input_types::DsoId::from_usize_unchecked(provider),
                         ),
                         sym_type: symbol.import_type(),
@@ -243,22 +242,21 @@ pub fn inject<'link>(
             }
             let name = arena.aligned_copy(name.as_bytes());
             let index = intern_extra(shards, globals, name_hash_keys, name);
-            let global = &mut globals[index.index()];
-            global.def = Definition::Absolute { value: *value, size: 0, sym_type: 0, version_name: false };
-            global.value = SymbolValue::resolved(*value);
-            global.rank = RANK_STRONG;
+            let mut global = globals.at_mut(index.index());
+            let absolute = Definition::Absolute { value: *value, size: 0, sym_type: 0, version_name: false };
+            global.set_resolution(absolute, SymbolValue::resolved(*value), RANK_STRONG);
         }
         let (just_symbols, gnu) = inputs.just_symbols;
         for symbol in just_symbols {
             let name = arena.aligned_copy(&symbol.name);
             let index = intern_extra(shards, globals, name_hash_keys, name);
-            let global = &mut globals[index.index()];
+            let mut global = globals.at_mut(index.index());
             let files = inputs.files;
-            if let Some(message) = crate::bind_just_symbol(global, symbol, files, gnu) {
+            if let Some(message) = crate::bind_just_symbol(global.reborrow(), symbol, files, gnu) {
                 bald_args_diagnostics::report_duplicate(inputs.duplicate_warnings, errors, message, inputs.lld);
             }
-            if let Definition::Absolute { sym_type, .. } = global.def
-                && tls_mismatch(global.tls, sym_type == STT_TLS)
+            if let Definition::Absolute { sym_type, .. } = global.def()
+                && tls_mismatch(global.tls(), sym_type == STT_TLS)
             {
                 tls_candidates.push(index);
             }
@@ -293,10 +291,10 @@ pub fn inject<'link>(
                 let Some(index) = lookup_gidx(shards, name_hash_keys, name) else {
                     continue;
                 };
-                let global = &mut globals[index.index()];
-                if global.rank == RANK_UNDEF {
-                    global.def = Definition::LinkerDefined;
-                    global.rank = RANK_STRONG;
+                let mut global = globals.at_mut(index.index());
+                if global.rank() == RANK_UNDEF {
+                    global.set_def(Definition::LinkerDefined);
+                    global.set_rank(RANK_STRONG);
                     // A script definition keeps its declaration's visibility;
                     // start/stop policy applies only to automatic markers.
                     taken.insert(name);
@@ -304,13 +302,13 @@ pub fn inject<'link>(
             } else {
                 let name = arena.aligned_copy(name);
                 let index = intern_extra(shards, globals, name_hash_keys, name);
-                let global = &mut globals[index.index()];
-                if !matches!(global.def, Definition::LinkerDefined | Definition::WeakUndef | Definition::DeferredUndef)
-                {
-                    originals.entry(index).or_insert(global.def);
+                let mut global = globals.at_mut(index.index());
+                let def = global.def();
+                if !matches!(def, Definition::LinkerDefined | Definition::WeakUndef | Definition::DeferredUndef) {
+                    originals.entry(index).or_insert(def);
                 }
-                global.def = Definition::LinkerDefined;
-                global.rank = RANK_STRONG;
+                global.set_def(Definition::LinkerDefined);
+                global.set_rank(RANK_STRONG);
             }
         }
         let mut assigned = FxHashSet::default();
@@ -319,14 +317,14 @@ pub fn inject<'link>(
             // subsequently overwritten by an unconditional script assignment.
             for name in provides.as_ref().into_iter().flat_map(|names| names.iter()) {
                 if lookup_gidx(shards, name_hash_keys, name)
-                    .is_some_and(|index| globals[index.index()].rank != RANK_UNDEF)
+                    .is_some_and(|index| globals.at(index.index()).rank() != RANK_UNDEF)
                 {
                     continue;
                 }
                 let index = intern_extra(shards, globals, name_hash_keys, arena.aligned_copy(name));
-                let global = &mut globals[index.index()];
-                global.def = Definition::LinkerDefined;
-                global.rank = RANK_STRONG;
+                let mut global = globals.at_mut(index.index());
+                global.set_def(Definition::LinkerDefined);
+                global.set_rank(RANK_STRONG);
                 taken.insert(name);
             }
         } else {
@@ -344,15 +342,15 @@ pub fn inject<'link>(
                     || assigned.contains(name)
                     || !reads.provides.iter().any(|(n, _)| *n == name)
                     || lookup_gidx(shards, name_hash_keys, name)
-                        .is_some_and(|index| globals[index.index()].rank != RANK_UNDEF)
+                        .is_some_and(|index| globals.at(index.index()).rank() != RANK_UNDEF)
                 {
                     continue;
                 }
                 let interned = arena.aligned_copy(name);
                 let index = intern_extra(shards, globals, name_hash_keys, interned);
-                let global = &mut globals[index.index()];
-                global.def = Definition::LinkerDefined;
-                global.rank = RANK_STRONG;
+                let mut global = globals.at_mut(index.index());
+                global.set_def(Definition::LinkerDefined);
+                global.set_rank(RANK_STRONG);
                 taken.insert(name);
                 for (n, read) in &reads.provides {
                     if *n == name {
@@ -382,7 +380,7 @@ pub fn inject<'link>(
                 let existing = lookup_gidx(shards, name_hash_keys, name);
                 if existing.is_some_and(|index| {
                     !matches!(
-                        globals[index.index()].def,
+                        globals.at(index.index()).def(),
                         Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }
                     )
                 }) || !inputs.dsos.iter().any(|dso| dso.defs.contains_key(name))
@@ -391,12 +389,12 @@ pub fn inject<'link>(
                 }
                 let index =
                     existing.unwrap_or_else(|| intern_extra(shards, globals, name_hash_keys, arena.aligned_copy(name)));
-                let global = &mut globals[index.index()];
-                if !matches!(global.strong_ref(), Some(bald_resolve_types::StrongReference::File(_))) {
-                    global.set_strong_ref(Some(bald_resolve_types::StrongReference::Expression));
+                let mut global = globals.at_mut(index.index());
+                if !matches!(global.strong_ref(), Some(bald_global_record::StrongReference::File(_))) {
+                    global.set_strong_ref(Some(bald_global_record::StrongReference::Expression));
                 }
-                if let Definition::Dynamic { weak, .. } = &mut global.def {
-                    *weak = false;
+                if let Definition::Dynamic { source, sym_type, size, .. } = global.def() {
+                    global.set_def(Definition::Dynamic { source, sym_type, size, weak: false });
                 }
             }
         }
@@ -421,10 +419,10 @@ pub fn inject<'link>(
                 && (!provide
                     || taken.contains(name)
                     || inputs.lld && provides.as_ref().is_some_and(|names| names.contains(name))
-                    || !inputs.lld && globals[index.index()].rank != RANK_UNDEF)
+                    || !inputs.lld && globals.at(index.index()).rank() != RANK_UNDEF)
             {
-                let visibility = &mut globals[index.index()].visibility;
-                *visibility = if *visibility == 0 { 2 } else { (*visibility).min(2) };
+                let visibility = globals.at(index.index()).visibility();
+                globals.at_mut(index.index()).set_visibility(if visibility == 0 { 2 } else { visibility.min(2) });
             }
         }
     });
@@ -439,7 +437,7 @@ pub fn inject<'link>(
                     )
                 })
             {
-                decisions.insert(globals[index.index()].name(), false);
+                decisions.insert(globals.at(index.index()).name(), false);
             }
         }
     }
@@ -455,8 +453,10 @@ pub fn inject<'link>(
             if inputs.script_reads.provides.iter().any(|(provided, _)| *provided == name)
                 && let Some(index) = lookup_gidx(shards, name_hash_keys, name)
             {
-                decisions
-                    .insert(globals[index.index()].name(), provides.as_ref().is_some_and(|names| names.contains(name)));
+                decisions.insert(
+                    globals.at(index.index()).name(),
+                    provides.as_ref().is_some_and(|names| names.contains(name)),
+                );
             }
         }
     }
@@ -471,13 +471,13 @@ pub fn inject<'link>(
             .map(|(name, _)| *name)
             .filter(|name| {
                 lookup_gidx(shards, name_hash_keys, name).is_some_and(|index| {
-                    let g = &globals[index.index()];
-                    matches!(g.def, Definition::LinkerDefined)
+                    let g = globals.at(index.index());
+                    matches!(g.def(), Definition::LinkerDefined)
                         && !matches!(
                             g.strong_ref(),
                             Some(
-                                bald_resolve_types::StrongReference::File(_)
-                                    | bald_resolve_types::StrongReference::Forced
+                                bald_global_record::StrongReference::File(_)
+                                    | bald_global_record::StrongReference::Forced
                             )
                         )
                 })
@@ -485,7 +485,7 @@ pub fn inject<'link>(
             .collect();
         let mut remember = |name: &[u8]| {
             if let Some(index) = lookup_gidx(shards, name_hash_keys, name) {
-                decisions.insert(globals[index.index()].name(), true);
+                decisions.insert(globals.at(index.index()).name(), true);
             }
         };
         for dso in inputs.dsos.iter().chain(inputs.needed).filter(|_| !queried.is_empty()) {

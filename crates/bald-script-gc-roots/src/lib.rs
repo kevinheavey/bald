@@ -1,6 +1,7 @@
 //! Script expression roots and section-relative alias edges follow the frontend.
+use bald_global_record::Definition;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bald_script_env::{BaseEnv, SectionRef, SymbolOrigin};
 use bald_script_expr::{Expr, eval::SymbolSection};
 use bald_script_name::Name;
@@ -94,7 +95,7 @@ impl BaseEnv for AliasEnv<'_, '_> {
         0
     }
     fn symbol(&self, name: &[u8]) -> Option<u64> {
-        match self.resolution.lookup(name)?.def {
+        match self.resolution.lookup(name)?.def() {
             Definition::Section(symbol) => Some(self.files[symbol.file.index()].symbols[symbol.sym.index()].st_value),
             Definition::Absolute { value, .. } => Some(value),
             Definition::LinkerDefined => self.alias(name).map(|(value, _)| value),
@@ -107,7 +108,7 @@ impl BaseEnv for AliasEnv<'_, '_> {
     }
     fn symbol_section(&self, name: &[u8]) -> Option<SectionRef> {
         let global = self.resolution.lookup(name)?;
-        match global.def {
+        match global.def() {
             Definition::Section(symbol)
                 if self.files[symbol.file.index()].sym_real_section(symbol.sym.index()).is_some() =>
             {
@@ -131,8 +132,8 @@ impl BaseEnv for AliasEnv<'_, '_> {
     }
     fn symbol_provenance(&self, name: &[u8]) -> (Option<SectionRef>, SymbolOrigin) {
         let input = self.resolution.lookup(name).is_some_and(|global| {
-            matches!(global.def, Definition::Section(_))
-                || matches!(global.def, Definition::LinkerDefined)
+            matches!(global.def(), Definition::Section(_))
+                || matches!(global.def(), Definition::LinkerDefined)
                     && self.alias(name).is_some_and(|(_, section)| matches!(section, SymbolSection::Input(_)))
         });
         (self.symbol_section(name), if input { SymbolOrigin::Input } else { SymbolOrigin::Ordinary })
@@ -168,7 +169,7 @@ pub fn edges(
     };
     let assignments = script
         .effective_assignments()
-        .filter(|a| resolution.lookup(&a.name).is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))
+        .filter(|a| resolution.lookup(&a.name).is_some_and(|g| matches!(g.def(), Definition::LinkerDefined)))
         .map(|a| (a.name.as_bytes(), &a.expr))
         .collect();
     let env = AliasEnv { assignments, script, resolution, files, memo: RefCell::default() };
@@ -180,7 +181,7 @@ pub fn edges(
             else {
                 return None;
             };
-            let Definition::Section(symbol) = resolution.lookup(&owner)?.def else {
+            let Definition::Section(symbol) = resolution.lookup(&owner)?.def() else {
                 return None;
             };
             let section = files[symbol.file.index()].sym_real_section(symbol.sym.index())?;
@@ -201,12 +202,12 @@ pub fn discarded_alias_values(
         return;
     }
     for &index in &resolution.defsym_aliases {
-        let global = &mut resolution.globals[index.index()];
-        if let Definition::Section(reference) = global.def
+        let mut global = resolution.globals.at_mut(index.index());
+        if let Definition::Section(reference) = global.def()
             && let Some(section) = files[reference.file.index()].sym_real_section(reference.sym.index())
             && discarded[reference.file.index()].as_ref().is_some_and(|bits| bits[section.index()])
         {
-            global.def = Definition::Absolute { value: 0, size: 0, sym_type: 0, version_name: false };
+            global.set_def(Definition::Absolute { value: 0, size: 0, sym_type: 0, version_name: false });
         }
     }
 }

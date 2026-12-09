@@ -1,5 +1,6 @@
+use bald_global_record::Definition;
 use bald_input_types::FileRef;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use bstr::{BStr, ByteSlice};
 fn label(name: Option<&BStr>) -> &BStr {
     name.unwrap_or_else(|| b"<global>".as_bstr())
@@ -172,8 +173,8 @@ pub fn undeclared(
     undeclared.sort_unstable_by_key(|(global, _)| **global);
     undeclared.truncate(if lld { usize::MAX } else { 1 });
     let report = |(global, (version, _)): &(&bald_input_types::GlobalId, &(Vec<u8>, bool))| {
-        let g = &resolution.globals[global.index()];
-        let file = g.def.section().map_or("<internal>", |r| files[r.file.index()].name);
+        let g = resolution.globals.at(global.index());
+        let file = g.def().section().map_or("<internal>", |r| files[r.file.index()].name);
         let (name, version) = (String::from_utf8_lossy(g.name()), String::from_utf8_lossy(version));
         match lld {
             true => format!("{file}: symbol {name} has undefined version {version}"),
@@ -261,7 +262,7 @@ pub fn check(
         if script.lld
             && resolution
                 .lookup(name)
-                .is_some_and(|g| matches!(g.def, Definition::Dynamic { source, .. } if source.dso().is_some()))
+                .is_some_and(|g| matches!(g.def(), Definition::Dynamic { source, .. } if source.dso().is_some()))
         {
             return LazyDefinition::Absent;
         }
@@ -287,7 +288,7 @@ pub fn check(
         lazy_definition(index, name, hash(name))
     };
     let has = |name: &[u8]| {
-        resolution.lookup(name).is_some_and(|g| defined(g.def))
+        resolution.lookup(name).is_some_and(|g| defined(g.def()))
             || ((script.lld || strict) && lazy_definition(name) != LazyDefinition::Absent)
     };
     // A plain reference can have its own global ID. Its winning versioned
@@ -300,11 +301,13 @@ pub fn check(
         if canonical != id && explicitly_versioned.contains_key(&canonical) {
             return true;
         }
-        let target = &resolution.globals[canonical.index()];
-        target.name() != name && target.name().contains(&b'@') && matches!(target.def, Definition::Section(_))
+        let target = resolution.globals.at(canonical.index());
+        target.name() != name && target.name().contains(&b'@') && matches!(target.def(), Definition::Section(_))
     };
     let plain = |name: &[u8]| {
-        resolution.lookup_idx(name).is_some_and(|id| defined(resolution.globals[id.index()].def) && !explicit(id, name))
+        resolution
+            .lookup_idx(name)
+            .is_some_and(|id| defined(resolution.globals.at(id.index()).def()) && !explicit(id, name))
             || ((script.lld || strict) && lazy_definition(name) == LazyDefinition::Plain)
     };
     if !strict && !script.lld {
@@ -337,7 +340,7 @@ pub fn check(
             || exact.par_iter().with_min_len(1024).any(|&(name, _, _)| {
                 resolution
                     .lookup_idx(name)
-                    .is_none_or(|id| !defined(resolution.globals[id.index()].def) || explicit(id, name))
+                    .is_none_or(|id| !defined(resolution.globals.at(id.index()).def()) || explicit(id, name))
             });
         if needed {
             answer(b"");
@@ -352,7 +355,7 @@ pub fn check(
                 let live = resolution.lookup_idx(name);
                 if script.lld
                     && (live.is_some_and(|id| explicit(id, name))
-                        || (live.is_none_or(|id| !defined(resolution.globals[id.index()].def))
+                        || (live.is_none_or(|id| !defined(resolution.globals.at(id.index()).def()))
                             || !assigned
                             || version.is_none())
                             && versioned_possible
@@ -417,7 +420,7 @@ pub fn check(
         let versions: FxHashMap<_, _> =
             script.nodes.iter().enumerate().filter_map(|(i, n)| n.name().map(|name| (name.as_ref(), i))).collect();
         let found: Vec<(&[u8], Option<usize>)> = (resolution.globals.par_iter().enumerate())
-            .filter(|(_, g)| defined(g.def))
+            .filter(|(_, g)| defined(g.def()))
             .filter_map(|(index, global)| {
                 let at = global.name().iter().position(|&b| b == b'@');
                 let base = at.map_or(global.name(), |at| &global.name()[..at]);
@@ -437,7 +440,7 @@ pub fn check(
                     let start = version.iter().position(|&b| b != b'@').unwrap_or(version.len());
                     versions.get(&version[start..]).copied()
                 } else {
-                    match script.classify_global(&resolution.globals, index, global.name(), true) {
+                    match script.classify_global(resolution.globals.memo_identity(), index, global.name(), true) {
                         Some(ExportVersion::Node(node)) => Some(node),
                         Some(ExportVersion::Base) if script.nodes[0].name.is_none() => Some(0),
                         _ => None,

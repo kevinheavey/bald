@@ -1,5 +1,5 @@
 use super::{satisfied, visit_missing};
-use bald_resolve_types::{Definition, DynamicSource};
+use bald_global_record::{Definition, DynamicSource};
 
 #[kani::proof]
 #[kani::unwind(6)]

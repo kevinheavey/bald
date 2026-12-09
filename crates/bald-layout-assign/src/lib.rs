@@ -2,15 +2,15 @@ mod registers;
 use anyhow::{Context as _, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_elf_abi::Sym;
+use bald_global_record::Definition;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId, SectionFold, SymbolValue};
 use bald_layout_assign_finish::{FinishInputs, FinishOptions, finish};
 use bald_layout_assign_link_order::prepare;
 use bald_layout_assign_locals::{FileSymbolContext, build_file_symbols};
-use bald_layout_assign_records::order;
 use bald_layout_assign_records::{
-    alias_records, bulk_copy_records, filter_global_records, localize_export_records, symtab_local, symtab_record,
-    symtab_record_unless, symtab_visibility,
+    alias_records, bulk_copy_records, filter_global_records, localize_export_records, order, symtab_local,
+    symtab_record, symtab_record_unless, symtab_visibility,
 };
 use bald_layout_assign_relocs::{EmitRelocInputs, EmitRelocOutput, build as build_emit_relocs};
 use bald_layout_assign_sections::SectionOptions;
@@ -24,7 +24,7 @@ use bald_layout_bin_types::Bin;
 use bald_layout_dyn::DynShape;
 use bald_layout_placement::Deletions;
 use bald_layout_types::{CopyRelocation, Layout, SymChunk};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
 pub struct AssignOptions<'a> {
@@ -118,7 +118,7 @@ pub fn assign_addresses<'link>(
     if !options.sections.lld && options.sections.arch.is_arm() {
         for symbol in &resolution.script_symbols {
             if symbol.thumb {
-                let name = resolution.globals[symbol.global.index()].name();
+                let name = resolution.globals.at(symbol.global.index()).name();
                 if let Some(value) = symbols.script_syms.get_mut(name) {
                     *value |= 1;
                 }
@@ -185,14 +185,12 @@ pub fn assign_addresses<'link>(
             bald_layout_placement::ehdr_size(arch) + layout.image.phnum * bald_layout_placement::phdr_size(arch)
         }
     });
+    let data_start = resolution.lookup_idx(b"__data_start").map(|id| resolution.globals.at(id.index()).def());
     let placed_data = bald_layout_symbol_range::placed_empty_data(
         (options.sections.lld || options.sections.script.is_some(), options.sections.arch),
         options.sections.section_start,
     )
-    .filter(|_| {
-        let id = resolution.lookup_idx(b"__data_start");
-        id.is_some_and(|id| matches!(resolution.globals[id.index()].def, Definition::LinkerDefined))
-    });
+    .filter(|_| matches!(data_start, Some(Definition::LinkerDefined)));
     let prep = prepare_globals(GlobalPrepRequest {
         placed_data,
         crossrefs: options.no_cross_refs,
@@ -296,7 +294,7 @@ pub fn assign_addresses<'link>(
         resolution.undefined_assigned.sort_unstable();
     }
     let gc_undefined = options.sections.gc_sections
-        && resolution.undefined.iter().any(|id| match resolution.globals[id.index()].def {
+        && resolution.undefined.iter().any(|id| match resolution.globals.at(id.index()).def() {
             Definition::WeakUndef | Definition::DeferredUndef => true,
             Definition::Dynamic { source, .. } => source.dso().is_none(),
             Definition::Section(_)
@@ -332,15 +330,15 @@ pub fn assign_addresses<'link>(
         .unwrap_or_else(bald_elf_reserved_symbols::headers::Policy::inactive);
     let missing_header = headers.address.is_none()
         && header_index.is_some_and(|id| {
-            let g = &resolution.globals[id.index()];
-            headers.auto(g.name()) && matches!(g.def, Definition::LinkerDefined | Definition::WeakUndef)
+            let g = resolution.globals.at(id.index());
+            headers.auto(g.name()) && matches!(g.def(), Definition::LinkerDefined | Definition::WeakUndef)
         });
     let all_relocation_needed = missing_header
         || options.emit_relocs
         || resolution
             .undefined
             .iter()
-            .any(|id| resolution.globals[id.index()].lost_copy != bald_resolve_types::LostCopy::None);
+            .any(|id| resolution.globals.at(id.index()).lost_copy() != bald_global_record::LostCopy::None);
     let relocation_needed = if gc_undefined || all_relocation_needed {
         let candidates = (!all_relocation_needed && resolution.undefined_assigned.is_empty()).then(|| {
             gc_relocation_candidates(
@@ -400,7 +398,7 @@ pub fn assign_addresses<'link>(
     let folded = (prep.emit_symtab && !options.emit_relocs && !icf_folded.is_empty()).then_some(&icf_folded);
     // A global defined in a folded section keeps its `.symtab` entry at the
     // kept copy's address, as in LLD and gold (Mold #1762).
-    let keep_record = |_index, global: &bald_resolve_types::Global<'link>| !global.version_alias;
+    let keep_record = |_index, global: bald_global_table::GlobalRef<'_, 'link>| !global.version_alias();
     let lazy_versions = !resolution.lazy_default_versions.is_empty();
     let versions = options.sections.lld && (lazy_versions || files.iter().any(|file| file.versioned_globals));
     // LLD lists a defined global under its name before any default version.
@@ -409,15 +407,15 @@ pub fn assign_addresses<'link>(
     let defsym_aliases = resolution.defsym_aliases.as_slice();
     let unversioned = |index,
                        mut record: bald_layout_assign_values::FastGlobalOut<'link>,
-                       global: &bald_resolve_types::Global<'link>| {
-        let from_versioned = if let Definition::Section(origin) = global.def {
+                       global: bald_global_table::GlobalRef<'_, 'link>| {
+        let from_versioned = if let Definition::Section(origin) = global.def() {
             files[origin.file.index()].versioned_globals
         } else {
             true
         };
         if versions && (from_versioned || lazy_versions && global.name().contains(&b'@')) {
             record.name = symtab_record_unless(record.symbol, record.name, false, true, || {
-                matches!(global.def, Definition::Absolute { .. } | Definition::LinkerDefined)
+                matches!(global.def(), Definition::Absolute { .. } | Definition::LinkerDefined)
                     || defsym_aliases.binary_search(&GlobalId::from_usize_unchecked(index)).is_ok()
             })
             .1;
@@ -430,13 +428,15 @@ pub fn assign_addresses<'link>(
                 &mut resolution.globals,
                 &resolution.gc_dead_globals,
                 symbols_per_task,
-                |index, global| {
+                |index, mut global| {
                     let record = if relaxing {
-                        resolve_context.resolve_fast::<true>(index, global)
+                        resolve_context.resolve_fast::<true>(index, global.reborrow())
                     } else {
-                        resolve_context.resolve_fast::<false>(index, global)
+                        resolve_context.resolve_fast::<false>(index, global.reborrow())
                     }?;
-                    Ok(record.filter(|_| keep_record(index, global)).map(|record| unversioned(index, record, global)))
+                    Ok(record
+                        .filter(|_| keep_record(index, global.as_ref()))
+                        .map(|record| unversioned(index, record, global.as_ref())))
                 },
                 |global, stage| resolve_context.prefetch(global, stage),
             )?)
@@ -445,9 +445,9 @@ pub fn assign_addresses<'link>(
                 &mut resolution.globals,
                 &resolution.gc_dead_globals,
                 symbols_per_task,
-                |index, global| {
-                    let record = resolve_context.resolve_general(index, global)?;
-                    Ok(record.filter(|_| keep_record(index, global)))
+                |index, mut global| {
+                    let record = resolve_context.resolve_general(index, global.reborrow())?;
+                    Ok(record.filter(|_| keep_record(index, global.as_ref())))
                 },
                 |global, stage| resolve_context.prefetch(global, stage),
             )?)
@@ -496,8 +496,8 @@ pub fn assign_addresses<'link>(
                     SymbolSection::Absolute => {
                         let global = resolution.lookup_idx(name)?;
                         return (matches!(
-                            resolution.globals[global.index()].def,
-                            bald_resolve_types::Definition::LinkerDefined
+                            resolution.globals.at(global.index()).def(),
+                            bald_global_record::Definition::LinkerDefined
                         ))
                         .then_some((global, bald_resolve_types::SCRIPT_ABSOLUTE));
                     }
@@ -509,7 +509,7 @@ pub fn assign_addresses<'link>(
                     SectionRef::Undefined => return None,
                 };
                 let global = resolution.lookup_idx(name)?;
-                (matches!(resolution.globals[global.index()].def, bald_resolve_types::Definition::LinkerDefined))
+                (matches!(resolution.globals.at(global.index()).def(), bald_global_record::Definition::LinkerDefined))
                     .then_some((global, index as u32))
             })
             .collect();
@@ -536,9 +536,9 @@ pub fn assign_addresses<'link>(
         ] {
             if !symbols.script_syms.contains_key(name)
                 && let Some(global) = resolution.lookup_idx(name)
-                && matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
+                && matches!(resolution.globals.at(global.index()).def(), Definition::LinkerDefined)
                 && let Some(owner) =
-                    prep.empty_bound_owner(name, resolution.globals[global.index()].value.resolved_value())
+                    prep.empty_bound_owner(name, resolution.globals.at(global.index()).symbol_value().resolved_value())
             {
                 resolution.script_sections.get_or_insert_with(Default::default).insert(global, owner.index() as u32);
             }
@@ -547,7 +547,7 @@ pub fn assign_addresses<'link>(
     if options.no_cross_refs {
         let mut owners = resolution.cross_ref_sections.take().unwrap_or_default();
         for (index, global) in resolution.globals.iter().enumerate() {
-            if !matches!(global.def, Definition::LinkerDefined) || symbols.script_syms.contains_key(global.name()) {
+            if !matches!(global.def(), Definition::LinkerDefined) || symbols.script_syms.contains_key(global.name()) {
                 continue;
             }
             let name = match global.name() {
@@ -667,7 +667,8 @@ pub fn assign_addresses<'link>(
         .start_stop_defined
         .iter()
         .filter_map(|&id| {
-            (!options.sections.lld && !resolution.is_defsym_alias(id)).then_some(resolution.globals[id.index()].name())
+            (!options.sections.lld && !resolution.is_defsym_alias(id))
+                .then_some(resolution.globals.at(id.index()).name())
         })
         .collect();
     let preserve_bound =
@@ -704,7 +705,7 @@ pub fn assign_addresses<'link>(
                                     || {
                                         resolution.lookup_idx(record.name).is_some_and(|id| {
                                             matches!(
-                                                resolution.globals[id.index()].def,
+                                                resolution.globals.at(id.index()).def(),
                                                 Definition::Absolute { .. } | Definition::LinkerDefined
                                             ) || resolution.is_defsym_alias(id)
                                         })
@@ -758,8 +759,7 @@ pub fn assign_addresses<'link>(
     }
     // End the last FILE scope before the linker's locals and demoted globals,
     // when there is one (GNU ld: only after some FILE symbol), so they do not
-    // seem to come from the last file, under ld.lld too (LLD #191478); a
-    // file's FILE record leads its chunk.
+    // seem to come from the last file, under ld.lld too (LLD #191478); a file's FILE record leads its chunk.
     let file_scope = || {
         local_chunks.iter().any(|chunk| chunk.first().is_some_and(|(s, _)| s.sym_type() == bald_elf_types::STT_FILE))
     };
@@ -899,11 +899,11 @@ fn number_locals<'link>(storage: &'link LinkStorage, chunks: &mut [SymChunk<'lin
 fn assign_bulk_copies(layout: &mut PreparedLayout<'_>, resolution: &mut Resolution<'_>, copies: Vec<CopyRelocation>) {
     let dynamic = layout.synthetic.dyn_info.as_mut().unwrap();
     for copy in copies.iter().rev() {
-        if let Some(global) = resolution.globals.get_mut(copy.global.index())
-            && matches!(global.def, Definition::Dynamic { .. })
+        if let Some(mut global) = resolution.globals.get_mut(copy.global.index())
+            && matches!(global.def(), Definition::Dynamic { .. })
             && dynamic.plt_addr(&layout.sections.outsecs, copy.global).is_none()
         {
-            global.value = SymbolValue::resolved(copy.address);
+            global.set_symbol_value(SymbolValue::resolved(copy.address));
         }
     }
     dynamic.metadata.copies = copies;

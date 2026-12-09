@@ -61,7 +61,7 @@ pub struct ResolutionRequest<'a, 'link> {
     pub dso_indices: &'a [usize],
     pub merge_pipeline: Option<(&'a [usize], &'a bald_layout_bin_merge_scan::MergePipeline<'link>)>,
     pub bin_options: bald_layout_bin_types::options::BinOptions<'a>,
-    pub phase1: bald_resolve_shards::Phase1<'link>,
+    pub phase1: bald_resolve_db_mid::Early<'link>,
     pub discarded: Vec<Option<Vec<bool>>>,
     pub gc_work: GcWork<'link>,
 }
@@ -231,8 +231,8 @@ pub fn run<'link>(
                 if *visibility != 0
                     && let Some(id) = result.lookup_idx(name)
                 {
-                    let global = &mut result.globals[id.index()];
-                    global.visibility = resolve_types::merge_visibility(global.visibility(), *visibility);
+                    let mut global = result.globals.at_mut(id.index());
+                    global.set_visibility(bald_global_record::merge_visibility(global.visibility(), *visibility));
                 }
             }
         }
@@ -289,7 +289,7 @@ pub fn run<'link>(
     let (resolve_arm, pre_core) = bald_join::join(
         rayon::current_num_threads() == 1,
         || -> anyhow::Result<ResolveArm<'link>> {
-            let mut mid = bald_resolve_shards::resolve_mid(
+            let mut mid = bald_resolve_db_mid::resolve(
                 input_context.storage(),
                 files,
                 symbol_discarded.as_deref().unwrap_or(&discarded),
@@ -302,7 +302,21 @@ pub fn run<'link>(
                     demangle: diag.demangles(),
                     def_sections: overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
                 },
+                resolve.wrap.is_empty(),
+                &force_undefined.iter().map(|name| name.as_bytes()).collect::<Vec<_>>(),
             );
+            if bald_env::verify_symbol_db() && resolve.wrap.is_empty() {
+                bald_resolve_symbol_db::check::verify(
+                    files,
+                    symbol_discarded.as_deref().unwrap_or(&discarded),
+                    &mid,
+                    bald_resolve_symbol_db::Policy {
+                        relocatable: resolve.relocatable,
+                        lld_duplicates: resolve.lld_duplicates,
+                        allow_multiple_def: resolve.allow_multiple_definitions,
+                    },
+                );
+            }
             match gc_work {
                 GcWork::Ready(gc_pre)
                     if overlap_gc
@@ -573,7 +587,10 @@ pub fn run<'link>(
             .into_iter()
             .flatten()
             .filter(|(id, _)| {
-                matches!(resolution.globals[id.index()].def, bald_resolve_types::Definition::DiscardedCommon { .. })
+                matches!(
+                    resolution.globals.at(id.index()).def(),
+                    bald_global_record::Definition::DiscardedCommon { .. }
+                )
             })
             .map(|(_, owner)| (owner.file.index(), owner.sym.index()))
             .collect();

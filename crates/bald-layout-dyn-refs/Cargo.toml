@@ -20,6 +20,7 @@ bald-layout-dyn-common.workspace = true
 bald-layout-dyn-scan.workspace = true
 bald-layout-placement.workspace = true
 bald-resolve-types.workspace = true
+bald-global-record.workspace = true
 rustc-hash.workspace = true
 
 [lints]

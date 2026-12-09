@@ -1,8 +1,9 @@
 //! A sole unconditional initialized provider has no competing load history.
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_OBJECT};
+use bald_global_record::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF};
 use bald_input_types::{DsoId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
+use bald_resolve_types::Resolution;
 
 /// Bind the history-free case directly, leaving contextual collisions to replay.
 pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &[FileRef<'_>]) -> bool {
@@ -18,8 +19,8 @@ pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &
         return false;
     }
     let mut deferred = false;
-    for (index, global) in resolution.globals.iter_mut().enumerate() {
-        if !matches!(global.def, Definition::Common { .. }) {
+    for (index, mut global) in resolution.globals.iter_mut().enumerate() {
+        if !matches!(global.def(), Definition::Common { .. }) {
             continue;
         }
         let Some(symbol) = provider.definition(global.name()) else {
@@ -30,13 +31,13 @@ pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &
             continue;
         }
         let id = GlobalId::from_usize_unchecked(index);
-        global.def = Definition::Dynamic {
+        global.set_def(Definition::Dynamic {
             source: DynamicSource::provider(DsoId::from_usize_unchecked(0)),
             sym_type: if symbol.sym_type == STT_NOTYPE { STT_OBJECT } else { symbol.import_type() },
             size: symbol.size,
             weak: false,
-        };
-        global.rank = RANK_UNDEF;
+        });
+        global.set_rank(RANK_UNDEF);
         resolution.positional_history.push(PositionalHistory::CommonDefinition { global: id, copy_alignment: 0 });
         resolution.strong_dynamic_references.push(id);
     }

@@ -1,7 +1,7 @@
 pub mod dynamic;
 pub mod headers;
 use bald_elf_types::Arch;
-use bald_resolve_types::{STANDARD_LINKER_SYMBOLS, is_other_iplt_bound};
+use bald_resolve_name_rules::{STANDARD_LINKER_SYMBOLS, is_other_iplt_bound};
 
 #[derive(Clone, Copy)]
 pub struct Policy {
@@ -160,10 +160,10 @@ pub fn eh_frame_hdr(
     symbols: &mut Vec<(&[u8], bool, bool)>,
     allow_multiple: bool,
 ) -> anyhow::Result<()> {
-    use bald_resolve_types::Definition;
+    use bald_global_record::Definition;
     use bald_script_sections::Place;
     const NAME: &[u8] = b"__GNU_EH_FRAME_HDR";
-    let definition = mid.lookup_def(NAME).unwrap_or(&Definition::WeakUndef);
+    let definition = mid.lookup_def(NAME).unwrap_or(Definition::WeakUndef);
     if symbols.iter().any(|(name, _, _)| *name == NAME)
         || script.and_then(|s| s.claim_linker_made(b".eh_frame_hdr")) == Some(Place::Discard)
         || !files.iter().any(|file| {
