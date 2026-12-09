@@ -328,6 +328,11 @@ fn prepare_checked(
     let contribution_end = module_end.checked_add(u32_at(&dbi, 28)? as usize).context("DBI overflow")?;
     let records_stream = u16_at(&dbi, 20)? as usize;
     let mut global = reader.stream_reserving(records_stream, spare)?.context("missing PDB stream")?;
+    // The global records only grow, except where a procedure reference is
+    // patched in place or a repair reindexes them: otherwise `write_back`
+    // need not compare the old ones, hundreds of MiB, with the file.
+    let old_global_len = global.len();
+    let mut global_rewritten = reindexed.is_some();
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
     let mut globals_hash: Option<bald_pdb_globals::globals::GlobalsHash> = None;
     // Whether the full link found every global and public name ASCII, and
@@ -358,7 +363,7 @@ fn prepare_checked(
         let patched =
             crate::index::patch_procedures(old_module, old_size, &built.bytes, built.symbols_size, module, &mut global);
         match patched {
-            Ok(()) => {}
+            Ok(()) => global_rewritten = true,
             Err(_) if change.contributions.is_some() => {
                 if globals_hash.is_none() {
                     globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
@@ -570,6 +575,9 @@ fn prepare_checked(
         streams.insert(usize::from(hash), hashes);
     }
     phase("pe-patch-type-hashes");
+    if !global_rewritten {
+        kept.insert(records_stream, std::iter::once(0..old_global_len).collect());
+    }
     let mut info = info;
     info.get_mut(12..28).context("truncated GUID")?.copy_from_slice(&guid);
     streams.insert(1, info);
