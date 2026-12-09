@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::thread;
 
 mod counters;
+#[cfg(windows)]
+mod load;
 pub(crate) use self::counters::THREADS_MAX;
 use self::counters::{AtomicCounters, JobsEventCounter};
 
@@ -108,14 +110,36 @@ fn idle_wait() {
     }
     thread::yield_now();
     let after = now_nanos();
-    if after.saturating_sub(now) > DESCHEDULED_NANOS {
+    if after.saturating_sub(now) > DESCHEDULED_NANOS && others_busy(after) {
         CONTENDED_UNTIL.store(after.saturating_add(CONTENDED_NANOS), Ordering::Relaxed);
     }
+}
+
+/// Whether a descheduled yield means other programs are busy. On Windows,
+/// one alone does not (see `load`); elsewhere it is taken to.
+#[cfg(windows)]
+fn others_busy(now: u64) -> bool {
+    load::others_busy(now)
+}
+
+#[cfg(not(windows))]
+fn others_busy(_now: u64) -> bool {
+    true
+}
+
+/// [`crate::others_busy`].
+pub(crate) fn others_busy_now() -> bool {
+    #[cfg(windows)]
+    return load::others_busy(now_nanos());
+    #[cfg(not(windows))]
+    false
 }
 
 impl Sleep {
     pub(super) fn new(n_threads: usize, gate: Option<Arc<WorkerGate>>) -> Sleep {
         assert!(n_threads <= THREADS_MAX);
+        #[cfg(windows)]
+        load::start(now_nanos());
         Sleep {
             worker_sleep_states: (0..n_threads).map(|_| Default::default()).collect(),
             counters: AtomicCounters::new(),
