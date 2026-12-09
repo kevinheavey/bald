@@ -1340,6 +1340,7 @@ wasmparser = { path = "third-party/wasmparser" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+warnings = "deny"
 
 [workspace.lints.clippy]
 # Only the public link crates may re-export; scripts/check-pub-use.py enforces it.
