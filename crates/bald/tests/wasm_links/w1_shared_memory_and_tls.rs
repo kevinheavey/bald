@@ -239,10 +239,16 @@ fn shared_memory_empty_tls_and_feature_errors() {
     let plain = t.obj("plain", "int get(void) { return 42; }", &[]);
     let out = t.path("preserved.wasm");
     std::fs::write(&out, b"previous output").unwrap();
-    let p = t.run(BALD, &argv(&[&"--no-entry", &"--shared-memory", &"--export=get", &plain, &"-o", &out]));
-    assert!(!p.ok());
-    assert!(p.stderr.contains("--shared-memory"), "{}", p.stderr);
-    assert_eq!(std::fs::read(&out).unwrap(), b"previous output");
+    for linker in LINKERS {
+        let p = t.run(linker, &argv(&[&"--no-entry", &"--shared-memory", &"--export=get", &plain, &"-o", &out]));
+        assert!(!p.ok(), "{linker:?}");
+        assert!(
+            p.stderr.contains("'atomics' feature must be used in order to use shared memory"),
+            "{linker:?}: {}",
+            p.stderr
+        );
+        assert_eq!(std::fs::read(&out).unwrap(), b"previous output");
+    }
     let obj = t.obj("empty_tls", "_Thread_local int unused = 42; int get(void) { return 42; }", THREADS);
     let flags = [
         "--shared-memory",
