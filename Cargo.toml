@@ -445,9 +445,9 @@ bald-layout-assign-symbols = { path = "crates/bald-layout-assign-symbols", versi
 bald-layout-assign-values = { path = "crates/bald-layout-assign-values", version = "1.0.0" }
 bald-layout-bin = { path = "crates/bald-layout-bin", version = "1.0.0" }
 bald-layout-bin-attrs = { path = "crates/bald-layout-bin-attrs", version = "1.0.0" }
-bald-layout-bin-chunks = { path = "crates/bald-layout-bin-chunks", version = "1.0.0" }
-bald-layout-bin-classify = { path = "crates/bald-layout-bin-classify", version = "1.0.0" }
-bald-layout-bin-core = { path = "crates/bald-layout-bin-core", version = "1.0.0" }
+bald-layout-bin-chunks = { path = "crates/bald-layout-bin-chunks", version = "1.1.0" }
+bald-layout-bin-classify = { path = "crates/bald-layout-bin-classify", version = "2.0.0" }
+bald-layout-bin-core = { path = "crates/bald-layout-bin-core", version = "1.0.1" }
 bald-layout-bin-merge-core = { path = "crates/bald-layout-bin-merge-core", version = "1.0.0" }
 bald-layout-bin-merge-dedup = { path = "crates/bald-layout-bin-merge-dedup", version = "1.0.0" }
 bald-layout-bin-merge-finish = { path = "crates/bald-layout-bin-merge-finish", version = "1.0.0" }

@@ -6193,7 +6193,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-chunks"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-id",
@@ -6207,7 +6207,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-classify"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -6235,7 +6235,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
