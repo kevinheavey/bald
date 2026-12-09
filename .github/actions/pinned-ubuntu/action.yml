@@ -58,6 +58,7 @@ runs:
       run: |
         mkdir -p "$RUNNER_TEMP/apt-archives/partial"
         apt-get -qq update
+        bash .github/actions/pinned-ubuntu/prefetch-packages.sh zstd
         apt-get -qq install -y zstd
     # The snapshot never changes, so a job's packages are cached for good.
     - uses: actions/cache@v5
@@ -70,8 +71,10 @@ runs:
       run: |
         set -euo pipefail
         # sudo keeps the jobs' `sudo apt-get` lines working as root.
-        apt-get -qq install -y sudo git curl wget xz-utils unzip file jq build-essential pkg-config \
-          python3 python3-venv lsb-release strace gh ${{ inputs.packages }}
+        packages=(sudo git curl wget xz-utils unzip file jq build-essential pkg-config
+          python3 python3-venv lsb-release strace gh ${{ inputs.packages }})
+        bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
+        apt-get -qq install -y "${packages[@]}"
         rm -f "$RUNNER_TEMP/apt-archives/lock"
         git config --global --add safe.directory '*'
     - name: Install rustup
