@@ -13820,6 +13820,7 @@ dependencies = [
  "bald-pe-extract-types",
  "bald-pe-input-policy",
  "bald-pe-library-machine",
+ "bald-pe-selection-facts",
  "bald-pe-write-plan",
  "bald-pe-write-types",
  "bald-rayon",
@@ -14073,7 +14074,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -15903,6 +15904,23 @@ dependencies = [
  "bald-pe-write-prepare",
  "bald-pe-write-types",
  "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-selection-facts"
+version = "1.0.0"
+dependencies = [
+ "bald-atomic-write",
+ "bald-coff",
+ "bald-coff-types",
+ "bald-input-cache-io",
+ "bald-input-fingerprint",
+ "bald-input-load",
+ "bald-input-name",
+ "bald-pe-extract-types",
+ "bald-rayon",
+ "bald-timing",
  "rustc-hash",
 ]
 

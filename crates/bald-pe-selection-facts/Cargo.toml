@@ -1,0 +1,25 @@
+[package]
+name = "bald-pe-selection-facts"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-atomic-write.workspace = true
+bald-coff.workspace = true
+bald-coff-types.workspace = true
+bald-input-cache-io.workspace = true
+bald-input-fingerprint.workspace = true
+bald-input-load.workspace = true
+bald-input-name.workspace = true
+bald-pe-extract-types.workspace = true
+bald-timing.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

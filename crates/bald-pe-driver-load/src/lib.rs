@@ -849,6 +849,7 @@ pub fn load<'link>(
         });
     };
     drop(late_wrapping);
+    bald_pe_selection_facts::record(input_context, (&extraction_cache, &paths), pe_args.lld_link, timer);
     let mut imports = imports;
     if !direct_dll_paths.is_empty() {
         for import in &mut imports {

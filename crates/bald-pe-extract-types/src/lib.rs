@@ -350,12 +350,12 @@ impl<'a> PlannedSymbols<'a> {
 
 /// The names a COFF object contributes to lazy archive extraction, in
 /// interning order, collected without the shared name table.
-struct SymbolPlan<'a> {
-    names: Vec<Cow<'a, [u8]>>,
-    defined: Vec<bool>,
-    weak_indices: Vec<usize>,
-    alternate_names: bool,
-    exports: bool,
+pub struct SymbolPlan<'a> {
+    pub names: Vec<Cow<'a, [u8]>>,
+    pub defined: Vec<bool>,
+    pub weak_indices: Vec<usize>,
+    pub alternate_names: bool,
+    pub exports: bool,
 }
 
 impl<'a> SymbolPlan<'a> {
@@ -364,7 +364,7 @@ impl<'a> SymbolPlan<'a> {
     /// this purpose: it satisfies an unresolved reference unless a real
     /// definition is already present, and must not spuriously pull an archive
     /// member.
-    fn new(o: &coff::CoffObject<'a>, gnu: bool) -> Self {
+    pub fn new(o: &coff::CoffObject<'a>, gnu: bool) -> Self {
         let mut plan = Self {
             names: Vec::new(),
             defined: Vec::new(),

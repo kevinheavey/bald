@@ -323,6 +323,7 @@ bald-execution = { path = "crates/bald-execution", version = "1.3.0" }
 bald-cache-placement = { path = "crates/bald-cache-placement", version = "1.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "1.0.0" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "1.0.0" }
+bald-pe-selection-facts = { path = "crates/bald-pe-selection-facts", version = "1.0.0" }
 bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "1.0.0" }
 bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "1.0.0" }
@@ -892,7 +893,7 @@ bald-pe-export-request = { path = "crates/bald-pe-export-request", version = "3.
 bald-pe-extract-load = { path = "crates/bald-pe-extract-load", version = "1.0.0" }
 bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "11.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "1.0.0" }
-bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "9.0.0" }
+bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "9.1.0" }
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "1.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "5.0.0" }
