@@ -23,7 +23,7 @@ def image_format(path):
     raise ValueError(f"unrecognized linked image {path}")
 
 
-def native_path_links(linker, work, obj, fmt, platform, name):
+def native_path_links(linker, work, obj, fmt, platform, name, failures):
     if os.name != "posix":
         return 0
     # Distinct invalid bytes collapse to the same Unicode replacement character.
@@ -46,6 +46,17 @@ def native_path_links(linker, work, obj, fmt, platform, name):
             if image_format(dest) != fmt or wrong_output.read_bytes() != b"sentinel":
                 raise ValueError((fmt, args))
             count += 1
+    for filename in ("input", os.fsdecode(b"i\xff")):
+        src = work / filename
+        src.write_bytes(obj.read_bytes())
+        dest = work / "-rpath"
+        dest.unlink(missing_ok=True)
+        args = [linker, "--no-fork", *platform, "-e", name, "-o", dest.name, src.name]
+        result = subprocess.run(args, cwd=work, capture_output=True, timeout=20)
+        if result.returncode or not dest.exists() or image_format(dest) != fmt:
+            failures.append((fmt, os.fsencode(filename), result.returncode, result.stderr))
+        else:
+            count += 1
     return count
 
 
@@ -53,6 +64,7 @@ def survey(linker, work):
     count = 0
     archive_links = 0
     native_links = 0
+    native_failures = []
     bitcode_links = 0
     rejected = 0
     for fmt, target, name in [("elf", "x86_64-linux-gnu", "entry"), ("coff", "x86_64-windows-msvc", "entry"),
@@ -85,7 +97,7 @@ def survey(linker, work):
                 if result.returncode or not dest.is_file() or image_format(dest) != fmt:
                     raise ValueError((fmt, args, result.returncode, result.stderr))
                 count += 1
-        native_links += native_path_links(linker, work, obj, fmt, platform, name)
+        native_links += native_path_links(linker, work, obj, fmt, platform, name, native_failures)
         member_archive = work / "members"
         empty_archive = work / "empty"
         member_archive.unlink(missing_ok=True)
@@ -125,6 +137,8 @@ def survey(linker, work):
         if image_format(out) != fmt:
             raise ValueError((fmt, args))
         bitcode_links += 1
+    if native_failures:
+        raise SystemExit("native output ownership mismatches:\n" + "\n".join(map(str, native_failures)))
     return count, archive_links, bitcode_links, native_links, rejected
 
 
