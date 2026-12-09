@@ -95,3 +95,21 @@ fn a_genuine_rpath_still_claims_its_native_value_when_the_entry_is_named_like_an
         assert_eq!(separate, joined);
     }
 }
+
+#[test]
+fn preceding_output_and_separator_claim_the_entire_native_word() {
+    for word in [b"-n\xff".as_slice(), b"--output=\xff", b"-OuT:\xff", b"--rpath=x\xfe", b"/DeFaUlTlIb:\xff"] {
+        let value = OsString::from_vec(word.to_vec());
+        let words = transport(vec!["-o".into(), value.clone(), "--".into(), value]).unwrap();
+        let ControlFlow::Continue(args) = bald_args::parse(words.iter().map(String::as_str)).unwrap() else { panic!() };
+        assert_eq!(args.common.output.as_os_str().as_bytes(), word);
+        assert!(matches!(&args.common.inputs[..], [input] if
+            matches!(&input.kind, InputKind::NativeFile(path) if path.as_os_str().as_bytes() == word)));
+    }
+}
+
+#[test]
+fn consumed_separator_does_not_hide_an_unknown_native_option() {
+    let words = transport(vec!["-o".into(), "--".into(), OsString::from_vec(b"-n\xff".to_vec())]).unwrap();
+    assert!(bald_args::parse(words.iter().map(String::as_str)).is_err());
+}

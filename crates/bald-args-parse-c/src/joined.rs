@@ -216,7 +216,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-l") => state.input.push(InputKind::Lib(s[2..].to_string())),
         "--" if state.common.cross_driver_options => {
             for rest in argv.by_ref() {
-                if !state.input.native_argv.active() || !state.input.push_transported_file(rest)? {
+                if state.input.native_argv.active()
+                    && let Some(path) =
+                        state.input.native_argv.operand(rest).map_err(bald_error::implementation::message)?
+                {
+                    state.input.inputs.push(state.input.input(InputKind::NativeFile(path), true));
+                } else {
                     state.input.push_file(rest);
                 }
             }
@@ -226,8 +231,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--" => {
             for rest in argv.by_ref() {
                 if state.input.native_argv.active() {
-                    state.input.native_argv.file(rest).map_err(bald_error::implementation::message)?;
-                    state.input.native_argv.path_option(rest).map_err(bald_error::implementation::message)?;
+                    state.input.native_argv.operand(rest).map_err(bald_error::implementation::message)?;
                 }
             }
         }

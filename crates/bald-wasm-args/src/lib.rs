@@ -197,10 +197,16 @@ fn parse_with(
     let mut color_option = None;
     let mut option_error = None;
     while let Some(arg) = args.next() {
-        if let Some(path) = native.file(arg).map_err(anyhow::Error::msg)? {
-            opts.direct_inputs.push((arg.as_ptr() as usize, arg.len()));
-            inputs.push((Named::Path(path), mode));
-            continue;
+        if native.active() {
+            if let Some(name) = native.unclaimed_option(arg).map_err(anyhow::Error::msg)? {
+                option_error.get_or_insert_with(|| message(format!("unknown argument: {name}")));
+                continue;
+            }
+            if let Some(path) = native.file(arg).map_err(anyhow::Error::msg)? {
+                opts.direct_inputs.push((arg.as_ptr() as usize, arg.len()));
+                inputs.push((Named::Path(path), mode));
+                continue;
+            }
         }
         if !arg.starts_with('-') {
             // wasm-ld skips an empty argument (`-Wl,` leaves one).

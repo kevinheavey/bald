@@ -7,10 +7,7 @@ pub mod response;
 pub const HEADER: &str = "--bald-internal-native-argv";
 const FILE: &str = "--bald-internal-native-file=";
 const LITERAL: &str = "--bald-internal-literal-file=";
-const RPATH: &str = "--bald-internal-native-rpath=";
-const RPATH_LINK: &str = "--bald-internal-native-rpath-link=";
-const DEFAULTLIB: &str = "--bald-internal-native-defaultlib=";
-const OSO_PREFIX: &str = "--bald-internal-native-oso-prefix=";
+const OPTION_WORD: &str = "--bald-internal-native-option=";
 
 #[derive(Clone, Copy)]
 pub enum PathOption {
@@ -21,15 +18,6 @@ pub enum PathOption {
 }
 
 impl PathOption {
-    fn marker(self) -> &'static str {
-        match self {
-            Self::Rpath => RPATH,
-            Self::RpathLink => RPATH_LINK,
-            Self::OsoPrefix => OSO_PREFIX,
-            Self::DefaultLibrary => DEFAULTLIB,
-        }
-    }
-
     pub fn separate(word: &str) -> Option<Self> {
         match word {
             "-rpath" | "--rpath" => Some(Self::Rpath),
@@ -40,8 +28,18 @@ impl PathOption {
     }
 }
 
-fn marker(text: &str) -> Option<&str> {
-    [FILE, LITERAL, RPATH, RPATH_LINK, DEFAULTLIB, OSO_PREFIX].into_iter().find_map(|prefix| text.strip_prefix(prefix))
+fn joined_path(bytes: &[u8]) -> Option<(usize, PathOption)> {
+    [
+        (b"--rpath=".as_slice(), PathOption::Rpath),
+        (b"-rpath=", PathOption::Rpath),
+        (b"--rpath-link=", PathOption::RpathLink),
+        (b"-rpath-link=", PathOption::RpathLink),
+        (b"/defaultlib:", PathOption::DefaultLibrary),
+        (b"-defaultlib:", PathOption::DefaultLibrary),
+    ]
+    .into_iter()
+    .find(|(prefix, _)| bytes.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)))
+    .map(|(prefix, kind)| (prefix.len(), kind))
 }
 
 fn output_prefix(bytes: &[u8]) -> Option<usize> {
@@ -52,13 +50,20 @@ fn output_prefix(bytes: &[u8]) -> Option<usize> {
     (head.eq_ignore_ascii_case(b"/out:") || head.eq_ignore_ascii_case(b"-out:")).then_some(head.len())
 }
 
-fn joined_output_token(text: &str) -> Option<&str> {
-    let value = &text[output_prefix(text.as_bytes())?..];
-    value.starts_with(FILE).then_some(value)
+fn joined_prefix(bytes: &[u8]) -> Option<usize> {
+    if !matches!(bytes.first(), Some(b'-' | b'/')) {
+        return None;
+    }
+    output_prefix(bytes).or_else(|| joined_path(bytes).map(|(len, _)| len))
+}
+
+fn joined_token(text: &str) -> Option<(&str, &str)> {
+    let parts = text.split_at(joined_prefix(text.as_bytes())?);
+    parts.1.starts_with(FILE).then_some(parts)
 }
 
 fn needs_escape(text: &str) -> bool {
-    marker(text).is_some() || joined_output_token(text).is_some()
+    text.starts_with(FILE) || text.starts_with(OPTION_WORD) || text.starts_with(LITERAL) || joined_token(text).is_some()
 }
 
 fn encode(prefix: &str, bytes: &[u8]) -> String {
@@ -97,76 +102,26 @@ pub fn transport(arguments: Vec<OsString>) -> Result<Vec<String>, String> {
 #[cold]
 fn transport_words(arguments: Vec<OsString>, expand_responses: bool) -> Result<Vec<String>, String> {
     let mut result = Vec::with_capacity(arguments.len() + 1);
-    let mut literal = false;
-    let mut preceding_path_option = None;
     for argument in arguments {
         match argument.into_string() {
-            Ok(text) => {
-                // After `--` every argument is an input, as for joined paths.
-                preceding_path_option = if literal { None } else { PathOption::separate(&text) };
-                if needs_escape(&text) {
-                    result.push(format!("{LITERAL}{text}"));
-                } else {
-                    literal |= text == "--";
-                    result.push(text);
-                }
-            }
+            Ok(text) if needs_escape(&text) => result.push(format!("{LITERAL}{text}")),
+            Ok(text) => result.push(text),
             Err(path) => {
                 let bytes = path.as_encoded_bytes();
-                if let Some(option) = preceding_path_option.take()
-                    && !(expand_responses && bytes.starts_with(b"@"))
-                {
-                    // Plain native paths are separate words even when the
-                    // preceding spelling looks like a path option. An option
-                    // or response-looking value keeps its literal path role.
-                    let prefix = if bytes.starts_with(b"-")
-                        || bytes.starts_with(b"@")
-                        || output_prefix(bytes).is_some()
-                        || bytes.get(..12).is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"/defaultlib:"))
-                    {
-                        result.pop().expect("native path option precedes its value");
-                        option.marker()
-                    } else {
-                        FILE
-                    };
-                    result.push(encode(prefix, bytes));
-                    continue;
-                }
-                if !literal && let Some(prefix) = output_prefix(bytes) {
-                    let mut joined = String::from(std::str::from_utf8(&bytes[..prefix]).unwrap());
-                    joined.push_str(&encode(FILE, &bytes[prefix..]));
-                    result.push(joined);
-                    continue;
-                }
-                let option = [
-                    b"--rpath=".as_slice(),
-                    b"-rpath=",
-                    b"--rpath-link=",
-                    b"-rpath-link=",
-                    b"/defaultlib:",
-                    b"-defaultlib:",
-                ]
-                .into_iter()
-                .find(|prefix| bytes.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix)));
-                if !literal && let Some(prefix) = option {
-                    let option = if prefix.ends_with(b"rpath-link=") {
-                        RPATH_LINK
-                    } else if prefix.ends_with(b"rpath=") {
-                        RPATH
-                    } else {
-                        DEFAULTLIB
-                    };
-                    result.push(encode(option, &bytes[prefix.len()..]));
-                    continue;
-                }
-                if bytes.first() == Some(&b'@') || (!literal && bytes.first() == Some(&b'-')) {
-                    if expand_responses && bytes.first() == Some(&b'@') {
-                        result.push(response::reference(bytes));
-                        continue;
-                    }
-                    return Err("non-UTF-8 option or response filename is unsupported".into());
-                }
-                result.push(encode(FILE, bytes));
+                let token = if expand_responses && bytes.starts_with(b"@") {
+                    response::reference(bytes)
+                } else if let Some(len) = joined_prefix(bytes) {
+                    // Expose the option spelling to the driver and keep its original
+                    // case. An earlier option can still claim this entire word.
+                    let mut text = String::from(std::str::from_utf8(&bytes[..len]).unwrap());
+                    text.push_str(&encode(FILE, &bytes[len..]));
+                    text
+                } else if bytes.starts_with(b"-") || bytes.starts_with(b"@") {
+                    encode(OPTION_WORD, bytes)
+                } else {
+                    encode(FILE, bytes)
+                };
+                result.push(token);
             }
         }
     }
@@ -195,7 +150,6 @@ pub fn escape_response(text: &str) -> Option<String> {
 pub struct Parse {
     active: bool,
     tokens: Vec<(usize, usize)>,
-    options: Vec<(usize, usize)>,
     consumed: usize,
 }
 impl Parse {
@@ -205,19 +159,16 @@ impl Parse {
         }
         arguments.remove(0);
         let mut tokens = Vec::new();
-        let mut options = Vec::new();
         for text in arguments {
             if let Some(original) = text.strip_prefix(LITERAL) {
                 *text = original;
-            } else if text.starts_with(FILE) {
+            } else if text.starts_with(FILE) || text.starts_with(OPTION_WORD) {
                 tokens.push((text.as_ptr() as usize, text.len()));
-            } else if marker(text).is_some() {
-                options.push((text.as_ptr() as usize, text.len()));
-            } else if let Some(value) = joined_output_token(text) {
+            } else if let Some((_, value)) = joined_token(text) {
                 tokens.push((value.as_ptr() as usize, value.len()));
             }
         }
-        Self { active: true, tokens, options, consumed: 0 }
+        Self { active: true, tokens, consumed: 0 }
     }
 
     #[inline]
@@ -231,7 +182,8 @@ impl Parse {
         if !self.tokens.contains(&(text.as_ptr() as usize, text.len())) {
             return Ok(None);
         }
-        let payload = text.strip_prefix(FILE).ok_or("invalid native input token")?;
+        let payload =
+            text.strip_prefix(FILE).or_else(|| text.strip_prefix(OPTION_WORD)).ok_or("invalid native input token")?;
         let bytes = payload_bytes(payload)?;
         #[cfg(unix)]
         let path = {
@@ -245,6 +197,28 @@ impl Parse {
         Ok(Some(path))
     }
 
+    /// Decode the entire word when a parser has already claimed it as a path.
+    pub fn operand(&mut self, text: &str) -> Result<Option<PathBuf>, String> {
+        if self.active
+            && let Some((prefix, value)) = joined_token(text)
+        {
+            return Ok(self.file(value)?.map(|suffix| {
+                let mut word = OsString::from(prefix);
+                word.push(suffix);
+                PathBuf::from(word)
+            }));
+        }
+        self.file(text)
+    }
+
+    /// At the head of an option group this spelling cannot be a positional file.
+    pub fn unclaimed_option(&mut self, text: &str) -> Result<Option<String>, String> {
+        if !text.starts_with(OPTION_WORD) {
+            return Ok(None);
+        }
+        self.separate_path_value(text)
+    }
+
     /// Decode every argument after a positional separator, including literal
     /// filenames that look like options or encoded paths.
     pub fn positional_paths<'a>(
@@ -255,31 +229,21 @@ impl Parse {
     }
 
     pub fn output(&mut self, text: &str) -> Result<PathBuf, String> {
-        Ok(self.file(text)?.unwrap_or_else(|| PathBuf::from(text)))
+        Ok(self.operand(text)?.unwrap_or_else(|| PathBuf::from(text)))
     }
     /// A genuine separate option claims its native path after word ownership is known.
     pub fn separate_path_value(&mut self, text: &str) -> Result<Option<String>, String> {
-        Ok(self.file(text)?.map(|path| bald_input_file_name::of_path(&path).into_owned()))
+        Ok(self.operand(text)?.map(|path| bald_input_file_name::of_path(&path).into_owned()))
     }
     pub fn path_option(&mut self, text: &str) -> Result<Option<(PathOption, String)>, String> {
-        if !self.active || !self.options.contains(&(text.as_ptr() as usize, text.len())) {
+        if !self.active {
             return Ok(None);
         }
-        let (kind, payload) = [
-            (RPATH, PathOption::Rpath),
-            (RPATH_LINK, PathOption::RpathLink),
-            (DEFAULTLIB, PathOption::DefaultLibrary),
-            (OSO_PREFIX, PathOption::OsoPrefix),
-        ]
-        .into_iter()
-        .find_map(|(prefix, kind)| text.strip_prefix(prefix).map(|payload| (kind, payload)))
-        .ok_or("invalid native path option")?;
-        let bytes = payload_bytes(payload)?;
-        self.consumed += 1;
-        Ok(Some((kind, bald_input_file_name::encode(&bytes).into_owned())))
+        let Some((len, kind)) = joined_path(text.as_bytes()) else { return Ok(None) };
+        Ok(self.file(&text[len..])?.map(|path| (kind, bald_input_file_name::of_path(&path).into_owned())))
     }
     pub fn finish(&self) -> Result<(), String> {
-        if self.tokens.len() + self.options.len() != self.consumed {
+        if self.tokens.len() != self.consumed {
             return Err("a non-UTF-8 argument was used where native filename bytes are unsupported".into());
         }
         Ok(())

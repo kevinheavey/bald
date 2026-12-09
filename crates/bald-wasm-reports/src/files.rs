@@ -214,7 +214,7 @@ pub fn finish(
             transaction,
             None,
             false,
-            false,
+            bald_reproduce::ResponseSyntax::Wasm,
             &[],
             |path, error| diagnostics.warn(format_args!("cannot reproduce {}: {error}", path.display())),
         )?;

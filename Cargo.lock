@@ -17038,7 +17038,9 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
+ "bald-args-spelling",
  "bald-chroot",
+ "bald-driver-options",
  "bald-input-file-name",
  "bald-native-argv",
  "bald-output-io",

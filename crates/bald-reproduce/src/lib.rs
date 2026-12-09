@@ -2,6 +2,48 @@ use anyhow::{Context, Result};
 use rayon::prelude::*;
 use std::path::{Component, Path, PathBuf};
 
+/// The option grammar used by the captured invocation.
+#[derive(Clone, Copy)]
+pub enum ResponseSyntax<'a> {
+    Linker(Option<&'a std::ffi::OsStr>),
+    Coff,
+    Wasm,
+}
+
+impl ResponseSyntax<'_> {
+    fn positional_start(self, words: &[&str]) -> usize {
+        if !words.contains(&"--") {
+            return words.len();
+        }
+        // Only the native and Wasm grammars accept a literal input tail.
+        let driver = match self {
+            Self::Coff => return words.len(),
+            Self::Linker(program) => {
+                use bald_driver_options::scan;
+                let pe = scan::select_pe(program, words, scan::configured_pe(program, None));
+                let driver = scan::selected_driver(program, words, pe);
+                if driver != bald_driver_options::Driver::Native {
+                    return words.len();
+                }
+                Some(driver)
+            }
+            Self::Wasm => None,
+        };
+        let mut at = 0;
+        while let Some(&word) = words.get(at) {
+            if word == "--" {
+                return at + 1;
+            }
+            let owned = match driver {
+                Some(driver) => bald_driver_options::scan::operand_count(driver, word, words.get(at + 1).copied()),
+                None => usize::from(bald_args_spelling::wasm::separate_value(word)),
+            };
+            at += 1 + owned;
+        }
+        words.len()
+    }
+}
+
 /// What a command-line path is relative to: the working directory, and the
 /// link's `--chroot` root, if any.
 struct Base<'a> {
@@ -111,10 +153,11 @@ pub fn write(
     output_transaction: &bald_output_io::OutputTransaction,
     chroot: Option<&Path>,
     elf: bool,
-    pe: bool,
+    syntax: ResponseSyntax<'_>,
     binary_inputs: &[(&str, PathBuf)],
     mut warn_unreadable: impl FnMut(&Path, &std::io::Error),
 ) -> Result<()> {
+    let pe = matches!(syntax, ResponseSyntax::Coff);
     let stem = path
         .file_name()
         .map(|n| {
@@ -227,8 +270,23 @@ pub fn write(
     let mut skip_reproduce_value = false;
     let mut original = argv.to_vec();
     let mut native = bald_native_argv::Parse::prepare(&mut original);
-    for arg in &original {
-        if let Some(path) = native.file(arg).map_err(anyhow::Error::msg)? {
+    let tail = if native.active() { syntax.positional_start(&original) } else { original.len() };
+    for (index, arg) in original.iter().enumerate() {
+        if index >= tail {
+            let path = native.output(arg).map_err(anyhow::Error::msg)?;
+            response.push(stored_path(&path, &base));
+            continue;
+        }
+        let path = if kept_value.is_some() {
+            native.operand(arg)
+        } else {
+            if let Some(name) = native.unclaimed_option(arg).map_err(anyhow::Error::msg)? {
+                response.push(name);
+                continue;
+            }
+            native.file(arg)
+        };
+        if let Some(path) = path.map_err(anyhow::Error::msg)? {
             let value = match kept_value.take() {
                 Some(KeptValue::FileName) => native_file_name(&path).into_owned(),
                 Some(KeptValue::Verbatim) => bald_input_file_name::of_path(&path).into_owned(),
@@ -249,7 +307,7 @@ pub fn write(
             }
             continue;
         }
-        if *arg == "-filelist" {
+        if kept_value.is_none() && *arg == "-filelist" {
             skip_reproduce_value = true;
             continue;
         }
@@ -264,9 +322,9 @@ pub fn write(
         }
         if let Some(kept) = kept_value.take() {
             let value = match (kept, rewritten.get(*arg)) {
-                (KeptValue::JustSymbols, Some(replacement)) => replacement.as_str(),
+                (KeptValue::RecordedFile, Some(replacement)) => replacement.as_str(),
                 (KeptValue::FileName, _) => file_name(arg),
-                (KeptValue::Verbatim, _) | (KeptValue::JustSymbols, None) => arg,
+                (KeptValue::Verbatim, _) | (KeptValue::RecordedFile, None) => arg,
             };
             response.push(value.to_string());
             continue;
@@ -281,7 +339,9 @@ pub fn write(
             (elf && matches!(arg, "-F" | "-filter" | "--filter"))
                 || matches!(
                     arg,
-                    "-o" | "--output"
+                    "-force_load"
+                        | "-o"
+                        | "--output"
                         | "-dynamic-linker"
                         | "--dynamic-linker"
                         | "-I"
@@ -313,8 +373,8 @@ pub fn write(
                 )
         };
         if keeps_value(arg) {
-            kept_value = Some(if *arg == "-R" {
-                KeptValue::JustSymbols
+            kept_value = Some(if matches!(*arg, "-R" | "-force_load") {
+                KeptValue::RecordedFile
             } else if names_a_report(arg) {
                 KeptValue::FileName
             } else {
@@ -520,9 +580,8 @@ enum KeptValue {
     Verbatim,
     /// A report's path: only its file name, written beside the replay.
     FileName,
-    /// GNU `-R FILE`, unlike `-R DIR`, is --just-symbols: a file the link
-    /// read, which the replay must find at its copy.
-    JustSymbols,
+    /// Redirect a recorded input, including a force-loaded archive or GNU -R FILE.
+    RecordedFile,
 }
 
 fn names_a_report(flag: &str) -> bool {

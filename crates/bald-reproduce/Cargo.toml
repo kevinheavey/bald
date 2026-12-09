@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-spelling.workspace = true
+bald-driver-options.workspace = true
 bald-args-macho.workspace = true
 bald-input-file-name.workspace = true
 bald-native-argv.workspace = true
