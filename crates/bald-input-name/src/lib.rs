@@ -680,6 +680,12 @@ impl WindowsEntry {
         use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
         self.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) == 0
     }
+
+    /// An ordinary directory: a directory that is not a reparse point.
+    pub fn is_plain_directory(self) -> bool {
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT};
+        self.attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) == FILE_ATTRIBUTE_DIRECTORY
+    }
 }
 
 fn generate_nh_keys(context_address: u64) -> [u64; NH_KEY_WORDS] {

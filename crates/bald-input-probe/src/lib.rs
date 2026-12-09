@@ -18,18 +18,43 @@ fn entry_exists(path: &Path) -> bool {
     #[cfg(windows)]
     match bald_input_name::windows_entry(path) {
         Ok(entry) if entry.is_plain_file() => return true,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(error) if file_not_found(&error) => return false,
         _ => {}
     }
     path.exists()
 }
 
 pub fn is_file(cache: CacheRecorder<'_>, path: &Path) -> bool {
-    let found = path.is_file();
+    let found = plain_is_file(path);
     if !found {
         note_miss(cache, path);
     }
     found
+}
+
+/// `path.is_file()`, which on Windows opens, queries and closes the file,
+/// each step taking the NTFS volume lock: read its directory entry instead,
+/// unless it is a link. Parallel probes of Chromium's 24,000 inputs spent
+/// four CPU-seconds contending for that lock.
+pub fn plain_is_file(path: &Path) -> bool {
+    #[cfg(windows)]
+    match bald_input_name::windows_entry(path) {
+        Ok(entry) if entry.is_plain_file() => return true,
+        Ok(entry) if entry.is_plain_directory() => return false,
+        Err(error) if file_not_found(&error) => return false,
+        _ => {}
+    }
+    path.is_file()
+}
+
+/// Only `ERROR_FILE_NOT_FOUND` settles a probe. A path longer than
+/// `MAX_PATH` reads as `ERROR_PATH_NOT_FOUND` even when the file exists (Bald
+/// is not long-path aware, and the standard library adds the `\\?\` prefix
+/// the plain call lacks), so that and other failures defer to the slow probe.
+#[cfg(windows)]
+fn file_not_found(error: &std::io::Error) -> bool {
+    const ERROR_FILE_NOT_FOUND: i32 = 2;
+    error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND)
 }
 
 /// Record both present candidates and failed probes during tool discovery.
@@ -38,7 +63,7 @@ pub fn record_file_probe(context: &bald_input_load::InputContext<'_>, path: &Pat
     // A full link may change only its compiler, leaving parsed-object records
     // unchanged. Refresh the ledger rather than retaining the old tool proof.
     bald_input_cache_state::mark_cache_stale(context.cache_recorder());
-    if path.is_file() {
+    if plain_is_file(path) {
         bald_input_load::mmap_input(context, path)?;
     } else {
         bald_input_cache_state::note_miss(context.cache_recorder(), path);
@@ -123,5 +148,36 @@ mod tests {
         // Inserted after the set has canonicalized its paths.
         set.insert(&dir.path().join("a").join("y.lib"));
         assert!(set.contains(&dir.path().join("a").join("Y.lib")) || !cfg!(windows));
+    }
+
+    #[test]
+    fn entry_probes_agree_with_the_standard_library() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("x.obj");
+        std::fs::write(&file, "x").unwrap();
+        // Past `MAX_PATH`, where the plain Windows call cannot see the file.
+        let deep = (0..30).fold(dir.path().to_path_buf(), |path, depth| path.join(format!("dir{depth:02}xxxxxxxxx")));
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("x.obj"), "x").unwrap();
+        let mut paths = vec![
+            file.clone(),
+            dir.path().to_path_buf(),
+            dir.path().join("missing.obj"),
+            deep.join("x.obj"),
+            deep.join("missing.obj"),
+            dir.path().join("missing").join("x.obj"),
+        ];
+        // Links follow their targets; creating one may need a privilege.
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&file, dir.path().join("link.obj"));
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&file, dir.path().join("link.obj"));
+        if linked.is_ok() {
+            paths.push(dir.path().join("link.obj"));
+        }
+        for path in paths {
+            assert_eq!(super::plain_is_file(&path), path.is_file(), "{}", path.display());
+            assert_eq!(super::entry_exists(&path), path.exists(), "{}", path.display());
+        }
     }
 }
