@@ -9,9 +9,12 @@
 //! member's bytes, which the unchanged archive still holds, and only names
 //! that are not in those bytes are kept inline.
 use bald_coff::CoffObject;
-use bald_pe_extract_types::{ExtractionCache, SymbolPlan};
+use bald_pe_extract_types::ExtractionCache;
+use bald_pe_symbol_plan::SymbolPlan;
 use rayon::prelude::*;
 use std::path::{Path, PathBuf};
+
+pub mod replay;
 
 const MAGIC: &[u8; 8] = b"BPESEL01";
 /// An entry names a defined symbol.
@@ -67,7 +70,8 @@ pub fn record(
     let directory = directory(base);
     let mut archives: rustc_hash::FxHashMap<usize, Vec<(u64, &CoffObject<'_>)>> = Default::default();
     for (&(slot, offset), object) in &cache.objects {
-        if offset != u64::MAX && cache.archives.get(&slot).is_some_and(|archive| !archive.lazy_object) {
+        // A replayed member's light object has no symbols to record.
+        if offset != u64::MAX && !object.is_light() && cache.archives.get(&slot).is_some_and(|a| !a.lazy_object) {
             archives.entry(slot).or_default().push((offset, object));
         }
     }

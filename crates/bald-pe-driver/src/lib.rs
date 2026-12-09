@@ -56,6 +56,10 @@ fn link_inner<'link>(
                 .collect()
         });
         let unchanged = |path: &std::path::Path| path.to_str().is_some_and(|path| unchanged.contains(path));
+        let replayed = loaded.objects.iter().filter(|object| object.is_light()).count();
+        if timer.prints_stats() && replayed > 0 {
+            eprintln!("bald: pe-selection-replayed: {replayed} archive members");
+        }
         let selected = bald_pe_incr_selection::Selected::capture(
             &loaded.objects,
             &loaded.paths,
@@ -69,6 +73,14 @@ fn link_inner<'link>(
             result?;
             return Ok(false);
         }
+        // The patch declined: the full link needs replayed members' symbols.
+        use rayon::prelude::*;
+        loaded.objects.par_iter_mut().filter(|object| object.is_light()).try_for_each(|object| {
+            let mut full = bald_coff::CoffObject::parse(object.name.clone(), object.data)?;
+            full.origin = object.origin;
+            *object = full;
+            Ok::<_, bald_error_core::Error>(())
+        })?;
     }
     let post_workers = request.worker_route.map(|route| {
         let bytes = loaded.objects.iter().fold(0u64, |total, object| total.saturating_add(object.data.len() as u64));

@@ -12,6 +12,7 @@ use bald_pe_extract_types::{
     ArchiveSymbols, ExportRoots, ExtractionCache, ParsedCoff, PlannedSymbols, cached_archive_symbols,
     cached_archive_symbols_all,
 };
+use bald_pe_selection_facts::replay;
 mod export_roots;
 use bald_pe_extract_scan::providers as gnu;
 mod runtime;
@@ -68,6 +69,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         aliases,
         provider_candidates,
         import_aliases,
+        replay: recorded_members,
         ..
     } = cache;
     active_alias_targets.clear();
@@ -116,7 +118,14 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     // GNU ld treats a weak external as no definition and pulls a member that
     // defines the name; only lld-link lets the alias keep the member out.
     let weak_defined = if !exports.gnu {
-        weak_definitions(&objects, &summaries, &definition_slots, &slots, ar_index, names)
+        bald_pe_extract_types::aliases::weak_definitions(
+            &objects,
+            &summaries,
+            &definition_slots,
+            &slots,
+            ar_index,
+            names,
+        )
     } else {
         Vec::new()
     };
@@ -356,6 +365,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 .collect();
             (names.symbol_count(), eager_parsed, defined, stage_two, lto_output)
         });
+        let recorded =
+            recorded_members.as_deref().filter(|_| !exports.gnu && !lto.has_ir() && rewrite_member.is_none());
         let load = |loc: (usize, u64), reason: &usize, frontier: &archive_extract::Frontier<'_>| {
             archive_claims.insert(*reason);
             if !loaded_archive_members.insert(loc) {
@@ -388,11 +399,20 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                         .filter_map(|&key| {
                             let (name, bytes, thin) =
                                 speculative_member(archives, paths, key, thin_ahead, context, *rewrite_member)?;
-                            let mut object = coff::CoffObject::parse(name, bytes).ok()?;
-                            if exports.gnu {
-                                object.retain_gnu_directives();
-                            }
-                            let planned = PlannedSymbols::new(&object, known, exports.gnu);
+                            // A recorded member replays its facts instead.
+                            let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
+                            let at = (paths[key.0].as_path(), key.1);
+                            let (object, planned) = match replay::prepare(replayable, at, name.clone(), bytes).ok()? {
+                                Some((object, plan, weak)) => (object, PlannedSymbols::from_plan(plan, weak, known)),
+                                None => {
+                                    let mut object = coff::CoffObject::parse(name, bytes).ok()?;
+                                    if exports.gnu {
+                                        object.retain_gnu_directives();
+                                    }
+                                    let planned = PlannedSymbols::new(&object, known, exports.gnu);
+                                    (object, planned)
+                                }
+                            };
                             let mut next: Vec<_> = planned
                                 .known_references()
                                 .filter(|&id| !frontier.is_defined(id))
@@ -474,10 +494,12 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     None => archives[&loc.0].object_name(&paths[loc.0], loc.1),
                 };
                 let archive = &archives[&loc.0];
-                let mut object = if archive.lazy_object {
-                    lto.parse(name, bytes)?
-                } else {
-                    lto.parse_archive(name, bytes, &paths[loc.0], datas[loc.0], loc.1)?
+                let recorded = recorded.filter(|_| thin_path.is_none() && !archive.lazy_object);
+                let key = (paths[loc.0].as_path(), loc, name.clone());
+                let mut object = match replay::member(recorded, key, bytes, names, symbol_cache)? {
+                    Some(object) => Arc::new(object),
+                    None if archive.lazy_object => lto.parse(name, bytes)?,
+                    None => lto.parse_archive(name, bytes, &paths[loc.0], datas[loc.0], loc.1)?,
                 };
                 set_origin(&mut object, length, rank, arrival);
                 cached_objects.insert(loc, object.clone());
@@ -547,8 +569,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             // Where lld-link would report a duplicate (LLD #31950), leave the
             // member out and run the pass again: links it accepts never do.
             let eager = (&objects[..eager_count], &summaries[..eager_count]);
-            let suspects = outcome.suspects.into_iter().filter(|_| !force_multiple);
-            for found in queue::duplicates(suspects, eager, |loc| cached_objects.get(&loc), names) {
+            let suspects =
+                bald_pe_selection_facts::replay::parse_suspects(outcome.suspects, force_multiple, cached_objects)?;
+            for found in queue::duplicates(suspects.into_iter(), eager, |loc| cached_objects.get(&loc), names) {
                 banned_more |= banned.insert(found);
             }
             // The objects loaded before the late roots lead the result; imports are not objects.
@@ -581,8 +604,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         // Exports are resolved only after the inputs and their references.
         for (object, symbols) in objects.iter().zip(&summaries).skip(export_scanned) {
             if symbols.exports {
-                for target in
-                    object.export_directives(false).filter_map(bald_pe_extract_types::coff_local_export_target)
+                for target in object.export_directives(false).filter_map(bald_pe_symbol_plan::coff_local_export_target)
                 {
                     export_roots.push((names.intern(target), Cow::Owned(target.to_vec())));
                 }
@@ -703,57 +725,6 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     }
     phase("pe-archive-extract");
     Ok((objects, imports))
-}
-
-/// The names the input objects' weak externals satisfy for lld-link's
-/// archive extraction. lld-link pulls no member for a name an object already gives a
-/// weak alias, even when another object references it strongly. Only when
-/// both the strong reference and the defining archive precede the first weak
-/// alias on the command line was the member already queued.
-fn weak_definitions(
-    objects: &[ParsedCoff<'_>],
-    summaries: &[Arc<ArchiveSymbols>],
-    slots: &[usize],
-    reference_slots: &[usize],
-    definers: &[Option<(usize, u64)>],
-    names: &mut bald_pe_extract_types::names::ArchiveNames<'_>,
-) -> Vec<usize> {
-    // Each weak name's earliest command-line position.
-    let mut first_weak: rustc_hash::FxHashMap<usize, usize> = Default::default();
-    for ((object, symbols), &slot) in objects.iter().zip(summaries).zip(slots) {
-        if symbols.weak_indices.is_empty() {
-            continue;
-        }
-        let ids = symbols.weak_ids.get_or_init(|| {
-            (symbols.weak_indices.iter())
-                .map(|&index| names.intern(object.symbol_name(&object.symbols[index])))
-                .collect()
-        });
-        for &id in ids {
-            first_weak.entry(id).and_modify(|first| *first = (*first).min(slot)).or_insert(slot);
-        }
-    }
-    if first_weak.is_empty() {
-        return Vec::new();
-    }
-    for ((object, symbols), &slot) in objects.iter().zip(summaries).zip(reference_slots) {
-        // Members committed before codegen loaded after the command line;
-        // their archive slot is not the arrival of their undefineds.
-        // A generated object's definitions stand for the original IR, but
-        // its newly emitted references arrive after the native weak aliases.
-        if object.origin.archive_name_len() != 0 {
-            continue;
-        }
-        for id in &symbols.undefined {
-            if let Some(&weak) = first_weak.get(id)
-                && let Some((archive, _)) = definers.get(*id).copied().flatten()
-                && slot.max(archive) < weak
-            {
-                first_weak.remove(id);
-            }
-        }
-    }
-    first_weak.into_keys().collect()
 }
 
 /// A member's name and bytes for a speculative parse, named as its load

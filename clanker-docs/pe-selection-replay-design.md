@@ -1,6 +1,7 @@
 # Design proposal: replaying PE archive selection from recorded facts
 
-Status: proposal for review. Nothing here is implemented.
+Status: stages 1 and 2 are implemented, in a narrower form than proposed;
+see "As built" at the end. Stage 3 is not.
 
 ## Problem
 
@@ -123,3 +124,35 @@ Each check is cheap and conservative: a refusal costs today's full load.
 - Write cost: recording runs before process exit on Windows. It must be
   incremental per archive.
 - Scope: several sessions of work in the most compatibility-sensitive code.
+
+## As built
+
+Replay does not build `queue::Parsed` or run a separate walk. The ordinary
+extraction walk runs unchanged; only how it reads a member changes:
+
+- `bald-pe-selection-facts` records, per archive, each parsed member's
+  `SymbolPlan` (`bald-pe-symbol-plan`): its names in interning order as
+  references into the member's bytes (or inline bytes for names built from
+  directives), their defined flags, its weak aliases' names, and the
+  alternate-name and export flags. Records live in `<cache>.pe-selection/`,
+  keyed by the archive's path and identity.
+- On a retry (`request.retry_archive_selection`) in plain lld-link mode, a
+  member with a record is read with `CoffObject::parse_light` (no symbol
+  table) and its summary is built from the plan. It interns its names at the
+  point a parsed member would, in the same order, so name IDs equal a full
+  load's and the order-of-IDs audit was not needed. GNU mode, LTO, member
+  rewriting, thin and lazy-object members parse as before.
+- Recorded members join the speculative parallel waves: the light parse,
+  the record decode and the name lookups run there; interning stays serial.
+  Done serially instead, replay made extraction slower (~700 ms vs ~270 ms).
+- Light objects are parsed in full where symbols are needed: duplicate
+  suspects, and every light object when the retried patch declines and the
+  full link continues.
+- `BALD_INTERNAL_TEST_PE_REPLAY_CHECK=1` parses each replayed member too and
+  fails the link if its plan differs from the recorded one.
+
+Debug Clang 22.1.8 `#include` replay (`bench-incremental-windows.py --kinds
+print --steps 3 --edits-per-file 3`), same machine: extraction ~270 →
+~205 ms; relinks 1.49/1.28/1.27 → 1.37/1.20/1.19 s, all patched. Check mode
+found no mismatch. Name hashing and the remaining full parses of unrecorded
+members are what stand between this and the 150-ms target.

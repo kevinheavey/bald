@@ -597,6 +597,7 @@ pub fn load<'link>(
     extraction_cache.eager_imports = whole_imports.clone();
     extraction_cache.optional_roots = late_includes.clone();
     extraction_cache.script_defined = bald_pe_driver_types::script_definitions(request.script_sections, gnu);
+    extraction_cache.replay = bald_pe_selection_facts::replay::recorded(input_context, request);
     let mut generated_slots: Vec<usize> = Vec::new();
     let mut native_before_lto: Option<rustc_hash::FxHashSet<usize>> = None;
     let mut auto_imports = auto_import::Aliases::default();

@@ -9,14 +9,19 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+bald-env.workspace = true
 bald-atomic-write.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-load.workspace = true
+bald-input-storage.workspace = true
+bald-pe-driver-types.workspace = true
 bald-input-name.workspace = true
 bald-pe-extract-types.workspace = true
+bald-pe-symbol-plan.workspace = true
 bald-timing.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

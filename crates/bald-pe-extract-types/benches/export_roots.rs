@@ -1,4 +1,4 @@
-use bald_pe_extract_types::coff_local_export_target;
+use bald_pe_symbol_plan::coff_local_export_target;
 use std::{hint::black_box, time::Instant};
 
 fn fingerprint(target: Option<&[u8]>) -> u64 {
