@@ -460,6 +460,7 @@ name = "bald-args-native"
 version = "4.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-spelling",
  "bald-args-state",
  "bald-native-argv",
 ]
@@ -13750,6 +13751,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-driver-options",
  "bald-error",
  "bald-execution",
  "bald-input-cache-io",
@@ -16243,6 +16245,7 @@ dependencies = [
  "bald-arithmetic",
  "bald-bumpalloc",
  "bald-coff-types",
+ "bald-driver-options",
  "bald-error",
  "bald-id",
  "bald-input-file-name",

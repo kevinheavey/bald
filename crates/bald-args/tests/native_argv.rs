@@ -62,3 +62,36 @@ fn normal_utf8_literal_transport_lookalike_is_an_ordinary_file_after_separator()
     let ControlFlow::Continue(args) = bald_args::parse(["--", decoy].into_iter()).unwrap() else { panic!() };
     assert!(matches!(&args.common.inputs[0].kind, InputKind::File(path) if path == decoy));
 }
+
+#[test]
+fn output_names_that_spell_path_options_leave_the_next_native_input_intact() {
+    for name in ["-rpath", "--rpath", "-rpath-link", "--rpath-link", "-oso_prefix", "--"] {
+        let native = OsString::from_vec(b"i\xff".to_vec());
+        let words = transport(vec!["-o".into(), name.into(), native.clone()]).unwrap();
+        let ControlFlow::Continue(args) = bald_args::parse(words.iter().map(String::as_str)).unwrap() else { panic!() };
+        assert_eq!(args.common.output.as_os_str(), name);
+        assert_eq!(args.common.inputs.len(), 1);
+        assert!(matches!(&args.common.inputs[0].kind, InputKind::NativeFile(path) if path.as_os_str() == native));
+    }
+}
+
+#[test]
+fn a_genuine_rpath_still_claims_its_native_value_when_the_entry_is_named_like_an_option() {
+    for path in [b"dir\xff".as_slice(), b"-dash\xff", b"@name\xff", b"/OUT:name\xff", b"/DEFAULTLIB:name\xff"] {
+        let parse_rpath = |flags: Vec<OsString>| {
+            let mut raw = vec!["-e".into(), "-o".into()];
+            raw.extend(flags);
+            raw.push("input.o".into());
+            let words = transport(raw).unwrap();
+            let ControlFlow::Continue(args) = bald_args::parse(words.iter().map(String::as_str)).unwrap() else {
+                panic!()
+            };
+            assert_eq!(args.common.inputs.len(), 1);
+            args.common.rpath.clone()
+        };
+        let separate = parse_rpath(vec!["-rpath".into(), OsString::from_vec(path.to_owned())]);
+        let joined = parse_rpath(vec![OsString::from_vec([b"--rpath=".as_slice(), path].concat())]);
+        assert_eq!(separate.len(), 1);
+        assert_eq!(separate, joined);
+    }
+}

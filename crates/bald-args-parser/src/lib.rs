@@ -66,7 +66,7 @@ pub fn parse_options<'arg>(
         #[cfg(test)]
         ownership::dispatched(source);
         let arg = expanded.as_deref().unwrap_or(source);
-        if state.input.native_argv.active() && bald_args_native::handle(&mut state, arg)? {
+        if state.input.native_argv.active() && bald_args_native::handle(&mut state, arg, argv)? {
             continue;
         }
         if arg.is_empty() {

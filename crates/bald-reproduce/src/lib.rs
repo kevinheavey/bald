@@ -229,10 +229,10 @@ pub fn write(
     let mut native = bald_native_argv::Parse::prepare(&mut original);
     for arg in &original {
         if let Some(path) = native.file(arg).map_err(anyhow::Error::msg)? {
-            let value = if matches!(kept_value.take(), Some(KeptValue::FileName)) {
-                native_file_name(&path).into_owned()
-            } else {
-                stored_path(&path, &base)
+            let value = match kept_value.take() {
+                Some(KeptValue::FileName) => native_file_name(&path).into_owned(),
+                Some(KeptValue::Verbatim) => bald_input_file_name::of_path(&path).into_owned(),
+                _ => stored_path(&path, &base),
             };
             response.push(value);
             continue;
@@ -293,6 +293,7 @@ pub fn write(
                         | "-R"
                         | "-rpath-link"
                         | "--rpath-link"
+                        | "-oso_prefix"
                         | "-object_path_lto"
                         | "-add_ast_path"
                         | "-Map"

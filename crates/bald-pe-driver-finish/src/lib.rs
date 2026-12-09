@@ -350,10 +350,16 @@ pub fn finish<'link>(
             )
         }),
         pdb_page_size: pe_args.pdb_page_size,
-        pdb_environment: pe_args
-            .pdb
-            .as_ref()
-            .map(|pdb| lld_options::pdb_environment(pdb, pe_args.pdb_source_path.as_deref(), inputs)),
+        pdb_environment: pe_args.pdb.as_ref().map(|pdb| {
+            let driver = if pe_args.lld_link {
+                bald_driver_options::Driver::Coff
+            } else if ld_lld {
+                bald_driver_options::Driver::Mingw
+            } else {
+                bald_driver_options::Driver::GnuPe
+            };
+            lld_options::pdb_environment(pdb, pe_args.pdb_source_path.as_deref(), inputs, driver)
+        }),
         pdb_source_path: pe_args.pdb_source_path.as_ref().map(|path| native_name(path).into_owned()),
         // lld-link reads Natvis files only into a PDB, skipping with a
         // warning one that cannot be read.
