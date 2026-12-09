@@ -1,4 +1,4 @@
-"""Link four object formats through the automatic driver with option-looking output names."""
+"""Check automatic backend selection, archive evidence, bitcode ambiguity and explicit flavor ordering."""
 import argparse
 from itertools import product
 from pathlib import Path
@@ -24,6 +24,9 @@ def image_format(path):
 
 def survey(linker, work):
     count = 0
+    archive_links = 0
+    bitcode_links = 0
+    rejected = 0
     for fmt, target, name in [("elf", "x86_64-linux-gnu", "entry"), ("coff", "x86_64-windows-msvc", "entry"),
                               ("macho", "arm64-apple-macos11", "_entry"), ("wasm", "wasm32", "entry")]:
         obj = work / "payload"
@@ -37,6 +40,7 @@ def survey(linker, work):
             result = subprocess.run(args, cwd=work, capture_output=True, text=True, timeout=20)
             if result.returncode <= 0 or "must specify -platform_version" not in result.stderr or output.exists():
                 raise ValueError((args, result.returncode, result.stderr))
+            rejected += 1
         platform = ["-static", "-platform_version", "macos", "11", "11"] if fmt == "macho" else []
         # The non-native suffixes exercise byte-based detection. Each potential
         # target selector must remain one output operand in both positions.
@@ -53,7 +57,46 @@ def survey(linker, work):
                 if result.returncode or not dest.is_file() or image_format(dest) != fmt:
                     raise ValueError((fmt, args, result.returncode, result.stderr))
                 count += 1
-    return count
+        member_archive = work / "members"
+        empty_archive = work / "empty"
+        member_archive.unlink(missing_ok=True)
+        subprocess.run(["llvm-ar", "rcs", member_archive, obj], check=True)
+        subprocess.run(["llvm-ar", "rcs", empty_archive], check=True)
+        out = work / "linked"
+        for inputs in [(empty_archive, obj), (obj, empty_archive), (member_archive,)]:
+            # The archive-only Mach-O case supplies the architecture as ld64.lld requires.
+            arch = ["-arch", "arm64"] if fmt == "macho" and len(inputs) == 1 else []
+            args = [linker, "--no-fork", *arch, *platform, "-e", name, *inputs, "-o", out]
+            out.unlink(missing_ok=True)
+            subprocess.run(args, cwd=work, check=True, capture_output=True, timeout=20)
+            if image_format(out) != fmt:
+                raise ValueError((fmt, args))
+            archive_links += 1
+
+        raw = work / "raw"
+        subprocess.run(["clang", "--target=" + target, "-emit-llvm", "-x", "c", "-c", "-", "-o", raw],
+                       input=b"int entry(void) { return 7; }", check=True)
+        driver = {"elf": "ld.lld", "coff": "lld-link", "macho": "ld64.lld", "wasm": "wasm-ld"}[fmt]
+        selection = ["-flavor", driver]
+        for options, message in [([], "cannot infer the target object format of raw LLVM bitcode"),
+                                 (selection, "-flavor must be the first option")]:
+            out.unlink(missing_ok=True)
+            args = [linker, "--no-fork", *options, "-e", name, "-o", out, raw]
+            result = subprocess.run(args, cwd=work, capture_output=True, text=True, timeout=20)
+            if result.returncode <= 0 or message not in result.stderr or out.exists():
+                raise ValueError((fmt, args, result.returncode, result.stderr))
+            rejected += 1
+        flags = ["-e", name, "-o", out]
+        if fmt == "coff":
+            flags = ["/entry:entry", "/nodefaultlib", "/subsystem:console", "/out:linked"]
+        elif fmt == "macho":
+            flags = ["-arch", "arm64", *platform, *flags]
+        args = [linker, *selection, "--no-fork", *flags, raw]
+        subprocess.run(args, cwd=work, check=True, capture_output=True, timeout=20)
+        if image_format(out) != fmt:
+            raise ValueError((fmt, args))
+        bitcode_links += 1
+    return count, archive_links, bitcode_links, rejected
 
 
 if __name__ == "__main__":
@@ -61,5 +104,5 @@ if __name__ == "__main__":
     parser.add_argument("--linker", required=True, type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        count = survey(args.linker.resolve(strict=True), Path(directory))
-    print(f"Verified {count} automatic output-format links and the missing Mach-O platform diagnostic.")
+        count, archives, bitcode, rejected = survey(args.linker.resolve(strict=True), Path(directory))
+    print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links and {rejected} rejected invocations.")
