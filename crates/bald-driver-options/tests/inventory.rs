@@ -92,6 +92,7 @@ fn target_table_and_coff_handler_names_have_ownership_rules() {
     let catalog: BTreeSet<_> = rows(include_str!("../src/coff.txt"))
         .map(|(_, word)| word.trim_start_matches(['/', '-', '?']).trim_end_matches(':'))
         .collect();
+    let mut extensions = BTreeSet::new();
     for source in
         [include_str!("../../bald-args-pe-options/src/lld.rs"), include_str!("../../bald-args-pe-options/src/pe.rs")]
     {
@@ -100,13 +101,21 @@ fn target_table_and_coff_handler_names_have_ownership_rules() {
         }) {
             let pattern = arm.split("=>").next().unwrap().split(" if ").next().unwrap();
             for name in pattern.split('"').skip(1).step_by(2) {
-                assert!(catalog.contains(name) || matches!(name, "nod" | "rad_time_stamp"), "classify COFF key {name}");
+                if !catalog.contains(name) {
+                    extensions.insert(name);
+                }
                 for flag in [format!("/{name}"), format!("-{name}:value")] {
                     assert_eq!(operand_count(Driver::Coff, &flag, Some("-m")), 0, "{flag}");
                 }
             }
         }
     }
+    let reviewed: BTreeSet<_> = rows(include_str!("data/coff-option-effects.txt"))
+        .flat_map(|(_, forms)| forms.split_whitespace())
+        .filter_map(|form| form.strip_prefix("+/"))
+        .map(|key| key.trim_end_matches(':'))
+        .collect();
+    assert_eq!(extensions, reviewed, "classify COFF handler extensions");
 }
 
 fn raw_parser_spellings() -> BTreeSet<String> {

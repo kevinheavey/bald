@@ -1,0 +1,120 @@
+# Primary subject of pinned lld-link spellings. Each slash form has four LLVM prefixes.
+# A leading + marks a Bald extension handled outside the LLVM table.
+# A trailing colon or equals sign introduces a joined operand. Literal suffixes are separate rows in LLVM.
+diagnostic-color --color-diagnostics --color-diagnostics= --no-color-diagnostics
+response-quoting --rsp-quoting=
+time-trace --time-trace --time-trace= --time-trace-granularity=
+version-report --version
+help /? /help
+section-alignment /align:
+common-alignment /aligncomm:
+bound-imports /allowbind /allowbind:no
+isolation /allowisolation /allowisolation:no
+weak-alias /alternatename:
+app-container /appcontainer /appcontainer:no
+arm64x-symbols /arm64xsameaddress:
+assembly-debug /assemblydebug /assemblydebug:
+auto-import /auto-import /auto-import:no
+image-base /base:
+reproducible-timestamp /brepro
+build-id /build-id /build-id:no
+call-graph-order /call-graph-ordering-file: /call-graph-profile-sort /call-graph-profile-sort:no
+cet /cetcompat /cetcompat:no /cetcompatstrict /cetcompatstrict:no /cetdynamicapisinproc /cetdynamicapisinproc:no /cetipvalidationrelaxed /cetipvalidationrelaxed:no
+debug-output /debug /debug: /debugtype:
+module-definition /def: /defarm64native:
+default-libraries /defaultlib: /disallowlib: /nodefaultlib /nodefaultlib: +/nod +/nod:
+delay-imports /delay: /delayload:
+demangling /demangle /demangle:no
+dependent-load-flags /dependentloadflag /dependentloadflag:
+sdk-paths /diasdkdir: /vctoolsdir: /vctoolsversion: /winsdkdir: /winsdkversion: /winsysroot:
+discard-section /discard-section:
+dll /dll
+driver-image /driver /driver:uponly /driver:uponly,wdm /driver:wdm /driver:wdm,uponly
+split-dwarf /dwodir:
+dynamic-base /dynamicbase /dynamicbase:no
+edit-and-continue /editandcontinue
+pgo-phase-info /emitpogophaseinfo
+tool-version-info /emittoolversioninfo /emittoolversioninfo:no
+lazy-inputs /start-lib /end-lib
+entry /entry: /noentry
+diagnostic-limit /errorlimit:
+error-reporting /errorreport:
+auto-exports /exclude-all-symbols /exclude-symbols: /export-all-symbols
+exports /export:
+mismatch-diagnostics /failifmismatch:
+fast-fail /fastfail
+fat-lto /fat-lto-objects /fat-lto-objects:no
+file-alignment /filealign:
+fixed-image /fixed /fixed:no
+force-output /force /force:multiple /force:multipleres /force:unresolved
+function-padding /functionpadmin /functionpadmin:
+guard /guard: /guardsym:
+heap /heap:
+high-entropy /highentropyva /highentropyva:no
+hotpatch /hotpatchcompatible /hotpatchcompatible:no
+idl /idlout: /ignoreidl /tlbid: /tlbout:
+ignored-warnings /ignore:
+incremental /ilk: /incremental /incremental:no /maxilksize:
+import-library /implib: /noimplib
+required-symbols /include: /includeglob: /includeoptional:
+asan-libraries /inferasanlibs /inferasanlibs:no
+integrity-check /integritycheck /integritycheck:no
+kernel /kernel
+stdcall-export-names /kill-at
+large-address /largeaddressaware /largeaddressaware:no
+librarian /lib
+library-path /libpath: /print-search-paths
+link-driver /link
+reproduction /linkrepro: /linkreprofullpathrsp: /reproduce:
+weak-duplicates /lld-allow-duplicate-weak /lld-allow-duplicate-weak:no
+output-format /lldemit:
+environment /lldignoreenv
+lto-cache /lldltocache: /lldltocachepolicy:
+map-file /lldmap /lldmap: /map /map: /mapinfo:
+mingw-personality /lldmingw
+save-temporaries /lldsavetemps /lldsavetemps:
+link-time-codegen /ltcg /ltcg: /ltcgout: /lto-obj-path:
+lto-profiling /lto-cs-profile-file: /lto-cs-profile-generate /lto-pgo-warn-mismatch /lto-pgo-warn-mismatch:no /lto-sample-profile:
+machine /machine:
+manifest /manifest /manifest: /manifestdependency: /manifestfile: /manifestinput: /manifestuac:
+section-merge /merge:
+llvm-options /mllvm:
+debug-visualizers /natvis:
+coff-group-info /nocoffgrpinfo
+debug-directory /nodbgdirmerge
+export-file /noexp
+banner /nologo
+seh /noseh /safeseh /safeseh:no
+vc-feature /novcfeature
+nx /nxcompat /nxcompat:no
+optimization /opt:
+symbol-order /order: /print-symbol-order:
+os-version /osversion:
+output-path /out:
+output-definition /output-def:
+pdb /pdb: /pdbaltpath: /pdbcompress /pdbpagesize: /pdbsourcepath: /pdbstream: /pdbstripped:
+input-prefetch /prefetch-inputs /prefetch-inputs:no
+profiling /profile
+checksum /release
+pseudo-relocations /runtime-pseudo-reloc /runtime-pseudo-reloc:no
+section-attributes /section:
+section-layout /sectionlayout:
+stack /stack:
+stdcall-fixup /stdcall-fixup /stdcall-fixup:no
+dos-stub /stub:
+subsystem /subsystem:
+summary /summary
+swap-run /swaprun: /swaprun:cd /swaprun:net
+thinlto-distribution /thinlto-distributor-arg: /thinlto-distributor: /thinlto-remote-compiler-arg: /thinlto-remote-compiler-prepend-arg: /thinlto-remote-compiler:
+thinlto-index /thinlto-emit-imports-files /thinlto-index-only /thinlto-index-only: /thinlto-object-suffix-replace: /thinlto-prefix-replace:
+threads /threads:
+throwing-new /throwingnew
+timing /time
+timestamp /timestamp: +/rad_time_stamp:
+terminal-server /tsaware /tsaware:no
+verbosity /verbose /verbose:
+image-version /version:
+virtual-filesystem /vfsoverlay:
+whole-archive /wholearchive /wholearchive:
+symbol-wrap /wrap:
+fatal-warnings /wx /wx:no
