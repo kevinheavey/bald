@@ -932,7 +932,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -965,7 +965,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-directive-option"
-version = "1.0.0"
+version = "2.0.0"
 
 [[package]]
 name = "bald-coff-directive-sources"
@@ -3529,7 +3529,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "2.0.1"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -3547,7 +3547,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -3555,7 +3555,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -3575,6 +3575,7 @@ dependencies = [
  "bald-binary-read",
  "bald-codeview-types",
  "bald-error",
+ "bald-execution",
  "bald-input-file-name",
  "bald-pdb-dbi",
  "bald-pdb-incremental-state",
