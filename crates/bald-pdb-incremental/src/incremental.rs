@@ -56,8 +56,10 @@ pub struct Replacing<'a> {
     pub moved: Option<(u16, Vec<(u32, u32)>)>,
 }
 /// `sections` is the image's new section table, when the patch changed it.
+/// `pdb` is the PDB's bytes, and the file they map, if any: large streams
+/// are read from it rather than through the map.
 pub fn prepare(
-    bytes: &[u8],
+    pdb: (&[u8], Option<&std::fs::File>),
     guid: [u8; 16],
     changes: &[Change<'_>],
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
@@ -65,10 +67,10 @@ pub fn prepare(
     replacing: Replacing<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update, String> {
-    prepare_checked(bytes, guid, changes, sections, page_size, replacing, phase).map_err(|error| format!("{error:#}"))
+    prepare_checked(pdb, guid, changes, sections, page_size, replacing, phase).map_err(|error| format!("{error:#}"))
 }
 fn prepare_checked(
-    bytes: &[u8],
+    (bytes, file): (&[u8], Option<&std::fs::File>),
     guid: [u8; 16],
     changes: &[Change<'_>],
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
@@ -77,6 +79,10 @@ fn prepare_checked(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update> {
     let reader = crate::msf::Reader::new(bytes)?;
+    let reader = match file {
+        Some(file) => reader.with_file(file),
+        None => reader,
+    };
     reader.unaliased().context("aliased MSF")?;
     let stream = |i| reader.stream(i)?.context("missing PDB stream");
     // The streams a patch appends to (types, ids, global symbols) are read

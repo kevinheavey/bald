@@ -747,16 +747,17 @@ fn replace(
         snapshot.filter(|bytes| bald_pe_incremental::incremental::recorded_generation(bytes) == Some(revision));
     // Map the output and PDB: a patch reads only what it changes. The maps
     // close before the commit, which may resize the files.
-    let map = |path: &Path, id: bald_input_name::MetadataIdentity| -> Option<memmap2::Mmap> {
+    let map = |path: &Path, id: bald_input_name::MetadataIdentity| -> Option<(std::fs::File, memmap2::Mmap)> {
         let file = std::fs::File::open(path).ok()?;
         if bald_input_cache_io::stat_file(&file) != Some(id) {
             return None;
         }
         // SAFETY: a read-only map of a file whose identity was just checked;
         // the commit rechecks it before writing.
-        unsafe { memmap2::Mmap::map(&file) }.ok()
+        let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+        Some((file, map))
     };
-    let output = map(c.request.output, c.identity).ok_or("the output is missing or changing")?;
+    let output = map(c.request.output, c.identity).ok_or("the output is missing or changing")?.1;
     let pdb = match &c.request.options.pdb {
         Some(path) => {
             let unreadable = "the PDB is missing or changing";
@@ -784,8 +785,11 @@ fn replace(
             .collect()
     };
     let source_path = (c.request.options.pdb_source_path.as_ref()).map(|p| bald_input_file_name::of_path(p));
-    let input = pdb.as_ref().map(|(_, _, bytes)| bald_pe_incr_pdb::PdbInput {
+    // The PDB's large streams are read from its file, not through the map
+    // (see `bald_pdb_msf::msf::Reader::with_file`).
+    let input = pdb.as_ref().map(|(_, _, (file, bytes))| bald_pe_incr_pdb::PdbInput {
         bytes,
+        file: Some(file),
         page_size: c.request.options.pdb_page_size,
         code_publics: !c.request.options.lld_link,
         uses: packed_uses.or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]]))),
@@ -869,7 +873,7 @@ fn replace(
         // Unmapping the PDB costs tens of milliseconds, for every page the
         // patch read: let it run beside the commit, which may grow and
         // rename a mapped file but not shrink it.
-        if (writes.len as u64) < map.len() as u64 {
+        if (writes.len as u64) < map.1.len() as u64 {
             drop(map);
         } else {
             unmapping = Unmapping::start(map);

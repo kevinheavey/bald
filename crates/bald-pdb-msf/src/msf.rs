@@ -13,6 +13,8 @@ pub struct Reader<'a> {
     bytes: &'a [u8],
     block_size: usize,
     streams: Vec<Option<(usize, Vec<u32>)>>,
+    /// The file `bytes` maps, which large streams are read from instead.
+    source: Option<crate::source::Source<'a>>,
 }
 
 pub struct PagePatch {
@@ -46,17 +48,14 @@ fn kept_pages(kept: &Kept, stream: usize, block_size: usize) -> impl FnMut(usize
 }
 
 /// Which of `data`'s pages, laid on `pages`, a write must change: those
-/// not `kept` whose bytes differ from `file`'s there (a page past its end
+/// not `kept` whose bytes differ from the file's there (a page past its end
 /// differs). Compared in parallel: type and symbol streams run to hundreds
 /// of MiB. `kept` is asked about each page in order.
-fn changed_pages(file: &[u8], bs: usize, pages: &[u32], data: &[u8], kept: impl FnMut(usize) -> bool) -> Vec<bool> {
+fn changed_pages(reader: &Reader<'_>, pages: &[u32], data: &[u8], kept: impl FnMut(usize) -> bool) -> Vec<bool> {
+    let bs = reader.block_size;
     let kept: Vec<bool> = (0..pages.len().min(data.len().div_ceil(bs))).map(kept).collect();
     (pages.par_iter().zip(data.par_chunks(bs)).zip(kept.par_iter()))
-        .map(|((&page, chunk), &kept)| {
-            let at = page as usize * bs;
-            let same = |old: &[u8]| old[..chunk.len()] == *chunk && old[chunk.len()..].iter().all(|&b| b == 0);
-            !kept && !file.get(at..at + bs).is_some_and(same)
-        })
+        .map(|((&page, chunk), &kept)| !kept && !reader.same_page(page, chunk))
         .collect()
 }
 
@@ -185,7 +184,7 @@ impl<'a> Reader<'a> {
         let mut writes: Vec<(usize, Vec<u8>)> = Vec::new();
         for (&i, data) in updates {
             let (old_len, pages) = self.streams[i].as_ref().unwrap();
-            let changed = changed_pages(self.bytes, self.block_size, pages, data, kept_pages(kept, i, self.block_size));
+            let changed = changed_pages(self, pages, data, kept_pages(kept, i, self.block_size));
             for ((&page, chunk), _) in pages.iter().zip(data.chunks(self.block_size)).zip(&changed).filter(|(_, c)| **c)
             {
                 let at = page as usize * self.block_size;
@@ -284,7 +283,7 @@ impl<'a> Reader<'a> {
             }
             list.truncate(count);
             *size = data.len();
-            let changed = changed_pages(self.bytes, bs, list, data, kept_pages(kept, i, bs));
+            let changed = changed_pages(self, list, data, kept_pages(kept, i, bs));
             for ((&page, chunk), _) in list.iter().zip(data.chunks(bs)).zip(&changed).filter(|(_, c)| **c) {
                 let mut page_bytes = vec![0; bs];
                 page_bytes[..chunk.len()].copy_from_slice(chunk);
@@ -408,7 +407,7 @@ impl<'a> Reader<'a> {
             streams.push(Some((size as usize, pages)));
         }
         ensure!(at == directory.len(), "unexpected MSF directory trailing bytes");
-        Ok(Self { bytes, block_size, streams })
+        Ok(Self { bytes, block_size, streams, source: None })
     }
 
     pub fn stream_count(&self) -> usize {
@@ -490,6 +489,25 @@ impl<'a> Reader<'a> {
 
     /// [`Self::stream`], with room for `spare(size)` more bytes: a stream a
     /// patch appends to then grows without copying itself.
+    /// Read large streams from `file`, which `bytes` maps, rather than
+    /// through the map (see `crate::source`).
+    pub fn with_file(mut self, file: &'a std::fs::File) -> Self {
+        self.source = Some(crate::source::Source::new(file, self.bytes.len() / self.block_size));
+        self
+    }
+
+    /// Whether `page` of the file holds `chunk`, then zeros.
+    fn same_page(&self, page: u32, chunk: &[u8]) -> bool {
+        let bs = self.block_size;
+        if let Some(same) = self.source.as_ref().and_then(|source| source.same(page as usize, chunk, bs)) {
+            return same;
+        }
+        let at = page as usize * bs;
+        self.bytes
+            .get(at..at + bs)
+            .is_some_and(|old| old[..chunk.len()] == *chunk && old[chunk.len()..].iter().all(|&b| b == 0))
+    }
+
     pub fn stream_reserving(&self, index: usize, spare: impl Fn(usize) -> usize) -> Result<Option<Vec<u8>>> {
         let Some(Some((size, pages))) = self.streams.get(index) else {
             return Ok(None);
@@ -502,6 +520,48 @@ impl<'a> Reader<'a> {
             // than one job/copy per page; ordinary PDB streams are contiguous
             // except at the reserved free-page maps.
             let group = (128 << 10) / self.block_size;
+            if let Some(source) = &self.source {
+                let bs = self.block_size;
+                let failed = std::sync::atomic::AtomicBool::new(false);
+                out.spare_capacity_mut()[..*size]
+                    .par_chunks_mut(group * bs)
+                    .zip(pages.par_chunks(group))
+                    .for_each_init(
+                        || source.handle(),
+                        |handle, (chunk, pages)| {
+                            // SAFETY: zeroed, every byte of the chunk is initialized.
+                            let chunk: &mut [u8] = unsafe {
+                                std::ptr::write_bytes(chunk.as_mut_ptr(), 0, chunk.len());
+                                std::slice::from_raw_parts_mut(chunk.as_mut_ptr().cast::<u8>(), chunk.len())
+                            };
+                            let mut first = 0;
+                            while first < pages.len() {
+                                let mut end = first + 1;
+                                while end < pages.len() && pages[end] == pages[end - 1] + 1 {
+                                    end += 1;
+                                }
+                                let start = first * bs;
+                                let len = (end * bs).min(chunk.len()) - start;
+                                let at = pages[first] as u64 * bs as u64;
+                                if source.read(handle.as_ref(), at, &mut chunk[start..start + len]).is_err() {
+                                    failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                                    return;
+                                }
+                                for (k, &page) in pages[first..end].iter().enumerate() {
+                                    if let Some(whole) = chunk.get(start + k * bs..start + (k + 1) * bs) {
+                                        source.note(page as usize, whole);
+                                    }
+                                }
+                                first = end;
+                            }
+                        },
+                    );
+                ensure!(!failed.into_inner(), "cannot read PDB stream {index}");
+                // SAFETY: construction checked exactly ceil(size/block_size)
+                // pages. The joined jobs initialized every byte of 0..size.
+                unsafe { out.set_len(*size) };
+                return Ok(Some(out));
+            }
             out.spare_capacity_mut()[..*size]
                 .par_chunks_mut(group * self.block_size)
                 .zip(pages.par_chunks(group))

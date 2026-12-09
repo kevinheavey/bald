@@ -758,7 +758,7 @@ fn prepare_pdb_recorded(
             selected.iter().map(|c| Some(vec![CoffObject::parse(&c.name, &c.object).ok()?])).collect::<Option<_>>()?;
         let changes: Vec<_> = selected.iter().zip(&objects).map(|(c, o)| c.module(o)).collect::<Option<_>>()?;
         let mut update = bald_pdb_incremental::incremental::prepare(
-            old,
+            (old, None),
             plan.guid,
             &changes,
             None,
