@@ -126,6 +126,38 @@ pub fn add_next_pe_default_libraries<'a>(
     Ok(added)
 }
 
+/// [`Inputs`] without the archive origins, which the extraction cache holds.
+type EagerInputs<'b, 'a> = (&'b mut Vec<PathBuf>, &'b mut Vec<&'a [u8]>, &'b mut Vec<(usize, String)>);
+
+/// Add the default libraries the command line's objects and its own
+/// `/DEFAULTLIB`s name before the first walk, as lld-link reads them before
+/// any library member. Otherwise the first walk runs without them, only to
+/// be replayed once they are added. Whether any was.
+#[expect(clippy::too_many_arguments, reason = "the inputs of both preparation and default-library discovery")]
+pub fn add_eager_default_libraries<'a>(
+    (entry, lazy): (&str, &[bool]),
+    cache: &mut ExtractionCache<'a>,
+    lto: &mut lto::Lto<'_, 'a>,
+    phase: &mut dyn FnMut(&str),
+    libraries: &mut bald_pe_driver_paths::DefaultLibraryCache,
+    search: (&[PathBuf], bool, bool),
+    recorder: bald_input_cache_state::CacheRecorder<'_>,
+    (paths, datas, requested): EagerInputs<'_, 'a>,
+    read: impl Fn(&Path) -> Result<&'a [u8]>,
+) -> Result<bool> {
+    // A retained selection is reused as it stands.
+    if cache.completed.is_some() {
+        return Ok(false);
+    }
+    let objects = match bald_pe_extract_load::prepare(paths, datas, entry, lazy, cache, lto, phase)? {
+        bald_pe_extract_load::Prepared::Eager(objects) | bald_pe_extract_load::Prepared::Complete(objects, _) => {
+            objects
+        }
+    };
+    let inputs = (paths, datas, &mut cache.archive_origins, requested);
+    add_next_pe_default_libraries(&objects, libraries, search, recorder, inputs, read)
+}
+
 /// lld-link's warning for each import library whose `DllMain` it skipped
 /// (see `bald_pe_library_index::imported_dll_main`), when `warn`.
 pub fn imported_dll_main_warnings(

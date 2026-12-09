@@ -13626,10 +13626,11 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-entry"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
+ "bald-args-pe",
  "bald-coff-types",
  "bald-input-load",
  "bald-output-io",
@@ -13649,7 +13650,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-extract"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

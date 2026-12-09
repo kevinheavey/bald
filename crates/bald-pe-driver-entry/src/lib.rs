@@ -62,6 +62,33 @@ pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::Ext
     });
     found.map(|name| String::from_utf8_lossy(name).into_owned())
 }
+/// The CRT startup an executable without /ENTRY gets, from which of `main`,
+/// `wmain`, `WinMain` and `wWinMain` it defines: GNU ld's own entries for
+/// `--subsystem native`, `posix` and `wince` (`gnu` is the subsystem in GNU
+/// mode), else a GUI or console one, wide where only the wide main exists.
+pub fn crt_startup(
+    mains: [bool; 4],
+    gnu: Option<bald_args_pe::Subsystem>,
+    subsystem: Option<bald_args_pe::Subsystem>,
+    (msvc_entries, lld_link_inference): (bool, bool),
+) -> &'static str {
+    use bald_args_pe::Subsystem;
+    if gnu == Some(Subsystem::NATIVE) {
+        "NtProcessStartup"
+    } else if gnu == Some(Subsystem::POSIX) {
+        "__PosixProcessStartup"
+    } else if gnu == Some(Subsystem::WINDOWS_CE) {
+        "WinMainCRTStartup"
+    } else if bald_pe_driver_types::is_gui_subsystem(subsystem)
+        || (lld_link_inference && infer_subsystem(false, mains) == Some(SUBSYSTEM_GUI))
+    {
+        if msvc_entries && !mains[2] && mains[3] { "wWinMainCRTStartup" } else { "WinMainCRTStartup" }
+    } else if msvc_entries && !mains[0] && mains[1] {
+        "wmainCRTStartup"
+    } else {
+        "mainCRTStartup"
+    }
+}
 /// lld-link's subsystem for an image without /SUBSYSTEM: a DLL is a GUI
 /// image; otherwise `main` or `wmain` makes a console one, `WinMain` or
 /// `wWinMain` a GUI one, and anything else cannot be inferred.
