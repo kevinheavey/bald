@@ -1,0 +1,183 @@
+"""Compare Wasm feature selection, ordered diagnostics and the emitted target_features section."""
+import argparse
+from itertools import product
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+from reference_lld import reference_lld_dir
+from wasm_gc_support import name, section, vec
+
+
+def write_object(work, filename, features, symbol=None):
+    source = ".text\n"
+    if symbol:
+        source += f".globl {symbol}\n{symbol}:\n  .functype {symbol} () -> ()\n  end_function\n"
+    path = work / filename
+    subprocess.run(["clang", "--target=wasm32", "-x", "assembler", "-c", "-o", path, "-"],
+                   input=source, text=True, check=True)
+    if features:
+        with path.open("ab") as out:
+            out.write(section(0, name("target_features") + vec([sign.encode() + name(f) for sign, f in features])))
+
+
+def artifact(path, partial):
+    yaml = subprocess.check_output(["obj2yaml", path], text=True)
+    if not yaml.startswith("--- !WASM"):
+        raise ValueError("expected a Wasm module")
+    custom = [part for part in re.split(r"^  - Type:\s+", yaml, flags=re.M) if part.startswith("CUSTOM\n")]
+    if any(re.search(r"^    Name:\s+linking$", part, re.M) for part in custom) != partial:
+        raise ValueError("unexpected output kind")
+    matches = [part for part in custom if re.search(r"^    Name:\s+target_features$", part, re.M)]
+    if not matches:
+        return frozenset()
+    if len(matches) != 1:
+        raise ValueError("duplicate target_features section")
+    rows = re.findall(r"^      - Prefix:\s+(\S+)\n        Name:\s+(\S+)$", matches[0], re.M)
+    names = frozenset(n for _, n in rows)
+    if not rows or len(rows) != len(names) or any(prefix != "USED" for prefix, _ in rows):
+        raise ValueError(f"unexpected target feature rows: {rows}")
+    return names
+
+
+def outcome(work, driver, flags, inputs, inspect=artifact):
+    image = work / "out.wasm"
+    sentinel = b"previous output"
+    image.write_bytes(sentinel)
+    run = subprocess.run([driver, "--no-entry", *flags, *inputs, "-o", image.name], cwd=work,
+                         capture_output=True, text=True, timeout=15)
+    if run.returncode == 0 and not run.stderr:
+        return inspect(image, "-r" in flags)
+    if run.returncode != 1 or not run.stderr or image.read_bytes() != sentinel:
+        raise ValueError(f"{driver} {flags} {inputs}: status {run.returncode}, {run.stderr}")
+    return tuple(re.sub(r"^.*?: error(?:\[[^]]+\])?: ", "", line) for line in run.stderr.splitlines())
+
+
+def cases():
+    # The CLI replaces each feature list independently. An absent base infers the used set;
+    # an explicit empty base is authoritative. A disabled check still emits the selected features.
+    lists = [
+        ((), None, set()),
+        (("--features=",), set(), set()),
+        (("--features=atomics", "--features=sign-ext"), {"sign-ext"}, set()),
+        (("--features=sign-ext", "-features=atomics"), {"atomics"}, set()),
+        (("--extra-features=bulk-memory",), None, {"bulk-memory"}),
+        (("--features=", "--extra-features=atomics", "-extra-features=bulk-memory"), set(), {"bulk-memory"}),
+        (("--extra-features=bulk-memory", "--features=", "--extra-features=atomics,,bulk-memory,atomics"),
+         set(), {"atomics", "bulk-memory"}),
+    ]
+    inputs = [
+        (("empty.o",), set(), False),
+        (("first.o",), {"atomics"}, False),
+        (("first.o", "libdeny.a"), {"atomics"}, False),
+        (("first.o", "--whole-archive", "libdeny.a", "--no-whole-archive"), {"atomics"}, True),
+        (("first.o", "deny2.o", "second.o", "deny.o"), {"atomics"}, True),
+        (("deny.o", "second.o", "deny2.o", "first.o"), {"atomics"}, True),
+    ]
+    checks = [((), True), (("--no-check-features", "--check-features"), True),
+              (("--check-features", "--no-check-features"), False)]
+    modes = [(), ("-r",), ("--pie",), ("--shared-memory",)]
+    for (options, base, extra), (files, used, denied), (check_flags, checking), mode in product(lists, inputs, checks, modes):
+        selected = (used if base is None else base) | extra
+        if "--pie" in mode:
+            selected = selected | {"mutable-globals"}
+        shared = "--shared-memory" in mode
+        invalid = denied or not used <= selected or (shared and not {"atomics", "bulk-memory"} <= selected)
+        yield (*options, *check_flags, *mode), files, None if checking and invalid else selected
+
+    # Intersect shared-memory errors, one unique allow-list violation, and per-input conflicts.
+    for order in (("first.o", "deny2.o", "second.o", "deny.o"), ("deny.o", "second.o", "deny2.o", "first.o")):
+        for shared, extra, limit in product([(), ("--shared-memory",)], [(), ("--extra-features=bulk-memory",)], [0, 1, 2, 3, 4, 5, 6, 7]):
+            yield ("--features=", *shared, *extra, f"--error-limit={limit}"), order, None
+
+
+RUNTIME_NAMES = ("__wasm_call_ctors", "__stack_pointer", "__init_stack_pointer", "__tls_base",
+                 "__init_tls_base", "__tls_size", "__tls_align", "__wasm_init_tls")
+
+
+def runtime_exports(image, partial):
+    yaml = subprocess.check_output(["obj2yaml", image], text=True)
+    sections = re.split(r"^  - Type:\s+", yaml, flags=re.M)
+    if not yaml.startswith("--- !WASM") or any(
+        s.startswith("CUSTOM\n") and re.search(r"^    Name:\s+linking$", s, re.M) for s in sections
+    ) != partial:
+        raise ValueError("unexpected output kind for runtime exports")
+    exports = {}
+    for section_text in sections:
+        if section_text.startswith("EXPORT\n"):
+            for name, kind in re.findall(r"^      - Name:\s+(\S+)\n        Kind:\s+(\S+)", section_text, re.M):
+                if name in RUNTIME_NAMES:
+                    if name in exports:
+                        raise ValueError(f"duplicate runtime export {name}")
+                    exports[name] = kind
+    return exports
+
+
+def verify_runtime_exports(work, drivers):
+    modes = [(), ("--pie",), ("--shared",), ("-r",), ("-r", "--shared")]
+    threads = [(), ("--shared-memory",), ("--cooperative-threading",),
+               ("--cooperative-threading", "--shared-memory")]
+    for mode, thread in product(modes, threads):
+        flags = (*mode, *thread, "--extra-features=atomics,bulk-memory,mutable-globals",
+                 *("--export-if-defined=" + name for name in RUNTIME_NAMES))
+        if len(thread) == 2:
+            expected = ("--cooperative-threading is incompatible with --shared-memory",)
+        elif "-r" in mode and "--shared-memory" in thread:
+            expected = ("-r and --shared-memory may not be used together",)
+        elif "-r" in mode:
+            expected = {}
+        else:
+            cooperative = "--cooperative-threading" in thread
+            expected = {"__wasm_call_ctors": "FUNCTION", ("__init_tls_base" if cooperative else "__tls_base"): "GLOBAL"}
+            if not mode:
+                expected["__init_stack_pointer" if cooperative else "__stack_pointer"] = "GLOBAL"
+            if thread:
+                expected.update(__tls_size="GLOBAL", __tls_align="GLOBAL", __wasm_init_tls="FUNCTION")
+        for driver in drivers:
+            actual = outcome(work, driver, flags, ("empty.o",), runtime_exports)
+            if actual != expected:
+                raise ValueError(f"{driver.name} {flags}: expected {expected}, got {actual}")
+    return len(modes) * len(threads)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--linker", required=True, type=Path)
+    args = parser.parse_args()
+    linker = args.linker.resolve(strict=True)
+    ref = reference_lld_dir() / "wasm-ld"
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        write_object(work, "empty.o", [])
+        for filename in ("first.o", "second.o"):
+            write_object(work, filename, [("+", "atomics")])
+        for filename, symbol in (("deny.o", "archive_anchor"), ("deny2.o", "deny2")):
+            write_object(work, filename, [("-", "atomics"), ("-", "shared-mem")], symbol)
+        subprocess.run(["llvm-ar", "rcs", "libdeny.a", "deny.o"], cwd=work, check=True)
+        named = work / "wasm-ld"
+        auto = work / "bald"
+        named.symlink_to(linker)
+        auto.symlink_to(linker)
+        count = 0
+        for flags, files, allowed in cases():
+            expected = outcome(work, ref, flags, files)
+            if (allowed is None) != isinstance(expected, tuple) or (allowed is not None and allowed != expected):
+                raise ValueError(f"reference disagrees with predicted features: {flags} {files} {allowed} {expected}")
+            for driver in (named, auto):
+                actual = outcome(work, driver, flags, files)
+                # wasm-ld prints the bare archive member in feature diagnostics.
+                # Bald uses its public archive(member) spelling for these files.
+                named_expected = expected
+                if isinstance(expected, tuple) and "--whole-archive" in files:
+                    named_expected = tuple(line.replace("by deny.o", "by libdeny.a(deny.o)") for line in expected)
+                if actual != named_expected:
+                    raise ValueError(f"{driver.name} {flags} {files}: expected {named_expected}, got {actual}")
+            count += 1
+        runtime = verify_runtime_exports(work, (ref, named, auto))
+        print(f"Passed {count} feature histories and {runtime} runtime-export histories "
+              f"({3 * (count + runtime)} links with pinned wasm-ld, named Bald and automatic Bald).")
+
+
+if __name__ == "__main__":
+    main()

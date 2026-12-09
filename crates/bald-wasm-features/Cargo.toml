@@ -9,11 +9,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-archive.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
 anyhow.workspace = true
-
-[dev-dependencies]
 bald-wasm-output-kind.workspace = true
 
 [lints]
