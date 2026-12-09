@@ -25,15 +25,33 @@ pub fn unexpected_filelist(_: &str, _: impl FnMut(bald_args_macho::FilelistPath)
     panic!("unexpected file-list read")
 }
 
+// A valid force-load operand must never construct or discard a parser error.
+pub fn unexpected_error_drop(_: &mut anyhow::Error) {
+    panic!("unexpected parser error")
+}
+
+pub fn unexpected_error<M>(_: M) -> anyhow::Error {
+    panic!("unexpected error construction")
+}
+
 #[kani::proof]
+#[kani::stub(anyhow::Error::msg, unexpected_error)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error_drop)]
 #[kani::stub(bald_args_macho::for_filelist, unexpected_filelist)]
 #[kani::unwind(36)]
 #[kani::stub(std::fmt::format, unexpected_format)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 fn force_load_consumes_one_path_and_preserves_neighboring_archive_modes() {
+    if kani::any() {
+        check_operand::<true>();
+    } else {
+        check_operand::<false>();
+    }
+}
+
+fn check_operand<const NATIVE: bool>() {
     const ENCODED: &str = "--bald-internal-native-file=61ff";
-    let native: bool = kani::any();
-    let operand = if native { ENCODED } else { "-all_load" };
+    let operand = if NATIVE { ENCODED } else { "-all_load" };
     let mut words = vec![bald_native_argv::HEADER, operand, "next"];
     let mut input = ManuallyDrop::new(InputState::default());
     let mut macho = ManuallyDrop::new(MachoArgs::default());
@@ -52,7 +70,7 @@ fn force_load_consumes_one_path_and_preserves_neighboring_archive_modes() {
     input.whole_archive = after;
     let mut rest = words.into_iter();
     let mut args = JoinedValues::new(&mut rest, named);
-    let action = driver::handle(
+    let action = ManuallyDrop::new(driver::handle(
         "-force_load",
         &mut args,
         driver::State {
@@ -63,8 +81,8 @@ fn force_load_consumes_one_path_and_preserves_neighboring_archive_modes() {
             elf_link: &mut ManuallyDrop::new(ElfLinkState::default()),
             elf_dynamic: &mut ManuallyDrop::new(ElfDynamicState::default()),
         },
-    );
-    assert!(matches!(action, Ok(ParseAction::Handled)));
+    ));
+    assert!(matches!(&*action, Ok(ParseAction::Handled)));
     assert!(args.next() == Some("next") && args.next().is_none());
     assert!(input.native_argv.finish().is_ok());
     input.push_file("after");
@@ -75,11 +93,11 @@ fn force_load_consumes_one_path_and_preserves_neighboring_archive_modes() {
     assert_eq!(later.whole_archive, after);
     assert_eq!(macho.all_load, global);
     assert!(forced.whole_archive && !forced.direct && earlier.direct && later.direct);
-    if native {
+    if NATIVE {
         assert!(matches!(&forced.kind, InputKind::NativeFile(path) if path.as_os_str().as_bytes() == b"a\xff"));
     } else {
         assert!(matches!(&forced.kind, InputKind::File(path) if path.as_ref() == "-all_load"));
     }
-    kani::cover!(native && !before && !after);
-    kani::cover!(!native && named && global);
+    // One witness for each specialized operand, under independent scope flags.
+    kani::cover!(if NATIVE { !before && !after } else { named && global });
 }
