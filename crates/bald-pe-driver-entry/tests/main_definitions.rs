@@ -1,13 +1,20 @@
 use bald_pe_driver_entry::main_definitions;
-use bald_pe_extract_types::ExtractionCache;
+use bald_pe_extract_types::{CachedArchive, ExtractionCache};
 
-fn indexed(names: &[&[u8]], i386: bool) -> [bool; 4] {
-    let mut cache = ExtractionCache::default();
-    for name in names {
-        let id = cache.names.intern(name);
-        cache.definers.resize(id + 1, None);
-        cache.definers[id] = Some((0, 0));
+fn archive(names: &[&'static [u8]]) -> CachedArchive<'static> {
+    CachedArchive {
+        members: Vec::new(),
+        names: Vec::new(),
+        lazy_object: false,
+        index: names.iter().map(|&name| (name, 0)).collect(),
+        index_ids: Vec::new(),
+        sorted_index: false,
     }
+}
+
+fn indexed(names: &[&'static [u8]], i386: bool) -> [bool; 4] {
+    let mut cache = ExtractionCache::default();
+    cache.archives.insert(0, archive(names));
     main_definitions(&mut None, &mut cache, i386)
 }
 
@@ -31,4 +38,19 @@ fn prefix_lookalikes_and_undefined_names_do_not_infer_a_main() {
     let mut cache = ExtractionCache::default();
     cache.names.intern(b"main");
     assert_eq!(main_definitions(&mut None, &mut cache, false), [false; 4]);
+}
+
+/// lld-link infers the entry before it reads a library only a member the
+/// entry pulls names: that library's `WinMain` does not count.
+#[test]
+fn only_libraries_read_before_the_entry_infer_it() {
+    let mut cache = ExtractionCache::default();
+    cache.archives.insert(1, archive(&[b"wWinMain"]));
+    cache.archives.insert(2, archive(&[b"WinMain"]));
+    cache.stage_one = Some((0, vec![1]));
+    assert_eq!(main_definitions(&mut None, &mut cache, false), [false, false, false, true]);
+    cache.stage_one = Some((0, vec![1, 2]));
+    assert_eq!(main_definitions(&mut None, &mut cache, false), [false, false, true, true]);
+    cache.stage_one = None;
+    assert_eq!(main_definitions(&mut None, &mut cache, false), [false, false, true, true]);
 }

@@ -13961,7 +13961,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -13996,7 +13996,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",

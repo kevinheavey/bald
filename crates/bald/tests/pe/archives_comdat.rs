@@ -822,6 +822,59 @@ fn infer_wide_crt_startup_before_archive_extraction() {
     }
 }
 
+/// lld-link infers the entry once, from the libraries it has read before it
+/// adds the entry: here only `gui`'s `wWinMain`. The member that defines it
+/// names `late`, whose `WinMain` would pick `WinMainCRTStartup` instead. The
+/// imports `root` loads first are members too, but they are not objects.
+#[test]
+fn entry_inference_ignores_libraries_only_the_entry_names() {
+    let t = P::new();
+    if !tools() {
+        return;
+    }
+    let Some(imports) = t.import_lib("kernel32", &["GetTickCount", "GetCurrentProcessId"]) else {
+        eprintln!("skipping: llvm-dlltool unavailable");
+        return;
+    };
+    let archive = |name: &str, sources: &[&str]| {
+        let objects: Vec<PathBuf> =
+            sources.iter().enumerate().map(|(i, source)| t.cc(&format!("{name}{i}.c"), source)).collect();
+        t.llvm_ar(&format!("{name}.lib"), &objects.iter().map(PathBuf::as_path).collect::<Vec<_>>())
+    };
+    archive(
+        "crt",
+        &[
+            "int WinMain(void); int WinMainCRTStartup(void) { return WinMain(); }",
+            "int wWinMain(void); int wWinMainCRTStartup(void) { return wWinMain(); }",
+        ],
+    );
+    archive(
+        "gui",
+        &["#pragma comment(lib, \"late\")\nint late_helper(void);\nint wWinMain(void) { return 41 + late_helper(); }"],
+    );
+    archive("late", &["int late_helper(void) { return 1; }", "int WinMain(void) { return 7; }"]);
+    let root = t.cc(
+        "root.c",
+        "#pragma comment(lib, \"gui\")\n#pragma comment(lib, \"crt\")\n\
+         __declspec(dllimport) unsigned long __stdcall GetTickCount(void);\n\
+         __declspec(dllimport) unsigned long __stdcall GetCurrentProcessId(void);\n\
+         unsigned long root_ids(void) { return GetTickCount() ^ GetCurrentProcessId(); }",
+    );
+    for linker in [bald_executable(), reference_lld_path(Flavor::LldLink)] {
+        let image = t.path("result.exe");
+        run(Command::new(&linker)
+            .env("LIB", "")
+            .args(["/SUBSYSTEM:WINDOWS", "/OPT:NOREF"])
+            .arg(format!("/LIBPATH:{}", t.dir.path().display()))
+            .arg(format!("/OUT:{}", image.display()))
+            .arg(&root)
+            .arg(&imports));
+        if cfg!(windows) {
+            assert_eq!(Command::new(&image).status().unwrap().code(), Some(42), "{}", linker.display());
+        }
+    }
+}
+
 #[test]
 fn parallel_comdat_and_reachability_match_serial_on_a_large_cyclic_graph() {
     if !tools() {

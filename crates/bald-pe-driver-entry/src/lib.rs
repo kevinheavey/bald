@@ -154,6 +154,9 @@ pub fn i386_entry(entry: &str, defaulted: bool, dll: bool, msvc: bool, lld_link:
     }
 }
 
+/// Which of `main`, `wmain`, `WinMain` and `wWinMain` the command line's
+/// objects or the archives define: in lld-link mode, only those read before
+/// the entry root, from which lld-link infers it.
 pub fn main_definitions(
     eager: &mut Option<[bool; 4]>,
     cache: &mut bald_pe_extract_types::ExtractionCache<'_>,
@@ -205,32 +208,34 @@ pub fn main_definitions(
             .reduce(|| [false; 4], or)
     });
     let mut found = *eager;
-    for (index, found) in found.iter_mut().enumerate() {
-        *found |=
-            cache.names.lookup(names[index]).is_some_and(|id| cache.definers.get(id).is_some_and(Option::is_some));
-    }
     if found != [true; 4] {
-        // Archive definitions change only as archives are indexed: a later
-        // round reads only the names interned since (a restart's second
-        // scan of every name was a third of the time between its rounds).
-        let (scanned, archive) = match cache.entry_scan {
-            Some((archives, scanned, archive)) if archives == cache.archives.len() => (scanned, archive),
-            _ => (0, [false; 4]),
+        // An archive's index never changes: scan each one once (a restart's
+        // second scan of every name was a third of the time between rounds).
+        let new: Vec<usize> =
+            cache.archives.keys().copied().filter(|slot| !cache.entry_archives.contains_key(slot)).collect();
+        let scanned: Vec<(usize, [bool; 4])> = (new.par_iter())
+            .map(|&slot| {
+                let index = &cache.archives[&slot].index;
+                let found = (index.par_iter())
+                    .fold(
+                        || [false; 4],
+                        |mut found, &(name, _)| {
+                            mark(name, &mut found);
+                            found
+                        },
+                    )
+                    .reduce(|| [false; 4], or);
+                (slot, found)
+            })
+            .collect();
+        cache.entry_archives.extend(scanned);
+        // lld-link infers the entry from the libraries it has read by then,
+        // not from those only a member the entry pulls names.
+        let archive = |slot: &usize| cache.entry_archives.get(slot).copied().unwrap_or_default();
+        found = match &cache.stage_one {
+            Some((_, slots)) => slots.iter().map(archive).fold(found, or),
+            None => cache.archives.keys().map(archive).fold(found, or),
         };
-        // Seeded with archive finds only: what eager objects found is read
-        // again each round, so the scan must record the archives' own.
-        let archive = (cache.names.par_iter())
-            .filter(|&(id, _)| id >= scanned && cache.definers.get(id).is_some_and(Option::is_some))
-            .fold(
-                || archive,
-                |mut found, (_, name)| {
-                    mark(name, &mut found);
-                    found
-                },
-            )
-            .reduce(|| archive, or);
-        cache.entry_scan = Some((cache.archives.len(), cache.names.symbol_count(), archive));
-        found = or(found, archive);
     }
     found
 }

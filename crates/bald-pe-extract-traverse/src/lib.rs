@@ -538,11 +538,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                     return Ok(known.clone());
                 }
                 let symbols = load(loc, reason, frontier)?;
-                let loaded = Arc::new(fresh.borrow_mut().take().unwrap_or(queue::Parsed {
-                    symbols,
-                    libraries: Vec::new(),
-                    alternates: Vec::new(),
-                }));
+                let loaded =
+                    Arc::new(fresh.borrow_mut().take().unwrap_or(queue::Parsed { symbols, ..Default::default() }));
                 replay.insert(loc, loaded.clone());
                 Ok(loaded)
             })?;
@@ -554,6 +551,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             for found in queue::duplicates(suspects, eager, |loc| cached_objects.get(&loc), names) {
                 banned_more |= banned.insert(found);
             }
+            // The objects loaded before the late roots lead the result; imports are not objects.
+            let early = outcome.order[..outcome.stage_one].iter().filter(|loc| cached_objects.contains_key(loc));
+            cache.stage_one = Some((eager_count + early.count(), Vec::new()));
             selection = Some(outcome.order);
             Ok((Default::default(), outcome.state))
         }?;

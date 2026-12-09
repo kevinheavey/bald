@@ -18,7 +18,7 @@
 use anyhow::Result;
 use bald_archive_extract::{Frontier, IdState};
 use bald_coff_directive_option::DirectiveOption;
-use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff};
+use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff, names::ArchiveNames};
 use bald_pe_library_index::LibraryIndex;
 use rustc_hash::FxHashSet;
 use std::collections::VecDeque;
@@ -49,7 +49,7 @@ fn sorted(declared: &[Alternate]) -> Vec<Alternate> {
 }
 
 /// An object's symbols, the libraries it queues and fallbacks it declares.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Parsed {
     pub symbols: Arc<ArchiveSymbols>,
     pub libraries: Vec<usize>,
@@ -230,6 +230,8 @@ pub struct Outcome {
     /// with that name: lld-link reports a duplicate if neither is a COMDAT
     /// (LLD #31950), where link.exe, reading objects first, loads neither.
     pub suspects: Vec<(Member, usize)>,
+    /// How many of `order` loaded before the entry point and the other late roots.
+    pub stage_one: usize,
 }
 
 /// Run the queue; `index` lists a library's names (if any) with each one's member,
@@ -339,6 +341,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         queue.queue_library(library);
     }
     drain(&mut queue)?;
+    let stage_one = queue.order.len();
     for &id in stage_two {
         queue.reference(id)?;
     }
@@ -404,7 +407,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         reference_optional(&mut queue, optional)?;
         drain(&mut queue)?;
     }
-    Ok(Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects })
+    Ok(Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects, stage_one })
 }
 
 /// Fetch each of `optional` that is undefined and that a read library
@@ -425,7 +428,7 @@ pub fn duplicates<'o, 'a: 'o>(
     suspects: impl Iterator<Item = (Member, usize)>,
     (objects, summaries): (&[ParsedCoff<'a>], &[Arc<ArchiveSymbols>]),
     member: impl Fn(Member) -> Option<&'o ParsedCoff<'a>>,
-    names: &bald_pe_extract_types::names::ArchiveNames<'_>,
+    names: &ArchiveNames<'_>,
 ) -> Vec<(Member, usize)> {
     suspects
         .filter(|&(loc, reason)| {
@@ -441,11 +444,7 @@ pub fn duplicates<'o, 'a: 'o>(
 
 /// Whether `object` defines `id` as an ordinary external (`Some(true)`), only
 /// in a COMDAT (`Some(false)`), or not at all.
-fn plain_definition(
-    object: &ParsedCoff<'_>,
-    id: usize,
-    names: &bald_pe_extract_types::names::ArchiveNames<'_>,
-) -> Option<bool> {
+fn plain_definition(object: &ParsedCoff<'_>, id: usize, names: &ArchiveNames<'_>) -> Option<bool> {
     let mut found = None;
     let external = |symbol: &&bald_coff_types::Symbol| {
         symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0
