@@ -1227,7 +1227,7 @@ bald-global-accessors = { path = "crates/bald-global-accessors", version = "0.1.
 bald-global-plain = { path = "crates/bald-global-plain", version = "0.1.0" }
 bald-global-table = { path = "crates/bald-global-table", version = "1.0.0" }
 bald-resolve-occ = { path = "crates/bald-resolve-occ", version = "1.0.0" }
-bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.0.0" }
+bald-resolve-names = { path = "crates/bald-resolve-names", version = "1.1.0" }
 bald-incremental-slots = { path = "crates/bald-incremental-slots", version = "1.1.0" }
 bald-riscv-eflags = { path = "crates/bald-riscv-eflags", version = "1.1.0" }
 bald-resolve-name-keys = { path = "crates/bald-resolve-name-keys", version = "1.0.0" }
