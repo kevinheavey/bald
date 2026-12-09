@@ -410,7 +410,7 @@ fn isa_has_compressed(isa: &[u8]) -> bool {
     let mut segments = isa.split(|&byte| byte == b'_');
     let base = segments.next().unwrap_or_default();
     let letters = base.get(4..).unwrap_or_default();
-    letters.iter().any(|&byte| byte == b'c')
+    letters.contains(&b'c')
         || segments.any(|segment| {
             let (name, rest) = if segment.first() == Some(&b'c') {
                 (&segment[..1], &segment[1..])
