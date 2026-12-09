@@ -94,6 +94,28 @@ cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness namespace_val
 python3 scripts/verify-macho-namespace.py --linker target/release/bald
 ```
 
+## Native spelling and operand-form coverage
+
+Each spelling below belongs to a named option family. The drift tests compare the exact spelling and operand form against the driver's grammar. Compatibility-only and rejected options remain in the inventory because they also participate in command-line recognition.
+
+| Vocabulary | Inventory units | Families | What the test preserves |
+| --- | ---: | ---: | --- |
+| LLVM ELF | 657 spellings | 72 | Exact dash prefixes, joined variants including literal plugin suboptions, and operand form |
+| GNU ELF | 228 long names | 63 | GNU dash rules and required, optional or absent arguments |
+| Mach-O | 387 spellings | 85 | Exact names and operand forms, including options that own two, three or four following words |
+| LLVM COFF | 900 spellings | 117 | Slash and dash variants, colon values, and separate Bald extensions |
+| LLVM MinGW | 311 spellings | 86 | Exact names, including Bald aliases, and operand forms |
+| Wasm | 218 named spellings | 89 | One primary effect for each spelling in the independent token-role inventory |
+
+The GNU PE emulation inventory separately covers 71 names. The shared native scanner also checks 404 extra words and spelling prefixes from parser sources against their reviewed per-personality operand counts. A source prefix can stand for many concrete words. The table counts grammar spellings and does not measure the fraction of backend behavior proved.
+
+Changing `-platform_version` from three following operands to two in a scratch grammar failed the Mach-O drift test. A separate test calls both production Mach-O compatibility handlers for every table entry. Whenever either handler claims an ignored option, its consumed word count must match the grammar. It also checks that the five obsolete short names handed back to the GNU parser outside ld64 syntax are exactly `-A`, `-X`, `-Y`, `-b` and `-m`.
+
+```sh
+cargo test --locked -p bald-driver-options --test coff_effects --test inventory
+cargo test --locked -p bald-args-macho --test compatibility_operands
+```
+
 ## Rebuilding the native option inventories
 
 The checked-in grammar contains compatibility spellings outside the four upstream LLVM tables. Regenerating previously omitted two ELF spellings, six Mach-O spellings and four LLVM MinGW spellings. The generator now includes those extensions and preserves the order of each table. With the four `Options.td` files from the revision in the table headers, named `ELF.td`, `COFF.td`, `MachO.td` and `MinGW.td`, the following checks all four tables without rewriting them.
