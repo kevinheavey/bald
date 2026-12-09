@@ -1578,3 +1578,26 @@ ids must stay dense. The usable form is the keyed resolver's: plain names take d
 selection map's keys, with no per-row hashing of definitions. What that resolver still pays per
 row (a fold into per-key cells) or per name (records) moves between stages rather than vanishing
 as long as consumers read records; see "Route 2 results".
+
+### After rebasing onto main (2026-12-09, `rewrite/symbol-model-2`)
+
+Against main d380bf4caa (15 rounds, `BALD_INTERNAL_DB_MID=1`): stage-gc x16 -1.5 ms, stage-gc -0.2,
+stage-select +0.1, dead-4000 +0.6. Per phase on stage-gc x16: extract +2.3, resolve -5.4,
+layout +1.0, write +0.4.
+
+- Layout +1.0: `collect_global_records`' per-global pass costs 36 Mcycles against main's 19,
+  and page zeroing in layout rises 24 -> 47 Mcycles. Not the compact tier: writing full
+  records instead (an env-switched experiment) makes stage-gc x16 ~10 ms slower and
+  dead-4000 +0.75.
+- Extract +2.3 (77 Mcycles): the map build writing each listed definition's local index back
+  (+31), members' per-row words (+20), objects' per-row words (+19).
+
+Step 3 as scoped (the selection map's entry as the name's definition cell): the map holds
+archive-defined names only, and members' definitions never probe their entries when
+publishing (they take per-group words), so only references' fold work merges into an
+existing probe. Per name after selection: loaded definers come from `definers` and member
+times; objects' definitions need a count per entry (objects probe entries already); special
+kinds need a bit per listed definition; a COMDAT-dropped definition is known only after
+selection, so the one chosen definition per name needs a symbol read then (the fold reads
+it in row order today). Bound: the per-key cells (2.0 ms, page faults) and the definition
+rows' fold (most of 2.4 ms) on stage-gc x16, minus a random symbol read per plain name.
