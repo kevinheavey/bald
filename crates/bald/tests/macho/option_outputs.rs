@@ -48,6 +48,74 @@ fn the_last_entry_operand_names_the_function_in_lc_main() {
 }
 
 #[test]
+fn archive_loading_uses_the_first_spelling_and_force_overrides_start_lib() {
+    use bald_test_support_macho::lld_pairs::Image;
+    if !have_arm64_clang() {
+        return;
+    }
+    let t = Md::new();
+    let root = t.cc("root.c", "int anchor;");
+    let member = t.cc("member.c", "int marker;");
+    t.archive("members.a", &[&member]);
+    let image = t.path("image");
+    let dir = image.parent().unwrap();
+    let name = member.file_name().unwrap().to_str().unwrap();
+    for linker in [std::path::PathBuf::from(env!("CARGO_BIN_EXE_bald")), ld64()] {
+        for (args, extracted) in [
+            (vec!["members.a", "-force_load", "members.a"], false),
+            (vec!["-force_load", "members.a", "members.a"], true),
+            (vec!["--start-lib", name, "--end-lib"], false),
+            (vec!["--start-lib", name, "--end-lib", "-all_load"], true),
+            (vec!["--start-lib", "-force_load", name, "--end-lib"], true),
+        ] {
+            success(
+                Command::new(&linker)
+                    .current_dir(dir)
+                    .args(["-dylib", "-arch", "arm64", "-platform_version", "macos", "11", "11"])
+                    .arg(&root)
+                    .args(&args)
+                    .arg("-o")
+                    .arg(&image),
+            );
+            assert_eq!(Image::read(&image).has("_marker"), extracted, "{linker:?} {args:?}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn force_load_opens_the_exact_native_archive_name() {
+    use bald_test_support_macho::lld_pairs::Image;
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    if !have_arm64_clang() {
+        return;
+    }
+    let t = Md::new();
+    let root = t.cc("root.c", "int anchor;");
+    let member = t.cc("member.c", "int marker;");
+    let archive = t.archive("ordinary.a", &[&member]);
+    let native = archive.with_file_name(OsStr::from_bytes(b"member\xff.a"));
+    if let Err(error) = std::fs::copy(&archive, &native) {
+        assert_eq!(error.raw_os_error(), Some(libc_eilseq()), "{error}");
+        return;
+    }
+    let image = t.path("image");
+    for linker in [std::path::PathBuf::from(env!("CARGO_BIN_EXE_bald")), ld64()] {
+        success(
+            Command::new(&linker)
+                .args(["-dylib", "-arch", "arm64", "-platform_version", "macos", "11", "11"])
+                .arg(&root)
+                .arg("-force_load")
+                .arg(&native)
+                .arg("-o")
+                .arg(&image),
+        );
+        assert!(Image::read(&image).has("_marker"), "{linker:?}");
+    }
+}
+
+#[test]
 fn library_warnings_follow_live_references_and_warning_controls() {
     if !have_arm64_clang() {
         return;

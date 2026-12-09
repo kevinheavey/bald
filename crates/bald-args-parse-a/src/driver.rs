@@ -238,7 +238,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.macho.filelist_given = true;
         }
         "-force_load" if macho => {
-            let kind = InputKind::File(next("-force_load")?.into());
+            let value = next("-force_load")?;
+            let kind = match state.input.native_argv.file(value).map_err(anyhow::Error::msg)? {
+                Some(path) => InputKind::NativeFile(path),
+                None => InputKind::File(value.into()),
+            };
             state.input.inputs.push(Input { whole_archive: true, ..state.input.input(kind, false) });
         }
         _ => return Ok(ParseAction::Unrecognized),

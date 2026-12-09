@@ -467,6 +467,11 @@ fn resolve_input_paths(
     Ok(paths)
 }
 
+enum ArchiveLoad {
+    First { whole: bool },
+    Repeated,
+}
+
 fn load_resolved_inputs<'link>(
     input_context: &InputContext<'link>,
     paths: &[(PathBuf, bool, bool, bool)],
@@ -477,12 +482,26 @@ fn load_resolved_inputs<'link>(
     // Collection remains ordered: first definition wins and section layout
     // follows command-line order even though parsing happens in parallel.
     input_context.order_dependency_paths(paths.iter().map(|(path, _, _, _)| path.as_path()));
-    let mut loaded = par_collect_ok(paths.par_iter().map(|(path, whole, weak, _)| {
-        load_resolved_input(input_context, path, (*whole, *weak), target, (objc_load, arch_errors_fatal), diagnostics)
+    // Keep the first archive under each resolved spelling. A later -force_load
+    // cannot activate a member that the first occurrence left lazy. Identify
+    // repeats before parsing so a skipped member cannot produce diagnostics.
+    let repeats = if objc_load || paths.iter().any(|(_, whole, _, _)| *whole) {
+        let mut seen = FxHashSet::default();
+        paths.iter().map(|(path, _, _, _)| !seen.insert(path.as_os_str())).collect::<Vec<_>>()
+    } else {
+        Vec::new()
+    };
+    let mut loaded = par_collect_ok(paths.par_iter().enumerate().map(|(index, (path, whole, weak, _))| {
+        let archive = if repeats.get(index) == Some(&true) {
+            ArchiveLoad::Repeated
+        } else {
+            ArchiveLoad::First { whole: *whole }
+        };
+        load_resolved_input(input_context, path, (archive, *weak), target, (objc_load, arch_errors_fatal), diagnostics)
     }))?;
     // --start-lib contributes lazy providers without loading the object body.
-    for (index, input) in loaded.iter_mut().enumerate() {
-        if !paths[index].3 {
+    for ((_, whole, _, lazy), input) in paths.iter().zip(&mut loaded) {
+        if !lazy || *whole {
             continue;
         }
         let value = std::mem::replace(input, LoadedInput::Archive(Vec::new()));
@@ -502,37 +521,13 @@ fn load_resolved_inputs<'link>(
             | LoadedInput::ArchiveBitcode { .. }) => other,
         };
     }
-    // A repeated archive denotes the same member inventory. In particular,
-    // -ObjC and force-load must not inject its strong definitions twice.
-    // Ordinary lazy archives retain their existing ordered resolution route.
-    if objc_load || paths.iter().any(|(_, whole, _, _)| *whole) {
-        let mut seen = FxHashMap::default();
-        for index in 0..loaded.len() {
-            if matches!(loaded[index], LoadedInput::Object(_) | LoadedInput::Bitcode(..) | LoadedInput::Dylib(..)) {
-                continue;
-            }
-            // LLD keys repeated archives by their resolved spelling: a
-            // distinct symlink path remains a distinct input occurrence.
-            let identity = &paths[index].0;
-            if let Some(&previous) = seen.get(identity) {
-                let duplicate = std::mem::replace(&mut loaded[index], LoadedInput::Archive(Vec::new()));
-                // A later force_load upgrades the first occurrence in place,
-                // retaining its precedence relative to intervening dylibs.
-                if paths[index].1 {
-                    loaded[previous] = duplicate;
-                }
-            } else {
-                seen.insert(identity, index);
-            }
-        }
-    }
     Ok(loaded)
 }
 
 fn load_resolved_input<'link>(
     input_context: &InputContext<'link>,
     path: &Path,
-    (whole_archive, weak): (bool, bool),
+    (archive, weak): (ArchiveLoad, bool),
     (target_cputype, target_subtype): (i32, Option<i32>),
     (objc_load, arch_errors_fatal): (bool, bool),
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -581,7 +576,8 @@ fn load_resolved_input<'link>(
         return Ok(LoadedInput::Dylib(path.to_path_buf(), DylibKind::Binary, weak, data));
     }
     if data.starts_with(bald_ar::ARCHIVE_MAGIC) || data.starts_with(bald_ar::THIN_MAGIC) {
-        return load_archive(input_context, path, data, whole_archive, objc_load, Some(target_cputype), diagnostics);
+        let ArchiveLoad::First { whole } = archive else { return Ok(LoadedInput::Archive(Vec::new())) };
+        return load_archive(input_context, path, data, whole, objc_load, Some(target_cputype), diagnostics);
     }
 
     Ok(LoadedInput::Object(
@@ -765,8 +761,14 @@ fn add_autolinked_libraries<'link>(
             // -force_load_swift_libs: lld loads `-lswift*` archives whole.
             let whole = !framework && request.options.force_load_swift_libs && name.starts_with("swift");
             let fatal = request.options.arch_errors_fatal;
-            let loaded =
-                load_resolved_input(input_context, &path, (whole, false), target, (false, fatal), diagnostics)?;
+            let loaded = load_resolved_input(
+                input_context,
+                &path,
+                (ArchiveLoad::First { whole }, false),
+                target,
+                (false, fatal),
+                diagnostics,
+            )?;
             if static_output(request) && !keep_static_input(&loaded, diagnostics) {
                 continue;
             }
