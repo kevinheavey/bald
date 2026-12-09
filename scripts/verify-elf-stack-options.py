@@ -98,6 +98,48 @@ def check_error_limits(driver, work):
     return count
 
 
+def check_partial_links(driver, work, mode, missing_implies_exec, selections, consumers):
+    # A partial output conveys stack permissions by its section, and cannot carry a stack size.
+    # Both reference consumers see only the partial output, without the original flags.
+    histories = ((), ("execstack",), ("noexecstack",), ("stack-size=4096",), ("nognustack",),
+                 ("execstack-if-needed",), ("execstack", "noexecstack"), ("noexecstack", "execstack"))
+    partial = work / "partial.o"
+    count = 0
+    for switches, inputs in product(histories, selections):
+        partial.unlink(missing_ok=True)
+        words = [word for switch in switches for word in ("-z", switch)]
+        run = subprocess.run([driver, "-r", *words, "-o", partial, *inputs], cwd=work,
+                             capture_output=True, text=True, timeout=15)
+        case = f"{driver} -r {switches} {inputs}"
+        require(run.returncode == 0 and partial.is_file(), f"{case}: {run.stderr}")
+        elf = Elf(partial.read_bytes())
+        require((elf.machine, elf.type) == (62, 1) and not elf.segments, f"{case}: expected x86-64 ET_REL")
+        notes = [(s["type"], s["flags"], s["size"]) for s in elf.sections if s["name"] == ".note.GNU-stack"]
+        inputs_notes = [name.split("-")[0] for name in inputs]
+        permission = next((s for s in reversed(switches) if s in ("execstack", "noexecstack")), None)
+        if mode == "lld":
+            present, executable = True, False
+        else:
+            first_missing = inputs_notes[0] == "missing"
+            present = any(note != "missing" for note in inputs_notes) or (first_missing and permission is not None)
+            implicit = (missing_implies_exec and "missing" in inputs_notes
+                        and not (mode == "bald-gnu" and "execstack-if-needed" in switches))
+            implied = implicit if permission is None else first_missing and permission == "execstack"
+            executable = "exec" in inputs_notes or implied
+        expected = [(1, 4 if executable else 0, 0)] if present else []
+        require(notes == expected, f"{case}: expected stack notes {expected}, got {notes}")
+        count += 1
+        for consumer, lld in consumers:
+            ok, headers, stderr = link(consumer, work, (), [partial.name])
+            accepted = not (lld and present and executable)
+            headers_expected = [(7 if present and executable else 6, 0)] if accepted and (lld or present) else []
+            require((ok, headers) == (accepted, headers_expected), f"{case} -> {consumer}: {headers} {stderr}")
+            if not accepted:
+                require(f"{partial.name}: requires an executable stack" in stderr, f"{case} -> {consumer}: {stderr}")
+            count += 1
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -127,6 +169,7 @@ def main():
         reference_missing = headers == [(7, 0)]
         drivers = ((gnu, "gnu", reference_missing), (reference_lld_dir() / "ld.lld", "lld", False),
                    (work / "ld.bfd", "bald-gnu", True), (work / "ld.lld", "lld", False), (work / "bald", "lld", False))
+        consumers = ((gnu, False), (reference_lld_dir() / "ld.lld", True))
         for driver, mode, missing in drivers:
             count = 0
             for switches, inputs in product(histories, selections):
@@ -138,7 +181,9 @@ def main():
                     count += 1
             if mode == "lld":
                 count += check_error_limits(driver, work)
-            print(f"{driver} passed {count} links (missing note implies exec: {missing})", flush=True)
+            partials = check_partial_links(driver, work, mode, missing, selections, consumers)
+            print(f"{driver} passed {count} executable links and {partials} partial/consumer links "
+                  f"(missing note implies exec: {missing})", flush=True)
 
 
 if __name__ == "__main__":

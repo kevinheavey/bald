@@ -278,7 +278,7 @@ A separate test calls the production driver dispatcher 960 times. It checks the 
 
 When two different inputs requested an executable stack without permission, pinned ld.lld reported both. Bald stopped at the first, including when `--noinhibit-exec` allowed the link to continue. Production commit `becaf9d795` reports each requesting input. The error limit applies to hard errors and to recovered warnings promoted by `--fatal-warnings`. Ordinary recovered warnings retain both filenames even at `--error-limit=1`. Ignoring warnings and requesting an executable stack are also checked. Single-threaded reference diagnostics make the two input orders reproducible.
 
-The survey passed 5,724 links on that revision, covering both `-z KEYWORD` and `-zKEYWORD` for each nonempty history. Each GNU driver ran 1,116 cases. Pinned ld.lld, Bald as ld.lld and Bald's automatic driver each ran 1,164, including 48 combinations of error limit, warning suppression, fatal warnings, recovery and input order. The previous production commit failed 72 of the 96 diagnostic cases run against the named and automatic Bald drivers. Reference linking exposed this bug. The survey covers x86-64 executables. Relocatable output, other architectures and other `-z` keywords remain open.
+The survey passed 5,724 links on that revision, covering both `-z KEYWORD` and `-zKEYWORD` for each nonempty history. Each GNU driver ran 1,116 cases. Pinned ld.lld, Bald as ld.lld and Bald's automatic driver each ran 1,164, including 48 combinations of error limit, warning suppression, fatal warnings, recovery and input order. The previous production commit failed 72 of the 96 diagnostic cases run against the named and automatic Bald drivers. Reference linking exposed this bug. These cases cover x86-64 executables. The partial-link checks below also cover x86-64 relocatable output. Other architectures and additional `-z` keywords remain open.
 
 ```sh
 RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -p bald-args-parse-b --harness stack_switches_preserve_precedence_through_the_elf_handoff
@@ -289,3 +289,10 @@ python3 scripts/verify-elf-stack-options.py --linker target/debug/bald
 
 
 Compared with parent `4210753bbd`, three alternating, CPU-pinned Callgrind pairs measured 0.049% more instructions for one non-executable input, 0.042% more for 32 such inputs, and 0.045% more for two executable-note inputs permitted by `-z execstack`. With two recovered warnings the increase was 0.094%, including the additional diagnostic. These are whole-link instruction counts in debug binaries with fork and incremental linking disabled. Stripping the benchmark copies preserved the executable code bytes. Bare-metal elapsed time and optimized binary performance are unmeasured for this change.
+
+
+### Stack permissions across a partial link
+
+The five drivers also produced 480 x86-64 relocatable objects from eight option histories and 12 ordered input selections. The survey reads each object's type, program headers, and the type, flags and size of its `.note.GNU-stack` section when present. GNU ld and pinned ld.lld then link each object into an executable without the original switches. The survey checks the final `PT_GNU_STACK` permissions and size, or the originating filename when LLVM rejects an executable-stack request. All 1,440 partial and consumer links passed.
+
+The partial output can convey a missing note, a non-executable note or an executable note. A stack size from the partial-link command does not propagate. For example, on x86-64 GNU ld with `-r -z execstack` emits an executable note when a missing-note input comes before an ordinary note. Reversing the inputs gives an ordinary note. Pinned ld.lld emits an ordinary note in both orders. The reference consumers read the object made by each producer, including Bald in automatic mode.
