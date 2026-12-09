@@ -13622,7 +13622,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-extract"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13962,7 +13962,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-traverse"
-version = "2.0.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
