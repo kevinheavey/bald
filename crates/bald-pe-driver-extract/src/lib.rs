@@ -67,30 +67,26 @@ type Inputs<'b, 'a> = (
     &'b mut Vec<(usize, String)>,
 );
 
-/// Add the next default library and, if `batch`, those objects name after it
-/// (each still binds a name first, as lld-link reads them in turn) in one
-/// extraction round, noting each one's slot and requester. Whether any was.
+/// Add every default library the objects name, in order, in one extraction
+/// round (each still binds a name first, as lld-link reads them in turn),
+/// noting each one's slot and requester. Whether any was.
+///
+/// lld-link mode's walk reads each library when its requester loads, and
+/// every round replays that walk with all libraries known so far, so a
+/// round's libraries need not arrive one at a time. That holds for an entry
+/// still to infer too: inference reruns each round with every library known
+/// so far, whether they arrived together or one per round.
 pub fn add_next_pe_default_libraries<'a>(
     objects: &[ParsedCoff<'_>],
     cache: &mut bald_pe_driver_paths::DefaultLibraryCache,
     (dirs, suppress_all, lld_link): (&[PathBuf], bool, bool),
-    (recorder, batch): (bald_input_cache_state::CacheRecorder<'_>, bool),
+    recorder: bald_input_cache_state::CacheRecorder<'_>,
     (paths, datas, origins, requested): Inputs<'_, 'a>,
     read: impl Fn(&Path) -> Result<&'a [u8]>,
 ) -> Result<bool> {
     let mut added = false;
-    while (batch || !added)
-        && let Some((path, source, whole)) = bald_pe_driver_paths::next_pe_default_library(
-            objects,
-            cache,
-            dirs,
-            suppress_all,
-            lld_link,
-            recorder,
-            // A batch takes the command line's too: lld-link mode reads each
-            // library when its requester loads, whenever it was added.
-            added && !batch,
-        )?
+    while let Some((path, source, whole)) =
+        bald_pe_driver_paths::next_pe_default_library(objects, cache, dirs, suppress_all, lld_link, recorder)?
     {
         let data = read(&path)
             .map_err(|e| e.context(format!("cannot read default library {} requested by {source}", path.display())))?;

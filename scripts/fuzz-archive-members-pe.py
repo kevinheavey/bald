@@ -7,8 +7,9 @@ case builds two to five libraries whose members define and reference a
 handful of symbols, often the same symbol in several libraries, and name
 one another with /DEFAULTLIB directives, as the CRT's libraries do. Objects
 on the command line reference some symbols and name some libraries. The
-link is a DLL without an entry point or, at random, an executable with an
-explicit /ENTRY, unresolved symbols forced and, in half the cases,
+link is a DLL without an entry point, an executable with an explicit
+/ENTRY or one whose entry lld-link infers from the main functions inputs
+and libraries define, unresolved symbols forced and, in half the cases,
 duplicate ones; the others compare only links lld-link accepts.
 
 The pinned lld-link and bald, run as lld-link, must load the same archive
@@ -47,13 +48,31 @@ def source(defines, references, libraries):
     return "\n".join(lines) + "\n"
 
 
+MAINS = ["main", "wmain", "WinMain", "wWinMain"]
+STARTUPS = ["mainCRTStartup", "wmainCRTStartup", "WinMainCRTStartup", "wWinMainCRTStartup"]
+
+
 def generate(case, rng):
     target = TARGETS["x64"]
     count = rng.randint(2, 5)
     names = [f"s{index}" for index in range(rng.randint(4, 12))]
+    roll = rng.random()
+    # An executable whose entry lld-link infers from the main functions any
+    # input or library defines, and whose startup routines libraries supply.
+    inferred = roll >= 0.7
+    if inferred:
+        names += rng.sample(MAINS, rng.randint(1, 4))
+        # The last library is the CRT: one startup routine per member, each
+        # calling its main function, named like any other library.
+        startups = [
+            assemble(case, target, f"m{count}_{index}", source([startup, f"member_m{count}_{index}"], [main], []))
+            for index, (startup, main) in enumerate(zip(STARTUPS, MAINS))
+        ]
+        archive(case, f"lib{count}.lib", startups)
 
     def libraries(most):
-        return [f"lib{index}.lib" for index in rng.sample(range(count), rng.randint(0, most))]
+        known = count + inferred
+        return [f"lib{index}.lib" for index in rng.sample(range(known), rng.randint(0, min(most, known)))]
 
     for library in range(count):
         members = []
@@ -67,9 +86,14 @@ def generate(case, rng):
     objects = []
     for index in range(rng.randint(1, 3)):
         named = [f"lib{library}.lib" for library in rng.sample(range(count), rng.randint(1, min(3, count)))]
+        if inferred and index == 0 and rng.random() < 0.5:
+            named.append(f"lib{count}.lib")
         objects.append(assemble(case, target, f"o{index}", source([f"own{index}"], rng.sample(names, rng.randint(1, 3)),
                                                                   named)))
-    image = ["/dll", "/noentry"] if rng.random() < 0.7 else ["/entry:own0", "/subsystem:console"]
+    if inferred:
+        image = rng.choice([["/subsystem:console"], ["/subsystem:windows"], []])
+    else:
+        image = ["/dll", "/noentry"] if roll < 0.5 else ["/entry:own0", "/subsystem:console"]
     # Without /force:multiple, Bald may accept a duplicate lld-link reports
     # (LLD #31950): only links lld-link accepts are compared then.
     force = ["/force:multiple"] if rng.random() < 0.5 else []
@@ -80,8 +104,10 @@ def members(case, linker, arguments):
     command = [str(reference_lld("lld-link"))] if linker == "lld" else [linker, "-flavor", "link", "--no-fork"]
     label = "lld" if linker == "lld" else "bald"
     result = run([*command, *arguments, f"/out:{label}.dll", f"/map:{label}.map"], case, check=False)
+    if result.returncode == 0xC0000005:
+        return None, "crashed"
     if result.returncode:
-        return None, result.stderr.strip()[:300]
+        return None, result.stderr.strip()
     return set(MARKER.findall((case / f"{label}.map").read_text())), None
 
 
@@ -97,14 +123,17 @@ def main():
         try:
             arguments = generate(case, rng)
             reference, error = members(case, "lld", arguments)
-            if reference is None and "/force:multiple" not in arguments and "duplicate symbol" in error:
+            # Without a main function lld-link cannot infer a subsystem, and
+            # it crashes when /force:unresolved leaves the entry undefined.
+            if reference is None and ("/force:multiple" not in arguments and "duplicate symbol" in error
+                                      or "subsystem must be defined" in error or error == "crashed"):
                 rejected += 1
                 for path in case.iterdir():
                     path.unlink()
                 case.rmdir()
                 continue
             if reference is None:
-                raise Failure(f"lld-link rejected the case: {error}")
+                raise Failure(f"lld-link rejected the case: {error[-300:]}")
         except Failure as error:
             print(f"seed {seed}: harness: {error}", flush=True)
             findings += 1
@@ -113,14 +142,14 @@ def main():
         candidate, error = members(case, bald, arguments)
         if candidate != reference:
             findings += 1
-            what = f"bald rejected the case: {error}" if candidate is None else (
+            what = f"bald rejected the case: {error[-300:]}" if candidate is None else (
                 f"only lld-link loads {sorted(reference - candidate)}, only bald {sorted(candidate - reference)}")
             print(f"seed {seed}: FINDING: {what} (case in {case})", flush=True)
             continue
         for path in case.iterdir():
             path.unlink()
         case.rmdir()
-    print(f"PE archive members: {cases} cases ({rejected} more lld-link rejects as duplicates), "
+    print(f"PE archive members: {cases} cases ({rejected} more lld-link rejects), "
           f"{findings} disagreeing or failing")
     return 1 if findings or not cases else 0
 

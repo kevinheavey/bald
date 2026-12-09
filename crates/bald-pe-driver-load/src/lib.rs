@@ -719,7 +719,7 @@ pub fn load<'link>(
             &objects,
             &mut default_libraries,
             (lib_dirs, pe_args.no_default_libraries, pe_args.lld_link || request.ld_lld),
-            (input_context.cache_recorder(), dll || !defaulted_entry || pe_args.no_entry),
+            input_context.cache_recorder(),
             (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
             |path| mmap_input(input_context, path),
         )? {
