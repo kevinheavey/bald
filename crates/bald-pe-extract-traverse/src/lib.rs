@@ -401,18 +401,21 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                                 speculative_member(archives, paths, key, thin_ahead, context, *rewrite_member)?;
                             // A recorded member replays its facts instead.
                             let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
-                            let at = (paths[key.0].as_path(), key.1);
-                            let (object, planned) = match replay::prepare(replayable, at, name.clone(), bytes).ok()? {
-                                Some((object, plan, weak)) => (object, PlannedSymbols::from_plan(plan, weak, known)),
-                                None => {
-                                    let mut object = coff::CoffObject::parse(name, bytes).ok()?;
-                                    if exports.gnu {
-                                        object.retain_gnu_directives();
+                            let link = (&*archives, paths);
+                            let (object, planned) =
+                                match replay::prepare(replayable, link, key, name.clone(), bytes).ok()? {
+                                    Some(replay::Prepared { object, plan, ids, weak }) => {
+                                        (object, PlannedSymbols::from_plan(plan, weak, ids, known))
                                     }
-                                    let planned = PlannedSymbols::new(&object, known, exports.gnu);
-                                    (object, planned)
-                                }
-                            };
+                                    None => {
+                                        let mut object = coff::CoffObject::parse(name, bytes).ok()?;
+                                        if exports.gnu {
+                                            object.retain_gnu_directives();
+                                        }
+                                        let planned = PlannedSymbols::new(&object, known, exports.gnu);
+                                        (object, planned)
+                                    }
+                                };
                             let mut next: Vec<_> = planned
                                 .known_references()
                                 .filter(|&id| !frontier.is_defined(id))
@@ -495,8 +498,9 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 };
                 let archive = &archives[&loc.0];
                 let recorded = recorded.filter(|_| thin_path.is_none() && !archive.lazy_object);
-                let key = (paths[loc.0].as_path(), loc, name.clone());
-                let mut object = match replay::member(recorded, key, bytes, names, symbol_cache)? {
+                let link = (&*archives, paths);
+                let mut object = match replay::member(recorded, link, (loc, name.clone()), bytes, names, symbol_cache)?
+                {
                     Some(object) => Arc::new(object),
                     None if archive.lazy_object => lto.parse(name, bytes)?,
                     None => lto.parse_archive(name, bytes, &paths[loc.0], datas[loc.0], loc.1)?,

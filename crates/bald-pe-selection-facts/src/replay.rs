@@ -1,8 +1,9 @@
 //! Reading records back: each archive's record is read on first use and
 //! kept for the link, and a member's plan borrows its names from the
 //! member's bytes or the record's inline bytes.
-use crate::{ALTERNATE_NAMES, DEFINED, EXPORTS, INLINE, file, header};
-use bald_pe_symbol_plan::{RecordedMembers, SymbolPlan};
+use crate::{ALTERNATE_NAMES, DEFINED, EXPORTS, INLINE, TABLE_SHIFT, file, header};
+use bald_pe_extract_types::CachedArchive;
+use bald_pe_symbol_plan::{RecordedMembers, RecordedPlan, SymbolPlan};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -11,14 +12,23 @@ use std::sync::Mutex;
 pub struct Recorded<'a> {
     directory: PathBuf,
     storage: &'a bald_input_storage::LinkStorage,
-    /// Each archive's record and its members' (offset, start) in it; `None`
-    /// for an archive without a record of its current identity.
-    archives: Mutex<rustc_hash::FxHashMap<PathBuf, Option<Archive<'a>>>>,
+    /// Each archive's record, by slot; `None` for an archive without a
+    /// record of its current identity.
+    archives: Mutex<rustc_hash::FxHashMap<usize, Option<Archive<'a>>>>,
+    /// The link's archives' slots by path, with how many paths they cover,
+    /// and each archive's identity, once read.
+    slots: Mutex<Slots>,
 }
+
+/// Slots by path, the paths they cover, and identities by slot.
+type Slots = (usize, rustc_hash::FxHashMap<Vec<u8>, usize>, rustc_hash::FxHashMap<usize, Option<[u64; 3]>>);
 
 struct Archive<'a> {
     bytes: &'a [u8],
     members: Vec<(u64, usize)>,
+    /// The slot of each archive in the record's table, when that archive is
+    /// in this link as the record knew it.
+    table: Vec<Option<usize>>,
 }
 
 /// Fields read from a record's bytes, which a writer of this format made.
@@ -64,7 +74,7 @@ fn fields<'b>(reader: &mut Reader<'b>) -> Option<Member<'b>> {
     reader.u32()?;
     let names = reader.usize()?;
     let weak = reader.usize()?;
-    let entries = reader.take(names.checked_add(weak)?.checked_mul(12)?)?;
+    let entries = reader.take(names.checked_add(weak)?.checked_mul(16)?)?;
     let inline_len = reader.usize()?;
     let inline = reader.take(inline_len)?;
     Some(Member { flags, names, entries, inline })
@@ -93,11 +103,11 @@ pub fn recorded<'a>(
 
 impl<'a> Recorded<'a> {
     pub fn new(cache: &Path, storage: &'a bald_input_storage::LinkStorage) -> Self {
-        Self { directory: crate::directory(cache), storage, archives: Default::default() }
+        Self { directory: crate::directory(cache), storage, archives: Default::default(), slots: Default::default() }
     }
 
-    fn load(&self, archive: &Path) -> Option<Archive<'a>> {
-        let (path, identity) = file(&self.directory, archive)?;
+    fn load(&self, paths: &[PathBuf], slot: usize) -> Option<Archive<'a>> {
+        let (path, identity) = file(&self.directory, paths.get(slot)?)?;
         if header(&path)?.0 != identity {
             return None;
         }
@@ -108,42 +118,62 @@ impl<'a> Recorded<'a> {
             return None;
         }
         let mut reader = Reader { bytes, at: 36 };
+        let mut table = Vec::new();
+        for _ in 0..reader.u32()? {
+            let identity = [reader.u64()?, reader.u64()?, reader.u64()?];
+            let len = reader.usize()?;
+            table.push(self.slot(paths, reader.take(len)?, identity));
+        }
         let mut members = Vec::with_capacity(count as usize);
         for _ in 0..count {
             let offset = reader.u64()?;
             members.push((offset, reader.at));
             fields(&mut reader)?;
         }
-        (reader.at == bytes.len() && members.is_sorted_by_key(|&(offset, _)| offset))
-            .then_some(Archive { bytes, members })
+        (reader.at == bytes.len() && members.is_sorted_by_key(|&(offset, _)| offset)).then_some(Archive {
+            bytes,
+            members,
+            table,
+        })
+    }
+
+    /// The slot of the archive at `path` in this link, if it has `identity`.
+    fn slot(&self, paths: &[PathBuf], path: &[u8], identity: [u64; 3]) -> Option<usize> {
+        let mut guard = self.slots.lock().unwrap_or_else(|e| e.into_inner());
+        let (covered, slots, identities) = &mut *guard;
+        if *covered != paths.len() {
+            *covered = paths.len();
+            *slots = (paths.iter().enumerate())
+                .map(|(slot, path)| (path.as_os_str().as_encoded_bytes().to_vec(), slot))
+                .collect();
+        }
+        let slot = *slots.get(path)?;
+        let current = identities.entry(slot).or_insert_with(|| file(&self.directory, &paths[slot]).map(|(_, id)| id));
+        (*current == Some(identity)).then_some(slot)
     }
 }
 
 impl<'a> RecordedMembers<'a> for Recorded<'a> {
-    fn recorded(&self, archive: &Path, offset: u64) -> bool {
-        let mut archives = self.archives.lock().unwrap_or_else(|e| e.into_inner());
-        let loaded = archives.entry(archive.to_owned()).or_insert_with(|| self.load(archive));
-        loaded
-            .as_ref()
-            .is_some_and(|loaded| loaded.members.binary_search_by_key(&offset, |&(offset, _)| offset).is_ok())
-    }
-
-    fn plan(&self, archive: &Path, offset: u64, data: &'a [u8]) -> Option<(SymbolPlan<'a>, Vec<&'a [u8]>)> {
-        let (bytes, start) = {
+    fn plan(&self, paths: &[PathBuf], (slot, offset): (usize, u64), data: &'a [u8]) -> Option<RecordedPlan<'a>> {
+        let (bytes, start, table) = {
             let mut archives = self.archives.lock().unwrap_or_else(|e| e.into_inner());
-            let loaded = archives.entry(archive.to_owned()).or_insert_with(|| self.load(archive)).as_ref()?;
+            let loaded = archives.entry(slot).or_insert_with(|| self.load(paths, slot)).as_ref()?;
             let at = loaded.members.binary_search_by_key(&offset, |&(offset, _)| offset).ok()?;
-            (loaded.bytes, loaded.members[at].1)
+            (loaded.bytes, loaded.members[at].1, loaded.table.clone())
         };
         let fields = fields(&mut Reader { bytes, at: start })?;
         let mut names = Vec::with_capacity(fields.names);
         let mut defined = Vec::with_capacity(fields.names);
         let mut weak = Vec::new();
-        for (index, entry) in fields.entries.as_chunks::<12>().0.iter().enumerate() {
+        let mut hints = Vec::with_capacity(fields.entries.len() / 16);
+        for (index, entry) in fields.entries.as_chunks::<16>().0.iter().enumerate() {
             let mut entry = Reader { bytes: entry, at: 0 };
-            let (position, len, flags) = (entry.usize()?, entry.usize()?, entry.u32()?);
+            let (position, len, flags, rank) = (entry.usize()?, entry.usize()?, entry.u32()?, entry.u32()?);
             let source = if flags & INLINE != 0 { fields.inline } else { data };
             let name = source.get(position..position.checked_add(len)?)?;
+            let archive =
+                (flags >> TABLE_SHIFT).checked_sub(1).and_then(|at| table.get(at as usize).copied().flatten());
+            hints.push(archive.map(|slot| (slot, rank)));
             if index < fields.names {
                 names.push(Cow::Borrowed(name));
                 defined.push(flags & DEFINED != 0);
@@ -158,63 +188,88 @@ impl<'a> RecordedMembers<'a> for Recorded<'a> {
             alternate_names: fields.flags & ALTERNATE_NAMES != 0,
             exports: fields.flags & EXPORTS != 0,
         };
-        Some((plan, weak))
+        Some(RecordedPlan { plan, weak, hints })
     }
 }
 
-/// A recorded member, light (`CoffObject::parse_light`), its plan and its
-/// weak aliases' names; `None` without `recorded` or a record of it. With
+/// A replayed member: its light object (`CoffObject::parse_light`), its
+/// plan, the IDs its record gave the plan's names, and its weak aliases'
+/// names with theirs.
+pub struct Prepared<'a> {
+    pub object: bald_coff::CoffObject<'a>,
+    pub plan: SymbolPlan<'a>,
+    pub ids: Vec<Option<usize>>,
+    pub weak: Vec<(&'a [u8], Option<usize>)>,
+}
+
+/// The link's archives and their paths, by slot.
+pub type Link<'r, 'a> = (&'r rustc_hash::FxHashMap<usize, CachedArchive<'a>>, &'r [PathBuf]);
+
+/// The member at `key` (archive slot, offset), prepared from its record;
+/// `None` without `recorded` or a record of it. A hinted name takes the ID
+/// of the index entry its hint names. With
 /// `BALD_INTERNAL_TEST_PE_REPLAY_CHECK`, the plan is compared with the
-/// member's own. `at` is the member's archive and offset.
+/// member's own and each hint's entry with its name.
 pub fn prepare<'a>(
     recorded: Option<&dyn RecordedMembers<'a>>,
-    (archive, offset): (&Path, u64),
+    (archives, paths): Link<'_, 'a>,
+    key: (usize, u64),
     name: String,
     bytes: &'a [u8],
 ) -> anyhow::Result<Option<Prepared<'a>>> {
-    let Some((plan, weak)) =
-        recorded.filter(|_| bald_coff::is_coff(bytes)).and_then(|r| r.plan(archive, offset, bytes))
+    let Some(RecordedPlan { plan, weak, hints }) =
+        recorded.filter(|_| bald_coff::is_coff(bytes)).and_then(|r| r.plan(paths, key, bytes))
     else {
         return Ok(None);
     };
+    let entry = |hint: Option<(usize, u32)>| {
+        let (slot, rank) = hint?;
+        let archive = archives.get(&slot).filter(|archive| !archive.lazy_object)?;
+        Some((archive.index.get(rank as usize)?.0, *archive.index_ids.get(rank as usize)?))
+    };
+    let entries: Vec<_> = hints.into_iter().map(entry).collect();
     if bald_env::pe_replay_check() {
         let full = bald_coff::CoffObject::parse(name.clone(), bytes)?;
         let expected = SymbolPlan::new(&full, false);
         let weak_names = (expected.weak_indices.iter())
             .map(|&index| full.symbol_name_at(bald_coff_types::SymbolId::from_usize_unchecked(index)));
+        let mut hinted = plan.names.iter().map(|name| &**name).chain(weak.iter().copied()).zip(&entries);
         anyhow::ensure!(
             expected.names == plan.names
                 && expected.defined == plan.defined
                 && expected.alternate_names == plan.alternate_names
                 && expected.exports == plan.exports
-                && weak_names.eq(weak.iter().copied()),
+                && weak_names.eq(weak.iter().copied())
+                && hinted.all(|(name, entry)| entry.is_none_or(|(indexed, _)| indexed == name)),
             "{name}: replayed selection facts differ from the member's"
         );
     }
-    Ok(Some((bald_coff::CoffObject::parse_light(name, bytes)?, plan, weak)))
+    let mut ids: Vec<Option<usize>> = entries.into_iter().map(|entry| entry.map(|(_, id)| id)).collect();
+    let weak = weak.into_iter().zip(ids.split_off(plan.names.len().min(ids.len()))).collect();
+    Ok(Some(Prepared { object: bald_coff::CoffObject::parse_light(name, bytes)?, plan, ids, weak }))
 }
-
-/// A replayed member's light object, plan and weak aliases' names.
-pub type Prepared<'a> = (bald_coff::CoffObject<'a>, SymbolPlan<'a>, Vec<&'a [u8]>);
 
 /// A recorded member, prepared (see `prepare`), with its summary in `cache`:
 /// its names interned now, in plan order, then its weak aliases', as a
 /// parsed member's would be when the walk loads it. `key` is the member's
-/// archive, its (archive slot, offset) and its object name.
+/// (archive slot, offset) and `name` its object name.
 pub fn member<'a>(
     recorded: Option<&dyn RecordedMembers<'a>>,
-    (archive, key, name): (&Path, (usize, u64), String),
+    link: Link<'_, 'a>,
+    (key, name): ((usize, u64), String),
     bytes: &'a [u8],
     names: &mut bald_pe_extract_types::names::ArchiveNames<'a>,
     cache: &mut bald_pe_extract_types::SymbolCache<'a>,
 ) -> anyhow::Result<Option<bald_coff::CoffObject<'a>>> {
-    let Some((object, plan, weak)) = prepare(recorded, (archive, key.1), name, bytes)? else {
+    let Some(Prepared { object, plan, ids, weak }) = prepare(recorded, link, key, name, bytes)? else {
         return Ok(None);
     };
-    let ids = names.intern_all(plan.names.clone());
+    let ids = (plan.names.iter().enumerate())
+        .map(|(index, name)| ids.get(index).copied().flatten().unwrap_or_else(|| names.intern(name)))
+        .collect();
     let symbols = std::sync::Arc::new(bald_pe_extract_types::plan_symbols(plan, ids));
     if !weak.is_empty() {
-        let _ = symbols.weak_ids.set(weak.iter().map(|name| names.intern(name)).collect());
+        let _ = symbols.weak_ids.set(weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name))).collect());
     }
     cache.insert(key, symbols);
     Ok(Some(object))

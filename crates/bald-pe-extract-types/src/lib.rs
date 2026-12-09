@@ -267,7 +267,8 @@ pub fn cached_archive_symbols<'a>(
             let symbols = plan_symbols(planned.plan, ids);
             // A replayed member's weak aliases, as its load would intern them.
             if !planned.weak.is_empty() {
-                let _ = symbols.weak_ids.set(planned.weak.iter().map(|name| names.intern(name)).collect());
+                let weak = planned.weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name)));
+                let _ = symbols.weak_ids.set(weak.collect());
             }
             symbols
         }
@@ -320,6 +321,10 @@ impl SymbolCache<'_> {
     pub fn insert(&mut self, key: (usize, u64), symbols: Arc<ArchiveSymbols>) {
         self.summaries.insert(key, symbols);
     }
+    /// The summary of the member or object at `key`, once it was loaded.
+    pub fn summary(&self, key: (usize, u64)) -> Option<&Arc<ArchiveSymbols>> {
+        self.summaries.get(&key)
+    }
 }
 
 /// A member's plan with the IDs its names already had when it was made.
@@ -328,17 +333,30 @@ pub struct PlannedSymbols<'a> {
     plan: SymbolPlan<'a>,
     hashes: Vec<u64>,
     known: Vec<Option<usize>>,
-    /// A replayed member's weak aliases' names (its plan has no indices).
-    weak: Vec<&'a [u8]>,
+    /// A replayed member's weak aliases' names (its plan has no indices),
+    /// with the IDs its record gave.
+    weak: Vec<(&'a [u8], Option<usize>)>,
 }
 impl<'a> PlannedSymbols<'a> {
     pub fn new(object: &coff::CoffObject<'a>, names: &ArchiveNames<'a>, gnu: bool) -> Self {
-        Self::from_plan(SymbolPlan::new(object, gnu), Vec::new(), names)
+        Self::from_plan(SymbolPlan::new(object, gnu), Vec::new(), Vec::new(), names)
     }
-    /// A plan made elsewhere, as for a replayed member with its `weak` aliases.
-    pub fn from_plan(plan: SymbolPlan<'a>, weak: Vec<&'a [u8]>, names: &ArchiveNames<'a>) -> Self {
-        let hashes: Vec<u64> = plan.names.iter().map(|n| ArchiveNames::hash(n)).collect();
-        let known = (plan.names.iter().zip(&hashes)).map(|(name, &hash)| names.lookup_hashed(name, hash)).collect();
+    /// A plan made elsewhere, as for a replayed member with its `weak`
+    /// aliases, given the `ids` a record gave its names (or none): only the
+    /// others are hashed and looked up.
+    pub fn from_plan(
+        plan: SymbolPlan<'a>,
+        weak: Vec<(&'a [u8], Option<usize>)>,
+        ids: Vec<Option<usize>>,
+        names: &ArchiveNames<'a>,
+    ) -> Self {
+        let id = |index: usize| ids.get(index).copied().flatten();
+        let hashes: Vec<u64> = (plan.names.iter().enumerate())
+            .map(|(index, name)| if id(index).is_some() { 0 } else { ArchiveNames::hash(name) })
+            .collect();
+        let known = (plan.names.iter().zip(&hashes).enumerate())
+            .map(|(index, (name, &hash))| id(index).or_else(|| names.lookup_hashed(name, hash)))
+            .collect();
         Self { plan, hashes, known, weak }
     }
     /// Referenced names that already have IDs; only those can have definers.

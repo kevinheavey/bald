@@ -7,7 +7,9 @@
 //! names its weak externals alias, where its directives are, and its
 //! machine. Names are not copied: each is an (offset, length) in the
 //! member's bytes, which the unchanged archive still holds, and only names
-//! that are not in those bytes are kept inline.
+//! that are not in those bytes are kept inline. A name that an archive's
+//! symbol index holds also names that entry, so a replay can take its ID
+//! from the index without hashing the name.
 use bald_coff::CoffObject;
 use bald_pe_extract_types::ExtractionCache;
 use bald_pe_symbol_plan::SymbolPlan;
@@ -16,11 +18,13 @@ use std::path::{Path, PathBuf};
 
 pub mod replay;
 
-const MAGIC: &[u8; 8] = b"BPESEL01";
+const MAGIC: &[u8; 8] = b"BPESEL02";
 /// An entry names a defined symbol.
 const DEFINED: u32 = 1;
 /// An entry's offset is into the member's inline bytes, not the member.
 const INLINE: u32 = 2;
+/// An entry's top bits: its hint's archive in the record's table, plus one.
+const TABLE_SHIFT: u32 = 16;
 /// The member has `/ALTERNATENAME` directives.
 const ALTERNATE_NAMES: u8 = 1;
 /// The member has export directives.
@@ -78,6 +82,11 @@ pub fn record(
     if archives.is_empty() || std::fs::create_dir_all(&directory).is_err() {
         return;
     }
+    let identities = (cache.archives.par_iter())
+        .filter(|(_, archive)| !archive.lazy_object)
+        .filter_map(|(&slot, _)| Some((slot, file(&directory, paths.get(slot)?)?.1)))
+        .collect();
+    let hints = Hints { cache, paths, identities };
     archives.into_par_iter().for_each(|(slot, mut members)| {
         let Some((path, identity)) = paths.get(slot).and_then(|archive| file(&directory, archive)) else {
             return;
@@ -86,39 +95,116 @@ pub fn record(
             return;
         }
         members.sort_unstable_by_key(|&(offset, _)| offset);
-        let _ = bald_atomic_write::replace(&path, &encode(identity, &members));
+        let _ = bald_atomic_write::replace(&path, &encode(identity, slot, &members, &hints));
     });
     timer.phase("pe-selection-facts");
 }
 
-fn encode(identity: [u64; 3], members: &[(u64, &CoffObject<'_>)]) -> Vec<u8> {
+/// Where the names of a link's archive members are in its archives' indexes.
+struct Hints<'h, 'a> {
+    cache: &'h ExtractionCache<'a>,
+    paths: &'h [PathBuf],
+    /// Each archive's identity, as `file` reads it.
+    identities: rustc_hash::FxHashMap<usize, [u64; 3]>,
+}
+
+impl Hints<'_, '_> {
+    /// The archive and index position of the entry that defines name `id`.
+    fn of(&self, id: usize) -> Option<(usize, u32)> {
+        let (slot, _) = self.cache.definers.get(id).copied().flatten()?;
+        let rank = *self.cache.definer_ranks.get(id)?;
+        let indexed = self.cache.archives.get(&slot)?.index_ids.get(rank as usize) == Some(&id);
+        (indexed && self.identities.contains_key(&slot)).then_some((slot, rank))
+    }
+
+    /// The IDs of `plan`'s names then of its `weak` aliases' names, from the
+    /// summary the link made of the member at `key`; empty without one.
+    fn ids(&self, key: (usize, u64), plan: &SymbolPlan<'_>, weak: usize) -> Vec<Option<usize>> {
+        let Some(summary) = self.cache.symbols.summary(key) else {
+            return Vec::new();
+        };
+        let defined = plan.defined.iter().filter(|&&defined| defined).count();
+        if summary.defined.len() != defined || summary.undefined.len() != plan.names.len() - defined {
+            return Vec::new();
+        }
+        let (mut defined, mut undefined) = (summary.defined.iter(), summary.undefined.iter());
+        let names = plan.defined.iter().map(|&is| if is { defined.next() } else { undefined.next() }.copied());
+        let aliases = summary.weak_ids.get().filter(|ids| ids.len() == weak);
+        names.chain((0..weak).map(|index| aliases.map(|ids| ids[index]))).collect()
+    }
+}
+
+/// The archives a record's hints name, in order; `at` maps a slot to its
+/// position in `slots` plus one.
+#[derive(Default)]
+struct Table {
+    slots: Vec<usize>,
+    at: Vec<u16>,
+}
+
+impl Table {
+    /// `slot`'s position plus one, adding it; `None` once the table is full.
+    fn entry(&mut self, slot: usize) -> Option<u16> {
+        if self.at.len() <= slot {
+            self.at.resize(slot + 1, 0);
+        }
+        if self.at[slot] == 0 {
+            let at = u16::try_from(self.slots.len() + 1).ok()?;
+            self.slots.push(slot);
+            self.at[slot] = at;
+        }
+        Some(self.at[slot])
+    }
+}
+
+/// A record: its header, its table of the archives its hints name (identity
+/// and path), then its members.
+fn encode(identity: [u64; 3], slot: usize, members: &[(u64, &CoffObject<'_>)], hints: &Hints<'_, '_>) -> Vec<u8> {
+    let mut table = Table::default();
+    let mut body = Vec::new();
+    let mut count = 0u32;
+    for &(offset, object) in members {
+        let start = body.len();
+        if member(&mut body, (slot, offset), object, hints, &mut table).is_some() {
+            count += 1;
+        } else {
+            body.truncate(start);
+        }
+    }
     let mut out = MAGIC.to_vec();
     for word in identity {
         out.extend_from_slice(&word.to_le_bytes());
     }
-    let counted = out.len();
-    out.extend_from_slice(&0u32.to_le_bytes());
-    let mut count = 0u32;
-    for &(offset, object) in members {
-        let start = out.len();
-        if member(&mut out, offset, object).is_some() {
-            count += 1;
-        } else {
-            out.truncate(start);
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&(table.slots.len() as u32).to_le_bytes());
+    for &slot in &table.slots {
+        for word in hints.identities[&slot] {
+            out.extend_from_slice(&word.to_le_bytes());
         }
+        let path = hints.paths[slot].as_os_str().as_encoded_bytes();
+        out.extend_from_slice(&(path.len() as u32).to_le_bytes());
+        out.extend_from_slice(path);
     }
-    out[counted..counted + 4].copy_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&body);
     out
 }
 
 /// One member: offset, machine, flags, directive range, then its plan's
 /// entries, its weak aliases' entries and its inline name bytes. None if a
-/// size does not fit the format; the member is then left out.
-fn member(out: &mut Vec<u8>, offset: u64, object: &CoffObject<'_>) -> Option<()> {
+/// size does not fit the format; the member is then left out. Archives its
+/// hints name join `table`.
+fn member(
+    out: &mut Vec<u8>,
+    (slot, offset): (usize, u64),
+    object: &CoffObject<'_>,
+    hints: &Hints<'_, '_>,
+    table: &mut Table,
+) -> Option<()> {
     let plan = SymbolPlan::new(object, false);
     let weak: Vec<&[u8]> = (plan.weak_indices.iter())
         .map(|&index| object.symbol_name_at(bald_coff_types::SymbolId::from_usize_unchecked(index)))
         .collect();
+    let ids = hints.ids((slot, offset), &plan, weak.len());
     let drectve = (object.sections.iter().enumerate())
         .find(|&(index, _)| object.section_name_at(index) == b".drectve")
         .map_or((0, 0), |(_, section)| (section.pointer_to_raw_data, section.size_of_raw_data));
@@ -133,24 +219,32 @@ fn member(out: &mut Vec<u8>, offset: u64, object: &CoffObject<'_>) -> Option<()>
     let base = object.data.as_ptr() as usize;
     let end = base + object.data.len();
     let mut inline = Vec::new();
-    let mut entry = |out: &mut Vec<u8>, name: &[u8], flags: u32| -> Option<()> {
+    let mut entry = |out: &mut Vec<u8>, name: &[u8], flags: u32, id: Option<usize>| -> Option<()> {
         let at = name.as_ptr() as usize;
-        let (position, flags) = if at >= base && at + name.len() <= end {
+        let (position, mut flags) = if at >= base && at + name.len() <= end {
             (at - base, flags)
         } else {
             inline.extend_from_slice(name);
             (inline.len() - name.len(), flags | INLINE)
         };
+        let mut rank = 0;
+        if let Some((hinted, at)) = id.and_then(|id| hints.of(id))
+            && let Some(index) = table.entry(hinted)
+        {
+            (flags, rank) = (flags | u32::from(index) << TABLE_SHIFT, at);
+        }
         out.extend_from_slice(&u32::try_from(position).ok()?.to_le_bytes());
         out.extend_from_slice(&u32::try_from(name.len()).ok()?.to_le_bytes());
         out.extend_from_slice(&flags.to_le_bytes());
+        out.extend_from_slice(&rank.to_le_bytes());
         Some(())
     };
-    for (name, &defined) in plan.names.iter().zip(&plan.defined) {
-        entry(out, name, if defined { DEFINED } else { 0 })?;
+    let id = |index: usize| ids.get(index).copied().flatten();
+    for (index, (name, &defined)) in plan.names.iter().zip(&plan.defined).enumerate() {
+        entry(out, name, if defined { DEFINED } else { 0 }, id(index))?;
     }
-    for name in weak {
-        entry(out, name, 0)?;
+    for (index, name) in weak.into_iter().enumerate() {
+        entry(out, name, 0, id(plan.names.len() + index))?;
     }
     out.extend_from_slice(&u32::try_from(inline.len()).ok()?.to_le_bytes());
     out.extend_from_slice(&inline);

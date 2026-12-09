@@ -116,11 +116,19 @@ impl<'a> SymbolPlan<'a> {
 /// `bald-pe-selection-facts`): what lld-link mode's selection reads from a
 /// member, without parsing it.
 pub trait RecordedMembers<'a>: Send + Sync {
-    /// The lld-link mode plan of the member at `offset` of `archive`, whose
-    /// bytes are `member`, and the names its weak externals alias, in symbol
-    /// order; `None` unless a record holds them for the archive as it is now.
-    fn plan(&self, archive: &std::path::Path, offset: u64, member: &'a [u8])
-    -> Option<(SymbolPlan<'a>, Vec<&'a [u8]>)>;
-    /// Whether a record holds the member at `offset` of `archive` as it is now.
-    fn recorded(&self, archive: &std::path::Path, offset: u64) -> bool;
+    /// The lld-link mode plan of the member at `key` (a slot of `paths` and
+    /// an offset in that archive), whose bytes are `member`; `None` unless a
+    /// record holds it for the archive as it is now.
+    fn plan(&self, paths: &[std::path::PathBuf], key: (usize, u64), member: &'a [u8]) -> Option<RecordedPlan<'a>>;
+}
+
+/// A member's recorded plan.
+pub struct RecordedPlan<'a> {
+    pub plan: SymbolPlan<'a>,
+    /// The names its weak externals alias, in symbol order.
+    pub weak: Vec<&'a [u8]>,
+    /// For each of the plan's names, then each weak alias: an archive of
+    /// this link, as it was recorded, and the position in its symbol index
+    /// of an entry with the same name, where the record has one.
+    pub hints: Vec<Option<(usize, u32)>>,
 }

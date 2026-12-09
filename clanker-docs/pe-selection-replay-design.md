@@ -1,7 +1,8 @@
 # Design proposal: replaying PE archive selection from recorded facts
 
-Status: stages 1 and 2 are implemented, in a narrower form than proposed;
-see "As built" at the end. Stage 3 is not.
+Status: stages 1 and 2 are implemented, in a narrower form than proposed,
+with index hints for recorded names in place of stage 3; see "As built" at
+the end.
 
 ## Problem
 
@@ -154,5 +155,18 @@ extraction walk runs unchanged; only how it reads a member changes:
 Debug Clang 22.1.8 `#include` replay (`bench-incremental-windows.py --kinds
 print --steps 3 --edits-per-file 3`), same machine: extraction ~270 →
 ~205 ms; relinks 1.49/1.28/1.27 → 1.37/1.20/1.19 s, all patched. Check mode
-found no mismatch. Name hashing and the remaining full parses of unrecorded
-members are what stand between this and the 150-ms target.
+found no mismatch.
+
+A profile of that replay put 55% of extraction's CPU in
+`PlannedSymbols::from_plan`: hashing ~3.5 M recorded names and probing the
+name table, about 150 ns each, mostly cache misses on the table and the
+names' bytes. Index hints remove most of it. Each recorded name that an
+archive's symbol index also holds carries a hint: an archive in the
+record's table (path and identity) and the position of the entry in its
+index. Hints come from the link's `definers`/`definer_ranks` and the
+member's summary, so recording hashes nothing. A replay resolves the table
+to this link's slots, keeping only archives whose path and identity match.
+A hinted name then takes `index_ids[position]` and is neither hashed nor
+read; check mode also compares each hinted entry's name with the member's.
+The index is interned before extraction, so the ID equals the one a lookup
+would find. Extraction ~207 → ~146 ms; relinks ~1.20 → ~1.13 s.
