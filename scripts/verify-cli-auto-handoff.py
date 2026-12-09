@@ -56,6 +56,25 @@ def mixed_archive_links(linker, work, objects, archives, empty):
     return count
 
 
+def archive_only_links(linker, work, fmt, name, platform, member_archive, empty, failures):
+    out = work / "archive-only"
+    flags = ["-arch", "arm64", *platform] if fmt == "macho" else platform
+    reference = reference_output(fmt, name, out.name)
+    if fmt == "macho":
+        reference += ["-u", name]  # Extract the entry from the archive for the reference dylib.
+    count = 0
+    for padding, useful_first in [(0, True), (1, False), (1, True), (16, False), (16, True)]:
+        inputs = [empty] * padding
+        inputs.insert(0 if useful_first else len(inputs), member_archive)
+        for driver in (reference, [linker, "--no-fork", *flags, "-e", name, "-o", out.name]):
+            out.unlink(missing_ok=True)
+            result = subprocess.run([*driver, *inputs], cwd=work, capture_output=True, timeout=20)
+            if result.returncode or not out.is_file() or image_format(out) != fmt:
+                failures.append((fmt, driver[0], padding, useful_first, result.returncode, result.stderr))
+        count += 1
+    return count
+
+
 def native_path_links(linker, work, obj, fmt, platform, name, failures):
     if os.name != "posix":
         return 0, 0
@@ -104,6 +123,8 @@ def native_path_links(linker, work, obj, fmt, platform, name, failures):
 def survey(linker, work):
     count = 0
     archive_links = 0
+    archive_only = 0
+    archive_failures = []
     native_links = 0
     native_failures = []
     native_references = 0
@@ -167,6 +188,9 @@ def survey(linker, work):
                 raise ValueError((fmt, args))
             archive_links += 1
 
+        archive_only += archive_only_links(linker, work, fmt, name, platform, member_archive, empty_archive,
+                                           archive_failures)
+
         raw = work / "raw"
         subprocess.run(["clang", "--target=" + target, "-emit-llvm", "-x", "c", "-c", "-", "-o", raw],
                        input=b"int entry(void) { return 7; }", check=True)
@@ -191,9 +215,10 @@ def survey(linker, work):
             raise ValueError((fmt, args))
         bitcode_links += 1
     mixed = mixed_archive_links(linker, work, objects, archives, empty_archive)
-    if native_failures:
-        raise SystemExit("native output ownership mismatches:\n" + "\n".join(map(str, native_failures)))
-    return count, archive_links, bitcode_links, native_links, native_references, rejected, mixed
+    if native_failures or archive_failures:
+        raise SystemExit("\n".join([*(f"native output ownership mismatch: {case}" for case in native_failures),
+                                   *(f"archive selection mismatch: {case}" for case in archive_failures)]))
+    return count, archive_links, bitcode_links, native_links, native_references, rejected, mixed, archive_only
 
 
 if __name__ == "__main__":
@@ -201,7 +226,7 @@ if __name__ == "__main__":
     parser.add_argument("--linker", required=True, type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        count, archives, bitcode, native, references, rejected, mixed = survey(args.linker.resolve(strict=True), Path(directory))
+        count, archives, bitcode, native, references, rejected, mixed, archive_only = survey(args.linker.resolve(strict=True), Path(directory))
     print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links, "
           f"{native} native-path links, {references} native-path reference links and {rejected} rejected invocations. "
-          f"Compared {mixed} object/archive selections with pinned reference links.")
+          f"Compared {mixed} object/archive and {archive_only} archive-only selections with pinned reference links.")
