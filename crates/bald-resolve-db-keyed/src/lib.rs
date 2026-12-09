@@ -260,8 +260,8 @@ pub fn resolve_mid<'link>(
 ) -> Option<ResolveMid<'link>> {
     let probe = bald_resolve_name_keys::probe(storage)?;
     let metadata = files.iter().map(|file| (file.gsym_meta_all().as_ptr() as usize, file.gsym_meta_all().len()));
-    let (bound, published) = bald_resolve_name_keys::rows(storage, metadata)?;
-    let words: Vec<&[usize]> = published
+    let (bound, published) = bald_resolve_name_keys::rows32(storage, metadata)?;
+    let words: Vec<&[u32]> = published
         .into_iter()
         .zip(files)
         .map(|(rows, file)| rows.or_else(|| file.gsym_meta_all().is_empty().then_some(&[][..])))
@@ -289,7 +289,7 @@ pub fn resolve_mid<'link>(
             let bits = policy_bits(index);
             let mut unkeyed = Vec::new();
             for (row, &word) in words.iter().enumerate() {
-                let Some(key) = (word >> 2).checked_sub(1) else {
+                let Some(key) = (word as usize >> 2).checked_sub(1) else {
                     unkeyed.push(row as u32);
                     continue;
                 };
@@ -447,7 +447,7 @@ pub fn resolve_mid<'link>(
             let meta = files[index].gsym_meta_all();
             let mut cursors = [0usize; NAME_SHARDS];
             for (row, (slot, &word)) in slots.iter_mut().zip(words.iter()).enumerate() {
-                let (global, replays) = match (word >> 2).checked_sub(1) {
+                let (global, replays) = match (word as usize >> 2).checked_sub(1) {
                     Some(key) => (global_of(key), flagged_key(key)),
                     None => {
                         let shard = (meta[row].h as usize) & (NAME_SHARDS - 1);

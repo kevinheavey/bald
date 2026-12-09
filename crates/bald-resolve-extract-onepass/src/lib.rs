@@ -30,6 +30,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 const BUCKETS: usize = 64;
 /// Inputs per summary-reading task.
 const GROUP: usize = 64;
+/// A listed definition: its name's confirm and length (the length later
+/// its name's local index) and its place (`ORDINAL_BITS`).
+type Listed = (u64, u32, u32);
+/// Bits of a listed definition's ordinal in its group (the rest: its
+/// input's place in the group).
+const ORDINAL_BITS: u32 = 26;
 const NONE: u32 = u32::MAX;
 
 /// One archive-defined name.
@@ -89,8 +95,8 @@ impl Map {
 
     /// A name's word for `publish_words`: its key shifted left by two.
     #[inline]
-    fn word(&self, entry: &Entry) -> usize {
-        (self.base[entry.bucket as usize] + entry.local as usize + 1) << 2
+    fn word(&self, entry: &Entry) -> u32 {
+        ((self.base[entry.bucket as usize] + entry.local as usize + 1) << 2) as u32
     }
 
     #[inline]
@@ -221,7 +227,7 @@ type Parse<'p, 'link> = (Option<&'p PreParsed<'link>>, Option<&'p (dyn Fn(usize,
 
 /// A loaded member's strong references, resolved once, and each of its
 /// rows' name words (see `Map::word`).
-type MemberRefs = OnceLock<(Box<[Ref]>, Vec<usize>)>;
+type MemberRefs = OnceLock<(Box<[Ref]>, Vec<u32>)>;
 
 /// The members lld loads, or None where the engine must decide (`simple`:
 /// the caller asks for nothing the engine alone records).
@@ -243,7 +249,10 @@ pub fn select<'link, T: ExtractionInput<'link>>(
         return None;
     }
     let ((bound, inputs), map) = names;
-    bald_resolve_name_keys::publish_words(storage, Box::new(map), bound, inputs);
+    // Row words are 32-bit: a larger map's are not published.
+    if bound <= u32::MAX as usize {
+        bald_resolve_name_keys::publish_words(storage, Box::new(map), bound, inputs);
+    }
     Some(selection)
 }
 
@@ -296,22 +305,33 @@ fn decide<'link, T: ExtractionInput<'link>>(
 
     // One pass over the members' summaries: each definition into its
     // bucket's list, grouped by input so the map is built in input order.
-    let groups: Vec<Vec<Vec<(u64, u32, u32)>>> = (0..end.div_ceil(GROUP))
+    // A listed definition holds its input's place in the group (top bits)
+    // and its ordinal among the group's definitions; each member's first
+    // ordinal is kept apart.
+    let groups: Vec<(Vec<Vec<Listed>>, Vec<u32>)> = (0..end.div_ceil(GROUP))
         .into_par_iter()
         .map(|group| {
             let mut lists: Vec<Vec<(u64, u32, u32)>> = (0..buckets).map(|_| Vec::new()).collect();
+            let mut starts = vec![0u32; GROUP];
+            let mut ordinal = 0u32;
             for index in group * GROUP..((group + 1) * GROUP).min(end) {
                 let Some((syms, meta)) = member(index) else { continue };
+                let place = ((index - group * GROUP) as u32) << ORDINAL_BITS;
+                starts[index - group * GROUP] = ordinal;
                 for (row, m) in meta.iter().enumerate() {
                     if definition(syms, meta, row) && m.len != 0 {
                         if !dso_refs.is_empty() && referenced_by_dso(m) {
                             blocked.store(true, Relaxed);
                         }
-                        lists[m.h as usize & (buckets - 1)].push((m.c, m.len, index as u32));
+                        if ordinal >= 1 << ORDINAL_BITS {
+                            blocked.store(true, Relaxed);
+                        }
+                        lists[m.h as usize & (buckets - 1)].push((m.c, m.len, place | ordinal));
+                        ordinal += 1;
                     }
                 }
             }
-            lists
+            (lists, starts)
         })
         .collect();
     if blocked.load(Relaxed) {
@@ -320,7 +340,9 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // Per bucket, its list of each group: built into the bucket's names, each
     // listed definition's length then giving way to its name's local index.
     let mut lists: Vec<Vec<Vec<(u64, u32, u32)>>> = (0..buckets).map(|_| Vec::with_capacity(groups.len())).collect();
-    for group in groups {
+    let mut starts: Vec<Vec<u32>> = Vec::with_capacity(groups.len());
+    for (group, group_starts) in groups {
+        starts.push(group_starts);
         for (bucket, list) in group.into_iter().enumerate() {
             lists[bucket].push(list);
         }
@@ -333,9 +355,10 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 let count: usize = lists.iter().map(Vec::len).sum();
                 let mut table: hashbrown::HashTable<Entry> = hashbrown::HashTable::with_capacity(count);
                 let mut definers: Vec<Vec<u32>> = Vec::new();
-                for list in lists.iter_mut() {
+                for (group, list) in lists.iter_mut().enumerate() {
                     for listed in list.iter_mut() {
-                        let (confirm, len, file) = *listed;
+                        let (confirm, len, packed) = *listed;
+                        let file = (group * GROUP) as u32 + (packed >> ORDINAL_BITS);
                         let next = table.len() as u32;
                         let entry = table
                             .entry(confirm, |e| e.confirm == confirm && e.len == len, |e| e.confirm)
@@ -379,11 +402,27 @@ fn decide<'link, T: ExtractionInput<'link>>(
             Some(base)
         })
         .collect();
+    // Per group, its listed definitions' words by ordinal: members read
+    // them in row order.
+    let def_words: Vec<Vec<u32>> = (0..starts.len())
+        .into_par_iter()
+        .map(|group| {
+            let count: usize = lists.iter().map(|lists| lists[group].len()).sum();
+            let mut words = vec![0u32; count];
+            for (bucket, lists) in lists.iter().enumerate() {
+                for &(_, local, packed) in &lists[group] {
+                    words[(packed & ((1 << ORDINAL_BITS) - 1)) as usize] =
+                        ((map.base[bucket] + local as usize + 1) << 2) as u32;
+                }
+            }
+            words
+        })
+        .collect();
 
     // Objects' and shared libraries' definitions of archive names, and the
     // objects' references to them (the roots, made when the object is read);
     // and each object row's name word.
-    let object_roots: Vec<(Vec<Reference<'_>>, Vec<usize>)> = (0..end)
+    let object_roots: Vec<(Vec<Reference<'_>>, Vec<u32>)> = (0..end)
         .into_par_iter()
         .map(|index| {
             let mut found = Vec::new();
@@ -463,37 +502,30 @@ fn decide<'link, T: ExtractionInput<'link>>(
     let refs_of = |index: usize| -> &[Ref] {
         &member_refs[index]
             .get_or_init(|| {
-            let Some((syms, meta)) = member(index) else { return Default::default() };
-            let mut words = vec![0; meta.len()];
-            let mut refs = Vec::new();
-            // Per bucket, this member's next listed definition: its group's
-            // list holds them in input order, each with its name's local.
-            let group = index / GROUP;
-            let mut cursors = [usize::MAX; BUCKETS];
-            for (row, (m, word)) in meta.iter().zip(&mut words).enumerate() {
-                if m.len == 0 {
-                    continue;
-                }
-                if definition(syms, meta, row) {
-                    let bucket = m.h as usize & (map.buckets.len() - 1);
-                    let list = &lists[bucket][group];
-                    let cursor = &mut cursors[bucket];
-                    if *cursor == usize::MAX {
-                        *cursor = list.partition_point(|listed| (listed.2 as usize) < index);
+                let Some((syms, meta)) = member(index) else { return Default::default() };
+                let mut words = vec![0; meta.len()];
+                let mut refs = Vec::new();
+                // This member's listed definitions, in row order.
+                let group = index / GROUP;
+                let mut cursor = starts[group][index - group * GROUP] as usize;
+                for (row, (m, word)) in meta.iter().zip(&mut words).enumerate() {
+                    if m.len == 0 {
+                        continue;
                     }
-                    *word = (map.base[bucket] + list[*cursor].1 as usize + 1) << 2;
-                    *cursor += 1;
-                    continue;
+                    if definition(syms, meta, row) {
+                        *word = def_words[group][cursor];
+                        cursor += 1;
+                        continue;
+                    }
+                    let Some(name) = map.find(m.h, m.c, m.len as usize) else { continue };
+                    *word = map.word(name.entry);
+                    if LazyKind::of(syms, meta, row) == Some(LazyKind::StrongUndef)
+                        && m.flags & GsymMeta::REGISTER_REFERENCE == 0
+                    {
+                        refs.push(Ref::new(name.entry, m.flags & GsymMeta::LOCAL_REFERENCE != 0));
+                    }
                 }
-                let Some(name) = map.find(m.h, m.c, m.len as usize) else { continue };
-                *word = map.word(name.entry);
-                if LazyKind::of(syms, meta, row) == Some(LazyKind::StrongUndef)
-                    && m.flags & GsymMeta::REGISTER_REFERENCE == 0
-                {
-                    refs.push(Ref::new(name.entry, m.flags & GsymMeta::LOCAL_REFERENCE != 0));
-                }
-            }
-            (refs.into_boxed_slice(), words)
+                (refs.into_boxed_slice(), words)
             })
             .0
     };
@@ -613,18 +645,22 @@ fn decide<'link, T: ExtractionInput<'link>>(
         }
     }
     let member_words = member_refs.into_iter().map(|refs| refs.into_inner().map(|(_, words)| words));
-    let mut words: Vec<Vec<usize>> = object_words.iter_mut().zip(member_words).map(|(object, member)| member.unwrap_or_else(|| std::mem::take(object))).collect();
+    let mut words: Vec<Vec<u32>> = object_words
+        .iter_mut()
+        .zip(member_words)
+        .map(|(object, member)| member.unwrap_or_else(|| std::mem::take(object)))
+        .collect();
     drop(object_words);
     let names = (row_names(files, &map, &live, &mut words), map);
     Some((
         Selection {
             live,
-        order: by_time.into_iter().map(|(_, index)| index).collect(),
-        load_order: None,
-        load_at,
-        script_undefined: None,
-        script_provided: None,
-        script_definitions: Vec::new(),
+            order: by_time.into_iter().map(|(_, index)| index).collect(),
+            load_order: None,
+            load_at,
+            script_undefined: None,
+            script_provided: None,
+            script_definitions: Vec::new(),
         },
         names,
     ))
@@ -633,7 +669,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
 /// Each live input's rows' names, for resolution (`publish_words`): the key
 /// bound, and per input its metadata address and words (a map name's key
 /// shifted left by two; zero for a name the map lacks).
-type Names = ((usize, Vec<(usize, Vec<usize>)>), Map);
+type Names = ((usize, Vec<(usize, Vec<u32>)>), Map);
 
 /// The map name of every row of every live input: `words` holds the rows
 /// selection probed (every object row, every loaded member's, its listed
@@ -643,8 +679,8 @@ fn row_names<'link, T: ExtractionInput<'link>>(
     files: &[T],
     map: &Map,
     live: &[bool],
-    words: &mut [Vec<usize>],
-) -> (usize, Vec<(usize, Vec<usize>)>) {
+    words: &mut [Vec<u32>],
+) -> (usize, Vec<(usize, Vec<u32>)>) {
     let total: usize = map.buckets.iter().map(|bucket| bucket.table.len()).sum();
     let meta_of = |index: usize| match files[index].extraction_view() {
         ExtractionView::Object(object) => Some(object.gsym_meta_all()),
@@ -654,10 +690,16 @@ fn row_names<'link, T: ExtractionInput<'link>>(
     // Inputs selection did not probe.
     words.par_iter_mut().enumerate().for_each(|(index, words)| {
         let Some(meta) = meta_of(index).filter(|meta| live[index] && words.len() != meta.len()) else { return };
-        *words = meta
-            .iter()
-            .map(|m| if m.len == 0 { 0 } else { map.find(m.h, m.c, m.len as usize).map_or(0, |name| map.word(name.entry)) })
-            .collect();
+        *words =
+            meta.iter()
+                .map(|m| {
+                    if m.len == 0 {
+                        0
+                    } else {
+                        map.find(m.h, m.c, m.len as usize).map_or(0, |name| map.word(name.entry))
+                    }
+                })
+                .collect();
     });
     let inputs = (0..words.len())
         .filter(|&index| live[index])

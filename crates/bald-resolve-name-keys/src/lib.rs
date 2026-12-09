@@ -16,6 +16,7 @@ pub fn publish_table(storage: &LinkStorage, table: LazyTable) -> &LazyTable {
     keys.members.clear();
     keys.key_bound = 0;
     keys.probe = 0;
+    keys.narrow = false;
     keys.table = std::ptr::from_ref(table) as usize;
     table
 }
@@ -66,6 +67,7 @@ pub fn publish_rows<'link, 'table>(
     let words = storage.retain(words).as_slice();
     let mut keys = storage.name_key_state();
     keys.members.clear();
+    keys.narrow = false;
     keys.key_bound = key_bound;
     keys.members.reserve(members.len());
     for &(metadata, start, count) in members.iter().filter(|member| member.2 != 0) {
@@ -85,13 +87,14 @@ pub fn publish_words(
     storage: &LinkStorage,
     probe: Box<dyn bald_resolve_names::KeyProbe + Send>,
     key_bound: usize,
-    inputs: Vec<(usize, Vec<usize>)>,
+    inputs: Vec<(usize, Vec<u32>)>,
 ) {
     let inputs = storage.retain(inputs).as_slice();
     let probe = storage.retain(probe);
     let mut keys = storage.name_key_state();
     keys.table = 0;
     keys.probe = std::ptr::from_ref(probe) as usize;
+    keys.narrow = true;
     keys.members.clear();
     keys.key_bound = key_bound;
     keys.members.reserve(inputs.len());
@@ -109,7 +112,7 @@ pub fn rows(
     metadata: impl Iterator<Item = (usize, usize)>,
 ) -> Option<(usize, Vec<Option<&[usize]>>)> {
     let keys = storage.name_key_state();
-    if keys.members.is_empty() {
+    if keys.members.is_empty() || keys.narrow {
         return None;
     }
     let rows = metadata
@@ -123,10 +126,36 @@ pub fn rows(
     Some((keys.key_bound, rows))
 }
 
+/// Each `(metadata address, row count)`'s 32-bit row words from
+/// `publish_words` (a row's key is its word shifted right by two, zero for
+/// none), and the key bound; None unless `publish_words` published them. A
+/// member whose metadata is not the published slice (or not of that
+/// length) gets None.
+pub fn rows32(
+    storage: &LinkStorage,
+    metadata: impl Iterator<Item = (usize, usize)>,
+) -> Option<(usize, Vec<Option<&[u32]>>)> {
+    let keys = storage.name_key_state();
+    if keys.members.is_empty() || !keys.narrow {
+        return None;
+    }
+    let rows = metadata
+        .map(|(address, count)| {
+            keys.members.get(&address).filter(|&&(_, len)| len == count).map(|&(rows, len)| {
+                // SAFETY: `publish_words` retained the rows in this storage.
+                unsafe { std::slice::from_raw_parts(rows as *const u32, len) }
+            })
+        })
+        .collect();
+    Some((keys.key_bound, rows))
+}
+
 /// The probe `publish_words` published with its rows, if any.
 pub fn probe(storage: &LinkStorage) -> Option<&dyn bald_resolve_names::KeyProbe> {
     let address = storage.name_key_state().probe;
     // SAFETY: `publish_words` stored the address of a boxed probe that
     // `storage` retains for as long as it lives.
-    (address != 0).then(|| -> &dyn bald_resolve_names::KeyProbe { unsafe { &**(address as *const Box<dyn bald_resolve_names::KeyProbe + Send>) } })
+    (address != 0).then(|| -> &dyn bald_resolve_names::KeyProbe {
+        unsafe { &**(address as *const Box<dyn bald_resolve_names::KeyProbe + Send>) }
+    })
 }

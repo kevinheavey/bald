@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-name-keys.workspace = true
 bald-resolve-db-keyed.workspace = true
 bald-resolve-replay.workspace = true
 bald-parallel-write.workspace = true

@@ -109,6 +109,7 @@ pub fn finish_link_expanded<'link>(
             bald_resolve_db_mid::early(
                 serial,
                 bald_resolve_db_mid::db_path(
+                    storage,
                     args.elf.dynamic.wrap.is_empty(),
                     args.elf.layout.content.discard_sections.is_empty(),
                 ),
