@@ -197,9 +197,6 @@ impl Providers {
             .min_by_key(|&(event, member)| (event, member))
             .map(|(_, member)| member)
     }
-    pub fn initial(&self, fallback: &[Option<Member>]) -> Vec<Option<Member>> {
-        (0..fallback.len()).map(|id| self.resolve(id, fallback)).collect()
-    }
 }
 #[cfg(test)]
 mod tests {

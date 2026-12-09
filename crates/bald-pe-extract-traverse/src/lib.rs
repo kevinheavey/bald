@@ -240,7 +240,18 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         } else {
             Vec::new()
         };
-    let initial_definers = gnu.as_ref().map(|g| g.initial(ar_index));
+    // The command-line roots read only the names the eager objects reference.
+    let initial_definers = gnu.as_ref().map(|g| {
+        let mut definers = vec![None; ar_index.len()];
+        for &id in summaries[..eager_count].iter().flat_map(|s| &s.undefined) {
+            if let Some(definer) = definers.get_mut(id)
+                && definer.is_none()
+            {
+                *definer = g.resolve(id, ar_index);
+            }
+        }
+        definers
+    });
     let command_line_roots = command_line::roots(
         command_line::Inputs {
             summaries: &summaries[..eager_count],

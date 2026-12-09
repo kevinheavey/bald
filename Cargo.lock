@@ -14080,7 +14080,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
