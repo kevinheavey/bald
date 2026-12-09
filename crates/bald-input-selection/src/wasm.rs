@@ -57,6 +57,33 @@ pub fn candidate_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
     path.into()
 }
 
+/// Files under a native binary input format cannot supply evidence for Wasm dispatch.
+/// The parser uses this only when probing after a native parse error or early exit.
+#[derive(Default)]
+pub struct BinaryProbeScope {
+    start: Option<usize>,
+}
+
+impl BinaryProbeScope {
+    pub fn rejected_option<'a, T>(&mut self, arg: &str, rest: &mut impl Iterator<Item = &'a str>, inputs: &mut Vec<T>) {
+        let format = match arg {
+            "-b" | "--format" | "-format" => rest.next(),
+            "-bbinary" | "-belf" | "-bdefault" => Some(&arg[2..]),
+            _ => arg.strip_prefix("--format=").or_else(|| arg.strip_prefix("-format=")),
+        };
+        if let Some(format) = format {
+            self.finish(inputs);
+            self.start = (format == "binary").then_some(inputs.len());
+        }
+    }
+
+    pub fn finish<T>(&mut self, inputs: &mut Vec<T>) {
+        if let Some(start) = self.start.take() {
+            inputs.truncate(start);
+        }
+    }
+}
+
 pub enum OperandError {
     JoinedOnly,
     Missing,

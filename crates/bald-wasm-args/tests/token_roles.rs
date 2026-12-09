@@ -110,6 +110,31 @@ fn joined_prefixes_unknown_options_and_the_separator_preserve_file_roles() {
 }
 
 #[test]
+fn format_probe_ignores_native_binary_inputs_but_wasm_still_rejects_the_option() {
+    let keep = [Path::new("first"), Path::new("last")];
+    for (start, end) in [
+        (&["-b", "binary"][..], &["-b", "elf"][..]),
+        (&["--format", "binary"], &["--format=default"]),
+        (&["--format=binary"], &["--format", "elf"]),
+        (&["-bbinary"], &["-bdefault"]),
+    ] {
+        let mut args = vec!["first"];
+        args.extend_from_slice(start);
+        args.extend_from_slice(&["data", "-b", "binary", "more"]);
+        args.extend_from_slice(end);
+        args.extend_from_slice(&["last", "--bad-flag"]);
+        assert_eq!(inputs(&args), keep);
+        let error = bald_wasm_args::parse(&args[..args.len() - 1], false).err().expect("invalid Wasm input format");
+        assert!(error.to_string().contains(start[0]), "{args:?}: {error}");
+    }
+    assert_eq!(inputs(&["first", "-b", "binary", "--", "data", "-belf"]), [Path::new("first")]);
+    assert_eq!(
+        inputs(&["--entry", "-bbinary", "first", "--", "-bbinary"]),
+        [Path::new("first"), Path::new("-bbinary")]
+    );
+}
+
+#[test]
 fn library_only_detection_uses_each_inputs_search_mode() {
     let dir = std::env::temp_dir().join(format!("bald-wasm-probe-libraries-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

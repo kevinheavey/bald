@@ -1,5 +1,6 @@
 #![cfg(kani)]
 
+#[allow(dead_code, reason = "includes the production detector and functions referenced by Kani stubs")]
 mod detector {
     // Use the production module so its private I/O boundary can be modeled.
     include!("../src/lib.rs");
@@ -63,7 +64,7 @@ mod detector {
         panic!("two inputs reached parallel header reading")
     }
 
-    fn archive_input(name: &'static str) -> Input<'static> {
+    fn file_input(name: &'static str) -> Input<'static> {
         Input {
             kind: InputKind::File(name.into()),
             direct: true,
@@ -91,7 +92,7 @@ mod detector {
         const SECOND: [&str; 4] = ["E", "B", "C", "W"];
         let first = usize::from(kani::any::<u8>() & 3);
         let second = usize::from(kani::any::<u8>() & 3);
-        let inputs = [archive_input(FIRST[first]), archive_input(SECOND[second])];
+        let inputs = [file_input(FIRST[first]), file_input(SECOND[second])];
         let (detected, _) = detect_with_elf_arch(None, &inputs, &[]);
         let expected = if first >= 2 {
             first
@@ -118,5 +119,96 @@ mod detector {
         kani::cover!(first < 2 && second >= 2 && actual == second);
         kani::cover!(first >= 2 && second >= 2 && first != second && actual == first);
         kani::cover!(first == 0 && second == 1 && actual == 1);
+    }
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static MIXED_HEADER_READS: AtomicUsize = AtomicUsize::new(0);
+
+    fn no_mixed_definition(definitions: &[PathBuf], _: &Path) -> bool {
+        assert!(definitions.is_empty());
+        false
+    }
+
+    fn mixed_header(
+        root: Option<&Path>,
+        path: &Path,
+        remap: Option<InputRemap<'_>>,
+        _: usize,
+    ) -> std::io::Result<Header> {
+        assert!(root.is_none() && remap.is_none());
+        MIXED_HEADER_READS.fetch_add(1, Ordering::Relaxed);
+        let mut header = [0u8; 64];
+        let length = match path.as_os_str().as_encoded_bytes() {
+            b"a" => {
+                header[..8].copy_from_slice(bald_ar::ARCHIVE_MAGIC);
+                8
+            }
+            b"t" => {
+                header[..8].copy_from_slice(bald_ar::THIN_MAGIC);
+                8
+            }
+            b"e" => {
+                header[..6].copy_from_slice(b"\x7fELF\x02\x01");
+                header[18] = 62;
+                20
+            }
+            b"m" => {
+                header[..4].copy_from_slice(&[0xcf, 0xfa, 0xed, 0xfe]);
+                4
+            }
+            b"c" => {
+                header[..2].copy_from_slice(&[0x64, 0x86]);
+                20
+            }
+            b"w" => {
+                header[..4].copy_from_slice(b"\0asm");
+                4
+            }
+            _ => panic!("unexpected file"),
+        };
+        Ok((header, length))
+    }
+
+    fn unexpected_members<'a, const COFF_MACHINE: bool>(
+        _: Option<&Path>,
+        _: &'a Path,
+        _: &mut Metadata<COFF_MACHINE>,
+        _: Option<InputRemap<'_>>,
+        _: (bool, usize),
+    ) -> Detection<'a> {
+        panic!("a recognized loose object must decide before archive member lookup");
+    }
+
+    #[kani::proof]
+    #[kani::unwind(12)]
+    #[kani::stub(read_remapped_header, mixed_header)]
+    #[kani::stub(is_module_definition_input, no_mixed_definition)]
+    #[kani::stub(archive_input_format, unexpected_members)]
+    #[kani::stub(read_headers, unexpected_parallel_read)]
+    fn first_nonbinary_loose_object_selects_the_backend_before_archive_members() {
+        const NAMES: [&str; 4] = ["e", "m", "c", "w"];
+        const FORMATS: [InputFormat; 4] = [InputFormat::Elf, InputFormat::Macho, InputFormat::Coff, InputFormat::Wasm];
+        let first = usize::from(kani::any::<u8>() & 3);
+        let second = usize::from(kani::any::<u8>() & 3);
+        let binary = kani::any();
+        let slot = usize::from(kani::any::<u8>() % 3);
+        let archive = file_input(if kani::any() { "a" } else { "t" });
+        let mut one = file_input(NAMES[first]);
+        one.binary = binary;
+        let two = file_input(NAMES[second]);
+        let inputs = match slot {
+            0 => [archive, one, two],
+            1 => [one, archive, two],
+            _ => [one, two, archive],
+        };
+        let expected = FORMATS[if binary { second } else { first }];
+        let (detected, arch) = detect_with_elf_arch(None, &inputs, &[]);
+        assert!(matches!(detected, Detection::Recognized(fmt) if fmt == expected));
+        assert_eq!(arch, (expected == InputFormat::Elf).then_some(ElfArch::X86_64));
+        let archive_before_winner = slot == 0 || (slot == 1 && binary);
+        assert_eq!(MIXED_HEADER_READS.load(Ordering::Relaxed), 1 + usize::from(archive_before_winner));
+        kani::cover!(slot == 0 && binary && first != second && expected == InputFormat::Coff);
+        kani::cover!(slot == 1 && binary && first != second && expected == InputFormat::Elf);
+        kani::cover!(slot == 2 && !binary && first != second && expected == InputFormat::Wasm);
     }
 }

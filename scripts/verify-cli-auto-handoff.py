@@ -376,6 +376,103 @@ def mixed_archive_links(linker, work, objects, archives, empty):
     return count
 
 
+def required_archive_links(linker, work, archives, empty):
+    # The loose entry calls a symbol in the archive. A second provider
+    # deliberately clashes with the loose object if its member is extracted.
+    checked = 0
+    out = work / "required-output"
+    for fmt, target in (("elf", "x86_64-linux-gnu"), ("coff", "x86_64-windows-msvc"),
+                        ("macho", "arm64-apple-macos11"), ("wasm", "wasm32")):
+        for stem, body in [
+            ("caller", "extern int payload(void); int clash(void){return 1;} int entry(void){return payload();}"),
+            ("supply", "int payload(void){return 17;}"),
+            ("conflict", "int payload(void){return 17;} int clash(void){return 2;}"),
+        ]:
+            subprocess.run(["clang", "--target=" + target, "-x", "c", "-c", "-", "-o", stem],
+                           cwd=work, input=body.encode(), check=True)
+        name = "_entry" if fmt == "macho" else "entry"
+        platform = ["-static", "-platform_version", "macos", "11", "11"] if fmt == "macho" else []
+        drivers = ([linker, "--no-fork", *platform, "-e", name, "-o", out.name], reference_output(fmt, name, out.name))
+        for provider, thin in product(("supply", "conflict"), (False, True)):
+            archive = work / "needed"
+            archive.unlink(missing_ok=True)
+            subprocess.run(["llvm-ar", "rcsT" if thin else "rcs", archive.name, provider], cwd=work, check=True)
+            for distractor, archive_first, padding in product(archives, (False, True), (0, 16)):
+                inputs = [distractor, "caller"] if archive_first else ["caller", distractor]
+                for driver in drivers:
+                    out.unlink(missing_ok=True)
+                    args = [*driver, *([empty] * padding), *inputs, archive.name]
+                    run = subprocess.run(args, cwd=work, capture_output=True, timeout=20)
+                    if provider == "supply":
+                        ok = run.returncode == 0 and out.is_file() and image_format(out) == fmt
+                    else:
+                        diagnostic = run.stderr.lower()
+                        ok = (run.returncode > 0 and not out.exists() and b"clash" in diagnostic
+                              and (b"duplicate" in diagnostic or b"multiple definition" in diagnostic))
+                    if not ok:
+                        raise ValueError((fmt, provider, thin, args, run.returncode, run.stderr[:400]))
+                    checked += 1
+    return checked
+
+
+def binary_payload_links(linker, work, objects, empty):
+    # This scope must survive backend selection. A foreign object is input data
+    # here, and its byte contents and the ELF entry must both survive the link.
+    output = work / "raw-output"
+    dump = work / "raw-data"
+    blob = work / "blob"
+    checked = 0
+    for obj in objects.values():
+        original = obj.read_bytes()
+        blob.write_bytes(original)
+        for joined, raw_first, padding in product((False, True), (False, True), (0, 16)):
+            scoped = ["--format=binary", blob.name, "--format=default"] if joined else [
+                "-b", "binary", blob.name, "-b", "elf"]
+            loose = objects["elf"].name
+            words = [*scoped, loose] if raw_first else [loose, *scoped]
+            for driver in (linker, reference_lld("ld.lld")):
+                output.unlink(missing_ok=True)
+                dump.unlink(missing_ok=True)
+                args = [driver, "-r", *([empty] * padding), *words, "-o", output.name]
+                subprocess.run(args, cwd=work, capture_output=True, check=True, timeout=20)
+                if image_format(output) != "elf":
+                    raise ValueError(f"binary input changed the backend: {args}")
+                subprocess.run(["llvm-objcopy", "--dump-section", ".data=" + dump.name, output.name, "raw-copy"],
+                               cwd=work, check=True, capture_output=True)
+                rows = subprocess.check_output(["llvm-nm", "--format=posix", output], text=True).splitlines()
+                symbols = {row.split()[0]: row.split()[1:3] for row in rows}
+                if (dump.read_bytes() != original or symbols.get("entry", [None])[0] != "T"
+                        or int(symbols["_binary_blob_size"][1], 16) != len(original)):
+                    raise ValueError(f"ELF image lost the object or binary payload: {args}")
+                checked += 1
+    return checked
+
+
+def binary_failure_links(linker, work, objects):
+    output = work / "failed-output"
+    previous = b"previous output"
+    checked = 0
+    for fmt, raw_first, joined, bad in product(("elf", "wasm"), (False, True), (False, True),
+                                                ("--unexpected-switch", "--error-limit=invalid")):
+        # Both files can have Wasm magic. Only the unscoped file can select the error handler.
+        scoped = (["--format=binary", objects["wasm"], "--format=default"] if joined
+                  else ["-b", "binary", objects["wasm"], "-b", "default"])
+        loose = objects[fmt]
+        inputs = [*scoped, loose] if raw_first else [loose, *scoped]
+        reference = reference_lld("ld.lld" if fmt == "elf" else "wasm-ld")
+        for driver in (reference, linker):
+            output.write_bytes(previous)
+            args = [driver, "-r", *inputs, bad, "-o", output.name]
+            run = subprocess.run(args, cwd=work, capture_output=True, timeout=20)
+            first = run.stderr.splitlines()[:1]
+            expected = (bad.split("=")[0] if fmt == "elf" else scoped[0]).encode()
+            if (run.returncode != 1 or not first or expected not in first[0]
+                    or output.read_bytes() != previous):
+                raise ValueError((fmt, args, expected, run.returncode, run.stderr[:400]))
+            checked += 1
+    return checked
+
+
 def archive_only_links(linker, work, fmt, name, platform, member_archive, empty, failures):
     out = work / "archive-only"
     flags = ["-arch", "arm64", *platform] if fmt == "macho" else platform
@@ -535,10 +632,13 @@ def survey(linker, work):
             raise ValueError((fmt, args))
         bitcode_links += 1
     mixed = mixed_archive_links(linker, work, objects, archives, empty_archive)
+    required = required_archive_links(linker, work, archives, empty_archive)
+    raw = binary_payload_links(linker, work, objects, empty_archive)
+    raw_errors = binary_failure_links(linker, work, objects)
     if native_failures or archive_failures:
         raise SystemExit("\n".join([*(f"native output ownership mismatch: {case}" for case in native_failures),
                                    *(f"archive selection mismatch: {case}" for case in archive_failures)]))
-    return count, archive_links, bitcode_links, native_links, native_references, rejected, mixed, archive_only
+    return count, archive_links, bitcode_links, native_links, native_references, rejected, mixed, archive_only, required, raw, raw_errors
 
 
 if __name__ == "__main__":
@@ -559,7 +659,9 @@ if __name__ == "__main__":
         print(f"Verified {responses} native-response precedence links.", flush=True)
         if args.native_responses_only:
             raise SystemExit(0)
-        count, archives, bitcode, native, references, rejected, mixed, archive_only = survey(args.linker.resolve(strict=True), Path(directory))
+        (count, archives, bitcode, native, references, rejected, mixed, archive_only,
+         required, raw, raw_errors) = survey(args.linker.resolve(strict=True), work)
     print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links, "
           f"{native} native-path links, {references} native-path reference links and {rejected} rejected invocations. "
-          f"Compared {mixed} object/archive and {archive_only} archive-only selections with pinned reference links.")
+          f"Compared {mixed} object/archive and {archive_only} archive-only selections with pinned reference links. "
+          f"Checked {required} required-member links, {raw} binary payload links and {raw_errors} binary diagnostic cases.")
