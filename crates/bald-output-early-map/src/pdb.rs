@@ -10,6 +10,9 @@ use std::path::Path;
 /// Smaller PDBs fault in in a few milliseconds: not worth the helpers.
 #[cfg(windows)]
 const EARLY_MIN: usize = 64 << 20;
+/// Large pages a link may hold and still fault its PDB in ahead (see `hint`).
+#[cfg(windows)]
+const LARGE_PAGES_MAX_MIB: u64 = 16 << 10;
 
 pub struct PdbOutput<'a> {
     path: &'a Path,
@@ -47,7 +50,13 @@ impl<'a> PdbOutput<'a> {
             // One helper faulted file pages in at 4.3 GiB/s, eight at 8.8,
             // more no faster; an explicit worker count bounds them.
             let helpers = bald_execution::helpers(8);
-            if helpers == 0 || lower < EARLY_MIN {
+            // The helpers' pages come from the free memory large pages need.
+            // Chromium's link, holding 40 GiB of them by its PDB, took 17%
+            // longer with helpers: acquiring its large pages took 4.7-6.4 s
+            // of its threads' time, not 1.1, and its PDB phases stalled for
+            // seconds. Clang's, holding 4.6 GiB, took 7% less.
+            let (large_mib, _, large_too_slow) = bald_alloc_pages::large_page_report();
+            if helpers == 0 || lower < EARLY_MIN || large_too_slow || large_mib >= LARGE_PAGES_MAX_MIB {
                 return;
             }
             let mut early = self.early.lock().unwrap_or_else(std::sync::PoisonError::into_inner);

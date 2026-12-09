@@ -12303,6 +12303,7 @@ name = "bald-output-early-map"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-alloc-pages",
  "bald-execution",
  "bald-output-io",
  "bald-output-windows-map",
