@@ -12821,6 +12821,7 @@ name = "bald-output-rel-policy"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-elf-abi",
  "bald-error",
  "bald-input-types",
  "bald-layout-bin-types",

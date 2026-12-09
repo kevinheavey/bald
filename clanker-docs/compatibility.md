@@ -70,6 +70,9 @@ reference linkers and known limitations.
   refuses it in a PIE). A direct reference to an `STT_NOTYPE` library symbol is
   refused as by lld (m68k and SH-4 keep GNU ld's behaviour).
 - `--emit-relocs` is refused with `-s`/`--strip-all` (outside `-r`), as by lld.
+- `-r` writes each output relocation section in offset order even when a
+  script places input sections out of file order (GNU ld PR 29259); each
+  input section's records keep their own order.
 - Under `-z start-stop-gc` marker references retain nothing (bald omits GNU
   ld's repeated-reference retention), but an explicit `-u` of a marker does.
 - Both ELF drivers define GNU ld's hidden `.startof.SEC` and `.sizeof.SEC`
@@ -898,7 +901,9 @@ refused.
   `GOTDATA_OP` loads relax only where `%hix`/`%lox` reach (mold truncates).
   Every GOTDATA_OP target therefore gets a GOT slot, as GNU ld allocates one.
   `SIZE32`/`SIZE64` give the definition's size, a shared library's included
-  (GNU ld 2.42 writes the address).
+  (GNU ld 2.42 writes the address). An `R_SPARC_32`/`UA32` value that
+  overflows in a `.stab*` section (code above 4 GiB) is truncated with a
+  warning, as GNU ld ignores it (PR 12152); elsewhere it is an error.
 - **PLT.** `.plt` is writable code; beyond 32764 entries mold's large form.
   Canonical PLT entries and COPY for non-PIE imports.
 - **Dynamic relocations** leave places zero (glibc adds the contents to the

@@ -755,7 +755,7 @@ fn plan_for<'link, const LLD: bool>(
         });
     }
     let noload: FxHashSet<_> = bin.script_plans.iter().filter(|p| p.noload()).map(|p| p.out_sec).collect();
-    let mut tombstones = Vec::new();
+    let (mut tombstones, mut runs) = (Vec::new(), Vec::new());
     for (fi, obj) in files.iter().enumerate() {
         // A nonzero `R_PPC_PLTREL24` addend is r30's offset into the object's
         // `.got2`, which moves to where that `.got2` lands in the output's,
@@ -783,6 +783,7 @@ fn plan_for<'link, const LLD: bool>(
             // contents (the gABI's rule).
             let (input_size, _) = obj.section_geometry(shndx);
             let input_id = InputSectionId::from_usize_unchecked(fi, shndx);
+            runs.push((p.out_sec.output_index(), p.offset, out_relas[p.out_sec.output_index()].len()));
             for rela in obj.relas_for(shndx)? {
                 if deletions.section(input_id).is_some_and(|ranges| ranges.erased(rela.r_offset)) {
                     continue;
@@ -958,11 +959,7 @@ fn plan_for<'link, const LLD: bool>(
             })
             .collect()
     });
-    if !alignment_padding.is_empty() {
-        for entries in &mut out_relas {
-            entries.sort_by_key(|entry| entry.r_offset);
-        }
-    }
+    bald_output_rel_policy::order(&mut out_relas, &runs, !alignment_padding.is_empty());
     Ok(RelPlan {
         n_groups,
         n_content,
