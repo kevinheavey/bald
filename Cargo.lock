@@ -5501,13 +5501,14 @@ dependencies = [
 
 [[package]]
 name = "bald-input-policy"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-input-origin",
+ "rustc-hash",
 ]
 
 [[package]]

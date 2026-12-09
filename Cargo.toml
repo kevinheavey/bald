@@ -408,7 +408,7 @@ bald-input-patch-bytes = { path = "crates/bald-input-patch-bytes", version = "1.
 bald-input-patch-compare = { path = "crates/bald-input-patch-compare", version = "1.0.0" }
 bald-input-patch-relocs = { path = "crates/bald-input-patch-relocs", version = "1.0.0" }
 bald-input-patch-spans = { path = "crates/bald-input-patch-spans", version = "1.0.0" }
-bald-input-policy = { path = "crates/bald-input-policy", version = "3.0.0" }
+bald-input-policy = { path = "crates/bald-input-policy", version = "4.0.0" }
 bald-input-ppc64-opd = { path = "crates/bald-input-ppc64-opd", version = "3.0.0" }
 bald-input-prefetch = { path = "crates/bald-input-prefetch", version = "1.0.0" }
 bald-input-probe = { path = "crates/bald-input-probe", version = "1.0.0" }
