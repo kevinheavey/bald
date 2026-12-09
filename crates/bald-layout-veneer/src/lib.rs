@@ -40,6 +40,10 @@ struct IslandSection {
     positions: Vec<u64>,
     counts: Vec<usize>,
     phase: u64,
+    /// The veneers' start alignment: 8 on AArch64, whose long-branch
+    /// veneers load a 64-bit literal at a multiple of 8 into themselves,
+    /// as GNU ld aligns its stubs (gold PR 28314); 4 elsewhere.
+    granule: u64,
     anchors: Vec<Option<(usize, usize, u64)>>,
 }
 impl IslandSection {
@@ -47,7 +51,19 @@ impl IslandSection {
         // Every input's alignment divides its output's alignment. Padding
         // each insertion to that alignment preserves all following inputs
         // while keeping address, route and size calculations identical.
-        group_bytes(position | self.phase, count, stride).next_multiple_of(self.alignment)
+        let slots = if self.granule > 4 && count > 0 {
+            count as u64 * stride + ((position | self.phase).wrapping_neg() & (self.granule - 1))
+        } else {
+            group_bytes(position | self.phase, count, stride)
+        };
+        slots.next_multiple_of(self.alignment)
+    }
+    /// Where a group's veneers start given where its island starts
+    /// (`start`): aligned to the granule when the island has room for that.
+    fn first_slot(&self, start: u64, group: usize, stride: u64) -> u64 {
+        let (position, count) = (self.positions[group], self.counts[group]);
+        let (raw, aligned) = (start.next_multiple_of(4), start.next_multiple_of(self.granule));
+        if aligned + count as u64 * stride <= start + self.bytes(position, count, stride) { aligned } else { raw }
     }
     fn spans(&self, stride: u64) -> impl Iterator<Item = (u64, u64)> + '_ {
         let groups = self.positions.iter().zip(&self.counts);
@@ -101,6 +117,11 @@ impl Islands {
             let total = prefix.last().copied().unwrap() + pads.map_or(0, |pads| pads.total());
             if total == 0 {
                 continue;
+            }
+            // Island offsets are aligned to the granule; so must be the section.
+            if let Some(section) = thunks.filter(|section| section.granule > 4 && prefix.last() != Some(&0)) {
+                let align = &mut bin.outsecs.secs[output].align;
+                *align = (*align).max(section.granule);
             }
             let groups = thunks.iter().flat_map(|s| s.spans(self.stride));
             let mut scripted = true;
@@ -180,10 +201,15 @@ impl Islands {
             } else {
                 0
             };
-            return Ok((outsecs[section.output].addr + placement.offset + delta - before).next_multiple_of(4));
+            let start = outsecs[section.output].addr + placement.offset + delta - before;
+            return Ok(section.first_slot(start, island.group, self.stride));
         }
         let shift: u64 = section.spans(self.stride).take(island.group).map(|(_, b)| b).sum();
         let pads = self.pads.shift(section.output, position, false);
+        if section.granule > 4 {
+            let start = outsecs[section.output].addr + position + shift + pads;
+            return Ok(section.first_slot(start, island.group, self.stride));
+        }
         let start = (outsecs[section.output].addr + position).next_multiple_of(4);
         Ok(start + shift + pads)
     }
@@ -360,8 +386,10 @@ fn plan_spaced(
     let (inputs_ends, indices) = bald_veneer_boundaries::inputs_ends(layout, files, &outputs);
     for ((output, inputs_end), index) in outputs.into_iter().zip(inputs_ends).zip(indices) {
         let osec = &layout.outsecs[output];
+        let granule = if aarch64 { 8 } else { 4 };
         let mut section = IslandSection {
-            alignment: osec.align.max(1),
+            alignment: osec.align.max(if aarch64 { granule } else { 1 }),
+            granule,
             phase: (osec.addr & 3) | (u64::from(layout.arm.is_some() && osec.align < 4) * 2),
             output,
             positions: Vec::new(),

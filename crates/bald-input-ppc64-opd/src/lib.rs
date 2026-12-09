@@ -412,6 +412,13 @@ impl Object {
                     continue;
                 }
                 if self.is_section_symbol_of(sym, opd) {
+                    // A PC-relative field's addend also holds the distance
+                    // from its anchor (`f-1b@ha`), so it does not say which
+                    // descriptor it names: keep `.opd` whole, and the
+                    // reference to it, rather than guess.
+                    if pc_relative(rela.rtype()) {
+                        return Ok(false);
+                    }
                     let at = rela.r_addend;
                     if at < 0 || at as u64 >= size || (entry_of(at as u64) > 0 && named[entry_of(at as u64)].is_none())
                     {
@@ -531,6 +538,12 @@ impl Object {
         }
         (true, added)
     }
+}
+
+/// A PC-relative relocation type: REL24, REL14 (and its hinted forms),
+/// REL32, REL64, the REL24 NOTOC forms, PCREL34/28, and the REL16 family.
+fn pc_relative(rtype: u32) -> bool {
+    matches!(rtype, 10..=13 | 26 | 44 | 116 | 124 | 132 | 145 | 240..=246 | 249..=252)
 }
 
 /// Native-endian PPC64 inputs also need TOC references normalized before

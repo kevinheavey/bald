@@ -145,6 +145,7 @@ fn link_output<'a>(
                 lld: !opts.gnu_ld,
                 eager_members: Some(&opts.auto_export_eager_members),
                 symbols: &opts.excluded_symbols,
+                symbol_set: opts.excluded_symbol_set.as_ref(),
                 excluded_bytes: &opts.excluded_bytes,
                 libraries: &opts.excluded_libraries,
                 modules: &opts.excluded_modules,
@@ -323,7 +324,16 @@ fn link_output<'a>(
         }
     }
     phase("pe-symbols");
-    let mut file = image::build(&prepared, &image_layout)?;
+    // Room for the COFF symbol table appended last: at most every input's
+    // symbol records and strings. Growing the full image copies all of it.
+    let symbol_room = if opts.coff_symbols {
+        (objects.iter())
+            .map(|object| object.data.len().saturating_sub(object.header.pointer_to_symbol_table as usize))
+            .sum()
+    } else {
+        0
+    };
+    let mut file = image::build(&prepared, &image_layout, symbol_room)?;
     script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
     bald_pe_directory_merge::zero_storage(&mut file, objects, &prepared)?;
     bald_pe_write_prepare::zero_code_storage(&mut file, objects, &prepared)?;

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-layout-debug-unwrap.workspace = true
 bald-layout-user-placement.workspace = true
 bald-args-elf.workspace = true
 bald-layout-control.workspace = true
@@ -53,6 +54,7 @@ bald-script-expr.workspace = true
 bald-script-env.workspace = true
 bald-script-sections.workspace = true
 bald-layout-segments.workspace = true
+bald-layout-symbol-range.workspace = true
 
 [lints]
 workspace = true

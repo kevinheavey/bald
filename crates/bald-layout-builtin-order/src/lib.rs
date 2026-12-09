@@ -272,7 +272,10 @@ pub fn sort_large(sections: &[OutputSection], order: &mut [OutputSectionId], aft
     });
 }
 
-/// GNU --rosegment puts code and the ELF headers before one readonly data run.
+/// GNU --rosegment puts one read-only data run, with the ELF headers, before
+/// the code. GNU ld 2.43 put the code first, so the headers and notes such as
+/// the build ID ended up executable or past the first page that core dumps
+/// keep (PRs 32100 and 34003; fixed in 2.47).
 #[cold]
 pub fn sort_rosegment(sections: &[OutputSection], order: &mut [OutputSectionId]) {
     order.sort_by_key(|id| {
@@ -280,9 +283,9 @@ pub fn sort_rosegment(sections: &[OutputSection], order: &mut [OutputSectionId])
         if flags & SHF_ALLOC == 0 {
             3
         } else if flags & SHF_EXECINSTR != 0 {
-            0
-        } else if flags & SHF_WRITE == 0 {
             1
+        } else if flags & SHF_WRITE == 0 {
+            0
         } else {
             2
         }

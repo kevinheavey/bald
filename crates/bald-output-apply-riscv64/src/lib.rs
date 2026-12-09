@@ -303,6 +303,16 @@ pub fn apply_section<'link, const BE: bool>(
         }
         Ok(layout.got_slot(obj, resolution, id, kind)? as i64)
     };
+    // An initial-exec slot: one keyed by the addend too for `tls+4`, whose
+    // slot holds that offset (the scan interned it as `TpOffAt`).
+    let tp_slot = |sym: u32, addend: i64| -> Result<i64> {
+        if addend == 0 {
+            return slot_of(sym, GotEntry::TpOff);
+        }
+        let id = InputSymbolId::new(job.section.file(), SymbolId::from_u32(sym));
+        let target = bald_reloc::got_target(obj, resolution, id)?;
+        Ok(layout.got_addr.wrapping_add(layout.got.tpoff_offset(target, addend)?) as i64)
+    };
     // TLS descriptor sequences, indexed by the auipc like the other pairs.
     // The map stays unallocated for the sections that have none.
     let mut descriptors: FxHashMap<u64, TlsDescForm> = FxHashMap::default();
@@ -312,11 +322,11 @@ pub fn apply_section<'link, const BE: bool>(
         let mapped = sec_dels.map_or(rela.r_offset, |section| section.remap(rela.r_offset));
         let p = (job.addr + mapped) as i64;
         let target = InputSymbolId::new(job.section.file(), SymbolId::from_u32(rela.sym()));
-        let addend = if layout.lld { rela.r_addend } else { 0 };
+        // The scan refuses a library's descriptor with an addend.
         let form = if layout.shared {
-            TlsDescForm::Descriptor(slot_of(rela.sym(), GotEntry::TlsDesc)?.wrapping_add(addend).wrapping_sub(p))
+            TlsDescForm::Descriptor(slot_of(rela.sym(), GotEntry::TlsDesc)?.wrapping_sub(p))
         } else if layout.tls_loader_bound(obj, resolution, target) {
-            TlsDescForm::InitialExec(slot_of(rela.sym(), GotEntry::TpOff)?.wrapping_add(addend))
+            TlsDescForm::InitialExec(tp_slot(rela.sym(), rela.r_addend)?)
         } else {
             TlsDescForm::LocalExec(tpoff(rela.sym(), rela.r_addend)?)
         };
@@ -347,12 +357,9 @@ pub fn apply_section<'link, const BE: bool>(
             R_RISCV_GOT_HI20 => slot_of(rela.sym(), GotEntry::Addr)?
                 .wrapping_add(if layout.lld { rela.r_addend } else { 0 })
                 .wrapping_sub(p),
-            R_RISCV_TLS_GOT_HI20 => slot_of(rela.sym(), GotEntry::TpOff)?
-                .wrapping_add(if layout.lld { rela.r_addend } else { 0 })
-                .wrapping_sub(p),
-            R_RISCV_TLS_GD_HI20 => slot_of(rela.sym(), GotEntry::TlsIndex)?
-                .wrapping_add(if layout.lld { rela.r_addend } else { 0 })
-                .wrapping_sub(p),
+            R_RISCV_TLS_GOT_HI20 => tp_slot(rela.sym(), rela.r_addend)?.wrapping_sub(p),
+            // The scan refuses an addend here.
+            R_RISCV_TLS_GD_HI20 => slot_of(rela.sym(), GotEntry::TlsIndex)?.wrapping_sub(p),
             _ => continue,
         };
         hi.insert(rela.r_offset, v, || {
@@ -370,6 +377,7 @@ pub fn apply_section<'link, const BE: bool>(
         });
     }
     let mut uleb_set = (usize::MAX, 0);
+    let (mut uleb_paired, mut uleb_input) = (true, 0u64);
     let mut tombstone_uleb = None;
     for rela in relas {
         let rtype = rela.rtype();
@@ -490,6 +498,13 @@ pub fn apply_section<'link, const BE: bool>(
         match rtype {
             R_RISCV_32 => {
                 let v = sa(rela.sym(), rela.r_addend)?.wrapping_sub(tls_base(rela.sym()));
+                // RV64's 32-bit word holds a value sign- or zero-extended;
+                // RV32's addresses wrap modulo 2^32. DWARF32 debug data
+                // naming code above 4 GiB keeps truncating, rather than
+                // fail the link over debug info.
+                if rv64 && !unallocated && i32::try_from(v).is_err() && u32::try_from(v).is_err() {
+                    return Err(abs32_overflow(obj, (rela.r_offset, rela.sym()), v));
+                }
                 Order::<BE>::put32(&mut dst[off..], v as u32);
             }
             R_RISCV_64 => {
@@ -574,13 +589,14 @@ pub fn apply_section<'link, const BE: bool>(
             // general-dynamic the TP offset's or tls_index's. The paired
             // PCREL_LO12 recovers this value from `hi` like any other.
             R_RISCV_GOT_HI20 | R_RISCV_TLS_GOT_HI20 | R_RISCV_TLS_GD_HI20 => {
-                let kind = match rtype {
-                    R_RISCV_GOT_HI20 => GotEntry::Addr,
-                    R_RISCV_TLS_GOT_HI20 => GotEntry::TpOff,
-                    _ => GotEntry::TlsIndex,
+                let slot = match rtype {
+                    R_RISCV_GOT_HI20 => {
+                        slot_of(rela.sym(), GotEntry::Addr)?.wrapping_add(if layout.lld { rela.r_addend } else { 0 })
+                    }
+                    R_RISCV_TLS_GOT_HI20 => tp_slot(rela.sym(), rela.r_addend)?,
+                    _ => slot_of(rela.sym(), GotEntry::TlsIndex)?,
                 };
-                let v =
-                    slot_of(rela.sym(), kind)?.wrapping_add(if layout.lld { rela.r_addend } else { 0 }).wrapping_sub(p);
+                let v = slot.wrapping_sub(p);
                 let insn = set_hi20(read32(dst, off), hi20(v)?);
                 Le::put_at::<u32>(dst, off, insn);
             }
@@ -744,9 +760,15 @@ pub fn apply_section<'link, const BE: bool>(
                 let (cur, len) = read_uleb128(dst, off)?;
                 let v = if unallocated && rela.sym() == 0 { 0 } else { sa(rela.sym(), rela.r_addend)? as u64 };
                 let out = if rtype == R_RISCV_SET_ULEB128 {
-                    uleb_set = (off, v);
+                    // The psABI pairs every SET with a SUB at its offset; a
+                    // lone SET would leave a truncated address behind.
+                    if uleb_set.0 != usize::MAX && !uleb_paired {
+                        return Err(unpaired_set_uleb128(obj, uleb_input));
+                    }
+                    (uleb_set, uleb_paired, uleb_input) = ((off, v), false, rela.r_offset);
                     v
                 } else {
+                    uleb_paired |= uleb_set.0 == off;
                     (if uleb_set.0 == off { uleb_set.1 } else { cur }).wrapping_sub(v)
                 };
                 if !bald_binary_write::write_uleb128_fixed(&mut dst[off..off + len], out)
@@ -826,7 +848,24 @@ pub fn apply_section<'link, const BE: bool>(
             }
         }
     }
+    if !uleb_paired {
+        return Err(unpaired_set_uleb128(obj, uleb_input));
+    }
     Ok(())
+}
+#[cold]
+#[inline(never)]
+fn abs32_overflow(obj: &ObjectFile<'_>, (offset, sym): (u64, u32), value: i64) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{}: relocation R_RISCV_32 at {offset:#x} against `{}` is out of range: {value:#x} does not fit in 32 bits",
+        obj.name,
+        obj.sym_display_name(SymbolId::from_u32(sym).index())
+    )
+}
+#[cold]
+#[inline(never)]
+fn unpaired_set_uleb128(obj: &ObjectFile<'_>, offset: u64) -> anyhow::Error {
+    anyhow::anyhow!("{}: R_RISCV_SET_ULEB128 at {offset:#x} is not paired with an R_RISCV_SUB_ULEB128", obj.name)
 }
 #[cfg(test)]
 mod high_part_tests {

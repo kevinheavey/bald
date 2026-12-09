@@ -62,7 +62,7 @@ where
     if !shadows.plugin_inputs.is_empty() && !lazy.order().is_lld() {
         for (index, seed) in file_seeds.iter().enumerate() {
             shadows
-                .plugin_version_aliases
+                .codegen_version_aliases
                 .extend(seed.codegen_shadows.iter().filter(|(_, alias)| *alias).map(|(entry, _)| (entry.key(), index)));
         }
     }

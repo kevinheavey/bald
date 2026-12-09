@@ -6,8 +6,8 @@
 //! member of every name still undefined when it is read: in name order for a
 //! COFF library with a sorted second linker member, in index order otherwise.
 //! GNU ld walks the first linker member's order. Queued members load first in
-//! first out after the command line. A later definition cancels no queued
-//! member under GNU ld; link.exe reads objects first, so it does (LLD #31950).
+//! first out after the command line; a definition later on the command line
+//! does not cancel a queued member.
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
 use rustc_hash::FxHashMap;
 use std::sync::Arc;
@@ -27,7 +27,7 @@ fn name_key(name: &[u8]) -> Key<'_> {
     Key::Name(u64::from_be_bytes(prefix), name)
 }
 
-pub(super) struct Inputs<'s, 'a> {
+pub struct Inputs<'s, 'a> {
     pub summaries: &'s [Arc<ArchiveSymbols>],
     pub slots: &'s [usize],
     /// Each object's place for its definitions: its slot, or 0 for an object
@@ -45,7 +45,7 @@ pub(super) struct Inputs<'s, 'a> {
 /// later on the command line arrives after its member was queued. `keep_out`
 /// names definitions that are not an object's (weak aliases, imports): they
 /// keep their member out as before.
-pub(super) fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(usize, bool)> {
+pub fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(usize, bool)> {
     let Inputs { summaries, slots, definition_slots, definers, ranks, archives, symbol_count: count, by_name } = inputs;
     const NONE: usize = usize::MAX;
     let mut first_definition = vec![NONE; count];
@@ -83,8 +83,8 @@ pub(super) fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) ->
                 (slot, Key::Reference(at))
             };
             let defined = first_definition[id];
-            if defined != NONE && (by_name || defined <= time) {
-                // Defined before its member would be queued (by any object for link.exe).
+            if defined != NONE && defined <= time {
+                // Already defined when its member would have been queued.
                 rest.push((id, false));
                 continue;
             }

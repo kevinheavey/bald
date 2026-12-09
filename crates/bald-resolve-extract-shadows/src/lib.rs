@@ -27,8 +27,10 @@ pub struct DsoShadows {
     pub plugin_inputs: FxHashSet<usize>,
     /// Native references embedded beside IR still carry ordinary reference flags.
     native_plugin_references: FxHashSet<(usize, usize)>,
-    /// Default aliases and native-weak replacements do not inherit GNU's IR reference flag.
+    /// Native-weak replacements do not inherit GNU's IR reference flag.
     pub plugin_version_aliases: FxHashSet<(usize, usize)>,
+    /// Default-version aliases only codegen references skip (IR ones do not: PR 32854).
+    pub codegen_version_aliases: FxHashSet<(usize, usize)>,
     /// Group libraries already retained on their initial read still defer callback decisions.
     pub first_read_libraries: FxHashSet<usize>,
     pub first: FxHashMap<usize, usize>,
@@ -155,10 +157,10 @@ impl DsoShadows {
             return true;
         }
         let precedes = |library| !rescan || library < entry.target();
-        let added_by_codegen = || self.lto_objects.contains(&file) && !self.lto_references.contains(&key);
+        let codegen = || !order.is_lld() && self.lto_objects.contains(&file) && !self.lto_references.contains(&key);
         let hidden = match self.first.get(&key) {
-            Some(&library) => precedes(library) && read_first(order, library, entry, file) || added_by_codegen(),
-            None => self.codegen.contains(&key) && added_by_codegen(),
+            Some(&library) => precedes(library) && read_first(order, library, entry, file) || codegen(),
+            None => self.codegen.contains(&key) && codegen(),
         };
         // GNU ld reads the first such library after the reference with the
         // name still undefined, so keeps it and its definition.
@@ -179,7 +181,6 @@ impl DsoShadows {
                     .is_some_and(|&library| precedes(library) && read_first(order, library, entry, file))
             })
     }
-
     /// Compiler-added references read libraries after the generated objects'
     /// insertion point. A passed, unneeded DSO before that point stays dropped.
     pub fn hides_plugin_reference(&self, entry: &QueueEntry<'_>, boundary: usize, order: &ScanOrder) -> bool {
@@ -199,20 +200,21 @@ impl DsoShadows {
                 providers.libraries.iter().any(|&library| {
                     self.is_active(library)
                         || library >= boundary
-                            && (library < entry.target() && !self.plugin_version_aliases.contains(&(key, library))
+                            && (library < entry.target() && !self.version_alias(key, library)
                                 // Passed archives cannot be reopened by generated input.
                                 || !self.lto_objects.is_empty()
                                     && order.common_backward(entry.target(), self.lto_objects.start))
                 })
             })
     }
-
+    fn version_alias(&self, key: usize, library: usize) -> bool {
+        self.plugin_version_aliases.contains(&(key, library)) || self.codegen_version_aliases.contains(&(key, library))
+    }
     /// Conditional providers need an activation decision for DSO references;
     /// a shared reference alone may not keep a provider named in DT_NEEDED.
     pub fn has_conditional(&self) -> bool {
         !self.needed.is_empty()
     }
-
     pub fn conditional_for(&self, entry: &QueueEntry<'_>, file: usize, order: &ScanOrder) -> Vec<usize> {
         if entry.local
             || entry.upgrade_common
@@ -235,14 +237,12 @@ impl DsoShadows {
             })
             .collect()
     }
-
     /// Whether an --as-needed library defines entry `key` after an archive
     /// provider (see [`Self::needed_by_object`]).
     #[inline]
     pub fn as_needed_definer(&self, key: usize) -> bool {
         self.needed.contains_key(&key)
     }
-
     /// A command-line root cannot activate a conditional shared definition.
     /// Active shared providers and regular definitions retain ordinary order.
     pub fn hides_root(&self, entry: &QueueEntry<'_>, order: &ScanOrder) -> bool {

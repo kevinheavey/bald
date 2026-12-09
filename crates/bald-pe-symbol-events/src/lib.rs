@@ -14,7 +14,7 @@ pub enum Definition<'a> {
     Error(anyhow::Error),
 }
 
-fn fresh<'a, const EMPTY: bool, const WIDE: bool, const ALIASES: bool>(
+fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
     object_index: usize,
     object: &'a CoffObject<'a>,
     prepared: &Prepared<'a>,
@@ -74,11 +74,10 @@ fn fresh<'a, const EMPTY: bool, const WIDE: bool, const ALIASES: bool>(
         {
             continue;
         }
-        // An output section with no storage is omitted from the image. Its
-        // symbols have no address; unused empty contributions remain legal.
-        if EMPTY && prepared.outsecs[placement.out.index()].size == 0 {
-            continue;
-        }
+        // An output section with no storage is omitted from the image, but
+        // its symbols keep the address layout gave it (the first section's): a
+        // reference to a zero-sized object there must link (LLD #65855
+        // rejects it as into a discarded section).
         let value =
             if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_SECTION { 0 } else { symbol.value as u64 };
         let rva = prepared.outsecs[placement.out.index()].rva + placement.off + value;
@@ -102,18 +101,11 @@ pub fn events<'a>(
     absolute_values: &[u64],
     collect_aliases: bool,
 ) -> (Vec<u64>, Vec<Definition<'a>>) {
-    // Omitted outputs are uncommon. Keep their validation out of the normal
-    // per-symbol loop; the section list is much smaller than a symbol table.
-    let empty = p.outsecs.iter().any(|section| section.size == 0);
     let wide = !absolute_values.is_empty() && index == 0 && bald_coff_types::SyntheticObject::Defsym.is(&o.name);
-    match (empty, wide, collect_aliases && !p.directive_aliases.is_empty()) {
-        (true, true, false) => fresh::<true, true, false>(index, o, p, absolute_values),
-        (true, false, false) => fresh::<true, false, false>(index, o, p, &[]),
-        (false, true, false) => fresh::<false, true, false>(index, o, p, absolute_values),
-        (false, false, false) => fresh::<false, false, false>(index, o, p, &[]),
-        (true, true, true) => fresh::<true, true, true>(index, o, p, absolute_values),
-        (true, false, true) => fresh::<true, false, true>(index, o, p, &[]),
-        (false, true, true) => fresh::<false, true, true>(index, o, p, absolute_values),
-        (false, false, true) => fresh::<false, false, true>(index, o, p, &[]),
+    match (wide, collect_aliases && !p.directive_aliases.is_empty()) {
+        (true, false) => fresh::<true, false>(index, o, p, absolute_values),
+        (false, false) => fresh::<false, false>(index, o, p, &[]),
+        (true, true) => fresh::<true, true>(index, o, p, absolute_values),
+        (false, true) => fresh::<false, true>(index, o, p, &[]),
     }
 }

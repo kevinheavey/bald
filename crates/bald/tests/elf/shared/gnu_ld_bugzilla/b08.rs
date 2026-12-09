@@ -548,7 +548,6 @@ fn pr_10317_section_address_from_its_own_size() {
 /// Checks the orphaned `.gnu.linkonce.r.foo` goes with its `.t` twin: the
 /// program links and calls the first `foo`.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 6996): .gnu.linkonce.r.X kept after its .gnu.linkonce.t.X twin is discarded -> 'relocation refers to discarded section' (GNU drops both)"]
 fn pr_6996_linkonce_r_is_discarded_with_its_linkonce_t() {
     if !elf_x86_64_host() {
         return;

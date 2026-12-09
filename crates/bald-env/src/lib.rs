@@ -147,6 +147,7 @@ vars! {
     ProgramFilesX86 = "ProgramFiles(x86)",
     // Added since 2.0.0. A new variable goes last: one placed earlier
     // renumbers the variants after it, which breaks `var as isize`.
+    // tests/var_order.rs lists the released ones; add the new name there too.
     /// ELF: the LLVM gold plugin (`LLVMgold.so`) for LLVM bitcode.
     LlvmPlugin = "BALD_LLVM_PLUGIN",
     /// The store number and byte prefix used by the mapped-crash-test build.
@@ -162,13 +163,13 @@ vars! {
     MakeFlags = "MAKEFLAGS",
     /// Legacy Make flags.
     MFlags = "MFLAGS",
-    /// Unix terminal name used for automatic diagnostic color.
-    Term = "TERM",
     /// The crate Cargo is building: set for every target, and
     /// `build_script_<name>` for a build script.
     CargoCrateName = "CARGO_CRATE_NAME",
     /// Set by Cargo for binary and example targets only, not for tests.
     CargoBinName = "CARGO_BIN_NAME",
+    /// Unix terminal name used for automatic diagnostic color.
+    Term = "TERM",
 }
 
 impl Var {

@@ -1,0 +1,68 @@
+//! A fresh output prepared from an estimate far larger than the image (GC
+//! dropped most of the inputs) frees its excess extents and dirty pages when
+//! cut to size: on ext4, 8 ms for a 128 MiB estimate, on the write's critical
+//! path. Write a new working file instead and free the prepared one beside
+//! the rest of the link.
+use bald_output_io::OutputTransaction;
+use bald_output_prepare::OpenedOutput;
+use std::path::Path;
+
+/// Whether an estimate of `prepared` bytes for an image of `image` bytes is
+/// worth replacing rather than cutting to size.
+pub fn oversized(prepared: u64, image: u64) -> bool {
+    prepared >= image.saturating_mul(2) && prepared - image >= 32 << 20
+}
+
+/// Swap `opened`'s fresh, oversized working file for a new empty one under
+/// the same name; the old one is renamed aside (a `.bald-<pid>-` name the
+/// leftover sweep knows) and removed, with its mapping, on a thread of its own.
+/// Leaves `opened` as it was if any step fails.
+#[cfg(unix)]
+pub fn replace(opened: &mut OpenedOutput, transaction: &OutputTransaction, path: &Path) -> bool {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let Some(working) = transaction.staging().working_path(path) else {
+        return false;
+    };
+    let mut discard = working.clone().into_os_string();
+    discard.push("-discard");
+    let discard = std::path::PathBuf::from(discard);
+    if std::fs::rename(&working, &discard).is_err() {
+        return false;
+    }
+    let fresh = std::fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o777).open(&working);
+    let Ok(fresh) = fresh else {
+        let _ = std::fs::rename(&discard, &working);
+        return false;
+    };
+    let old = std::mem::replace(&mut opened.file, fresh);
+    let map = opened.prepared_map.take();
+    let free = move || {
+        let _ = std::fs::remove_file(&discard);
+        drop(map);
+        drop(old);
+    };
+    // Without a thread, free it here.
+    let _ = std::thread::Builder::new().name("bald-discard".into()).spawn(free);
+    true
+}
+
+/// The output file to size for an image of `image` bytes, its prepared
+/// mapping, and the file's current length: a fresh oversized one replaced.
+pub fn settle(
+    file: std::fs::File,
+    prepared_map: Option<memmap2::MmapMut>,
+    reused: bool,
+    image: u64,
+    (transaction, path): (&OutputTransaction, &Path),
+) -> std::io::Result<(std::fs::File, Option<memmap2::MmapMut>, u64)> {
+    let len = file.metadata()?.len();
+    let mut opened = OpenedOutput { file, reused, prepared_map };
+    let replaced =
+        !bald_execution::embedded() && !reused && oversized(len, image) && replace(&mut opened, transaction, path);
+    Ok((opened.file, opened.prepared_map, if replaced { 0 } else { len }))
+}
+
+#[cfg(not(unix))]
+pub fn replace(_: &mut OpenedOutput, _: &OutputTransaction, _: &Path) -> bool {
+    false
+}

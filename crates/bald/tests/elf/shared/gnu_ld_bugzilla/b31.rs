@@ -298,7 +298,7 @@ fn pr_26312_aarch64_bti_plt_entsize_matches_size() {
         let fields: Vec<&str> = plt.split(']').nth(1).unwrap().split_whitespace().collect();
         let size = u64::from_str_radix(fields[4], 16).unwrap();
         let entsize = u64::from_str_radix(fields[5], 16).unwrap();
-        assert!(entsize == 0 || size % entsize == 0, "pac {pac}: {plt}");
+        assert!(entsize == 0 || size.is_multiple_of(entsize), "pac {pac}: {plt}");
         if !pac {
             // glibc's ld.so does not sign PLTGOT entries, so only BTI runs.
             let result = qemu_run("qemu-aarch64-static", "/usr/aarch64-linux-gnu", &exe);

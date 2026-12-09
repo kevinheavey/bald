@@ -45,10 +45,12 @@ fn original_ir_definitions_only_answer_unversioned_shared_uses() {
                                 (gc, false, &[], &names),
                                 false,
                             );
+                            // A weak undefined `cb` (present, not strong) no
+                            // longer hides the library's strong use under LLD
+                            // either: nothing defines it (gold PR 15153).
                             let expected = (versioned && lld)
                                 || (!versioned
                                     && ((!lld && !gc && present && strong)
-                                        || (lld && present && !strong)
                                         || (!lld && (!present || !strong) && name == "cb")));
                             assert_eq!(
                                 answer.is_ok(),

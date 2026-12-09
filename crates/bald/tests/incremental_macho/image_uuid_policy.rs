@@ -45,19 +45,19 @@ fn identical_images_cannot_revive_snapshots_from_an_earlier_policy() {
     object("foo", 7);
     object("bar", 8);
     link("-no_deduplicate", false);
-    let old_image = std::fs::read(t.path("out")).unwrap();
+    let old_image = bald_test_support_incremental::read_output(t.path("out")).unwrap();
     let old_snapshot = std::fs::read(t.path("cache.macho-patch")).unwrap();
     link("--icf=all", false);
-    assert_eq!(old_image, std::fs::read(t.path("out")).unwrap());
+    assert_eq!(old_image, bald_test_support_incremental::read_output(t.path("out")).unwrap());
     // No patch snapshot was recorded under ICF. Even a stale publication
     // of the old snapshot must not certify the new link's policy.
     std::fs::write(t.path("cache.macho-patch"), old_snapshot).unwrap();
     object("bar", 7);
     let log = link("--icf=all", false);
     assert!(!log.contains("patch-link:"), "{log}");
-    let cached = std::fs::read(t.path("out")).unwrap();
+    let cached = bald_test_support_incremental::read_output(t.path("out")).unwrap();
     link("--icf=all", true);
-    assert_eq!(cached, std::fs::read(t.path("out")).unwrap(), "{log}");
+    assert_eq!(cached, bald_test_support_incremental::read_output(t.path("out")).unwrap(), "{log}");
     // Returning to the patchable policy must still record usable state.
     link("-no_deduplicate", false);
     object("bar", 9);

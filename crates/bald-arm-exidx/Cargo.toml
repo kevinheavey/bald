@@ -20,6 +20,7 @@ bald-input-types.workspace = true
 bald-layout-bin-types.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
+bald-arm-exidx-elide.workspace = true
 bald-layout-script-types.workspace = true
 rayon.workspace = true
 

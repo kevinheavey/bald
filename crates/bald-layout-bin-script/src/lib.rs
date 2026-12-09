@@ -720,7 +720,7 @@ pub fn apply_script_order(
                 | property_input_policy
                 | (u8::from(os.name.starts_with(".note")) << 5),
             memory_eligible,
-            zero_contents: os.noload && outsecs.secs[idx].flags & SHF_ALLOC == 0,
+            zero_contents: false, // A non-allocated NOLOAD section keeps its bytes.
             out_sec: idx,
             subalign,
             items,

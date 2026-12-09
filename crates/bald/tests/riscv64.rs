@@ -948,24 +948,11 @@ fn dynamic_link_against_shared_library() {
     assert_eq!(jump_slot_value(&rtext), 0, "PIE call-only foo published:\n{rtext}");
 
     // GNU ld's RISC-V backend publishes a non-PIE executable's every PLT
-    // entry, a call-only one too: the value is foo's entry, inside .plt
-    // (past PLT0).
+    // entry, a call-only one too, which gives foo two addresses once its
+    // library compares a hidden alias (GNU ld PR 34151). Bald leaves it 0.
     let exe = t.link_ok("client-nopie.elf", "_start", &[&cli, &so], &[]);
     let rtext = readelf_stdout(&["-rW"], &exe);
-    let js_val = jump_slot_value(&rtext);
-    let stext = readelf_stdout(&["-SW"], &exe);
-    let pline = stext
-        .lines()
-        .find(|l| l.split_whitespace().any(|c| c == ".plt") && l.contains("PROGBITS"))
-        .expect("no .plt section");
-    let pcols: Vec<&str> = pline.split_whitespace().collect();
-    let ppos = pcols.iter().position(|c| *c == "PROGBITS").unwrap();
-    let plt_addr = u64::from_str_radix(pcols[ppos + 1], 16).unwrap();
-    let plt_size = u64::from_str_radix(pcols[ppos + 3], 16).unwrap();
-    assert!(
-        js_val >= plt_addr + 32 && js_val < plt_addr + plt_size,
-        "JUMP_SLOT value {js_val:#x} not a PLT entry in [{plt_addr:#x}+32, +{plt_size:#x})"
-    );
+    assert_eq!(jump_slot_value(&rtext), 0, "non-PIE call-only foo published:\n{rtext}");
 }
 
 fn jump_slot_value(rtext: &str) -> u64 {
@@ -1949,8 +1936,9 @@ fn branch_displacements_preserve_halfword_alignment() {
 
 #[test]
 fn thirty_two_bit_fields_refuse_values_that_do_not_fit() {
-    // Instruction fields must reach their targets. R_RISCV_32 data words
-    // deliberately truncate in both GNU ld and LLD.
+    // Instruction fields must reach their targets, and so must allocated
+    // R_RISCV_32 data words (GNU ld and LLD truncate them silently; Bald
+    // refuses in both personalities: GNU ld PR 31318).
     if !tools() {
         eprintln!("skipping: tools unavailable");
         return;
@@ -1985,13 +1973,18 @@ fn thirty_two_bit_fields_refuse_values_that_do_not_fit() {
     let object = far("word.s", " .data\n .globl word\nword: .word farv");
     let lld = t.path("ld.lld");
     make_file_link(bald_test_support_base::bald_bfd_executable(), &lld).unwrap();
-    for (name, mut linker) in [
-        ("gnu", Command::new(bald_test_support_base::bald_bfd_executable())),
-        ("lld", Command::new(&lld)),
-        ("reference", reference_lld(Flavor::LdLld)),
-    ] {
+    for (name, mut linker) in
+        [("gnu", Command::new(bald_test_support_base::bald_bfd_executable())), ("lld", Command::new(&lld))]
+    {
         let image = t.path(&format!("word-{name}"));
-        output_ok(linker.args(place).arg(&object).arg("-o").arg(&image), "link truncating R_RISCV_32");
+        let out = linker.args(place).arg(&object).arg("-o").arg(&image).output().unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            out.status.code() == Some(1) && stderr.contains("R_RISCV_32") && stderr.contains("out of range"),
+            "{name}: {stderr}"
+        );
+        let image = t.path(&format!("word-near-{name}"));
+        output_ok(Command::new(linker.get_program()).args(near).arg(&object).arg("-o").arg(&image), "R_RISCV_32");
         assert_eq!(read_at_va(&image, sym_addr(&image, "word"), 4), (sym_addr(&image, "farv") as u32).to_le_bytes());
     }
 
@@ -2395,9 +2388,9 @@ fn quoted_defsym_names_are_literal_beside_real_symver_definitions() {
     }
 }
 
-/// GNU ld addresses a shared library's global IFUNC through its PLT entry,
+/// A shared library addresses its protected IFUNC through its IPLT stub,
 /// and both halves of an `auipc`/`addi` pair must agree on that: the
-/// `%pcrel_lo` once read hi20 of the PLT entry while the `auipc` was written
+/// `%pcrel_lo` once read hi20 of the stub while the `auipc` was written
 /// for the IFUNC, so 1 MiB apart the pair named neither.
 #[test]
 fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
@@ -2406,12 +2399,14 @@ fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
         return;
     }
     let t = R::new();
-    let source = ".option norelax\n.text\n.globl foo\n.type foo, %gnu_indirect_function\n\
+    // Protected: a preemptible IFUNC's PC-relative address is refused in a
+    // library (GNU ld PR 34252).
+    let source = ".option norelax\n.text\n.globl foo\n.protected foo\n.type foo, %gnu_indirect_function\n\
         foo_impl: ret\n.space 0x100000\nfoo:\nlla a0, foo_impl\nret\n\
         .globl bar\n.type bar, %function\nbar:\n1: auipc a0, %pcrel_hi(foo)\naddi a0, a0, %pcrel_lo(1b)\nret\n";
     let object = t.cc("ifunc-pair.s", source, "medany");
     let image = t.link_ok("libifunc.so", "0", &[&object], &["-shared"]);
-    let (plt_start, plt_end) = readelf_sections(&image)[".plt"];
+    let (plt_start, plt_end) = readelf_sections(&image)[".iplt"];
     let bar = sym_addr(&image, "bar");
     let bytes = read_at_va(&image, bar, 8);
     let (auipc, addi) =
@@ -2420,8 +2415,8 @@ fn shared_library_pcrel_pairs_address_an_ifunc_through_one_target() {
         .wrapping_add_signed(i64::from((auipc & 0xffff_f000) as i32))
         .wrapping_add_signed(i64::from((addi as i32) >> 20));
     assert!(
-        (plt_start + 32..plt_end).contains(&target),
-        "the pair names {target:#x}, not a PLT entry in {plt_start:#x}..{plt_end:#x}"
+        (plt_start..plt_end).contains(&target),
+        "the pair names {target:#x}, not an IPLT entry in {plt_start:#x}..{plt_end:#x}"
     );
 }
 

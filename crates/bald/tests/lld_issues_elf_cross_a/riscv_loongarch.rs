@@ -65,7 +65,6 @@ fn lld_72405_gp_relaxation_keeps_lui_needed_by_out_of_range_access() {
 /// was advanced by the `.tbss` size; TLS NOBITS occupies no address space,
 /// so `.bss.b` must start where `.tbss.a` does (as with GNU ld).
 #[test]
-#[ignore = "Bald has this bug (LLD #80336): as ld.lld it advances the MEMORY region's location past .tbss"]
 fn lld_80336_tbss_does_not_advance_memory_region() {
     let target = "riscv32";
     if !clang_targets(target, false) {
@@ -96,7 +95,6 @@ fn lld_80336_tbss_does_not_advance_memory_region() {
 /// (`. = . + 1M`) into PROGBITS, including trailing ones that GNU ld keeps
 /// NOBITS, inflating the file by 2 MiB.
 #[test]
-#[ignore = "Deliberate choice (LLD #81657): as ld.lld it writes the trailing 1 MiB NOBITS sections as PROGBITS"]
 fn lld_81657_trailing_bss_sections_stay_nobits() {
     let target = "riscv32";
     if !clang_targets(target, false) {
@@ -210,7 +208,6 @@ fn lld_84743_tls_le_offsets_account_for_segment_misalignment() {
 /// LLD #94668: a PHDRS segment whose only output section is empty was dropped;
 /// GNU ld emits the empty PT_LOAD the script asked for.
 #[test]
-#[ignore = "Bald has this bug (LLD #94668): as ld.lld it omits a PHDRS PT_LOAD holding only an empty section"]
 fn lld_94668_empty_phdrs_segment_is_emitted() {
     let target = "riscv32";
     if !clang_targets(target, false) {

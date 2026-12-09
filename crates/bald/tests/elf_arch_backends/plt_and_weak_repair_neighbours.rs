@@ -294,14 +294,14 @@ fn sh4_data_word_to_a_library_function_uses_a_canonical_plt() {
     assert_eq!(relocs, [(R_SH_JMP_SLOT, "f".to_owned())], "GNU ld: canonical PLT (R_SH_JMP_SLOT), no R_SH_DIR32");
 }
 
-/// GNU ld's m68k and SH back ends ("Mark the symbol as undefined ... Leave the
-/// value alone", `elf_m68k_finish_dynamic_symbol` /
+/// GNU ld's m68k and SH back ends (`elf_m68k_finish_dynamic_symbol` /
 /// `sh_elf_finish_dynamic_symbol`) give the undefined `.dynsym` entry of a
 /// function a non-PIE executable only calls through its PLT the PLT entry's
-/// address, as on s390x and SPARC64. SH-4 likewise with `R_SH_PLT32`. (PIE: 0
-/// in both linkers.)
+/// address, as on s390x and RISC-V, which gives the function two addresses
+/// once its library compares a hidden alias (GNU ld PR 34151). Bald leaves
+/// a call-only import's value 0, as in a PIE.
 #[test]
-fn m68k_and_sh4_plt_calls_give_the_undefined_symbol_its_plt_address() {
+fn m68k_and_sh4_plt_calls_leave_the_undefined_symbol_zero() {
     if !tools() {
         return;
     }
@@ -316,7 +316,7 @@ fn m68k_and_sh4_plt_calls_give_the_undefined_symbol_its_plt_address() {
     for image in ["m68k.out", "sh4.out"] {
         let row = case.symbol(image, "--dyn-syms", "f").expect("f is imported");
         let value = u64::from_str_radix(&row[1], 16).unwrap();
-        assert_ne!(value, 0, "{image}: GNU ld gives the PLT-called import its PLT address: {row:?}");
+        assert_eq!(value, 0, "{image}: a PLT-called import needs no canonical address: {row:?}");
     }
 }
 
@@ -440,10 +440,10 @@ fn gcc_lto_run(case: &Case, linker: &std::path::Path, tag: &str) -> Option<Strin
     Some(String::from_utf8_lossy(&run.stdout).into_owned())
 }
 
-/// GCC's legacy claim hook keeps code from COMMON probes; claim-file-v2
-/// drops inputs that are not otherwise used. Compare weak and tentative
-/// members against GNU with the installed plugin, retaining exact constructor,
-/// data and weak-function results for both hook generations.
+/// GNU ld with GCC's legacy claim hook keeps code from COMMON probes (PR
+/// 32083); claim-file-v2 drops inputs that are not otherwise used. Bald gives
+/// the non-LTO result either way: the probed member is not extracted, so its
+/// constructor and weak function stay out.
 #[test]
 fn gnu_probed_gcc_ir_member_still_contributes_its_code() {
     let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
@@ -484,8 +484,8 @@ fn gnu_probed_gcc_ir_member_still_contributes_its_code() {
         let bald = gcc_lto_run(&case, &bald_bfd_executable(), "bald");
         assert_eq!(
             bald.as_deref(),
-            Some(expected.as_str()),
-            "{decl}: COMMON probes follow the installed GCC plugin's GNU behavior"
+            Some("0 -1\n"),
+            "{decl}: a COMMON probe does not extract the member, as without LTO (GNU ld PR 32083)"
         );
     }
 }

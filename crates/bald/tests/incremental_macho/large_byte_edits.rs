@@ -83,15 +83,18 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
             let log = link(false, &input);
             assert!(log.contains("patch-plain:"), "{log}");
             assert!(link(false, &input).contains("null-link:"));
-            let patched = std::fs::read(t.path("out")).unwrap();
+            let patched = bald_test_support_incremental::read_output(t.path("out")).unwrap();
             link(true, &input);
-            assert!(patched == std::fs::read(t.path("fresh/out")).unwrap(), "plain output differs from cold");
+            assert!(
+                patched == bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap(),
+                "plain output differs from cold"
+            );
         }
         // A structural edit to a different object still reads the refreshed state.
         anchor(true);
         let log = link(false, &input);
         assert!(log.contains("patch-link:") && !log.contains("patch-plain:"), "{log}");
-        let bytes = std::fs::read(t.path("out")).unwrap();
+        let bytes = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         assert!(symbol_table(&bytes).iter().any(|symbol| symbol.name == "_added"));
         let input = stage(5, true);
         let log = link(false, &input);
@@ -113,9 +116,12 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
         let input = stage(6, true);
         link(false, &input);
         assert!(!t.path("cache.macho-incremental").exists(), "corrupt state was refreshed");
-        let patched = std::fs::read(t.path("out")).unwrap();
+        let patched = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         link(true, &input);
-        assert!(patched == std::fs::read(t.path("fresh/out")).unwrap(), "plain output differs from cold");
+        assert!(
+            patched == bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap(),
+            "plain output differs from cold"
+        );
         let log = link(false, &stage(7, true));
         assert!(!log.contains("patch-plain:"), "{log}");
     }
@@ -193,9 +199,9 @@ fn oversized_structural_growth_declines_before_patch_loading_but_small_growth_pa
                 assert_eq!(payload(expected), payload(actual));
             }
         };
-        let grown = std::fs::read(t.path("out")).unwrap();
+        let grown = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         link(true, &input);
-        compare(&grown, &std::fs::read(t.path("fresh/out")).unwrap());
+        compare(&grown, &bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap());
         assert!(link(false, &input).contains("null-link:"));
         // The new full-link generation must remain eligible for plain edits.
         let input = stage(16, 3);
@@ -204,9 +210,9 @@ fn oversized_structural_growth_declines_before_patch_loading_but_small_growth_pa
         if size > 16 << 20 {
             assert!(log.contains("patch-plain:"), "{log}");
         }
-        let patched = std::fs::read(t.path("out")).unwrap();
+        let patched = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         link(true, &input);
-        compare(&patched, &std::fs::read(t.path("fresh/out")).unwrap());
+        compare(&patched, &bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap());
         if size > 16 << 20 {
             // The plain proof includes the complete input length, including
             // trailing padding; this still takes the early policy refusal.

@@ -338,7 +338,11 @@ impl ParseState<'_> {
         self.common.mode = bald_args_output_mode::OutputMode::new(lld);
         self.input.groups = bald_args_brackets::InputGroups::new(lld);
         self.input.lib_dirs = lib_dirs;
-        self.elf_link.z.flags.symbols.start_stop_gc = lld;
+        // Every personality defaults to GNU ld's `-z nostart-stop-gc`, not
+        // ld.lld 13+'s `-z start-stop-gc`: a `__start_`/`__stop_` reference
+        // keeps the whole array it brackets (gold PR 31415). An explicit
+        // `-z start-stop-gc` is still honoured.
+        self.elf_link.z.flags.symbols.start_stop_gc = false;
         // ld.lld 16 and later default to --no-undefined-version.
         self.elf_dynamic.no_undefined_version = lld;
         // ld.lld reports ordering-file names it cannot place unless told not to.

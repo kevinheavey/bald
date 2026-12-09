@@ -212,7 +212,13 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> anyhow::Er
             }
             dst[off..off + 2].copy_from_slice(&[0x66, 0x90]);
         }
-        R_386_TLS_DESC_CALL => {}
+        // The descriptor's function takes its argument in %eax: a call
+        // through another register reads a stale one.
+        R_386_TLS_DESC_CALL => {
+            if dst.get(off..off + 2) != Some(&[0xff, 0x10]) {
+                return Err(err("is not a call *(%eax)"));
+            }
+        }
         // The caller passes the symbol's size as S (0 under a dynamic
         // record, which leaves the addend in place for the loader).
         R_386_SIZE32 => Le::put_at::<u32>(dst, off, (s + a) as u32),

@@ -4,16 +4,17 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "1.0.0"
+version = "1.1.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-pe-driver-paths.workspace = true
+bald-pe-library-machine.workspace = true
 bald-pe-warning.workspace = true
 rayon.workspace = true
 anyhow.workspace = true
 bald-args-common.workspace = true
+bald-args-pe.workspace = true
 bald-input-load.workspace = true
 bald-pe-driver-types.workspace = true
 bald-pe-definition.workspace = true

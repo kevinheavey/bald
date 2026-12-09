@@ -141,20 +141,16 @@ fn copy_dt_needed_library_imports_stay_unversioned() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// GNU ld keeps an `--as-needed` library for an IR object's non-weak
-/// reference only through the symbol's own `ref_ir_nonweak` flag, which
-/// the indirect alias a default-version definition (`f@@V1`) creates never
-/// acquires; only the post-LTO rescan of real code can make the library
-/// needed. With the IR `g.o` calling `f`, `libLv.so` defining `f@@V1` and
-/// `libA.a(ar.o)` defining `f`, `gcc -flto g.o --as-needed -lLv -lA`: GNU
-/// ld 2.44 extracts `ar.o`, drops `libLv.so` and the program prints `A`.
-/// With an unused `maybe()` as the only caller of `f` and no archive, GNU
-/// ld writes no `NEEDED libLv.so` (no `libm.so.6` for the `cbrt` program)
-/// while bald keeps it. With an unversioned `libLu.so` GNU ld keeps the
-/// library and prints `L`, and bald agrees; without `-flto` both keep
-/// `libLv.so`.
+/// An IR object's non-weak reference to a default-version definition
+/// (`f@@V1`) keeps an `--as-needed` library as a native reference does. With
+/// the IR `g.o` calling `f`, `libLv.so` defining `f@@V1` and `libA.a(ar.o)`
+/// defining `f`, `gcc -flto g.o --as-needed -lLv -lA` keeps `libLv.so` and
+/// prints `L`, as without `-flto` and as with an unversioned `libLu.so`. GNU
+/// ld 2.44 never set `ref_ir_nonweak` on the default-version alias: it
+/// extracted `ar.o` and dropped `libLv.so` (PR 32854). An unused `maybe()` as
+/// the only caller of `f` keeps `libLv.so` too, as without `-flto`.
 #[test]
-fn ir_reference_to_a_default_version_is_not_first_pass_as_needed_demand() {
+fn ir_reference_to_a_default_version_is_first_pass_as_needed_demand() {
     if !have(&["gcc", "readelf", "ar"]) {
         return;
     }
@@ -196,18 +192,14 @@ fn ir_reference_to_a_default_version_is_not_first_pass_as_needed_demand() {
         ["libLv.so", "libLu.so"].into_iter().filter(|lib| text.contains(lib)).collect::<Vec<_>>()
     };
     let cases: [(&[&str], &str, &[&str]); 3] = [
-        (&["g.o", "-lLv", "-lA"], "A\n", &[]),
+        (&["g.o", "-lLv", "-lA"], "L\n", &["libLv.so"]),
         (&["g.o", "-lLu", "-lA"], "L\n", &["libLu.so"]),
-        (&["m.o", "-lLv"], "main\n", &[]),
+        (&["m.o", "-lLv"], "main\n", &["libLv.so"]),
     ];
     for (inputs, output, want) in cases {
         let mut args = vec!["-flto", "-L.", "-Wl,--as-needed"];
         args.splice(1..1, inputs.iter().copied().take(1));
         args.extend(inputs.iter().copied().skip(1));
-        if gnu_ld().is_file() {
-            gcc_link(&dir, "ref", &args);
-            assert_eq!((run(&dir, "ref").as_str(), needed("ref")), (output, want.to_vec()), "GNU ld: {inputs:?}");
-        }
         gcc_link(&dir, "bald", &args);
         assert_eq!((run(&dir, "bald").as_str(), needed("bald")), (output, want.to_vec()), "{inputs:?}");
     }

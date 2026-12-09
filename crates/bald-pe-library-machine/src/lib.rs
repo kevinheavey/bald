@@ -1,3 +1,5 @@
+//! The machine a library or object is built for, as GNU ld judges it.
+
 /// The machine of the first object a library holds, as GNU ld judges a
 /// library's compatibility: `u16::MAX` for ELF, `None` when unknown (LLVM
 /// bitcode, a linker script, no object, unreadable). `read` fills a buffer

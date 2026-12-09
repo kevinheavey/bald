@@ -1,4 +1,5 @@
 use crate::harness::{BALD, LLD, W, execute, execute_with, function_names, lto_helper, p, read};
+use bald_test_support_wasm_objects::execute_modules;
 use serde_json::json;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -204,6 +205,16 @@ fn shared_archive_pool_extracts_one_of_many_members() {
     }
 }
 
+fn compile_variants<'a>(w: &W, prefix: &str, sources: &[(&'a str, &str)]) -> BTreeMap<(&'a str, bool), PathBuf> {
+    let mut objects = BTreeMap::new();
+    for &(name, source) in sources {
+        let label = format!("{prefix}_{name}");
+        objects.insert((name, false), w.obj(&label, source, &[]));
+        objects.insert((name, true), w.obj(&format!("{label}_lto"), source, &["-flto"]));
+    }
+    objects
+}
+
 /// wasm-ld keeps the weak definition it meets first. The second member
 /// defines weak `value` before its reference to `other` extracts the first
 /// member, and weak `data` after it, so `value` comes from the member
@@ -232,17 +243,11 @@ fn equally_weak_definitions_keep_the_first_met() {
              int result(void) { return entry() * 1000 + value() * 100 + data; }",
         ),
     ];
+    let objects = compile_variants(&w, "weak_met", &sources);
     let mut results = Vec::new();
     for bitcode in [&[][..], &["main"], &["first", "second"], &["second"], &["main", "first", "second"]] {
-        let objects: BTreeMap<&str, PathBuf> = sources
-            .iter()
-            .map(|&(name, source)| {
-                let lto = bitcode.contains(&name);
-                let label = format!("weak_met_{name}{}", if lto { "_lto" } else { "" });
-                (name, w.obj(&label, source, if lto { &["-flto"] } else { &[] }))
-            })
-            .collect();
-        let (first, second, main) = (&objects["first"], &objects["second"], &objects["main"]);
+        let object = |name| &objects[&(name, bitcode.contains(&name))];
+        let [first, second, main] = ["first", "second", "main"].map(object);
         for members in [[first, second], [second, first]] {
             let archive = w.archive("weak_met.a", &members);
             for inputs in [
@@ -250,10 +255,10 @@ fn equally_weak_definitions_keep_the_first_met() {
                 vec![p(&archive), p(main)],
                 vec![p(main), "--start-lib", p(members[0]), p(members[1]), "--end-lib"],
             ] {
-                let expected = execute(&w.link(&inputs, &["--export=result"], LLD), "e.result()");
-                let out = w.link(&inputs, &["--export=result"], BALD);
-                assert_eq!(execute(&out, "e.result()"), expected, "{bitcode:?} {inputs:?}");
-                results.push(expected);
+                let outputs = [LLD, BALD].map(|linker| w.link(&inputs, &["--export=result"], linker));
+                let values = execute_modules(&outputs, "e.result()", "{}");
+                assert_eq!(values[1], values[0], "{bitcode:?} {inputs:?}");
+                results.push(values[0].clone());
             }
         }
     }
@@ -275,18 +280,12 @@ fn lazy_variants(
     let names: Vec<&str> = sources.iter().map(|(name, _)| *name).collect();
     let mut variants: Vec<Vec<&str>> = vec![vec![]];
     variants.extend(names.iter().map(|name| vec![*name]));
-    variants.push(names.clone());
+    variants.push(names);
+    let objects = compile_variants(w, prefix, sources);
     let mut results = BTreeSet::new();
     for bitcode in &variants {
-        let objects: BTreeMap<&str, PathBuf> = sources
-            .iter()
-            .map(|&(name, source)| {
-                let lto = bitcode.contains(&name);
-                let label = format!("{prefix}_{name}{}", if lto { "_lto" } else { "" });
-                (name, w.obj(&label, source, if lto { &["-flto"] } else { &[] }))
-            })
-            .collect();
-        let member_paths: Vec<&str> = members.iter().map(|m| p(&objects[m])).collect();
+        let object = |name| &objects[&(name, bitcode.contains(&name))];
+        let member_paths: Vec<&str> = members.iter().map(|m| p(object(m))).collect();
         let archive = w.archive(&format!("{prefix}.a"), &member_paths);
         for order in orders {
             let mut inputs: Vec<&str> = Vec::new();
@@ -298,18 +297,24 @@ fn lazy_variants(
                         inputs.extend(&member_paths);
                         inputs.push("--end-lib");
                     }
-                    name => inputs.push(p(&objects[name])),
+                    name => inputs.push(p(object(name))),
                 }
             }
-            let expected = execute(&w.link(&inputs, &["--export=result"], LLD), "e.result()");
-            let out = w.link(&inputs, &["--export=result"], BALD);
-            assert_eq!(execute(&out, "e.result()"), expected, "{order:?} {bitcode:?}");
-            for linker in [BALD, LLD] {
+            let flags = &["--export=result"];
+            let relinked = [BALD, LLD].map(|linker| {
                 let partial = w.partial(&inputs, &[], linker);
-                let relinked = w.link(&[&partial], &["--export=result"], LLD);
-                assert_eq!(execute(&relinked, "e.result()"), expected, "{linker:?} {order:?} {bitcode:?}");
+                let output = partial.with_extension("wasm");
+                // wasm-ld records its output filename in the module's name section.
+                std::fs::rename(w.link(&[partial], flags, LLD), &output).unwrap();
+                output
+            });
+            let direct = [LLD, BALD].map(|linker| w.link(&inputs, flags, linker));
+            let outputs = [direct, relinked].concat();
+            let values = execute_modules(&outputs, "e.result()", "{}");
+            for (path, value) in outputs[1..].iter().zip(&values[1..]) {
+                assert_eq!(value, &values[0], "{path:?} {order:?} {bitcode:?}");
             }
-            results.insert(expected.to_string());
+            results.insert(values[0].to_string());
         }
     }
     results

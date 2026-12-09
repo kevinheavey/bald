@@ -504,7 +504,8 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         execstack: gnu_stack.map(|stack| stack.exec).or(args.elf.layout.execstack),
         missing_stack_note: gnu_stack.and_then(|stack| stack.missing),
         just_symbols: &args.elf.linking.just_symbols,
-        build_id: build_id.filter(|_| args.elf.linking.ld_lld || args.elf.optimization.oformat.is_none()),
+        // A raw image has no note to find a build ID by (gold PR 21518).
+        build_id: build_id.filter(|_| args.elf.optimization.oformat.is_none()),
         package_metadata: args.elf.layout.package_metadata.as_deref(),
         no_section_headers: args.elf.layout.no_section_headers,
         magic: args.elf.layout.magic,
@@ -603,6 +604,7 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         undef_action: args.elf.linking.undef_action,
         no_combreloc: args.elf.linking.z_flags.no_combreloc,
         undefined_glob: &args.elf.dynamic.undefined_glob,
+        undefined: &args.elf.dynamic.undefined,
         required_providers: None,
         interp: bald_elf_target_defaults::dynamic_linker(args, arch, e_flags),
         interp_given: args.elf.layout.dynamic_linker_given,
@@ -701,8 +703,6 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
     };
     Ok(Options { stats: args.common.stats, target, image, sections, dynamic, symbols, script })
 }
-
-/// EF_RISCV_FLOAT_ABI and EF_RISCV_RVE.
 
 fn machine_mismatch(kind: &str, name: &str, machine: u16, elf32: bool, big_endian: bool, arch: Arch) -> anyhow::Error {
     anyhow::anyhow!(

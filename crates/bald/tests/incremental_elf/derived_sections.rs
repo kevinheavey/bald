@@ -100,7 +100,7 @@ fn gnu_property_payload_edits_rebuild_metadata_even_with_progbits_type() {
             fresh_equal(dir, &args);
             assert!(link(dir, &args, false).contains("null-link"));
         }
-        let bytes = std::fs::read(dir.join("out")).unwrap();
+        let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         let view = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
         let section = (0..view.section_count())
             .filter_map(|i| view.section(i))
@@ -201,7 +201,7 @@ fn gdb_index_ranges_follow_mapped_debug_inputs() {
                 }
                 fresh_equal(dir, &args);
                 assert!(link(dir, &args, false).contains("null-link"));
-                let bytes = std::fs::read(dir.join("out")).unwrap();
+                let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
                 let view = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
                 let section = (0..view.section_count())
                     .filter_map(|i| view.section(i))

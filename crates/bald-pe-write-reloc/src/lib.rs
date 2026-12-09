@@ -164,6 +164,8 @@ fn apply_shared(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(u64, 
     }
     Ok(())
 }
+/// GNU's 64-bit PC-relative AMD64 relocation type.
+const GNU_AMD64_PC64: u16 = 0x000e;
 pub fn apply_reloc(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(u64, u16)>) -> Result<()> {
     if input.target_absolute {
         return apply_absolute(file, input);
@@ -195,6 +197,15 @@ pub fn apply_reloc(file: &mut [u8], input: RelocInput, base_relocs: &mut Vec<(u6
         | IMAGE_REL_AMD64_REL32_5 => {
             let output = output_field::<4>(file, field)?;
             write_relative32(output, target_rva, site_rva, rtype - IMAGE_REL_AMD64_REL32)?;
+        }
+        // GNU as's R_X86_64_PC64 (BFD's R_AMD64_PCRQUAD), for a 64-bit
+        // difference across sections (`.quad a - b`): REL32's form on a
+        // 64-bit field, relative to the end of the field (GNU ld PR 17955).
+        // Microsoft gives the number to SREL32, which no compiler emits.
+        GNU_AMD64_PC64 => {
+            let mut output = output_field::<8>(file, field)?;
+            let value = target_rva.wrapping_sub(site_rva).wrapping_sub(8).wrapping_add(output.read_le());
+            output.write_le(value);
         }
         other => {
             let Some(form) = SharedForm::of(&input) else {

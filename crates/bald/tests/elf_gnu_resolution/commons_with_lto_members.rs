@@ -53,12 +53,12 @@ fn link_and_run(dir: &Path, linker: &Path, tag: &str, args: &[&str]) -> String {
     String::from_utf8_lossy(&ok(&mut Command::new(&exe), &format!("{tag} run")).stdout).into_owned()
 }
 
-/// A legacy GCC claim hook keeps a COMMON probe's constructor and code;
-/// claim-file-v2 receives `known_used = false` and drops that optional input.
-/// Compare with GNU using the same plugin, and separately require ordinary
-/// strong demand to retain the member under either hook generation.
+/// Under GNU ld a legacy GCC claim hook keeps a COMMON probe's constructor
+/// and code; claim-file-v2 receives `known_used = false` and drops that
+/// optional input. Bald never claims it, as without LTO (GNU ld PR 32083).
+/// Ordinary strong demand retains the member.
 #[test]
-fn gnu_gcc_ir_common_or_weak_probe_contributes_code() {
+fn gnu_gcc_ir_common_or_weak_probe_contributes_no_code() {
     let Some(reference) = bald_test_support_elf::elf_script::system_ld_path() else {
         eprintln!("skipping: GNU reference unavailable for plugin-dependent probe behavior");
         return;
@@ -92,7 +92,7 @@ fn gnu_gcc_ir_common_or_weak_probe_contributes_code() {
             "GNU probe behavior changed ({kind}): {expected:?}"
         );
         let bald = link_and_run(dir, &bald_bfd_executable(), &format!("bald-{kind}"), &args);
-        assert_eq!(bald, expected, "the {kind} GCC IR probe follows the installed plugin's GNU behavior");
+        assert_eq!(bald, "0 -1\n", "the {kind} GCC IR probe is not linked");
         cc(
             dir,
             "strong",

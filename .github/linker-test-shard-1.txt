@@ -49,9 +49,11 @@ pe_archives_comdat
 pe_coff_links
 pe_directory_merge
 pe_exports
+pe_fast_relink
 pe_icf
 pe_imports
 pe_mingw_gnu
 pe_options_debug
 pe_relink_fuzz
 riscv64
+wasm_links

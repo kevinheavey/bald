@@ -891,7 +891,6 @@ fn pr_20634_pe_no_insert_timestamp_is_zero() {
 /// `-s`; fixed, it warns "duplicated plugin" and links.
 /// Checks `-flto -Wl,-O1,-s` links and runs, also with the plugin repeated.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 20321): duplicated LTO plugin (-plugin twice) is a hard error; GNU only warns (deliberate in bald-link-lto-plugin but not in compatibility.md)"]
 fn pr_20321_lto_duplicated_plugin_with_strip_all() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;
@@ -916,7 +915,6 @@ fn pr_20321_lto_duplicated_plugin_with_strip_all() {
 /// implementation, with default and protected IFUNCs called directly and
 /// through pointers, on ELFv1 big-endian and ELFv2 little-endian.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 20472): ppc64 BE ELFv1 -fpic exe with protected IFUNC: REL16 refs to static fns resolve into .plt instead of .opd, segfault"]
 fn pr_20472_ppc64_fpic_executable_ifuncs() {
     let module = "int global = -1;\n__asm__ (\".protected global\");\n\
         static int one (void) { return 1; }\nstatic int minus_one (void) { return -1; }\n\

@@ -168,7 +168,6 @@ fn pr_20642_icf_gotoff_bias_into_merge_section() {
 /// define and export `__etext` relative to a section, and the library must
 /// see the executable's text end.
 #[test]
-#[ignore = "Bald has this bug (gold PR 20963): does not define __etext for a shared library's reference when linking the executable"]
 fn pr_20963_linker_symbol_needed_by_shared_library() {
     let Some(f) = Fixture::native(&["gcc"]) else { return };
     f.cc("gcc", "foo.c", "extern char __etext[];\nchar *get_etext(void) { return __etext; }\n", &["-fPIC"]);

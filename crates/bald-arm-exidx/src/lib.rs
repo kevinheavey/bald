@@ -7,12 +7,14 @@
 //! so, as GNU ld does, the link adds a CANTUNWIND entry for code no input
 //! describes (hand-written assembly, linker thunks) and one after the end of
 //! the text. GNU ld also drops a CANTUNWIND after a CANTUNWIND and, under
-//! `--merge-exidx-entries`, an inline description equal to the previous one.
+//! `--merge-exidx-entries`, an inline description equal to the previous one,
+//! inputs' entries included, so the table can be smaller than its inputs.
 //!
 //! The table is whatever output section the `SHT_ARM_EXIDX` inputs went to
-//! (STM32CubeIDE's script calls it `.ARM`). Layout reserves room
-//! ([`reserve`], [`reserve_thunks`]) before addresses are known; [`finish`]
-//! rewrites the relocated table sorted, complete and merged. Spare slots
+//! (STM32CubeIDE's script calls it `.ARM`). Layout sizes it ([`reserve`],
+//! [`reserve_thunks`]) before addresses are known, deleting the input
+//! entries the walk drops (`bald_arm_exidx_elide`); [`finish`] rewrites the
+//! relocated table sorted, complete and merged. Spare slots
 //! repeat coverage at real code addresses. A script that splits the inputs
 //! over several output sections gets each sorted in place, the first taking
 //! the added entries.
@@ -27,7 +29,7 @@ use bald_folded_sections::FoldedSections;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_types::Bin;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::Placement;
+use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::{ScriptItem, ScriptSecPlan};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -42,7 +44,7 @@ fn is_table(section: &OutputSection) -> bool {
 
 /// Whether the link is 32-bit ARM's: elsewhere the type is another's
 /// (x86-64's `.eh_frame` may be `SHT_X86_64_UNWIND`).
-fn arm(files: &[FileRef]) -> bool {
+pub fn arm(files: &[FileRef]) -> bool {
     files.iter().any(|file| file.e_machine == EM_ARM)
 }
 
@@ -96,6 +98,23 @@ fn inputs<'a>(
     })
 }
 
+/// Whether `.ARM.exidx` input `index` describes its code from the start.
+/// Code before the first entry would otherwise be read as the end of the
+/// previous section's last function, so GNU ld covers such a prefix with a
+/// CANTUNWIND entry (its unwind-mix test, gold PR 19611); so does Bald in
+/// every personality, though ld.lld 18 does not. PREL31 addends are
+/// normalized by input parsing.
+pub fn covers_start(obj: &FileRef, index: usize) -> bool {
+    obj.relas_for(index)
+        .ok()
+        .and_then(|rows| rows.iter().find(|rela| rela.r_offset == 0 && rela.rtype() == bald_elf_arm::R_ARM_PREL31))
+        .is_none_or(|rela| {
+            obj.symbols
+                .get(rela.sym() as usize)
+                .is_none_or(|symbol| symbol.st_value.wrapping_add_signed(rela.r_addend) & !1 == 0)
+        })
+}
+
 /// Executable input sections no `.ARM.exidx` input describes, as (output
 /// section, offset) in file and section order.
 fn uncovered(
@@ -104,7 +123,6 @@ fn uncovered(
     outsecs: &[OutputSection],
     order: &FxHashMap<InputSectionId, u64>,
     folded: Option<&FoldedSections>,
-    lld: bool,
 ) -> Vec<(usize, u64)> {
     files
         .par_iter()
@@ -117,21 +135,7 @@ fn uncovered(
                     && placements[index].out_sec.output_section().is_some()
                     && let Some(flag) = covered.get_mut(section.sh_link as usize)
                 {
-                    // GNU inserts coverage for an undescribed section prefix.
-                    // PREL31 addends are normalized by input parsing.
-                    *flag |= lld
-                        || obj
-                            .relas_for(index)
-                            .ok()
-                            .and_then(|rows| {
-                                rows.iter()
-                                    .find(|rela| rela.r_offset == 0 && rela.rtype() == bald_elf_arm::R_ARM_PREL31)
-                            })
-                            .is_none_or(|rela| {
-                                obj.symbols
-                                    .get(rela.sym() as usize)
-                                    .is_none_or(|symbol| symbol.st_value.wrapping_add_signed(rela.r_addend) & !1 == 0)
-                            });
+                    *flag |= covers_start(obj, index);
                 }
             }
             placements
@@ -222,21 +226,27 @@ fn grow(files: &[FileRef], plans: &mut [ScriptSecPlan], outsecs: &mut [OutputSec
     }
 }
 
-/// Per table: (output section, offset, entry order, what it says) for
-/// every entry the table will hold, in no order. Synthetic coverage has
-/// order zero; inputs and used thunks have one-based order.
-type Entries = Vec<(usize, u64, usize, Description)>;
+/// Per table: (output section, offset, entry order, what it says, the
+/// input (file, section) it comes from or [`NO_INPUT`]) for every entry
+/// the table will hold, in no order. Synthetic coverage has order zero;
+/// inputs and used thunks have one-based order.
+type Entries = Vec<Entry>;
+type Entry = (u32, u64, u32, Description, (u32, u32));
+/// Input entries a walk drops, as (file, section, entry).
+type Dropped = Vec<(usize, usize, usize)>;
 
-/// Each table's entries, with how many its inputs bring, and which table
-/// takes the entries the link adds; none when the link has no table.
+const NO_INPUT: (u32, u32) = (u32::MAX, u32::MAX);
+
+/// Each table's entries, with how many its inputs bring less those
+/// `deleted`, and which table takes the entries the link adds; none when
+/// the link has no table.
 #[expect(clippy::wildcard_enum_match_arm)]
 fn table_entries(
     files: &[FileRef],
     placements: &[&mut [Placement]],
     outsecs: &[OutputSection],
     plans: &[ScriptSecPlan],
-    lld: bool,
-    embedded: Option<usize>,
+    (embedded, deleted): (Option<usize>, &Deletions),
 ) -> Option<(usize, Vec<(Entries, u64)>)> {
     let exidx = embedded.or_else(|| script_table(files, placements, outsecs, plans)).filter(|_| arm(files))?;
     let order: FxHashMap<_, _> = plans
@@ -248,39 +258,62 @@ fn table_entries(
         })
         .collect();
     let mut tables: Vec<(Entries, u64)> = vec![(Vec::new(), 0); outsecs.len()];
-    tables[exidx].0 = uncovered(files, placements, outsecs, &order, None, lld)
+    tables[exidx].0 = uncovered(files, placements, outsecs, &order, None)
         .into_iter()
-        .map(|(output, offset)| (output, offset, 0, Description::CantUnwind))
+        .map(|(output, offset)| (output as u32, offset, 0, Description::CantUnwind, NO_INPUT))
         .collect();
-    for (file, index, table) in inputs(files, placements, outsecs) {
-        let (obj, placements) = (&files[file], &placements[file]);
-        let count = (obj.sections[index].sh_size / 8) as usize;
-        tables[table].1 += count as u64;
-        let text = placements.get(obj.sections[index].sh_link as usize);
-        let Some((output, offset)) = text.and_then(|placement| {
-            Some((
-                placement.out_sec.output_section()?.index(),
-                order
-                    .get(&InputSectionId::from_usize_unchecked(file, obj.sections[index].sh_link as usize))
-                    .copied()
-                    .unwrap_or(placement.offset),
-            ))
-        }) else {
-            continue;
-        };
-        let bytes = obj.section_bytes(index).unwrap_or_default();
-        let references = table_references(
-            count,
-            obj.relas_for(index).into_iter().flat_map(|rows| rows.iter()).map(|rela| rela.r_offset),
-        );
-        for (entry, referenced) in references.into_iter().enumerate() {
-            let at = entry * 8 + 4;
-            let word = bytes.get(at..at + 4).map_or(0, |b| {
-                let b = b.try_into().unwrap();
-                if obj.big_endian { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) }
-            });
-            let kind = unwind_kind(word, referenced);
-            tables[table].0.push((output, offset, entry + 1, kind));
+    // Per file, in parallel: (table, entries kept) per input, and its entries.
+    type FileEntries = (Vec<(usize, u64)>, Vec<(usize, Entry)>);
+    let per_file: Vec<FileEntries> = (files.par_iter().zip(placements).enumerate())
+        .map(|(file, (obj, placements))| {
+            let (mut counts, mut entries) = (Vec::new(), Vec::new());
+            for (index, section) in obj.sections.iter().enumerate() {
+                let Some(table) = placements[index].out_sec.output_section().map(|output| output.index()) else {
+                    continue;
+                };
+                if section.sh_type != SHT_ARM_EXIDX || outsecs[table].flags & SHF_ALLOC == 0 {
+                    continue;
+                }
+                let count = (section.sh_size / 8) as usize;
+                let id = InputSectionId::from_usize_unchecked(file, index);
+                counts.push((table, count as u64 - deleted.total(id) / 8));
+                let text = placements.get(section.sh_link as usize);
+                let Some((output, offset)) = text.and_then(|placement| {
+                    Some((
+                        placement.out_sec.output_section()?.index(),
+                        order
+                            .get(&InputSectionId::from_usize_unchecked(file, section.sh_link as usize))
+                            .copied()
+                            .unwrap_or(placement.offset),
+                    ))
+                }) else {
+                    continue;
+                };
+                let bytes = obj.section_bytes(index).unwrap_or_default();
+                let references = table_references(
+                    count,
+                    obj.relas_for(index).into_iter().flat_map(|rows| rows.iter()).map(|rela| rela.r_offset),
+                );
+                for (entry, referenced) in references.into_iter().enumerate() {
+                    let at = entry * 8 + 4;
+                    let word = bytes.get(at..at + 4).map_or(0, |b| {
+                        let b = b.try_into().unwrap();
+                        if obj.big_endian { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) }
+                    });
+                    let kind = unwind_kind(word, referenced);
+                    let input = (file as u32, index as u32);
+                    entries.push((table, (output as u32, offset, entry as u32 + 1, kind, input)));
+                }
+            }
+            (counts, entries)
+        })
+        .collect();
+    for (counts, entries) in per_file {
+        for (table, count) in counts {
+            tables[table].1 += count;
+        }
+        for (table, entry) in entries {
+            tables[table].0.push(entry);
         }
     }
     Some((exidx, tables))
@@ -303,49 +336,78 @@ fn table_references(count: usize, offsets: impl Iterator<Item = u64>) -> Vec<boo
 
 /// The entries a table needs room for: those ld's walk keeps within each
 /// output section of code, and the terminating CANTUNWIND in the table
-/// that takes it, but never less than the inputs' own entries, which are
-/// placed in the table at their offsets. Merging can only spare added
-/// entries. Before the first input or used thunk the unwinder already
-/// has no program, so synthetic prefix coverage needs no added room.
+/// that takes it, but never less than the inputs' own entries layout
+/// keeps (`copied`), which are placed in the table at their offsets.
 fn room(entries: &mut Entries, copied: u64, terminated: bool, merge: bool) -> u64 {
+    walk(entries, terminated, merge, false).0.0.max(copied)
+}
+
+/// How many entries ld's walk keeps, and, when `dropping`, the input
+/// entries it drops, as (file, section, entry), for layout to delete those
+/// it can. Before the first input or used thunk the unwinder already has
+/// no program, so synthetic prefix coverage needs no room.
+/// Also says whether every output section's last entry is a CANTUNWIND.
+fn walk(entries: &mut Entries, terminated: bool, merge: bool, dropping: bool) -> ((u64, bool), Dropped) {
     // Stable, so an entry listed first stays first at its offset.
-    entries.sort_by_key(|&(output, offset, entry, _)| (output, offset, entry));
+    entries.par_sort_by_key(|&(output, offset, entry, ..)| (output, offset, entry));
     let mut kept = u64::from(terminated);
     let mut walk = Walk { last: None, merge };
     let mut run = None;
     let mut described = false;
-    for &(output, _, order, kind) in entries.iter() {
+    let mut dropped = Vec::new();
+    let mut runs_end_unwinding = false;
+    for &(output, _, order, kind, input) in entries.iter() {
         if run != Some(output) {
+            runs_end_unwinding |= walk.last.is_some_and(|last| last != Description::CantUnwind);
             run = Some(output);
             walk.last = None;
         }
         described |= order != 0;
-        kept += u64::from(described && walk.keeps(kind));
+        if !described {
+            continue;
+        }
+        if walk.keeps(kind) {
+            kept += 1;
+        } else if dropping && input != NO_INPUT {
+            dropped.push((input.0 as usize, input.1 as usize, order as usize - 1));
+        }
     }
-    kept.max(copied)
+    runs_end_unwinding |= walk.last != Some(Description::CantUnwind);
+    ((kept, !runs_end_unwinding), dropped)
 }
 
-/// Grow each table by the entries the link adds to it — for the first, a
-/// CANTUNWIND for each piece of undescribed code and the terminating one —
-/// less those ld's walk drops within each output section of code.
+/// Size each table for the entries ld's walk keeps within each output
+/// section of code: delete the input entries it drops, and grow the table
+/// by the entries the link adds to it — for the first, a CANTUNWIND for
+/// each piece of undescribed code and the terminating one. Returns the
+/// deletions.
 pub fn reserve(
     files: &[FileRef],
-    placements: &[&mut [Placement]],
+    placements: &mut [&mut [Placement]],
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
-    merge: bool,
-    lld: bool,
-) {
-    let Some((exidx, tables)) = table_entries(files, placements, outsecs, plans, lld, None) else {
-        return;
+    (merge, lld): (bool, bool),
+) -> Deletions {
+    let mut deletions = Deletions::default();
+    let Some((exidx, tables)) = table_entries(files, placements, outsecs, plans, (None, &deletions)) else {
+        return deletions;
     };
     for (table, (mut entries, copied)) in tables.into_iter().enumerate() {
         if table != exidx && copied == 0 {
             continue;
         }
-        let bytes = (room(&mut entries, copied, table == exidx, merge) - copied) * 8;
-        grow(files, plans, outsecs, table, bytes);
+        let ((mut kept, cantunwind_last), dropped) =
+            walk(&mut entries, table == exidx, merge, is_table(&outsecs[table]));
+        // GNU ld's terminating CANTUNWIND follows the last entry in address
+        // order, which ends one of the sections: after a CANTUNWIND its walk
+        // drops it, as [`finish`] does (GNU ld PR 19106). ld.lld always
+        // appends its sentinel.
+        kept -= u64::from(!lld && table == exidx && cantunwind_last);
+        let copied =
+            copied - bald_arm_exidx_elide::remove(files, placements, (outsecs, plans), table, dropped, &mut deletions);
+        grow(files, plans, outsecs, table, (kept.max(copied) - copied) * 8);
     }
+    deletions
 }
 
 /// Grow the table by the entries the thunk groups at `groups` (output
@@ -354,23 +416,25 @@ pub fn reserve(
 /// another, as for a group after code no input describes. A group can also
 /// keep an entry merging dropped, so the room is the walk's count with the
 /// groups less that without, under either merging, as [`reserve`] counts.
-pub fn reserve_thunks(files: &[FileRef], bin: &mut Bin<'_>, groups: &[(OutputSectionId, u64)], lld: bool) {
+pub fn reserve_thunks(files: &[FileRef], bin: &mut Bin<'_>, groups: &[(OutputSectionId, u64)]) {
     if groups.is_empty() {
         return;
     }
     let outsecs = &bin.outsecs.secs;
     let embedded = script_table(files, &bin.placements, outsecs, &bin.script_plans);
-    let Some((exidx, mut tables)) = table_entries(files, &bin.placements, outsecs, &[], lld, embedded) else {
+    let deleted = &bin.arm_exidx_deletions;
+    let Some((exidx, mut tables)) = table_entries(files, &bin.placements, outsecs, &[], (embedded, deleted)) else {
         return;
     };
-    let (entries, copied) = std::mem::take(&mut tables[exidx]);
+    let (mut entries, copied) = std::mem::take(&mut tables[exidx]);
     // A group goes before the input section at its offset.
-    let thunks = groups.iter().map(|&(output, offset)| (output.index(), offset, 1, Description::CantUnwind));
-    let with: Entries = thunks.chain(entries.iter().copied()).collect();
+    let thunks = groups.iter().map(|&(output, offset)| (output.get(), offset, 1, Description::CantUnwind, NO_INPUT));
+    let mut with: Entries = thunks.chain(entries.iter().copied()).collect();
     let bytes = [false, true]
         .into_iter()
         .map(|merge| {
-            room(&mut with.clone(), copied, true, merge).saturating_sub(room(&mut entries.clone(), copied, true, merge))
+            // The first walk sorts each list in place; the second finds it sorted.
+            room(&mut with, copied, true, merge).saturating_sub(room(&mut entries, copied, true, merge))
         })
         .max()
         .unwrap_or(0)
@@ -401,7 +465,7 @@ pub fn refine(
     placements: &[&mut [Placement]],
     outsecs: &mut [OutputSection],
     plans: &mut [ScriptSecPlan],
-    merge: bool,
+    (merge, deleted): (bool, &Deletions),
 ) -> bool {
     let Some(exidx) = script_table(files, placements, outsecs, plans) else {
         return false;
@@ -414,10 +478,10 @@ pub fn refine(
     {
         return false;
     }
-    let Some((_, mut tables)) = table_entries(files, placements, outsecs, &[], true, Some(exidx)) else {
+    let Some((_, mut tables)) = table_entries(files, placements, outsecs, &[], (Some(exidx), deleted)) else {
         return false;
     };
-    let distant: FxHashSet<_> = uncovered(files, placements, outsecs, &FxHashMap::default(), None, true)
+    let distant: FxHashSet<_> = uncovered(files, placements, outsecs, &FxHashMap::default(), None)
         .into_iter()
         .filter(|&(output, offset)| !in_prel31(outsecs[output].addr + offset, table))
         .collect();
@@ -427,7 +491,7 @@ pub fn refine(
     }
     let (entries, copied) = &mut tables[exidx];
     let old = room(entries, *copied, true, merge);
-    entries.retain(|&(output, offset, _, _)| !distant.contains(&(output, offset)));
+    entries.retain(|&(output, offset, ..)| !distant.contains(&(output as usize, offset)));
     let new = room(entries, *copied, terminated, merge);
     let bytes = old.saturating_sub(new) * 8;
     if bytes == 0 {
@@ -461,7 +525,7 @@ fn prel31(word: u32, at: u64) -> u64 {
 #[expect(clippy::too_many_arguments)]
 pub fn finish(
     out: &mut [u8],
-    (files, folded): (&[FileRef], &FoldedSections),
+    (files, folded, deleted): (&[FileRef], &FoldedSections, &Deletions),
     placements: &[&mut [Placement]],
     outsecs: &[OutputSection],
     spans: &[(OutputSectionId, u64, u64)],
@@ -492,8 +556,11 @@ pub fn finish(
     let mut tables: Vec<Vec<Entry>> = vec![Vec::new(); outsecs.len()];
     for (file, index, table) in inputs(files, placements, outsecs) {
         let section = &outsecs[table];
-        let offset = placements[file][index].offset;
-        let size = files[file].sections[index].sh_size / 8 * 8;
+        let (obj, offset) = (&files[file], placements[file][index].offset);
+        let id = InputSectionId::from_usize_unchecked(file, index);
+        let removed = deleted.ranges(id);
+        let size =
+            (obj.sections[index].sh_size - removed.iter().map(|&(_, size)| u64::from(size)).sum::<u64>()) / 8 * 8;
         let start = (section.offset + offset).get() as usize;
         let entries = out
             .get(start..start + size as usize)
@@ -510,10 +577,18 @@ pub fn finish(
             }
             (function, unwind, extab, true)
         }));
+        // What layout deleted comes back from where its code went.
+        if !removed.is_empty() {
+            let restored = (placements[file].get(obj.sections[index].sh_link as usize))
+                .and_then(|code| Some(outsecs[code.out_sec.output_section()?.index()].addr + code.offset))
+                .and_then(|code| bald_arm_exidx_elide::entries(obj, index, removed, code))
+                .ok_or_else(|| bald_error::internal("deleted .ARM.exidx entry has no function"))?;
+            tables[table].extend(restored.into_iter().map(|(function, unwind)| (function, unwind, None, true)));
+        }
     }
     let table_address = lld.then_some(outsecs[exidx].addr);
     tables[exidx].extend(
-        uncovered(files, placements, outsecs, &FxHashMap::default(), (!folded.is_empty()).then_some(folded), lld)
+        uncovered(files, placements, outsecs, &FxHashMap::default(), (!folded.is_empty()).then_some(folded))
             .iter()
             .map(|&(output, offset)| (outsecs[output].addr + offset, EXIDX_CANTUNWIND, None, false))
             .chain((thunks.iter()).map(|&thunk| (thunk & !1, EXIDX_CANTUNWIND, None, true)))

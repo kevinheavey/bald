@@ -37,6 +37,7 @@ pub fn empty_resolution<'a>(keys: &'a NameHashKeys, globals: Vec<Global<'a>>) ->
         undefined_assigned: Vec::new(),
         script_sections: None,
         cross_ref_sections: None,
+        debug_unwraps: Vec::new(),
         gc_parents: None,
         gc_dead_globals: Vec::new(),
     }

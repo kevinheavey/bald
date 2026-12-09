@@ -320,6 +320,11 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             name if name.starts_with(b"__stop_") => {
                 self.bounds(start_stop_section_name(self.start_stop_renamed, &name[b"__stop_".len()..]), false).1
             }
+            name if let Some(section) = name.strip_prefix(b".startof.") => self.bounds(section, false).0,
+            name if let Some(section) = name.strip_prefix(b".sizeof.") => {
+                let (start, end) = self.bounds(section, false);
+                end - start
+            }
             name if name.starts_with(b"__phys_start_") => self.bounds(&name[b"__phys_start_".len()..], true).0,
             name if name.starts_with(b"__phys_stop_") => self.bounds(&name[b"__phys_stop_".len()..], true).1,
             _ => anyhow::bail!("undefined or cyclic linker alias `{}`", String::from_utf8_lossy(name)),
@@ -666,7 +671,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             Definition::DeferredUndef => {
                 global.value = SymbolValue::ZERO;
-                if self.unused_discarded_copy(global_index, global) {
+                // Relaxation consumed every reference (a survivor fails the
+                // link), so nothing names it (GNU ld PR 4317), unless kept
+                // relocations or `-u` do.
+                if self.unused_discarded_copy(global_index, global)
+                    || !self.prep.emit_relocs && global.strong_ref() != Some(StrongReference::Forced)
+                {
                     return Ok(None);
                 }
                 self.prep.emit_symtab.then_some(GlobalOut {
@@ -749,7 +759,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                             } else {
                                 STB_GLOBAL
                             } << 4)
-                                | sym_type,
+                                | if sym_type == STT_GNU_IFUNC && st_shndx == SHN_UNDEF { STT_FUNC } else { sym_type },
                             st_other,
                             st_shndx,
                             st_value,
@@ -967,7 +977,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         } else {
                             value
                         },
-                        st_size: self.deletions.remap_size(section, symbol.st_value, symbol.st_size),
+                        // Unrelaxed, no deletion moves or resizes a symbol.
+                        st_size: if RELAXED {
+                            self.deletions.remap_size(section, symbol.st_value, symbol.st_size)
+                        } else {
+                            symbol.st_size
+                        },
                     },
                     name: global.name(),
                 }));

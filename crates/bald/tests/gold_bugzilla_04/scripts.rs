@@ -40,7 +40,6 @@ fn pr_12652_memory_lengths_take_suffixes() {
 /// attributes `(wiax)`, which GNU ld and gold accept (`i` is "initialized
 /// data").
 #[test]
-#[ignore = "Bald has this bug (gold PR 12652): ld.lld 18 also refuses MEMORY attribute `i` in (wiax) (gold PR 12652)"]
 fn pr_12652_memory_attributes_with_i_are_accepted() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     memory_lengths(&f, "wiax");
@@ -93,7 +92,6 @@ fn pr_12898_phdrs_with_empty_segments_links() {
 /// Gold PR 12898, the program headers: GNU ld and fixed gold write every
 /// PHDRS entry of the script (five PT_LOADs and the PT_NOTE), empty or not.
 #[test]
-#[ignore = "Bald has this bug (gold PR 12898 in part): the ld.gold personality drops the script's empty PHDRS segments (lld style)"]
 fn pr_12898_every_phdrs_entry_is_written() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     link_rom(&f);
@@ -127,11 +125,41 @@ fn pr_13023_dot_assignment_in_section_is_relative() {
     }
 }
 
+/// Gold PR 13023 under the `ld.lld` name: Bald keeps GNU ld's documented
+/// meaning here on purpose. ld.lld 18 takes the value as an address, which
+/// is an error for `. = 16` and silently lays out `. = 0x1010` differently;
+/// scripts meant for both linkers write `ABSOLUTE(..)` or `. + n`, on which
+/// all agree.
+#[test]
+fn pr_13023_dot_assignment_stays_relative_under_ld_lld() {
+    let Some(f) = Fixture::native(&["gcc"]) else { return };
+    f.cc(
+        "gcc",
+        "foo.c",
+        "__attribute__((section(\".a\"))) char a = 1;\n__attribute__((section(\".b\"))) char b = 2;\n",
+        &[],
+    );
+    let lld = f.bald("ld.lld");
+    for (name, dot, want) in
+        [("small", "16", 0x1010), ("large", "0x1010", 0x2010), ("absolute", "ABSOLUTE(0x1010)", 0x1010)]
+    {
+        let script = format!("{name}.lds");
+        f.write(&script, &format!("SECTIONS {{\n .test 0x1000 : {{\n   *(.a)\n   . = {dot};\n   *(.b);\n }}\n}}\n"));
+        let out = format!("{name}.o");
+        let run = f
+            .command(&lld)
+            .args(["-e", "0", "-o", out.as_str(), "-T", script.as_str(), "foo.o"])
+            .output()
+            .expect("run bald as ld.lld");
+        assert!(run.status.success(), "{name}: {}", stderr(&run));
+        assert_eq!(f.symbol(&out, "b"), Some(want), "{name}: `. = {dot}` under ld.lld");
+    }
+}
+
 /// Gold PR 13162: gold had no `-Ttext-segment` (it overloaded `-Ttext`
 /// instead); gold has accepted it since 2013, as GNU ld does. It must set
 /// the address of the first (text) segment.
 #[test]
-#[ignore = "Bald has this bug (gold PR 13162): ld.lld 18 rejects -Ttext-segment in favour of --image-base (gold PR 13162)"]
 fn pr_13162_ttext_segment_sets_the_first_segment() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm("start", START);
@@ -146,9 +174,12 @@ fn pr_13162_ttext_segment_sets_the_first_segment() {
 /// (NaCl's `.reserve : { . = RESERVE_TOP - RESERVE_START; } :reserve`)
 /// hit an internal error in `set_segment_offsets`; after the fix gold made
 /// it PROGBITS file contents. As in GNU ld it must be NOBITS, ending at
-/// `RESERVE_TOP`, in a PT_LOAD with no file contents.
+/// `RESERVE_TOP`, in a PT_LOAD with no file contents. `RESERVE_TOP -
+/// RESERVE_START` is a number (an absolute symbol less a symbol set from `.`
+/// between sections), so it is an offset from the start of `.reserve`, by
+/// GNU ld's rules, in every Bald personality; ld.lld 18 reads it as an
+/// address and writes a shorter PROGBITS `.reserve`.
 #[test]
-#[ignore = "Bald has this bug (gold PR 13163): ld.lld 18 writes the same PROGBITS .reserve, sized as if `.` were absolute (gold PR 13163)"]
 fn pr_13163_dot_only_section_takes_no_file_space() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.gas(

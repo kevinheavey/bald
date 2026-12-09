@@ -59,7 +59,7 @@ fn additional_targets_patch_code_or_data_with_scratch_equivalence() {
             // PE timestamps are zero by default, so these in-place paths
             // have the same complete image, including base relocations.
             assert_eq!(
-                std::fs::read(dir.join("out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
                 std::fs::read(dir.join("scratch")).unwrap(),
                 "{triple}"
             );
@@ -110,7 +110,10 @@ fn writable_data_edits_preserve_elf_icf_but_candidate_edits_recompute_it() {
         let replaced = result.contains("replace-link:");
         link(true);
         if !replaced {
-            assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch")).unwrap());
+            assert_eq!(
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+                std::fs::read(dir.join("scratch")).unwrap()
+            );
         }
         let symbols = Command::new("llvm-nm").arg(dir.join("out")).output().unwrap();
         assert!(symbols.status.success());
@@ -127,7 +130,7 @@ fn writable_data_edits_preserve_elf_icf_but_candidate_edits_recompute_it() {
         // Folded symbols can be omitted from the symtab. Observe both live
         // relocation results, which must resolve to the same address only
         // while the functions have identical bodies.
-        let bytes = std::fs::read(dir.join("out")).unwrap();
+        let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
         let u64_at = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
         let u16_at = |at| u16::from_le_bytes(bytes[at..at + 2].try_into().unwrap());
         let pointer = u64::from_str_radix(address("pointers"), 16).unwrap();

@@ -9,9 +9,11 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-env.workspace = true
 bald-input-file-name.workspace = true
 bald-demangle.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+bald-env.workspace = true
 
 [lints]
 workspace = true

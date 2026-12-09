@@ -267,9 +267,9 @@ fn gnu_lto_as_needed_weak_shared_definition_after_a_common_is_not_needed() {
 /// take `m_ir.o`'s place and GNU ld's rescan after code generation starts
 /// there, so it never returns to `liba.a` either. `foo` binds to
 /// `--as-needed` `libd.so`'s versioned definition `foo@@V1`: GNU ld 2.44
-/// prints `2`. (With `liba.a` after `libd.so`, GNU ld extracts the member
-/// and prints `1`, and bald agrees; with an unversioned `libd.so`, without
-/// `--as-needed`, or with a native `m.o`, both print `2`.)
+/// prints `2`. With `liba.a` after `libd.so`, the IR reference keeps
+/// `libd.so` as a native one does and bald prints `2`, as without `-flto`
+/// (GNU ld 2.44 extracts the member and prints `1`: PR 32854).
 #[test]
 fn gnu_lto_rescan_does_not_extract_an_archive_before_the_ir_for_a_versioned_as_needed_definition() {
     let Some(case) = Case::new(&X86_64) else { return };
@@ -288,7 +288,7 @@ fn gnu_lto_rescan_does_not_extract_an_archive_before_the_ir_for_a_versioned_as_n
     let out = case.link_and_run("prog", &["-flto", "liba.a", "m_ir.o", "-Wl,--as-needed", "-ld"]);
     assert_eq!(out, "2\n", "foo must bind to libd.so's foo@@V1 (GNU ld 2.44: 2)");
     let after = case.link_and_run("after", &["-flto", "m_ir.o", "-Wl,--as-needed", "-ld", "liba.a"]);
-    assert_eq!(after, "1\n", "an archive after the insertion point remains eligible for the plugin rescan");
+    assert_eq!(after, "2\n", "the IR reference to foo@@V1 keeps libd.so, as a native reference does");
     let retained = case.link_and_run("retained", &["-flto", "liba.a", "m_ir.o", "-ld"]);
     assert_eq!(retained, "2\n", "an unconditional shared provider must keep its original binding");
     case.cc(&["-O1", "-fPIE", "-c", "m.c", "-o", "m_native.o"]);

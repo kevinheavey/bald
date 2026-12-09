@@ -8,7 +8,8 @@
 //! the final link to resolve. COMDAT groups were already deduplicated, so
 //! the surviving copy is emitted without its SHT_GROUP wrapper.
 use anyhow::{Context, Result, bail};
-use bald_elf_abi::{Ehdr, Ehdr32, Shdr, Shdr32, Sym32};
+use bald_elf_abi::{Ehdr, Ehdr32, Rela, Shdr, Shdr32, Sym32};
+use bald_elf_arm::{EXIDX_CANTUNWIND, R_ARM_PREL31};
 use bald_elf_types::{
     Arch, EI_OSABI, ELF_MAGIC, ELFCLASS32, ELFCLASS64, ELFDATA2LSB, ELFOSABI_GNU, ET_REL, EV_CURRENT, SHF_EXECINSTR,
     SHF_GROUP, SHF_INFO_LINK, SHF_LINK_ORDER, SHN_LORESERVE, SHN_XINDEX, SHT_GROUP, SHT_LLVM_CALL_GRAPH_PROFILE,
@@ -665,6 +666,26 @@ fn clear_alignment_gaps(
     out.gaps(0..out.len(), spans)
 }
 
+/// Relocate the CANTUNWIND entries `bald_arm_exidx_relocatable` made room
+/// for, returning each one's (table, offset) for its unwind word.
+fn add_exidx_gaps(files: &[FileRef<'_>], bin: &Bin<'_>, plan: &mut RelPlan) -> Result<Vec<(usize, u64)>> {
+    let gaps = bald_arm_exidx_relocatable::gaps(files, &bin.placements, &bin.outsecs.secs);
+    gaps.iter()
+        .map(|gap| {
+            let at = bald_arm_exidx_relocatable::offset(files, &bin.placements, gap);
+            let symbol = (plan.shndx_of.get(gap.text))
+                .and_then(|index| index.checked_sub(plan.n_groups as u32))
+                .filter(|&index| index != 0)
+                .context(".ARM.exidx entry describes a hidden output section")?;
+            let relocations = &mut plan.out_relas[gap.table];
+            let position = relocations.partition_point(|r| r.r_offset <= at);
+            let r_info = u64::from(symbol) << 32 | u64::from(R_ARM_PREL31);
+            relocations.insert(position, Rela { r_offset: at, r_info, r_addend: i64::try_from(gap.offset)? });
+            Ok((gap.table, at))
+        })
+        .collect()
+}
+
 pub fn write<'link>(
     storage: &'link LinkStorage,
     output: RelocatableOutput<'_, '_>,
@@ -690,6 +711,7 @@ pub fn write<'link>(
         (options, alignment_padding, deletions),
         reuse.as_deref(),
     )?;
+    let exidx_gaps = add_exidx_gaps(files, bin, &mut plan)?;
     // The plan already contains the final section-relative values, including
     // script assignments and rebased concatenated inputs. Only explicit
     // entries apply to a partial link; there is no default entry or fallback.
@@ -743,6 +765,10 @@ pub fn write<'link>(
     bald_output_rel_copy::copy(files, bin, &layout.sections, recorder, (arch, options.lld, deletions), &mut output)?;
     bald_elf_partial_align::fill(alignment_padding, arch, bin, &layout.sections, &mut output)?;
     write_tombstones(&plan.tombstones, arch, &bin.outsecs.secs, &layout.sections, &mut output)?;
+    let cantunwind = if arch.big_endian() { EXIDX_CANTUNWIND.to_be_bytes() } else { EXIDX_CANTUNWIND.to_le_bytes() };
+    for &(table, at) in &exidx_gaps {
+        copy_output(&mut output, layout.sections[table] + at + 4, &cantunwind, ".ARM.exidx entry")?;
+    }
     if !options.lld {
         merge_sframe(bin, &mut plan, &layout, arch, &mut output)?;
     }

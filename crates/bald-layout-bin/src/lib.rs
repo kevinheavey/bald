@@ -315,10 +315,13 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         None,
     );
     bald_arm_purecode::merge(files, &placements, &mut outsecs.secs);
-    if !relocatable {
+    let arm_exidx_deletions = if !relocatable {
         let (merge, plans) = (opts.arm_merge_exidx, &mut script_plans);
-        bald_arm_exidx::reserve(files, &placements, &mut outsecs.secs, plans, merge, opts.lld);
-    }
+        bald_arm_exidx::reserve(files, &mut placements, &mut outsecs.secs, plans, (merge, opts.lld))
+    } else {
+        bald_arm_exidx_relocatable::reserve(files, &mut placements, &mut outsecs.secs);
+        Default::default()
+    };
     if !opts.lld && !scripted && !relocatable {
         ordering::sort_small_data(files, deletions, &mut outsecs, &mut placements);
     }
@@ -365,6 +368,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         (Vec::new(), Vec::new())
     };
     let has_commons = !commons.is_empty() || !tls_commons.is_empty();
+    if has_commons {
+        bald_layout_common_storage::check_alignments(files, resolution, &[&commons, &tls_commons])?;
+    }
     let mut common_sec = None;
     let mut tls_common_sec = None;
     if !resolution.has_common {
@@ -401,7 +407,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         if opts.lld {
             bald_layout_bin_order::sort_commons(&mut commons, files, resolution, opts.symbol_order);
         }
-        match if opts.lld { bald_args_elf::SortCommon::None } else { opts.sort_common } {
+        // `--sort-common` orders by alignment in every personality (gold PR
+        // 10931); the stable sort keeps the order above among equals.
+        match opts.sort_common {
             bald_args_elf::SortCommon::None => {}
             bald_args_elf::SortCommon::Ascending => {
                 commons.sort_by_key(|&(_, _, align)| align);
@@ -442,7 +450,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         }
     }
     if !tls_commons.is_empty() {
-        match if opts.lld { bald_args_elf::SortCommon::None } else { opts.sort_common } {
+        match opts.sort_common {
             bald_args_elf::SortCommon::None => {}
             bald_args_elf::SortCommon::Ascending => tls_commons.sort_by_key(|&(_, _, align)| align),
             bald_args_elf::SortCommon::Descending => tls_commons.sort_by_key(|&(_, _, align)| std::cmp::Reverse(align)),
@@ -528,11 +536,20 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
             let merged = if opts.lld {
                 files[first.file().index()].section_bytes(first.section().index())?.to_vec()
             } else {
-                bald_ppc32_attributes::merge_attributes(files, &riscv_attribute_inputs, |name, error| {
+                let merged = bald_ppc32_attributes::merge_attributes(files, &riscv_attribute_inputs, |name, error| {
                     if opts.lld {
                         diagnostics.warn(format_args!("{name}: invalid .gnu.attributes: {error}"));
                     }
-                })?
+                })?;
+                for dso in dsos.iter().filter(|dso| !dso.gnu_attributes().is_empty()) {
+                    let library = dso.gnu_attributes();
+                    if let Err(error) =
+                        bald_ppc32_attributes::check_library(&merged, library, dso.big_endian, &dso.name)
+                    {
+                        diagnostics.warn(format_args!("{error}"));
+                    }
+                }
+                merged
             };
             (merged, b".gnu.attributes".as_slice())
         } else {
@@ -728,6 +745,7 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         link_warnings,
         has_eh_frame,
         hosted,
+        arm_exidx_deletions,
     };
     if opts.linker_version {
         bin.append_linker_version();

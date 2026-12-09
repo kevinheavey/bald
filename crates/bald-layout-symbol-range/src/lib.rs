@@ -343,3 +343,36 @@ pub fn array_lookup_name<'a>(name: &'a [u8], sections: &[bald_layout_merge_types
         name
     }
 }
+
+/// The cursor of GNU's empty data statements after the code (`prior`). An
+/// empty description just ahead of real writable data sits where that data
+/// starts, inside its segment, not at the empty-run cursor a page further on
+/// (GNU ld PR 3314).
+#[cold]
+pub fn empty_data_dot(
+    image: &[&bald_layout_merge_types::OutputSection],
+    prior: Option<&&bald_layout_merge_types::OutputSection>,
+    base: u64,
+    cursor: impl Fn(u64, u32) -> u64,
+) -> u64 {
+    let Some(prior) = prior else {
+        return image.first().map_or(base, |s| s.addr);
+    };
+    let text_end = prior.addr + prior.size;
+    let writable = |s: &&&bald_layout_merge_types::OutputSection| {
+        s.flags & (bald_elf_types::SHF_WRITE | bald_elf_types::SHF_TLS) == bald_elf_types::SHF_WRITE
+            && s.addr >= text_end
+    };
+    let dot = cursor(text_end, prior.perm_for(false));
+    image.iter().filter(writable).map(|s| s.addr).min().map_or(dot, |first| dot.min(first))
+}
+
+/// ARM, AArch64 and SH-4 provide `__data_start` inside the default `.data`
+/// description, so a reference keeps an empty `.data` placed by `-Tdata`, and
+/// `_edata` follows it there (GNU ld PR 3223). `None` under LLD or a script.
+#[cold]
+pub fn placed_empty_data((lld_or_script, arch): (bool, bald_elf_types::Arch), starts: &[(String, u64)]) -> Option<u64> {
+    (!lld_or_script && (arch.is_arm() || arch.is_aarch64() || arch.is_sh4()))
+        .then(|| starts.iter().rev().find(|(name, _)| name == ".data").map(|(_, at)| *at))
+        .flatten()
+}

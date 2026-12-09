@@ -688,7 +688,6 @@ fn pr_17842_arm_strip_all_leaves_no_gap_before_section_headers() {
 /// Checks the undefined reference is reported without the `-fPIC` advice,
 /// also under upstream's `--noinhibit-exec -z notext`.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17847): -pie --noinhibit-exec -z notext undefined foo: bogus \"undefined weak ... recompile with -fPIC\" and exit 1"]
 fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
     if !elf_x86_64_host() || !have(&["as"]) {
         return;
@@ -708,7 +707,6 @@ fn pr_17847_pie_undefined_symbol_has_no_fpic_advice() {
 /// Checks the 64- and 32-bit differences equal the difference of the
 /// absolute addresses written for the same two labels.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17955): PE x86-64 R_X86_64_PC64 (cross-section .quad a-b) rejected as unsupported reloc 0xe"]
 fn pr_17955_pe_x86_64_cross_section_quad_difference() {
     if !have(&["x86_64-w64-mingw32-as", "x86_64-w64-mingw32-objdump"]) {
         return;
@@ -752,7 +750,7 @@ fn b19_assert_no_gap_before_section_headers(image: &Path) {
     // SHT_NULL is 0 and SHT_NOBITS 8: neither occupies file space.
     let end = elf.sections.iter().filter(|s| s.kind != 0 && s.kind != 8).map(|s| s.offset + s.size).max().unwrap();
     assert!(
-        elf.shoff >= end && elf.shoff - end < 8 && elf.shoff % 4 == 0,
+        elf.shoff >= end && elf.shoff - end < 8 && elf.shoff.is_multiple_of(4),
         "sections end at {end:#x} but the section headers start at {:#x}:\n{}",
         elf.shoff,
         readelf_stdout(&["-hSW"], image)

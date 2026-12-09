@@ -504,7 +504,7 @@ fn pie_file_relocations<C: Capture, const TAGGED: bool>(
                     r_offset | address,
                     layout.arch.word_size(),
                 );
-            if !layout.lld && layout.arch.is_ppc64() && bald_elf_ppc64::absolute_field(relocation.rtype()) {
+            if bald_elf_arch_dynamic::typed_relative_site(layout.arch, layout.lld, relocation.rtype()) {
                 found.symbolic.push((address, u32::MAX - 1, relocation.rtype(), value as i64));
             } else if bald_reloc::unaligned_dynamic_word(layout.arch, layout.lld, address) {
                 found.symbolic.push((

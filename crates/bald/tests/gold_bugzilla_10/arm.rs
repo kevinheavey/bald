@@ -105,7 +105,6 @@ fn pr_19472_aarch64_shared_long_branch_stub_is_pc_relative() {
 /// previous function's entry covered `test`. GNU ld's unwind-rel test
 /// expects a `[cantunwind]` entry at `test`.
 #[test]
-#[ignore = "Bald has this bug (gold PR 19524): ld.lld 18 -r also concatenates .ARM.exidx without adding EXIDX_CANTUNWIND entries (gold PR 19524)"]
 fn pr_19524_arm_relocatable_adds_cantunwind() {
     let Some(f) = Fixture::new(&[ARM_AS, "readelf"]) else { return };
     let unwound = |name: &str| {
@@ -132,7 +131,6 @@ fn pr_19524_arm_relocatable_adds_cantunwind() {
 /// `[cantunwind]` entry at the start of the second section
 /// (`__aeabi_unwind_cpp_pr1`).
 #[test]
-#[ignore = "Bald has this bug (gold PR 19611): ld.lld 18 also adds no EXIDX_CANTUNWIND for code before a section's first unwind entry (gold PR 19611)"]
 fn pr_19611_arm_exidx_gap_at_merged_section_start() {
     let Some(f) = Fixture::new(&[ARM_AS, "readelf"]) else { return };
     let source = |personality: &str, func: &str, vsave: &str| {

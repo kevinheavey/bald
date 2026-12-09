@@ -1,4 +1,4 @@
-//! Orphan diagnostics include backend-created sections and late ELF tables.
+//! Orphan diagnostics include backend-created sections.
 #![forbid(unsafe_code)]
 use bald_args_elf::OrphanHandling;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_REL, SHT_RELA};
@@ -11,8 +11,6 @@ pub struct Options {
     pub arch: Arch,
     pub lld: bool,
     pub pic: bool,
-    pub symbol_tables: bool,
-    pub section_headers: bool,
     pub handling: OrphanHandling,
     /// `-r`: no backend inputs or `.comment`; lld adds `.note.GNU-stack`.
     pub relocatable: bool,
@@ -65,13 +63,8 @@ pub fn report(
         .map(|(_, o)| o.name.as_ref())
         .collect();
     if opts.lld {
+        // The symbol and section-name tables are never orphans (gold PR 21682).
         names.push(if opts.relocatable { b".note.GNU-stack".as_slice() } else { b".comment" });
-        if opts.section_headers {
-            names.push(b".shstrtab");
-            if opts.symbol_tables {
-                names.extend([b".symtab".as_slice(), b".strtab"]);
-            }
-        }
     } else if !opts.relocatable {
         // Empty backend inputs depend on the target and output kind.
         let x86 = matches!(opts.arch, Arch::X86 | Arch::X86_64);
@@ -139,12 +132,12 @@ pub fn report_relocatable(
     sc: &Sections,
     outsecs: &[OutputSection],
     placements: &[&mut [bald_layout_placement::Placement]],
-    (arch, lld, symbol_tables, handling): (Arch, bool, bool, OrphanHandling),
+    (arch, lld, handling): (Arch, bool, OrphanHandling),
 ) -> anyhow::Result<()> {
     if matches!(handling, OrphanHandling::Place | OrphanHandling::Discard) {
         return Ok(());
     }
-    let opts = Options { arch, lld, pic: false, symbol_tables, section_headers: true, handling, relocatable: true };
+    let opts = Options { arch, lld, pic: false, handling, relocatable: true };
     let mut fed: Vec<bool> = outsecs.iter().map(|o| o.inputs.merged()).collect();
     for placement in placements.iter().flat_map(|file| file.iter()) {
         if let Some(slot) = placement.out_sec.output_section().and_then(|s| fed.get_mut(s.index())) {

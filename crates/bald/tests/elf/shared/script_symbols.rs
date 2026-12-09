@@ -18,8 +18,9 @@ fn run_here(t: &TestDir, program: &[&str]) -> String {
 /// A symbol a script assigns inside an output section moves with the image:
 /// the library exports it in that section, not SHN_ABS, so `dlsym` finds
 /// its loaded address, and the library's own GOT slot for it is the
-/// loader's to fill. LLD keeps a fixed GOT value absolute; GNU -Bsymbolic
-/// gives script-assigned absolute GOT values moving provenance.
+/// loader's to fill. A constant (`fixed = 0x1234`) stays absolute through
+/// the GOT in every personality; GNU ld -Bsymbolic adds the load address
+/// to it (GNU ld PR 32443).
 #[test]
 fn section_relative_script_symbols_are_relocated() {
     if !elf_x86_64_host() {
@@ -65,11 +66,7 @@ fn section_relative_script_symbols_are_relocated() {
             assert_eq!(field("vis_sym"), field("md"), "{dynsym}");
             assert_eq!(field("fixed"), "ABS", "{dynsym}");
             checked(Command::new("gcc").current_dir(t.dir.path()).args(["dl.c", "-o", "dl", "-ldl"]));
-            assert_eq!(
-                run_here(&t, &["dl", &format!("./{lib}")]),
-                if !lld && extra.is_some() { "1 1 1 1 0 1\n" } else { "1 1 1 1 1 0\n" },
-                "{lib} lld={lld}"
-            );
+            assert_eq!(run_here(&t, &["dl", &format!("./{lib}")]), "1 1 1 1 1 0\n", "{lib} lld={lld}");
         }
     }
     // An executable exporting one with -E gives the loader its run-time

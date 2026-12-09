@@ -84,8 +84,8 @@ impl FirstSeen {
     pub fn reference_at(
         &self,
         slot: usize,
-        name: &[u8],
-        symbol: &DsoSym<'_>,
+        _name: &[u8],
+        _symbol: &DsoSym<'_>,
         library: usize,
         boundary: usize,
     ) -> usize {
@@ -97,11 +97,8 @@ impl FirstSeen {
         if plugin >= native {
             return native;
         }
-        // GNU's default-version indirect alias copies native reference
-        // flags, but not ref_ir_nonweak. Explicit version names are direct.
-        if symbol.version.is_some() && !name.contains(&b'@') {
-            return native;
-        }
+        // An IR reference keeps a default-version definition's library as a
+        // native one does (GNU ld before 2.45 dropped it: PR 32854).
         if self.retain_ir_dependencies && plugin < library && !self.plugin_definition.contains(&slot) {
             return plugin;
         }

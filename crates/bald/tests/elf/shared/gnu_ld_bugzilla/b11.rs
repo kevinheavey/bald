@@ -791,7 +791,6 @@ fn pr_12451_build_id_covers_section_contents() {
 /// Checks a link at `-Ttext=0x100000000` succeeds and the `.stab` values hold
 /// the low 32 bits of the addresses.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 12152): sparc64 .stab R_SPARC_UA32 overflow at -Ttext=0x100000000 is an error; GNU ignores .stab overflow"]
 fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
     if !have(&["sparc64-linux-gnu-as"]) {
         return;
@@ -810,7 +809,9 @@ fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
     assert_eq!(b11_sym(&out, "_start"), 0x1_0000_0000);
     let (_, stab) = b11_section(&out, ".stab");
     let entries: Vec<(u8, u16, u32)> = stab
-        .chunks_exact(12)
+        .as_chunks::<12>()
+        .0
+        .iter()
         .map(|entry| {
             let desc = u16::from_be_bytes([entry[6], entry[7]]);
             (entry[4], desc, u32::from_be_bytes(entry[8..12].try_into().unwrap()))
@@ -824,7 +825,6 @@ fn pr_12152_sparc64_stab_ua32_overflow_is_not_an_error() {
 /// library's `.gnu.warning.func` section for the reference to `func`.
 /// Checks the link's stderr carries "func is deprecated".
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 12339): .gnu.warning.SYM in a 32-bit shared library (ARM, i386) printed as empty \"warning: \""]
 fn pr_12339_arm_dso_warning_symbol_text_is_reported() {
     let t = TestDir::new();
     let Some((_, stderr)) = b11_arm_warning_program(&t) else { return };

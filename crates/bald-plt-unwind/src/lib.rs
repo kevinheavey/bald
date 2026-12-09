@@ -61,7 +61,9 @@ fn attach_one(
     (arch, files, hints): (Arch, &[FileRef<'_>], Hints),
 ) -> Result<()> {
     // Retpolines are an LLD extension. GNU ld has no such generated CFI.
-    if eh.input != bald_eh_frame_policy::Input::Gnu || plt.retpoline || !matches!(arch, Arch::X86 | Arch::X86_64) {
+    // Both personalities write it on x86 (gold PR 12571), after the input
+    // records, before the terminator each writes.
+    if eh.input == bald_eh_frame_policy::Input::None || plt.retpoline || !matches!(arch, Arch::X86 | Arch::X86_64) {
         return Ok(());
     }
     let span = sections[plt.code].size;

@@ -736,7 +736,6 @@ fn pr_22764_aarch64_narrow_absolute_relocs_against_absolute_symbols() {
 /// so it was not exported and the library used its own copy.
 /// Checks both link orders (and `--as-needed`) give one shared object.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 22220): LTO main.o before lib.so with --as-needed: function-local static _ZZ3goovE3xyz not exported, boo() != goo()"]
 fn pr_22220_lto_static_shared_with_library_is_exported() {
     if !elf_x86_64_host() || !have(&["g++"]) {
         return;

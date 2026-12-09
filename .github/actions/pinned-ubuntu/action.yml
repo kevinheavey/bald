@@ -16,11 +16,15 @@ runs:
     # Run first, after an actions/checkout without git: this action checks the
     # repository out again once git is installed.
     - name: Point apt at the archive snapshot
+      id: snapshot
       shell: bash
       run: |
         set -euo pipefail
         snapshot=20261207T000000Z
         echo "BALD_UBUNTU_SNAPSHOT=$snapshot" >> "$GITHUB_ENV"
+        echo "sources=$(sha256sum /etc/apt/sources.list.d/ubuntu.sources | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        # A multi-path cache input needs the path as seen inside this container.
+        echo "archives=$RUNNER_TEMP/apt-archives" >> "$GITHUB_OUTPUT"
         # The snapshot service is HTTPS-only: certificates are the one package
         # from the moving archive, and no job's results depend on them.
         apt-get -qq -o Acquire::Retries=3 update
@@ -51,13 +55,42 @@ runs:
     - name: Write no core files
       shell: bash
       run: echo core > /proc/sys/kernel/core_pattern
+    # The base image uses gzip to restore the verified indexes and the .debs
+    # needed to install zstd. Together they can bootstrap the larger package
+    # cache even when the snapshot service is unavailable.
+    - name: Restore apt indexes
+      id: indexes
+      uses: actions/cache/restore@v5
+      with:
+        path: |
+          /var/lib/apt/lists/*_*
+          ${{ steps.snapshot.outputs.archives }}
+        key: pinned-apt-bootstrap-v1-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ steps.snapshot.outputs.sources }}-${{ runner.arch }}-i386-${{ inputs.i386 }}
+    - name: Fetch apt indexes and package cache decompressor
+      if: steps.indexes.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        # An incomplete index set must not be saved. On a transient failure
+        # apt retries the missing files using the lists it already fetched.
+        apt-get -qq -o APT::Update::Error-Mode=any update ||
+          apt-get -qq -o APT::Update::Error-Mode=any update
+        mkdir -p "$RUNNER_TEMP/apt-archives/partial"
+        bash .github/actions/pinned-ubuntu/prefetch-packages.sh zstd
+        apt-get -qq --download-only install -y zstd
+    - name: Save apt indexes and package cache decompressor
+      if: steps.indexes.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v5
+      with:
+        path: |
+          /var/lib/apt/lists/*_*
+          ${{ steps.snapshot.outputs.archives }}
+        key: ${{ steps.indexes.outputs.cache-primary-key }}
     # Cache versions include the compression method. Install zstd before restore
     # so it can read the archives written by the post-job save.
     - name: Install the package cache decompressor
       shell: bash
       run: |
         mkdir -p "$RUNNER_TEMP/apt-archives/partial"
-        apt-get -qq update
         apt-get -qq install -y zstd
     # The snapshot never changes, so a job's packages are cached for good.
     - uses: actions/cache@v5
@@ -70,8 +103,10 @@ runs:
       run: |
         set -euo pipefail
         # sudo keeps the jobs' `sudo apt-get` lines working as root.
-        apt-get -qq install -y sudo git curl wget xz-utils unzip file jq build-essential pkg-config \
-          python3 python3-venv lsb-release strace gh ${{ inputs.packages }}
+        packages=(sudo git curl wget xz-utils unzip file jq build-essential pkg-config
+          python3 python3-venv lsb-release strace gh ${{ inputs.packages }})
+        bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
+        apt-get -qq install -y "${packages[@]}"
         rm -f "$RUNNER_TEMP/apt-archives/lock"
         git config --global --add safe.directory '*'
     - name: Install rustup

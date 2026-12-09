@@ -309,8 +309,8 @@ fn pr_34266_riscv_versioned_variant_cc_ifunc_sets_the_dynamic_tag() {
     assert!(dynamic.contains("VARIANT_CC") || dynamic.contains("0x0000000070000001"), "{dynamic}");
 }
 
-/// PR ld/34267: objects using x3 as the global pointer (Tag_RISCV_x3_reg_usage
-/// 1) and as a temporary (3) linked without complaint. Checks the mix is
+/// PR ld/34267: objects using x3 as the global pointer (Tag_RISCV_x3_reg_usage 1)
+/// and as a temporary (3) linked without complaint. Checks the mix is
 /// refused in final and relocatable links, while two GP users link.
 #[test]
 fn pr_34267_riscv_conflicting_x3_reg_usage_is_refused() {
@@ -506,7 +506,6 @@ fn pr_34397_riscv_relaxation_keeps_function_alignment() {
 /// addresses (PLT stub vs. resolved implementation). Checks they agree, or
 /// that the link is refused.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34252): RISC-V -shared default-visibility IFUNC: auipc takes PLT stub, .quad gets R_RISCV_64 to IFUNC -> two addresses (GNU-mode emulation)"]
 fn pr_34252_riscv_shared_default_ifunc_has_one_address() {
     b45_ifunc_address_agrees(
         ".text\n.type foo_impl,@function\nfoo_impl: ret\n.type foo_resolver,@function\nfoo_resolver:\n\
@@ -521,7 +520,6 @@ fn pr_34252_riscv_shared_default_ifunc_has_one_address() {
 /// PLT `auipc`/`ld` wrapped to 0xffffffff9000xxxx. Checks that the link is
 /// refused, or that the PLT entry really loads its `.got.plt` slot.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34258): RISC-V PLT slot out of auipc range: links silently with wrapped PLT auipc/ld"]
 fn pr_34258_riscv_plt_slot_out_of_auipc_range() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -556,7 +554,6 @@ fn pr_34258_riscv_plt_slot_out_of_auipc_range() {
 /// PR ld/34256: as PR 34252, for a protected IFUNC, which no other module can
 /// preempt: the PC-relative address and the data word must agree.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34256): RISC-V -shared protected IFUNC: same address split (LLD mode correct)"]
 fn pr_34256_riscv_shared_protected_ifunc_has_one_address() {
     b45_ifunc_address_agrees(
         ".text\n.type foo_impl,@function\nfoo_impl: ret\n.type foo_resolver,@function\nfoo_resolver:\n\
@@ -571,7 +568,6 @@ fn pr_34256_riscv_shared_protected_ifunc_has_one_address() {
 /// (`%tlsdesc_hi(tls+4)`), giving the R_RISCV_TLSDESC addend 0. Checks the
 /// library is refused or matches one naming `tls_off` (= tls + 4).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34262): RISC-V R_RISCV_TLSDESC drops addend (tls+4 -> 0)"]
 fn pr_34262_riscv_tlsdesc_keeps_its_addend() {
     if !have(&["clang"]) {
         return;
@@ -593,7 +589,6 @@ fn pr_34262_riscv_tlsdesc_keeps_its_addend() {
 /// PR ld/34263: `la.tls.gd a0, tls+4` in a shared library got the GOT
 /// DTPREL word of plain `tls`. Checks the GOT matches the `tls_off` control.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34263): RISC-V TLS GD GOT DTPREL word ignores addend"]
 fn pr_34263_riscv_tls_gd_keeps_its_addend() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -614,7 +609,6 @@ fn pr_34263_riscv_tls_gd_keeps_its_addend() {
 /// same offset was linked, writing a truncated absolute address. Checks the
 /// unpaired relocation is refused (as ld.lld does).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34265): RISC-V unpaired SET_ULEB128 accepted, truncated absolute value written (lld refuses)"]
 fn pr_34265_riscv_unpaired_set_uleb128_is_refused() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -634,7 +628,6 @@ fn pr_34265_riscv_unpaired_set_uleb128_is_refused() {
 /// R_RISCV_TLS_TPREL64 with addend 0. Checks it matches the `tls_off`
 /// control.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34264): RISC-V R_RISCV_TLS_TPREL64 addend 0 instead of 4"]
 fn pr_34264_riscv_tls_ie_keeps_its_addend() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -656,7 +649,6 @@ fn pr_34264_riscv_tls_ie_keeps_its_addend() {
 /// an exact name outranks the `*` wildcard (and `v1 { local: foo3; }` hides
 /// it). Checks foo3 is not exported, while `global: *` alone exports it.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34268): GNU mode: foo3@v1 stays exported under `v1 { global: *; local: foo3; }` (LLD mode hides it)"]
 fn pr_34268_riscv_exact_local_beats_global_wildcard_for_symver_alias() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;

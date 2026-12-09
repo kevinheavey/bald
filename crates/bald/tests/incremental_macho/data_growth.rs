@@ -57,7 +57,7 @@ fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
             let address = |bytes: &[u8]| symbol_table(bytes).iter().find(|s| s.name == "_payload").unwrap().n_value;
             let input = stage(size, 1);
             link(&input, false);
-            let original = std::fs::read(t.path("out")).unwrap();
+            let original = bald_test_support_incremental::read_output(t.path("out")).unwrap();
             let original_address = address(&original);
             let mut previous = size;
             for (length, value) in [(size + 16, 2), (size / 2, 3), (size / 2 + 32, 4)] {
@@ -68,11 +68,14 @@ fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
                     // Other hosts must fall back to the same bytes as a cold link.
                     assert!(!log.contains("patch-link:"), "{log}");
                     link(&input, true);
-                    assert!(std::fs::read(t.path("out")).unwrap() == std::fs::read(t.path("fresh/out")).unwrap());
+                    assert!(
+                        bald_test_support_incremental::read_output(t.path("out")).unwrap()
+                            == bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap()
+                    );
                     continue;
                 }
                 assert!(log.contains("patch-link:"), "{log}");
-                let patched = std::fs::read(t.path("out")).unwrap();
+                let patched = bald_test_support_incremental::read_output(t.path("out")).unwrap();
                 assert_eq!(address(&patched), original_address);
                 assert_eq!(read_at_vmaddr(&patched, original_address, length).unwrap(), vec![value; length]);
                 if length < previous {
@@ -82,7 +85,7 @@ fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
                     );
                 }
                 link(&input, true);
-                let cold = std::fs::read(t.path("fresh/out")).unwrap();
+                let cold = bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap();
                 assert_eq!(
                     read_at_vmaddr(&patched, original_address, length),
                     read_at_vmaddr(&cold, address(&cold), length)
@@ -92,7 +95,7 @@ fn plain_data_growth_and_shrink_preserve_addresses_and_clear_old_tails() {
                 // UUID and state, including its cleared data tail.
                 std::fs::remove_file(t.path("out")).unwrap();
                 assert!(link(&input, false).contains("null-link:"));
-                assert!(patched == std::fs::read(t.path("out")).unwrap());
+                assert!(patched == bald_test_support_incremental::read_output(t.path("out")).unwrap());
                 previous = length;
             }
         }

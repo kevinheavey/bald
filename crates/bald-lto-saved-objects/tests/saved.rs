@@ -1,6 +1,6 @@
-use bald_link_lto_plugin::saved::native_objects;
 use bald_lto_abi::LDPO_EXEC;
 use bald_lto_index::Plan;
+use bald_lto_saved_objects::native_objects;
 
 #[test]
 fn partition_names_include_only_objects_from_this_link() {

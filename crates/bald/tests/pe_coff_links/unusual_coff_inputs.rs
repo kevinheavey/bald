@@ -274,9 +274,10 @@ fn a34_coffin_02_commons_keep_each_chunk_that_once_prevailed() {
 /// LLD assigns each output section an RVA aligned only to the section alignment
 /// (`Writer::assignAddresses`) and aligns chunks relative to the section start,
 /// so an input section whose `IMAGE_SCN_ALIGN_8192BYTES` exceeds the 4 KiB
-/// section alignment does not move the output section.
+/// section alignment lands misaligned at 0x5000 (LLD #137043). Bald aligns
+/// the output section to it, so `.foo` moves to 0x4000 and `d` to 0x6000.
 #[test]
-fn a34_coffin_04_large_input_alignment_does_not_move_the_section() {
+fn a34_coffin_04_large_input_alignment_moves_the_section() {
     let t = P::new();
     let mut object = Coff::new(AMD64);
     let mut code = vec![0x48, 0x8d, 0x05, 0, 0, 0, 0, 0xc3];
@@ -288,8 +289,8 @@ fn a34_coffin_04_large_input_alignment_does_not_move_the_section() {
     object.symbol("d", 0, aligned, 0, EXTERNAL, &[]);
     let input = object.write(&t, "a.obj");
     let image = linked(&t, "a.exe", &[&input], &[]);
-    assert_eq!(pe_section(&image, b".foo").0, 0x3000, "LLD 23 `.foo` RVA");
-    assert_eq!(lea_targets(&image, 1), [0x5000], "LLD 23 address of d");
+    assert_eq!(pe_section(&image, b".foo").0, 0x4000, "`.foo` RVA");
+    assert_eq!(lea_targets(&image, 1), [0x6000], "address of d");
 }
 
 /// A symbol in section IMAGE_SYM_DEBUG (-2) is not a reference: LLD's

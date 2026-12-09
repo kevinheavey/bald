@@ -18,7 +18,6 @@ pub fn target_of(gidx: Option<GlobalId>, target: InputSymbolId) -> GotTarget {
         None => GotTarget::local(target.file, target.sym),
     }
 }
-
 /// GNU PIE calls to hidden definitions: the global, the calling symbol, and
 /// whether the call was localized.
 pub type HiddenCalls = Option<Box<Vec<(GlobalId, InputSymbolId, bool)>>>;
@@ -47,8 +46,8 @@ pub struct ScanResult {
     /// ppc64: a Power10 call (`R_PPC64_REL24_NOTOC`) goes through the PLT.
     /// No incoming r2: loader binding needs `DT_PPC64_OPT`'s multi-TOC bit, not a local entry.
     pub notoc_plt: bool,
-    /// ppc64: a TOC-relative reference (`R_PPC64_TOC16*`) needs the TOC
-    /// base, `.got` + 0x8000, so `.got` must exist even with no slots.
+    /// A GOT-base-relative field (ppc64 `R_PPC64_TOC16*`, s390x GOTOFF,
+    /// PLTOFF, GOTPC; debug included) needs `.got` even with no slots.
     pub toc_base: bool,
     /// Imports a relaxation consumed: the `__tls_get_addr` call an
     /// executable's general- or local-dynamic TLS sequence drops. The live
@@ -56,7 +55,6 @@ pub struct ScanResult {
     /// them used before relaxing, and GNU ld keeps them too).
     pub relaxed_imports: Vec<GlobalId>,
 }
-
 #[cfg(target_pointer_width = "64")]
 const _: [(); 152] = [(); std::mem::size_of::<ScanResult>()];
 impl ScanResult {
@@ -88,14 +86,12 @@ impl ScanResult {
         self
     }
 }
-
 fn dedup<T: Copy + Eq + std::hash::Hash>(items: &mut Vec<T>) {
     if items.len() > 8 {
         let mut seen = FxHashSet::default();
         items.retain(|item| seen.insert(*item));
     }
 }
-
 /// Whether a relocation target's address moves with the load address: a
 /// global the image relocates or imports, or a local defined in a section.
 #[inline(always)]
@@ -509,7 +505,8 @@ pub struct X86ScanOptions<'a> {
     pub has_interposable: bool,
     /// Publish locally settled weak references under -z dynamic-undefined-weak.
     pub publish_weak: bool,
-    /// Some global is an object's absolute symbol ([`absolute_global`]).
+    /// Some global is an object's absolute symbol ([`absolute_global`]),
+    /// or, in PIC output, a [`local_zero_weak`].
     pub has_absolute: bool,
     pub pie: bool,
     /// `-z noreloc-overflow`: R_X86_64_32 is an absolute word the loader
@@ -750,6 +747,13 @@ pub const GF_NOTEXT_WORD: u8 = 1 << 7;
 #[inline(always)]
 pub fn absolute_global(flags: u8) -> bool {
     flags & (GF_RELAXABLE | GF_BASE_REL | GF_DYNAMIC) == GF_RELAXABLE
+}
+
+/// A weak undefined bound locally (hidden, or no loader binds it): 0
+/// wherever the image loads, out of PC-relative reach in PIC output.
+#[inline(always)]
+pub fn local_zero_weak(flags: u8) -> bool {
+    flags & (GF_UNDEFINED_WEAK | GF_INTERPOSABLE) == GF_UNDEFINED_WEAK
 }
 
 /// A PC-relative relocation against an absolute symbol in a

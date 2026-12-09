@@ -70,20 +70,21 @@ fn lld_dependent_library_follows_as_needed() {
     let reference = needed(Linker::Reference, "ref");
     assert!(reference.is_empty(), "LLD 23 drops the unused dependent library: {reference:?}");
     assert_eq!(needed(Linker::Bald, "bald"), reference, "DT_NEEDED differs from LLD 23");
-    for flags in [
-        vec!["--no-as-needed", "--as-needed"],
-        vec!["--as-needed", "--no-as-needed"],
-        vec!["--as-needed", "-u", "helper"],
-    ] {
-        let libraries = |linker, out| {
-            let mut args = vec!["-pie", "main.o", "-L."];
-            args.extend_from_slice(&flags);
-            args.extend_from_slice(&["-o", out]);
-            w.ld_ok(linker, &args);
-            w.needed(out)
-        };
-        assert_eq!(libraries(Linker::Bald, "bald-state"), libraries(Linker::Reference, "ref-state"), "{flags:?}");
+    let libraries = |linker, out, flags: &[&str]| {
+        let mut args = vec!["-pie", "main.o", "-L."];
+        args.extend_from_slice(flags);
+        args.extend_from_slice(&["-o", out]);
+        w.ld_ok(linker, &args);
+        w.needed(out)
+    };
+    for flags in [&["--no-as-needed", "--as-needed"][..], &["--as-needed", "--no-as-needed"]] {
+        let reference = libraries(Linker::Reference, "ref-state", flags);
+        assert_eq!(libraries(Linker::Bald, "bald-state", flags), reference, "{flags:?}");
     }
+    // `-u helper` is a reference of its own, so the library defining it is
+    // needed (GNU ld PR 32816; LLD 23 drops it).
+    let requested = libraries(Linker::Bald, "bald-state", &["--as-needed", "-u", "helper"]);
+    assert_eq!(requested, ["libhelper.so"]);
 }
 
 /// `--print-gc-sections` lists every input section garbage collection removes,

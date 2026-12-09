@@ -37,7 +37,11 @@ pub(super) fn offsets(
             if first == i {
                 congruent(off, outputs[i].addr, policy.page.max(outputs[i].align))
             } else {
-                outputs[first].offset.get().wrapping_add(outputs[i].addr.wrapping_sub(outputs[first].addr))
+                // By load address, as GNU ld places a segment's sections:
+                // LLD went by address, so sections sharing one (OVERLAY
+                // members) or with their own AT overlapped or spread the
+                // file (LLD #222577, #222593).
+                outputs[first].offset.get().wrapping_add(outputs[i].lma.get().wrapping_sub(outputs[first].lma.get()))
             }
         } else {
             congruent(off, 0, outputs[i].align.max(1))

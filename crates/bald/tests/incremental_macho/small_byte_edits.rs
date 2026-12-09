@@ -52,8 +52,11 @@ fn small_same_size_edits_take_the_plain_patch_and_keep_taking_it() {
         let input = object(value);
         let log = link(false, &input);
         assert!(log.contains("patch-plain:"), "edit {value}: {log}");
-        let patched = std::fs::read(t.path("out")).unwrap();
+        let patched = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         link(true, &input);
-        assert!(patched == std::fs::read(t.path("fresh/out")).unwrap(), "edit {value}: plain output differs from cold");
+        assert!(
+            patched == bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap(),
+            "edit {value}: plain output differs from cold"
+        );
     }
 }

@@ -105,7 +105,7 @@ fn compressed_inputs_preserve_cross_object_size_dependencies() {
                     );
                     let log = link(dir, &args, false);
                     fresh_equal(dir, &args);
-                    let bytes = std::fs::read(dir.join("out")).unwrap();
+                    let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
                     let view = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
                     let data = (0..view.section_count())
                         .filter_map(|i| view.section(i))
@@ -183,8 +183,11 @@ fn both_size_widths_and_signed_addends_survive_provider_extent_edits() {
             }
             lld_link(false);
             lld_link(true);
-            assert_eq!(std::fs::read(dir.join("out")).unwrap(), std::fs::read(dir.join("scratch/out")).unwrap());
-            let bytes = std::fs::read(dir.join("out")).unwrap();
+            assert_eq!(
+                bald_test_support_incremental::read_output(dir.join("out")).unwrap(),
+                bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap()
+            );
+            let bytes = bald_test_support_incremental::read_output(dir.join("out")).unwrap();
             let view = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
             let section = (0..view.section_count())
                 .filter_map(|i| view.section(i))

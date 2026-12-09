@@ -133,6 +133,8 @@ pub struct UnresolvedPolicy {
 pub struct SelectionOptions<'a> {
     pub script_facts: Option<&'a [bald_script_early::Defined]>,
     pub undefined_glob: &'a [String],
+    /// The names `-u` asks for (see `bald_dso_selection_policy::requested`).
+    pub undefined: &'a [bald_script_name::Name],
     pub gc_sections: bool,
     pub order: InputOrder<'a>,
     pub unresolved: UnresolvedPolicy,

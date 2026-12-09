@@ -678,9 +678,11 @@ fn pr_17492_oformat_binary_with_gnu_symbol_types() {
 /// PR ld/16910: with `--wrap main`, a debug-info reference to `main` from
 /// another file (dwz's partial units) resolved to `__wrap_main`, so
 /// DW_AT_low_pc named the wrapper.
-/// Checks the `.debug_info` addresses are those of the real `main`.
+/// Checks the `.debug_info` addresses are those of the real `main`, under
+/// both personalities (ld.lld wraps there too), while debug references
+/// spelled `__real_main` and `__wrap_main` keep their own targets and code
+/// still calls the wrapper.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 16910): --wrap main rewrites .debug_info references to __wrap_main (GNU keeps main)"]
 fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
     if !elf_x86_64_host() {
         return;
@@ -688,7 +690,14 @@ fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
     let t = TestDir::new();
     let real_main = "\t.text\n\t.globl main\n\t.type main,@function\nmain:\n\txorl %eax,%eax\n\tret\n";
     let real = gas(&t, "as", &[], "1.s", real_main);
-    let dwz = gas(&t, "as", &[], "dwz.s", "\t.section .debug_info,\"\",@progbits\n\t.quad main\n\t.quad main+2\n");
+    let dwz = gas(
+        &t,
+        "as",
+        &[],
+        "dwz.s",
+        "\t.section .debug_info,\"\",@progbits\n\t.quad main\n\t.quad main+2\n\t.quad __real_main\n\
+         \t.quad __wrap_main\n\t.section .rodata,\"a\",@progbits\n\t.quad main\n",
+    );
     let wrapper = gas(
         &t,
         "as",
@@ -697,13 +706,21 @@ fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
         "\t.text\n\t.globl __wrap_main\n\t.type __wrap_main,@function\n__wrap_main:\n\tcall __real_main\n\tret\n\
          \t.globl _start\n_start:\n\tcall main\n\thlt\n",
     );
-    let exe = t.path("x");
-    assert_success(&ld(&["--wrap", "main"], &[&real, &dwz, &wrapper], &exe));
-    let main = b18_symbol(&exe, "main");
-    assert_ne!(main, b18_symbol(&exe, "__wrap_main"));
-    let (_, info) = b18_section(&exe, ".debug_info");
-    assert_eq!(b18_u64(&info, 0), main, "DW_AT_low_pc names __wrap_main, not main");
-    assert_eq!(b18_u64(&info, 8), main + 2);
+    for driver in ["ld", "ld.lld"] {
+        let exe = t.path(&format!("x-{driver}"));
+        let out =
+            link_with(Command::new(bald_as(t.dir.path(), driver)), &["--wrap", "main"], &[&real, &dwz, &wrapper], &exe);
+        assert_success(&out);
+        let (main, wrap) = (b18_symbol(&exe, "main"), b18_symbol(&exe, "__wrap_main"));
+        assert_ne!(main, wrap);
+        let (_, info) = b18_section(&exe, ".debug_info");
+        assert_eq!(b18_u64(&info, 0), main, "{driver}: DW_AT_low_pc names __wrap_main, not main");
+        assert_eq!(b18_u64(&info, 8), main + 2, "{driver}");
+        assert_eq!(b18_u64(&info, 16), main, "{driver}: __real_main");
+        assert_eq!(b18_u64(&info, 24), wrap, "{driver}: __wrap_main");
+        let (_, rodata) = b18_section(&exe, ".rodata");
+        assert_eq!(b18_u64(&rodata, 0), wrap, "{driver}: allocated references are still wrapped");
+    }
 }
 
 /// PR ld/17166: on AArch64, `:got:foo` against a local symbol (assembled as
@@ -712,7 +729,6 @@ fn pr_16910_wrap_leaves_debug_info_references_unwrapped() {
 /// Checks the program loads `foo` through the GOT (or the link is refused
 /// cleanly, never silently wrong).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17166): AArch64 GOT entry for local symbol drops the section-symbol addend (.data+4 -> .data); GNU 2.44 has the same bug"]
 fn pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend() {
     if !have(&["aarch64-linux-gnu-gcc", "qemu-aarch64-static"]) {
         return;
@@ -744,7 +760,6 @@ fn pr_17166_aarch64_got_entry_for_local_symbol_keeps_addend() {
 /// Checks the final shared library marks the function without unwind info
 /// as cantunwind.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 17323): ARM ld -r merging .text with and without .ARM.exidx adds no EXIDX_CANTUNWIND"]
 fn pr_17323_arm_relocatable_link_adds_cantunwind_entries() {
     if !have(&["arm-linux-gnueabihf-as"]) {
         return;

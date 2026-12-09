@@ -348,7 +348,6 @@ fn pr_34226_discarded_got_and_data_references_link() {
 /// holding the ELF headers is not executable and that there are R, R E and
 /// RW segments.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34003): -shared -z separate-code --rosegment: first LOAD (headers+.text) is R E (2.47 fix makes it R)"]
 fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
     if !elf_x86_64_host() {
         return;
@@ -377,7 +376,6 @@ fn pr_34003_rosegment_keeps_headers_out_of_the_code_segment() {
 /// data statement (`LONG`) came out writable (`WA`). Checks that `.rodata`
 /// stays read-only in both `-r` and a final link.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 34024): script .rodata with only LONG() comes out WA (GNU 2.44 same; upstream patch pending; LLD gives A)"]
 fn pr_34024_script_filled_rodata_is_not_writable() {
     if !elf_x86_64_host() {
         return;
@@ -411,7 +409,6 @@ fn pr_34024_script_filled_rodata_is_not_writable() {
 /// form links with `foo` 8-aligned and that the norvc call site keeps a
 /// 32-bit instruction.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34174): RISC-V relaxation compresses `tail` inside a norvc region to c.j (also PR 34217)"]
 fn pr_34174_relaxation_respects_local_norvc() {
     if !have(&["riscv64-linux-gnu-as", "riscv64-linux-gnu-objdump"]) {
         return;
@@ -443,7 +440,6 @@ fn pr_34174_relaxation_respects_local_norvc() {
 /// 8-byte alignment. Checks `b0` stays 8-aligned in one-stage and
 /// two-stage links.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34175): RISC-V: after ld -r, relaxing a call moves norelax .balign 8 label b0 off alignment (agent misreported PASS; also PR 34218)"]
 fn pr_34175_partial_link_keeps_norelax_alignment_after_relaxation() {
     if !have(&["riscv64-linux-gnu-as"]) {
         return;
@@ -482,7 +478,6 @@ fn pr_34175_partial_link_keeps_norelax_alignment_after_relaxation() {
 /// mapped; the fix raises the default base to the page size. Checks that
 /// such executables run (dynamic and static x86-64, static RISC-V).
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34184): -z max-page-size=0x800000 non-PIE x86-64 gets image base 0 and segfaults; riscv64 static fails to map"]
 fn pr_34184_max_page_size_above_image_base_still_runs() {
     const SOURCE: &str = "#include <stdio.h>\nint main() {\n  printf(\"PASS\\n\");\n  return 0;\n}\n";
     if elf_x86_64_host() && have(&["gcc"]) {
@@ -525,7 +520,6 @@ fn pr_34184_max_page_size_above_image_base_still_runs() {
 /// hidden alias compared unequal to the pointer it was passed. Checks that
 /// the comparison in the library succeeds at run time.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 34151): GOT-only address of library function gets canonical PLT (non-zero st_value) on riscv64, s390x, m68k"]
 fn pr_34151_got_only_address_of_library_function_needs_no_canonical_plt() {
     const LIB: &str = "#include <stdio.h>\ntypedef void Fn();\n\
                        void __attribute__((visibility(\"hidden\"))) fun(void) {}\n\

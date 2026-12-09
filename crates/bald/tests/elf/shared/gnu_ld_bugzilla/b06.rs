@@ -7,11 +7,12 @@ fn b06_section(image: &Path, name: &str) -> (String, u64, u64) {
     let sections = readelf_stdout(&["-SW"], image);
     for line in sections.lines() {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        if let Some(at) = fields.iter().position(|field| *field == name) {
-            if fields.len() > at + 4 && fields[at - 1].ends_with(']') {
-                let hex = |i: usize| u64::from_str_radix(fields[i], 16).unwrap();
-                return (fields[at + 1].to_string(), hex(at + 2), hex(at + 4));
-            }
+        if let Some(at) = fields.iter().position(|field| *field == name)
+            && fields.len() > at + 4
+            && fields[at - 1].ends_with(']')
+        {
+            let hex = |i: usize| u64::from_str_radix(fields[i], 16).unwrap();
+            return (fields[at + 1].to_string(), hex(at + 2), hex(at + 4));
         }
     }
     panic!("no section {name}:\n{sections}");
@@ -634,7 +635,6 @@ fn pr_5646_ppc64_tls_relocations_without_tls_get_addr() {
 /// Checks every missing `-l` library and object file is named before the
 /// link fails.
 #[test]
-#[ignore = "Deliberate choice (GNU ld PR 4437): stops at the first missing input; GNU names every missing -l library/object"]
 fn pr_4437_reports_every_missing_input() {
     if !elf_x86_64_host() {
         return;
@@ -653,7 +653,6 @@ fn pr_4437_reports_every_missing_input() {
 /// `-shared` links, though the option came from the command line.
 /// Checks the link warns about the missing entry symbol.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 5533): -shared -e <missing> gives no \"cannot find entry symbol\" warning"]
 fn pr_5533_shared_warns_about_missing_command_line_entry() {
     if !elf_x86_64_host() || !have(&["gcc"]) {
         return;

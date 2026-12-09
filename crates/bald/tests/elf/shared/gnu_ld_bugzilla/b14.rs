@@ -607,7 +607,6 @@ fn pr_13817_i386_pointer_to_local_ifunc_in_shared_library() {
 /// raise SIGILL on CPUs before the i686.
 /// Checks i386 padding between two aligned `ret`s is NOPs without `0f`.
 #[test]
-#[ignore = "Bald has this bug (GNU ld PR 13675): i386 code padding uses long NOPW (i686+); GNU pads with 66 90 / 90 (debatable)"]
 fn pr_13675_i386_code_padding_avoids_long_nops() {
     if !elf_x86_64_host() {
         return;

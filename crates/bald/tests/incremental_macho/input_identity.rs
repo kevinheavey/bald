@@ -66,7 +66,7 @@ fn exercise(policy_change: bool, incremental: bool) {
         String::from_utf8(output.stderr).unwrap()
     };
     let verify = |value: u32, log: &str| {
-        let image = std::fs::read(t.path("out")).unwrap();
+        let image = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         let symbol = symbol_table(&image).into_iter().find(|s| s.name == "_value").unwrap();
         assert_eq!(
             read_at_vmaddr(&image, symbol.n_value, 4).unwrap(),
@@ -77,9 +77,9 @@ fn exercise(policy_change: bool, incremental: bool) {
     archive("X.a", 42);
     archive("Y.a", 42);
     link(false, false);
-    let original = std::fs::read(t.path("out")).unwrap();
+    let original = bald_test_support_incremental::read_output(t.path("out")).unwrap();
     let log = link(true, false);
-    assert_eq!(original, std::fs::read(t.path("out")).unwrap(), "{log}");
+    assert_eq!(original, bald_test_support_incremental::read_output(t.path("out")).unwrap(), "{log}");
     if !policy_change {
         assert!(log.contains("null-link:"), "{log}");
         // Updating an unrelated object must also carry the unchanged selected
@@ -105,10 +105,13 @@ fn exercise(policy_change: bool, incremental: bool) {
     archive("X.a", 99);
     let log = link(true, false);
     verify(42, &log);
-    let cached = std::fs::read(t.path("out")).unwrap();
+    let cached = bald_test_support_incremental::read_output(t.path("out")).unwrap();
     link(true, true);
     verify(42, "fresh link");
     if !incremental {
-        assert!(cached == std::fs::read(t.path("out")).unwrap(), "same-size patch differs from a fresh link: {log}");
+        assert!(
+            cached == bald_test_support_incremental::read_output(t.path("out")).unwrap(),
+            "same-size patch differs from a fresh link: {log}"
+        );
     }
 }

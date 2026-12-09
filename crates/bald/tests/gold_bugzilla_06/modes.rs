@@ -93,7 +93,6 @@ fn pr_15864_incremental_link_without_plt() {
 /// Gold PR 15864's exact command line also places `.text` with
 /// `-Ttext 0x0012a000`, which gold and GNU ld accept for a static link.
 #[test]
-#[ignore = "Bald has this bug (gold PR 15864): Bald fails gold PR 15864's link: in its gold personality it rejects -Ttext 0x12a000 as below its 0x200000 image base"]
 fn pr_15864_incremental_link_with_low_ttext() {
     let Some(f) = Fixture::native(&["as"]) else { return };
     f.asm(

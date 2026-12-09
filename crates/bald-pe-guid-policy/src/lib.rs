@@ -131,6 +131,8 @@ pub fn fingerprint(opts: &PeOptions) -> [u8; 16] {
         stdcall,
         auto_export_eager_members,
         excluded_symbols,
+        // Derived from `excluded_symbols`.
+        excluded_symbol_set: _,
         excluded_bytes,
         excluded_raw_symbols,
         excluded_libraries,
