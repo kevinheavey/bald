@@ -22,6 +22,9 @@ use bald_resolve_shards::{ResolveMid, ResolvePolicy};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed};
 
+/// Rows ahead whose per-key cell the fold prefetches.
+const AHEAD: usize = 16;
+
 /// Per-key folds, zeroed memory meaning "none": positions are link-wide
 /// row numbers (`Rows`), stored complemented so `fetch_max` keeps the
 /// smallest. A definition's fold touches one cell, a reference's two.
@@ -289,6 +292,10 @@ pub fn resolve_mid<'link>(
             let bits = policy_bits(index);
             let mut unkeyed = Vec::new();
             for (row, &word) in words.iter().enumerate() {
+                // The cell of a row ahead, fetched while this one folds.
+                if let Some(ahead) = words.get(row + AHEAD).and_then(|&word| (word as usize >> 2).checked_sub(1)) {
+                    bald_parallel_write::prefetch_read(&keys.defs[ahead]);
+                }
                 let Some(key) = (word as usize >> 2).checked_sub(1) else {
                     unkeyed.push(row as u32);
                     continue;

@@ -1520,3 +1520,25 @@ Steps, each measured on stage-gc, dead-4000, stage-select, stage-resolve and Zed
 3. Selection fills the plain tier and the per-row ids; the per-key state and the per-row
    fold go (special rows flag their name during selection).
 4. The small serial items after extraction (member reorder copies, link options).
+
+### Route 2 results (2026-12-09)
+
+Done on the branch, each verified (`BALD_INTERNAL_DB_MID=verify`, whole suite: no differences):
+
+- Audit: under lld's rules a plain defined name's consumers read no reference fact except
+  `force_names` (`-u`); those names replay. References only mark their name and fold
+  visibility (ac72361388). Zed keyed resolution 51 -> 34 ms.
+- 32-bit published row keys; members' definition keys laid out per group by ordinal, so a
+  loaded member reads them in row order (the bucket-list reads missed); the db path only when
+  selection published keys (865328ea6e).
+- Fold prefetches the per-key cell of a row 16 ahead (Zed fold -1.2 ms).
+- Compact plain tier in `bald-global-table` (definition + 4-byte plain word, state and name
+  decoded from the defining symbol, promotion on write): records -1 ms, but layout's
+  per-global passes paid it back (stage-gc +0.76, dead-4000 +0.44 end to end). Reverted.
+- Neutral, not kept: GC `def_sections` from the fold; a dense key -> global array for the
+  per-row pass; moving members' key filling out of selection's rounds.
+
+Against main (`BALD_INTERNAL_DB_MID=1`, 31 rounds; Zed 25): stage-gc -1.1 ms, Zed -4.5,
+stage-select +0.6, stage-resolve +0.9, dead-4000 +0.8..+2.5. Extract stays ~+2.5 ms over main
+(publishing a key per row), resolve ~-4 ms. Every design pays one random access per row
+somewhere; the remaining gap to Wild before layout (~12 ms on stage-gc) is not in this stretch.
