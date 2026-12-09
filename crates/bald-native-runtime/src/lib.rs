@@ -802,7 +802,6 @@ fn run(
                     bald_link_outcome::report_boundary_error(color, ErrorKind::InternalInvariant, error);
                 }
                 drop(tearing_down);
-                // Off the build's path now: what the outputs want done after it.
                 bald_output_unmap::run_after_release(done_fd.is_some());
                 if elf_input {
                     let workers = pool::threads(worker_environment, parsed.common.threads);
