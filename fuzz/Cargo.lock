@@ -1961,6 +1961,7 @@ dependencies = [
  "bald-input-shared-digests",
  "bald-input-snapshots",
  "bald-input-types",
+ "bald-large-folio-output",
  "bald-output-stage",
  "bald-output-stat",
  "bytemuck",
@@ -2522,6 +2523,13 @@ dependencies = [
  "bald-env",
  "bald-execution",
  "bald-rayon",
+ "libc",
+]
+
+[[package]]
+name = "bald-large-folio-output"
+version = "1.0.0"
+dependencies = [
  "libc",
 ]
 

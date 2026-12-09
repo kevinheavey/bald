@@ -5022,6 +5022,7 @@ dependencies = [
  "bald-input-snapshots",
  "bald-input-storage",
  "bald-input-types",
+ "bald-large-folio-output",
  "bald-output-stage",
  "bald-output-stat",
  "bytemuck",
