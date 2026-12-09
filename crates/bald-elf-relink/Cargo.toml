@@ -34,6 +34,7 @@ anyhow.workspace = true
 bald-args-common.workspace = true
 bald-args-elf.workspace = true
 bald-fast-relink.workspace = true
+bald-fast-relink-cache.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-fast-relink-probe.workspace = true
 bald-input-cache-state.workspace = true
@@ -41,7 +42,6 @@ bald-input-load.workspace = true
 bald-output-io.workspace = true
 bald-relink-artifact.workspace = true
 bald-timing.workspace = true
-rayon.workspace = true
 
 [lints]
 workspace = true

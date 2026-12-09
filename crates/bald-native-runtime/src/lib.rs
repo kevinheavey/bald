@@ -396,27 +396,23 @@ fn run(
                 || pool::threads(worker_environment, parsed.common.threads) <= 4);
         let allow_automatic_route =
             elf_input && pool::allows_automatic_route(worker_environment, parsed.common.threads);
+        let workers = parsed.common.threads.or(worker_environment.threads());
+        let mut pricing =
+            pool::StartupPricing::new(&parsed.common.inputs, workers.filter(|_| one_shot && elf_input && !defer_pool));
         let input_estimate = (!defer_pool && !fixed_macho_pool && pe_route.is_none())
-            .then(|| estimate::input_bytes_estimate(&parsed.common.inputs, allow_automatic_route));
+            .then(|| pricing.estimate(&parsed.common.inputs, allow_automatic_route));
         // Large links retain enough metadata to repay huge-page backing; small
         // links stay on ordinary magazines.
         let mut full_input_bytes = None;
         if one_shot && input_estimate.is_some_and(|estimate| estimate.bytes.is_none_or(|bytes| bytes >= 16 << 20)) {
             bald_memory_advice::process_heap::advise();
         }
-        let mut primed_sizes = None;
         if elf_input
             && parsed.common.inputs.len() >= 64
             && input_estimate.and_then(|estimate| estimate.bytes).is_some_and(|bytes| bytes >= 16 << 20)
         {
             // The sampled estimate above stats at most 64 inputs; price them all.
-            primed_sizes = estimate::prime_input_sizes(&parsed.common.inputs);
-            let input_bytes = parsed
-                .common
-                .inputs
-                .iter()
-                .map(|input| estimate::input_size_estimate(primed_sizes.as_ref(), input))
-                .fold(0u64, u64::saturating_add);
+            let input_bytes = pricing.price_all(&parsed.common.inputs);
             full_input_bytes = Some(input_bytes);
             // Only one-shot links set process placement, memory and allocator policy.
             if allow_automatic_route && one_shot {
@@ -456,7 +452,7 @@ fn run(
             )
         });
         if one_shot && elf_input && full_input_bytes.is_none() {
-            pool::prefer_serial_huge_pages(sized_threads.or(worker_environment.threads()), &parsed.common.inputs);
+            pricing.advise_serial(sized_threads.or(worker_environment.threads()), &parsed.common.inputs);
         }
         let automatic_route = input_estimate.and_then(|estimate| {
             elf_input
@@ -679,7 +675,7 @@ fn run(
             runtime: LinkRuntime {
                 workers: worker_environment,
                 riscv64: riscv64_input,
-                primed_sizes: primed_sizes.as_ref(),
+                primed_sizes: pricing.primed.as_ref(),
             },
             layout_tuning,
             defer_pool,

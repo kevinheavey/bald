@@ -5,6 +5,8 @@
 //! mutation, while general parse-result caching remains in `bald-input-cache`.
 
 use bald_fast_relink_inspect as inspect;
+pub mod retry;
+use retry::ReplaceRetry;
 mod manifest;
 mod stat_sweep;
 
@@ -34,16 +36,17 @@ pub fn fast_relink_with_routes<'arg>(
     allow_deferred_routes: bool,
 ) -> FastVerdict {
     let limit = FAST_RELINK_POLICY.max_rehash_bytes();
-    fast_relink_within(cache, current_direct_inputs, allow_deferred_routes, limit)
+    fast_relink_within(cache, current_direct_inputs, allow_deferred_routes, limit, None)
 }
 
 /// [`fast_relink_with_routes`] for changed inputs of `limit` bytes at most:
 /// more are refused from their sizes, before any is read.
-pub fn fast_relink_within<'arg>(
-    cache: CacheRead<'_>,
+pub fn fast_relink_within<'arg: 'r, 'link: 'r, 'r>(
+    cache: CacheRead<'link>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     allow_deferred_routes: bool,
     limit: u64,
+    retry: Option<&mut Option<ReplaceRetry<'r>>>,
 ) -> FastVerdict {
     // Sections placed verbatim are checked against the output itself rather
     // than a stored hash. An unreadable output only makes them all count
@@ -68,7 +71,7 @@ pub fn fast_relink_within<'arg>(
         rebuilt_limit: None,
         rebuilt_most: usize::MAX,
     };
-    let proved = prove(cache, current_direct_inputs, reads, &|check, data, hash, mtime| {
+    let proved = prove(cache, current_direct_inputs, reads, retry, &|check, data, hash, mtime| {
         let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
         let output = map_output().as_deref().unwrap_or_default();
         let file = inspect::build_patch_file(loaded, output, check, data, hash, mtime)
@@ -129,7 +132,7 @@ pub fn null_relink<'arg>(
         rebuilt_limit: None,
         rebuilt_most: usize::MAX,
     };
-    match prove::<std::convert::Infallible>(cache, current_direct_inputs, reads, &|_, _, _, _| Err(changed)) {
+    match prove::<std::convert::Infallible>(cache, current_direct_inputs, reads, None, &|_, _, _, _| Err(changed)) {
         Ok((plan, _)) => FastVerdict::Null(plan),
         Err(reason) => FastVerdict::Full(reason),
     }
@@ -152,11 +155,18 @@ pub fn replace_relink<'arg>(
     cache: CacheRead<'_>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
 ) -> ForeignVerdict {
+    foreign_relink_within(cache, current_direct_inputs, replace_reads(cache))
+}
+
+fn replace_reads(cache: CacheRead<'_>) -> inspect::Reads<'_> {
     let limit = FAST_RELINK_POLICY.max_replace_rehash_bytes();
     let (rebuilt_limit, rebuilt_most) = rebuilt_limit(cache).unzip();
-    let rebuilt_most = rebuilt_most.unwrap_or(usize::MAX);
-    let reads = inspect::Reads { limit, rebuilt_limit, rebuilt_most, ..foreign_reads(cache, None) };
-    foreign_relink_within(cache, current_direct_inputs, reads)
+    inspect::Reads {
+        limit,
+        rebuilt_limit,
+        rebuilt_most: rebuilt_most.unwrap_or(usize::MAX),
+        ..foreign_reads(cache, None)
+    }
 }
 
 fn foreign_relink_within<'arg>(
@@ -164,7 +174,7 @@ fn foreign_relink_within<'arg>(
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     reads: inspect::Reads<'_>,
 ) -> ForeignVerdict {
-    match prove(cache, current_direct_inputs, reads, &foreign_input) {
+    match prove(cache, current_direct_inputs, reads, None, &foreign_input) {
         Err(miss) => ForeignVerdict::Full(miss),
         Ok((cache, files)) if files.is_empty() => ForeignVerdict::Null(cache),
         Ok((cache, files)) => ForeignVerdict::Changed(ForeignChanges::new(cache, files)),
@@ -180,11 +190,7 @@ pub fn foreign_relink_manifest(
 ) -> Result<(CacheUpdatePlan, Vec<ChangedInput>), FastRelinkMiss> {
     let loaded = cache.loaded().ok_or(FastRelinkMiss::CacheUnavailable)?;
     // Only the ELF re-placing patch proves a manifest of its own.
-    let limit = FAST_RELINK_POLICY.max_replace_rehash_bytes();
-    let (rebuilt_limit, rebuilt_most) = rebuilt_limit(cache).unzip();
-    let rebuilt_most = rebuilt_most.unwrap_or(usize::MAX);
-    let reads = inspect::Reads { limit, rebuilt_limit, rebuilt_most, ..foreign_reads(cache, None) };
-    prove_inputs(cache, loaded, manifest, reads, &foreign_input)
+    prove_inputs(cache, loaded, manifest, replace_reads(cache), None, &foreign_input)
 }
 
 /// The objects a re-placing patch lays out sooner than a full link writes
@@ -242,10 +248,11 @@ fn foreign_input(
 
 /// The proof both verdicts share: the cache bookkeeping, and what `build`
 /// made of each changed input.
-fn prove<'arg, P: Send>(
-    cache: CacheRead<'_>,
+fn prove<'arg: 'r, 'link: 'r, 'r, P: Send>(
+    cache: CacheRead<'link>,
     current_direct_inputs: &dyn Fn() -> Vec<&'arg str>,
     reads: inspect::Reads,
+    retry: Option<&mut Option<ReplaceRetry<'r>>>,
     build: &inspect::Build<'_, P>,
 ) -> Result<(CacheUpdatePlan, Vec<P>), FastRelinkMiss> {
     let Some(loaded) = cache.loaded() else {
@@ -272,15 +279,16 @@ fn prove<'arg, P: Send>(
     let manifest =
         manifest::decode(loaded, cache.chroot(), args_hash, rename_args_hash, rename_args_match, current_direct_inputs)
             .ok_or(FastRelinkMiss::ManifestRejected)?;
-    prove_inputs(cache, loaded, manifest, reads, build)
+    prove_inputs(cache, loaded, manifest, reads, retry, build)
 }
 
 /// The output and input proofs, for the cached link's inputs `manifest`.
-fn prove_inputs<P: Send>(
-    cache: CacheRead<'_>,
-    loaded: &Loaded<'_>,
-    manifest: InputManifest<'_>,
+fn prove_inputs<'data: 'r, 'link: 'r, 'r, P: Send>(
+    cache: CacheRead<'link>,
+    loaded: &'link Loaded<'link>,
+    manifest: InputManifest<'data>,
     reads: inspect::Reads,
+    retry: Option<&mut Option<ReplaceRetry<'r>>>,
     build: &inspect::Build<'_, P>,
 ) -> Result<(CacheUpdatePlan, Vec<P>), FastRelinkMiss> {
     let output = cache.output_path().ok_or(FastRelinkMiss::CacheDisabled)?;
@@ -318,8 +326,32 @@ fn prove_inputs<P: Send>(
         (reads.requires_patch_entry && !loaded.incremental).then_some(loaded),
     )
     .ok_or(FastRelinkMiss::InputProofFailed)?;
-    let inspection =
-        inspect::inspect(loaded, &candidates, manifest.files.len(), manifest.rename.is_some(), reads, build)?;
+    let file_count = manifest.files.len();
+    let inspected = inspect::inspect(loaded, &candidates, file_count, manifest.rename.is_some(), reads, build);
+    let inspection = match inspected {
+        Ok(inspection) => inspection,
+        Err(miss) => {
+            // The command, output, missing paths and all other inputs passed this sweep.
+            // Only the one failed input still needs the replacement backend's read proof.
+            if miss == FastRelinkMiss::PatchProofFailed
+                && loaded.incremental
+                && !manifest.null_only
+                && manifest.rename.is_none()
+                && let (Some(slot), [candidate]) = (retry, candidates.as_slice())
+                && candidate.observed.is_some()
+            {
+                *slot = Some(ReplaceRetry::new(
+                    cache,
+                    loaded,
+                    candidate,
+                    file_count,
+                    manifest.warnings.clone(),
+                    output_restored,
+                ));
+            }
+            return Err(miss);
+        }
+    };
     let plan = CacheUpdatePlan {
         code_root: None,
         repairs: inspection.repairs,

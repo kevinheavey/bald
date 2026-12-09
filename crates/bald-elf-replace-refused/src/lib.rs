@@ -7,7 +7,7 @@ pub enum Refused {
     GnuProperties,
     /// Data with these names must move, and the objects that name them
     /// are not all laid out again.
-    Moves(Vec<Vec<u8>>),
+    Moves(Movement),
     /// A changed object's thread-local data has another shape: the
     /// template is laid out afresh with every object that has or reads
     /// thread-local data, which are not all among the changed ones.
@@ -33,4 +33,10 @@ impl From<&str> for Refused {
     fn from(reason: &str) -> Self {
         Refused::Reason(reason.into())
     }
+}
+
+/// Why previously unchanged objects must be adopted before replanning.
+pub enum Movement {
+    Addresses(Vec<Vec<u8>>),
+    Promote(Vec<u8>),
 }

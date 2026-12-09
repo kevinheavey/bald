@@ -1,6 +1,8 @@
 //! `.symtab` after a re-placing patch: the changed objects' old entries
 //! replaced by their current ones, locals before globals.
 
+mod definition;
+
 use bald_elf_replace_elf::{STV_DEFAULT, Symbol, string};
 use bald_elf_replace_headers::{self as headers, Symbols};
 use bald_elf_replace_image::Image;
@@ -13,6 +15,10 @@ use rayon::prelude::{ParallelIterator as _, ParallelSlice as _};
 /// What a patch changes in how the image binds names beyond its objects'
 /// own definitions, which `.symtab` shows as a full link does.
 pub struct Bindings<'a> {
+    /// Weak bindings whose readers were adopted, and whether the new
+    /// selection supplies their provider. Their undefined declaration has
+    /// default visibility, zero size and type NOTYPE.
+    pub rebound: Option<&'a rustc_hash::FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>>,
     pub hidden: Hidden,
     /// Hidden names whose callers the patch has come from none (`true`):
     /// a GNU link writes them local, with their visibility cleared as it
@@ -173,6 +179,15 @@ pub fn rewrite(
         if replaced(symbol) {
             return Ok(None);
         }
+        if symbol.shndx == 0
+            && global
+            && symbol.binding() == bald_elf_types::STB_WEAK
+            && bindings
+                .rebound
+                .is_some_and(|names| string(strings, symbol.name).is_some_and(|name| names.contains_key(name)))
+        {
+            return Ok(None);
+        }
         // An import the patch takes out is named with its version here.
         if symbol.shndx == 0 && !bindings.unimported.is_empty() {
             let name = string(strings, symbol.name).unwrap_or_default();
@@ -242,33 +257,18 @@ pub fn rewrite(
     for (k, (object, _)) in objects.iter().enumerate() {
         let laid = &plan.objects[k];
         for (i, symbol) in object.symbols.iter().enumerate().skip(1) {
-            if !symbol.in_section() || matches!(symbol.kind(), STT_FILE | STT_SECTION) {
-                continue;
-            }
-            let name = object.symbol_name(i);
-            let Some(base) = (laid.address.get(symbol.shndx as usize).copied().flatten())
-                .filter(|_| laid.live[symbol.shndx as usize])
+            let pin = |name: &[u8]| plan.defined[k].get(name).map(|p| p.address);
+            let Some(definition) =
+                definition::locate(*symbol, &laid.address, &laid.live, || object.symbol_name(i), pin)?
             else {
                 continue;
             };
-            if name.is_empty() || name.starts_with(b".L") {
-                continue;
-            }
+            let name = definition.name;
             let local = symbol.binding() == STB_LOCAL;
-            let value = if local {
-                base + symbol.value
-            } else {
-                // A weak copy that lost names nothing: the winner's entry stays.
-                let Some(pinned) = plan.defined[k].get(name) else {
-                    continue;
-                };
-                pinned.address
-            };
             let offset = u32::try_from(strings.len() + added.len()).map_err(|_| ".strtab is too large")?;
             added.extend_from_slice(name);
             added.push(0);
-            let tls = symbol.kind() == STT_TLS;
-            let (value, shndx) = if tls {
+            let tls_location = |value| {
                 let start =
                     plan.template.map(|t| t.start).or(image.tls.map(|t| t.start)).ok_or("missing TLS template")?;
                 let kind = object.elf.sections[symbol.shndx as usize].kind;
@@ -282,21 +282,9 @@ pub fn rewrite(
                     .iter()
                     .position(|s| s.flags & bald_elf_types::SHF_TLS != 0 && s.kind == kind && within(s))
                     .ok_or("TLS symbol has no output section")?;
-                (value.wrapping_sub(start), section as u32)
-            } else {
-                (value, section_of(value))
+                Ok((value.wrapping_sub(start), section as u32))
             };
-            let mut entry = Symbol { name: offset, value, shndx, ..*symbol };
-            // A moved pinned function is named where its body is: what
-            // runs there is the function, which a debugger stops in and a
-            // profiler counts. The jump at its pinned address has no name.
-            // The dynamic symbol table keeps the pinned address, which is
-            // the function's identity for everything that refers to it.
-            let exported = entry;
-            if !tls && !local && value != base + symbol.value {
-                entry.value = base + symbol.value;
-                entry.shndx = section_of(entry.value);
-            }
+            let (mut entry, exported) = definition.rows(offset, &section_of, tls_location)?;
             // A hidden global as the image's link writes one. A protected
             // one stays global, and exported where the link exports.
             let form = match () {
@@ -334,6 +322,21 @@ pub fn rewrite(
                 defined.push((name.to_vec(), exported));
                 globals.push(entry);
             }
+        }
+    }
+    if bindings.hidden == Hidden::Local
+        && let Some(rebound) = bindings.rebound
+    {
+        let mut unbound: Vec<_> = rebound
+            .iter()
+            .filter_map(|(&name, &bound)| (bound == bald_elf_replace_plan::WeakBinding::Undefined).then_some(name))
+            .collect();
+        unbound.sort_unstable();
+        for name in unbound {
+            let offset = u32::try_from(strings.len() + added.len()).map_err(|_| ".strtab is too large")?;
+            added.extend_from_slice(name);
+            added.push(0);
+            globals.push(Symbol { name: offset, info: bald_elf_types::STB_WEAK << 4, ..Symbol::default() });
         }
     }
     // An import the patch adds, as a full link names it: with its version

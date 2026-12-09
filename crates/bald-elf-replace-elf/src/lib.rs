@@ -1,6 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
 
+pub mod copies;
+
 /// An ELF64 little-endian file's header fields a patch uses.
 #[derive(Clone, Copy, Debug)]
 pub struct Header {
@@ -132,7 +134,7 @@ pub fn span(data: &[u8], at: u64, len: u64) -> Option<&[u8]> {
 /// overlap.
 #[derive(Default)]
 pub struct Writes {
-    pub copies: Vec<(u64, u64, u64)>,
+    copies: Vec<(u64, u64, u64)>,
     pub bytes: Vec<(u64, Vec<u8>)>,
 }
 
@@ -144,7 +146,8 @@ impl Writes {
     }
 
     pub fn copy(&mut self, from: u64, to: u64, length: u64) {
-        if length != 0 && from != to {
+        // A later identity copy can restore bytes overwritten by an earlier copy.
+        if length != 0 && (from != to || !self.copies.is_empty()) {
             self.copies.push((from, to, length));
         }
     }
@@ -351,6 +354,24 @@ impl Symbol {
 }
 
 impl Rela {
+    /// Visit every ELF64 RELA row, declining an incomplete final record.
+    pub fn visit(table: &[u8], mut visit: impl FnMut(Self) -> Option<()>) -> Option<()> {
+        let (rows, rest) = table.as_chunks::<RELA_SIZE>();
+        if !rest.is_empty() {
+            return None;
+        }
+        for row in rows {
+            visit(Self::read(row, 0)?)?;
+        }
+        Some(())
+    }
+
+    /// Pair this ELF field with the planner's target for its exact symbol index.
+    #[inline]
+    pub fn resolve<T: Copy>(&self, targets: &[Option<T>]) -> Option<((u32, u64, i64), T)> {
+        Some(((self.kind, self.offset, self.addend), targets.get(self.sym as usize).copied().flatten()?))
+    }
+
     pub fn read(data: &[u8], at: usize) -> Option<Self> {
         let info = u64_at(data, at + 8)?;
         Some(Self {

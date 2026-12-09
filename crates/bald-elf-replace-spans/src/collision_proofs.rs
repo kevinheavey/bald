@@ -50,3 +50,25 @@ fn the_first_point_after_start_decides_overlap_for_later_points() {
     let hits = size > 1 && first - start < size;
     assert_eq!(hits, overlap((start, size), (first, 0)) || overlap((start, size), (later, 0)));
 }
+
+/// A valid sorted prefix is summarized by its farthest occupied byte and owner.
+#[kani::proof]
+fn ownership_sweep_preserves_every_future_conflict() {
+    let previous: Option<(usize, u64)> = kani::any();
+    let (first, last, owner): (u64, u64, usize) = kani::any();
+    kani::assume(first <= last);
+    let mut active = previous;
+    let conflict = super::owner_conflict(&mut active, first, last, owner);
+    assert_eq!(conflict, previous.is_some_and(|(other, end)| other != owner && first <= end));
+    if !conflict {
+        let (future, next): (u64, usize) = kani::any();
+        kani::assume(future >= first);
+        let hits = |span: (usize, u64)| span.0 != next && future <= span.1;
+        assert_eq!(active.is_some_and(hits), previous.is_some_and(hits) || hits((owner, last)));
+    }
+    kani::cover!(conflict && first == last, "single shared byte keeps ownership guard");
+    kani::cover!(
+        !conflict && previous.is_some_and(|(o, end)| o != owner && end < first),
+        "disjoint owners release guard"
+    );
+}

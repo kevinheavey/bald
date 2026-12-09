@@ -443,9 +443,9 @@ fn global_symbol_metadata<'link>(
     name_hash_keys: &NameHashKeys,
     symbols: SymbolTables<'link>,
     lookup: CacheLookup<'link>,
+    headers: Option<(Headers<'link>, &[SectionNameLength])>,
     prehashed_globals: Option<&'link [GsymMeta]>,
 ) -> &'link [GsymMeta] {
-    // Precompute global lengths/routes/identities; COMDAT globals reuse them instead of hashing names twice.
     if symbols.symbols.len() <= symbols.first_global {
         return &[];
     }
@@ -472,6 +472,22 @@ fn global_symbol_metadata<'link>(
             h,
             c,
         };
+    }
+    if let [row] = &mut m[..]
+        && let Some((headers, lengths)) = headers
+        && headers.ehdr.e_machine == bald_elf_types::EM_X86_64
+        && let sym = symbols.symbols[symbols.first_global]
+        && bald_input_facts::symbol_features::standalone_function(
+            &sym,
+            name_at(symbols.strtab, sym.st_name).get(..row.len as usize).unwrap_or_default(),
+            headers.sections,
+            |i, s| match lengths[i].get() {
+                Some(len) => name_at(headers.shstrtab, s.sh_name).get(..len).unwrap_or_default(),
+                None => c_str(headers.shstrtab, s.sh_name),
+            },
+        )
+    {
+        row.flags |= GsymMeta::STANDALONE_FUNCTION;
     }
     m
 }
@@ -660,7 +676,8 @@ fn object_parse_impl<'link>(
         None
     };
     let lookup = lookup_cache(options.cache.read(), headers, symbols, options.cache_key);
-    let gsym_meta = global_symbol_metadata(storage, name_hash_keys, symbols, lookup, options.prehashed_globals);
+    let cached = options.cache.is_enabled().then_some((headers, scan.name_lengths));
+    let gsym_meta = global_symbol_metadata(storage, name_hash_keys, symbols, lookup, cached, options.prehashed_globals);
     // An archive member's scan already searched its global names for `@`
     // and noted the answer on its first metadata row: reuse it rather than
     // read every symbol name again.

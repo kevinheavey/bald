@@ -86,11 +86,31 @@ fn an_equal_full_population_proof_preserves_the_original_contribution_check() {
         let mut image = Image::parse(&bytes).unwrap();
         let object = Image::parse(&edited).unwrap();
         assert!(image.verify_properties(&[(kind, changed.to_le_bytes().to_vec())]).is_err());
-        assert!(!image.properties_verified);
+        assert!(!image.properties_verified());
         image.verify_properties(&[(kind, aggregate.to_le_bytes().to_vec())]).unwrap();
         assert!(image.check_metadata(&object.elf, Some(notes(&image.elf))).is_ok());
         let restrictive = property_image(kind, if kind == 0xc000_0002 { 0 } else { 15 });
         let restrictive = Image::parse(&restrictive).unwrap();
         assert!(image.check_metadata(&restrictive.elf, Some(notes(&image.elf))).is_err());
     }
+}
+
+#[test]
+fn the_selected_static_proof_is_scoped_to_the_input_bytes_that_were_remerged() {
+    let kind = 0xc000_0002;
+    let bytes = property_image(kind, 1);
+    let source = property_image(kind, 3);
+    let independent = source.clone();
+    let mut image = Image::parse(&bytes).unwrap();
+    let object = Image::parse(&source).unwrap();
+    let other = Image::parse(&independent).unwrap();
+    let had = Some(notes(&image.elf));
+    image
+        .verify_selected_properties(
+            &[(kind, 1u32.to_le_bytes().to_vec())],
+            [(source.as_ptr() as usize, source.len())].into_iter().collect(),
+        )
+        .unwrap();
+    assert!(image.check_metadata(&object.elf, had).is_ok());
+    assert!(image.check_metadata(&other.elf, had).is_err());
 }

@@ -14,10 +14,12 @@ fn image() -> (Vec<u8>, usize) {
     let mut data = vec![0; base + 3 * 256];
     CacheHeader {
         generation: [19; 16],
+        elf_state: None,
         code_root: [0; 16],
         entry_count: 3,
         args_hash: 1,
         rename_args_hash: 2,
+        strict_churn: Default::default(),
         output: CacheOutputIdentity::default(),
         notes_offset: base,
         notes_len: 0,

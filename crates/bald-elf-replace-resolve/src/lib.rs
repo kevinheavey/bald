@@ -165,9 +165,15 @@ pub fn resolve(
                     targets[0] = Some(Target { absolute: true, ..Target::default() });
                     continue;
                 }
-                let mut target = symbol_target(k, index, objects, plan, image_globals, (&defined, imports), &|| {
-                    *escaped_data.get_or_init(|| bounds::escaped(image, objects, plan))
-                })?;
+                let symbol = *object.symbols.get(index).ok_or("a relocation names no symbol")?;
+                let names =
+                    Bindings { changed: &defined, globals: image_globals, imports, preemptible: &plan.preemptible };
+                let name = object.symbol_name(index);
+                let mut target = names
+                    .target(symbol, name, &laid.address, &|| {
+                        *escaped_data.get_or_init(|| bounds::escaped(image, objects, plan))
+                    })
+                    .map_err(|error| error.describe(name))?;
                 target.got = target.got.filter(|slot| !lazy.contains(slot));
                 // A function of this object's own that moved: its calls
                 // to it are bound to the body.
@@ -511,98 +517,127 @@ fn slot_for(
     slots.insert(key.to_vec(), at);
     Ok(at)
 }
-/// What the changed objects define, each name's first, and the image's imports.
-type Named<'a> = (&'a FxHashMap<Vec<u8>, bald_elf_replace_plan::Pinned>, &'a FxHashMap<Vec<u8>, Import>);
-fn symbol_target(
-    k: usize,
-    index: usize,
-    objects: &[(&Object<'_>, &Old)],
-    plan: &Plan,
-    image_globals: &FxHashMap<Vec<u8>, Symbol>,
-    (defined_first, imports): Named<'_>,
-    escaped_data: &dyn Fn() -> bool,
-) -> Result<Target, String> {
-    let object = objects[k].0;
-    let laid = &plan.objects[k];
-    let symbol = *object.symbols.get(index).ok_or("a relocation names no symbol")?;
-    let name = object.symbol_name(index);
-    let defined = |address: u64, size: u64| Target {
-        address,
-        size,
-        relaxable: symbol.kind() != STT_GNU_IFUNC,
-        gnu_hidden: matches!(symbol.visibility(), 1 | 2),
-        ..Target::default()
-    };
-    if symbol.shndx == u32::from(SHN_ABS) {
-        return Ok(Target { absolute: true, ..defined(symbol.value, symbol.size) });
-    }
-    if symbol.shndx == u32::from(SHN_COMMON) {
-        return Err("a changed object has common symbols".into());
-    }
-    if symbol.kind() == STT_GNU_IFUNC {
-        return Err("a changed object uses an indirect function".into());
-    }
-    if symbol.binding() == STB_LOCAL || symbol.kind() == STT_SECTION {
-        let section = symbol.shndx as usize;
-        let address = laid.address.get(section).copied().flatten().ok_or_else(|| {
-            format!("a live reference to {} is to a section the patch drops", String::from_utf8_lossy(name))
-        })?;
-        return Ok(defined(address + symbol.value, symbol.size));
-    }
-    // A shared library's export is whatever the loader binds the name to:
-    // its own definition's address serves only what describes the
-    // definition itself.
-    if let Some(import) = plan.preemptible.get(name) {
-        let own = defined_first.get(name).map(|pinned| pinned.address);
-        return Ok(Target {
-            address: own.unwrap_or(import.address),
-            got: import.got.or(import.plt_got),
-            import: Some(import.index),
-            ..Target::default()
-        });
-    }
-    // A global: the changed objects' own definitions first, then the image's.
-    if let Some(pinned) = defined_first.get(name) {
-        return Ok(Target {
-            gnu_hidden: matches!(pinned.visibility, Some(1 | 2))
-                || image_globals.get(name).is_some_and(|symbol| matches!(symbol.visibility(), 1 | 2)),
-            gnu_localized: image_globals.get(name).is_some_and(|symbol| symbol.binding() == STB_LOCAL),
-            ..defined(pinned.address, pinned.size)
-        });
-    }
-    if let Some(global) = image_globals.get(name) {
-        if bounds::data_bound(name) && escaped_data() {
-            return Err(format!(
-                "{} cannot describe re-placed data outside the original data/BSS ranges",
-                String::from_utf8_lossy(name)
-            ));
-        }
-        if global.kind() == STT_GNU_IFUNC {
-            return Err("an image indirect function needs a full link".into());
-        }
-        return Ok(Target {
-            absolute: global.shndx == u32::from(SHN_ABS),
-            gnu_hidden: matches!(global.visibility(), 1 | 2),
-            gnu_localized: global.binding() == STB_LOCAL,
-            ..defined(global.value, global.size)
-        });
-    }
-    if let Some(import) = imports.get(name) {
-        return Ok(Target {
-            address: import.address,
-            got: import.got.or(import.plt_got),
-            import: Some(import.index),
-            ..Target::default()
-        });
-    }
-    if symbol.binding() == STB_WEAK
-        && symbol.shndx == u32::from(SHN_UNDEF)
-        && !bald_elf_reserved_symbols::is_linker_defined(name)
-        && name != b"__GNU_EH_FRAME_HDR"
-        && !name.starts_with(b"__start_")
-        && !name.starts_with(b"__stop_")
-    {
-        return Ok(Target { weak_undefined: true, ..Target::default() });
-    }
-    Err(format!("{} would need a new definition or import", String::from_utf8_lossy(name)))
+#[derive(Debug)]
+enum TargetError {
+    Unsupported(&'static str),
+    Dropped,
+    Bounds,
+    Missing,
 }
+impl TargetError {
+    #[cold]
+    fn describe(self, name: &[u8]) -> String {
+        let name = || String::from_utf8_lossy(name);
+        match self {
+            Self::Unsupported(reason) => reason.into(),
+            Self::Dropped => format!("a live reference to {} is to a section the patch drops", name()),
+            Self::Bounds => format!("{} cannot describe re-placed data outside the original data/BSS ranges", name()),
+            Self::Missing => format!("{} would need a new definition or import", name()),
+        }
+    }
+}
+/// Name lookup used by the relocation resolver. Kani instantiates it with
+/// bounded tables to check binding without unwinding the hash table allocator.
+trait Names<T> {
+    fn named(&self, name: &[u8]) -> Option<&T>;
+}
+impl<T> Names<T> for FxHashMap<Vec<u8>, T> {
+    #[inline]
+    fn named(&self, name: &[u8]) -> Option<&T> {
+        self.get(name)
+    }
+}
+/// Link-time bindings visible to one object's relocation.
+struct Bindings<'a, C, G, I> {
+    changed: &'a C,
+    globals: &'a G,
+    imports: &'a I,
+    preemptible: &'a I,
+}
+impl<C: Names<bald_elf_replace_plan::Pinned>, G: Names<Symbol>, I: Names<Import>> Bindings<'_, C, G, I> {
+    fn target(
+        &self,
+        symbol: Symbol,
+        name: &[u8],
+        addresses: &[Option<u64>],
+        escaped_data: &dyn Fn() -> bool,
+    ) -> Result<Target, TargetError> {
+        let defined = |address: u64, size: u64| Target {
+            address,
+            size,
+            relaxable: symbol.kind() != STT_GNU_IFUNC,
+            gnu_hidden: matches!(symbol.visibility(), 1 | 2),
+            ..Target::default()
+        };
+        if symbol.shndx == u32::from(SHN_ABS) {
+            return Ok(Target { absolute: true, ..defined(symbol.value, symbol.size) });
+        }
+        if symbol.shndx == u32::from(SHN_COMMON) {
+            return Err(TargetError::Unsupported("a changed object has common symbols"));
+        }
+        if symbol.kind() == STT_GNU_IFUNC {
+            return Err(TargetError::Unsupported("a changed object uses an indirect function"));
+        }
+        if symbol.binding() == STB_LOCAL || symbol.kind() == STT_SECTION {
+            let section = symbol.shndx as usize;
+            let address = addresses.get(section).copied().flatten().ok_or(TargetError::Dropped)?;
+            return Ok(defined(address + symbol.value, symbol.size));
+        }
+        // A shared library's export is whatever the loader binds the name to:
+        // its own definition's address serves only what describes the
+        // definition itself.
+        if let Some(import) = self.preemptible.named(name) {
+            let own = self.changed.named(name).map(|pinned| pinned.address);
+            return Ok(Target {
+                address: own.unwrap_or(import.address),
+                got: import.got.or(import.plt_got),
+                import: Some(import.index),
+                ..Target::default()
+            });
+        }
+        // A global: the changed objects' own definitions first, then the image's.
+        if let Some(pinned) = self.changed.named(name) {
+            return Ok(Target {
+                gnu_hidden: matches!(pinned.visibility, Some(1 | 2))
+                    || self.globals.named(name).is_some_and(|symbol| matches!(symbol.visibility(), 1 | 2)),
+                gnu_localized: self.globals.named(name).is_some_and(|symbol| symbol.binding() == STB_LOCAL),
+                ..defined(pinned.address, pinned.size)
+            });
+        }
+        if let Some(global) = self.globals.named(name) {
+            if bounds::data_bound(name) && escaped_data() {
+                return Err(TargetError::Bounds);
+            }
+            if global.kind() == STT_GNU_IFUNC {
+                return Err(TargetError::Unsupported("an image indirect function needs a full link"));
+            }
+            return Ok(Target {
+                absolute: global.shndx == u32::from(SHN_ABS),
+                gnu_hidden: matches!(global.visibility(), 1 | 2),
+                gnu_localized: global.binding() == STB_LOCAL,
+                ..defined(global.value, global.size)
+            });
+        }
+        if let Some(import) = self.imports.named(name) {
+            return Ok(Target {
+                address: import.address,
+                got: import.got.or(import.plt_got),
+                import: Some(import.index),
+                ..Target::default()
+            });
+        }
+        if symbol.binding() == STB_WEAK
+            && symbol.shndx == u32::from(SHN_UNDEF)
+            && !bald_elf_reserved_symbols::is_linker_defined(name)
+            && name != b"__GNU_EH_FRAME_HDR"
+            && !name.starts_with(b"__start_")
+            && !name.starts_with(b"__stop_")
+        {
+            return Ok(Target { weak_undefined: true, ..Target::default() });
+        }
+        Err(TargetError::Missing)
+    }
+}
+
+#[cfg(kani)]
+mod proofs;

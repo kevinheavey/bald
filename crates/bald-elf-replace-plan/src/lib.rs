@@ -1,31 +1,19 @@
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
+use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::Spans;
 use bald_elf_replace_spans::cursor::Cursor;
 use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK, STT_FUNC};
 use rustc_hash::{FxHashMap, FxHashSet};
 const SHF_GNU_RETAIN: u64 = 0x20_0000;
-/// A name a changed object defines in the image now.
-#[derive(Clone, Copy, Debug)]
-pub struct Pinned {
-    pub address: u64,
-    /// The bytes from there to the end of the section that holds it.
-    pub room: u64,
-    pub function: bool,
-    pub size: u64,
-    /// Its definition is weak: one of several a link chooses among.
-    pub weak: bool,
-    /// Its definition's own visibility, where the records keep it.
-    pub visibility: Option<u8>,
-    /// Its address is other sections' too, as identical code folding left
-    /// it: a definition laid out again goes elsewhere, with no jump from here.
-    pub shared: bool,
-}
+pub type Pinned = bald_elf_replace_copies::entry::Pinned;
 /// Where a changed object is in the image now.
 #[derive(Default)]
 pub struct Old {
+    /// Exact reachability when the complete static input graph was available.
+    pub gc_live: Option<Vec<bool>>,
     pub gnu_calls: Vec<(u32, u64, u64)>,
     /// The globals whose addresses its placed code took, as the cache has their names.
     pub addressed: Vec<(u32, u64, u64)>,
@@ -94,6 +82,13 @@ pub struct Areas {
     /// Where that room starts: the full link's own slots end there.
     pub room: u64,
 }
+/// Binding of a weak reference after its archive membership was recomputed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WeakBinding {
+    Defined,
+    Undefined,
+}
+
 pub struct Options<'a> {
     pub name_keys: &'a bald_input_name::NameHashKeys,
     pub hidden_call_targets: &'a bald_elf_replace_state::calls::Proof,
@@ -121,6 +116,7 @@ pub struct Options<'a> {
     /// Names at addresses folding made other sections' too whose
     /// definitions are known to differ from what is there: they move.
     pub unfold: FxHashSet<Vec<u8>>,
+    pub promotions: &'a [Vec<u8>],
     /// Set to lay the thread-local template out afresh: each object's place
     /// in the link's order, for those that have thread-local data. Every
     /// object of the link that has or reads such data is among `objects`.
@@ -199,7 +195,7 @@ pub fn plan(
     objects: &[(&Object<'_>, &Old)],
     areas: &mut Areas,
     options: &Options,
-) -> Result<Plan, bald_elf_replace_notes::Refusal> {
+) -> Result<Plan, Refused> {
     // Patches recognize only exact .eh_frame, unlike full links.
     for (object, old) in objects {
         if old.present.is_none() {
@@ -296,7 +292,7 @@ pub fn plan(
             }
         }
         for (i, discarded) in discarded.iter_mut().enumerate() {
-            *discarded |= dropped(i);
+            *discarded |= dropped(i) || old.gc_live.as_ref().is_some_and(|live| !live[i]);
         }
         discarded_sections.push(discarded);
     }
@@ -359,6 +355,20 @@ pub fn plan(
             pinned.entry(name.clone()).or_insert(at);
             owner.entry(name.as_slice()).or_insert(k);
         }
+    }
+    for name in options.promotions {
+        let original = owner.get_mut(name.as_slice()).ok_or("missing original weak definition")?;
+        if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[*original].contains(name.as_slice()) {
+            return Err("the original weak function is no longer independently placed".into());
+        }
+        *original = bald_elf_replace_copies::strong_owner(
+            name,
+            objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
+        )?;
+        if !defines[*original].contains(name.as_slice()) {
+            return Err("the strong function would be discarded".into());
+        }
+        pinned.remove(name);
     }
     let made: FxHashSet<&[u8]> = defines.iter().flatten().copied().collect();
     for name in pinned.keys() {
@@ -526,7 +536,7 @@ fn definitions_of<'o>(
     claimed: &mut FxHashSet<&'o [u8]>,
     (image_globals, imports, output): ImageNames<'_>,
     in_old: &dyn Fn(u64) -> bool,
-) -> Result<Definitions, String> {
+) -> Result<Definitions, Refused> {
     let mut pinned_in: Vec<Vec<(u64, Pinned)>> = vec![Vec::new(); object.elf.sections.len()];
     let mut defined = FxHashMap::default();
     for (i, symbol) in object.symbols.iter().enumerate() {
@@ -567,7 +577,7 @@ fn definitions_of<'o>(
                 } else {
                     "is defined by two changed objects"
                 };
-                return Err(format!("{} {why}", String::from_utf8_lossy(name)));
+                return Err(format!("{} {why}", String::from_utf8_lossy(name)).into());
             }
             continue;
         }
@@ -579,17 +589,22 @@ fn definitions_of<'o>(
                 return Err(format!(
                     "a global visibility transition needs a full link: {}",
                     String::from_utf8_lossy(name)
-                ));
+                )
+                .into());
             }
             pinned_in[section].push((symbol.value, pinned));
         } else if let Some(other) = image_globals.get(name) {
             if !in_old(other.value) {
+                if bald_elf_replace_copies::promotion(object, symbol, other) {
+                    return Err(Refused::Moves(Movement::Promote(name.to_vec())));
+                }
                 if symbol.binding() != STB_WEAK {
                     return Err(format!(
                         "{} is defined by another object too, at {:#x}",
                         String::from_utf8_lossy(name),
                         other.value
-                    ));
+                    )
+                    .into());
                 }
                 // Input order selects weak copies; COMDAT copies share one definition.
                 let grouped = (object.groups.iter()).any(|group| group.comdat && group.members.contains(&section));
@@ -599,7 +614,8 @@ fn definitions_of<'o>(
                     return Err(format!(
                         "a new weak definition of {} may change input-order resolution",
                         String::from_utf8_lossy(name)
-                    ));
+                    )
+                    .into());
                 }
                 // A weak copy loses to the image's strong definition.
                 continue;
@@ -608,7 +624,8 @@ fn definitions_of<'o>(
             return Err(format!(
                 "a changed object now defines {}, which the image imports",
                 String::from_utf8_lossy(name)
-            ));
+            )
+            .into());
         }
         defined.insert(
             name.to_vec(),
@@ -694,7 +711,8 @@ fn liveness(
             (0..object.elf.sections.len())
                 .filter(|&i| !object.ignored_by_patch(i) && !discarded[k][i] && old.present.is_none())
                 .filter(|&i| {
-                    !options.gc
+                    old.gc_live.is_some()
+                        || !options.gc
                         || !definitions[k].pinned_in[i].is_empty()
                         || exported[i]
                         || object.elf.sections[i].flags & SHF_GNU_RETAIN != 0
@@ -934,7 +952,10 @@ fn lay_out(
                 && identity.prove(object, i, value).is_ok()
         };
         moved[i] = shared || old.folded.contains_key(&i);
-        let jumped: Vec<bool> = pinned_in[i].iter().map(|pin| !moved[i] && jump(pin)).collect();
+        // Exact GC covers the input population. Rebind its callers when a
+        // function grows so every surviving relocation uses the published symbol.
+        let jumped: Vec<bool> =
+            pinned_in[i].iter().map(|pin| old.gc_live.is_none() && !moved[i] && jump(pin)).collect();
         for (&(value, pinned), jumped) in pinned_in[i].iter().zip(jumped).filter(|_| !moved[i]) {
             if jumped && !reused.meets(pinned.address, thunk_size) {
                 plan.thunks.push((pinned.address, at + value));
@@ -953,18 +974,14 @@ fn lay_out(
         let pin = pinned.get(&name);
         // What is left at a shared address is the other sections'.
         let goes = moved[section] || left.contains(&(section, value));
-        if let Some(pin) = pin.filter(|_| goes) {
-            plan.moved.push((name.clone(), pin.address, if pin.shared { 0 } else { pin.room }));
-        }
-        // A new name of a function that left a jump is the jump's too: the
-        // function has one address, whichever name asks for it.
-        let pin = pin.or_else(|| pinned_in[section].iter().find(|(v, _)| *v == value).map(|(_, p)| p));
-        // So does every name of a template laid out afresh.
+        let alias = || pinned_in[section].iter().find(|(v, _)| *v == value).map(|(_, p)| p);
         let afresh = plan.template.is_some() && object.elf.sections[section].flags & SHF_TLS != 0;
-        let (address, room) = pin
-            .filter(|_| !goes && !afresh)
-            .map_or((base + value, object.elf.sections[section].size.saturating_sub(value)), |p| (p.address, p.room));
-        let shared = pin.is_some_and(|pin| pin.shared) && !goes && !afresh;
+        let placed = (base + value, object.elf.sections[section].size.saturating_sub(value));
+        let entry = Pinned::publish(pin, alias, goes, afresh, placed);
+        if let Some((old_address, room)) = entry.retired {
+            plan.moved.push((name.clone(), old_address, room));
+        }
+        let (address, room, shared) = (entry.address, entry.room, entry.shared);
         names.insert(name, Pinned { address, room, function, size, weak, visibility: Some(visibility), shared });
     }
     plan.defined.push(names);

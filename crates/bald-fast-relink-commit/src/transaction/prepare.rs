@@ -44,8 +44,12 @@ impl<'c> Transaction<'c> {
         Some(ReadyToSeal(self))
     }
 
-    pub(crate) fn prepare_foreign(mut self, plan: &ForeignChanges) -> Option<ReadyToSeal<'c>> {
-        if plan.cache.code_root.is_some() && !self.withdraw_identity() {
+    pub(crate) fn prepare_foreign(
+        mut self,
+        plan: &ForeignChanges,
+        revision: Option<std::num::NonZeroU128>,
+    ) -> Option<ReadyToSeal<'c>> {
+        if (plan.cache.code_root.is_some() || revision.is_some()) && !self.withdraw_identity() {
             return None;
         }
         // Match the established ELF batch policy while retaining the final
@@ -73,7 +77,7 @@ impl<'c> Transaction<'c> {
         {
             return None;
         }
-        Some(ReadyToSeal(self))
+        ReadyToSeal(self).with_elf_state(revision)
     }
 }
 
@@ -92,10 +96,20 @@ impl PreparedNull<'_> {
 
 impl<'c> Disowned<'c> {
     pub fn prepare_churn(
+        self,
+        manifest: &bald_input_cache_manifest::Plan,
+        rename: &CacheRenamePlan,
+        entries: &[(usize, Vec<u8>)],
+    ) -> Option<ReadyToSeal<'c>> {
+        self.prepare_churn_with_state(manifest, rename, entries, None)
+    }
+
+    pub fn prepare_churn_with_state(
         mut self,
         manifest: &bald_input_cache_manifest::Plan,
         rename: &CacheRenamePlan,
         entries: &[(usize, Vec<u8>)],
+        revision: Option<std::num::NonZeroU128>,
     ) -> Option<ReadyToSeal<'c>> {
         let tx = &mut self.0;
         manifest.write(&tx.file).ok()?;
@@ -104,7 +118,7 @@ impl<'c> Disowned<'c> {
         valid &= entries.iter().all(|(at, bytes)| tx.write(*at, bytes));
         valid &= tx.write_header(&CacheHeader::rename_args_hash_patch(rename.rename_args_hash));
         valid &= tx.write_header(&CacheHeader::args_hash_patch(rename.args_hash));
-        valid.then_some(ReadyToSeal(self.0))
+        valid.then_some(ReadyToSeal(self.0))?.with_elf_state(revision)
     }
 
     pub fn repair_notes(mut self, repairs: &[(usize, Vec<u8>)]) -> Option<RepairedNotes<'c>> {

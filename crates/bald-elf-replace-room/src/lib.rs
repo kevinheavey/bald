@@ -37,6 +37,13 @@ pub struct Room {
     pub packed: Option<u64>,
 }
 
+/// Empty cold placement tables whose absence is certified by this generation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EmptyTables {
+    pub kept: bool,
+    pub zeroed: bool,
+}
+
 fn path(cache: &Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".elf-room")
 }
@@ -44,8 +51,12 @@ fn path(cache: &Path) -> PathBuf {
 /// Leave beside `cache` the `room` the link that records `generation`
 /// left; no record, where it left none.
 pub fn write(cache: &Path, generation: [u8; 16], room: Room) {
+    write_with_tables(cache, generation, room, EmptyTables::default());
+}
+
+pub fn write_with_tables(cache: &Path, generation: [u8; 16], room: Room, empty: EmptyTables) {
     let path = path(cache);
-    if room == Room::default() {
+    if room == Room::default() && empty == EmptyTables::default() {
         let _ = std::fs::remove_file(&path);
         return;
     }
@@ -54,7 +65,13 @@ pub fn write(cache: &Path, generation: [u8; 16], room: Room) {
     // A table with room has some size: no capacity is none.
     let tables = (room.relocations.unwrap_or(0), room.packed.unwrap_or(0));
     let pairs = [room.protected, room.unwind, Some(tables).filter(|&tables| tables != (0, 0))];
-    record.push(u8::from(pairs[0].is_some()) | u8::from(pairs[1].is_some()) << 1 | u8::from(pairs[2].is_some()) << 2);
+    record.push(
+        u8::from(pairs[0].is_some())
+            | u8::from(pairs[1].is_some()) << 1
+            | u8::from(pairs[2].is_some()) << 2
+            | u8::from(empty.kept) << 3
+            | u8::from(empty.zeroed) << 4,
+    );
     for (first, second) in pairs.map(Option::unwrap_or_default) {
         record.extend_from_slice(&first.to_le_bytes());
         record.extend_from_slice(&second.to_le_bytes());
@@ -65,6 +82,10 @@ pub fn write(cache: &Path, generation: [u8; 16], room: Room) {
 
 /// The room the full link whose cache has `generation` left.
 pub fn read(cache: &Path, generation: &[u8; 16]) -> Room {
+    read_with_tables(cache, generation).0
+}
+
+pub fn read_with_tables(cache: &Path, generation: &[u8; 16]) -> (Room, EmptyTables) {
     let read = || {
         let record = std::fs::read(path(cache)).ok().filter(|record| record.len() == LEN)?;
         let (record, check) = record.split_at(LEN - 4);
@@ -74,12 +95,16 @@ pub fn read(cache: &Path, generation: &[u8; 16]) -> Room {
         let pair = |bit: u8, at: usize| Some((record[24] & bit != 0).then_some((word(at)?, word(at + 8)?)));
         let (relocations, packed) = pair(4, 57)?.unwrap_or_default();
         let some = |capacity: u64| Some(capacity).filter(|&capacity| capacity != 0);
-        Some(Room {
-            protected: pair(1, 25)?,
-            unwind: pair(2, 41)?,
-            relocations: some(relocations),
-            packed: some(packed),
-        })
+        let empty = EmptyTables { kept: record[24] & 8 != 0, zeroed: record[24] & 16 != 0 };
+        Some((
+            Room {
+                protected: pair(1, 25)?,
+                unwind: pair(2, 41)?,
+                relocations: some(relocations),
+                packed: some(packed),
+            },
+            empty,
+        ))
     };
     read().unwrap_or_default()
 }
@@ -114,4 +139,25 @@ fn the_room_is_read_by_the_link_that_left_it() {
     assert_eq!(read(&cache, &[1; 16]), room);
     write(&cache, [1; 16], Room::default());
     assert_eq!(read(&cache, &[1; 16]), Room::default());
+}
+
+#[test]
+fn only_the_complete_generation_certifies_empty_placement_tables() {
+    let directory = tempfile::tempdir().unwrap();
+    let cache = directory.path().join("out.cache");
+    let room = Room { unwind: Some((10, 12)), ..Room::default() };
+    for kept in [false, true] {
+        for zeroed in [false, true] {
+            let empty = EmptyTables { kept, zeroed };
+            write_with_tables(&cache, [3; 16], room, empty);
+            assert_eq!(read_with_tables(&cache, &[3; 16]), (room, empty));
+            assert_eq!(read_with_tables(&cache, &[4; 16]), Default::default());
+            let mut bytes = std::fs::read(path(&cache)).unwrap();
+            bytes[24] ^= 16;
+            std::fs::write(path(&cache), bytes).unwrap();
+            assert_eq!(read_with_tables(&cache, &[3; 16]), Default::default());
+        }
+    }
+    write(&cache, [3; 16], room);
+    assert_eq!(read_with_tables(&cache, &[3; 16]), (room, EmptyTables::default()));
 }

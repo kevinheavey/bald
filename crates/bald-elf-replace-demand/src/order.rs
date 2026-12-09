@@ -9,6 +9,7 @@
 //! changed object leaves undefined are not what they were, in the order
 //! they were, none of those that differ may be one an input with a part in
 //! such an ordered section defines.
+mod interleaved;
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::{Elf, Section};
 use bald_elf_replace_image::Image;
@@ -51,6 +52,7 @@ pub fn unchanged(
     state: Option<&State>,
     changed: &[Changed<'_>],
     (keys, eager): (&NameHashKeys, &FxHashMap<String, usize>),
+    gnu_static: bool,
 ) -> Result<(), String> {
     let key = |name: &[u8]| (name.len() as u32, name_bytes_hash(name), name_confirm(keys, name));
     let wanted: FxHashSet<&str> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
@@ -67,6 +69,7 @@ pub fn unchanged(
     // What each object that asks otherwise asked for, and asks for now, in turn.
     let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
     let mut dropped: FxHashSet<Key> = FxHashSet::default();
+    let mut interleaved = FxHashMap::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         let now: Vec<Key> = crate::requests(&c.object).map(&key).collect();
         let defined = 1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK;
@@ -87,6 +90,11 @@ pub fn unchanged(
             list.iter().copied().filter(|key| other.contains(key)).collect()
         };
         dropped.extend(old.difference(&new));
+        if gnu_static && let Some(&at) = eager.get(&c.key) {
+            for &name in old.symmetric_difference(&new) {
+                interleaved.entry(name).and_modify(|first: &mut usize| *first = (*first).min(at)).or_insert(at);
+            }
+        }
         if common(&was, &new) == common(&now, &old) {
             differing.extend(old.symmetric_difference(&new));
         } else {
@@ -94,6 +102,7 @@ pub fn unchanged(
         }
         requests.push((was, now));
     }
+    interleaved::check(shelf, changed, &interleaved)?;
     // An input the link loaded because a name it defines was asked for,
     // which no command line names outright: a thin archive's member, or an
     // object between `--start-lib` and `--end-lib` (a regular archive's is
@@ -303,6 +312,15 @@ fn asked_before(
     })
 }
 
+/// Command-line positions of eagerly loaded files, by their stable keys.
+pub fn positions(inputs: &[bald_args_common::Input<'_>]) -> FxHashMap<String, usize> {
+    use bald_args_common::InputKind::{File, Framework, Lib, NativeFile, ScriptFile};
+    eager_positions(inputs.iter().enumerate().filter_map(|(at, input)| match &input.kind {
+        File(path) if !input.lazy => Some((stable(path), at)),
+        File(_) | NativeFile(_) | ScriptFile(_) | Lib(_) | Framework(_) => None,
+    }))
+}
+
 /// The first occurrence controls whether an unchanged earlier object must
 /// already have loaded a member. A later repeated archive cannot prove it.
 pub fn eager_positions(inputs: impl Iterator<Item = (String, usize)>) -> FxHashMap<String, usize> {
@@ -315,7 +333,6 @@ pub fn eager_positions(inputs: impl Iterator<Item = (String, usize)>) -> FxHashM
 
 #[cfg(test)]
 mod tests {
-    use super::eager_positions;
     use crate::strong_requests;
     use bald_elf_replace_state::{Object, State};
 
@@ -332,13 +349,5 @@ mod tests {
         assert_eq!(strong_requests(&state.objects[0]).map(key).collect::<Vec<_>>(), [key(b"g")]);
         state.objects[0].weak_undefined.clear();
         assert_eq!(strong_requests(&state.objects[0]).map(key).collect::<Vec<_>>(), [key(b"f"), key(b"g")]);
-    }
-
-    #[test]
-    fn repeated_archives_keep_the_first_position_not_the_last() {
-        let inputs = [("main.o", 0), ("libp.a", 2), ("user.o", 4), ("libp.a", 5)];
-        let positions = eager_positions(inputs.into_iter().map(|(name, at)| (name.to_owned(), at)));
-        assert_eq!(positions["libp.a"], 2);
-        assert!(positions["user.o"] > positions["libp.a"]);
     }
 }

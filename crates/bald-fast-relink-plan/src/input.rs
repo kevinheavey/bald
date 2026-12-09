@@ -15,6 +15,7 @@ pub struct InputManifest<'link> {
 }
 /// One decoded input-note record. All strings borrow the process-lifetime
 /// cache mapping or the process-lifetime parsed argument storage.
+#[derive(Clone)]
 pub struct FileCheck<'link> {
     pub cache_path: &'link str,
     pub path: &'link str,

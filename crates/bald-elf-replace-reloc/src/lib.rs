@@ -158,12 +158,14 @@ fn relaxed(
 }
 
 fn write32(section: &mut [u8], at: usize, value: u32) -> Result<(), String> {
-    section.get_mut(at..at + 4).ok_or("a relocation is outside its section")?.copy_from_slice(&value.to_le_bytes());
+    *section.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<4>).ok_or("a relocation is outside its section")? =
+        value.to_le_bytes();
     Ok(())
 }
 
 fn write64(section: &mut [u8], at: usize, value: u64) -> Result<(), String> {
-    section.get_mut(at..at + 8).ok_or("a relocation is outside its section")?.copy_from_slice(&value.to_le_bytes());
+    *section.get_mut(at..).and_then(<[u8]>::first_chunk_mut::<8>).ok_or("a relocation is outside its section")? =
+        value.to_le_bytes();
     Ok(())
 }
 

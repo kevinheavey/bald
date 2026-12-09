@@ -1,0 +1,67 @@
+use bald_elf_replace_state::{Area, Name, Object, Region, State};
+
+#[test]
+fn states_round_trip() {
+    let state = State {
+        generation: [7; 16],
+        output_size: 12345,
+        original_symbols: [1, 2, 3, 4, 5],
+        code: Area { vaddr: 0x10_0000, offset: 0x2000, used: 64, capacity: 4096 },
+        regions: vec![Region { name: b".symtab".to_vec(), offset: 1, size: 2, capacity: 3, origin: 4, origin_size: 5 }],
+        objects: vec![Object {
+            key: "lib.a(x.o)".into(),
+            hash: 9,
+            ranges: vec![(0x1000, 16, true)],
+            tls: vec![(0x8000, 4)],
+            locals: vec![b"old_helper".to_vec()],
+            names: vec![Name {
+                name: b"f".to_vec(),
+                address: 0x1000,
+                room: 16,
+                function: true,
+                weak: true,
+                visibility: 2,
+                shared: true,
+                body: 0x9000,
+            }],
+            undefined: vec![b"archive_function".to_vec(), b"optional".to_vec()],
+            weak_undefined: vec![b"optional".to_vec()],
+            spare: vec![b"inline_copy".to_vec()],
+            used: vec![b"called".to_vec()],
+            gnu_calls: Some(Box::new(vec![(3, 17, 29), (7, 41, 53)])),
+            owner: 7,
+            debug: vec![(b".debug_info".to_vec(), 6, 7)],
+            present: Some(vec![(3, 0x9000)]),
+            tls_shape: 7,
+            tls_uses: 8,
+            tls_read: vec![(1, (5, 6, 7)), (0x42, (0, 3, 0))],
+            quiet: 11,
+            placed: vec![(4, 0x9100)],
+            notes: 9,
+        }],
+        empty_abbreviations: Some(8),
+        dynamic: [Area { vaddr: 0x100, offset: 0x200, used: 0x10, capacity: 0x100 }; 5],
+        bounds_unused: true,
+        shared_ownership: true,
+        unchanged: vec![("lib.rlib(a.o)".into(), 9)],
+        ..State::default()
+    };
+    assert_eq!(State::decode(&state.encode()), Some(state.clone()));
+    // A byte damaged on disk leaves a state that still takes apart,
+    // with another address in it: none is read.
+    let whole = state.encode();
+    for at in 0..whole.len() {
+        for damage in [0, whole[at] ^ 1, whole[at] ^ 0x80] {
+            let mut damaged = whole.clone();
+            damaged[at] = damage;
+            assert!(damaged == whole || State::decode(&damaged).is_none(), "byte {at} as {damage:#x}");
+        }
+    }
+    assert!(State::decode(&whole[..whole.len() - 1]).is_none());
+    let mut empty = state;
+    empty.objects[0].gnu_calls = Some(Box::default());
+    assert_eq!(State::decode(&empty.encode()), Some(empty.clone()));
+    empty.objects[0].gnu_calls = None;
+    assert_eq!(State::decode(&empty.encode()), Some(empty));
+    assert_eq!(State::decode(b"BALDERPS"), None);
+}

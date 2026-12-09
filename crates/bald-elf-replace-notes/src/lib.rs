@@ -88,19 +88,27 @@ pub fn merges_into(object: &FxHashMap<u32, &[u8]>, output: &FxHashMap<u32, &[u8]
     })
 }
 
+#[derive(Debug)]
+pub enum Verified {
+    Unchecked,
+    Remerged,
+    SelectedStatic(rustc_hash::FxHashSet<(usize, usize)>),
+}
+
 /// Check an edit's process properties and executable-stack contract.
-pub fn check(output: &Elf<'_>, object: &Elf<'_>, had: Option<u64>, verified: bool) -> Result<(), Refusal> {
+pub fn check(output: &Elf<'_>, object: &Elf<'_>, had: Option<u64>, verified: &Verified) -> Result<(), Refusal> {
     if !object.sections.iter().any(|s| s.flags & bald_elf_types::SHF_ALLOC != 0) {
         return Ok(());
     }
-    if had != Some(notes(object)) {
+    let selected = matches!(verified, Verified::SelectedStatic(inputs) if inputs.contains(&(object.data.as_ptr() as usize, object.data.len())));
+    if !selected && had != Some(notes(object)) {
         let (mine, all) = (properties(object)?, properties(output)?);
         let aarch64 = output.header.machine == bald_elf_types::EM_AARCH64;
         // Exact contributions suffice without walking other inputs. On x86,
         // a complete unchanged aggregate can also prove the original subset
         // rule safe; the architecture-specific AArch64 feature rule stays strict.
         if !merges_into(&mine, &all, aarch64, had.is_none())
-            && !(verified && !aarch64 && merges_into(&mine, &all, false, true))
+            && !(matches!(verified, Verified::Remerged) && !aarch64 && merges_into(&mine, &all, false, true))
         {
             return Err(Refusal::GnuProperties);
         }

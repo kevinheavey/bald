@@ -82,10 +82,12 @@ pub fn publish(finalized: FinalizedCache<'_>) -> Result<()> {
     let mut data = vec![0; offset.checked_add(length).ok_or_else(reject)?];
     CacheHeader {
         generation: pending.generation,
+        elf_state: None,
         code_root: [0; 16],
         entry_count: 0,
         args_hash: args.args_hash(),
         rename_args_hash: 0,
+        strict_churn: Default::default(),
         output,
         notes_offset: offset,
         notes_len: length,

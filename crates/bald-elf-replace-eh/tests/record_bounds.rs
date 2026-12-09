@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_elf_replace_eh::parse;
+use bald_elf_replace_eh::{fde_at, parse};
 
 #[test]
 fn every_fixed_field_and_augmentation_stays_within_its_record() {
@@ -20,6 +20,10 @@ fn every_fixed_field_and_augmentation_stays_within_its_record() {
     data.extend_from_slice(&((cie.len() + 4) as u32).to_le_bytes());
     data.extend_from_slice(&[0u8; 9]);
     assert_eq!(parse(&data).unwrap().fdes.len(), 1);
+    let mut overlap = data.clone();
+    Le::put_at::<u32>(&mut overlap, 0, cie.len() as u32);
+    assert!(fde_at(&overlap, cie.len()).is_none());
+    assert!(fde_at(&data, usize::MAX).is_none());
     *data.last_mut().unwrap() = 1; // Declared augmentation extends past this record.
     assert!(parse(&data).is_err());
 }
@@ -40,6 +44,9 @@ fn interleaved_cie_references_keep_encodings_and_nonminimal_augmentations() {
         data.resize(start + 20, 0);
     }
     let frames = parse(&data).unwrap();
+    for &fde in &frames.fdes {
+        assert_eq!(fde_at(&data, fde.start), Some(fde));
+    }
     assert_eq!(
         frames.fdes.iter().map(|fde| (fde.cie, fde.encoding)).collect::<Vec<_>>(),
         [(0, 0x1b), (20, 0x03), (0, 0x1b)]

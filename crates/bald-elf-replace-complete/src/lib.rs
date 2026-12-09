@@ -11,14 +11,13 @@ use bald_elf_replace_old::{from_cache, from_state, stable};
 use bald_elf_replace_plan::Old;
 use bald_elf_replace_state::State;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
-use bald_input_cache_format::Loaded;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-pub mod moves;
+pub mod gc;
 mod sooner;
 pub mod template;
 mod weak;
-pub(crate) const MOST_OBJECTS: usize = 2048;
+use bald_elf_replace_moves::MOST_OBJECTS;
 fn lossy(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }
@@ -217,17 +216,21 @@ pub struct Completed<'a> {
 /// `changed` with the unchanged objects its new uses need, and the globals
 /// it may stop defining.
 pub fn complete<'a>(
-    loaded: &Loaded<'_>,
     image: &Image<'_>,
-    state: Option<&State>,
     mut changed: Vec<Changed<'a>>,
     shelf: &'a Shelf<'_, '_, '_>,
     tables: &std::cell::OnceCell<Tables<'a>>,
     unexports: bool,
+    gc: &mut gc::Collection<'a>,
 ) -> Result<Completed<'a>, String> {
+    let (loaded, state) = (shelf.loaded, shelf.state);
     sooner::check(image, &changed, shelf)?;
-    // The unchanged objects' symbols, read once, when first needed.
+    if let gc::Collection::Archive(selection) = gc {
+        let unused = selection.apply(image, shelf, &mut changed)?;
+        return Ok(Completed { changed, unused, wanted: FxHashSet::default() });
+    }
     bald_elf_replace_demand::archive::transitions(shelf, image, &changed, tables)?;
+    // The unchanged objects' symbols, read once, when first needed.
     let mut unused = FxHashSet::default();
     let mut wanted = FxHashSet::default();
     let mut asked: FxHashSet<Vec<u8>> = FxHashSet::default();
@@ -359,20 +362,16 @@ pub struct Bindings {
 /// Returns whether no object the image holds uses one of its bound symbols,
 /// which `bounds_unused` says the last patch already found (`None` on the
 /// first patch of an image).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the image, its changes and the old patch's answers are independent inputs"
-)]
 pub fn transitions<'s>(
     image: &Image<'_>,
     changed: &[Changed<'_>],
-    shelf: &'s Shelf<'_, '_, '_>,
-    tables: &std::cell::OnceCell<Tables<'s>>,
-    bounds_unused: Option<bool>,
+    (shelf, tables): (&'s Shelf<'_, '_, '_>, &std::cell::OnceCell<Tables<'s>>),
     wanted: &FxHashSet<Vec<u8>>,
-    removable: &[Vec<u8>],
     localizes: bool,
+    gc: &gc::Collection<'_>,
 ) -> Result<Bindings, String> {
+    let bounds_unused = shelf.state.map(|s| s.bounds_unused);
+    let removable = shelf.state.map_or(&[][..], |s| &s.imports);
     let old_names = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
     if image.globals(&old_names).values().any(|s| s.is_some_and(|s| s.kind() == bald_elf_types::STT_GNU_IFUNC)) {
         return Err("an old indirect function needs a full link".into());
@@ -423,7 +422,11 @@ pub fn transitions<'s>(
         weak::shadowed(image, changed, &new)?;
     }
     visible.retain(|name| new.contains(name));
-    bald_elf_replace_imports::added(&new, changed, shelf, tables)?;
+    if let gc::Collection::Archive(selection) = gc {
+        selection.check_new_definitions(&new, changed)?;
+    } else {
+        bald_elf_replace_imports::added(&new, changed, shelf, tables)?;
+    }
     let bounds: FxHashSet<&[u8]> = [
         b"_edata".as_slice(),
         b"edata",
@@ -477,6 +480,8 @@ pub fn transitions<'s>(
             if symbol.shndx == u32::from(SHN_UNDEF)
                 && let Some(name) = image.elf.symbol_name(table, symbol)
                 && new.contains(name)
+                && !(symbol.binding() == STB_WEAK
+                    && matches!(gc, gc::Collection::Archive(selection) if selection.rebound().get(name) == Some(&bald_elf_replace_plan::WeakBinding::Defined)))
             {
                 return Err(format!("{} previously resolved to undefined", lossy(name)));
             }

@@ -270,7 +270,7 @@ impl Drop for FailedOutput {
             use std::io::Read as _;
             let mut magic = [0; 8];
             if std::fs::File::open(cache).and_then(|mut file| file.read_exact(&mut magic)).is_ok()
-                && &magic == b"BALDHCE\0"
+                && matches!(&magic, b"BALDHCE\0" | b"BALDHCF\0")
             {
                 let _ = std::fs::remove_file(cache);
             }

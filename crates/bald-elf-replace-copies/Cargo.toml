@@ -14,5 +14,10 @@ bald-elf-replace-object.workspace = true
 bald-elf-types.workspace = true
 rustc-hash = { workspace = true }
 
+[dev-dependencies]
+bald-input-types.workspace = true
+bald-resolve-binding.workspace = true
+bald-resolve-types.workspace = true
+
 [lints]
 workspace = true

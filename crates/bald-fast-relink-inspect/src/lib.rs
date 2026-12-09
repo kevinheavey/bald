@@ -91,7 +91,12 @@ fn unchanged(check: &FileCheck<'_>, observed: Option<MetadataIdentity>) -> Optio
         return None;
     }
     PIECE.with_borrow_mut(|piece| {
-        piece.resize(256 << 10, 0);
+        // A single small object needs only its own bytes of scratch. Keep larger
+        // storage on the thread for subsequent inputs in a rebuild.
+        let needed = before.size.clamp(1, 256 << 10) as usize;
+        if piece.len() < needed {
+            piece.resize(needed, 0);
+        }
         // An archive's digest is noted where it is read whole.
         let (mut hash, mut archive, mut first) = (ProbeHasher::default(), false, true);
         let time = bald_input_cache_io::scan_stable_patch_candidate(&check.disk_path, before, piece, |bytes| {

@@ -4,7 +4,7 @@ use bald_args_elf::{BuildId, LinkArgs};
 use bald_args_script::LinkConfiguration;
 use bald_elf_driver_inputs::expand_inputs;
 use bald_elf_driver_state::TwoStagePlan;
-use bald_elf_estimate::{InputEstimate, input_bytes_estimate};
+use bald_elf_estimate::InputEstimate;
 #[cfg(test)]
 use bald_elf_estimate::{archive_rescue_estimate, is_small_dynamic_link};
 use bald_elf_finish::finish_link_expanded;
@@ -165,7 +165,11 @@ fn link_inner<'arg: 'link, 'link>(
     }
     // Once fast relinking declines, the full link needs its worker pool.
     let input_estimate = input_estimate.unwrap_or_else(|| {
-        input_bytes_estimate(&args.common.inputs, pool::allows_automatic_route(runtime.workers, args.common.threads))
+        bald_elf_estimate::input_bytes_estimate_with_sizes(
+            &args.common.inputs,
+            pool::allows_automatic_route(runtime.workers, args.common.threads),
+            runtime.primed_sizes,
+        )
     });
     if input_estimate.bytes.is_none_or(|bytes| bytes >= 16 << 20) {
         bald_memory_advice::process_heap::advise();

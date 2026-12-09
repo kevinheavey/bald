@@ -44,7 +44,7 @@ pub(crate) fn holds(cache: CacheRead<'_>, plan: &FastPatchPlan) -> bool {
         return false;
     };
     let state = bald_elf_replace_state::beside(path);
-    match bald_elf_replace_state::State::read_matching(&state, &loaded.generation, loaded.out_size) {
+    match bald_elf_replace_state::State::read_for_image(&state, &loaded.generation, loaded.out_size, loaded.elf_state) {
         Ok(Some(state)) => output.files.iter().all(|file| {
             let key = bald_elf_replace_old::stable(&file.path);
             state.objects.iter().all(|object| object.key != key)

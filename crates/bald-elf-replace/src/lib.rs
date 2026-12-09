@@ -19,6 +19,7 @@ pub struct Changed<'a> {
     pub old: Old,
 }
 pub struct Options<'a> {
+    pub rebound: Option<&'a rustc_hash::FxHashMap<&'a [u8], bald_elf_replace_plan::WeakBinding>>,
     pub name_keys: &'a bald_input_name::NameHashKeys,
     pub hidden_call_targets: &'a bald_elf_replace_state::calls::Proof,
     pub gc: bool,
@@ -44,6 +45,8 @@ pub struct Options<'a> {
     /// The data names the patch may move: every object that names one is
     /// among the changed ones.
     pub movable: &'a rustc_hash::FxHashSet<Vec<u8>>,
+    /// Closed function names whose original weak provider is being superseded.
+    pub promotions: &'a [Vec<u8>],
     /// The room the full link left: what the loader protects after
     /// relocation, and after the unwind records.
     pub room: bald_elf_replace_room::Room,
@@ -197,6 +200,7 @@ pub fn patch(
     };
     let shared = options.shared.then(|| added.iter().enumerate().map(export).collect());
     let fixed_local = localized.union(&scripted).cloned().collect();
+    let rebound = options.rebound;
     let options = bald_elf_replace_plan::Options {
         fixed_local: &fixed_local,
         call_all_fixed: hidden_form != bald_elf_replace_symtab::Hidden::Global,
@@ -212,6 +216,7 @@ pub fn patch(
         lld: options.lld,
         unused: options.unused.clone(),
         unfold: movable.clone(),
+        promotions: options.promotions,
         template: options.template.map(|order| changed.iter().map(|c| order.get(&c.key).copied()).collect()),
     };
     let shared = options.shared.is_some();
@@ -230,7 +235,7 @@ pub fn patch(
         plan.moved.iter().map(|(name, ..)| name).filter(|name| !movable.contains(*name)).cloned().collect()
     };
     if let moves @ [_, ..] = moves(&plan).as_slice() {
-        return Err(Refused::Moves(moves.to_vec()));
+        return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(moves.to_vec())));
     }
     // Asked before resolution, which it does not read.
     if let Some(Err(refused)) = kept.map(|kept| kept(&objects, &plan)) {
@@ -251,7 +256,7 @@ pub fn patch(
     }
     let moves = moves(&plan);
     if !moves.is_empty() {
-        return Err(Refused::Moves(moves));
+        return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(moves)));
     }
     state.shared_ownership |= plan.shared_ownership;
     let mut writes = Writes::default();
@@ -266,7 +271,7 @@ pub fn patch(
             };
             object.symbols.iter().enumerate().filter_map(defined)
         });
-        return Err(Refused::Moves(names.collect()));
+        return Err(Refused::Moves(bald_elf_replace_refused::Movement::Addresses(names.collect())));
     }
     // What stays folded is not laid out: the image has it.
     for laid in &mut plan.objects {
@@ -279,6 +284,7 @@ pub fn patch(
     state.data.used = areas.data.next() - state.data.vaddr;
     state.relro.used = areas.relro.next() - state.relro.vaddr;
     let bindings = bald_elf_replace_symtab::Bindings {
+        rebound,
         hidden: hidden_form,
         called: &plan.gnu_called,
         localized: &localized,
@@ -337,6 +343,17 @@ pub fn patch(
         .collect();
     state.objects.retain(|object| !placed.contains(object.key.as_str()));
     state.objects.extend(records);
+    // A promotion released its old pin. Keep the ownership guard only if the
+    // actual storage is shared or a folded range was excluded from the records.
+    if !options.promotions.is_empty() && !state.shared_ownership {
+        let ranges = state
+            .objects
+            .iter()
+            .enumerate()
+            .flat_map(|(owner, o)| o.ranges.iter().map(move |&(start, size, _)| (owner, start, size)));
+        state.shared_ownership = changed.iter().any(|c| !c.old.held.is_empty() || !c.old.folded.is_empty())
+            || bald_elf_replace_spans::owners_overlap(ranges);
+    }
     let length = state.end().max(data.len() as u64);
     state.output_size = length;
     let unexported = exported.map(|e| e.removed).unwrap_or_default();

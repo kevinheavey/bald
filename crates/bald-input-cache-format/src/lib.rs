@@ -15,16 +15,15 @@ use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 pub mod recorded;
 
-const MAGIC: &[u8; 8] = b"BALDHCE\0";
+const MAGIC: &[u8; 8] = b"BALDHCF\0";
 /// Cache header: [0..8] magic, [8..12] entry len, [12..16] GsymMeta size,
 /// [16..24] entry count, [24..32] total file len, [32..40] args hash
 /// (0 = null path disabled), [40..44] the notes blob's `blob_check`,
 /// rewritten with every note field, [44..60] full-record generation,
-/// [60..64] immutable header checksum, [64..72] reserved, [72..80] notes
+/// [60..64] immutable header checksum, [64..72] strict command with identical churn hash, [72..80] notes
 /// blob offset, [80..88] notes blob len, [88..96] build-id descriptor
 /// offset in the output, [96..100] its length, [100..101] its kind,
-/// [101..102] incremental mode, [102..103] recent fast-relink hint,
-/// [103..104] symbol-size relocations present,
+/// [101..104] incremental mode, recent fast-relink hint and symbol-size relocations,
 /// [104..112] linker identity (see `exe_identity`), [112..120] command
 /// identity with direct input paths replaced by positional markers,
 /// [120..200] the output's identity: size, mtime_ns, ctime_ns, ino, dev,
@@ -32,10 +31,13 @@ const MAGIC: &[u8; 8] = b"BALDHCE\0";
 /// 20-byte digest (see `OutputDigest`; one contiguous field, rewritten last
 /// as a commit marker; a null link rewrites the two times).
 /// [200..216] current persistent code-repair state root (zero: no proof).
-const HEADER_LEN: usize = 216;
+/// [216..248] committed ELF replacement-state identity and its complement.
+const HEADER_LEN: usize = 248;
+const HEADER_ELF_STATE: usize = 216;
 const OUTPUT_END: usize = 200;
 const HEADER_CODE_ROOT: usize = 200;
 const HEADER_ARGS: usize = 32;
+const HEADER_STRICT_CHURN: usize = 64;
 const HEADER_GENERATION: usize = 44;
 const HEADER_STATIC_CHECK: usize = 60;
 const HEADER_OUT_SIZE: usize = 120;
@@ -216,15 +218,16 @@ impl CacheOutputIdentity {
     }
 }
 
-/// A complete decoded cache header. Fixed byte positions stay private to this
-/// crate; writers and in-place repair code use the encoding and patch APIs.
+/// A decoded cache header with checked encoding and in-place repair APIs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CacheHeader {
     pub generation: [u8; 16],
     pub code_root: [u8; 16],
+    pub elf_state: Option<std::num::NonZeroU128>,
     pub entry_count: usize,
     pub args_hash: u64,
     pub rename_args_hash: u64,
+    pub strict_churn: recorded::StrictChurn,
     pub output: CacheOutputIdentity,
     pub notes_offset: usize,
     pub notes_len: usize,
@@ -265,11 +268,13 @@ impl CacheHeader {
             return None;
         }
         let header = Self {
-            code_root: data.get(HEADER_CODE_ROOT..HEADER_LEN)?.try_into().ok()?,
+            elf_state: bald_input_cache_check::read_revision(&data[HEADER_ELF_STATE..HEADER_LEN])?,
+            code_root: data.get(HEADER_CODE_ROOT..HEADER_ELF_STATE)?.try_into().ok()?,
             generation: data.get(HEADER_GENERATION..HEADER_GENERATION + 16)?.try_into().ok()?,
             entry_count: usize::try_from(rd_u64(data, 16)?).ok()?,
             args_hash: rd_u64(data, HEADER_ARGS)?,
             rename_args_hash: rd_u64(data, HEADER_RENAME_ARGS)?,
+            strict_churn: recorded::StrictChurn::decode(rd_u64(data, HEADER_STRICT_CHURN)?),
             output: CacheOutputIdentity {
                 size: rd_u64(data, HEADER_OUT_SIZE)?,
                 mtime_ns: rd_u64(data, HEADER_OUT_MTIME)?,
@@ -310,13 +315,15 @@ impl CacheHeader {
     pub fn encode_prefix(self, name_hash_keys: &NameHashKeys, data: &mut [u8], len: usize) {
         debug_assert!(data.len() >= ENTRIES_OFFSET);
         data[..8].copy_from_slice(MAGIC);
-        data[HEADER_CODE_ROOT..HEADER_LEN].copy_from_slice(&self.code_root);
+        data[HEADER_ELF_STATE..HEADER_LEN].copy_from_slice(&bald_input_cache_check::revision_bytes(self.elf_state));
+        data[HEADER_CODE_ROOT..HEADER_ELF_STATE].copy_from_slice(&self.code_root);
         data[HEADER_GENERATION..HEADER_GENERATION + 16].copy_from_slice(&self.generation);
         Le::put_at::<u32>(data, 8, ENTRY_LEN as u32);
         Le::put_at::<u32>(data, 12, size_of::<GsymMeta>() as u32);
         Le::put_at::<u64>(data, 16, self.entry_count as u64);
         Le::put_at::<u64>(data, 24, len as u64);
         Le::put_at::<u64>(data, HEADER_ARGS, self.args_hash);
+        Le::put_at::<u64>(data, HEADER_STRICT_CHURN, self.strict_churn.encode());
         Le::put_at::<u64>(data, HEADER_RENAME_ARGS, self.rename_args_hash);
         data[HEADER_OUT_SIZE..OUTPUT_END].copy_from_slice(&self.output.encode());
         Le::put_at::<u64>(data, HEADER_NOTES_OFF, self.notes_offset as u64);
@@ -332,6 +339,10 @@ impl CacheHeader {
             Le::put_at::<u64>(data, HEADER_LEN + i * 8, *key);
         }
         Le::put_at::<u32>(data, HEADER_STATIC_CHECK, Self::static_check(data));
+    }
+
+    pub fn elf_state_patch(value: std::num::NonZeroU128) -> CacheHeaderPatch<32> {
+        CacheHeaderPatch::new(HEADER_ELF_STATE, bald_input_cache_check::revision_bytes(Some(value)))
     }
 
     pub fn code_root_patch(value: [u8; 16]) -> CacheHeaderPatch<16> {
@@ -631,12 +642,14 @@ pub struct Loaded<'link> {
     entries: &'link [u8],
     pub generation: [u8; 16],
     pub code_root: [u8; 16],
+    pub elf_state: Option<std::num::NonZeroU128>,
     pub index: FxHashMap<&'link [u8], EntryView<'link>>,
     /// Check of the copied keys installed in this link's name-hash context.
     pub key_check: u32,
     /// Null-link header state from the previous link (see module docs).
     pub args_hash: u64,
     pub rename_args_hash: u64,
+    pub strict_churn: recorded::StrictChurn,
     pub out_size: u64,
     pub out_mtime_ns: u64,
     pub out_ino: u64,
@@ -837,11 +850,13 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         entries: data.get(ENTRIES_OFFSET..CacheHeader::data_offset(header.entry_count)?)?,
         generation: header.generation,
         code_root: header.code_root,
+        elf_state: header.elf_state,
         file: identity,
         index,
         key_check: key_check(&keys),
         args_hash: header.args_hash,
         rename_args_hash: header.rename_args_hash,
+        strict_churn: header.strict_churn,
         out_size: header.output.size,
         out_mtime_ns: header.output.mtime_ns,
         out_ino: header.output.inode,

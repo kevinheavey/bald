@@ -1,4 +1,5 @@
 pub mod archive_answer;
+pub mod transfer;
 use bald_elf_archive_patch::{archive_blob, member_unchanged, regular_members};
 use bald_elf_archive_units::AllRecordedKeys;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, span, string, symbol_tables};
@@ -499,6 +500,22 @@ pub fn whole(old: Old, image: &Image<'_>, loaded: &Loaded<'_>, key: &str) -> Res
     Ok(Old { was, ..changed(old, image, loaded, key)? })
 }
 
+/// Recover a prior selected owner without using the edited member's bytes as
+/// evidence of where the old sections were placed.
+pub fn edited_member(
+    loaded: &Loaded<'_>,
+    image: &Image<'_>,
+    state: &State,
+    key: &str,
+    data: &[u8],
+) -> Result<Old, String> {
+    let old = match from_state(state, key) {
+        Some(old) => old,
+        None => from_cache(loaded, image, Some(state), key, None, data)?,
+    };
+    changed(old, image, loaded, key)
+}
+
 fn candidate(input: &ChangedInput) -> PatchCandidate<'_> {
     PatchCandidate {
         cache_path: &input.cache_path,
@@ -520,13 +537,24 @@ pub fn rustc(loaded: &Loaded<'_>) -> bool {
     let direct = loaded.index.keys().filter(|key| !key.contains(&b'(')).filter_map(|key| std::str::from_utf8(key).ok());
     direct.into_iter().any(|path| matches!(bald_input_name::stable_input_name(path), std::borrow::Cow::Owned(_)))
 }
+/// Most edits fit both budgets. Identifying a Rust build scans every
+/// direct input and is needed only when the applicable limit matters.
+fn exceeded<T: Ord + Copy>(amount: T, native: T, rust: T, is_rust: impl FnOnce() -> bool) -> Option<T> {
+    if amount <= native.min(rust) {
+        return None;
+    }
+    let limit = if native != rust && is_rust() { rust } else { native };
+    (amount > limit).then_some(limit)
+}
 /// Fail if `objects` are more than a patch of an image of `size` bytes
 /// lays out sooner than a link writes it (`replace_sooner_objects`).
 pub fn fewer(objects: usize, size: usize, loaded: &Loaded<'_>) -> Result<(), String> {
-    let most = bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_objects(size as u64, rustc(loaded));
-    match objects > most {
-        true => Err(format!("the edit changes {objects} objects, more than {most}, which a full link places sooner")),
-        false => Ok(()),
+    let budget = |rust| bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_objects(size as u64, rust);
+    match exceeded(objects, budget(false), budget(true), || rustc(loaded)) {
+        Some(most) => {
+            Err(format!("the edit changes {objects} objects, more than {most}, which a full link places sooner"))
+        }
+        None => Ok(()),
     }
 }
 /// Fail if `inputs`, the objects an edit changed, are more than a patch
@@ -575,14 +603,15 @@ pub fn loose(changes: &ForeignChanges) -> usize {
 /// An edit that rebuilds more than a patch places sooner than a link is told
 /// so before anything of the image or its cache is read: that took a fifth
 /// of a second of such an edit's full link.
-pub fn sooner(bytes: usize, size: usize, rustc: bool) -> Result<(), String> {
-    match bytes as u64 > bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_bytes(size as u64, rustc) {
-        true => Err(format!(
+pub fn sooner(bytes: usize, size: usize, rustc: impl FnOnce() -> bool) -> Result<(), String> {
+    let budget = |rust| bald_performance_policy::fast_relink::PRODUCTION.replace_sooner_bytes(size as u64, rust);
+    match exceeded(bytes as u64, budget(false), budget(true), rustc) {
+        Some(_) => Err(format!(
             "the edit changes {} MiB of objects in an image of {} MiB, which a full link places sooner",
             bytes >> 20,
             size >> 20
         )),
-        false => Ok(()),
+        None => Ok(()),
     }
 }
 /// The objects of `changes` that changed, with where each is now; and the
@@ -594,6 +623,29 @@ pub fn changed_objects<'a>(
     changes: &'a ForeignChanges,
     remembered: &[(String, u64)],
 ) -> Result<Found<'a>, String> {
+    let loose_object = |input: &ChangedInput, added: &[String]| -> Option<Result<Input<'a>, String>> {
+        let bytes: &'static [u8] = input.data;
+        let key = (!bytes.starts_with(b"!<arch>\n")).then(|| stable(&input.cache_path))?;
+        let old = match state.and_then(|s| from_state(s, &key)) {
+            Some(old) => changed(old, image, loaded, &key),
+            None if added.contains(&input.cache_path) => Ok(Old::default()),
+            None => from_cache(loaded, image, state, &input.cache_path, None, bytes),
+        };
+        let rekey = Some(stable(&input.path)).filter(|now| *now != key);
+        Some(old.map(|old| Input { key, rekey, hash: bald_input_fingerprint::probe_hash(bytes), data: bytes, old }))
+    };
+    // A lone loose object has no archive members to discover or fingerprint.
+    // Use the same admission bounds and recover its old placement on this thread.
+    if let [input] = changes.files.as_slice()
+        && changes.churn.is_none()
+        && !input.data.starts_with(b"!<arch>\n")
+    {
+        sooner(input.data.len(), image.elf.data.len(), || rustc(loaded))?;
+        fewer(1, image.elf.data.len(), loaded)?;
+        if let Some(object) = loose_object(input, &[]) {
+            return Ok((vec![object?], Vec::new()));
+        }
+    }
     let mut found = Vec::new();
     let mut pending = Vec::new();
     let imports = image.import_names();
@@ -655,7 +707,8 @@ pub fn changed_objects<'a>(
     // A member not proved to be what it was changed: an edit of more than
     // a patch places is told so before any of them is found in the image.
     let differing: usize = proved.iter().filter(|&(_, &same)| !same).map(|(&(_, size), _)| size).sum();
-    let rustc = rustc(loaded);
+    let driver = std::cell::OnceCell::new();
+    let rustc = || *driver.get_or_init(|| rustc(loaded));
     // So did a member a patch placed that hashes otherwise than it did.
     let placed = |&&(input, name, member): &&(&ChangedInput, &str, &[u8])| {
         let key = stable(&format!("{}({name})", input.cache_path));
@@ -687,22 +740,16 @@ pub fn changed_objects<'a>(
     }
     // Where each loose object was, and its hash: for all of them at once.
     // An edit to a C++ template rebuilds an object for every instantiation.
-    let placed = |input: &ChangedInput| -> Option<Result<Input<'a>, String>> {
-        let bytes: &'static [u8] = input.data;
-        let key = (!bytes.starts_with(b"!<arch>\n")).then(|| stable(&input.cache_path))?;
-        let old = match state.and_then(|s| from_state(s, &key)) {
-            Some(old) => changed(old, image, loaded, &key),
-            None if added.contains(&input.cache_path) => Ok(Old::default()),
-            None => from_cache(loaded, image, state, &input.cache_path, None, bytes),
-        };
-        let rekey = Some(stable(&input.path)).filter(|now| *now != key);
-        Some(old.map(|old| Input { key, rekey, hash: bald_input_fingerprint::probe_hash(bytes), data: bytes, old }))
-    };
-    let placed: Vec<_> = changes.files.par_iter().map(placed).collect();
+    let placed: Vec<_> = changes.files.par_iter().map(|input| loose_object(input, added)).collect();
     for (input, placed) in changes.files.iter().zip(placed) {
         let bytes: &'static [u8] = input.data;
         if let Some(placed) = placed {
             found.push(placed?);
+            continue;
+        }
+        // A membership-changing patch records a later population than the
+        // cold archive blob. Its caller must revalidate that whole selection.
+        if state.is_some_and(|s| s.selected_members.is_some()) {
             continue;
         }
         let keys = keys.get_or_init(|| AllRecordedKeys::new(loaded));
@@ -812,4 +859,18 @@ pub fn changed_objects<'a>(
     }
     placed.extend(found);
     Ok((placed, verified))
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn lazy_budget_keeps_the_same_limit_and_skips_irrelevant_driver_scans() {
+    let (amount, native, rust, is_rust): (u64, u64, u64, bool) = kani::any();
+    let mut scanned = false;
+    let found = exceeded(amount, native, rust, || {
+        scanned = true;
+        is_rust
+    });
+    let limit = if is_rust { rust } else { native };
+    assert!(found == (amount > limit).then_some(limit));
+    assert!(!scanned || native != rust && (amount > native || amount > rust));
 }

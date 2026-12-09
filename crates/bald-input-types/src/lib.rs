@@ -254,15 +254,15 @@ impl GsymMeta {
     pub const PLAIN_NATIVE_MEMBER: u32 = 128;
     /// First summary row also contains native definitions/references beside plugin IR.
     pub const NATIVE_PLUGIN_SUMMARY: u32 = 1 << 12;
+    /// Cold parse verified one ordinary, unversioned global function and no external references.
+    pub const STANDALONE_FUNCTION: u32 = 1 << 24;
     /// First global row marks a materialized native payload's original scan boundary.
     pub const NATIVE_PLUGIN_OBJECT: u32 = 1 << 13;
     /// First IR summary row: COMMON may require a modeled pre-codegen rescan.
     pub const PLUGIN_HAS_COMMON: u32 = 1 << 14;
     /// First archive-summary row: a member's global name holds `@`, so definitions may be versioned.
     pub const MEMBER_NAMES_HOLD_AT: u32 = 1 << 16;
-    /// The row's [`LazyKind`] (bits 21-23), recorded by archive scans so
-    /// extraction's hot loops need not read the summary's [`LazySym`] row.
-    /// Zero (older relink caches, plugin summaries): read the row instead.
+    /// Cached [`LazyKind`] in bits 21–23. With zero, read the [`LazySym`] row.
     const KIND_SHIFT: u32 = 21;
     const KIND_MASK: u32 = 7 << Self::KIND_SHIFT;
     #[inline]

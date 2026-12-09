@@ -17,11 +17,13 @@ fn restored_null_commits_the_new_file_identity() {
     let storage = LinkStorage::new();
     let mut bytes = vec![0; CacheHeader::data_offset(0).unwrap()];
     CacheHeader {
+        elf_state: None,
         code_root: [0; 16],
         generation: [0x19; 16],
         entry_count: 0,
         args_hash: 1,
         rename_args_hash: 1,
+        strict_churn: Default::default(),
         output: stat.cache_identity(),
         notes_offset: 0,
         notes_len: 0,

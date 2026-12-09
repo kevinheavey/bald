@@ -78,11 +78,13 @@ fn pdb_replay_refreshes_a_new_inode_only_after_verifying_its_bytes() {
         let arguments = args_identity(CacheHandles::new(Some(&initial)).recorder().read()).unwrap();
         let mut header = vec![0; CacheHeader::data_offset(0).unwrap()];
         CacheHeader {
+            elf_state: None,
             code_root: [0; 16],
             generation: [0x19; 16],
             entry_count: 0,
             args_hash: arguments.args_hash(),
             rename_args_hash: arguments.rename_args_hash(),
+            strict_churn: Default::default(),
             output: recorded,
             notes_offset: 0,
             notes_len: 0,
@@ -187,11 +189,13 @@ fn a_deleted_implicit_manifest_requires_its_sealed_generation() {
         let arguments = args_identity(CacheHandles::new(Some(&initial)).recorder().read()).unwrap();
         let mut bytes = vec![0; CacheHeader::data_offset(0).unwrap()];
         CacheHeader {
+            elf_state: None,
             code_root: [0; 16],
             generation: [0x31; 16],
             entry_count: 0,
             args_hash: arguments.args_hash(),
             rename_args_hash: arguments.rename_args_hash(),
+            strict_churn: Default::default(),
             output: recorded,
             notes_offset: 0,
             notes_len: 0,

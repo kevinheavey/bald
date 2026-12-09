@@ -163,6 +163,12 @@ pub fn decimal_field(bytes: &[u8]) -> Option<usize> {
 /// member) lists, with each defining member's header offset; `None` when
 /// the archive has no such map.
 pub fn gnu_symbols(archive: &[u8]) -> Option<impl Iterator<Item = (&[u8], usize)>> {
+    gnu_index(archive).map(|(_, symbols)| symbols)
+}
+
+/// The declared number of symbols and their readable rows. A consumer
+/// requiring a complete archive index can compare the two counts.
+pub fn gnu_index(archive: &[u8]) -> Option<(usize, impl Iterator<Item = (&[u8], usize)>)> {
     let header = Header::at(archive, ARCHIVE_MAGIC.len()).ok()?;
     let width = match header.name_field() {
         f if f.starts_with(b"/ ") => 4,
@@ -176,12 +182,13 @@ pub fn gnu_symbols(archive: &[u8]) -> Option<impl Iterator<Item = (&[u8], usize)
     let count = word(0)?;
     let names = table.get(width.checked_mul(count.checked_add(1)?)?..)?;
     let mut rest = names;
-    Some((0..count).map_while(move |slot| {
+    let symbols = (0..count).map_while(move |slot| {
         let end = memchr::memchr(0, rest)?;
         let name = &rest[..end];
         rest = &rest[end + 1..];
         Some((name, word(width * (slot + 1))?))
-    }))
+    });
+    Some((count, symbols))
 }
 
 #[cfg(test)]

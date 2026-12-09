@@ -155,11 +155,16 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
         }
         expand_path(input, &context, 0, &mut { input.rank })
     };
-    let mut groups: Vec<Result<RawGroup<'link>>> = if inputs.len() >= LARGEST_FIRST_INPUTS {
-        largest_first(inputs, &expand_one)
-    } else {
-        (0..inputs.len()).into_par_iter().map(expand_one).collect()
-    };
+    // With one lane there is no work to overlap with a large input. Keep
+    // command order and avoid querying every file just to schedule the lane.
+    let mut groups: Vec<Result<RawGroup<'link>>> =
+        if rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1 {
+            (0..inputs.len()).map(expand_one).collect()
+        } else if inputs.len() >= LARGEST_FIRST_INPUTS {
+            largest_first(inputs, &expand_one)
+        } else {
+            (0..inputs.len()).into_par_iter().map(expand_one).collect()
+        };
     let mut script_dirs = input_context.script_search_dirs();
     let mut memory = context.memory.cloned();
     let mut memory_cursor = 0;

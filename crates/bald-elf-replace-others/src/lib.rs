@@ -29,22 +29,27 @@ pub struct Others<'l, 'c, 'link> {
     loaded: &'l Loaded<'l>,
     pub changes: &'c ForeignChanges,
     pub context: &'c InputContext<'link>,
-    /// The image's `e_machine`, once known: the link passed over every
+    /// The image's `e_machine`: the link passed over every
     /// library of another machine that its search for a needed one met.
-    pub machine: Option<u16>,
+    machine: u16,
     /// The inputs the command line names outright, by their stable names
     /// (`bald_input_name::stable_input_name`): an object among them is no
     /// `--start-lib` one, whether the cache records it or not.
-    pub outright: FxHashSet<String>,
+    outright: &'c FxHashMap<String, usize>,
     /// With the paths of the relocatable objects among them, left unmapped.
     read: OnceCell<(Vec<Mapped<'link>>, Vec<String>)>,
     noted: OnceCell<Option<FxHashSet<&'l str>>>,
 }
 
 impl<'l, 'c, 'link> Others<'l, 'c, 'link> {
-    pub fn new(loaded: &'l Loaded<'l>, changes: &'c ForeignChanges, context: &'c InputContext<'link>) -> Self {
-        let outright = FxHashSet::default();
-        Self { loaded, changes, context, machine: None, outright, read: OnceCell::new(), noted: OnceCell::new() }
+    pub fn new(
+        loaded: &'l Loaded<'l>,
+        changes: &'c ForeignChanges,
+        context: &'c InputContext<'link>,
+        machine: u16,
+        outright: &'c FxHashMap<String, usize>,
+    ) -> Self {
+        Self { loaded, changes, context, machine, outright, read: OnceCell::new(), noted: OnceCell::new() }
     }
 }
 
@@ -97,7 +102,7 @@ impl<'link> Others<'_, '_, 'link> {
             // and `--end-lib`) is told by its header and mapped only when
             // asked for: mapping thousands at once held the address
             // space's lock for a tenth of a second of a large patch.
-            let (context, outright) = (self.context, &self.outright);
+            let (context, outright) = (self.context, self.outright);
             // A thin archive, of which a large link has thousands, holds
             // nothing itself: its members are inputs of their own.
             let read = |path: &str| {
@@ -110,7 +115,7 @@ impl<'link> Others<'_, '_, 'link> {
                 let relocatable = whole && head.starts_with(b"\x7fELF") && head[16..] == ET_REL.to_le_bytes();
                 // A codegen unit a re-placing patch added is in the manifest
                 // and not the cache's records, and is no object loaded when asked.
-                if relocatable && outright.contains(bald_input_name::stable_input_name(path).as_ref()) {
+                if relocatable && outright.contains_key(bald_input_name::stable_input_name(path).as_ref()) {
                     return None;
                 }
                 Some((!relocatable).then(|| mapped(context, path)).ok_or_else(|| path.to_owned()))
@@ -189,7 +194,7 @@ impl<'link> Others<'_, '_, 'link> {
                 continue;
             }
             // A cross link's search finds the host's libraries first.
-            if self.machine.is_some_and(|machine| data.get(18..20) != Some(&machine.to_le_bytes()[..])) {
+            if data.get(18..20) != Some(&self.machine.to_le_bytes()[..]) {
                 continue;
             }
             if let Some(found) = bald_elf_replace_dso::scan(data, names)? {
@@ -216,7 +221,7 @@ impl<'link> Others<'_, '_, 'link> {
 /// Whether the relocatable object at `path` surely defines no global that
 /// `defines` holds of (or is another machine's than `machine`); `None`
 /// where reading its symbol table alone does not tell.
-fn defines_none(path: &str, machine: Option<u16>, defines: &dyn Fn(&[u8]) -> bool) -> Option<bool> {
+fn defines_none(path: &str, machine: u16, defines: &dyn Fn(&[u8]) -> bool) -> Option<bool> {
     use bald_elf_replace_elf::{SECTION_SIZE, SYMBOL_SIZE, Section, Symbol, string};
     use std::io::{Read as _, Seek as _, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
@@ -229,7 +234,7 @@ fn defines_none(path: &str, machine: Option<u16>, defines: &dyn Fn(&[u8]) -> boo
     if head[..6] != *b"\x7fELF\x02\x01" {
         return None;
     }
-    if machine.is_some_and(|machine| head[18..20] != machine.to_le_bytes()) {
+    if head[18..20] != machine.to_le_bytes() {
         return Some(true);
     }
     let count = usize::from(u16::from_le_bytes([head[60], head[61]]));
@@ -268,9 +273,9 @@ fn an_object_with_no_symbol_table_defines_nothing() {
     object[60] = 1;
     std::fs::write(&path, &object).unwrap();
     let path = path.to_str().unwrap();
-    assert_eq!(defines_none(path, Some(62), &|_| true), Some(true));
+    assert_eq!(defines_none(path, 62, &|_| true), Some(true));
     // One whose header does not count its sections may have one.
     object[60] = 0;
     std::fs::write(path, &object).unwrap();
-    assert_eq!(defines_none(path, Some(62), &|_| true), None);
+    assert_eq!(defines_none(path, 62, &|_| true), None);
 }

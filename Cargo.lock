@@ -3013,6 +3013,7 @@ dependencies = [
  "bald-elf-types",
  "bald-elf64-view",
  "bald-fast-relink",
+ "bald-fast-relink-cache",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
  "bald-input-cache-fingerprint",
@@ -3022,7 +3023,6 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-output-io",
- "bald-rayon",
  "bald-relink-artifact",
  "bald-relink-lazy-patch",
  "bald-relink-reuse",
@@ -3091,8 +3091,10 @@ dependencies = [
 name = "bald-elf-replace-admit"
 version = "2.0.0"
 dependencies = [
+ "bald-args-common",
  "bald-args-elf",
  "bald-elf-types",
+ "bald-fast-relink-plan",
  "bald-input-types",
  "rustc-hash",
 ]
@@ -3161,6 +3163,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-imports",
  "bald-elf-replace-inputs",
+ "bald-elf-replace-moves",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
  "bald-elf-replace-plan",
@@ -3184,6 +3187,9 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
  "bald-elf-types",
+ "bald-input-types",
+ "bald-resolve-binding",
+ "bald-resolve-types",
  "rustc-hash",
 ]
 
@@ -3219,6 +3225,7 @@ dependencies = [
 name = "bald-elf-replace-demand"
 version = "1.0.0"
 dependencies = [
+ "bald-ar",
  "bald-args-common",
  "bald-binary-read",
  "bald-elf-archive-patch",
@@ -3375,7 +3382,9 @@ dependencies = [
 name = "bald-elf-replace-index"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-replace-copies",
  "bald-elf-replace-elf",
+ "bald-elf-replace-reloc",
  "bald-elf-types",
  "bald-rayon",
  "rustc-hash",
@@ -3451,6 +3460,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-moves"
+version = "1.0.0"
+dependencies = [
+ "bald-ar",
+ "bald-elf-replace",
+ "bald-elf-replace-eh",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-object",
+ "bald-elf-replace-old",
+ "bald-elf-replace-plan",
+ "bald-elf-replace-reach",
+ "bald-elf-replace-refused",
+ "bald-elf-replace-reloc",
+ "bald-elf-replace-state",
+ "bald-elf-types",
+ "bald-input-cache-format",
+ "bald-input-fingerprint",
+ "bald-input-name",
+ "bald-input-types",
+ "bald-performance-policy",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-needed"
 version = "1.0.0"
 dependencies = [
@@ -3501,6 +3536,7 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
  "bald-elf-replace-spaced",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-replace-tls",
  "bald-elf-replace-zeroed",
@@ -3556,9 +3592,9 @@ dependencies = [
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
- "bald-elf-replace-notes",
  "bald-elf-replace-object",
  "bald-elf-replace-own",
+ "bald-elf-replace-refused",
  "bald-elf-replace-reloc",
  "bald-elf-replace-settle",
  "bald-elf-replace-spans",
@@ -3579,6 +3615,7 @@ dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-inputs",
  "bald-elf-replace-notes",
  "bald-elf-replace-state",
  "bald-elf-types",
@@ -3608,9 +3645,14 @@ name = "bald-elf-replace-reach"
 version = "1.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-elf-replace-eh",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-object",
+ "bald-elf-types",
  "bald-input-cache-io",
  "bytemuck",
  "memmap2",
+ "rustc-hash",
  "tempfile",
 ]
 
@@ -3635,6 +3677,7 @@ dependencies = [
  "bald-elf-replace-again",
  "bald-elf-replace-churn",
  "bald-elf-replace-complete",
+ "bald-elf-replace-copies",
  "bald-elf-replace-ctf",
  "bald-elf-replace-demand",
  "bald-elf-replace-elf",
@@ -3646,6 +3689,7 @@ dependencies = [
  "bald-elf-replace-kept",
  "bald-elf-replace-loads",
  "bald-elf-replace-localized",
+ "bald-elf-replace-moves",
  "bald-elf-replace-needed",
  "bald-elf-replace-notes",
  "bald-elf-replace-object",
@@ -3663,6 +3707,7 @@ dependencies = [
  "bald-elf-replace-writable",
  "bald-elf-replace-zeroed",
  "bald-elf-types",
+ "bald-fast-relink-cache",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
@@ -3686,6 +3731,7 @@ dependencies = [
 name = "bald-elf-replace-reloc"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-replace-elf",
  "bald-elf-types",
  "bald-x86-got-relax",
  "rustc-hash",
@@ -3807,6 +3853,7 @@ dependencies = [
  "bald-input-cache-check",
  "bald-input-cache-io",
  "memmap2",
+ "tempfile",
 ]
 
 [[package]]

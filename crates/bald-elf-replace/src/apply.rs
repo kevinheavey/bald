@@ -140,23 +140,13 @@ pub fn apply(
             let executable = section.flags & SHF_EXECINSTR != 0;
             let relocated = dynamics.len();
             let relocations = object.applied_relocations_of(i);
-            let target_of = |rela: &Rela| {
-                let target = laid.targets.get(rela.sym as usize).copied().flatten();
-                target.ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
+            let resolve = |rela: &Rela| {
+                rela.resolve(&laid.targets).ok_or_else(|| "a relocation's symbol was not resolved".to_owned())
             };
-            let with_target = |rela: &Rela| Ok(((rela.kind, rela.offset, rela.addend), target_of(rela)?));
-            let paired = machine.paired(address, &mut relocations.iter().map(with_target), &context)?;
+            let paired = machine.paired(address, &mut relocations.iter().map(resolve), &context)?;
             for rela in &relocations {
-                let target = target_of(rela)?;
-                let applied = machine.apply(
-                    &mut bytes,
-                    address,
-                    executable,
-                    (rela.kind, rela.offset, rela.addend),
-                    &target,
-                    &context,
-                    &paired,
-                )?;
+                let (fields, target) = resolve(rela)?;
+                let applied = machine.apply(&mut bytes, address, executable, fields, &target, &context, &paired)?;
                 if let Some(value) = applied {
                     if section.flags & SHF_WRITE == 0 {
                         return Err("a read-only section would need a dynamic relocation".into());
