@@ -28,6 +28,24 @@ fn name_start(record: &[u8]) -> Result<usize> {
     }
 }
 
+/// The run of `bucket`, a bucket in the order of a hash of only ASCII names
+/// (see `GlobalsHash::trust_ascii`), whose records' names equal `name` but
+/// for ASCII case: every record named `name` is in it. `None` if a record
+/// probed does not parse.
+fn ascii_run(bucket: &[u32], name: &[u8], global: &[u8]) -> Option<std::ops::Range<usize>> {
+    let mut failed = false;
+    let mut order = |offset: u32| match record_at(global, offset).and_then(global_name) {
+        Ok(record) => compare(record, name, true),
+        Err(_) => {
+            failed = true;
+            std::cmp::Ordering::Equal
+        }
+    };
+    let start = bucket.partition_point(|&offset| order(offset).is_lt());
+    let end = start + bucket[start..].partition_point(|&offset| order(offset).is_eq());
+    (!failed).then_some(start..end)
+}
+
 /// The globals hash (GSI) of a PDB being patched, by bucket, so a patch
 /// changes only the buckets of the names it drops and adds. Each bucket
 /// keeps the full writer's order: name, then record offset.
@@ -102,12 +120,36 @@ impl GlobalsHash {
         for &name in names {
             (by_bucket.entry(bucket_of(name)).or_default()).insert(record_name(name));
         }
+        let self_ascii = self.names_ascii;
         let mut touched: Vec<(usize, &mut Vec<u32>)> =
             self.buckets.iter_mut().enumerate().filter(|(b, _)| by_bucket.contains_key(b)).collect();
         touched
             .par_iter_mut()
             .flat_map_iter(|(b, bucket)| {
                 let names = &by_bucket[b];
+                // In a bucket of only ASCII names, each name's records are
+                // one run, found by bisection.
+                if self_ascii
+                    && let Some(runs) =
+                        names.iter().map(|name| ascii_run(bucket, name, global)).collect::<Option<Vec<_>>>()
+                {
+                    // Names differing in ASCII case share a run. `drop` sees
+                    // each named record once, in bucket order, as below.
+                    let mut candidates: Vec<usize> = runs.into_iter().flatten().collect();
+                    candidates.sort_unstable();
+                    candidates.dedup();
+                    let gone: Vec<usize> = (candidates.into_iter())
+                        .filter(|&at| {
+                            record_at(global, bucket[at])
+                                .is_ok_and(|r| global_name(r).is_ok_and(|n| names.contains(n)) && drop(r))
+                        })
+                        .collect();
+                    let removed: Vec<u32> = gone.iter().map(|&at| bucket[at]).collect();
+                    for &at in gone.iter().rev() {
+                        bucket.remove(at);
+                    }
+                    return removed;
+                }
                 // A bucket holds hundreds of records and loses a few names:
                 // compare each record's name with those few in place, rather
                 // than measure and hash it.
@@ -138,10 +180,15 @@ impl GlobalsHash {
         wanted
             .par_iter()
             .map(|&(name, record)| {
-                self.buckets[bucket_of(name)]
-                    .iter()
-                    .copied()
-                    .find(|&offset| record_at(global, offset).is_ok_and(|r| r == record))
+                let bucket = &self.buckets[bucket_of(name)];
+                let same = |&offset: &u32| record_at(global, offset).is_ok_and(|r| r == record);
+                // An identical record has the record's name: in a bucket of
+                // only ASCII names, look in that name's run.
+                let run = (self.names_ascii).then(|| ascii_run(bucket, global_name(record).ok()?, global)).flatten();
+                match run {
+                    Some(run) => bucket[run].iter().copied().find(same),
+                    None => bucket.iter().copied().find(same),
+                }
             })
             .collect()
     }
@@ -647,6 +694,37 @@ mod globals_hash_tests {
             assert_eq!(hash.encode().unwrap(), expected, "trusted: {trusted}");
             assert_eq!(hash.names_ascii(), trusted);
         }
+        // Removing names (some differing only in case) and finding records
+        // look in runs when trusted, with the same results.
+        // "Alpha00" and "alpha00" differ only in case.
+        let gone_names = [0, 115, 7, 13].map(spell);
+        let gone: Vec<&[u8]> = gone_names.iter().map(|name| name.as_bytes()).collect();
+        let wanted: Vec<(&[u8], &[u8])> = all
+            .iter()
+            .step_by(37)
+            .map(|(name, offset)| (name.as_bytes(), record_at(&global, *offset).unwrap()))
+            .collect();
+        let results: Vec<_> = [true, false]
+            .map(|trusted| {
+                let mut hash = GlobalsHash::parse(&expected).unwrap();
+                hash.trust_ascii(trusted);
+                let found = hash.find_all(&wanted, &global);
+                // Every other record of a name goes, as a quota would pick.
+                let seen = std::sync::Mutex::new(std::collections::HashMap::<Vec<u8>, usize>::new());
+                let removed = hash.remove_all(&gone, &global, |record| {
+                    let mut seen = seen.lock().unwrap();
+                    let count = seen.entry(global_name(record).unwrap().to_vec()).or_default();
+                    *count += 1;
+                    *count % 2 == 1
+                });
+                let mut removed = removed;
+                removed.sort_unstable();
+                (found, removed, hash.encode().unwrap())
+            })
+            .into_iter()
+            .collect();
+        assert_eq!(results[0], results[1]);
+        assert!(!results[0].1.is_empty());
         // A name that is not ASCII ends the trust, and sorts as the writer does.
         let offset = global.len() as u32;
         global.extend(procref("alphaλ", 1));
