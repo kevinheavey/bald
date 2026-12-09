@@ -73,6 +73,9 @@ reference linkers and known limitations.
 - `-r` writes each output relocation section in offset order even when a
   script places input sections out of file order (GNU ld PR 29259); each
   input section's records keep their own order.
+- `--gc-sections` keeps a `__patchable_function_entries` section that has
+  no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
+  silently; GNU ld refuses the link (PR 25490).
 - Under `-z start-stop-gc` marker references retain nothing (bald omits GNU
   ld's repeated-reference retention), but an explicit `-u` of a marker does.
 - Both ELF drivers define GNU ld's hidden `.startof.SEC` and `.sizeof.SEC`

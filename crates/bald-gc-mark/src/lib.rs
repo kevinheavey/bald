@@ -306,11 +306,24 @@ where
         if !partial_array && !bald_section_class::keeps_pin(name, header, lld, replacing) {
             continue;
         }
+        if bald_section_class::unlinked_patchable_entries(name, header) {
+            warn_unlinked_patchable_entries(object);
+        }
         if live.mark_root(section) {
             worklist.push(section);
         }
     }
     GcEarly { storage, pre, live, worklist, targets, rings, fdes: ArmedFdes::default(), cache }
+}
+
+#[cold]
+#[inline(never)]
+fn warn_unlinked_patchable_entries(object: &FileRef<'_>) {
+    eprintln!(
+        "bald: warning: {}: __patchable_function_entries has no SHF_LINK_ORDER link to its \
+         functions, so --gc-sections keeps all of it (rebuild with a newer compiler)",
+        object.name
+    );
 }
 
 /// Stage 1 of the staged gc, between resolve's phase 2 and its merge:

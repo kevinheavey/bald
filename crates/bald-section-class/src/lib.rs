@@ -185,7 +185,7 @@ pub fn is_pinned(name: &[u8], shdr: &Shdr) -> bool {
     // or two byte compares instead of nine prefix scans.
     let one = |p: &[u8]| name == p || (name.starts_with(p) && name.get(p.len()) == Some(&b'.'));
     if name.first() != Some(&b'.') {
-        return false;
+        return unlinked_patchable_entries(name, shdr);
     }
     match name.get(1) {
         Some(b'i') => one(b".init") || one(b".init_array"),
@@ -202,12 +202,21 @@ pub fn is_pinned(name: &[u8], shdr: &Shdr) -> bool {
     }
 }
 
+/// GCC 9's `__patchable_function_entries` without SHF_LINK_ORDER names no
+/// function it belongs to, so GC cannot drop it with one: it is kept, with
+/// a warning, rather than silently collected (GNU ld PR 25490).
+#[inline]
+pub fn unlinked_patchable_entries(name: &[u8], shdr: &Shdr) -> bool {
+    shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER == 0 && name == b"__patchable_function_entries"
+}
+
 /// Whether a link of this flavour keeps a section GC pinned: one pinned by
 /// its name or type if `is_pinned_for` says so, one a CIE pins (the
 /// personality pointer) always.
 pub fn keeps_pin(name: &[u8], shdr: &Shdr, lld: bool, replacing: bool) -> bool {
     if replacing && !lld && is_pinned(name, shdr) {
         return shdr.sh_flags & SHF_GNU_RETAIN != 0
+            || unlinked_patchable_entries(name, shdr)
             || shdr.sh_type == bald_elf_types::SHT_NOTE
                 && shdr.sh_flags & (bald_elf_types::SHF_GROUP | bald_elf_types::SHF_LINK_ORDER) == 0;
     }
@@ -221,6 +230,7 @@ pub fn keeps_pin_with_script(name: &[u8], shdr: &Shdr, lld: bool, builtin: bool)
     }
     !is_pinned(name, shdr)
         || shdr.sh_flags & SHF_GNU_RETAIN != 0
+        || unlinked_patchable_entries(name, shdr)
         || shdr.sh_type == bald_elf_types::SHT_NOTE
             && shdr.sh_flags & (bald_elf_types::SHF_GROUP | bald_elf_types::SHF_LINK_ORDER) == 0
 }
@@ -248,6 +258,7 @@ pub fn is_pinned_for(name: &[u8], shdr: &Shdr, lld: bool) -> bool {
         SHF_ALLOC, SHF_GROUP, SHF_LINK_ORDER, SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_NOTE, SHT_PREINIT_ARRAY,
     };
     if shdr.sh_flags & SHF_GNU_RETAIN != 0
+        || unlinked_patchable_entries(name, shdr)
         || (shdr.sh_type == SHT_NOTE
             && shdr.sh_flags & (SHF_GROUP | SHF_LINK_ORDER) == 0
             && (!lld || shdr.sh_flags & SHF_ALLOC != 0 || name == STAPSDT_NOTE))
