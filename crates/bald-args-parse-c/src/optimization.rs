@@ -1,6 +1,7 @@
 use super::{CommonState, DiagnosticsState, ElfLayoutState, IcfArg, OptimizationState, PathBuf, Result, check_oformat};
 use anyhow::Context as _;
 use bald_args_script_files::{read_aux_file, trim_list_line};
+use bald_args_state::IcfRequest;
 use bald_call_graph_types::CallGraphProfileSort;
 use bald_error::implementation::{io_context_message, literal, message};
 pub(super) struct State<'state> {
@@ -146,16 +147,16 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
         "--check-sections" => state.optimization.check_sections = true,
         "--no-check-sections" => state.optimization.check_sections = false,
         "--gc-sections" => state.elf_layout.gc_sections = true,
-        "--icf=all" => state.common.icf = IcfArg::All,
-        "--icf=safe" => state.common.icf = IcfArg::Safe,
-        "--icf=none" | "--no-icf" => state.common.icf = IcfArg::None,
+        "--icf=all" => state.common.icf = IcfRequest::Mode(IcfArg::All),
+        "--icf=safe" => state.common.icf = IcfRequest::Mode(IcfArg::Safe),
+        "--icf=none" | "--no-icf" => state.common.icf = IcfRequest::Mode(IcfArg::None),
         "--icf" => {
-            state.common.icf = match next(arg)? {
+            state.common.icf = IcfRequest::Mode(match next(arg)? {
                 "all" => IcfArg::All,
                 "safe" => IcfArg::Safe,
                 "none" => IcfArg::None,
                 other => return Err(message(format!("unknown --icf mode: {other}"))),
-            }
+            });
         }
         "--no-gc-sections" => state.elf_layout.gc_sections = false,
         _ => return Ok(false),

@@ -4,6 +4,7 @@
 use anyhow::{Result, ensure};
 use bald_args_common::IcfArg;
 use bald_args_pe::PeArgs;
+use bald_args_state::IcfRequest;
 use bald_args_state::ParseState;
 use bald_error::implementation::message as msg;
 
@@ -29,11 +30,11 @@ pub fn opt(options: &str, state: &mut ParseState<'_>) -> Result<OptNamed> {
             }
             // lld-link reads ICF=N (link.exe's iteration count) as ICF.
             _ if lower == "icf" || lower.starts_with("icf=") => {
-                state.common.icf = IcfArg::All;
+                state.common.icf = IcfRequest::Mode(IcfArg::All);
                 named.icf = true;
             }
             "safeicf" | "noicf" => {
-                state.common.icf = if lower == "safeicf" { IcfArg::Safe } else { IcfArg::default() };
+                state.common.icf = IcfRequest::Mode(if lower == "safeicf" { IcfArg::Safe } else { IcfArg::None });
                 named.icf = true;
             }
             // Bald merges no string tails, which only shrinks .rdata;

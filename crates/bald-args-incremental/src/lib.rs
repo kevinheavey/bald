@@ -98,7 +98,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
         && !(compiler_optimized
             || state.common.mode.relocatable()
             || state.common.strip_all
-            || state.common.icf != IcfArg::None
+            || state.common.icf.mode() != IcfArg::None
             || state.macho.optimize > 0
             || lto_optimized(state)
             || state.script.explicit_script

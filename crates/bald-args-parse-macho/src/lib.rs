@@ -109,9 +109,9 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         }
         // ld64 deduplicates identical unobservable functions at -O1 and
         // above; clang passes -no_deduplicate at -O0.
-        "-no_deduplicate" => {
+        "-no_deduplicate" | "--icf=none" => {
             state.macho.deduplicate = Some(false);
-            state.common.icf = bald_args_common::IcfArg::None;
+            state.common.icf = bald_args_state::IcfRequest::Mode(bald_args_common::IcfArg::None);
         }
         "-deduplicate" => state.macho.deduplicate = Some(true),
         s if s.len() == 3 && s.starts_with("-O") && s.as_bytes()[2].is_ascii_digit() => {

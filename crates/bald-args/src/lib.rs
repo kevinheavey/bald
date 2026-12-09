@@ -505,8 +505,11 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     {
         state.elf_layout.eh_frame_hdr = false;
     }
-    if state.macho.icf_safe_thunks && state.macho.arch.is_some_and(|arch| !arch.is_arm64()) {
-        bail!("--icf=safe_thunks is only supported on arm64 targets");
+    if state.common.icf == bald_args_state::IcfRequest::SafeThunks {
+        if state.macho.arch.is_some_and(|arch| !arch.is_arm64()) {
+            bail!("--icf=safe_thunks is only supported on arm64 targets");
+        }
+        state.macho.warnings.push("--icf=safe_thunks uses safe ICF without address-taken thunks".into());
     }
     if state.macho.platform_variant.is_some() && !state.common.mode.shared() && !state.macho.bundle {
         bail!("zippered output requires -dylib or -bundle");
@@ -667,7 +670,7 @@ fn build_common_args<'arg>(
         temporaries,
         stats,
         cache,
-        icf,
+        icf: icf.mode(),
         llvm_options,
         fork,
         quick_exit,
