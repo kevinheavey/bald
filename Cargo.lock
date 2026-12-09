@@ -514,6 +514,7 @@ dependencies = [
  "bald-driver-options",
  "bald-env",
  "bald-layout-control",
+ "bald-native-argv",
  "bald-pool-policy",
 ]
 
