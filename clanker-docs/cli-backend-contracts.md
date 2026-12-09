@@ -128,6 +128,12 @@ Regeneration produced byte-identical ELF (657 rows), Mach-O (387), COFF (900) an
 
 For ELF and Mach-O, `--check` walks the pinned TableGen alias edges and alternate prefixes against the reviewed families above. It identified seven spellings in the existing inventory whose families disagreed with their alias targets. The ELF plugin spellings for ThinLTO jobs, saved temporaries and time traces now share their targets’ families. Mach-O `-multi_module` shares interposition with `-interposable`. The Rust tests continue to check every spelling and operand count. In scratch copies, redirecting the upstream `--output=` alias to `entry` failed the generator check, and changing Mach-O `-alias` from two operands to four failed the Rust test. These checks establish alias-family agreement and operand ownership. Each family's behavior still needs its own evidence.
 
+Ordinary Cargo tests also check the reviewed family of every spelling in the 205 ELF and 22 Mach-O groups with multiple spellings. The test fixtures come from the pinned TableGen records. Running the generator with `--check` verifies the fixtures themselves. Moving only Mach-O `-multi_module` back to the legacy module family failed the ordinary Cargo test without reading LLVM sources.
+
+```sh
+cargo test --locked -p bald-driver-options --test llvm_aliases
+```
+
 ## Automatic backend selection
 
 Eighty links exercise ELF, PE/COFF, Mach-O and Wasm through the universal binary. Each uses an extensionless object or one bearing another format's suffix. Five output names look like selectors or a terminator. The object appears on either side of the output option. The survey verifies that the requested literal output exists and reads its file header to check the resulting format and architecture where encoded. A Mach-O object alone must reach the Darwin deployment-target diagnostic. Successful Mach-O links supply the required platform and use static output. Twelve further links check an empty archive on either side of a loose object and a single-member archive as the sole input. The archive-only Mach-O case specifies arm64. With an arm64-only archive and no architecture option, Bald on this x86-64 host reported a missing entry. The explicit architecture selected the member. This survey leaves architecture inference from archives open.
@@ -274,3 +280,6 @@ The survey passed 2,964 links on that revision. Each GNU driver ran 564 cases. P
 cargo test --locked -p bald --test elf_options lld_noinhibit_downgrades_executable_stack_with_counted_warning
 python3 scripts/verify-elf-stack-options.py --linker target/debug/bald
 ```
+
+
+Compared with parent `4210753bbd`, three alternating, CPU-pinned Callgrind pairs measured 0.049% more instructions for one non-executable input, 0.042% more for 32 such inputs, and 0.045% more for two executable-note inputs permitted by `-z execstack`. With two recovered warnings the increase was 0.094%, including the additional diagnostic. These are whole-link instruction counts in debug binaries with fork and incremental linking disabled. Stripping the benchmark copies preserved the executable code bytes. Bare-metal elapsed time and optimized binary performance are unmeasured for this change.

@@ -1,0 +1,23 @@
+# Generated from lld/MachO/Options.td at 1b9c0d5ff9bbe7634aead059efe6b11a7eeba145.
+--bp-compression-sort-startup-functions --compression-sort-startup-functions
+--bp-compression-sort= --compression-sort=
+--codegen-data-generate-path --codegen-data-generate-path=
+--help -help
+--icf= -no_deduplicate
+--ignore-auto-link-option --ignore-auto-link-option=
+--irpgo-profile --irpgo-profile=
+--irpgo-profile-sort --irpgo-profile-sort=
+--load-pass-plugin --load-pass-plugin=
+--no-bp-compression-sort-startup-functions --no-compression-sort-startup-functions
+--reproduce --reproduce=
+--time-trace --time-trace=
+-compatibility_version -dylib_compatibility_version
+-current_version -dylib_current_version
+-dylib_install_name -dylinker_install_name -install_name
+-image_base -seg1addr
+-interposable -multi_module
+-ios_version_min -iphoneos_version_min
+-iosmac_version_min -maccatalyst_version_min -uikitformac_version_min
+-macos_version_min -macosx_version_min
+-sectcreate -segcreate
+-why_load -whyload

@@ -21,7 +21,24 @@ EXTENSIONS = {
 }
 
 
-def check_alias_families(driver, data):
+def alias_groups(data):
+    groups = {}
+    for key in data["!instanceof"]["Option"]:
+        row = data[key]
+        if row["Kind"]["def"] in ("KIND_INPUT", "KIND_UNKNOWN"):
+            continue
+        target = key
+        seen = set()
+        while alias := data[target]["Alias"]:
+            if target in seen:
+                raise ValueError(f"cyclic LLVM option alias: {target}")
+            seen.add(target)
+            target = alias["def"]
+        groups.setdefault(target, set()).update(prefix + row["Name"] for prefix in row["Prefixes"])
+    return sorted(sorted(words) for words in groups.values())
+
+
+def check_alias_families(driver, groups):
     inventory = (Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data"
                  / f"{driver.lower()}-option-effects.txt")
     families = {}
@@ -34,24 +51,15 @@ def check_alias_families(driver, data):
                 raise ValueError(f"{driver}: duplicate reviewed spelling {word}")
             families[word] = family
 
-    for key in data["!instanceof"]["Option"]:
-        row = data[key]
-        if row["Kind"]["def"] in ("KIND_INPUT", "KIND_UNKNOWN"):
-            continue
-        # Prefixes of a row and spellings of its declared alias target refer
-        # to one effect. Checking each direct edge also covers alias chains.
-        target = data[row["Alias"]["def"]] if row["Alias"] else row
-        words = {prefix + entry["Name"] for entry in (row, target) for prefix in entry["Prefixes"]}
+    for group in groups:
+        words = set(group)
         if not words <= families.keys():
             raise ValueError(f"{driver}: missing effect families for {sorted(words - families.keys())}")
         if len({families[word] for word in words}) != 1:
             raise ValueError(f"{driver}: inconsistent effect families for equivalent spellings {sorted(words)}")
 
 
-def render(driver, source, include, *, check=False):
-    data = json.loads(subprocess.check_output(["llvm-tblgen", "--dump-json", "-I", str(include), str(source)]))
-    if check and driver in ("ELF", "MachO"):
-        check_alias_families(driver, data)
+def render(driver, source, data):
     rules = {}
     for key in data["!instanceof"]["Option"]:
         row = data[key]
@@ -86,17 +94,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, required=True)
     parser.add_argument("--llvm-include", type=Path, default=Path("/usr/lib/llvm-18/include"))
-    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / "crates/bald-driver-options/src")
+    crate = Path(__file__).resolve().parents[1] / "crates/bald-driver-options"
+    parser.add_argument("--output", type=Path, default=crate / "src")
+    parser.add_argument("--alias-output", type=Path, help="directory for test-only alias groups (default: crate tests/data with the default --output)")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
+    alias_dir = args.alias_output
+    if alias_dir is None and args.output.resolve() == crate / "src":
+        alias_dir = crate / "tests/data"
     for driver in EXTENSIONS:
-        path = args.output / (driver.lower() + ".txt")
-        result = render(driver, args.source_dir / (driver + ".td"), args.llvm_include, check=args.check)
-        if args.check:
-            if not path.exists() or path.read_text() != result:
-                raise SystemExit(f"{path} differs from the LLVM table and Bald extensions")
-        else:
-            path.write_text(result)
+        source = args.source_dir / (driver + ".td")
+        data = json.loads(subprocess.check_output(["llvm-tblgen", "--dump-json", "-I", str(args.llvm_include), str(source)]))
+        outputs = {args.output / (driver.lower() + ".txt"): render(driver, source, data)}
+        if driver in ("ELF", "MachO"):
+            groups = alias_groups(data)
+            if args.check:
+                check_alias_families(driver, groups)
+            if alias_dir is not None:
+                path = alias_dir / (driver.lower() + "-alias-groups.txt")
+                outputs[path] = (f"# Generated from lld/{driver}/Options.td at {REVISION}.\n"
+                                 + "".join(" ".join(words) + "\n" for words in groups if len(words) > 1))
+        for path, result in outputs.items():
+            if args.check:
+                if not path.exists() or path.read_text() != result:
+                    raise SystemExit(f"{path} differs from the LLVM table and Bald extensions")
+            else:
+                path.write_text(result)
 
 
 if __name__ == "__main__":

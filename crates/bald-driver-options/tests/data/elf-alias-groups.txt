@@ -1,0 +1,206 @@
+# Generated from lld/ELF/Options.td at 1b9c0d5ff9bbe7634aead059efe6b11a7eeba145.
+-( --start-group -start-group
+-) --end-group -end-group
+--Bdynamic --call_shared --dy -Bdynamic -call_shared -dy
+--Bno-symbolic -Bno-symbolic
+--Bshareable --shared -Bshareable -shared
+--Bstatic --dn --non_shared --static -Bstatic -dn -non_shared -static
+--Bsymbolic -Bsymbolic
+--Bsymbolic-functions -Bsymbolic-functions
+--Bsymbolic-non-weak -Bsymbolic-non-weak
+--Bsymbolic-non-weak-functions -Bsymbolic-non-weak-functions
+--EB -EB
+--EL -EL
+--Map --Map= -Map -Map=
+--Tbss --Tbss= -Tbss -Tbss=
+--Tdata --Tdata= -Tdata -Tdata=
+--Ttext --Ttext= -Ttext -Ttext=
+--Ttext-segment --Ttext-segment= -Ttext-segment -Ttext-segment=
+--allow-multiple-definition -allow-multiple-definition
+--allow-shlib-undefined -allow-shlib-undefined
+--as-needed -as-needed
+--auxiliary --auxiliary= -auxiliary -auxiliary= -f
+--be8 -be8
+--build-id --build-id= -build-id -build-id=
+--call-graph-ordering-file --call-graph-ordering-file= -call-graph-ordering-file -call-graph-ordering-file=
+--call-graph-profile-sort= --no-call-graph-profile-sort
+--check-sections -check-sections
+--color-diagnostics --color-diagnostics= --no-color-diagnostics
+--compress-debug-sections --compress-debug-sections= -compress-debug-sections -compress-debug-sections=
+--compress-sections --compress-sections=
+--default-script --default-script= -dT
+--defsym --defsym= -defsym -defsym=
+--demangle -demangle
+--dependency-file --dependency-file=
+--disable-new-dtags -disable-new-dtags
+--disable-verify --plugin-opt=disable-verify -disable-verify -plugin-opt=disable-verify
+--discard-all -discard-all -x
+--discard-locals -X -discard-locals
+--discard-none -discard-none
+--dynamic-linker --dynamic-linker= -dynamic-linker -dynamic-linker=
+--dynamic-list --dynamic-list= -dynamic-list -dynamic-list=
+--eh-frame-hdr -eh-frame-hdr
+--emit-relocs -emit-relocs -q
+--enable-new-dtags -enable-new-dtags
+--end-lib -end-lib
+--entry --entry= -e -entry -entry=
+--error-handling-script --error-handling-script=
+--error-limit --error-limit=
+--error-unresolved-symbols -error-unresolved-symbols
+--exclude-libs --exclude-libs= -exclude-libs -exclude-libs=
+--export-dynamic -E -export-dynamic
+--export-dynamic-symbol --export-dynamic-symbol=
+--export-dynamic-symbol-list --export-dynamic-symbol-list=
+--fatal-warnings -fatal-warnings
+--filter --filter= -F -filter -filter=
+--fini --fini= -fini -fini=
+--fix-cortex-a53-843419 -fix-cortex-a53-843419
+--fix-cortex-a8 -fix-cortex-a8
+--format --format= -b -format -format=
+--gc-sections -gc-sections
+--hash-style --hash-style= -hash-style -hash-style=
+--help -help
+--icf=all -icf=all
+--icf=none -icf=none
+--icf=safe -icf=safe
+--image-base --image-base=
+--in-implib --in-implib=
+--init --init= -init -init=
+--irpgo-profile --irpgo-profile=
+--just-symbols --just-symbols= -just-symbols -just-symbols=
+--keep-unique --keep-unique= -keep-unique -keep-unique=
+--library --library= -l -library -library=
+--library-path --library-path= -L -library-path -library-path=
+--load-pass-plugin --load-pass-plugin=
+--long-plt -long-plt
+--lto-O --plugin-opt=O -plugin-opt=O
+--lto-cs-profile-file= --plugin-opt=cs-profile-path= -plugin-opt=cs-profile-path=
+--lto-cs-profile-generate --plugin-opt=cs-profile-generate -plugin-opt=cs-profile-generate
+--lto-debug-pass-manager --plugin-opt=debug-pass-manager -plugin-opt=debug-pass-manager
+--lto-emit-asm --plugin-opt=emit-asm -plugin-opt=emit-asm
+--lto-emit-llvm --plugin-opt=emit-llvm -plugin-opt=emit-llvm
+--lto-known-safe-vtables --lto-known-safe-vtables=
+--lto-obj-path= --plugin-opt=obj-path= -plugin-opt=obj-path=
+--lto-partitions= --plugin-opt=lto-partitions= -plugin-opt=lto-partitions=
+--lto-sample-profile= --plugin-opt=sample-profile= -plugin-opt=sample-profile=
+--merge-exidx-entries -merge-exidx-entries
+--mips-got-size --mips-got-size= -mips-got-size -mips-got-size=
+--mllvm --mllvm= -mllvm -mllvm=
+--nmagic -n -nmagic
+--no-allow-multiple-definition -no-allow-multiple-definition
+--no-allow-shlib-undefined -no-allow-shlib-undefined
+--no-as-needed -no-as-needed
+--no-check-sections -no-check-sections
+--no-copy-dt-needed-entries -no-copy-dt-needed-entries
+--no-ctors-in-init-array -no-ctors-in-init-array
+--no-demangle -no-demangle
+--no-dynamic-linker -no-dynamic-linker
+--no-eh-frame-hdr -no-eh-frame-hdr
+--no-export-dynamic -no-export-dynamic
+--no-fatal-warnings -no-fatal-warnings
+--no-gc-sections -no-gc-sections
+--no-keep-memory -no-keep-memory
+--no-merge-exidx-entries -no-merge-exidx-entries
+--no-nmagic -no-nmagic
+--no-omagic -no-omagic
+--no-pie -no-pie
+--no-power10-stubs --power10-stubs --power10-stubs=
+--no-print-gc-sections -no-print-gc-sections
+--no-print-icf-sections -no-print-icf-sections
+--no-undefined -no-undefined
+--no-undefined-version -no-undefined-version
+--no-warn-common -no-warn-common
+--no-warn-mismatch -no-warn-mismatch
+--no-warnings -w
+--no-whole-archive -no-whole-archive
+--noinhibit-exec -noinhibit-exec
+--nostdlib -nostdlib
+--oformat --oformat=
+--omagic -N
+--opt-remarks-filename --plugin-opt=opt-remarks-filename= -plugin-opt=opt-remarks-filename=
+--opt-remarks-format --plugin-opt=opt-remarks-format= -plugin-opt=opt-remarks-format=
+--opt-remarks-hotness-threshold --opt-remarks-hotness-threshold= --plugin-opt=opt-remarks-hotness-threshold= -plugin-opt=opt-remarks-hotness-threshold=
+--opt-remarks-passes --plugin-opt=opt-remarks-passes= -plugin-opt=opt-remarks-passes=
+--opt-remarks-with-hotness --plugin-opt=opt-remarks-with-hotness -plugin-opt=opt-remarks-with-hotness
+--orphan-handling --orphan-handling= -orphan-handling -orphan-handling=
+--out-implib --out-implib=
+--output --output= -o
+--pack-dyn-relocs --pack-dyn-relocs=
+--pic-executable --pie -pic-executable -pie
+--pic-veneer -pic-veneer
+--plugin --plugin= -plugin -plugin=
+--plugin-opt= -plugin-opt=
+--plugin-opt=- -plugin-opt=-
+--plugin-opt=-fresolution= -plugin-opt=-fresolution=
+--plugin-opt=-pass-through= -plugin-opt=-pass-through=
+--plugin-opt=dwo_dir= -plugin-opt=dwo_dir=
+--plugin-opt=jobs= --thinlto-jobs= -plugin-opt=jobs=
+--plugin-opt=mcpu= -plugin-opt=mcpu=
+--plugin-opt=save-temps --save-temps -plugin-opt=save-temps -save-temps
+--plugin-opt=stats-file= -plugin-opt=stats-file=
+--plugin-opt=thinlto -plugin-opt=thinlto
+--plugin-opt=thinlto-emit-imports-files --thinlto-emit-imports-files -plugin-opt=thinlto-emit-imports-files
+--plugin-opt=thinlto-index-only --thinlto-index-only -plugin-opt=thinlto-index-only
+--plugin-opt=thinlto-index-only= --thinlto-index-only= -plugin-opt=thinlto-index-only=
+--plugin-opt=thinlto-object-suffix-replace= --thinlto-object-suffix-replace= -plugin-opt=thinlto-object-suffix-replace=
+--plugin-opt=thinlto-prefix-replace= --thinlto-prefix-replace= -plugin-opt=thinlto-prefix-replace=
+--plugin-opt=time-trace= --time-trace --time-trace= -plugin-opt=time-trace=
+--pop-state -pop-state
+--print-archive-stats= -print-archive-stats=
+--print-gc-sections -print-gc-sections
+--print-icf-sections -print-icf-sections
+--print-map -M -print-map
+--print-memory-usage -print-memory-usage
+--print-symbol-order --print-symbol-order= -print-symbol-order -print-symbol-order=
+--push-state -push-state
+--relocatable -r -relocatable
+--remap-inputs --remap-inputs=
+--reproduce --reproduce=
+--retain-symbols-file --retain-symbols-file= -retain-symbols-file -retain-symbols-file=
+--rpath --rpath= -R -rpath -rpath=
+--rpath-link -rpath-link
+--rpath-link= -rpath-link=
+--rsp-quoting --rsp-quoting=
+--script --script= -T -script -script=
+--section-start --section-start= -section-start -section-start=
+--secure-plt -secure-plt
+--shuffle-sections --shuffle-sections=
+--soname --soname= -h -soname -soname=
+--sort-common -sort-common
+--sort-section --sort-section= -sort-section -sort-section=
+--split-stack-adjust-size --split-stack-adjust-size= -split-stack-adjust-size -split-stack-adjust-size=
+--start-lib -start-lib
+--stats -stats
+--strip-all -s -strip-all
+--strip-debug -S -strip-debug
+--symbol-ordering-file --symbol-ordering-file=
+--sysroot --sysroot= -sysroot -sysroot=
+--target1-abs -target1-abs
+--target1-rel -target1-rel
+--target2 --target2= -target2 -target2=
+--thinlto-cache-policy --thinlto-cache-policy=
+--thinlto-distributor-arg --thinlto-distributor-arg=
+--thinlto-remote-compiler-arg --thinlto-remote-compiler-arg=
+--thinlto-remote-compiler-prepend-arg --thinlto-remote-compiler-prepend-arg=
+--threads --threads=
+--time-trace-granularity --time-trace-granularity=
+--trace -t -trace
+--trace-symbol --trace-symbol= -trace-symbol -trace-symbol= -y
+--undefined --undefined= -u -undefined -undefined=
+--undefined-glob --undefined-glob=
+--undefined-version -undefined-version
+--unique -unique
+--unresolved-symbols --unresolved-symbols= -unresolved-symbols -unresolved-symbols=
+--verbose -verbose
+--version -version
+--version-script --version-script= -version-script -version-script=
+--warn-backrefs-exclude --warn-backrefs-exclude=
+--warn-common -warn-common
+--warn-execstack -warn-execstack
+--warn-once -warn-once
+--warn-shared-textrel -warn-shared-textrel
+--warn-unresolved-symbols -warn-unresolved-symbols
+--whole-archive -whole-archive
+--why-live --why-live=
+--wrap --wrap= -wrap -wrap=
+-V -v
