@@ -82,10 +82,13 @@ The namespace survey links arm64 dylibs with two relocations to the same symbol.
 
 The 1,896 treatment comparisons cover every history of up to two switches from the six named namespace and treatment choices, plus 36 three-switch histories. Another 432 links check which error family is reported first for incompatible namespace, version and export-list requests. Each case runs through automatic Bald, named Bald and pinned ld64.lld. LLVM sometimes emits further errors after the first one. The survey checks the first family in this matrix.
 
+A second Kani harness runs the production configuration validator over both symbol-list presences, both version presences with arbitrary 32-bit values, both namespaces, the four undefined treatments and all combinations of the shared and bundle flags. It checks the acceptance predicate, the first diagnostic family and every byte of the two literal diagnostics. Formatting the remaining diagnostic is modeled as an opaque string. The executable matrix checks the actual treatment names. Host backtrace capture is disabled and the unwind bound is five. Pinned reference links established the expected order. On the original validator Kani failed two assertions. The corrected validator passed and reached all four coverage probes.
+
 On the original binary 104 of 2,328 links disagreed with the expected outcome. Object references under `-undefined warning` could produce no warning, and enabling fatal warnings could still create the image. Competing configuration errors could also hide the namespace diagnostic. The corrected binary passed all 2,328 links. Separate live-link checks exercised a dylib provider, dead stripping, a missing explicit export and replay of cached warnings. [Production fix #33](https://github.com/kevinheavey/bald/pull/33)
 
 ```sh
 cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness a_namespace_or_treatment_switch_preserves_the_other_request
+cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness namespace_validation_prioritizes_undefined_treatment_then_versions_then_exports
 python3 scripts/verify-macho-namespace.py --linker target/release/bald
 ```
 
