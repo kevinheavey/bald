@@ -390,4 +390,19 @@ fn undefined_warnings_follow_live_imports_and_explicit_exemptions() {
         assert_eq!((result.status.success(), out.exists()), (ok, ok), "{flags:?}: {stderr}");
         assert_eq!(stderr.matches("undefined symbol _missing").count(), usize::from(warned), "{flags:?}: {stderr}");
     }
+    // ld64.lld synthesizes boundary symbols and ignores DTrace probe names,
+    // so neither is reported as undefined, even when fatal.
+    for (index, name) in ["section$start$bad", "segment$end$bad", "___dtrace_probe"].into_iter().enumerate() {
+        let out = t.path(&format!("unreported-{index}.dylib"));
+        let result = Command::new(bald)
+            .args(config)
+            .args(["-flat_namespace", "-undefined", "warning", "-fatal_warnings", "-U", "_missing", "-u", name])
+            .arg(&object)
+            .arg("-o")
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success() && out.exists() && stderr.is_empty(), "{name}: {stderr}");
+    }
 }

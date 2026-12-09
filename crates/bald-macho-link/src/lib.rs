@@ -323,7 +323,10 @@ pub fn link<'link>(
     if opts.undefined_treatment == bald_args_macho::UndefinedTreatment::Warning {
         // Before flattening the ordinals, known dylib exports and explicit -U
         // exemptions have providers. Only live imports without one need a warning.
-        let mut missing: Vec<_> = import_all.iter().filter(|id| !import_ordinal.contains_key(id)).collect();
+        let mut missing: Vec<_> = import_all
+            .iter()
+            .filter(|&&id| !import_ordinal.contains_key(&id) && !bald_macho_names::unreported_undefined(&names[id]))
+            .collect();
         missing.sort_unstable_by_key(|&&id| &names[id]);
         for &id in missing {
             let name = bald_macho_names::diagnostic_symbol(&names[id], opts.demangle);

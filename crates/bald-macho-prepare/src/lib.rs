@@ -334,7 +334,16 @@ pub fn prepare<'link>(
         if globals.contains_key(&id) || commons.contains_key(&id) || import_aliases.contains_key(&id) {
             continue;
         }
+        if name.starts_with(b"___dtrace_") {
+            continue;
+        }
         if let std::collections::hash_map::Entry::Vacant(slot) = dylib_plan.import_ordinal.entry(id) {
+            if bald_macho_names::unreported_undefined(name) {
+                if opts.undefined_treatment.dynamic() {
+                    slot.insert(DylibOrdinal::from_raw(i64::from(bald_macho_types::BIND_SPECIAL_DYLIB_FLAT_LOOKUP)));
+                }
+                continue;
+            }
             if !opts.undefined_treatment.dynamic() {
                 let name = String::from_utf8_lossy(name);
                 return Err(resolution(format!("undefined symbol {name}, referenced from {source}")));
@@ -359,11 +368,13 @@ pub fn prepare<'link>(
                     || import_aliases.contains_key(&id)
             }) {
                 if !opts.undefined_treatment.dynamic() {
+                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), opts.demangle);
                     return Err(resolution(format!(
                         "undefined symbol {name}, referenced from -exported_symbol(s_list)"
                     )));
                 }
                 if warned.insert(name.as_bytes()) {
+                    let name = bald_macho_names::diagnostic_symbol(name.as_bytes(), opts.demangle);
                     warnings.push(format!("undefined symbol {name}, referenced from -exported_symbol(s_list)"));
                 }
             }

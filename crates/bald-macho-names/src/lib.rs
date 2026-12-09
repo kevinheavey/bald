@@ -269,6 +269,15 @@ impl Index<NameId> for NameTable<'_> {
     }
 }
 
+/// Undefined names ld64.lld never reports: section and segment boundary
+/// symbols, which it synthesizes, and DTrace probe names, which it ignores.
+pub fn unreported_undefined(name: &[u8]) -> bool {
+    name.starts_with(b"___dtrace_")
+        || [b"section$start$".as_slice(), b"section$end$", b"segment$start$", b"segment$end$"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
