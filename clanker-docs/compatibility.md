@@ -145,7 +145,11 @@ reference linkers and known limitations.
   IFUNCs and thread-locals (GNU ld leaves those interposable), as lld does.
 - `.symtab` writes hidden, internal and version-script-localized definitions
   as `STB_LOCAL` (keeping visibility, as lld does), and lists undefined
-  globals without a version suffix, as lld and mold do.
+  globals without a version suffix, as lld and mold do. An undefined symbol
+  in `.symtab` or `.dynsym` is `FUNC`, never `IFUNC` (GNU ld PR 10426; lld
+  keeps the reference's IFUNC type). `__tls_get_addr` that TLS relaxation
+  left unreferenced in a static link is not listed (GNU ld PR 4317; lld
+  lists it), unless `--emit-relocs` or `-u` keeps it.
   `--retain-symbols-file` keeps only the imports it names.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
