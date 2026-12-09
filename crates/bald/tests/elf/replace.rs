@@ -5730,7 +5730,7 @@ fn a_quiet_edit_is_patched_while_re_placements_wait() {
     assert!(!log.contains("replace-scan"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
     let after = words(&std::fs::read(t.path("cache.elf-refused")).unwrap());
-    assert_eq!(after[..2], [3, 3], "the quiet patch counts as a link waited, nothing more");
+    assert_eq!(after[..3], [3, 3, 1], "the quiet patch counts as a link waited, nothing more");
     // An edit that grows the code waits.
     t.obj("lib.c", &lib(2, "ho"), FLAGS);
     let log = relink(&t);
