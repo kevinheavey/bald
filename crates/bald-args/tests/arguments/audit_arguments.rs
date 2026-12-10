@@ -234,3 +234,40 @@ fn map_substitutes_only_first_percent_and_empty_sysroot_preserves_absolute_paths
         );
     }
 }
+
+#[test]
+fn lld_reports_active_output_conflicts_in_driver_order_with_the_winning_limit() {
+    for program in ["ld.lld", "bald"] {
+        let report = |words: &[&str]| {
+            parse_with_diagnostics_and_program(
+                &Diagnostics::default(),
+                words.iter().copied(),
+                Some(OsStr::new(program)),
+            )
+            .err()
+            .expect("incompatible ELF output requests reached the linker")
+            .to_string()
+        };
+        assert_eq!(
+            report(&["-pie", "-F", "x", "-r", "-f", "y", "input.o"]),
+            "-F may not be used without -shared\n-f may not be used without -shared\n-r and -pie may not be used together"
+        );
+        assert_eq!(
+            report(&["-pie", "-shared", "-r", "--error-limit=1", "--error-limit=2", "--no-export-dynamic", "input.o"]),
+            "-shared and -pie may not be used together\n-r and -shared may not be used together\ntoo many errors emitted, stopping now (use --error-limit=0 to see all errors)"
+        );
+        assert_eq!(
+            report(&[
+                "-r",
+                "--icf=all",
+                "--gdb-index",
+                "--icf=none",
+                "-shared",
+                "--no-gdb-index",
+                "--no-export-dynamic",
+                "input.o"
+            ]),
+            "-r and -shared may not be used together\n-r and --export-dynamic may not be used together"
+        );
+    }
+}

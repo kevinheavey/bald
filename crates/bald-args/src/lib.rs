@@ -246,7 +246,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if pe_gnu {
                 bald_args_pe_defaults::gnu::search_paths(&mut state, program);
             }
-            state.finish_options().map_err(anyhow::Error::msg)?;
+            state.finish_options().map_err(|why| bald_args_native::elf_output::error(&state, pe_gnu, why))?;
             if let Some(arch) = state.optimization.emulation {
                 state.common.aux_hash ^= (arch as u64).wrapping_add(1).rotate_left(29)
                     ^ u64::from(state.optimization.osabi.unwrap_or(0)).rotate_left(41);
@@ -751,6 +751,7 @@ fn finish_parse<'arg>(
     }
     let no_standard_libraries = state.common.information.no_standard_libraries;
     let standard_library_dirs = !no_standard_libraries && !state.common.mode.lld() && !pe_gnu;
+    let output_kind = bald_args_native::elf_output::resolve(&state, pe_gnu)?;
     let ParseState {
         relink_ignored_args,
         input,
@@ -774,7 +775,6 @@ fn finish_parse<'arg>(
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
     let lld = common.mode.lld();
     let aux_hash = common.aux_hash;
-    let output_kind = common.mode.resolve(macho.uses_macho_options()).map_err(anyhow::Error::msg)?;
     let common =
         build_common_args(inputs, lib_dirs, common, aux_files, time_trace, no_section_headers, allow_multiple_def);
     let (plugins, llvm_options) = ((elf_link.plugin.as_deref(), &elf_link.plugins[..]), &common.llvm_options);
