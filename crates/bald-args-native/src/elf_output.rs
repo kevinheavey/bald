@@ -46,12 +46,7 @@ pub fn resolve(state: &ParseState<'_>, gnu_pe: bool) -> anyhow::Result<bald_args
 
 #[cold]
 fn error(state: &ParseState<'_>, gnu_pe: bool, linking: bool, original: &'static str) -> anyhow::Error {
-    if !state.common.mode.lld()
-        || gnu_pe
-        || state.pe.lld_link
-        || state.pe.forces_coff_input()
-        || state.macho.uses_macho_options()
-    {
+    if !super::is_elf_lld(state, gnu_pe) {
         return anyhow::Error::msg(original);
     }
     let mut text = String::new();

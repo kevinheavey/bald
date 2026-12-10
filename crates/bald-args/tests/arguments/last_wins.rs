@@ -292,7 +292,7 @@ fn macho_missing_target_precedes_version_and_namespace_checks() {
                 flags.into_iter().chain(tail.iter().copied()),
                 Some(OsStr::new(program)),
                 Default::default(),
-                &mut None,
+                &mut None.into(),
                 false,
             );
             assert_eq!(parsed.err().unwrap().to_string(), expected);
@@ -313,7 +313,7 @@ fn native_version_error_uses_the_input_header_only_for_a_link() {
         flags.into_iter(),
         Some(OsStr::new("bald")),
         Default::default(),
-        &mut None,
+        &mut None.into(),
         false,
     )
     .err()

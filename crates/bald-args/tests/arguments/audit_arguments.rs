@@ -281,7 +281,7 @@ fn an_lld_link_needs_inputs_before_reporting_elf_output_conflicts() {
             flags.into_iter(),
             Some(OsStr::new(program)),
             Default::default(),
-            &mut None,
+            &mut None.into(),
             false,
         )
         .err()
@@ -292,5 +292,26 @@ fn an_lld_link_needs_inputs_before_reporting_elf_output_conflicts() {
                 .err()
                 .expect("incompatible output options were accepted");
         assert!(options.to_string().starts_with("-shared and -pie may not be used together\n"));
+    }
+}
+
+#[test]
+fn continuing_elf_version_stays_with_the_rejected_link() {
+    for program in ["ld.lld", "bald"] {
+        let name = Some(OsStr::new(program));
+        let version = printed(program, &["--version"]);
+        for flags in [["-V", "-r", "-E"], ["-pie", "-v", "-r"], ["--section-start=.x=q", "-r", "--version"]] {
+            let mut link = None.into();
+            let error = bald_args::parse_link(
+                &Diagnostics::default(),
+                flags.into_iter().chain(["input.o"]),
+                name,
+                Default::default(),
+                &mut link,
+                false,
+            );
+            assert!(error.is_err(), "{flags:?}");
+            assert_eq!(link.version_banner.as_ref(), Some(&version), "{program} {flags:?}");
+        }
     }
 }

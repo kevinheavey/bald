@@ -4,6 +4,7 @@ use bald_args_build_elf::{ElfBuildStates, build_elf_args};
 use bald_args_common::{CommonArgs, Input};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{OrphanHandling, SectionOrder};
+use bald_args_native::information::{LinkParse, short_version};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
 use bald_args_spelling::{names_ld_bfd, names_ld_lld, names_lld_link_or_ld64};
@@ -41,13 +42,13 @@ pub fn parse_with_diagnostics_and_program<'arg, I: Iterator<Item = &'arg str>>(
 /// A link's parse: [`parse_with_diagnostics_and_program`], with the program
 /// name from the process when not given, and what the link knows besides
 /// its command line for the incremental layout's default. A version error
-/// records a recognized input format in `frontend` for diagnostic dispatch.
+/// records a recognized input format in `link` for diagnostic dispatch.
 pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &Diagnostics,
     argv: I,
     program: Option<&std::ffi::OsStr>,
     incremental: bald_args_incremental::Hints,
-    frontend: &mut Option<InputFormat>,
+    link: &mut LinkParse,
     default_pe: bool,
 ) -> bald_error_core::Result<(ParseOutcome<'arg>, bool)> {
     let process = program.is_none().then(|| std::env::args_os().next()).flatten();
@@ -58,8 +59,8 @@ pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
         argv,
         program,
         incremental,
-        (*frontend, Target::for_link(frontend, bald_args_native::input_format)),
-        Some(&mut probe_wasm),
+        (link.frontend, Target::for_link(&mut link.frontend, bald_args_native::input_format)),
+        Some((&mut probe_wasm, &mut link.version_banner)),
         default_pe,
     )
     .with_kind(ErrorKind::InvalidInvocation)?;
@@ -72,10 +73,11 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     program: Option<&std::ffi::OsStr>,
     incremental: bald_args_incremental::Hints,
     (frontend, target): (Option<InputFormat>, Target<'_>),
-    mut probe_wasm: Option<&mut bool>,
+    link_info: Option<(&mut bool, &mut Option<String>)>,
     default_pe: bool,
 ) -> Result<ParseOutcome<'arg>> {
-    let linking = probe_wasm.is_some();
+    let linking = link_info.is_some();
+    let (mut probe_wasm, link_banner) = link_info.unzip();
     let mut argv: Vec<&'arg str> = argv.collect();
     let native_argv = bald_native_argv::Parse::prepare(&mut argv);
     let bfd = program.is_some_and(names_ld_bfd);
@@ -180,26 +182,18 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 .named_address_error
                 .take()
                 .or_else(|| state.elf_layout.check_short_section_starts().err().map(anyhow::Error::from));
+            let asks_version =
+                state.common.print_version || matches!(state.common.deferred_print, Some(PrintRequest::Version));
+            let elf_banner = asks_version && bald_args_native::is_elf_lld(&state, pe_gnu);
+            let pending = link_banner.filter(|_| elf_banner);
             if let Some(error) = address_error {
-                if state.common.print_version || matches!(state.common.deferred_print, Some(PrintRequest::Version)) {
-                    use std::io::Write as _;
-                    let _ = write!(std::io::stdout(), "{}", version());
-                }
+                bald_args_native::information::address_error_banner(&state, version, pending);
                 return Err(error);
             }
-            let mut version_banner = None;
-            if state.common.print_version {
-                if state.macho.ld64_syntax {
-                    use std::io::Write as _;
-                    let _ = write!(std::io::stderr(), "{}", version());
-                } else if state.input.inputs.is_empty() {
-                    return Ok(ControlFlow::Break(version()));
-                } else if linking {
-                    version_banner = Some(version());
-                } else {
-                    use std::io::Write as _;
-                    let _ = write!(std::io::stdout(), "{}", version());
-                }
+            let mut other_banner = None;
+            let banner = pending.unwrap_or(&mut other_banner);
+            if let ControlFlow::Break(version) = short_version(&state, version, linking.then_some(banner)) {
+                return Ok(ControlFlow::Break(version));
             }
             if !pe_gnu
                 && !state.macho.ld64_syntax
@@ -275,7 +269,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
             state.pe_size_errors.finish()?;
             let mut args = finish_parse(diagnostics, state, pe_gnu, incremental)?;
-            args.common.version_banner = version_banner;
+            args.common.version_banner = banner.take();
             if lld {
                 args.elf.dynamic.lld_binding_defaults();
                 args.elf.linking.ld_lld = true;

@@ -522,6 +522,13 @@ fn parse_with(
         } else {
             print!("{}", bald_args_gnu_defaults::lld_version(false));
         }
+    } else if print_version {
+        let version = bald_args_gnu_defaults::lld_version(false);
+        if bald_wasm_options::names_stdout(&opts.output) {
+            eprint!("{version}");
+        } else {
+            print!("{version}");
+        }
     }
     let color = match color_option.and_then(bald_args_diagnostics::color_value) {
         Some(value) => {
@@ -566,16 +573,8 @@ fn parse_with(
     if version {
         return Ok(None);
     }
-    if print_version {
-        let version = bald_args_gnu_defaults::lld_version(false);
-        if bald_wasm_options::names_stdout(&opts.output) {
-            eprint!("{version}");
-        } else {
-            print!("{version}");
-        }
-        if inputs.iter().all(|(input, _)| matches!(input, Named::Library(_))) {
-            return Ok(None);
-        }
+    if print_version && inputs.iter().all(|(input, _)| matches!(input, Named::Library(_))) {
+        return Ok(None);
     }
     if debug_info.is_some() {
         bald_env::check_incremental(explicit_incremental.is_some())?;

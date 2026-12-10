@@ -1,4 +1,5 @@
 pub mod elf_output;
+pub mod information;
 use bald_args_elf::OptimizationArgs;
 use bald_args_state::ParseState;
 use bald_input_format::{DetectFlags, Detection, InputFormat};
@@ -63,4 +64,12 @@ pub fn input_format(state: &ParseState<'_>) -> Option<InputFormat> {
         Detection::Recognized(format) => Some(format),
         _ => None,
     }
+}
+
+pub fn is_elf_lld(state: &ParseState<'_>, gnu_pe: bool) -> bool {
+    state.common.mode.lld()
+        && !gnu_pe
+        && !state.pe.lld_link
+        && !state.pe.forces_coff_input()
+        && !state.macho.uses_macho_options()
 }

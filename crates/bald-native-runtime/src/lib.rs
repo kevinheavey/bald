@@ -63,16 +63,15 @@ fn run(
     let program = invocation.program();
     let llvm_elf_driver = program.is_some_and(bald_args_spelling::names_ld_lld);
     let named_gnu_driver = llvm_elf_driver || program.is_some_and(bald_args_spelling::names_ld_bfd);
-    let mut parse_target = frontend;
-    let parsed = args::parse_link(
+    let mut handoff = frontend.into();
+    let mut parsed = match args::parse_link(
         &diagnostics,
         argv.iter().copied(),
         program,
         bald_args_incremental::hints(),
-        &mut parse_target,
+        &mut handoff,
         named_gnu_driver && frontend == Some(InputFormat::Coff),
-    );
-    let mut parsed = match parsed {
+    ) {
         Ok((std::ops::ControlFlow::Continue(args), _)) => args,
         Ok((std::ops::ControlFlow::Break(text), probe_wasm)) => {
             if probe_wasm
@@ -88,10 +87,15 @@ fn run(
             let wasm_help = help_target.is_none().then(|| backend.wasm_help(invocation)).flatten();
             return bald_native_types::print_reply(text, help_target, wasm_help, name);
         }
-        Err(error) if frontend.is_none() && matches!(parse_target, None | Some(InputFormat::Wasm)) => {
-            return backend.wasm(argv, invocation, parse_target.is_none()).unwrap_or_else(|| Err(error.into()));
+        Err(error) => {
+            return handoff.reject(
+                |probe| backend.wasm(argv, invocation, probe),
+                |banner| {
+                    bald_driver_reports::print_version_banner(banner);
+                    Err(error.into())
+                },
+            );
         }
-        Err(error) => return Err(error.into()),
     };
     let target = frontend.or(if parsed.macho.ld64_syntax {
         Some(InputFormat::Macho)
@@ -119,12 +123,8 @@ fn run(
             ))
         });
     }
-    if bald_special_output::names_stdout(&parsed.common.output) {
-        bald_driver_reports::check_stdout(&parsed)?;
-    }
-    if let Some(banner) = parsed.common.version_banner.take() {
-        let _ = std::io::Write::write_all(&mut std::io::stdout(), banner.as_bytes());
-    }
+    bald_driver_reports::check_stdout(&parsed)?;
+    bald_driver_reports::print_version_banner(parsed.common.version_banner.take());
     #[cfg(target_os = "linux")]
     if one_shot {
         bald_alloc_pages::system_heap::limit_native_arenas();
