@@ -3,7 +3,7 @@ t__fstat_all	run	-	Ported	mingw/stat.rs::t__fstat_all	-
 t__stat_all	run	-	Ported	mingw/stat.rs::t__stat_all	-
 t__sys_errlist	run	-	Ported	mingw/utilities.rs::t__sys_errlist	-
 t__wstat_all	run	ENABLE_TESTS_UNICODE	Ported	mingw/stat.rs::t__wstat_all	-
-t_aligned_alloc	run	-	Ported	mingw/utilities.rs::t_aligned_alloc	Wine with the legacy CRT reports rounded aligned block sizes; exact sizes are checked with UCRT or native Windows.
+t_aligned_alloc	run	-	Ported	mingw/utilities.rs::t_aligned_alloc	Wine with the legacy CRT reports rounded aligned block sizes and zeros growth after that boundary. UCRT and native Windows check exact sizes and zero-fill from the requested size.
 t_ansi_io	run	-	Ported	mingw/formatting.rs::t_ansi_io	-
 t_assert	run	-	Ported	mingw/utilities.rs::t_assert	-
 t_btowc	run	-	Ported	mingw/locale.rs::t_btowc	Wine UCRT omits the high-byte C and UTF-8 locale checks; native Windows and legacy CRT configurations retain their upstream checks.

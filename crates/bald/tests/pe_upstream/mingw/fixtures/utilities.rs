@@ -138,6 +138,7 @@ fn testcase() {
     }
 }
 
+#[track_caller]
 fn bytes(ptr: *mut u8, count: usize, value: u8) {
     check(!ptr.is_null());
     check(unsafe { core::slice::from_raw_parts(ptr, count) }.iter().all(|&byte| byte == value));
@@ -178,10 +179,13 @@ fn testcase() {
         data.write_bytes(2, 2000);
         data = _aligned_realloc(data, 10, 128);
         aligned(data, 10, 0);
+        // The legacy Wine allocator keeps any slack reported by msize
+        // and zeros only bytes beyond that allocation.
+        let zero_from = if cfg!(legacy_wine) { _aligned_msize(data, 128, 0).clamp(10, 20) } else { 10 };
         data = _aligned_recalloc(data, 20, 1, 128);
         aligned(data, 20, 0);
         bytes(data, 10, 2);
-        bytes(data.add(10), 10, 0);
+        bytes(data.add(zero_from), 20 - zero_from, 0);
         data = _aligned_recalloc(data, 3, 2, 128);
         bytes(data, 6, 2);
         check(data as usize % 128 == 0);
@@ -195,10 +199,11 @@ fn testcase() {
         offset = _aligned_offset_recalloc(offset, 100, 1, 128, 7);
         aligned(offset, 100, 7);
         offset.write_bytes(2, 100);
+        let zero_from = if cfg!(legacy_wine) { _aligned_msize(offset, 128, 7).clamp(100, 110) } else { 100 };
         offset = _aligned_offset_recalloc(offset, 110, 1, 128, 7);
         aligned(offset, 110, 7);
         bytes(offset, 100, 2);
-        bytes(offset.add(100), 10, 0);
+        bytes(offset.add(zero_from), 110 - zero_from, 0);
         _aligned_free(offset);
     }
 }
