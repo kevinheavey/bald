@@ -44,7 +44,7 @@ fn optional_and_required_short_operands_preserve_option_looking_names() {
     for (word, g, threads) in [
         ("0", true, true),
         ("0xff", true, true),
-        ("08", false, true),
+        ("08", true, true),
         ("-Bstatic", false, false),
         ("+1", false, false),
         ("", false, false),

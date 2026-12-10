@@ -97,10 +97,10 @@ pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
     if matches!(arg, "--threads" | "-threads")
         && matches!(driver, Driver::Native | Driver::Ld | Driver::Gnu | Driver::GnuPe)
     {
-        return usize::from(next.is_some_and(bald_args_spelling::scan::thread_count_operand));
+        return usize::from(next.and_then(bald_args_spelling::scan::thread_count_operand).is_some());
     }
     if arg == "-G" && matches!(driver, Driver::Native | Driver::Ld | Driver::Gnu | Driver::GnuPe) {
-        return usize::from(next.is_some_and(bald_args_spelling::scan::g_operand));
+        return usize::from(next.and_then(bald_args_spelling::scan::g_operand).is_some());
     }
     if matches!(
         arg,

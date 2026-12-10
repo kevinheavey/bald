@@ -14,17 +14,18 @@ pub fn joined_emulation(arg: &str) -> Option<&str> {
     (!super::parsed_single_option(&option[1..]) && !parsed_long_alias(option)).then_some(value)
 }
 
-/// Whether a word can be the optional operand of GNU-style `--threads`.
-/// Include out-of-range counts so the parser can diagnose them.
-pub fn thread_count_operand(word: &str) -> bool {
+/// Claim numeric-looking GNU thread counts, including invalid counts that need a diagnostic.
+#[inline]
+pub fn thread_count_operand(word: &str) -> Option<&str> {
     let (radix, digits) = super::auto_radix_digits(word);
-    !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit() || radix == 16 && byte.is_ascii_hexdigit())
+    (!digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit() || radix == 16 && b.is_ascii_hexdigit()))
+        .then_some(word)
 }
 
-/// GNU -G claims a complete unsigned C integer starting with a digit.
-/// An unclaimed word remains available to the parser.
-pub fn g_operand(word: &str) -> bool {
-    word.as_bytes().first().is_some_and(u8::is_ascii_digit) && super::numbers::gnu_unsigned(word).is_some()
+/// GNU -G owns a digit-leading word even when its numeric value is invalid.
+#[inline]
+pub fn g_operand(word: &str) -> Option<&str> {
+    word.as_bytes().first()?.is_ascii_digit().then_some(word)
 }
 
 /// GNU short switches that can take a value attached to their letter.

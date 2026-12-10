@@ -310,11 +310,9 @@ pub fn parse_options<'arg>(
         // GNU's optional -G operand is numeric; otherwise this is the
         // Solaris spelling of -shared and the next argument stays in argv.
         let arg = if arg == "-G" && !syntax && !state.macho.ld64_syntax {
-            if let Some(value) = argv.next() {
-                if bald_args_spelling::scan::g_operand(value) {
-                    continue;
-                }
-                argv.prepend(value);
+            if let Some(value) = argv.next_if_map(bald_args_spelling::scan::g_operand) {
+                bald_args_values::gpsize(value)?;
+                continue;
             }
             "-shared"
         } else {

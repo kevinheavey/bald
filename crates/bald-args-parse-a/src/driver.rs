@@ -118,20 +118,12 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--threads" if state.common.llvm_grammar => set_threads(state.common, next(arg)?)?,
         "--threads" => {
-            match argv.next() {
-                Some(value) if bald_args_spelling::scan::thread_count_operand(value) => {
-                    set_threads(state.common, value)?;
-                }
-                following => {
-                    // A bare GNU-style --threads requests automatic sizing.
-                    // The ELF lld personality accepts it too: gold and GNU
-                    // ld drivers pass `--threads` as a flag (gold PRs 16446,
-                    // 17538, 23607), where lld would only reject the link.
-                    if let Some(following) = following {
-                        argv.prepend(following);
-                    }
-                    state.common.threads = Threads::default();
-                }
+            if let Some(value) = argv.next_if_map(bald_args_spelling::scan::thread_count_operand) {
+                set_threads(state.common, value)?;
+            } else {
+                // A bare GNU-style --threads requests automatic sizing, including for
+                // gold and GNU ld command lines using LLD ELF semantics.
+                state.common.threads = Threads::default();
             }
         }
         s if s.starts_with("--threads=") => set_threads(state.common, &s["--threads=".len()..])?,

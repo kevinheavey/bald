@@ -159,6 +159,8 @@ fn a34_args_15_empty_gnu_z_numbers_are_strtoul_zero() {
 fn a34_args_16_ignored_numeric_values_are_still_validated() {
     for argv in [
         &["-G8x", "a.o"][..],
+        &["-G", "08", "a.o"],
+        &["-G", "1.o", "a.o"],
         &["-G=8", "a.o"],
         &["--gpsize=x", "a.o"],
         &["--gpsize", "x", "a.o"],

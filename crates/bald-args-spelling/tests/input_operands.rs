@@ -29,20 +29,24 @@ fn joined_operand_is_returned_once_before_any_following_input() {
 #[kani::proof]
 #[kani::unwind(8)]
 fn gnu_optional_operands_resolve_numeric_looking_words() {
-    use bald_args_spelling::scan::{g_operand, thread_count_operand};
+    fn check<const N: usize>(bytes: [u8; N], small_data: bool, threads: bool) {
+        let text = std::str::from_utf8(&bytes).unwrap();
+        for (claimed, expected) in [
+            (bald_args_spelling::scan::g_operand(text), small_data),
+            (bald_args_spelling::scan::thread_count_operand(text), threads),
+        ] {
+            assert_eq!(claimed.is_some(), expected);
+            if let Some(word) = claimed {
+                assert!(std::ptr::eq(word, text));
+            }
+        }
+    }
     let last = kani::any::<u8>() & 0x7f;
     let decimal = last.is_ascii_digit();
-    let octal = (b'0'..=b'7').contains(&last);
     let hex = decimal || (b'a'..=b'f').contains(&last) || (b'A'..=b'F').contains(&last);
-    let bytes = [b'0', b'x', last];
-    let pair = [b'0', last];
-    let word = match kani::any::<u8>() % 3 {
-        0 => (&bytes[2..], decimal, decimal),
-        1 => (&pair[..], octal, decimal),
-        _ => (&bytes[..], hex, hex),
-    };
-    let text = std::str::from_utf8(word.0).unwrap();
-    assert_eq!(g_operand(text), word.1);
-    assert_eq!(thread_count_operand(text), word.2);
-    kani::cover!(text == "08" && !word.1 && word.2);
+    match kani::any::<u8>() % 3 {
+        0 => check([last], decimal, decimal),
+        1 => check([b'0', last], true, decimal),
+        _ => check([b'0', b'x', last], true, hex),
+    }
 }
