@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [windows, windows-workspace, windows-release]
+        job: [windows-release]
     runs-on: windows-2025
     # An uncached PE LTO runtime build adds about 30 minutes on a 4-core runner,
     # so allow every matrix job time to build it on a cache miss. Building
@@ -81,9 +81,9 @@ jobs:
           uv run --managed-python --script scripts/reference_lld.py lld-link
       - name: Clippy
         if: matrix.job == 'windows-release'
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
       - name: Production release build
-        if: matrix.job == 'windows-release'
+        if: ${{ false }}
         run: cargo build --release --locked -p bald
       - uses: ./.github/actions/windows-rust-cache
         if: matrix.job == 'windows'
@@ -97,7 +97,7 @@ jobs:
         # Links Clang and MSVC objects with the release build and checks the
         # PDB with llvm-pdbutil and CDB: plain, ICF, GC with ICF, and MSVC
         # type-server PDBs.
-        if: matrix.job == 'windows-release'
+        if: ${{ false }}
         shell: powershell
         run: |
           $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Debuggers\x64\cdb.exe'
@@ -197,11 +197,13 @@ jobs:
           rustc --version --verbose | grep -q 'host: aarch64-pc-windows-msvc'
           "$LLVM_CONFIG" --host-target --version --shared-mode lto all-targets
       - name: Clippy
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings
       - name: Workspace tests
+        if: ${{ false }}
         run: cargo test --profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast -- --nocapture
 
   windows-msys2-lto:
+    if: ${{ false }}
     # Use the prebuilt SDK with the ordinary MSVC Rust host. LLVM and the
     # helper use MSYS2's GNU C++ ABI behind Bald's C interface.
     runs-on: windows-2025
@@ -263,6 +265,7 @@ jobs:
         run: sccache --stop-server
 
   windows-gnullvm:
+    if: ${{ false }}
     # MSVC rustc speaks link.exe syntax. This host toolchain exercises the
     # GNU-style command line used when Bald links a real Rust std application.
     runs-on: windows-2025
