@@ -395,10 +395,20 @@ pub fn write(
             };
             response.push(out);
         }
-        for arg in values {
+        if values.is_empty() {
+            continue;
+        }
+        let compound = arguments::MachOOperands::for_option(head);
+        for (index, arg) in values.iter().enumerate() {
             let decoded = native.operand(arg).map_err(anyhow::Error::msg)?;
             let value = decoded.as_deref().map(bald_input_file_name::of_path);
             let value = value.as_deref().unwrap_or(arg);
+            if let Some(operands) = compound {
+                response.push(
+                    operands.replay(index, value, |name| rewritten.get(name).map_or(name, String::as_str)).to_owned(),
+                );
+                continue;
+            }
             let path = match head {
                 "-L" | "--library-path" | "-library-path" => stored_library_dir(value, &base),
                 "--sysroot" | "-sysroot" => stored_dir(bald_input_file_name::path(value).as_ref(), &base),

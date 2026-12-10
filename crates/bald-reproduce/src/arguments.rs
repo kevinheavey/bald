@@ -29,3 +29,62 @@ impl ResponseSyntax {
 
 #[cfg(kani)]
 mod proofs;
+
+/// The separate operands of Mach-O options taking two or more words.
+/// Only the final file in a section-input triple is relocated in the archive.
+#[derive(Clone, Copy)]
+pub(super) enum MachOOperands {
+    Literals,
+    SectionInput,
+}
+
+impl MachOOperands {
+    pub(super) fn for_option(head: &str) -> Option<Self> {
+        match head {
+            "-sectcreate" | "-segcreate" | "-sectorder" => Some(Self::SectionInput),
+            "-add_empty_section"
+            | "-alias"
+            | "-move_to_ro_segment"
+            | "-move_to_rw_segment"
+            | "-platform_version"
+            | "-rename_section"
+            | "-rename_segment"
+            | "-sectalign"
+            | "-section_order"
+            | "-sectobjectsymbols"
+            | "-seg_page_size"
+            | "-segaddr"
+            | "-segprot" => Some(Self::Literals),
+            _ => None,
+        }
+    }
+
+    pub(super) fn replay<'a>(self, index: usize, value: &'a str, relocate: impl FnOnce(&'a str) -> &'a str) -> &'a str {
+        match self {
+            Self::SectionInput if index == 2 => relocate(value),
+            Self::Literals | Self::SectionInput => value,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::MachOOperands;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn every_compound_macho_option_declares_its_replay_policy() {
+        let schema = include_str!("../../bald-driver-options/src/macho.txt");
+        let mut section_inputs = BTreeSet::new();
+        for line in schema.lines().filter(|line| !line.starts_with('#')) {
+            let Some((kind, name)) = line.split_once(' ') else { continue };
+            let policy = MachOOperands::for_option(name);
+            assert_eq!(policy.is_some(), matches!(kind, "6" | "7" | "8"), "{line}");
+            if matches!(policy, Some(MachOOperands::SectionInput)) {
+                assert_eq!(kind, "7", "{line}");
+                section_inputs.insert(name);
+            }
+        }
+        assert_eq!(section_inputs, BTreeSet::from(["-sectcreate", "-sectorder", "-segcreate"]));
+    }
+}
