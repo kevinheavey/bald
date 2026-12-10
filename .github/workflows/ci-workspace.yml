@@ -117,22 +117,6 @@ jobs:
           rustflags = ["-Clink-arg=-fuse-ld=$RUNNER_TEMP/ld64.lld"]
           EOF
           echo "digest=$(shasum -a 256 < "$config" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - name: Restore compiler cache
-        id: compiler-cache
-        uses: actions/cache/restore@v5
-        with:
-          path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
-          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
-          restore-keys: |
-            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
-            ${{ matrix.suite == 'linker' && format('bald-linker-sccache-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
-      - name: Start compiler cache
-        id: start-cache
-        run: |
-          # Use the runner's path inside the container and start outside the test subreaper.
-          export SCCACHE_DIR="$RUNNER_TEMP/$SCCACHE_SUBDIR"
-          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
-          sccache --start-server
       - name: Prepare the test build directory and find its snapshot
         id: test-build
         if: runner.os == 'macOS' || matrix.suite == 'workspace'
@@ -211,6 +195,27 @@ jobs:
       - name: Discard incomplete test build
         if: steps.download-build.outcome == 'failure'
         run: rm -f "$RUNNER_TEMP/bald-test-build.tar.zst"
+      - name: Restore compiler cache
+        id: compiler-cache
+        # A current macOS workspace snapshot already contains the reusable compiler outputs.
+        # Keep the separate compiler cache for cold builds and older snapshot formats.
+        if: >-
+          runner.os != 'macOS' || matrix.suite != 'workspace' || steps.download-build.outcome != 'success' ||
+          steps.test-build.outputs.restore-name != steps.test-build.outputs.name
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
+          key: bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-${{ github.sha }}
+          restore-keys: |
+            bald-${{ matrix.suite }}-sccache-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml') }}-
+            ${{ matrix.suite == 'linker' && format('bald-linker-sccache-v1-{0}-{1}-', runner.os, runner.arch) || '' }}
+      - name: Start compiler cache
+        id: start-cache
+        run: |
+          # Use the runner's path inside the container and start outside the test subreaper.
+          export SCCACHE_DIR="$RUNNER_TEMP/$SCCACHE_SUBDIR"
+          echo "SCCACHE_DIR=$SCCACHE_DIR" >> "$GITHUB_ENV"
+          sccache --start-server
       - name: Workspace crates
         id: workspace-tests
         if: matrix.suite == 'workspace'
@@ -286,7 +291,7 @@ jobs:
           fi
           sccache --stop-server || true
       - name: Save compiler cache
-        if: ${{ !cancelled() && matrix.shard != '2' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
+        if: ${{ !cancelled() && matrix.shard != '2' && steps.compiler-cache.outcome == 'success' && steps.compiler-cache.outputs.cache-hit != 'true' && steps.compiler-stats.outputs.refresh == 'true' }}
         uses: actions/cache/save@v5
         with:
           path: ${{ runner.temp }}/${{ env.SCCACHE_SUBDIR }}
