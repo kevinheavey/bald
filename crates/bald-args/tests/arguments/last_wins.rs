@@ -161,14 +161,16 @@ fn gnu_no_pie_replaces_relocatable_like_any_other_output_type() {
     assert_eq!(args.common.inputs.iter().map(|i| i.link_static).collect::<Vec<_>>(), [false, true, false]);
     assert_eq!(gnu(&["-no-pie", "-r", "a.o"]).elf.output_kind, OutputKind::Relocatable);
     assert_eq!(gnu(&["-r", "-no-pie", "-pie", "a.o"]).elf.output_kind, OutputKind::Pie);
-    for argv in [
-        &["-r", "-pie", "a.o"][..],
-        &["-r", "-no-pie", "-r", "-pie", "a.o"],
-        &["-r", "-shared", "a.o"],
-        &["-shared", "-r", "-no-pie", "a.o"],
-        &["-pie", "-r", "-no-pie", "a.o"],
+    for (argv, conflict) in [
+        (&["-r", "-pie", "a.o"][..], "-pie"),
+        (&["-r", "-no-pie", "-r", "-pie", "a.o"], "-pie"),
+        (&["-r", "-shared", "a.o"], "-shared"),
+        (&["-shared", "-r", "-no-pie", "a.o"], "-shared"),
+        (&["-pie", "-r", "-no-pie", "a.o"], "-pie"),
+        (&["-shared", "-pie", "-r", "a.o"], "-pie"),
     ] {
-        assert!(parse_as("ld.bfd", argv).is_err(), "{argv:?}");
+        let error = parse_as("ld.bfd", argv).err().expect("incompatible output kinds");
+        assert_eq!(error.to_string(), format!("-r and {conflict} may not be used together"), "{argv:?}");
     }
 }
 

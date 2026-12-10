@@ -31,10 +31,11 @@ impl Gnu {
     fn select(&mut self, kind: OutputKind) -> Result<(), &'static str> {
         let was_shared = self.was_shared();
         *self = match (self.kind(), kind) {
-            (OutputKind::Relocatable, OutputKind::Shared) => return Err("-r and -shared may not be used together"),
-            (OutputKind::Relocatable, OutputKind::Pie) => return Err("-r and -pie may not be used together"),
-            (OutputKind::Shared | OutputKind::Pie, OutputKind::Relocatable) => {
-                return Err("-r and -shared/-pie may not be used together");
+            (OutputKind::Relocatable, OutputKind::Shared) | (OutputKind::Shared, OutputKind::Relocatable) => {
+                return Err("-r and -shared may not be used together");
+            }
+            (OutputKind::Relocatable, OutputKind::Pie) | (OutputKind::Pie, OutputKind::Relocatable) => {
+                return Err("-r and -pie may not be used together");
             }
             (_, OutputKind::Executable) => Self::Executable { was_shared },
             (_, OutputKind::Relocatable) => Self::Relocatable { was_shared },
