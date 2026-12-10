@@ -487,3 +487,6 @@ path = "tests/pe/rad/main.rs"
 [[test]]
 name = "elf_binutils_lto"
 path = "tests/elf_binutils_lto/main.rs"
+[[test]]
+name = "elf_gcc_c_lto"
+path = "tests/elf_gcc_c_lto/main.rs"
