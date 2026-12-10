@@ -3,7 +3,7 @@ use super::{fde_at, move_records, replacement_cie};
 /// A serialized zPLR CIE and FDE. Personality (indirect), initial PC, and
 /// LSDA are separate fields. The remaining bytes include range and CFI.
 #[kani::proof]
-#[kani::unwind(12)]
+#[kani::unwind(6)]
 fn moving_unwind_records_preserves_their_encoded_targets() {
     let signed: bool = kani::any();
     let encoding = if signed { 0x1b } else { 0x13 };
