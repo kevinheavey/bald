@@ -1761,7 +1761,6 @@ dependencies = [
 name = "bald-eh-frame-plan"
 version = "2.0.0"
 dependencies = [
- "anyhow",
  "bald-args-diagnostics",
  "bald-binary-read",
  "bald-eh-frame-policy",

@@ -36,9 +36,9 @@ impl<'a> Fallbacks<'a> {
 
 /// End extraction, keeping only its name table, to which the selected
 /// objects' symbols' name IDs refer.
-pub fn finish<'a>(cache: ExtractionCache<'a>, _: Fallbacks<'a>) -> Option<Arc<dyn bald_coff::SymbolNames + 'a>> {
+pub fn finish<'a>(cache: ExtractionCache<'a>, _: Fallbacks<'a>) -> Arc<dyn bald_coff::SymbolNames + 'a> {
     let ExtractionCache { names, .. } = cache;
-    Some(Arc::new(Finished { names }))
+    Arc::new(Finished { names })
 }
 
 /// Extraction's finished name table, with its names' hashes by ID.

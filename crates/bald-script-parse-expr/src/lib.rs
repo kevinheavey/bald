@@ -23,6 +23,7 @@ pub enum ProvideKind {
 
 impl ProvideKind {
     /// The kind a script keyword names.
+    #[inline]
     pub fn of(keyword: &str) -> Option<Self> {
         Some(match keyword {
             "PROVIDE" => Self::Provide,
@@ -102,11 +103,6 @@ impl<'a> ExprParser for Parser<'a> {
                 self.st.spec_flags[spec.rank.index()].0 = true;
                 return Ok(SecCommand::Input(spec));
             }
-            "PROVIDE" | "PROVIDE_HIDDEN" | "HIDDEN" if self.src[self.pos - 1] != b'"' => {
-                let a = self.provide_call_for(ProvideKind::of(w).expect("a PROVIDE keyword"), true)?;
-                self.expect(";")?;
-                return Ok(SecCommand::Assign(a));
-            }
             "ASSERT" if self.src[self.pos - 1] != b'"' => {
                 let (e, msg) = self.assert_call()?;
                 if self.st.lld {
@@ -156,6 +152,14 @@ impl<'a> ExprParser for Parser<'a> {
                 self.expect(")")?;
                 self.eat(";");
                 return Ok(SecCommand::Fill(fill));
+            }
+            keyword
+                if self.src[self.pos - 1] != b'"'
+                    && let Some(kind) = ProvideKind::of(keyword) =>
+            {
+                let a = self.provide_call_for(kind, true)?;
+                self.expect(";")?;
+                return Ok(SecCommand::Assign(a));
             }
             _ => {}
         }

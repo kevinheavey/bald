@@ -160,8 +160,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // -x keeps the static globals but discards all ordinary locals.
         // Every backend reads this shared setting once the input format is known.
         "-x" | "--discard-all" | "-discard-all" => state.common.discard_locals = true,
-        "-m" => emulation(&mut state, next("-m")?)?,
-        s if s.starts_with("-m") && s.len() > 2 => emulation(&mut state, &s[2..])?,
+        "-m" => emulation(&mut state, next("-m")?),
+        s if s.starts_with("-m") && s.len() > 2 => emulation(&mut state, &s[2..]),
         "-z" => z_option(diagnostics, next("-z")?, &mut state)?,
         s if s.starts_with("-z") && s.len() > 2 => z_option(diagnostics, &s[2..], &mut state)?,
         "--pack-dyn-relocs" => pack_dyn_relocs(&mut state, next(arg)?)?,
@@ -325,7 +325,7 @@ fn opt_level(level: &str, lld: bool) -> Result<u8> {
     };
     number.map(|level| level.min(3) as u8).ok_or_else(|| msg(format!("-O: expected a number, got {level:?}")))
 }
-fn emulation(state: &mut State<'_, '_>, emulation: &str) -> Result<()> {
+fn emulation(state: &mut State<'_, '_>, emulation: &str) {
     // GNU ld's ldemul_choose_mode drops a leading "gld".
     let emulation =
         if state.common.mode.lld() { emulation } else { emulation.strip_prefix("gld").unwrap_or(emulation) };
@@ -334,7 +334,7 @@ fn emulation(state: &mut State<'_, '_>, emulation: &str) -> Result<()> {
             let target = selected.target;
             if state.common.mode.lld() && target.is_some() == state.pe.lld_mingw {
                 state.optimization.emulation_error = Some(format!("unknown emulation: {emulation}"));
-                return Ok(());
+                return;
             }
             if !state.common.mode.lld() && target.is_some() {
                 state.pe.machine = None;
@@ -346,14 +346,13 @@ fn emulation(state: &mut State<'_, '_>, emulation: &str) -> Result<()> {
         }
         Err(error) => {
             state.optimization.emulation_error = Some(error.to_string());
-            return Ok(());
+            return;
         }
     };
     state.optimization.arm.bare_metal = selected.bare_metal;
     if let Some(machine) = selected.pe_machine {
         state.pe.machine = Some(machine);
     }
-    Ok(())
 }
 fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state: &mut State<'_, '_>) -> Result<()> {
     let (link, lld) = (&mut *state.elf_link, state.common.mode.lld());

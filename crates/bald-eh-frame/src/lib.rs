@@ -32,9 +32,9 @@ struct CieKey<'link> {
     opaque: Option<InputSectionId>,
     relocs: Vec<(u64, GotTarget, i64)>,
 }
-fn cie_fragment(_key: &CieKey<'_>, rec: &Rec) -> Result<FragKind> {
+fn cie_fragment(rec: &Rec) -> FragKind {
     let relative_at = if rec.kind == RecKind::RelativeCie { u32::MAX } else { 0 };
-    Ok(FragKind::Cie { relative_at })
+    FragKind::Cie { relative_at }
 }
 /// One parsed record, in input order. Everything here is derivable from the
 /// section alone; anything needing cross-section state (CIE dedup, fragment
@@ -202,7 +202,7 @@ pub fn collect_with_policy<'link>(
     if input.opaque {
         eh.table = bald_eh_frame_policy::Table::Omit;
     } else if track {
-        bald_eh_frame_plan::plan(diagnostics, &mut eh, *header.unwrap())?;
+        bald_eh_frame_plan::plan(diagnostics, &mut eh, *header.unwrap());
     } else if policy.header {
         eh.count_estimated = true;
         eh.table = bald_eh_frame_policy::Table::Unique;
@@ -377,7 +377,7 @@ fn collect_parallel<'link>(
         .zip(sections)
         .zip(&parsed)
         .zip(&plans)
-        .map(|(((slot, &section), (recs, keys)), plan)| -> Result<()> {
+        .map(|(((slot, &section), (recs, _)), plan)| -> Result<()> {
             let (mut at, mut out_off, mut seen_cies) = (0usize, plan.out_off, 0usize);
             for rec in recs {
                 let kind = if rec.is_cie() {
@@ -386,7 +386,7 @@ fn collect_parallel<'link>(
                     if !emits {
                         continue;
                     }
-                    cie_fragment(&keys[rec.payload as usize], rec)?
+                    cie_fragment(rec)
                 } else {
                     // Only CIEs that precede an FDE can own it.
                     let cie = plan.cies[..seen_cies]
@@ -444,7 +444,7 @@ fn collect_serial<'link>(sections: &[InputSectionId], parsed: Vec<(Vec<Rec>, Vec
                     Entry::Vacant(e) => {
                         let idx = EhFrameFragmentId::try_from_usize(frags.len())
                             .ok_or_else(|| missing("too many rebuilt .eh_frame records"))?;
-                        let kind = cie_fragment(e.key(), &rec)?;
+                        let kind = cie_fragment(&rec);
                         e.insert(idx);
                         local_cies.push(idx);
                         kind

@@ -294,7 +294,7 @@ fn model(data: &[u8]) -> Result<Model> {
         }
         m.ordered.insert("DT_NEEDED", needed);
     }
-    let dynamic_fields = relocations(&elf, &places, dynsym.as_ref(), symtab.as_ref(), &mut m)?;
+    let dynamic_fields = relocations(&elf, &places, dynsym.as_ref(), symtab.as_ref(), &mut m);
     for (kind, label) in
         [(SHT_INIT_ARRAY, "init_array"), (SHT_FINI_ARRAY, "fini_array"), (SHT_PREINIT_ARRAY, "preinit_array")]
     {
@@ -324,7 +324,7 @@ fn relocations(
     dynsym: Option<&Symbols>,
     symtab: Option<&Symbols>,
     m: &mut Model,
-) -> Result<FxHashMap<u64, String>> {
+) -> FxHashMap<u64, String> {
     let mut fields = FxHashMap::default();
     let irelative = match elf.arch {
         Some(Arch::X86_64) => 37,
@@ -395,8 +395,8 @@ fn relocations(
         }
     }
     m.ordered.insert("IRELATIVE", iplt);
-    contents(elf, symtab, &mut kept, m)?;
-    Ok(fields)
+    contents(elf, symtab, &mut kept, m);
+    fields
 }
 
 fn relocation_class_pc(arch: Option<Arch>, kind: u32) -> bool {
@@ -415,15 +415,10 @@ fn relocation_class(arch: Arch, kind: u32) -> u32 {
 
 /// Each named function's and object's bytes, relocated fields masked, plus
 /// its relocations' targets relative to its start.
-fn contents(
-    elf: &Elf<'_>,
-    symtab: Option<&Symbols>,
-    kept: &mut [(u64, usize, u64, String)],
-    m: &mut Model,
-) -> Result<()> {
+fn contents(elf: &Elf<'_>, symtab: Option<&Symbols>, kept: &mut [(u64, usize, u64, String)], m: &mut Model) {
     let Some(table) = symtab else {
         m.notes.push("no .symtab: symbol contents not compared".to_owned());
-        return Ok(());
+        return;
     };
     if kept.iter().all(|k| k.3.is_empty()) {
         m.notes.push("no --emit-relocs relocations: contents compared byte for byte".to_owned());
@@ -475,7 +470,6 @@ fn contents(
     for key in keys {
         add(&mut m.contents, key);
     }
-    Ok(())
 }
 
 pub fn model_file(path: &std::path::Path) -> Result<Model> {

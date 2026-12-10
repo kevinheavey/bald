@@ -667,10 +667,17 @@ impl<'link> Definitions<'link> {
         self.exact().filter(|_| !self.edited).map_or(0, |source| source.list().keys.len())
     }
 
-    /// Symbol `index`'s raw `.dynsym` entry, for an exact library: what a walk
-    /// can test before it pays for the record.
-    pub fn raw_symbol(&self, index: usize) -> Option<&'link Sym> {
-        self.exact().and_then(|source| source.lookup.symbols().get(index))
+    /// Keys of an exact, unedited library with their raw `.dynsym` entries.
+    /// No records are materialized. Returns false if the walk is unavailable.
+    pub fn for_each_raw_key(&self, mut visit: impl FnMut(&'link [u8], usize, &'link Sym)) -> bool {
+        let Some(source) = self.exact().filter(|_| !self.edited) else { return false };
+        let list = source.list();
+        let symbols = source.lookup.symbols();
+        for (key, &index) in list.keys.iter().zip(&list.symbols) {
+            let index = index as usize;
+            visit(key, index, &symbols[index]);
+        }
+        true
     }
 
     /// The record of symbol `index` of an exact library, as a walk yields it.

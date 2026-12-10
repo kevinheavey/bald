@@ -969,7 +969,7 @@ pub fn load<'link>(
     timer.phase("pe-parse");
     Ok((
         LoadedInputs {
-            symbol_names,
+            symbol_names: Some(symbol_names),
             implicit_assignments,
             objects,
             imports,

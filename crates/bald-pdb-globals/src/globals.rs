@@ -354,7 +354,7 @@ pub fn replace_procedures(
     let _ = hash.remove_all(&old_names, global, retired);
     let mut added = Vec::new();
     for r in b.iter().filter(|r| procedure(r.kind)) {
-        let size = named_record_size(r.name)?;
+        let size = named_record_size(r.name);
         let offset = u32::try_from(global.len()).map_err(|e| int_context(e, "PDB symbols size overflow"))?;
         let start = global.len();
         global.resize(start + size, 0);
@@ -490,7 +490,7 @@ pub fn replace_publics(
     map.retain(|offset| !removed.contains(offset));
     let mut added = Vec::with_capacity(publics.len());
     for public in publics {
-        let size = named_record_size(public.name)?;
+        let size = named_record_size(public.name);
         let offset = u32::try_from(global.len()).map_err(|e| int_context(e, "PDB symbols size overflow"))?;
         let start = global.len();
         global.resize(start + size, 0);
@@ -554,7 +554,7 @@ mod globals_hash_tests {
     use bald_pdb_index::index::{Entry, hash_stream};
 
     fn procref(name: &str, module: u16) -> Vec<u8> {
-        let size = named_record_size(name.as_bytes()).unwrap();
+        let size = named_record_size(name.as_bytes());
         let mut record = vec![0; size];
         Le::put_at(&mut record, 0, (size - 2) as u16);
         Le::put_at::<u16>(&mut record, 2, 0x1125u16);
@@ -737,7 +737,7 @@ mod globals_hash_tests {
     }
 
     fn public(name: &str, section: u16, offset: u32) -> Vec<u8> {
-        let size = named_record_size(name.as_bytes()).unwrap();
+        let size = named_record_size(name.as_bytes());
         let mut record = vec![0; size];
         Le::put_at(&mut record, 0, (size - 2) as u16);
         Le::put_at::<u16>(&mut record, 2, 0x110eu16);
@@ -790,7 +790,7 @@ mod globals_hash_tests {
                 .unwrap();
         entries.retain(|(name, _)| name != "public_5" && name != "public_9");
         entries.push(("public_5".into(), end));
-        let fresh = end + named_record_size(b"public_5").unwrap() as u32;
+        let fresh = end + named_record_size(b"public_5") as u32;
         entries.push(("fresh".into(), fresh));
         assert_eq!(replaced, publics_stream(&entries, &global));
     }

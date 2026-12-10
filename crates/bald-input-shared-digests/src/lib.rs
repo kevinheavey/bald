@@ -43,11 +43,11 @@ impl Store {
         if !cfg!(target_os = "linux") {
             return None;
         }
-        Self::open(&directory()?)
+        Some(Self::open(&directory()?))
     }
 
     /// The store kept in `directory`, which must exist.
-    pub fn open(directory: &Path) -> Option<Self> {
+    pub fn open(directory: &Path) -> Self {
         let path = directory.join("digests");
         let bytes = std::fs::read(&path).unwrap_or_default();
         let mut known = FxHashMap::default();
@@ -66,7 +66,7 @@ impl Store {
         if bytes.len() as u64 >= COMPACT_AT {
             compact(&path, &records);
         }
-        Some(Self { path, known, added: Mutex::new(Vec::new()) })
+        Self { path, known, added: Mutex::new(Vec::new()) }
     }
 
     /// The digest of the file at `path`, `size` bytes long and of `time`,

@@ -289,7 +289,7 @@ fn assign(
         .checked_sub(planned_attributes + u64::from(relro_phdr))
         .context("attribute program-header count exceeds planned extras")?;
     let mut extras = extras;
-    let mut declared = (!sc.phdrs().is_empty()).then(|| phdr_count(sc, outsecs, order, arch)).transpose()?;
+    let mut declared = (!sc.phdrs().is_empty()).then(|| phdr_count(sc, outsecs, order, arch));
     let mut nseg = order.iter().filter(|section| outsecs[**section].flags & SHF_ALLOC != 0).count().clamp(1, 8) as u64;
     let mut prev: FxHashMap<Vec<u8>, SectionSnapshot> = FxHashMap::default();
     let mut last: Option<SettledState> = None;
@@ -410,7 +410,7 @@ fn assign(
         let actual_extras = fixed_extras + attribute_phdrs(outsecs, arch) + u64::from(has_relro);
         let sections: Vec<(u64, u64)> = outsecs.iter().map(|section| (section.addr, section.lma.get())).collect();
         let next_relro = if lld { None } else { relro_adjuster.next(pass.relro, outsecs, order) };
-        let next_declared = declared.map(|_| phdr_count(sc, outsecs, order, arch)).transpose()?;
+        let next_declared = declared.map(|_| phdr_count(sc, outsecs, order, arch));
         let real_headers = segment_count as u64 + actual_extras;
         let short_table = lld && declared.is_none() && header_count < real_headers.min(phnum);
         let settled = !short_table

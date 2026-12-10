@@ -190,8 +190,8 @@ pub fn phdr_count(
     outsecs: &[OutputSection],
     order: &[OutputSectionId],
     arch: bald_elf_types::Arch,
-) -> Result<u64> {
-    Ok(sc.phdrs().len() as u64 + implicit_phdrs(sc, outsecs, order, arch).len() as u64)
+) -> u64 {
+    sc.phdrs().len() as u64 + implicit_phdrs(sc, outsecs, order, arch).len() as u64
 }
 
 fn implicit_phdrs(

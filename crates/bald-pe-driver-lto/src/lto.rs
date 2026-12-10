@@ -616,7 +616,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 modules.insert(input.summary.as_ptr() as usize, (module, strong));
             }
             self.comdats.strong =
-                bald_pe_lto_policy::select(&objects.iter().map(Arc::as_ref).collect::<Vec<_>>(), &modules)?;
+                bald_pe_lto_policy::select(&objects.iter().map(Arc::as_ref).collect::<Vec<_>>(), &modules);
             adapter.discarded_comdats.clone_from(&self.comdats.strong.rejected);
         }
         let mut compilation = session.native_link(&modules, options).with_adapter_options(adapter);

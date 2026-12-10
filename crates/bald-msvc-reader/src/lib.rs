@@ -97,14 +97,15 @@ impl Reader<'_, '_> {
         self.depth += 1;
         (self.depth <= 80).then_some(())
     }
-    fn number(&mut self) -> Result<i64> {
+    /// Record an invalid number for the final parse check and recover with zero.
+    fn number(&mut self) -> i64 {
         let saved = self.pos;
         if let Some(n) = self.strict_number() {
-            return Some(n);
+            return n;
         }
         self.pos = saved;
         self.error = true;
-        Some(0)
+        0
     }
     fn strict_number(&mut self) -> Result<i64> {
         bald_msvc_syntax::encoded_number(self.input, &mut self.pos)
@@ -193,9 +194,8 @@ impl Reader<'_, '_> {
             let saved = self.pos;
             let error = self.error;
             self.pos += 1;
-            if let Some(n) = self.number()
-                && self.peek() == b'?'
-            {
+            let n = self.number();
+            if self.peek() == b'?' {
                 self.pos += 1;
                 let scope = self.symbol()?;
                 let n = self.numeric(n);
@@ -315,7 +315,7 @@ impl Reader<'_, '_> {
                     parts[used] = Name::Static(", ");
                     used += 1;
                 }
-                let number = self.number()?;
+                let number = self.number();
                 parts[used] = self.numeric(number);
                 used += 1;
             }
@@ -330,7 +330,7 @@ impl Reader<'_, '_> {
             return self.symbol();
         }
         if self.eat(b"$D") {
-            let n = self.number()?;
+            let n = self.number();
             let n = self.numeric(n);
             return self.concat(&[Name::Static("`template-parameter"), n, Name::Static("'")]);
         }
@@ -452,13 +452,13 @@ impl Reader<'_, '_> {
                 return Some(self.state.arena.node(Kind::Atom { prefix, name }, 0));
             }
             b'Y' => {
-                let count = usize::try_from(self.number()?).ok()?;
+                let count = usize::try_from(self.number()).ok()?;
                 if count == 0 || count > 64 {
                     return None;
                 }
                 let start = self.state.arena.dims.len();
                 for _ in 0..count {
-                    let n = u64::try_from(self.number()?).ok()?;
+                    let n = u64::try_from(self.number()).ok()?;
                     self.state.arena.dims.push(n);
                 }
                 let dims = Span::new(start, count);
@@ -622,10 +622,10 @@ impl Reader<'_, '_> {
             rtti_kind = self.take()?;
             rtti = match rtti_kind {
                 b'1' => {
-                    let a = self.number()?;
-                    let b = self.number()?;
-                    let c = self.number()?;
-                    let d = self.number()?;
+                    let a = self.number();
+                    let b = self.number();
+                    let c = self.number();
+                    let d = self.number();
                     let start = self.state.arena.text.len();
                     write!(self.state.arena.text, "`RTTI Base Class Descriptor at ({a}, {b}, {c}, {d})'").ok()?;
                     self.state.arena.finish(start)?
@@ -697,7 +697,7 @@ impl Reader<'_, '_> {
                 self.expect(b"5")?;
             }
             if self.pos < self.input.len() {
-                let index = self.number()?;
+                let index = self.number();
                 if index > 0 {
                     let index = self.numeric(index);
                     name = self.concat(&[name, Name::Static("{"), index, Name::Static("}")])?;
@@ -750,7 +750,7 @@ impl Reader<'_, '_> {
         let mut vtordisp = false;
         if k == b'$' {
             if self.eat(b"B") {
-                let n = self.number()?;
+                let n = self.number();
                 self.expect(b"A")?;
                 let call = self.call()?;
                 let number = self.numeric(n);
@@ -766,7 +766,7 @@ impl Reader<'_, '_> {
             }
             let extended = self.eat(b"R");
             let access = self.take()?;
-            let vb = if extended { Some((self.number()?, self.number()?)) } else { None };
+            let vb = if extended { Some((self.number(), self.number())) } else { None };
             k = match access {
                 b'0' | b'1' => b'E',
                 b'2' | b'3' => b'M',
@@ -777,8 +777,8 @@ impl Reader<'_, '_> {
                 }
             };
             if access.is_ascii_digit() && access <= b'5' {
-                let a = self.number()? as u32 as i32;
-                let b = self.number()?;
+                let a = self.number() as u32 as i32;
+                let b = self.number();
                 let a = self.numeric(i64::from(a));
                 let b = self.numeric(b);
                 name =
@@ -806,7 +806,7 @@ impl Reader<'_, '_> {
         let group = if (b'A'..=b'X').contains(&k) { (k - b'A') % 8 } else { 0 };
         let is_static = !access.is_empty() && matches!(group, 2 | 3);
         let virtual_fn = !access.is_empty() && group >= 4 && !matches!(k, b'G' | b'H');
-        let adjust = if !access.is_empty() && group >= 6 { Some(self.number()?) } else { None };
+        let adjust = if !access.is_empty() && group >= 6 { Some(self.number()) } else { None };
         let suffix = if !access.is_empty() && !is_static { self.this_suffix()? } else { Suffix::default() };
         let t = self.function(suffix)?;
         if let Some(n) = adjust {

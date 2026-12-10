@@ -64,7 +64,7 @@ fn lazy_indexed_unit_at<'link>(
     indexed: Option<(&bald_input_archive::index::Index<'link>, usize)>,
 ) -> Result<RawInput<'link>> {
     let scan = scan_member_retained(storage, name, data)?;
-    lazy_scanned_unit_at(storage, name, data, (archive_name_len, rank), archive_offset, (indexed, scan))
+    Ok(lazy_scanned_unit_at(storage, name, data, (archive_name_len, rank), archive_offset, (indexed, scan)))
 }
 fn lazy_scanned_unit_at<'link>(
     storage: &'link LinkStorage,
@@ -73,7 +73,7 @@ fn lazy_scanned_unit_at<'link>(
     (archive_name_len, rank): (u32, u32),
     archive_offset: Option<usize>,
     (indexed, mut scan): (Option<(&bald_input_archive::index::Index<'link>, usize)>, MemberScan<'link>),
-) -> Result<RawInput<'link>> {
+) -> RawInput<'link> {
     if let Some((index, offset)) = indexed {
         let names = index.names(offset);
         let definition = |symbol: &&bald_input_types::LazySym<'_>| {
@@ -129,10 +129,10 @@ fn lazy_scanned_unit_at<'link>(
             storage.note_lto_archive_member(name, archive_name_len as usize, offset);
         }
         let origin = (archive_name_len, rank);
-        return Ok(lto_unit::<true>(storage, name, data, scan, origin));
+        return lto_unit::<true>(storage, name, data, scan, origin);
     }
     // SAFETY: metadata teardown does not read borrowed input.
-    Ok(RawInput::Member(storage.with_arena(|arena| unsafe {
+    RawInput::Member(storage.with_arena(|arena| unsafe {
         arena.boxed_borrowed(MemberUnit {
             grouped: false.into(),
             has_deplibs: scan.has_deplibs,
@@ -144,7 +144,7 @@ fn lazy_scanned_unit_at<'link>(
             syms: scan.symbols,
             meta: scan.metadata,
         })
-    })))
+    }))
 }
 
 /// An object, or bitcode for an unconditional LTO unit.

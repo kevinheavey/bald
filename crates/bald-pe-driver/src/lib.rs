@@ -19,8 +19,7 @@ pub fn link<'link>(
     let result = link_inner(input_context, cache_commit, request, timer).with_kind(ErrorKind::InvalidInput);
     // `/lldemit` writes no image for a later link to relink.
     if result.as_ref().is_ok_and(|&linked| linked) {
-        bald_pe_relink_artifact::record(input_context, cache_commit, &side_outputs, &maps, output)
-            .with_kind(ErrorKind::InternalInvariant)?;
+        bald_pe_relink_artifact::record(input_context, cache_commit, &side_outputs, &maps, output);
     }
     timer.phase("pe-cleanup");
     result.map(|_| ())

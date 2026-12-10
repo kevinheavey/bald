@@ -42,8 +42,8 @@ pub fn record_name(name: &[u8]) -> &[u8] {
 pub const MAX_RECORD_NAME: usize = 0xff00 - 14 - 1;
 /// An S_PUB32 or S_PROCREF record: 14 fixed bytes, the name (`record_name`),
 /// and a NUL, padded to 4.
-pub fn named_record_size(name: &[u8]) -> Result<usize> {
-    Ok((record_name(name).len() + 18) & !3)
+pub fn named_record_size(name: &[u8]) -> usize {
+    (record_name(name).len() + 18) & !3
 }
 #[inline]
 pub fn compare(a: &[u8], b: &[u8], both_ascii: bool) -> Ordering {
@@ -340,7 +340,7 @@ pub fn build(
     // The record stream has no sorting requirement. Its PSI hash and address
     // indexes below supply their own required order; retain module order here.
     for p in modules.iter().flat_map(|m| &m.symbols).chain(linker_publics) {
-        let size = named_record_size(p.name)?;
+        let size = named_record_size(p.name);
         let offset = u32::try_from(public_size)?;
         public_entries.push(Entry { name: p.name, offset });
         address_map.push((p.section, p.offset, p.name, offset));
@@ -401,7 +401,7 @@ pub fn build(
                 }
                 let size = if matches!(entry.kind, 0x110f | 0x1110) {
                     u16::try_from(module + 1)?;
-                    named_record_size(entry.name)?
+                    named_record_size(entry.name)
                 } else {
                     entry.record.len()
                 };
@@ -447,7 +447,7 @@ pub fn build(
                 }
                 let size = if matches!(entry.kind, 0x110f | 0x1110) {
                     u16::try_from(module + 1)?;
-                    named_record_size(entry.name)?
+                    named_record_size(entry.name)
                 } else {
                     entry.record.len()
                 };

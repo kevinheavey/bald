@@ -189,11 +189,6 @@ impl<'a> TopParser for Parser<'a> {
                     acc.commands.push(Command::Assert(e, msg));
                     self.eat(";");
                 }
-                "PROVIDE" | "PROVIDE_HIDDEN" | "HIDDEN" => {
-                    let a = self.provide_call(ProvideKind::of(command).expect("a PROVIDE keyword"))?;
-                    acc.commands.push(Command::Assign(a));
-                    self.assignment_end()?;
-                }
                 "INSERT" if !self.st.lld => parse_insert(self, acc, 0)?,
                 "MEMORY" => parse_memory(self, acc)?,
                 "PHDRS" => parse_phdrs(self, acc)?,
@@ -207,6 +202,11 @@ impl<'a> TopParser for Parser<'a> {
                 "VERSION" => {
                     let text = self.braced_text()?;
                     acc.script.version.push(text);
+                }
+                keyword if let Some(kind) = ProvideKind::of(keyword) => {
+                    let a = self.provide_call(kind)?;
+                    acc.commands.push(Command::Assign(a));
+                    self.assignment_end()?;
                 }
                 _ => parse_top_assignment(self, acc, save, command)?,
             }
@@ -374,10 +374,6 @@ impl<'a> TopParser for Parser<'a> {
             }
             match w {
                 "CLASS" if self.st.lld => bald_script_parse_class::parse(self)?,
-                "PROVIDE" | "PROVIDE_HIDDEN" | "HIDDEN" => {
-                    out.push(Command::Assign(self.provide_call(ProvideKind::of(w).expect("a PROVIDE keyword"))?));
-                    self.assignment_end()?;
-                }
                 "ASSERT" => {
                     let (e, msg) = self.assert_call()?;
                     out.push(Command::Assert(e, msg));
@@ -406,6 +402,10 @@ impl<'a> TopParser for Parser<'a> {
                 // provides — which are just LOADADDR and SIZEOF of each.
                 "OVERLAY" => {
                     self.overlay_command(out)?;
+                }
+                keyword if let Some(kind) = ProvideKind::of(keyword) => {
+                    out.push(Command::Assign(self.provide_call(kind)?));
+                    self.assignment_end()?;
                 }
                 _ => {
                     self.pos = save;
