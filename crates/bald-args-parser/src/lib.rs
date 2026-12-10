@@ -10,7 +10,7 @@ use bald_args_common::InputKind;
 use bald_args_diagnostics::{ColorMode, Diagnostics};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
-use bald_args_spelling::canonical_option;
+use bald_args_spelling::{canonical_option, scan::joined_emulation};
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
 use bald_driver_options::Driver;
 use information::Reply;
@@ -275,6 +275,7 @@ pub fn parse_options<'arg>(
             && !state.macho.ld64_syntax
             && (!original_arg.starts_with("--") || pe_gnu)
             && original_arg.len() > 2
+            && (pe_gnu || joined_emulation(original_arg).is_none() || original_arg.contains('='))
             && let Some(expanded) = (if pe_gnu {
                 bald_args_spelling::gnu_abbreviation_iter(original_arg, bald_driver_options::scan::pe_long_options())
             } else {
