@@ -79,21 +79,32 @@ impl Providers {
     /// definer. It depends only on the archives: a restart that adds an
     /// object, not an archive, can keep it.
     pub fn candidates(archives: &FxHashMap<usize, CachedArchive<'_>>, fallback: &[Option<Member>]) -> Candidates {
-        let mut candidates: FxHashMap<usize, Vec<Member>> = FxHashMap::default();
         let mut ordered: Vec<_> = archives.iter().collect();
         ordered.sort_unstable_by_key(|&(slot, _)| *slot);
+        // Counted by ID, then placed: a flat array, not a vector per name.
+        let size =
+            ordered.iter().flat_map(|(_, archive)| archive.index_ids.iter().map(|&id| id + 1)).max().unwrap_or(0);
+        let (mut last, mut starts, mut accepted) = (vec![usize::MAX; size], vec![0usize; size + 1], Vec::new());
         for (&slot, archive) in ordered {
             for (&(_, offset), &id) in archive.index.iter().zip(&archive.index_ids) {
-                if fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
+                if last[id] == slot || fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
                     continue;
                 }
-                let entries = candidates.entry(id).or_default();
-                if entries.last().is_none_or(|m: &Member| m.0 != slot) {
-                    entries.push((slot, offset));
-                }
+                last[id] = slot;
+                starts[id + 1] += 1;
+                accepted.push((id, (slot, offset)));
             }
         }
-        candidates
+        for id in 0..size {
+            starts[id + 1] += starts[id];
+        }
+        let mut members = vec![(0, 0); accepted.len()];
+        let mut next = starts.clone();
+        for (id, member) in accepted {
+            members[next[id]] = member;
+            next[id] += 1;
+        }
+        Candidates::new(starts, members)
     }
 
     pub fn new(
@@ -223,7 +234,7 @@ impl Providers {
         }
         first
             .into_iter()
-            .chain(self.candidates.get(&provider).into_iter().flatten().copied())
+            .chain(self.candidates.get(provider).iter().copied())
             .filter_map(|member| {
                 let event = self.arrival(reference, member.0);
                 (event != u64::MAX).then_some((event, member))

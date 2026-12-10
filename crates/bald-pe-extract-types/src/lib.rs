@@ -13,7 +13,25 @@ use names::ArchiveNames;
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
 /// Each name's archive providers past its first definer: (archive slot, member offset).
-pub type ProviderCandidates = rustc_hash::FxHashMap<usize, Vec<(usize, u64)>>;
+/// Each name ID's providers beyond its first definer, by ID: one array of
+/// members and where each ID's run of them starts.
+#[derive(Clone, Debug, Default)]
+pub struct ProviderCandidates {
+    starts: Vec<usize>,
+    members: Vec<(usize, u64)>,
+}
+impl ProviderCandidates {
+    /// `members` grouped by ID, ID `i`'s at `starts[i]..starts[i + 1]`.
+    pub fn new(starts: Vec<usize>, members: Vec<(usize, u64)>) -> Self {
+        Self { starts, members }
+    }
+    pub fn get(&self, id: usize) -> &[(usize, u64)] {
+        match (self.starts.get(id), self.starts.get(id + 1)) {
+            (Some(&start), Some(&end)) => &self.members[start..end],
+            _ => &[],
+        }
+    }
+}
 
 #[derive(Clone, Copy)]
 pub struct ExportRoots<'a> {
