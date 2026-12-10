@@ -6,3 +6,5 @@
 fuzz/corpus/** -text
 # git apply needs the source tree's LF endings on every host.
 scripts/*.patch eol=lf
+# Keep pinned LLVM inputs byte-for-byte, including CRLF response files.
+crates/bald/tests/pe_upstream/lld/fixtures/** -text
