@@ -105,6 +105,25 @@ names' occurrences per shard, in order, and only those replay the rules.
 Estimated: ~8-10 ms off Chrome release's ~700 (numbering stays; the walk's
 16 ms at 16 tasks becomes ~6-8 ms at full width).
 
+Built (patch `~/bald-patches/per-file-name-states.patch`, i9): numbering,
+then one pass per file at full width writing every row's final global and
+each name's facts with atomics (`bald-resolve-name-state`), records built
+from the facts, and the rules replayed for the rest. Outputs byte-identical
+on ten workloads, but resolve 112 ms against 84: allocating the states 3 ms,
+the per-file pass 9 ms (~45 ns of thread time per occurrence, no cheaper
+than the walk: the random touch of each name's state is the floor in any
+structure), gathering 3 ms, and per shard the records and replay 23 ms
+(building a record reads its definition's symbol and file at random; the
+replay covers 1.2M occurrences, a quarter, since COMDAT names occur often).
+
+Conclusion: resolution is not where Bald loses to Wild. Like for like,
+Bald's resolution (~84 ms: COMDAT dedup, phase 1, numbering, walk, finish)
+matches Wild's resolve + alternatives + section resolution (~79 ms). Wild
+parses every archive member while opening inputs (151 ms) and fills its map
+in load (52 ms); Bald parses extracted members inside extract. Input reading
+plus member selection and parsing: Bald expand + parse + extract ~281 ms
+against Wild's open + load ~203 ms. The front-end gap is there.
+
 Open question before stage 2 (the hot/cold split of `Global`, ~840 sites):
 what the walk's 200 cycles per occurrence are. Next: measure the walk alone
 (single thread, P-core, `perf stat` branch and TLB counters, first-touch
