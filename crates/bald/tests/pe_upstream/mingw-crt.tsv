@@ -7,8 +7,8 @@ t_ansi_io	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion
 t_assert	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_btowc	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_char16_t	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
-t_cpp_dtor_atexit_order	run	-	Open	-	Static C++ CRT destructor versus atexit execution order.
-t_crtxp_callback_order	run	-	Partial	mingw_crt.rs::crt_startup_callbacks_and_atexit_follow_table_order	Ordered C/C++ initializer placement and atexit covered. Full .CRT$XPW termination sequence and libcrtxp DLL callbacks remain.
+t_cpp_dtor_atexit_order	run	-	Ported	mingw/tls.rs::t_cpp_dtor_atexit_order	Calls the C++ ABI registration function from Rust. Upstream skips GCC.
+t_crtxp_callback_order	run	-	Ported	mingw/termination.rs::t_crtxp_callback_order	Execution requires the CRT with .CRT$XP pre-terminator dispatch.
 t_ctype	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_excpt_gcc_cpp	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
 t_excpt_int_divzero	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
@@ -35,7 +35,7 @@ t_fstat	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. 
 t_fstat_f64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_fstat_t64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_fstat_t64_f64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
-t_global_ctors	run	-	Partial	mingw_crt.rs::executable_and_dll_constructors_run_once_and_image_base_is_correct	EXE and DLL constructors exactly once covered. Library unload destructor counts and explicit libgcc archive ordering remain.
+t_global_ctors	run	-	Ported	mingw/termination.rs::t_global_ctors	Explicit -lgcc archive ordering applies to the GCC toolchain.
 t_imagebase	run	-	Ported	mingw_crt.rs::executable_and_dll_constructors_run_once_and_image_base_is_correct	Checks that the GNU PE linker symbol names the loaded image base.
 t_intrin	compile/link only	-	CRT build	-	Compiler/intrinsic build coverage without an independent PE layout or loader assertion.
 t_intrin_cpp	compile/link only	-	CRT build	-	Compiler/intrinsic build coverage without an independent PE layout or loader assertion.
@@ -64,7 +64,7 @@ t_powi	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. N
 t_printf	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_printf_g_width	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_readdir	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
-t_safe_flush	run	-	Open	-	libprocdetach DLL shutdown, stdio flushing order and complete runtime output.
+t_safe_flush	run	-	Ported	mingw/termination.rs::t_safe_flush	-
 t_scrnsave	compile/link only	-	Ported	mingw/startup.rs::t_scrnsave	-
 t_setjmp	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
 t_setjmpex	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
@@ -95,18 +95,18 @@ t_swprintf	run	-	CRT runtime	-	Upstream library/API or language-runtime assertio
 t_swprintf0	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_swprintf1	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_time	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
-t_tls_ansi	run	-	Open	-	Native TLS through CRT helpers in C89 mode and thread isolation.
-t_tls_c11	run	-	Open	-	C11 TLS through the CRT configuration and its per-thread fixture.
-t_tls_cpp	run	!ARM64EC	Open	-	Static C++ runtime/thread-local compatibility. Upstream disables this on Arm64EC.
-t_tls_dll	run	-	Open	-	LoadLibrary/FreeLibrary matrix. Eleven DLL fixtures are inventoried below by file.
-t_tls_dll_native	run	-	Partial	mingw_crt.rs::dll_tls_callbacks_precede_entry_and_run_for_a_new_thread	Imported DLL native TLS process/thread attach and thread detach covered. Full CRT fixture and platform skip paths remain.
-t_tls_dll_native_process_detach	run	-	Partial	mingw_crt.rs::executable_and_dll_tls_callbacks_run_during_process_detach	Port checks explicit DLL unload. The statically imported DLL’s process-exit callback and exit-code test remain.
-t_tls_exe_cxa_atexit_order	run	-	Open	-	Executable C++ ABI TLS destructor and atexit ordering. Needs the corresponding MinGW CRT and C++ runtime.
-t_tls_exe_dtor	run	-	Open	-	CRT TLS destructor registration and execution on thread exit.
-t_tls_exe_dtor_atexit_order	run	-	Open	-	TLS destructor vs atexit when the executable exits.
+t_tls_ansi	run	-	Ported	mingw/tls.rs::t_tls_ansi	The Rust fixture exercises the native TLS template. C89 compiler selection remains outside the fixture.
+t_tls_c11	run	-	Ported	mingw/tls.rs::t_tls_c11	The Rust fixture exercises the native TLS template. C11 compiler selection remains outside the fixture.
+t_tls_cpp	run	!ARM64EC	Ported	mingw/tls.rs::t_tls_cpp	Exercises native TLS with the static C++ library link. C++ code generation is outside this fixture.
+t_tls_dll	run	-	Ported	mingw/tls.rs::t_tls_dll	-
+t_tls_dll_native	run	-	Ported	mingw/tls.rs::t_tls_dll_native	-
+t_tls_dll_native_process_detach	run	-	Ported	mingw/tls.rs::t_tls_dll_native_process_detach	Exit-status override requires native Windows.
+t_tls_exe_cxa_atexit_order	run	-	Ported	mingw/tls.rs::t_tls_exe_cxa_atexit_order	-
+t_tls_exe_dtor	run	-	Ported	mingw/tls.rs::t_tls_exe_dtor	-
+t_tls_exe_dtor_atexit_order	run	-	Ported	mingw/tls.rs::t_tls_exe_dtor_atexit_order	-
 t_tls_exe_dyn	run	-	Ported	mingw_crt.rs::dynamic_crt_tls_initializer_runs_on_process_and_thread_attach	Checks the TLS directory and CRT startup at process and thread attach, including GC.
-t_tls_exe_native	run	-	Partial	mingw_crt.rs::dll_tls_callbacks_precede_entry_and_run_for_a_new_thread	Equivalent callback sequence in a DLL. The EXE-hosted attach/thread-detach fixture remains.
-t_tls_exe_native_process_detach	run	-	Partial	mingw_crt.rs::executable_and_dll_tls_callbacks_run_during_process_detach	Native Windows uses output from the process-detach callback. The upstream status-override variant and native runtime verification remain.
+t_tls_exe_native	run	-	Ported	mingw/tls.rs::t_tls_exe_native	-
+t_tls_exe_native_process_detach	run	-	Ported	mingw/tls.rs::t_tls_exe_native_process_detach	Exit-status override requires native Windows.
 t_tls_exe_var	run	-	Ported	mingw_crt.rs::executable_tls_template_is_initialized_separately_for_each_thread	Checks the PE TLS template and distinct per-thread storage.
 t_tmpfile	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
 t_towctrans	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
@@ -167,17 +167,17 @@ complex/tests64/csinh	run	LIB64	CRT runtime	-	Complex math behavior using the CR
 complex/tests64/csqrt	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
 complex/tests64/ctan	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
 complex/tests64/ctanh	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
-t_tls_dll/libtls01.dll	DLL subcase	Windows loader; CRT-dependent	Partial	mingw_crt.rs::dll_tls_callbacks_precede_entry_and_run_for_a_new_thread; mingw_crt.rs::executable_and_dll_tls_callbacks_run_during_process_detach	native PE TLS callbacks. Imported thread lifecycle and explicit unload are covered separately. The upstream dynamically loaded DLL sequence and old Windows branches remain.
-t_tls_dll/libtls02.dll	DLL subcase	Windows loader; CRT-dependent	Open	mingw_crt.rs::dynamic_crt_tls_initializer_runs_on_process_and_thread_attach	CRT dynamic TLS initialization. The EXE fixture covers dynamic TLS. This DLL registers and observes its callback through GetProcAddress/LoadLibrary.
-t_tls_dll/libtls03.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	CRT one-shot TLS destructor. Register and observe the CRT TLS destructor on thread detach.
-t_tls_dll/libtls04.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	CRT onexit callback. Register onexit in a DLL and check unload behavior.
-t_tls_dll/libtls05.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	CRT atexit callback. Register atexit in a DLL and check unload behavior.
-t_tls_dll/libtls06.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	C++ ABI TLS destructor. Register the __cxa TLS destructor variant.
-t_tls_dll/libtls07.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	MinGW C++ ABI TLS destructor. Register the MinGW __cxa TLS destructor variant.
-t_tls_dll/libtls08.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	C++ ABI one-shot thread destructor. Register the __cxa thread-atexit variant and observe detach.
-t_tls_dll/libtls09.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	MinGW one-shot thread destructor. Register the MinGW __cxa thread-atexit variant and observe detach.
-t_tls_dll/libtls10.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	GCC mingwthr TLS key destructor. Check __mingwthr key destructor registration and execution.
-t_tls_dll/libtls11.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	w64mingwthr TLS key destructor. Check __w64_mingwthr key destructor registration and execution.
+t_tls_dll/libtls01.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls02.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls03.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls04.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls05.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls06.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls07.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls08.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls09.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls10.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
+t_tls_dll/libtls11.dll	DLL subcase	Windows loader; CRT-dependent	Ported	mingw/tls.rs::t_tls_dll	Older Windows loader branches are outside the x64 Rust fixture.
 t_municode	run	ENABLE_TESTS_UNICODE	Ported	mingw/startup.rs::t_municode	-
 t_tmain	run	ENABLE_TESTS_UNICODE	Ported	mingw/startup.rs::t_tmain	-
 t_scrnsavw	compile/link only	ENABLE_TESTS_UNICODE	Ported	mingw/startup.rs::t_scrnsavw	-
