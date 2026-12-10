@@ -20,6 +20,9 @@ pub struct Aliases {
     seen: FxHashSet<Vec<u8>>,
     relocator_referenced: bool,
     last: Option<Discovered>,
+    /// The last full discovery's definitions, by ID and else by name. Later
+    /// discoveries that only add objects defining nothing share them.
+    defined: Option<(Vec<bool>, FxHashSet<Vec<u8>>)>,
 }
 
 /// What a discovery read: objects' bytes, imports' members, name and archive counts.
@@ -104,55 +107,46 @@ impl Aliases {
         }) {
             return self.discover_added(objects, &added, imports, cache);
         }
+        self.defined = None;
         // Objects extraction gave name IDs are read by ID, not by hashing
         // every definition's name.
         let table = cache.names.table();
         let tables: Option<Vec<&[u32]>> = objects.iter().map(|o| o.name_ids(table)).collect();
         let (mut by_id, mut by_name) = (Vec::new(), FxHashSet::default());
-        if let Some(tables) = &tables {
+        if tables.is_some() {
             by_id = vec![false; cache.names.symbol_count()];
-            for (o, ids) in objects.iter().zip(tables) {
-                for (s, &id) in o.symbols.iter().zip(ids.iter()).filter(|(s, _)| defines(s)) {
-                    match by_id.get_mut(id as usize) {
+        }
+        // One walk over every symbol: definitions, weak names, and the
+        // undefined ones that are candidates.
+        let (mut weak, mut undefined) = (Vec::new(), Vec::new());
+        for (at, o) in objects.iter().enumerate() {
+            let ids = tables.as_ref().map(|tables| tables[at]);
+            for (index, s) in o.symbols.iter().enumerate() {
+                if defines(s) {
+                    let id = ids.and_then(|ids| ids.get(index)).map(|&id| id as usize);
+                    match id.and_then(|id| by_id.get_mut(id)) {
                         Some(defined) => *defined = true,
                         None => _ = by_name.insert(o.symbol_name(s)),
                     }
+                } else if s.storage_class == IMAGE_SYM_CLASS_EXTERNAL {
+                    undefined.push((at, index));
+                } else if s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+                    weak.push(o.symbol_name(s));
                 }
             }
-        } else {
-            let definitions =
-                || objects.iter().flat_map(|o| o.symbols.iter().filter(|s| defines(s)).map(|s| o.symbol_name(s)));
-            // Sized first: grown one insert at a time, it rehashed repeatedly.
-            by_name = FxHashSet::with_capacity_and_hasher(definitions().count(), Default::default());
-            by_name.extend(definitions());
         }
         let defined_id = |id: Option<usize>| id.and_then(|id| by_id.get(id)).copied().unwrap_or(false);
         let defined = |name: &[u8]| by_name.contains(name) || !by_id.is_empty() && defined_id(cache.names.lookup(name));
         let mappings = coff::alternate_names(objects.iter().map(Arc::as_ref))?;
-        let aliases: FxHashSet<_> = mappings
-            .iter()
-            .map(|&(from, _)| from)
-            .chain(objects.iter().flat_map(|o| {
-                o.symbols
-                    .iter()
-                    .filter_map(|s| (s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL).then_some(o.symbol_name(s)))
-            }))
-            .collect();
+        let aliases: FxHashSet<_> = mappings.iter().map(|&(from, _)| from).chain(weak).collect();
         let imported = import_names(imports);
         let mut generated = Vec::new();
-        let undefined = |s: &bald_coff_types::Symbol| {
-            s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number == 0 && s.value == 0
-        };
         // Each candidate with its ID, where its object has one.
-        let candidates = objects
-            .iter()
-            .enumerate()
-            .flat_map(|(at, o)| {
-                let ids = tables.as_ref().map(|tables| tables[at]);
-                (o.symbols.iter().enumerate()).filter(|(_, s)| undefined(s)).map(move |(index, s)| {
-                    let id = ids.and_then(|ids| ids.get(index)).filter(|&&id| id != u32::MAX);
-                    (o.symbol_name(s), id.map(|&id| id as usize))
-                })
+        let candidates = (undefined.into_iter())
+            .map(|(at, index)| {
+                let (o, ids) = (&objects[at], tables.as_ref().map(|tables| tables[at]));
+                let id = ids.and_then(|ids| ids.get(index)).filter(|&&id| id != u32::MAX);
+                (o.symbol_name(&o.symbols[index]), id.map(|&id| id as usize))
             })
             .chain(mappings.iter().filter_map(|&(_, to)| {
                 cache.names.lookup(to).filter(|id| cache.active_alias_targets.contains(id)).map(|_| (to, None))
@@ -169,6 +163,9 @@ impl Aliases {
                 None => defined(name),
             };
             self.decide((name, id, known), (gnu, &defined, &aliased), &imported, cache, &mut generated);
+        }
+        if tables.is_some() {
+            self.defined = Some((by_id, by_name.into_iter().map(<[u8]>::to_vec).collect()));
         }
         Ok((!generated.is_empty()).then_some(generated))
     }
@@ -190,7 +187,13 @@ impl Aliases {
         }
         let wanted: Vec<Vec<u8>> = names.iter().flat_map(|&name| [name.to_vec(), [b"__imp_", name].concat()]).collect();
         let mut found = vec![false; wanted.len()];
-        for o in objects {
+        if let Some((by_id, by_name)) = &self.defined {
+            let defined_id = |name: &[u8]| cache.names.lookup(name).and_then(|id| by_id.get(id)).copied();
+            for (found, name) in found.iter_mut().zip(&wanted) {
+                *found = by_name.contains(name) || defined_id(name).unwrap_or(false);
+            }
+        }
+        for o in objects.iter().filter(|_| self.defined.is_none()) {
             for name in o.symbols.iter().filter(|s| defines(s)).map(|s| o.symbol_name(s)) {
                 for (found, _) in found.iter_mut().zip(&wanted).filter(|(_, wanted)| wanted.as_slice() == name) {
                     *found = true;
