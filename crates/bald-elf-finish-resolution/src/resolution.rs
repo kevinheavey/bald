@@ -303,6 +303,19 @@ pub fn run<'link>(
                     def_sections: overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
                 },
             );
+            #[cfg(feature = "symbol-db-check")]
+            {
+                bald_resolve_symbol_db::check::verify(
+                    files,
+                    symbol_discarded.as_deref().unwrap_or(&discarded),
+                    &mid,
+                    bald_resolve_symbol_db::Policy {
+                        relocatable: resolve.relocatable,
+                        lld_duplicates: resolve.lld_duplicates,
+                        allow_multiple_def: resolve.allow_multiple_definitions,
+                    },
+                );
+            }
             match gc_work {
                 GcWork::Ready(gc_pre)
                     if overlap_gc
