@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-from static_elf_verification import verify_loader_string_harnesses, verify_output_conflict_harnesses
+from static_elf_verification import kani_environment, verify_loader_string_harnesses, verify_output_conflict_harnesses
 
 KANI_VERSION = "0.68.0"
 ROOT = Path(__file__).resolve().parent.parent
@@ -113,14 +113,7 @@ def main() -> int:
         return 2
 
     github = "GITHUB_ACTIONS" in os.environ
-    # Kani 0.68 expands assert! with a trailing semicolon in const expressions.
-    # Keep that compiler warning visible even for crates with warnings = "deny".
-    env = os.environ.copy()
-    flag = "--force-warn=semicolon-in-expressions-from-non-local-macros"
-    if "CARGO_ENCODED_RUSTFLAGS" in env:
-        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(filter(None, [env["CARGO_ENCODED_RUSTFLAGS"], flag]))
-    else:
-        env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS"), flag]))
+    env = kani_environment()
     bounded_checks = {
         "bald-args-native": verify_output_conflict_harnesses,
         "bald-layout-dyn-strings": verify_loader_string_harnesses,

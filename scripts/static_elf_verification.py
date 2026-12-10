@@ -72,6 +72,18 @@ def static_image(path, layout):
     return elf, text, data
 
 
+def kani_environment(env=None):
+    # Kani 0.68 expands assert! with a trailing semicolon in const expressions.
+    # Keep that warning visible in crates with warnings = "deny".
+    env = dict(os.environ if env is None else env)
+    flag = "--force-warn=semicolon-in-expressions-from-non-local-macros"
+    key, separator = ("CARGO_ENCODED_RUSTFLAGS", "\x1f") if "CARGO_ENCODED_RUSTFLAGS" in env else ("RUSTFLAGS", " ")
+    existing = env.get(key, "")
+    if flag not in existing.split(separator):
+        env[key] = separator.join(filter(None, (existing, flag)))
+    return env
+
+
 def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target="--tests", extra_args=(),
                             cbmc_args=(), env=None):
     args = ["cargo", "kani", *extra_args, target, "-p", package]
@@ -80,7 +92,7 @@ def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target
     if cbmc_args:
         args.extend(("-Z", "unstable-options", "--cbmc-args", *cbmc_args))
     proof = subprocess.run(args, cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, env=env)
+                           stderr=subprocess.STDOUT, text=True, env=kani_environment(env))
     print(proof.stdout, end="", flush=True)
     proof.check_returncode()
     # Kani 0.68 can print a success summary from a partial CBMC result after resource exhaustion.
