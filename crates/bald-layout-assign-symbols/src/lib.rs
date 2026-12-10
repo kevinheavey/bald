@@ -15,10 +15,8 @@ use bald_resolve_types::{Definition, Global, Resolution};
 /// Only these records consult relocation liveness during GC-only filtering.
 /// Imports already in .dynsym are listed independently of this bitmap.
 pub fn gc_relocation_candidates(resolution: &Resolution, dynsym: Option<&bald_layout_types::DynsymMap>) -> Vec<bool> {
-    resolution
-        .globals
-        .iter()
-        .enumerate()
+    // Every global: 5 ms serially on Chrome.
+    (resolution.globals.par_iter().enumerate().with_min_len(4096))
         .map(|(index, global)| match global.def {
             Definition::WeakUndef | Definition::DeferredUndef => true,
             Definition::Dynamic { source, .. } => {

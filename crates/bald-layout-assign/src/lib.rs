@@ -788,8 +788,10 @@ pub fn assign_addresses<'link>(
     if prep.emit_symtab && options.sections.arch == bald_elf_types::Arch::Sparc64 {
         registers::append(files, &mut global_syms, &mut global_origins, prep.record_origins)?;
     }
+    // Only 32-bit Arm links append the veneer object, last.
     if prep.emit_symtab
-        && let Some(file) = files.iter().position(|file| file.name == bald_arm_cmse::OBJECT_NAME)
+        && matches!(options.sections.arch, bald_elf_types::Arch::Arm | bald_elf_types::Arch::ArmBe)
+        && let Some(file) = files.iter().rposition(|file| file.name == bald_arm_cmse::OBJECT_NAME)
     {
         bald_layout_assign_records::claim_veneers(
             storage,
