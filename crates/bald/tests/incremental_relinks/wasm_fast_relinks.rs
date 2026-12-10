@@ -712,6 +712,12 @@ fn relocatable_wasm_relinks_keep_relocation_records_valid() {
     }
 }
 
+// Let the assembler expand the padding. A 12,000-instruction C inline-asm string
+// takes seconds for Clang to parse before the assembler sees it.
+fn inline_nops(count: usize) -> String {
+    format!("__asm__ volatile(\".rept {count}\\nnop\\n.endr\");")
+}
+
 #[test]
 fn maps_follow_code_reframing_and_are_retained_after_resizing() {
     if skip() {
@@ -720,9 +726,8 @@ fn maps_follow_code_reframing_and_are_retained_after_resizing() {
     let mut t = Relink::new(&["--incremental", "--build-id=sha1", "--export=table"]);
     // Volatile asm prevents LLVM from folding an arithmetic growth fixture
     // back into a few operations. This crosses body and CODE LEB boundaries.
-    let nops = |count| format!("__asm__ volatile(\"{}\");", "nop\\n".repeat(count));
-    t.add("value.c", &GROW_C.replace("GROW", &nops(0)), &["-O1"]);
-    t.add("main.c", &MAIN_C.replace("return x * 2;", &format!("{} return x * 2;", nops(0))), &["-O1"]);
+    t.add("value.c", &GROW_C.replace("GROW", &inline_nops(0)), &["-O1"]);
+    t.add("main.c", &MAIN_C.replace("return x * 2;", &format!("{} return x * 2;", inline_nops(0))), &["-O1"]);
     t.add("data.c", "volatile int table[3] = {1, 2, 3};", &["-O1"]);
     let map = t.path("actual.map");
     let flag = format!("--Map={}", map.display());
@@ -734,8 +739,8 @@ fn maps_follow_code_reframing_and_are_retained_after_resizing() {
         eprintln!("skipping: Node unavailable for the optional Wasm execution check");
     }
     for count in [1, 80, 160, 0, 12_000, 0] {
-        grow(&t, &nops(count));
-        let helper = format!("{} return x * 2;", nops(count / 2));
+        grow(&t, &inline_nops(count));
+        let helper = format!("{} return x * 2;", inline_nops(count / 2));
         t.compile("main.c", &MAIN_C.replace("return x * 2;", &helper), &["-O1"]);
         t.compile("data.c", &format!("volatile int table[3] = {{{}, 2, 3}};", count + 1), &["-O1"]);
         assert_eq!(verdict(&t.link("out.wasm", &[&flag])), Verdict::Patch);
@@ -769,12 +774,8 @@ fn emitted_and_partial_relocations_follow_reframed_code_and_moved_fields() {
     }
     for options in [vec!["--incremental", "--emit-relocs", "--build-id=sha1"], vec!["-r"], vec![]] {
         let mut t = Relink::new(&options);
-        let source = |count| {
-            format!(
-                "int helper(int); int value(int x) {{ __asm__ volatile(\"{}\"); return helper(x) + 40; }}",
-                "nop\\n".repeat(count)
-            )
-        };
+        let source =
+            |count| format!("int helper(int); int value(int x) {{ {} return helper(x) + 40; }}", inline_nops(count));
         t.add("value.c", &source(0), &["-O1"]);
         t.add("main.c", MAIN_C, &["-O1"]);
         let map = t.path("actual.map");
