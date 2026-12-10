@@ -202,7 +202,7 @@ fn flag_names(
                 || (variant && symbol.st_other & 0x80 != 0)
                 || symbol.binding() == bald_elf_types::STB_GNU_UNIQUE
                 || symbol.is_common()
-                || (!symbol.is_undef() && dropped(*file, first + row, mask, excludes));
+                || (!symbol.is_undef() && dropped(file, first + row, mask, excludes));
             if special && m.len != 0 && id != NONE {
                 flag(id);
             }
