@@ -190,10 +190,9 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     {
         state.pe.os_version = state.pe.subsystem_version;
     }
-    anyhow::ensure!(
-        !(state.pe.fixed && state.pe.dynamic_base == Some(true)),
-        "/FIXED must not be specified with /DYNAMICBASE"
-    );
+    if state.pe.fixed && state.pe.dynamic_base == Some(true) {
+        return Err(relocation_conflict(state));
+    }
     if state.pe.lld_link && !state.elf_link.incremental_explicit {
         // link.exe: /INCREMENTAL with /DEBUG, unless /OPT:REF or /OPT:ICF
         // was asked for.
@@ -208,10 +207,11 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     }
     bald_args_pe_defaults::optimization(state, flags.explicit_ref, flags.explicit_icf);
     if !state.pe.order.is_empty() {
-        anyhow::ensure!(
-            state.optimization.call_graph_order.is_empty(),
-            "/order and /call-graph-order-file may not be used together"
-        );
+        if !state.optimization.call_graph_order.is_empty() {
+            // lld-link stops on a malformed stack or heap size before reading the order files.
+            state.pe_size_errors.finish()?;
+            anyhow::bail!("/order and /call-graph-order-file may not be used together");
+        }
         state.optimization.call_graph_profile_sort = bald_call_graph_types::CallGraphProfileSort::None;
     }
     if state.pe.no_implib {
@@ -257,4 +257,16 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
 /// `arg` without `prefix`, compared ASCII-case-insensitively.
 fn strip_prefix_ignore_case<'a>(arg: &'a str, prefix: &str) -> Option<&'a str> {
     arg.get(..prefix.len()).filter(|head| head.eq_ignore_ascii_case(prefix)).map(|_| &arg[prefix.len()..])
+}
+
+/// lld-link reports the relocation conflict and continues until its first fatal size error.
+#[cold]
+fn relocation_conflict(state: &mut ParseState<'_>) -> anyhow::Error {
+    const CONFLICT: &str = "/FIXED must not be specified with /DYNAMICBASE";
+    const TRUNCATED: &str = "too many errors emitted, stopping now (use /errorlimit:0 to see all errors)";
+    match state.pe_size_errors.finish() {
+        Ok(()) => anyhow::Error::msg(CONFLICT),
+        Err(_) if state.diagnostics.error_limit == 1 => anyhow::anyhow!("{CONFLICT}\n{TRUNCATED}"),
+        Err(error) => anyhow::anyhow!("{CONFLICT}\n{error}"),
+    }
 }

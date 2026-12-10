@@ -181,3 +181,31 @@ fn help_with_a_selected_pe_driver_bypasses_size_value_validation() {
         assert!(matches!(result, ControlFlow::Break(help) if !help.is_empty()));
     }
 }
+
+#[test]
+fn coff_relocation_conflicts_precede_the_winning_size_error() {
+    let conflict = "/FIXED must not be specified with /DYNAMICBASE";
+    let flags = ["/HEAP:bad-heap", "/FIXED", "/STACK:bad-stack", "/DYNAMICBASE"];
+    assert_eq!(parse("lld-link", &flags).unwrap_err().to_string(), format!("{conflict}\ninvalid number: bad-stack"));
+    let mut command = flags.to_vec();
+    command.extend(["/STACK:1", "/ERRORLIMIT:1"]);
+    assert_eq!(
+        parse("lld-link", &command).unwrap_err().to_string(),
+        format!("{conflict}\ntoo many errors emitted, stopping now (use /errorlimit:0 to see all errors)")
+    );
+    command.push("/ERRORLIMIT:0");
+    assert_eq!(parse("lld-link", &command).unwrap_err().to_string(), format!("{conflict}\ninvalid number: bad-heap"));
+    command.push("/HEAP:1");
+    assert_eq!(parse("lld-link", &command).unwrap_err().to_string(), conflict);
+}
+
+#[test]
+fn mingw_information_requests_precede_forwarded_coff_validation() {
+    for switch in ["--help", "--version"] {
+        let flags = ["-m", "i386pep", "--Xlink=/fixed", "--Xlink=/dynamicbase", "--heap=invalid", switch];
+        let result =
+            parse_with_diagnostics_and_program(&Diagnostics::default(), flags.into_iter(), Some(OsStr::new("ld.lld")))
+                .unwrap();
+        assert!(matches!(result, ControlFlow::Break(text) if !text.is_empty()));
+    }
+}
