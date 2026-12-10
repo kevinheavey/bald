@@ -47,15 +47,23 @@ pub fn complete_fast_relink_mode(
         }
     };
     match verdict {
-        FastVerdict::Null(plan) => {
-            let result = commit::commit_null(cache, &plan).map_err(Into::into);
-            if result.is_ok() {
+        FastVerdict::Null(plan) => match commit::commit_null(cache, &plan) {
+            Ok(()) => {
                 replay(&plan.warnings);
                 bald_input_cache_state::set_recent_fast_relink_best_effort(cache, true);
                 timer.phase("null-link");
+                Some(Ok(()))
             }
-            Some(result)
-        }
+            // The output vanished after the proof (another link writing it
+            // renamed it aside): nothing was published, so link in full.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if stats {
+                    eprintln!("bald: null link declined: {error}");
+                }
+                None
+            }
+            Err(error) => Some(Err(error.into())),
+        },
         FastVerdict::Patch(plan) => {
             // Published before the cache commit stats the output by name.
             let beside = cache.read().cache_path();

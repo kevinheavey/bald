@@ -3,7 +3,7 @@ use std::process::{Command, Output};
 
 /// Run `command`, panicking with its stdout and stderr unless it succeeds.
 pub fn output_ok(command: &mut Command, what: &str) -> Output {
-    let output = command.output().unwrap_or_else(|error| panic!("cannot run {what}: {error}"));
+    let output = output_retrying(command).unwrap_or_else(|error| panic!("cannot run {what}: {error}"));
     assert!(
         output.status.success(),
         "{what} failed:\n{}{}",
@@ -11,6 +11,22 @@ pub fn output_ok(command: &mut Command, what: &str) -> Output {
         String::from_utf8_lossy(&output.stderr)
     );
     output
+}
+
+/// `command.output()`, retried while the program is busy (ETXTBSY): a
+/// program this test process just wrote stays open for writing in any child
+/// another test thread forked meanwhile, until that child's own exec.
+pub fn output_retrying(command: &mut Command) -> std::io::Result<Output> {
+    let mut attempts = 0;
+    loop {
+        match command.output() {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 100 => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Can this host assemble (and run) the x86-64 Linux ELF these tests are

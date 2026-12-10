@@ -962,8 +962,10 @@ fn open_staged(
         && bald_output_stage::reusable_handle(&file)
         && transaction.staging.may_overwrite(&file)
         && std::fs::rename(path, &working).is_ok()
+        // Another link may have replaced the output between the open and the
+        // rename (`check_moved` puts its file back): then write a fresh one.
+        && check_moved(path, &working, &file).is_ok()
     {
-        check_moved(path, &working, &file)?;
         transaction.staging.stage(path, &working);
         drop(change);
         transaction.track(path, Location::Staged { working }, &file)?;
