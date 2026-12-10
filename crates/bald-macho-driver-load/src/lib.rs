@@ -21,10 +21,6 @@ pub fn load<'link>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
     phase: &mut dyn FnMut(&str),
 ) -> Result<LoadedInputs<'link>> {
-    // ld64 -r, as libtool and cctools run it, takes the target from the objects.
-    if !request.options.explicit_platform_version && !request.relocatable {
-        anyhow::bail!("must specify -platform_version");
-    }
     if request.options.dependency_info.is_some() {
         request.options.dependency_misses.lock().unwrap().clear();
     }

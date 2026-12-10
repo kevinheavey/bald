@@ -246,8 +246,20 @@ fn macho_dylib_versions_use_independent_winners_before_validation() {
         assert_eq!(args.macho.current_version, Some(0x40500));
         assert_eq!(args.macho.compatibility_version, Some(0x10300));
 
-        let flags =
-            ["-arch", "arm64", "-dylib", "-current_version", "C", "-dylib_compatibility_version", "K", "input.o"];
+        let flags = [
+            "-arch",
+            "arm64",
+            "-platform_version",
+            "macos",
+            "11",
+            "11",
+            "-dylib",
+            "-current_version",
+            "C",
+            "-dylib_compatibility_version",
+            "K",
+            "input.o",
+        ];
         let error = parse_as(program, &flags).err().unwrap();
         assert_eq!(
             error.to_string(),
@@ -261,5 +273,27 @@ fn macho_dylib_versions_use_independent_winners_before_validation() {
         )
         .unwrap();
         assert!(matches!(parsed, ControlFlow::Break(help) if help.contains("-platform_version")));
+    }
+}
+
+#[test]
+fn macho_missing_target_precedes_version_and_namespace_checks() {
+    for program in ["ld64.lld", "bald"] {
+        for (tail, expected) in [
+            (&["-current_version", "-help"][..], "must specify -platform_version"),
+            (&["-undefined", "suppress", "-current_version", "bad"][..], "must specify -platform_version"),
+            (&["-current_version"][..], "-current_version: missing argument\nmust specify -platform_version"),
+        ] {
+            let flags = ["-arch", "arm64", "-dylib"];
+            let parsed = bald_args::parse_link(
+                &Diagnostics::default(),
+                flags.into_iter().chain(tail.iter().copied()),
+                Some(OsStr::new(program)),
+                Default::default(),
+                None,
+                false,
+            );
+            assert_eq!(parsed.err().unwrap().to_string(), expected);
+        }
     }
 }

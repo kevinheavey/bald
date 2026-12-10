@@ -113,6 +113,9 @@ pub fn link(
 fn validate_output_options(request: &LinkRequest<'_, '_>) -> bald_error_core::Result<()> {
     let args = request.options;
     let relocatable = request.relocatable;
+    if let Some(message) = args.platform_error(relocatable) {
+        return Err(bald_error::message(ErrorKind::InvalidInput, message));
+    }
     let executable = !relocatable && !request.shared && !args.bundle;
     let static_output = executable && request.static_executable;
     let conflict = if args.stack_size.is_some() && !executable {

@@ -578,6 +578,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-args-macho",
+ "bald-args-output-mode",
  "bald-args-spelling",
  "bald-args-state",
  "bald-args-values",

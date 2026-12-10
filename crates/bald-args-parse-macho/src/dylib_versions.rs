@@ -2,6 +2,7 @@
 
 use anyhow::Result;
 use bald_args_macho::MachoArgs;
+use bald_args_output_mode::OutputMode;
 use bald_args_values::parse_dylib_version;
 
 pub struct DylibVersions<'arg>(Result<Fields<'arg>, &'static str>);
@@ -58,20 +59,23 @@ impl<'arg> DylibVersions<'arg> {
     }
 
     #[inline]
-    pub fn finish(self, macho: &mut MachoArgs, shared: bool) -> Result<()> {
-        let fields = self.0.map_err(|name| anyhow::anyhow!("{name}: missing argument"))?;
+    pub fn finish(self, macho: &mut MachoArgs, mode: OutputMode) -> Result<()> {
+        let fields = self.0.map_err(|name| match macho.selected_platform_error(mode.relocatable()) {
+            Some(platform) => anyhow::anyhow!("{name}: missing argument\n{platform}"),
+            None => anyhow::anyhow!("{name}: missing argument"),
+        })?;
         if fields.compatibility.is_some() || fields.current.is_some() {
-            fields.apply(macho, shared)?;
+            fields.apply(macho, mode)?;
         }
         Ok(())
     }
 }
 
 impl Fields<'_> {
-    fn apply(self, macho: &mut MachoArgs, shared: bool) -> Result<()> {
+    fn apply(self, macho: &mut MachoArgs, mode: OutputMode) -> Result<()> {
         // With no Mach-O selector the native driver can still link an ELF input.
         // In that case the selected backend owns the output-kind check.
-        let wrong_output = macho.uses_macho_options() && (!shared || macho.bundle);
+        let wrong_output = macho.uses_macho_options() && (!mode.shared() || macho.bundle);
         let compatibility = self.compatibility.map(|op| op.resolve(wrong_output)).transpose();
         let current = self.current.map(|op| op.resolve(wrong_output)).transpose();
         let message = match (compatibility, current) {
@@ -83,6 +87,9 @@ impl Fields<'_> {
             (Err(first), Err(second)) => format!("{first}\n{second}"),
             (Err(one), _) | (_, Err(one)) => one,
         };
+        if let Some(message) = macho.selected_platform_error(mode.relocatable()) {
+            return Err(anyhow::Error::msg(message));
+        }
         macho.check_undefined_treatment()?;
         Err(anyhow::Error::msg(message))
     }
