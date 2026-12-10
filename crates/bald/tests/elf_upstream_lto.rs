@@ -2,9 +2,9 @@
 
 #![cfg(all(target_os = "linux", target_arch = "x86_64"))]
 
-use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_base::{bald_as, bald_bfd_executable};
 use bald_test_support_dynamic::driver::{compile_with, with_bald};
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
 use std::path::{Path, PathBuf};
@@ -108,7 +108,7 @@ fn lto_object(t: &TestDir, name: &str, ir: &str) -> PathBuf {
     compile_with(t, "clang", &["-flto", "-Wno-override-module"], name, ir)
 }
 
-fn emit_llvm(t: &TestDir, plugin: &Path, inputs: &[&Path]) -> String {
+fn emit_llvm(t: &TestDir, plugin: &Path, inputs: &[&Path], options: &[&str]) -> String {
     let bitcode = t.path("linked.bc");
     output_ok(
         Command::new(bald_bfd_executable())
@@ -116,9 +116,14 @@ fn emit_llvm(t: &TestDir, plugin: &Path, inputs: &[&Path]) -> String {
             .arg(plugin)
             .args(["--plugin-opt=emit-llvm", "-shared", "-o"])
             .arg(&bitcode)
+            .args(options)
             .args(inputs),
         "LLVMgold emit-llvm link",
     );
+    ir_text(&bitcode)
+}
+
+fn ir_text(bitcode: &Path) -> String {
     String::from_utf8(
         output_ok(Command::new("llvm-dis").arg(bitcode).args(["-o", "-"]), "disassemble plugin output").stdout,
     )
@@ -146,7 +151,7 @@ define available_externally i32 @selected() { ret i32 8 }
     );
     let provider = lto_object(&t, "provider.ll", "define i32 @selected() { ret i32 38 }");
     for inputs in [[users.as_path(), provider.as_path()], [provider.as_path(), users.as_path()]] {
-        let ir = emit_llvm(&t, &plugin, &inputs);
+        let ir = emit_llvm(&t, &plugin, &inputs, &[]);
         assert!(ir.contains("define available_externally i32 @fallback()"), "{ir}");
         let (_, selected) = ir.split_once("define i32 @selected()").unwrap_or_else(|| panic!("{ir}"));
         assert!(selected.split_once('}').unwrap().0.contains("ret i32 38"), "{ir}");
@@ -168,7 +173,7 @@ fn llvmgold_emit_llvm_keeps_internal_constructor_roots() {
 define internal void @initialize() { ret void }
 "#,
     );
-    let ir = emit_llvm(&t, &plugin, &[&object]);
+    let ir = emit_llvm(&t, &plugin, &[&object], &[]);
     let ctors = ir.lines().find(|line| line.starts_with("@llvm.global_ctors =")).unwrap_or_else(|| panic!("{ir}"));
     assert!(ctors.contains("i32 221, ptr @initialize, ptr null"), "{ctors}");
     assert!(ir.contains("define internal void @initialize()"), "{ir}");
@@ -252,7 +257,7 @@ fn llvmgold_strong_data_replaces_a_weak_alias() {
     let t = TestDir::new();
     let weak = lto_object(&t, "weak.ll", "@fallback = global i32 17\n@chosen = weak alias i32, ptr @fallback");
     let strong = lto_object(&t, "strong.ll", "@chosen = global i32 29");
-    let ir = emit_llvm(&t, &plugin, &[&strong, &weak]);
+    let ir = emit_llvm(&t, &plugin, &[&strong, &weak], &[]);
     assert!(ir.contains("@chosen = global i32 29"), "{ir}");
     assert!(ir.contains("@fallback = global i32 17"), "{ir}");
     assert!(!ir.contains("alias i32"), "{ir}");
@@ -275,7 +280,7 @@ define i32 @entry() {
 }
 "#,
     );
-    let linked = emit_llvm(&t, &plugin, &[&native, &ir]);
+    let linked = emit_llvm(&t, &plugin, &[&native, &ir], &[]);
     assert!(linked.contains("declare i32 @native_answer()"), "{linked}");
     assert!(linked.contains("call i32 @native_answer()"), "{linked}");
 }
@@ -540,4 +545,116 @@ __attribute__((noreturn)) int terminate(int status) { exit(status); }
     let exe = t.path("partitioned-exit");
     output_ok(with_bald("gcc", &t).args(flags).args([main, provider]).arg("-o").arg(&exe), "link noreturn definition");
     output_ok(&mut Command::new(exe), "run noreturn definition");
+}
+
+#[test]
+fn llvmgold_version_script_internalizes_only_the_local_definition() {
+    // llvm/test/tools/gold/X86/linker-script.ll.
+    let Some(plugin) = llvmgold() else { return };
+    let t = TestDir::new();
+    std::fs::write(t.path("exports.map"), "ABI { global: public_entry; local: *; };").unwrap();
+    let object = lto_object(
+        &t,
+        "visibility.ll",
+        r#"
+define void @public_entry() {
+    call void @private_entry()
+    ret void
+}
+define void @private_entry() { ret void }
+"#,
+    );
+    let script = format!("--version-script={}", t.path("exports.map").display());
+    let ir = emit_llvm(&t, &plugin, &[&object], &[&script]);
+    assert!(ir.contains("define void @public_entry()"), "{ir}");
+    assert!(ir.contains("define internal void @private_entry()"), "{ir}");
+}
+
+#[test]
+fn llvmgold_resolves_an_ir_reference_to_an_alias_in_both_orders() {
+    // llvm/test/tools/gold/X86/resolve-to-alias.ll.
+    let Some(plugin) = llvmgold() else { return };
+    let t = TestDir::new();
+    let caller = lto_object(
+        &t,
+        "caller.ll",
+        r#"
+declare i32 @alternate()
+define i32 @entry() {
+    %answer = call i32 @alternate()
+    ret i32 %answer
+}
+"#,
+    );
+    let provider = lto_object(
+        &t,
+        "provider.ll",
+        r#"
+@alternate = alias i32 (), ptr @implementation
+define i32 @implementation() { ret i32 43 }
+"#,
+    );
+    for inputs in [[caller.as_path(), provider.as_path()], [provider.as_path(), caller.as_path()]] {
+        let ir = emit_llvm(&t, &plugin, &inputs, &[]);
+        assert!(ir.contains("@alternate = alias i32 (), ptr @implementation"), "{ir}");
+        assert!(ir.contains("call i32 @alternate()"), "{ir}");
+        assert!(ir.contains("define i32 @implementation()"), "{ir}");
+    }
+}
+
+#[test]
+fn llvmgold_keeps_the_common_definition_when_a_lazy_module_is_unselected() {
+    // llvm/test/tools/gold/X86/start-lib-common.ll.
+    let Some(plugin) = llvmgold() else { return };
+    let t = TestDir::new();
+    let eager = lto_object(&t, "eager.ll", "@shared_value = common global i32 0, align 4");
+    let lazy = lto_object(&t, "lazy.ll", "@shared_value = common global i64 0, align 8\n@lazy_only = global i32 1");
+    let bitcode = t.path("common.bc");
+    output_ok(
+        Command::new(bald_as(t.dir.path(), "ld.gold"))
+            .arg("-plugin")
+            .arg(plugin)
+            .args(["-m", "elf_x86_64", "--plugin-opt=emit-llvm", "-shared", "-o"])
+            .arg(&bitcode)
+            .arg(eager)
+            .arg("--start-lib")
+            .arg(lazy)
+            .arg("--end-lib"),
+        "link eager and unselected LLVMgold bitcode",
+    );
+    let ir = ir_text(&bitcode);
+    assert!(ir.contains("@shared_value = common global i32 0, align 4"), "{ir}");
+    assert!(!ir.contains("@lazy_only"), "{ir}");
+}
+
+#[test]
+fn llvmgold_preserves_an_assembly_weak_undefined_symbol() {
+    // llvm/test/tools/gold/X86/asm_undefined.ll.
+    let Some(plugin) = llvmgold() else { return };
+    let t = TestDir::new();
+    let object = lto_object(
+        &t,
+        "weak.ll",
+        r#"
+module asm ".weak optional_hook"
+declare void @optional_hook()
+define void @invoke() {
+    call void @optional_hook()
+    ret void
+}
+"#,
+    );
+    let shared = t.path("weak.so");
+    output_ok(
+        Command::new(bald_bfd_executable()).arg("-plugin").arg(plugin).args(["-shared", "-o"]).arg(&shared).arg(object),
+        "link module-level weak assembly directive",
+    );
+    let symbols = readelf_stdout(&["--dyn-syms", "-W"], &shared);
+    assert!(
+        symbols.lines().any(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            fields.get(7) == Some(&"optional_hook") && fields[4] == "WEAK" && fields[6] == "UND"
+        }),
+        "{symbols}"
+    );
 }
