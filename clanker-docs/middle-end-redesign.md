@@ -2078,3 +2078,26 @@ Landed:
 Against Wild (12 threads) after both: x16 72.4 vs 61.0 ms, select x16 38.5 vs 35.6, dead-4000
 10.9 vs 12.1. The rest of the footprint is the per-record layout itself (per-name `Global`s,
 per-section arrays in four crates), which only the record redesign shrinks.
+
+### Where x16's gap to Wild sits in time (2026-12-10, main d95fdf248b)
+
+Phase marks (timer phases plus resolution marks, a perf run at one sample per 100 k cycles)
+against Wild's `--time` (12 threads):
+
+| Work | Bald (ms) | Wild (ms) |
+|---|---:|---|
+| startup, through the pool | 3.3 | 0.5 (pool; exec not shown) |
+| member symbol scan (expand) | 12 | 9.5 read symbols (+7.3 opening inputs) |
+| selection's name map | 5 | 4.5 populate symbol map |
+| member section parse and GC precompute | 17 | 14.7 section resolution |
+| resolution (classify prepass beside it) | 15.8 | part of 7.0 resolve symbols |
+| GC, layout, write | 15.4 | 14.3 |
+
+Inside resolution: the classify prepass holds 10-12 workers for the first ~3 ms, numbering and
+phase 1 follow, then ~1 ms of `clear_page` (the fresh global table), the walk (~4 ms on 12
+workers, then ~1.5 ms on 4: 16 shards), another fault burst, and gc_early (~2 ms). Swapping
+the join so the resolve arm gets the workers first: x16 +0.02, select -0.31, dead-4000 +0.04
+(noise). The window is nearly full, so ordering cannot win much; only less work can.
+
+`Global` without its address (d95fdf248b, 48 bytes): Zed debug -7.3 ms, x16 level. Padding it
+to 72 bytes had cost x16 1.6 ms; the cost is not linear in the size.
