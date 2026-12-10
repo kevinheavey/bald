@@ -196,12 +196,14 @@ impl StartupPricing {
         Self { primed, serial_bytes }
     }
 
+    /// Keeps the sizes it prices: layout prepopulation prices many of the
+    /// same inputs again.
     pub fn estimate(
-        &self,
+        &mut self,
         inputs: &[bald_args_common::Input],
         archive_rescue: bool,
     ) -> bald_elf_estimate::InputEstimate {
-        bald_elf_estimate::input_bytes_estimate_with_sizes(inputs, archive_rescue, self.primed.as_ref())
+        bald_elf_estimate::input_bytes_estimate_recording(inputs, archive_rescue, &mut self.primed)
     }
 
     pub fn price_all(&mut self, inputs: &[bald_args_common::Input]) -> u64 {

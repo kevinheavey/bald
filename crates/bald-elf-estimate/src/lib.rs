@@ -43,7 +43,23 @@ impl PrimedSizes {
         }
         (Self { start: inputs.as_ptr() as usize, bytes }, total)
     }
+
+    /// The size of `inputs[index]`, priced and kept on first use. `inputs`
+    /// must be the slice these sizes were primed for.
+    fn get_or_price(&mut self, inputs: &[Input], index: usize) -> u64 {
+        debug_assert_eq!(self.start, inputs.as_ptr() as usize);
+        if self.bytes.len() <= index {
+            self.bytes.resize(index + 1, UNPRICED);
+        }
+        if self.bytes[index] == UNPRICED {
+            self.bytes[index] = price(&inputs[index]);
+        }
+        self.bytes[index]
+    }
 }
+
+/// A slot [`PrimedSizes::get_or_price`] has not priced yet. No input is this long.
+const UNPRICED: u64 = u64::MAX;
 
 /// Price every input of a long command line once, in parallel, so later
 /// `input_size_estimate` calls on the same slice need no stat. Short command
@@ -128,6 +144,7 @@ pub fn input_size_estimate(primed: Option<&PrimedSizes>, input: &Input) -> u64 {
         let index = offset / std::mem::size_of::<Input>();
         if offset.is_multiple_of(std::mem::size_of::<Input>())
             && let Some(&bytes) = primed.bytes.get(index)
+            && bytes != UNPRICED
         {
             return bytes;
         }
@@ -245,6 +262,21 @@ pub fn input_bytes_estimate_with_sizes(
     allow_archive_rescue: bool,
     primed: Option<&PrimedSizes>,
 ) -> InputEstimate {
+    estimate_priced(inputs, allow_archive_rescue, |index| input_size_estimate(primed, &inputs[index]))
+}
+
+/// [`input_bytes_estimate_with_sizes`], keeping every size it prices in
+/// `sizes` (created for `inputs` when `None`) for later routing decisions.
+pub fn input_bytes_estimate_recording(
+    inputs: &[Input],
+    allow_archive_rescue: bool,
+    sizes: &mut Option<PrimedSizes>,
+) -> InputEstimate {
+    let sizes = sizes.get_or_insert_with(|| PrimedSizes { start: inputs.as_ptr() as usize, bytes: Vec::new() });
+    estimate_priced(inputs, allow_archive_rescue, |index| sizes.get_or_price(inputs, index))
+}
+
+fn estimate_priced(inputs: &[Input], allow_archive_rescue: bool, mut price_at: impl FnMut(usize) -> u64) -> InputEstimate {
     // Estimate bytes as well as input count: a few archives may expand into
     // substantial parallel work. Stop once the policy threshold is decided
     // or the stat budget is exhausted.
@@ -263,8 +295,8 @@ pub fn input_bytes_estimate_with_sizes(
     let mut total = 0u64;
     let mut head_bytes = 0u64;
     let mut priced = 0usize;
-    for input in inputs {
-        let bytes = input_size_estimate(primed, input);
+    for (index, input) in inputs.iter().enumerate() {
+        let bytes = price_at(index);
         if small_dynamic_link && object_file(input) {
             direct_file_bytes = direct_file_bytes.saturating_add(bytes);
             if !ESTIMATE_POLICY.small_dynamic_direct_bytes(direct_file_bytes) {
@@ -304,7 +336,7 @@ pub fn input_bytes_estimate_with_sizes(
             prefix_raw_bytes,
             head_bytes,
             priced.min(ESTIMATE_POLICY.endpoint_inputs()),
-            |index| input_size_estimate(primed, &inputs[index]),
+            price_at,
         )
     {
         total = endpoint_bytes;
