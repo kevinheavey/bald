@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: '17 23 * * *' # 03:17 in Asia/Dubai
   workflow_dispatch:
+  push:
+    branches: [verify/macos-linker-build-20261210]
 
 permissions:
   contents: read
