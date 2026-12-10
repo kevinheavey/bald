@@ -6,6 +6,7 @@ use bald_pe_write_types::OutputSectionId;
 /// Prepared state with no sections, placements, imports, exports or merges.
 pub fn empty_prepared() -> Prepared<'static> {
     Prepared {
+        names: None,
         script_outputs: Vec::new(),
         deferred_merges: Default::default(),
         merged: Default::default(),

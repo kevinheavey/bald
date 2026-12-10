@@ -23,6 +23,8 @@ pub struct MergedSection {
     pub offset: u64,
 }
 pub struct Prepared<'a> {
+    /// The name table the objects' name IDs refer to, if any.
+    pub names: bald_coff::Names<'a>,
     pub script_outputs: Vec<Option<OutputSectionId>>,
     pub deferred_merges: Vec<(&'a [u8], &'a [u8])>,
     pub merged: Vec<Option<MergedSection>>,
@@ -424,6 +426,7 @@ pub fn prepare_timed<'a>(
         order,
     } = synthetics;
     Ok(Prepared {
+        names: opts.names,
         script_outputs,
         deferred_merges,
         merged: Vec::new(),
