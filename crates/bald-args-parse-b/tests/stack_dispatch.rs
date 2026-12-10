@@ -62,6 +62,7 @@ fn check_dispatch(lld: bool, joined: bool, keyword: &str, initial: Stack) {
             macho: &mut state.macho,
             optimization: &mut state.optimization,
             pe: &mut state.pe,
+            pe_size_errors: &mut state.pe_size_errors,
         },
     )
     .unwrap();
