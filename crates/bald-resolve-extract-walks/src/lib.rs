@@ -34,6 +34,10 @@ struct Chunk<'table> {
     references: Vec<Reference<'table>>,
     /// Each member's first definition and reference, then the chunk's ends.
     starts: Vec<(u32, u32)>,
+    /// Undefined references to names a shared library also references
+    /// (see [`Walks::bound_references`]), with each member's first.
+    bound: Vec<(EntryRef<'table>, bool)>,
+    bound_starts: Vec<u32>,
     /// Members left to the plain walk (a definition missing from the table).
     plain: Vec<bool>,
 }
@@ -46,7 +50,12 @@ type Member<'w, 'table> = (&'w [(EntryRef<'table>, Definition)], &'w [Reference<
 
 impl<'table> Walks<'table> {
     /// Split `count` members' symbols, as `members` gives them, on every core.
-    pub fn build<'a, 'link, M>(lazy: &'table LazyTable, count: usize, members: &M) -> Self
+    pub fn build<'a, 'link, M>(
+        lazy: &'table LazyTable,
+        count: usize,
+        members: &M,
+        bound: Option<&(dyn Fn(EntryRef<'table>) -> bool + Sync)>,
+    ) -> Self
     where
         'link: 'a,
         'table: 'a,
@@ -61,11 +70,25 @@ impl<'table> Walks<'table> {
                     references: Vec::new(),
                     starts: Vec::with_capacity(members_here.len() + 1),
                     plain: Vec::with_capacity(members_here.len()),
+                    bound: Vec::new(),
+                    bound_starts: Vec::with_capacity(members_here.len() + 1),
                 };
                 for member in members_here {
                     let start = (out.definitions.len(), out.references.len());
                     out.starts.push((start.0 as u32, start.1 as u32));
-                    let split = members(member).is_some_and(|symbols| split(lazy, symbols, &mut out));
+                    out.bound_starts.push(out.bound.len() as u32);
+                    let symbols = members(member);
+                    if let (Some(bound), Some((symbols, _, resolved))) = (bound, symbols) {
+                        for (symbol, entry) in symbols.iter().zip(resolved) {
+                            let weak = matches!(symbol, LazySym::WeakUndef(_));
+                            if let Some(entry) = entry
+                                .filter(|&entry| (weak || matches!(symbol, LazySym::StrongUndef(_))) && bound(entry))
+                            {
+                                out.bound.push((entry, weak));
+                            }
+                        }
+                    }
+                    let split = symbols.is_some_and(|symbols| split(lazy, symbols, &mut out));
                     if !split {
                         out.definitions.truncate(start.0);
                         out.references.truncate(start.1);
@@ -73,6 +96,7 @@ impl<'table> Walks<'table> {
                     out.plain.push(!split);
                 }
                 out.starts.push((out.definitions.len() as u32, out.references.len() as u32));
+                out.bound_starts.push(out.bound.len() as u32);
                 out
             })
             .collect();
@@ -90,6 +114,18 @@ impl<'table> Walks<'table> {
             &chunk.definitions[definitions as usize..definitions_end as usize],
             &chunk.references[references as usize..references_end as usize],
         ))
+    }
+}
+
+impl<'table> Walks<'table> {
+    /// A member's undefined references, in symbol order, to the names the
+    /// build's `bound` test took (weak or not): the ordered drain tracks
+    /// those names' bindings, and the test spares it walking every symbol
+    /// of every member for them.
+    pub fn bound_references(&self, member: usize) -> &[(EntryRef<'table>, bool)] {
+        let chunk = &self.chunks[member / CHUNK];
+        let at = member % CHUNK;
+        &chunk.bound[chunk.bound_starts[at] as usize..chunk.bound_starts[at + 1] as usize]
     }
 }
 
