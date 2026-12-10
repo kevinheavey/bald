@@ -1,7 +1,7 @@
 use bald_test_support_base::bald_bfd_executable;
 use bald_test_support_base::elf_core::TestDir;
 use bald_test_support_dynamic::elf_dynamic::clang_llvmgold_path;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -30,6 +30,39 @@ impl Case {
         Some(Self { dir: TestDir::new(), source: Path::new(FIXTURES).join(source), plugin })
     }
 
+    pub(super) fn llvm_assertions_enabled(&self) -> bool {
+        let enabled = Command::new(llvm_tool(self.plugin, "llvm-config"))
+            .arg("--assertion-mode")
+            .output()
+            .is_ok_and(|out| out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "ON");
+        if !enabled {
+            eprintln!("skipping {}: requires an assertions-enabled LLVM build", self.source());
+        }
+        enabled
+    }
+
+    pub(super) fn llvm_at_least(&self, minimum: u32) -> bool {
+        let version = self.tool("llvm-as", &["--version"]);
+        let version = String::from_utf8_lossy(&version.stdout);
+        let major = version.split_once("version ").and_then(|(_, value)| value.split('.').next());
+        if major.and_then(|value| value.parse::<u32>().ok()).is_some_and(|major| major >= minimum) {
+            return true;
+        }
+        eprintln!("skipping {}: requires LLVM {minimum} or later", self.source());
+        false
+    }
+
+    pub(super) fn opt_with_guids(&self, args: &[&str]) {
+        let passes = self.tool("opt", &["--print-passes"]);
+        let has_assign_guid = String::from_utf8_lossy(&passes.stdout).lines().any(|line| line.trim() == "assign-guid");
+        if has_assign_guid {
+            self.tool("opt", &["-passes=assign-guid"].into_iter().chain(args.iter().copied()).collect::<Vec<_>>());
+        } else {
+            // Older LLVM releases derive the GUIDs while reading the module.
+            self.tool("opt", args);
+        }
+    }
+
     pub(super) fn source(&self) -> &str {
         self.source.to_str().unwrap()
     }
@@ -54,12 +87,26 @@ impl Case {
         self.run(Command::new(llvm_tool(self.plugin, program)).args(args), true)
     }
 
+    pub(super) fn tool_stdin(&self, program: &str, args: &[&str], input: &str) -> Output {
+        let file = File::open(self.path(input)).unwrap_or_else(|error| panic!("open {input}: {error}"));
+        self.run(Command::new(llvm_tool(self.plugin, program)).args(args).stdin(file), true)
+    }
+
+    pub(super) fn tool_error(&self, program: &str, args: &[&str]) -> Output {
+        self.run(Command::new(llvm_tool(self.plugin, program)).args(args), false)
+    }
+
     pub(super) fn link(&self, args: &[&str]) -> Output {
-        self.run(Command::new(bald_bfd_executable()).arg("-plugin").arg(self.plugin).args(args), true)
+        self.run(self.link_command().arg("-plugin").arg(self.plugin).args(args), true)
+    }
+
+    pub(super) fn link_native(&self, args: &[&str]) {
+        // Keep plugin discovery out of the native control link.
+        self.run(self.link_command().args(args), true);
     }
 
     pub(super) fn link_error(&self, args: &[&str]) -> Output {
-        self.run(Command::new(bald_bfd_executable()).arg("-plugin").arg(self.plugin).args(args), false)
+        self.run(self.link_command().arg("-plugin").arg(self.plugin).args(args), false)
     }
 
     pub(super) fn check(&self, input: &[u8], args: &[&str]) {
@@ -69,6 +116,12 @@ impl Case {
 
     pub(super) fn check_file(&self, input: &str, args: &[&str]) {
         self.tool("FileCheck", &["--input-file", input].into_iter().chain(args.iter().copied()).collect::<Vec<_>>());
+    }
+
+    fn link_command(&self) -> Command {
+        let mut command = Command::new(bald_bfd_executable());
+        command.env("BALD_CACHE", "0");
+        command
     }
 
     fn run(&self, command: &mut Command, success: bool) -> Output {
@@ -90,6 +143,32 @@ fn llvm_tool(plugin: &Path, program: &str) -> PathBuf {
     if beside_plugin.is_file() { beside_plugin } else { program.into() }
 }
 
+pub(super) fn age_file(path: &Path) {
+    use std::fs::{FileTimes, OpenOptions};
+    use std::time::{Duration, SystemTime};
+
+    let file = OpenOptions::new().create(true).write(true).truncate(false).open(path).unwrap();
+    let past = SystemTime::now() - Duration::from_hours(24);
+    file.set_times(FileTimes::new().set_accessed(past).set_modified(past)).unwrap();
+}
+
 pub(super) fn combined_output(output: Output) -> Vec<u8> {
     [output.stdout, output.stderr].concat()
+}
+
+pub(super) fn count_entries(dir: &Path, prefix: &str) -> usize {
+    fs::read_dir(dir)
+        .unwrap()
+        .filter(|entry| entry.as_ref().unwrap().file_name().as_encoded_bytes().starts_with(prefix.as_bytes()))
+        .count()
+}
+
+pub(super) fn line_count(bytes: &[u8]) -> usize {
+    bytes.split_inclusive(|&byte| byte == b'\n').count()
+}
+
+pub(super) fn remove_if_present(result: std::io::Result<()>) {
+    if let Err(error) = result {
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound, "{error}");
+    }
 }

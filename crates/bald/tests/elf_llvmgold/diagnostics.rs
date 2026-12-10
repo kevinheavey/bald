@@ -42,6 +42,6 @@ fn invalid_dir() {
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
     let error = t.link_error(&["-shared", "tmp.o", "-o", "tmp.output"]);
     let message = String::from_utf8_lossy(&error.stderr);
-    assert!(message.contains("tmp.output") && message.contains("is a directory"), "{message}");
+    assert!(message.contains("tmp.output") && message.to_ascii_lowercase().contains("is a directory"), "{message}");
     assert!(t.path("tmp.output").is_dir());
 }

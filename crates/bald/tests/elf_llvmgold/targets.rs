@@ -2,7 +2,12 @@ use super::support::Case;
 
 #[test]
 fn mtriple() {
-    let Some(t) = Case::new("PowerPC/mtriple.ll", &["FileCheck", "llvm-as", "llvm-readobj"]) else { return };
+    let Some(t) = Case::new("PowerPC/mtriple.ll", &["FileCheck", "llc", "llvm-as", "llvm-readobj"]) else { return };
+    let targets = t.tool("llc", &["--version"]);
+    if !String::from_utf8_lossy(&targets.stdout).lines().any(|line| line.split_whitespace().next() == Some("ppc32")) {
+        eprintln!("skipping {}: LLVM lacks the 32-bit PowerPC target", t.source());
+        return;
+    }
     t.tool("llvm-as", &[t.source(), "-o", "tmp.o"]);
     t.link(&[
         "-m",
