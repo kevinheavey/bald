@@ -315,7 +315,9 @@ pub fn finish<'link>(
         incremental_inputs: incremental.then(|| {
             let loose: rustc_hash::FxHashSet<_> =
                 paths.iter().map(|path| bald_input_name::stable_input_name(&native_name(path)).into_owned()).collect();
-            let hot = relink_files::hot_objects(input_context);
+            let sizes: rustc_hash::FxHashMap<&str, u64> =
+                objects.iter().map(|object| (object.name.as_str(), object.data.len() as u64)).collect();
+            let hot = relink_files::hot_objects(input_context, &sizes);
             // Every loose object recorded in detail costs tens of KiB of state and
             // image; past a few thousand only those recent patches changed are, and
             // the rest are recorded where they lie, which a first edit rebuilds from.

@@ -51,14 +51,39 @@ pub fn grow_reserve(context: &InputContext<'_>, name: &[u8]) {
 /// At most this many archive members keep patch records between links.
 const HOT_LIMIT: usize = 512;
 
+/// Hot members' bytes stay within this share of the link's objects', or
+/// within `HOT_FLOOR`, where slots cost little either way.
+const HOT_SHARE: u64 = 16;
+const HOT_FLOOR: u64 = 64 << 20;
+
 /// The objects a full incremental link records in detail beyond its loose
-/// inputs: archive members that recent patches found changed, newest first.
-pub fn hot_objects(context: &InputContext<'_>) -> rustc_hash::FxHashSet<String> {
-    hot_path(context.cache_read())
+/// inputs: archive members that recent patches found changed, newest
+/// first, while their bytes (`sizes`, every object's) stay within
+/// `1 / HOT_SHARE` of all objects'. Each takes a growth slot of half its
+/// size or more and its detail in the patch state: a long run of patches to
+/// a Debug clang.exe marked 445 members hot, which doubled its code and made
+/// the state five times larger, slowing every later patch and full link. A
+/// member past the budget still patches from where it lies.
+pub fn hot_objects(
+    context: &InputContext<'_>,
+    sizes: &rustc_hash::FxHashMap<&str, u64>,
+) -> rustc_hash::FxHashSet<String> {
+    let text = hot_path(context.cache_read())
         .and_then(|path| read_bounded::<{ 1 << 20 }>(&path))
         .and_then(|bytes| String::from_utf8(bytes).ok())
-        .map(|text| text.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let budget = (sizes.values().sum::<u64>() / HOT_SHARE).max(HOT_FLOOR);
+    let mut spent = 0u64;
+    let mut hot = rustc_hash::FxHashSet::default();
+    for name in text.lines() {
+        let Some(&size) = sizes.get(name) else { continue };
+        spent = spent.saturating_add(size);
+        if spent > budget {
+            break;
+        }
+        hot.insert(name.to_owned());
+    }
+    hot
 }
 
 /// Put `names` at the front of the hot list, so the full link that follows
