@@ -48,6 +48,28 @@ pub enum GnuPeTable {
     Amd64,
 }
 
+/// When command scripts can see library directories named later in argv.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptSearch {
+    BeforeParsing,
+    AtExplicitScript,
+    ParsedDirectories,
+}
+
+impl ScriptSearch {
+    /// Collect the lookahead on the first explicit command script, then reuse it.
+    pub fn for_explicit_script<'a>(
+        self,
+        cache: &'a std::cell::OnceCell<Vec<std::path::PathBuf>>,
+        collect: impl FnOnce() -> Vec<std::path::PathBuf>,
+    ) -> &'a [std::path::PathBuf] {
+        match self {
+            Self::AtExplicitScript => cache.get_or_init(collect),
+            Self::BeforeParsing | Self::ParsedDirectories => &[],
+        }
+    }
+}
+
 /// Native parser modes. Only GNU PE has an x86 option table. COFF and
 /// Mach-O retain their own grammar when the invocation also selects PE emulation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +124,14 @@ impl ParserDriver {
             self,
             Self::GnuPe(_) | Self::Mingw | Self::Coff { pe_emulation: true } | Self::Macho { pe_emulation: true }
         )
+    }
+
+    pub fn script_search(self) -> ScriptSearch {
+        match self {
+            Self::Elf { .. } | Self::Mingw => ScriptSearch::BeforeParsing,
+            Self::Native | Self::Ld => ScriptSearch::AtExplicitScript,
+            Self::Gnu | Self::GnuPe(_) | Self::Macho { .. } | Self::Coff { .. } => ScriptSearch::ParsedDirectories,
+        }
     }
 
     pub fn elf_lld_syntax(self) -> bool {

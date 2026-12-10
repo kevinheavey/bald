@@ -16,6 +16,7 @@ use bald_args_state::{
 use bald_args_values::{check_oformat, parse_hash_style, parse_section_address, parse_u64, push_defsym};
 use std::path::PathBuf;
 pub struct State<'state, 'arg> {
+    pub script_dirs: &'state dyn Fn() -> &'state [PathBuf],
     pub input: &'state mut InputState<'arg>,
     pub common: &'state mut CommonState,
     pub diagnostics: &'state mut DiagnosticsState,
@@ -107,6 +108,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         arg,
         argv,
         joined::State {
+            script_dirs: state.script_dirs,
             input: &mut *state.input,
             common: &mut *state.common,
             elf_dynamic: &mut *state.elf_dynamic,
