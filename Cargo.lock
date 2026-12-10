@@ -710,6 +710,7 @@ dependencies = [
  "bald-chroot",
  "bald-env",
  "bald-error",
+ "bald-pe-write-types",
  "bstr",
 ]
 
