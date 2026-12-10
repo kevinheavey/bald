@@ -3,7 +3,7 @@ use bald_coff_archive as coff_archive;
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_types::{ExportRoots, ExtractionCache, ParsedCoff};
 use std::path::{Path, PathBuf};
-pub mod auto_import;
+
 pub mod import_wrap;
 pub mod stdcall;
 pub mod wrapping;

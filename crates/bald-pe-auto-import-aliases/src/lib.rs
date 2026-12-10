@@ -104,17 +104,30 @@ impl Aliases {
         }) {
             return self.discover_added(objects, &added, imports, cache);
         }
-        let definitions = || {
-            objects.iter().flat_map(|o| {
-                o.symbols.iter().filter_map(|s| {
-                    (s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && (s.section_number != 0 || s.value != 0))
-                        .then_some(o.symbol_name(s))
-                })
-            })
-        };
-        // Sized first: grown one insert at a time, it rehashed repeatedly.
-        let mut defined = FxHashSet::with_capacity_and_hasher(definitions().count(), Default::default());
-        defined.extend(definitions());
+        // Objects extraction gave name IDs are read by ID, not by hashing
+        // every definition's name.
+        let table = cache.names.table();
+        let tables: Option<Vec<&[u32]>> = objects.iter().map(|o| o.name_ids(table)).collect();
+        let (mut by_id, mut by_name) = (Vec::new(), FxHashSet::default());
+        if let Some(tables) = &tables {
+            by_id = vec![false; cache.names.symbol_count()];
+            for (o, ids) in objects.iter().zip(tables) {
+                for (s, &id) in o.symbols.iter().zip(ids.iter()).filter(|(s, _)| defines(s)) {
+                    match by_id.get_mut(id as usize) {
+                        Some(defined) => *defined = true,
+                        None => _ = by_name.insert(o.symbol_name(s)),
+                    }
+                }
+            }
+        } else {
+            let definitions =
+                || objects.iter().flat_map(|o| o.symbols.iter().filter(|s| defines(s)).map(|s| o.symbol_name(s)));
+            // Sized first: grown one insert at a time, it rehashed repeatedly.
+            by_name = FxHashSet::with_capacity_and_hasher(definitions().count(), Default::default());
+            by_name.extend(definitions());
+        }
+        let defined_id = |id: Option<usize>| id.and_then(|id| by_id.get(id)).copied().unwrap_or(false);
+        let defined = |name: &[u8]| by_name.contains(name) || !by_id.is_empty() && defined_id(cache.names.lookup(name));
         let mappings = coff::alternate_names(objects.iter().map(Arc::as_ref))?;
         let aliases: FxHashSet<_> = mappings
             .iter()
@@ -127,23 +140,35 @@ impl Aliases {
             .collect();
         let imported = import_names(imports);
         let mut generated = Vec::new();
+        let undefined = |s: &bald_coff_types::Symbol| {
+            s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number == 0 && s.value == 0
+        };
+        // Each candidate with its ID, where its object has one.
         let candidates = objects
             .iter()
-            .flat_map(|o| {
-                o.symbols.iter().filter_map(|s| {
-                    (s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number == 0 && s.value == 0)
-                        .then_some(o.symbol_name(s))
+            .enumerate()
+            .flat_map(|(at, o)| {
+                let ids = tables.as_ref().map(|tables| tables[at]);
+                (o.symbols.iter().enumerate()).filter(|(_, s)| undefined(s)).map(move |(index, s)| {
+                    let id = ids.and_then(|ids| ids.get(index)).filter(|&&id| id != u32::MAX);
+                    (o.symbol_name(s), id.map(|&id| id as usize))
                 })
             })
             .chain(mappings.iter().filter_map(|&(_, to)| {
-                cache.names.lookup(to).filter(|id| cache.active_alias_targets.contains(id)).map(|_| to)
+                cache.names.lookup(to).filter(|id| cache.active_alias_targets.contains(id)).map(|_| (to, None))
             }))
             .chain(
-                objects.iter().flat_map(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Include)),
+                (objects.iter())
+                    .flat_map(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Include))
+                    .map(|name| (name, None)),
             );
-        let (defined, aliased) = (|name: &[u8]| defined.contains(name), |name: &[u8]| aliases.contains(name));
-        for name in candidates {
-            self.decide(name, (gnu, &defined, &aliased), &imported, cache, &mut generated);
+        let aliased = |name: &[u8]| aliases.contains(name);
+        for (name, id) in candidates {
+            let known = match id {
+                Some(id) => defined_id(Some(id)) || !by_name.is_empty() && by_name.contains(name),
+                None => defined(name),
+            };
+            self.decide((name, id, known), (gnu, &defined, &aliased), &imported, cache, &mut generated);
         }
         Ok((!generated.is_empty()).then_some(generated))
     }
@@ -175,22 +200,23 @@ impl Aliases {
         let defined = |name: &[u8]| wanted.iter().zip(&found).any(|(wanted, &found)| found && wanted == name);
         let (imported, mut generated) = (import_names(imports), Vec::new());
         for name in names {
-            self.decide(name, (true, &defined, &|_| false), &imported, cache, &mut generated);
+            self.decide((name, None, defined(name)), (true, &defined, &|_| false), &imported, cache, &mut generated);
         }
         Ok((!generated.is_empty()).then_some(generated))
     }
 
     /// Generate `name`'s alias if it needs one: `defined` and `aliased` say
-    /// whether an object defines a name or makes it a weak or alternate one.
+    /// whether an object defines a name or makes it a weak or alternate one,
+    /// and `known` whether one defines `name`, whose ID is `id` if given.
     fn decide(
         &mut self,
-        name: &[u8],
+        (name, id, known): (&[u8], Option<usize>, bool),
         (gnu, defined, aliased): (bool, &NameTest<'_>, &NameTest<'_>),
         [data_imports, code_imports]: &[FxHashSet<&[u8]>; 2],
         cache: &ExtractionCache<'_>,
         generated: &mut Vec<Alias>,
     ) {
-        if name.starts_with(b"__imp_") || defined(name) || !gnu && aliased(name) || code_imports.contains(name) {
+        if name.starts_with(b"__imp_") || known || !gnu && aliased(name) || code_imports.contains(name) {
             return;
         }
         if self.seen.contains(name) {
@@ -200,11 +226,11 @@ impl Aliases {
         // name (its slot), normally loads rather than auto-imports.
         // An IAT already selected earlier in GNU input order retains
         // its alias even when a later, still-lazy archive defines it.
-        let archived = |name: &[u8]| {
-            (cache.names.lookup(name)).is_some_and(|i| cache.definers.get(i).is_some_and(Option::is_some))
-        };
+        let archived_id = |id: Option<usize>| id.is_some_and(|i| cache.definers.get(i).is_some_and(Option::is_some));
+        let archived = |name: &[u8]| archived_id(cache.names.lookup(name));
         let indirect = [b"__imp_".as_slice(), name].concat();
-        if archived(name) && !data_imports.contains(name) && !(gnu && defined(indirect.as_slice())) {
+        let name_archived = if id.is_some() { archived_id(id) } else { archived(name) };
+        if name_archived && !data_imports.contains(name) && !(gnu && defined(indirect.as_slice())) {
             return;
         }
         let available = data_imports.contains(name) || defined(indirect.as_slice()) || archived(indirect.as_slice());

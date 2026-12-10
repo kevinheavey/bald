@@ -39,10 +39,13 @@ pub struct ArchiveNames<'a> {
     pub(crate) shards: Vec<Shard<'a>>,
     count: usize,
     import_names: Vec<(usize, Cow<'a, [u8]>)>,
+    table: u64,
 }
 impl Default for ArchiveNames<'_> {
     fn default() -> Self {
-        Self { shards: (0..SHARDS).map(|_| Shard::new()).collect(), count: 0, import_names: Vec::new() }
+        static TABLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let table = TABLES.fetch_add(1, Ordering::Relaxed);
+        Self { shards: (0..SHARDS).map(|_| Shard::new()).collect(), count: 0, import_names: Vec::new(), table }
     }
 }
 
@@ -56,6 +59,11 @@ fn shard(hash: u64) -> usize {
 impl<'a> ArchiveNames<'a> {
     pub fn symbol_count(&self) -> usize {
         self.count
+    }
+    /// This table's identity among the link's tables: objects record their
+    /// symbols' IDs under it (`CoffObject::name_ids`).
+    pub fn table(&self) -> u64 {
+        self.table
     }
     pub(crate) fn hash(name: &[u8]) -> u64 {
         bald_name_table::hash_slice(name)

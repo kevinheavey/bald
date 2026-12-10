@@ -29,6 +29,10 @@ pub fn coff_local_export_target(value: &[u8]) -> Option<&[u8]> {
 pub struct SymbolPlan<'a> {
     pub names: Vec<Cow<'a, [u8]>>,
     pub defined: Vec<bool>,
+    /// Which external symbol each name is, by index: `u32::MAX` for a weak
+    /// alias's target or a directive's name. Empty for a plan made without
+    /// the object.
+    pub symbols: Vec<u32>,
     pub weak_indices: Vec<usize>,
     pub alternate_names: bool,
     pub exports: bool,
@@ -44,6 +48,7 @@ impl<'a> SymbolPlan<'a> {
         let mut plan = Self {
             names: Vec::new(),
             defined: Vec::new(),
+            symbols: Vec::new(),
             weak_indices: Vec::new(),
             alternate_names: o
                 .directive_values(bald_coff_directive_option::DirectiveOption::AlternateName)
@@ -51,9 +56,10 @@ impl<'a> SymbolPlan<'a> {
                 .is_some(),
             exports: !gnu && o.export_directives(false).next().is_some(),
         };
-        let mut push = |name: Cow<'a, [u8]>, defined: bool| {
+        let mut push = |name: Cow<'a, [u8]>, defined: bool, symbol: usize| {
             plan.names.push(name);
             plan.defined.push(defined);
+            plan.symbols.push(u32::try_from(symbol).unwrap_or(u32::MAX));
         };
         for (index, s) in o.symbols.iter().enumerate() {
             let id = SymbolId::from_usize_unchecked(index);
@@ -69,15 +75,15 @@ impl<'a> SymbolPlan<'a> {
                     // alias-root order.
                     plan.weak_indices.push(index);
                     if o.symbols.get(fallback.index()).is_some() {
-                        push(Cow::Borrowed(o.symbol_name_at(fallback)), false);
+                        push(Cow::Borrowed(o.symbol_name_at(fallback)), false, usize::MAX);
                     }
                 }
                 continue;
             }
             if s.section_number > 0 || s.section_number == IMAGE_SYM_ABSOLUTE || s.common_size().is_some() {
-                push(Cow::Borrowed(o.symbol_name_at(id)), true);
+                push(Cow::Borrowed(o.symbol_name_at(id)), true, index);
             } else if s.section_number == IMAGE_SYM_UNDEFINED {
-                push(Cow::Borrowed(o.symbol_name_at(id)), false);
+                push(Cow::Borrowed(o.symbol_name_at(id)), false, index);
             }
         }
         // `/INCLUDE:name` in `.drectve` is an artificial undefined reference;
@@ -85,7 +91,7 @@ impl<'a> SymbolPlan<'a> {
         for name in
             o.directive_values(bald_coff_directive_option::DirectiveOption::Include).filter(|name| !name.is_empty())
         {
-            push(Cow::Owned(name.to_vec()), false);
+            push(Cow::Owned(name.to_vec()), false, usize::MAX);
         }
         if !gnu {
             for name in
@@ -96,7 +102,7 @@ impl<'a> SymbolPlan<'a> {
                 } else {
                     name.to_vec()
                 };
-                push(Cow::Owned(name), false);
+                push(Cow::Owned(name), false, usize::MAX);
             }
         }
         // A local `/EXPORT:public=target` is a reachability root: link.exe/LLD
@@ -105,7 +111,7 @@ impl<'a> SymbolPlan<'a> {
         // archive extraction.
         if gnu {
             for name in o.export_directives(true).filter_map(coff_local_export_target) {
-                push(Cow::Owned(name.to_vec()), false);
+                push(Cow::Owned(name.to_vec()), false, usize::MAX);
             }
         }
         plan

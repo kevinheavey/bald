@@ -37,6 +37,7 @@ bald-pe-dll-import.workspace = true
 bald-pe-command-symbols.workspace = true
 bald-pe-driver-directives.workspace = true
 bald-pe-driver-extract.workspace = true
+bald-pe-auto-import-aliases.workspace = true
 bald-pe-driver-lto.workspace = true
 bald-pe-driver-paths.workspace = true
 bald-pe-driver-types.workspace = true

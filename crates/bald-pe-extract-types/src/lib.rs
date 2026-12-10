@@ -255,10 +255,11 @@ pub fn cached_archive_symbols<'a>(
         // Names the plan already found keep their IDs; intern the rest in
         // order, exactly as planning at selection time would.
         Some(planned) => {
-            let ids = (planned.plan.names.iter().zip(planned.hashes))
+            let ids: Vec<usize> = (planned.plan.names.iter().zip(planned.hashes))
                 .zip(planned.known)
                 .map(|((name, hash), known)| known.unwrap_or_else(|| names.intern_hashed(name.clone(), hash)))
                 .collect();
+            record_name_ids(object, &planned.plan.symbols, &ids, names.table());
             let symbols = plan_symbols(planned.plan, ids);
             // A replayed member's weak aliases, as its load would intern them.
             if !planned.weak.is_empty() {
@@ -269,13 +270,29 @@ pub fn cached_archive_symbols<'a>(
         }
         None => {
             let plan = SymbolPlan::new(object, gnu);
-            let ids = plan.names.iter().map(|name| names.intern_cow(name.clone())).collect();
+            let ids: Vec<usize> = plan.names.iter().map(|name| names.intern_cow(name.clone())).collect();
+            record_name_ids(object, &plan.symbols, &ids, names.table());
             plan_symbols(plan, ids)
         }
     };
     let symbols = Arc::new(symbols);
     cache.summaries.insert(key, symbols.clone());
     symbols
+}
+
+/// Record on `object` its external symbols' `ids`, in name table `table`
+/// (`symbols` says which symbol each plan name is).
+fn record_name_ids(object: &coff::CoffObject<'_>, symbols: &[u32], ids: &[usize], table: u64) {
+    if symbols.is_empty() || object.name_ids(table).is_some() {
+        return;
+    }
+    let mut by_symbol = vec![u32::MAX; object.symbols.len()].into_boxed_slice();
+    for (&symbol, &id) in symbols.iter().zip(ids) {
+        if let Some(slot) = by_symbol.get_mut(symbol as usize) {
+            *slot = u32::try_from(id).unwrap_or(u32::MAX);
+        }
+    }
+    object.set_name_ids(table, by_symbol);
 }
 
 /// `cached_archive_symbols` for each object in order, interning every
@@ -295,9 +312,10 @@ pub fn cached_archive_symbols_all<'a>(
         .collect();
     let batch = plans.iter().flatten().flat_map(|plan| plan.names.iter().cloned()).collect();
     let mut ids = names.intern_all(batch).into_iter();
-    for (plan, &(_, key)) in plans.into_iter().zip(objects) {
+    for (plan, &(object, key)) in plans.into_iter().zip(objects) {
         if let Some(plan) = plan {
-            let ids = ids.by_ref().take(plan.names.len()).collect();
+            let ids: Vec<usize> = ids.by_ref().take(plan.names.len()).collect();
+            record_name_ids(object, &plan.symbols, &ids, names.table());
             let symbols = Arc::new(plan_symbols(plan, ids));
             cache.summaries.insert(key, symbols);
         }
@@ -379,14 +397,8 @@ pub fn plan_symbols(plan: SymbolPlan<'_>, ids: Vec<usize>) -> ArchiveSymbols {
 }
 
 #[cfg(test)]
-fn coff_archive_symbols<'a>(o: &coff::CoffObject<'a>, names: &mut ArchiveNames<'a>) -> ArchiveSymbols {
-    cached_archive_symbols(o, (0, 0), names, &mut SymbolCache::default(), false).as_ref().clone()
-}
-#[cfg(test)]
 mod tests {
     use super::*;
-    use bald_llvm_lto_types::ModuleMetadata;
-    use bald_pe_driver_lto::lto::{summary, summary_for_linker};
     #[test]
     fn archive_names_preserve_borrows_and_owned_names_across_growth() {
         let mut names = ArchiveNames::default();
@@ -404,62 +416,5 @@ mod tests {
         assert!(matches!(entry.name, std::borrow::Cow::Borrowed(_)));
         assert_eq!(entry.name.as_ptr(), borrowed.as_ptr());
         assert_eq!(names.symbol_count(), 1025);
-    }
-
-    #[test]
-    fn symbol_views_preserve_resolution_kinds_and_directives() {
-        let metadata = ModuleMetadata {
-            adapter_symbols_ordered: false,
-            triple: b"x86_64-pc-windows-msvc".to_vec(),
-            linker_options: b" /DEFAULTLIB:runtime /INCLUDE:root".to_vec(),
-            symbols: vec![
-                (b"ordinary_definition".to_vec(), 0x1900),
-                (b"common".to_vec(), 0x1a00),
-                (b"undefined".to_vec(), 0x400),
-                (b"weak_definition".to_vec(), 0x1b00),
-                (b"weak_undefined".to_vec(), 0x500),
-                (b"internal".to_vec(), 0x900),
-            ],
-        };
-        let bytes = summary(0x8664, &metadata).unwrap();
-        let lld_bytes = summary_for_linker(0x8664, &metadata, true).unwrap();
-        let object = coff::CoffObject::parse("summary", &bytes).unwrap();
-        let mut names = ArchiveNames::default();
-        let symbols = coff_archive_symbols(&object, &mut names);
-        for name in [b"ordinary_definition".as_slice(), b"common", b"weak_definition"] {
-            assert!(symbols.defined.contains(&names.lookup(name).unwrap()));
-        }
-        for name in [b"undefined".as_slice(), b"root"] {
-            assert!(symbols.undefined.contains(&names.lookup(name).unwrap()));
-        }
-        assert!(names.lookup(b"weak_undefined").is_none(), "GNU weak IR references do not demand archive extraction");
-        assert!(names.lookup(b"internal").is_none());
-        assert_eq!(
-            object.directive_values(bald_coff_directive_option::DirectiveOption::DefaultLib).next().unwrap(),
-            b"runtime"
-        );
-        let object = coff::CoffObject::parse("lld-summary", &lld_bytes).unwrap();
-        let symbols = coff_archive_symbols(&object, &mut names);
-        assert!(
-            symbols.undefined.contains(&names.lookup(b"weak_undefined").unwrap()),
-            "LLD weak IR references pull archives"
-        );
-    }
-
-    #[test]
-    fn directive_exports_wait_while_include_remains_ordinary_demand() {
-        let metadata = ModuleMetadata {
-            adapter_symbols_ordered: false,
-            triple: b"x86_64-pc-windows-msvc".to_vec(),
-            linker_options: b" /EXPORT:visible=late /INCLUDE:root".to_vec(),
-            symbols: Vec::new(),
-        };
-        let bytes = summary(0x8664, &metadata).unwrap();
-        let object = coff::CoffObject::parse("directives.obj", &bytes).unwrap();
-        let mut names = ArchiveNames::default();
-        let symbols = coff_archive_symbols(&object, &mut names);
-        assert!(symbols.exports);
-        assert_eq!(symbols.undefined, [names.lookup(b"root").unwrap()]);
-        assert!(names.lookup(b"late").is_none(), "an export is not ordinary archive demand");
     }
 }

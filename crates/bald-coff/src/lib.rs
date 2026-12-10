@@ -40,6 +40,9 @@ pub struct CoffObject<'a> {
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
     raw_directives: RawSectionsCache<'a>,
     relocations: Vec<RelocationTable<'a>>,
+    /// Each symbol's name ID in a link's name table, which `set_name_ids`
+    /// names: `u32::MAX` where the table has none.
+    name_ids: std::sync::OnceLock<(u64, Box<[u32]>)>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
 use raw_sections::RawSectionsCache;
@@ -110,6 +113,7 @@ impl<'a> CoffObject<'a> {
                 directive_start: 0,
                 raw_directives,
                 relocations: Vec::new(),
+                name_ids: Default::default(),
             })
         };
         replayed().with_kind(ErrorKind::InvalidInput)
@@ -351,6 +355,7 @@ impl<'a> CoffObject<'a> {
             directive_start,
             raw_directives,
             relocations,
+            name_ids: Default::default(),
         })
     }
     /// Resolve inline or string-table names, borrowed from sym or mapped input.
@@ -363,6 +368,14 @@ impl<'a> CoffObject<'a> {
                 && (long || symbol.long_name_offset().is_none())
                 && self.symbol_name(symbol).contains(&byte)
         })
+    }
+    /// Record each symbol's ID in name table `table`, once.
+    pub fn set_name_ids(&self, table: u64, ids: Box<[u32]>) {
+        let _ = self.name_ids.set((table, ids));
+    }
+    /// Each symbol's ID in name table `table`, if recorded for it.
+    pub fn name_ids(&self, table: u64) -> Option<&[u32]> {
+        self.name_ids.get().filter(|(recorded, _)| *recorded == table).map(|(_, ids)| &ids[..])
     }
     pub fn symbol_name<'s>(&'s self, sym: &'s Symbol) -> &'s [u8] {
         let raw = &sym.name_raw;

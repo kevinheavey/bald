@@ -1,7 +1,7 @@
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_FILE_MACHINE_AMD64, IMAGE_FILE_MACHINE_ARM64, SymbolId};
-use bald_pe_driver_extract::auto_import::Aliases;
-use bald_pe_driver_extract::auto_import::object;
+use bald_pe_auto_import_aliases::Aliases;
+use bald_pe_auto_import_aliases::object;
 use bald_pe_extract_types::ExtractionCache;
 use std::sync::Arc;
 

@@ -13510,6 +13510,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-auto-import-aliases"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-coff",
+ "bald-coff-archive",
+ "bald-coff-directive-option",
+ "bald-coff-types",
+ "bald-pe-command-symbols",
+ "bald-pe-extract-types",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-auto-import-loader"
 version = "1.0.0"
 dependencies = [
@@ -13758,7 +13773,6 @@ name = "bald-pe-driver-extract"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "bald-binary-read",
  "bald-coff",
  "bald-coff-archive",
  "bald-coff-directive-option",
@@ -13767,7 +13781,6 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-file-name",
  "bald-input-load",
- "bald-pe-command-symbols",
  "bald-pe-driver-directives",
  "bald-pe-driver-lto",
  "bald-pe-driver-paths",
@@ -13803,6 +13816,7 @@ dependencies = [
  "bald-output-early-map",
  "bald-output-io",
  "bald-pe-auto-export",
+ "bald-pe-auto-import-aliases",
  "bald-pe-command-symbols",
  "bald-pe-definition-types",
  "bald-pe-driver-directives",
@@ -13854,6 +13868,7 @@ dependencies = [
  "bald-llvm-lto",
  "bald-pdb-type-server",
  "bald-pe-auto-export",
+ "bald-pe-auto-import-aliases",
  "bald-pe-command-symbols",
  "bald-pe-definition",
  "bald-pe-definition-types",
@@ -14144,7 +14159,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "11.0.0"
+version = "11.1.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -16042,7 +16057,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-symbol-plan"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
