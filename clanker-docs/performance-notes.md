@@ -381,6 +381,28 @@ busy CPUs (from ~150). What the rest is:
   GNU property counts and `.eh_frame` alignment are now parallel
   (8ef83dd525); level end to end.
 
+## Bald's phases against Wild's on Chrome release (i9, 2026-12-11)
+
+Wild's `--time` on the same link (no ICF), against Bald's `--stats`:
+opening inputs 148 ms against expand 136-160; Wild's symbol load (52),
+resolution (30 + 14 for alternative definitions) and section resolution
+(37), 133 ms in all, against Bald's parse + extract + resolve, ~227 (9 +
+121 + 97); layout with GC and string merging 140 against gc + layout
+165; writing ~146 of real work (plus 66 waiting for output creation)
+against 144. The gap is in symbol handling, and resolve (which also
+holds COMDAT dedup, GC marking, unwind and layout's prepass) is the
+largest single piece, at ~15 CPUs.
+
+Extract itself is throughput-bound: 1.9 CPU-s with no dominant site.
+21% of it is page faults (CREL rows, the lazy table's metadata and
+provider arrays, the worklist, parse and GC precompute output), 40%
+of them already huge pages. Advising huge pages from an arena's first
+2 MiB block for wide pools left extract's faults at 136k (from 146k)
+and the link level. A serial 14 ms walk grouping every file's FDEs in GC
+precompute's assembly and a 5 ms imbalanced seed-definition pass were
+made parallel (f7a059299e); the latter also fixed a racy load-then-store
+raise of definition states.
+
 ## Startup input pricing is not a lever (i9, 2026-12-10)
 
 Pricing Chrome's 19k command-line inputs (`prime_input_sizes`) takes ~4 ms
