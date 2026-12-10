@@ -4,7 +4,6 @@ use bald_args_state::{ParseState, PrintRequest};
 use bald_driver_options::{Driver, scan::controls};
 use bald_input_format::{Detection, InputFormat};
 use std::ffi::OsStr;
-use std::ops::ControlFlow;
 
 /// The native CLI follows its inputs. Compatible driver names retain their
 /// configured-target report, including information requests without inputs.
@@ -129,18 +128,9 @@ pub enum Reply {
     Coff(PrintRequest),
 }
 
-pub fn coff_version_on_error<T>(
-    parsed: Result<ControlFlow<Reply, T>>,
-    words: &[&str],
-    driver: Driver,
-) -> Result<ControlFlow<Reply, T>> {
-    if parsed.is_err()
-        && driver == Driver::Coff
-        && controls(words, || driver, |arg| arg.eq_ignore_ascii_case("--version")).next().is_some()
-    {
-        return Ok(ControlFlow::Break(Reply::Coff(PrintRequest::Version)));
-    }
-    parsed
+#[cold]
+pub fn coff_version_requested(words: &[&str], driver: Driver) -> bool {
+    driver == Driver::Coff && controls(words, || driver, |arg| arg.eq_ignore_ascii_case("--version")).next().is_some()
 }
 
 /// COFF validates the winning error limit even when it only prints information.
