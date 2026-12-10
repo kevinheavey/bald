@@ -53,3 +53,72 @@ fn elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix() {
         "two ordered failures are followed by a truncation notice"
     );
 }
+
+#[kani::proof]
+#[kani::unwind(9)]
+fn rejected_elf_options_share_the_input_budget_in_argv_order() {
+    use bald_args_diagnostics::input_errors::{OptionError, finish_rejected};
+
+    const N: usize = 5;
+    const OPTION: u8 = N as u8;
+    // Two ordinary inputs and three donors. Sorted boundaries allow all ten
+    // interleavings, including several donors before or after the same file.
+    let [a, b, c]: [u8; 3] = kani::any();
+    kani::assume(a <= b && b <= c && c <= 2);
+    let failed: [bool; N] = kani::any();
+    let early: bool = kani::any();
+    let limit: usize = kani::any();
+    let result = |position: u8| if failed[usize::from(position)] { Err(position) } else { Ok(()) };
+    let first = u8::from(a == 0) + u8::from(b == 0) + u8::from(c == 0);
+    let second = 1 + u8::from(a <= 1) + u8::from(b <= 1) + u8::from(c <= 1);
+    let inputs = [result(first), result(second)].into_iter();
+    let donors =
+        [(usize::from(a), result(a)), (usize::from(b), result(1 + b)), (usize::from(c), result(2 + c))].into_iter();
+    let option = if early { OptionError::BeforeInputs(OPTION) } else { OptionError::AfterInputs(OPTION) };
+    let mut emitted = [u8::MAX; N + 1];
+    let mut count = 0;
+    let terminal = finish_rejected(option, inputs, donors, limit, |&id| {
+        emitted[count] = id;
+        count += 1;
+    });
+    let truncated = match terminal {
+        Terminal::Error(id) => {
+            emitted[count] = id;
+            count += 1;
+            false
+        }
+        Terminal::LimitAfter(id) => {
+            assert_eq!(emitted[count - 1], id);
+            true
+        }
+    };
+
+    // Independent oracle walks the original argv, with no split or positional merge.
+    let mut expected = [u8::MAX; N + 1];
+    let mut total = 0;
+    if early {
+        expected[total] = OPTION;
+        total += 1;
+    }
+    for (i, bad) in failed.into_iter().enumerate() {
+        if bad {
+            expected[total] = i as u8;
+            total += 1;
+        }
+    }
+    if total == 0 {
+        expected[0] = OPTION;
+        total = 1;
+    }
+    assert_eq!(truncated, limit != 0 && total > limit);
+    assert_eq!(count, if limit == 0 { total } else { total.min(limit) });
+    for i in 0..count {
+        assert_eq!(emitted[i], expected[i]);
+    }
+    kani::cover!(early && truncated && count == 1, "format error exhausts the budget ahead of an input");
+    kani::cover!(
+        !early && total == N && [a, b, c] == [0, 0, 1] && !truncated,
+        "ordered symbol donors include a tie before the first file"
+    );
+    kani::cover!(!early && emitted[0] == OPTION, "all inputs succeed and reveal the mode conflict");
+}

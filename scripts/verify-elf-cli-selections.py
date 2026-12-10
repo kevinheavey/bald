@@ -633,6 +633,13 @@ def main():
                                 ("all inputs succeed", "the final real error exactly fills the budget",
                                  "two ordered failures are followed by a truncation notice"),
                                 package="bald-args-diagnostics", extra_args=("-Z", "stubbing"))
+        verify_policy_harnesses(("rejected_elf_options_share_the_input_budget_in_argv_order",),
+                                ("format error exhausts the budget ahead of an input",
+                                 "ordered symbol donors include a tie before the first file",
+                                 "all inputs succeed and reveal the mode conflict"),
+                                package="bald-args-diagnostics",
+                                extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
+                                cbmc_args=("--arrays-uf-never", "--object-bits", "12"))
         verify_policy_harnesses(("first_script_format_and_final_cli_format_select_the_elf_writer",),
                                 ("script binary survives an explicit ELF format in LLD",
                                  "an explicit ELF format overrides script binary in GNU",
