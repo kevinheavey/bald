@@ -343,7 +343,7 @@ impl<'a> LibrarySearch<'a> {
         &self,
         input_context: &InputContext<'_>,
         index: usize,
-        file: &str,
+        file: &OsStr,
         name: &str,
         absent: &mut Vec<PathBuf>,
     ) -> Result<PathBuf, PathBuf> {
@@ -353,25 +353,16 @@ impl<'a> LibrarySearch<'a> {
         if dir.as_os_str().is_empty() && !input_context.lld() {
             return Err(dir.clone());
         }
-        // A literal -l: name is appended even when it begins with '/'.
-        // Keep the ordinary relative-name join on its allocation-efficient path.
-        let path = if file.starts_with('/') {
-            let mut path = dir.as_os_str().to_os_string();
-            path.push("/");
-            path.push(file);
-            PathBuf::from(path)
-        } else {
-            dir.join(file)
-        };
+        let path = bald_input_selection::elf_candidate_path(dir, file);
         let listed = self.listings[index].get().is_some()
             || self.probes[index].fetch_add(1, Ordering::Relaxed) >= LIST_AFTER_PROBES;
-        if listed && !file.contains('/') {
+        if listed && !file.as_encoded_bytes().contains(&b'/') {
             let listing = self.listings[index].get_or_init(|| {
                 std::fs::read_dir(input_context.resolve(dir))
                     .ok()
                     .map(|entries| entries.filter_map(|entry| entry.ok().map(|entry| entry.file_name())).collect())
             });
-            if listing.as_ref().is_some_and(|names| !names.contains(OsStr::new(file))) {
+            if listing.as_ref().is_some_and(|names| !names.contains(file)) {
                 if input_context.verbose() {
                     eprintln!("bald: attempt to open {} failed", path.display());
                 }
@@ -396,31 +387,17 @@ impl<'a> LibrarySearch<'a> {
             return self.find(context, name, static_mode);
         }
         let display_name = name.to_string_lossy();
-        // (A name that is not Unicode is told from its bytes only on Unix.)
-        #[cfg(unix)]
-        let exact = std::os::unix::ffi::OsStrExt::as_bytes(name).strip_prefix(b":");
-        #[cfg(unix)]
-        let exact: Option<std::ffi::OsString> =
-            exact.map(|exact| std::os::unix::ffi::OsStringExt::from_vec(exact.to_vec()));
-        #[cfg(not(unix))]
-        let exact: Option<std::ffi::OsString> = None;
-        for dir in self.dirs.iter() {
-            let candidates = if let Some(exact) = &exact {
-                vec![exact.clone()]
-            } else {
-                let named = |suffix| std::ffi::OsString::from_iter([OsStr::new("lib"), name, OsStr::new(suffix)]);
-                [".so", ".a"].into_iter().skip(usize::from(static_mode)).map(named).collect()
-            };
-            for file in candidates {
-                if let Ok(path) = self.probe_compatible(context, dir.join(file), &display_name) {
-                    return Ok(path);
-                }
-            }
-        }
-        if let Some(defaults) = self.defaults(context) {
-            return defaults.find_native(context, name, static_mode);
-        }
-        Err(missing_library(context, &display_name))
+        let find_here = |search: &Self| {
+            let mut absent = Vec::new();
+            let found = bald_input_selection::find_native(0..search.dirs.len(), name, static_mode, |index, file| {
+                search.candidate(context, index, file, &display_name, &mut absent).ok()
+            });
+            cache::note_misses(context.cache_recorder(), &absent);
+            found
+        };
+        find_here(self)
+            .or_else(|| self.defaults(context).and_then(find_here))
+            .ok_or_else(|| missing_library(context, &display_name))
     }
     fn find_here(&self, input_context: &InputContext<'_>, name: &str, static_mode: bool) -> Result<PathBuf> {
         // Names a directory's listing proves absent are noted together
@@ -439,7 +416,7 @@ impl<'a> LibrarySearch<'a> {
         absent: &mut Vec<PathBuf>,
     ) -> Result<PathBuf> {
         bald_input_selection::find(0..self.dirs.len(), name, static_mode, |index, file| {
-            self.candidate(input_context, index, file, name, absent).ok()
+            self.candidate(input_context, index, OsStr::new(file), name, absent).ok()
         })
         .ok_or_else(|| missing_library(input_context, name))
     }
