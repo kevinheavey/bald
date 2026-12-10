@@ -423,3 +423,23 @@ fn make_escape_into(out: &mut Vec<u8>, path: &[u8], place: MakeToken) {
     }
 }
 pub mod protection;
+
+/// A bound ELF LLD driver and the automatic ELF fallback can report every input
+/// error in link order. Other drivers keep the first failure from format detection.
+#[cold]
+pub fn unreadable_input(
+    args: &Args<'_>,
+    target: Option<InputFormat>,
+    error: bald_input_format::UnreadableInput<'_>,
+) -> bald_error_core::Result<InputFormat> {
+    if uses_pe_only_options(args) {
+        return Err(pe_only_options_error(args));
+    }
+    if args.elf.linking.ld_lld && matches!(target, None | Some(InputFormat::Elf)) {
+        return Ok(InputFormat::Elf);
+    }
+    let (path, source) = error.into_parts();
+    let cause =
+        anyhow::Error::new(source).context(format!("cannot read input {} while detecting its format", path.display()));
+    Err(bald_error::categorize(ErrorKind::Environment, cause))
+}

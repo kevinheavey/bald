@@ -310,20 +310,7 @@ fn run(
         // lld-link searches /LIBPATH and LIB for a name the working
         // directory lacks (and tries `NAME.obj`); its loader reports it.
         Detection::Unreadable(_) if parsed.pe.lld_link => InputFormat::Coff,
-        Detection::Unreadable(error) => {
-            // PE-only options are diagnosed ahead of the I/O error.
-            if bald_driver_reports::uses_pe_only_options(&parsed) {
-                return Err(CliFailure::categorized(
-                    ErrorKind::UnsupportedFeature,
-                    bald_driver_reports::pe_only_options_error(&parsed),
-                    1,
-                ));
-            }
-            let (path, source) = error.into_parts();
-            let source = anyhow::Error::new(source)
-                .context(format!("cannot read input {} while detecting its format", path.display()));
-            return Err(CliFailure::categorized(ErrorKind::Environment, source, 1));
-        }
+        Detection::Unreadable(error) => bald_driver_reports::unreadable_input(&parsed, target, error)?,
         Detection::AmbiguousBitcode { path } => {
             if let Some(target) = target {
                 target

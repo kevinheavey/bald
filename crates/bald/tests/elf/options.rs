@@ -1644,3 +1644,34 @@ fn lld_noinhibit_downgrades_executable_stack_with_counted_warning() {
         assert_eq!(stderr.contains("too many errors emitted"), limited, "{stderr}");
     }
 }
+
+#[test]
+fn lld_input_errors_keep_their_order_and_limit_under_quiet() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    t.compile("s.s", ".text\n.globl _start\n_start: ret\n", &[]);
+    let driver = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
+    let out = t.path("prior");
+    std::fs::write(&out, b"prior output").unwrap();
+    for (limit, truncated) in [("1", true), ("2", false), ("0", false)] {
+        let result = Command::new(&driver)
+            .current_dir(out.parent().unwrap())
+            .args(["-w", "--error-limit", limit, "missing-a.o", "s.o", "-lmissing-b", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert_eq!(result.status.code(), Some(1), "{stderr}");
+        let lines: Vec<_> = stderr.lines().collect();
+        assert_eq!(lines.len(), 2, "{stderr}");
+        assert!(lines[0].contains("cannot open missing-a.o"), "{stderr}");
+        assert!(
+            lines[1].contains(if truncated { "too many errors emitted" } else { "unable to find library -lmissing-b" }),
+            "{stderr}"
+        );
+        assert_eq!(std::fs::read(&out).unwrap(), b"prior output");
+    }
+}

@@ -387,7 +387,8 @@ pub fn detect_with_remap<'input>(
     flags: DetectFlags,
 ) -> (Detection<'input>, Option<ElfArch>, bool) {
     let mut metadata = Metadata::<false>::default();
-    let detection = detect_inner(root, inputs, pe_definitions, &mut metadata, remap, flags);
+    let defer_unreadable = flags.lld && flags.open_target;
+    let detection = detect_inner(root, inputs, pe_definitions, &mut metadata, remap, flags, defer_unreadable);
     (detection, metadata.elf_arch, metadata.elf_dense)
 }
 
@@ -401,7 +402,7 @@ pub fn probe_output_target<'input>(
     flags: DetectFlags,
 ) -> (Detection<'input>, Option<ElfArch>, Option<u16>) {
     let mut metadata = Metadata::<true>::default();
-    let detection = detect_inner(root, inputs, pe_definitions, &mut metadata, remap, flags);
+    let detection = detect_inner(root, inputs, pe_definitions, &mut metadata, remap, flags, false);
     (detection, metadata.elf_arch, metadata.coff_machine)
 }
 
@@ -413,7 +414,9 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
     metadata: &mut Metadata<COFF_MACHINE>,
     remap: Option<InputRemap<'_>>,
     DetectFlags { lld, open_target }: DetectFlags,
+    defer_unreadable: bool,
 ) -> Detection<'input> {
+    let mut first_unreadable = None;
     let mut first_archive: Option<(usize, &Path)> = None;
     let mut first_unknown: Option<&Path> = None;
     let mut first_bitcode: Option<&Path> = None;
@@ -455,7 +458,13 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
         let (header, n) = match read {
             Ok(header) => header,
             Err(source) => {
-                return Detection::Unreadable(UnreadableInput { path, source });
+                let error = UnreadableInput { path, source };
+                if !defer_unreadable {
+                    return Detection::Unreadable(error);
+                }
+                // Let a subsequent object select the backend that reports the missing inputs.
+                first_unreadable.get_or_insert(error);
+                continue;
             }
         };
         let header = &header[..n];
@@ -538,6 +547,8 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
         Detection::Recognized(InputFormat::Coff)
     } else if saw_wasm_stub {
         Detection::Recognized(InputFormat::Wasm)
+    } else if let Some(error) = first_unreadable {
+        Detection::Unreadable(error)
     } else if let Some(path) = first_bitcode {
         Detection::AmbiguousBitcode { path }
     } else {

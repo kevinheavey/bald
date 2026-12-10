@@ -355,6 +355,27 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
 #[cold]
 #[inline(never)]
 fn report_input_errors(input_context: &InputContext<'_>, groups: Vec<Result<RawGroup<'_>>>) -> anyhow::Error {
+    if input_context.lld() {
+        use bald_args_diagnostics::input_errors::{self, Terminal};
+        let fallback;
+        let diagnostics = match input_context.diagnostics {
+            Some(diagnostics) => diagnostics,
+            None => {
+                fallback = bald_args_diagnostics::Diagnostics::default();
+                &fallback
+            }
+        };
+        let terminal = input_errors::finish(groups.into_iter(), diagnostics.error_limit(), |error| {
+            diagnostics.input_error(format_args!("{error:#}"));
+        });
+        return match terminal.expect("at least two input errors") {
+            Terminal::Error(error) => error,
+            Terminal::LimitAfter(last) => {
+                let category = bald_error::categorize(ErrorKind::InvalidInput, last).kind();
+                bald_error::message(category, input_errors::LIMIT_REACHED).into_anyhow()
+            }
+        };
+    }
     let mut errors: Vec<anyhow::Error> = groups.into_iter().filter_map(Result::err).collect();
     let last = errors.pop().expect("at least two input errors");
     for error in errors {
