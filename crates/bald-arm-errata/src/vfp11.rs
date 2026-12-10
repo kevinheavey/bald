@@ -18,8 +18,14 @@ enum Pipe {
     Bad,
 }
 
+const VD: usize = 0;
+const VN: usize = 1;
+const VM: usize = 2;
+
 /// s0..s31 are 0..31, d0..d31 32..63.
-fn regno(insn: u32, double: bool, rx: u32, x: u32) -> u32 {
+fn regno<const OPERAND: usize>(insn: u32, double: bool) -> u32 {
+    // Vd, Vn, and Vm each have four low bits and a separate extension bit.
+    let (rx, x) = const { [(12, 22), (16, 7), (0, 5)][OPERAND] };
     if double {
         (((insn >> rx) & 0xf) | (((insn >> x) & 1) << 4)) + 32
     } else {
@@ -46,19 +52,19 @@ fn antidependency(mask: u32, regs: &[u32]) -> bool {
 fn decode(insn: u32, mask: &mut u32, regs: &mut [u32; 3], count: &mut usize) -> Pipe {
     let double = insn & 0xf00 == 0xb00;
     if insn & 0x0f00_0e10 == 0x0e00_0a00 {
-        let fd = regno(insn, double, 12, 22);
-        let fm = regno(insn, double, 0, 5);
+        let fd = regno::<VD>(insn, double);
+        let fm = regno::<VM>(insn, double);
         let pqrs = ((insn & 0x0080_0000) >> 20) | ((insn & 0x0030_0000) >> 19) | ((insn & 0x40) >> 6);
         match pqrs {
             0..=3 => {
                 write_mask(mask, fd);
-                *regs = [fd, regno(insn, double, 16, 7), fm];
+                *regs = [fd, regno::<VN>(insn, double), fm];
                 *count = 3;
                 Pipe::Fmac
             }
             4..=8 => {
                 write_mask(mask, fd);
-                regs[0] = regno(insn, double, 16, 7);
+                regs[0] = regno::<VN>(insn, double);
                 regs[1] = fm;
                 *count = 2;
                 if pqrs == 8 { Pipe::Ds } else { Pipe::Fmac }
@@ -86,7 +92,7 @@ fn decode(insn: u32, mask: &mut u32, regs: &mut [u32; 3], count: &mut usize) -> 
             _ => Pipe::Bad,
         }
     } else if insn & 0x0fe0_0ed0 == 0x0c40_0a10 {
-        let fm = regno(insn, double, 0, 5);
+        let fm = regno::<VM>(insn, double);
         if insn & 0x10_0000 == 0 {
             write_mask(mask, fm);
             if !double {
@@ -95,7 +101,7 @@ fn decode(insn: u32, mask: &mut u32, regs: &mut [u32; 3], count: &mut usize) -> 
         }
         Pipe::Ls
     } else if insn & 0x0e10_0e00 == 0x0c10_0a00 {
-        let fd = regno(insn, double, 12, 22);
+        let fd = regno::<VD>(insn, double);
         match ((insn >> 21) & 1) | (((insn >> 23) & 3) << 1) {
             2 | 3 | 5 => {
                 let words = if double { (insn & 0xff) >> 1 } else { insn & 0xff };
@@ -109,7 +115,7 @@ fn decode(insn: u32, mask: &mut u32, regs: &mut [u32; 3], count: &mut usize) -> 
         Pipe::Ls
     } else if insn & 0x0f10_0e10 == 0x0e00_0a10 {
         if (insn >> 21) & 7 <= 1 {
-            write_mask(mask, regno(insn, double, 16, 7));
+            write_mask(mask, regno::<VN>(insn, double));
         }
         Pipe::Ls
     } else {

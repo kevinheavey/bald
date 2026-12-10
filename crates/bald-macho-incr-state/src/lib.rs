@@ -149,6 +149,21 @@ const IMPORT_REF: usize = 8;
 const WEAK_COPY: usize = 4;
 const TABLES: usize = 13;
 const LOCAL_SYMBOL_SLOT: usize = local_slots::WIDTH;
+const TABLE_WIDTHS: [usize; TABLES] = [
+    SECTION,
+    GLOBAL,
+    IMPORT,
+    LOCAL_GOT,
+    OBJECT,
+    ATOM,
+    REF,
+    DEF,
+    IMPORT_REF,
+    WEAK_COPY,
+    4,
+    LOCAL_SYMBOL_SLOT,
+    selector_refs::WIDTH,
+];
 /// A weak copy's entry: its global's index, with this bit if it is hidden.
 const HIDDEN_COPY: u32 = 1 << 31;
 
@@ -480,22 +495,7 @@ impl<'a> StateView<'a> {
         }
         let uuid = bytes[8..24].try_into().ok()?;
         let mut tables = [(&bytes[..0], 0); TABLES];
-        let widths = [
-            SECTION,
-            GLOBAL,
-            IMPORT,
-            LOCAL_GOT,
-            OBJECT,
-            ATOM,
-            REF,
-            DEF,
-            IMPORT_REF,
-            WEAK_COPY,
-            4,
-            LOCAL_SYMBOL_SLOT,
-            selector_refs::WIDTH,
-        ];
-        for (index, width) in widths.into_iter().enumerate() {
+        for (index, width) in TABLE_WIDTHS.into_iter().enumerate() {
             let at = usize::try_from(u64_at(bytes, 48 + index * 16)).ok()?;
             let count = usize::try_from(u64_at(bytes, 56 + index * 16)).ok()?;
             let end = at.checked_add(count.checked_mul(width)?)?;
@@ -538,7 +538,7 @@ impl<'a> StateView<'a> {
         let mut bytes = self.bytes.to_vec();
         let names = self.names.as_ptr() as usize - self.bytes.as_ptr() as usize;
         for index in 0..self.object_count() {
-            let field = self.record(4, OBJECT, index);
+            let field = self.record::<4>(index);
             let Some(new) = rename(self.name(field)) else { continue };
             let (offset, len) = (names + u32_at(field, 0) as usize, u32_at(field, 4) as usize);
             (new.len() == len).then(|| bytes[offset..offset + len].copy_from_slice(new.as_bytes()))?;
@@ -556,7 +556,7 @@ impl<'a> StateView<'a> {
             |(start, len): (usize, usize), table: usize| start.checked_add(len).is_some_and(|end| end <= count(table));
         selector_refs::valid(self.tables[12].0)
             && (0..count(11)).all(|index| {
-                let record = self.record(11, LOCAL_SYMBOL_SLOT, index);
+                let record = self.record::<11>(index);
                 (u32_at(record, 0) as usize) < self.object_count()
                     && u32_at(record, 4) != 0
                     && u64_at(record, 8).checked_add(u64::from(u32_at(record, 4)) * 8).is_some()
@@ -569,19 +569,20 @@ impl<'a> StateView<'a> {
                     && within(self.object_run(object, 40), 9)
                     && within(self.object_run(object, 48), 12)
             })
-            && (0..count(5)).all(|atom| (u32_at(self.record(5, ATOM, atom), 32) as usize) < count(0))
-            && (0..count(6)).all(|at| (u32_at(self.record(6, REF, at), 0) as usize) < count(1))
-            && (0..count(7)).all(|at| (u32_at(self.record(7, DEF, at), 0) as usize) < count(1))
+            && (0..count(5)).all(|atom| (u32_at(self.record::<5>(atom), 32) as usize) < count(0))
+            && (0..count(6)).all(|at| (u32_at(self.record::<6>(at), 0) as usize) < count(1))
+            && (0..count(7)).all(|at| (u32_at(self.record::<7>(at), 0) as usize) < count(1))
             && (0..count(8)).all(|at| {
-                let entry = self.record(8, IMPORT_REF, at);
+                let entry = self.record::<8>(at);
                 *has_dead |= u32_at(entry, 4) & 2 != 0;
                 (u32_at(entry, 0) as usize) < count(2)
             })
-            && (0..count(9)).all(|at| ((u32_at(self.record(9, WEAK_COPY, at), 0) & !HIDDEN_COPY) as usize) < count(1))
+            && (0..count(9)).all(|at| ((u32_at(self.record::<9>(at), 0) & !HIDDEN_COPY) as usize) < count(1))
     }
 
-    fn record(&self, table: usize, width: usize, index: usize) -> &'a [u8] {
-        &self.tables[table].0[index * width..(index + 1) * width]
+    fn record<const TABLE: usize>(&self, index: usize) -> &'a [u8] {
+        let width = const { TABLE_WIDTHS[TABLE] };
+        &self.tables[TABLE].0[index * width..(index + 1) * width]
     }
 
     fn name_bytes(&self, field: &[u8]) -> &'a [u8] {
@@ -599,7 +600,7 @@ impl<'a> StateView<'a> {
     }
 
     pub fn section(&self, index: usize) -> SectionState {
-        let record = self.record(0, SECTION, index);
+        let record = self.record::<0>(index);
         let text = |range: std::ops::Range<usize>| {
             let field = &record[range];
             let len = field.iter().position(|&byte| byte == 0).unwrap_or(16);
@@ -618,7 +619,7 @@ impl<'a> StateView<'a> {
     }
 
     pub fn global_at(&self, index: usize) -> Global<'a> {
-        let record = self.record(1, GLOBAL, index);
+        let record = self.record::<1>(index);
         Global {
             name: self.name(record),
             addr: u64_at(record, 8),
@@ -644,7 +645,7 @@ impl<'a> StateView<'a> {
         let (mut low, mut high) = (0, self.global_count());
         while low < high {
             let middle = (low + high) / 2;
-            let record = self.record(1, GLOBAL, middle);
+            let record = self.record::<1>(middle);
             match self.name_bytes(record).cmp(name) {
                 std::cmp::Ordering::Less => low = middle + 1,
                 std::cmp::Ordering::Greater => high = middle,
@@ -656,13 +657,13 @@ impl<'a> StateView<'a> {
 
     /// How many objects refer to global `index`.
     pub fn users(&self, index: usize) -> u32 {
-        u32_at(self.record(1, GLOBAL, index), 24)
+        u32_at(self.record::<1>(index), 24)
     }
 
     /// How many objects hold a weak copy of global `index`, and how many
     /// of those copies are visible.
     pub fn weak_copy_counts(&self, index: usize) -> (u32, u32) {
-        let record = self.record(1, GLOBAL, index);
+        let record = self.record::<1>(index);
         (u32_at(record, 28), u32_at(record, 32))
     }
 
@@ -671,7 +672,7 @@ impl<'a> StateView<'a> {
     pub fn weak_copies(&self, index: usize) -> impl Iterator<Item = (usize, bool)> + '_ {
         let (start, count) = self.object_run(index, 40);
         (start..start + count).map(|at| {
-            let entry = u32_at(self.record(9, WEAK_COPY, at), 0);
+            let entry = u32_at(self.record::<9>(at), 0);
             ((entry & !HIDDEN_COPY) as usize, entry & HIDDEN_COPY != 0)
         })
     }
@@ -679,20 +680,20 @@ impl<'a> StateView<'a> {
     /// The globals object `index` defines, by index.
     pub fn defines(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let (start, count) = self.object_run(index, 24);
-        (start..start + count).map(|at| u32_at(self.record(7, DEF, at), 0) as usize)
+        (start..start + count).map(|at| u32_at(self.record::<7>(at), 0) as usize)
     }
 
     /// The globals object `index` refers to, by index.
     pub fn refs(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let (start, count) = self.object_run(index, 16);
-        (start..start + count).map(|at| u32_at(self.record(6, REF, at), 0) as usize)
+        (start..start + count).map(|at| u32_at(self.record::<6>(at), 0) as usize)
     }
 
     /// Import declarations: index, weak flag, and retained-reference flag.
     pub fn import_declarations(&self, index: usize) -> impl Iterator<Item = (usize, bool, bool)> + '_ {
         let (start, count) = self.object_run(index, 32);
         (start..start + count).map(|at| {
-            let entry = self.record(8, IMPORT_REF, at);
+            let entry = self.record::<8>(at);
             let flags = u32_at(entry, 4);
             (u32_at(entry, 0) as usize, flags & 1 != 0, flags & 2 == 0)
         })
@@ -717,12 +718,12 @@ impl<'a> StateView<'a> {
 
     /// Strong declarations include dead atoms, so this can exceed live users.
     pub fn strong_import_users(&self, index: usize) -> u32 {
-        (u64_at(self.record(2, IMPORT, index), 56) >> 32) as u32
+        (u64_at(self.record::<2>(index), 56) >> 32) as u32
     }
 
     /// How many objects have a retained reference to import `index`.
     pub fn import_users(&self, index: usize) -> u32 {
-        u64_at(self.record(2, IMPORT, index), 56) as u32
+        u64_at(self.record::<2>(index), 56) as u32
     }
 
     pub fn import_index(&self, name: &str) -> Option<usize> {
@@ -739,7 +740,7 @@ impl<'a> StateView<'a> {
     }
 
     pub fn import_at(&self, index: usize) -> Import<'a> {
-        let record = self.record(2, IMPORT, index);
+        let record = self.record::<2>(index);
         let stub = u64_at(record, 48);
         let objc = (stub != 0).then(|| objc_slots::ObjcSlot {
             stub,
@@ -762,7 +763,7 @@ impl<'a> StateView<'a> {
 
     /// Dylibs automatically made optional by the full link.
     pub fn optional_dylibs(&self) -> impl Iterator<Item = u32> + '_ {
-        (0..self.tables[10].1).map(|index| u32_at(self.record(10, 4, index), 0))
+        (0..self.tables[10].1).map(|index| u32_at(self.record::<10>(index), 0))
     }
 
     /// Every import, sorted by name.
@@ -778,7 +779,7 @@ impl<'a> StateView<'a> {
     /// Every internal name with a GOT slot, and the slot.
     pub fn local_got(&self) -> impl Iterator<Item = (&'a str, u64)> + '_ {
         (0..self.tables[3].1).map(|index| {
-            let record = self.record(3, LOCAL_GOT, index);
+            let record = self.record::<3>(index);
             (self.name(record), u64_at(record, 8))
         })
     }
@@ -788,7 +789,7 @@ impl<'a> StateView<'a> {
     }
     pub fn local_symbol_slots(&self) -> impl Iterator<Item = local_slots::LocalSlot> + '_ {
         (0..self.tables[11].1).flat_map(|index| {
-            let record = self.record(11, LOCAL_SYMBOL_SLOT, index);
+            let record = self.record::<11>(index);
             (0..u32_at(record, 4)).map(move |cell| local_slots::LocalSlot {
                 object: u32_at(record, 0),
                 slot: u64_at(record, 8) + u64::from(cell) * 8,
@@ -816,14 +817,14 @@ impl<'a> StateView<'a> {
 
     /// The active common-allocation declarations this object held.
     pub fn object_commons(&self, index: usize) -> u64 {
-        u64_at(self.record(4, OBJECT, index), 56)
+        u64_at(self.record::<4>(index), 56)
     }
     /// Object `index`'s name; empty for an object a patch adds.
     pub fn object_name(&self, index: usize) -> &'a str {
         if index >= self.object_count() {
             return "";
         }
-        self.name(self.record(4, OBJECT, index))
+        self.name(self.record::<4>(index))
     }
 
     /// The (start, count) run at `field` of object `index`'s record: none
@@ -832,14 +833,14 @@ impl<'a> StateView<'a> {
         if index >= self.object_count() {
             return (0, 0);
         }
-        let record = self.record(4, OBJECT, index);
+        let record = self.record::<4>(index);
         (u32_at(record, field) as usize, u32_at(record, field + 4) as usize)
     }
 
     pub fn atoms(&self, index: usize) -> impl Iterator<Item = AtomState> + '_ {
         let (start, count) = self.object_run(index, 8);
         (start..start + count).map(|atom| {
-            let record = self.record(5, ATOM, atom);
+            let record = self.record::<5>(atom);
             AtomState {
                 key: u64_at(record, 0),
                 addr: u64_at(record, 8),

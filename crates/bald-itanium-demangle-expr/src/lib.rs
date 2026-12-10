@@ -232,18 +232,18 @@ fn special_name(p: &mut Parser<'_>) -> R<Id> {
             unary(p, Kind::JavaClass, t)
         }
         (b'T', b'h') => {
-            call_offset(p, b'h')?;
+            nonvirtual_offset(p)?;
             let e = p.encoding(false);
             unary(p, Kind::Thunk, e)
         }
         (b'T', b'v') => {
-            call_offset(p, b'v')?;
+            virtual_offset(p)?;
             let e = p.encoding(false);
             unary(p, Kind::VirtualThunk, e)
         }
         (b'T', b'c') => {
-            call_offset(p, 0)?;
-            call_offset(p, 0)?;
+            call_offset(p)?;
+            call_offset(p)?;
             let e = p.encoding(false);
             unary(p, Kind::CovariantThunk, e)
         }
@@ -306,20 +306,20 @@ fn special_name(p: &mut Parser<'_>) -> R<Id> {
     }
 }
 
-fn call_offset(p: &mut Parser<'_>, c: u8) -> R<()> {
-    let c = if c == 0 { p.bump() } else { c };
-    match c {
-        b'h' => {
-            p.number()?;
-        }
-        b'v' => {
-            p.number()?;
-            if !p.check(b'_') {
-                return None;
-            }
-            p.number()?;
-        }
-        _ => return None,
+fn call_offset(p: &mut Parser<'_>) -> R<()> {
+    match p.bump() {
+        b'h' => nonvirtual_offset(p),
+        b'v' => virtual_offset(p),
+        _ => None,
     }
+}
+
+fn virtual_offset(p: &mut Parser<'_>) -> R<()> {
+    nonvirtual_offset(p)?;
+    nonvirtual_offset(p)
+}
+
+fn nonvirtual_offset(p: &mut Parser<'_>) -> R<()> {
+    p.number()?;
     p.check(b'_').then_some(())
 }

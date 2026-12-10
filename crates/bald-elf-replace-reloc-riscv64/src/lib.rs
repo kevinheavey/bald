@@ -99,29 +99,28 @@ fn defined(target: &Target) -> Result<(), String> {
     Ok(())
 }
 
-fn field(section: &mut [u8], at: usize, width: usize) -> Result<&mut [u8], String> {
-    at.checked_add(width)
-        .and_then(|end| section.get_mut(at..end))
+fn field<const N: usize>(section: &mut [u8], at: usize) -> Result<&mut [u8; N], String> {
+    section
+        .get_mut(at..)
+        .and_then(|tail| tail.first_chunk_mut::<N>())
         .ok_or_else(|| "a relocation is outside its section".into())
 }
 
 fn read32(section: &mut [u8], at: usize) -> Result<u32, String> {
-    let field = field(section, at, 4)?;
-    Ok(u32::from_le_bytes([field[0], field[1], field[2], field[3]]))
+    Ok(u32::from_le_bytes(*field::<4>(section, at)?))
 }
 
 fn write32(section: &mut [u8], at: usize, word: u32) -> Result<(), String> {
-    field(section, at, 4)?.copy_from_slice(&word.to_le_bytes());
+    *field::<4>(section, at)? = word.to_le_bytes();
     Ok(())
 }
 
 fn read16(section: &mut [u8], at: usize) -> Result<u32, String> {
-    let field = field(section, at, 2)?;
-    Ok(u32::from(u16::from_le_bytes([field[0], field[1]])))
+    Ok(u32::from(u16::from_le_bytes(*field::<2>(section, at)?)))
 }
 
 fn write16(section: &mut [u8], at: usize, word: u32) -> Result<(), String> {
-    field(section, at, 2)?.copy_from_slice(&(word as u16).to_le_bytes());
+    *field::<2>(section, at)? = (word as u16).to_le_bytes();
     Ok(())
 }
 
@@ -209,19 +208,19 @@ pub fn apply(
             }
         }
         R_RISCV_64 => {
-            let field = field(section, at, 8)?;
+            let field = field::<8>(section, at)?;
             if target.weak_undefined {
-                field.copy_from_slice(&addend.to_le_bytes());
+                *field = addend.to_le_bytes();
                 return Ok(None);
             }
             if let Some(index) = target.import {
                 if !context.pie {
                     return Err("an absolute reference to an import needs a copy relocation".into());
                 }
-                field.copy_from_slice(&addend.to_le_bytes());
+                *field = addend.to_le_bytes();
                 return Ok(Some(Dynamic::Symbolic(index, addend)));
             }
-            field.copy_from_slice(&value.to_le_bytes());
+            *field = value.to_le_bytes();
             return Ok((context.pie && !target.absolute).then_some(Dynamic::Relative(value)));
         }
         R_RISCV_32 => {
@@ -314,9 +313,9 @@ pub fn apply(
         }
         R_RISCV_ADD8 | R_RISCV_SUB8 | R_RISCV_SET8 | R_RISCV_SET6 | R_RISCV_SUB6 => {
             defined(target)?;
-            let field = field(section, at, 1)?;
-            let (now, value) = (field[0], value as u8);
-            field[0] = match kind {
+            let [byte] = field::<1>(section, at)?;
+            let (now, value) = (*byte, value as u8);
+            *byte = match kind {
                 R_RISCV_ADD8 => now.wrapping_add(value),
                 R_RISCV_SUB8 => now.wrapping_sub(value),
                 R_RISCV_SET8 => value,
@@ -326,14 +325,14 @@ pub fn apply(
         }
         R_RISCV_ADD16 | R_RISCV_SUB16 | R_RISCV_SET16 => {
             defined(target)?;
-            let field = field(section, at, 2)?;
-            let (now, value) = (u16::from_le_bytes([field[0], field[1]]), value as u16);
+            let field = field::<2>(section, at)?;
+            let (now, value) = (u16::from_le_bytes(*field), value as u16);
             let out = match kind {
                 R_RISCV_ADD16 => now.wrapping_add(value),
                 R_RISCV_SUB16 => now.wrapping_sub(value),
                 _ => value,
             };
-            field.copy_from_slice(&out.to_le_bytes());
+            *field = out.to_le_bytes();
         }
         R_RISCV_ADD32 | R_RISCV_SUB32 | R_RISCV_SET32 => {
             defined(target)?;
@@ -348,12 +347,10 @@ pub fn apply(
         }
         R_RISCV_ADD64 | R_RISCV_SUB64 => {
             defined(target)?;
-            let field = field(section, at, 8)?;
-            let mut now = [0; 8];
-            now.copy_from_slice(field);
-            let (now, value) = (u64::from_le_bytes(now), value as u64);
+            let field = field::<8>(section, at)?;
+            let (now, value) = (u64::from_le_bytes(*field), value as u64);
             let out = if kind == R_RISCV_ADD64 { now.wrapping_add(value) } else { now.wrapping_sub(value) };
-            field.copy_from_slice(&out.to_le_bytes());
+            *field = out.to_le_bytes();
         }
         // A difference of two labels in the bytes the assembler left for
         // it: the first relocation sets one, the second subtracts the other.
