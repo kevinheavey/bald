@@ -808,7 +808,13 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   548 (relocated `.debug$S` copied into `Module`) and module streams 306
   (built in memory, then copied into the mapped PDB); member parsing takes
   200. At roughly 50 ms of Clang's link per GiB of fresh pages without large
-  pages, each is a few percent at most.
+  pages, each is a few percent at most. Grouping from one packed array per
+  batch (b148712076) took Chrome from 42.3 to 39.5 GiB and Clang from 4.86
+  to 4.37. Not adopted: a 16-byte `Record` (a pointer, a 16-bit length, and
+  the namespace in the reference count's top bit, behind accessors) saved
+  60 MiB of Clang's, 300 of Blender's and 54 of Chrome's, which links its
+  types mostly from type servers, and timed within noise (Chrome 5.542 ->
+  5.578 s); not worth a breaking change to a type ten crates use.
 - **A default-library round resumes the selection walk.** lld-link mode
   replays its selection queue whenever a round adds libraries. Chrome's
   second round exists for `libvcruntime` and `libucrt`, which `libcmt`'s
