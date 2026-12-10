@@ -141,7 +141,7 @@ bald-code-rewrite = { path = "crates/bald-code-rewrite", version = "1.0.0" }
 bald-codeview-incremental = { path = "crates/bald-codeview-incremental", version = "2.0.0" }
 bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "2.0.1" }
 bald-codeview-types = { path = "crates/bald-codeview-types", version = "2.0.0" }
-bald-coff = { path = "crates/bald-coff", version = "3.5.0" }
+bald-coff = { path = "crates/bald-coff", version = "3.6.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "2.1.0" }
 bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "2.0.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }

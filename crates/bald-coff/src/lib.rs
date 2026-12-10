@@ -47,6 +47,8 @@ pub struct CoffObject<'a> {
     markers: std::sync::OnceLock<bool>,
     /// Directives `retain_gnu_directives` set aside, kept for GNU's warnings.
     non_gnu_directives: Vec<Directive<'a>>,
+    /// `has_non_gnu_directives`, once asked.
+    non_gnu: std::sync::OnceLock<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
 use raw_sections::RawSectionsCache;
@@ -120,6 +122,7 @@ impl<'a> CoffObject<'a> {
                 name_ids: Default::default(),
                 markers: Default::default(),
                 non_gnu_directives: Vec::new(),
+                non_gnu: Default::default(),
             })
         };
         replayed().with_kind(ErrorKind::InvalidInput)
@@ -364,6 +367,7 @@ impl<'a> CoffObject<'a> {
             name_ids: Default::default(),
             markers: Default::default(),
             non_gnu_directives: Vec::new(),
+            non_gnu: Default::default(),
         })
     }
     /// Resolve inline or string-table names, borrowed from sym or mapped input.
