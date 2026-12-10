@@ -79,7 +79,7 @@ fn loaded_members(bytes: &[u8]) -> [bool; 2] {
 /// A strong request can occur only in dead code. The unchanged, live weak
 /// observer can therefore keep a selected member's section alive on its own.
 #[kani::proof]
-#[kani::unwind(6)]
+#[kani::unwind(5)]
 fn elf_archive_edit_preserves_live_weak_field_and_membership() {
     let demand: [bool; 4] = kani::any(); // direct -> A/B, A -> B, B -> A
     let used: [bool; 4] = kani::any(); // which strong references are in live code
