@@ -175,7 +175,12 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 bail!("{error}");
             }
             if matches!(state.common.deferred_print, Some(PrintRequest::Help)) {
-                return Ok(ControlFlow::Break(render(PrintRequest::Help, driver)));
+                let frontend = if driver == bald_driver_options::Driver::Native && state.macho.uses_macho_options() {
+                    bald_driver_options::Driver::Macho
+                } else {
+                    driver
+                };
+                return Ok(ControlFlow::Break(render(PrintRequest::Help, frontend)));
             }
             let address_error = state
                 .elf_layout
@@ -770,8 +775,7 @@ fn finish_parse<'arg>(
     let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
     let lld = common.mode.lld();
     let aux_hash = common.aux_hash;
-    let output_kind =
-        common.mode.resolve(macho.ld64_syntax || macho.output_option.is_some()).map_err(anyhow::Error::msg)?;
+    let output_kind = common.mode.resolve(macho.uses_macho_options()).map_err(anyhow::Error::msg)?;
     let common =
         build_common_args(inputs, lib_dirs, common, aux_files, time_trace, no_section_headers, allow_multiple_def);
     let (plugins, llvm_options) = ((elf_link.plugin.as_deref(), &elf_link.plugins[..]), &common.llvm_options);

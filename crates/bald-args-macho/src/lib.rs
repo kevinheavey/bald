@@ -470,6 +470,19 @@ pub enum Commons {
 }
 
 impl MachoArgs {
+    pub fn uses_macho_options(&self) -> bool {
+        self.ld64_syntax || self.output_option.is_some()
+    }
+
+    pub fn check_undefined_treatment(&self) -> anyhow::Result<()> {
+        if !self.flat_namespace
+            && let Some(treatment) = self.undefined.flat_only()
+        {
+            anyhow::bail!("'-undefined {treatment}' only valid with '-flat_namespace'");
+        }
+        Ok(())
+    }
+
     pub fn created_sections(&self) -> std::borrow::Cow<'_, [(String, String, Vec<u8>)]> {
         if self.empty_sections.is_empty() {
             std::borrow::Cow::Borrowed(&self.sectcreate)

@@ -3,12 +3,13 @@
 //! `-macos_version_min` as an `-m` emulation, `-oso_prefix` as `-o`.
 
 use bald_error::implementation::{anyhow_context as context_error_literal, anyhow_context_message as context_error};
+pub mod dylib_versions;
 mod more;
 
 use anyhow::{Result, bail};
 use bald_args_macho::{MachoArgs, UndefinedTreatment};
 use bald_args_state::{CommonState, ElfLinkState};
-use bald_args_values::{fnv1a, parse_deployment_version, parse_dylib_version, parse_macho_platform, parse_prot};
+use bald_args_values::{fnv1a, parse_deployment_version, parse_macho_platform, parse_prot};
 use bald_error::implementation::io_context_message as io_msg;
 use std::path::PathBuf;
 
@@ -21,6 +22,9 @@ pub struct State<'state> {
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut state: State<'_>) -> Result<bool> {
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
+        "-help" if state.macho.uses_macho_options() => {
+            state.common.deferred_print = Some(bald_args_state::PrintRequest::Help);
+        }
         "--call-graph-profile-sort" if state.macho.ld64_syntax => state.macho.call_graph_profile_sort = true,
         "--no-call-graph-profile-sort" if state.macho.ld64_syntax => state.macho.call_graph_profile_sort = false,
         // Mach-O flags beginning with `-m` must be claimed here, ahead of
@@ -167,16 +171,6 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
                 state.macho.undefined = UndefinedTreatment::Error;
             }
         },
-        // Dylib versions, recorded in LC_ID_DYLIB. The clang driver passes
-        // them on with a -dylib_ prefix.
-        "-compatibility_version" | "-dylib_compatibility_version" => {
-            state.macho.compatibility_version =
-                Some(parse_dylib_version(next(arg)?).map_err(|e| context_error(e, arg.to_owned()))?)
-        }
-        "-current_version" | "-dylib_current_version" => {
-            state.macho.current_version =
-                Some(parse_dylib_version(next(arg)?).map_err(|e| context_error(e, arg.to_owned()))?)
-        }
         "-no_exported_symbols" => {
             if state.macho.exported_symbols.as_ref().is_some_and(|names| !names.is_empty()) {
                 bail!("cannot use both -exported_symbol* and -no_exported_symbols");

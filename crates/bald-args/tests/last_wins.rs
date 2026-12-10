@@ -226,3 +226,40 @@ fn lld_z_cancellations_restore_section_order_and_remove_only_the_pac_target_requ
         }
     }
 }
+
+#[test]
+fn macho_dylib_versions_use_independent_winners_before_validation() {
+    for program in ["ld64.lld", "bald"] {
+        let flags = [
+            "-arch",
+            "arm64",
+            "-dylib",
+            "-current_version",
+            "bad",
+            "-compatibility_version",
+            "1..3",
+            "-dylib_current_version",
+            "4.5",
+            "input.o",
+        ];
+        let args = parse_as(program, &flags).unwrap();
+        assert_eq!(args.macho.current_version, Some(0x40500));
+        assert_eq!(args.macho.compatibility_version, Some(0x10300));
+
+        let flags =
+            ["-arch", "arm64", "-dylib", "-current_version", "C", "-dylib_compatibility_version", "K", "input.o"];
+        let error = parse_as(program, &flags).err().unwrap();
+        assert_eq!(
+            error.to_string(),
+            "-dylib_compatibility_version K: malformed version\n-current_version C: malformed version"
+        );
+
+        let parsed = parse_with_diagnostics_and_program(
+            &Diagnostics::default(),
+            ["-arch", "arm64", "-current_version", "bad", "-help"].into_iter(),
+            Some(OsStr::new(program)),
+        )
+        .unwrap();
+        assert!(matches!(parsed, ControlFlow::Break(help) if help.contains("-platform_version")));
+    }
+}

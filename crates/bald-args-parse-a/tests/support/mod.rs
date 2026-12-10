@@ -12,6 +12,7 @@ pub fn dispatch(s: &mut ParseState<'_>, flag: &str) -> Result<bool, &'static str
             elf_dynamic: &mut s.elf_dynamic,
             diagnostics: &mut s.diagnostics,
             macho: &mut s.macho,
+            dylib_versions: &mut Default::default(),
             pe_gnu: false,
         },
         flag,
