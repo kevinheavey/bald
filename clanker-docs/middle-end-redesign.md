@@ -2060,3 +2060,21 @@ unchanged, none kept:
 
 Found on the way and fixed on main (ad67069612): back-to-back links sized their pools from the
 previous link's teardown (x16 alternated 12 and 4 workers, 78 and 140 ms).
+
+### Fresh-memory footprint, first cuts (2026-12-10, on main)
+
+With huge pages off (each fault one 4 KiB page), stage-gc x16 faults 444 MB against Wild's ~280.
+By innermost Bald frame: resolution's walk and numbering 89 MB (the 56-byte `Global` per name is
+most of it), one-pass selection 75, section classification's per-section classes 34, output
+preparation 32, member scan 25, relocation parse 23, phase-1 occurrences 22, archive parse 21,
+object parse ~30 (per-section class, hint and size arrays), GC precompute 17. x16 has 2.1 M
+sections and 1.06 M symbols, so each per-section byte costs ~2 MB and each per-symbol byte ~1 MB.
+Landed:
+
+- No output preparation before GC for reservations up to 256 MiB (10dba8c746): x16 -3.5 ms; the
+  quarter prepared early bought nothing on Rust release or w8-gc.
+- One-pass selection's per-group bucket lists counted, then placed (25f3afad2e): x16 -1.2 ms.
+
+Against Wild (12 threads) after both: x16 72.4 vs 61.0 ms, select x16 38.5 vs 35.6, dead-4000
+10.9 vs 12.1. The rest of the footprint is the per-record layout itself (per-name `Global`s,
+per-section arrays in four crates), which only the record redesign shrinks.
