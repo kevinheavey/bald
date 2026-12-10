@@ -22,7 +22,9 @@ impl Case {
             return None;
         };
         for tool in tools {
-            if !Command::new(llvm_tool(plugin, tool)).arg("--version").output().is_ok_and(|out| out.status.success()) {
+            // LLVM 19's llvm-lto2 only handles options after a subcommand.
+            let probe: &[&str] = if *tool == "llvm-lto2" { &["run", "--help"] } else { &["--version"] };
+            if !Command::new(llvm_tool(plugin, tool)).args(probe).output().is_ok_and(|out| out.status.success()) {
                 eprintln!("skipping {source}: {tool} is unavailable");
                 return None;
             }
@@ -120,7 +122,7 @@ impl Case {
 
     fn link_command(&self) -> Command {
         let mut command = Command::new(bald_bfd_executable());
-        command.env("BALD_CACHE", "0");
+        command.arg("--no-incremental").env("BALD_CACHE", "0");
         command
     }
 

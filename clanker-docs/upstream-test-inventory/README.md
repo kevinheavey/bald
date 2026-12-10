@@ -2,7 +2,7 @@
 
 [cases.csv](cases.csv) contains 1,848 rows with upstream source links, Bald test links where identified, the type of coverage, and the available target or option information. Filter by `suite` and `status` to work through the remaining cases. The newer mold rows have their own suite value so they can be filtered separately from the v3.0.0 runner baseline.
 
-Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald/tree/a31f9979285851808ffbd5e0c059b9c016d6880a). This is a source inventory. Pass results in the mold baseline column come from Bald’s checked-in expectations. The other statuses describe fixture and test coverage.
+Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald/tree/a31f9979285851808ffbd5e0c059b9c016d6880a). This is a source inventory. The LLVMgold rows also include the subsequent Rust ports. Pass results in the mold baseline column come from Bald’s checked-in expectations. The other statuses describe fixture and test coverage.
 
 ## Coverage by suite
 
@@ -13,7 +13,7 @@ Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald
 | Newer mold ELF | Added shell case versus v3.0.0 | 21 | 11 adaptations, 4 partial adaptations, 5 cases with existing Rust overlap, and 1 ignored gap. One of the partial adaptations also has an ignored exact reproduction. |
 | glibc ELF | Make test target or generated DSO scenario | 556 | 12 adapted targets, 5 partial mappings, 1 existing overlap, and 538 unmapped. Several targets map to the same Rust test. |
 | GCC C LTO | DejaGnu source family | 224 | 5 adapted families, 11 compile-only families, and 208 unmapped. |
-| LLVMgold | lit test file | 91 | 9 adaptations and 82 unmapped. |
+| LLVMgold | lit test file | 91 | 88 adaptations, 1 partial adaptation, and 2 ignored gaps. The partial adaptation also includes an ignored check. |
 | binutils `ld-plugin/lto.exp` | Declared driver entry or standalone check | 261 | 4 adaptations, 29 existing overlaps, 82 preparation entries, and 146 unmapped. |
 | binutils `ld-plugin/plugin.exp` | Declared driver entry or standalone check | 36 | Arbitrary GNU linker-plugin harness and companion tool checks. Bald supports the compiler LTO plugins. |
 
@@ -21,10 +21,12 @@ Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald
 
 - **Adapted** means an identifiable Rust test covers the source case’s central behavior. The Rust implementation may use different fixtures or run fewer variants than the upstream harness.
 - **Adapted partial** or **existing overlap** means the linked Bald test covers some of the behavior. Use the case note and linked assertions to determine what remains.
-- **Ignored gap** means the regression is present as an ignored test. The two ignored mold reproductions exercise automatic `PT_OPENBSD_RANDOMIZE` emission and a short-header BSD symbol index. The latter has an enabled variant using an extended index header. [Bald mold tests](https://github.com/kevinheavey/bald/blob/a31f9979285851808ffbd5e0c059b9c016d6880a/crates/bald/tests/elf_mold_upstream.rs)
+- **Ignored gap** means the regression is present as an ignored test. The LLVMgold gaps cover selective dynamic exports during devirtualization and the upstream ThinLTO alias expected failure. The partial `emit-llvm.ll` adaptation retains an ignored `disable-output` check. The two ignored mold reproductions exercise automatic `PT_OPENBSD_RANDOMIZE` emission and a short-header BSD symbol index. The latter has an enabled variant using an extended index header. [Bald mold tests](https://github.com/kevinheavey/bald/blob/a31f9979285851808ffbd5e0c059b9c016d6880a/crates/bald/tests/elf_mold_upstream.rs)
 - **Upstream runner** means Bald’s existing harness uses the upstream shell case. A checked-in pass is specific to the architecture and linker mode shown in the row. [Runner](https://github.com/kevinheavey/bald/blob/a31f9979285851808ffbd5e0c059b9c016d6880a/scripts/difftest-mold-testsuite.py) · [Expected passes](https://github.com/kevinheavey/bald/blob/a31f9979285851808ffbd5e0c059b9c016d6880a/scripts/expectations/mold-testsuite/bald-passes.txt)
 - **Unmapped** means this inventory found no confirmed case-by-case Rust mapping. Equivalent coverage may exist under a different test name or with independent inputs.
 - **Compile-only**, **preparation**, and **unsupported plugin** identify entries to consider separately when estimating the linker port. Preparation is inferred from compiler commands and object/archive build labels. Some named driver entries include more than one assertion. [Bald plugin compatibility](https://github.com/kevinheavey/bald/blob/a31f9979285851808ffbd5e0c059b9c016d6880a/clanker-docs/compatibility.md#lto)
+
+Run the [LLVMgold Rust ports](../../crates/bald/tests/elf_llvmgold/README.md) with `cargo test -p bald --test elf_llvmgold -- --nocapture`.
 
 ## Upstream snapshots and enumeration
 
