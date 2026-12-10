@@ -37,15 +37,15 @@ use bald_reloc_scan_ppc32::name;
 use bald_resolve_types::Resolution;
 
 /// Replace the bits of the instruction at `o` that `mask` selects.
-fn patch(b: &mut [u8], o: usize, mask: u32, v: u32) {
-    Be::put_at::<u32>(b, o, (Be::get_at::<u32>(b, o) & !mask) | (v & mask));
+fn patch<const MASK: u32>(b: &mut [u8], o: usize, v: u32) {
+    Be::put_at::<u32>(b, o, (Be::get_at::<u32>(b, o) & !MASK) | (v & MASK));
 }
 
 fn branch14(b: &mut [u8], o: usize, rtype: u32, v: i64, backwards: bool) {
-    patch(b, o, 0xfffc, v as u32);
+    patch::<0xfffc>(b, o, v as u32);
     if matches!(rtype, R_PPC_ADDR14_BRTAKEN | R_PPC_ADDR14_BRNTAKEN | R_PPC_REL14_BRTAKEN | R_PPC_REL14_BRNTAKEN) {
         let taken = matches!(rtype, R_PPC_ADDR14_BRTAKEN | R_PPC_REL14_BRTAKEN);
-        patch(b, o, 1 << 21, u32::from(taken ^ backwards) << 21);
+        patch::<{ 1 << 21 }>(b, o, u32::from(taken ^ backwards) << 21);
     }
 }
 
@@ -184,7 +184,7 @@ pub fn apply_section<'link>(
             if rtype == R_PPC_ADDR16_HA {
                 Be::put_at::<u16>(dst, off, ha(address));
             } else if bald_reloc_scan_ppc32::protected::pair(obj.section_bytes(shndx)?, relas, index) {
-                patch(dst, off - 2, 0xfc00_0000, 32 << 26);
+                patch::<0xfc00_0000>(dst, off - 2, 32 << 26);
                 Be::put_at::<u16>(dst, off, lo(address));
             } else {
                 Be::put_at::<u16>(dst, off, lo(a as u64));
@@ -268,7 +268,7 @@ pub fn apply_section<'link>(
             R_PPC_REL32 => Be::put_at::<u32>(dst, off, (s + a - p) as u32),
             R_PPC_REL16DX_HA => {
                 let field = rel16dx_ha(s.wrapping_add(a).wrapping_sub(p) as u64);
-                patch(dst, off, 0x001f_ffc1, field);
+                patch::<0x001f_ffc1>(dst, off, field);
             }
             R_PPC_PLTREL32 => {
                 let callee = calls.callee(file.index(), obj, rela, sym, s as u64);
@@ -283,7 +283,7 @@ pub fn apply_section<'link>(
             R_PPC_DTPMOD32 => Be::put_at::<u32>(dst, off, 1),
             // word30 = (S + A - P) >> 2 in the high 30 bits: despite its
             // name, a PC-relative word that keeps its two low bits.
-            R_PPC_ADDR30 => patch(dst, off, !3, (s + a - p) as u32),
+            R_PPC_ADDR30 => patch::<{ !3 }>(dst, off, (s + a - p) as u32),
             R_PPC_ADDR24 => {
                 // ELF32 addresses wrap: the high 32 MiB is reachable by
                 // an absolute branch's sign-extended displacement too.
@@ -291,7 +291,7 @@ pub fn apply_section<'link>(
                 if !(-BRANCH_RANGE..BRANCH_RANGE).contains(&v) || v & 3 != 0 {
                     return Err(err("is out of range"));
                 }
-                patch(dst, off, 0x03ff_fffc, v as u32);
+                patch::<0x03ff_fffc>(dst, off, v as u32);
             }
             R_PPC_ADDR14 | R_PPC_ADDR14_BRTAKEN | R_PPC_ADDR14_BRNTAKEN => {
                 let v = i64::from((s + a) as i32);
@@ -329,7 +329,7 @@ pub fn apply_section<'link>(
                 if !(-BRANCH_RANGE..BRANCH_RANGE).contains(&v) || v & 3 != 0 {
                     return Err(err(&format!("branch is out of range: {v:#x}")));
                 }
-                patch(dst, off, 0x03ff_fffc, v as u32);
+                patch::<0x03ff_fffc>(dst, off, v as u32);
             }
             _ => {
                 // The 16-bit halves: a value, then the half the type names.

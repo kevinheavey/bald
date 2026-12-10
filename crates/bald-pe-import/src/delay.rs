@@ -233,8 +233,8 @@ pub fn write(
         let start = dll.resolver as usize;
         text[start..start + resolver.len()].copy_from_slice(&resolver);
         if plan.arm64 {
-            arm64::address(&mut text, start + desc_patch, text_rva, data_rva + dll.descriptor, 0)?;
-            arm64::address(&mut text, start + helper_patch, text_rva, helper_rva, 2)?;
+            arm64::address::<0>(&mut text, start + desc_patch, text_rva, data_rva + dll.descriptor)?;
+            arm64::address::<2>(&mut text, start + helper_patch, text_rva, helper_rva)?;
         } else if plan.i386 {
             // push offset descriptor: an address, moved with the image.
             put32(&mut text, start + desc_patch, image_base + data_rva + dll.descriptor)?;

@@ -127,19 +127,19 @@ pub fn validate_relocation_pair(name: &str, is_arm64: bool, relocs: &[Relocation
         return Ok(());
     }
     let Some(next) = relocs.get(index + 1) else {
-        return invalid_pair(name, index, true);
+        return invalid_pair::<true>(name, index);
     };
     let valid_type = if addend { next.r_type() != ARM64_RELOC_ADDEND } else { next.r_type() == ARM64_RELOC_UNSIGNED };
     if !valid_type || next.r_address != relocation.r_address || subtractor && next.length() != relocation.length() {
-        return invalid_pair(name, index, false);
+        return invalid_pair::<false>(name, index);
     }
     Ok(())
 }
 
 #[cold]
 #[inline(never)]
-fn invalid_pair(name: &str, index: usize, missing: bool) -> Result<()> {
-    if missing {
+fn invalid_pair<const MISSING: bool>(name: &str, index: usize) -> Result<()> {
+    if MISSING {
         return Err(message(format!("{name}: paired relocation at index {index} has no following relocation")));
     }
     Err(message(format!("{name}: invalid paired relocation at index {index}")))

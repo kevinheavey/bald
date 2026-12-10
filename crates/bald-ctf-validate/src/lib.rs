@@ -341,10 +341,10 @@ fn terminals(nodes: &[(usize, usize, &Type)], resolver: &Resolver<'_>) -> Result
         .collect())
 }
 
-fn scalar(encoding: u32, size: u64, float: bool) -> Result<()> {
+fn scalar<const FLOAT: bool>(encoding: u32, size: u64) -> Result<()> {
     ensure!(size <= MAX_SIZE, "CTF scalar requires a short size record");
     let format = encoding >> 24;
-    if float {
+    if FLOAT {
         ensure!((1..=12).contains(&format), "invalid CTF floating-point encoding {format}");
     } else {
         ensure!(format & !0x0f == 0, "invalid CTF integer encoding {format:#x}");
@@ -375,8 +375,8 @@ fn check_kind(
                 "CTF nonvariadic function ends with a zero argument (varargs sentinel)"
             );
         }
-        Kind::Integer { size, encoding } => scalar(*encoding, *size, false)?,
-        Kind::Float { size, encoding } => scalar(*encoding, *size, true)?,
+        Kind::Integer { size, encoding } => scalar::<false>(*encoding, *size)?,
+        Kind::Float { size, encoding } => scalar::<true>(*encoding, *size)?,
         Kind::Forward { kind } => {
             ensure!((6..=8).contains(kind), "CTF forward target kind must be struct, union, or enum")
         }

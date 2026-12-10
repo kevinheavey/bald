@@ -99,8 +99,8 @@ impl<'a> Elf<'a> {
         (0..bytes.len() / size_of::<T>()).filter_map(|i| read(bytes, i * size_of::<T>()).ok()).collect()
     }
 
-    fn find(&self, kind: u32) -> Option<usize> {
-        self.sections.iter().position(|s| s.sh_type == kind)
+    fn find<const KIND: u32>(&self) -> Option<usize> {
+        self.sections.iter().position(|s| s.sh_type == KIND)
     }
 }
 
@@ -146,13 +146,13 @@ fn symbols(elf: &Elf<'_>, index: usize) -> Symbols {
 
 /// `@VERSION` (or `@@VERSION` for a default definition) per dynamic symbol.
 fn versions(elf: &Elf<'_>, count: usize) -> Vec<String> {
-    let Some(versym) = elf.find(SHT_GNU_VERSYM) else {
+    let Some(versym) = elf.find::<SHT_GNU_VERSYM>() else {
         return Vec::new();
     };
     let indices: Vec<u16> = elf.table(&elf.sections[versym]);
     let mut names: FxHashMap<u16, String> = FxHashMap::default();
     let strtab_of = |s: &Shdr| elf.sections.get(s.sh_link as usize).map_or(&[][..], |t| elf.bytes(t));
-    if let Some(i) = elf.find(SHT_GNU_VERNEED) {
+    if let Some(i) = elf.find::<SHT_GNU_VERNEED>() {
         let (bytes, strtab) = (elf.bytes(&elf.sections[i]), strtab_of(&elf.sections[i]));
         let mut at = 0usize;
         while let Ok(need) = read::<Verneed>(bytes, at) {
@@ -168,7 +168,7 @@ fn versions(elf: &Elf<'_>, count: usize) -> Vec<String> {
             at += need.vn_next as usize;
         }
     }
-    if let Some(i) = elf.find(SHT_GNU_VERDEF) {
+    if let Some(i) = elf.find::<SHT_GNU_VERDEF>() {
         let (bytes, strtab) = (elf.bytes(&elf.sections[i]), strtab_of(&elf.sections[i]));
         let mut at = 0usize;
         while let Ok(def) = read::<Verdef>(bytes, at) {
@@ -242,8 +242,8 @@ fn model(data: &[u8]) -> Result<Model> {
         let p: bald_elf_abi::Phdr = read(data, ehdr.e_phoff as usize + i * size_of::<bald_elf_abi::Phdr>())?;
         add(&mut m.segments, format!("type={:#x} flags={} align={:#x}", p.p_type, p.p_flags, p.p_align));
     }
-    let symtab = elf.find(SHT_SYMTAB).map(|i| symbols(&elf, i));
-    let dynsym = elf.find(SHT_DYNSYM).map(|i| symbols(&elf, i));
+    let symtab = elf.find::<SHT_SYMTAB>().map(|i| symbols(&elf, i));
+    let dynsym = elf.find::<SHT_DYNSYM>().map(|i| symbols(&elf, i));
     let mut places = Places { symbols: Vec::new(), sections: Vec::new() };
     for (s, name) in elf.sections.iter().zip(&elf.names) {
         // `.tbss` occupies no addresses of its own; it overlaps what follows.
@@ -278,7 +278,7 @@ fn model(data: &[u8]) -> Result<Model> {
             }
         }
     }
-    if let Some(i) = elf.find(SHT_DYNAMIC) {
+    if let Some(i) = elf.find::<SHT_DYNAMIC>() {
         let strtab = elf.sections.get(elf.sections[i].sh_link as usize).map_or(&[][..], |s| elf.bytes(s));
         let mut needed = Vec::new();
         for d in elf.table::<Dyn>(&elf.sections[i]) {

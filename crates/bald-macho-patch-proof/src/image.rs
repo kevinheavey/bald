@@ -32,8 +32,8 @@ fn u32_le(bytes: &[u8], at: usize) -> Option<usize> {
     Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
 }
 
-fn u32_be(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize)
+fn u32_be<const AT: usize>(bytes: &[u8]) -> Option<usize> {
+    Some(u32::from_be_bytes(bytes.get(AT..AT + 4)?.try_into().ok()?) as usize)
 }
 
 impl OutputImage {
@@ -83,16 +83,16 @@ impl OutputImage {
         // One SuperBlob holding one CodeDirectory, as bald signs.
         let mut blob = [0u8; 20];
         file.read_exact_at(&mut blob, code_limit as u64).ok()?;
-        if u32_be(&blob, 0)? != 0xfade_0cc0 || u32_be(&blob, 12)? != 0 {
+        if u32_be::<0>(&blob)? != 0xfade_0cc0 || u32_be::<12>(&blob)? != 0 {
             return None;
         }
-        let directory = code_limit + u32_be(&blob, 16)?;
+        let directory = code_limit + u32_be::<16>(&blob)?;
         let mut header = [0u8; 40];
         file.read_exact_at(&mut header, directory as u64).ok()?;
         let sha256_pages = header[36] == 32 && header[37] == 2 && header[39] as usize == PAGE.trailing_zeros() as usize;
-        if u32_be(&header, 0)? != 0xfade_0c02
-            || u32_be(&header, 24)? != 0
-            || u32_be(&header, 32)? != code_limit
+        if u32_be::<0>(&header)? != 0xfade_0c02
+            || u32_be::<24>(&header)? != 0
+            || u32_be::<32>(&header)? != code_limit
             || !sha256_pages
         {
             return None;
@@ -102,8 +102,8 @@ impl OutputImage {
             uuid,
             symtab: symtab?,
             code_limit,
-            slots_at: directory + u32_be(&header, 16)?,
-            slots: u32_be(&header, 28)?,
+            slots_at: directory + u32_be::<16>(&header)?,
+            slots: u32_be::<28>(&header)?,
         })
     }
 }

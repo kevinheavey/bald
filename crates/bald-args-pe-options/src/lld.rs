@@ -110,10 +110,10 @@ pub fn handle(
                 None => return Err(msg(format!("/dependentloadflag: invalid argument: {text}"))),
             }
         }
-        "hotpatchcompatible" => set_ex(pe, 0x80, flag()?),
-        "cetcompatstrict" => set_ex(pe, 0x2, flag()?),
-        "cetipvalidationrelaxed" => set_ex(pe, 0x4, flag()?),
-        "cetdynamicapisinproc" => set_ex(pe, 0x8, flag()?),
+        "hotpatchcompatible" => set_ex::<0x80>(pe, flag()?),
+        "cetcompatstrict" => set_ex::<0x2>(pe, flag()?),
+        "cetipvalidationrelaxed" => set_ex::<0x4>(pe, flag()?),
+        "cetdynamicapisinproc" => set_ex::<0x8>(pe, flag()?),
         // lld-link writes no Rich header either way.
         "emittoolversioninfo" => {
             flag()?;
@@ -314,10 +314,10 @@ pub fn handle(
     }
     Ok(true)
 }
-fn set_ex(pe: &mut bald_args_pe::PeArgs, bit: u32, on: bool) {
+fn set_ex<const BIT: u32>(pe: &mut bald_args_pe::PeArgs, on: bool) {
     if on {
-        pe.ex_dll_characteristics |= bit;
+        pe.ex_dll_characteristics |= BIT;
     } else {
-        pe.ex_dll_characteristics &= !bit;
+        pe.ex_dll_characteristics &= !BIT;
     }
 }

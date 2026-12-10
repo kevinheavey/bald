@@ -187,11 +187,11 @@ impl Queue<'_> {
         Ok(())
     }
 
-    fn parse(&mut self, parsed: &Parsed, command_line: bool) -> Result<()> {
+    fn parse<const COMMAND_LINE: bool>(&mut self, parsed: &Parsed) -> Result<()> {
         let symbols = &parsed.symbols;
         let weak = symbols.weak_ids.get().map_or(&[][..], Vec::as_slice);
         self.state.add_definitions(symbols.defined.iter().chain(weak).copied())?;
-        if command_line {
+        if COMMAND_LINE {
             for &id in &symbols.defined {
                 if id >= self.by_command_line.len() {
                     self.by_command_line.resize(id + 1, false);
@@ -526,7 +526,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
     let mut drain = |queue: &mut Queue<'s>, point: Option<&Point>| -> Result<()> {
         while let Some(task) = queue.tasks.pop_front() {
             match task {
-                Task::Object(parsed) => queue.parse(parsed, true)?,
+                Task::Object(parsed) => queue.parse::<true>(parsed)?,
                 Task::Library(slot) => {
                     // Which names a library provides and fetches does not
                     // depend on its walk order (a repeated name keeps its
@@ -574,7 +574,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                     if parsed.requests_unloaded && !std::mem::replace(&mut tried, true) {
                         checkpoint = point.and_then(|point| queue.checkpoint(&inputs, point, (member, reason)));
                     }
-                    queue.parse(&parsed, false)?;
+                    queue.parse::<false>(&parsed)?;
                     if !queue.state.is_defined(reason) {
                         queue.state.claim(reason);
                     }
@@ -587,7 +587,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         Some((saved, parsed)) => {
             let (point, (_, reason)) = (saved.point.clone(), saved.member);
             queue.restore(saved);
-            queue.parse(&parsed, false)?;
+            queue.parse::<false>(&parsed)?;
             if !queue.state.is_defined(reason) {
                 queue.state.claim(reason);
             }

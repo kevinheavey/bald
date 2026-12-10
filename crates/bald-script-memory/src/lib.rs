@@ -100,7 +100,7 @@ impl<'a> MemoryEnv<'a> {
             })
             .ok()
     }
-    fn region_node(&self, name: &[u8], origin: bool) -> Option<u64> {
+    fn region_node<const ORIGIN: bool>(&self, name: &[u8]) -> Option<u64> {
         let name = self.sections.region_of(name);
         let regions = self.sections.regions();
         // Keep short searches direct; cache the index of longer lookups.
@@ -115,16 +115,16 @@ impl<'a> MemoryEnv<'a> {
             } else {
                 let Some(index) = regions[prefix..].iter().position(|r| r.name == name) else {
                     return bald_script_decls::undeclared_region(name, self.sections.lld, &self.sections.lazy_warnings)
-                        .map(|value| if origin { value.0 } else { value.1 });
+                        .map(|value| if ORIGIN { value.0 } else { value.1 });
                 };
                 let index = prefix + index;
                 self.last_region.set(index);
                 index
             }
         };
-        let node = if origin { Node::Origin(index) } else { Node::Length(index) };
+        let node = if ORIGIN { Node::Origin(index) } else { Node::Length(index) };
         if index >= self.current.get() {
-            return self.initial_region(index, node, origin);
+            return self.initial_region(index, node, ORIGIN);
         }
         self.query(node)
     }
@@ -189,10 +189,10 @@ impl BaseEnv for MemoryEnv<'_> {
         BaseEnv::section(&self.constants, name)
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
-        self.region_node(name, true)
+        self.region_node::<true>(name)
     }
     fn region_length(&self, name: &[u8]) -> Option<u64> {
-        self.region_node(name, false)
+        self.region_node::<false>(name)
     }
     fn max_page_size(&self) -> u64 {
         BaseEnv::max_page_size(&self.constants)

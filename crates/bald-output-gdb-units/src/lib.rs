@@ -28,9 +28,9 @@ pub struct DebugSections<'a> {
 }
 
 impl DebugSections<'_> {
-    fn address(&self, address: u64, width: u8, section: usize) -> u64 {
+    fn address<const SECTION: usize>(&self, address: u64, width: u8) -> u64 {
         let max = if width == 8 { u64::MAX } else { u64::from(u32::MAX) };
-        if self.address_tombstones[section].is_some_and(|marker| address == marker & max) { max } else { address }
+        if self.address_tombstones[SECTION].is_some_and(|marker| address == marker & max) { max } else { address }
     }
 }
 
@@ -217,11 +217,11 @@ fn decoded_ranges(
             _ => return None,
         };
         trace(3, at, width, value.is_some());
-        value.map(|address| sections.address(address, unit.addr_size, 1))
+        value.map(|address| sections.address::<1>(address, unit.addr_size))
     };
     let mut resolve = |v: Value| -> Option<u64> {
         match v {
-            Value::Addr(a) => Some(sections.address(a, unit.addr_size, 0)),
+            Value::Addr(a) => Some(sections.address::<0>(a, unit.addr_size)),
             Value::Num(n) | Value::AddrIndex(n) => addrx(n),
             Value::Other | Value::RangeIndex(_) => None,
         }
@@ -354,7 +354,7 @@ fn read_rnglists(
     let offset = usize::try_from(offset).map_err(|e| int_context(e, "DWARF rnglists offset exceeds usize"))?;
     let mut r = Reader::at(sections.rnglists, offset)?.with_endian(sections.endian);
     let addr = |r: &mut Reader<'_>| -> Result<u64> {
-        Ok(sections.address(
+        Ok(sections.address::<2>(
             match addr_size {
                 8 => r.u64()?,
                 4 => u64::from(r.u32()?),
@@ -363,7 +363,6 @@ fn read_rnglists(
                 }
             },
             addr_size,
-            2,
         ))
     };
     loop {

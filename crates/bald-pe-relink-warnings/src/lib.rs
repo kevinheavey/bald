@@ -39,17 +39,17 @@ pub fn save(cache: &Path, warnings: &[Warning]) {
 pub fn load(cache: &Path) -> Option<Vec<Warning>> {
     let bytes = bald_input_cache_io::read_regular(&path(cache)).ok()?;
     let mut cursor = Cursor::new(bytes.strip_prefix(MAGIC)?);
-    let warnings = cursor.list(2, Warning::decode)?;
+    let warnings = cursor.list::<2, _>(Warning::decode)?;
     cursor.is_done().then_some(warnings)
 }
 
 /// Whether an input's bytes, an object, have an external symbol, defined
 /// or not, whose name `matches`.
-fn has_symbol(name: &str, bytes: &[u8], matches: impl Fn(&[u8]) -> bool, defined: bool) -> bool {
+fn has_symbol<const DEFINED: bool>(name: &str, bytes: &[u8], matches: impl Fn(&[u8]) -> bool) -> bool {
     bald_coff::CoffObject::parse(name, bytes).is_ok_and(|object| {
         object.symbols.iter().any(|s| {
             s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                && (s.section_number > 0) == defined
+                && (s.section_number > 0) == DEFINED
                 && matches(object.symbol_name(s))
         })
     })
@@ -107,7 +107,7 @@ pub fn replay_with_weak<'d>(
             return Err(refused());
         }
         let defines = match bytes(definer) {
-            Some(data) => has_symbol(definer, data, |name| name == symbol.as_bytes(), true),
+            Some(data) => has_symbol::<true>(definer, data, |name| name == symbol.as_bytes()),
             None => !removed.contains(&definer),
         };
         if !defines {
@@ -115,10 +115,10 @@ pub fn replay_with_weak<'d>(
         }
         let slot = format!("__imp_{symbol}");
         let imports = match bytes(file) {
-            Some(data) if has_symbol(file, data, |name| name == slot.as_bytes(), false) => true,
+            Some(data) if has_symbol::<false>(file, data, |name| name == slot.as_bytes()) => true,
             // The warning names an alias's target, which the object may
             // import by the alias's name: only a full link tells.
-            Some(data) if has_symbol(file, data, |name| name.starts_with(b"__imp_"), false) => {
+            Some(data) if has_symbol::<false>(file, data, |name| name.starts_with(b"__imp_")) => {
                 return Err(refused());
             }
             Some(_) => false,

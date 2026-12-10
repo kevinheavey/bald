@@ -356,7 +356,7 @@ fn version_names_for<'link, T>(
     let mut versions = vec![None; count];
     for auxiliary in metadata.verneeds.iter().flat_map(|need| &need.auxes) {
         let tail = &metadata.dynstr[auxiliary.name.index()..];
-        let size = spelling_delimiter(0, tail).unwrap_or(tail.len());
+        let size = spelling_delimiter::<0>(tail).unwrap_or(tail.len());
         let index = usize::from(auxiliary.index);
         if index >= versions.len() {
             versions.resize(index + 1, None);
@@ -373,7 +373,7 @@ fn version_names_for<'link, T>(
                 continue;
             };
             let name = records.get_mut(global.index()).and_then(Option::as_mut).map(&mut record_name);
-            let Some(name) = name.filter(|name| spelling_delimiter(b'@', name).is_none()) else {
+            let Some(name) = name.filter(|name| spelling_delimiter::<b'@'>(name).is_none()) else {
                 continue;
             };
             let length = name
@@ -400,12 +400,12 @@ fn version_names_for<'link, T>(
 
 // Identifiers usually end within eight bytes; avoid dispatching a tiny search.
 #[inline]
-fn spelling_delimiter(needle: u8, bytes: &[u8]) -> Option<usize> {
+fn spelling_delimiter<const NEEDLE: u8>(bytes: &[u8]) -> Option<usize> {
     let prefix = bytes.len().min(8);
     bytes[..prefix]
         .iter()
-        .position(|&byte| byte == needle)
-        .or_else(|| bald_byte_search::find(needle, &bytes[prefix..]).map(|at| prefix + at))
+        .position(|&byte| byte == NEEDLE)
+        .or_else(|| bald_byte_search::find(NEEDLE, &bytes[prefix..]).map(|at| prefix + at))
 }
 
 // Tiny symbol/version identifiers need no out-of-line dynamic-length memcpy.

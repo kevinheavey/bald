@@ -32,8 +32,8 @@ impl Output {
         p.extend(payload);
         self.section(0, &p)
     }
-    fn relocated(&mut self, id: u8, label: &str, payload: &[u8], relocs: Vec<Reloc>) {
-        let index = self.section(id, payload);
+    fn relocated<const ID: u8>(&mut self, label: &str, payload: &[u8], relocs: Vec<Reloc>) {
+        let index = self.section(ID, payload);
         if !relocs.is_empty() {
             self.relocations.push((index, label.to_owned(), relocs));
         }
@@ -250,7 +250,7 @@ pub fn emit(
             rels.extend(relocs);
             p.extend(bytes);
         }
-        out.relocated(6, "GLOBAL", &p, rels);
+        out.relocated::<6>("GLOBAL", &p, rels);
     }
     let mut exports = BTreeMap::new();
     for &(oi, object) in &live {
@@ -359,7 +359,7 @@ pub fn emit(
         rels.extend(relocs);
         p.extend_from_slice(&bytes);
     }
-    out.relocated(10, "CODE", &p, rels);
+    out.relocated::<10>("CODE", &p, rels);
     if !data_layout.groups.is_empty() {
         p.clear();
         uint(&mut p, data_layout.groups.len() as u32);
@@ -383,7 +383,7 @@ pub fn emit(
                 rels.extend(relocs);
             }
         }
-        out.relocated(11, "DATA", &p, rels);
+        out.relocated::<11>("DATA", &p, rels);
     }
     // Like wasm-ld, concatenate same-named custom sections in input order,
     // so DWARF consumers see one .debug_info. Section-relative relocations

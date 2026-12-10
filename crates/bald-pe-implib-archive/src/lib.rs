@@ -116,7 +116,7 @@ pub fn write_named(
         if long_names.len() & 1 != 0 {
             long_names.push(b'\n');
         }
-        push_member(&mut out, "//", &long_names, false)?;
+        push_member::<false>(&mut out, "//", &long_names)?;
     }
     let mut own = 0;
     for (index, member) in members.iter().enumerate() {
@@ -124,14 +124,14 @@ pub fn write_named(
             own += 1;
         }
         let name = own_names.get(own).filter(|(named, _)| *named == index).map_or(&member_name, |(_, name)| name);
-        push_member(&mut out, name, member, true)?;
+        push_member::<true>(&mut out, name, member)?;
     }
     debug_assert_eq!(out.len(), cursor);
     Ok(out)
 }
 
-fn push_member(out: &mut Vec<u8>, name: impl AsRef<[u8]>, body: &[u8], file: bool) -> Result<()> {
-    push_header(out, name, body.len(), file)?;
+fn push_member<const FILE: bool>(out: &mut Vec<u8>, name: impl AsRef<[u8]>, body: &[u8]) -> Result<()> {
+    push_header(out, name, body.len(), FILE)?;
     out.extend_from_slice(body);
     push_padding(out, body.len());
     Ok(())

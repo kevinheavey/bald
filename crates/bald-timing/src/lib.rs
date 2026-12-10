@@ -75,10 +75,10 @@ const USAGE_SELF: i32 = 0;
 const USAGE_CHILDREN: i32 = -1;
 
 #[cfg(unix)]
-fn usage(who: i32) -> Usage {
+fn usage<const WHO: i32>() -> Usage {
     unsafe {
         let mut ru: libc::rusage = std::mem::zeroed();
-        libc::getrusage(who, &mut ru);
+        libc::getrusage(WHO, &mut ru);
         let t = |tv: libc::timeval| tv.tv_sec as f64 + tv.tv_usec as f64 * 1e-6;
         Usage { cpu_secs: t(ru.ru_utime) + t(ru.ru_stime), minor_faults: ru.ru_minflt }
     }
@@ -122,11 +122,11 @@ fn usage(who: i32) -> Usage {
 
 /// Snapshot the current process's CPU and minor-fault counters.
 pub fn own_usage() -> Usage {
-    usage(USAGE_SELF)
+    usage::<USAGE_SELF>()
 }
 
 fn resource_usage() -> ResourceUsage {
-    ResourceUsage { own: usage(USAGE_SELF), children: usage(USAGE_CHILDREN) }
+    ResourceUsage { own: usage::<USAGE_SELF>(), children: usage::<USAGE_CHILDREN>() }
 }
 
 impl Timer {

@@ -201,9 +201,9 @@ impl LayoutEnv<'_> {
             choices.borrow_mut().get_or_insert_with(Default::default).insert(id, selected);
         }
     }
-    fn region_field(&self, name: &[u8], origin: bool) -> Option<u64> {
+    fn region_field<const ORIGIN: bool>(&self, name: &[u8]) -> Option<u64> {
         if !self.sc.lld || self.empty.memory_cursor.is_some() {
-            return self.region(name).map(|(start, length)| if origin { start } else { length });
+            return self.region(name).map(|(start, length)| if ORIGIN { start } else { length });
         }
         bald_script_memory::field_at_runtime(
             self.sc,
@@ -211,7 +211,7 @@ impl LayoutEnv<'_> {
             self.dot,
             self.headers_size,
             name,
-            origin,
+            ORIGIN,
             &|name| {
                 self.body.get(name).map(|&(value, _)| value).or_else(|| {
                     bald_script_symbol_types::offsets::Lookup {
@@ -522,10 +522,10 @@ impl BaseEnv for LayoutEnv<'_> {
         self.prev_relro_len
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
-        self.region_field(name, true)
+        self.region_field::<true>(name)
     }
     fn region_length(&self, name: &[u8]) -> Option<u64> {
-        self.region_field(name, false)
+        self.region_field::<false>(name)
     }
     fn region(&self, name: &[u8]) -> Option<(u64, u64)> {
         let name = self.sc.region_of(name);

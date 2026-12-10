@@ -30,11 +30,11 @@ fn assignments(script: &Sections) -> impl Iterator<Item = &Assign> {
     })
 }
 #[expect(clippy::wildcard_enum_match_arm)]
-fn references(script: &Sections, values: bool) -> u8 {
+fn references<const VALUES: bool>(script: &Sections) -> u8 {
     script
         .refs(|expression, names| match expression {
             Expr::Num(_) | Expr::Dot => (),
-            _ if values => expression.value_refs(names),
+            _ if VALUES => expression.value_refs(names),
             _ => expression.symbol_refs(names),
         })
         .into_iter()
@@ -65,12 +65,12 @@ impl Queries {
                 queries.demanded |= bit;
             }
         }
-        let references = references(script, false);
+        let references = references::<false>(script);
         if references | providers | queries.explicit == 0 {
             return queries;
         }
         if references != 0 {
-            queries.demanded |= self::references(script, true);
+            queries.demanded |= self::references::<true>(script);
         }
         if let Some(facts) = facts {
             for fact in facts.iter().filter(|fact| fact.kind == FactKind::Provide && fact.value) {

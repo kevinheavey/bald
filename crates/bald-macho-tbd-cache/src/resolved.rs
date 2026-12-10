@@ -80,18 +80,18 @@ fn decode(bytes: &[u8], identity: u64, key: &[u8; 32], inputs: usize) -> Option<
         return None;
     }
     let mut reader = Cursor::new(payload);
-    let dylibs = reader.list(8, |r| super::wire::decode(r.blob()?, identity, key))?;
+    let dylibs = reader.list::<8, _>(|r| super::wire::decode(r.blob()?, identity, key))?;
     let mut indices = || {
-        reader.list(8, |r| {
+        reader.list::<8, _>(|r| {
             let i = r.num()?;
             (i < inputs).then_some(i)
         })
     };
     let implicit_parents = indices()?;
-    let previous_dylibs = reader.list(24, |r| {
+    let previous_dylibs = reader.list::<24, _>(|r| {
         let provider = r.num()?;
         let parent = r.num()?;
-        let symbols = r.list(8, |r| Some(r.blob()?.to_vec()))?;
+        let symbols = r.list::<8, _>(|r| Some(r.blob()?.to_vec()))?;
         (provider < dylibs.len() && parent < inputs).then_some(bald_macho_types::PreviousDylib {
             provider,
             parent,

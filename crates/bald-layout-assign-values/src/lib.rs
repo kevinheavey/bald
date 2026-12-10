@@ -268,39 +268,39 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             b"_edata" | b"edata" => self.prep.file_backed_end,
             b"etext" | b"_etext" | b"__etext" => self.prep.exec_end,
-            b"__bss_start" if self.lld => self.bounds(self.prep.bss_section(&self.symbols.by_name), false).0,
+            b"__bss_start" if self.lld => self.bounds::<false>(self.prep.bss_section(&self.symbols.by_name)).0,
             b"__bss_start" => self.prep.bss_start,
             b"_end" | b"end" => {
                 bald_layout_symbol_range::end_value(self.prep.image_end, self.prep.arch.word_size(), self.prep.gnu_end)
             }
             b"_GLOBAL_OFFSET_TABLE_" => self.layout.synthetic.got_base,
-            b"_PROCEDURE_LINKAGE_TABLE_" => self.bounds(b".plt", false).0,
+            b"_PROCEDURE_LINKAGE_TABLE_" => self.bounds::<false>(b".plt").0,
             b"_TLS_MODULE_BASE_" => self.prep.module_base(self.shared, self.layout.synthetic.tls.as_ref()),
             b"__global_pointer$" => self.prep.gp_anchor,
             b".TOC." => {
                 let got = self.layout.synthetic.got_addr;
-                let toc = (!self.lld).then(|| self.bounds(b".toc", false).0).filter(|&toc| toc != 0);
+                let toc = (!self.lld).then(|| self.bounds::<false>(b".toc").0).filter(|&toc| toc != 0);
                 bald_elf_ppc64::toc_pointer(got, toc, self.lld)
             }
             b"_SDA_BASE_" if self.lld => 0,
-            b"_SDA_BASE_" => match self.bounds(b".sdata", false).0 {
+            b"_SDA_BASE_" => match self.bounds::<false>(b".sdata").0 {
                 0 => 0,
                 sdata => sdata + 0x8000,
             },
             b"_SDA2_BASE_" => {
                 let base = [b".sdata2".as_slice(), b".sbss2", b".got"]
                     .into_iter()
-                    .map(|name| self.bounds(name, false).0)
+                    .map(|name| self.bounds::<false>(name).0)
                     .find(|&address| address != 0);
                 base.map_or(0, |address| address.wrapping_add(0x8000))
             }
-            b"_DYNAMIC" => self.bounds(b".dynamic", false).0,
+            b"_DYNAMIC" => self.bounds::<false>(b".dynamic").0,
             name if let Some((array, end)) = bald_elf_types::array_bound(name) => {
                 let (start, stop) = self.init_array_bounds(array);
                 if end { stop } else { start }
             }
-            b"__exidx_start" => self.bounds(b".ARM.exidx", false).0,
-            b"__exidx_end" => self.bounds(b".ARM.exidx", false).1,
+            b"__exidx_start" => self.bounds::<false>(b".ARM.exidx").0,
+            b"__exidx_end" => self.bounds::<false>(b".ARM.exidx").1,
             b"__rela_iplt_start" | b"__rel_iplt_start" | b"__rela_iplt_end" | b"__rel_iplt_end"
                 if self.lld && self.symbols.rela_iplt_bounds == (0, 0) =>
             {
@@ -315,27 +315,27 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             b"__rela_iplt_start" | b"__rel_iplt_start" => self.symbols.rela_iplt_bounds.0,
             b"__rela_iplt_end" | b"__rel_iplt_end" => self.symbols.rela_iplt_bounds.1,
             name if name.starts_with(b"__start_") => {
-                self.bounds(start_stop_section_name(self.start_stop_renamed, &name[b"__start_".len()..]), false).0
+                self.bounds::<false>(start_stop_section_name(self.start_stop_renamed, &name[b"__start_".len()..])).0
             }
             name if name.starts_with(b"__stop_") => {
-                self.bounds(start_stop_section_name(self.start_stop_renamed, &name[b"__stop_".len()..]), false).1
+                self.bounds::<false>(start_stop_section_name(self.start_stop_renamed, &name[b"__stop_".len()..])).1
             }
-            name if let Some(section) = name.strip_prefix(b".startof.") => self.bounds(section, false).0,
+            name if let Some(section) = name.strip_prefix(b".startof.") => self.bounds::<false>(section).0,
             name if let Some(section) = name.strip_prefix(b".sizeof.") => {
-                let (start, end) = self.bounds(section, false);
+                let (start, end) = self.bounds::<false>(section);
                 end - start
             }
-            name if name.starts_with(b"__phys_start_") => self.bounds(&name[b"__phys_start_".len()..], true).0,
-            name if name.starts_with(b"__phys_stop_") => self.bounds(&name[b"__phys_stop_".len()..], true).1,
+            name if name.starts_with(b"__phys_start_") => self.bounds::<true>(&name[b"__phys_start_".len()..]).0,
+            name if name.starts_with(b"__phys_stop_") => self.bounds::<true>(&name[b"__phys_stop_".len()..]).1,
             _ => anyhow::bail!("undefined or cyclic linker alias `{}`", String::from_utf8_lossy(name)),
         })
     }
-    fn bounds(&self, name: &[u8], load: bool) -> (u64, u64) {
+    fn bounds<const LOAD: bool>(&self, name: &[u8]) -> (u64, u64) {
         bald_layout_symbol_range::section_bounds(
             &self.layout.sections.outsecs,
             &self.symbols.by_name,
             name,
-            load,
+            LOAD,
             self.gnu_arrays.then_some(self.prep.empty_statement_dots[1]),
         )
     }

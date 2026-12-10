@@ -8,13 +8,13 @@ use bald_error::implementation::integer_context as int_context;
 use bald_pdb_model::scope::{Nesting, ScopeEdge, scope_edge};
 use rustc_hash::FxHashMap;
 
-fn references(bytes: &mut [u8], map: &Map, at: usize, count: usize, space: Space) -> Result<()> {
+fn references<const AT: usize>(bytes: &mut [u8], map: &Map, count: usize, space: Space) -> Result<()> {
     ensure!(
-        at <= bytes.len() && count <= bytes.len().saturating_sub(at) / 4,
+        AT <= bytes.len() && count <= bytes.len().saturating_sub(AT) / 4,
         "truncated CodeView symbol type references"
     );
     for n in 0..count {
-        let at = at + n * 4;
+        let at = AT + n * 4;
         let value = map.remap(u32_at(bytes, at)?, space)?;
         Le::put_at::<u32>(bytes, at, value);
     }
@@ -26,7 +26,7 @@ fn remap(bytes: &mut [u8], map: &Map, ids: &types::Records) -> Result<()> {
     let kind = u16_at(bytes, 2)?;
     match kind {
         0x1146 | 0x1147 | 0x1156 => {
-            references(bytes, map, 28, 1, Id)?;
+            references::<28>(bytes, map, 1, Id)?;
             let id = u32_at(bytes, 28)?;
             if id >= FIRST {
                 let record = ids
@@ -48,17 +48,17 @@ fn remap(bytes: &mut [u8], map: &Map, ids: &types::Records) -> Result<()> {
                 },
             );
         }
-        0x110f | 0x1110 | 0x1155 => references(bytes, map, 28, 1, Type)?,
+        0x110f | 0x1110 | 0x1155 => references::<28>(bytes, map, 1, Type)?,
         0x1106..=0x1109 | 0x110c | 0x110d | 0x1112 | 0x1113 | 0x112d | 0x113e | 0x1153 => {
-            references(bytes, map, 4, 1, Type)?
+            references::<4>(bytes, map, 1, Type)?
         }
-        0x114c | 0x1169 => references(bytes, map, 4, 1, Id)?,
-        0x110b | 0x1111 => references(bytes, map, 8, 1, Type)?,
+        0x114c | 0x1169 => references::<4>(bytes, map, 1, Id)?,
+        0x110b | 0x1111 => references::<8>(bytes, map, 1, Type)?,
         // Clang 24 indirect register locations retain the pointee offset and
         // register while the declared variable type still needs remapping.
         0x1171 => {
             types::cstring_end(bytes, 18)?;
-            references(bytes, map, 8, 1, Type)?;
+            references::<8>(bytes, map, 1, Type)?;
         }
         0x1177 => {
             // Register/flags, two signed offsets, address range, and gaps.
@@ -75,12 +75,12 @@ fn remap(bytes: &mut [u8], map: &Map, ids: &types::Records) -> Result<()> {
             // All twelve payload bytes are address relocations, not type IDs.
             ensure!(bytes.len() == 16, "invalid static-local association size");
         }
-        0x1139 | 0x115e => references(bytes, map, 12, 1, Type)?,
+        0x1139 | 0x115e => references::<12>(bytes, map, 1, Type)?,
         0x115a | 0x115b | 0x1168 => {
             let count = u32_at(bytes, 4)? as usize;
-            references(bytes, map, 8, count, Id)?;
+            references::<8>(bytes, map, count, Id)?;
         }
-        0x114d | 0x115d => references(bytes, map, 12, 1, Id)?,
+        0x114d | 0x115d => references::<12>(bytes, map, 1, Id)?,
         0x114f => Le::put_at::<u16>(bytes, 2, 0x0006),
         // Records containing only registers, addresses, strings or scope offsets.
         0x0006

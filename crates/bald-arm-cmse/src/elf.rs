@@ -7,8 +7,8 @@ pub(crate) struct File<'a> {
     sections: Vec<[u32; 10]>,
 }
 
-fn u16_at(bytes: &[u8], at: usize) -> Result<u16> {
-    match bytes.get(at..at + 2) {
+fn u16_at<const AT: usize>(bytes: &[u8]) -> Result<u16> {
+    match bytes.get(AT..AT + 2) {
         Some(b) => Ok(u16::from_le_bytes([b[0], b[1]])),
         None => bail!("truncated ELF file"),
     }
@@ -23,10 +23,10 @@ fn u32_at(bytes: &[u8], at: usize) -> Result<u32> {
 
 impl<'a> File<'a> {
     pub(crate) fn parse(bytes: &'a [u8]) -> Result<Self> {
-        if !bytes.starts_with(b"\x7fELF\x01\x01") || u16_at(bytes, 18)? != 40 {
+        if !bytes.starts_with(b"\x7fELF\x01\x01") || u16_at::<18>(bytes)? != 40 {
             bail!("not a little-endian 32-bit ARM ELF file");
         }
-        let (shoff, count) = (u32_at(bytes, 32)? as usize, u16_at(bytes, 48)? as usize);
+        let (shoff, count) = (u32_at(bytes, 32)? as usize, u16_at::<48>(bytes)? as usize);
         let mut sections = Vec::with_capacity(count);
         for k in 0..count {
             let mut header = [0u32; 10];
@@ -69,7 +69,7 @@ impl<'a> File<'a> {
                 st_size: u32_at(raw, 8)?.into(),
                 st_info: raw[12],
                 st_other: raw[13],
-                st_shndx: u16_at(raw, 14)?,
+                st_shndx: u16_at::<14>(raw)?,
             };
             symbols.push((Self::name(strings, sym.st_name), sym));
         }

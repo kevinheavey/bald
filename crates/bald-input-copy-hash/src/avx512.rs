@@ -84,16 +84,16 @@ pub(super) unsafe fn copy_hash(data: &[u8], body: usize, output: &mut [u8]) -> u
     let tail = leading + (copy.len & !63);
     let end = body + output.len();
     output[tail..].copy_from_slice(&data[body + tail..end]);
-    let low = merge(&lanes, 11, (data.len() as u64).wrapping_mul(P1));
-    let high = merge(&lanes, 117, !(data.len() as u64).wrapping_mul(P2));
+    let low = merge::<11>(&lanes, (data.len() as u64).wrapping_mul(P1));
+    let high = merge::<117>(&lanes, !(data.len() as u64).wrapping_mul(P2));
     u128::from(low) | (u128::from(high) << 64)
 }
 
-fn merge(lanes: &[u64; 8], start: usize, mut sum: u64) -> u64 {
+fn merge<const START: usize>(lanes: &[u64; 8], mut sum: u64) -> u64 {
     for i in 0..4 {
         let word = |offset| Le::get_at::<u64>(&SECRET, offset);
-        let a = lanes[2 * i] ^ word(start + 16 * i);
-        let b = lanes[2 * i + 1] ^ word(start + 16 * i + 8);
+        let a = lanes[2 * i] ^ word(START + 16 * i);
+        let b = lanes[2 * i + 1] ^ word(START + 16 * i + 8);
         let product = u128::from(a) * u128::from(b);
         sum = sum.wrapping_add(product as u64 ^ (product >> 64) as u64);
     }

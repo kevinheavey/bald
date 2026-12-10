@@ -124,7 +124,8 @@ impl<'a> RelocContext<'a> {
     /// The local GOT (`tlv: false`) or `__thread_ptrs` slot for `symbol`:
     /// a non-external symbol's own, else the one for its name.
     #[inline]
-    fn slot(&self, oi: ObjectId, symbol: SymbolId, tlv: bool) -> Option<u64> {
+    fn slot<const TLV: bool>(&self, oi: ObjectId, symbol: SymbolId) -> Option<u64> {
+        let tlv = TLV;
         let sym = &self.objects[oi.index()].symbols[symbol.index()];
         let imports = self.imports;
         if (sym.is_defined_sect() || sym.is_absolute()) && !sym.is_ext() {
@@ -314,7 +315,7 @@ pub fn apply_relocs_arm64(
         {
             match rtype {
                 ARM64_RELOC_GOT_LOAD_PAGE21 | ARM64_RELOC_GOT_LOAD_PAGEOFF12 | ARM64_RELOC_POINTER_TO_GOT => {
-                    context.slot(oi, symbol_id, false)
+                    context.slot::<false>(oi, symbol_id)
                 }
                 _ => None,
             }
@@ -326,7 +327,7 @@ pub fn apply_relocs_arm64(
         let tlv_target = if is_tlvp_reloc(Arch::Arm64, rtype)
             && let Some(symbol_id) = external_symbol_id
         {
-            let slot = context.slot(oi, symbol_id, true);
+            let slot = context.slot::<true>(oi, symbol_id);
             if slot.is_none() {
                 context.validate_tlv(oi, symbol_id)?;
             }
@@ -550,7 +551,7 @@ pub fn apply_relocs_x86_64(
             && let Some(symbol_id) = external_symbol_id
             && matches!(rtype, X86_64_RELOC_GOT | X86_64_RELOC_GOT_LOAD)
         {
-            import_target = context.slot(oi, symbol_id, false);
+            import_target = context.slot::<false>(oi, symbol_id);
         }
         if rtype == X86_64_RELOC_TLV && field.checked_sub(2).and_then(|opcode| out.get(opcode)) != Some(&0x8b) {
             bail!("{}: TLV reloc requires MOVQ instruction", obj.name);
@@ -566,7 +567,7 @@ pub fn apply_relocs_x86_64(
         if rtype == X86_64_RELOC_TLV
             && let Some(symbol_id) = external_symbol_id
         {
-            import_target = context.slot(oi, symbol_id, true);
+            import_target = context.slot::<true>(oi, symbol_id);
             if import_target.is_none() {
                 context.validate_tlv(oi, symbol_id)?;
             }

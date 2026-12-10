@@ -133,21 +133,21 @@ mod linux {
     /// `f` over table `name`: this process's lasting mapping of the
     /// tearing-down and linking tables (mapping takes the address-space
     /// lock, as faults do: see `prepare`), any other opened for the call.
-    fn with_table<R>(name: &str, create: bool, f: impl FnOnce(&Table) -> R) -> Option<R> {
+    fn with_table<R, const CREATE: bool>(name: &str, f: impl FnOnce(&Table) -> R) -> Option<R> {
         static EXITING_TABLE: std::sync::OnceLock<Option<Table>> = std::sync::OnceLock::new();
         static LINKING_TABLE: std::sync::OnceLock<Option<Table>> = std::sync::OnceLock::new();
         let lasting = match name {
             EXITING => &EXITING_TABLE,
             LINKING => &LINKING_TABLE,
-            _ => return Table::open_named(name, create).as_ref().map(f),
+            _ => return Table::open_named(name, CREATE).as_ref().map(f),
         };
         lasting.get_or_init(|| Table::open_named(name, true)).as_ref().map(f)
     }
 
     pub(super) fn prepare() {
         // A write the table's readers cannot see: adding zero.
-        with_table(EXITING, true, |table| table.slots()[0].fetch_add(0, Ordering::Relaxed));
-        with_table(LINKING, true, |_| ());
+        with_table::<_, true>(EXITING, |table| table.slots()[0].fetch_add(0, Ordering::Relaxed));
+        with_table::<_, true>(LINKING, |_| ());
     }
 
     fn alive(pid: u32) -> bool {
@@ -162,7 +162,7 @@ mod linux {
 
     pub(super) fn register_in(name: &str, threads: usize) {
         let entry = (u64::from(std::process::id()) << 32) | threads.min(u32::MAX as usize) as u64;
-        with_table(name, true, |table| {
+        with_table::<_, true>(name, |table| {
             // A free slot first, without a syscall; reclaim a dead pid's only
             // when none is (readers free them as they pass).
             for reclaim in [false, true] {
@@ -207,7 +207,7 @@ mod linux {
     /// Other live processes of table `name`, and their threads. A dead
     /// pid's slot is freed as it is passed.
     pub(super) fn live(name: &str) -> Option<(usize, usize)> {
-        with_table(name, false, live_in)
+        with_table::<_, false>(name, live_in)
     }
 
     fn live_in(table: &Table) -> (usize, usize) {

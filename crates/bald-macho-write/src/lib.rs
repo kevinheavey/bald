@@ -136,16 +136,16 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
         }
     }
     if header_is_local {
-        builder.write_header_symbol(header_name, text_section, input.base, false)?;
+        builder.write_header_symbol::<false>(header_name, text_section, input.base)?;
     }
-    builder.write_common_symbols(input, true)?;
+    builder.write_common_symbols::<true>(input)?;
     let mut nlocal =
         u32::try_from(builder.nlists.len()).map_err(|e| int_context(e, "too many local Mach-O symbols"))?;
 
     builder.emit(input.names, defined_events)?;
-    builder.write_common_symbols(input, false)?;
+    builder.write_common_symbols::<false>(input)?;
     if !header_is_local {
-        builder.write_header_symbol(header_name, text_section, input.base, true)?;
+        builder.write_header_symbol::<true>(header_name, text_section, input.base)?;
     }
     builder.write_aliases(input, &mut nlocal)?;
     let defined_end =
@@ -342,10 +342,10 @@ impl<'data> SymtabBuilder<'data> {
         intern_deferred(&self.strtab, &mut self.interned, pending, bytes, hash, true)
     }
 
-    fn write_common_symbols(&mut self, input: &View<'_, 'data>, local: bool) -> Result<()> {
+    fn write_common_symbols<const LOCAL: bool>(&mut self, input: &View<'_, 'data>) -> Result<()> {
         use bald_macho_link_synthetics::common::{Visibility, records};
         let options = Visibility {
-            local,
+            local: LOCAL,
             discard_locals: input.discard_locals,
             local_symbols: input.local_symbols,
             exported: input.exported,
@@ -357,7 +357,7 @@ impl<'data> SymtabBuilder<'data> {
             }
             if emit {
                 let mut record = symbol.record();
-                record.n_type = N_SECT | if local { N_PEXT } else { N_EXT };
+                record.n_type = N_SECT | if LOCAL { N_PEXT } else { N_EXT };
                 record.n_strx = self.intern_named(input.names, symbol.name)?;
                 self.nlists.push(record);
             }
@@ -365,10 +365,10 @@ impl<'data> SymtabBuilder<'data> {
         Ok(())
     }
 
-    fn write_header_symbol(&mut self, name: &[u8], section: u8, address: u64, external: bool) -> Result<()> {
+    fn write_header_symbol<const EXTERNAL: bool>(&mut self, name: &[u8], section: u8, address: u64) -> Result<()> {
         self.nlists.push(Nlist64 {
             n_strx: intern(&mut self.strtab, &mut self.interned, name)?,
-            n_type: (if section == 0 { N_ABS } else { N_SECT }) | if external { N_EXT } else { 0 },
+            n_type: (if section == 0 { N_ABS } else { N_SECT }) | if EXTERNAL { N_EXT } else { 0 },
             n_sect: section,
             n_desc: REFERENCED_DYNAMICALLY,
             n_value: address,

@@ -214,7 +214,7 @@ fn operators<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLE
             0x44 => {
                 s.reader.take(8)?;
             }
-            0xd0 => s.heap(false, false)?,
+            0xd0 => s.heap::<false>(false)?,
             0xd2 => s.index(Kind::Function)?,
             0xfb => s.gc()?,
             0xfc => s.bulk()?,

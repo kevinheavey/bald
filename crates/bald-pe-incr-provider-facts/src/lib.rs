@@ -131,7 +131,7 @@ pub fn lookup<D: AsRef<[u8]>>(
         let mut c = Cursor::new(bytes);
         match c.take(8)? {
             prefix if prefix == LEAF => {
-                let rows = c.list(25, |c| {
+                let rows = c.list::<25, _>(|c| {
                     Some(Fact { name: u128::from_le_bytes(c.array()?), kind: c.take(1)?[0], value: c.word()? })
                 })?;
                 if !c.is_done()

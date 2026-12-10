@@ -77,8 +77,8 @@ fn signed_payload<const BITS: u32>(value: u64) -> Option<u64> {
 }
 
 #[inline]
-fn pair(tag: u64, file: u32, item: u32) -> Option<u64> {
-    (file < FILE_LIMIT).then_some(tag | (u64::from(file) << 4) | (u64::from(item) << 32))
+fn pair<const TAG: u64>(file: u32, item: u32) -> Option<u64> {
+    (file < FILE_LIMIT).then_some(TAG | (u64::from(file) << 4) | (u64::from(item) << 32))
 }
 
 #[inline]
@@ -99,7 +99,7 @@ impl CompactTarget {
             }
             Target::Global(id, addend) => ((u64::from(id) << 4) | 2, addend),
             Target::Section(id, offset) => {
-                let Some(head) = pair(3, id.file().get(), id.section().get()) else {
+                let Some(head) = pair::<3>(id.file().get(), id.section().get()) else {
                     return context.store(target);
                 };
                 (head, offset)
@@ -117,7 +117,7 @@ impl CompactTarget {
                 (5 | (u64::from(ordinal) << 4) | (extra << 36), offset)
             }
             Target::Indirect(id, addend) => {
-                let Some(head) = pair(6, id.file.get(), id.sym.get()) else {
+                let Some(head) = pair::<6>(id.file.get(), id.sym.get()) else {
                     return context.store(target);
                 };
                 (head, addend)

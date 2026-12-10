@@ -139,12 +139,12 @@ impl Diagnostics {
     /// Report something the link survived. `--fatal-warnings` relies on every
     /// warning going through this value.
     pub fn warn(&self, what: std::fmt::Arguments<'_>) {
-        self.emit(what, true);
+        self.emit::<true>(what);
     }
 
     /// GNU's retained error is suppressible, but is not a fatal-warning input.
     pub fn recovered_error(&self, what: std::fmt::Arguments<'_>) {
-        self.emit(what, false);
+        self.emit::<false>(what);
     }
 
     pub fn replay_warning(&self, text: &str) {
@@ -156,7 +156,8 @@ impl Diagnostics {
     }
 
     #[cold]
-    fn emit(&self, what: std::fmt::Arguments<'_>, warning: bool) {
+    fn emit<const WARNING: bool>(&self, what: std::fmt::Arguments<'_>) {
+        let warning = WARNING;
         if self.quiet.load(Ordering::Relaxed) {
             return;
         }

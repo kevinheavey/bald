@@ -156,7 +156,7 @@ pub fn write_elf_headers(out: &mut [u8], layout: ElfHeaderLayout<'_>, shoff: u64
         }
     }
     if let Some(is) = interp {
-        phdrs.push(section_phdr(layout.outsecs, is, "interpreter", PT_INTERP, 1)?);
+        phdrs.push(section_phdr::<PT_INTERP>(layout.outsecs, is, "interpreter", 1)?);
     }
     phdrs.extend(layout.segments.iter().map(|seg| {
         // Under -N/-n nothing in the image is page-separated, and saying
@@ -217,7 +217,7 @@ pub fn write_elf_headers(out: &mut [u8], layout: ElfHeaderLayout<'_>, shoff: u64
     let property = (layout.gnu_property_sec)
         .map(|gp| {
             let align = if arch.is_32bit() { 4 } else { 8 };
-            section_phdr(layout.outsecs, gp, "GNU property", PT_GNU_PROPERTY, align)
+            section_phdr::<PT_GNU_PROPERTY>(layout.outsecs, gp, "GNU property", align)
         })
         .transpose()?;
     let notes = layout
@@ -225,10 +225,10 @@ pub fn write_elf_headers(out: &mut [u8], layout: ElfHeaderLayout<'_>, shoff: u64
         .iter()
         .map(|segment| readonly_phdr(PT_NOTE, segment.offset, segment.address, segment.size, segment.align));
     let eh_frame = (layout.eh_hdr_sec)
-        .map(|hdr| section_phdr(layout.outsecs, hdr, "EH-frame header", PT_GNU_EH_FRAME, 4))
+        .map(|hdr| section_phdr::<PT_GNU_EH_FRAME>(layout.outsecs, hdr, "EH-frame header", 4))
         .transpose()?;
     let sframe = (layout.sframe_sec)
-        .map(|sframe| section_phdr(layout.outsecs, sframe, "SFrame", PT_GNU_SFRAME, 8))
+        .map(|sframe| section_phdr::<PT_GNU_SFRAME>(layout.outsecs, sframe, "SFrame", 8))
         .transpose()?;
     let tls = layout.tls.map(|tls| Phdr {
         p_type: PT_TLS,
@@ -353,10 +353,15 @@ fn readonly_phdr(p_type: u32, offset: u64, addr: u64, size: u64, align: u64) -> 
 
 /// A read-only segment covering exactly the output section `id`, which
 /// layout promised holds `what`.
-fn section_phdr(outsecs: &[OutputSection], id: OutputSectionId, what: &str, p_type: u32, align: u64) -> Result<Phdr> {
+fn section_phdr<const P_TYPE: u32>(
+    outsecs: &[OutputSection],
+    id: OutputSectionId,
+    what: &str,
+    align: u64,
+) -> Result<Phdr> {
     let sec =
         outsecs.get(id.index()).with_internal_context(|| format!("internal error: missing {what} output section"))?;
-    Ok(readonly_phdr(p_type, sec.offset.get(), sec.addr, sec.size, align))
+    Ok(readonly_phdr(P_TYPE, sec.offset.get(), sec.addr, sec.size, align))
 }
 
 fn encoded_section_counts(shnum: u64) -> Result<(u16, u16)> {

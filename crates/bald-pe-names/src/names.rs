@@ -201,10 +201,10 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         self.get(name).is_some()
     }
     pub fn insert(&mut self, name: &'a [u8], value: V) {
-        self.insert_with(name, value, true);
+        self.insert_with::<true>(name, value);
     }
     pub fn insert_if_absent(&mut self, name: &'a [u8], value: V) {
-        self.insert_with(name, value, false);
+        self.insert_with::<false>(name, value);
     }
     /// Remove a section-backed binding superseded by a command-line absolute.
     pub fn remove(&mut self, name: &[u8]) -> Option<V> {
@@ -219,13 +219,13 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         }
         Some(entry.value)
     }
-    fn insert_with(&mut self, name: &'a [u8], value: V, replace: bool) {
+    fn insert_with<const REPLACE: bool>(&mut self, name: &'a [u8], value: V) {
         let hash = hash(name);
         let index = shard(hash) & (self.shards.len() - 1);
         let shard = &mut self.shards[index];
         match shard.find(hash, name) {
             Some(at) => {
-                if replace {
+                if REPLACE {
                     shard.entries[at].value = value;
                 }
             }

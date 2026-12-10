@@ -40,7 +40,7 @@ fn encode(owners: &[u32]) -> Vec<u8> {
 }
 fn decode(bytes: &[u8], state: &State<'_>) -> Option<Vec<u32>> {
     let mut c = Cursor::new(bytes);
-    let owners = c.list(4, |c| Some(u32::from_le_bytes(c.array()?)))?;
+    let owners = c.list::<4, _>(|c| Some(u32::from_le_bytes(c.array()?)))?;
     if !c.is_done() {
         return None;
     }
@@ -209,8 +209,8 @@ fn directory<'a>(session: &'a Session, root: Id, generation: Id) -> Option<Tree<
     }
     Some(tree)
 }
-fn id(tree: &Tree<'_>, key: u128) -> Option<Id> {
-    tree.get(key)??.as_ref().try_into().ok()
+fn id<const KEY: u128>(tree: &Tree<'_>) -> Option<Id> {
+    tree.get(KEY)??.as_ref().try_into().ok()
 }
 /// Which form an active order takes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -377,7 +377,7 @@ pub fn stale(
         .then(|| Session::open_proven(cache, bald_relink_reuse::ReuseStore::Pe))
         .flatten();
     let rows = session.as_deref().and_then(|session| match active {
-        Active::Tree(root) => Tree::new(session, id(&directory(session, root, state.generation)?, 2)?),
+        Active::Tree(root) => Tree::new(session, id::<2>(&directory(session, root, state.generation)?)?),
         Active::Inline => None,
     });
     owners.into_iter().any(|(oi, object)| {
@@ -541,9 +541,9 @@ fn prepare_present(
         return Err("selected order directory is unavailable".into());
     };
     let mut tree = directory(&session, root, state.generation).ok_or("selected order directory is unavailable")?;
-    let mut owners = Tree::new(&session, id(&tree, 2).ok_or("selected owners root is absent")?)
+    let mut owners = Tree::new(&session, id::<2>(&tree).ok_or("selected owners root is absent")?)
         .ok_or("selected owners are absent")?;
-    let strong_root = id(&tree, 3).ok_or("selected definitions root is absent")?;
+    let strong_root = id::<3>(&tree).ok_or("selected definitions root is absent")?;
     let strong = match tree.get(9).flatten().as_deref() {
         Some([1]) if strong_root == bald_relink_state_map::empty() => None,
         Some([0]) => Some(Tree::new(&session, strong_root).ok_or("selected definitions are absent")?),

@@ -160,14 +160,14 @@ pub fn write_header_and_commands(
         put(out, &mut offset, &LC_SUB_FRAMEWORK.to_le_bytes());
         put(out, &mut offset, &cmdsize.to_le_bytes());
         put(out, &mut offset, &12u32.to_le_bytes());
-        put_padded_string(out, &mut offset, umbrella.as_bytes(), cmdsize, 12);
+        put_padded_string::<12>(out, &mut offset, umbrella.as_bytes(), cmdsize);
     }
     for (cmd, string) in &header.options.string_commands {
         let cmdsize = command_string_size(string, 12, "load-command string")?;
         put(out, &mut offset, &cmd.to_le_bytes());
         put(out, &mut offset, &cmdsize.to_le_bytes());
         put(out, &mut offset, &12u32.to_le_bytes());
-        put_padded_string(out, &mut offset, string.as_bytes(), cmdsize, 12);
+        put_padded_string::<12>(out, &mut offset, string.as_bytes(), cmdsize);
     }
 
     if header.mode.is_dylib_like() {
@@ -511,7 +511,7 @@ fn write_dylib_identity(out: &mut [u8], offset: &mut usize, header: &CommandHead
         compatibility_version: header.compatibility_version.unwrap_or(0),
     };
     put(out, offset, bytemuck::bytes_of(&command));
-    put_padded_string(out, offset, header.install_name.as_bytes(), cmdsize, 24);
+    put_padded_string::<24>(out, offset, header.install_name.as_bytes(), cmdsize);
     Ok(())
 }
 
@@ -532,9 +532,9 @@ fn write_dependencies(out: &mut [u8], offset: &mut usize, header: &CommandHeader
 
 /// A load command's trailing string, zero-padded to the end of a command of
 /// `cmdsize` bytes whose fixed part is `header_size`.
-fn put_padded_string(out: &mut [u8], offset: &mut usize, value: &[u8], cmdsize: u32, header_size: u32) {
+fn put_padded_string<const HEADER_SIZE: u32>(out: &mut [u8], offset: &mut usize, value: &[u8], cmdsize: u32) {
     put(out, offset, value);
-    for _ in value.len()..(cmdsize - header_size) as usize {
+    for _ in value.len()..(cmdsize - HEADER_SIZE) as usize {
         out[*offset] = 0;
         *offset += 1;
     }
@@ -597,7 +597,7 @@ fn write_dynamic_executable_commands(
     let cmdsize = command_string_size(DYLD_PATH, 12, "dynamic-linker path")?;
     let dylinker = DylinkerCommand { cmd: LC_LOAD_DYLINKER, cmdsize, name_off: 12 };
     put(out, offset, bytemuck::bytes_of(&dylinker));
-    put_padded_string(out, offset, DYLD_PATH.as_bytes(), cmdsize, 12);
+    put_padded_string::<12>(out, offset, DYLD_PATH.as_bytes(), cmdsize);
 
     let main = EntryPointCommand {
         cmd: LC_MAIN,

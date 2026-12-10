@@ -111,7 +111,9 @@ pub struct StartStop<'a> {
 
 /// The markers the link defined itself, each with the index of the section
 /// name it selects in the names that come with them.
-fn defined_markers<'a>(resolution: &Resolution<'a>, include_renamed: bool) -> (Vec<(GlobalId, u32)>, Vec<&'a [u8]>) {
+fn defined_markers<'a, const INCLUDE_RENAMED: bool>(
+    resolution: &Resolution<'a>,
+) -> (Vec<(GlobalId, u32)>, Vec<&'a [u8]>) {
     // Resolve records the (rare) start/stop encapsulation globals as it
     // defines them, so this reads a short list instead of scanning every
     // global in the link.
@@ -128,7 +130,7 @@ fn defined_markers<'a>(resolution: &Resolution<'a>, include_renamed: bool) -> (V
         let name = resolution.start_stop_section(suffix);
         // --start-stop synthesizes non-identifier markers without making
         // their sections GC roots. They still become undefined if collected.
-        if !include_renamed && name != suffix {
+        if !INCLUDE_RENAMED && name != suffix {
             continue;
         }
         let index = names.iter().position(|n| *n == name).unwrap_or_else(|| {
@@ -151,7 +153,7 @@ pub fn unbracket_collected(
     unresolved: Unresolved,
     script: Option<&bald_script_sections::Sections>,
 ) {
-    let (markers, names) = defined_markers(resolution, true);
+    let (markers, names) = defined_markers::<true>(resolution);
     if markers.is_empty() {
         return;
     }
@@ -233,7 +235,7 @@ pub fn unbracket_script(
     no_undefined: bool,
     unresolved: Unresolved,
 ) {
-    let (mut markers, names) = defined_markers(resolution, true);
+    let (mut markers, names) = defined_markers::<true>(resolution);
     markers.retain(|(id, _)| resolution.globals[id.index()].strong_ref().is_none());
     if markers.is_empty() {
         return;
@@ -284,7 +286,7 @@ impl<'a> StartStop<'a> {
         script: Option<&bald_script_sections::Sections>,
         include_link_order: bool,
     ) -> Self {
-        let (mut markers, mut names) = defined_markers(resolution, false);
+        let (mut markers, mut names) = defined_markers::<false>(resolution);
         if let Some(script) = script {
             for (name, provide, _) in script.symbols() {
                 if !script.lld && !provide {

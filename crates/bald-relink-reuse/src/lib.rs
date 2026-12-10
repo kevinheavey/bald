@@ -361,16 +361,16 @@ impl Session {
         bytes
     }
     pub fn save(&self) {
-        self.save_retaining_previous(true);
+        self.save_retaining_previous::<true>();
     }
     /// Publish only current results, retaining no unreferenced history.
     pub fn save_current(&self) {
-        self.save_retaining_previous(false);
+        self.save_retaining_previous::<false>();
     }
-    fn save_retaining_previous(&self, retain_previous: bool) {
+    fn save_retaining_previous<const RETAIN_PREVIOUS: bool>(&self) {
         let pending = self.next.lock().unwrap_or_else(|e| e.into_inner());
         let next = pending.iter().map(|(key, payload)| (*key, payload.bytes())).collect();
-        if let Some(size) = self.previous.publish(&self.path, self.engine, next, retain_previous) {
+        if let Some(size) = self.previous.publish(&self.path, self.engine, next, RETAIN_PREVIOUS) {
             self.retained.store(size, Ordering::Relaxed);
         }
     }

@@ -82,17 +82,12 @@ pub(super) fn plan(
             imports.delay.size,
             true,
         );
-        let (writable, writable_off) = reserve(
-            sections,
-            b".data",
-            IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
-            8,
-            imports.delay.writable_size,
-        );
-        let (text, text_off) = reserve(
+        let (writable, writable_off) = reserve::<
+            { IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE },
+        >(sections, b".data", 8, imports.delay.writable_size);
+        let (text, text_off) = reserve::<{ IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE }>(
             sections,
             b".text",
-            IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_EXECUTE,
             if opts.guard_cf {
                 16
             } else if imports.delay.arm64 {
@@ -107,17 +102,15 @@ pub(super) fn plan(
             ((data, 0), (data, 0))
         } else {
             (
-                reserve(
+                reserve::<{ IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ }>(
                     sections,
                     b".pdata",
-                    IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
                     4,
                     imports.delay.dlls.len() as u64 * if imports.delay.arm64 { 8 } else { 12 },
                 ),
-                reserve(
+                reserve::<{ IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ }>(
                     sections,
                     b".xdata",
-                    IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
                     4,
                     imports.delay.unwind_size(),
                 ),
@@ -357,13 +350,13 @@ pub fn output_order_with_text(outsecs: &[OutSec], text: Option<OutputSectionId>)
     bald_pe_section_placement::output_order::output_order_with_text(outsecs, text)
 }
 
-fn reserve(
+fn reserve<const CHARS: u32>(
     sections: &mut SectionPlan<'_>,
     name: &'static [u8],
-    chars: u32,
     align: u64,
     size: u64,
 ) -> (OutputSectionId, u64) {
+    let chars = CHARS;
     let index = sections
         .out_index
         .get(name)

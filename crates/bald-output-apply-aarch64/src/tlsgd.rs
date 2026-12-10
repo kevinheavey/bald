@@ -97,7 +97,7 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> Error) -> 
             Le::put_at::<u32>(dst, off, MOVZ_X0_LSL16 | imm16(tprel >> 16));
         }
         (R_AARCH64_TLSGD_ADD_LO12_NC, Some(slot)) if shared => {
-            patch_at(dst, off, 10, 12, (slot & 0xfff) as u32);
+            patch_at::<10, 12>(dst, off, (slot & 0xfff) as u32);
         }
         (R_AARCH64_TLSGD_ADD_LO12_NC, Some(slot)) => {
             Le::put_at::<u32>(dst, off, LDR_X0_X0 | (((slot & 0xfff) >> 3) as u32) << 10);
@@ -140,7 +140,7 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> Error) -> 
                         return Err(err("TLSGD GOT offset out of 32-bit range"));
                     }
                     if shared {
-                        patch_at(dst, off, 5, 16, (v >> 16) as u32 & 0xffff);
+                        patch_at::<5, 16>(dst, off, (v >> 16) as u32 & 0xffff);
                     } else {
                         // movz x0, #:gottprel_g1:, lsl #16 ... ldr x0, [gp, x0]
                         Le::put_at::<u32>(dst, off, MOVZ_X0_LSL16 | imm16(v >> 16));
@@ -158,7 +158,7 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> Error) -> 
             }
         }
         (R_AARCH64_TLSGD_MOVW_G0_NC, Some(slot)) => {
-            patch_at(dst, off, 5, 16, (got_offset(slot) & 0xffff) as u32);
+            patch_at::<5, 16>(dst, off, (got_offset(slot) & 0xffff) as u32);
         }
         (R_AARCH64_TLSGD_MOVW_G0_NC, None) => {
             Le::put_at::<u32>(dst, off, MOVK_X0_LSL16 | imm16(tprel >> 16));

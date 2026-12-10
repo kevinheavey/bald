@@ -144,7 +144,8 @@ struct Phase<'a> {
     region_error: RefCell<Option<bald_error_core::Error>>,
 }
 impl Phase<'_> {
-    fn early_region(&self, name: &[u8], length: bool) -> Option<u64> {
+    fn early_region<const LENGTH: bool>(&self, name: &[u8]) -> Option<u64> {
+        let length = LENGTH;
         let source = self.source?;
         let canonical =
             source.aliases().iter().find(|(alias, _)| alias == name).map_or(name, |(_, target)| target.as_bytes());
@@ -241,14 +242,14 @@ impl Env for Phase<'_> {
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
         if self.lld() && self.flags && self.source.is_some() {
-            self.early_region(name, false)
+            self.early_region::<false>(name)
         } else {
             self.region(name).map(|(origin, _)| origin)
         }
     }
     fn region_length(&self, name: &[u8]) -> Option<u64> {
         if self.lld() && self.flags && self.source.is_some() {
-            self.early_region(name, true)
+            self.early_region::<true>(name)
         } else {
             self.region(name).map(|(_, length)| length)
         }

@@ -63,10 +63,10 @@ impl Site {
             import: key(0)?,
             source: key(16)?,
             section: key(32)?,
-            offset: word(bytes, 48)?,
-            bits: word(bytes, 52)?,
-            rva: word(bytes, 56)?,
-            ordinal: word(bytes, 60)?,
+            offset: word::<48>(bytes)?,
+            bits: word::<52>(bytes)?,
+            rva: word::<56>(bytes)?,
+            ordinal: word::<60>(bytes)?,
         };
         site.valid().then_some(site)
     }
@@ -92,15 +92,15 @@ impl<'a> View<'a> {
             return None;
         }
         let table = Table {
-            output: word(bytes, 8)?,
-            rva: word(bytes, 12)?,
-            used: word(bytes, 16)?,
-            capacity: word(bytes, 20)?,
+            output: word::<8>(bytes)?,
+            rva: word::<12>(bytes)?,
+            used: word::<16>(bytes)?,
+            capacity: word::<20>(bytes)?,
         };
         if !table.valid() {
             return None;
         }
-        let flags = word(bytes, 24)?;
+        let flags = word::<24>(bytes)?;
         if flags & !127 != 0 {
             return None;
         }
@@ -112,11 +112,11 @@ impl<'a> View<'a> {
             u128::from_le_bytes(bytes.get(32..48)?.try_into().ok()?),
             u128::from_le_bytes(bytes.get(48..64)?.try_into().ok()?),
         ];
-        let owners = number(bytes, 64)?;
+        let owners = number::<64>(bytes)?;
         let end = HEADER.checked_add(owners.checked_mul(DIRECTORY)?)?;
         let directory = bytes.get(HEADER..end)?;
-        let (aliases, alias_end) = aliases::View::parse(bytes, end, word(bytes, 28)? as usize)?;
-        let end = alias_end.checked_add(number(bytes, 88)?)?;
+        let (aliases, alias_end) = aliases::View::parse(bytes, end, word::<28>(bytes)? as usize)?;
+        let end = alias_end.checked_add(number::<88>(bytes)?)?;
         let providers = providers::View::parse(bytes.get(alias_end..end)?)?;
         if directory_checksum(bytes, end - providers.encoded().len() + providers.authenticated_len())?
             != bytes.get(72..88)?
@@ -127,10 +127,10 @@ impl<'a> View<'a> {
         let mut next = end;
         let mut total = 0u32;
         for row in directory.as_chunks::<DIRECTORY>().0 {
-            let owner = word(row, 0)?;
-            let count = word(row, 4)?;
-            let offset = number(row, 8)?;
-            let len = number(row, 16)?;
+            let owner = word::<0>(row)?;
+            let count = word::<4>(row)?;
+            let offset = number::<8>(row)?;
+            let len = number::<16>(row)?;
             if owner == u32::MAX
                 || last.is_some_and(|old| old >= owner)
                 || count == 0
@@ -190,7 +190,7 @@ impl<'a> View<'a> {
         Le::put_at::<u64>(&mut out, 88, provider_len);
         Le::put_at(&mut out, 28, u32::try_from(aliases.len()).ok()?);
         for row in out[HEADER..].as_chunks_mut::<DIRECTORY>().0 {
-            let offset = number(row, 8)?.checked_sub(previous)?.checked_add(payload)?;
+            let offset = number::<8>(row)?.checked_sub(previous)?.checked_add(payload)?;
             Le::put_at(row, 8, offset as u64);
         }
         out.extend_from_slice(&encoded);
@@ -208,17 +208,17 @@ impl<'a> View<'a> {
             .as_chunks::<DIRECTORY>()
             .0
             .iter()
-            .map(|row| word(row, 0).unwrap())
+            .map(|row| word::<0>(row).unwrap())
     }
     /// Absence means no sites; corrupt rows are distinct from absence.
     pub fn sites(self, owner: u32) -> Option<Vec<Site>> {
         let rows = self.bytes[HEADER..HEADER + self.owners * DIRECTORY].as_chunks::<DIRECTORY>().0;
-        let Ok(index) = rows.binary_search_by_key(&owner, |row| word(row, 0).unwrap()) else {
+        let Ok(index) = rows.binary_search_by_key(&owner, |row| word::<0>(row).unwrap()) else {
             return Some(Vec::new());
         };
         let row = &rows[index];
-        let at = number(row, 8)?;
-        let len = number(row, 16)?;
+        let at = number::<8>(row)?;
+        let len = number::<16>(row)?;
         let bytes = self.bytes.get(at..at.checked_add(len)?)?;
         if checksum(bytes) != row.get(24..40)? {
             return None;
@@ -339,11 +339,11 @@ fn record_metadata(
     out[72..88].copy_from_slice(&hash);
     Some(out)
 }
-fn word(data: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(data.get(at..at.checked_add(4)?)?.try_into().ok()?))
+fn word<const AT: usize>(data: &[u8]) -> Option<u32> {
+    Some(u32::from_le_bytes(data.get(AT..AT.checked_add(4)?)?.try_into().ok()?))
 }
-fn number(data: &[u8], at: usize) -> Option<usize> {
-    usize::try_from(u64::from_le_bytes(data.get(at..at.checked_add(8)?)?.try_into().ok()?)).ok()
+fn number<const AT: usize>(data: &[u8]) -> Option<usize> {
+    usize::try_from(u64::from_le_bytes(data.get(AT..AT.checked_add(8)?)?.try_into().ok()?)).ok()
 }
 fn checksum(bytes: &[u8]) -> [u8; 16] {
     twox_hash::XxHash3_128::oneshot(bytes).to_le_bytes()

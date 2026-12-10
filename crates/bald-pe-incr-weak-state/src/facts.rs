@@ -133,11 +133,11 @@ impl Owner {
         let fixed = c.array::<16>()?;
         let rank = c.word()?;
         let masked = c.word()?;
-        let public = c.list(32, |c| Some((u128::from_le_bytes(c.array::<16>()?), c.array::<16>()?)))?;
+        let public = c.list::<32, _>(|c| Some((u128::from_le_bytes(c.array::<16>()?), c.array::<16>()?)))?;
         if public.windows(2).any(|p| p[0].0 >= p[1].0) {
             return None;
         }
-        let declarations = c.list(74, |c| {
+        let declarations = c.list::<74, _>(|c| {
             Some(Declaration { key: u128::from_le_bytes(c.array::<16>()?), candidate: Candidate::decode(c.take(58)?)? })
         })?;
         if !c.is_done() {

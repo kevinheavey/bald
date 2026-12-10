@@ -121,7 +121,7 @@ pub fn retain_plugin_summary<'link>(
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_flags(storage, keys, count, symbols, GsymMeta::PLUGIN_IR_DEFINITION)
+    retain_summary_flags::<{ GsymMeta::PLUGIN_IR_DEFINITION }>(storage, keys, count, symbols)
 }
 
 /// Retain the IR summary API used by callers that do not distinguish plugin kinds.
@@ -141,7 +141,7 @@ pub fn retain_llvm_summary<'link>(
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_flags(storage, keys, count, symbols, GsymMeta::PLUGIN_IR_SOURCE)
+    retain_summary_flags::<{ GsymMeta::PLUGIN_IR_SOURCE }>(storage, keys, count, symbols)
 }
 
 /// LLVM's local visibility prevents shared providers from satisfying IR names.
@@ -192,16 +192,15 @@ pub fn retain_summary<'link>(
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_flags(storage, name_hash_keys, count, symbols, 0)
+    retain_summary_flags::<0>(storage, name_hash_keys, count, symbols)
 }
-fn retain_summary_flags<'link>(
+fn retain_summary_flags<'link, const DEFINITION_FLAGS: u32>(
     storage: &'link LinkStorage,
     name_hash_keys: &NameHashKeys,
     count: usize,
     symbols: impl Iterator<Item = LazySym<'link>>,
-    definition_flags: u32,
 ) -> (&'link [LazySym<'link>], &'link [GsymMeta]) {
-    retain_summary_rows(storage, name_hash_keys, count, symbols.map(|symbol| (symbol, 0)), definition_flags)
+    retain_summary_rows(storage, name_hash_keys, count, symbols.map(|symbol| (symbol, 0)), DEFINITION_FLAGS)
 }
 fn retain_summary_rows<'link>(
     storage: &'link LinkStorage,

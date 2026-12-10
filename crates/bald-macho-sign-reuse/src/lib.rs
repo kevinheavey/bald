@@ -94,31 +94,31 @@ fn current(file: &File) -> Option<CacheOutputIdentity> {
     let stat = bald_output_stat::stat_output_file(file)?;
     stat.metadata.is_file().then(|| stat.cache_identity())
 }
-fn le(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
+fn le<const AT: usize>(bytes: &[u8]) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(AT..AT.checked_add(4)?)?.try_into().ok()?))
 }
-fn be(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
+fn be<const AT: usize>(bytes: &[u8]) -> Option<u32> {
+    Some(u32::from_be_bytes(bytes.get(AT..AT.checked_add(4)?)?.try_into().ok()?))
 }
 fn decode(image: &[u8]) -> Option<(usize, Vec<[u8; 32]>)> {
-    if le(image, 0)? != MH_MAGIC_64 || le(image, 4)? != CPU_TYPE_ARM64 as u32 {
+    if le::<0>(image)? != MH_MAGIC_64 || le::<4>(image)? != CPU_TYPE_ARM64 as u32 {
         return None;
     }
-    let end = 32usize.checked_add(le(image, 20)? as usize)?;
+    let end = 32usize.checked_add(le::<20>(image)? as usize)?;
     let mut at = 32usize;
     let mut signature = None;
-    for _ in 0..le(image, 16)? {
+    for _ in 0..le::<16>(image)? {
         let command = image.get(at..end)?;
-        let size = le(command, 4)? as usize;
+        let size = le::<4>(command)? as usize;
         if size < 8 || !size.is_multiple_of(8) {
             return None;
         }
-        if le(command, 0)? == LC_CODE_SIGNATURE {
+        if le::<0>(command)? == LC_CODE_SIGNATURE {
             if signature.is_some() || size != 16 {
                 return None;
             }
-            let start = le(command, 8)? as usize;
-            let len = le(command, 12)? as usize;
+            let start = le::<8>(command)? as usize;
+            let len = le::<12>(command)? as usize;
             signature = Some((start, start.checked_add(len)?));
         }
         at = at.checked_add(size)?;
@@ -132,26 +132,26 @@ fn decode(image: &[u8]) -> Option<(usize, Vec<[u8; 32]>)> {
     let (limit, finish) = signature?;
     let blob = image.get(limit..finish)?;
     if limit < end
-        || be(blob, 0)? != 0xfade_0cc0
-        || be(blob, 4)? as usize != blob.len()
-        || be(blob, 8)? != 1
-        || be(blob, 12)? != 0
+        || be::<0>(blob)? != 0xfade_0cc0
+        || be::<4>(blob)? as usize != blob.len()
+        || be::<8>(blob)? != 1
+        || be::<12>(blob)? != 0
     {
         return None;
     }
-    let directory = blob.get(be(blob, 16)? as usize..)?;
-    if be(directory, 0)? != 0xfade_0c02
-        || be(directory, 4)? as usize != directory.len()
+    let directory = blob.get(be::<16>(blob)? as usize..)?;
+    if be::<0>(directory)? != 0xfade_0c02
+        || be::<4>(directory)? as usize != directory.len()
         || directory.get(36..40)? != [32, 2, 0, 12]
-        || be(directory, 32)? as usize != limit
+        || be::<32>(directory)? as usize != limit
     {
         return None;
     }
-    let count = be(directory, 28)? as usize;
+    let count = be::<28>(directory)? as usize;
     if count != limit.div_ceil(PAGE) {
         return None;
     }
-    let start = be(directory, 16)? as usize;
+    let start = be::<16>(directory)? as usize;
     let end = start.checked_add(count.checked_mul(32)?)?;
     if start < 88 {
         return None;

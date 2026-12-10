@@ -237,8 +237,8 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
     }
 
     /// Parse an object; a selected member's even when it is not active.
-    fn begin(&mut self, object: usize, member: bool) {
-        if (member || self.input.active[object]) && self.progress[object] == Parse::Unplaced {
+    fn begin<const MEMBER: bool>(&mut self, object: usize) {
+        if (MEMBER || self.input.active[object]) && self.progress[object] == Parse::Unplaced {
             self.progress[object] = Parse::Open;
             self.order.parse.push(object);
             if self.input.bitcode.file_count() != 0 {
@@ -335,7 +335,7 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
         }
         self.order.extractions.push((member, Some(id)));
         if let Some(object) = self.input.members[member] {
-            self.begin(object, true);
+            self.begin::<true>(object);
         } else if let Some(file) = self.input.bitcode_members[member] {
             self.begin_bitcode(file);
         } else {
@@ -431,7 +431,7 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
             bitcode += 1;
         }
         if object < input.eager {
-            replay.begin(object, false);
+            replay.begin::<false>(object);
             replay.drain();
         }
     }
@@ -444,7 +444,7 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
         }
     }
     for &object in input.generated {
-        replay.begin(object, false);
+        replay.begin::<false>(object);
         replay.drain();
     }
     replay.order.unreached = unreached(input, &replay.extracted, &replay.state);

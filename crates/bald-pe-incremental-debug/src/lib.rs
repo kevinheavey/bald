@@ -615,12 +615,12 @@ fn decode(bytes: &[u8]) -> Option<Context> {
             Some((rva as u64, OutputSectionId::from_u32(u32::try_from(out).ok()?)))
         });
     }
-    let publics = c.list(8, |c| {
+    let publics = c.list::<8, _>(|c| {
         let i = c.num()?;
         (i < locals.len()).then_some(i)
     })?;
     let code_publics = c.flag()?;
-    let sections = c.list(96, |c| {
+    let sections = c.list::<96, _>(|c| {
         let out = c.num()?;
         if out >= outputs.len() {
             return None;
@@ -651,8 +651,8 @@ fn decode(bytes: &[u8]) -> Option<Context> {
         if !matches!(fill, 0 | 0xcccccccc | 0xd4200020) {
             return None;
         }
-        let chunks = c.list(24, |c| Some((c.num()?, c.num()?, c.num()?)))?;
-        let relocs = c.list(56, |c| {
+        let chunks = c.list::<24, _>(|c| Some((c.num()?, c.num()?, c.num()?)))?;
+        let relocs = c.list::<56, _>(|c| {
             let symbol = c.num()?;
             if symbol >= locals.len() {
                 return None;

@@ -30,9 +30,9 @@ impl Writer {
             self.bits::<1>(0);
         }
     }
-    fn blob(&mut self, id: usize, bytes: &[u8]) -> Result<()> {
+    fn blob<const ID: usize>(&mut self, bytes: &[u8]) -> Result<()> {
         self.bits::<2>(1);
-        self.vbr::<8>(id);
+        self.vbr::<8>(ID);
         self.vbr::<4>(3);
         self.align();
         let length = self.data.len();
@@ -60,7 +60,7 @@ impl Writer {
 pub fn append(data: &[u8], symbols: &[u8], strings: &[u8]) -> Result<Vec<u8>> {
     ensure!(data.len().is_multiple_of(4), "unaligned bitcode file extent");
     let mut writer = Writer { data: data.to_vec(), bit: data.len() * 8 };
-    writer.blob(25, symbols)?;
-    writer.blob(23, strings)?;
+    writer.blob::<25>(symbols)?;
+    writer.blob::<23>(strings)?;
     Ok(writer.data)
 }

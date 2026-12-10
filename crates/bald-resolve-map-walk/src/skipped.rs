@@ -19,7 +19,8 @@ impl Skipped {
     pub(super) fn reserve(&mut self, names: usize) {
         self.0.reserve(names.saturating_mul(2), Skip::hash);
     }
-    pub(super) fn insert(&mut self, key: usize, member: usize, weak: bool) {
+    pub(super) fn insert<const WEAK: bool>(&mut self, key: usize, member: usize) {
+        let weak = WEAK;
         let hash = FxBuildHasher.hash_one((key, member));
         match self.0.entry(hash, |row| row.key == key && row.member as usize == member, Skip::hash) {
             Entry::Occupied(mut entry) => entry.get_mut().weak = weak,

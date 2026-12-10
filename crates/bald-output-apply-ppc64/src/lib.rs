@@ -84,22 +84,21 @@ impl Section<'_, '_> {
         self.err(rtype, sym, &format!("is out of range: {v} is not in [{lo}, {hi}]{hint}"))
     }
     #[inline]
-    fn check_biased(
+    fn check_biased<const BIAS: i64>(
         &self,
         rtype: u32,
         sym: usize,
         v: i64,
-        bias: i64,
         range: std::ops::RangeInclusive<i64>,
     ) -> Result<()> {
-        if range.contains(&v.wrapping_add(bias)) {
+        if range.contains(&v.wrapping_add(BIAS)) {
             return Ok(());
         }
-        Err(self.range_err(rtype, sym, v, bias, range))
+        Err(self.range_err(rtype, sym, v, BIAS, range))
     }
     #[inline]
     fn check(&self, rtype: u32, sym: usize, v: i64, range: std::ops::RangeInclusive<i64>) -> Result<()> {
-        self.check_biased(rtype, sym, v, 0, range)
+        self.check_biased::<0>(rtype, sym, v, range)
     }
     #[inline]
     fn check16(&self, rtype: u32, sym: usize, v: i64) -> Result<()> {
@@ -111,7 +110,7 @@ impl Section<'_, '_> {
     }
     #[inline]
     fn check_ha(&self, rtype: u32, sym: usize, v: i64) -> Result<()> {
-        self.check_biased(rtype, sym, v, 0x8000, i64::from(i32::MIN)..=i64::from(i32::MAX))
+        self.check_biased::<0x8000>(rtype, sym, v, i64::from(i32::MIN)..=i64::from(i32::MAX))
     }
     fn global(&self, sym: usize) -> Option<bald_input_types::GlobalId> {
         (sym >= self.obj.first_global)

@@ -68,8 +68,8 @@ impl<'a> Lines<'a> {
     fn number(&mut self, radix: u32) -> Result<u64> {
         number(self.next()?, radix)
     }
-    fn count(&mut self, radix: u32, limit: usize) -> Result<usize> {
-        let count = usize::try_from(self.number(radix)?)?;
+    fn count<const RADIX: u32>(&mut self, limit: usize) -> Result<usize> {
+        let count = usize::try_from(self.number(RADIX)?)?;
         ensure!(count <= limit, "LLVM profile count exceeds input");
         Ok(count)
     }
@@ -99,7 +99,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
         let line = lines.next()?;
         if line.eq_ignore_ascii_case(b":temporal_prof_traces") {
             temporal = true;
-            let count = lines.count(0, bytes.len())?;
+            let count = lines.count::<0>(bytes.len())?;
             ensure!(count <= u32::MAX as usize, "temporal trace count overflow");
             lines.number(0)?; // LLVM replaces the reservoir stream size per block.
             for _ in 0..count {
@@ -182,7 +182,7 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
             *seen = true;
         }
         lines.number(0)?; // Function hash.
-        let count = lines.count(10, bytes.len())?;
+        let count = lines.count::<10>(bytes.len())?;
         ensure!(count != 0, "LLVM profile has zero counters");
         for _ in 0..count {
             lines.number(10)?;
@@ -206,9 +206,9 @@ pub fn read(bytes: &[u8]) -> Result<Vec<Vec<Vec<u8>>>> {
             for _ in 0..kinds {
                 let kind = lines.number(10)?;
                 ensure!(kind <= 2, "invalid LLVM value kind");
-                let sites = lines.count(10, bytes.len())?;
+                let sites = lines.count::<10>(bytes.len())?;
                 for _ in 0..sites {
-                    let count = lines.count(10, bytes.len())?;
+                    let count = lines.count::<10>(bytes.len())?;
                     for _ in 0..count {
                         let line = lines.next()?;
                         let at = line.iter().rposition(|&b| b == b':').context("invalid LLVM value record")?;

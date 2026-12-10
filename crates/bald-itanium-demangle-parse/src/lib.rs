@@ -210,7 +210,7 @@ impl<'a> Parser<'a> {
                 let mut module = None;
                 let mut subst = false;
                 if self.peek() == b'S' {
-                    let sub = self.substitution(false)?;
+                    let sub = self.substitution::<false>()?;
                     if self.tree.kind(sub).is_module() {
                         module = Some(sub);
                     } else if scope.is_some() {
@@ -368,7 +368,7 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             } else if c == b'S' {
-                let sub = self.substitution(true)?;
+                let sub = self.substitution::<true>()?;
                 if !self.tree.kind(sub).is_module() {
                     if ret.is_some() {
                         return None;
@@ -727,7 +727,7 @@ impl<'a> Parser<'a> {
             b'S' => {
                 let next = self.peek_next();
                 if next != b't' {
-                    let mut ret = self.substitution(false)?;
+                    let mut ret = self.substitution::<false>()?;
                     let module = self.tree.kind(ret).is_module();
                     if module {
                         ret = self.module_entity(None, Some(ret))?;
@@ -974,7 +974,7 @@ impl<'a> Parser<'a> {
             _ => self.ty(),
         }
     }
-    fn substitution(&mut self, prefix: bool) -> R<Id> {
+    fn substitution<const PREFIX: bool>(&mut self) -> R<Id> {
         if !self.check(b'S') {
             return None;
         }
@@ -984,7 +984,7 @@ impl<'a> Parser<'a> {
             self.pos += length - 1;
             return self.subs.get(id).copied();
         }
-        let verbose = prefix && matches!(self.peek(), b'C' | b'D');
+        let verbose = PREFIX && matches!(self.peek(), b'C' | b'D');
         let (simple, full, last) = standard_substitution(c)?;
         if !last.is_empty() {
             self.last_name = Some(self.static_name(Kind::SubStd, last));

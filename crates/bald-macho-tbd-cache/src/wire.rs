@@ -66,16 +66,16 @@ pub(crate) fn decode(bytes: &[u8], identity: u64, key: &[u8; 32]) -> Option<Mach
     let own_exports = input.num()?;
     let dead_strippable = input.flag()?;
     let app_extension_unsafe = input.flag()?;
-    let warnings = input.list(8, Cursor::string)?;
-    let exports = input.list(8, |input| Some(input.blob()?.to_vec()))?;
+    let warnings = input.list::<8, _>(Cursor::string)?;
+    let exports = input.list::<8, _>(|input| Some(input.blob()?.to_vec()))?;
     if own_exports > exports.len() {
         return None;
     }
-    let weak_exports = input.list(8, |input| Some(input.blob()?.to_vec()))?;
-    let thread_local_exports = input.list(8, |input| Some(input.blob()?.to_vec()))?;
-    let reexported = input.list(8, Cursor::string)?;
-    let allowable_clients = input.list(8, Cursor::string)?;
-    let inlined = input.list(72, |input| {
+    let weak_exports = input.list::<8, _>(|input| Some(input.blob()?.to_vec()))?;
+    let thread_local_exports = input.list::<8, _>(|input| Some(input.blob()?.to_vec()))?;
+    let reexported = input.list::<8, _>(Cursor::string)?;
+    let allowable_clients = input.list::<8, _>(Cursor::string)?;
+    let inlined = input.list::<72, _>(|input| {
         let install_name = input.string()?;
         let exports = input.num()?..input.num()?;
         let weak_exports = input.num()?..input.num()?;

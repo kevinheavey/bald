@@ -53,8 +53,8 @@ fn limits(r: &mut Reader<'_>, flags: u8) -> Result<()> {
     }
     Ok(())
 }
-pub(crate) fn table(r: &mut Reader<'_>, definition: bool) -> Result<()> {
-    let initialized = definition && r.bytes.get(r.pos) == Some(&0x40);
+pub(crate) fn table<const DEFINITION: bool>(r: &mut Reader<'_>) -> Result<()> {
+    let initialized = DEFINITION && r.bytes.get(r.pos) == Some(&0x40);
     if initialized {
         r.byte()?;
         ensure!(r.byte()? == 0, "invalid table initializer prefix");
@@ -86,7 +86,7 @@ fn import<'a>(r: &mut Reader<'a>) -> Result<Import<'a>> {
             Import::Exact
         }
         ExternalKind::Table => {
-            table(r, false)?;
+            table::<false>(r)?;
             Import::Table
         }
         ExternalKind::Memory => Import::Memory(memory(r)?),
