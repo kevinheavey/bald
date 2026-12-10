@@ -69,8 +69,7 @@ fn sample() -> Option<(u64, u64)> {
     let [mut creation, mut exit, mut own_kernel, mut own_user] =
         [FileTime::default(), FileTime::default(), FileTime::default(), FileTime::default()];
     // SAFETY: the pseudo-handle names this process; four writable records.
-    if unsafe { GetProcessTimes(GetCurrentProcess(), &mut creation, &mut exit, &mut own_kernel, &mut own_user) } == 0
-    {
+    if unsafe { GetProcessTimes(GetCurrentProcess(), &mut creation, &mut exit, &mut own_kernel, &mut own_user) } == 0 {
         return None;
     }
     // The system's kernel time includes its idle time.

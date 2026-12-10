@@ -770,7 +770,8 @@ fn new_import_references_and_literals_keep_the_recorded_selection() {
     let object = compile("int entry(void){return peer()+3+(int)(GetCurrentProcessId()&0);}");
     let extra = [archive.to_str().unwrap(), kernel32.to_str().unwrap()];
     let relink = |object: &Path| {
-        let out = incremental(&t, "app").arg("--stats").arg(object).args(extra).env_remove("BALD_CACHE").output().unwrap();
+        let out =
+            incremental(&t, "app").arg("--stats").arg(object).args(extra).env_remove("BALD_CACHE").output().unwrap();
         assert_ok(&out);
         out
     };
