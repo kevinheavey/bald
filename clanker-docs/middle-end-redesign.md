@@ -1374,3 +1374,24 @@ downstream, from consumers that stop needing per-name records.
   no source produces) packs inline; those are boxed. Outputs identical. Zed
   debug -10.5 ms (IQR -15.0..+1.7), Bevy -1.4, rustc-driver -0.6, stage-gc x16,
   stage-select x16 and dead-4000 level.
+
+### The migration's downstream ceiling on x16 (2026-12-11)
+
+Cumulative against the branch's start (24 rounds): stage-gc x16 +0.70 ms,
+stage-select x16 +0.54, dead-4000 +0.18, Zed debug -5.8 (IQR -11.3..+1.5),
+Bevy -3.3, rustc-driver +0.1. Zed's spread (~±7 ms) covers the steps' separate
+gains; the storage steps net ~0.5% on the large links and nothing on x16.
+
+Layout on x16 (GC finish through layout, 15.4 ms, perf at one sample per 50 k
+cycles): the symbol-side per-global and per-row passes are
+`build_file_symbols`/`build_object_symbols` (~96 M cycles: per-file values and
+flags for every row, already per-row data), `build_global_flags` (~32 M),
+`recorded_dead_globals` (~23 M) and the global records (~23 M): ~174 M cycles,
+~3 ms of wall time if perfectly parallel. Wild's "assign symbol addresses" alone
+is 5.8 ms on the same link. So consumers on per-row data cannot win more than
+about 1-2 ms on x16; the rest of Bald's layout window over Wild's is section
+side (classification, binning, live-byte accounting, merge scans).
+
+With the producer at the walk's cost and storage level on x16, the migration's
+total for x16 is bounded at a few milliseconds; for the large links it is the
+storage gain above plus whatever per-row consumers save there.
