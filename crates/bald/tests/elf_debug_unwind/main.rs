@@ -4,6 +4,7 @@ mod cross_debug_ranges;
 mod ctf_citation_sharing;
 mod ctf_differential_oracle;
 mod ctf_libctf_graphs;
+mod ctf_limits;
 mod ctf_linking_basics;
 mod ctf_nominal_sharing;
 mod ctf_parent_dictionary;

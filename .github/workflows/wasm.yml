@@ -80,15 +80,15 @@ jobs:
       - name: Real C and Rust WebAssembly toolchains
         run: |
           rustup target add wasm32-wasip1 wasm32-unknown-unknown
-          uv run --managed-python --script scripts/test-wasm-toolchains.py --linker target/ci-test/bald-wasm --sysroot /usr
-          uv run --managed-python --script scripts/test-wasm-toolchains.py --linker target/ci-test/bald --sysroot /usr
-          uv run --managed-python --script scripts/test-wasm-toolchains.py --partial --linker target/ci-test/bald-wasm --sysroot /usr
-          uv run --managed-python --script scripts/test-wasm-toolchains.py --partial --linker target/ci-test/bald --sysroot /usr
+          for linker in target/ci-test/bald-wasm target/ci-test/bald; do
+            BALD_TEST_WASM_BINARY="$PWD/$linker" BALD_TEST_WASI_SYSROOT=/usr \
+              cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
+          done
       - name: Previous Rust compiler compatibility
         run: |
           rustup toolchain install 1.96.0 --profile minimal --target wasm32-wasip1 --target wasm32-unknown-unknown
-          RUSTUP_TOOLCHAIN=1.96.0 uv run --managed-python --script scripts/test-wasm-toolchains.py --linker target/ci-test/bald-wasm --sysroot /usr
-          RUSTUP_TOOLCHAIN=1.96.0 uv run --managed-python --script scripts/test-wasm-toolchains.py --partial --linker target/ci-test/bald-wasm --sysroot /usr
+          BALD_TEST_WASM_RUST_TOOLCHAIN=1.96.0 BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" BALD_TEST_WASI_SYSROOT=/usr \
+            cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
       - name: Emscripten C, C++ and exception runtime tests
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/bald-emsdk
