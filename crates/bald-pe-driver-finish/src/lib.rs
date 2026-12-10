@@ -261,10 +261,10 @@ pub fn finish<'link>(
         let gnu = !pe_args.lld_link && !ld_lld && pe_args.definitions.is_empty();
         let unset = |bit: u8| !gnu || pe_args.gnu_explicit & bit == 0;
         if unset(bald_args_pe::explicit::STACK_RESERVE) {
-            override_sizes(definition.stack, &mut stack_reserve, &mut stack_commit, gnu);
+            override_sizes(definition.stack.image(), &mut stack_reserve, &mut stack_commit, gnu);
         }
         if unset(bald_args_pe::explicit::HEAP_RESERVE) {
-            override_sizes(definition.heap, &mut heap_reserve, &mut heap_commit, gnu);
+            override_sizes(definition.heap.image(), &mut heap_reserve, &mut heap_commit, gnu);
         }
         if let Some((major, minor)) = definition.image_version.filter(|_| !gnu) {
             if major != 0 {

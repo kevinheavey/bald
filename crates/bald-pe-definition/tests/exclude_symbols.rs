@@ -8,7 +8,7 @@ fn exclusion_blocks_preserve_names_and_stop_at_the_next_statement() {
     ] {
         let definition = parse_module_definition("test.def", input, true).unwrap();
         assert_eq!(definition.excluded_symbols, [b"sym2".to_vec(), b"sym4".to_vec()]);
-        assert_eq!(definition.stack, Some((4096, None)));
+        assert_eq!(definition.stack.declared(), Some((4096, None)));
         assert_eq!(definition.exports.len(), 1);
         assert!(parse_module_definition("test.def", input, false).is_err());
     }

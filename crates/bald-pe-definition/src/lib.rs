@@ -673,14 +673,22 @@ pub fn parse_module_definition(source: &str, data: &[u8], gnu: bool) -> Result<M
         }
         if is_keyword(&tokens[0], "STACKSIZE") {
             block_mode = Block::Other;
-            result.stack =
-                Some(merge_commit(result.stack, size_pair(source, line_number, "STACKSIZE", &tokens[1..], gnu)?, gnu));
+            result.stack = merge_commit(
+                result.stack.declared(),
+                size_pair(source, line_number, "STACKSIZE", &tokens[1..], gnu)?,
+                gnu,
+            )
+            .into();
             continue;
         }
         if is_keyword(&tokens[0], "HEAPSIZE") {
             block_mode = Block::Other;
-            result.heap =
-                Some(merge_commit(result.heap, size_pair(source, line_number, "HEAPSIZE", &tokens[1..], gnu)?, gnu));
+            result.heap = merge_commit(
+                result.heap.declared(),
+                size_pair(source, line_number, "HEAPSIZE", &tokens[1..], gnu)?,
+                gnu,
+            )
+            .into();
             continue;
         }
         if is_keyword(&tokens[0], "VERSION") {

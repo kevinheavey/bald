@@ -12,12 +12,15 @@ fn omitted_def_commits_inherit_only_in_lld_mode() {
             let suffix = suffix.replace("STACKSIZE", keyword);
             let text = format!("{keyword} 131072,32768\n{keyword} {suffix}\n");
             let def = parse_module_definition("sizes.def", text.as_bytes(), false).unwrap();
-            let value = if keyword == "STACKSIZE" { def.stack } else { def.heap };
+            let value = if keyword == "STACKSIZE" { def.stack.declared() } else { def.heap.declared() };
             assert_eq!(value.unwrap().1, expected, "{text}");
         }
         let text = format!("{keyword} 131072,32768\n{keyword} 262144\n");
         let def = parse_module_definition("gnu.def", text.as_bytes(), true).unwrap();
-        assert_eq!(if keyword == "STACKSIZE" { def.stack } else { def.heap }, Some((262144, None)));
+        assert_eq!(
+            if keyword == "STACKSIZE" { def.stack.declared() } else { def.heap.declared() },
+            Some((262144, None))
+        );
     }
 }
 
@@ -40,4 +43,19 @@ fn gnu_multiline_tokens_preserve_following_statement_locations() {
             assert!(error.to_string().contains("multi.def:5:"), "{error:#}");
         }
     }
+}
+
+#[test]
+fn a_reserve_only_in_a_later_gnu_file_inherits_the_image_commit_without_printing_it() {
+    let parse = |text: &[u8]| parse_module_definition("input.def", text, true).unwrap();
+    let mut combined = parse(b"STACKSIZE 32768,0\nHEAPSIZE 65536,8192\n");
+    combined.merge(parse(b"STACKSIZE 131072\n"));
+    combined.merge(parse(b"STACKSIZE 262144\nHEAPSIZE 524288\n"));
+    assert_eq!(combined.stack.image(), Some((262144, Some(0))));
+    assert_eq!(combined.heap.image(), Some((524288, Some(8192))));
+    assert_eq!(combined.gnu_output_def_header(), b"\nSTACKSIZE 0x40000\nHEAPSIZE 0x80000\n");
+
+    combined.merge(parse(b"HEAPSIZE 1048576,16384\n"));
+    assert_eq!(combined.heap.image(), Some((1048576, Some(16384))));
+    assert_eq!(combined.gnu_output_def_header(), b"\nSTACKSIZE 0x40000\nHEAPSIZE 0x100000,0x4000\n");
 }

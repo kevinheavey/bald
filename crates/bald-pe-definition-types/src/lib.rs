@@ -7,8 +7,8 @@ pub struct ModuleDefinition {
     pub library: bool,
     /// Nonzero DEF fields override command-line/default settings.
     pub image_base: Option<u64>,
-    pub stack: Option<(u64, Option<u64>)>,
-    pub heap: Option<(u64, Option<u64>)>,
+    pub stack: DefinitionSize,
+    pub heap: DefinitionSize,
     pub image_version: Option<(u16, u16)>,
     /// GNU's `DESCRIPTION`, which only `--output-def` writes.
     pub description: Option<BString>,
@@ -21,6 +21,51 @@ pub struct ModuleDefinition {
     /// Statements link.exe ignores with a warning (LNK4017), as messages.
     pub warnings: Vec<String>,
 }
+/// The latest STACKSIZE or HEAPSIZE statement and the commit the image uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DefinitionSize {
+    #[default]
+    Absent,
+    Reserve(u64),
+    WithCommit(u64, u64),
+    /// The last statement omitted the commit, but an earlier GNU file set it.
+    InheritedCommit(u64, u64),
+}
+
+impl From<(u64, Option<u64>)> for DefinitionSize {
+    fn from((reserve, commit): (u64, Option<u64>)) -> Self {
+        match commit {
+            Some(commit) => Self::WithCommit(reserve, commit),
+            None => Self::Reserve(reserve),
+        }
+    }
+}
+
+impl DefinitionSize {
+    pub fn declared(self) -> Option<(u64, Option<u64>)> {
+        match self {
+            Self::Absent => None,
+            Self::Reserve(reserve) | Self::InheritedCommit(reserve, _) => Some((reserve, None)),
+            Self::WithCommit(reserve, commit) => Some((reserve, Some(commit))),
+        }
+    }
+
+    pub fn image(self) -> Option<(u64, Option<u64>)> {
+        match self {
+            Self::InheritedCommit(reserve, commit) => Some((reserve, Some(commit))),
+            other => other.declared(),
+        }
+    }
+
+    fn merge(&mut self, next: Self) {
+        *self = match (*self, next) {
+            (old, Self::Absent) => old,
+            (Self::WithCommit(_, c) | Self::InheritedCommit(_, c), Self::Reserve(r)) => Self::InheritedCommit(r, c),
+            (_, next) => next,
+        };
+    }
+}
+
 /// A `SECTIONS` entry: name, `CLASS`, and its attributes as `RWES` letters.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DefSection {
@@ -54,12 +99,8 @@ impl ModuleDefinition {
         if next.image_base.is_some() {
             self.image_base = next.image_base;
         }
-        if next.stack.is_some() {
-            self.stack = next.stack;
-        }
-        if next.heap.is_some() {
-            self.heap = next.heap;
-        }
+        self.stack.merge(next.stack);
+        self.heap.merge(next.heap);
         if next.image_version.is_some() {
             self.image_version = next.image_version;
         }
@@ -85,10 +126,10 @@ impl ModuleDefinition {
         if let Some((major, minor)) = self.image_version {
             out.extend(format!("VERSION {major}.{minor}\n").bytes());
         }
-        if self.stack.is_some() || self.heap.is_some() {
+        if self.stack != DefinitionSize::Absent || self.heap != DefinitionSize::Absent {
             out.push(b'\n');
         }
-        for (keyword, value) in [("STACKSIZE", self.stack), ("HEAPSIZE", self.heap)] {
+        for (keyword, value) in [("STACKSIZE", self.stack.declared()), ("HEAPSIZE", self.heap.declared())] {
             match value {
                 Some((reserve, Some(commit))) => out.extend(format!("{keyword} {reserve:#x},{commit:#x}\n").bytes()),
                 Some((reserve, None)) => out.extend(format!("{keyword} {reserve:#x}\n").bytes()),

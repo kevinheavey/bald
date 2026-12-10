@@ -116,10 +116,10 @@ impl ImageSettings {
 pub fn gnu_image_settings<'a>(objects: impl IntoIterator<Item = &'a bald_coff::CoffObject<'a>>) -> ImageSettings {
     let model = bald_pe_gnu_directives::settings(objects);
     ImageSettings {
-        stack_reserve: model.stack.map(|value| value.0),
-        stack_commit: model.stack.and_then(|value| value.1),
-        heap_reserve: model.heap.map(|value| value.0),
-        heap_commit: model.heap.and_then(|value| value.1),
+        stack_reserve: model.stack.image().map(|value| value.0),
+        stack_commit: model.stack.image().and_then(|value| value.1),
+        heap_reserve: model.heap.image().map(|value| value.0),
+        heap_commit: model.heap.image().and_then(|value| value.1),
         ..ImageSettings::default()
     }
 }
