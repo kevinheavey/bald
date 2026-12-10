@@ -313,6 +313,28 @@ ICF -5 min, -21 median), ClickHouse release -14 min / -36 median, Godot
 debug -29, Blender and PyTorch release -3..-6; TensorFlow, Firefox,
 libmergedlo level.
 
+## LLD-order extraction drain on Chrome release (i9, 2026-12-10)
+
+The longest serial stretch of a Chrome release link (no ICF) is the
+LLD-order archive drain (`bald_resolve_extract_drain::lld_order::settle`):
+23.8k members extracted, 2.78M of their symbols walked (1.45M definitions
+raised, 1.10M undefined references with a lazy entry, 305k references
+queued), 58-76 ms on one thread while the 23 other workers parse what it
+extracts and idle about a third of the time. About half of it is
+`append_references`, a quarter `settle` itself. Tried, no change to the
+drain or the link: prefetching each member's symbol, metadata and entry
+arrays whole plus lazy states 8 symbols ahead; pinning the drain to the
+P-cores (its time is bimodal, ~60 or ~72 ms, on E-cores and on P-cores
+whose SMT sibling is busy alike). The drain is order-dependent and runs at
+~12 ns per symbol; shortening it needs less serial work per symbol, not
+placement or prefetching.
+
+Smaller serial pieces fixed the same day: `gc_relocation_candidates` walked
+every global on one core (~5 ms), and the Arm CMSE veneer object was
+searched for by name in every link (e28fa3d587).
+`resolve_mid_exclusions`' tail runs on ~8 of 16 shards for ~20 ms; finer
+sharding was measured before (32/64 shards: noise or slower).
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.
