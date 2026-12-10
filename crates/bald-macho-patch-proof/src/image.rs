@@ -188,11 +188,11 @@ impl<'a, 'input> Pages<'a, 'input> {
             // use the global executor; embedded calls stay in their own pool.
             bald_execution::threads::scope(|scope| {
                 let hashing = scope.spawn(hash_pages);
-                if !bald_execution::embedded()
+                if let Some(early) = early
+                    && !bald_execution::embedded()
                     && image.code_limit > 2 << 20
                     && image.code_limit <= 32 << 20
                     && changed.iter().map(|(_, b)| b.len()).sum::<usize>() > image.code_limit / 4
-                    && let Some(early) = early
                 {
                     let untouched_zero = bald_macho_sign::pages::zero_ranges(original, image.code_limit as u64)
                         .into_iter()
