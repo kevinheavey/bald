@@ -525,13 +525,23 @@ O3DE's launcher (MSVC `/Zi`) does not patch at all: its objects' types live
 in type-server PDBs, which a rebuild rewrites, and the patch refuses a
 changed input it does not link.
 
-Godot 4.4 (SCons, clang-cl, static CRT): body and line edits patch
-(0.16-0.22 s against 0.75-0.91 s full links), but an edit of
-`core/object/object.cpp` links in full. `print`'s new `getenv`/`fputs`
-resolve to static CRT objects, not imports, which only a load-order proof
-could admit; and the object shares the COMDAT `__CastGuardVftablesStart`
-with libcmt's `guard_support.obj`, which the patch then lays out again and
-refuses, as that object contributes to `.00cfg`.
+Godot 4.4 (SCons, clang-cl, static CRT): every edit kind patches,
+0.12-0.26 s against ~0.75 s full links, and the patched editor passes the
+capture's GDScript fixture. Two fixes got edits of
+`core/object/object.cpp` there:
+
+- An inline variable's dynamic initializer is a `.CRT$XCU` COMDAT beside
+  it. An object whose copies another object provided placed nothing in
+  the CRT table, so the full link recorded no ordered owner for it; the
+  patch then counted its grouped sections as new geometry and laid the
+  whole table out again, libcmt's `guard_support.obj` (`.00cfg`, which
+  re-placing refuses) with it. Such an object now stays out of the groups
+  while its copies are still another's.
+- A plain reference to a name an archive member loaded before the edited
+  one defines is not a selection dependency: the walk meets it defined.
+  Members load in image order; command-line objects do not, so only
+  members count. `print`'s `getenv`/`fputs` still retry: the CRT members
+  defining them load after the edited object.
 
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
