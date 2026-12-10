@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -3309,6 +3309,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-reservation"
+version = "1.0.0"
+
+[[package]]
 name = "bald-output-retain"
 version = "1.0.0"
 dependencies = [
@@ -3359,6 +3363,7 @@ dependencies = [
  "bald-execution",
  "bald-input-name",
  "bald-output-rename",
+ "bald-output-reservation",
  "libc",
  "windows-sys",
 ]
