@@ -53,6 +53,11 @@ pub fn reserve<'a>(
     let wanted: FxHashSet<&[u8]> = (opts.auto_import_symbols.iter().map(Vec::as_slice))
         .chain(prepared.weak_aliases.iter().chain(&prepared.directive_aliases).map(|&(from, _)| from))
         .collect();
+    // Few names are wanted: rule out most others by length, not hash.
+    let mut lengths = vec![false; wanted.iter().map(|name| name.len() + 1).max().unwrap_or(0)];
+    for name in &wanted {
+        lengths[name.len()] = true;
+    }
     let defined: FxHashSet<_> = objects
         .par_iter()
         .enumerate()
@@ -69,7 +74,7 @@ pub fn reserve<'a>(
                 })
                 .map(move |symbol| object.symbol_name(symbol))
         })
-        .filter(|name| wanted.contains(name))
+        .filter(|name| lengths.get(name.len()).copied().unwrap_or(false) && wanted.contains(name))
         .collect();
     let mut imported: FxHashMap<&[u8], &[u8]> = opts
         .auto_import_symbols
