@@ -393,6 +393,40 @@ impl Rela {
 
 /// An ELF64 little-endian object's symbol table, its string table and the
 /// index of its first global, read without the rest of its section headers.
+/// The first name an object defines globally that `risky` holds (by its
+/// `confirm` hash), from its symbol and string tables and first global.
+///
+/// `meta` is the cache's record of these very symbols: if it lists every
+/// global, unversioned, and none it defines is at risk, no name is read.
+/// Most of a link's objects define none, and reading every name of a Rust
+/// link's archives took a re-placing patch 140 ms of its cores.
+pub fn first_risked<'a>(
+    (symtab, strtab, first_global): (&[u8], &'a [u8], usize),
+    meta: Option<&[bald_input_types::GsymMeta]>,
+    confirm: impl Fn(&[u8]) -> u64,
+    risky: impl Fn(u64) -> bool,
+) -> Result<Option<&'a [u8]>, String> {
+    use bald_input_types::GsymMeta;
+    let globals = (symtab.len() / SYMBOL_SIZE).saturating_sub(first_global);
+    let whole =
+        meta.filter(|meta| meta.len() == globals && meta.iter().all(|m| m.flags & GsymMeta::DEFAULT_VERSION == 0));
+    let defined = |m: &GsymMeta| m.flags & (1 << 20 | GsymMeta::REPLACE_FULL_LINK) != 0;
+    if whole.is_some_and(|meta| !meta.iter().any(|m| defined(m) && risky(m.c))) {
+        return Ok(None);
+    }
+    for at in (first_global * SYMBOL_SIZE..symtab.len()).step_by(SYMBOL_SIZE) {
+        let symbol = Symbol::read(symtab, at).ok_or("an archive symbol table is unreadable")?;
+        if symbol.binding() == bald_elf_types::STB_LOCAL || symbol.shndx == u32::from(SHN_UNDEF) {
+            continue;
+        }
+        let name = string(strtab, symbol.name).ok_or("an archive symbol name is unreadable")?;
+        if risky(confirm(name)) {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
 pub fn symbol_tables(data: &[u8]) -> Option<(&[u8], &[u8], usize)> {
     if data.get(..4)? != b"\x7fELF" || data.get(4..6)? != [2, 1] {
         return None;

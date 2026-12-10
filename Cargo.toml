@@ -259,7 +259,7 @@ bald-elf-replace-drops = { path = "crates/bald-elf-replace-drops", version = "1.
 bald-elf-replace-dso = { path = "crates/bald-elf-replace-dso", version = "1.0.0" }
 bald-elf-replace-dynsym = { path = "crates/bald-elf-replace-dynsym", version = "4.0.0" }
 bald-elf-replace-eh = { path = "crates/bald-elf-replace-eh", version = "2.0.0" }
-bald-elf-replace-elf = { path = "crates/bald-elf-replace-elf", version = "2.0.0" }
+bald-elf-replace-elf = { path = "crates/bald-elf-replace-elf", version = "2.1.0" }
 bald-elf-replace-first = { path = "crates/bald-elf-replace-first", version = "1.0.0" }
 bald-elf-replace-folds = { path = "crates/bald-elf-replace-folds", version = "1.0.0" }
 bald-elf-replace-headers = { path = "crates/bald-elf-replace-headers", version = "4.0.0" }

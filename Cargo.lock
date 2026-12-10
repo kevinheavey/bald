@@ -3304,12 +3304,13 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-elf"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-crel",
  "bald-elf-types",
+ "bald-input-types",
  "bald-rayon",
  "memchr",
 ]

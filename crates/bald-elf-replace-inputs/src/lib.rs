@@ -495,20 +495,17 @@ impl Shelf<'_, '_, '_> {
             .extend(self.state.iter().flat_map(|state| &state.objects).filter(named).map(|object| object.key.clone()));
         // The first each member defines, on every core: a Rust link's define millions.
         let risked = |table: &Table<'s>| -> Result<Option<&'s [u8]>, String> {
-            if table.member.name.is_none() || table.member.recorded.is_none() {
+            let Some(key) = table.member.recorded.as_deref().filter(|_| table.member.name.is_some()) else {
                 return Ok(None);
-            }
-            for at in (table.first_global * SYMBOL_SIZE..table.symtab.len()).step_by(SYMBOL_SIZE) {
-                let symbol = Symbol::read(table.symtab, at).ok_or("an archive symbol table is unreadable")?;
-                if symbol.binding() == STB_LOCAL || symbol.shndx == u32::from(SHN_UNDEF) {
-                    continue;
-                }
-                let name = string(table.strtab, symbol.name).ok_or("an archive symbol name is unreadable")?;
-                if risky.contains(&bald_input_name::name_confirm(self.keys, name)) {
-                    return Ok(Some(name));
-                }
-            }
-            Ok(None)
+            };
+            let meta = self.loaded.index.get(key).map(|entry| entry.meta);
+            let confirm = |name: &[u8]| bald_input_name::name_confirm(self.keys, name);
+            bald_elf_replace_elf::first_risked(
+                (table.symtab, table.strtab, table.first_global),
+                meta,
+                confirm,
+                |hash| risky.contains(&hash),
+            )
         };
         let risked: Vec<_> = tables.tables.par_iter().map(risked).collect();
         let mut selected = None;
