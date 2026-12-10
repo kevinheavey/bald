@@ -154,6 +154,33 @@ post-input work). Two fixes measured worse:
   16-byte writes from 32 shards into every input's table fault far worse
   than the sequential copy pass.
 
+## Exact member selection without lld's serial walk (from 2026-12-10)
+
+What the drain decides on Chrome release (its member references, counted in
+the walk): 761k references find their provider already loaded, 296k
+extract it, 128 find the name defined by another file first; names with
+several listed providers carry 43k references and none of them were
+defined elsewhere first.
+
+Bounds proof (prototype, patch `~/bald-patches/selection-bounds-prototype.patch`):
+an upper bound where every strong reference extracts its provider (lld can
+only load a subset) and a lower bound through references to names no other
+loaded member or input defines (those extract in every order). Equal bounds
+would prove lld's set without order. Chrome: upper 23,838, lld 23,821, lower
+23,447 (21 ms unoptimized, one thread). About 400 members depend on order,
+so bounds alone always fall back there.
+
+Design: process members in lld's load-time order by time buckets (Dijkstra
+with max instead of +): a member's time is the earliest valid reference to
+it, `max(provider position, referrer time)`. Each bucket's members expand
+in parallel waves; a reference to a single-definer name proposes its
+provider; one to a name with several definers checks for a definer with a
+strictly earlier time (final once its bucket closed); a definer at the same
+time is a tie, and the link falls back to the ordered drain, as the existing
+parallel planner does. Each member is processed once, so no relaxation
+rounds (the planner's 26 ms) and no global definers index (its 20 ms): the
+definers needed are those of loaded members, counted per state cell.
+
 Open question before stage 2 (the hot/cold split of `Global`, ~840 sites):
 what the walk's 200 cycles per occurrence are. Next: measure the walk alone
 (single thread, P-core, `perf stat` branch and TLB counters, first-touch
