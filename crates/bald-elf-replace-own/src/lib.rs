@@ -10,7 +10,7 @@
 use bald_elf_replace_elf::Elf;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_spans::Own;
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_PROGBITS};
+use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 
 const CODE: usize = 0;
 const CONSTANTS: usize = 1;
@@ -19,17 +19,27 @@ const RELOCATED: usize = 2;
 const DATA: usize = 3;
 /// A patch segment's data, none of which is protected.
 const PATCHED: usize = 4;
+/// Zero-filled data (`.bss`): the loader zeroes it, so only a zero-filled
+/// section, which has no bytes to write, goes there. Firedancer's
+/// test_inflation_rewards.o has 34 MB of static arrays there, which took
+/// new room with each edit of its code until no patch segment had it.
+const ZEROED: usize = 5;
 
 /// The kind of place the output section that holds the whole range is:
 /// only the plain sections of a default layout, whose order means nothing.
 fn kind(image: &Elf<'_>, start: u64, size: u64) -> Option<usize> {
     let end = start.checked_add(size)?;
+    let zeroed = |section: &bald_elf_replace_elf::Section| section.kind == SHT_NOBITS && section.flags & SHF_TLS == 0;
     let index = image.sections.iter().position(|section| {
         section.flags & SHF_ALLOC != 0
-            && section.kind == SHT_PROGBITS
+            && (section.kind == SHT_PROGBITS || zeroed(section))
             && section.addr <= start
             && end <= section.addr.saturating_add(section.size)
     })?;
+    if zeroed(&image.sections[index]) {
+        let plain = image.section_name(index)? == b".bss" && image.sections[index].flags & SHF_WRITE != 0;
+        return plain.then_some(ZEROED);
+    }
     let kind = match image.section_name(index)? {
         b".text" | b".bald.text" => CODE,
         b".rodata" | b".gcc_except_table" | b".bald.rodata" => CONSTANTS,
@@ -67,10 +77,13 @@ pub fn places(image: &Elf<'_>, ranges: &[(u64, u64, bool)], pinned: impl Iterato
     own
 }
 
-/// The kinds of place section `i`, which has bytes, may go to.
+/// The kinds of place section `i` may go to: a zero-filled one only to
+/// zero-filled places. (The planner gives a `.bss` that has bytes none.)
 pub fn kinds(object: &Object<'_>, i: usize) -> &'static [usize] {
     let flags = object.elf.sections[i].flags;
-    if flags & SHF_EXECINSTR != 0 {
+    if object.elf.sections[i].kind == SHT_NOBITS {
+        if flags & (SHF_TLS | SHF_EXECINSTR) == 0 && flags & SHF_WRITE != 0 { &[ZEROED] } else { &[] }
+    } else if flags & SHF_EXECINSTR != 0 {
         &[CODE]
     } else if flags & SHF_WRITE == 0 {
         &[CONSTANTS]

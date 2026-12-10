@@ -6037,3 +6037,45 @@ fn data_that_shares_tbss_addresses_keeps_its_place() {
         assert_eq!(table(&t).as_deref(), Some(before.as_str()), "the table moved: {log}");
     }
 }
+
+/// An edited object's zero-filled data that no global names (static
+/// arrays) goes where it was, which the loader zeroes: it takes no new room.
+/// Firedancer's test_inflation_rewards.o has 34 MB of it, more than a patch
+/// segment has, and every edit of its code was linked in full.
+#[test]
+fn static_zero_filled_data_keeps_its_place() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        "#include <stdio.h>\nint value(int x);\nint main(void) { printf(\"%d\\n\", value(3)); return 0; }\n",
+        FLAGS,
+    );
+    let lib = |k: i32| {
+        format!(
+            "static char big[48 << 20];\n\
+             int value(int x) {{ big[x << 20] = (char)x; return x * {k} + big[x << 20]; }}\n"
+        )
+    };
+    t.obj("lib.c", &lib(5), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    let big = |t: &TestDir| {
+        let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["--syms", "-W"], &t.path("out"));
+        symbols
+            .lines()
+            .find(|line| line.ends_with(" big"))
+            .map(|line| line.split_whitespace().nth(1).unwrap().to_owned())
+    };
+    let (_, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "full", "{log}");
+    let before = big(&t).expect("big");
+    for k in [6, 7, 8] {
+        t.obj("lib.c", &lib(k), FLAGS);
+        let (_, log) = link(&t, &inputs, false);
+        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        assert_eq!(stdout(&t.path("out"), &[]), format!("{}\n", 3 * k + 3));
+        assert_eq!(big(&t).as_deref(), Some(before.as_str()), "the array moved: {log}");
+    }
+}
