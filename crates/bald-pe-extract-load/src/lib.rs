@@ -35,6 +35,7 @@ pub fn prepare<'a>(
         completed,
         rewrite_member,
         same_bytes,
+        provider_entries: (entries, last_entry, provider_repeats),
         ..
     } = cache;
     // Every existing definer stays first in the append-only archive index.
@@ -140,7 +141,16 @@ pub fn prepare<'a>(
         };
         ids_of.push(index_ids);
     }
-    for ((i, (index, sorted_index, members), lazy_object), index_ids) in parsed.into_iter().zip(ids_of) {
+    last_entry.resize(ar_index.len(), usize::MAX);
+    let firsts: Vec<usize> = parsed.iter().map(|&(i, ..)| i).collect();
+    for (((i, (index, sorted_index, members), lazy_object), index_ids), repeat) in
+        parsed.into_iter().zip(ids_of).zip(&repeat_of)
+    {
+        // A repeat provides what its first occurrence does: GNU candidates
+        // derive its entries, so record only that it repeats.
+        if let Some(at) = repeat {
+            provider_repeats.entry(firsts[*at]).or_default().push(i);
+        }
         for (rank, (&(_, off), &id)) in index.iter().zip(index_ids.iter()).enumerate() {
             if ar_index[id].is_none() {
                 unchanged = unchanged && !missing_definers.contains(&id);
@@ -149,6 +159,10 @@ pub fn prepare<'a>(
             } else if lto.gnu_ld() {
                 // A later provider can replace a GNU backward-reference fallback.
                 unchanged = false;
+                if repeat.is_none() && ar_index[id].is_some_and(|first| first.0 != i) && last_entry[id] != i {
+                    last_entry[id] = i;
+                    entries.push((id, (i, off)));
+                }
             }
         }
         archives.insert(i, CachedArchive { members, lazy_object, index, index_ids, sorted_index });

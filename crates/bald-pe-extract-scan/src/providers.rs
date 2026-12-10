@@ -52,15 +52,36 @@ impl Providers {
     }
     /// `cached`'s candidates when built from as many archives, else fresh
     /// ones stored there: a restart that adds only objects keeps them.
+    /// Built from the entries indexing recorded (`ExtractionCache::provider_entries`),
+    /// as [`Self::candidates`] builds them from the archives.
     pub fn cached_candidates(
         cached: &mut Option<(usize, Arc<Candidates>)>,
-        archives: &FxHashMap<usize, CachedArchive<'_>>,
-        fallback: &[Option<Member>],
+        archives: usize,
+        (entries, last, repeats): &(Vec<(usize, Member)>, Vec<usize>, FxHashMap<usize, Vec<usize>>),
     ) -> Arc<Candidates> {
         match cached {
-            Some((count, candidates)) if *count == archives.len() => candidates.clone(),
-            _ => cached.insert((archives.len(), Arc::new(Self::candidates(archives, fallback)))).1.clone(),
+            Some((count, candidates)) if *count == archives => candidates.clone(),
+            _ => {
+                cached.insert((archives, Arc::new(Self::from_entries(entries, last.len(), repeats.clone())))).1.clone()
+            }
         }
+    }
+
+    /// `entries` (ID, provider), in slot order, as candidates by ID.
+    pub fn from_entries(entries: &[(usize, Member)], size: usize, repeats: FxHashMap<usize, Vec<usize>>) -> Candidates {
+        let mut starts = vec![0usize; size + 1];
+        for &(id, _) in entries {
+            starts[id + 1] += 1;
+        }
+        for id in 0..size {
+            starts[id + 1] += starts[id];
+        }
+        let (mut members, mut next) = (vec![(0, 0); entries.len()], starts.clone());
+        for &(id, member) in entries {
+            members[next[id]] = member;
+            next[id] += 1;
+        }
+        Candidates { starts, members, repeats }
     }
     /// `cached`'s auto-import aliases when built from as many `__imp_` names.
     pub fn cached_aliases<'c>(

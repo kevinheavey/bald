@@ -129,8 +129,7 @@ impl archive_extract::SymbolIds for ArchiveSymbols {
 /// immutable metadata: every restart still constructs a fresh resolution graph
 /// in command-line order, including weak aliases and first-definition choices.
 ///
-/// `non_exhaustive` so a new field is not a breaking change: other crates
-/// start from `ExtractionCache::default()` and set fields, and match it with `..`.
+/// `non_exhaustive`: other crates start from `default()` and match with `..`.
 #[derive(Default)]
 #[non_exhaustive]
 pub struct ExtractionCache<'a> {
@@ -172,9 +171,10 @@ pub struct ExtractionCache<'a> {
     /// `--wrap`: each archive member's bytes with its references renamed,
     /// or `None` to keep them.
     pub rewrite_member: Option<&'a MemberRewrite<'a>>,
-    /// The GNU provider candidates and auto-import aliases of the last round,
-    /// with the archive and `__imp_` name counts they were built from.
+    /// The last round's GNU provider candidates and auto-import aliases, with the archive and `__imp_` name counts.
     pub provider_candidates: Option<(usize, Arc<ProviderCandidates>)>,
+    /// As indexed: each (ID, provider) beyond the first definer, in slot order, each ID's last such slot, and repeats.
+    pub provider_entries: (Vec<(usize, (usize, u64))>, Vec<usize>, rustc_hash::FxHashMap<usize, Vec<usize>>),
     pub import_aliases: Option<(usize, Vec<(usize, usize)>)>,
     /// Each archive's `main`-family spellings, by slot, for entry inference.
     pub entry_archives: rustc_hash::FxHashMap<usize, [bool; 4]>,

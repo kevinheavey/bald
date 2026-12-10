@@ -68,6 +68,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         active_alias_targets,
         aliases,
         provider_candidates,
+        provider_entries,
         import_aliases,
         replay: recorded_members,
         ..
@@ -198,7 +199,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
     let mut gnu = exports
         .gnu
         .then(|| {
-            let candidates = gnu::Providers::cached_candidates(provider_candidates, archives, ar_index);
+            let candidates = gnu::Providers::cached_candidates(provider_candidates, archives.len(), provider_entries);
             gnu::Providers::new(paths, scan_groups, candidates, names, &summaries[..eager_count], &definition_slots)
         })
         .transpose()?;
