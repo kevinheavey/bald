@@ -69,7 +69,7 @@ jobs:
         run: |
           BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" \
             cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture
-          uv run --managed-python --script scripts/test-wasm-relink.py target/ci-test/bald --seeds 8
+          cargo test --profile ci-test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture
       - name: Package and relocate WebAssembly LTO toolchain
         run: |
           uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --output "$RUNNER_TEMP/bald-wasm-package"

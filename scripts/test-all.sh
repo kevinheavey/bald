@@ -240,11 +240,13 @@ echo
 
 start_release_section "Mach-O relocation verifier"
 # Every relocation of a C/C++ corpus, checked in the linked output.
-uv run --managed-python --script scripts/test-verify-macho-relocs.py target/release/bald || exit 1
+BALD_TEST_LINKER="$PWD/target/release/bald" \
+    cargo test --locked -p bald-test-support-python --test relocations macho:: -- --ignored || exit 1
 echo
 
 start_release_section "PE relocation verifier"
-uv run --managed-python --script scripts/test-verify-coff-relocs.py target/release/bald || exit 1
+BALD_TEST_LINKER="$PWD/target/release/bald" \
+    cargo test --locked -p bald-test-support-python --test relocations coff:: -- --ignored || exit 1
 uv run --managed-python --script scripts/test-correctness-pe-coordinates-completion.py target/release/bald || exit 1
 echo
 

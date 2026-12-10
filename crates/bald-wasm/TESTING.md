@@ -26,7 +26,7 @@ the test checks Bald alone. LTO tests need the helper beside the binary or
 `BALD_LTO_ADAPTER`; they skip otherwise. `BALD_WASM_ARGS` is passed to every
 invocation of the binary.
 
-Also run `scripts/test-wasm-relink.py` with a binary argument.
+Run the seeded relink checks with `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture`. Set `BALD_TEST_LINKER` to test a specific Bald binary.
 
 ## GC and typed references
 
