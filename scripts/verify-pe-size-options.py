@@ -1,4 +1,4 @@
-"""Compare resolved PE stack and heap sizes after CLI and DEF overrides."""
+"""Compare PE stack and heap settings, error limits, and forwarded diagnostics with native linkers."""
 
 import argparse
 from pathlib import Path
@@ -168,19 +168,25 @@ def check_invalid_operands(bald, gnu, work):
     return count
 
 
+def diagnostic_lines(stderr):
+    messages = []
+    for line in stderr.splitlines():
+        for prefix in (": error: ", ": error[invalid-invocation]: "):
+            if prefix in line:
+                line = line.split(prefix, 1)[1]
+                break
+        if ": warning: " in line:
+            line = "warning: " + line.split(": warning: ", 1)[1]
+        messages.append(line.replace("/FIXED", "/fixed").replace("/DYNAMICBASE", "/dynamicbase"))
+    return tuple(messages)
+
+
 def conflict_outcome(command, flags, obj, work, bits, coff):
     result, image = link(command, flags, obj, work, bits, coff)
     if result.returncode:
         if image.exists():
             raise ValueError((command, flags, "error left an image"))
-        messages = []
-        for line in result.stderr.splitlines():
-            for prefix in (": error: ", ": error[invalid-invocation]: "):
-                if prefix in line:
-                    line = line.split(prefix, 1)[1]
-                    break
-            messages.append(line.replace("/FIXED", "/fixed").replace("/DYNAMICBASE", "/dynamicbase"))
-        return result.returncode, tuple(messages)
+        return result.returncode, diagnostic_lines(result.stderr)
     if image.exists():
         return 0, header_sizes(image, bits)
     return 0, "information" if result.stdout.strip() else "empty"
@@ -234,6 +240,83 @@ def check_size_conflicts(bald, gnu, work):
     return count
 
 
+def limit_outcome(command, flags, obj, work, bits, coff):
+    result, image = link(command, flags, obj, work, bits, coff)
+    if result.returncode and image.exists():
+        raise ValueError((command, flags, "failure left an image"))
+    output = result.stdout.strip().lower()
+    if not output:
+        action = None
+    elif len(output.splitlines()) == 1 and "lld" in output:
+        if coff and "compatible with gnu linkers" in output:
+            raise ValueError((command, flags, "COFF reported the GNU version banner"))
+        action = "version"
+    elif ("/out:" if coff else "--subsystem") in output:
+        action = "help"
+    else:
+        raise ValueError((command, flags, "unexpected information text", output[:80]))
+    return result.returncode, diagnostic_lines(result.stderr), action, header_sizes(image, bits) if image.exists() else None
+
+
+def check_limit_operands(bald, gnu, work):
+    count = 0
+    for bits in (32, 64):
+        obj = entry_object(work, bits)
+        for grammar, reference, candidates in drivers(bald, gnu, work):
+            if grammar == "gnu-pe":
+                continue
+            coff = grammar == "coff"
+            limits = ["", "bad", "other", "+1", "-1", "0", "1", "2147483647", "-2147483648",
+                      "2147483648", "-2147483649"]
+            histories = []
+            for value in limits:
+                words = inventory_operands("coff", {"diagnostic-limit": value}) if coff else [("/errorlimit:" + value,)]
+                for word, in words:
+                    for prior in ("/errorlimit:1", "/errorlimit:bad"):
+                        histories.append(([prior, word, "/fixed", "/dynamicbase", "/heap:H"], []))
+                        histories.append(([word, prior], []))
+            for info in (["/?", "--version"] if coff else ["--help", "--version"]):
+                for first, last in (("first", "2"), ("1", "last")):
+                    before, after = "/errorlimit:" + first, "/errorlimit:" + last
+                    for left, right in (([], [before, after]), ([before], [after]), ([before, after], [])):
+                        histories.append((left, [info, *right]))
+            if coff:
+                for info in (["--version", "/?"], ["/?", "--version"]):
+                    histories.append((info, ["/errorlimit:last"]))
+                    histories.append((["/errorlimit:first", *info], ["/errorlimit:2"]))
+            for left, tail in histories:
+                def translate(arg):
+                    return arg if coff or not arg.startswith("/") else "--Xlink=" + arg
+                flags = (["/subsystem:console"] if coff else []) + [translate(arg) for arg in [*left, *tail]]
+                expected = limit_outcome(reference, flags, obj, work, bits, coff)
+                for command in candidates:
+                    actual = limit_outcome(command, flags, obj, work, bits, coff)
+                    if actual != expected:
+                        raise ValueError((command, flags, actual, expected))
+                    count += 1
+    return count
+
+
+def check_forwarded_limits(bald, gnu, work):
+    count = 0
+    for bits in (32, 64):
+        obj = entry_object(work, bits)
+        _, reference, candidates = next(row for row in drivers(bald, gnu, work) if row[0] == "mingw")
+        for value in ("-?ErrorLimit:bad", "-ERRORLIMIT:1", "/?ErrorLimit:0", "-unknown-not-real"):
+            (work / "forward.rsp").write_text(value + "\n")
+            for word in (value, "@forward.rsp"):
+                for wrapped in inventory_operands("mingw", {"coff-forwarding": word}):
+                    for suffix in ([], ["--Xlink=/fixed", "--Xlink=/dynamicbase", "--stack=S"]):
+                        flags = [*wrapped, *suffix]
+                        expected = limit_outcome(reference, flags, obj, work, bits, False)
+                        for command in candidates:
+                            actual = limit_outcome(command, flags, obj, work, bits, False)
+                            if actual != expected:
+                                raise ValueError((command, flags, actual, expected))
+                            count += 1
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bald", required=True, type=Path)
@@ -249,3 +332,5 @@ if __name__ == "__main__":
         print(f"Verified {check_widths(bald, gnu, work)} PE size-width cases.")
         print(f"Verified {check_invalid_operands(bald, gnu, work)} PE malformed-size cases.")
         print(f"Verified {check_size_conflicts(bald, gnu, work)} combined PE diagnostic cases.")
+        print(f"Verified {check_limit_operands(bald, gnu, work)} COFF error-limit comparisons.")
+        print(f"Verified {check_forwarded_limits(bald, gnu, work)} MinGW forwarding comparisons.")

@@ -184,6 +184,8 @@ A second Kani harness runs the production configuration validator over both symb
 
 On the original binary 104 of 2,328 links disagreed with the expected outcome. Object references under `-undefined warning` could produce no warning, and enabling fatal warnings could still create the image. Competing configuration errors could also hide the namespace diagnostic. The corrected binary passed all 2,328 links. Separate live-link checks exercised a dylib provider, dead stripping, a missing explicit export and replay of cached warnings. [Production fix #33](https://github.com/kevinheavey/bald/pull/33)
 
+Malformed dylib-version replacement remains open. On an arm64 macOS dylib with a defined object, pinned ld64.lld accepted `-current_version bad -dylib_current_version 4.5` and wrote `0x00040500` to the current-version field of `LC_ID_DYLIB`. Bald at `8c23f08fa2` rejected the first operand. The priority proof starts with parsed version values and does not cover this case.
+
 ```sh
 cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness a_namespace_or_treatment_switch_preserves_the_other_request
 cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness namespace_validation_prioritizes_undefined_treatment_then_versions_then_exports
@@ -626,3 +628,24 @@ python3 scripts/verify-pe-size-options.py --bald target/debug/bald
 ```
 
 Compared with production parent `4882e9745e`, commit `48434426f4` used 0.037% to 0.041% fewer median Callgrind guest instructions on six successful single-threaded, non-incremental, one-object PE links. Three alternating CPU-pinned pairs covered ordinary GNU PE and COFF, both with explicit sizes, automatic COFF and LLVM MinGW with repeated sizes. These measurements used the development linker binary and measure guest instructions. Bare-metal elapsed time remains unmeasured.
+
+### Repeated COFF error limits and MinGW forwarding
+
+With `/subsystem:console /errorlimit:bad /errorlimit:0` and a valid entry object, pinned lld-link emitted an image. Bald rejected the superseded operand. When the malformed limit wins, LLD reports that option using its original prefix and case. It uses the default limit while reporting subsequent relocation and size errors. For help and version, it can write the requested text to stdout and still exit with status 1. The automatic COFF path previously printed the ELF help heading. The suite now requires the COFF output-option spelling in help and rejects the GNU compatibility suffix in a COFF version banner. MinGW handles its own information requests before forwarding any COFF operands.
+
+The limit harness exercises two successive words drawn independently from seven fixtures. It varies named versus automatic COFF handling, the prior COFF selection bit and every prior numeric limit. At each step it checks ownership, the updated selection bit, the effective limit and the exact winning malformed word. The choices cover both question prefixes, an unclaimed input, a dash option before COFF selection, two distinct invalid operands, zero, one, two and negative one. A mutation that kept an earlier invalid operand after a valid replacement failed the saved-error assertion. A separate Kani run on the unchanged COFF handler from `48434426f4` reproduced the original rejection for `/errorlimit:bad /errorlimit:0`. It chained both handler calls with the parser’s error propagation and asserted success and a final limit of zero. Diagnostic formatting returned an empty string and host backtraces were disabled. Neither result is inspected by that assertion.
+
+The executable suite adds 992 comparisons on x86 and x86-64, with two Bald routes for each driver. These include empty and plus-prefixed operands, signed 32-bit endpoints and overflow, recovery in either direction, exact diagnostic lines, and the presence and kind of stdout for help and version. Failed invocations must leave no image. Successful links compare all four PE size fields. Arbitrary malformed option bytes, byte-for-byte banner text and diagnostics from unrelated backend phases are outside these bounds.
+
+Two forwarding harnesses call the production MinGW translator. For both separate spellings, a three-byte operand starts with either option prefix, followed by a question mark and any nonzero ASCII byte. For the joined spellings, the embedded operands are fixed dash and slash fixtures and the next word can be an input or another option. Each harness checks operand consumption, the one-word result, its length and an arbitrary byte position. The fixture preselects the diagnostic name and treats string formatting as unreachable. Changing the translator to rewrite a leading dash to a slash failed the byte-position assertion. The 256 forwarding comparisons exercise all four inventory spellings with direct and response-file operands. They cover a malformed option whose literal spelling appears in the diagnostic, valid limits that change the following error report, and an unknown dash option which emits a warning and permits a successful link.
+
+```sh
+cargo kani --tests -p bald-args-parser --harness only_owned_error_limits_replace_the_winning_value_and_error
+cargo kani --tests -Z stubbing -p bald-args-pe-compat --harness mingw_xlink_forwards_the_selected_operand_verbatim --harness mingw_joined_xlink_leaves_the_following_word_unclaimed
+cargo test --locked -p bald-args --test pe_numeric_policies
+python3 scripts/verify-pe-size-options.py --bald target/debug/bald
+```
+
+Complete-link measurements compared `8c23f08fa2` with `48434426f4` using three alternating CPU-pinned Callgrind pairs on development binaries. Named COFF with sixteen explicit limits used 1.712% fewer guest instructions and MinGW with sixteen forwarded limits used 0.373% fewer. The other seven links ranged from +0.000% to +0.025% (rounded). They covered ordinary GNU PE, GNU PE with sizes, ordinary COFF, automatic COFF, named ELF, automatic ELF and automatic ELF with 32 section-GC switches. All used one object, one thread and disabled incremental linking.
+
+The optimized public parser was measured separately over 100 parses per process and three alternating CPU-pinned Callgrind pairs. An intermediate fix added 3.5% to 5.0% to ordinary parser instruction counts. Handling the parser result in place removed two copies of parser state. Comparing `8c23f08fa2` with `48434426f4`, the ordinary named ELF, COFF, GNU PE, MinGW and automatic COFF changes were +0.059%, +0.324%, −0.039%, +0.047% and +0.041%. With 64 alternating limits, named COFF used 62.244% fewer instructions and MinGW used 8.973% fewer. Automatic ELF with 64 section-GC flags used 0.025% more. These figures measure guest instructions. Bare-metal latency remains unmeasured.
