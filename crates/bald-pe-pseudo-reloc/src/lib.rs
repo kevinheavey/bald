@@ -58,13 +58,32 @@ pub fn reserve<'a>(
     for name in &wanted {
         lengths[name.len()] = true;
     }
+    // With the link's name IDs, a symbol whose ID no wanted name has is
+    // ruled out without reading its name.
+    let ids_of = |names: &[&[u8]]| {
+        prepared.names.map(|table| {
+            let mut set = vec![false; table.count()];
+            for id in names.iter().filter_map(|name| table.lookup(name)) {
+                set[id] = true;
+            }
+            (table.table(), set)
+        })
+    };
+    let wanted_ids = ids_of(&wanted.iter().copied().collect::<Vec<_>>());
+    let wanted_ids = &wanted_ids;
     let defined: FxHashSet<_> = objects
         .par_iter()
         .enumerate()
         .flat_map_iter(|(oi, object)| {
+            let ids = wanted_ids.as_ref().and_then(|(table, set)| Some((object.name_ids(*table)?, set)));
             object
                 .symbols
                 .iter()
+                .enumerate()
+                .filter(move |&(si, _)| {
+                    ids.is_none_or(|(ids, set)| ids.get(si).is_none_or(|&id| id == u32::MAX || set[id as usize]))
+                })
+                .map(|(_, symbol)| symbol)
                 .filter(move |symbol| {
                     symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number == IMAGE_SYM_ABSOLUTE
@@ -103,10 +122,30 @@ pub fn reserve<'a>(
     // Every relocation is read, in parallel; the few against an imported
     // name are then handled in input order, which keeps entries and the
     // first error as a serial pass gives them.
+    let imported_ids = ids_of(&imported.keys().copied().collect::<Vec<_>>());
     let sites = |oi: usize, object: &CoffObject<'_>| -> Result<Vec<(usize, usize)>> {
         let mut sites = Vec::new();
         // Whether each symbol names an imported definition: 0 not yet asked.
         let mut named = vec![0u8; object.symbols.len()];
+        if let Some((ids, set)) = imported_ids.as_ref().and_then(|(table, set)| Some((object.name_ids(*table)?, set)))
+            && ids.len() == named.len()
+        {
+            for ((named, &id), symbol) in named.iter_mut().zip(ids).zip(&object.symbols) {
+                if symbol.section_number == 0 && symbol.value == 0 {
+                    let hit = if id == u32::MAX {
+                        imported.contains_key(object.symbol_name(symbol))
+                    } else {
+                        set[id as usize]
+                    };
+                    *named = 1 + u8::from(hit);
+                }
+            }
+            // An object that references no imported name has no site. (A
+            // relocation's out-of-range symbol is reported when it applies.)
+            if !named.contains(&2) {
+                return Ok(sites);
+            }
+        }
         for (si, section) in object.sections.iter().enumerate() {
             let placement = prepared.placements[oi][si];
             if placement.dropped
