@@ -43,22 +43,28 @@ pub fn stable(key: &str) -> String {
 /// change with every session). A Rust link has tens of thousands of
 /// records to tell the stable form of: on every core.
 pub fn recorded<'a, 'l>(loaded: &'a Loaded<'l>, key: &str) -> Option<&'a bald_input_cache_format::EntryView<'l>> {
-    // The stable forms are told once for the link's cache, each with the
-    // key that has it first.
-    type Told = ((usize, [u8; 16]), FxHashMap<String, Vec<u8>>);
+    // The stable forms are told once for the link's cache, each with the key that has it
+    // first: in shards filled on their own cores (one thread took 10 ms of Bald's own build).
+    type Told = ((usize, [u8; 16]), Vec<FxHashMap<String, Vec<u8>>>);
+    const SHARDS: usize = 64;
     static STABLE: std::sync::OnceLock<Told> = std::sync::OnceLock::new();
+    let shard = |s: &str| (std::hash::BuildHasher::hash_one(&rustc_hash::FxBuildHasher, s) % SHARDS as u64) as usize;
     let this = (std::ptr::from_ref(loaded) as usize, loaded.generation);
     let told = || {
         let entries: Vec<_> = loaded.index.keys().collect();
-        let stable: Vec<String> = entries.par_iter().map(|name| stable(&String::from_utf8_lossy(name))).collect();
-        let mut first = FxHashMap::default();
-        for (stable, name) in stable.into_iter().zip(entries) {
-            first.entry(stable).or_insert_with(|| name.to_vec());
-        }
-        (this, first)
+        let stable: Vec<(usize, String)> =
+            entries.par_iter().map(|name| stable(&String::from_utf8_lossy(name))).map(|s| (shard(&s), s)).collect();
+        let fill = |at: usize| {
+            let mut first = FxHashMap::default();
+            for ((_, stable), name) in stable.iter().zip(&entries).filter(|((of, _), _)| *of == at) {
+                first.entry(stable.clone()).or_insert_with(|| name.to_vec());
+            }
+            first
+        };
+        (this, (0..SHARDS).into_par_iter().map(fill).collect())
     };
     loaded.index.get(key.as_bytes()).or_else(|| match bald_elf_replace_elf::made(&STABLE, told) {
-        (of, first) if *of == this => loaded.index.get(first.get(key)?.as_slice()),
+        (of, first) if *of == this => loaded.index.get(first[shard(key)].get(key)?.as_slice()),
         // Another link's cache in this process: looked through.
         _ => {
             let same = |(name, _): &(&&[u8], _)| stable(&String::from_utf8_lossy(name)) == key;

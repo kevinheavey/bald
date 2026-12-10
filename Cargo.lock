@@ -1942,6 +1942,7 @@ name = "bald-elf-archive-units"
 version = "2.0.0"
 dependencies = [
  "bald-input-cache-format",
+ "bald-rayon",
  "bald-rustc-unit-name",
  "rustc-hash",
 ]
