@@ -109,14 +109,27 @@ impl ImageBuf {
     /// cut to the image's length (its view stays readable up to it), or a heap
     /// image written into `fallback` when mapping failed or a layout retry
     /// discarded the mapping. False when the caller still needs to write it.
-    pub fn publish_to(&self, fallback: Option<&std::fs::File>) -> std::io::Result<bool> {
-        use std::io::Write as _;
+    pub fn publish_to(&mut self, fallback: Option<&std::fs::File>) -> std::io::Result<bool> {
+        use std::io::{Seek as _, Write as _};
         let len = u64::try_from(self.len()).map_err(std::io::Error::other)?;
+        let already_in_file = self.is_mapped();
+        #[cfg(windows)]
+        if let Storage::Mapped { map, len, file } = &self.storage {
+            if *len == map.len() {
+                return Ok(true);
+            }
+            // Windows refuses to truncate a file with an open mapped section.
+            // Retain the image bytes for the caller, then release the view.
+            self.storage = Storage::Heap(map[..*len].to_vec(), Some(file.try_clone()?));
+        }
         let file = match &self.storage {
             Storage::Mapped { file, .. } => file,
             Storage::Heap(bytes, own) => {
-                let Some(file) = own.as_ref().or(fallback) else { return Ok(false) };
-                (&*file).write_all(bytes)?;
+                let Some(mut file) = own.as_ref().or(fallback) else { return Ok(false) };
+                if !already_in_file {
+                    file.rewind()?;
+                    file.write_all(bytes)?;
+                }
                 file
             }
         };
@@ -189,6 +202,9 @@ mod tests {
         let file = std::fs::OpenOptions::new().read(true).write(true).open(&dir).unwrap();
         assert_eq!(file.metadata().unwrap().len(), 10);
         assert_eq!(within[9], 9);
+        within[0] = 7;
+        assert!(within.publish_to(None).unwrap());
+        assert_eq!(std::fs::read(&dir).unwrap(), &*within);
         std::fs::remove_file(&dir).unwrap();
     }
 }

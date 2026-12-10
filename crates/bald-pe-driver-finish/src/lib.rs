@@ -611,7 +611,7 @@ pub fn finish<'link>(
     let (archive_sender, late_archive_sender) =
         if opts.defer_incremental_record { (None, archive_sender) } else { (archive_sender, None) };
     let names = symbol_names.map(|names| &**unsafe { input_context.storage().retain_borrowed(names) });
-    let linked = bald_execution::threads::scope(|scope| -> Result<_> {
+    let mut linked = bald_execution::threads::scope(|scope| -> Result<_> {
         if let Some(sender) = archive_sender {
             let (paths, datas, delay_load) = (&paths, &datas, &pe_args.delay_load);
             let auto_import = opts.auto_import;
