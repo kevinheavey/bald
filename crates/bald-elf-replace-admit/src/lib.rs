@@ -14,7 +14,7 @@ use bald_input_types::FileRef;
 pub fn required(args: &LinkArgs<'_, '_>) -> rustc_hash::FxHashSet<Vec<u8>> {
     let elf = args.elf;
     let mut required = rustc_hash::FxHashSet::default();
-    required.insert(args.common.entry_name().to_vec());
+    required.insert(args.common.entry.as_bytes().to_vec());
     let names = args.common.init.iter().chain(elf.linking.fini.iter());
     required.extend(names.map(|name| name.as_bytes().to_vec()));
     required.extend(elf.dynamic.undefined.iter().map(|name| name.as_bytes().to_vec()));

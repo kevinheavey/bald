@@ -11,8 +11,7 @@ fn explicit_elf_entry_overrides_script_entry_and_script_defaults() {
     state.set_lld(lld, Vec::new());
     let explicit = kani::any();
     if explicit {
-        state.common.entry = "cli".into();
-        state.common.entry_explicit = true;
+        state.common.entry.set_cli("cli", lld);
     }
 
     let has_script_entry = kani::any();
@@ -34,10 +33,9 @@ fn explicit_elf_entry_overrides_script_entry_and_script_defaults() {
     } else {
         "_start"
     };
-    assert_eq!(state.common.entry_explicit, explicit);
-    assert_eq!(state.common.entry_from_script, has_script_entry && !explicit);
-    assert!(state.common.entry_native.is_none());
-    assert_eq!(state.common.entry.len(), expected.len());
+    assert_eq!(state.common.entry.explicit(), explicit);
+    assert_eq!(state.common.entry.from_script(), has_script_entry && !explicit);
+    assert_eq!(state.common.entry.as_bytes().len(), expected.len());
     let index = usize::from(kani::any::<u8>());
     if index < expected.len() {
         assert_eq!(state.common.entry.as_bytes()[index], expected.as_bytes()[index]);
@@ -57,12 +55,12 @@ fn elf_script_entry_preserves_symbol_bytes() {
     name.truncate(len);
     state.script.script_entry = Some(name.into());
     state.take_script_entry();
-    let actual = state.common.entry_native.as_deref().unwrap_or(state.common.entry.as_bytes());
-    assert!(state.common.entry_from_script);
+    let actual = state.common.entry.as_bytes();
+    assert!(state.common.entry.from_script());
     assert_eq!(actual.len(), len);
     let index = usize::from(kani::any::<u8>());
     if index < len {
         assert_eq!(actual[index], bytes[index]);
     }
-    kani::cover!(state.common.entry_native.is_some());
+    kani::cover!(len == 1 && bytes[0] == 0xff);
 }

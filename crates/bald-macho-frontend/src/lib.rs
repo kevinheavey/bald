@@ -33,7 +33,7 @@ impl NativeBackend for Backend {
             output_name: &args.common.output_name,
             output_transaction,
             // Static startup bypasses dyld; dynamic images enter `_main`.
-            entry: if args.common.entry_explicit { &args.common.entry } else { "" },
+            entry: if args.common.entry.explicit() { args.common.entry.text() } else { "" },
             strip_all: args.common.strip_all,
             strip_debug: args.common.strip_debug,
             discard_locals: args.common.discard_locals,

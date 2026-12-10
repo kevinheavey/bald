@@ -64,10 +64,10 @@ fn mingw_strip_and_empty_entry_policies_are_independent_of_order() {
     assert!(parse("x86_64-w64-mingw32-ld", &["-S", "-s"]).common.strip_all);
     let args = parse("ld.lld", &["-m", "i386pep", "-shared", "--entry="]);
     assert!(args.pe.no_entry);
-    assert!(args.common.entry.is_empty());
+    assert!(args.common.entry.text().is_empty());
     let args = parse("ld.lld", &["-m", "i386pep", "--entry=", "-e", "mainCRTStartup"]);
     assert!(!args.pe.no_entry);
-    assert_eq!(args.common.entry, "mainCRTStartup");
+    assert_eq!(args.common.entry.text(), "mainCRTStartup");
 }
 
 #[test]
@@ -93,8 +93,8 @@ fn mingw_numeric_version_presence_preserves_its_positional_history() {
 #[test]
 fn empty_joined_elf_entry_is_unset_in_lld() {
     let args = parse("ld.lld", &["--entry="]);
-    assert_eq!(args.common.entry, "_start");
-    assert!(!args.common.entry_explicit);
+    assert_eq!(args.common.entry.text(), "_start");
+    assert!(!args.common.entry.explicit());
 }
 
 #[test]

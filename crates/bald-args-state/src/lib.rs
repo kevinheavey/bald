@@ -169,8 +169,7 @@ impl IcfRequest {
 pub struct CommonState {
     pub output: PathBuf,
     pub output_explicit: bool,
-    pub entry: String,
-    pub entry_native: Option<Vec<u8>>,
+    pub entry: bald_args_common::EntryPoint,
     pub strip_all: bool,
     pub strip_debug: bool,
     pub strip_debug_gdb: bool,
@@ -203,10 +202,8 @@ pub struct CommonState {
     pub map_file: Option<PathBuf>,
     pub trace: u8,
     pub image_base: Option<u64>,
-    pub entry_explicit: bool,
     /// `--thumb-entry=SYM`: the entry is SYM, entered in Thumb state.
     pub thumb_entry: bool,
-    pub entry_from_script: bool,
     pub chroot: Option<PathBuf>,
     /// `-v`/`-V`: print the version, then link any inputs named.
     pub print_version: bool,
@@ -572,7 +569,7 @@ pub struct ScriptState {
 impl ParseState<'_> {
     /// -e wins over script ENTRY; replacing GNU scripts otherwise prefer start.
     pub fn take_script_entry(&mut self) {
-        if self.common.entry_explicit {
+        if self.common.entry.explicit() {
             return;
         }
         if let Some(entry) = self.script.script_entry.take() {
@@ -588,16 +585,11 @@ impl ParseState<'_> {
             {
                 return;
             }
-            bald_args_common::set_script_entry_name(
-                &mut self.common.entry,
-                &mut self.common.entry_native,
-                entry.into_bytes(),
-            );
-            self.common.entry_from_script = true;
+            self.common.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
         } else if !self.common.mode.lld()
             && (self.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none())
         {
-            self.common.entry = String::from("start");
+            self.common.entry = bald_args_common::EntryPoint::ScriptFallback;
         }
     }
 
@@ -694,7 +686,7 @@ impl Default for CommonState {
         Self {
             output: PathBuf::from("a.out"),
             output_explicit: false,
-            entry: String::from("_start"),
+            entry: Default::default(),
             strip_all: false,
             strip_debug: false,
             strip_debug_gdb: false,
@@ -725,10 +717,7 @@ impl Default for CommonState {
             map_file: None,
             trace: 0,
             image_base: None,
-            entry_explicit: false,
             thumb_entry: false,
-            entry_from_script: false,
-            entry_native: None,
             chroot: None,
             print_version: false,
             deferred_print: None,

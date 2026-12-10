@@ -622,10 +622,7 @@ fn build_common_args<'arg>(
         map_file,
         trace,
         image_base,
-        entry_explicit,
         thumb_entry,
-        entry_from_script,
-        entry_native,
         chroot,
         print_version: _,
         deferred_print: _,
@@ -642,10 +639,7 @@ fn build_common_args<'arg>(
         output,
         output_explicit,
         entry,
-        entry_explicit,
         thumb_entry,
-        entry_from_script,
-        entry_native,
         strip_all: strip_all || no_section_headers,
         strip_debug,
         strip_debug_gdb,
@@ -733,10 +727,9 @@ fn finish_parse<'arg>(
     let elf_gnu = !state.common.mode.lld() && !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax;
     // Without ENTRY, a replacing script looks up `start` without adding an undefined symbol.
     let fallback_entry = (state.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none());
-    let entry_listed =
-        state.common.entry_explicit || state.common.entry_from_script || !state.common.mode.shared() && !fallback_entry;
+    let entry_listed = state.common.entry.requested() || !state.common.mode.shared() && !fallback_entry;
     if elf_gnu && entry_listed && !state.common.mode.relocatable() {
-        let name = state.common.entry_native.as_deref().unwrap_or(state.common.entry.as_bytes()).to_vec();
+        let name = state.common.entry.as_bytes().to_vec();
         if !name.is_empty() && !state.elf_dynamic.undefined.iter().any(|known| known.as_bytes() == name) {
             state.elf_dynamic.undefined.push(name.into());
         }

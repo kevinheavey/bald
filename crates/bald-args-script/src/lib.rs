@@ -648,10 +648,10 @@ pub fn apply_implicit_scripts(
         // Implicit scripts load after every `-T`; LLD keeps the first entry.
         let keep = bald_script_clause_policy::Repeated::Entry.keep(elf.linking.ld_lld);
         if let Some(entry) = script.entry
-            && !common.entry_explicit
-            && (keep == bald_script_clause_policy::Keep::Last || !common.entry_from_script)
+            && !common.entry.explicit()
+            && (keep == bald_script_clause_policy::Keep::Last || !common.entry.from_script())
         {
-            common.set_script_entry(entry.into_bytes());
+            common.entry = bald_args_common::EntryPoint::Script(entry.into_bytes());
         }
         if elf.linking.ld_lld {
             elf.dynamic.undefined.extend(script.externs);

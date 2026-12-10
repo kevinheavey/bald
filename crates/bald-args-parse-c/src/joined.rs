@@ -42,15 +42,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.output_explicit = true;
         }
         s if s.starts_with("-e") && s.len() > 2 && !s.starts_with("--") => {
-            state.common.entry = s[2..].to_string();
-            state.common.entry_explicit = true;
+            state.common.entry.set_cli(&s[2..], state.common.mode.lld());
         }
         s if s.starts_with("--entry=") => {
-            state.common.entry = s["--entry=".len()..].to_string();
-            state.common.entry_explicit = !state.common.mode.lld() || !state.common.entry.is_empty();
-            if state.common.mode.lld() && state.common.entry.is_empty() {
-                state.common.entry = "_start".into();
-            }
+            state.common.entry.set_cli(&s["--entry=".len()..], state.common.mode.lld());
         }
         s if s.starts_with("--version-script=") => load_version_script(
             &mut state.common.aux_files,
