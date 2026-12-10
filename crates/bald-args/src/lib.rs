@@ -265,6 +265,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 return Ok(ControlFlow::Break(text));
             }
             if linking {
+                if driver == Driver::Gnu {
+                    bald_args_parser::check_gnu_filtees(&state).map_err(bald_error::invalid_invocation)?;
+                }
                 if let Some(message) = state.macho.selected_platform_error(state.common.mode.relocatable()) {
                     bail!(message);
                 }

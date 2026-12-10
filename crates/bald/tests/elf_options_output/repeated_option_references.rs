@@ -73,6 +73,23 @@ fn gnu_keeps_the_last_filter_and_lld_keeps_every_filter() {
 }
 
 #[test]
+fn non_shared_filtee_errors_identify_the_options_in_driver_order() {
+    let Some(t) = AsmLinks::ready(&["clang"], true) else { return };
+    let filter = "-F may not be used without -shared";
+    let auxiliary = "-f may not be used without -shared";
+    for (pair, expected) in t.pairs().iter().zip([vec![filter], vec![filter, auxiliary]]) {
+        for linker in pair {
+            let output = t.link(linker, &["-f", "a.so", "-F", "b.so", "entry.o"]);
+            assert_eq!(output.status.code(), Some(1));
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            let diagnostics: Vec<_> = stderr.lines().map(|line| line.rsplit(": ").next().unwrap()).collect();
+            assert_eq!(diagnostics, expected, "{}", linker.display());
+        }
+    }
+    t.link_fails(&t.bald("ld.bfd"), &["-F", "a.so", "missing.o"], filter);
+}
+
+#[test]
 fn gnu_reads_r_of_an_existing_file_as_just_symbols_and_lld_as_an_rpath() {
     let Some(t) = AsmLinks::ready(&["clang", "readelf"], true) else { return };
     t.obj("absolute", ".globl absolute\n.set absolute,123\n");

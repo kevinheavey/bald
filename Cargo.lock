@@ -618,6 +618,7 @@ dependencies = [
  "bald-args-targets",
  "bald-args-values",
  "bald-driver-options",
+ "bald-elf-error-policy",
  "bald-env",
  "bald-error",
  "bald-input-format",
