@@ -36,7 +36,7 @@ fn symtab_value(
     layout: MapLayout<'_, '_>,
     (global, assigned): (&bald_resolve_types::Global<'_>, input::SymbolValue),
 ) -> u64 {
-    if let Definition::Section(origin) = global.def
+    if let Definition::Section(origin) = global.def()
         && let Some(sym) = files[origin.file.index()].symbols.get(origin.sym.index())
         && sym.sym_type() == bald_elf_types::STT_GNU_IFUNC
         && let Some(section) = files[origin.file.index()].sym_real_section(origin.sym.index())
@@ -125,7 +125,7 @@ fn extra_symbols<'a, const LLD: bool>(
         .enumerate()
         .filter_map(|(index, global)| {
             let assigned = resolution.values.get(input::GlobalId::from_usize_unchecked(index));
-            let (size, align, file) = match global.def {
+            let (size, align, file) = match global.def() {
                 Definition::Common { size, align, .. } => {
                     (size, align, commons.get(&input::GlobalId::from_usize_unchecked(index)).copied())
                 }
@@ -163,7 +163,7 @@ fn canonical_ifunc(
     layout: MapLayout<'_, '_>,
     (global, assigned): (&bald_resolve_types::Global<'_>, input::SymbolValue),
 ) -> bool {
-    let Definition::Section(origin) = global.def else { return false };
+    let Definition::Section(origin) = global.def() else { return false };
     files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
         && assigned.resolved_value() != symtab_value(files, layout, (global, assigned))
 }

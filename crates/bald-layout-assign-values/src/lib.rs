@@ -146,7 +146,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             };
             let global = &resolution.globals[index.index()];
             check_undefined_alias_target(self.files, resolution, index, self.lld)?;
-            let sym_type = match global.def {
+            let sym_type = match global.def() {
                 Definition::LinkerDefined => continue,
                 Definition::Common { .. } | Definition::DiscardedCommon { .. } => global.common_type(self.lld),
                 Definition::Dynamic { sym_type, .. } => sym_type,
@@ -157,19 +157,19 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             self.resolve_general(index.index(), (&mut copy, &mut copy_value))?;
             let dynamic = self.layout.synthetic.dyn_info.as_ref();
             if !self.lld
-                && matches!(global.def, Definition::Dynamic { .. })
+                && matches!(global.def(), Definition::Dynamic { .. })
                 && let Some(address) = dynamic.and_then(|d| d.plt_addr(&self.layout.sections.outsecs, index))
             {
                 copy_value = SymbolValue::resolved(address);
             }
             if let (Definition::Dynamic { .. }, Some(bulk), Some(d)) =
-                (global.def, bulk, self.layout.synthetic.dyn_info.as_ref())
+                (global.def(), bulk, self.layout.synthetic.dyn_info.as_ref())
                 && d.plt_addr(&self.layout.sections.outsecs, index).is_none()
                 && let Some(slot) = bulk.iter().find(|c| c.global == index)
             {
                 copy_value = SymbolValue::resolved(slot.address);
             }
-            if let Definition::Dynamic { weak, source, .. } = global.def
+            if let Definition::Dynamic { weak, source, .. } = global.def()
                 && !self.layout.synthetic.dyn_info.as_ref().is_some_and(|d| {
                     (bulk.unwrap_or(&d.metadata.copies).iter()).any(|c| c.global == index)
                         || d.link_storage(index, weak && (self.lld || source.dso().is_none()), |_| None).is_some()
@@ -367,7 +367,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     }
     fn unused_discarded_copy(&self, index: usize, global: &Global<'_>) -> bool {
         let ordinary = matches!(global.strong_ref(), None | Some(StrongReference::File(_)));
-        (self.gc_sections || !self.lld && global.lost_copy == LostCopy::Strong)
+        (self.gc_sections || !self.lld && global.lost_copy() == LostCopy::Strong)
             && (ordinary || self.gc_sections && self.lld)
             && self.relocation_needed.get(index).copied() != Some(true)
     }
@@ -435,7 +435,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     }
     #[inline(always)]
     pub fn prefetch(&self, global: &Global<'link>, stage: PrefetchStage) {
-        let Definition::Section(reference) = global.def else {
+        let Definition::Section(reference) = global.def() else {
             return;
         };
         let Some(object) = self.files.get(reference.file.index()) else {
@@ -472,7 +472,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         let placements = &self.layout.sections.placements;
         let merge = &self.layout.sections.merge;
         let iplt = &self.layout.synthetic.iplt;
-        let emitted = match global.def {
+        let emitted = match global.def() {
             Definition::Section(reference) => {
                 let object = &self.files[reference.file.index()];
                 let symbol = &object.symbols[reference.sym.index()];
@@ -544,7 +544,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                                 plain_binding(symbol.st_info, self.gnu_unique)
                             }),
                             st_other: global.visibility()
-                                | (u8::from(global.variant_cc) << 7)
+                                | (u8::from(global.variant_cc()) << 7)
                                 | (symbol.st_other & self.prep.other_mask),
                             st_shndx: shndx,
                             st_value: match symbol.sym_type() {
@@ -567,19 +567,19 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             }
             Definition::Common { size, .. } => self.prep.emit_symtab.then_some(GlobalOut {
                 symbol: Sym {
-                    st_name: if global.tls & TLS_COMMON != 0 {
+                    st_name: if global.tls() & TLS_COMMON != 0 {
                         self.prep.tls_common_shndx.1
                     } else {
                         self.prep.common_shndx.1
                     },
                     st_info: (STB_GLOBAL << 4) | global.common_type(self.lld),
-                    st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
-                    st_shndx: if global.tls & TLS_COMMON != 0 {
+                    st_other: global.visibility() | (u8::from(global.variant_cc()) << 7),
+                    st_shndx: if global.tls() & TLS_COMMON != 0 {
                         self.prep.tls_common_shndx.0
                     } else {
                         self.prep.common_shndx.0
                     },
-                    st_value: assigned.resolved_value().wrapping_sub(if global.tls & TLS_COMMON != 0 {
+                    st_value: assigned.resolved_value().wrapping_sub(if global.tls() & TLS_COMMON != 0 {
                         self.prep.tls_vaddr
                     } else {
                         0
@@ -595,7 +595,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     symbol: Sym {
                         st_name: 0,
                         st_info: (STB_GLOBAL << 4) | sym_type,
-                        st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
+                        st_other: global.visibility() | (u8::from(global.variant_cc()) << 7),
                         st_shndx: SHN_ABS,
                         st_value: value,
                         st_size: size,
@@ -625,7 +625,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     && self.prep.arch.is_aarch64()
                     && self.layout.synthetic.dyn_info.is_some()
                 {
-                    global.def = Definition::LinkerDefined;
+                    global.set_def(Definition::LinkerDefined);
                     return self.resolve_general(global_index, (global, assigned));
                 }
                 *assigned = SymbolValue::ZERO;
@@ -645,7 +645,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         && global.strong_ref().is_some()
                         && (global.strong_ref() != Some(StrongReference::Forced)
                             || self.layout.synthetic.dyn_info.is_none()
-                                && (global.tls != 0 || global.lost_copy != LostCopy::None))
+                                && (global.tls() != 0 || global.lost_copy() != LostCopy::None))
                         && !self.prep.emit_relocs
                         && self.relocation_needed.get(global_index) != Some(&true))
                     || self.unused_discarded_copy(global_index, global)
@@ -659,12 +659,12 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         STB_WEAK
                     };
                 let symbol_type =
-                    if global.lost_copy == LostCopy::None { STT_NOTYPE } else { global.unresolved_type() };
+                    if global.lost_copy() == LostCopy::None { STT_NOTYPE } else { global.unresolved_type() };
                 self.prep.emit_symtab.then_some(GlobalOut {
                     symbol: Sym {
                         st_name: 0,
                         st_info: plain_binding((binding << 4) | symbol_type, self.gnu_unique),
-                        st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
+                        st_other: global.visibility() | (u8::from(global.variant_cc()) << 7),
                         st_shndx: SHN_UNDEF,
                         st_value: 0,
                         st_size: 0,
@@ -687,7 +687,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     symbol: Sym {
                         st_name: 0,
                         st_info: (STB_GLOBAL << 4) | STT_NOTYPE,
-                        st_other: global.visibility() | (u8::from(global.variant_cc) << 7),
+                        st_other: global.visibility() | (u8::from(global.variant_cc()) << 7),
                         st_shndx: SHN_UNDEF,
                         st_value: 0,
                         st_size: 0,
@@ -756,7 +756,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     GlobalOut {
                         symbol: Sym {
                             st_name,
-                            st_info: (if global.lost_copy == LostCopy::Unique && self.gnu_unique {
+                            st_info: (if global.lost_copy() == LostCopy::Unique && self.gnu_unique {
                                 bald_elf_types::STB_GNU_UNIQUE
                             } else if weak {
                                 STB_WEAK
@@ -949,7 +949,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         global_index: usize,
         (global, assigned): (&mut Global<'link>, &mut SymbolValue),
     ) -> Result<Option<FastGlobalOut<'link>>> {
-        if let Definition::Section(reference) = global.def {
+        if let Definition::Section(reference) = global.def() {
             let object = &self.files[reference.file.index()];
             let symbol = &object.symbols[reference.sym.index()];
             let shndx = symbol.st_shndx;
@@ -973,7 +973,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                         st_name: index,
                         st_info: global.defined_info(plain_binding(symbol.st_info, self.gnu_unique)),
                         st_other: global.visibility()
-                            | (u8::from(global.variant_cc) << 7)
+                            | (u8::from(global.variant_cc()) << 7)
                             | (symbol.st_other & self.prep.other_mask),
                         st_shndx: out_shndx,
                         st_value: if symbol.sym_type() == STT_TLS {

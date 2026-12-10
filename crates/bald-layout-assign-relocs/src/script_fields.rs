@@ -71,7 +71,7 @@ pub fn validate(
                     continue;
                 };
                 let definition = &resolution.globals[global.index()];
-                if !matches!(definition.def, Definition::LinkerDefined) {
+                if !matches!(definition.def(), Definition::LinkerDefined) {
                     continue;
                 }
                 let absolute = matches!(owners.get(definition.name()), Some(SymbolSection::Absolute));

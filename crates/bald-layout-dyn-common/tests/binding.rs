@@ -16,8 +16,8 @@ use rustc_hash::FxHashSet;
 
 fn resolution<'a>(keys: &'a NameHashKeys, definition: Definition, visibility: u8) -> Resolution<'a> {
     let mut global = Global::undefined(b"kept");
-    global.def = definition;
-    global.visibility = visibility;
+    global.set_def(definition);
+    global.set_visibility(visibility);
     empty_resolution(keys, vec![global])
 }
 fn policy(lld: bool, excluded: &FxHashSet<Vec<u8>>) -> BindingPolicy<'_> {
@@ -213,7 +213,7 @@ fn missing_raw_metadata_script_types_and_start_stop_keep_their_binding() {
     });
     assert!(!policy(false, &excluded).preemptible_export::<true>(&[], &scripted, id));
     assert!(!policy(true, &excluded).preemptible_export::<true>(&[], &scripted, id));
-    scripted.globals[0].visibility = 0;
+    scripted.globals[0].set_visibility(0);
     scripted.start_stop_defined.push(id);
     assert!(!policy(false, &excluded).preemptible_export::<true>(&[], &scripted, id));
     assert!(policy(true, &excluded).preemptible_export::<true>(&[], &scripted, id));

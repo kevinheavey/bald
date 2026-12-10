@@ -40,11 +40,11 @@ pub(super) fn unresolved_definitions(files: &[FileRef<'_>], resolution: &Resolut
             }
             let global = resolution.file_globals[file][offset].index();
             let earlier = lld
-                && matches!(resolution.globals[global].def,
+                && matches!(resolution.globals[global].def(),
                 Definition::Section(winner) if before(files, file, winner.file.index()));
             if !earlier
                 && !matches!(
-                    resolution.globals[global].def,
+                    resolution.globals[global].def(),
                     Definition::WeakUndef | Definition::Dynamic { source: DynamicSource::UNRESOLVED, .. }
                 )
             {
@@ -108,9 +108,9 @@ pub(super) fn restore_referenced(
                 {
                     let symbol = files[definition.file.index()].symbols[definition.sym.index()];
                     let global = &mut resolution.globals[global.index()];
-                    global.def = Definition::Section(definition);
-                    global.rank = RANK_STRONG;
-                    global.visibility = merge_visibility(global.visibility, symbol.st_other & 3);
+                    global.set_def(Definition::Section(definition));
+                    global.set_rank(RANK_STRONG);
+                    global.set_visibility(merge_visibility(global.visibility(), symbol.st_other & 3));
                 }
             }
         }

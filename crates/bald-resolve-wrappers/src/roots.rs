@@ -28,8 +28,8 @@ pub fn real(
                     return Some(root.clone());
                 };
                 if let Some(id) = lookup_gidx(shards, keys, name) {
-                    if globals[id.index()].rank == RANK_WEAK {
-                        globals[id.index()].rank = RANK_STRONG;
+                    if globals[id.index()].rank() == RANK_WEAK {
+                        globals[id.index()].set_rank(RANK_STRONG);
                     }
                     return Some(name.into());
                 }

@@ -26,9 +26,9 @@ pub fn retain(
             let resolved = &resolution.globals[global.index()];
             // Resolution marks every global with an STT_TLS definition; the
             // rest (nearly every absolute word) need neither scattered read.
-            resolved.tls & bald_resolve_types::TLS_REFERENCE != 0
+            resolved.tls() & bald_resolve_types::TLS_REFERENCE != 0
                 && global_flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE == 0
-                && matches!(resolved.def, Definition::Section(origin)
+                && matches!(resolved.def(), Definition::Section(origin)
                     if files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_TLS)
         };
         !tls

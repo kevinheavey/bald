@@ -17,7 +17,7 @@ pub fn import_library(
     let veneers = bald_arm_cmse::linked_entries(
         files,
         |file, index| layout.symbols.values.get(file)?.get(index)?.get(layout.symbols.symbol_flags[file][index]),
-        |name| match resolution.lookup(name).map(|global| global.def) {
+        |name| match resolution.lookup(name).map(|global| global.def()) {
             Some(bald_resolve_types::Definition::Section(id)) => {
                 files[id.file.index()].symbols[id.sym.index()].st_info >> 4
             }

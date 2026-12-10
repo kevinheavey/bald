@@ -9,7 +9,7 @@ fn waived_strong_references_never_take_weak_branch_semantics() {
     symbol.set_strong_ref(Some(StrongReference::Forced));
     assert!(symbol.is_undefined_weak(value));
     assert!(!symbol.is_unbound_weak(value));
-    symbol.def = Definition::Dynamic { source: DynamicSource::UNRESOLVED, sym_type: 2, size: 0, weak: true };
+    symbol.set_def(Definition::Dynamic { source: DynamicSource::UNRESOLVED, sym_type: 2, size: 0, weak: true });
     assert!(!symbol.is_unbound_weak(value));
     symbol.set_strong_ref(None);
     assert!(symbol.is_unbound_weak(value));

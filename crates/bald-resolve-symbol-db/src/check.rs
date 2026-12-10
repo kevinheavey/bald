@@ -93,19 +93,21 @@ pub fn verify(
     mid: &bald_resolve_shards::ResolveMid<'_>,
     policy: crate::Policy,
 ) {
+    let started = std::time::Instant::now();
     let db = crate::build(files, discarded, policy);
+    let took = started.elapsed();
     let (checked, wrong, lines) = mismatches(
         &db,
         files,
         |file, row| {
             let global = &mid.globals[mid.file_globals[file].get(row)?.index()];
-            Some(Chosen { def: global.def, rank: global.rank })
+            Some(Chosen { def: global.def(), rank: global.rank() })
         },
         20,
     );
     assert!(wrong == 0, "symbol db differs from resolution on {wrong} of {checked} rows:\n{}", lines.join("\n"));
     eprintln!(
-        "bald: symbol db: {} global rows, {} names, {checked} named rows checked, {} with alternatives",
+        "bald: symbol db: built in {took:?}, {} global rows, {} names, {checked} named rows checked, {} with alternatives",
         db.canonical.len(),
         mid.globals.len(),
         db.alternatives

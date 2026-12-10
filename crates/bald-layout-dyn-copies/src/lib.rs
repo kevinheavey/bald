@@ -203,7 +203,7 @@ pub fn allocate(
         // COPY symbol keeps its prevailing IR COMMON's original strong binding.
         if copy.weak
             && !lld
-            && resolution.globals[copy.global.index()].undef_type & bald_resolve_types::IR_COMMON_PROVIDER != 0
+            && resolution.globals[copy.global.index()].undef_type() & bald_resolve_types::IR_COMMON_PROVIDER != 0
         {
             copy.weak = false;
         }

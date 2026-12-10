@@ -206,7 +206,7 @@ impl Source<'_, '_> {
         }
         let id = self.resolution.lookup_idx(name)?;
         let symbol = &self.resolution.globals[id.index()];
-        Some(match symbol.def {
+        Some(match symbol.def() {
             Definition::Absolute { value, .. } => (value, None),
             Definition::Section(reference) => {
                 let file = self.input.files.get(reference.file.index())?;
@@ -229,7 +229,7 @@ impl Source<'_, '_> {
                 }
             }
             Definition::Common { .. } => {
-                let default = if symbol.tls & bald_resolve_types::TLS_COMMON != 0 {
+                let default = if symbol.tls() & bald_resolve_types::TLS_COMMON != 0 {
                     &self.owners.tls_common
                 } else {
                     &self.owners.common

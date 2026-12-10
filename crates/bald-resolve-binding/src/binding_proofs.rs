@@ -41,18 +41,18 @@ impl Prefix {
     }
 
     fn check(&self, global: &Global<'_>) {
-        assert_eq!(global.rank, self.rank());
-        assert_eq!(global.def.section(), self.winner());
+        assert_eq!(global.rank(), self.rank());
+        assert_eq!(global.def().section(), self.winner());
         assert_eq!(global.strong_ref(), self.first_demand.map(StrongReference::File));
-        assert_eq!(global.tls, if self.saw_reference { TLS_PLAIN_REFERENCE } else { 0 });
-        assert_eq!(global.undef_type, STT_NOTYPE);
-        assert_eq!(global.visibility, 0);
-        assert!(!global.version_alias && !global.variant_cc);
-        assert!(global.lost_copy == LostCopy::None && global.unique == UniqueState::NONE);
+        assert_eq!(global.tls(), if self.saw_reference { TLS_PLAIN_REFERENCE } else { 0 });
+        assert_eq!(global.undef_type(), STT_NOTYPE);
+        assert_eq!(global.visibility(), 0);
+        assert!(!global.version_alias() && !global.variant_cc());
+        assert!(global.lost_copy() == LostCopy::None && global.unique() == UniqueState::NONE);
         assert_eq!(global.value(SymbolValue::ZERO), Some(0)); // No address assignment before layout.
         assert_eq!(global.is_unbound_weak(SymbolValue::ZERO), self.winner().is_none() && self.first_demand.is_none());
         if self.winner().is_none() {
-            assert!(matches!(global.def, Definition::WeakUndef));
+            assert!(matches!(global.def(), Definition::WeakUndef));
         }
     }
 }
@@ -73,12 +73,12 @@ fn ordinary_binding_step() {
         saw_reference: first_demand.is_some() || kani::any(),
     };
     let mut global = Global::undefined(b"target");
-    global.rank = prefix.rank();
+    global.set_rank(prefix.rank());
     if prefix.saw_reference {
-        global.tls = TLS_PLAIN_REFERENCE;
+        global.set_tls(TLS_PLAIN_REFERENCE);
     }
     if let Some(winner) = prefix.winner() {
-        global.def = Definition::Section(winner);
+        global.set_def(Definition::Section(winner));
     }
     global.set_strong_ref(prefix.first_demand.map(StrongReference::File));
 

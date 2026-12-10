@@ -486,7 +486,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     let gp_addr = (arch.is_riscv()
         && relax_gp
         && !shared
-        && resolution.lookup(b"__global_pointer$").is_some_and(|g| matches!(g.def, Definition::LinkerDefined)))
+        && resolution.lookup(b"__global_pointer$").is_some_and(|g| matches!(g.def(), Definition::LinkerDefined)))
     .then_some(gp_anchor);
     // Convert COPY offsets to absolute .bss addresses.
     if let Some(d) = dyn_info.as_mut() {
@@ -534,7 +534,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     } else {
         for (gidx, offset) in common_offsets {
             let global = &resolution.globals[gidx.index()];
-            let base = if global.tls & bald_resolve_types::TLS_COMMON != 0 { tls_base } else { common_base };
+            let base = if global.tls() & bald_resolve_types::TLS_COMMON != 0 { tls_base } else { common_base };
             if let Some(base) = base {
                 resolution.values.set(*gidx, SymbolValue::resolved(base + offset));
             }

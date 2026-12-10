@@ -158,7 +158,7 @@ impl<'view, 'link> SharedPlt<'view, 'link> {
         // Few globals have PLT entries: ask the small map before reading the
         // (cold, scattered) global for every branch.
         let entry = self.dynamic.plt_addr(outsecs, global)?;
-        if !matches!(self.resolution.globals[global.index()].def, Definition::Dynamic { .. })
+        if !matches!(self.resolution.globals[global.index()].def(), Definition::Dynamic { .. })
             && !(self.shared && self.dynamic.metadata.preemptible.contains(&global))
         {
             return None;
@@ -447,7 +447,7 @@ fn symbol_value(layout: VeneerLayout<'_, '_>, obj: &FileRef, file_idx: usize, sy
             } else {
                 let id = resolution.file_globals[file_idx][sym - obj.first_global];
                 let (global, value) = (&resolution.globals[id.index()], resolution.values.get(id));
-                let deferred = value.resolved_value() == 0 && matches!(global.def, Definition::DeferredUndef);
+                let deferred = value.resolved_value() == 0 && matches!(global.def(), Definition::DeferredUndef);
                 (!deferred).then(|| value.resolved_value())
             })
         }

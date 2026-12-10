@@ -167,7 +167,7 @@ pub fn write_symbols<'link>(
         // LLD copies an alias's export metadata after choosing the native
         // target's canonical address. An alias-only demand cannot change it.
         let alias_owner = (inspect_ifunc_aliases
-            && match g.def {
+            && match g.def() {
                 Definition::Section(origin) => {
                     files[origin.file.index()].symbols[origin.sym.index()].sym_type() == STT_GNU_IFUNC
                 }
@@ -196,7 +196,7 @@ pub fn write_symbols<'link>(
                 || dynamic.iplt.resolver_words.contains(&GotTarget::global(gidx))
                 || matches!(layout.arch, Arch::X86 | Arch::X86_64)
                 || !layout.lld && (layout.arch.is_aarch64() || layout.arch.is_riscv()))
-            && matches!(g.def, Definition::LinkerDefined)
+            && matches!(g.def(), Definition::LinkerDefined)
             && alias_resolver.unwrap_or_else(|| !dynamic.iplt.canonical.contains(&GotTarget::global(gidx))))
         .then(|| {
             dynamic
@@ -208,7 +208,7 @@ pub fn write_symbols<'link>(
         })
         .flatten();
         let mut defined = None;
-        let (mut st_info, shndx, mut size, value) = match g.def {
+        let (mut st_info, shndx, mut size, value) = match g.def() {
             Definition::Dynamic { sym_type: resolved_type, size, weak, .. } => {
                 let (sym_type, size) =
                     dynamic.dynsym_undef_overrides.get(&gidx).copied().unwrap_or((u16::from(resolved_type), size));
@@ -233,7 +233,7 @@ pub fn write_symbols<'link>(
                 } else {
                     weak
                 };
-                let bind = if g.lost_copy == bald_resolve_types::LostCopy::Unique && layout.gnu_unique {
+                let bind = if g.lost_copy() == bald_resolve_types::LostCopy::Unique && layout.gnu_unique {
                     bald_elf_types::STB_GNU_UNIQUE
                 } else if weak {
                     STB_WEAK
@@ -345,7 +345,7 @@ pub fn write_symbols<'link>(
                 (info, shndx, size, value)
             }
             Definition::Common { size, .. } => {
-                let tls = g.tls & bald_resolve_types::TLS_COMMON != 0;
+                let tls = g.tls() & bald_resolve_types::TLS_COMMON != 0;
                 let section = if tls {
                     layout
                         .outsecs
@@ -385,7 +385,7 @@ pub fn write_symbols<'link>(
                         kind
                     } else if let Some(target) = resolution.aliased_layout_target(g.name())
                     {
-                        match resolution.globals[target.index()].def {
+                        match resolution.globals[target.index()].def() {
                             Definition::Dynamic { sym_type, .. } => sym_type,
                             Definition::Section(_) | Definition::Common { .. } | Definition::LinkerDefined | Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef | Definition::DiscardedCommon { .. } => STT_OBJECT,
                         }
@@ -537,13 +537,13 @@ pub fn write_symbols<'link>(
         // Resolution already merged declaration visibility at the winner.
         // ppc64 also publishes where the definition's local entry point is.
         let mut st_other = g.visibility();
-        if matches!(layout.arch, Arch::Aarch64 | Arch::Aarch64Be | Arch::Riscv64 | Arch::Riscv32) && g.variant_cc {
+        if matches!(layout.arch, Arch::Aarch64 | Arch::Aarch64Be | Arch::Riscv64 | Arch::Riscv32) && g.variant_cc() {
             st_other |= 0x80;
         }
         if matches!(layout.arch, Arch::Ppc64 | Arch::Ppc64Be)
             && !dynamic.iplt.canonical.contains(&GotTarget::global(gidx))
         {
-            st_other |= if let Definition::Section(r) = g.def {
+            st_other |= if let Definition::Section(r) = g.def() {
                 files[r.file.index()].symbols[r.sym.index()].st_other & 0xe0
             } else {
                 dynamic.dynsym_undef_overrides.get(&gidx).map_or(0, |&(attributes, _)| (attributes >> 8) as u8)

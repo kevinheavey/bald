@@ -77,7 +77,7 @@ pub fn owners(
     for (file_index, file) in files.iter().enumerate() {
         for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
             let symbol = &file.symbols[file.first_global + local];
-            if !matches!(resolution.globals[id.index()].def, Definition::Common { .. }) {
+            if !matches!(resolution.globals[id.index()].def(), Definition::Common { .. }) {
                 continue;
             }
             let event = if symbol.is_common() {

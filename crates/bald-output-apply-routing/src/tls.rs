@@ -20,7 +20,7 @@ pub fn weak_dtp_base(
 ) -> i64 {
     if sym >= obj.first_global {
         let global = resolution.file_globals[file.index()][sym - obj.first_global];
-        let definition = resolution.globals[global.index()].def;
+        let definition = resolution.globals[global.index()].def();
         if matches!(definition, bald_resolve_types::Definition::WeakUndef)
             || matches!(definition, bald_resolve_types::Definition::Dynamic { source, weak: true, .. }
                 if source.dso().is_none())

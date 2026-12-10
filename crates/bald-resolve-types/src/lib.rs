@@ -136,22 +136,22 @@ pub struct Global<'link> {
     /// Origin of a non-weak undefined reference, if one was seen, as
     /// `strong_ref()` encodes it: 0 none, 1 forced, 2 expression, else file + 3.
     strong: u32,
-    pub def: Definition,
-    pub rank: u8,
+    def: Definition,
+    rank: u8,
     /// Low nibble: ELF type. Bits 4–6: archive visibility; bit 7: settled IR COMMON provider.
-    pub undef_type: u8,
+    undef_type: u8,
     /// Merged ELF visibility; non-default undefined symbols cannot bind dynamically.
-    pub visibility: u8,
+    visibility: u8,
     /// `TLS_*` reference/definition bits used to refuse mismatched addressing models.
-    pub tls: u8,
+    tls: u8,
     /// Definition discarded with COMDAT; weak losses affect only their own references.
-    pub lost_copy: LostCopy,
+    lost_copy: LostCopy,
     /// Redundant spelling folded into a canonical version.
-    pub version_alias: bool,
+    version_alias: bool,
     /// AArch64 variant PCS / RISC-V variant calling convention.
-    pub variant_cc: bool,
+    variant_cc: bool,
     /// LLD UNIQUE winner or losing-definition history.
-    pub unique: UniqueState,
+    unique: UniqueState,
 }
 
 /// One-byte UNIQUE history: selected, absent, or the first losing file. Large file ordinals use the diagnostic-only provenance map.
@@ -288,6 +288,14 @@ impl GlobalValues {
     }
 }
 
+/// By-value getter and setter pairs for `Global`'s fields.
+macro_rules! field_accessors {
+    ($($get:ident $set:ident: $ty:ty),*) => {$(
+        #[inline] pub fn $get(&self) -> $ty { self.$get }
+        #[inline] pub fn $set(&mut self, value: $ty) { self.$get = value; }
+    )*};
+}
+
 impl<'link> Global<'link> {
     /// The address `value` (its entry in `GlobalValues`) gives this global,
     /// unless every reference must have relaxed away.
@@ -413,8 +421,14 @@ impl<'link> Global<'link> {
         }
     }
 
-    pub fn visibility(&self) -> u8 {
-        self.visibility
+    field_accessors! {
+        def set_def: Definition, rank set_rank: u8, undef_type set_undef_type: u8, visibility set_visibility: u8,
+        tls set_tls: u8, lost_copy set_lost_copy: LostCopy, version_alias set_version_alias: bool,
+        variant_cc set_variant_cc: bool, unique set_unique: UniqueState
+    }
+    #[inline]
+    pub fn or_tls(&mut self, bits: u8) {
+        self.tls |= bits;
     }
 
     /// The `st_info` this global writes for its defining symbol's: a

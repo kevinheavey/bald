@@ -74,7 +74,7 @@ pub fn weak_call_plt(
     let global = *resolution.file_globals[job.section.file().index()].get(index)?;
     let resolved = &resolution.globals[global.index()];
     if !resolved.is_undefined_weak(resolution.values.get(global))
-        && !matches!(resolved.def, bald_resolve_types::Definition::Dynamic { .. })
+        && !matches!(resolved.def(), bald_resolve_types::Definition::Dynamic { .. })
     {
         return None;
     }
@@ -348,7 +348,7 @@ pub fn forced_import_field(
             .checked_sub(obj.first_global)
             .and_then(|index| resolution.file_globals[job.section.file().index()].get(index))
             .is_some_and(|g| {
-                matches!(resolution.globals[g.index()].def, bald_resolve_types::Definition::Dynamic { .. })
+                matches!(resolution.globals[g.index()].def(), bald_resolve_types::Definition::Dynamic { .. })
             })
 }
 

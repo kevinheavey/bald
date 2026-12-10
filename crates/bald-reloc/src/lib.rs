@@ -65,7 +65,7 @@ pub fn build_global_flags(
         }
         let preempt = preemptible.contains(&GlobalId::from_usize_unchecked(g));
         let mut f = 0u8;
-        match glob.def {
+        match glob.def() {
             Definition::Absolute { .. }
                 if resolution.moving_absolute_assigned.binary_search(&GlobalId::from_usize_unchecked(g)).is_ok() =>
             {
@@ -94,7 +94,7 @@ pub fn build_global_flags(
                 f |= GF_BASE_REL;
                 if !preempt {
                     f |= GF_RELAXABLE;
-                    if matches!(glob.def, Definition::LinkerDefined)
+                    if matches!(glob.def(), Definition::LinkerDefined)
                         && resolution
                             .script_symbol(GlobalId::from_usize_unchecked(g))
                             .is_some_and(|symbol| symbol.sym_type == STT_GNU_IFUNC)
@@ -105,8 +105,8 @@ pub fn build_global_flags(
             }
             Definition::WeakUndef
                 if loader_weak != 0
-                    && !(glob.lost_copy == bald_resolve_types::LostCopy::Strong && glob.strong_ref().is_none())
-                    && !(local_weak_tls && !preempt && glob.tls & bald_resolve_types::TLS_REFERENCE != 0)
+                    && !(glob.lost_copy() == bald_resolve_types::LostCopy::Strong && glob.strong_ref().is_none())
+                    && !(local_weak_tls && !preempt && glob.tls() & bald_resolve_types::TLS_REFERENCE != 0)
                     && glob.visibility() == 0
                     && (loader_strong_undefs || glob.strong_ref().is_none()) =>
             {
@@ -131,7 +131,7 @@ fn prefetch_definition(files: &[FileRef], globals: &[bald_resolve_types::Global]
     let definition = |ahead: usize| {
         globals
             .get(g + ahead)?
-            .def
+            .def()
             .section()
             .and_then(|reference| Some((files.get(reference.file.index())?, reference)))
     };
@@ -158,7 +158,7 @@ pub fn base_relative_global(
     // interposed): a symbolic dynamic relocation binds it, never RELATIVE.
     let global = &resolution.globals[gidx.index()];
     let protected_object = global.visibility() == 3
-        && global.def.section().is_some_and(|r| {
+        && global.def().section().is_some_and(|r| {
             let file = &files[r.file.index()];
             let kind = file.symbols[r.sym.index()].sym_type();
             kind == bald_elf_types::STT_OBJECT
@@ -168,7 +168,7 @@ pub fn base_relative_global(
     if !protected_object && dynamic.is_some_and(|d| d.preemptible.contains(&gidx)) {
         return false;
     }
-    match resolution.globals[gidx.index()].def {
+    match resolution.globals[gidx.index()].def() {
         Definition::Section(r) => !files[r.file.index()].symbols[r.sym.index()].is_abs(),
         Definition::LinkerDefined => {
             !absolute_assigned(resolution, gidx.index())
@@ -333,7 +333,7 @@ pub fn ifunc_got_resolver(
 /// lives in a DSO, or it is a preemptible export of this shared library?
 #[inline]
 fn is_interposable(resolution: &Resolution, preemptible: &GlobalSet, gidx: GlobalId) -> bool {
-    matches!(resolution.globals[gidx.index()].def, Definition::Dynamic { .. }) || preemptible.contains(&gidx)
+    matches!(resolution.globals[gidx.index()].def(), Definition::Dynamic { .. }) || preemptible.contains(&gidx)
 }
 /// The global a relocation target names if references to it must stay
 /// loader-mediated (PLT / GLOB_DAT / symbolic reloc).
@@ -378,7 +378,7 @@ pub fn symbolic_word_gidx(
                 && obj.e_machine == bald_elf_types::EM_PPC64
                 && obj.e_flags & 3 == 2)
         || weak_words
-            && matches!(resolution.globals[gidx.index()].def, Definition::WeakUndef)
+            && matches!(resolution.globals[gidx.index()].def(), Definition::WeakUndef)
             && global_flags[gidx.index()] & GF_INTERPOSABLE != 0
             && (obj.sections[section].sh_flags & SHF_WRITE != 0 || global_flags[gidx.index()] & GF_NOTEXT_WORD != 0))
         .then_some(gidx)
@@ -418,7 +418,7 @@ pub fn symbol_size(
     if resolution.is_defsym_alias(gidx) {
         return 0;
     }
-    match resolution.globals[gidx.index()].def {
+    match resolution.globals[gidx.index()].def() {
         Definition::Section(id) => section_size(files[id.file.index()], id),
         Definition::Common { size, .. } => size,
         Definition::Dynamic { source, size, .. } => {

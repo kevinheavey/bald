@@ -66,7 +66,7 @@ pub fn dynamic_globals(
                 continue;
             };
             let global = &resolution.globals[id.index()];
-            if !matches!(global.def, Definition::LinkerDefined) {
+            if !matches!(global.def(), Definition::LinkerDefined) {
                 continue;
             }
             let markers: &FxHashSet<GlobalId> = marker_ids.get_or_insert_with(|| {
@@ -121,7 +121,7 @@ fn defined_markers<'a, const INCLUDE_RENAMED: bool>(
     let mut markers: Vec<(GlobalId, u32)> = Vec::new();
     for &gi in &resolution.start_stop_defined {
         let global = &resolution.globals[gi.index()];
-        if !matches!(global.def, Definition::LinkerDefined) || resolution.is_defsym_alias(gi) {
+        if !matches!(global.def(), Definition::LinkerDefined) || resolution.is_defsym_alias(gi) {
             continue;
         }
         let Some(suffix) = bald_resolve_types::start_stop_suffix(global.name()) else {
@@ -199,23 +199,23 @@ fn restore_markers(
     for (gi, name) in markers {
         if !live[name as usize] {
             let global = &mut resolution.globals[gi.index()];
-            global.def = Definition::WeakUndef;
-            global.rank = bald_resolve_types::RANK_UNDEF;
+            global.set_def(Definition::WeakUndef);
+            global.set_rank(bald_resolve_types::RANK_UNDEF);
             if !resolution.undefined.contains(&gi) {
                 resolution.undefined.push(gi);
             }
             if lld_shared {
                 // Undo the synthesized marker visibility; explicit input
                 // declarations still constrain an undefined dynamic reference.
-                global.visibility = visibility[&gi];
+                global.set_visibility(visibility[&gi]);
                 let weak = global.strong_ref().is_none();
-                if global.visibility == 0 && (allow_dynamic || weak) {
-                    global.def = Definition::Dynamic {
+                if global.visibility() == 0 && (allow_dynamic || weak) {
+                    global.set_def(Definition::Dynamic {
                         source: DynamicSource::UNRESOLVED,
                         sym_type: global.unresolved_type(),
                         size: 0,
                         weak,
-                    };
+                    });
                     if !weak {
                         resolution.strong_dynamic_references.push(gi);
                     }
@@ -296,7 +296,7 @@ impl<'a> StartStop<'a> {
                     continue;
                 };
                 if !matches!(
-                    resolution.globals[global.index()].def,
+                    resolution.globals[global.index()].def(),
                     Definition::LinkerDefined | Definition::Absolute { .. } | Definition::Section(_)
                 ) || markers.iter().any(|&(known, _)| known == global)
                 {
@@ -554,11 +554,11 @@ pub fn unbind_unprovided_markers(resolution: &mut Resolution<'_>, dsos: &[bald_d
     let mut changed = false;
     for &id in &resolution.start_stop_defined {
         let global = &mut resolution.globals[id.index()];
-        if matches!(global.def, Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
+        if matches!(global.def(), Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
             && !dsos.iter().any(|dso| dso.defs.contains_key(global.name()))
         {
-            global.def = Definition::WeakUndef;
-            global.rank = bald_resolve_types::RANK_UNDEF;
+            global.set_def(Definition::WeakUndef);
+            global.set_rank(bald_resolve_types::RANK_UNDEF);
             if !resolution.undefined.contains(&id) {
                 resolution.undefined.push(id);
             }
@@ -568,6 +568,6 @@ pub fn unbind_unprovided_markers(resolution: &mut Resolution<'_>, dsos: &[bald_d
     if changed {
         resolution
             .strong_dynamic_references
-            .retain(|id| matches!(resolution.globals[id.index()].def, Definition::Dynamic { .. }));
+            .retain(|id| matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. }));
     }
 }

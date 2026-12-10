@@ -157,7 +157,7 @@ fn global_merge_sections<'link>(context: &FileSymbolContext<'_, 'link, '_>, resu
         .iter()
         .enumerate()
         .filter_map(|(index, global)| {
-            let bald_resolve_types::Definition::Section(reference) = global.def else {
+            let bald_resolve_types::Definition::Section(reference) = global.def() else {
                 return None;
             };
             let object = context.files[reference.file.index()];
@@ -784,7 +784,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
             && !dead.get(id.index() / 64).is_some_and(|word| word & (1 << (id.index() % 64)) != 0)
             && let Some(global) = context.resolution.globals.get(id.index())
         {
-            prefetch_read(&global.def);
+            prefetch_read(&global.def());
             if let Some(value) = context.resolution.values.as_slice().get(id.index()) {
                 prefetch_read(value);
             }
@@ -876,13 +876,13 @@ pub fn global_slot<const WIDE: bool>(
         let value = context.resolution.values.get(global_index);
         // A surviving definition at address zero is not a discarded target.
         let discarded =
-            global.value(value) == Some(0) && discarded_global(context, object, file_index, index, global.def);
+            global.value(value) == Some(0) && discarded_global(context, object, file_index, index, global.def());
         use bald_input_types::symbol_flags::{DEFERRED, UNBOUND_IMPORT};
         // Value assignment leaves every unbound/deferred import at zero.
         let import_flags = if value.resolved_value() != 0 {
             0
         } else {
-            match global.def {
+            match global.def() {
                 bald_resolve_types::Definition::WeakUndef => UNBOUND_IMPORT,
                 bald_resolve_types::Definition::DeferredUndef => UNBOUND_IMPORT | DEFERRED,
                 bald_resolve_types::Definition::Dynamic { .. } => {

@@ -42,14 +42,14 @@ impl Binding<'_, '_> {
         let definition = if target.sym.index() >= obj.first_global {
             let global = self.resolution.file_globals[target.file.index()][target.sym.index() - obj.first_global];
             let entry = &self.resolution.globals[global.index()];
-            if matches!(entry.def, Definition::Dynamic { .. })
+            if matches!(entry.def(), Definition::Dynamic { .. })
                 || self.preemptible.contains(&global)
-                || matches!(entry.def, Definition::WeakUndef)
+                || matches!(entry.def(), Definition::WeakUndef)
                     && self.global_flags[global.index()] & GF_INTERPOSABLE != 0
             {
                 return Kind::Symbolic(global);
             }
-            match entry.def {
+            match entry.def() {
                 Definition::WeakUndef | Definition::DeferredUndef => return Kind::Null,
                 Definition::Absolute { .. } => return Kind::Absolute,
                 Definition::Section(origin) => origin,

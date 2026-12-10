@@ -40,7 +40,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     }
     let mut symbols = vec![Vec::new(); layout.outsecs.len()];
     for (index, global) in resolution.globals.iter().enumerate() {
-        let Definition::Section(origin) = global.def else {
+        let Definition::Section(origin) = global.def() else {
             continue;
         };
         let Some(section) = files[origin.file.index()].sym_real_section(origin.sym.index()) else {
@@ -127,7 +127,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     // Absolute symbols need not lie inside any output section (for example a
     // firmware's stack-top symbol names the end of its MEMORY region).
     for (id, global) in resolution.globals.iter().enumerate() {
-        if matches!(global.def, Definition::Absolute { .. } | Definition::LinkerDefined) {
+        if matches!(global.def(), Definition::Absolute { .. } | Definition::LinkerDefined) {
             let _ = writeln!(
                 out,
                 "                {:#0width$x}                {}",

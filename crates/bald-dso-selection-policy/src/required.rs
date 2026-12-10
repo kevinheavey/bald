@@ -111,7 +111,7 @@ pub fn check(
     let accepted = visit_missing(
         names.iter().map(String::as_str),
         |name| {
-            let def = resolution.lookup(name.as_bytes()).map(|global| global.def);
+            let def = resolution.lookup(name.as_bytes()).map(|global| global.def());
             // GNU checks this requirement before installing its automatic anchor.
             !(automatic_header && name == "__ehdr_start" && matches!(def, Some(Definition::LinkerDefined)))
                 && satisfied(def, || dynamic_provider(name.as_bytes()))

@@ -187,7 +187,7 @@ fn symbols<'a>(
         }
     }
     for (id, global) in resolution.globals.iter().enumerate() {
-        let Definition::Section(origin) = global.def else { continue };
+        let Definition::Section(origin) = global.def() else { continue };
         let assigned = resolution.values.get(GlobalId::from_usize_unchecked(id));
         if canonical_ifunc(files, layout, (global, assigned)) {
             continue;

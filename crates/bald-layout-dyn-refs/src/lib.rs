@@ -45,7 +45,7 @@ pub fn check_excluded_references(
     if !needed.libraries.is_empty() {
         for &id in &resolution.undefined {
             let global = &resolution.globals[id.index()];
-            if matches!(global.def, Definition::WeakUndef)
+            if matches!(global.def(), Definition::WeakUndef)
                 && global.strong_ref().is_some()
                 && !dsos.iter().any(|library| !library.indirect && library.definition(global.name()).is_some())
                 && kept.iter().any(|library| library.definition(global.name()).is_some())
@@ -84,7 +84,7 @@ pub fn check_excluded_references(
                 continue;
             };
             let g = &resolution.globals[gidx.index()];
-            if collected(files, placements, g.def) {
+            if collected(files, placements, g.def()) {
                 continue;
             }
             // GNU ld's "hidden symbol `cb' in main.o is referenced by DSO";
@@ -112,7 +112,7 @@ pub fn check_excluded_references(
             if !check_excluded || defined_by_library(reference.name) {
                 continue;
             }
-            let definer = match g.def {
+            let definer = match g.def() {
                 // After LTO the defining file is the plugin's own object:
                 // the names recorded at claim time carry the exclusion.
                 Definition::Section(r) => Some(&files[r.file.index()])

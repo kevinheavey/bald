@@ -14,8 +14,8 @@ fn unique_owner_step_agrees_with_full_link_binding() {
     let next = InputSymbolId::from_usize_unchecked(kani::any::<u32>() as usize, 2);
     let mut cold = Global::undefined(b"target");
     if weak_prefix || strong_prefix {
-        cold.def = Definition::Section(previous);
-        cold.rank = if strong_prefix { RANK_STRONG } else { RANK_WEAK };
+        cold.set_def(Definition::Section(previous));
+        cold.set_rank(if strong_prefix { RANK_STRONG } else { RANK_WEAK });
     }
     let binding = if kani::any() { STB_GLOBAL } else { STB_WEAK };
     let policy = DefinitionPolicy { lld_duplicates: kani::any(), allow_multiple_def: false };
@@ -23,7 +23,7 @@ fn unique_owner_step_agrees_with_full_link_binding() {
     let new = select_owner(strong_prefix.then_some(previous.file.index()), next.file.index(), binding);
     assert_eq!(new.is_err(), collision.is_some());
     if let Ok(owner) = new {
-        let full = (cold.rank == RANK_STRONG).then(|| cold.def.section().unwrap().file.index());
+        let full = (cold.rank() == RANK_STRONG).then(|| cold.def().section().unwrap().file.index());
         assert_eq!(owner, full);
     }
     kani::cover!(weak_prefix && !strong_prefix && binding == STB_GLOBAL, "strong definition displaces weak prefix");

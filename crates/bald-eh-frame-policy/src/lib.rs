@@ -47,7 +47,7 @@ pub fn section_target_from(
     object.symbols.get(index)?;
     let (file, index) = if index >= object.first_global {
         let id = *file_globals.get(file.index())?.get(index - object.first_global)?;
-        let Definition::Section(definition) = globals.get(id.index())?.def else {
+        let Definition::Section(definition) = globals.get(id.index())?.def() else {
             return None;
         };
         (definition.file, definition.sym.index())
@@ -336,7 +336,7 @@ pub fn converted_field(
     } else {
         globals
             .get(symbol - object.first_global)
-            .is_some_and(|global| matches!(resolution.globals[global.index()].def, Definition::Section(_)))
+            .is_some_and(|global| matches!(resolution.globals[global.index()].def(), Definition::Section(_)))
     };
     if !defined {
         return Ok(false);

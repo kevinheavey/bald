@@ -17,7 +17,7 @@ use bald_resolve_types::{Definition, Global, Resolution};
 pub fn gc_relocation_candidates(resolution: &Resolution, dynsym: Option<&bald_layout_types::DynsymMap>) -> Vec<bool> {
     // Every global: 5 ms serially on Chrome.
     (resolution.globals.par_iter().enumerate().with_min_len(4096))
-        .map(|(index, global)| match global.def {
+        .map(|(index, global)| match global.def() {
             Definition::WeakUndef | Definition::DeferredUndef => true,
             Definition::Dynamic { source, .. } => {
                 source.dso().is_none()

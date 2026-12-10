@@ -98,12 +98,12 @@ fn run() {
         let id = GlobalId::from_usize_unchecked(i);
         let mut global = Global::undefined(name);
         let exported = (shape == "exports" || shape == "export-only") || shape == "overlap" && i % 3 == 0;
-        global.def = if exported {
+        global.set_def(if exported {
             exports.push(id);
             Definition::LinkerDefined
         } else {
             Definition::Dynamic { source: DynamicSource::UNRESOLVED, sym_type: STT_FUNC, size: 0, weak: false }
-        };
+        });
         let canonical = shape == "canonical" || shape == "mixed" && i % 2 == 0;
         flags.insert(
             id,
@@ -125,7 +125,7 @@ fn run() {
     let mut ordinary = Vec::new();
     let mut canonical = Vec::new();
     for &id in &order {
-        if matches!(resolution.globals[id.index()].def, Definition::LinkerDefined) {
+        if matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined) {
             continue;
         }
         if shape == "canonical" || shape == "mixed" && id.index() % 2 == 0 {
@@ -147,7 +147,7 @@ fn run() {
         assert_eq!(output.dynsym_map.index(id).index(), index + 1);
         assert_eq!(
             output.canonical_plts.contains(&id),
-            !matches!(resolution.globals[id.index()].def, Definition::LinkerDefined)
+            !matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined)
                 && (shape == "canonical" || shape == "mixed" && id.index() % 2 == 0)
         );
     }

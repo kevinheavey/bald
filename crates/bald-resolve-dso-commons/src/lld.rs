@@ -25,7 +25,7 @@ pub fn grow(
     let mut interrupted: FxHashMap<GlobalId, Vec<(usize, usize, Event)>> = FxHashMap::default();
     for history in &resolution.positional_history {
         if let PositionalHistory::WeakDefinition { global, .. } = *history
-            && matches!(resolution.globals[global.index()].def, Definition::Common { .. })
+            && matches!(resolution.globals[global.index()].def(), Definition::Common { .. })
         {
             interrupted.entry(global).or_default();
         }
@@ -33,18 +33,19 @@ pub fn grow(
     let mut bound = Vec::new();
     for (index, global) in resolution.globals.iter_mut().enumerate() {
         let name = global.name();
-        let Definition::Common { size, align } = &mut global.def else {
+        let Definition::Common { mut size, mut align } = global.def() else {
             continue;
         };
         // The library's code may rely on its definition's alignment, which
         // its address implies, as for a copy relocation (GNU ld PR 757).
         for dso in dsos {
             if let Some(symbol) = dso.definition(name).filter(|symbol| dso.enlarges_common(symbol)) {
-                *align = (*align).max(dso.copy_alignment(symbol));
+                align = align.max(dso.copy_alignment(symbol));
             }
         }
         let events = interrupted.get_mut(&GlobalId::from_usize_unchecked(index));
         if let Some(events) = events {
+            global.set_def(Definition::Common { size, align });
             for (index, dso) in dsos.iter().enumerate() {
                 if let Some(symbol) = dso.definition(name) {
                     events.push((
@@ -57,9 +58,10 @@ pub fn grow(
         } else {
             for dso in dsos {
                 if let Some(symbol) = dso.definition(name) {
-                    *size = (*size).max(symbol.size);
+                    size = size.max(symbol.size);
                 }
             }
+            global.set_def(Definition::Common { size, align });
             // A shared library's initialized definition is the symbol's
             // storage, as in GNU ld and mold, rather than a COMMON copy
             // allocated in this output (LLD #73693).
@@ -69,13 +71,13 @@ pub fn grow(
                     .filter(|(provider, symbol)| dsos[*provider].displaces_common(symbol))
             {
                 let id = GlobalId::from_usize_unchecked(index);
-                global.def = Definition::Dynamic {
+                global.set_def(Definition::Dynamic {
                     source: DynamicSource::provider(DsoId::from_usize_unchecked(provider)),
                     sym_type: if symbol.sym_type == STT_NOTYPE { STT_OBJECT } else { symbol.import_type() },
                     size: symbol.size,
                     weak: false,
-                };
-                global.rank = RANK_UNDEF;
+                });
+                global.set_rank(RANK_UNDEF);
                 bound.push(id);
             }
         }
@@ -114,9 +116,9 @@ pub fn grow(
             };
         }
         if let State::Common(size) = state
-            && let Definition::Common { size: output, .. } = &mut resolution.globals[id.index()].def
+            && let Definition::Common { align, .. } = resolution.globals[id.index()].def()
         {
-            *output = size;
+            resolution.globals[id.index()].set_def(Definition::Common { size, align });
         }
     }
 }

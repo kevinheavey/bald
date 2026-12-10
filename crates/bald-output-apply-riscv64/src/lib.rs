@@ -229,7 +229,7 @@ pub fn apply_section<'link, const BE: bool>(
                 .checked_sub(obj.first_global)
                 .and_then(|i| resolution.file_globals[job.section.file().index()].get(i))
                 .is_some_and(|id| {
-                    matches!(resolution.globals[id.index()].def,
+                    matches!(resolution.globals[id.index()].def(),
                     bald_resolve_types::Definition::Section(origin)
                     if layout.files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC)
                 });

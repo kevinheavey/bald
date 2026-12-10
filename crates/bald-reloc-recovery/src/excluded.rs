@@ -20,7 +20,7 @@ pub fn retain(
             return true;
         }
         let id = resolution.file_globals[file.index()][symbol - object.first_global];
-        let target = match resolution.globals[id.index()].def {
+        let target = match resolution.globals[id.index()].def() {
             Definition::Section(reference) => Some((reference.file, reference.sym.index())),
             Definition::Dynamic { source, weak: false, .. } if !lld && source == DynamicSource::UNRESOLVED => {
                 Some((file, symbol))

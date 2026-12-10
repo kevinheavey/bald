@@ -3859,7 +3859,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",

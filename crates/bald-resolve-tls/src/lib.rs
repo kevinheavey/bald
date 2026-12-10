@@ -39,7 +39,7 @@ pub fn diagnose_tls_mismatches(
     let mut pending: FxHashMap<u32, Mismatch> = FxHashMap::default();
     for &id in candidates {
         let global = &globals[id.index()];
-        let unprovided = match global.def {
+        let unprovided = match global.def() {
             Definition::WeakUndef | Definition::DeferredUndef => true,
             // LLD's `-r` imports an unresolved name with no library behind it.
             Definition::Dynamic { source, .. } => source.dso().is_none(),
@@ -54,7 +54,7 @@ pub fn diagnose_tls_mismatches(
         // accepts one order and reads garbage through the non-TLS reference
         // (Mold #1788).
         if unprovided {
-            if global.tls & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE {
+            if global.tls() & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE {
                 pending.insert(
                     id.get(),
                     Mismatch {
@@ -69,7 +69,7 @@ pub fn diagnose_tls_mismatches(
             }
             continue;
         }
-        let definition_is_tls = match global.def {
+        let definition_is_tls = match global.def() {
             Definition::Section(symbol) => {
                 let file = files[symbol.file.index()];
                 let index = symbol.sym.index();
@@ -102,14 +102,14 @@ pub fn diagnose_tls_mismatches(
                 sym_type == STT_TLS
             }
             Definition::Absolute { sym_type, .. } if sym_type != STT_NOTYPE => sym_type == STT_TLS,
-            Definition::Common { .. } => global.tls & bald_resolve_types::TLS_COMMON != 0,
+            Definition::Common { .. } => global.tls() & bald_resolve_types::TLS_COMMON != 0,
             Definition::LinkerDefined
             | Definition::Absolute { .. }
             | Definition::WeakUndef
             | Definition::DeferredUndef
             | Definition::DiscardedCommon { .. } => continue,
         };
-        if tls_mismatch(global.tls, definition_is_tls) {
+        if tls_mismatch(global.tls(), definition_is_tls) {
             pending.insert(
                 id.get(),
                 Mismatch {
@@ -168,7 +168,7 @@ pub fn diagnose_tls_mismatches(
                 && symbol.sym_type() == STT_NOTYPE
                 && (mismatch.plugin_defined
                     || file.symbol_features.lto_generated()
-                        && matches!(globals[id.index()].def, Definition::Section(definition)
+                        && matches!(globals[id.index()].def(), Definition::Section(definition)
                             if file_index < definition.file.index()
                                 && files[definition.file.index()].symbol_features.lto_generated())
                         && unused_reference(file, first + offset, &mut used))
@@ -226,7 +226,7 @@ pub fn diagnose_tls_mismatches(
             continue;
         }
         let file_name = |index: Option<usize>| index.map_or("<unknown>", |index| files[index].name);
-        let definition = match global.def {
+        let definition = match global.def() {
             Definition::Section(symbol) => {
                 let file = files[symbol.file.index()];
                 let index = symbol.sym.index();

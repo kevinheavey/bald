@@ -65,7 +65,7 @@ pub fn assign_reusing(
                 && if sc.lld {
                     resolution.active_provide(a.name.as_bytes())
                 } else {
-                    resolution.lookup(a.name.as_bytes()).is_some_and(|g| matches!(g.def, Definition::LinkerDefined))
+                    resolution.lookup(a.name.as_bytes()).is_some_and(|g| matches!(g.def(), Definition::LinkerDefined))
                 }
         })
         .map(|a| a.id)

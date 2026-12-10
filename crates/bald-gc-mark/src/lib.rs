@@ -172,7 +172,31 @@ impl<'link> TargetCache<'link> {
 /// (not read on a cache hit); `None` leaves the symbol without a target.
 /// `recorded[key]`, when present and nonzero, is a section definition's
 /// section index + 1 (`ResolveMid::def_sections`): its symbol is not read.
-fn prepare_gc<'link, 'd, F>(
+/// A definition `prepare_gc` prefetches before it reads it: a global's, or a
+/// rejected symbol's original.
+#[derive(Clone, Copy)]
+enum DefAt<'d, 'link> {
+    Global(&'d bald_resolve_types::Global<'link>),
+    Original(&'d Definition),
+}
+impl DefAt<'_, '_> {
+    #[inline]
+    fn prefetch(self) {
+        match self {
+            Self::Global(global) => prefetch_read(global),
+            Self::Original(def) => prefetch_read(def),
+        }
+    }
+    #[inline]
+    fn get(self) -> Definition {
+        match self {
+            Self::Global(global) => global.def(),
+            Self::Original(def) => *def,
+        }
+    }
+}
+
+fn prepare_gc<'link, 'd, 'g: 'd, F>(
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     pre: GcPre<'link>,
@@ -182,7 +206,7 @@ fn prepare_gc<'link, 'd, F>(
     discarded: &[Option<Vec<bool>>],
 ) -> GcEarly<'link>
 where
-    F: Fn(FileId, SymbolId) -> Option<(usize, &'d Definition)> + Sync,
+    F: Fn(FileId, SymbolId) -> Option<(usize, DefAt<'d, 'g>)> + Sync,
 {
     let live = Live::recording(files, record);
     let mut worklist = Vec::new();
@@ -218,7 +242,7 @@ where
                 if let Some(slot) = cache.0.get(key) {
                     prefetch_read(slot);
                 }
-                prefetch_read(def);
+                def.prefetch();
                 Some((key, def))
             };
             let mut ahead = referenced();
@@ -230,11 +254,11 @@ where
             for _ in referenced() {
                 let next = ahead.next().and_then(lookup);
                 if let Some((key, def)) = std::mem::replace(&mut ring[di % AHEAD], next) {
-                    t[di] = cache.get(key, || match (recorded.get(key), def) {
-                        (Some(&section), &Definition::Section(r)) if section != 0 => {
+                    t[di] = cache.get(key, || match (recorded.get(key), def.get()) {
+                        (Some(&section), Definition::Section(r)) if section != 0 => {
                             Some(InputSectionId::new(r.file, SectionId::from_u32(section - 1)))
                         }
-                        _ => definition_section(files, *def),
+                        (_, def) => definition_section(files, def),
                     });
                 }
                 di += 1;
@@ -350,14 +374,14 @@ pub fn gc_early<'link>(
             |file, symbol| {
                 let obj = &files[file.index()];
                 let local = symbol.index().checked_sub(obj.first_global)?;
-                Some((mid.def_slot(file.index(), local), mid.peek_def(file.index(), local)))
+                Some((mid.def_slot(file.index(), local), DefAt::Global(mid.peek_global(file.index(), local))))
             },
             &def_sections,
         ),
         discarded,
     );
     early.def_sections = def_sections;
-    if let Some(&Definition::Section(r)) = mid.lookup_def(entry)
+    if let Some(Definition::Section(r)) = mid.lookup_def(entry)
         && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
         && early.live.mark_root(InputSectionId::new(r.file, x))
     {
@@ -573,14 +597,14 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
                 let global = symbol.index().checked_sub(obj.first_global)?;
                 let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
                 let global = resolution.globals.get(global_index.index())?;
-                let def = if CONDITIONAL && matches!(global.def, Definition::LinkerDefined) {
+                let def = if CONDITIONAL && matches!(global.def(), Definition::LinkerDefined) {
                     resolution
                         .rejected_symbols
                         .get(&global_index)
                         .and_then(|s| s.original.as_ref())
-                        .unwrap_or(&global.def)
+                        .map_or(DefAt::Global(global), DefAt::Original)
                 } else {
-                    &global.def
+                    DefAt::Global(global)
                 };
                 Some((global_index.index(), def))
             },
@@ -675,7 +699,7 @@ pub fn gc_finish<'link>(early: GcEarly<'link>, inputs: GcInputs<'_, 'link>) -> (
         .chain(header_roots.iter().map(|name| name.as_bytes()))
     {
         if let Some(g) = resolution.lookup(name)
-            && let Definition::Section(r) = g.def
+            && let Definition::Section(r) = g.def()
             && let Some(x) = files[r.file.index()].sym_real_section(r.sym.index())
         {
             late_roots.push(InputSectionId::new(r.file, x));
@@ -781,7 +805,7 @@ fn recorded_dead_globals(resolution: &Resolution<'_>, sections: &[u32], pre: &Gc
     dead.par_iter_mut().enumerate().for_each(|(word, bits)| {
         let at = word * 64..((word + 1) * 64).min(sections.len());
         for (offset, (&section, global)) in sections[at.clone()].iter().zip(&resolution.globals[at]).enumerate() {
-            let (Some(index), Definition::Section(r)) = (section.checked_sub(1), &global.def) else { continue };
+            let (Some(index), Definition::Section(r)) = (section.checked_sub(1), &global.def()) else { continue };
             let index = index as usize;
             let collectable =
                 pre.collectable[r.file.index()].get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0);
