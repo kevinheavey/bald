@@ -104,6 +104,53 @@ fn chain_change(state: &State, oi: usize, object: &CoffObject<'_>) -> Option<Str
         .map(|_| "a name it no longer mentions".to_string())
 }
 
+/// Whether the full link kept the name as a COMDAT whose copies all select
+/// `IMAGE_COMDAT_SELECT_ANY`, so that the first copy in input order wins;
+/// `None` for a name the full link did not have.
+fn any_comdat(state: &State, key: u128) -> Option<bool> {
+    let at = state.names.search(key).ok()?;
+    Some(
+        state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1)
+            && state.content_comdats.binary_search(&key).is_err(),
+    )
+}
+
+/// Whether every COMDAT the object discards is one a full link would also
+/// discard, when its discarded copies are not the full link's (an edit
+/// that adds or renames an inline function or a string literal): each is
+/// selected as ANY, as is the copy kept, which an object before this one
+/// in input order holds, so the first copy wins either way; and the copy
+/// defines no other name that only it might provide.
+fn discards_hold(
+    state: &State,
+    oi: usize,
+    object: &CoffObject<'_>,
+    roles: &[Option<Comdat<'_>>],
+    keep: &[Option<bool>],
+) -> bool {
+    use bald_coff_types::IMAGE_COMDAT_SELECT_ANY;
+    roles.iter().enumerate().all(|(si, role)| {
+        let Some(Comdat::Leader { key, selection }) = role else { return true };
+        if keep[si] != Some(false) {
+            return true;
+        }
+        let k = bald_pe_incr_state::state::name_key(key);
+        let kept_any = match any_comdat(state, k) {
+            Some(any) => any,
+            None => state.patch_comdats.get(&k) == Some(&IMAGE_COMDAT_SELECT_ANY),
+        };
+        let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve_key(k) else { return false };
+        *selection == IMAGE_COMDAT_SELECT_ANY
+            && kept_any
+            && state.owner_of(rva).is_some_and(|owner| owner < oi)
+            && !object.symbols.iter().any(|s| {
+                s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                    && s.section_number == si as i32 + 1
+                    && object.symbol_name(s) != *key
+            })
+    })
+}
+
 fn aligned_offset(base: u64, offset: u64, align: u64) -> u64 {
     (base + offset).next_multiple_of(align) - base
 }
@@ -303,7 +350,21 @@ pub fn place(
         if contents {
             return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
         }
-        return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
+        if !discards_hold(state, oi, object, &roles, &keep) {
+            return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
+        }
+    }
+    // A COMDAT new to the image that this object keeps: objects placed
+    // after it discard their copies, as a full link keeps the first.
+    for (si, role) in roles.iter().enumerate() {
+        if let Some(Comdat::Leader { key, selection }) = role
+            && keep[si] == Some(true)
+        {
+            let k = bald_pe_incr_state::state::name_key(key);
+            if state.names.search(k).is_err() {
+                state.patch_comdats.entry(k).or_insert(*selection);
+            }
+        }
     }
     if state.symtab_policy.first().copied().unwrap_or(0) & 8 != 0 {
         // GNU's script bounds cover the exact CRT input extent. Preserve native

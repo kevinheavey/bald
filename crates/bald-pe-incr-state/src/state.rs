@@ -99,6 +99,9 @@ pub struct State<'a> {
     /// Bit `i` set when `names[i]` is used other than by its definer: an
     /// object refers to it, or it is an entry point, export or alias.
     pub used: Vec<u64>,
+    /// Bit `i` set when `names[i]`'s kept definition is a COMDAT leader
+    /// selected by `IMAGE_COMDAT_SELECT_ANY`.
+    pub any_comdats: Vec<u64>,
     /// Sorted: the names each object patches laid out refers to now, and a
     /// `PATCHED` entry for each such object. What these objects refer to
     /// is here, not in `referencers` or `exporters`.
@@ -113,6 +116,9 @@ pub struct State<'a> {
     pub referencer_objects: Vec<u32>,
     /// The objects the patch under way lays out (not recorded).
     pub in_patch: rustc_hash::FxHashSet<usize>,
+    /// COMDATs new to the image that the patch under way keeps, with the
+    /// kept copy's selection (not recorded).
+    pub patch_comdats: rustc_hash::FxHashMap<u128, u8>,
     /// Their section keys, built once for the patch's steps (not recorded).
     pub section_keys: SectionKeys,
     /// Their archive-selection dependencies, worked out once for the patch's
@@ -187,6 +193,10 @@ pub struct State<'a> {
     /// no longer pull the member in, nor export what it exports. Exports
     /// make names roots, so `referencers` lacks these.
     pub exporters: Vec<Exporter>,
+    /// Sorted: the COMDATs some copy of which a full link selected other
+    /// than by `IMAGE_COMDAT_SELECT_ANY` (by size or contents). For every
+    /// other name with copies, the first copy in input order is kept.
+    pub content_comdats: Vec<u128>,
     /// When the image's CodeView GUID is a hash of its inputs (no fixed
     /// `--build-id`): what the hash mixes after the objects' digests.
     pub guid_imports: Option<Vec<Vec<u8>>>,
@@ -474,6 +484,10 @@ impl<'proof> State<'proof> {
         for word in &self.used {
             fixed.extend_from_slice(&word.to_le_bytes());
         }
+        put(&mut fixed, self.any_comdats.len());
+        for word in &self.any_comdats {
+            fixed.extend_from_slice(&word.to_le_bytes());
+        }
         put(&mut fixed, self.referencers.len());
         for (i, (at, start)) in self.referencers.iter().enumerate() {
             let end = self.referencers.get(i + 1).map_or(self.referencer_objects.len(), |next| next.1 as usize);
@@ -521,6 +535,10 @@ impl<'proof> State<'proof> {
             for user in users.iter().flatten() {
                 fixed.extend_from_slice(&user.to_le_bytes());
             }
+        }
+        put(&mut fixed, self.content_comdats.len());
+        for key in &self.content_comdats {
+            fixed.extend_from_slice(&key.to_le_bytes());
         }
         blob(&mut fixed, self.guard.as_ref().map_or(&[], |guard| guard.proof.bytes()));
         blob(&mut fixed, self.ordered.as_ref().map_or(&[], |g| g.proof.bytes()));
@@ -682,6 +700,8 @@ impl<'proof> State<'proof> {
         for _ in 0..fixed.count(8)? {
             used.push(u64::from_le_bytes(fixed.array::<8>()?));
         }
+        let any_comdats =
+            (0..fixed.count(8)?).map(|_| Some(u64::from_le_bytes(fixed.array::<8>()?))).collect::<Option<_>>()?;
         let mut referencers = Vec::new();
         let mut referencer_objects = Vec::new();
         for _ in 0..fixed.count(5)? {
@@ -730,6 +750,10 @@ impl<'proof> State<'proof> {
             };
             exporters.push((object, keys, users));
         }
+        let content_comdats = (0..fixed.count(16)?)
+            .map(|_| Some(u128::from_le_bytes(fixed.array::<16>()?)))
+            .collect::<Option<Vec<u128>>>()
+            .filter(|keys| keys.is_sorted())?;
         let guard_seed = fixed.blob()?;
         let ordered_seed = fixed.blob()?;
         // Absent from states recorded before it: they admit no pair.
@@ -938,10 +962,12 @@ impl<'proof> State<'proof> {
             roots,
             added,
             used,
+            any_comdats,
             referenced,
             referencers,
             referencer_objects,
             in_patch: Default::default(),
+            patch_comdats: Default::default(),
             archives,
             indexes,
             updated_indexes,
@@ -963,6 +989,7 @@ impl<'proof> State<'proof> {
             local_imports,
             chain_names,
             exporters,
+            content_comdats,
             guid_imports,
             owners: Default::default(),
             placed_owners: Vec::new(),
