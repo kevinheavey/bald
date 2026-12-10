@@ -82,6 +82,29 @@ excluded or in a discarded group). A plain name's record is built from its
 summary; the rule walk visits only the other names' occurrences, in
 (file, symbol) order as now.
 
+Where the walk's 172 ms (single thread) goes, by cutting it short: iterating
+the shard's occurrences over every file (lookahead, symbol load, local id,
+row slot) 91 ms; first-occurrence record setup +21; every precedence rule
+together +62. Skipping the rules for default-visibility NOTYPE references
+alone saved 11 ms. Fused numbering and walk cost their sum single-threaded
+(234 ms against 58 + 172): the passes share nothing. So most of the walk is
+the sweep itself: each of 16 shards walks every file's occurrence lists and
+symbol tables, where Wild reads each file once.
+
+Name categories on Chrome (1.50M): 1.39M (93%) have one definition and no
+discarded copy, 105k have a COMDAT copy discarded, ~1.5k only references,
+~40 anything else (TLS, COMMON, UNIQUE, variant call convention, typed
+references). Nearly all have non-default visibility (`-fvisibility=hidden`),
+which merges order-independently.
+
+Revised stage 1: a per-file pass (each file once, full width) computes each
+name's state with atomics (first occurrence, first definition and count,
+first strong reference, merged visibility, flags); records for the 93% are
+built from that state per name; a second per-file pass gathers the other
+names' occurrences per shard, in order, and only those replay the rules.
+Estimated: ~8-10 ms off Chrome release's ~700 (numbering stays; the walk's
+16 ms at 16 tasks becomes ~6-8 ms at full width).
+
 Open question before stage 2 (the hot/cold split of `Global`, ~840 sites):
 what the walk's 200 cycles per occurrence are. Next: measure the walk alone
 (single thread, P-core, `perf stat` branch and TLB counters, first-touch
