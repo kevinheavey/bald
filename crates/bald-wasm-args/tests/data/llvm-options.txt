@@ -1,0 +1,140 @@
+# https://github.com/rust-lang/llvm-project/blob/0a5579eb649d3634a9c30ac873300cc2944fa070/lld/wasm/Options.td
+# source SHA256 810c507a046c67062a88fc6e0187bc2ca474f0cc899b946b8937be16aa4edf7e
+# Canonical LLVM option, operand form, exact spellings.
+Bdynamic flag --Bdynamic --call_shared --dy -Bdynamic -call_shared -dy
+Bstatic flag --Bstatic --dn --non_shared --static -Bstatic -dn -non_shared -static
+Bsymbolic flag --Bsymbolic -Bsymbolic
+Map joined --Map= -Map=
+Map separate --Map -Map
+O joined-or-separate -O
+allow_multiple_definition flag --allow-multiple-definition -allow-multiple-definition
+allow_undefined flag --allow-undefined -allow-undefined
+allow_undefined_file joined --allow-undefined-file= -allow-undefined-file=
+allow_undefined_file separate -allow-undefined-file
+build_id flag --build-id -build-id
+build_id_eq joined --build-id= -build-id=
+check_features flag --check-features
+color_diagnostics flag --color-diagnostics -color-diagnostics
+color_diagnostics_eq joined --color-diagnostics= -color-diagnostics=
+compress_relocations flag --compress-relocations -compress-relocations
+cooperative_threading flag --cooperative-threading
+demangle flag --demangle -demangle
+disable_verify flag --disable-verify -disable-verify
+emit_relocs flag --emit-relocs -emit-relocs
+end_lib flag --end-lib -end-lib
+entry joined --entry= -entry=
+entry joined-or-separate -e
+entry separate --entry -entry
+error_limit joined --error-limit=
+error_limit separate --error-limit
+error_unresolved_symbols flag --error-unresolved-symbols -error-unresolved-symbols
+experimental_pic flag --experimental-pic
+export joined --export= -export=
+export separate --export -export
+export_all flag --export-all
+export_dynamic flag --export-dynamic -E -export-dynamic
+export_if_defined joined --export-if-defined= -export-if-defined=
+export_if_defined separate --export-if-defined -export-if-defined
+export_memory flag --export-memory
+export_memory_with_name joined --export-memory=
+export_table flag --export-table
+extra_features commajoined --extra-features= -extra-features=
+fatal_warnings flag --fatal-warnings -fatal-warnings
+features commajoined --features= -features=
+gc_sections flag --gc-sections -gc-sections
+global_base joined --global-base=
+growable_table flag --growable-table
+help flag --help -help
+import_memory flag --import-memory
+import_memory_with_name joined --import-memory=
+import_table flag --import-table
+import_undefined flag --import-undefined -import-undefined
+initial_heap joined --initial-heap=
+initial_memory flag -i
+initial_memory joined --initial-memory=
+keep_section joined --keep-section= -keep-section=
+keep_section separate --keep-section -keep-section
+library joined --library= -library=
+library joined-or-separate -l
+library separate --library -library
+library_path joined --library-path= -library-path=
+library_path joined-or-separate -L
+library_path separate --library-path -library-path
+lto_CGO joined --lto-CGO
+lto_O joined --lto-O
+lto_debug_pass_manager flag --lto-debug-pass-manager
+lto_obj_path_eq joined --lto-obj-path=
+lto_partitions joined --lto-partitions=
+m joined-or-separate -m
+max_memory joined --max-memory=
+merge_data_segments flag --merge-data-segments
+mllvm joined --mllvm= -mllvm=
+mllvm separate --mllvm -mllvm
+no_allow_multiple_definition flag --no-allow-multiple-definition -no-allow-multiple-definition
+no_check_features flag --no-check-features
+no_color_diagnostics flag --no-color-diagnostics -no-color-diagnostics
+no_demangle flag --no-demangle -no-demangle
+no_entry flag --no-entry
+no_export_dynamic flag --no-export-dynamic -no-export-dynamic
+no_fatal_warnings flag --no-fatal-warnings -no-fatal-warnings
+no_gc_sections flag --no-gc-sections -no-gc-sections
+no_growable_memory flag --no-growable-memory
+no_merge_data_segments flag --no-merge-data-segments
+no_pie flag --no-pie -no-pie
+no_print_gc_sections flag --no-print-gc-sections -no-print-gc-sections
+no_shlib_sigcheck flag --no-shlib-sigcheck
+no_stack_first flag --no-stack-first -no-stack-first
+no_whole_archive flag --no-whole-archive -no-whole-archive
+noinhibit_exec flag --noinhibit-exec -noinhibit-exec
+o joined-or-separate -o
+page_size joined --page-size=
+pie flag --pie -pie
+print_gc_sections flag --print-gc-sections -print-gc-sections
+print_map flag --print-map -M -print-map
+relocatable flag --relocatable -r -relocatable
+reproduce joined --reproduce=
+reproduce separate --reproduce
+rpath joined --rpath= -rpath=
+rpath separate --rpath -rpath
+rsp_quoting joined --rsp-quoting= -rsp-quoting=
+rsp_quoting separate --rsp-quoting -rsp-quoting
+save_temps flag --save-temps -save-temps
+shared flag --shared -shared
+shared_memory flag --shared-memory
+soname joined --soname= -soname=
+soname separate --soname -soname
+stack_first flag --stack-first -stack-first
+start_lib flag --start-lib -start-lib
+strip_all flag --strip-all -s -strip-all
+strip_debug flag --strip-debug -S -strip-debug
+table_base joined --table-base=
+thinlto_cache_dir joined --thinlto-cache-dir=
+thinlto_cache_policy joined --thinlto-cache-policy=
+thinlto_cache_policy separate --thinlto-cache-policy
+thinlto_emit_imports_files flag --thinlto-emit-imports-files
+thinlto_emit_index_files flag --thinlto-emit-index-files
+thinlto_index_only flag --thinlto-index-only
+thinlto_index_only_eq joined --thinlto-index-only=
+thinlto_jobs joined --thinlto-jobs=
+thinlto_object_suffix_replace_eq joined --thinlto-object-suffix-replace=
+thinlto_prefix_replace_eq joined --thinlto-prefix-replace=
+threads joined --threads= -threads=
+threads separate --threads -threads
+trace flag --trace -t -trace
+trace_symbol joined --trace-symbol= -trace-symbol=
+trace_symbol joined-or-separate -y
+trace_symbol separate --trace-symbol -trace-symbol
+undefined joined --undefined= -undefined=
+undefined joined-or-separate -u
+undefined separate --undefined -undefined
+unresolved_symbols joined --unresolved-symbols= -unresolved-symbols=
+unresolved_symbols separate --unresolved-symbols -unresolved-symbols
+v flag -V -v
+verbose flag --verbose -verbose
+version flag --version -version
+warn_unresolved_symbols flag --warn-unresolved-symbols -warn-unresolved-symbols
+whole_archive flag --whole-archive -whole-archive
+why_extract joined --why-extract=
+wrap joined --wrap= -wrap=
+wrap separate --wrap -wrap
+z joined-or-separate -z

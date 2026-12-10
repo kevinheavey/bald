@@ -2,6 +2,7 @@
 """Extract prefix and arity facts from LLVM Options.td and include Bald's extensions.
 
 Supply ELF.td, MachO.td, COFF.td and MinGW.td from the LLVM revision below.
+Supply --wasm-source separately from the pinned rust-lang/llvm-project revision in the Wasm fixture.
 Use --check to compare the results with the checked-in tables without writing them.
 """
 import argparse
@@ -41,19 +42,42 @@ def fixed_aliases(driver, data):
         yield (driver, canonical, *sorted(spellings(driver, row)))
 
 
+def canonical_option(data, key):
+    seen = set()
+    while alias := data[key]["Alias"]:
+        if key in seen:
+            raise ValueError(f"cyclic LLVM option alias: {key}")
+        seen.add(key)
+        key = alias["def"]
+    return key
+
+
+def wasm_inventory(source, data):
+    revision = "0a5579eb649d3634a9c30ac873300cc2944fa070"
+    groups = {}
+    for key in data["!instanceof"]["Option"]:
+        row = data[key]
+        kind = row["Kind"]["def"]
+        if kind in ("KIND_INPUT", "KIND_UNKNOWN"):
+            continue
+        if kind not in {*KINDS, "KIND_COMMAJOINED"} or row["AliasArgs"]:
+            raise ValueError(f"review Wasm operand form for {key}")
+        form = kind.removeprefix("KIND_").lower().replace("_", "-")
+        group = groups.setdefault((canonical_option(data, key), form), [])
+        group.extend(spellings("Wasm", row))
+    url = f"https://github.com/rust-lang/llvm-project/blob/{revision}/lld/wasm/Options.td"
+    return (f"# {url}\n# source SHA256 {hashlib.sha256(source.read_bytes()).hexdigest()}\n"
+            "# Canonical LLVM option, operand form, exact spellings.\n"
+            + "".join(" ".join([key, form, *sorted(words)]) + "\n" for (key, form), words in sorted(groups.items())))
+
+
 def alias_groups(driver, data):
     groups = {}
     for key in data["!instanceof"]["Option"]:
         row = data[key]
         if row["Kind"]["def"] in ("KIND_INPUT", "KIND_UNKNOWN"):
             continue
-        target = key
-        seen = set()
-        while alias := data[target]["Alias"]:
-            if target in seen:
-                raise ValueError(f"cyclic LLVM option alias: {target}")
-            seen.add(target)
-            target = alias["def"]
+        target = canonical_option(data, key)
         groups.setdefault(target, set()).update(spellings(driver, row))
     return sorted(sorted(words) for words in groups.values())
 
@@ -119,6 +143,10 @@ def render(driver, source, data):
     return f"# {url}\n# source SHA256 {digest}\n" + "".join(f"{rules[word]} {word}\n" for word in words)
 
 
+def tablegen(source, include):
+    return json.loads(subprocess.check_output(["llvm-tblgen", "--dump-json", "-I", str(include), str(source)]))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-dir", type=Path, required=True)
@@ -126,6 +154,8 @@ def main():
     crate = Path(__file__).resolve().parents[1] / "crates/bald-driver-options"
     parser.add_argument("--output", type=Path, default=crate / "src")
     parser.add_argument("--alias-output", type=Path, help="directory for test-only alias groups (default: crate tests/data with the default --output)")
+    parser.add_argument("--wasm-source", type=Path, help="also generate the test inventory from the pinned Rust LLVM Wasm Options.td")
+    parser.add_argument("--wasm-output", type=Path, help="override the Wasm fixture destination")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     alias_dir = args.alias_output
@@ -135,7 +165,7 @@ def main():
     fixed = []
     for driver in EXTENSIONS:
         source = args.source_dir / (driver + ".td")
-        data = json.loads(subprocess.check_output(["llvm-tblgen", "--dump-json", "-I", str(args.llvm_include), str(source)]))
+        data = tablegen(source, args.llvm_include)
         outputs[args.output / (driver.lower() + ".txt")] = render(driver, source, data)
         groups = alias_groups(driver, data)
         if args.check:
@@ -149,6 +179,12 @@ def main():
         outputs[alias_dir / "llvm-fixed-aliases.txt"] = (
             f"# Driver, expanded argument, equivalent flag spellings. LLVM {REVISION}.\n"
             + "".join(" ".join(row) + "\n" for row in sorted(fixed)))
+    if args.wasm_source:
+        data = tablegen(args.wasm_source, args.llvm_include)
+        wasm_path = args.wasm_output or crate.parent / "bald-wasm-args/tests/data/llvm-options.txt"
+        outputs[wasm_path] = wasm_inventory(args.wasm_source, data)
+    elif args.wasm_output:
+        parser.error("--wasm-output requires --wasm-source")
     for path, result in outputs.items():
         if args.check:
             if not path.exists() or path.read_text() != result:

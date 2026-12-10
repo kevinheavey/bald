@@ -158,3 +158,41 @@ fn wasm_operand_consumption_preserves_the_unclaimed_suffix() {
     kani::cover!(consumed == 1 && argv[0] == "--");
     kani::cover!(available == 3 && inline == Some("") && consumed == 0);
 }
+
+#[kani::proof]
+#[kani::unwind(12)]
+fn library_names_preserve_operand_bytes_in_every_probe() {
+    let bytes: [u8; 4] = kani::any();
+    let name = bytes.utf8_chunks().next().unwrap().valid();
+    let exact = name.as_bytes().first() == Some(&b':');
+    let static_only: bool = kani::any();
+    let shared_exists: bool = kani::any();
+    let position = usize::from(kani::any::<u8>());
+    let mut count = 0;
+    let result = find([()], name, static_only, |(), candidate| {
+        count += 1;
+        let archive = static_only || count == 2;
+        let suffix = if archive { b".a".as_slice() } else { b".so" };
+        let actual = candidate.as_bytes().get(position);
+        if exact {
+            assert_eq!(candidate.len(), name.len() - 1);
+            assert_eq!(actual, name.as_bytes().get(position + 1));
+        } else {
+            assert_eq!(candidate.len(), 3 + name.len() + suffix.len());
+            let expected = if position < 3 {
+                b"lib".get(position)
+            } else if position < 3 + name.len() {
+                name.as_bytes().get(position - 3)
+            } else {
+                suffix.get(position - 3 - name.len())
+            };
+            assert_eq!(actual, expected);
+        }
+        (exact || archive || shared_exists).then_some(count)
+    });
+    let probes = if exact || static_only || shared_exists { 1 } else { 2 };
+    assert_eq!((count, result), (probes, Some(probes)));
+    kani::cover!(name == "::x");
+    kani::cover!(name.len() == 4 && !name.is_ascii() && count == 2);
+    kani::cover!(name == ":");
+}
