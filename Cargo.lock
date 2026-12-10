@@ -3731,6 +3731,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-member-hashes",
  "bald-input-name",
+ "bald-layout-gnu-got-exports",
  "bald-output-io",
  "bald-output-patch",
  "bald-output-spare",

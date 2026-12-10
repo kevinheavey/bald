@@ -504,7 +504,12 @@ fn place(
             if riscv {
                 bald_elf_replace_loads::attributes(&parsed, &changed, (&shelf, &tables), attempt.lld)?;
             }
-            let loads = riscv && loader && !attempt.lld && !attempt.shared;
+            // Exports follow GOT loads only where a full link's do (no longer
+            // RISC-V's: GNU ld PR 31398), so a patch exports what it would.
+            let arch = bald_elf_types::Arch::from_machine(parsed.elf.header.machine);
+            let loads = riscv
+                && !attempt.shared
+                && arch.is_some_and(|arch| bald_layout_gnu_got_exports::enabled(arch, attempt.lld, loader));
             if loads && attempt.exports.is_none() {
                 exports = Some(rustc_hash::FxHashSet::default());
             }

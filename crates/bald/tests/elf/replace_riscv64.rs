@@ -659,11 +659,11 @@ fn a_shared_library_code_reads_thread_locals_through_the_slots_its_link_made() {
     }
 }
 
-/// A GNU link of a shared library has the loader give the address of a
-/// protected export, in the slot that holds it. An object that stops
-/// taking the address may have been the last to: a full link then has no
-/// such slot, and nothing for the loader to bind in it, so the edit links
-/// in full, as one that still takes the address does.
+/// A GNU link of a shared library binds a protected export locally (GNU ld
+/// PR 33260, as LLD does): taking its address leaves the loader nothing to
+/// bind. An object that stops taking it is patched as a full link lays it
+/// out. One that takes it again still links in full: the patch keeps the
+/// refusal it had when such slots were the loader's.
 #[test]
 fn an_edit_that_stops_taking_a_protected_exports_address_links_in_full() {
     if !RV.cross() {
@@ -681,7 +681,7 @@ fn an_edit_that_stops_taking_a_protected_exports_address_links_in_full() {
     for (takes, add, patched, why) in [
         // (A constant alone is patched where it is, whatever reads it.)
         (true, 20, true, ""),
-        (false, 20, false, "an edited object took the address of a protected export"),
+        (false, 20, true, ""),
         (false, 300, true, ""),
         (true, 300, false, "a full link has the loader give the address of shown"),
     ] {
@@ -727,11 +727,11 @@ fn an_export_that_overrides_a_librarys_definition_stands_through_an_edit() {
     assert_eq!(RV.relink(&t, false, &linked, &inputs), (Some(0), "6 85\n".to_owned()));
 }
 
-/// An archive member's code the image has loads `x` through the GOT, so a
-/// GNU link exports it. An edit stops loading `x` itself and calls a
-/// function of the member the link had collected: the patch adds that
-/// section to the member, whose sections the image has still load `x`,
-/// and the export stays.
+/// An archive member's code the image has loads `x` through the GOT. GNU's
+/// RISC-V links export it, which Bald does not (GNU ld PR 31398). An edit
+/// stops loading `x` itself and calls a function of the member the link had
+/// collected: the patch adds that section to the member, and the image, like
+/// a full link, still does not export `x`.
 #[test]
 fn a_member_a_patch_adds_to_still_loads_what_it_exports() {
     if !RV.cross() {
@@ -753,5 +753,5 @@ fn a_member_a_patch_adds_to_still_loads_what_it_exports() {
     RV.compile(&t, "unit.c", "int a(int), b(int);\nint f(int v) { return a(v) + b(v); }\n", &flags);
     assert_eq!(RV.relink(&t, false, &linked, &inputs).0, Some(8));
     let exported = readelf_stdout(&["--dyn-syms", "-W"], &t.path("out"));
-    assert!(exported.lines().any(|line| line.ends_with(" x") && !line.contains(" UND ")), "{exported}");
+    assert!(!exported.lines().any(|line| line.ends_with(" x") && !line.contains(" UND ")), "{exported}");
 }
