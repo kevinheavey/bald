@@ -153,7 +153,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     if silent {
         diagnostics.silence();
     }
-    let parsed = bald_args_parser::parse_options(
+    let request = match bald_args_parser::parse_options(
         diagnostics,
         (chroot, pe_gnu, slash::Flags::for_program(program), lld, driver),
         if driver == bald_driver_options::Driver::GnuPe { selected.i386() } else { None },
@@ -161,10 +161,8 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         script_remap,
         incremental.requested,
         (&argv, syntax),
-    );
-    let parsed = bald_args_parser::information::coff_version_on_error(parsed, &argv, driver)?;
-    match parsed {
-        ControlFlow::Continue(mut state) => {
+    ) {
+        Ok(ControlFlow::Continue(mut state)) => {
             // Automatic Mach-O detection may learn the driver after -w was
             // parsed. Apply ld64's final policy before its deferred warnings.
             if state.macho.ld64_syntax && state.common.fatal_warnings {
@@ -283,13 +281,15 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if let Some(script) = &mut args.elf.dynamic.version_script {
                 script.lld = lld;
             }
-            Ok(ControlFlow::Continue(args))
+            return Ok(ControlFlow::Continue(args));
         }
-        ControlFlow::Break(request) => {
-            bald_args_parser::information::render_request(&argv, driver, request, linking, render)
-                .map(ControlFlow::Break)
+        Ok(ControlFlow::Break(request)) => request,
+        Err(_) if bald_args_parser::information::coff_version_requested(&argv, driver) => {
+            bald_args_parser::information::Reply::Coff(PrintRequest::Version)
         }
-    }
+        Err(error) => return Err(error),
+    };
+    bald_args_parser::information::render_request(&argv, driver, request, linking, render).map(ControlFlow::Break)
 }
 
 /// GNU ld picks its emulation from `-m` (or LDEMULATION) before it parses
