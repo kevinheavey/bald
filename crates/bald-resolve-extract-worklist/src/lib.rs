@@ -205,9 +205,13 @@ fn seed_merge_is_parallel(file_seeds: &[FileSeed<'_, '_>]) -> bool {
 pub fn apply_definitions(file_seeds: &[FileSeed<'_, '_>]) {
     // Definition states form a monotone max lattice, so this fold is order
     // independent and runs per file in parallel.
+    // One large file's definitions would otherwise run alone (Chrome
+    // release: 5 ms on ~2 cores), so they split.
     let apply_file = |file: &FileSeed<'_, '_>| {
-        for definition in &file.definitions {
-            definition.apply();
+        if file.definitions.len() > 1 << 14 {
+            file.definitions.par_chunks(1 << 12).for_each(|chunk| chunk.iter().for_each(|definition| definition.apply()));
+        } else {
+            file.definitions.iter().for_each(|definition| definition.apply());
         }
     };
     if seed_merge_is_parallel(file_seeds) {

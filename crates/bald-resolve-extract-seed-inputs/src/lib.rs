@@ -8,7 +8,7 @@ use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_shadows::common_names::Names;
 use bald_resolve_extract_types::demand::Kind as DemandKind;
 use bald_resolve_lazy_providers::MemberIndex;
-use bald_resolve_lazy_table::{Definition, EntryRef, LazyMatch, LazyTable, raise_definition_state};
+use bald_resolve_lazy_table::{Definition, EntryRef, LazyMatch, LazyTable};
 use bald_resolve_types::{name_confirm, name_hash};
 use rayon::prelude::*;
 #[derive(Clone, Copy)]
@@ -41,9 +41,12 @@ impl<'table> DefinitionSeed<'table> {
         self.reference = reference;
         self
     }
+    /// Raise the name's state to this definition's. Files apply theirs
+    /// concurrently, and two may define one name: an atomic maximum, as a
+    /// load then a store could leave the weaker of two racing states.
     #[inline]
     pub fn apply(&self) {
-        raise_definition_state(self.target, self.state);
+        self.target.fetch_max(self.state as u8, std::sync::atomic::Ordering::Relaxed);
     }
 }
 /// Globals one task scans for archive hits; larger objects are split.

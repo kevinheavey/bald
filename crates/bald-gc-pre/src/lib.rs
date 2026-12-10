@@ -654,25 +654,33 @@ fn assemble<'link>(
         personalities: Vec::new(),
         collectable: Vec::with_capacity(files.len()),
     };
-    for (fi, fp) in per_file.into_iter().enumerate() {
-        pre.per_file.push(fp.edges);
-        pre.referenced.push(fp.referenced);
-        pre.rank.push(fp.rank);
-        // Group the flat FDE stream in place; the outer vector carries the file.
+    let per_file: Vec<FilePre<'link>> = per_file.into_iter().collect();
+    // Group each flat FDE stream in place (the outer vector carries the
+    // file). Walking every file's records took Chrome release 14 ms on one
+    // thread; groups never span files, so each file's are cut in parallel.
+    let groups = par_collect_ok(per_file.par_iter().enumerate().map(|(fi, fp)| {
         const FDE_GROUP: usize = 4096;
         let words = fp.fdes;
         validate_fde_capacity(words.len()).with_context(|| format!("{}: FDE count exceeds u32", files[fi].name))?;
+        let mut groups = Vec::new();
         let mut records = FdeRecords::new(words);
         let (mut start, mut count) = (0, 0);
         while records.next().is_some() {
             count += 1;
             if count == FDE_GROUP || records.words.is_empty() {
                 let end = words.len() - records.words.len();
-                pre.fde_groups.push(FdeGroup::new(FileId::from_usize_unchecked(fi), start, end));
+                groups.push(FdeGroup::new(FileId::from_usize_unchecked(fi), start, end));
                 (start, count) = (end, 0);
             }
         }
-        pre.fdes.push(words);
+        Ok(groups)
+    }))?;
+    pre.fde_groups = groups.into_iter().flatten().collect();
+    for (fi, fp) in per_file.into_iter().enumerate() {
+        pre.per_file.push(fp.edges);
+        pre.referenced.push(fp.referenced);
+        pre.rank.push(fp.rank);
+        pre.fdes.push(fp.fdes);
         pre.pinned.extend(
             fp.pinned.iter().map(|&si| InputSectionId::new(FileId::from_usize_unchecked(fi), SectionId::from_u32(si))),
         );
