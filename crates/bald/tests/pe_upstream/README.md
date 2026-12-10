@@ -13,7 +13,7 @@ Audited on 2026-12-10 against Bald `cfe214f6bd` plus 34 draft Rust tests for the
 
 In the registers, **Open** means the upstream assertion still needs a port. **Related** points to coverage of a similar behavior. A `-` cell indicates an inapplicable field or an unavailable reference.
 
-The draft Rust target runs with `cargo test --profile ci-test --locked -p bald --test pe_upstream -- --nocapture` in a checkout that contains those fixtures. Its PE32 runtime and executable process-detach assertions require a native Windows run.
+Run the checked-in Rust ports with `cargo test --profile ci-test --locked -p bald --test pe_upstream -- --nocapture`. The PE32 runtime and executable process-detach assertions in the inventory require a native Windows run.
 
 ## GNU binutils
 
@@ -88,9 +88,9 @@ Source revision [`18ce961fca33`, Windows cases](https://github.com/ziglang/zig/b
 | --- | --- |
 | `static-lib` | Mixed Zig/C archives with a Zig weak function, strong data alias and array, the combined runtime result, and the archive's filtered symbol snapshot. |
 | `tls` | The Zig-emitted object section/symbol snapshot, array and local TLS assertions as written, and the other compiler/ABI/libc combinations. |
-| `dynamic-lib-code` | Exact filtered export and import-library snapshots from Zig and the corresponding target combinations. The Bald fixture exercises thunk and IAT calls. |
-| `dynamic-lib-data` | Exact data export and archive snapshots from Zig and target combinations. The fixture already checks data import and alias identity. |
-| `abs-symbol` | Relocation snapshot and the self-hosted Zig diagnostic for an incompatible relocation against an absolute symbol. The positive copied-value behavior is covered. |
+| `dynamic-lib-code` | **Ported.** x64 GNU and MSVC DLL exports, import library indexes, MSVC short-import records, and a consumer that calls through both a thunk and an IAT slot. |
+| `dynamic-lib-data` | **Ported.** x64 GNU and MSVC data exports, import library indexes, MSVC short-import records, and runtime imports of an array and two aliases of the same datum. |
+| `abs-symbol` | **Ported.** The object has an `ADDR32` relocation against an undefined symbol. A successful link copies the constant without a base relocation. An out-of-range `REL32` reference diagnoses the absolute symbol in both driver modes. |
 | `explicit-extern-lib-name` | Zig's name-bound external changes resolution for an unqualified call in another archive member too, yielding 84. Bald's explicit PE import alias fixture checks two independently selected providers. The Zig-specific compiler/linker interaction remains open. |
 | `ctor-dtor` | Cross-language Zig main/C initialization and teardown across the two eligible GNU libc backend combinations. The CRT ordering assertion has a C fixture. |
 

@@ -485,6 +485,10 @@ name = "pe_rad"
 path = "tests/pe/rad/main.rs"
 
 [[test]]
+name = "pe_upstream"
+path = "tests/pe_upstream/main.rs"
+
+[[test]]
 name = "elf_binutils_lto"
 path = "tests/elf_binutils_lto/main.rs"
 [[test]]
