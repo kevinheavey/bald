@@ -109,7 +109,9 @@ fn elf_archive_edit_preserves_live_weak_field_and_membership() {
         for (j, &s) in rows.iter().enumerate().skip(1) {
             let key = slot(s);
             match external(s, name(s)).unwrap() {
-                External::Definition(_) => assert!(providers[key].replace((i, j)).is_none()),
+                External::Definition(_) => {
+                    assert!(providers[key].replace((i, j)).is_none());
+                }
                 External::Demand => demands[i][j] = Some(key),
                 External::WeakReference => {}
             }

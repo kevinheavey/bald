@@ -12,6 +12,7 @@ mod detector {
         kind
     }
 
+    #[allow(dead_code, reason = "called through kani::stub")]
     fn fixture_header(
         root: Option<&Path>,
         path: &Path,
@@ -25,6 +26,7 @@ mod detector {
         Ok((bytes, if member_kind(path) == b'e' { 8 } else { 64 }))
     }
 
+    #[allow(dead_code, reason = "called through kani::stub")]
     fn fixture_members<'a, const COFF_MACHINE: bool>(
         root: Option<&Path>,
         path: &'a Path,
@@ -43,16 +45,19 @@ mod detector {
         }
     }
 
+    #[allow(dead_code, reason = "called through kani::stub")]
     fn no_definition(definitions: &[PathBuf], path: &Path) -> bool {
         assert!(definitions.is_empty());
         member_kind(path);
         false
     }
 
+    #[allow(dead_code, reason = "called through kani::stub")]
     fn unexpected_header(_: &[u8]) -> HeaderEvidence {
         panic!("an archive envelope reached loose-object classification")
     }
 
+    #[allow(dead_code, reason = "called through kani::stub")]
     fn unexpected_parallel_read(
         _: Option<&Path>,
         _: &[Input<'_>],

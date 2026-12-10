@@ -93,7 +93,7 @@ impl InputSpec {
         self.matches_file(file) && self.file.scopes().is_none_or(|scope| scope.common_matches(file))
     }
 }
-const _: () = assert!(
+const _: () = core::assert!(
     std::mem::size_of::<InputSpec>()
         == std::mem::size_of::<FilePattern>() + 3 * std::mem::size_of::<Vec<Pattern>>() + 32
 );

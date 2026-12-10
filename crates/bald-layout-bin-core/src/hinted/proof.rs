@@ -1,9 +1,9 @@
 use super::{HintedName, HintedSections, NAMES, OutSecs, OutputSectionId};
-
 // Model the one primary binding that populated the cache.
 thread_local! {
     static KEY: std::cell::Cell<&'static [u8]> = const { std::cell::Cell::new(&[]) };
 }
+#[allow(dead_code, reason = "called through kani::stub")]
 fn primary_binding(_: &OutSecs, name: &[u8]) -> Option<OutputSectionId> {
     std::ptr::eq(KEY.get(), name).then_some(OutputSectionId::from_u32(0))
 }

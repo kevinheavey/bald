@@ -190,8 +190,10 @@ fn format_output_transitions() {
     let macho: bool = kani::any();
     if macho {
         platform.set_macho_output(make_shared);
+    } else if make_shared {
+        platform.set_platform_shared::<true>();
     } else {
-        platform.set_platform_shared(make_shared);
+        platform.set_platform_shared::<false>();
     }
     let remains_partial = partial && !macho;
     assert_eq!((platform.lld(), platform.saw_shared(), platform.pie()), (lld, history, pie));

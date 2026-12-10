@@ -480,7 +480,7 @@ pub const fn iplt_size(count: u64) -> u64 {
 /// b tail`. The first glink stub is at `PLT_GLINK` in both ABIs.
 pub const V1_PLT_RESOLVER: u64 = 16;
 const V1_PLT_RESOLVER_SIZE: u64 = 44;
-const _: () = assert!(V1_PLT_RESOLVER + V1_PLT_RESOLVER_SIZE == PLT_GLINK);
+const _: () = core::assert!(V1_PLT_RESOLVER + V1_PLT_RESOLVER_SIZE == PLT_GLINK);
 
 /// Offset of glink stub `i` from the first.
 pub const fn v1_glink_offset(i: u64) -> u64 {

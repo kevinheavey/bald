@@ -24,7 +24,7 @@ const SHARDS: usize = LARGE_MERGE_SHARDS;
 const GROUP_BYTES: u64 = 256 << 10;
 /// A fragment's per-index word: its length above the shard's five bits.
 const SHARD_BITS: u32 = SHARDS.trailing_zeros();
-const _: () = assert!(1 << SHARD_BITS == SHARDS);
+const _: () = core::assert!(1 << SHARD_BITS == SHARDS);
 const MAX_LEN: u32 = u32::MAX >> SHARD_BITS;
 
 #[derive(Clone, Copy)]

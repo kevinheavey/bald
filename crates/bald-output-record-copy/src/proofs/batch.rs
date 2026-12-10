@@ -47,9 +47,11 @@ trait SmallBatch: rayon::iter::ParallelIterator {
 }
 impl<I: rayon::iter::ParallelIterator> SmallBatch for I {}
 
+#[allow(dead_code, reason = "called through kani::stub")]
 fn one_worker() -> usize {
     1
 }
+#[allow(dead_code, reason = "called through kani::stub")]
 fn four_workers() -> usize {
     4
 }

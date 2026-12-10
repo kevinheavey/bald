@@ -564,7 +564,7 @@ pub struct EhFrames {
     pub count_estimated: bool,
 }
 // Larger inline metadata multiplies stack frames through layout's value copies.
-const _: () = assert!(core::mem::size_of::<EhFrames>() <= 96);
+const _: () = core::assert!(core::mem::size_of::<EhFrames>() <= 96);
 impl EhFrames {
     /// Locate an input .eh_frame label in its surviving record, the next record
     /// in input-section order, or the terminator (including crtbeginT's label),

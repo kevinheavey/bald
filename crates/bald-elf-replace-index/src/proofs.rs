@@ -2,11 +2,13 @@ use super::{Symbols, matching, name_hash, visit_globals};
 use bald_elf_replace_elf::{RELA_SIZE, Rela, SYMBOL_SIZE};
 
 // The ELF parser's platform-dispatched memchr is a trusted primitive.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn terminated(table: &[u8], at: u32) -> Option<&[u8]> {
     let tail = table.get(at as usize..)?;
     Some(&tail[..tail.iter().position(|&b| b == 0)?])
 }
 
+#[allow(dead_code, reason = "called through kani::stub")]
 fn collision(_: &[u8]) -> u64 {
     7
 }
