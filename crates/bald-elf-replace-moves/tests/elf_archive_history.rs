@@ -78,10 +78,8 @@ fn loaded_members(bytes: &[u8]) -> [bool; 2] {
 /// One induction step for a direct owner and two regular archive members.
 /// A strong request can occur only in dead code. The unchanged, live weak
 /// observer can therefore keep a selected member's section alive on its own.
-#[kani::proof]
-#[kani::unwind(6)]
-fn elf_archive_edit_preserves_live_weak_field_and_membership() {
-    let demand: [bool; 4] = kani::any(); // direct -> A/B, A -> B, B -> A
+fn check_archive_edit(direct_a: bool, direct_b: bool) {
+    let demand = [direct_a, direct_b, kani::any(), kani::any()]; // direct -> A/B, A -> B, B -> A
     let used: [bool; 4] = kani::any(); // which strong references are in live code
     let observe_b: bool = kani::any();
     let offsets = [1, 3];
@@ -206,4 +204,28 @@ fn elf_archive_edit_preserves_live_weak_field_and_membership() {
         !previously_bound && expected[observation] && !used[0] && !used[1],
         "demand in dead code extracts the member and the weak observer keeps its definition live"
     );
+}
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn archive_edit_demanding_neither() {
+    check_archive_edit(false, false);
+}
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn archive_edit_demanding_first() {
+    check_archive_edit(true, false);
+}
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn archive_edit_demanding_second() {
+    check_archive_edit(false, true);
+}
+
+#[kani::proof]
+#[kani::unwind(6)]
+fn archive_edit_demanding_both() {
+    check_archive_edit(true, true);
 }

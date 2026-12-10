@@ -1,5 +1,20 @@
 use super::{fde_at, move_records, replacement_cie};
 
+// In the loader's modulo-2^64 address space the field offset cancels when
+// moving a PC-relative pointer. Check this once for an arbitrary field,
+// independently of record parsing, byte copying and pointer encoding.
+#[kani::proof]
+fn moved_displacement_reaches_the_original_target() {
+    let (from, to, offset, displacement): (u64, u64, u64, i64) = kani::any();
+    let target = from.wrapping_add(offset).wrapping_add_signed(displacement);
+    let next = moved_displacement(from, to, displacement);
+    assert_eq!(to.wrapping_add(offset).wrapping_add(next), target);
+}
+
+fn moved_displacement(from: u64, to: u64, displacement: i64) -> u64 {
+    from.wrapping_sub(to).wrapping_add_signed(displacement)
+}
+
 /// A serialized zPLR CIE and FDE. Personality (indirect), initial PC, and
 /// LSDA are separate fields. The remaining bytes include range and CFI.
 #[kani::proof]
@@ -29,16 +44,14 @@ fn moving_unwind_records_preserves_their_encoded_targets() {
     for (index, (&at, raw)) in fields.iter().zip(original).enumerate() {
         data[at..at + 4].copy_from_slice(&raw.to_le_bytes());
         let displacement = if signed { i64::from(raw as i32) } else { i64::from(raw) };
-        let target = (from + at as u64).wrapping_add_signed(displacement);
-        // The loader sign- or zero-extends the serialized word, then adds
-        // its address modulo 2^64. Check the target it would actually see.
-        let mut word = target.wrapping_sub(to + at as u64) as u32;
+        let next = moved_displacement(from, to, displacement);
+        let mut word = next as u32;
         if index == 2 && raw == 0 {
             absent = true;
             word = 0;
         } else {
             let decoded = if signed { i64::from(word as i32) } else { i64::from(word) };
-            let reaches = (to + at as u64).wrapping_add_signed(decoded) == target;
+            let reaches = decoded as u64 == next;
             fits &= reaches && (raw == 0) == (word == 0);
             lost_lsda |= index == 2 && raw != 0 && word == 0 && reaches;
         }

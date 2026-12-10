@@ -525,9 +525,9 @@ def proofs():
          ["a backward demand misses a passed archive", "two selected strong definitions conflict",
          "reachable truncated relocation table"]),
         ("bald-elf-replace-moves", "--tests", ["archive_patch_matches_fresh_scans_after_two_edits",
-         "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction",
-         "elf_archive_edit_preserves_live_weak_field_and_membership"], ["both members return after retirement",
-         "retired pointer is rewritten", "a surviving provider follows a discarded owner",
+         "weak_pointer_bytes_follow_archive_selection_across_edits", "selected_symbol_owners_survive_population_compaction"] +
+         ["archive_edit_demanding_" + case for case in ("neither", "first", "second", "both")],
+         ["both members return after retirement", "a retired member clears the weak field", "retired pointer is rewritten", "a surviving provider follows a discarded owner",
          "demand in dead code extracts the member and the weak observer keeps its definition live"]),
         ("bald-elf-replace-spans", "--tests", ["exclusive_entries_cannot_share_a_byte_with_another_owner"],
          ["both owners claim the last address"]),
@@ -547,7 +547,8 @@ def proofs():
         ("bald-elf-replace-first", "--lib", ["reserved_table_bytes_have_an_exclusive_file_backed_placement"],
          ["touching allocated neighbor permits growth", "file-only alias occupies the growth tail",
           "same-start section extends into the reservation", "extended section count occupies no file bytes"]),
-        ("bald-elf-replace-eh", "--lib", ["moving_unwind_records_preserves_their_encoded_targets",
+        ("bald-elf-replace-eh", "--lib", ["moved_displacement_reaches_the_original_target",
+         "moving_unwind_records_preserves_their_encoded_targets",
          "compacted_cie_pointer_reaches_its_owner_or_declines", "narrow_record_keeps_its_pc_or_declines_movement",
          "header_displacements_reach_all_three_elf64_targets_or_decline"] +
          ["rebuilt_header_keeps_" + case for case in ("neither", "first", "second", "both")] +
