@@ -226,7 +226,14 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             Definition::Dynamic { source, .. } if source.dso().is_none() => None,
             // A symbol named only by the entry root is still undefined.
             Definition::WeakUndef if global.strong_ref() == Some(bald_resolve_types::StrongReference::Forced) => None,
-            _ => global.value(resolution.values.get(id)),
+            Definition::Section(_)
+            | Definition::Common { .. }
+            | Definition::LinkerDefined
+            | Definition::Absolute { .. }
+            | Definition::WeakUndef
+            | Definition::DeferredUndef
+            | Definition::Dynamic { .. }
+            | Definition::DiscardedCommon { .. } => global.value(resolution.values.get(id)),
         }
     });
     let entry_addr = match defined {
