@@ -245,7 +245,7 @@ pub fn collect_candidates<'link>(
                 let lld_eligible = lld
                     && name != b".init"
                     && name != b".fini"
-                    && !is_c_identifier(name)
+                    && !bald_elf_types::is_c_identifier(name)
                     && s.sh_flags & SHF_LINK_ORDER == 0;
                 let text = s.sh_flags & SHF_EXECINSTR != 0
                     && (lld_eligible
@@ -811,10 +811,4 @@ pub fn build_candidate(
     let mut candidate = Cand { section, lsda, fdes, seed, targets: targets.into_vec() };
     finish(&mut candidate, name);
     Some(candidate)
-}
-
-/// lld keeps a section whose name a C program can spell (`__start_NAME`).
-fn is_c_identifier(name: &[u8]) -> bool {
-    name.first().is_some_and(|c| c.is_ascii_alphabetic() || *c == b'_')
-        && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
 }

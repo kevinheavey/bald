@@ -2,10 +2,9 @@
 use crate::archive::ordered::{Binding, Member};
 use bald_elf_replace_object::Object;
 use bald_elf_types::{
-    EM_X86_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS, STB_GLOBAL,
-    STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,
+    EM_X86_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_GNU_RETAIN, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_PROGBITS,
+    STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT,
 };
-const SHF_GNU_RETAIN: u64 = 0x20_0000;
 
 /// The supported sections have ordinary script placement, and each nonempty
 /// one is checked separately for a name witnessing its previous presence.

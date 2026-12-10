@@ -8,10 +8,8 @@
 //! library's own exports and the thread-local data that only it uses.
 use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan};
-use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHT_NOTE, STB_LOCAL};
+use bald_elf_types::{SHF_ALLOC, SHF_TLS, STB_LOCAL};
 use rustc_hash::{FxHashMap, FxHashSet};
-
-const SHF_GNU_RETAIN: u64 = 0x20_0000;
 
 #[derive(Default)]
 pub struct Names<'o> {
@@ -52,13 +50,7 @@ pub fn names<'o>(objects: &[(&'o Object<'_>, &Old)], plan: &Plan, unnamed: &FxHa
     let mut definers: FxHashMap<&[u8], (usize, usize)> = FxHashMap::default();
     let mut roots: Vec<Vec<usize>> = Vec::with_capacity(objects.len());
     for (k, &(object, old)) in objects.iter().enumerate() {
-        let kept = |&i: &usize| {
-            let (section, name) = (object.elf.sections[i], object.section_name(i));
-            let identifier = name.first().is_some_and(|first| first.is_ascii_alphabetic() || *first == b'_')
-                && name.iter().all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_');
-            section.flags & SHF_GNU_RETAIN != 0 || object.ordered(i) || identifier || section.kind == SHT_NOTE
-        };
-        let mut own: Vec<usize> = (0..object.elf.sections.len()).filter(kept).collect();
+        let mut own: Vec<usize> = (0..object.elf.sections.len()).filter(|&i| object.intrinsic_gc_root(i)).collect();
         for (i, symbol) in object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL && s.in_section())
         {
             // A definition another object's wins over is none.

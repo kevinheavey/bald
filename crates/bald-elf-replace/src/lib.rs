@@ -86,12 +86,7 @@ fn cursor(area: Area) -> Result<Cursor, &'static str> {
 /// sections, is not re-placed where the link collects sections.
 pub fn collectable(image: &Image<'_>, gc: bool) -> Result<(), String> {
     let table = |(i, section): (usize, &bald_elf_replace_elf::Section)| {
-        let name = image.elf.section_name(i).unwrap_or_default();
-        section.flags & bald_elf_types::SHF_LINK_ORDER != 0
-            || (section.flags & bald_elf_types::SHF_ALLOC != 0
-                && !name.is_empty()
-                && (name[0].is_ascii_alphabetic() || name[0] == b'_')
-                && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_'))
+        bald_elf_types::is_gc_table(section.flags, image.elf.section_name(i).unwrap_or_default())
     };
     // A table's member is live by what refers to it, and an edit may take
     // the last reference away: the link's record of what kept each says

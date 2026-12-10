@@ -263,6 +263,16 @@ impl<'a> Object<'a> {
             || (section.kind == SHT_NOTE && section.flags & SHF_ALLOC != 0)
     }
 
+    /// A section the patch keeps without a relocation to it.
+    #[inline]
+    pub fn intrinsic_gc_root(&self, index: usize) -> bool {
+        let section = self.elf.sections[index];
+        section.flags & bald_elf_types::SHF_GNU_RETAIN != 0
+            || self.ordered(index)
+            || bald_elf_types::is_c_identifier(self.section_name(index))
+            || section.kind == SHT_NOTE
+    }
+
     /// The sections a `--gc-sections` link keeps, from `roots`: each kept
     /// section keeps every section its relocations reach, other than those
     /// `skip` names (`.eh_frame`, whose records follow their functions, and

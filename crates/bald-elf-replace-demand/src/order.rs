@@ -30,8 +30,7 @@ type Key = (u32, u64, u64);
 /// in: initializer arrays and their older kinds, and allocated sections
 /// named by an identifier.
 fn by_place(name: &[u8], section: &bald_elf_replace_elf::Section) -> bool {
-    let identifier = name.first().is_some_and(|first| first.is_ascii_alphabetic() || *first == b'_')
-        && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_');
+    let identifier = bald_elf_types::is_c_identifier(name);
     let array = matches!(section.kind, SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY)
         || [&b".ctors"[..], b".dtors", b".init", b".fini"].iter().any(|prefix| name.starts_with(prefix));
     section.size != 0 && (array || identifier && section.flags & SHF_ALLOC != 0)

@@ -11,8 +11,6 @@ use bald_elf_replace_reach::{input::ordinary, walk};
 use bald_elf_types::{EM_X86_64, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-const SHF_GNU_RETAIN: u64 = 0x20_0000;
-
 struct Input<'a> {
     key: String,
     bytes: &'a [u8],
@@ -166,7 +164,7 @@ fn analyze<'a>(
             .sections
             .iter()
             .enumerate()
-            .filter(|(i, s)| !o.ignored_by_patch(*i) && s.flags & SHF_GNU_RETAIN != 0)
+            .filter(|(i, s)| !o.ignored_by_patch(*i) && s.flags & bald_elf_types::SHF_GNU_RETAIN != 0)
             .map(move |(i, _)| (file, i))
     });
     let roots = required

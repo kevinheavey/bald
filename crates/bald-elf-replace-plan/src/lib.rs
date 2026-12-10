@@ -7,7 +7,6 @@ use bald_elf_replace_spans::Spans;
 use bald_elf_replace_spans::cursor::Cursor;
 use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK, STT_FUNC};
 use rustc_hash::{FxHashMap, FxHashSet};
-const SHF_GNU_RETAIN: u64 = 0x20_0000;
 pub type Pinned = bald_elf_replace_copies::entry::Pinned;
 /// Where a changed object is in the image now.
 #[derive(Default)]
@@ -304,9 +303,7 @@ pub fn plan(
         let kept: Kept<'_> = (&|i: usize| !discarded[i], options.several);
         for (i, section) in image.elf.sections.iter().enumerate() {
             let name = image.elf.section_name(i).unwrap_or_default();
-            let identifier = !name.is_empty()
-                && (name[0].is_ascii_alphabetic() || name[0] == b'_')
-                && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_');
+            let identifier = bald_elf_types::is_c_identifier(name);
             let ordered = matches!(
                 section.kind,
                 bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
@@ -715,15 +712,7 @@ fn liveness(
                         || !options.gc
                         || !definitions[k].pinned_in[i].is_empty()
                         || exported[i]
-                        || object.elf.sections[i].flags & SHF_GNU_RETAIN != 0
-                        || object.ordered(i)
-                        || {
-                            let name = object.section_name(i);
-                            !name.is_empty()
-                                && (name[0].is_ascii_alphabetic() || name[0] == b'_')
-                                && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                        }
-                        || object.elf.sections[i].kind == SHT_NOTE
+                        || object.intrinsic_gc_root(i)
                 })
                 .collect(),
         );
@@ -837,9 +826,7 @@ fn lay_out(
             continue;
         }
         let name = object.section_name(i);
-        let identifier = !name.is_empty()
-            && (name[0].is_ascii_alphabetic() || name[0] == b'_')
-            && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_');
+        let identifier = bald_elf_types::is_c_identifier(name);
         // What an unchanged object has in a section ordered by place is
         // the same size, and goes where it is.
         let arrayed = matches!(

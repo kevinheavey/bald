@@ -364,6 +364,7 @@ pub const SHF_LINK_ORDER: u64 = 1 << 7;
 /// the object, not for the image.
 pub const SHF_EXCLUDE: u64 = 0x8000_0000;
 pub const SHF_COMPRESSED: u64 = 1 << 11;
+pub const SHF_GNU_RETAIN: u64 = 1 << 21;
 
 // Compression header (Elf64_Chdr) ch_type values.
 pub const ELFCOMPRESS_ZLIB: u32 = 1;
@@ -936,4 +937,19 @@ pub fn array_bound(name: &[u8]) -> Option<(&'static [u8], bool)> {
         b"__preinit_array_end" => (b".preinit_array", true),
         _ => return None,
     })
+}
+
+/// An ELF section name that can participate in `__start_NAME` and `__stop_NAME` symbols.
+#[inline]
+pub fn is_c_identifier(name: &[u8]) -> bool {
+    name.split_first().is_some_and(|(&first, rest)| {
+        (first.is_ascii_alphabetic() || first == b'_')
+            && rest.iter().all(|&byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    })
+}
+
+/// A section whose membership a relink must prove when sections can be collected.
+#[inline]
+pub fn is_gc_table(flags: u64, name: &[u8]) -> bool {
+    flags & SHF_LINK_ORDER != 0 || flags & SHF_ALLOC != 0 && is_c_identifier(name)
 }

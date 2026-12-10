@@ -722,14 +722,14 @@ pub fn intern_alias(shards: &mut NameIndex<'_>, keys: &NameHashKeys, name: &[u8]
 /// section of that name. Returns the section name.
 pub fn start_stop_target(name: &[u8]) -> Option<&[u8]> {
     let sec = name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_"))?;
-    c_identifier(sec)
+    bald_elf_types::is_c_identifier(sec).then_some(sec)
 }
 
 /// `__phys_start_SECNAME` / `__phys_stop_SECNAME`: under
 /// `--physical-image-base`, the bounds of that section's load image.
 pub fn phys_start_stop_target(name: &[u8]) -> Option<&[u8]> {
     let sec = name.strip_prefix(b"__phys_start_").or_else(|| name.strip_prefix(b"__phys_stop_"))?;
-    c_identifier(sec)
+    bald_elf_types::is_c_identifier(sec).then_some(sec)
 }
 
 /// `.startof.SECNAME` / `.sizeof.SECNAME` (GNU ld's `lang_init_startof_sizeof`):
@@ -737,15 +737,6 @@ pub fn phys_start_stop_target(name: &[u8]) -> Option<&[u8]> {
 pub fn startof_sizeof_target(name: &[u8]) -> Option<&[u8]> {
     let sec = name.strip_prefix(b".startof.").or_else(|| name.strip_prefix(b".sizeof."))?;
     (!sec.is_empty()).then_some(sec)
-}
-
-fn c_identifier(sec: &[u8]) -> Option<&[u8]> {
-    let mut bytes = sec.iter();
-    let first = bytes.next()?;
-    if !(first.is_ascii_alphabetic() || *first == b'_') {
-        return None;
-    }
-    bytes.all(|b| b.is_ascii_alphanumeric() || *b == b'_').then_some(sec)
 }
 
 /// The part of a `__start_`/`__stop_` name after the prefix, whatever it is.
