@@ -182,8 +182,9 @@ pub fn collect_with_policy<'link>(
     {
         eh.size = 4;
     }
+    // One cold header per input section: read them in parallel.
     eh.input_align_power = sections
-        .iter()
+        .par_iter()
         .map(|section| {
             files[section.file().index()].sections[section.section().index()].sh_addralign.max(1).trailing_zeros() as u8
         })

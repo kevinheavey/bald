@@ -567,20 +567,37 @@ impl<'link> LinkArena<'_, 'link> {
 /// fallible path. `collect::<Result<Vec<_>>>` on a parallel iterator funnels
 /// every item through per-thread buffers and tree merges; collecting the
 /// `Result`s positionally keeps the indexed write-each-slot-once path, and
-/// the serial unwrap pass is a linear scan.
+/// the unwrap pass moves the values in parallel too.
 pub fn par_collect_ok<T, I>(iter: I) -> Result<Vec<T>>
 where
     I: rayon::iter::IndexedParallelIterator<Item = Result<T>>,
     T: Send,
 {
-    unwrap_results(iter.collect())
+    use rayon::prelude::*;
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let tmp = iter
+        .map(|result| {
+            if result.is_err() {
+                failed.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            result
+        })
+        .collect::<Vec<_>>();
+    unwrap_results(tmp, failed.into_inner())
 }
 
-fn unwrap_results<T>(tmp: Vec<Result<T>>) -> Result<Vec<T>> {
+fn unwrap_results<T: Send>(tmp: Vec<Result<T>>, failed: bool) -> Result<Vec<T>> {
     // Reuse the indexed buffer when doing so cannot retain a larger
     // allocation or change successful values' destructor ordering.
     if !needs_drop::<T>() && size_of::<T>() == size_of::<Result<T>>() && align_of::<T>() == align_of::<Result<T>>() {
         return tmp.into_iter().collect();
+    }
+    // Without an error, move every value in parallel: one per input file
+    // is tens of thousands of records, which one thread copied into fresh
+    // pages for 1.5 ms on Chrome release. An error keeps the serial path.
+    use rayon::prelude::*;
+    if !failed {
+        return Ok(tmp.into_par_iter().map(|result| result.unwrap_or_else(|_| unreachable!())).collect());
     }
     let mut out = Vec::with_capacity(tmp.len());
     for r in tmp {
@@ -618,7 +635,7 @@ mod tests {
         assert_eq!(size_of::<CollectHeader<'_>>(), size_of::<Result<CollectHeader<'_>>>());
         let pointer = items.as_ptr() as usize;
         let capacity = items.capacity();
-        let out = unwrap_results(items).unwrap();
+        let out = unwrap_results(items, false).unwrap();
         assert_eq!(out.as_ptr() as usize, pointer);
         assert_eq!(out.capacity(), capacity);
         assert_eq!(out.len(), 1201);
@@ -654,7 +671,7 @@ mod tests {
                 }
             })
             .collect();
-        let error = unwrap_results(items).unwrap_err();
+        let error = unwrap_results(items, true).unwrap_err();
         assert_eq!(error.to_string(), "error 2");
         assert_eq!(drops.load(Ordering::Relaxed), 1);
         drop(error);
