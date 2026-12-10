@@ -9,7 +9,7 @@ use bald_args_spelling::{names_ld_bfd, names_ld_lld, names_lld_link_or_ld64};
 use bald_args_state::{CommonState, InputState, ParseState, PrintRequest};
 use bald_args_types::Args;
 use bald_args_values::{expand_sysroot_path, print_text};
-use bald_driver_options::scan;
+use bald_driver_options::{Driver, scan};
 use bald_error::ResultExt as _;
 use bald_error::implementation::anyhow_context as context_error_literal;
 use bald_error_core::ErrorKind;
@@ -93,18 +93,13 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     // ELF links behave as LLD unless the caller asks for GNU ld; other
     // formats and GNU-style PE keep their own drivers' behaviour.
     let lld = match driver {
-        bald_driver_options::Driver::Native
-        | bald_driver_options::Driver::Gnu
-        | bald_driver_options::Driver::Ld
-        | bald_driver_options::Driver::Elf => !bfd,
-        bald_driver_options::Driver::Mingw => true,
-        bald_driver_options::Driver::GnuPe | bald_driver_options::Driver::Macho | bald_driver_options::Driver::Coff => {
-            false
-        }
+        Driver::Native | Driver::Gnu | Driver::Ld | Driver::Elf => !bfd,
+        Driver::Mingw => true,
+        Driver::GnuPe | Driver::Macho | Driver::Coff => false,
     };
     // The banner names the personality the link will use, so plain `ld`
     // (LLD semantics unless invoked as `ld.bfd`) does not claim to be GNU ld.
-    let elf_lld = lld && !matches!(driver, bald_driver_options::Driver::Mingw);
+    let elf_lld = lld && !matches!(driver, Driver::Mingw);
     let version = || {
         bald_driver_options::info::version(program).unwrap_or_else(|| {
             if program.is_some_and(names_lld_link_or_ld64) {
@@ -118,10 +113,10 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         if matches!(request, PrintRequest::Help | PrintRequest::DetailedHelp | PrintRequest::Version)
             && let Some(probe) = probe_wasm.as_deref_mut()
         {
-            *probe = selected_driver == bald_driver_options::Driver::Native;
+            *probe = selected_driver == Driver::Native;
         }
         if matches!(request, PrintRequest::Version) {
-            if selected_driver == bald_driver_options::Driver::Coff && driver == bald_driver_options::Driver::Native {
+            if selected_driver == Driver::Coff && driver == Driver::Native {
                 return bald_args_gnu_defaults::lld_version(false);
             }
             return version();
@@ -133,15 +128,14 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             return help;
         }
         // Toolchains inspect the traditional help when invoking a compatible driver.
-        let request = if matches!(request, PrintRequest::Help) && selected_driver != bald_driver_options::Driver::Native
-        {
+        let request = if matches!(request, PrintRequest::Help) && selected_driver != Driver::Native {
             PrintRequest::DetailedHelp
         } else {
             request
         };
         print_text(request)
     };
-    if !lld && matches!(driver, bald_driver_options::Driver::Native | bald_driver_options::Driver::Gnu) {
+    if !lld && matches!(driver, Driver::Native | Driver::Gnu) {
         gnu_emulation_prescan(&argv, gnu_emulation)?;
     }
     // lld reads its whole command line before warning: a later /WX or
@@ -156,7 +150,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     let request = match bald_args_parser::parse_options(
         diagnostics,
         (chroot, pe_gnu, slash::Flags::for_program(program), lld, driver),
-        if driver == bald_driver_options::Driver::GnuPe { selected.i386() } else { None },
+        if driver == Driver::GnuPe { selected.i386() } else { None },
         native_argv,
         script_remap,
         incremental.requested,
@@ -175,11 +169,8 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 bail!("{error}");
             }
             if matches!(state.common.deferred_print, Some(PrintRequest::Help)) {
-                let frontend = if driver == bald_driver_options::Driver::Native && state.macho.uses_macho_options() {
-                    bald_driver_options::Driver::Macho
-                } else {
-                    driver
-                };
+                let frontend =
+                    if driver == Driver::Native && state.macho.uses_macho_options() { Driver::Macho } else { driver };
                 return Ok(ControlFlow::Break(render(PrintRequest::Help, frontend)));
             }
             let address_error = state
@@ -259,7 +250,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                     ^ u64::from(state.optimization.osabi.unwrap_or(0)).rotate_left(41);
             }
             if linking
-                && driver == bald_driver_options::Driver::Native
+                && driver == Driver::Native
                 && state.common.information.print_output_format
                 && !state.input.inputs.is_empty()
             {
@@ -272,6 +263,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 return Ok(ControlFlow::Break(text));
             }
             if linking {
+                if let Some(message) = state.macho.selected_platform_error(state.common.mode.relocatable()) {
+                    bail!(message);
+                }
                 bald_env::check_incremental(state.elf_link.incremental_explicit)?;
             }
             state.pe_size_errors.finish()?;
@@ -304,7 +298,7 @@ fn gnu_emulation_prescan<'a>(argv: &[&'a str], mut chosen: Option<&'a str>) -> R
     // Only the separate spelling: bald's own grammar takes ld64 and PE
     // options that also begin with -m (-map, -major-os-version=...).
     if argv.contains(&"-m") {
-        for (arg, values) in scan::Options::new(argv, bald_driver_options::Driver::Gnu) {
+        for (arg, values) in scan::Options::new(argv, Driver::Gnu) {
             if arg == "-m" {
                 chosen = values.first().copied();
             }

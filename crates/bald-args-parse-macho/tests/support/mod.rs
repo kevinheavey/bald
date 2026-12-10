@@ -17,6 +17,6 @@ pub fn parse(args: &[&str]) -> anyhow::Result<MachoArgs> {
                 )?
         );
     }
-    versions.finish(&mut macho, common.mode.shared())?;
+    versions.finish(&mut macho, common.mode)?;
     Ok(macho)
 }

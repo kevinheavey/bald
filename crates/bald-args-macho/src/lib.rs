@@ -474,6 +474,15 @@ impl MachoArgs {
         self.ld64_syntax || self.output_option.is_some()
     }
 
+    pub fn platform_error(&self, relocatable: bool) -> Option<&'static str> {
+        // A partial Mach-O link can infer its target from the object files.
+        (!relocatable && !self.explicit_platform_version).then_some("must specify -platform_version")
+    }
+
+    pub fn selected_platform_error(&self, relocatable: bool) -> Option<&'static str> {
+        if self.uses_macho_options() { self.platform_error(relocatable) } else { None }
+    }
+
     pub fn check_undefined_treatment(&self) -> anyhow::Result<()> {
         if !self.flat_namespace
             && let Some(treatment) = self.undefined.flat_only()

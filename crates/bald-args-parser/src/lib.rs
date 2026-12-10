@@ -418,7 +418,7 @@ pub fn parse_options<'arg>(
             diagnostics.recovered_error(format_args!("{name}: missing argument"));
         }
     } else {
-        dylib_versions.finish(&mut state.macho, state.common.mode.shared())?;
+        dylib_versions.finish(&mut state.macho, state.common.mode)?;
     }
     bald_args_script_command::finish_default(&mut state)?;
     // MinGW prints its own help or version before it runs the translated COFF command.
