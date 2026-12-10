@@ -126,6 +126,23 @@ cargo kani --tests -Z stubbing -p bald-driver-options --harness pe_library_
 python3 scripts/verify-pe-library-operands.py --linker target/debug/bald
 ```
 
+## PE dependent DLL load flags
+
+The COFF driver accepts `/dependentloadflag:<value>`. LLVM MinGW accepts joined and separate values for `--dependent-load-flag`. The last valid request wins. A final zero clears the override and keeps the object’s original two bytes. Only a nonzero override requires a usable load configuration. A bare or empty COFF value reports `/dependentloadflag: no argument specified`, including when a valid occurrence follows it.
+
+The writer harness checks PE32 and PE32+ with arbitrary contents of an 84-byte buffer, every accessible length from zero to 84, every 16-bit request, and an absent configuration or one beginning at offset three. The size word, original flags and surrounding bytes are unconstrained. A symbolic byte index checks that only the two little-endian flag bytes can change, and only when both the declared and physical sizes reach the field. The harness checks the warning reason for each other outcome. Zero normalizes to an absent request through the same standard-library type used by the parser. The link survey covers the wiring from actual argv to the writer. Changing the writer to use big endian made Kani fail the byte assertion. All three coverage probes were reached, including a physically truncated field whose declared size is sufficient.
+
+The survey makes 750 links across pinned LLD, named Bald and automatic COFF or explicitly selected LLVM MinGW. It varies PE32 and PE32+, a missing configuration, a size one byte short, the exact field boundary, and two bytes beyond it. Thirteen option histories per fixture compare the load-directory size, both neighboring sentinel bytes, the original or overridden value, and every warning. COFF checks also exercise all eight inventoried bare and joined aliases, missing operands, 16-bit overflow, and invalid occurrences before and after valid ones. With a missing or short configuration, `/WX` rejects an active override and publishes an image after a final zero clears it. Twelve further incremental Bald links check both widths, an input edit that changes the object field, a patch write, and an unchanged link. The corrected binary preserves the edited object value when the last request is zero.
+
+The reference first exposed an unwanted warning on a final zero and different wording for an empty value. With the zero-warning rule added, Kani failed the previous writer’s warning assertion. The fix carries an optional nonzero 16-bit value through parsing, output policy and the incremental snapshot. A legacy snapshot that stored an explicit zero requires a clean link because its cached output or warning may already reflect the old behavior.
+
+An optimized parser benchmark ran 4,000 mixed switches per process in three alternating Callgrind pairs. The parent executed 5,077,480 guest instructions and the fix executed 5,077,477 in every pair. Three pairs of complete debug-build PE links with one pinned worker changed median guest instructions by +0.0012% when omitted, +0.0007% when set and −0.010% when cleared. Images were byte-identical across each pair. With unrestricted workers, the corresponding medians differed by +7.15%, +5.58% and −4.40%, with substantial variation even on the same binary. These Cloud samples leave parallel wall-clock performance unresolved.
+
+```sh
+python3 scripts/kani.py bald-pe-write-headers
+python3 scripts/verify-pe-dependent-load-flags.py --linker target/debug/bald
+```
+
 ## PE base relocations and image protection
 
 The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. Its drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.
