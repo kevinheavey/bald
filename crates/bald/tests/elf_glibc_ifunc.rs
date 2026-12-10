@@ -331,3 +331,86 @@ fn ifuncmain3() {
     let image = link(&t, "ifunc-dlopen", &[&main], &["-no-pie", "-rdynamic", "-ldl"]);
     assert_eq!(run(&image), "-1 1 -30 -30 -30 -20 1 1 1 -40 0 0\n");
 }
+
+fn trace_without_resolving(now: bool) {
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        r#"
+#include <unistd.h>
+static int target(void) {return 0;}
+static int (*resolve(void))(void) {
+    /* A distinct, deterministic status detects unintended execution. */
+    _exit(73);
+    return target;
+}
+static int probe(void) __attribute__((ifunc("resolve")));
+int (*volatile address)(void) = probe;
+int main(void) {return 1;}
+"#,
+        &["-fPIE"],
+    );
+    let flag = if now { "-Wl,-z,now" } else { "-Wl,-z,lazy" };
+    let exe = link(&t, "trace", &[&main], &["-pie", flag]);
+    let relocs = readelf_stdout(&["-Wr"], &exe);
+    assert!(relocs.contains("R_X86_64_IRELATIVE"), "{relocs}");
+    let headers = readelf_stdout(&["-Wl"], &exe);
+    let ld = headers
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
+        .unwrap();
+    output_ok(Command::new(ld).env_clear().arg("--verify").arg(&exe), "verify executable with an IFUNC");
+    let trace = output_ok(
+        Command::new(ld).env_clear().env("LD_TRACE_LOADED_OBJECTS", "1").arg(&exe),
+        "trace dependencies without running IFUNC resolution",
+    );
+    let listing = String::from_utf8(trace.stdout).unwrap();
+    assert!(listing.contains("libc.so.6"), "{listing}");
+}
+
+#[test]
+fn tst_ifunc_fault_lazy() {
+    trace_without_resolving(false);
+}
+
+#[test]
+fn tst_ifunc_fault_bindnow() {
+    trace_without_resolving(true);
+}
+
+#[test]
+fn tst_ifunc_textrel() {
+    let mut t = TestDir::new();
+    let pointer = t.obj(
+        "address.S",
+        r#"
+.text
+.globl address
+.hidden address
+.type address,@object
+.p2align 3
+address:
+    .quad address
+.size address,.-address
+.section .note.GNU-stack,"",@progbits
+"#,
+        &["-fPIE"],
+    );
+    let main = t.obj(
+        "main.c",
+        r#"
+#include <stdint.h>
+extern const volatile uintptr_t address __attribute__((visibility("hidden")));
+static int correct(void) {return address == (uintptr_t)&address;}
+static int (*resolve(void))(void) {return correct;}
+static int call(void) __attribute__((ifunc("resolve")));
+int main(void) {return !call();}
+"#,
+        &["-fPIE"],
+    );
+    let exe = link(&t, "textrel", &[&main, &pointer], &["-pie", "-Wl,-z,notext"]);
+    let dynamic = readelf_stdout(&["-Wd"], &exe);
+    let relocs = readelf_stdout(&["-Wr"], &exe);
+    assert!(dynamic.contains("(TEXTREL)") && relocs.contains("R_X86_64_IRELATIVE"), "{dynamic}\n{relocs}");
+    assert!(run(&exe).is_empty());
+}

@@ -286,3 +286,179 @@ fn tst_nodeps1() {
 fn tst_nodeps2() {
     nodeps(true);
 }
+
+fn installed_libc() -> PathBuf {
+    let output = output_ok(Command::new("cc").arg("-print-file-name=libc.so.6"), "locate glibc libc.so.6");
+    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+}
+
+fn runtime_loader(t: &mut TestDir) -> PathBuf {
+    let object = t.obj("marker.c", "int main(void) {return 0;}", &["-fPIE"]);
+    let program = link(t, "interpreter", &[&object], &["-pie"]);
+    let headers = readelf_stdout(&["-Wl"], &program);
+    PathBuf::from(
+        headers
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
+            .unwrap(),
+    )
+}
+
+fn version_definition(path: &Path, name: &str, need: bool) {
+    let versions = readelf_stdout(&["-WV"], path);
+    let (definitions, requirements) = versions.split_once("Version needs section").unwrap_or((&versions, ""));
+    let section = if need { requirements } else { definitions };
+    assert!(
+        section.lines().any(|line| line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|fields| fields == ["Name:", name])),
+        "{name} missing in {}",
+        path.display()
+    );
+}
+
+#[test]
+fn check_abi_version_libc() {
+    const ABI: &str = "GLIBC_ABI_DT_RELR";
+    version_definition(&installed_libc(), ABI, false);
+    let mut t = TestDir::new();
+    let obj = t.obj(
+        "main.c",
+        "static int value = 42; int *volatile ptr = &value; int main(void) {return *ptr != 42;}",
+        &["-fPIE"],
+    );
+    let exe = link(&t, "relr", &[&obj], &["-pie", "-Wl,-z,pack-relative-relocs"]);
+    version_definition(&exe, ABI, true);
+    output_ok(&mut Command::new(exe), "run a Bald-linked consumer of GLIBC_ABI_DT_RELR");
+}
+
+#[test]
+fn check_gnu2_tls() {
+    let libc = installed_libc();
+    let definitions = readelf_stdout(&["-WV"], &libc);
+    if !definitions.contains("GLIBC_ABI_GNU2_TLS") {
+        eprintln!("skipping GNU2 ABI definition check: system glibc predates this version tag");
+        return;
+    }
+    version_definition(&libc, "GLIBC_ABI_GNU2_TLS", false);
+}
+
+#[test]
+fn check_dt_x86_64_plt() {
+    let libc = installed_libc();
+    let defs = readelf_stdout(&["-WV"], &libc);
+    if !defs.contains("GLIBC_ABI_DT_X86_64_PLT") {
+        eprintln!("skipping x86-64 PLT ABI definition check: system glibc predates this version tag");
+        return;
+    }
+    version_definition(&libc, "GLIBC_ABI_DT_X86_64_PLT", false);
+}
+
+#[test]
+fn check_abi_ld() {
+    let mut t = TestDir::new();
+    let ld = runtime_loader(&mut t);
+    let symbols = readelf_stdout(&["-W", "--dyn-syms"], &ld);
+    for (symbol, kind) in [
+        ("__libc_stack_end@@GLIBC_2.2.5", "OBJECT"),
+        ("_r_debug@@GLIBC_2.2.5", "OBJECT"),
+        ("_dl_mcount@@GLIBC_2.2.5", "FUNC"),
+        ("__tls_get_addr@@GLIBC_2.3", "FUNC"),
+    ] {
+        assert!(
+            symbols.lines().any(|line| {
+                let fields: Vec<_> = line.split_whitespace().collect();
+                fields.get(3) == Some(&kind) && fields.get(7) == Some(&symbol) && fields.get(6) != Some(&"UND")
+            }),
+            "{symbol} missing: {symbols}"
+        );
+    }
+}
+
+#[test]
+fn check_rtld() {
+    let mut t = TestDir::new();
+    let code = t.obj(
+        "loader.c",
+        r#"
+extern const char __ehdr_start[] __attribute__((visibility("hidden")));
+extern const char _end[] __attribute__((visibility("hidden")));
+const void *volatile bounds[] = {__ehdr_start, _end};
+"#,
+        &["-fPIC"],
+    );
+    let image = link(&t, "loader.so", &[&code], &["-shared", "-nostdlib"]);
+    let relocations = readelf_stdout(&["-Wr"], &image);
+    assert_eq!(relocations.matches("R_X86_64_RELATIVE").count(), 2, "{relocations}");
+    for image in [image, runtime_loader(&mut t)] {
+        let relocations = readelf_stdout(&["-Wr"], &image);
+        assert!(
+            !relocations.lines().any(|line| {
+                line.contains("R_X86_64_64") && (line.contains("__ehdr_start") || line.contains("_end"))
+            }),
+            "{relocations}"
+        );
+    }
+}
+
+#[test]
+fn check_localplt() {
+    let mut t = TestDir::new();
+    let caller = t.obj(
+        "caller.c",
+        "int local(void) __attribute__((visibility(\"hidden\")));\n\
+         int external(void); int caller(void) {return local() + external();}",
+        &["-fPIC"],
+    );
+    let callee = t.obj("local.c", "int local(void) {return 11;}", &["-fPIC"]);
+    let image = link(&t, "internal.so", &[&caller, &callee], &["-shared", "-nostdlib", "-Wl,-z,lazy"]);
+    let relocations = readelf_stdout(&["-Wr"], &image);
+    let plt: Vec<_> = relocations.lines().filter(|entry| entry.contains("JUMP_SLOT")).collect();
+    assert_eq!(plt.len(), 1, "{relocations}");
+    assert!(plt[0].contains(" external "), "{relocations}");
+}
+
+#[test]
+fn tst_relro_ldso() {
+    let mut t = TestDir::new();
+    let loader = runtime_loader(&mut t);
+    let headers = readelf_stdout(&["-Wl"], &loader);
+    let header: Vec<_> =
+        headers.lines().find(|line| line.trim_start().starts_with("GNU_RELRO")).unwrap().split_whitespace().collect();
+    let start = u64::from_str_radix(header[2].trim_start_matches("0x"), 16).unwrap();
+    let size = u64::from_str_radix(header[5].trim_start_matches("0x"), 16).unwrap();
+    let symbols = readelf_stdout(&["-W", "--dyn-syms"], &loader);
+    let symbol: Vec<_> =
+        symbols.lines().find(|line| line.contains(" _rtld_global_ro@")).unwrap().split_whitespace().collect();
+    let address = u64::from_str_radix(symbol[1], 16).unwrap();
+    let bytes = symbol[2].parse::<u64>().unwrap();
+    assert!(address >= start && address + bytes <= start + size, "{headers}\n{symbols}");
+}
+
+#[test]
+fn tst_glibcelf() {
+    use bald_elf_types::{EM_X86_64, ET_DYN, SHF_ALLOC, SHF_EXECINSTR, SHT_DYNSYM, SHT_STRTAB, STB_GLOBAL, STT_FUNC};
+    use bald_elf64_view::{Elf64View, SymbolTable};
+
+    let mut t = TestDir::new();
+    let path = pic_library(&mut t);
+    let data = std::fs::read(path).unwrap();
+    let image = Elf64View::parse(&data).expect("parse Bald ELF output");
+    assert_eq!((image.machine(), image.object_type()), (EM_X86_64, ET_DYN));
+    let section = |name: &[u8]| image.sections().find(|entry| image.section_name_eq(*entry, name)).unwrap();
+    let text = section(b".text");
+    assert_eq!(text.flags() & (SHF_ALLOC | SHF_EXECINSTR), SHF_ALLOC | SHF_EXECINSTR);
+    let table = section(b".dynsym");
+    assert_eq!(table.section_type(), SHT_DYNSYM);
+    let strings = image.section(table.link() as usize).unwrap();
+    assert_eq!(strings.section_type(), SHT_STRTAB);
+    let names = &data[strings.file_range(data.len()).unwrap()];
+    let symbols = SymbolTable::parse(&data, table).unwrap();
+    let exported = symbols
+        .globals()
+        .find(|entry| names.get(entry.name_offset() as usize..).is_some_and(|rest| rest.starts_with(b"exported\0")));
+    let exported = exported.expect("exported dynamic symbol");
+    assert_eq!((exported.info() >> 4, exported.info() & 15), (STB_GLOBAL, STT_FUNC));
+}
