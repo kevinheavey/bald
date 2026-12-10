@@ -1,6 +1,6 @@
 # Windows linker test inventory
 
-Audited on 2026-12-10 against Bald `cfe214f6bd` plus 34 draft Rust tests for the `pe_upstream` integration target. The draft fixtures are cited by filename and were pending at publication. Coverage labels include those fixtures. A port can cover the same behavior with different inputs, and a partial port leaves the named upstream assertion or configuration open. LLD and RAD harness coverage is distinct from Rust ports and passing results.
+Audited on 2026-12-10 against Bald `cfe214f6bd` plus 34 draft Rust tests for the `pe_upstream` integration target. The draft fixtures are cited by filename and were pending at publication. Coverage labels include those fixtures. A port can cover the same behavior with different inputs, and a partial port leaves the named upstream assertion or configuration open. The RAD section uses the later Rust migration in Bald `300b28d02c`.
 
 | Upstream | Scope | Inventory |
 | --- | --- | --- |
@@ -9,7 +9,7 @@ Audited on 2026-12-10 against Bald `cfe214f6bd` plus 34 draft Rust tests for the
 | MinGW-w64 | 179 entries covering all declared CRT test programs and DLL TLS subcases | [CRT register](mingw-crt.tsv) |
 | Rust | 64 Windows link, link-driver, loader, and related cases from `run-make` | [Rust register](rust-run-make.tsv) |
 | LLVM LLD 23.1.1 | All 565 lit tests in `lld/test/COFF` and `lld/test/MinGW` | [LLD register](llvm-lld.tsv) |
-| RAD Linker v0.9.28-alpha | All 137 declarations in `src/linker/tests/linker_tests.c`, with 76 in the audited Linux gate | [RAD register](rad-linker.tsv) |
+| RAD Linker | All 159 declarations at upstream revision `5b0d5f67a4`, mapped to `pe_rad` or documented exceptions | [RAD register](rad-linker.tsv) |
 
 In the registers, **Open** means the upstream assertion still needs a port. **Related** points to coverage of a similar behavior. A `-` cell indicates an inapplicable field or an unavailable reference.
 
@@ -118,6 +118,8 @@ Current harness gaps include PE artifact comparisons for PDBs, import libraries 
 
 ## RAD Linker
 
-Source revision [v0.9.28-alpha](https://github.com/EpicGames/raddebugger/blob/bf7e2f7655e43bd09b4589924e5f5cf83a673aa3/src/linker/tests/linker_tests.c). The [RAD register](rad-linker.tsv) lists all declarations, the audited Linux gate, and historical Linux and Wine verdicts taken from the [2026-10-22 results](https://github.com/kevinheavey/bald/tree/7257a9938e/scripts/results/rad-testsuite). Historical verdicts are tied to Bald revision `48709ea32`.
+The maintained suite is [`pe_rad`](../pe/rad/main.rs). [Bald `1abcb3814b`](https://github.com/kevinheavey/bald/commit/1abcb3814b6c17d8cfed1766409b3578b61ba3ed) ported the remaining linker fixtures and re-enabled cases with assertions for Bald's behavior. [Bald `300b28d02c`](https://github.com/kevinheavey/bald/commit/300b28d02c5ad58a5288a23140c994516f51deaa) retired the C harness and moved nightly validation to the Rust suite. Linux CI installs Wine, runs `pe_rad`, and exercises the x64 `kernel32` fixture through the shared PE runner. [Nightly script](../../../../scripts/nightly.sh) · [Linux CI](../../../../.github/workflows/ci-linux.yml)
 
-The audited checkout's RAD harness runs upstream assertions as written. Its deep validation gates 76 cases on Linux and reports native Windows results separately. The other 61 declarations are outside that gate. Some are SDK-dependent, disabled upstream, or specific to RAD. The register keeps the historical `PASS`, `FAIL`, `CRASH`, `UNTESTED` and `SKIP` values. Cases with no linker invocation are excluded from the set of missing linker ports. The harness and pass list are available at the audited revision. [RAD harness](https://github.com/kevinheavey/bald/blob/cfe214f6bd51b48c5c889ac08d084250a01af695/scripts/difftest-rad-testsuite.py) · [Linux pass list](https://github.com/kevinheavey/bald/blob/cfe214f6bd51b48c5c889ac08d084250a01af695/scripts/expectations/rad-testsuite/bald-passes-linux.txt)
+The [RAD register](rad-linker.tsv) inventories all 159 declarations in the [upstream revision pinned by the Rust fixtures](https://github.com/EpicGamesExt/raddebugger/blob/5b0d5f67a46af5fffa52322e95a116dabf393103/src/linker/tests/linker_tests.c). Of these, 128 have a same-named Rust fixture and 18 map to grouped or adapted fixtures. The other 13 are eight RAD-internal unit cases, four upstream-disabled cases, and a Windows case that invokes MSVC `link.exe` directly. The Rust suite covers the linker behavior with Bald's assertions where policies differ. For example, the delay-import fixture expects Bald's optional bound and unload tables to be empty, and the shared weak-resolution fixture covers all 16 combinations of weak search modes. [Delay-import fixture](../pe/rad/imports.rs) · [Weak-resolution fixture](../pe/rad/weak.rs)
+
+The older 76-case Linux gate applied to the retired C harness at the 137-declaration RAD revision `bf7e2f7655`. Its results remain available as historical compatibility data. [Archived register](https://github.com/kevinheavey/bald/blob/728f9622a3e06a98227eabb6b7cf7bf74a9e3e73/crates/bald/tests/pe_upstream/rad-linker.tsv) · [Wine report](../../../../scripts/rad-wine.md)
