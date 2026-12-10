@@ -499,6 +499,7 @@ pub fn precompute_with<'link>(
 }
 
 /// One input file's precompute: link-lifetime slices only.
+#[derive(Clone, Copy)]
 struct FilePre<'link> {
     edges: GcFileEdges<'link>,
     referenced: &'link [u64],
@@ -681,7 +682,11 @@ fn file_pre<'link>(
 }
 
 /// The link's precompute from its files' (in file order).
-fn assemble<'link>(files: &[FileRef<'link>], per_file: Vec<FilePre<'link>>, lazy: bool) -> Result<GcPre<'link>> {
+fn assemble<'link>(
+    files: &[FileRef<'link>],
+    per_file: impl IntoIterator<Item = FilePre<'link>>,
+    lazy: bool,
+) -> Result<GcPre<'link>> {
     let mut pre = GcPre {
         per_file: Vec::with_capacity(files.len()),
         referenced: Vec::with_capacity(files.len()),
@@ -754,19 +759,21 @@ pub fn precompute_pipelined<'link>(
     // Only selected input slots are needed. Taking directly avoids converting
     // the entire expanded population, including unselected archive members.
     let lazy = pipeline.lazy;
-    let mut slots = pipeline.slots;
-    let taken: Vec<Option<FilePre<'link>>> =
-        file_indices.iter().map(|&loaded_idx| slots[loaded_idx].take().flatten()).collect();
-    // Members below the parse-pipeline byte threshold, and any speculative
-    // analysis that hit malformed data, take the ordinary pass, in parallel.
-    if taken.iter().all(Option::is_none) {
+    // Each loaded file's record, read in place from its slot (no fresh
+    // copy of them all); members the pipeline skipped (below its byte
+    // threshold, or malformed) are computed here, in parallel.
+    let slot = |fi: usize| pipeline.slots[file_indices[fi]].get().and_then(Option::as_ref).copied();
+    let missing: Vec<usize> = (0..files.len()).filter(|&fi| slot(fi).is_none()).collect();
+    if missing.len() == files.len() {
         return precompute_with(storage, cache_session, files, lazy);
     }
-    let per_file: Vec<FilePre<'link>> =
-        par_collect_ok(taken.into_par_iter().zip(files.par_iter()).map(|(fp, obj)| match fp {
-            Some(fp) => Ok(fp),
-            None => file_pre(storage, cache_session, obj, lazy),
-        }))?;
+    let computed: Vec<FilePre<'link>> =
+        par_collect_ok(missing.par_iter().map(|&fi| file_pre(storage, cache_session, files[fi], lazy)))?;
+    let mut computed = missing.iter().copied().zip(computed).peekable();
+    let per_file = (0..files.len()).map(|fi| match slot(fi) {
+        Some(fp) => fp,
+        None => computed.next().filter(|&(at, _)| at == fi).map(|(_, fp)| fp).expect("computed in file order"),
+    });
     assemble(files, per_file, lazy)
 }
 
