@@ -503,6 +503,14 @@ O3DE's launcher (MSVC `/Zi`) does not patch at all: its objects' types live
 in type-server PDBs, which a rebuild rewrites, and the patch refuses a
 changed input it does not link.
 
+Godot 4.4 (SCons, clang-cl, static CRT): body and line edits patch
+(0.16-0.22 s against 0.75-0.91 s full links), but an edit of
+`core/object/object.cpp` links in full. `print`'s new `getenv`/`fputs`
+resolve to static CRT objects, not imports, which only a load-order proof
+could admit; and the object shares the COMDAT `__CastGuardVftablesStart`
+with libcmt's `guard_support.obj`, which the patch then lays out again and
+refuses, as that object contributes to `.00cfg`.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of

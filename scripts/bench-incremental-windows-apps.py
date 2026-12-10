@@ -3,7 +3,7 @@
 
 Diagnostic dev-loop benchmark for native Windows, as bench-incremental-windows.py
 is for Debug LLVM, but on an application the corpus already builds (Blender,
-O3DE's launcher). Each step edits one function in a source of a library the
+O3DE's launcher, Godot's editor). Each step edits one function in a source of a library the
 executable links, rebuilds the link's inputs with Ninja (never the final link),
 then relinks with each arm from the captured command line:
 
@@ -55,6 +55,17 @@ APPS = {
             'Code/Legacy/CrySystem/System.cpp', 'Code/Framework/AzCore/AzCore/Component/ComponentApplication.cpp',
             'Code/Framework/AzFramework/AzFramework/Application/Application.cpp',
             'Gems/Atom/RPI/Code/Source/RPI.Public/RPISystem.cpp',
+        ],
+    },
+    # SCons: the captured build command, given the link's inputs as targets.
+    'godot': {
+        'source': 'godot',
+        'build': 'godot',
+        'scons': True,
+        'target': 'bin/godot.windows.editor.x86_64.llvm.exe',
+        'sources': [
+            'scene/main/node.cpp', 'core/object/object.cpp', 'scene/gui/control.cpp', 'editor/editor_node.cpp',
+            'core/string/ustring.cpp', 'scene/2d/node_2d.cpp',
         ],
     },
 }
@@ -170,11 +181,21 @@ def main():
     if not isinstance(lib, str):
         lib = ';'.join(lib)
     values = common.expand(manifest['original_arguments'], Path(manifest['cwd']))
-    inputs = replay.direct_inputs(build, ninja, app['target'])
+    if app.get('scons'):
+        # The captured link's inputs that the build makes: files in its tree.
+        cwd = Path(manifest['cwd'])
+        inputs = [value for value in manifest['original_arguments']
+                  if value.lower().endswith(('.obj', '.lib', '.res')) and not value.startswith(('/', '-'))
+                  and (cwd / value).is_file()]
+        command = [*manifest['source']['build_command'][:3], f'-j{args.jobs}',
+                   *(flag for flag in manifest['source']['build_command'][3:] if not flag.startswith('-j'))]
+    else:
+        inputs = replay.direct_inputs(build, ninja, app['target'])
+        command = [ninja, '-C', build, '-j', args.jobs]
     edited: set[Path] = set()
 
     def rebuild() -> bool:
-        return replay.log_run([ninja, '-C', build, '-j', args.jobs, *inputs], build, log, env, check=False) == 0
+        return replay.log_run([*command, *inputs], build, log, env, check=False) == 0
 
     def restore():
         for path in edited:
