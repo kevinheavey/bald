@@ -29,14 +29,24 @@ pub struct Policy {
 pub struct SymbolDb {
     /// `bases[file]`: the id of the file's first global row.
     pub bases: Vec<u32>,
-    /// Per symbol, its name's winning definition, or `NONE`.
+    /// Per symbol, the row standing for its name: its winning definition,
+    /// or for a name no input defines, its first row (see `undefined`).
     pub canonical: Vec<u32>,
+    /// Bits set at the canonical rows of names no input defines.
+    pub undefined: Vec<u64>,
     /// Names defined more than once.
     pub alternatives: usize,
+    /// Names no input defines: their canonical row is their first row.
+    pub undefined_names: usize,
 }
 
 impl SymbolDb {
     /// The input and global row of `id`.
+    /// Whether `id` is the canonical row of a name no input defines.
+    pub fn is_undefined(&self, id: u32) -> bool {
+        self.undefined[id as usize / 64] >> (id % 64) & 1 != 0
+    }
+
     pub fn locate(&self, id: u32) -> (usize, usize) {
         let file = self.bases.partition_point(|&base| base <= id) - 1;
         (file, (id - self.bases[file]) as usize)
@@ -151,7 +161,60 @@ pub fn build(files: &[FileRef<'_>], discarded: &[Option<Vec<bool>>], policy: Pol
             }
         });
     }
-    SymbolDb { bases, canonical, alternatives }
+    let (undefined_names, undefined) = name_undefined(files, &bases, &mut canonical);
+    SymbolDb { bases, canonical, undefined, alternatives, undefined_names }
+}
+
+/// Names no input defines (or whose every definition was dropped) stand at
+/// their first row: rows still without a canonical row are grouped by bucket
+/// in input order, and each name's first row becomes every row's canonical.
+fn name_undefined(files: &[FileRef<'_>], bases: &[u32], canonical: &mut [u32]) -> (usize, Vec<u64>) {
+    let groups: Vec<Vec<Vec<(u64, u32, u32)>>> = (0..files.len().div_ceil(GROUP))
+        .into_par_iter()
+        .map(|group| {
+            let mut lists: Vec<Vec<(u64, u32, u32)>> = (0..BUCKETS).map(|_| Vec::new()).collect();
+            for index in group * GROUP..((group + 1) * GROUP).min(files.len()) {
+                let base = bases[index];
+                for (row, m) in files[index].gsym_meta_all().iter().enumerate() {
+                    let id = base + row as u32;
+                    if m.len != 0 && canonical[id as usize] == NONE {
+                        lists[bucket_of(m.h)].push((m.c, m.len, id));
+                    }
+                }
+            }
+            lists
+        })
+        .collect();
+    let firsts: Vec<Vec<(u32, u32)>> = (0..BUCKETS)
+        .into_par_iter()
+        .map(|bucket| {
+            let mut table: hashbrown::HashTable<(u64, u32, u32)> = hashbrown::HashTable::new();
+            let mut out = Vec::new();
+            for group in &groups {
+                for &(confirm, len, id) in &group[bucket] {
+                    let first = match table.find(confirm, |e| e.0 == confirm && e.1 == len) {
+                        Some(entry) => entry.2,
+                        None => {
+                            table.insert_unique(confirm, (confirm, len, id), |e| e.0);
+                            id
+                        }
+                    };
+                    out.push((id, first));
+                }
+            }
+            out
+        })
+        .collect();
+    let mut names = 0;
+    let mut undefined = vec![0u64; canonical.len().div_ceil(64)];
+    for (id, first) in firsts.into_iter().flatten() {
+        if id == first {
+            names += 1;
+            undefined[id as usize / 64] |= 1 << (id % 64);
+        }
+        canonical[id as usize] = first;
+    }
+    (names, undefined)
 }
 
 /// The winner among a name's definitions (ids, in input order), by the

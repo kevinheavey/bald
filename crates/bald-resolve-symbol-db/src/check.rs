@@ -31,7 +31,8 @@ pub fn mismatches(
             checked += 1;
             let found = db.canonical[base + row];
             let agrees = match found {
-                NONE => today.rank == RANK_UNDEF,
+                NONE => false,
+                id if db.is_undefined(id) => today.rank == RANK_UNDEF,
                 id => {
                     let (winner_file, winner_row) = db.locate(id);
                     let winner = &files[winner_file];
@@ -55,6 +56,7 @@ pub fn mismatches(
                 let name = file.strtab.get(start..start + m.len as usize).unwrap_or(b"?");
                 let found = match found {
                     NONE => "none".to_string(),
+                    id if db.is_undefined(id) => "undefined".to_string(),
                     id => {
                         let (f, r) = db.locate(id);
                         format!("{}#{}", files[f].name, files[f].first_global + r)
@@ -106,6 +108,24 @@ pub fn verify(
         20,
     );
     assert!(wrong == 0, "symbol db differs from resolution on {wrong} of {checked} rows:\n{}", lines.join("\n"));
+    // The db names rows as the walk does: one canonical row per global.
+    let mut by_global: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    let mut by_canonical: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    for (file_idx, file) in files.iter().enumerate() {
+        let base = db.bases[file_idx] as usize;
+        for (row, m) in file.gsym_meta_all().iter().enumerate() {
+            let Some(global) = mid.file_globals[file_idx].get(row).filter(|_| m.len != 0) else { continue };
+            let (global, found) = (global.get(), db.canonical[base + row]);
+            let paired = *by_global.entry(global).or_insert(found);
+            let back = *by_canonical.entry(found).or_insert(global);
+            assert!(
+                paired == found && back == global,
+                "symbol db names {}#{} apart from resolution: global {global} has rows {paired} and {found}, row {found} globals {back} and {global}",
+                file.name,
+                file.first_global + row
+            );
+        }
+    }
     eprintln!(
         "bald: symbol db: built in {took:?}, {} global rows, {} names, {checked} named rows checked, {} with alternatives",
         db.canonical.len(),
