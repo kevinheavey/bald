@@ -55,3 +55,37 @@ fn llvm_plugin_trace_aliases_share_the_destination_order() {
         assert_eq!(args.common.time_trace.as_deref(), Some(Path::new("image.out.time-trace.json")), "{flags:?}");
     }
 }
+
+#[test]
+fn derived_trace_and_debug_names_use_the_last_request_and_final_image() {
+    for output in ["-", "./-", "dir/image.bin"] {
+        for debug in ["--separate-debug-file", "--separate-debug-file="] {
+            let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
+                &Diagnostics::default(),
+                [
+                    "--time-trace=named",
+                    "--separate-debug-file=named.dbg",
+                    "-o",
+                    output,
+                    debug,
+                    "--time-trace",
+                    "input.o",
+                ]
+                .into_iter(),
+                Some(OsStr::new("ld.lld")),
+            )
+            .unwrap() else {
+                panic!("unexpected print request")
+            };
+            let trace_base = if output == "-" { "out" } else { output };
+            assert_eq!(
+                args.common.time_trace.unwrap().as_os_str(),
+                OsStr::new(&format!("{trace_base}.time-trace.json"))
+            );
+            assert_eq!(
+                args.elf.diagnostics.separate_debug_file.unwrap().as_os_str(),
+                OsStr::new(&format!("{output}.dbg"))
+            );
+        }
+    }
+}

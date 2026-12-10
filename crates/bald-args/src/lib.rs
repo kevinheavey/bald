@@ -555,15 +555,13 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     for path in [&mut state.common.map_file, &mut state.common.dependency_file].into_iter().flatten() {
         bald_chroot::rebase(root.as_deref(), path);
     }
-    if let bald_args_common::side_output::SideOutput::Named(path) = &mut state.diagnostics.separate_debug_file {
-        bald_chroot::rebase(root.as_deref(), path);
-    }
     let image = &state.common.output;
     if state.common.repro && state.common.reproduce.is_none() {
         state.common.reproduce = Some(bald_args_common::side_output::beside(image, ".repro.tar"));
     }
-    let separate_debug_file = std::mem::take(&mut state.diagnostics.separate_debug_file).into_path(image, ".dbg");
-    let time_trace = std::mem::take(&mut state.common.time_trace).into_path(image, ".time-trace.json");
+    let separate_debug_file = std::mem::take(&mut state.diagnostics.separate_debug_file)
+        .into_debug(image, |path| bald_chroot::rebase(root.as_deref(), path));
+    let time_trace = std::mem::take(&mut state.common.time_trace).into_trace(image);
     let auxiliary_files = std::mem::take(&mut state.common.aux_files);
     Ok(FinalizedOptions { build_id, auxiliary_files, separate_debug_file, time_trace })
 }
