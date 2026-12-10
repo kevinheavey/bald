@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "clanker-docs/cli-proof-coverage.md"
 NATIVE = ROOT / "crates/bald-driver-options/tests/data"
 LINK = re.compile(r"\[([\w.-]+)\]\(\.\./([\w./-]+)\)")
-# These harnesses use ordinary, contiguous Rust attributes above the function.
-PROOF = re.compile(r"^\s*#\[kani::proof\]\s*(?:#\[[^\n]+\]\s*)*fn\s+(\w+)\s*\(", re.MULTILINE)
+# Allow an explanatory line comment between the proof and its unwind attribute.
+PROOF = re.compile(r"^\s*#\[kani::proof\]\s*(?:(?:#\[[^\n]+\]|//[^\n]*)\s*)*fn\s+(\w+)\s*\(", re.MULTILINE)
 
 
 def inventories():

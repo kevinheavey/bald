@@ -194,6 +194,19 @@ The proof starts after spelling resolution. File lookup, interpreter policy,
 the emitted ELF and execution are checked with concrete inputs. Response
 files, general linker scripts and other object formats are outside this family.
 
+### PIE at a fixed load address
+
+The same x86-64 PIE request has different loader-visible results under GNU ld and LLD. With two `PT_LOAD` segments starting at zero and 4096, both emit `ET_DYN`. With both loads moved up by `0x400000`, GNU ld emits `ET_EXEC` and pinned LLD still emits `ET_DYN`. A shared object remains `ET_DYN` at either base. Cancelling PIE yields `ET_EXEC` at either base. The link survey reads the addresses as well as the file type and exercises both orders of PIE selection. The named and explicitly selected Bald drivers use the same expectations as their respective references. Automatic selection uses the LLD expectations.
+
+The production header-writer test also supplies zero-address non-load records and a zero-address load *after* a nonzero load. It covers nine ordered pairs of records, four output-mode and driver combinations, and four target encodings (x86, x86-64, big-endian Arm and s390x). Replacing the minimum load address with the first load address in a disposable build failed this test. The Kani output-mode proof covers the parser transition. These 144 writer cases and 56 fixed-address links check the emitted file type.
+
+```sh
+cargo test --locked -p bald-output-patch --test output_machine
+python3 scripts/verify-elf-link-modes.py --bald target/debug/bald
+```
+
+An exploratory x86-64 interpreter probe exposed a separate compatibility question. With a single assembly object defining `_start` and carrying an empty non-executable stack note, both Bald personalities generated a `PT_INTERP` containing `X` for `-shared --dynamic-linker=X`. GNU ld 2.44 and pinned LLD 23.1.5 omitted that segment. An existing Bald test explicitly expects a shared library to get a named interpreter in its as-needed fixture. On the single-object fixture, GNU ld also emitted a one-NUL-byte interpreter for `-pie --dynamic-linker=`, whereas Bald omitted it. The loader-interpreter family remains open in the evidence index.
+
 ## Unresolved symbols
 
 An unresolved reference can come from a regular object or from a shared
@@ -238,6 +251,12 @@ input. It checks every outcome independently on Bald's GNU and LLD drivers,
 GNU ld and LLVM LLD. A success must produce the requested ELF kind and retain
 the input that references the missing symbol. An error must name the missing
 symbol and leave no output. These are 472 scenarios and 1,888 linker runs.
+
+The handoff proof calls the production ELF argument builder with an arbitrary unresolved-symbol policy, all four resolved output kinds and either driver. GNU can have left a previous shared mode. The proof checks object references and shared libraries' own undefined references independently using the predicates that the backend reads. A partial link defers both. An ordinary dynamic executable with object-only reporting after shared mode and a shared output with library-only reporting both reach their coverage probes. The mode survey compares actual links for both kinds of missing definition, before and after mode switches. Kani passed 35,097 checks at unwind 10 and reached all three coverage probes. Dropping the library-report bit from the argument builder in a disposable build failed the assertion on the backend shared-library predicate.
+
+```sh
+RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -p bald-args-build-elf --harness output_mode_and_explicit_undefined_rules_reach_the_elf_backend
+```
 
 ### GNU output-mode history
 

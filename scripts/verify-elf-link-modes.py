@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
+from reference_lld import reference_lld
 from static_elf_verification import assemble, build_linker, require, section, verify_policy_harnesses
 
 
@@ -168,10 +169,37 @@ def leading_static(work, driver, lld):
     return checked
 
 
+def fixed_load_base(work, driver, lld):
+    """Distinguish a GNU fixed-address PIE from a DSO at the same load addresses."""
+    checked = 0
+    for base in (0, 0x400000):
+        script = work / "fixed.ld"
+        script.write_text(
+            "PHDRS { code PT_LOAD FILEHDR PHDRS FLAGS(5); data PT_LOAD FLAGS(6); } "
+            f"SECTIONS {{ . = {base} + SIZEOF_HEADERS; .text : {{ *(.text) }} :code "
+            ". = ALIGN(0x1000); .data : { *(.data) BYTE(0) } :data }")
+        for flags, kind in [(("-pie",), "pie"), (("-pie", "-no-pie"), "exe"),
+                            (("-no-pie", "--pic-executable"), "pie"), (("--Bshareable",), "so")]:
+            image = work / "fixed.out"
+            image.unlink(missing_ok=True)
+            args = [*driver, *flags, "-T", script, "-e", "choice", "archive.o", "-o", image]
+            subprocess.run(args, cwd=work, check=True, capture_output=True, timeout=10)
+            elf = Elf(image.read_bytes())
+            loads = [seg["vaddr"] for seg in elf.segments if seg["type"] == 1]
+            require(loads == [base, base + 0x1000], f"{args}: wrong PT_LOAD addresses {loads}")
+            expected = 2 if kind == "exe" or (kind == "pie" and not lld and base != 0) else 3
+            require(elf.type == expected, f"{args}: expected ELF type {expected}, got {elf.type}")
+            checked += 1
+    return checked
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="run complete links only, with this bald-elf")
-    supplied = parser.parse_args().linker
+    binaries = parser.add_mutually_exclusive_group()
+    binaries.add_argument("--linker", type=Path, help="run complete links only, with this bald-elf")
+    binaries.add_argument("--bald", type=Path, help="also check explicit and automatic dispatch using the unified linker")
+    args = parser.parse_args()
+    supplied = args.bald or args.linker
     if supplied is None:
         verify_policy_harnesses(
             ("link_mode_defaults", "link_mode_transition", "scoped_partial_library_search", "format_output_transitions"),
@@ -181,16 +209,24 @@ def main():
         linker = build_linker()
     else:
         linker = supplied.resolve(strict=True)
-    refs = {name: shutil.which(name) for name in ("ld.bfd", "ld.lld")}
-    require(all(refs.values()), "GNU ld.bfd and LLVM ld.lld must be on PATH")
+    refs = {"ld.bfd": shutil.which("ld.bfd"), "ld.lld": reference_lld("ld.lld")}
+    require(refs["ld.bfd"], "GNU ld.bfd must be on PATH")
     checked = 0
     with tempfile.TemporaryDirectory(prefix="bald-link-mode-") as tmp:
         work = Path(tmp)
         fixtures(work, refs["ld.bfd"])
+        automatic = work / "bald"
+        automatic.symlink_to(linker)
         for name, reference in refs.items():
             bald = work / name
             bald.symlink_to(linker)
+            if args.bald:
+                explicit = [automatic, "-flavor", name, "--no-incremental", "--no-fork"]
+                checked += fixed_load_base(work, explicit, name == "ld.lld")
+                if name == "ld.lld":
+                    checked += fixed_load_base(work, [automatic, "--no-incremental", "--no-fork"], True)
             for driver in ([reference], [bald, "--no-incremental", "--no-fork", "--threads=1"]):
+                checked += fixed_load_base(work, driver, name == "ld.lld")
                 checked += leading_static(work, driver, name == "ld.lld")
                 for tokens, argv in cases(name == "ld.lld"):
                     check(work, driver, name == "ld.lld", tokens, argv, execute=tokens == ("-r", "-no-pie", LIB))
