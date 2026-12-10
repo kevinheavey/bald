@@ -27,13 +27,7 @@ pub fn handle(
     program_is_lld_link: bool,
 ) -> Result<bool> {
     let slash = arg.starts_with('/');
-    // The colon form is unambiguous once a slash option has selected COFF.
-    let dash = arg.starts_with('-')
-        && !arg.starts_with("--")
-        && (program_is_lld_link
-            || state.pe.lld_link
-                && arg.get(.."-errorlimit:".len()).is_some_and(|key| key.eq_ignore_ascii_case("-errorlimit:")));
-    if !slash && !dash {
+    if !slash && !(arg.starts_with('-') && !arg.starts_with("--") && program_is_lld_link) {
         return Ok(false);
     }
     let (key, value) = arg[1..].split_once(':').map_or((&arg[1..], None), |(k, v)| (k, Some(v)));
@@ -177,15 +171,6 @@ pub fn handle(
         "noimplib" => {
             no_value()?;
             pe.no_implib = true;
-        }
-        "errorlimit" => {
-            let text = value.unwrap_or("");
-            let Some(limit) = bald_args_spelling::numbers::llvm_signed(text, 10).and_then(|n| i32::try_from(n).ok())
-            else {
-                return Err(msg(format!("/errorlimit: number expected, but got {text}")));
-            };
-            state.diagnostics.error_limit = limit as usize;
-            diagnostics.set_error_limit(limit as usize);
         }
         "time" => {
             no_value()?;
