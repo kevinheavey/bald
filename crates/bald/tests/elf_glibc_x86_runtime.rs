@@ -223,3 +223,217 @@ int main(int argc,char **argv) {
         }
     }
 }
+
+fn ifunc_isa(static_link: bool, mask: bool) {
+    if static_link && !glibc_static_available() {
+        eprintln!("skipping static IFUNC CPU selection: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let source = r#"
+#include <stdio.h>
+#include <sys/platform/x86.h>
+typedef int implementation(void);
+static int none(void) {return 0;}
+static int sse2(void) {return 1;}
+static int sse42(void) {return 2;}
+static int avx(void) {return 3;}
+static int avx2(void) {return 4;}
+static int avx512(void) {return 5;}
+static int active(void) {
+    if (CPU_FEATURE_ACTIVE(AVX512F)) return 5;
+    if (CPU_FEATURE_ACTIVE(AVX2)) return 4;
+    if (CPU_FEATURE_ACTIVE(AVX)) return 3;
+    if (CPU_FEATURE_ACTIVE(SSE4_2)) return 2;
+    if (CPU_FEATURE_ACTIVE(SSE2)) return 1;
+    return 0;
+}
+static implementation *resolve(void) {
+    switch (active()) {
+        case 5: return avx512;
+        case 4: return avx2;
+        case 3: return avx;
+        case 2: return sse42;
+        case 1: return sse2;
+        default: return none;
+    }
+}
+int selected(void) __attribute__((ifunc("resolve")));
+int main(void) {printf("%d %d\n", selected(), active());}
+"#;
+    let main = t.obj("isa.c", source, &["-fPIE", "-fno-stack-protector"]);
+    let flags = if static_link { "-static-pie" } else { "-pie" };
+    let exe = link(&t, "ifunc-isa", &[&main], &[flags]);
+    let mut command = Command::new(exe);
+    command.env_remove("GLIBC_TUNABLES");
+    if mask {
+        command.env("GLIBC_TUNABLES", "glibc.cpu.hwcaps=-SSE4_2,-AVX,-AVX2,-AVX512F");
+    }
+    let out = output_ok(&mut command, "select IFUNC using glibc CPU capabilities");
+    let trace = String::from_utf8(out.stdout).unwrap();
+    let values = trace.split_whitespace().map(|value| value.parse::<u8>().unwrap()).collect::<Vec<_>>();
+    let [selected, expected] = values[..] else { panic!("{trace}") };
+    assert!((1..=5).contains(&expected), "{trace}");
+    assert_eq!(selected, expected);
+    if mask {
+        assert_eq!(selected, 1, "{trace}");
+    }
+}
+
+macro_rules! ifunc_isa_cases {
+    ($($name:ident: $static:literal, $mask:literal;)*) => {
+        $(
+            #[test]
+            fn $name() {
+                ifunc_isa($static, $mask);
+            }
+        )*
+    };
+}
+
+ifunc_isa_cases! {
+    tst_ifunc_isa_1: false, false;
+    tst_ifunc_isa_1_static: true, false;
+    tst_ifunc_isa_2: false, true;
+    tst_ifunc_isa_2_static: true, true;
+}
+
+fn loader(image: &Path) -> PathBuf {
+    let headers = readelf_stdout(&["-Wl"], image);
+    headers
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
+        .map(PathBuf::from)
+        .expect("Bald-linked program has no interpreter")
+}
+
+fn marker(t: &mut TestDir, module: usize, directory: &str, level: usize) -> PathBuf {
+    let name = format!("marker{module}.so");
+    let file = if directory.is_empty() { name.clone() } else { format!("{directory}/{name}") };
+    let object =
+        t.obj(&format!("m{module}v{level}.c"), &format!("int marker{module}(void) {{return {level};}}"), &["-fPIC"]);
+    link(t, &file, &[&object], &["-shared", &format!("-Wl,-soname,{name}")])
+}
+
+fn hwcaps_dirs(t: &TestDir) -> Vec<String> {
+    let dirs = (2..=4).map(|level| format!("glibc-hwcaps/x86-64-v{level}")).collect::<Vec<_>>();
+    for dir in &dirs {
+        std::fs::create_dir_all(t.path(dir)).unwrap();
+    }
+    dirs
+}
+
+const COMPUTE_LEVEL: &str = r#"
+static int level(void) {
+    if (__builtin_cpu_supports("x86-64-v4")) return 4;
+    if (__builtin_cpu_supports("x86-64-v3")) return 3;
+    if (__builtin_cpu_supports("x86-64-v2")) return 2;
+    return 1;
+}
+"#;
+
+#[test]
+fn tst_glibc_hwcaps() {
+    let mut t = TestDir::new();
+    let dirs = hwcaps_dirs(&t);
+    let mut libs = Vec::new();
+    for module in 2..=4 {
+        libs.push(marker(&mut t, module, "", 1));
+        for level in 2..=module {
+            marker(&mut t, module, &dirs[level - 2], level);
+        }
+    }
+    let source = format!(
+        "#include <stdio.h>\n{COMPUTE_LEVEL}int marker2(void), marker3(void), marker4(void);\n\
+         int main(void) {{printf(\"%d %d %d %d\\n\", level(), marker2(), marker3(), marker4());}}"
+    );
+    let main = t.obj("main.c", &source, &["-fPIE"]);
+    let inputs = std::iter::once(main.as_path()).chain(libs.iter().map(PathBuf::as_path)).collect::<Vec<_>>();
+    let exe = link(&t, "hwcaps", &inputs, &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    let out = output_ok(
+        Command::new(exe).env_remove("LD_LIBRARY_PATH").env_remove("GLIBC_TUNABLES"),
+        "select highest usable glibc-hwcaps DSOs",
+    );
+    let trace = String::from_utf8(out.stdout).unwrap();
+    let nums = trace.split_whitespace().map(|s| s.parse::<u8>().unwrap()).collect::<Vec<_>>();
+    let [level, two, three, four] = nums[..] else { panic!("{trace}") };
+    assert_eq!([two, three, four], [level.min(2), level.min(3), level.min(4)], "{trace}");
+}
+
+#[test]
+fn tst_glibc_hwcaps_2() {
+    let mut t = TestDir::new();
+    let dirs = hwcaps_dirs(&t);
+    let mut base = None;
+    for (level, required) in [(1, 1), (2, 4), (3, 8), (4, 8)] {
+        let asm = format!(
+            r#"
+.pushsection .note.gnu.property,"a",@note
+.p2align 3
+.long 4,16,5
+.asciz "GNU"
+.long 0xc0008002,4,{required},0
+.popsection
+.text
+.globl marker
+.type marker,@function
+marker:
+    endbr64
+    mov ${level},%eax
+    ret
+.section .note.GNU-stack,"",@progbits
+"#
+        );
+        let obj = t.obj(&format!("version{level}.s"), &asm, &[]);
+        let file = if level == 1 { "marker.so".to_owned() } else { format!("{}/marker.so", dirs[level - 2]) };
+        let image = link(&t, &file, &[&obj], &["-shared", "-nostdlib", "-Wl,-soname,marker.so"]);
+        assert!(readelf_stdout(&["-Wn"], &image).contains("x86 ISA needed:"), "{file}");
+        if level == 1 {
+            base = Some(image);
+        }
+    }
+    let source = format!(
+        "#include <stdio.h>\n{COMPUTE_LEVEL}int marker(void);\n\
+         int main(void) {{printf(\"%d %d\\n\", level(), marker());}}"
+    );
+    let main = t.obj("main.c", &source, &["-fPIE"]);
+    let exe = link(&t, "hwcaps-with-isa", &[&main, &base.unwrap()], &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    let out = output_ok(
+        Command::new(exe).env_remove("LD_LIBRARY_PATH").env_remove("GLIBC_TUNABLES"),
+        "reject ISA-incompatible hwcaps candidates",
+    );
+    let trace = String::from_utf8(out.stdout).unwrap();
+    let nums = trace.split_whitespace().map(|s| s.parse::<u8>().unwrap()).collect::<Vec<_>>();
+    let [level, marker] = nums[..] else { panic!("{trace}") };
+    assert_eq!(marker, if level >= 3 { level } else { 1 }, "{trace}");
+}
+
+fn hwcaps_option(prepend: bool) {
+    let mut t = TestDir::new();
+    let dirs = hwcaps_dirs(&t);
+    let base = marker(&mut t, 1, "", 1);
+    marker(&mut t, 1, &dirs[0], 2);
+    let custom = "glibc-hwcaps/prepend-marker";
+    std::fs::create_dir_all(t.path(custom)).unwrap();
+    marker(&mut t, 1, custom, 3);
+    let source = "#include <stdio.h>\nint marker1(void); int main(void) { printf(\"%d\\n\", marker1()); }";
+    let main = t.obj("main.c", source, &["-fPIE"]);
+    let exe = link(&t, "hwcaps-options", &[&main, &base], &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    let args =
+        if prepend { ["--glibc-hwcaps-prepend", "prepend-marker"] } else { ["--glibc-hwcaps-mask", "unavailable"] };
+    let out = output_ok(
+        Command::new(loader(&exe)).env_remove("LD_LIBRARY_PATH").args(args).arg(exe),
+        "apply glibc-hwcaps loader options",
+    );
+    assert_eq!(out.stdout, if prepend { b"3\n" } else { b"1\n" });
+}
+
+#[test]
+fn tst_glibc_hwcaps_prepend() {
+    hwcaps_option(true);
+}
+
+#[test]
+fn tst_glibc_hwcaps_mask() {
+    hwcaps_option(false);
+}
