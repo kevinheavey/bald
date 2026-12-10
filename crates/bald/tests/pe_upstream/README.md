@@ -87,6 +87,8 @@ BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald --test pe_ll
 
 The [Linux baseline](lld/baseline.tsv), measured with LLVM 23.1.8 tools, records 227 passing cases, nine host or SDK gates, and 329 ignored cases with upstream assertions that fail against Bald. Ignored cases keep the upstream checks and can be run by name with `--include-ignored`. Set `BALD_PE_LLD_FEATURES` to the comma-separated capabilities of the linker under test when exercising `diasdk`, `libxml2`, or `manifest_tool` variants. The native Windows driver case is gated on Windows.
 
+The [Bald issue inventory](lld/ISSUES.md) documents 19 confirmed bugs across 22 ignored cases and includes the assessment of each baseline failure.
+
 For a reference run, set `BALD_PE_LLD_REFERENCE` to the directory containing LLVM's `lld-link` and `ld.lld`, then use `-- --include-ignored`. LLVM builds linked with libxml2 should also set `BALD_PE_LLD_FEATURES=libxml2,manifest_tool`. The [port generator](../../../../scripts/port-pe-lld-tests.py) uses the shell parser from the pinned LLVM checkout to regenerate the Rust source. Lit is needed only for regeneration and the separate [differential harness](../../../../scripts/difftest-lld-lit.py).
 
 ## RAD Linker
