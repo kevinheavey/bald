@@ -26,3 +26,6 @@ impl ResponseSyntax {
         })
     }
 }
+
+#[cfg(kani)]
+mod proofs;
