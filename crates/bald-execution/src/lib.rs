@@ -69,9 +69,7 @@ impl Drop for HelperSlot {
 /// every allowed CPU.
 pub fn parallelism() -> usize {
     match POOL_CAP.load(Ordering::Relaxed) {
-        0 => CAPACITY
-            .get()
-            .map_or_else(|| std::thread::available_parallelism().map_or(1, usize::from), |capacity| capacity().max(1)),
+        0 => CAPACITY.get().map_or_else(allowed_cpus, |capacity| capacity().max(1)),
         cap => cap,
     }
 }
@@ -308,12 +306,50 @@ pub fn helpers(requested: usize) -> usize {
         // At least one: output preparation must not stall a large link
         // that started while the build was busy; slots admit the rest.
         0 => match POOL_CAP.load(Ordering::Relaxed) {
-            0 => CAPACITY.get().map_or(requested, |capacity| requested.min((capacity() / 4).max(1))),
+            0 => CAPACITY
+                .get()
+                .map_or_else(|| unbounded_helpers(requested), |capacity| requested.min((capacity() / 4).max(1))),
             // A short link's cap: as an explicit count, none below four.
             cap => requested.min(cap / 4),
         },
         workers => requested.min(workers / 4),
     }
+}
+
+/// Windows: a quarter of the CPUs this process may run on, as an explicit
+/// worker count bounds them. Confined to 16 of 48 CPUs, Blender's link
+/// started eight PDB helpers beside its 16 workers; four made it 2% faster.
+/// Across the whole host a quarter is 12, above every request.
+#[cfg(windows)]
+fn unbounded_helpers(requested: usize) -> usize {
+    requested.min((allowed_cpus() / 4).max(1))
+}
+
+#[cfg(not(windows))]
+fn unbounded_helpers(requested: usize) -> usize {
+    requested
+}
+
+/// The CPUs this process may run on. Windows: those in its affinity mask, as
+/// Linux's count already is; std counts every CPU in the machine. A process
+/// that may span processor groups has no one mask to count, so it keeps
+/// std's count.
+pub fn allowed_cpus() -> usize {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::{
+            GetActiveProcessorGroupCount, GetCurrentProcess, GetProcessAffinityMask,
+        };
+        // SAFETY: takes no arguments.
+        if unsafe { GetActiveProcessorGroupCount() } == 1 {
+            let (mut process, mut system) = (0usize, 0usize);
+            // SAFETY: the pseudo-handle names this process; both outputs are writable.
+            if unsafe { GetProcessAffinityMask(GetCurrentProcess(), &mut process, &mut system) } != 0 && process != 0 {
+                return process.count_ones() as usize;
+            }
+        }
+    }
+    std::thread::available_parallelism().map_or(1, usize::from)
 }
 
 fn process_maximum() -> Option<NonZeroUsize> {
@@ -469,7 +505,9 @@ mod helper_tests {
     #[test]
     fn explicit_workers_bound_helpers() {
         super::set_explicit_workers(None);
-        assert_eq!(super::helpers(16), 16);
+        // Windows bounds them to a quarter of the allowed CPUs.
+        let unbounded = if cfg!(windows) { 16.min((super::allowed_cpus() / 4).max(1)) } else { 16 };
+        assert_eq!(super::helpers(16), unbounded);
         super::set_explicit_workers(Some(4));
         assert_eq!(super::helpers(16), 1);
         super::set_explicit_workers(Some(3));

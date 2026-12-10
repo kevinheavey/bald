@@ -139,8 +139,7 @@ pub fn resolve_request(
     requested: Option<usize>,
 ) -> (bald_env::WorkerConfig, Option<usize>) {
     let environment = if requested.is_some() { bald_env::WorkerConfig::default() } else { environment };
-    let requested =
-        requested.filter(|&n| n == 1 || std::thread::available_parallelism().map_or(true, |cpus| n < cpus.get()));
+    let requested = requested.filter(|&n| n == 1 || n < bald_pool_topology::usable_cpus());
     (environment, requested)
 }
 

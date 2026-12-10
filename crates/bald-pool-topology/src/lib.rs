@@ -243,7 +243,7 @@ pub fn usable_cpus() -> usize {
     if let Some(mask) = CpuMask::current() {
         return mask.count().min(cpu_budget()).max(1);
     }
-    cpu_budget()
+    bald_execution::allowed_cpus().min(cpu_budget()).max(1)
 }
 
 #[cfg(target_os = "macos")]
@@ -283,7 +283,9 @@ fn placed_topology() -> TopologySnapshot {
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn current_topology() -> TopologySnapshot {
-    TopologySnapshot::new(available_parallelism(), 1, None, PerformancePlacement::NotAttempted)
+    // Windows: the affinity mask's CPUs. Links confined to 16 of 48 CPUs ran
+    // 8-12% slower with std's count of every CPU, 48 workers, than with 16.
+    TopologySnapshot::new(bald_execution::allowed_cpus(), 1, None, PerformancePlacement::NotAttempted)
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]

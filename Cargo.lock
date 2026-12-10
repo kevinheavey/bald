@@ -16530,6 +16530,7 @@ dependencies = [
  "bald-execution",
  "libc",
  "tempfile",
+ "windows-sys",
 ]
 
 [[package]]
