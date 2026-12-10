@@ -3,11 +3,15 @@ pub mod reads;
 use bald_input_origin::{Origin, Source};
 use bald_input_types::{FileId, RawInput};
 use bald_resolve_extract_types::{WhyExtract, WhyReferrer};
+use reads::{OutputOrigins, ReadOrder};
 
 pub struct History<'link> {
     pub sources: Vec<Source<'link>>,
     pub live: Vec<bool>,
     pub why: Vec<WhyExtract<'link>>,
+    /// Pre-compaction report rows in the order of the retained inputs and
+    /// pending fat members. Without compaction the read numbers are row IDs.
+    reads: Option<Vec<FileId>>,
 }
 impl<'link> History<'link> {
     pub fn capture(
@@ -34,91 +38,138 @@ impl<'link> History<'link> {
                 origin.source(name)
             })
             .collect();
-        Self { sources, live, why }
+        Self { sources, live, why, reads: None }
     }
     pub fn warn(&self, raw: &[RawInput<'link>], diagnostics: &bald_args_diagnostics::Diagnostics) {
         bald_elf_reports::warn_backward_references::<false>(diagnostics, &self.why, raw, &|index| {
             self.sources[index.index()]
         });
     }
-    /// Combine actual post-codegen extractions with original IR/native selection.
-    /// Generated paths carry no input ownership and therefore do not enter trace.
-    pub fn merge<'a>(
-        &'a self,
-        sources: Vec<Source<'a>>,
+    pub fn start_compaction(&mut self) {
+        self.reads = Some(Vec::with_capacity(self.sources.len()));
+    }
+
+    pub fn record_read(&mut self, input: usize) {
+        self.reads.as_mut().unwrap().push(FileId::from_usize_unchecked(input));
+    }
+
+    /// Combine selections using the input occurrences carried through the
+    /// plugin. Backend-added libraries receive fresh report rows.
+    fn merge<'a>(
+        self,
+        origins: &OutputOrigins,
         live: &[bool],
         why: &[WhyExtract<'a>],
-        generated: std::ops::Range<usize>,
-    ) -> History<'a> {
-        let mut result = History {
-            sources: self.sources.clone(),
-            live: self.live.clone(),
-            why: self.why.iter().map(copy).collect(),
-        };
-        let mut by_name: rustc_hash::FxHashMap<_, _> =
-            result.sources.iter().enumerate().map(|(i, source)| (identity(*source), i)).collect();
-        let mut mapping = Vec::with_capacity(sources.len());
-        for (index, source) in sources.into_iter().enumerate() {
-            if generated.contains(&index) {
+        name_of: impl Fn(FileId) -> Source<'a>,
+    ) -> History<'a>
+    where
+        'link: 'a,
+    {
+        let History { mut sources, live: mut selected, why: mut reasons, reads } = self;
+        let mut mapping = Vec::with_capacity(live.len());
+        for (input, &is_live) in live.iter().enumerate() {
+            if origins.is_generated(input) {
                 mapping.push(None);
                 continue;
             }
-            let slot = *by_name.entry(identity(source)).or_insert_with(|| {
-                let slot = result.sources.len();
-                result.sources.push(source);
-                result.live.push(false);
+            let slot = if let Some(read) = origins.original_read(input) {
+                reads.as_ref().map_or(FileId::from_usize_unchecked(read), |reads| reads[read])
+            } else {
+                let slot = FileId::from_usize_unchecked(sources.len());
+                sources.push(name_of(FileId::from_usize_unchecked(input)));
+                selected.push(false);
                 slot
-            });
-            result.live[slot] |= live[index];
+            };
+            selected[slot.index()] |= is_live;
             mapping.push(Some(slot));
         }
-        let mut recorded: rustc_hash::FxHashSet<_> = result.why.iter().map(|w| w.member.index()).collect();
+        let mut recorded = vec![false; selected.len()];
+        for reason in &reasons {
+            recorded[reason.member.index()] = true;
+        }
         for record in why {
-            let Some(member) = mapping[record.member.index()] else {
-                continue;
-            };
-            if !recorded.insert(member) {
+            let Some(member) = mapping[record.member.index()] else { continue };
+            if std::mem::replace(&mut recorded[member.index()], true) {
                 continue;
             }
             let referrer = match record.referrer {
                 WhyReferrer::CommandLine => WhyReferrer::CommandLine,
-                WhyReferrer::File(file) => mapping[file.index()]
-                    .map_or(WhyReferrer::CommandLine, |file| WhyReferrer::File(FileId::from_usize_unchecked(file))),
+                WhyReferrer::File(file) => mapping[file.index()].map_or(WhyReferrer::CommandLine, WhyReferrer::File),
             };
-            result.why.push(WhyExtract {
-                member: FileId::from_usize_unchecked(member),
-                referrer,
-                symbol: record.symbol,
-            });
+            reasons.push(WhyExtract { member, referrer, symbol: record.symbol });
         }
-        result
+        History { sources, live: selected, why: reasons, reads: None }
     }
 }
-fn copy<'link>(record: &WhyExtract<'link>) -> WhyExtract<'link> {
-    WhyExtract { member: record.member, referrer: record.referrer, symbol: record.symbol }
+
+/// The same post-plugin input mapping serves GNU placement and both
+/// personalities' optional extraction reports.
+pub struct Provenance<'link> {
+    origins: OutputOrigins,
+    order: Option<ReadOrder>,
+    history: Option<Box<History<'link>>>,
 }
 
-// Archive names can repeat on one command line, and a single archive may even
-// contain several members with the same basename. Their retained buffers are
-// stable across materialization; ordinary filenames keep name-based merging.
-type SourceIdentity<'a> = ((&'a str, Option<&'a str>), Option<(usize, usize)>);
-fn identity(source: Source<'_>) -> SourceIdentity<'_> {
-    (source.encoded_parts(), source.encoded_parts().1.map(|_| source.buffer_key()))
+impl<'link> Provenance<'link> {
+    pub fn new(origins: OutputOrigins, order: Option<ReadOrder>, history: Option<Box<History<'link>>>) -> Self {
+        Self { origins, order, history }
+    }
+
+    pub fn has_read_order(&self) -> bool {
+        self.order.is_some()
+    }
+
+    pub fn placements(&self, inputs: &[usize], extracted: &[u32]) -> Option<Vec<usize>> {
+        self.order.as_ref().map(|order| self.origins.placements(order, inputs, extracted))
+    }
+
+    pub fn report<'a>(
+        &mut self,
+        live: &[bool],
+        why: &[WhyExtract<'a>],
+        name_of: impl Fn(FileId) -> Source<'a>,
+    ) -> Option<History<'a>>
+    where
+        'link: 'a,
+    {
+        self.history.take().map(|history| history.merge(&self.origins, live, why, name_of))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::History;
-    use bald_input_origin::Origin;
+    use super::{History, OutputOrigins};
+    use bald_input_origin::{Origin, Source};
+    use bald_input_types::FileId;
+    use bald_resolve_extract_types::{WhyExtract, WhyReferrer};
 
     #[test]
-    fn post_codegen_extraction_does_not_mark_a_different_archive_occurrence_live() {
-        let names = ["lib.a(member.o)".to_owned(), "lib.a(member.o)".to_owned()];
-        let sources: Vec<_> =
-            names.iter().map(|name| Origin::default().with_archive_name_len(5).source(name)).collect();
-        let history = History { sources: sources.clone(), live: vec![false, false], why: Vec::new() };
-        let merged = history.merge(sources, &[true, false], &[], 0..0);
-        assert_eq!(merged.live, [true, false]);
+    fn reports_keep_original_rows_across_codegen() {
+        let member = Origin::default().with_archive_name_len(5).source("lib.a(member.o)");
+        let [first, second, ir, generated] = [0, 3, 2, 1].map(FileId::from_usize_unchecked);
+        let sources = vec![member, Source::from("dropped.bc"), Source::from("input.bc"), member];
+        let reasons = vec![WhyExtract { member: second, referrer: WhyReferrer::File(ir), symbol: b"initial" }];
+        let mut history = History { sources, live: vec![false, false, true, true], why: reasons, reads: None };
+        history.start_compaction();
+        for input in [0, 2, 3] {
+            history.record_read(input);
+        }
+        // The first archive occurrence is restored, the IR is compiled,
+        // and a library from the backend follows the second occurrence.
+        let origins = OutputOrigins::new(vec![1], [0].into_iter(), vec![(0, 0)], 1..2, 0);
+        let named = [member, Source::from("output.lto.o"), member, Source::from("new.a(other.o)")];
+        let why = [
+            WhyExtract { member: first, referrer: WhyReferrer::File(generated), symbol: b"hook" },
+            WhyExtract { member: ir, referrer: WhyReferrer::File(generated), symbol: b"another" },
+        ];
+        let merged = history.merge(&origins, &[true, true, true, false], &why, |id| named[id.index()]);
+        assert_eq!(merged.live, [true, false, true, true, false]);
+        assert_eq!(merged.why.len(), 2);
+        assert_eq!(merged.why[0].member, second);
+        assert_eq!(merged.why[0].symbol, b"initial");
+        assert_eq!(merged.why[1].member, first);
+        assert!(matches!(merged.why[1].referrer, WhyReferrer::CommandLine));
+        assert_eq!(merged.sources.len(), 5);
     }
 }
 

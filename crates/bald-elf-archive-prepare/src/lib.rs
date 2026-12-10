@@ -52,10 +52,8 @@ pub struct Roots<'a> {
     pub skip_backward_from_dsos: bool,
 }
 
-#[derive(Clone, Copy)]
 pub struct PreparationOptions<'a> {
-    pub reads: Option<&'a bald_lto_extraction_history::reads::ReadOrder<'a>>,
-    pub history: Option<&'a bald_lto_extraction_history::History<'a>>,
+    pub provenance: Option<Box<bald_lto_extraction_history::Provenance<'a>>>,
     pub trace_symbols: &'a [String],
     pub trace_inputs: Option<(usize, usize)>,
     pub pipelines: PipelineOptions,
@@ -226,7 +224,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     storage: &'link LinkStorage,
     cache: CacheRecorder<'link>,
     output_transaction: &OutputTransaction,
-    options: PreparationOptions<'_>,
+    mut options: PreparationOptions<'_>,
     timer: &mut Timer,
     population: P,
     lto: Option<Plugins<'link>>,
@@ -403,16 +401,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     if let Some(diagnostics) = options.reports.backrefs {
         warn_backward_references::<true>(diagnostics, &why_records, population.units(), &name_of);
     }
-    let merged = options.history.map(|history| {
-        history.merge(
-            (0..population.units().len())
-                .map(|index| name_of(bald_input_types::FileId::from_usize_unchecked(index)))
-                .collect(),
-            &live,
-            &why_records,
-            options.trace_inputs.map_or(0..0, |(start, count)| start..start + count),
-        )
-    });
+    let merged = options.provenance.as_mut().and_then(|provenance| provenance.report(&live, &why_records, name_of));
     let report_live = merged.as_ref().map_or(live.as_slice(), |m| m.live.as_slice());
     let report_why = merged.as_ref().map_or(why_records.as_slice(), |m| m.why.as_slice());
     let report_name =
@@ -533,8 +522,9 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
         indexed.sort_by_key(|&(_, input)| load_key(input));
         (files, file_indices) = indexed.into_iter().unzip();
     }
-    if retained != 0 || fresh && options.reads.is_some() {
-        retained::order(&mut files, &mut file_indices, &extracted, options.reads.filter(|_| fresh));
+    let chronology = options.provenance.as_deref().filter(|p| fresh && p.has_read_order());
+    if retained != 0 || chronology.is_some() {
+        retained::order(&mut files, &mut file_indices, &extracted, chronology);
     }
     // Each extracted member gets a copy of its object record carrying its
     // order.

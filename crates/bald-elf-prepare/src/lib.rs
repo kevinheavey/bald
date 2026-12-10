@@ -165,7 +165,7 @@ pub fn prepare_link_expanded<'link>(
     };
     let mut lazy_ir_definitions = Vec::new();
     let lto::RunOutput {
-        history,
+        provenance,
         raw_inputs: raw,
         plugin: lto,
         excluded_symbols: excluded_lto_symbols,
@@ -295,7 +295,7 @@ pub fn prepare_link_expanded<'link>(
     } else {
         bald_link_lto_plugin::finish_empty_assembly(&args.elf.linking.plugin_opts)?;
         lto::RunOutput {
-            history: None,
+            provenance: None,
             raw_inputs: raw,
             plugin: None,
             excluded_symbols: Default::default(),
@@ -363,8 +363,7 @@ pub fn prepare_link_expanded<'link>(
     timer.phase("lto");
     let trace_inputs = input_context.trace_inputs();
     let archive_options = bald_elf_archive_prepare::PreparationOptions {
-        reads: lto_objects.metadata.as_ref().and_then(|m| m.reads.as_deref()),
-        history: history.as_deref(),
+        provenance,
         trace_symbols: &args.elf.diagnostics.trace_symbols,
         trace_inputs: lto.as_ref().map(|_| (lto_objects.start, lto_objects.count)),
         pipelines: bald_elf_archive_prepare::PipelineOptions {
