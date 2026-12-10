@@ -1,13 +1,15 @@
 use super::{PathBuf, PeArgs, Result, bail};
 use bald_args_pe_values::mingw::{alignment, size_pair};
+use bald_args_state::pe_sizes::{SizeErrors, SizeField};
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     (arg, spelling): (&str, &str),
     argv: &mut I,
     lld: bool,
     gnu_pe_i386: Option<bool>,
     pe: &mut PeArgs,
+    size_errors: &mut SizeErrors,
 ) -> Result<bool> {
-    let handled = handle_option(arg, argv, lld, pe)?;
+    let handled = handle_option(arg, argv, lld, pe, size_errors)?;
     if handled
         && !lld
         && let Err(option) = pe.gnu_emulation_options.check_or_record(arg, spelling, gnu_pe_i386)
@@ -30,6 +32,7 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
     argv: &mut I,
     lld: bool,
     pe: &mut PeArgs,
+    size_errors: &mut SizeErrors,
 ) -> Result<bool> {
     if lld {
         match arg {
@@ -59,12 +62,13 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
     if bald_args_pe_gnu::header_switch(arg, pe) {
         return Ok(true);
     }
+    let option = arg.split('=').next().unwrap_or(arg);
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     {
         use bald_args_pe::explicit::{
             HEAP_RESERVE, IMAGE_MAJOR, IMAGE_MINOR, OS_MAJOR, OS_MINOR, STACK_RESERVE, SUBSYSTEM_MAJOR, SUBSYSTEM_MINOR,
         };
-        pe.gnu_explicit |= match arg.split('=').next().unwrap_or(arg) {
+        pe.gnu_explicit |= match option {
             "--major-os-version" => OS_MAJOR,
             "--minor-os-version" => OS_MINOR,
             "--major-image-version" => IMAGE_MAJOR,
@@ -78,32 +82,27 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
     }
     match arg {
         "--appcontainer" if lld => pe.app_container = true,
-        "--stack" => {
-            let (reserve, commit) = size_pair(next(arg)?, "--stack", lld)?;
-            pe.stack_reserve = reserve;
-            if lld || commit.is_some() {
-                pe.stack_commit = commit.unwrap_or(0x1000);
-            }
-        }
-        s if s.starts_with("--stack=") => {
-            let (reserve, commit) = size_pair(&s["--stack=".len()..], "--stack", lld)?;
-            pe.stack_reserve = reserve;
-            if lld || commit.is_some() {
-                pe.stack_commit = commit.unwrap_or(0x1000);
-            }
-        }
-        "--heap" => {
-            let (reserve, commit) = size_pair(next(arg)?, "--heap", lld)?;
-            pe.heap_reserve = reserve;
-            if lld || commit.is_some() {
-                pe.heap_commit = commit.unwrap_or(0x1000);
-            }
-        }
-        s if s.starts_with("--heap=") => {
-            let (reserve, commit) = size_pair(&s["--heap=".len()..], "--heap", lld)?;
-            pe.heap_reserve = reserve;
-            if lld || commit.is_some() {
-                pe.heap_commit = commit.unwrap_or(0x1000);
+        s if matches!(option, "--stack" | "--heap") => {
+            let value = match s.get(option.len() + 1..) {
+                Some(value) => value,
+                None => next(option)?,
+            };
+            let parsed = size_pair(value, option, lld);
+            let stack = option == "--stack";
+            if lld {
+                let field = if stack { SizeField::Stack } else { SizeField::Heap };
+                size_errors.set_llvm(pe, field, parsed);
+            } else {
+                let (reserve, commit) = parsed?;
+                let fields = if stack {
+                    (&mut pe.stack_reserve, &mut pe.stack_commit)
+                } else {
+                    (&mut pe.heap_reserve, &mut pe.heap_commit)
+                };
+                *fields.0 = reserve;
+                if let Some(value) = commit {
+                    *fields.1 = value;
+                }
             }
         }
         "--file-alignment" => {

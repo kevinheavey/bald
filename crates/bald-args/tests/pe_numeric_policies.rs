@@ -136,3 +136,48 @@ fn a_seeded_auto_image_base_uses_the_final_gnu_emulation_before_input() {
     assert!(parse(&[flag, "-mi386pe", "--version"]).unwrap());
     assert!(parse(&["--enable-auto-image-base", "--version"]).unwrap());
 }
+
+#[test]
+fn llvm_checks_only_the_winning_stack_and_heap_operands() {
+    for (program, prefix, stack, heap) in
+        [("lld-link", &[][..], "/STACK:", "/HEAP:"), ("ld.lld", &["-m", "i386pep"][..], "--stack=", "--heap=")]
+    {
+        let command = |operands: &[(&str, &str)]| {
+            let words: Vec<_> = operands.iter().map(|(option, value)| format!("{option}{value}")).collect();
+            let args: Vec<_> = prefix.iter().copied().chain(words.iter().map(String::as_str)).collect();
+            parse(program, &args)
+                .map(|args| (args.pe.stack_reserve, args.pe.stack_commit, args.pe.heap_reserve, args.pe.heap_commit))
+        };
+        assert_eq!(command(&[(stack, ""), (heap, "bad"), (stack, "9,"), (heap, "0,3")]).unwrap(), (9, 4096, 0, 3));
+        for operands in [[(stack, "bad-stack"), (heap, "bad-heap")], [(heap, "bad-heap"), (stack, "bad-stack")]] {
+            assert_eq!(command(&operands).unwrap_err().to_string(), "invalid number: bad-stack");
+        }
+        assert_eq!(
+            command(&[(stack, "bad"), (heap, "bad-heap"), (stack, "1")]).unwrap_err().to_string(),
+            "invalid number: bad-heap"
+        );
+    }
+    for flags in [["--stack=bad", "--Xlink=/stack:9"], ["--Xlink=/stack:9", "--stack=bad"]] {
+        assert_eq!(parse("ld.lld", &["-m", "i386pep", flags[0], flags[1]]).unwrap().pe.stack_reserve, 9);
+    }
+    for flags in [["--stack=bad", "--stack=9"], ["--heap=9,", "--heap=1"]] {
+        assert!(parse("ld", &["-m", "i386pep", flags[0], flags[1]]).is_err());
+    }
+}
+
+#[test]
+fn help_with_a_selected_pe_driver_bypasses_size_value_validation() {
+    for (program, args) in [
+        ("bald", &["/entry:entry", "/STACK:bad", "/?"][..]),
+        ("lld-link", &["/STACK:bad", "/?"][..]),
+        ("ld.lld", &["-m", "i386pep", "--heap=bad", "--help"][..]),
+    ] {
+        let result = parse_with_diagnostics_and_program(
+            &Diagnostics::default(),
+            args.iter().copied(),
+            Some(OsStr::new(program)),
+        )
+        .unwrap();
+        assert!(matches!(result, ControlFlow::Break(help) if !help.is_empty()));
+    }
+}

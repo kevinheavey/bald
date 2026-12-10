@@ -279,6 +279,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if linking {
                 bald_env::check_incremental(state.elf_link.incremental_explicit)?;
             }
+            state.pe_size_errors.finish()?;
             let mut args = finish_parse(diagnostics, state, pe_gnu, incremental)?;
             args.common.version_banner = version_banner;
             if lld {
@@ -737,11 +738,9 @@ fn finish_parse<'arg>(
     let FinalizedOptions { build_id, auxiliary_files: aux_files, separate_debug_file, time_trace } =
         finalize_state(diagnostics, &mut state)?;
     state.finish_map_file(pe_gnu);
-    // GNU ld's lang_end lists the entry as an undefined -u name, except in
-    // -r output and for an implicit entry of -shared output.
+    // GNU lang_end adds an undefined entry except for -r and implicit -shared entries.
     let elf_gnu = !state.common.mode.lld() && !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax;
-    // A replacing script without ENTRY falls back on `start`, which lang_end
-    // only looks up: after_parse_default lists no entry it was not given.
+    // Without ENTRY, a replacing script looks up `start` without adding an undefined symbol.
     let fallback_entry = (state.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none());
     let entry_listed =
         state.common.entry_explicit || state.common.entry_from_script || !state.common.mode.shared() && !fallback_entry;
@@ -766,6 +765,7 @@ fn finish_parse<'arg>(
         mut pe,
         mut optimization,
         input_stack: _,
+        pe_size_errors: _,
     } = state;
     optimization.opt_level = Some(macho.optimize);
     let InputState { inputs, lib_dirs, as_needed, link_static, groups, lld_options, .. } = input;

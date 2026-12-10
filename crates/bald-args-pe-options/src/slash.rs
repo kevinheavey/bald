@@ -20,6 +20,11 @@ pub struct Flags {
     pending: Pending,
 }
 impl Flags {
+    #[inline]
+    pub fn coff_options_only(&self, state: &ParseState<'_>) -> bool {
+        state.pe.lld_link && !self.gnu
+    }
+
     /// Decide executable-name defaults from the original, already-loaded argv[0].
     pub fn for_program(program: Option<&std::ffi::OsStr>) -> Self {
         let program_is_lld_link =
@@ -170,7 +175,7 @@ pub fn check_input(arg: &str) -> Result<()> {
 /// (MinGW) drivers never pass `/options`; a command line mixing the two keeps
 /// the GNU defaults.
 pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
-    state.pe.lld_link = flags.program_is_lld_link || (state.pe.lld_link && !flags.gnu);
+    state.pe.lld_link = flags.program_is_lld_link || flags.coff_options_only(state);
     state.pe.native_msvc =
         state.pe.lld_link && (!flags.program_is_lld_link || flags.program_is_ms_link) && !state.pe.lld_mingw;
     state.pe.no_entry &= !(state.pe.native_msvc && state.pe.entry_after_no_entry);

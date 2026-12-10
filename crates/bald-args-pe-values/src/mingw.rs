@@ -13,30 +13,25 @@ pub fn address(text: &str, lld: bool) -> Result<u64> {
 }
 
 pub fn size_pair(text: &str, option: &str, lld: bool) -> Result<(u64, Option<u64>)> {
+    if lld {
+        return super::size_pair(text);
+    }
     let mut fields = text.split(',');
     let reserve_text = fields.next().unwrap_or_default();
     if reserve_text.is_empty() {
         bail!("{option}: missing reserve size");
     }
-    let reserve = (if lld {
-        address(reserve_text, true)
-    } else {
-        match strtoul(reserve_text) {
-            (Some(value), "") => Ok(value),
-            _ => bail!("{option}: invalid reserve size `{reserve_text}`"),
-        }
-    })
-    .map_err(|_| anyhow::anyhow!("{option}: invalid reserve size `{reserve_text}`"))?;
+    let reserve = match strtoul(reserve_text) {
+        (Some(value), "") => value,
+        _ => bail!("{option}: invalid reserve size `{reserve_text}`"),
+    };
     let commit = match fields.next() {
         Some("") => bail!("{option}: missing commit size after comma"),
         Some(value) => {
-            Some(address(value, lld).map_err(|_| anyhow::anyhow!("{option}: invalid commit size `{value}`"))?)
+            Some(address(value, false).map_err(|_| anyhow::anyhow!("{option}: invalid commit size `{value}`"))?)
         }
         None => None,
     };
-    if lld && fields.next().is_some() {
-        bail!("{option}: expected reserve[,commit]");
-    }
     Ok((reserve, commit))
 }
 
