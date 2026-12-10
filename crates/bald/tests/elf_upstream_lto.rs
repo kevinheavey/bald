@@ -430,3 +430,114 @@ void set_result(void) { result = provider(); }
     );
     output_ok(&mut Command::new(exe), "run result of whole-archive LTO");
 }
+
+#[test]
+fn gcc_lto_keeps_module_local_weakrefs_distinct() {
+    // gcc.dg/lto/attr-weakref-1 gives the same static alias name to weak
+    // references to two different definitions in different input modules.
+    if !gcc_lto_available() {
+        return;
+    }
+    let t = TestDir::new();
+    let flags = ["-flto", "-O2"];
+    let first = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "first.c",
+        r#"
+extern void record_first(void);
+static void alias(void) __attribute__((weakref("record_first")));
+void first(void) { alias(); }
+"#,
+    );
+    let second = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "second.c",
+        r#"
+extern void record_second(void);
+static void alias(void) __attribute__((weakref("record_second")));
+void second(void) { alias(); }
+"#,
+    );
+    let main = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "main.c",
+        r#"
+void first(void), second(void);
+static int seen;
+void record_first(void) { seen = 10 * seen + 1; }
+void record_second(void) { seen = 10 * seen + 2; }
+int main(void) { first(); second(); return seen != 12; }
+"#,
+    );
+    let exe = t.path("weakrefs");
+    output_ok(
+        with_bald("gcc", &t).args(flags).args([first, second, main]).arg("-o").arg(&exe),
+        "link private weakrefs",
+    );
+    output_ok(&mut Command::new(exe), "run private weakrefs");
+}
+
+#[test]
+fn gcc_lto_weak_definition_yields_to_native_code_in_both_orders() {
+    // gcc.dg/lto/attr-weakref-2 mixes IR weak definitions with one strong
+    // native definition. Keep the weak function out of IPA so the check
+    // observes the selected linkage when GCC optimizes the caller.
+    if !gcc_lto_available() {
+        return;
+    }
+    let t = TestDir::new();
+    let flags = ["-flto", "-O2"];
+    let ir = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "weak.c",
+        r#"
+__attribute__((weak, noipa)) int chosen(void) { return 17; }
+__attribute__((weak)) int other(void) { return 31; }
+"#,
+    );
+    let native = compile_with(&t, "gcc", &["-O2", "-fno-lto"], "strong.c", "int chosen(void) { return 42; }");
+    let main = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "main.c",
+        "int chosen(void), other(void); int main(void) { return chosen() != 42 || other() != 31; }",
+    );
+    for inputs in [[&ir, &native, &main], [&native, &ir, &main]] {
+        let exe = t.path("strong-native");
+        output_ok(with_bald("gcc", &t).args(flags).args(inputs).arg("-o").arg(&exe), "link native override");
+        output_ok(&mut Command::new(exe), "run native override");
+    }
+}
+
+#[test]
+fn gcc_lto_preserves_noreturn_across_one_to_one_partitions() {
+    // gcc.dg/lto/noreturn-1 defines the property only in the provider TU.
+    if !gcc_lto_available() {
+        return;
+    }
+    let t = TestDir::new();
+    let flags = ["-flto", "-O2", "-flto-partition=1to1"];
+    let provider = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "terminate.c",
+        r#"
+#include <stdlib.h>
+__attribute__((noreturn)) int terminate(int status) { exit(status); }
+"#,
+    );
+    let main = compile_with(&t, "gcc", &flags, "main.c", "int terminate(int); int main(void) { return terminate(0); }");
+    let exe = t.path("partitioned-exit");
+    output_ok(with_bald("gcc", &t).args(flags).args([main, provider]).arg("-o").arg(&exe), "link noreturn definition");
+    output_ok(&mut Command::new(exe), "run noreturn definition");
+}
