@@ -19,17 +19,35 @@ pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
 pub struct ProviderCandidates {
     starts: Vec<usize>,
     members: Vec<(usize, u64)>,
+    /// Each library's repeats (later slots of the same archive), which
+    /// provide what it does at the same offsets: derived, not stored.
+    repeats: rustc_hash::FxHashMap<usize, Vec<usize>>,
 }
 impl ProviderCandidates {
-    /// `members` grouped by ID, ID `i`'s at `starts[i]..starts[i + 1]`.
-    pub fn new(starts: Vec<usize>, members: Vec<(usize, u64)>) -> Self {
-        Self { starts, members }
+    /// `members` grouped by ID, ID `i`'s at `starts[i]..starts[i + 1]`,
+    /// besides `repeats`' (a library's slot, its repeats' slots).
+    pub fn new(
+        starts: Vec<usize>,
+        members: Vec<(usize, u64)>,
+        repeats: rustc_hash::FxHashMap<usize, Vec<usize>>,
+    ) -> Self {
+        Self { starts, members, repeats }
     }
+    /// `id`'s providers stored for libraries other than repeats.
     pub fn get(&self, id: usize) -> &[(usize, u64)] {
         match (self.starts.get(id), self.starts.get(id + 1)) {
             (Some(&start), Some(&end)) => &self.members[start..end],
             _ => &[],
         }
+    }
+    /// `id`'s providers beyond `first`, its first definer: those stored, and
+    /// each repeat of `first`'s library or theirs, at the same offset.
+    pub fn providers(&self, id: usize, first: Option<(usize, u64)>) -> impl Iterator<Item = (usize, u64)> + '_ {
+        let stored = self.get(id).iter().copied();
+        let repeated = first.into_iter().chain(stored.clone()).flat_map(move |(slot, offset)| {
+            self.repeats.get(&slot).into_iter().flatten().map(move |&repeat| (repeat, offset))
+        });
+        stored.chain(repeated)
     }
 }
 

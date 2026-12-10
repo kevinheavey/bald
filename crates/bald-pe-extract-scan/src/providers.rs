@@ -81,6 +81,19 @@ impl Providers {
     pub fn candidates(archives: &FxHashMap<usize, CachedArchive<'_>>, fallback: &[Option<Member>]) -> Candidates {
         let mut ordered: Vec<_> = archives.iter().collect();
         ordered.sort_unstable_by_key(|&(slot, _)| *slot);
+        // A repeated library shares its first occurrence's index: it provides
+        // what that does, at the same offsets, so lookups derive its entries.
+        let (mut firsts, mut repeats) = (FxHashMap::default(), FxHashMap::<usize, Vec<usize>>::default());
+        ordered.retain(|&(&slot, archive)| match firsts.entry(Arc::as_ptr(&archive.index)) {
+            std::collections::hash_map::Entry::Occupied(first) => {
+                repeats.entry(*first.get()).or_default().push(slot);
+                false
+            }
+            std::collections::hash_map::Entry::Vacant(first) => {
+                first.insert(slot);
+                true
+            }
+        });
         // Counted by ID, then placed: a flat array, not a vector per name.
         let size =
             ordered.iter().flat_map(|(_, archive)| archive.index_ids.iter().map(|&id| id + 1)).max().unwrap_or(0);
@@ -104,7 +117,7 @@ impl Providers {
             members[next[id]] = member;
             next[id] += 1;
         }
-        Candidates::new(starts, members)
+        Candidates::new(starts, members, repeats)
     }
 
     pub fn new(
@@ -234,7 +247,7 @@ impl Providers {
         }
         first
             .into_iter()
-            .chain(self.candidates.get(provider).iter().copied())
+            .chain(self.candidates.providers(provider, first))
             .filter_map(|member| {
                 let event = self.arrival(reference, member.0);
                 (event != u64::MAX).then_some((event, member))
