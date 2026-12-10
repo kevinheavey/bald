@@ -1,8 +1,10 @@
 use anyhow::Result;
 use bald_args_elf::OptimizationArgs;
-use bald_args_state::ParseState;
+use bald_args_state::{ParseState, PrintRequest};
+use bald_driver_options::{Driver, scan::controls};
 use bald_input_format::{Detection, InputFormat};
 use std::ffi::OsStr;
+use std::ops::ControlFlow;
 
 /// The native CLI follows its inputs. Compatible driver names retain their
 /// configured-target report, including information requests without inputs.
@@ -120,4 +122,56 @@ pub fn finish(state: &mut ParseState<'_>, pe_gnu: bool, program: Option<&OsStr>)
         }
     }
     Ok(None)
+}
+
+pub enum Reply {
+    Driver(PrintRequest),
+    Coff(PrintRequest),
+}
+
+pub fn coff_version_on_error<T>(
+    parsed: Result<ControlFlow<Reply, T>>,
+    words: &[&str],
+    driver: Driver,
+) -> Result<ControlFlow<Reply, T>> {
+    if parsed.is_err()
+        && driver == Driver::Coff
+        && controls(words, || driver, |arg| arg.eq_ignore_ascii_case("--version")).next().is_some()
+    {
+        return Ok(ControlFlow::Break(Reply::Coff(PrintRequest::Version)));
+    }
+    parsed
+}
+
+/// COFF validates the winning error limit even when it only prints information.
+#[cold]
+pub fn render_request(
+    words: &[&str],
+    driver: Driver,
+    reply: Reply,
+    linking: bool,
+    mut render: impl FnMut(PrintRequest) -> String,
+) -> Result<String> {
+    let request = match reply {
+        Reply::Driver(request) => return Ok(render(request)),
+        Reply::Coff(request) => request,
+    };
+    if !matches!(request, PrintRequest::Help | PrintRequest::DetailedHelp | PrintRequest::Version) {
+        return Ok(render(request));
+    }
+    let last = controls(words, || driver, |arg| super::coff_limit::operand(arg).is_some()).last();
+    let help = matches!(request, PrintRequest::Version)
+        && controls(words, || driver, bald_args_pe_options::slash::is_help).next().is_some();
+    let text = render(if help { PrintRequest::Help } else { request });
+    if let Some(arg) = last
+        && let Some(operand) = super::coff_limit::operand(arg)
+        && bald_args_spelling::numbers::coff_error_limit(operand).is_none()
+    {
+        if linking {
+            use std::io::Write as _;
+            std::io::stdout().lock().write_all(text.as_bytes())?;
+        }
+        return Err(super::coff_limit::invalid(arg, Ok(())));
+    }
+    Ok(text)
 }

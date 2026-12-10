@@ -158,19 +158,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         incremental.requested,
         (&argv, syntax),
     );
-    let parsed = match parsed {
-        Ok(parsed) => parsed,
-        Err(error) => {
-            if driver == bald_driver_options::Driver::Coff
-                && scan::controls(argv.as_slice(), || driver, |arg| arg.eq_ignore_ascii_case("--version"))
-                    .next()
-                    .is_some()
-            {
-                return Ok(ControlFlow::Break(version()));
-            }
-            return Err(error);
-        }
-    };
+    let parsed = bald_args_parser::information::coff_version_on_error(parsed, &argv, driver)?;
     match parsed {
         ControlFlow::Continue(mut state) => {
             // Automatic Mach-O detection may learn the driver after -w was
@@ -293,7 +281,10 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
             Ok(ControlFlow::Continue(args))
         }
-        ControlFlow::Break(request) => Ok(ControlFlow::Break(render(request))),
+        ControlFlow::Break(request) => {
+            bald_args_parser::information::render_request(&argv, driver, request, linking, render)
+                .map(ControlFlow::Break)
+        }
     }
 }
 
@@ -766,6 +757,7 @@ fn finish_parse<'arg>(
         mut optimization,
         input_stack: _,
         pe_size_errors: _,
+        coff_limit_error: _,
     } = state;
     optimization.opt_level = Some(macho.optimize);
     let InputState { inputs, lib_dirs, as_needed, link_static, groups, lld_options, .. } = input;

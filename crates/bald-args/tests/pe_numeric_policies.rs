@@ -234,3 +234,32 @@ fn mingw_information_requests_precede_forwarded_coff_validation() {
         assert!(matches!(result, ControlFlow::Break(text) if !text.is_empty()));
     }
 }
+
+#[test]
+fn only_the_final_coff_error_limit_is_validated() {
+    for program in ["lld-link", "bald"] {
+        let ok = parse(program, &["/subsystem:console", "/errorlimit:bad", "-?errorlimit:2"]).unwrap();
+        assert_eq!(ok.elf.diagnostics.error_limit, 2);
+        let error = parse(program, &["/errorlimit:1", "/fixed", "/dynamicbase", "/stack:S", "/errorlimit:bad"])
+            .map(|_| ())
+            .unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "/errorlimit: number expected, but got bad\n/FIXED must not be specified with /DYNAMICBASE\ninvalid number: S"
+        );
+        assert_eq!(
+            parse(program, &["/errorlimit:first", "/errorlimit:second"]).map(|_| ()).unwrap_err().to_string(),
+            "/errorlimit: number expected, but got second"
+        );
+    }
+}
+
+#[test]
+fn mingw_reports_the_forwarded_spelling_and_accepts_a_later_limit() {
+    let command = ["-m", "i386pep", "--Xlink", "-?ErrorLimit:bad"];
+    let error = parse("ld.lld", &command).map(|_| ()).unwrap_err();
+    assert_eq!(error.to_string(), "-?ErrorLimit: number expected, but got bad");
+    let mut recovered = command.to_vec();
+    recovered.push("-Xlink=/errorlimit:0");
+    assert_eq!(parse("ld.lld", &recovered).unwrap().elf.diagnostics.error_limit, 0);
+}

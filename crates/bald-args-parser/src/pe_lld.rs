@@ -13,13 +13,19 @@ pub fn forward_options(
     let mut options = options.iter().map(String::as_str);
     while let Some(option) = options.next() {
         if option.starts_with(['-', '/']) && !slash::is_nested_absolute_path(option) {
+            if super::coff_limit::handle(option, true, state, diagnostics) {
+                continue;
+            }
+            let spelling = option;
+            let slash_option = option.strip_prefix('-').map(|name| format!("/{name}"));
+            let option = slash_option.as_deref().unwrap_or(option);
             if slash::handle(option, state, diagnostics, flags)?
                 || bald_args_lto::handle(option, &mut options, state, true)?
             {
                 continue;
             }
-            if option.starts_with('-') && bald_driver_options::validate(Driver::Coff, option).is_none() {
-                diagnostics.warn(format_args!("ignoring unknown argument '{option}'"));
+            if spelling.starts_with('-') && bald_driver_options::validate(Driver::Coff, spelling).is_none() {
+                diagnostics.warn(format_args!("ignoring unknown argument '{spelling}'"));
                 continue;
             }
             slash::check_input(option)?;

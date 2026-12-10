@@ -220,15 +220,7 @@ pub fn mingw_option<'a>(
             None => return Err(msg(format!("--{name}: missing argument"))),
         },
     };
-    Ok(Some(vec![if lld_link.is_empty() {
-        // lld-link takes `-option` and `/option` alike.
-        match value.strip_prefix('-') {
-            Some(option) => format!("/{option}"),
-            None => value.to_owned(),
-        }
-    } else {
-        format!("/{lld_link}:{value}")
-    }]))
+    Ok(Some(vec![if lld_link.is_empty() { value.to_owned() } else { format!("/{lld_link}:{value}") }]))
 }
 
 /// What only the whole command line decides for ld.lld's MinGW options:

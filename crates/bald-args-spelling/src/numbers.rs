@@ -63,3 +63,8 @@ pub fn gnu_unsigned(text: &str) -> Option<u64> {
         _ => None,
     }
 }
+
+/// lld-link reads /errorlimit into a signed 32-bit integer.
+pub fn coff_error_limit(text: &str) -> Option<usize> {
+    llvm_signed(text, 10).and_then(|value| i32::try_from(value).ok()).map(|limit| limit as usize)
+}
