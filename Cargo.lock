@@ -5322,12 +5322,13 @@ dependencies = [
 
 [[package]]
 name = "bald-input-member-hashes"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-atomic-write",
  "bald-input-cache-io",
  "bald-input-fingerprint",
  "bald-input-note",
+ "bald-rayon",
  "tempfile",
 ]
 

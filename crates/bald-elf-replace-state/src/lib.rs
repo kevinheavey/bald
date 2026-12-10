@@ -402,7 +402,7 @@ impl State {
         {
             return;
         }
-        let placed: std::collections::HashSet<&str> = self.objects.iter().map(|o| o.key.as_str()).collect();
+        let placed: std::collections::BTreeSet<&str> = self.objects.iter().map(|o| o.key.as_str()).collect();
         // In the order of their keys, the last said of a key kept: what was
         // known is in that order already, so the sort only places the new.
         let mut known = std::sync::Arc::unwrap_or_clone(std::mem::take(&mut self.unchanged));
