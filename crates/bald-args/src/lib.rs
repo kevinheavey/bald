@@ -548,11 +548,14 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     }
     normalize_input_paths(state);
     let root = state.common.chroot.clone();
+    // Resolve the logical trace name first so explicit and derived names
+    // pass through the same output-path rebase exactly once.
+    let mut time_trace = std::mem::take(&mut state.common.time_trace).into_trace(&state.common.output);
     bald_chroot::rebase(root.as_deref(), &mut state.common.output);
     if let bald_args_common::GcReport::File(path) = &mut state.elf_link.gc_report {
         bald_chroot::rebase(root.as_deref(), path);
     }
-    for path in [&mut state.common.map_file, &mut state.common.dependency_file].into_iter().flatten() {
+    for path in [&mut state.common.map_file, &mut state.common.dependency_file, &mut time_trace].into_iter().flatten() {
         bald_chroot::rebase(root.as_deref(), path);
     }
     let image = &state.common.output;
@@ -561,7 +564,6 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     }
     let separate_debug_file = std::mem::take(&mut state.diagnostics.separate_debug_file)
         .into_debug(image, |path| bald_chroot::rebase(root.as_deref(), path));
-    let time_trace = std::mem::take(&mut state.common.time_trace).into_trace(image);
     let auxiliary_files = std::mem::take(&mut state.common.aux_files);
     Ok(FinalizedOptions { build_id, auxiliary_files, separate_debug_file, time_trace })
 }
