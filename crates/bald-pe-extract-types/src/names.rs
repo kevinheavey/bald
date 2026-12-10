@@ -11,11 +11,9 @@ const SHARD_BITS: u32 = 6;
 const SHARDS: usize = 1 << SHARD_BITS;
 /// Smaller batches are not worth routing through the shards in parallel.
 const PARALLEL_MIN: usize = 16 * 1024;
-/// Each shard holds IDs only, so its probes stay in cache; names and hashes
-/// are kept by ID. A shard's bucket order is what it was with inline entries.
+/// Shards hold IDs only, in cache; names and hashes are kept by ID.
 type Shard = hashbrown::HashTable<u32>;
-/// Marks an entry a running batch inserted; the low bits hold the batch
-/// position of its first occurrence until the batch assigns final IDs.
+/// A running batch's entry, by the batch position of its first occurrence.
 const PENDING_ID: u32 = 1 << 31;
 
 pub struct ArchiveNames<'a> {
@@ -37,9 +35,8 @@ impl Default for ArchiveNames<'_> {
     }
 }
 
-/// hashbrown probes with a hash's low bits and tags buckets with its top
-/// seven, so pick the shard from a remix of every bit instead of a fixed
-/// field that would leave those tags or buckets without entropy.
+/// hashbrown probes with a hash's low bits and tags with its top seven: pick
+/// the shard from a remix of every bit, leaving both their entropy.
 fn shard(hash: u64) -> usize {
     (hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (u64::BITS - SHARD_BITS)) as usize
 }
@@ -86,8 +83,7 @@ impl<'a> ArchiveNames<'a> {
         let names = &self.names;
         self.shards.par_iter().flat_map_iter(move |shard| shard.iter().map(|&id| (id as usize, &*names[id as usize])))
     }
-    /// Import slot spellings, recorded only when a new name is inserted.
-    /// GNU's auto-import planner need not revisit every ordinary symbol.
+    /// Import slot spellings, recorded as new names are inserted.
     pub fn import_names(&self) -> impl ExactSizeIterator<Item = (usize, &Cow<'a, [u8]>)> {
         self.import_names.iter().map(|(id, name)| (*id, name))
     }
@@ -122,8 +118,7 @@ impl<'a> ArchiveNames<'a> {
         self.insert_missing_hashed(name, hash)
     }
 
-    /// Insert a spelling whose hash lookup already proved it absent. The
-    /// caller must not insert that spelling between lookup and insertion.
+    /// Insert a spelling whose hash lookup already proved it absent.
     #[inline]
     pub(crate) fn insert_missing_hashed(&mut self, name: Cow<'a, [u8]>, hash: u64) -> usize {
         let id = self.count;
@@ -151,6 +146,16 @@ impl<'a> ArchiveNames<'a> {
         let fits = (self.count.checked_add(names.len())).is_some_and(|end| end < PENDING_ID as usize);
         if names.len() < PARALLEL_MIN || !fits {
             return names.into_iter().map(|name| self.intern_cow(name)).collect();
+        }
+        if rayon::current_num_threads() == 1 {
+            // One worker: each shard reserved as below, then names in order.
+            let hashes: Vec<u64> = names.iter().map(|name| Self::hash(name)).collect();
+            let mut counts = [0; SHARDS];
+            hashes.iter().for_each(|&hash| counts[shard(hash)] += 1);
+            for (table, count) in self.shards.iter_mut().zip(counts) {
+                table.reserve(count, |&id| self.hashes[id as usize]);
+            }
+            return names.into_iter().zip(hashes).map(|(name, hash)| self.intern_hashed(name, hash)).collect();
         }
         let hashes: Vec<u64> = names.par_iter().map(|name| Self::hash(name)).collect();
         // Route batch positions to shards, keeping batch order in each shard.
