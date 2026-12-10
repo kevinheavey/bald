@@ -134,6 +134,26 @@ with selection's setup stages for memory bandwidth (they only looked half
 idle), and the drain already schedules its root references' members when it
 starts. Not adopted.
 
+Where the remaining gap is (Chrome release, same day). Wild's own input
+phase (151 ms) is 76% `osq_lock`: it maps ~43k inputs from many threads and
+every `mmap` takes the process's map lock exclusively. Bald reads inputs
+instead; mapping every input in Bald made expand 145 -> ~171 ms for no later
+gain. 32 threads instead of Bald's default changed nothing (711-723 vs
+692-729 ms). Between input reading and the write, page faults are 18.1% of
+Bald's non-idle samples (zeroing 6.2%) against Wild's 10.3% (2.1%): about
+5.3k of Bald's 6.8k extra samples there, ~35 ms, matching the 12-06 price of
+Bald's fresh-memory excess (~40 ms over ~30 structures). The largest single
+site is merge dedup's per-fragment result array (~30k faults, 4.3% of the
+post-input work). Two fixes measured worse:
+- populating that array ahead with `MADV_POPULATE_WRITE` in 2 MiB chunks:
+  faults and CPU unchanged (allocation and zeroing are the cost, not the
+  trap), wall within noise;
+- dropping the array and `Grouped::meta`, dedup writing each fragment's
+  `MergeFrag` into its input's table directly: +82k faults, 749 vs 710 ms
+  median (patch `~/bald-patches/merge-dedup-direct-tables.patch`). Scattered
+  16-byte writes from 32 shards into every input's table fault far worse
+  than the sequential copy pass.
+
 Open question before stage 2 (the hot/cold split of `Global`, ~840 sites):
 what the walk's 200 cycles per occurrence are. Next: measure the walk alone
 (single thread, P-core, `perf stat` branch and TLB counters, first-touch
