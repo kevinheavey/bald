@@ -256,6 +256,54 @@ def filtee_survey(work, reference, bald, automatic, lld):
     return cases
 
 
+def lld_information_survey(work, drivers):
+    image = work / "information-output"
+
+    def invoke(command, flags, existing=False):
+        image.unlink(missing_ok=True)
+        if existing:
+            image.write_bytes(b"prior output")
+        result = subprocess.run([*command, "-o", image, *flags], cwd=work, capture_output=True, timeout=10)
+        output = image.read_bytes() if image.exists() else None
+        require(result.returncode == 0 and not result.stderr and output == (b"prior output" if existing else None),
+                (command, flags, result.stderr))
+        return result.stdout
+
+    modes = (("-shared", "-pie"), ("-pie", "-shared"), ("-r", "-pie"), ("-r", "-shared"),
+             ("-shared", "-r", "-pie"), ("-pie", "-no-pie", "-shared"))
+    count = 0
+    exercised = set()
+    for command in drivers:
+        help_text = invoke(command, ["--help"])
+        version = invoke(command, ["--version"])
+        require(b"usage:" in help_text.lower() and b"LLD" in version and help_text != version, command)
+        for mode, inputs in product(modes, ([], ["entry.o"], ["missing-input.o"])):
+            requests = [(["--help"], help_text), (["--version"], version), (["-help"], help_text),
+                        (["-version"], version), (["--help", "--version"], help_text), (["--version", "--help"], help_text),
+                        (["-v", "--version"], version), (["--version", "-V"], version),
+                        (["-V", "--help"], help_text), (["--help", "-v"], help_text),
+                        (["-e", "--help", "--version"], version), (["-e", "--version", "--help"], help_text)]
+            if not inputs:
+                requests.extend([(["-v"], version), (["-V"], version)])
+            for flags, expected in requests:
+                if len(flags) == 1:
+                    exercised.add(flags[0])
+                for words in ([*flags, *mode, *inputs], [mode[0], *flags, *inputs, *mode[1:]], [*mode, *inputs, *flags]):
+                    require(invoke(command, words, existing=count % 2 == 1) == expected, (command, words))
+                    count += 1
+    inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data/elf-option-effects.txt"
+    listed = set()
+    for line in inventory.read_text().splitlines():
+        if line.startswith("driver-information "):
+            _, form, *words = line.split()
+            listed.update((form, word) for word in words)
+    # The two verbose spellings can continue linking.
+    terminating = listed - {("flag", "--verbose"), ("flag", "-verbose")}
+    checked = {("flag", word) for word in exercised}
+    require(checked == terminating, ("ELF information spellings", terminating - checked, checked - terminating))
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, help="run the native comparisons with this universal bald binary")
@@ -286,6 +334,9 @@ def main():
         verify_policy_harnesses(("gnu_relocatable_conflicts_identify_the_active_mode_and_preserve_state",),
                                 ("a superseded shared request precedes the conflict", "the active shared request conflicts"),
                                 package="bald-args-output-mode")
+        verify_policy_harnesses(("elf_information_precedence_respects_option_ownership_in_every_output_mode",),
+                                ("help survives a later version in conflicting modes", "an entry named --help is data"),
+                                package="bald-args-parse-a", extra_args=("-Z", "stubbing"))
         verify_loader_string_harnesses()
         linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:
@@ -317,6 +368,7 @@ def main():
             defaults += count
             if name == "ld.lld":
                 auto_scripts = count
+                information = lld_information_survey(work, drivers)
             count = filtee_survey(work, ref, driver, automatic, name == "ld.lld")
             filtees += count
             if name == "ld.lld":
@@ -336,7 +388,7 @@ def main():
             require(outcome(work, native, ("--build-id=bad", disable)) == ("ok", None), disable)
     print(f"Verified {entries} paired entry selections, {defaults} paired script selections, "
           f"{auto_scripts} automatic script selections, {filtees} paired filtee selections, "
-          f"{auto_filtees} automatic filtee selections, 37 paired build-ID or job selections and two native regressions.")
+          f"{auto_filtees} automatic filtee selections, {information} information invocations, 37 paired build-ID or job selections and two native regressions.")
 
 
 if __name__ == "__main__":

@@ -16,31 +16,17 @@ mod driver {
     include!("../src/driver.rs");
 }
 
-// Both paths are valid inputs. Any diagnostic formatting on this path is a failure.
-pub fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
-    panic!("unexpected diagnostic for -force_load")
-}
-
-pub fn unexpected_filelist(_: &str, _: impl FnMut(bald_args_macho::FilelistPath)) -> std::io::Result<()> {
-    panic!("unexpected file-list read")
-}
-
-// A valid force-load operand must never construct or discard a parser error.
-pub fn unexpected_error_drop(_: &mut anyhow::Error) {
-    panic!("unexpected parser error")
-}
-
-pub fn unexpected_error<M>(_: M) -> anyhow::Error {
-    panic!("unexpected error construction")
+pub mod valid_driver {
+    include!("support/valid_driver.rs");
 }
 
 #[kani::proof]
-#[kani::stub(anyhow::Error::msg, unexpected_error)]
-#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, unexpected_error_drop)]
-#[kani::stub(bald_args_macho::for_filelist, unexpected_filelist)]
-#[kani::unwind(36)]
-#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(anyhow::Error::msg, valid_driver::unexpected_error)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, valid_driver::unexpected_error_drop)]
+#[kani::stub(bald_args_macho::for_filelist, valid_driver::unexpected_filelist)]
+#[kani::stub(std::fmt::format, valid_driver::unexpected_format)]
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::unwind(36)]
 fn force_load_consumes_one_path_and_preserves_neighboring_archive_modes() {
     if kani::any() {
         check_operand::<true>();

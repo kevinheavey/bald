@@ -783,3 +783,20 @@ On x86-64 Linux, three alternating Callgrind pairs compared production commit `3
 python3 scripts/kani.py bald-elf-error-policy bald-args-output-mode bald-layout-dyn-strings
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
+
+### ELF help and version with conflicting output modes
+
+On production parent `f479e6ab40`, `ld.lld --help -shared -pie` exited with a mode error and empty stdout. Pinned LLD 23.1.5 prints its help and exits successfully. The executable survey exposed this difference. Production commit `3cb94d33bc` removes the duplicate mode check at the end of argument collection. A link still validates its output mode after terminating information requests have been handled.
+
+The Kani harness starts at the canonical ELF option handler. From every representable LLD ELF mode and every combination of a prior help, version or absent request and a prior short-version banner flag, it applies one of `--help`, `--version`, `-v` and `-V`. Each word is either a standalone switch or the operand of `-e`. The assertions check the next unread word, the winning request, the independent banner flag, the entry symbol when assigned and preservation of the output-mode bits. The eight word/role combinations have separate compiled calls with an unwind bound of 16. Diagnostic formatting, constructing or dropping a parser error and reading a Mach-O file list all fail the proof if reached. Backtrace capture is disabled. Both coverage probes were reachable. In a scratch build, assigning a version request unconditionally made the proof fail when a standalone `--version` followed help. Argument normalization, the outer parser’s decision to terminate and stdout are covered by the executable survey.
+
+The survey runs 684 invocations on each of pinned LLD, the named ELF frontend and the automatic frontend. For each frontend it compares stdout byte-for-byte with that executable’s own standalone help or version, and requires success and empty stderr. Alternate invocations start with an existing output whose bytes must survive. The rest start without an output and must leave it absent. The cases exercise six mode histories, three placements and absent, valid or missing inputs, including information-looking entry operands and competing help and version requests. Short version flags are tested as terminating requests with no inputs. A separate parser regression requires the exact shared/PIE error on a continuing link. With a real input, a short version request can continue linking. Its banner when mode validation fails, and ordering multiple link diagnostics against input errors, remain open.
+
+For the open multi-error case, a reference-only probe varied shared, PIE, relocatable, filter, auxiliary, GDB index, ICF and dynamic export independently on one valid object. Of 256 subsets, 207 have at least one conflict. All 1,242 pinned-LLD runs with those subsets, forward or reversed and with an error limit of zero, one or two, followed the same order. Shared/PIE comes first, followed by filter and auxiliary without shared, then relocatable with shared, GDB index, ICF, PIE and dynamic export. Shared implies dynamic export for this check. A positive limit produces a truncation notice only if another error exists. These runs establish the reference behavior for the open property.
+
+On x86-64 Linux, three alternating Callgrind pairs compared the parent and fixed stripped development executables with a single CPU, one linker thread and incremental linking disabled. Median guest instructions for an ordinary link changed from 15,696,752 to 15,696,533 (−0.001%). Rejecting the same shared/PIE link went from 13,242,595 to 13,249,074 (+0.049%). A version request with an input went from 13,212,475 to 13,212,263 (−0.002%). These counts include process startup.
+
+```sh
+RUSTFLAGS=--force-warn=semicolon-in-expressions-from-non-local-macros cargo kani --tests -Z stubbing -p bald-args-parse-a --harness elf_information_precedence_respects_option_ownership_in_every_output_mode
+python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
+```
