@@ -283,23 +283,38 @@ fn apply(s: &mut ParseState<'_>, diag: &Diagnostics, token: Token) -> bool {
     true
 }
 
-#[kani::proof]
-#[kani::unwind(32)]
-fn cli_contract_gnu_transition() {
-    check_transition(false);
-}
+// Specialize the operand count so truncating Vec<Input> always has a concrete length.
+// Together the five cases cover the entire bounded prefix for each linker mode.
+macro_rules! transitions {
+    ($case:ident, $operands:expr) => {
+        mod $case {
+            #[kani::proof]
+            #[kani::unwind(32)]
+            fn cli_contract_gnu_transition() {
+                super::check_transition(false, $operands);
+            }
 
-#[kani::proof]
-#[kani::unwind(32)]
-fn cli_contract_lld_transition() {
-    check_transition(true);
+            #[kani::proof]
+            #[kani::unwind(32)]
+            fn cli_contract_lld_transition() {
+                super::check_transition(true, $operands);
+            }
+        }
+    };
 }
+transitions!(operands_0, 0);
+transitions!(operands_1, 1);
+transitions!(operands_2, 2);
+transitions!(operands_3, 3);
+transitions!(operands_4, 4);
+const _: () = core::assert!(LIMIT == 4);
 
-fn check_transition(lld: bool) {
+fn check_transition(lld: bool, operands: usize) {
     let mut storage = ManuallyDrop::new(ParseState::default());
     let s = &mut *storage;
     let diag = Diagnostics::default();
     let mut model: Contract = kani::any();
+    model.operands.len = operands;
     seed_globals(s, &diag, &mut model, lld);
     seed_positions(s, model);
     let token: Token = kani::any();
@@ -311,10 +326,12 @@ fn check_transition(lld: bool) {
     if ok {
         assert!(model.valid_modes(lld));
         assert!(represents(s, &diag, model));
-        kani::cover!(
-            token == Token::Pop && model.saved.len == 2 && model.operands.len == LIMIT,
-            "nested pop preserves four operands"
-        );
+        if operands == LIMIT {
+            kani::cover!(
+                token == Token::Pop && model.saved.len == 2 && model.operands.len == LIMIT,
+                "nested pop preserves four operands"
+            );
+        }
         for _ in 0..LIMIT {
             let Some(saved) = model.saved.pop() else { break };
             assert!(InputScope::new(&mut s.input, &mut s.input_stack).pop_state());
