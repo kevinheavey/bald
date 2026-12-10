@@ -67,3 +67,47 @@ fn wasm_capture_preserves_claimed_delimiter_and_entire_literal_tail() {
     assert!(groups.next().is_none());
     kani::cover!(operand == "--" && file == "--reproduce");
 }
+
+#[kani::proof]
+#[kani::unwind(24)]
+fn macho_compound_operands_relocate_only_the_section_input_file() {
+    use super::MachOOperands;
+
+    // Expected roles are keyed by the operand position in the command line.
+    let options = [
+        ("-sectcreate", 3, true),
+        ("-sectorder", 3, true),
+        ("-segcreate", 3, true),
+        ("-add_empty_section", 2, false),
+        ("-alias", 2, false),
+        ("-move_to_ro_segment", 2, false),
+        ("-move_to_rw_segment", 2, false),
+        ("-platform_version", 3, false),
+        ("-rename_section", 4, false),
+        ("-rename_segment", 2, false),
+        ("-sectalign", 3, false),
+        ("-section_order", 2, false),
+        ("-sectobjectsymbols", 2, false),
+        ("-seg_page_size", 2, false),
+        ("-segaddr", 2, false),
+        ("-segprot", 3, false),
+    ];
+    let (head, arity, has_file) = options[usize::from(kani::any::<u8>() & 15)];
+    let index = usize::from(kani::any::<u8>() & 3);
+    kani::assume(index < arity);
+    let words = ["input.o", "-L", "--", ""];
+    let word = words[usize::from(kani::any::<u8>() & 3)];
+    let exists: bool = kani::any();
+    let archived = "archived";
+    let policy = MachOOperands::for_option(head).unwrap();
+    let mut probed = false;
+    let actual = policy.replay(index, word, |name| {
+        assert!(std::ptr::eq(name, word));
+        probed = true;
+        if exists { archived } else { name }
+    });
+    assert_eq!(probed, has_file && index == 2);
+    assert!(std::ptr::eq(actual, if has_file && index == 2 && exists { archived } else { word }));
+    kani::cover!(has_file && index == 1 && exists && word == "input.o");
+    kani::cover!(index == 3 && exists && !probed);
+}
