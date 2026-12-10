@@ -36,7 +36,9 @@ fn snapshot_bytes(name: &str) -> Vec<u8> {
             expected.extend(
                 group
                     .as_bytes()
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap()),
             );
         }
@@ -120,7 +122,9 @@ fn named_stream(info: &[u8], wanted: &str) -> (usize, usize) {
     }
     let end = at + count * 8;
     let index = info[at..end]
-        .chunks_exact(8)
+        .as_chunks::<8>()
+        .0
+        .iter()
         .find_map(|entry| (string(names, dword(entry, 0)) == wanted).then(|| dword(entry, 4)))
         .unwrap_or_else(|| panic!("missing named stream {wanted}"));
     (index, end)
@@ -180,7 +184,7 @@ fn pdb1(strict: bool) {
         assert_eq!(dword(&info, 8), 1);
         assert_eq!(&info[12..28], &rsds[4..20]);
         let (_, end) = named_stream(&info, "/names");
-        assert!(info[end..].chunks_exact(4).any(|entry| dword(entry, 0) == 20140508));
+        assert!(info[end..].as_chunks::<4>().0.iter().any(|entry| dword(entry, 0) == 20140508));
         type_header(&pdb, 2);
         type_header(&pdb, 4);
 
@@ -199,7 +203,7 @@ fn pdb1(strict: bool) {
         let addresses = &publics[map_start..map_start + dword(&publics, 4)];
         let mut found = Vec::new();
         let mut previous_address = (0, 0);
-        for reference in addresses.chunks_exact(4) {
+        for reference in addresses.as_chunks::<4>().0.iter() {
             let offset = dword(reference, 0);
             let record = &records[offset..offset + 2 + word(&records, offset)];
             assert_eq!(word(record, 2), 0x110e, "address map must reference S_PUB32");
@@ -254,8 +258,10 @@ fn pdb2(strict: bool) {
         let contributions = &dbi.bytes[dbi.contributions];
         assert_eq!(dword(contributions, 0), 0xf12eba2d);
         let input_contributions: Vec<_> = contributions[4..]
-            .chunks_exact(28)
-            .filter(|record| word(record, 0) == 1)
+            .as_chunks::<28>()
+            .0
+            .iter()
+            .filter(|record| word(record.as_slice(), 0) == 1)
             .map(|record| (dword(record, 4), dword(record, 8), word(record, 16)))
             .collect();
         assert_eq!(input_contributions, [(0, 16, 0), (16, 16, 1)]);
@@ -350,7 +356,7 @@ fn type_case(number: usize, stream_index: usize, end: usize, strict: bool) {
             let bytes = &hash[offset..offset + dword(&types, at + 4)];
             if number == 1 && !strict && suffix == "hashlist" {
                 assert_eq!(bytes.len(), (end - 0x1000) * 4, "one hash value for every merged type");
-                assert!(bytes.chunks_exact(4).all(|entry| dword(entry, 0) < 0x3ffff));
+                assert!(bytes.as_chunks::<4>().0.iter().all(|entry| dword(entry, 0) < 0x3ffff));
                 assert_eq!(&bytes[..48], &snapshot_bytes("pdb-types1-hashlist")[..48]);
             } else {
                 snapshot(&format!("{name}-{suffix}"), bytes);
@@ -399,7 +405,7 @@ fn pdb8(strict: bool) {
         assert_eq!(dword(&globals, 0), u32::MAX as usize);
         let mut procedures = Vec::new();
         let mut data_symbols = Vec::new();
-        for hash_record in globals[16..16 + dword(&globals, 8)].chunks_exact(8) {
+        for hash_record in globals[16..16 + dword(&globals, 8)].as_chunks::<8>().0.iter() {
             let offset = dword(hash_record, 0).checked_sub(1).expect("one-based global record offset");
             let record = &records[offset..offset + word(&records, offset) + 2];
             match word(record, 2) {
