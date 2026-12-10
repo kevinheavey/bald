@@ -370,6 +370,18 @@ committing 10 ms: ~70 ms against the ordered drain's 41. The narrowed gate
 is kept as a patch (`~/bald-patches/unordered-strong-dso-references.patch`
 on the i9) until a link that passes `exposed_drain` shows it pays.
 
+## What lld-exact member selection costs (i9, 2026-12-10)
+
+Measured by replacing the LLD-order drain with Wild's rule (a parallel
+closure: a strong reference to a name nothing defines yet loads its
+provider, in any order; experiment only, patch
+`~/bald-patches/wild-rule-selection-experiment.patch`). Chrome release
+without ICF: selection 8-11 ms instead of the drain's ~40, 23,763 members
+loaded instead of lld's 23,821, extract 111-123 ms against 115-122, link
+min 686 both, median 696 against 712 (12 rounds). Member parsing, which
+overlaps the drain, sets extract's pace either way. Matching lld's selection
+costs at most ~2% here; the ~100 ms gap to Wild is elsewhere.
+
 ## Extraction setup on Chrome release (i9, 2026-12-10)
 
 Selection's steps before the drain, measured from `select_live_inputs`'
