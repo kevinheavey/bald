@@ -122,6 +122,9 @@ jobs:
             packages+=(llvm-dev)
           fi
           if [[ "$GRID_SHARD" == x86 ]]; then
+            # The multilib headers and all grid tools are in main and universe.
+            # Limit both architectures before pinned-ubuntu hashes and fetches its indexes.
+            sed -i 's/^Components:.*/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources
             packages+=(libc6-dev:i386)
           else
             packages+=(qemu-user-static)
