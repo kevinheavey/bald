@@ -289,14 +289,28 @@ fn pe32_state_is_packable_and_round_trips() {
 }
 
 #[test]
+fn legacy_explicit_zero_load_flags_require_a_clean_link() {
+    let mut state = fixture();
+    let omitted = state.encode();
+    state.dependent_load_flags = Some(std::num::NonZeroU16::MIN);
+    let mut bytes = state.encode();
+    // Both encodings use one byte. Locate the field without assuming a fixed snapshot layout.
+    assert_eq!(omitted.len(), bytes.len());
+    let differences: Vec<_> = omitted.iter().zip(&bytes).enumerate().filter(|(_, (a, b))| a != b).collect();
+    let [(at, (&0, &2))] = differences[..] else { panic!("unexpected load flag encoding") };
+    bytes[at] = 1;
+    assert!(State::decode(&bytes).is_none());
+}
+
+#[test]
 fn loader_facts_preserve_full_width_flags_and_validate_provider_ownership() {
     let mut state = fixture();
     state.tls_alignments = vec![(0, 8192)];
-    state.dependent_load_flags = Some(u16::MAX);
+    state.dependent_load_flags = Some(std::num::NonZeroU16::MAX);
     let encoded = state.encode();
     let decoded = State::decode(&encoded).unwrap();
     assert_eq!(decoded.tls_alignments, state.tls_alignments);
-    assert_eq!(decoded.dependent_load_flags, Some(u16::MAX));
+    assert_eq!(decoded.dependent_load_flags, Some(std::num::NonZeroU16::MAX));
     for providers in [vec![(0, 3)], vec![(0, 16), (0, 32)], vec![(u32::MAX, 16)]] {
         state.tls_alignments = providers;
         assert!(State::decode(&state.encode()).is_none());

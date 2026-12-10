@@ -569,7 +569,7 @@ pub fn dependent_load_warning(size: Option<u32>, pe32: bool) -> Option<bald_pe_w
 pub fn write_dependent_load_flags(
     file: &mut [u8],
     load_config: Option<usize>,
-    flags: u16,
+    flags: std::num::NonZeroU16,
     pe32: bool,
 ) -> Option<bald_pe_warning::Warning> {
     let Some(at) = load_config else {
@@ -579,9 +579,7 @@ pub fn write_dependent_load_flags(
     let offset = if pe32 { 0x36 } else { 0x4e };
     match file.get_mut(at + offset..at + offset + 2) {
         Some(field) if size as usize >= offset + 2 => {
-            if flags != 0 {
-                field.copy_from_slice(&flags.to_le_bytes());
-            }
+            field.copy_from_slice(&flags.get().to_le_bytes());
             None
         }
         _ => dependent_load_warning(Some(0), pe32),

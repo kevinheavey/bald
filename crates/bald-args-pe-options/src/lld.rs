@@ -104,10 +104,12 @@ pub fn handle(
             })
         }
         "dependentloadflag" => {
-            let text = value.unwrap_or("");
+            let Some(text) = value.filter(|s| !s.is_empty()) else {
+                return Err(literal("/dependentloadflag: no argument specified"));
+            };
             let parsed = bald_args_pe_values::number(text).ok().and_then(|n| u16::try_from(n).ok());
             match parsed {
-                Some(n) => pe.dependent_load_flags = Some(n),
+                Some(n) => pe.dependent_load_flags = std::num::NonZeroU16::new(n),
                 None => return Err(msg(format!("/dependentloadflag: invalid argument: {text}"))),
             }
         }

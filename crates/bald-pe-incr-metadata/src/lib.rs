@@ -113,7 +113,7 @@ pub fn rewrite(
         if let Some(rva) = config.filter(|_| size >= required) {
             let at =
                 state.file_offset(rva, u64::from(required)).ok_or("the dependent-load field is outside the image")?;
-            write(image, at + field, &flags.to_le_bytes())?;
+            write(image, at + field, &flags.get().to_le_bytes())?;
         }
     }
     directory(image, headers, 10, config.unwrap_or(0), size)?;
