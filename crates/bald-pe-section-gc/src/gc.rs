@@ -518,38 +518,49 @@ pub fn retain_reachable_reusing<'a>(
             }
         }
     } else {
-        // Each object's resolved targets by symbol, as `relocation_graph`
-        // keeps them: relocations repeat a symbol many times.
-        let mut resolved: Vec<Vec<Option<Option<InputSectionRef>>>> = vec![Vec::new(); objects.len()];
+        // Each object's packed targets by symbol (relocations repeat a symbol
+        // many times); a section-class symbol (`GROUP`) marks its group each time.
+        const UNSET: u64 = u64::MAX;
+        const NOWHERE: u64 = 1 << 61;
+        const GROUP: u64 = 1 << 62;
+        let pack = |t: Option<InputSectionRef>| {
+            t.map_or(NOWHERE, |t| (t.object().index() as u64) << 32 | t.section().index() as u64)
+        };
+        let mut resolved: Vec<Vec<u64>> = vec![Vec::new(); objects.len()];
         while let Some(section) = work.pop() {
             let oi = section.object().index();
             let si = section.section().index();
             if resolved[oi].is_empty() {
-                resolved[oi] = vec![None; objects[oi].symbols.len()];
+                resolved[oi] = vec![UNSET; objects[oi].symbols.len()];
             }
             for relocation in objects[oi].relocs(si) {
-                let symbol = objects[oi]
-                    .symbols
-                    .get(relocation.symbol.index())
-                    .context("COFF relocation symbol is outside the symbol table")?;
-                if symbol.storage_class == IMAGE_SYM_CLASS_SECTION && symbol.section_number == 0 {
-                    for &target in bindings.section_targets(objects[oi].symbol_name(symbol)) {
+                let index = relocation.symbol.index();
+                let mut target =
+                    *resolved[oi].get(index).context("COFF relocation symbol is outside the symbol table")?;
+                if target == UNSET {
+                    let symbol = &objects[oi].symbols[index];
+                    let group = symbol.storage_class == IMAGE_SYM_CLASS_SECTION && symbol.section_number == 0;
+                    target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
+                        pack(bindings.resolve_at(oi, index, objects[oi].symbol_name(symbol)))
+                    } else {
+                        let target = symbol.section_number as usize - 1;
+                        if *kept[oi].get(target).context("COFF relocation target names a missing input section")? {
+                            pack(Some(InputSectionRef::from_indices_unchecked(oi, target)))
+                        } else {
+                            pack(replacement(&roles[oi][target], &bindings))
+                        }
+                    } | if group { GROUP } else { 0 };
+                    resolved[oi][index] = target;
+                }
+                if target & GROUP != 0 {
+                    let name = objects[oi].symbol_name(&objects[oi].symbols[index]);
+                    for &target in bindings.section_targets(name) {
                         enqueue(target, &mut live, &mut work);
                     }
                 }
-                let target = if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
-                    *resolved[oi][relocation.symbol.index()].get_or_insert_with(|| {
-                        bindings.resolve_at(oi, relocation.symbol.index(), objects[oi].symbol_name(symbol))
-                    })
-                } else {
-                    let target = symbol.section_number as usize - 1;
-                    if *kept[oi].get(target).context("COFF relocation target names a missing input section")? {
-                        Some(InputSectionRef::from_indices_unchecked(oi, target))
-                    } else {
-                        replacement(&roles[oi][target], &bindings)
-                    }
-                };
-                if let Some(target) = target {
+                if target & NOWHERE == 0 {
+                    let object = (target & (NOWHERE - 1)) >> 32;
+                    let target = InputSectionRef::from_indices_unchecked(object as usize, target as u32 as usize);
                     enqueue(target, &mut live, &mut work);
                 }
             }

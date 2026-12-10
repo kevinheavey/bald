@@ -14162,7 +14162,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "11.1.0"
+version = "11.2.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",

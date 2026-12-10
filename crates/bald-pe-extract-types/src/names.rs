@@ -40,12 +40,15 @@ pub struct ArchiveNames<'a> {
     count: usize,
     import_names: Vec<(usize, Cow<'a, [u8]>)>,
     table: u64,
+    /// Each ID's name hash, by ID.
+    hashes: Vec<u64>,
 }
 impl Default for ArchiveNames<'_> {
     fn default() -> Self {
         static TABLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let table = TABLES.fetch_add(1, Ordering::Relaxed);
-        Self { shards: (0..SHARDS).map(|_| Shard::new()).collect(), count: 0, import_names: Vec::new(), table }
+        let shards = (0..SHARDS).map(|_| Shard::new()).collect();
+        Self { shards, count: 0, import_names: Vec::new(), table, hashes: Vec::new() }
     }
 }
 
@@ -74,11 +77,11 @@ impl<'a> ArchiveNames<'a> {
     }
     /// Each ID's name hash (`bald_name_table::hash_slice`), by ID.
     pub fn hashes(&self) -> Vec<u64> {
-        let mut hashes = vec![0; self.count];
-        for entry in self.shards.iter().flat_map(|shard| shard.iter()) {
-            hashes[entry.id] = entry.hash;
-        }
-        hashes
+        self.hashes.clone()
+    }
+    /// `id`'s name hash (`bald_name_table::hash_slice`).
+    pub fn hash_of(&self, id: usize) -> Option<u64> {
+        self.hashes.get(id).copied()
     }
     /// This table's identity among the link's tables: objects record their
     /// symbols' IDs under it (`CoffObject::name_ids`).
@@ -138,6 +141,7 @@ impl<'a> ArchiveNames<'a> {
     pub(crate) fn insert_missing_hashed(&mut self, name: Cow<'a, [u8]>, hash: u64) -> usize {
         let id = self.count;
         self.count += 1;
+        self.hashes.push(hash);
         if name.starts_with(b"__imp_") {
             self.record_import_name(id, name.clone());
         }
@@ -246,6 +250,7 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         self.import_names.extend(import_names.into_iter().flatten());
+        self.hashes.extend(first.iter().zip(&hashes).filter(|&(&new, _)| new).map(|(_, &hash)| hash));
         self.count += first.iter().filter(|&&new| new).count();
         ids.into_iter().map(AtomicUsize::into_inner).collect()
     }
@@ -253,6 +258,21 @@ impl<'a> ArchiveNames<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hashes_follow_ids_through_serial_and_batch_interning() {
+        let serial: Vec<Vec<u8>> = (0..100).map(|i| format!("serial-{i}").into_bytes()).collect();
+        let batch: Vec<Vec<u8>> = (0..40_000).map(|i| format!("batch-{}", i % 30_000).into_bytes()).collect();
+        let mut names = ArchiveNames::default();
+        for name in &serial {
+            names.intern(name);
+        }
+        names.intern_all(batch.iter().map(|name| std::borrow::Cow::Borrowed(name.as_slice())).collect());
+        for (id, name) in names.iter() {
+            assert_eq!(names.hash_of(id), Some(ArchiveNames::hash(name)), "{id}");
+        }
+        assert_eq!(names.hash_of(names.symbol_count()), None);
+    }
+
     use super::*;
 
     #[test]

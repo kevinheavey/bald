@@ -36,13 +36,12 @@ impl<'a> Fallbacks<'a> {
 /// objects' symbols' name IDs refer.
 pub fn finish<'a>(cache: ExtractionCache<'a>, _: Fallbacks<'a>) -> Option<Arc<dyn bald_coff::SymbolNames + 'a>> {
     let ExtractionCache { names, .. } = cache;
-    Some(Arc::new(Finished { hashes: names.hashes(), names }))
+    Some(Arc::new(Finished { names }))
 }
 
 /// Extraction's finished name table, with its names' hashes by ID.
 struct Finished<'a> {
     names: bald_pe_extract_types::names::ArchiveNames<'a>,
-    hashes: Vec<u64>,
 }
 impl bald_coff::SymbolNames for Finished<'_> {
     fn table(&self) -> u64 {
@@ -55,7 +54,7 @@ impl bald_coff::SymbolNames for Finished<'_> {
         self.names.lookup(name)
     }
     fn hash(&self, id: usize) -> Option<u64> {
-        self.hashes.get(id).copied()
+        self.names.hash_of(id)
     }
 }
 
