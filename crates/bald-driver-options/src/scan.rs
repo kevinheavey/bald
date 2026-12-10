@@ -1,6 +1,7 @@
 //! Identify options without interpreting their operands as new switches.
 use crate::bounds::{may_be_owned, value_range};
 use crate::{Driver, GNU, ProgramDriver};
+use bald_args_spelling::scan::joined_emulation;
 use bald_driver_options_trie::{exact, table_max};
 use std::ffi::OsStr;
 
@@ -56,6 +57,7 @@ pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
             "-L" | "-o" => return 1,
             "-m" => return usize::from(driver != Driver::Macho),
             joined if joined.starts_with("-L") => return 0,
+            joined if driver == Driver::Gnu && joined_emulation(joined).is_some() => return 0,
             _ => {}
         }
     }
@@ -489,6 +491,43 @@ pub fn selected_driver(origin: ProgramDriver, args: &[&str], pe: bool) -> Driver
     if chosen == Driver::Ld && macho_options(args) { Driver::Macho } else { chosen }
 }
 
+/// CPU switches skipped by binutils 2.44's get_emulation before option parsing.
+pub fn gnu_cpu_hint(word: &str) -> bool {
+    if matches!(word, "-m486" | "-mips1" | "-mips2" | "-mips3" | "-mips4" | "-mips5") {
+        return true;
+    }
+    let revision = word.strip_prefix("-mips32").or_else(|| word.strip_prefix("-mips64"));
+    matches!(revision, Some("" | "r2" | "r3" | "r5" | "r6"))
+}
+
+/// A visible emulation switch. Its operand borrows the original command line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmulationOption<'arg> {
+    Named(&'arg str),
+    Missing,
+}
+
+impl<'arg> EmulationOption<'arg> {
+    fn from_group(driver: Driver, (word, values): (&'arg str, &[&'arg str])) -> Option<Self> {
+        if word == "-m" {
+            return Some(values.first().map_or(Self::Missing, |name| Self::Named(name)));
+        }
+        if matches!(driver, Driver::Elf | Driver::Mingw) {
+            return None;
+        }
+        let value = joined_emulation(word)?;
+        (driver.llvm() || !gnu_cpu_hint(word)).then_some(Self::Named(value))
+    }
+}
+
+/// GNU diagnoses the last visible emulation before handling help or version.
+pub fn gnu_emulation_option<'arg>(args: &[&'arg str]) -> Option<EmulationOption<'arg>> {
+    let last = args.iter().rposition(|word| word.starts_with("-m"))?;
+    // A final separate -m still owns its following word.
+    let end = last.saturating_add(2).min(args.len());
+    Options::new(&args[..end], Driver::Gnu).filter_map(|group| EmulationOption::from_group(Driver::Gnu, group)).last()
+}
+
 /// Resolve PE emulation using the grammar in effect at each selector.
 pub fn select_pe(origin: ProgramDriver, args: &[&str], default: bool) -> bool {
     selected_pe_override(origin, args, default).map_or(default, pe_emulation)
@@ -505,20 +544,17 @@ pub fn selected_pe_override<'a>(origin: ProgramDriver, args: &[&'a str], default
     }) {
         return None;
     }
-    let lld = origin == ProgramDriver::Elf;
     let mut selected = default;
     let mut winner = None;
     let mut options = Options::new(args, origin.grammar(default));
     let mut grammars = [Options::new(args, origin.grammar(false)), Options::new(args, origin.grammar(true))];
     while options.at < args.len() {
         let head = options.at;
-        let Some((arg, values)) = options.next() else { break };
-        let name = if arg == "-m" {
-            values.first().copied()
-        } else if !lld && let Some(name) = bald_args_spelling::scan::joined_emulation(arg) {
-            Some(name)
-        } else {
-            continue;
+        let Some(group) = options.next() else { break };
+        let Some(option) = EmulationOption::from_group(options.driver, group) else { continue };
+        let name = match option {
+            EmulationOption::Named(name) => Some(name),
+            EmulationOption::Missing => None,
         };
         let next = name.map_or(default, pe_emulation);
         // Changing personality cannot make its own selector an operand.
@@ -528,7 +564,7 @@ pub fn selected_pe_override<'a>(origin: ProgramDriver, args: &[&'a str], default
         }
         selected = next;
         winner = name;
-        if lld {
+        if origin == ProgramDriver::Elf {
             break;
         }
         options.driver = origin.grammar(selected);

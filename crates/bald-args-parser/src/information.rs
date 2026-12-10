@@ -55,7 +55,7 @@ pub fn infer_output_format(state: &mut ParseState<'_>, frontend: Option<InputFor
             let machine = state.pe.machine.or(coff_machine).ok_or_else(|| {
                 anyhow::anyhow!("--print-output-format cannot determine the PE/COFF machine; pass /machine:NAME")
             })?;
-            bald_driver_options::info::pe_output_format(machine, state.common.mode.relocatable())
+            bald_args_pe_gnu::pe_output_format(machine, state.common.mode.relocatable())
         }
         InputFormat::Macho | InputFormat::Wasm => {
             anyhow::bail!("--print-output-format is only available for ELF and PE/COFF targets");
@@ -72,7 +72,7 @@ pub fn finish(state: &mut ParseState<'_>, pe_gnu: bool, program: Option<&OsStr>)
     let arch = state.optimization.emulation.unwrap_or_else(bald_args_gnu_defaults::host);
     let explicit = state.common.information.output_format.as_deref();
     if state.common.information.print_output_format {
-        let selected = bald_driver_options::info::output_format(
+        let selected = bald_args_pe_gnu::output_format(
             program,
             pe_gnu || state.pe.lld_link,
             state.macho.ld64_syntax,

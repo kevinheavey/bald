@@ -11,7 +11,8 @@ pub fn parsed_long_alias(arg: &str) -> bool {
 pub fn joined_emulation(arg: &str) -> Option<&str> {
     let value = arg.strip_prefix("-m")?;
     let option = arg.split('=').next().unwrap_or(arg);
-    (!super::parsed_single_option(&option[1..]) && !parsed_long_alias(option)).then_some(value)
+    let name = &option[1..];
+    (!super::m_single_or_prefix(name) && !(super::m_long(name) && !super::short_with_one_dash(name))).then_some(value)
 }
 
 /// Claim numeric-looking GNU thread counts, including invalid counts that need a diagnostic.

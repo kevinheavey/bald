@@ -161,7 +161,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // Every backend reads this shared setting once the input format is known.
         "-x" | "--discard-all" | "-discard-all" => state.common.discard_locals = true,
         "-m" => emulation(&mut state, next("-m")?)?,
-        s if s.starts_with("-m") && s.len() > 2 => emulation(&mut state, &s[2..])?,
+        s if s.starts_with("-m") && s.len() > 2 => {
+            if state.common.llvm_grammar || !bald_driver_options::scan::gnu_cpu_hint(s) {
+                emulation(&mut state, &s[2..])?;
+            }
+        }
         "-z" => z_option(diagnostics, next("-z")?, &mut state)?,
         s if s.starts_with("-z") && s.len() > 2 => z_option(diagnostics, &s[2..], &mut state)?,
         "--pack-dyn-relocs" => pack_dyn_relocs(&mut state, next(arg)?)?,
