@@ -176,13 +176,40 @@ cargo kani --tests -p bald-pe-driver-finish --harness resolved_pe_options_select
 python3 scripts/verify-pe-relocation-options.py --linker target/release/bald --gnu-ld ld.bfd
 ```
 
+## Native driver selection at the semantic parser
+
+A named program starts in one of six native grammars. PE emulation can turn an LLVM ELF program into MinGW, or an automatic, conventional or BFD program into GNU PE. An eligible conventional `ld` can also select Mach-O. The early scanner takes this initial grammar as a value, so a caller cannot independently supply a contradictory LLVM-name flag. The Wasm frontend still selects its own grammar.
+
+The semantic parser receives a `ParserDriver`. Its 13 values cover the eight final grammars, the three GNU PE table choices, PE emulation under COFF or Mach-O, and the ELF case where a flavor-bearing name also ends in `-ld.bfd`. Previously a caller chose an eight-way grammar, three booleans and an optional boolean independently, giving 192 syntactically possible combinations. Tests call the same typed parser entry point as normal invocations.
+
+One Kani check considers all 169 ordered pairs of parser modes. It checks the grammar and all four derived policy decisions against their expected values and checks that distinct modes have distinguishable observations. A second check calls the production constructor with an unnamed program and a 32- or 64-bit configured GNU PE target. Reversing the 32-bit table projection in a disposable checkout failed both the pairwise distinction and the expected-width assertion. The executable-name matrix constructs each of the 13 modes through the production entry point. It includes target-prefixed names, an attached BFD suffix and a mixed LLVM/BFD alias.
+
+The selector proofs start from the typed program grammar. The two histories use four or five raw words, including an output operand that can hide a later `-m`. Both use production selector precedence and grammar transitions. The proofs of these histories use bounded models for lexical arity and joined selectors. An exhaustive Rust test compares both models with their production classifiers. It checks all 168 combinations of four reachable grammars, six raw words and seven lookaheads (each word plus end of input), and every head that can reach the joined-selector classifier. Symbolic execution of the spelling tables inside a five-word history exceeded the Cloud worker’s memory. Platform path parsing and arbitrary executable names are outside those two histories.
+
+The link survey makes 346 comparisons with GNU ld and exercises 79 LLVM ELF and MinGW invocations across the reference and Bald drivers. It compares the pinned LLVM reference with a named, target-prefixed and explicitly selected Bald LLVM driver. The first separate selector chooses ELF or MinGW. In MinGW a later PE selector can still change the requested machine. The survey checks PE32, PE32+, ELF64 and machine-mismatch diagnostics, including a target-prefixed executable with an implicit PE default and a joined selector. Successful cases read the format and machine from the image. Failed cases require the relevant first diagnostic and absence of an output. LLVM and Bald may additionally report different later diagnostics.
+
+On the x86-64 Cloud build, `ParserDriver` occupies two bytes. Resolving it adds no allocation. The optimized startup scan used 0.04% to 0.07% fewer guest instructions on short invocations and 0.71% to 4.31% fewer on 64 repeated groups. The six cases were conventional ld, BFD, MinGW, COFF, Mach-O and Wasm. Counts are medians of three alternating Callgrind pairs against the preceding production revision.
+
+Eight complete single-object links produced byte-identical output before and after the change. Median guest instructions changed by −0.093% for automatic ELF, −0.162% for GNU ELF, −0.030% for LLVM ELF, −0.340% for GNU PE, −0.132% for MinGW, −0.064% for COFF, −0.153% for Mach-O and −0.002% for Wasm. The comparison used x86-64 Cloud release builds built with `--no-default-features` and `CARGO_PROFILE_RELEASE_LTO=false`, one host CPU, caching disabled and three alternating pairs. These numbers measure guest instructions on small links.
+
+
+```sh
+cargo kani --tests -p bald-args-pe-gnu --harness distinct_native_parser_modes_preserve_their_distinguishing_choices --harness automatic_parser_keeps_the_configured_gnu_option_table
+cargo kani --tests -Z stubbing -p bald-driver-options --harness pe_emulation_switches_grammar_only_for_eligible_programs
+cargo kani --tests -Z stubbing -p bald-driver-options --harness visible_conflicting_selectors_choose_in_driver_order --harness only_an_owned_selector_can_change_the_pe_option_table --harness a_later_visible_selector_changes_the_pe_option_table
+cargo test --locked -p bald-args-pe-gnu --test parser_driver
+cargo test --locked -p bald-driver-options --test ownership_proofs
+python3 scripts/verify-pe-image-base.py --linker target/release/bald
+python3 scripts/verify-cli-auto-handoff.py --linker target/release/bald
+```
+
 ## GNU PE emulation, image base and error order
 
 GNU ld 2.44 accepts a bare `--enable-auto-image-base` for both x86 PE emulations. Only i386pe accepts an attached starting address. A reference link first exposed Bald accepting the attached value for i386pep. A second comparison found that Bald could print help after an earlier incompatible high-entropy switch. With a known target, GNU rejects the first incompatible spelling before reading input files or processing a later help request. An earlier help or version request exits successfully.
 
 A Kani harness on the pre-fix production diagnostic state failed to retain the seeded option for PE32+. On the correction it checks both widths and every two-request history over six spellings, including an empty seed, a nonempty seed, bare enable, disable and two other width-dependent switches. When the target is known, rejection returns the original string and the deferred state stays empty. For inferred targets, each width retains its first incompatible spelling through the second request. Kani checked 406 properties with five unreachable and reached both cover probes. This proof starts after canonicalization.
 
-The selector harness varies two explicit x86 emulations and whether the second separate `-m` token belongs to `-o`. It checks the spelling returned by the production selector for the winning option. The fixture supplies the operand counts for its fixed vocabulary, GNU program identity and the absence of joined selectors. With unwind eight, 325 checks completed with two unreachable and both probes reached. The reference survey exercises the full grammar including joined selectors.
+The selector harness varies two explicit x86 emulations and whether the second separate `-m` token belongs to `-o`. It checks the spelling returned by the production selector for the winning option. The fixture uses the automatic program grammar and models the operand counts and absence of joined selectors for its fixed vocabulary. The native driver selection checks above exercise those lexical models against production. The reference survey exercises the full grammar including joined selectors.
 
 The survey makes 346 comparisons with BFD. It crosses explicit, seeded, disabled and default bases with EXE and DLL output. It reads the PE32 or PE32+ image base for successful links. It also checks error identity, missing inputs, help and version order, target-prefixed driver defaults, and `LDEMULATION` overrides. Joined library names that look like PE switches are covered below.
 
