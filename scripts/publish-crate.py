@@ -308,6 +308,7 @@ def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monot
     ready_at = {}  # "new" or "version": when crates.io next accepts that kind
     upload = upload_once if args.publish else run
     released = 0
+    failed = []
     while pending:
         later, progress, limited_until = [], False, []
         for package in pending:
@@ -339,6 +340,14 @@ def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monot
             free_build_space(root, targets)
             try:
                 release_package(package, versions, args, root, cargo, upload, targets)
+            except (ReleaseError, subprocess.CalledProcessError) as error:
+                if not getattr(args, "keep_going", False):
+                    raise
+                # Its dependents stay in `unfinished`'s shadow and wait; the rest go on.
+                print(f"Skipped {name}: {error}", flush=True)
+                failed.append(name)
+                progress = True
+                continue
             except RateLimited as limited:
                 ready_at[kind] = clock() + limited.delay
                 print(f"crates.io rate limit for {kind} releases: {name} waits {round(limited.delay)} s "
@@ -352,11 +361,16 @@ def release_batch(args, root, pause, targets, sleep=time.sleep, clock=time.monot
                 unfinished.discard(name)
         pending = later
         if pending and not progress:
+            if not limited_until and failed:
+                print(f"{len(pending)} crates wait for crates that failed: {', '.join(failed)}", flush=True)
+                break
             if not limited_until:
                 raise ReleaseError(f"no crate can go ahead, starting with {pending[0]['name']}")
             delay = max(0.0, min(limited_until) - clock())
             print(f"crates.io rate limit: retrying in {round(delay)} s", flush=True)
             sleep(delay)
+    if failed:
+        print(f"Failed: {', '.join(failed)}", flush=True)
     if waiting:
         print(f"{len(waiting)} crates wait for unpublished dependencies, starting with {waiting[0]}", flush=True)
 
@@ -372,6 +386,8 @@ def main(argv=None):
                         help="Rust API target to check; repeat for multiple targets (default: host)")
     parser.add_argument("--allow-dirty", action="store_true",
                         help="Forward Cargo's permission to package uncommitted changes")
+    parser.add_argument("--keep-going", action="store_true",
+                        help="With --all, skip a crate whose checks fail and go on with the crates that do not need it")
     parser.add_argument("--publish", action="store_true",
                         help="Upload after all checks pass; default is a Cargo publish dry run")
     args = parser.parse_args(argv)
