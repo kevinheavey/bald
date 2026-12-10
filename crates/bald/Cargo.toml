@@ -494,3 +494,7 @@ path = "tests/elf_gcc_c_lto/main.rs"
 [[test]]
 name = "pe_mingw_crt"
 path = "tests/pe_upstream/mingw/main.rs"
+
+[[test]]
+name = "pe_rust_run_make"
+path = "tests/pe_upstream/rust_run_make/main.rs"

@@ -104,9 +104,11 @@ Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe
 
 ## Rust run-make
 
-Source revision [`e25a27c333ec`](https://github.com/rust-lang/rust/tree/e25a27c333ec51e8c440bb867f8f2995dcca69c3/tests/run-make). The [register](rust-run-make.tsv) names PE/COFF cases, PE-specific branches of cross-platform tests, Windows loader smoke tests, and Rust-driver cases that can be mistaken for linker ports. The inventory excludes generic cross-platform compiler tests without a Windows-specific link expectation. The pinned tree contains 439 top-level and 124 nested harnesses. Of the 64 listed, 18 are open, 11 are partial, 20 have related Bald coverage, two have equivalent ports, and 13 primarily check Rust's driver or code generation.
+Source revision [`e25a27c333ec`](https://github.com/rust-lang/rust/tree/e25a27c333ec51e8c440bb867f8f2995dcca69c3/tests/run-make). The [register](rust-run-make.tsv) lists 64 PE/COFF cases, including Windows branches of cross-platform tests, loader smoke tests, and compiler-driver cases. The pinned tree contains 439 top-level and 124 nested harnesses. The inventory excludes generic cross-platform compiler tests without a Windows link expectation.
 
-The largest groups still open are full `raw-dylib` target and ABI matrices, real cross-dylib inlining, GNU dlltool discovery/override, standard-library import and deployment contracts, Rust-produced PDB sidecars, and native MSVC diagnostics. Driver-only checks use Rust's compiler harness or a fake linker and need separate attribution from PE linker behavior.
+Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe_rust_run_make -- --nocapture`. The freestanding MSVC cases use Rust-generated COFF objects and archives. The standard-library MSVC cases require the target and an MSVC SDK. The GNU cases require the `x86_64-pc-windows-gnu` Rust target and x86-64 MinGW GCC. Several cases also use Clang, LLVM binary tools, or GNU dlltool. The shared PE runner executes images on Windows or through Wine. The restricted System32 PATH and executable TLS process-detach assertions run on native Windows.
+
+The Rust target includes all 18 cases originally marked Open and the two cases that cited pending draft ports. Partial and Related entries track remaining upstream assertions or target configurations. Compiler-driver and code generation entries describe rustc behavior independently of the PE linker.
 
 ## LLVM LLD
 

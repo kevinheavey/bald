@@ -1,0 +1,11 @@
+//! Windows linker ports of Rust's run-make tests at e25a27c333ec.
+
+mod allocator;
+mod archives;
+mod arm64;
+mod artifacts;
+mod libraries;
+mod loader;
+mod mingw;
+mod raw_dylib;
+mod support;
