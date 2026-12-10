@@ -905,7 +905,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-codeview-incremental"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3816,6 +3816,7 @@ name = "bald-reloc-records"
 version = "1.0.0"
 dependencies = [
  "bald-elf-abi",
+ "bytemuck",
 ]
 
 [[package]]

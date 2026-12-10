@@ -1291,7 +1291,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-codeview-incremental"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4295,7 +4295,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gc-edges"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-input-types",
  "bytemuck",

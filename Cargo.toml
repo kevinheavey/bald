@@ -138,7 +138,7 @@ bald-cardinality = { path = "crates/bald-cardinality", version = "1.0.0" }
 bald-chroot = { path = "crates/bald-chroot", version = "1.0.0" }
 bald-code-addresses = { path = "crates/bald-code-addresses", version = "1.0.0" }
 bald-code-rewrite = { path = "crates/bald-code-rewrite", version = "1.0.0" }
-bald-codeview-incremental = { path = "crates/bald-codeview-incremental", version = "1.1.0" }
+bald-codeview-incremental = { path = "crates/bald-codeview-incremental", version = "2.0.0" }
 bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "2.0.0" }
 bald-codeview-types = { path = "crates/bald-codeview-types", version = "2.0.0" }
 bald-coff = { path = "crates/bald-coff", version = "3.5.0" }
@@ -338,7 +338,7 @@ bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version =
 bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "1.0.0" }
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "1.0.0" }
 bald-folded-sections = { path = "crates/bald-folded-sections", version = "1.0.0" }
-bald-gc-edges = { path = "crates/bald-gc-edges", version = "1.0.0" }
+bald-gc-edges = { path = "crates/bald-gc-edges", version = "1.1.0" }
 bald-gc-mark = { path = "crates/bald-gc-mark", version = "1.0.0" }
 bald-gc-pre = { path = "crates/bald-gc-pre", version = "1.0.0" }
 bald-gc-section-scan = { path = "crates/bald-gc-section-scan", version = "1.0.0" }
