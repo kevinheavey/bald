@@ -241,13 +241,12 @@ pub fn build(
             .enumerate()
             .map(|(oi, object)| {
                 if uniform || per_object[oi].iter().all(|&si| shared.contains(&prepared[ids[oi][si] as usize].0)) {
-                    return unwind::scan(
+                    return unwind::scan::<false>(
                         object,
                         &per_object[oi],
                         ObjectId::from_usize_unchecked(oi),
                         bindings,
                         &ids[oi],
-                        false,
                     );
                 }
                 let code: Vec<_> = per_object[oi]
@@ -255,7 +254,7 @@ pub fn build(
                     .copied()
                     .filter(|&si| shared.contains(&prepared[ids[oi][si] as usize].0))
                     .collect();
-                unwind::scan(object, &code, ObjectId::from_usize_unchecked(oi), bindings, &ids[oi], true)
+                unwind::scan::<true>(object, &code, ObjectId::from_usize_unchecked(oi), bindings, &ids[oi])
             })
             .collect();
         let has_plain = unwind.iter().any(|object| !object.plain.is_empty());

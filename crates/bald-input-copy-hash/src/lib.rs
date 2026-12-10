@@ -166,8 +166,8 @@ impl<'a> Plan<'a> {
         (&self.before[range.start..], &self.after[..range.end - self.body.end])
     }
     #[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "aarch64")))]
-    fn record(&self, wide: u128, live_metadata: bool) {
-        if live_metadata && !self.metadata_intact() {
+    fn record<const LIVE_METADATA: bool>(&self, wide: u128) {
+        if LIVE_METADATA && !self.metadata_intact() {
             return;
         }
         let hash = self.member.as_ref().map_or_else(
@@ -199,12 +199,12 @@ impl<'a> Plan<'a> {
             // The routine peels the destination to aligned, bounded NT stores.
             let range = self.member.as_ref().map_or(0..self.data.len(), |proof| proof.range());
             let wide = unsafe { avx512::copy_hash(&self.data[range.clone()], self.body.start - range.start, output) };
-            self.record(wide, true);
+            self.record::<true>(wide);
         }
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         {
             let (before, after) = self.surrounding();
-            self.record(darwin::copy_hash(before, source, output, after), true);
+            self.record::<true>(darwin::copy_hash(before, source, output, after));
         }
         #[cfg(not(any(
             all(target_os = "linux", target_arch = "x86_64"),
@@ -327,7 +327,7 @@ impl<'a> Plans<'a> {
                 continue;
             };
             let (before, after) = plan.surrounding();
-            plan.record(darwin::hash(before, body, after), false);
+            plan.record::<false>(darwin::hash(before, body, after));
         }
         #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
         let _ = (image, base);

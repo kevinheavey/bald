@@ -116,7 +116,7 @@ fn search<'link>(
             if let Some(value) = bald_env::get(variable)
                 && !value.is_empty()
             {
-                environment.extend(bald_input_file_name::split_paths(&value, paths::HOST_LIST_SEPARATOR));
+                environment.extend(bald_input_file_name::split_paths::<{ paths::HOST_LIST_SEPARATOR }>(&value));
             }
         }
     }

@@ -445,11 +445,11 @@ pub fn declared_phdrs(inputs: &DeclaredPhdrInputs<'_>) -> Result<(Vec<Phdr>, Vec
             delta(&outsecs[pair[0]]) == delta(&outsecs[pair[1]])
         });
         if let Some(e) = &d.at {
-            paddr = phdr_expr::evaluate(e, &env, false, ehdr_size(arch), Some(sc), Some(&warnings))
+            paddr = phdr_expr::evaluate::<false>(e, &env, ehdr_size(arch), Some(sc), Some(&warnings))
                 .map_err(|m| bald_error::implementation::message(format!("PHDRS AT: {m}")))?;
         }
         if let Some(e) = &d.flags {
-            flags = phdr_expr::evaluate(e, &env, true, ehdr_size(arch), Some(sc), Some(&warnings))
+            flags = phdr_expr::evaluate::<true>(e, &env, ehdr_size(arch), Some(sc), Some(&warnings))
                 .map_err(|m| bald_error::implementation::message(format!("PHDRS FLAGS: {m}")))?
                 as u32;
         } else if (secs.is_empty() && d.p_type == PT_PHDR) || d.filehdr || d.phdrs {

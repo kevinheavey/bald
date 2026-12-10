@@ -271,7 +271,7 @@ fn import_members(machine: u16, dll_name: &[u8], exports: &[ExportSymbol], namin
     // order them, then each import's short member and its symbol pair.
     let mut members = Vec::with_capacity(public.len() + 3);
     let mut index_symbols = Vec::with_capacity(public.len() * 2 + 3);
-    for (member, symbol) in descriptor::members(machine, dll_name, false)? {
+    for (member, symbol) in descriptor::members::<false>(machine, dll_name)? {
         index_symbols.push((symbol, members.len()));
         members.push(member);
     }

@@ -7,8 +7,8 @@ use bald_script_expr::{Assign, AssignId, DataCommandId, Expr};
 use bald_script_sections::{Command, SecCommand, Sections};
 
 /// Counts used by the existing direct-script definition finalization.
-pub fn record_script_counts(state: &mut ElfDynamicState, default: bool) {
-    state.defsyms_before_script = Some(if default {
+pub fn record_script_counts<const DEFAULT: bool>(state: &mut ElfDynamicState) {
+    state.defsyms_before_script = Some(if DEFAULT {
         [usize::MAX; 3]
     } else {
         [state.defsyms.len(), state.defsym_aliases.len(), state.defsym_exprs.len()]

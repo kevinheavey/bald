@@ -49,12 +49,12 @@ pub(super) fn read<'a>(source: &str, text: &'a [u8], gnu: bool) -> Result<Vec<Ve
             // Try one physical line first; retry against the full byte input
             // when a quoted identifier needs its closing quote on a later line.
             let end = remaining.find_byte(b'\n').map_or(remaining.len(), |n| n + 1);
-            match lex_line(source, line_number, remaining[..end].trim_ascii(), true) {
+            match lex_line::<true>(source, line_number, remaining[..end].trim_ascii()) {
                 Ok((tokens, _, _)) => (tokens, end, line_number + 1),
-                Err(_) => lex_line(source, line_number, remaining, true)?,
+                Err(_) => lex_line::<true>(source, line_number, remaining)?,
             }
         } else {
-            lex_line(source, line_number, remaining, false)?
+            lex_line::<false>(source, line_number, remaining)?
         };
         line_number = next_line;
         remaining = &remaining[consumed..];

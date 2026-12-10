@@ -6,15 +6,14 @@ use bald_script_sections::Sections;
 use std::cell::{Cell, RefCell};
 
 /// Evaluate an AT/FLAGS expression in the selected frontend phase.
-pub fn evaluate(
+pub fn evaluate<const FLAGS: bool>(
     expression: &Expr,
     layout: &dyn Env,
-    flags: bool,
     elf_header_size: u64,
     source: Option<&Sections>,
     warnings: Option<&RefCell<Vec<String>>>,
 ) -> bald_error_core::Result<u64> {
-    evaluate_for::<false>(expression, layout, flags, elf_header_size, source, warnings)
+    evaluate_for::<false, FLAGS>(expression, layout, elf_header_size, source, warnings)
 }
 
 /// Check FLAGS even when a partial link emits no program-header table.
@@ -25,13 +24,12 @@ pub fn evaluate_partial_flags(
     source: Option<&Sections>,
     warnings: Option<&RefCell<Vec<String>>>,
 ) -> bald_error_core::Result<u64> {
-    evaluate_for::<true>(expression, layout, true, elf_header_size, source, warnings)
+    evaluate_for::<true, true>(expression, layout, elf_header_size, source, warnings)
 }
 
-fn evaluate_for<const PARTIAL: bool>(
+fn evaluate_for<const PARTIAL: bool, const FLAGS: bool>(
     expression: &Expr,
     layout: &dyn Env,
-    flags: bool,
     elf_header_size: u64,
     source: Option<&Sections>,
     warnings: Option<&RefCell<Vec<String>>>,
@@ -40,7 +38,7 @@ fn evaluate_for<const PARTIAL: bool>(
         layout,
         partial: PARTIAL,
         warnings,
-        flags,
+        flags: FLAGS,
         elf_header_size,
         unresolved: Cell::new(false),
         dot_used: Cell::new(false),
@@ -71,7 +69,7 @@ fn evaluate_for<const PARTIAL: bool>(
         return Ok(0);
     }
     // Both reference writers narrow PHDR physical addresses to ELF32 width.
-    result.map(|value| if elf_header_size == 52 && !flags { u64::from(value as u32) } else { value })
+    result.map(|value| if !FLAGS && elf_header_size == 52 { u64::from(value as u32) } else { value })
 }
 
 // ALIGN(n) uses the phase's zero cursor implicitly. Keep explicit Dot nodes so
@@ -380,8 +378,8 @@ mod tests {
             4096
         }
     }
-    fn value(text: &str, lld: bool, flags: bool) -> bald_error_core::Result<u64> {
-        evaluate(&bald_script_parse::parse_expression_for(text, lld).unwrap(), &Inputs(lld), flags, 64, None, None)
+    fn value<const FLAGS: bool>(text: &str, lld: bool) -> bald_error_core::Result<u64> {
+        evaluate::<FLAGS>(&bald_script_parse::parse_expression_for(text, lld).unwrap(), &Inputs(lld), 64, None, None)
     }
     #[test]
     fn permissions_observe_input_definitions_and_frontend_phase() {
@@ -403,8 +401,8 @@ mod tests {
             ("SIZEOF(.missing)", Some(0), Some(0)),
             ("ALIGNOF(.missing)", Some(0), Some(1)),
         ] {
-            assert_eq!(value(text, false, true).ok(), gnu, "GNU FLAGS({text})");
-            assert_eq!(value(text, true, true).ok(), lld, "LLD FLAGS({text})");
+            assert_eq!(value::<true>(text, false).ok(), gnu, "GNU FLAGS({text})");
+            assert_eq!(value::<true>(text, true).ok(), lld, "LLD FLAGS({text})");
         }
     }
     #[test]
@@ -425,20 +423,20 @@ mod tests {
             ("1 ? 0x800000 : .", Some(0x800000), Some(0x800000)),
             ("ORIGIN(FLASH) + LENGTH(FLASH)", Some(0x810000), Some(0x810000)),
         ] {
-            assert_eq!(value(text, false, false).ok(), gnu, "GNU AT({text})");
-            assert_eq!(value(text, true, false).ok(), lld, "LLD AT({text})");
+            assert_eq!(value::<false>(text, false).ok(), gnu, "GNU AT({text})");
+            assert_eq!(value::<false>(text, true).ok(), lld, "LLD AT({text})");
         }
-        assert!(value("1 / (chosen - 5)", false, false).is_err());
-        assert_eq!(value("ORIGIN(missing)", false, true).unwrap(), 0);
-        assert_eq!(value("5 + ORIGIN(missing)", false, true).unwrap(), 5);
-        assert_eq!(value("LENGTH(missing)", false, true).unwrap(), u64::MAX);
-        assert_eq!(value("LENGTH(missing)", false, false).unwrap(), u64::MAX);
-        assert!(value("ORIGIN(missing)", true, true).is_err());
+        assert!(value::<false>("1 / (chosen - 5)", false).is_err());
+        assert_eq!(value::<true>("ORIGIN(missing)", false).unwrap(), 0);
+        assert_eq!(value::<true>("5 + ORIGIN(missing)", false).unwrap(), 5);
+        assert_eq!(value::<true>("LENGTH(missing)", false).unwrap(), u64::MAX);
+        assert_eq!(value::<false>("LENGTH(missing)", false).unwrap(), u64::MAX);
+        assert!(value::<true>("ORIGIN(missing)", true).is_err());
         let length = bald_script_parse::parse_expression("LENGTH(missing)").unwrap();
-        assert_eq!(evaluate(&length, &Inputs(false), true, 52, None, None).unwrap(), u64::MAX);
+        assert_eq!(evaluate::<true>(&length, &Inputs(false), 52, None, None).unwrap(), u64::MAX);
         let shifted = bald_script_parse::parse_expression("LENGTH(missing) >> 32").unwrap();
-        assert_eq!(evaluate(&shifted, &Inputs(false), false, 52, None, None).unwrap(), u64::from(u32::MAX));
-        assert_eq!(evaluate(&length, &Inputs(false), false, 52, None, None).unwrap(), u64::from(u32::MAX));
+        assert_eq!(evaluate::<false>(&shifted, &Inputs(false), 52, None, None).unwrap(), u64::from(u32::MAX));
+        assert_eq!(evaluate::<false>(&length, &Inputs(false), 52, None, None).unwrap(), u64::from(u32::MAX));
     }
     #[test]
     fn implicit_align_preserves_lazy_explicit_dot_and_symbol_phases() {
@@ -458,12 +456,12 @@ mod tests {
             for width in [52, 64] {
                 let expression = bald_script_parse::parse_expression_for(text, true).unwrap();
                 assert_eq!(
-                    evaluate(&expression, &Inputs(true), false, width, None, None).ok(),
+                    evaluate::<false>(&expression, &Inputs(true), width, None, None).ok(),
                     at,
                     "AT {text}, header={width}"
                 );
                 assert_eq!(
-                    evaluate(&expression, &Inputs(true), true, width, None, None).ok(),
+                    evaluate::<true>(&expression, &Inputs(true), width, None, None).ok(),
                     flags,
                     "FLAGS {text}, header={width}"
                 );
@@ -475,7 +473,7 @@ mod tests {
         ).unwrap().sections.unwrap();
         for (text, expected) in [("ORIGIN(FLASH)", 0), ("LENGTH(FLASH)", 64)] {
             let expression = bald_script_parse::parse_expression_for(text, true).unwrap();
-            assert_eq!(evaluate(&expression, &Inputs(true), true, 64, Some(&source), None).unwrap(), expected);
+            assert_eq!(evaluate::<true>(&expression, &Inputs(true), 64, Some(&source), None).unwrap(), expected);
         }
     }
     #[test]
@@ -485,12 +483,12 @@ mod tests {
             None, false, true,
         ).unwrap().sections.unwrap();
         let expression = |text| bald_script_parse::parse_expression_for(text, true).unwrap();
-        let evaluate_flags = |text| evaluate(&expression(text), &Inputs(true), true, 64, Some(&source), None);
+        let evaluate_flags = |text| evaluate::<true>(&expression(text), &Inputs(true), 64, Some(&source), None);
         assert!(evaluate_flags("ORIGIN(FLASH)").unwrap_err().to_string().contains("chosen"));
         assert_eq!(evaluate_flags("LENGTH(FLASH)").unwrap(), 65536);
         assert_eq!(evaluate_flags("0 ? ORIGIN(FLASH) : 5").unwrap(), 5);
         assert_eq!(
-            evaluate(&expression("ORIGIN(FLASH)"), &Inputs(true), false, 64, Some(&source), None,).unwrap(),
+            evaluate::<false>(&expression("ORIGIN(FLASH)"), &Inputs(true), 64, Some(&source), None,).unwrap(),
             0x800000
         );
     }

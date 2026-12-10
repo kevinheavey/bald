@@ -125,8 +125,8 @@ fn unresolved_names_do_not_stop_archive_provider_selection() {
         strtab: &strings,
         first_global: 1,
     });
-    let selected = super::selection::selected(&tables, &[], true).unwrap();
+    let selected = super::selection::selected::<true>(&tables, &[]).unwrap();
     assert_eq!(selected, [1].into_iter().collect());
     tables.named(name_hash(b"wanted")).count();
-    assert_eq!(super::selection::selected(&tables, &[], false).unwrap(), selected);
+    assert_eq!(super::selection::selected::<false>(&tables, &[]).unwrap(), selected);
 }

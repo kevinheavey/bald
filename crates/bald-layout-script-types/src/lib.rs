@@ -422,7 +422,7 @@ impl OutSecs {
         if self.append_descriptions {
             return self.get_default_sec(name, flags, sh_type);
         }
-        self.get_sec_impl(name, flags, sh_type, lld, false)
+        self.get_or_add::<false>(name, flags, sh_type, lld)
     }
     #[inline(always)]
     pub fn get_default_sec(&mut self, name: &[u8], flags: u64, sh_type: u32) -> OutputSectionId {
@@ -436,10 +436,10 @@ impl OutSecs {
             *self.by_name.get_mut(name).unwrap() = index;
             return index;
         }
-        self.get_sec_impl(name, flags, sh_type, false, true)
+        self.get_or_add::<true>(name, flags, sh_type, false)
     }
     #[inline(always)]
-    fn get_sec_impl(&mut self, name: &[u8], flags: u64, sh_type: u32, lld: bool, default: bool) -> OutputSectionId {
+    fn get_or_add<const DEFAULT: bool>(&mut self, name: &[u8], flags: u64, sh_type: u32, lld: bool) -> OutputSectionId {
         // Legacy .ctors folded into .init_array inherit its array type.
         let sh_type = if lld { sh_type } else { array_type(name, sh_type) };
         // Ordinary tables favor read-only hits; wide tables amortize entries.
@@ -450,7 +450,7 @@ impl OutSecs {
                     (self.secs[index].sh_type == SHT_NOTE) == (sh_type == SHT_NOTE)
                 } else {
                     compatible(self.secs[index].flags, self.secs[index].sh_type, flags, sh_type)
-                        || default && bald_layout_section_init::default_statement(name)
+                        || DEFAULT && bald_layout_section_init::default_statement(name)
                 })
         {
             if lld && self.secs[index].script_index().is_none() && self.secs[index].sh_type != sh_type {
@@ -473,13 +473,13 @@ impl OutSecs {
         };
         if !lld
             && self.secs[index].script_index().is_none()
-            && !(default && bald_layout_section_init::default_statement(name))
+            && !(DEFAULT && bald_layout_section_init::default_statement(name))
             && !compatible(self.secs[index].flags, self.secs[index].sh_type, flags, sh_type)
         {
             return self.orphan_class(name, flags, sh_type);
         }
         if lld && self.secs[index].script_index().is_none() && self.secs[index].sh_type != sh_type
-            || !default && (self.secs[index].sh_type == SHT_NOTE) != (sh_type == SHT_NOTE)
+            || !DEFAULT && (self.secs[index].sh_type == SHT_NOTE) != (sh_type == SHT_NOTE)
         {
             self.secs[index].sh_type = SHT_PROGBITS;
         }

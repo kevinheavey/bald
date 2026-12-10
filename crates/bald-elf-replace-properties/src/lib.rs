@@ -43,7 +43,7 @@ pub fn verify(
     let population =
         Population { loaded: shelf.loaded, changes: shelf.others.changes, state: shelf.state, context: shelf.context };
     let sources = population.sources(changed, &options.donors)?;
-    verify_sources(image, sources, population.context, options, lld, false)
+    verify_sources::<false>(image, sources, population.context, options, lld)
 }
 
 /// Recompute the actual aggregate for the complete current static link,
@@ -56,22 +56,21 @@ impl Options {
         context: &bald_input_load::InputContext<'_>,
         lld: bool,
     ) -> Result<(), String> {
-        verify_sources(image, sources, context, self, lld, true)
+        verify_sources::<true>(image, sources, context, self, lld)
     }
 }
 
-fn verify_sources(
+fn verify_sources<const SELECTED: bool>(
     image: &mut Image<'_>,
     sources: Vec<(&str, &[u8])>,
     context: &bald_input_load::InputContext<'_>,
     options: &Options,
     lld: bool,
-    selected: bool,
 ) -> Result<(), String> {
-    if selected && !options.donors.is_empty() {
+    if SELECTED && !options.donors.is_empty() {
         return Err("selected property proof requires ordinary direct inputs".into());
     }
-    let owners = selected.then(|| sources.iter().map(|(_, bytes)| (bytes.as_ptr() as usize, bytes.len())).collect());
+    let owners = SELECTED.then(|| sources.iter().map(|(_, bytes)| (bytes.as_ptr() as usize, bytes.len())).collect());
     let configs = bald_elf_needed::paths::configuration_files(context, &options.sysroot).map_err(|e| e.to_string())?;
     let mut files: Vec<FileRef<'_>> = Vec::new();
     let mut inputs = Vec::new();
@@ -111,7 +110,7 @@ fn verify_sources(
         if elf.header.kind != bald_elf_types::ET_REL || elf.header.machine != bald_elf_types::EM_X86_64 {
             return Err(format!("unclassified property target {name} needs a full link"));
         }
-        if selected
+        if SELECTED
             && bald_elf_replace_notes::properties(&elf)?
                 .iter()
                 .any(|(&kind, value)| kind != bald_elf_types::GNU_PROPERTY_X86_FEATURE_1_AND || value.len() != 4)

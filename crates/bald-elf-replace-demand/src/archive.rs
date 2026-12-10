@@ -165,7 +165,7 @@ pub fn transitions<'s>(
         shelf.loaded.generation,
         &risky,
         edited.map(|c| c.key.as_str()),
-        || shelf.check_archive_demand(&risky, changed, tables, false),
+        || shelf.check_archive_demand::<false>(&risky, changed, tables),
     )?;
     let mut names = FxHashSet::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {

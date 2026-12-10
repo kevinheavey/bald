@@ -415,7 +415,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         self.placed[section] = true;
         self.replay_body(section)?;
         self.write_body_symbols(section, self.outsecs[section].script_index())?;
-        self.place_lma(section, None, self.outsecs[section].align.max(1), None, 0, false)?;
+        self.place_lma::<false>(section, None, self.outsecs[section].align.max(1), None, 0)?;
         self.loads.record(section, None, &self.outsecs[section]);
         if !bald_layout_script_output::cursor_tbss(&self.outsecs[section], self.inputs.lld) {
             self.dot = address + size;
@@ -431,11 +431,11 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         if inputs.lld
             && description.and_then(Command::output).is_some_and(bald_layout_script_body_index::data::needs_lma)
         {
-            self.place_lma(section, command, declared_align, vma_region, padding, true)?;
+            self.place_lma::<true>(section, command, declared_align, vma_region, padding)?;
         }
         self.replay_body(section)?;
         self.write_body_symbols(section, command)?;
-        self.place_lma(section, command, declared_align, vma_region, padding, false)?;
+        self.place_lma::<false>(section, command, declared_align, vma_region, padding)?;
         if inputs.lld && is_tbss(&self.outsecs[section]) {
             self.loads.tls_bss_end = pass::tls_bss_end(&self.outsecs[section])?;
         }
@@ -770,14 +770,13 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         }
         Ok(())
     }
-    fn place_lma(
+    fn place_lma<const PROVISIONAL: bool>(
         &mut self,
         section: usize,
         command: Option<usize>,
         declared_align: u64,
         vma_region: Option<usize>,
         padding: u64,
-        provisional: bool,
     ) -> Result<()> {
         let inputs = self.inputs;
         if inputs.lld && inputs.relocatable {
@@ -830,7 +829,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
             (inputs.relocatable, inputs.lld, script.insert().is_some(), pass::started(&self.outsecs[section], script)),
             (padding, declared_align),
         );
-        if provisional {
+        if PROVISIONAL {
             self.outsecs[section].lma = Lma::new(lma);
             return Ok(());
         }

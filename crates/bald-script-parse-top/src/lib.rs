@@ -846,7 +846,7 @@ fn parse_memory_attributes(parser: &mut Parser<'_>) -> Result<MemoryAttributes> 
             return Err("invalid comment attached to MEMORY attributes".into());
         }
         parser.expect(")")?;
-        return MemoryAttributes::parse_for(&text, true);
+        return MemoryAttributes::parse_for::<true>(&text);
     }
     let mut text = String::new();
     let mut pending_negation = false;

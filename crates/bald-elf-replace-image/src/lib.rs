@@ -411,7 +411,7 @@ impl<'a> Image<'a> {
     }
 
     pub fn imports(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
-        self.bound(names, false)
+        self.bound::<false>(names)
     }
 
     /// The names among `names` that a shared library defines and exports
@@ -419,10 +419,10 @@ impl<'a> Image<'a> {
     /// instead, so its own references to them go through the slots and
     /// procedure linkage entries the loader binds, as those to imports do.
     pub fn preemptible(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
-        self.bound(names, true)
+        self.bound::<true>(names)
     }
 
-    fn bound(&self, names: &FxHashSet<&[u8]>, defined: bool) -> FxHashMap<Vec<u8>, Import> {
+    fn bound<const DEFINED: bool>(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
         let mut found: FxHashMap<Vec<u8>, Import> = FxHashMap::default();
         if names.is_empty() {
             return found;
@@ -440,7 +440,7 @@ impl<'a> Image<'a> {
         // the first that table hashes. A shared library's exports are a
         // hundred thousand, and a patch asks this half a dozen times.
         let hash = self.elf.find(b".gnu.hash").and_then(|index| self.elf.bytes(index));
-        let quick: Option<Vec<usize>> = hash.and_then(|hash| match defined {
+        let quick: Option<Vec<usize>> = hash.and_then(|hash| match DEFINED {
             true => (names.iter().map(|name| bald_elf_replace_elf::hashed(hash, symbols, strings, name)))
                 .collect::<Option<Vec<_>>>()
                 .map(|found| found.into_iter().flatten().collect()),
@@ -454,7 +454,7 @@ impl<'a> Image<'a> {
             let exported = symbol.visibility() == STV_DEFAULT
                 && symbol.binding() != STB_LOCAL
                 && !matches!(symbol.kind(), bald_elf_types::STT_TLS | bald_elf_types::STT_SECTION);
-            if (symbol.shndx != u32::from(SHN_UNDEF)) != defined || defined && !exported {
+            if (symbol.shndx != u32::from(SHN_UNDEF)) != DEFINED || DEFINED && !exported {
                 continue;
             }
             let Some(name) = bald_elf_replace_elf::string(strings, symbol.name) else {

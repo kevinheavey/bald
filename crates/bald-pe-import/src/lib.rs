@@ -213,21 +213,21 @@ fn plan_at(
 /// IATs contiguously (so the IAT data directory can span them), then the
 /// hint/name entries and DLL-name strings.
 pub fn plan(needed: &[Needed], entry: u64) -> bald_error_core::Result<Idata> {
-    plan_inner(needed, entry, false).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
+    plan_inner::<false>(needed, entry).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
 }
 
 pub fn plan_gnu(needed: &[Needed], entry: u64) -> bald_error_core::Result<Idata> {
-    plan_inner(needed, entry, true).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
+    plan_inner::<true>(needed, entry).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
 }
 
-fn plan_inner(needed: &[Needed], entry: u64, gnu: bool) -> DiagnosticResult<Idata> {
+fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> DiagnosticResult<Idata> {
     // GNU scripts retain the null descriptor and align its end even without imports.
     // Other personalities elide the empty directory.
     if needed.is_empty() {
         return Ok(Idata {
-            size: if gnu { align_up(20, entry)? } else { 0 },
+            size: if GNU { align_up(20, entry)? } else { 0 },
             dir_off: 0,
-            dir_size: if gnu { align_up(20, entry)? } else { 0 },
+            dir_size: if GNU { align_up(20, entry)? } else { 0 },
             iat_off: 0,
             iat_size: 0,
             slot_off: FxHashMap::default(),
@@ -235,7 +235,7 @@ fn plan_inner(needed: &[Needed], entry: u64, gnu: bool) -> DiagnosticResult<Idat
             dlls: Vec::new(),
         });
     }
-    let groups = group(needed, gnu);
+    let groups = group(needed, GNU);
 
     let dir_size = bytes_for::<1>(groups.len(), 20)?;
     // Lookup and address entries are naturally aligned, as lld-link lays

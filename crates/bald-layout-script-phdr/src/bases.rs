@@ -29,10 +29,9 @@ pub fn load_addresses(
                     .as_ref()
                     .filter(|_| decl.p_type == PT_LOAD)
                     .map(|expr| {
-                        bald_layout_script_phdr_expr::evaluate(
+                        bald_layout_script_phdr_expr::evaluate::<false>(
                             expr,
                             env,
-                            false,
                             bald_layout_placement::ehdr_size(arch),
                             Some(sc),
                             None,

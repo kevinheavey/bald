@@ -460,12 +460,11 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
 mod tests;
 impl Shelf<'_, '_, '_> {
     /// Refusal-only archive selection check, shared with the early demand probe.
-    pub fn check_archive_demand<'s>(
+    pub fn check_archive_demand<'s, const PROVIDER_ONLY: bool>(
         &'s self,
         risky: &FxHashSet<u64>,
         changed: &[bald_elf_replace::Changed<'_>],
         tables: &std::cell::OnceCell<Tables<'s>>,
-        provider_only: bool,
     ) -> Result<(), String> {
         // Only a selected member defining one can go: the records say so, no input read.
         let defines = |m: &bald_input_types::GsymMeta| m.flags & (1 << 20 | 256) != 0 && risky.contains(&m.c);
@@ -554,7 +553,7 @@ impl Shelf<'_, '_, '_> {
                 continue;
             }
             if selected.is_none() {
-                selected = Some(selection::selected(tables, changed, provider_only)?);
+                selected = Some(selection::selected::<PROVIDER_ONLY>(tables, changed)?);
             }
             if selected.as_ref().is_some_and(|s| !s.contains(&k)) || !self.context.lld() && disputed(k) {
                 let name = name.map_or("a name that goes".into(), String::from_utf8_lossy);

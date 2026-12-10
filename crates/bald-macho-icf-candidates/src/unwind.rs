@@ -38,13 +38,12 @@ const _: () = {
     assert!(align_of::<UnwindRecord<ScannedTable>>() == align_of::<UnwindRecord>());
 };
 
-pub(crate) fn scan(
+pub(crate) fn scan<const SCREENED: bool>(
     object: &MachoObject,
     code: &[usize],
     oi: ObjectId,
     names: super::Bindings<'_>,
     ids: &[u32],
-    screened: bool,
 ) -> ObjectUnwind {
     if code.is_empty() {
         return ObjectUnwind::default();
@@ -52,7 +51,7 @@ pub(crate) fn scan(
     let mut plain = Vec::new();
     let mut records = InlineRecords::Empty;
     let selected = |function: InputSectionId| {
-        if screened {
+        if SCREENED {
             code.binary_search(&function.index()).is_ok()
         } else {
             ids.get(function.index()).is_some_and(|&id| id != u32::MAX)

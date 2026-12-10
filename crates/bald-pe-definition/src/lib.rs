@@ -99,7 +99,7 @@ const WORD_END: [[bool; 256]; 2] = {
     table
 };
 type LexedLine<'a> = (Vec<(usize, Token<'a>)>, usize, usize);
-fn lex_line<'a>(source: &str, mut line_number: usize, line: &'a [u8], gnu: bool) -> Result<LexedLine<'a>> {
+fn lex_line<'a, const GNU: bool>(source: &str, mut line_number: usize, line: &'a [u8]) -> Result<LexedLine<'a>> {
     let bytes = line;
     let mut tokens = Vec::new();
     let mut at = 0;
@@ -109,14 +109,14 @@ fn lex_line<'a>(source: &str, mut line_number: usize, line: &'a [u8], gnu: bool)
             at += 1;
             break;
         }
-        if separator(bytes[at], gnu) || bytes[at] == 0x0c || gnu && (!bytes[at].is_ascii() || gnu_skipped(bytes[at])) {
+        if separator(bytes[at], GNU) || bytes[at] == 0x0c || GNU && (!bytes[at].is_ascii() || gnu_skipped(bytes[at])) {
             at += 1;
             continue;
         }
         match bytes[at] {
             // GNU's def_lex starts a comment only at a line's first token;
             // anywhere else `;` is a byte it skips.
-            b';' if gnu && !tokens.is_empty() => at += 1,
+            b';' if GNU && !tokens.is_empty() => at += 1,
             b';' => {
                 at = line[at..].find_byte(b'\n').map_or(bytes.len(), |n| {
                     line_number += 1;
@@ -136,7 +136,7 @@ fn lex_line<'a>(source: &str, mut line_number: usize, line: &'a [u8], gnu: bool)
                 tokens.push((line_number, Token::Comma));
                 at += 1;
             }
-            quote @ b'"' | quote @ b'\'' if quote == b'"' || gnu => {
+            quote @ b'"' | quote @ b'\'' if quote == b'"' || GNU => {
                 at += 1;
                 let start = at;
                 while at < bytes.len() && bytes[at] != quote {
@@ -151,7 +151,7 @@ fn lex_line<'a>(source: &str, mut line_number: usize, line: &'a [u8], gnu: bool)
             }
             _ => {
                 let start = at;
-                while at < bytes.len() && !WORD_END[usize::from(gnu)][bytes[at] as usize] {
+                while at < bytes.len() && !WORD_END[usize::from(GNU)][bytes[at] as usize] {
                     at += 1;
                 }
                 tokens.push((line_number, Token::Word { text: line[start..at].as_bstr(), quoted: false }));
