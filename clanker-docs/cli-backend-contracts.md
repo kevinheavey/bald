@@ -811,9 +811,42 @@ Two further harnesses exercise the actual option finalizer and output-kind resol
 
 The executable survey exercises every subset of the eight switches, in forward and reverse order on one x86-64 object. It compares limits zero, one and two on all 207 rejected subsets and checks the ELF file type on the 49 accepted subsets. Three additional histories replace earlier PIE, GDB-index, ICF, explicit export and error-limit choices. Fifteen invocations exercise an absent input with option and script variations. A sixteenth supplies the sole input via `--just-symbols`. Every rejection must leave the pre-existing output bytes intact. Another 28 cases check the catalogued output-kind and PIE spellings, GDB-index and ICF switches, export toggles, and separate and joined error limits. The survey compares the exercised spellings and operand forms with their grammar rows, so an addition to these groups requires a case. The same 1,387 cases run on pinned LLD, named Bald and automatic Bald.
 
-The missing-input property concerns the absence of an input source. An operand naming an unreadable file or a missing library is a different case. With an unreadable input and a mode conflict, Bald can still report the mode error before the input error. A continuing `-v` or `-V` can also lose its banner when the parser rejects the output mode.
+The missing-input property concerns the absence of an input source. An operand naming an unreadable file or a missing library is a different case. With an unreadable input and a mode conflict, Bald can still report the mode error before the input error. The following section covers version output when the parser rejects a link.
 
 Three alternating Callgrind pairs compared `3cb94d33bc` and `8c9fdc5e2b` on one CPU, with a stripped development executable at the same path, one thread, no forking and incremental linking disabled. An ordinary ELF link went from 15,697,555 to 15,697,845 median guest instructions (+0.002%). A partial link went from 15,158,631 to 15,158,860 (+0.002%). The shared/PIE rejection changed by +0.019%, the partial/PIE rejection with both filtee options by +0.040%, and the empty link with conflicting modes by +0.010%. The measurements include process startup. Bare-metal elapsed time remains unmeasured.
+
+```sh
+python3 scripts/kani.py bald-args-native
+python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
+python3 scripts/check-cli-proof-coverage.py
+```
+
+### Version ownership on rejected ELF and Wasm links
+
+On production parent `8c9fdc5e2b`, a named ELF link with `-v -r -pie entry.o` returned the expected error but lost its version banner. With a Wasm object, `-v --version --section-start=.x=q` could print *both* the ELF and Wasm banners before the automatic driver reported the unsupported Wasm option. Comparing the executables exposed both problems. Commit `1271924753` retains a pending ELF banner until the runtime has selected the frontend. The Wasm parser emits its own short version after confirming the input format and before reporting collected option errors.
+
+The Kani harness starts at the production version handlers with independent short and long requests, an optional positional file, an optional symbol-only input, and an optional malformed address. It varies the explicit and detected formats over all four backends and the unspecified case. The Wasm callback can accept or decline. A request without a positional file can terminate with a banner; a rejected link can forward its pending text to the native diagnostic handler only if native owns the outcome. The proof checks which callback runs and whether it probes or uses an already detected Wasm format. It uses a one-byte banner, an unwind bound of four, and no filesystem. Actual format detection, writes to stdout or stderr, and long-version termination after successful option collection are covered by executable checks. Removing the pending banner from the native rejection callback failed the exact-text assertion. The original proof reached all four coverage cases.
+
+The executable survey runs 244 invocations plus per-driver version controls, using pinned LLVM LLD 23.1.5, named Bald and automatic Bald for both formats. Each expected banner must equal that driver's entire single-line control. The ELF and Wasm controls have different text. Every rejection and terminating information request must preserve a pre-existing output. The survey also inspects real relocatable images and checks a version spelling consumed as the entry operand. In particular, ELF rejects `-r -E` while Wasm writes an object for the very same switches. Bald's stream conventions have separate checks: a successful Wasm link to stdout sends its short version to stderr, and an otherwise successful ELF link rejects the competing text and image outputs before printing either.
+
+The scope begins when native option collection returns its state. Earlier native grammar errors can still suppress an ELF version, for example `ld.lld -v --bad entry.o`. The reference also uses different wording for some malformed addresses. Those diagnostics are checked for backend ownership rather than identical wording.
+
+A second rule distinguishes a positional filename from inputs created by options. On `1271924753`, `ld.lld -v -lmissing` tried to resolve the library. Pinned LLD prints its version and exits successfully. The same difference appeared with a script supplied through `-T` whose `INPUT` directive contributed a file. The reference comparison exposed the library case. A Kani harness generated up to three ordered records from positional files, native paths, libraries and script-generated files. The parent failed the assertion that a short version continues exactly when a positional file is present. Commit `18cef5e413` uses the existing direct-input marker for ELF LLD and lets the automatic driver probe a library-only request for Wasm. The final checker reserves three slots, appends one of those four record kinds at each step, and checks every nonempty prefix. The companion handoff proof covers zero records. Checking the same histories with independently skipped insertions exhausted solver memory. The fixed-length prefix formulation passed in 43 seconds with an unwind bound of five and both coverage probes reached. It compares the terminal reply and the banner carried forward on a continuing link.
+
+The follow-up survey runs 152 invocations plus version controls. It reads both terminating version spellings and both continuing spellings from the Wasm inventory and exercises them across the named and automatic frontends. It compares two forms of library selection against real ELF and Wasm archives, an absent library, a script supplied as an option and the same script supplied positionally, a symbol-only input, and non-UTF-8 positional paths before and after library selection. A positional path with a mode conflict must fail. A library-only request must preserve the prior output and produce the winning driver's single-line version, including when only an archive identifies Wasm.
+
+Three alternating Callgrind pairs compare `8c9fdc5e2b` with `18cef5e413` using stripped development binaries at the same executable path, a single CPU, one thread, no fork and incremental linking disabled. Counts include process startup.
+
+| Invocation | Median guest instructions, parent | Median guest instructions, fixed | Change |
+| --- | ---: | ---: | ---: |
+| Ordinary ELF link | 15,718,195 | 15,720,099 | +0.012% |
+| Partial ELF link | 15,177,721 | 15,178,336 | +0.004% |
+| Shared/PIE rejection | 13,252,594 | 13,253,105 | +0.004% |
+| ELF short version with partial/PIE rejection | 13,270,867 | 13,272,783 | +0.014% |
+| Automatic Wasm short version with partial/PIE rejection | 13,460,076 | 13,460,771 | +0.005% |
+| Short version and partial link with 64 libraries before the positional object | 25,111,933 | 25,116,916 | +0.020% |
+
+The ordinary and partial link counts vary between repetitions by more than the observed change in their medians. These measurements cover guest instructions on this host. Bare-metal elapsed time remains unmeasured.
 
 ```sh
 python3 scripts/kani.py bald-args-native

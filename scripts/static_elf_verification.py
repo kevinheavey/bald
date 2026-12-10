@@ -96,7 +96,10 @@ def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target
 def verify_output_conflict_harnesses(env=None):
     covers = ("partial && pie && filter && auxiliary", "truncated && limit == 2", "limit == needed && needed == 6",
               "!linking && !has_input", "linking && symbols", "missing && count == 1",
-              "early rejection preserves four complete lines", "final kind resolution preserves three complete lines")
+              "early rejection preserves four complete lines", "final kind resolution preserves three complete lines",
+              "a symbol-only input terminates a short version request", "Wasm owns a long version on an address error",
+              "a declined probe returns the pending native banner", "forced native retains a continuing version",
+              "library and script records still terminate", "a final native path resumes the link")
     verify_policy_harnesses((), covers, package="bald-args-native",
                             env=dict(os.environ if env is None else env, CARGO_BUILD_JOBS="1"),
                             extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),

@@ -1,5 +1,6 @@
 """Compare ELF option selection, output metadata and diagnostics with GNU ld and LLD."""
 import argparse
+import os
 from itertools import product
 from pathlib import Path
 import re
@@ -409,6 +410,119 @@ def lld_information_survey(work, drivers):
     return count
 
 
+def version_handoff_survey(work, elf_drivers, wasm_drivers):
+    image = work / "version-output"
+    prior = b"previous output"
+
+    def invoke(command, flags, stdout_image=False):
+        image.write_bytes(prior)
+        result = subprocess.run([*command, *flags, "-o", "-" if stdout_image else image], cwd=work,
+                                capture_output=True, timeout=10)
+        return result, image.read_bytes()
+
+    count = 0
+    for wasm, drivers in ((False, elf_drivers), (True, wasm_drivers)):
+        obj = "probe.o" if wasm else "entry.o"
+        for index, command in enumerate(drivers):
+            control, saved = invoke(command, ["--version", obj])
+            version = control.stdout
+            require(control.returncode == 0 and not control.stderr and version.count(b"\n") == 1
+                    and b"LLD" in version and (b"GNU" in version) != wasm and saved == prior, command)
+            for short in (["-v"], ["-V"], ["-v", "-V"]):
+                cases = [
+                    (["-r", obj], None, True),
+                    (["-r", "-pie", obj], b"-r and -pie may not be used together", False),
+                    (["-r", "-E", obj], None if wasm else b"-r and --export-dynamic may not be used together", wasm),
+                    (["--version", "-r", "-pie", obj], None, False),
+                ]
+                if wasm:
+                    cases.extend([
+                        (["--section-start=.x=q", obj], b"--section-start=.x=q", False),
+                        (["--section-start=.x=q", "--version", obj], b"--section-start=.x=q", False),
+                        (["--global-base=q", obj], b"global", False),
+                    ])
+                else:
+                    cases.extend([
+                        (["--section-start=.x=q", obj], b"invalid argument" if index == 0 else b"cannot parse address", False),
+                        (["-r", "-pie", "--just-symbols=missing"], None, False),
+                    ])
+                for flags, error, linked in cases:
+                    for words in ([*short, *flags], [*flags, *short]):
+                        result, data = invoke(command, words)
+                        require(result.returncode == int(error is not None) and result.stdout == version
+                                and (error in result.stderr if error else not result.stderr),
+                                (command, words, result.returncode, result.stdout, result.stderr))
+                        if linked:
+                            require(data.startswith(b"\0asm\x01\0\0\0") if wasm else Elf(data).type == 1, words)
+                        else:
+                            require(data == prior, (command, words, "replaced output"))
+                        count += 1
+
+            # In both grammars -e consumes the following word even when it spells a version switch.
+            result, _ = invoke(command, ["-r", "-e", "-v", obj])
+            require(not result.stdout and b"entry" in result.stderr, (command, result.stdout, result.stderr))
+            count += 1
+            if index:
+                # Bald reserves stdout for the image. ELF rejects a report collision while Wasm uses stderr.
+                result, data = invoke(command, ["-r", "-v", obj], stdout_image=True)
+                if wasm:
+                    ok = result.returncode == 0 and result.stdout.startswith(b"\0asm") and result.stderr == version
+                else:
+                    ok = (result.returncode == 1 and not result.stdout
+                          and b"both the linked image and text reports" in result.stderr)
+                require(ok and data == prior, (command, result.returncode, result.stderr))
+                count += 1
+    return count
+
+
+def short_version_inputs_survey(work, elf_drivers, wasm_drivers):
+    output = work / "short-version-result"
+    prior = b"keep this image"
+    (work / "version-input.ld").write_text("INPUT(entry.o)\n")
+    native_name = os.fsdecode(b"version-\xff.o")
+    (work / native_name).write_bytes((work / "entry.o").read_bytes())
+    for name, obj in (("elf", "entry.o"), ("wasm", "probe.o")):
+        subprocess.run(["llvm-ar", "rcs", f"libversion-{name}.a", obj], cwd=work, check=True)
+
+    def run(command, words):
+        output.write_bytes(prior)
+        result = subprocess.run([*command, *words, "-o", output], cwd=work, capture_output=True, timeout=10)
+        require(output.read_bytes() == prior, (command, words, "version or rejection replaced output"))
+        return result
+
+    inventories = Path(__file__).resolve().parents[1] / "crates/bald-wasm-args/tests/data/option-effects.txt"
+    families = {words[0]: words[1:] for line in inventories.read_text().splitlines()
+                if (words := line.split()) and words[0] in ("version", "version-and-link")}
+    count = 0
+    for wasm, drivers in ((False, elf_drivers), (True, wasm_drivers)):
+        for index, driver in enumerate(drivers):
+            control = run(driver, ["--version", "probe.o" if wasm else "entry.o"])
+            require(control.returncode == 0 and not control.stderr and (b"GNU" in control.stdout) != wasm, driver)
+            for long in families["version"]:
+                check = run(driver, [long, "probe.o" if wasm else "entry.o", "-r", "-pie"])
+                # Wasm validates link-only conflicts after a terminating version.
+                require(check.returncode == 0 and not check.stderr and check.stdout == control.stdout, (driver, long))
+                count += 1
+            library = "version-wasm" if wasm else "version-elf"
+            cases = [(["-L.", "-l" + library], False), (["-L", ".", "-l", library], False)]
+            if not wasm:
+                cases += [(["-lmissing"], False), (["-T", "version-input.ld"], False),
+                          (["--just-symbols=missing", "-lmissing"], False), (["version-input.ld"], True),
+                          (["-L.", "-l" + library, native_name], True), ([native_name, "-L.", "-l" + library], True)]
+            else:
+                cases += [(["-L.", "-l" + library, "probe.o"], True)]
+                if index != 2:  # An absent library supplies no evidence to the automatic driver.
+                    cases += [(["-lmissing"], False)]
+            for short, (inputs, conflict) in product(families["version-and-link"], cases):
+                for words in ([short, "-r", *inputs, "-pie"], [*inputs, "-pie", "-r", short]):
+                    result = run(driver, words)
+                    require(result.stdout == control.stdout and result.returncode == int(conflict)
+                            and (b"-r and -pie may not be used together" in result.stderr if conflict else not result.stderr),
+                            (driver, words, result.returncode, result.stdout, result.stderr))
+                    count += 1
+    return count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, help="run the native comparisons with this universal bald binary")
@@ -476,6 +590,9 @@ def main():
                 auto_scripts = count
                 information = lld_information_survey(work, drivers)
                 modes = lld_output_conflict_survey(work, drivers)
+                wasm_drivers = [[reference_lld("wasm-ld")], bald("wasm-ld"), automatic]
+                banners = version_handoff_survey(work, drivers, wasm_drivers)
+                version_inputs = short_version_inputs_survey(work, drivers, wasm_drivers)
             count = filtee_survey(work, ref, driver, automatic, name == "ld.lld")
             filtees += count
             if name == "ld.lld":
@@ -496,7 +613,7 @@ def main():
     print(f"Verified {entries} paired entry selections, {defaults} paired script selections, "
           f"{auto_scripts} automatic script selections, {filtees} paired filtee selections, "
           f"{auto_filtees} automatic filtee selections, {information} information invocations, {modes} output-mode cases "
-          "on each of three drivers, 37 paired build-ID or job selections and two native regressions.")
+          f"on each of three drivers, {banners} version handoffs, {version_inputs} version/input selections, 37 paired build-ID or job selections and two native regressions.")
 
 
 if __name__ == "__main__":
