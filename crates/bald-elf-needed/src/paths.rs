@@ -206,16 +206,10 @@ fn expand(context: &InputContext<'_>, base: &Path, pattern: &Path, budget: &mut 
     paths.sort();
     Ok(paths)
 }
-/// String-only cache proofs cannot certify native byte paths. The existing
-/// input-reader sentinel forces a fresh link instead of proving a lossy alias.
+/// Force a fresh link when a string-only cache proof cannot certify a native path.
 pub(super) fn note_native(context: &InputContext<'_>, path: &Path) {
-    if path.to_str().is_none() && context.cache_recorder().is_enabled() {
-        bald_input_cache_state::note_input::<false>(
-            context.cache_recorder(),
-            "\0non-UTF8 ld.so.conf path",
-            &[],
-            bald_input_name::NoteTime { mtime_ns: 0, stamp: 0 },
-        );
+    if path.to_str().is_none() {
+        bald_input_cache_state::veto_null(context.cache_recorder());
     }
 }
 /// Record the exact enumeration, including empty intermediate directories.

@@ -1,4 +1,4 @@
-//! Handoff to a dedicated one-shot plugin host without re-expanding response files.
+//! Handoff to the Wasm plugin host without re-expanding response files.
 #![cfg(target_os = "linux")]
 use anyhow::{Context, Result, ensure};
 use bald_response::Arguments;
@@ -10,26 +10,24 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-static COMPANION: OnceLock<&'static str> = OnceLock::new();
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static ARGUMENTS: OnceLock<Arguments> = OnceLock::new();
 static OPTIONAL: AtomicBool = AtomicBool::new(false);
 static ELIGIBLE: AtomicBool = AtomicBool::new(false);
 static REPLAYED: AtomicBool = AtomicBool::new(false);
+const COMPANION: &str = "bald-wasm-lto";
 const REPLAY_OPTION: &str = "--bald-internal-expanded-arguments-fd=";
 const MAGIC: &[u8] = b"bald-expanded-arguments\0";
 
 /// Configure before argument retention, libraries or worker threads exist.
-pub fn configure(companion: &'static str) {
-    let _ = COMPANION.set(companion);
+pub fn configure() {
     ENABLED.store(true, Ordering::Relaxed);
     bald_dynamic_library::library::set_process_loader_host(exec);
 }
 
 /// Offer an optimized host without requiring it for standalone dynamic installs.
-pub fn configure_optional(companion: &'static str) {
+pub fn configure_optional() {
     OPTIONAL.store(true, Ordering::Relaxed);
-    let _ = COMPANION.set(companion);
     ENABLED.store(true, Ordering::Relaxed);
     bald_dynamic_library::library::set_optional_process_loader_host(|| {
         static ATTEMPTED: AtomicBool = AtomicBool::new(false);
@@ -128,12 +126,12 @@ pub fn replayed() -> bool {
 }
 
 fn companion_path() -> Result<std::path::PathBuf> {
-    Ok(std::env::current_exe()?.with_file_name(COMPANION.get().context("configuring plugin host")?))
+    Ok(std::env::current_exe()?.with_file_name(COMPANION))
 }
 
 fn exec() -> Result<()> {
     let current = std::env::current_exe().context("locating linker executable")?;
-    let host = current.with_file_name(COMPANION.get().context("configuring plugin host")?);
+    let host = current.with_file_name(COMPANION);
     ensure!(host != current, "plugin host must differ from the frontend");
     let arguments = ARGUMENTS.get().context("retaining original linker arguments")?;
     let snapshot = snapshot(arguments)?;

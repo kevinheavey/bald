@@ -1,7 +1,7 @@
 //! Retain independent equivalence/dependency components across graph edits.
 //! The initial exact partition is current. Equal initial signatures and the
 //! ordered candidate dependencies completely determine later refinement.
-use bald_relink_reuse::{Key, Session};
+use bald_relink_reuse::{Key, PlanPhase, Session};
 use std::collections::BTreeMap;
 fn root(parents: &mut [usize], mut node: usize) -> usize {
     while parents[node] != node {
@@ -10,17 +10,17 @@ fn root(parents: &mut [usize], mut node: usize) -> usize {
     }
     node
 }
-pub fn refine<D: Iterator<Item = usize>>(
+pub fn refine_pe_components<D: Iterator<Item = usize>>(
     initial: Vec<u32>,
     dependencies: impl Fn(usize) -> D + Sync,
     hash: impl Fn(usize, &[u32]) -> u64 + Sync,
     equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
     session: Option<&Session>,
-    phase: bald_relink_reuse::PlanPhase,
 ) -> Vec<u32> {
     let Some(session) = session else {
         return crate::refine_classes(initial, dependencies, hash, equal);
     };
+    let phase = PlanPhase::PeIcfComponents;
     let n = initial.len();
     let mut counts = vec![0usize; n];
     for &class in &initial {

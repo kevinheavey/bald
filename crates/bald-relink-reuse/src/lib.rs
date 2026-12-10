@@ -227,8 +227,9 @@ impl Session {
         self.keep(key, Payload::Shared(bytes.clone()));
         Ok(bytes)
     }
-    /// Reuse a single fixed-width analysis word, rebuilding malformed records.
-    pub fn cached_word(&self, phase: PlanPhase, key: [u8; 16], build: impl FnOnce() -> u64) -> u64 {
+    /// Reuse a PE ICF candidate seed and rebuild malformed records.
+    pub fn cached_icf_candidate(&self, key: [u8; 16], build: impl FnOnce() -> u64) -> u64 {
+        let phase = PlanPhase::IcfCandidates;
         if let Some(bytes) = self.probe_plan(phase, key)
             && let Ok(word) = <[u8; 8]>::try_from(bytes.as_ref())
         {

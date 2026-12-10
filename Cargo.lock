@@ -18493,7 +18493,6 @@ version = "1.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-error",
- "bald-error-core",
  "bald-script-relro-types",
 ]
 

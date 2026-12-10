@@ -246,7 +246,7 @@ fn concurrent_mixed_recording_keeps_one_entry_per_key() {
 }
 
 #[test]
-fn cached_words_rebuild_invalid_widths_and_preserve_full_values() {
+fn icf_candidate_cache_rebuilds_invalid_widths_and_preserves_full_values() {
     let tmp = tempfile::tempdir().unwrap();
     for width in [7, 8, 9] {
         let path = tmp.path().join(format!("word-{width}"));
@@ -257,7 +257,7 @@ fn cached_words_rebuild_invalid_widths_and_preserve_full_values() {
         let second = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
         let built = std::cell::Cell::new(false);
         assert_eq!(
-            second.cached_word(crate::PlanPhase::Layout, key, || {
+            second.cached_icf_candidate(key, || {
                 built.set(true);
                 u64::MAX
             }),
@@ -266,7 +266,7 @@ fn cached_words_rebuild_invalid_widths_and_preserve_full_values() {
         assert_eq!(built.get(), width != 8);
         second.save();
         let third = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
-        assert_eq!(third.cached_word(crate::PlanPhase::Layout, key, || panic!("rebuilt a valid word")), u64::MAX);
+        assert_eq!(third.cached_icf_candidate(key, || panic!("rebuilt a valid word")), u64::MAX);
     }
 }
 

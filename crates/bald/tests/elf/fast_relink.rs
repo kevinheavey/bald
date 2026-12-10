@@ -1793,6 +1793,20 @@ fn an_ld_so_conf_include_glob_is_an_input_of_the_relink_cache() {
         std::fs::remove_file(&conf).unwrap();
         check(false, &format!("{pattern}: removed"));
     }
+
+    // A non-UTF-8 directory is usable by the loader but cannot be certified
+    // by the string-only relink manifest.
+    use std::os::unix::ffi::OsStrExt as _;
+    let conf_dir = t.path("sr/etc").join(std::ffi::OsStr::from_bytes(b"conf-\xff"));
+    std::fs::create_dir_all(&conf_dir).unwrap();
+    std::fs::write(conf_dir.join("a.conf"), "/opt/x\n").unwrap();
+    std::fs::write(t.path("sr/etc/ld.so.conf"), b"include conf-\xff/*.conf\n").unwrap();
+    settle();
+    for _ in 0..2 {
+        let log = t.incremental_pair(&t.bald("ld.bfd"), &args, true);
+        assert!(!log.contains("null-link"), "{log}");
+        assert!(exports("out"));
+    }
 }
 
 /// Archive patches keep the membership order and every unselected member.
