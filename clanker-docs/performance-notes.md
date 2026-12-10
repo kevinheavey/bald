@@ -778,6 +778,15 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   faults at one rate, and Chrome faults about 25 GB of input, nearly all of
   it debug information the PDB must read. Phase fault counts are the whole
   process's: icf-base's 1.1 million are mostly that hash's, not ICF's.
+- **Not adopted: large pages acquired ahead.** The local branch
+  `large-page-ahead` has a helper acquire the magazines' next large pages
+  above the allocator's top once a link has carved 256 MiB. Rebased onto
+  c67a46b1e5 (2026-12-10, 200 GiB free and zeroed): Chrome's threads spent
+  0.85 s acquiring large pages instead of 1.61 (23 GiB of 39.7 ahead), yet
+  it linked in 5.538 s against 5.526 (10 rounds, identical DLLs); Clang,
+  Godot, LLD, Blender and O3DE 0.984-1.010, noise. Acquisition is off the
+  critical path already. As on 2026-12-09, keep it for a workload that
+  shows a need.
 - **Not adopted.** PDB writers 12 and 16 instead of 8 (Chrome 6.00 and 5.91 s
   against 5.92, noise). Writing the type streams (35% of Chrome's PDB) early
   would compete with the PDB prefault, which already faults at the process's
