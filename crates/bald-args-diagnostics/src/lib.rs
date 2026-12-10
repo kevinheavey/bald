@@ -1,3 +1,4 @@
+pub mod input_errors;
 #[cfg(unix)]
 mod terminal;
 
@@ -170,6 +171,16 @@ impl Diagnostics {
         }
         // lld prints a warning `--fatal-warnings` made an error as one.
         let warning = warning && !self.fatal.load(Ordering::Relaxed);
+        self.write_message(warning, what);
+    }
+
+    /// An input error is fatal even when the linker is silencing warnings.
+    #[cold]
+    pub fn input_error(&self, what: std::fmt::Arguments<'_>) {
+        self.write_message(false, what);
+    }
+
+    fn write_message(&self, warning: bool, what: std::fmt::Arguments<'_>) {
         let prefix = match (warning, self.color_enabled()) {
             (true, true) => "bald: \x1b[1;35mwarning:\x1b[0m ",
             (true, false) => "bald: warning: ",
@@ -305,10 +316,14 @@ impl Diagnostics {
         self.error_limit.store(limit, Ordering::Relaxed);
     }
 
+    pub fn error_limit(&self) -> usize {
+        self.error_limit.load(Ordering::Relaxed)
+    }
+
     /// Trim a list of diagnostics to the configured limit, adding the line
     /// that says what was left out.
     pub fn apply_error_limit(&self, mut messages: Vec<String>) -> Vec<String> {
-        let limit = self.error_limit.load(Ordering::Relaxed);
+        let limit = self.error_limit();
         if limit == 0 || messages.len() <= limit {
             return messages;
         }
