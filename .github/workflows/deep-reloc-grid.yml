@@ -168,9 +168,9 @@ jobs:
         with:
           name: reloc-grid-${{ matrix.shard }}
           retention-days: ${{ (endsWith(matrix.shard, '-32') || endsWith(matrix.shard, '-64')) && 1 || 0 }}
-          path: |
-            ${{ runner.temp }}/reloc-grid/results/report.txt
-            ${{ runner.temp }}/reloc-grid/results/*.jsonl
+          # Pass one directory so the runner translates the whole path into the container.
+          path: ${{ runner.temp }}/reloc-grid/results/
+          if-no-files-found: error
 
   family-report:
     name: Relocation report (${{ matrix.family }})
@@ -198,7 +198,7 @@ jobs:
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: |
           mkdir -p "$RELOC_GRID_WORK/results"
-          cp "$RUNNER_TEMP"/grid-parts/*/*.jsonl "$RELOC_GRID_WORK/results/"
+          cp "$RUNNER_TEMP"/grid-parts/*/*.{jsonl,meta.json} "$RELOC_GRID_WORK/results/"
           IFS=, read -ra arches <<< "$GRID_ARCHES"
           for arch in "${arches[@]}"; do test -s "$RELOC_GRID_WORK/results/$arch.jsonl"; done
           python3 scripts/reloc-grid/grid.py report --arch "$GRID_ARCHES" --fail-on-untriaged
