@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        crate: [bald-elf-replace-eh, bald-elf-replace-moves]
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container:
@@ -49,4 +49,4 @@ jobs:
           cargo kani setup
           cargo kani --version
       - name: Verify assigned crates
-        run: uv run --managed-python --script scripts/kani.py --parallel --shard ${{ matrix.shard }} ${{ strategy.job-total }}
+        run: uv run --managed-python --script scripts/kani.py --parallel ${{ matrix.crate }}
