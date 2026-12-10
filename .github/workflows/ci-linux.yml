@@ -87,6 +87,7 @@ jobs:
           do
             command -v "$tool"
           done
+          wine --version
           rustup target add aarch64-unknown-linux-gnu
       - name: Shared ARM64 encoding contracts
         env:
@@ -107,6 +108,7 @@ jobs:
             --test elf_cross_arch \
             --test pe_arm64 \
             --test pe_imports \
+            --test pe_rad \
             --test pe_relink_fuzz \
             -- --nocapture 2>&1 | tee cross-tests.log
           if grep -q "skipping:" cross-tests.log; then

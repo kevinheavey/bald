@@ -4,7 +4,9 @@ use std::process::Command;
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_test_support_base::bald_executable;
-use bald_test_support_pe::pe::{P, pe_data_directory, pe_has_section, pe_section, pe_section_bytes, run, run_err};
+use bald_test_support_pe::pe::{
+    P, pe_command, pe_data_directory, pe_has_section, pe_section, pe_section_bytes, run, run_err,
+};
 
 use super::coff::{
     ADDR32NB, ADDR64, CODE, COMDAT, DATA, READ_ONLY, REL32, Section, Symbol, X64, archive, console, directive, entry,
@@ -237,10 +239,10 @@ fn import_kernel32() {
         assert_eq!(c_string(&at_rva(&image, u32::try_from(rva).unwrap())[2..]), name.as_bytes());
     }
     assert_eq!(lookup.next().unwrap(), &[0; 8]);
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    if cfg!(target_arch = "x86_64")
+        && let Some(mut command) = pe_command(&path)
     {
-        let status = std::process::Command::new(path).current_dir(t.dir.path()).status().unwrap();
-        assert_eq!(status.code(), Some(0));
+        run(command.current_dir(t.dir.path()));
         assert!(t.path("test").is_file());
     }
 }
