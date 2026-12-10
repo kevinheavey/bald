@@ -159,6 +159,21 @@ python3 scripts/kani.py bald-pe-write-headers
 python3 scripts/verify-pe-dependent-load-flags.py --linker target/debug/bald
 ```
 
+## COFF extended DLL characteristics and hot-patch padding
+
+The parser and output plan carry a private 32-bit mask whose setters accept only the four named extended flags. The writer supplies the independent base CET switch when it constructs the debug record. This prevents an extended switch from claiming the CET bit or setting reserved bits. The same type checks the six-byte function padding requirement during backend validation.
+
+Kani seeds all sixteen combinations of the four switches through the public setter and applies any one switch with either value. It compares the encoded word with the PE bit assignments for both base CET settings and checks padding acceptance for every 32-bit byte count. The resulting state must also equal a fresh state built from the expected choices. This equality and the empty-state check establish the update rule across any finite sequence of typed switches. The verifier ran for 14.3 seconds and reached all four coverage probes with unwind five. Toggling a cleared bit in a temporary mutation made an explicit sequence of clears disagree with the empty state. Changing the padding test to require seven bytes failed the acceptance assertion at six. This proof starts with decoded switches and resolved padding.
+
+The survey links i386 and AMD64 objects with pinned lld-link and Bald. It builds every subset of all five flags and clears each flag in turn, then checks repeated numeric padding, architecture-default padding, and enabling and disabling hot-patch compatibility. It reads PE debug-directory entry type 20, requires its four-byte payload to agree at the file offset and RVA, and checks that clearing the final bit removes the entry. Separate cases place it alongside other debug records or in a separate debug section. Each inventoried alias runs in uppercase on pinned, named and explicitly selected lld-link. Automatic Bald runs the canonical histories. A rejection must give the expected padding diagnostic and leave no image.
+
+Across 1,500 links, Bald and the pinned reference agreed on the expected record or diagnostic. The optimized public parser benchmark took 9,157,889 guest instructions before the change and 9,157,891 after for 8,000 mixed extended switches. Each of the three CPU-pinned Callgrind pairs gave those counts. The 2,000-switch unrelated control also differed by two instructions. Four whole-link AMD64 cases omitted the switches, applied active protection, added a build ID, or cleared protection before writing. The median guest-instruction changes on the optimized standalone linker were +0.00000%, +0.00050%, +0.00000%, +0.00000%, respectively (one worker, LTO disabled in the Rust build). The corresponding debug-build changes were +0.04018%, +0.03964%, +0.03826%, +0.04038%. Each case produced byte-identical images across its before/after pairs.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-pe-write-types --harness every_extended_switch_preserves_the_other_pe_debug_bits
+python3 scripts/verify-pe-extended-characteristics.py --linker target/release/bald
+```
+
 ## PE base relocations and image protection
 
 The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. Its drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.
