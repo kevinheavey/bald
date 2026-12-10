@@ -3,24 +3,10 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::{evaluate_with, workspace};
+use super::{evaluate_with, python_with};
 
 fn cross(code: &str, input: Value) -> Value {
-    let mut command = bald_test_support_python::uv();
-    command
-        .args([
-            "run",
-            "--managed-python",
-            "--python",
-            "3.13",
-            "--no-project",
-            "--with",
-            "unicorn==2.1.4",
-            "python",
-            "-B",
-        ])
-        .env("PYTHONPATH", workspace().join("scripts"));
-    evaluate_with(&mut command, code, input)
+    evaluate_with(&mut python_with("unicorn==2.1.4"), code, input)
 }
 
 fn image(symbol: &[u8], code: &[u8], memory: u64) -> Vec<u8> {

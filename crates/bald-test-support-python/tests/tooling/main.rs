@@ -9,8 +9,10 @@ use std::time::Duration;
 use bald_test_support_drivers::output_with_timeout;
 use serde_json::Value;
 
+mod artifacts;
 #[cfg(unix)]
 mod benchmark;
+mod chromium_comparison;
 #[cfg(unix)]
 mod cli_audit;
 #[cfg(unix)]
@@ -59,6 +61,14 @@ fn python() -> Command {
     });
     let mut command = Command::new(interpreter);
     command.arg("-B").env("PYTHONPATH", workspace().join("scripts"));
+    command
+}
+
+fn python_with(package: &str) -> Command {
+    let mut command = bald_test_support_python::uv();
+    command
+        .args(["run", "--managed-python", "--python", "3.13", "--no-project", "--with", package, "python", "-B"])
+        .env("PYTHONPATH", workspace().join("scripts"));
     command
 }
 

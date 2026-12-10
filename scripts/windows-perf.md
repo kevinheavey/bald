@@ -354,7 +354,7 @@ cargo test -p bald --test pe --test pe_archives_comdat --test pe_imports --test 
 cargo build --locked -p bald --release
 .\scripts\test-pdb-windows.ps1 -GcSections -Icf -OutputDirectory C:\Users\Administrator\bald-results\pdb-validation
 .\scripts\test-pdb-windows.ps1 -TypeServer -GcSections -Icf -OutputDirectory C:\Users\Administrator\bald-results\type-server-validation
-uv run --script scripts/test-bench-chromium-windows.py
+cargo test --locked -p bald-test-support-python --test tooling chromium_comparison -- --ignored
 cargo test --locked -p bald-test-support-python --test tooling windows_iterations::chromium -- --ignored
 uv run --script scripts/test-bench-windows-apps.py
 cargo test --locked -p bald-test-support-python --test tooling windows_iterations::apps -- --ignored
