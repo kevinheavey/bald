@@ -549,9 +549,20 @@ against 1.33-1.52 s full links; the patched image passes the capture's
 Python fixture. Testing the private definitions costs two name lookups
 each, so they run in parallel and once per patch (`SelectionDependencies`).
 
-O3DE's launcher (MSVC `/Zi`) does not patch at all: its objects' types live
-in type-server PDBs, which a rebuild rewrites, and the patch refuses a
-changed input it does not link.
+O3DE's launcher (MSVC `/Zi`) did not patch at all: its objects' types live
+in compiler PDBs (LF_TYPESERVER2), one per library, which every recompile
+appends to, and the patch refused a changed input it does not link. Each
+compiler PDB's type map is now kept once, in a `/bald-type-servers` stream
+of the linked PDB, with its record counts and a digest of them
+(`bald_pdb_incremental_state::servers`); module states name the PDB. A
+patch accepts a changed MSF input that a recorded entry names, checks that
+its first records are the recorded ones (else it was written anew: full
+link), merges only the appended records, and appends their indices to the
+stream. Second edits of a file then patch in 0.29-0.33 s against 2.7-2.9 s
+full links. First edits of an archive member still link in full: with no
+patch record yet, the cold path finds no consistent old place for a COMDAT
+(function-local statics, RTTI locators). Full links scan each compiler
+PDB's shared map once, not once per module that names it.
 
 Godot 4.4 (SCons, clang-cl, static CRT): every edit kind patches,
 0.12-0.26 s against ~0.75 s full links, and the patched editor passes the

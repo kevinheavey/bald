@@ -160,6 +160,10 @@ pub fn write_pdb_with_prepared_types_timed(
     let incremental = options
         .incremental_inputs
         .map_or_else(Vec::new, |inputs| bald_pdb_incremental_state::state::record(modules, &merged, inputs));
+    // The type maps of compiler PDBs, which their modules' states share.
+    let server_maps = options.incremental_inputs.and_then(|inputs| {
+        bald_pdb_incremental_state::servers::encode(&merged, |mi| inputs.contains(&modules[mi].name))
+    });
     phase("pe-pdb-types");
     // Every stream's bytes take pages of their own, so their sum bounds the file.
     let types_size = merged.types.bytes.len() + merged.ids.bytes.len();
@@ -419,6 +423,12 @@ pub fn write_pdb_with_prepared_types_timed(
         anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");
         named.push((name.clone(), u32::try_from(streams.len())?));
         streams.push(content.clone());
+    }
+    if let Some(maps) = server_maps {
+        let name = bald_pdb_incremental_state::servers::STREAM;
+        anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");
+        named.push((name.to_owned(), u32::try_from(streams.len())?));
+        streams.push(maps);
     }
     streams[1] = info_stream(guid, &named)?;
     phase("pe-pdb-streams");

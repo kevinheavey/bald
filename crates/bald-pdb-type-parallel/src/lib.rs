@@ -8,8 +8,8 @@
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{
-    FIRST, Index, Map, Merged, Record, Records, Reference, Space, is_precompiled_end, parse_record, record_iter,
-    search_components, u32_at,
+    FIRST, Index, Map, Merged, Record, Records, Reference, ServerFacts, Space, is_precompiled_end, parse_record,
+    record_iter, search_components, u32_at,
 };
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
@@ -21,6 +21,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 use std::{
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 struct Source<'a> {
@@ -683,7 +684,7 @@ fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnM
         }
     }
     phase("pe-pdb-types-check");
-    Ok(Some(Merged { maps, types, ids, unusable: Vec::new() }))
+    Ok(Some(Merged { maps, types, ids, unusable: Vec::new(), servers: Vec::new() }))
 }
 
 pub fn merge_with_servers(
@@ -722,6 +723,8 @@ pub fn merge_with_servers(
     let mut sources = Vec::new();
     let mut module_sources = Vec::with_capacity(modules.len());
     let mut servers: FxHashMap<PathBuf, usize> = FxHashMap::default();
+    // Each source's compiler PDB, as patches recognize it again.
+    let mut facts: FxHashMap<usize, Arc<ServerFacts>> = FxHashMap::default();
     let mut unusable = Vec::new();
     for (module_index, (module, (dependency, path))) in modules.iter().zip(plans).enumerate() {
         if module.types.is_empty() {
@@ -743,6 +746,15 @@ pub fn merge_with_servers(
                 // A server a module rejects stays available to later modules.
                 dependency.validate(server.guid, server.age)?;
                 let Some(Ok(server)) = loaded.remove(&path) else { unreachable!() };
+                facts.insert(
+                    sources.len(),
+                    Arc::new(ServerFacts {
+                        path: path.to_string_lossy().into_owned(),
+                        guid: server.guid,
+                        counts: server.facts.counts,
+                        digest: server.facts.digest,
+                    }),
+                );
                 sources.push(Source { name: module.name, input: Input::Server(server) });
                 servers.insert(path, sources.len() - 1);
                 Ok(sources.len() - 1)
@@ -772,6 +784,10 @@ pub fn merge_with_servers(
     let Some(mut merged) = grouped(&parsed, false, phase)? else {
         return Ok(None);
     };
+    if !facts.is_empty() {
+        merged.servers =
+            module_sources.iter().map(|source| source.and_then(|index| facts.get(&index).cloned())).collect();
+    }
     merged.maps = module_sources
         .into_iter()
         .map(|source| source.map_or_else(Map::default, |index| merged.maps[index].clone()))

@@ -1,5 +1,6 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod reindex;
+pub mod servers;
 use bald_error::implementation::integer_context as int_context;
 use reindex::Reindex;
 
@@ -54,6 +55,9 @@ pub struct Replacing<'a> {
     /// exception table's): its number, and (old offset, new offset) pairs
     /// sorted by old offset.
     pub moved: Option<(u16, Vec<(u32, u32)>)>,
+    /// The compiler PDBs (`/Zi`) that changed, by the path the full link
+    /// read them at, and their new bytes.
+    pub servers: Vec<(&'a str, &'a [u8])>,
 }
 /// `sections` is the image's new section table, when the patch changed it.
 /// `pdb` is the PDB's bytes, and the file they map, if any: large streams
@@ -75,7 +79,7 @@ fn prepare_checked(
     changes: &[Change<'_>],
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
     page_size: Option<u32>,
-    Replacing { uses, linker: edits, moved }: Replacing<'_>,
+    Replacing { uses, linker: edits, moved, servers: changed_servers }: Replacing<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update> {
     let reader = crate::msf::Reader::new(bytes)?;
@@ -104,12 +108,15 @@ fn prepare_checked(
                 total: [0; 2],
                 can_change_types: true,
                 history: None,
+                server: None,
             }),
             bytes => state(bytes).context("bad module cache"),
         })
         .collect::<Result<Vec<_>>>()?;
     phase("pe-patch-type-state");
-    let types_changed = changes.iter().zip(&states).any(|(c, s)| !same_types(s.types, c.input.types));
+    let types_changed = changes.iter().zip(&states).any(|(c, s)| !same_types(s.types, c.input.types))
+        || states.iter().any(|s| s.server.is_some())
+        || !changed_servers.is_empty();
     let mut hash_streams = [0; 2];
     // Each type stream's hash stream, read once: its block offsets index the
     // records in parallel, and appended records keep its old hashes.
@@ -160,6 +167,17 @@ fn prepare_checked(
     let mut uses =
         uses.filter(|_| replacing).and_then(|[types, globals]| Uses::decode(types, globals, info.get(12..28)?));
     ensure!(!replacing || uses.is_some(), "the PDB records no use counts");
+    ensure!(
+        replacing || (changed_servers.is_empty() && states.iter().all(|s| s.server.is_none())),
+        "modules whose types are in a compiler PDB are patched by re-placing"
+    );
+    let inputs: Vec<&[u8]> = changes.iter().map(|c| c.input.types).collect();
+    let grown = servers::grow((&reader, &info), &inputs, &mut states, &changed_servers, &mut types, uses.as_mut())?;
+    if [types[0].len(), types[1].len()] != before {
+        appended = true;
+        changed_spaces = [true; 2];
+    }
+    phase("pe-patch-type-servers");
     let mut retired = rustc_hash::FxHashSet::default();
     let mut retired_ranges = Vec::new();
     let mut retired_lines = Vec::new();
@@ -178,6 +196,13 @@ fn prepare_checked(
             // new sources.
             state.names = std::borrow::Cow::Owned(names(&change.input));
             state.fresh = false;
+            if state.server.is_some() {
+                // Its map is its compiler PDB's, which `servers::grow` grew.
+                let map = std::mem::take(&mut state.map);
+                new_states.push((change.module, serialize_state(&type_digest(change.input.types), state)));
+                state.map = map;
+                continue;
+            }
             let start = [types[0].len(), types[1].len()];
             let (map, next) = bald_codeview_incremental::append_graph(change.input.types, types, &state.map)?;
             types = next;
@@ -577,6 +602,10 @@ fn prepare_checked(
     phase("pe-patch-type-hashes");
     if !global_rewritten {
         kept.insert(records_stream, std::iter::once(0..old_global_len).collect());
+    }
+    if let Some(grown) = grown {
+        kept.insert(grown.stream, std::iter::once(0..grown.kept).collect());
+        streams.insert(grown.stream, grown.bytes);
     }
     let mut info = info;
     info.get_mut(12..28).context("truncated GUID")?.copy_from_slice(&guid);

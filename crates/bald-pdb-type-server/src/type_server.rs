@@ -93,6 +93,24 @@ pub struct Server {
     pub age: u32,
     pub types: Vec<Vec<u8>>,
     pub ids: Vec<Vec<u8>>,
+    pub facts: Facts,
+}
+
+/// What a re-placing patch needs to know a compiler PDB only grew: its
+/// records' counts, and a digest of them. A compiler appends to its PDB as
+/// it compiles more objects, and every index it gave stays.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// TPI records, IPI records, and the LF_STRING_ID records reading adds
+    /// for LF_UDT_MOD_SRC_LINE source names, which follow the IPI's.
+    pub counts: [usize; 3],
+    /// Of the first `counts` records of each kind, the IPI's as the file
+    /// has them.
+    pub digest: [u8; 16],
+}
+
+fn digest(parts: &[u8]) -> [u8; 16] {
+    twox_hash::XxHash3_128::oneshot(parts).to_le_bytes()
 }
 
 /// A TPI or IPI stream's records, kept in the stream they were read from.
@@ -145,6 +163,15 @@ impl Records {
         self.ranges.iter().map(|&(start, end)| &self.bytes[start as usize..end as usize])
     }
 
+    /// A digest of the first `count` records' bytes.
+    fn prefix_digest(&self, count: usize) -> [u8; 16] {
+        let start = self.ranges.first().map_or(0, |range| range.0 as usize);
+        let end = count.checked_sub(1).map_or(start, |last| self.ranges[last].1 as usize);
+        let mut parts = digest(&self.bytes[start..end]).to_vec();
+        parts.extend_from_slice(&(count as u64).to_le_bytes());
+        digest(&parts)
+    }
+
     fn push(&mut self, record: &[u8]) -> Result<()> {
         let start = u32::try_from(self.bytes.len()).context("type-server records exceed 4 GiB")?;
         self.bytes.extend_from_slice(record);
@@ -161,6 +188,7 @@ pub struct ServerStreams {
     pub age: u32,
     pub types: Records,
     pub ids: Records,
+    pub facts: Facts,
 }
 
 impl ServerStreams {
@@ -173,28 +201,41 @@ impl ServerStreams {
         // Read the type and item streams, nearly all of a compiler PDB, from
         // the file into their buffers: copying them out of the mapping would
         // fault in every page of both.
-        Self::read_streams(&map, |msf, index| {
-            let Some(runs) = msf.stream_runs(index) else {
-                return Ok(None);
-            };
-            let mut stream = vec![0; runs.iter().map(|run| run.1).sum()];
-            let mut at = 0;
-            for (offset, length) in runs {
-                read_exact_at(&file, &mut stream[at..at + length], offset as u64)?;
-                at += length;
-            }
-            Ok(Some(stream))
-        })
+        Self::read_streams(
+            &map,
+            |msf, index| {
+                let Some(runs) = msf.stream_runs(index) else {
+                    return Ok(None);
+                };
+                let mut stream = vec![0; runs.iter().map(|run| run.1).sum()];
+                let mut at = 0;
+                for (offset, length) in runs {
+                    read_exact_at(&file, &mut stream[at..at + length], offset as u64)?;
+                    at += length;
+                }
+                Ok(Some(stream))
+            },
+            None,
+        )
         .with_context(context)
     }
 
     pub fn read(bytes: &[u8]) -> Result<Self> {
-        Self::read_streams(bytes, |msf, index| msf.stream(index))
+        Self::read_streams(bytes, |msf, index| msf.stream(index), None)
+    }
+
+    /// `read`, and the digest `Facts` would have for its first `counts`
+    /// records, if it has as many.
+    pub fn read_prefix(bytes: &[u8], counts: [usize; 3]) -> Result<(Self, Option<[u8; 16]>)> {
+        let mut prefix = None;
+        let streams = Self::read_streams(bytes, |msf, index| msf.stream(index), Some((counts, &mut prefix)))?;
+        Ok((streams, prefix))
     }
 
     fn read_streams(
         bytes: &[u8],
         mut large: impl FnMut(&msf::Reader<'_>, usize) -> Result<Option<Vec<u8>>>,
+        prefix: Option<([usize; 3], &mut Option<[u8; 16]>)>,
     ) -> Result<Self> {
         let msf = msf::Reader::new(bytes)?;
         let info = msf.stream(1)?.context("type-server PDB has no info stream")?;
@@ -205,11 +246,19 @@ impl ServerStreams {
             Some(stream) if !stream.is_empty() => Records::new(stream)?,
             _ => Records::default(),
         };
+        // The IPI records as the file has them: converting source names
+        // below rewrites them in place.
+        let raw_ids = ids.len();
+        let full = [types.prefix_digest(types.len()), ids.prefix_digest(raw_ids)];
+        let raw = prefix.as_ref().map(|(counts, _)| {
+            (counts[0] <= types.len() && counts[1] <= raw_ids)
+                .then(|| [types.prefix_digest(counts[0]), ids.prefix_digest(counts[1])])
+        });
         // Linker-produced PDBs can use a /names offset instead of LF_STRING_ID.
         // Convert that source reference back to a normal item dependency before
         // merging, retaining its file and line without stale input module IDs.
         if ids.iter().any(|r| u16_at(r, 2).ok() == Some(0x1607)) {
-            let names_index = names_stream(&info)?.context("type-server PDB has no /names stream")?;
+            let names_index = named_stream(&info, b"/names")?.context("type-server PDB has no /names stream")?;
             let names = msf.stream(names_index)?.context("type-server /names stream is absent")?;
             ensure!(u32_at(&names, 0)? == 0xeffeeffe && u32_at(&names, 4)? == 1, "unsupported PDB /names format");
             let size = u32_at(&names, 8)? as usize;
@@ -252,7 +301,17 @@ impl ServerStreams {
                 Le::put_at::<u32>(record, 8, id);
             }
         }
-        Ok(Self { guid, age, types, ids })
+        // The converted names' records, in the order the IPI's first name them.
+        let strings = ids.len() - raw_ids;
+        let digest_of = |[types, items]: [[u8; 16]; 2], count: usize| {
+            let names: Vec<u8> = (raw_ids..raw_ids + count).flat_map(|i| ids.get(i).iter().copied()).collect();
+            digest(&[&types[..], &items[..], &digest(&names)[..], &(count as u64).to_le_bytes()].concat())
+        };
+        let facts = Facts { counts: [types.len(), raw_ids, strings], digest: digest_of(full, strings) };
+        if let (Some((counts, out)), Some(raw)) = (prefix, raw) {
+            *out = raw.filter(|_| counts[2] <= strings).map(|raw| digest_of(raw, counts[2]));
+        }
+        Ok(Self { guid, age, types, ids, facts })
     }
 }
 
@@ -306,11 +365,13 @@ impl Server {
             age: streams.age,
             types: streams.types.iter().map(<[u8]>::to_vec).collect(),
             ids: streams.ids.iter().map(<[u8]>::to_vec).collect(),
+            facts: streams.facts,
         }
     }
 }
 
-fn names_stream(info: &[u8]) -> Result<Option<usize>> {
+/// The stream a PDB info stream (`info`) names `name`, if any.
+pub fn named_stream(info: &[u8], name: &[u8]) -> Result<Option<usize>> {
     let size = u32_at(info, 28)? as usize;
     let end = 32usize.checked_add(size).context("PDB named-stream strings size overflow")?;
     let strings = info.get(32..end).context("truncated PDB named-stream strings")?;
@@ -342,7 +403,7 @@ fn names_stream(info: &[u8]) -> Result<Option<usize>> {
         let offset = u32_at(info, at)? as usize;
         let stream = u32_at(info, at + 4)? as usize;
         let end = cstring_end(strings, offset)?;
-        if &strings[offset..end - 1] == b"/names" {
+        if &strings[offset..end - 1] == name {
             return Ok(Some(stream));
         }
         at += 8;

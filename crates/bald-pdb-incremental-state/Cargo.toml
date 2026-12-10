@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+bald-binary-read.workspace = true
 bald-cache-codec.workspace = true
 bald-codeview-incremental.workspace = true
 bald-codeview-types.workspace = true

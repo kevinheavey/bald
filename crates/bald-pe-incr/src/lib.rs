@@ -67,13 +67,13 @@ pub struct Patched {
     pub state: (usize, Vec<u8>),
 }
 
-fn once<D: AsRef<[u8]>>(
+fn once<'d, D: AsRef<[u8]>>(
     encoded: &[u8],
-    changed: &BTreeMap<String, D>,
+    changed: &'d BTreeMap<String, D>,
     forced: &std::collections::BTreeSet<String>,
     removed: &[String],
     source: &replay::Output<'_, '_>,
-    pdb: Option<bald_pe_incr_pdb::PdbInput<'_>>,
+    pdb: Option<bald_pe_incr_pdb::PdbInput<'d>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Patched, Miss> {
     let output = source.bytes;
@@ -156,6 +156,17 @@ fn once<D: AsRef<[u8]>>(
             }
         }
     }
+    // Compiler PDBs (`/Zi`) the changed objects appended their types to:
+    // the PDB update checks each only grew.
+    let servers: Vec<(&str, &[u8])> = changed
+        .iter()
+        .filter(|(path, data)| expand::compiler_pdb(&state, path, data.as_ref()))
+        .map(|(path, data)| (path.as_str(), data.as_ref()))
+        .collect();
+    if !servers.is_empty() && found.is_empty() {
+        return Err(format!("{} changed, but none of its objects", servers[0].0).into());
+    }
+    let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
     if found.is_empty() && removed.is_empty() && gone.is_empty() {
         // Rebuilt inputs whose objects are all unchanged: nothing to write.
         state.revision = bald_cache_generation::fresh();

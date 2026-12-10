@@ -13,9 +13,10 @@ use anyhow::{Context, Result, ensure};
 use bald_pdb_model::Module;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use bald_codeview_types::{
-    FIRST, Index, Map, Merged, Record, Space, Table, cstring_end, is_precompiled_end, merge_records,
+    FIRST, Index, Map, Merged, Record, ServerFacts, Space, Table, cstring_end, is_precompiled_end, merge_records,
     merge_records_seeded, parse_record, record_iter, u32_at,
 };
 
@@ -81,7 +82,8 @@ fn merge_sequential(
     let mut maps = vec![Map::default(); modules.len()];
     // Microsoft CRT PDBs use a sentinel GUID, so identity alone is not a cache
     // key. Retain the resolved path and validate every dependency's GUID/age.
-    let mut servers: FxHashMap<PathBuf, ([u8; 16], u32, Map)> = FxHashMap::default();
+    let mut servers: FxHashMap<PathBuf, ([u8; 16], u32, Map, Arc<ServerFacts>)> = FxHashMap::default();
+    let mut facts = vec![None; modules.len()];
     let mut resolutions = Resolutions::default();
     let mut unusable = Vec::new();
     for index in plan.order(modules.len()) {
@@ -94,8 +96,9 @@ fn merge_sequential(
             if let Some(dependency) = Dependency::parse(module.types)? {
                 let map = (|| -> Result<Map> {
                     let path = resolutions.resolve(&dependency, module.name, output_dir, inputs)?;
-                    if let Some((guid, age, map)) = servers.get(&path) {
+                    if let Some((guid, age, map, server)) = servers.get(&path) {
                         dependency.validate(*guid, *age)?;
+                        facts[index] = Some(server.clone());
                         return Ok(map.clone());
                     }
                     let server = Server::load(&path)?;
@@ -105,7 +108,14 @@ fn merge_sequential(
                     let start = server.types.len();
                     let values = merge_records(&records, &references, Some(start), &mut tpi, &mut ipi)?;
                     let map = Map { records: values.into(), id_start: Some(start) };
-                    servers.insert(path, (server.guid, server.age, map.clone()));
+                    let server_facts = Arc::new(ServerFacts {
+                        path: path.to_string_lossy().into_owned(),
+                        guid: server.guid,
+                        counts: server.facts.counts,
+                        digest: server.facts.digest,
+                    });
+                    facts[index] = Some(server_facts.clone());
+                    servers.insert(path, (server.guid, server.age, map.clone(), server_facts));
                     Ok(map)
                 })();
                 // As lld-link and link.exe (LNK4099), link it without.
@@ -142,5 +152,6 @@ fn merge_sequential(
         maps[index] = result;
     }
     unusable.sort_unstable();
-    Ok(Merged { maps, types: tpi.records, ids: ipi.records, unusable })
+    let servers = if facts.iter().any(Option::is_some) { facts } else { Vec::new() };
+    Ok(Merged { maps, types: tpi.records, ids: ipi.records, unusable, servers })
 }

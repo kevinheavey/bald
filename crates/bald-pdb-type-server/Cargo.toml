@@ -16,6 +16,7 @@ bald-codeview-types.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 memmap2.workspace = true
+twox-hash.workspace = true
 
 [dev-dependencies]
 

@@ -13272,6 +13272,7 @@ dependencies = [
  "bald-pdb-sections",
  "bald-pdb-symbols",
  "bald-pdb-type-index",
+ "bald-pdb-type-server",
  "bald-pdb-uses",
  "bald-rayon",
  "rustc-hash",
@@ -13318,6 +13319,7 @@ name = "bald-pdb-incremental-state"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-bumpalloc",
  "bald-cache-codec",
  "bald-codeview-incremental",
@@ -13471,6 +13473,7 @@ dependencies = [
  "bald-pdb-msf",
  "memmap2",
  "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]

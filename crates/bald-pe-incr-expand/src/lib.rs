@@ -239,14 +239,27 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         }
     }
     let unknown: Vec<_> = changed
-        .keys()
-        .filter(|path| !known.contains(path.as_str()) && !rebuilt.contains(&path.as_str()))
-        .map(String::as_str)
+        .iter()
+        .filter(|(path, data)| {
+            !known.contains(path.as_str())
+                && !rebuilt.contains(&path.as_str())
+                && !compiler_pdb(state, path, data.as_ref())
+        })
+        .map(|(path, _)| path.as_str())
         .collect();
     if !bald_pe_incr_pull::source::external_paths(state, &unknown) {
         return Err(format!("{} is not an object or archive of the last link", unknown[0]).into());
     }
     Ok((found, updates, gone, selected.is_some()))
+}
+
+/// Whether a changed input `path` may be a compiler PDB (`/Zi`) objects
+/// take their types from: an MSF file, not an object or archive of the
+/// link. The PDB update checks that it is one, and that it only grew.
+pub fn compiler_pdb(state: &State, path: &str, data: &[u8]) -> bool {
+    data.starts_with(b"Microsoft C/C++ MSF 7.00\r\n")
+        && !state.objects.iter().any(|object| object.name == path)
+        && !state.archives.iter().any(|(archive, _)| archive == path)
 }
 
 fn is_member(name: &str, archive: &str) -> bool {
