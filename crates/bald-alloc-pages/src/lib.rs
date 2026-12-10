@@ -31,6 +31,44 @@ pub static LARGE_PAGE_NANOS: std::sync::atomic::AtomicU64 = std::sync::atomic::A
 #[cfg(windows)]
 pub static LARGE_PAGE_MIB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Why this process has no large pages, once [`large_page_minimum`] has
+/// looked: 0 while it has them or has not looked.
+#[cfg(windows)]
+static LARGE_PAGES_OFF: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+#[cfg(windows)]
+const OFF_DISABLED: u8 = 1;
+#[cfg(windows)]
+const OFF_UNSUPPORTED: u8 = 2;
+#[cfg(windows)]
+const OFF_NO_RIGHT: u8 = 3;
+
+/// For `--stats`: why large pages are off, if they are.
+#[cfg(windows)]
+pub fn large_pages_off_reason() -> Option<&'static str> {
+    match LARGE_PAGES_OFF.load(Ordering::Relaxed) {
+        OFF_DISABLED => Some("BALD_LARGE_PAGES=0"),
+        OFF_UNSUPPORTED => Some("the system has none"),
+        // Held by the account but not this token, or not granted at all: a
+        // Basic User token (`runas /trustlevel:0x20000`) of an account holding
+        // it had none.
+        OFF_NO_RIGHT => Some("this process lacks the Lock pages in memory right"),
+        _ => None,
+    }
+}
+
+/// The `--stats` line on large pages: what the link acquired, or why it
+/// had none, and what the helper faulted in without them.
+#[cfg(windows)]
+pub fn large_page_stats() -> String {
+    let prefaulted = prefault::FAULTED.load(Ordering::Relaxed) >> 20;
+    if let Some(reason) = large_pages_off_reason() {
+        return format!("large pages: off ({reason}); prefaulted {prefaulted} MiB");
+    }
+    let (mib, ms, slow) = large_page_report();
+    let slow = if slow { " (then too slow: stopped)" } else { "" };
+    format!("large pages: {mib} MiB in {ms:.1} ms{slow}; prefaulted {prefaulted} MiB")
+}
+
 /// For `--stats`: the MiB of large pages acquired, the milliseconds spent
 /// acquiring them, and whether later requests gave up on them as too slow.
 #[cfg(windows)]
@@ -111,16 +149,20 @@ pub fn large_page_minimum() -> usize {
     };
     static MINIMUM: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *MINIMUM.get_or_init(|| unsafe {
+        let off = |reason| {
+            LARGE_PAGES_OFF.store(reason, Ordering::Relaxed);
+            0
+        };
         if bald_env::large_pages_disabled() {
-            return 0;
+            return off(OFF_DISABLED);
         }
         let size = GetLargePageMinimum();
         if !size.is_power_of_two() {
-            return 0;
+            return off(OFF_UNSUPPORTED);
         }
         let mut token = std::ptr::null_mut();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) == 0 {
-            return 0;
+            return off(OFF_NO_RIGHT);
         }
         let mut privileges: TOKEN_PRIVILEGES = std::mem::zeroed();
         privileges.PrivilegeCount = 1;
@@ -131,7 +173,7 @@ pub fn large_page_minimum() -> usize {
             && AdjustTokenPrivileges(token, 0, &privileges, 0, std::ptr::null_mut(), std::ptr::null_mut()) != 0
             && GetLastError() == ERROR_SUCCESS;
         CloseHandle(token);
-        if enabled { size } else { 0 }
+        if enabled { size } else { off(OFF_NO_RIGHT) }
     })
 }
 

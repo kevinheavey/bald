@@ -114,6 +114,12 @@ On Windows, use a copy of `bald.exe` or `bald-pe.exe` named `lld-link.exe`.
 Run `cargo build` in Visual Studio Developer PowerShell to pick up the MSVC
 and Windows SDK libraries.
 
+Large pages make big Windows links 20-35% faster. Bald uses them when its
+process holds the "Lock pages in memory" right: grant it to your account in
+`secpol.msc` (Local Policies, User Rights Assignment), then sign out and back
+in. A terminal's token may still lack it (a non-elevated administrator's can);
+`bald --stats` ends with whether a link had large pages, and why not.
+
 Other languages such as Go are also supported.
 
 ## Using Bald from the command line
