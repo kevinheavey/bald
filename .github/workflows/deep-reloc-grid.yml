@@ -34,7 +34,7 @@ env:
 
 jobs:
   build-linker:
-    if: inputs.shard == 'all'
+    if: contains(fromJSON('["all","arm","powerpc"]'), inputs.shard)
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container: &grid_container
@@ -65,11 +65,11 @@ jobs:
           if-no-files-found: error
           overwrite: true
           compression-level: 0
-          retention-days: 30
+          retention-days: ${{ inputs.shard == 'all' && 30 || 1 }}
 
   reloc-grid:
     needs: build-linker
-    if: ${{ !cancelled() && (needs.build-linker.result == 'success' || (inputs.shard != 'all' && needs.build-linker.result == 'skipped')) }}
+    if: ${{ !cancelled() && (needs.build-linker.result == 'success' || needs.build-linker.result == 'skipped') }}
     name: Relocation grid (${{ matrix.shard }})
     strategy:
       fail-fast: false
@@ -77,6 +77,8 @@ jobs:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
               '["x86","arm-32","arm-64","riscv","powerpc-32","powerpc-64","loongarch","s390x","sparc","m68k-sh4"]' ||
+              inputs.shard == 'arm' && '["arm-32","arm-64"]' ||
+              inputs.shard == 'powerpc' && '["powerpc-32","powerpc-64"]' ||
               format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
@@ -98,15 +100,13 @@ jobs:
         id: grid
         env:
           GRID_SHARD: ${{ matrix.shard }}
-          BUILD_LOCALLY: ${{ inputs.shard != 'all' }}
+          BUILD_LOCALLY: ${{ needs.build-linker.result == 'skipped' }}
         run: |
           case "$GRID_SHARD" in
             x86) arches=x86_64,i386; triples='x86-64-linux-gnu i686-linux-gnu' ;;
-            arm) arches=aarch64,arm,aarch64_be,armeb; triples='aarch64-linux-gnu arm-linux-gnueabihf' ;;
             arm-32) arches=arm,armeb; triples='arm-linux-gnueabihf' ;;
             arm-64) arches=aarch64,aarch64_be; triples='aarch64-linux-gnu' ;;
             riscv) arches=riscv64,riscv32; triples='riscv64-linux-gnu' ;;
-            powerpc) arches=ppc64le,ppc64,ppc32; triples='powerpc64le-linux-gnu powerpc64-linux-gnu powerpc-linux-gnu' ;;
             powerpc-32) arches=ppc32; triples='powerpc-linux-gnu' ;;
             powerpc-64) arches=ppc64le,ppc64; triples='powerpc64le-linux-gnu powerpc64-linux-gnu' ;;
             loongarch) arches=loongarch64; triples='loongarch64-linux-gnu' ;;
@@ -129,7 +129,7 @@ jobs:
             packages+=(qemu-user-static)
           fi
           case "$GRID_SHARD" in
-            arm|arm-64) packages+=(gcc-aarch64-linux-gnu) ;;
+            arm-64) packages+=(gcc-aarch64-linux-gnu) ;;
             riscv) packages+=(gcc-riscv64-linux-gnu) ;;
           esac
           echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
@@ -137,15 +137,15 @@ jobs:
         with:
           packages: ${{ steps.grid.outputs.packages }}
       - name: Build the debug linker
-        if: inputs.shard != 'all'
+        if: needs.build-linker.result == 'skipped'
         run: cargo build --locked -p bald
       - uses: actions/download-artifact@v8
-        if: inputs.shard == 'all'
+        if: needs.build-linker.result == 'success'
         with:
           name: reloc-grid-bald
           path: ${{ runner.temp }}
       - name: Extract the debug linker
-        if: inputs.shard == 'all'
+        if: needs.build-linker.result == 'success'
         run: |
           mkdir -p target/debug
           tar -xf "$RUNNER_TEMP/reloc-grid-bald.tar.zst" -C target/debug
@@ -171,14 +171,12 @@ jobs:
 
   family-report:
     name: Relocation report (${{ matrix.family }})
-    needs: reloc-grid
-    if: ${{ !cancelled() && inputs.shard == 'all' && needs.reloc-grid.result != 'skipped' }}
+    needs: [build-linker, reloc-grid]
+    if: ${{ !cancelled() && needs.build-linker.result == 'success' && needs.reloc-grid.result != 'skipped' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {family: arm, arches: 'aarch64,arm,aarch64_be,armeb'}
-          - {family: powerpc, arches: 'ppc64le,ppc64,ppc32'}
+        family: ${{ fromJSON(inputs.shard == 'all' && '["arm","powerpc"]' || format('[{0}]', toJSON(inputs.shard))) }}
     runs-on: ubuntu-24.04
     container: *grid_container
     steps:
@@ -191,7 +189,7 @@ jobs:
       - name: Rebuild the family report from its architecture results
         shell: bash
         env:
-          GRID_ARCHES: ${{ matrix.arches }}
+          GRID_ARCHES: ${{ matrix.family == 'arm' && 'aarch64,arm,aarch64_be,armeb' || 'ppc64le,ppc64,ppc32' }}
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: |
           mkdir -p "$RELOC_GRID_WORK/results"
