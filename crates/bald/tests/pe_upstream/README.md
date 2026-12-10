@@ -6,7 +6,7 @@ Audited on 2026-12-10 against Bald `cfe214f6bd` plus 34 draft Rust tests for the
 | --- | --- | --- |
 | GNU binutils 2.44 | All six PE-specific drivers in `ld/testsuite/ld-pe` | [GNU case tables](#gnu-binutils) |
 | Zig | All seven cases in `test/link/windows.zig` and their target variants | [Zig case table](#zig) |
-| MinGW-w64 | 179 entries covering all declared CRT test programs and DLL TLS subcases | [CRT register](mingw-crt.tsv) |
+| MinGW-w64 | 182 registered CRT test programs and DLL TLS subcases | [CRT register](mingw-crt.tsv) |
 | Rust | 64 Windows link, link-driver, loader, and related cases from `run-make` | [Rust register](rust-run-make.tsv) |
 | LLVM LLD 23.1.1 | All 565 lit tests in `lld/test/COFF` and `lld/test/MinGW` | [LLD register](llvm-lld.tsv) |
 | RAD Linker | All 159 declarations at upstream revision `5b0d5f67a4`, mapped to `pe_rad` or documented exceptions | [RAD register](rad-linker.tsv) |
@@ -98,9 +98,9 @@ Source revision [`18ce961fca33`, Windows cases](https://github.com/ziglang/zig/b
 
 Source revision [`6bbf64ca2c67`](https://github.com/mingw-w64/mingw-w64/tree/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/testcases). The [register](mingw-crt.tsv) distinguishes direct linker/loader cases from generic CRT behavioral tests and inventories conditional and compile-only targets too.
 
-The register covers 120 main runtime programs, 44 complex-math runtime targets, four compile/link-only programs, and eleven DLL TLS subcases. Upstream disables the unregistered `t_try1.cpp` fixture due to broken exception macros. The register identifies 23 open linker-oriented entries, seven partial ports and five entries with related Bald coverage. Three entries have equivalent ports. Most remaining rows exercise runtime library APIs or compiler builds.
+The register covers the main runtime programs, the complex-math targets, compile/link-only programs, and the eleven DLL TLS subcases. Upstream disables the unregistered `t_try1.cpp` fixture due to broken exception macros.
 
-The open linker-oriented cases include no-TLS EXE/DLL, no-atexit DLL, independent EXE native TLS callbacks, CRT/C++ destructor ordering, DLL TLS registration/lifecycle variants, `t_safe_flush`, and the GUI/Unicode startup variants. Existing equivalents for CRT startup and thread-local templates leave gaps in architecture, CRT version and toolchain combinations. The `t_tls_dll` subcases exercise dynamic loading even where a callback kind has a standalone Bald fixture.
+Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe_mingw_crt -- --nocapture`. They compile Rust fixtures for `x86_64-pc-windows-gnu`, link them with Bald and the MinGW CRT selected by the compiler driver, and run them under Wine or on Windows. The tests look for `x86_64-w64-mingw32-clang` from LLVM-MinGW or `x86_64-w64-mingw32-gcc` and use LLVM tools to inspect the images. Some startup assertions require a recent MinGW-w64 CRT.
 
 ## Rust run-make
 

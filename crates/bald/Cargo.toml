@@ -490,3 +490,7 @@ path = "tests/elf_binutils_lto/main.rs"
 [[test]]
 name = "elf_gcc_c_lto"
 path = "tests/elf_gcc_c_lto/main.rs"
+
+[[test]]
+name = "pe_mingw_crt"
+path = "tests/pe_upstream/mingw/main.rs"
