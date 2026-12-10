@@ -33,8 +33,12 @@ const GROUP: usize = 64;
 /// Members parsed in turn by one task.
 const PARSE_RUN: usize = 4;
 
+/// A group's definitions, (confirm, length, input) by bucket: each bucket's
+/// offset into one array.
+type GroupDefinitions = (Vec<u32>, Vec<(u64, u32, u32)>);
+
 /// A group's definitions in `bucket`.
-fn bucket_of((offsets, lists): &(Vec<u32>, Vec<(u64, u32, u32)>), bucket: usize) -> &[(u64, u32, u32)] {
+fn bucket_of((offsets, lists): &GroupDefinitions, bucket: usize) -> &[(u64, u32, u32)] {
     &lists[offsets[bucket] as usize..offsets[bucket + 1] as usize]
 }
 
@@ -307,7 +311,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // Each group's definitions by bucket, in input order within a bucket:
     // counted first, then placed in one exactly sized array, so no list
     // grows (growing ones copied ~22 MB into fresh pages on stage-gc x16).
-    let groups: Vec<(Vec<u32>, Vec<(u64, u32, u32)>)> = (0..end.div_ceil(GROUP))
+    let groups: Vec<GroupDefinitions> = (0..end.div_ceil(GROUP))
         .into_par_iter()
         .map(|group| {
             let indices = group * GROUP..((group + 1) * GROUP).min(end);
