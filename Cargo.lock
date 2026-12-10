@@ -3311,6 +3311,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-types",
  "bald-rayon",
+ "bald-reloc-records",
  "memchr",
 ]
 
@@ -3485,6 +3486,7 @@ dependencies = [
  "bald-elf-replace-reloc",
  "bald-elf-replace-state",
  "bald-elf-types",
+ "bald-gc-edges",
  "bald-input-cache-format",
  "bald-input-fingerprint",
  "bald-input-name",
@@ -3528,6 +3530,7 @@ dependencies = [
  "bald-elf-crel",
  "bald-elf-replace-elf",
  "bald-elf-types",
+ "bald-gc-edges",
  "bald-riscv-encoding",
  "rustc-hash",
 ]
@@ -3610,6 +3613,7 @@ dependencies = [
  "bald-elf-replace-tls",
  "bald-elf-types",
  "bald-input-name",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -3657,6 +3661,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
  "bald-elf-types",
+ "bald-gc-edges",
  "bald-input-cache-io",
  "bytemuck",
  "memmap2",

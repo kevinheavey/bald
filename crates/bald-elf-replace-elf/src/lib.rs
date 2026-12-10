@@ -260,7 +260,7 @@ pub const STV_HIDDEN: u8 = 2;
 pub const SEGMENT_SIZE: usize = 56;
 pub const SECTION_SIZE: usize = 64;
 pub const SYMBOL_SIZE: usize = 24;
-pub const RELA_SIZE: usize = 24;
+pub const RELA_SIZE: usize = std::mem::size_of::<bald_elf_abi::Rela>();
 pub const DYN_SIZE: usize = 16;
 
 impl Segment {
@@ -353,15 +353,27 @@ impl Symbol {
     }
 }
 
+impl From<bald_elf_abi::Rela> for Rela {
+    #[inline]
+    fn from(row: bald_elf_abi::Rela) -> Self {
+        Self { offset: row.r_offset, sym: row.sym(), kind: row.rtype(), addend: row.r_addend }
+    }
+}
+
 impl Rela {
+    #[inline]
+    fn from_le(row: bald_elf_abi::Rela) -> Self {
+        Self::from(bald_elf_abi::Rela {
+            r_offset: u64::from_le(row.r_offset),
+            r_info: u64::from_le(row.r_info),
+            r_addend: i64::from_le(row.r_addend),
+        })
+    }
+
     /// Visit every ELF64 RELA row, declining an incomplete final record.
     pub fn visit(table: &[u8], mut visit: impl FnMut(Self) -> Option<()>) -> Option<()> {
-        let (rows, rest) = table.as_chunks::<RELA_SIZE>();
-        if !rest.is_empty() {
-            return None;
-        }
-        for row in rows {
-            visit(Self::read(row, 0)?)?;
+        for &row in bald_reloc_records::rela_records(table)? {
+            visit(Self::from_le(row))?;
         }
         Some(())
     }
@@ -373,13 +385,7 @@ impl Rela {
     }
 
     pub fn read(data: &[u8], at: usize) -> Option<Self> {
-        let info = u64_at(data, at + 8)?;
-        Some(Self {
-            offset: u64_at(data, at)?,
-            sym: (info >> 32) as u32,
-            kind: info as u32,
-            addend: u64_at(data, at + 16)? as i64,
-        })
+        bald_binary_read::pod(data, at).map(Self::from_le)
     }
     pub fn encode(self) -> [u8; RELA_SIZE] {
         let mut out = [0; RELA_SIZE];
@@ -561,41 +567,29 @@ impl<'a> Elf<'a> {
     pub fn relas(&self, index: usize) -> Option<Vec<Rela>> {
         let table = self.bytes(index)?;
         if self.sections.get(index)?.kind == bald_elf_types::SHT_CREL {
-            let record = |r: bald_elf_abi::Rela| {
-                let (offset, info, addend) = (r.r_offset, r.r_info, r.r_addend);
-                Rela { offset, sym: (info >> 32) as u32, kind: info as u32, addend }
-            };
-            return Some(bald_elf_crel::decode(table).ok()?.into_iter().map(record).collect());
+            return Some(bald_elf_crel::decode(table).ok()?.into_iter().map(Rela::from).collect());
         }
-        use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
-        let count = table.len() / RELA_SIZE;
-        let read = |i: usize| Rela::read(table, i * RELA_SIZE);
+        use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+        let rows = bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened())?;
         // A position-independent image has millions of dynamic relocations.
-        if count < 1 << 16 {
-            return (0..count).map(read).collect();
+        if rows.len() < 1 << 16 {
+            return Some(rows.iter().copied().map(Rela::from_le).collect());
         }
-        // Every record is within the table.
-        Some((0..count).into_par_iter().map(|i| read(i).unwrap_or_default()).collect())
+        Some(rows.par_iter().copied().map(Rela::from_le).collect())
     }
 
     /// The records of `SHT_RELA` section `index` whose type is `kind`, in
     /// their order, with no other decoded.
     pub fn relas_of(&self, index: usize, kind: u32) -> Vec<Rela> {
-        use rayon::iter::ParallelIterator as _;
-        use rayon::slice::ParallelSlice as _;
-        let of_kind = |record: &&[u8]| record.get(8..12) == Some(&kind.to_le_bytes()[..]);
-        let read = |record: &[u8]| Rela::read(record, 0);
+        use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
         let table = self.bytes(index).unwrap_or_default();
-        if table.len() < RELA_SIZE << 16 {
-            return table
-                .as_chunks::<RELA_SIZE>()
-                .0
-                .iter()
-                .filter(|r| of_kind(&&r[..]))
-                .filter_map(|r| read(r))
-                .collect();
+        let rows =
+            bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened()).unwrap_or_default();
+        let of_kind = |record: &&bald_elf_abi::Rela| u64::from_le(record.r_info) as u32 == kind;
+        if rows.len() < 1 << 16 {
+            return rows.iter().filter(of_kind).copied().map(Rela::from_le).collect();
         }
-        table.par_chunks_exact(RELA_SIZE).filter(of_kind).filter_map(read).collect()
+        rows.par_iter().filter(of_kind).copied().map(Rela::from_le).collect()
     }
 
     /// The file offset of loaded address `vaddr`, if a `PT_LOAD` maps it

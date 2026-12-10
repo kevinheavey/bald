@@ -23,6 +23,7 @@ bald-elf-replace-own.workspace = true
 bald-elf-replace-settle.workspace = true
 bald-elf-replace-reloc.workspace = true
 bald-elf-replace-eh.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]

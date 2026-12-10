@@ -6,9 +6,9 @@ use bald_elf_replace_plan::WeakBinding;
 use bald_elf_replace_reach::{
     archive::{SelectedOwner, select},
     input::{External, edge, external},
-    walk::{bounded::Three, walk},
 };
 use bald_elf_replace_reloc::{Context, Target, apply};
+use bald_gc_edges::walk::{bounded::Three, walk};
 
 // Ordinary one-byte names at the two ELF string-table offsets. The
 // native string search uses CPU dispatch, outside this bounded harness.

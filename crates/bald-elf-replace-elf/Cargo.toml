@@ -15,6 +15,7 @@ bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-crel.workspace = true
+bald-reloc-records.workspace = true
 memchr.workspace = true
 
 [lints]

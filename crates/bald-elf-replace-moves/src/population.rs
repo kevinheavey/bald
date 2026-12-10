@@ -7,8 +7,9 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_object::Object;
-use bald_elf_replace_reach::{input::ordinary, walk};
+use bald_elf_replace_reach::input::ordinary;
 use bald_elf_types::{EM_X86_64, STB_GLOBAL, STB_LOCAL, STB_WEAK, STT_FUNC, STT_NOTYPE, STT_OBJECT};
+use bald_gc_edges::walk;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 struct Input<'a> {

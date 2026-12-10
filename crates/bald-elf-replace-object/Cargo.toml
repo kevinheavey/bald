@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-code-addresses.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true
+bald-gc-edges.workspace = true
 bald-riscv-encoding.workspace = true
 bald-elf-crel.workspace = true
 bald-elf-replace-elf.workspace = true

@@ -17,7 +17,7 @@ impl<N> Stack<N> for Vec<N> {
 pub fn walk<N: Copy, S: Stack<N>>(
     roots: impl IntoIterator<Item = N>,
     mut mark: impl FnMut(N) -> bool,
-    mut edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
+    edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
 ) -> Option<()> {
     let mut pending = S::default();
     for root in roots {
@@ -25,6 +25,16 @@ pub fn walk<N: Copy, S: Stack<N>>(
             pending.push(root);
         }
     }
+    drain(pending, mark, edges)
+}
+
+/// Expand the roots already marked and queued.
+#[inline(always)]
+pub fn drain<N: Copy, S: Stack<N>>(
+    mut pending: S,
+    mut mark: impl FnMut(N) -> bool,
+    mut edges: impl FnMut(N, &mut dyn FnMut(N)) -> Option<()>,
+) -> Option<()> {
     while let Some(section) = pending.pop() {
         edges(section, &mut |target| {
             if mark(target) {

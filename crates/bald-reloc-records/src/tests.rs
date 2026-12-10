@@ -1,6 +1,6 @@
 use bald_elf_abi::Rela;
 
-use crate::{CompactRela, Relocations};
+use crate::{CompactRela, Relocations, rela_records};
 
 fn fields(row: Rela) -> (u64, u64, i64) {
     (row.r_offset, row.r_info, row.r_addend)
@@ -14,7 +14,8 @@ fn native_references_borrow_input_and_compact_references_reuse_scratch() {
     let compact: Vec<_> = full.iter().map(|&row| CompactRela::encode(row).unwrap()).collect();
     let mut bytes = vec![0u8; 2];
     bytes.extend_from_slice(bytemuck::cast_slice(&full));
-    let unaligned: &[Rela] = bytemuck::cast_slice(&bytes[2..]);
+    assert!(rela_records(&bytes[2..bytes.len() - 1]).is_none());
+    let unaligned = rela_records(&bytes[2..]).unwrap();
     let mut scratch = std::mem::MaybeUninit::uninit();
     let address = scratch.as_ptr();
     for i in 0..full.len() {

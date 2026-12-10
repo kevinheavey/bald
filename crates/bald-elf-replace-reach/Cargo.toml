@@ -13,6 +13,7 @@ bald-elf-replace-elf.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-eh.workspace = true
 bald-elf-types.workspace = true
+bald-gc-edges.workspace = true
 bald-binary-read.workspace = true
 bald-input-cache-io.workspace = true
 bytemuck.workspace = true
