@@ -593,6 +593,15 @@ differences: O3DE's 28 million take 32 MB, not 113 MB, and a patch reads
 them in 6-26 ms. Every edit of the replay now patches, 0.26-0.51 s against
 2.6-2.7 s full links.
 
+A warm `/INCREMENTAL` full link of the launcher takes 2.97 s against 2.38 s
+without the cache (medians of 5). The use counts counted every module's
+copy of a shared compiler-PDB map, hundreds of millions of increments: each
+map is now counted once, weighted by its modules (2.84 s). What remains is
+spread thin (CPU stacks, `scripts/windows-cpu-stacks.md`): recording the
+state (~1.0 CPU-s), input fingerprints (0.65), archive digests (0.35) and a
+dozen smaller records, and large-page allocation landing beside
+`comdat_info`, which then runs on half the CPUs.
+
 Godot 4.4 (SCons, clang-cl, static CRT): every edit kind patches,
 0.12-0.26 s against ~0.75 s full links, and the patched editor passes the
 capture's GDScript fixture. Two fixes got edits of
