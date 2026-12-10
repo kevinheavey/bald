@@ -5,11 +5,13 @@ A crate is checked when a Rust file under its src/ or tests/ contains a
 `#[kani::proof]`, so new harnesses are picked up without editing CI. Each
 crate runs separately as `cargo kani --tests -Z stubbing -p CRATE`. Stubbing
 is enabled for every crate because some harnesses replace production lookups.
+With --parallel, Kani runs harnesses on its worker pool and uses terse output.
+--shard INDEX COUNT distributes the ordered crates round-robin across CI jobs.
 
 Install the pinned verifier first:
     cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup
 
-Usage: scripts/kani.py [--list] [--parallel] [CRATE...]
+Usage: scripts/kani.py [--list] [--parallel] [--shard INDEX COUNT] [CRATE...]
 """
 
 import argparse
@@ -48,13 +50,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--list", action="store_true", help="print the crates with harnesses and exit")
     parser.add_argument("--parallel", action="store_true", help="verify harnesses in parallel within each crate")
+    parser.add_argument("--shard", nargs=2, type=int, metavar=("INDEX", "COUNT"), default=(1, 1),
+                        help="select one of COUNT shards, numbered from 1")
     parser.add_argument("crates", nargs="*", help="check only these crates")
     args = parser.parse_args()
 
     crates = crates_with_proofs()
-    if args.list:
-        print("\n".join(crates))
-        return 0
     unknown = sorted(set(args.crates) - set(crates))
     if unknown:
         print(f"kani: no harnesses in {', '.join(unknown)}", file=sys.stderr)
@@ -63,6 +64,18 @@ def main() -> int:
     if not selected:
         print("kani: no crate contains a #[kani::proof]", file=sys.stderr)
         return 1
+
+    index, count = args.shard
+    if not 1 <= index <= count:
+        parser.error("--shard requires 1 <= INDEX <= COUNT")
+    selected = selected[index - 1::count]
+    if args.list:
+        for crate in selected:
+            print(crate)
+        return 0
+    if not selected:
+        print(f"kani: no crates assigned to shard {index} of {count}")
+        return 0
 
     version = installed_version()
     if version != KANI_VERSION:

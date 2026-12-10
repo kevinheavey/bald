@@ -2,7 +2,7 @@ name: Kani proofs
 
 on:
   push:
-    branches: ['verify/kani-green-timing-20261210']
+    branches: ['verify/kani-shards-green-20261210']
 
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [serial, parallel]
+        shard: [1, 2, 3, 4]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -34,30 +34,5 @@ jobs:
           cargo install --locked kani-verifier --version 0.68.0
           cargo kani setup
           cargo kani --version
-      - name: Verify every harness
-        env:
-          MODE: ${{ matrix.mode }}
-        run: |
-          set +e
-          log="$RUNNER_TEMP/kani.txt"
-          if [[ "$MODE" == batched ]]; then
-            mapfile -t crates < <(python3 scripts/kani.py --list)
-            cargo kani --tests -Z stubbing --jobs --output-format=terse --package "${crates[@]}" > "$log" 2>&1
-          else
-            flags=()
-            if [[ "$MODE" == parallel ]]; then flags+=(--parallel); fi
-            uv run --managed-python --script scripts/kani.py "${flags[@]}" > "$log" 2>&1
-          fi
-          status=$?
-          echo "Harnesses checked"
-          grep -F 'Checking harness ' "$log" | sort
-          grep -E '^(FAIL|error|failed|kani:|Complete -|Summary:)|VERIFICATION:- FAILED' "$log" | tail -120
-          grep -E '^ok +bald-' "$log" | sort -k3 -Vr | head -10
-          exit "$status"
-      - name: Retain verifier diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: kani-${{ matrix.mode }}
-          path: ${{ runner.temp }}/kani.txt
-          retention-days: 2
+      - name: Verify assigned crates
+        run: uv run --managed-python --script scripts/kani.py --parallel --shard ${{ matrix.shard }} ${{ strategy.job-total }}
