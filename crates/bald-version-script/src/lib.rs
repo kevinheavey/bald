@@ -169,19 +169,18 @@ pub struct VersionScript {
 #[derive(Debug, Default)]
 struct GlobalMemo(std::sync::OnceLock<(usize, MemoSlots)>);
 use std::sync::atomic::AtomicU32;
-/// One code per global on fresh anonymous pages, zero without a one-thread
-/// fill that blocked the first parallel classification (2 ms, Chrome).
+impl Clone for GlobalMemo {
+    fn clone(&self) -> Self {
+        Self::default() // entries describe one link's table
+    }
+}
+/// Codes on fresh anonymous pages: zero with no one-thread fill (2 ms, Chrome).
 #[derive(Debug)]
 struct MemoSlots(Option<memmap2::MmapMut>);
 impl MemoSlots {
-    fn new(len: usize) -> Self {
-        Self(len.checked_mul(4).filter(|&bytes| bytes != 0).and_then(|bytes| memmap2::MmapMut::map_anon(bytes).ok()))
-    }
     fn slots(&self) -> &[AtomicU32] {
-        let Some(map) = &self.0 else { return &[] };
-        // SAFETY: a page-aligned zeroed mapping living as long as `self`;
-        // AtomicU32 has u32's layout, and all access goes through atomics.
-        unsafe { std::slice::from_raw_parts(map.as_ptr().cast::<AtomicU32>(), map.len() / 4) }
+        // SAFETY: a zeroed page-aligned mapping owned by `self`, read only as atomics.
+        self.0.as_ref().map_or(&[], |map| unsafe { std::slice::from_raw_parts(map.as_ptr().cast(), map.len() / 4) })
     }
 }
 /// An export's node or base version; hidden symbols classify as None.
@@ -455,7 +454,8 @@ impl VersionScript {
         // Amortize a shared searcher's construction only across large tables.
         let classify = || self.classify_with(name, globals.len() >= 4096, MatchPolicy::Default);
         let key = globals.as_ptr() as usize;
-        let zeroed = || (key, MemoSlots::new(globals.len()));
+        let bytes = globals.len() * 4;
+        let zeroed = || (key, MemoSlots((bytes != 0).then(|| memmap2::MmapMut::map_anon(bytes).ok()).flatten()));
         let memo = REMEMBER.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
         let memo = memo.filter(|m| m.0 == key && m.1.slots().len() == globals.len());
         let Some(slot) = memo.and_then(|m| m.1.slots().get(index)) else {
