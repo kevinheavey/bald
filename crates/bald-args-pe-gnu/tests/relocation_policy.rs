@@ -60,3 +60,40 @@ fn gnu_pe_relocation_defaults_and_dependency_step() {
     kani::cover!(entropy && enable && !had_relocations && had_dynamic == Some(false));
     kani::cover!(reloc && !enable && had_entropy && had_dynamic == Some(true));
 }
+
+#[kani::proof]
+fn one_gnu_pe_header_request_preserves_the_other_five_choices() {
+    let mut pe = ManuallyDrop::new(PeArgs::default());
+    let mut expected: [bool; 5] = kani::any();
+    let mut terminal: Option<bool> = kani::any();
+    [pe.integrity_check, pe.no_seh, pe.allow_bind, pe.allow_isolation, pe.driver_wdm] = expected;
+    pe.terminal_server_aware = terminal;
+
+    let on = kani::any();
+    let index = kani::any::<usize>();
+    kani::assume(index < 6);
+    let claimed = match (index, on) {
+        (0, true) => header_switch("--forceinteg", &mut pe),
+        (0, false) => header_switch("--disable-forceinteg", &mut pe),
+        (1, true) => header_switch("--no-seh", &mut pe),
+        (1, false) => header_switch("--disable-no-seh", &mut pe),
+        (2, true) => header_switch("--no-bind", &mut pe),
+        (2, false) => header_switch("--disable-no-bind", &mut pe),
+        (3, true) => header_switch("--no-isolation", &mut pe),
+        (3, false) => header_switch("--disable-no-isolation", &mut pe),
+        (4, true) => header_switch("--wdmdriver", &mut pe),
+        (4, false) => header_switch("--disable-wdmdriver", &mut pe),
+        (_, true) => header_switch("--tsaware", &mut pe),
+        (_, false) => header_switch("--disable-tsaware", &mut pe),
+    };
+    assert!(claimed);
+    if index == 5 {
+        terminal = Some(on);
+    } else {
+        expected[index] = if matches!(index, 2 | 3) { !on } else { on };
+    }
+    assert_eq!([pe.integrity_check, pe.no_seh, pe.allow_bind, pe.allow_isolation, pe.driver_wdm], expected);
+    assert_eq!(pe.terminal_server_aware, terminal);
+    kani::cover!(terminal.is_none() && expected.iter().all(|x| *x));
+    kani::cover!(index == 5 && terminal == Some(false));
+}

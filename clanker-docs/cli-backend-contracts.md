@@ -86,6 +86,36 @@ cargo kani --tests -Z stubbing -p bald-wasm-image-layout --harness command_wrapp
 python3 scripts/verify-wasm-command-exports.py --linker target/release/bald
 ```
 
+## GNU optional operands and native path fallback
+
+GNU `-G` without a numeric operand selects a shared output. With a digit-leading word, it owns the word and validates a small-data threshold. In `ld.bfd -G 08`, the parent released the invalid octal word back to the parser. If `08` existed as a valid object, Bald linked it and produced an ELF shared object. GNU ld 2.44 rejected `08` as an invalid number. The reference comparison exposed this mismatch. The previous spelling harness encoded the parent’s classification. The corrected ownership assertion fails with the old predicate and passes with the fix.
+
+The early scanner and the semantic parser call the same operand selectors. The argument cursor keeps a declined word for the next handler. GNU-style `--threads` accepts numeric-looking operands for validation and leaves an unclaimed word alone. Native path handling can accept a decoded path, report a conversion error, or decline a word so the normal UTF-8 handler can process it.
+
+The cursor harness considers zero through two following raw words, with or without a queued joined operand. An arbitrary optional success or error represents the handler’s decision. The harness checks exact word identity, repeated declines, preservation of every remaining word, and exhaustion. The numeric spelling harness checks every ASCII final byte for a single byte, a leading zero, and a hexadecimal prefix. The `08` regression follows the actual cursor and checks that the next positional file survives. Removing replay in a disposable checkout failed the exact-word assertion. Numeric conversion uses Bald’s documented pre-C23 GNU policy. Host binutils builds can accept a binary numeric prefix as an extension.
+
+The Linux x86-64 link survey runs GNU BFD alongside named, explicitly selected and automatic Bald invocations. It places real object files under six invalid numeric names, compares diagnostics with and without a second object, and checks separate and joined forms of `-G` and `--gpsize`. Successful links verify the ELF type and the executable exit value. The 284 small-data links and 26 Bald worker/path links passed. The latter exercise an option-looking next word, an out-of-range worker count, and UTF-8 and non-UTF-8 output paths. Automatic ELF also inherits the worker count as its ThinLTO job count. Hexadecimal `0x2` needs an explicit decimal ThinLTO override in that personality.
+
+```sh
+cargo kani --tests -p bald-args-spelling --harness a_declined_operand_is_replayed_once_and_an_accepted_result_consumes_only_its_word
+cargo kani --tests -p bald-args-spelling --harness gnu_optional_operands_resolve_numeric_looking_words --harness an_invalid_octal_g_size_is_owned_and_cannot_become_a_positional_file
+cargo test --locked -p bald-args-parser --lib semantic_dispatch_agrees_with_early_option_boundaries
+cargo test --locked -p bald-driver-options --test gnu_operand_roles
+cargo test --locked -p bald-args --test arguments a34_args_16
+python3 scripts/verify-gnu-optional-operands.py --linker target/release/bald
+```
+
+Guest instructions were measured on Linux x86-64 with Callgrind, an optimized build with LTO disabled, and three alternating run pairs. The parser performed 64 parses of a 32-times-repeated pattern. The whole-link fixture linked a single object with one worker, cached and incremental results disabled, and compared the output hashes. Positive values mean more instructions than the parent.
+
+| Input | OS-provided argv, parser only | Reused string literals, parser only | Complete GNU ELF link |
+| --- | ---: | ---: | ---: |
+| Ordinary arguments | -0.027% | +3.299% | +0.000% |
+| Accepted optional operands | +0.460% | +0.571% | +0.023% |
+| Declined optional operands | -0.062% | +3.118% | +0.002% |
+| Non-UTF-8 output path | — | — | +0.006% |
+
+The first implementation used 6.55% more instructions on the ordinary string-literal case. The extra instructions were concentrated in libc's short byte comparison during GNU abbreviation lookup. With allocated argv the increase on that version was 0.002% for ordinary arguments and 1.50% for repeated accepted operands. The published cursor inlines the claim and writes back only on a decline. These measurements cover instruction counts on the listed workloads. Bare-metal link latency remains unmeasured.
+
 ## Wasm ordered symbol wrapping
 
 The parser records each wrap name once, at its first occurrence. Archive resolution considers those requests in order. A request succeeds when the symbol table contains its name at that point, or when the name is the real or wrapper alias of a previously selected original. Extracting a wrapper can introduce symbols for later requests. The writer takes a `ResolvedWraps` from this process. The LTO visibility check recognizes requested originals and their two aliases using indexed membership.
@@ -132,6 +162,18 @@ A native test exercises the production extraction queue directly in 256 cases. I
 python3 scripts/kani.py bald-archive-providers
 cargo test --locked -p bald-archive-providers --test positional_extraction
 python3 scripts/verify-wasm-archive-scopes.py --linker target/release/bald
+```
+
+## GNU PE header switches and preservation of unrelated choices
+
+GNU PE exposes six pairs of options that set or clear independent DLL characteristic bits. Kani applies each of the 12 spellings to the production handler from arbitrary prior integrity, exception handling, binding, isolation and driver choices, and all three terminal-server states (unspecified, enabled, disabled). This covers 96 possible prior states and 1,152 transitions. After each transition the selected field has the requested polarity and all five others retain their exact values. This property composes across any sequence of these switches. The existing `resolved_pe_options_select_only_their_documented_header_bits` proof checks the separate backend encoding. Changing `--no-bind` to write the isolation field failed the transition assertion.
+
+The survey compares GNU ld 2.44 with named and automatically selected Bald drivers. It reads the six bits at offset 70 in the PE optional header and checks the DLL flag separately. For both PE32 and PE32+ EXEs and DLLs it checks defaults, all 144 ordered pairs of double-dash switches, single occurrences under both dash forms, and two histories that set or clear all six bits. The inventory check requires all spellings in these six GNU families to have an expected effect. All 2,052 links passed. These checks cover the encoded flags. Runtime loader enforcement lies beyond the CLI handoff.
+
+```sh
+cargo kani --tests -p bald-args-pe-gnu --harness one_gnu_pe_header_request_preserves_the_other_five_choices
+cargo kani --tests -p bald-pe-driver-finish --harness resolved_pe_options_select_only_their_documented_header_bits
+python3 scripts/verify-pe-relocation-options.py --linker target/release/bald --gnu-ld ld.bfd
 ```
 
 ## GNU PE emulation, image base and error order

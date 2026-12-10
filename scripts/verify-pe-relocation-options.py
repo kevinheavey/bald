@@ -176,6 +176,48 @@ def coff_address_policy(bald, named, reference, work, obj, bits):
     return comparisons
 
 
+def gnu_header_switches(bald, named, reference, work, obj, bits):
+    options = {"forceinteg": 0x0080, "no-isolation": 0x0200, "no-seh": 0x0400,
+               "no-bind": 0x0800, "wdmdriver": 0x2000, "tsaware": 0x8000}
+    switches = {f"--{prefix}{name}": (mask, enabled) for name, mask in options.items()
+                for prefix, enabled in [("", True), ("disable-", False)]}
+    inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data/gnu-pe-option-effects.txt"
+    families = {"force-integrity", "isolation", "exception-handling", "bound-imports", "wdm-driver", "terminal-server"}
+    names = {name for line in inventory.read_text().splitlines()
+             if (row := line.split()) and row[0] in families for name in row[1:]}
+    tested = {flag[2:] for flag in switches}
+    if names != tested:
+        raise ValueError(("GNU PE header spelling inventory changed", names ^ tested))
+    mask = sum(options.values())
+
+    def fields(image, width, dll):
+        _, file_flags, flags = pe_fields(image, width)
+        if bool(file_flags & 0x2000) != dll:
+            raise ValueError(("incorrect image kind", width, dll))
+        return flags & mask
+
+    count = 0
+    for dll in [False, True]:
+        default = link(reference, work, obj, bits, dll, (), False, fields)
+        count += 1
+        histories = [(), *((flag,) for flag in switches), *product(switches, repeat=2)]
+        histories += [(flag[1:],) for flag in switches]
+        histories += [tuple("--" + name for name in options), tuple("-disable-" + name for name in options)]
+        for flags in histories:
+            expected = default
+            for flag in flags:
+                bit, on = switches["--" + flag.lstrip("-")]
+                expected = expected | bit if on else expected & ~bit
+            for command in [reference, [named, "--no-fork"], [bald, "--no-fork"]]:
+                if not flags and command == reference:
+                    continue
+                actual = link(command, work, obj, bits, dll, flags, False, fields)
+                if actual != expected:
+                    raise ValueError((command, bits, dll, flags, actual, expected))
+                count += 1
+    return count
+
+
 def reference_spelling(flag, coff, mingw):
     # BFD calls all three negatives --disable-*. LLVM accepts --no-dynamicbase.
     if not coff and (not mingw or flag != "--no-dynamicbase"):
@@ -188,6 +230,7 @@ def survey(bald, bfd, work):
     failures = []
     conflict_checks = 0
     address_checks = 0
+    gnu_header_checks = 0
     for bits, target in [(32, "i686-windows-msvc"), (64, "x86_64-windows-msvc")]:
         obj = work / f"entry{bits}.obj"
         source = "int value = 7; int *volatile pointer = &value; int entry(void) { return *pointer; }"
@@ -203,6 +246,8 @@ def survey(bald, bfd, work):
                     shutil.copy2(bald, alias)
                 else:
                     alias.symlink_to(bald)
+            if driver == "gnu-pe":
+                gnu_header_checks += gnu_header_switches(bald, alias, reference, work, obj, bits)
             if coff:
                 address_checks += coff_address_policy(bald, alias, reference, work, obj, bits)
             if coff and bits == 64:
@@ -223,7 +268,7 @@ def survey(bald, bfd, work):
                         failures.append((command[0].name, bits, dll, flags, actual, expected))
     if failures:
         raise ValueError(f"{len(failures)} of {count} comparisons differed; first cases: {failures[:8]}")
-    return count, conflict_checks, address_checks
+    return count, conflict_checks, address_checks, gnu_header_checks
 
 
 if __name__ == "__main__":
@@ -235,5 +280,7 @@ if __name__ == "__main__":
     if bfd is None:
         parser.error(f"missing GNU ld: {args.gnu_ld}")
     with tempfile.TemporaryDirectory() as directory:
-        count, conflict_checks, address_checks = survey(args.linker.resolve(strict=True), Path(bfd).resolve(), Path(directory))
+        count, conflict_checks, address_checks, gnu_header_checks = survey(
+            args.linker.resolve(strict=True), Path(bfd).resolve(), Path(directory))
     print(f"Verified {count} PE relocation-policy comparisons, {conflict_checks} COFF diagnostic comparisons and {address_checks} COFF address-policy links.")
+    print(f"Verified {gnu_header_checks} GNU PE header-policy links.")
