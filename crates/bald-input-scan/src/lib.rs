@@ -435,8 +435,11 @@ fn scan_member_impl<'link>(
     // where that text occurs in the table (tail-merged names included), so
     // find those offsets in one sequential pass and read no other name.
     let special_names: Option<Vec<usize>> = (shstr.len() >= 4096).then(|| {
-        let mut at: Vec<usize> =
-            memchr::memmem::find_iter(shstr, b".gnu").chain(memchr::memmem::find_iter(shstr, b".llvm")).collect();
+        // Built once: a searcher per member cost more than its search.
+        static FINDERS: std::sync::LazyLock<[memchr::memmem::Finder<'static>; 2]> =
+            std::sync::LazyLock::new(|| [memchr::memmem::Finder::new(b".gnu"), memchr::memmem::Finder::new(b".llvm")]);
+        let [gnu, llvm] = &*FINDERS;
+        let mut at: Vec<usize> = gnu.find_iter(shstr).chain(llvm.find_iter(shstr)).collect();
         at.sort_unstable();
         at
     });
