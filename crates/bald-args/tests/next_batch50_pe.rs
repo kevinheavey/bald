@@ -75,6 +75,12 @@ fn mingw_numeric_version_presence_preserves_its_positional_history() {
     for (flags, want) in [
         (vec!["--subsystem=console:6.1", "--subsystem=windows"], (6, 0)),
         (vec!["--subsystem=console:6.1", "--subsystem=windows", "--major-subsystem-version=7"], (7, 1)),
+        (vec!["--subsystem=windows:7.9", "--subsystem=console:8"], (8, 0)),
+        (vec!["--major-os-version=12", "--subsystem=windows:7.9", "--subsystem=console:8"], (8, 9)),
+        (vec!["--subsystem=windows:7.9", "--subsystem=console", "--minor-os-version=4"], (7, 9)),
+        (vec!["--minor-subsystem-version=4", "--subsystem=console:8"], (8, 4)),
+        (vec!["--Xlink=/subsystem:windows,5.3", "--minor-subsystem-version=4", "--subsystem=console:8"], (5, 3)),
+        (vec!["--minor-subsystem-version=4", "--subsystem=console:8.0"], (8, 0)),
         (vec!["--subsystem=console:6.1", "--major-subsystem-version=7", "--subsystem=windows"], (7, 1)),
         (vec!["--minor-subsystem-version=3", "--subsystem=console:6.1", "--subsystem=windows"], (6, 1)),
     ] {

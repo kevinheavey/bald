@@ -55,9 +55,6 @@ pub fn finish(state: &mut ParseState<'_>) {
             state.common.output.as_mut_os_string().push(".exe");
         }
     }
-    if state.common.mode.lld() && state.pe.mingw_numeric_subsystem {
-        state.pe.subsystem_version = state.pe.mingw_subsystem_version;
-    }
     if state.common.mode.lld() && state.common.strip_debug {
         state.common.strip_all = false;
     }

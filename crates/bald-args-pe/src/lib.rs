@@ -163,10 +163,10 @@ pub struct PeArgs {
     pub gnu_emulation_options: EmulationOptions,
     pub image_version: (u16, u16),
     pub subsystem_version: (u16, u16),
-    /// Counterfactual version with bare --subsystem options ignored: numeric
-    /// major/minor switches anywhere make MinGW retain that positional history.
+    /// Last explicit value of each component across subsystem names and numeric switches.
+    /// MinGW uses this pair if any OS or subsystem component switch occurs.
     pub mingw_subsystem_version: (u16, u16),
-    pub mingw_numeric_subsystem: bool,
+    pub mingw_version_components: bool,
     pub file_alignment: u32,
     pub section_alignment: u32,
     /// `--pdb FILE`: emit a PE CodeView record and the matching PDB file.
@@ -457,7 +457,7 @@ impl Default for PeArgs {
             image_version: (0, 0),
             subsystem_version: (6, 0),
             mingw_subsystem_version: (6, 0),
-            mingw_numeric_subsystem: false,
+            mingw_version_components: false,
             file_alignment: 0x200,
             section_alignment: 0x1000,
             pdb: None,
