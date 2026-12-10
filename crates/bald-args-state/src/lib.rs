@@ -533,12 +533,18 @@ pub struct DiagnosticsState {
     pub print_dependencies: bool,
 }
 
+pub struct DefaultScript {
+    pub path: String,
+    /// Earlier LLD occurrences still need to be readable.
+    pub superseded: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct ScriptState {
     /// Replayed explicit scripts known not to open any INPUT/GROUP files.
     pub no_input_scripts: usize,
     pub file_remap: Option<bald_args_elf::InputRemap>,
-    pub default_script: Option<String>,
+    pub default_script: Option<DefaultScript>,
     pub explicit_script: bool,
     pub script_sections: Option<bald_script_sections::Sections>,
     pub script_targets: Vec<String>,
@@ -570,16 +576,23 @@ impl ParseState<'_> {
             return;
         }
         if let Some(entry) = self.script.script_entry.take() {
-            match String::from_utf8(entry.into_bytes()) {
-                Ok(text) => {
-                    self.common.entry = text;
-                    self.common.entry_native = None;
-                }
-                Err(error) => {
-                    self.common.entry.clear();
-                    self.common.entry_native = Some(error.into_bytes());
-                }
+            // GNU reads its built-in ENTRY after a command script that only augments the layout.
+            if !self.common.mode.lld()
+                && !self.script.search_dirs.1
+                && self
+                    .script
+                    .script_sections
+                    .as_ref()
+                    .and_then(|sc| sc.insert())
+                    .is_some_and(|i| !i.section.is_empty())
+            {
+                return;
             }
+            bald_args_common::set_script_entry_name(
+                &mut self.common.entry,
+                &mut self.common.entry_native,
+                entry.into_bytes(),
+            );
             self.common.entry_from_script = true;
         } else if !self.common.mode.lld()
             && (self.script.script_sections.as_ref()).is_some_and(|sc| sc.insert().is_none())
