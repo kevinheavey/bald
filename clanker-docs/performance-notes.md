@@ -471,7 +471,10 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   more inputs instead (the PDB-link floor lowered from 8 MiB to 1 MiB or 64
   KiB) cut faults to 5.0 and 4.1 million but took 6.06 and 6.84 s against
   5.42: copying through the file cache costs more than the faults. Keep 8
-  MiB.
+  MiB. The GUID hash's faults are not waste: with each object's digest taken
+  from its name and length instead, Chrome linked in 5.72 s against 5.49 (8
+  rounds). Worked out beside COMDAT, GC and ICF planning, it faults inputs in
+  on spare threads ahead of the phases that read them.
 - **Not adopted.** PDB writers 12 and 16 instead of 8 (Chrome 6.00 and 5.91 s
   against 5.92, noise). Resuming lld-link's selection queue after its first
   stage in a default-library round: Chrome's new CRT libraries are requested
