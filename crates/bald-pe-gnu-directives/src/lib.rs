@@ -130,13 +130,13 @@ pub fn settings<'a>(objects: impl IntoIterator<Item = &'a CoffObject<'a>>) -> Mo
                 at += prefix;
                 let (reserve, consumed) = size_number(&bytes[at..]);
                 at += consumed;
-                let mut commit = target.and_then(|(_, commit)| commit);
+                let mut commit = target.image().and_then(|(_, commit)| commit);
                 if bytes.get(at) == Some(&b',') {
                     let (value, consumed) = size_number(&bytes[at + 1..]);
                     commit = Some(value);
                     at += 1 + consumed;
                 }
-                *target = Some((reserve, commit));
+                *target = (reserve, commit).into();
             }
         }
     }

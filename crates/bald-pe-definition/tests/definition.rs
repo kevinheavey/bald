@@ -18,8 +18,8 @@ fn parses_names_exports_aliases_and_attributes() {
     .unwrap();
     assert_eq!(parsed.name.as_ref().map(|s| s.to_string()).as_deref(), Some("api name.dll"));
     assert_eq!(parsed.image_base, Some(0x1a0000000));
-    assert_eq!(parsed.stack, Some((0x300000, Some(0x8000))));
-    assert_eq!(parsed.heap, Some((4_194_304, Some(36_864))));
+    assert_eq!(parsed.stack.declared(), Some((0x300000, Some(0x8000))));
+    assert_eq!(parsed.heap.declared(), Some((4_194_304, Some(36_864))));
     assert_eq!(parsed.image_version, Some((7, 5)));
     assert_eq!(
         common::specs(&parsed.exports),
@@ -56,7 +56,10 @@ fn accepts_an_export_on_the_exports_line_and_rejects_ignored_state() {
     // As lld-link reads it, an ordinal may stand apart from its `@`.
     let parsed = parse_module_definition("api.def", b"EXPORTS\nanswer @ 2 NONAME\n", false).unwrap();
     assert_eq!(common::specs(&parsed.exports), ["answer,@2,NONAME"]);
-    assert_eq!(parse_module_definition("api.def", b"STACKSIZE 4096\n", false).unwrap().stack, Some((4096, None)));
+    assert_eq!(
+        parse_module_definition("api.def", b"STACKSIZE 4096\n", false).unwrap().stack.declared(),
+        Some((4096, None))
+    );
     assert!(parse_module_definition("api.def", b"STACKSIZE 4096,\n", false).is_err());
     assert!(parse_module_definition("api.def", b"LIBRARY api BASE=oops\n", false).is_err());
 }
@@ -149,7 +152,7 @@ fn numbers_take_their_readers_base_prefixes() {
         (true, "STACKSIZE 0x10\n", Some((16, None))),
     ] {
         let parsed = parse_module_definition("api.def", text.as_bytes(), gnu);
-        assert_eq!(parsed.ok().map(|d| d.stack.unwrap()), stack, "{text:?} gnu={gnu}");
+        assert_eq!(parsed.ok().map(|d| d.stack.declared().unwrap()), stack, "{text:?} gnu={gnu}");
     }
     let base = |gnu| parse_module_definition("api.def", b"LIBRARY x BASE=010000000\n", gnu).unwrap().image_base;
     assert_eq!([base(false), base(true)], [Some(0x200000); 2]);
@@ -173,7 +176,7 @@ fn trailing_comments_are_ignored_after_every_directive() {
     .unwrap();
     assert_eq!(parsed.name.as_ref().map(|s| s.to_string()).as_deref(), Some("api"));
     assert_eq!(parsed.image_version, Some((2, 3)));
-    assert_eq!(parsed.stack, Some((4096, Some(512))));
+    assert_eq!(parsed.stack.declared(), Some((4096, Some(512))));
     assert_eq!(common::specs(&parsed.exports), ["answer,@1"]);
     let parsed =
         parse_module_definition("comments.def", b"; module\nSECTIONS .data READ WRITE\n  ; section\n", true).unwrap();

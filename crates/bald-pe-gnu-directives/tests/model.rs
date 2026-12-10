@@ -39,12 +39,12 @@ fn image_settings_keep_commits_and_section_permissions_in_order() {
     let data = object(b" -stack 0x300000,0x5000 -heap 7340032,0x6000 -stack 0x400000 -attr .mydata READ");
     let object = CoffObject::parse("test.obj", &data).unwrap();
     let parsed = settings([&object]);
-    assert_eq!(parsed.stack, Some((0x400000, Some(0x5000))));
-    assert_eq!(parsed.heap, Some((7340032, Some(0x6000))));
+    assert_eq!(parsed.stack.declared(), Some((0x400000, Some(0x5000))));
+    assert_eq!(parsed.heap.declared(), Some((7340032, Some(0x6000))));
     assert!(parsed.directives.is_empty());
     let data = self::object(b" /stack:0x800000 -stack:0x300000");
     let object = CoffObject::parse("test.obj", &data).unwrap();
-    assert_eq!(settings([&object]).stack, Some((0, None)));
+    assert_eq!(settings([&object]).stack.declared(), Some((0, None)));
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn bfd_size_scanner_uses_c_prefixes_and_int_narrowing() {
     ] {
         let bytes = object(text);
         let obj = CoffObject::parse("test.obj", &bytes).unwrap();
-        assert_eq!(settings([&obj]).stack, Some((expected, None)), "{text:?}");
+        assert_eq!(settings([&obj]).stack.declared(), Some((expected, None)), "{text:?}");
     }
 }
 
@@ -144,8 +144,11 @@ fn multiple_directive_sections_keep_all_settings_and_producer_order() {
         let object = CoffObject::parse("multiple.obj", &bytes).unwrap();
         assert_eq!(object.raw_directives().count(), 2);
         let model = settings([&object]);
-        assert_eq!(model.heap, Some((0x700000, None)));
-        assert_eq!(model.stack, Some((if tail.starts_with(b" -stack") { 0x400000 } else { 0x300000 }, Some(0x5000))));
+        assert_eq!(model.heap.declared(), Some((0x700000, None)));
+        assert_eq!(
+            model.stack.declared(),
+            Some((if tail.starts_with(b" -stack") { 0x400000 } else { 0x300000 }, Some(0x5000)))
+        );
         let requests = exports(&object).unwrap();
         assert_eq!(requests[0].name.as_slice(), b"gnu");
         assert_eq!(requests[0].ordinal, Some(3));
