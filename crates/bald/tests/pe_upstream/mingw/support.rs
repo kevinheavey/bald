@@ -72,6 +72,13 @@ impl Fixture {
         self.tools.clang
     }
 
+    pub fn tool_file(&self, name: &str) -> String {
+        let path = run(Command::new(&self.tools.driver).arg(format!("-print-file-name={name}")));
+        let path = path.trim();
+        assert!(Path::new(path).is_file(), "{} did not find {name}", self.tools.driver);
+        path.to_owned()
+    }
+
     pub fn ucrt(&self) -> bool {
         run(Command::new(&self.tools.driver)
             .args(["-dM", "-E", "-include", "_mingw.h", "-x", "c", "-"])
