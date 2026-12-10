@@ -8,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 
+from macho_verify import LC_ID_DYLIB, MachO
 from reference_lld import EXE, reference_lld
 
 # Distinct minimum OS and SDK values expose accidental overwrites of either field.
@@ -127,6 +128,77 @@ def architecture_survey(commands, work):
     return count
 
 
+def dylib_version_outcome(command, args, image):
+    image.unlink(missing_ok=True)
+    run = subprocess.run([*command, *args], text=True, capture_output=True, timeout=20)
+    messages = []
+    for line in run.stderr.splitlines():
+        for prefix in (": error: ", ": error[invalid-invocation]: ", ": error[invalid-input]: "):
+            if prefix in line:
+                line = line.split(prefix, 1)[1]
+                break
+        messages.append(line)
+    if run.returncode < 0 or (run.returncode and image.exists()):
+        raise ValueError((command, args, run.returncode, messages))
+    if run.stdout and "-platform_version" not in run.stdout:
+        raise ValueError((command, args, "unexpected help", run.stdout[:120]))
+    fields = None
+    if image.exists():
+        macho = MachO(image.read_bytes())
+        [(at, size)] = macho.command(LC_ID_DYLIB)
+        if size < 24:
+            raise ValueError("truncated dylib identity")
+        fields = macho.u32s(at + 16, 2)
+    return run.returncode, tuple(messages), bool(run.stdout), fields
+
+
+def dylib_version_survey(commands, work):
+    inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data/macho-option-effects.txt"
+    names = [name for line in inventory.read_text().splitlines() if line.startswith("dylib-version separate ")
+             for name in line.split()[2:]]
+    if not names:
+        raise ValueError("missing dylib-version spellings")
+    histories = []
+    for first, second in product(names, repeat=2):
+        for old, new in product(("bad", "1..3"), ("0", "65535.255.255", "oops")):
+            histories.append(["-dylib", first, old, second, new])
+    for flag in names:
+        for value in ("", "+1", "65536", "1.256", "1.2.256", "1.2.3.4", ".2", "1.2.3.."):
+            histories.append(["-dylib", flag, value])
+        for kind in ("-bundle", "-execute"):
+            histories.append([kind, flag, "bad"])
+            histories.append(["-dylib", flag, "1", kind])
+            histories.append([kind, flag, "bad", "-dylib", flag, "4.5"])
+        histories.extend([["-dylib", flag], ["-dylib", "-current_version", "C", flag],
+                          ["-dylib", "-help", flag], ["-bundle", "-help", "-current_version", "C", flag],
+                          ["-dylib", flag, "bad", "-help"], ["-dylib", "-help", flag, "bad"],
+                          ["-dylib", flag, "-help"], ["-dylib", flag, "bad", "-undefined", "suppress"]])
+    for mode in ("-dylib", "-bundle"):
+        for choices in product(names, repeat=2):
+            histories.append([mode, choices[0], "A", choices[1], "B"])
+    reference, *candidates = commands
+    image = work / "identity.dylib"
+
+    def compare(args):
+        expected = dylib_version_outcome(reference[0], args, image)
+        for command, _ in candidates:
+            actual = dylib_version_outcome(command, args, image)
+            if actual != expected:
+                raise ValueError((command, args, actual, expected))
+        return len(candidates)
+
+    # Output kind alone can select Mach-O help before an architecture or input is given.
+    count = sum(compare(["-dylib", "-o", image, "-help", *tail]) for tail in ([], ["-current_version"]))
+    for arch in ("arm64", "x86_64"):
+        obj = work / "version.o"
+        subprocess.run(["clang", "-target", f"{arch}-apple-macos11", "-x", "c", "-c", "-", "-o", obj],
+                       text=True, input="int main(void) { return 0; }", check=True)
+        base = ["-arch", arch, "-platform_version", "macos", "11", "11", obj, "-o", image]
+        for history in histories:
+            count += compare([*base, *history])
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, required=True)
@@ -137,3 +209,4 @@ if __name__ == "__main__":
         images, errors = survey(commands, work)
         selections = architecture_survey(commands, work)
         print(f"Verified {images} Mach-O deployment targets, {errors} rejected links and {selections} architecture selections.")
+        print(f"Verified {dylib_version_survey(commands, work)} Mach-O dylib-version comparisons.")
