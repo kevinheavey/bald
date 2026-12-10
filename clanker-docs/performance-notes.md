@@ -971,3 +971,36 @@ Two degraded-machine leads that were not lessons, measured 2026-12-10:
   terms: busy CPUs 114 ms (LLD 189, Wild 290, Mold 509), with a dirty backlog
   too 123 ms (LLD 218). Cold, Wild leads by 5 ms (39 against 44) of a ~32 ms
   disk floor.
+
+## stage-gc x16 against Wild: parked (2026-12-11)
+
+Bald 72 ms against Wild's 61 ms (12 threads, CCD0). The gap is work, not idle
+workers: Bald executes ~810 M more cycles (3.72 G against 2.91 G) with ~11 of 12
+workers busy, which at 12 threads is the whole gap. x16 keeps ~1% of its input
+(2.1 M sections, one live per file, reached as one 16,000-step chain), and Bald
+does its per-section and per-relocation work over the whole input before GC:
+
+- GC: edges for all 2 M relocations (every one a cross-file global call) and
+  targets for every referenced global, ~+315 M cycles. Per relocation the
+  precompute is already ~50 cycles, mostly the cold read; relocation checks are
+  already deferred into it on GC links (one read, not two).
+- Section classification before GC (the classify prepass), ~140 M cycles.
+- Resolution of every name, ~+200 M cycles; the symbol-id rewrite (branch
+  `rewrite/symbol-ids`) measured that a Wild-style producer costs what the
+  walk costs, and that per-row consumers could save at most ~1-2 ms here.
+
+Wild does the same work only for what its traversal reaches. Every lazy variant
+measured so far loses on main: the lazy mark loses its overlap with resolution's
+tail (x16 +2.8 ms, Zed +46..54); lazy targets overlapped with the tail moved x16
+by ~0.5 ms each way. An adaptive policy (lazy where few member definitions are
+referenced) could protect Zed but would not make x16 win. Not a lever, either:
+startup (`bald --version` 1.45 ms against Wild's 2.58), the archive member scan
+(~410 M cycles against Wild's ~490 reading symbols), merge-string validation
+(31 M cycles, no measurable change), splitting the resolution walk's 16 shards
+for 12 workers, and huge-page advice (x16 +3 ms without).
+
+Landed on the way: back-to-back links no longer read an earlier link's
+teardown as load (ad67069612; x16 back to back 131.6 -> 81.5 ms), no fresh
+output preparation before GC for reservations up to 256 MiB (10dba8c746, x16
+-3.5 ms), one-pass selection without growing lists (25f3afad2e, -1.2 ms), and
+`Global` without its address (d95fdf248b, Zed -7.3 ms).
