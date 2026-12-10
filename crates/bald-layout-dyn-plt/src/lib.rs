@@ -180,7 +180,7 @@ pub fn configure_plt_relocations(
     let got_plt = outsecs.get_payload_sec(table_name, SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
     let section = &mut outsecs.secs[got_plt];
     section.flags |= SHF_ALLOC | SHF_WRITE;
-    section.inputs.set_lazy_binding_slots(true);
+    section.inputs.set_lazy_binding_slots::<true>();
     if gnu_ppc {
         // A script's `.plt : { *(.plt) }` made it with the flags other
         // targets' `.plt` has; ppc64's holds data, not code.

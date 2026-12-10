@@ -17,7 +17,7 @@ impl Proof {
     /// Capture while the caller's saved metadata still matches the input.
     /// The physical member includes its BSD inline name. Its raw XXH3 will
     /// arrive from the copy; all other bytes are outside `body` and at most 64 KiB.
-    pub fn capture(data: &[u8], body: &Range<usize>, suffix: usize) -> Option<Self> {
+    pub fn capture<const SUFFIX: usize>(data: &[u8], body: &Range<usize>) -> Option<Self> {
         if !(LEAST..=WIDE).contains(&data.len())
             || !data.starts_with(bald_ar::ARCHIVE_MAGIC)
             || body.start > body.end
@@ -36,7 +36,7 @@ impl Proof {
             let header = bald_ar::Header::at(data, at).ok()?;
             let member = header.regular_member(data, &mut names)?;
             let range = header.body_start()..member.offset.checked_add(member.data.len())?;
-            if range.start <= body.start && body.end.checked_add(suffix)? <= range.end {
+            if range.start <= body.start && body.end.checked_add(SUFFIX)? <= range.end {
                 if known.replace(ranges.len()).is_some() {
                     return None;
                 }

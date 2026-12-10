@@ -56,7 +56,9 @@ pub fn parse_dylib_bytes(
     cputype: i32,
     subtype: Option<i32>,
 ) -> bald_error_core::Result<MachoDylib> {
-    parse_dylib_bytes_impl(name, whole, cputype, subtype, false).with_kind(ErrorKind::InvalidInput)
+    dylib_slice::<false>(name, whole, cputype, subtype)
+        .and_then(|data| parse_dylib_bytes_impl(name, data, cputype))
+        .with_kind(ErrorKind::InvalidInput)
 }
 /// `parse_dylib_bytes` for the executable a `-bundle_loader` binds to.
 pub fn parse_loader_bytes(
@@ -65,7 +67,9 @@ pub fn parse_loader_bytes(
     cputype: i32,
     subtype: Option<i32>,
 ) -> bald_error_core::Result<MachoDylib> {
-    parse_dylib_bytes_impl(name, whole, cputype, subtype, true).with_kind(ErrorKind::InvalidInput)
+    dylib_slice::<true>(name, whole, cputype, subtype)
+        .and_then(|data| parse_dylib_bytes_impl(name, data, cputype))
+        .with_kind(ErrorKind::InvalidInput)
 }
 /// Binary LC_RPATH or target-filtered v5 stub paths, unexpanded. Only a re-export that is not found otherwise
 /// needs them, so they are read on that miss rather than with the exports.
@@ -75,19 +79,21 @@ pub fn rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>, arch: Option<&st
     }
     bald_macho_tbd_policy::binary_rpaths(whole, cputype, subtype)
 }
-fn parse_dylib_bytes_impl(
+fn dylib_slice<'a, const EXECUTABLE: bool>(
     name: &str,
-    whole: &[u8],
+    whole: &'a [u8],
     cputype: i32,
     subtype: Option<i32>,
-    executable: bool,
-) -> Result<MachoDylib> {
+) -> Result<&'a [u8]> {
     let data = if is_fat(whole) { fat_slice_for(name, whole, cputype, subtype)? } else { whole };
-    if !matches!(filetype(data), MH_DYLIB | MH_DYLIB_STUB)
-        && !(executable && matches!(filetype(data), MH_EXECUTE | MH_BUNDLE))
-    {
-        bail!("{name}: not a Mach-O {}", if executable { "executable" } else { "dylib" });
+    let kind = filetype(data);
+    if !matches!(kind, MH_DYLIB | MH_DYLIB_STUB) && !(EXECUTABLE && matches!(kind, MH_EXECUTE | MH_BUNDLE)) {
+        bail!("{name}: not a Mach-O {}", if EXECUTABLE { "executable" } else { "dylib" });
     }
+    Ok(data)
+}
+
+fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
     let hdr: MachHeader64 = bytemuck::pod_read_unaligned(&data[..32]);
     if hdr.cputype != cputype {
         bail!("{name}: Mach-O dylib architecture does not match the requested CPU");

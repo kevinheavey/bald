@@ -282,19 +282,9 @@ impl<'link> SharedObject<'link> {
         data: &'link [u8],
         as_needed: bool,
     ) -> Result<Self> {
-        Self::parse_with_soname_bytes(storage, name, fallback_soname.as_bytes(), data, as_needed)
+        Self::parse_with_policy(storage, name, fallback_soname.as_bytes(), data, as_needed, false)
     }
-    /// Native script paths can name a DSO outside UTF-8; its fallback
-    /// DT_NEEDED identity is an ELF byte string too.
-    fn parse_with_soname_bytes(
-        storage: &'link LinkStorage,
-        name: String,
-        fallback_soname: &[u8],
-        data: &'link [u8],
-        as_needed: bool,
-    ) -> Result<Self> {
-        Self::parse_with_policy(storage, name, fallback_soname, data, as_needed, false)
-    }
+    /// A native path's fallback DT_NEEDED identity is an ELF byte string.
     /// Defined version index zero is GNU's unversioned spelling; LLD rejects it.
     pub fn parse_with_policy(
         storage: &'link LinkStorage,

@@ -76,11 +76,11 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
         self.input.link_static = saved.link_static;
         true
     }
-    pub fn set_as_needed(&mut self, enabled: bool) {
-        self.input.as_needed = enabled;
+    pub fn set_as_needed<const ENABLED: bool>(&mut self) {
+        self.input.as_needed = ENABLED;
     }
-    pub fn set_whole_archive(&mut self, enabled: bool) {
-        self.input.whole_archive = enabled;
+    pub fn set_whole_archive<const ENABLED: bool>(&mut self) {
+        self.input.whole_archive = ENABLED;
     }
     pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket) -> Result<(), &'static str> {
         self.input.groups.advance(bracket)

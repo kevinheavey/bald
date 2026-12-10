@@ -30,8 +30,8 @@ pub struct SymbolOptions<'a> {
 /// Encode a script's section offset after subtracting the owner's VMA.
 /// Both frontends publish ELF32 offsets modulo the symbol field width.
 #[inline]
-pub fn section_offset(value: u64, base: u64, options: SymbolOptions<'_>) -> u64 {
-    let offset = value.wrapping_sub(base);
+pub fn section_offset<const BASE: u64>(value: u64, options: SymbolOptions<'_>) -> u64 {
+    let offset = value.wrapping_sub(BASE);
     if options.elf32 { u64::from(offset as u32) } else { offset }
 }
 

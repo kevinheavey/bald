@@ -5,17 +5,15 @@ use bald_input_note::Note;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub struct HashMemo<'notes, 'link> {
+pub struct HashMemo<'notes, 'link, const LIMIT: usize> {
     notes: &'notes [Note<'link>],
     index: BTreeMap<&'notes str, usize>,
     hashes: Vec<AtomicU64>,
-    limit: usize,
 }
-impl<'notes, 'link> HashMemo<'notes, 'link> {
-    pub fn new(notes: &'notes [Note<'link>], limit: usize) -> Self {
+impl<'notes, 'link, const LIMIT: usize> HashMemo<'notes, 'link, LIMIT> {
+    pub fn new(notes: &'notes [Note<'link>]) -> Self {
         Self {
             notes,
-            limit,
             index: notes.iter().enumerate().map(|(i, n)| (n.path.as_str(), i)).collect(),
             hashes: notes.iter().map(|_| AtomicU64::new(0)).collect(),
         }
@@ -35,7 +33,7 @@ impl<'notes, 'link> HashMemo<'notes, 'link> {
             && note.size == data.len() as u64
             && note.time.mtime_ns == time.0
             && (note.time.stamp == time.1 || (note.stable && note.time.stamp == !time.1))
-            && data.len() <= self.limit
+            && data.len() <= LIMIT
             && std::ptr::eq(note.data, data))
         .then(|| (i, verified.unwrap_or_else(|| probe_hash(data))))
     }
@@ -133,7 +131,7 @@ mod tests {
                 content_hash: digest,
             };
             let notes = [note.clone()];
-            let memo = HashMemo::new(&notes, 64);
+            let memo = HashMemo::<64>::new(&notes);
             let fallback = || panic!("the supplied digest bypasses hashing");
             assert_eq!(memo.get_or_else(&note, || false, fallback), 0);
             assert_eq!(memo.get_or_else(&note, || true, fallback), hash);
@@ -155,12 +153,12 @@ mod tests {
             content_hash: Digest::VerifiedRaw(bald_input_fingerprint::probe_hash(bytes)),
         };
         let notes = [note.clone()];
-        let memo = HashMemo::new(&notes, 64);
+        let memo = HashMemo::<64>::new(&notes);
         assert!(memo.prepare("input.o", bytes, bytes.len() as u64, (2, 3)).is_some());
         let notes = [Note { stable: false, ..note.clone() }];
-        assert!(HashMemo::new(&notes, 64).prepare("input.o", bytes, bytes.len() as u64, (2, 3)).is_none());
+        assert!(HashMemo::<64>::new(&notes).prepare("input.o", bytes, bytes.len() as u64, (2, 3)).is_none());
         let notes = [Note { content_hash: Digest::Known(1), ..note }];
-        assert!(HashMemo::new(&notes, 64).prepare("input.o", bytes, bytes.len() as u64, (2, 3)).is_none());
+        assert!(HashMemo::<64>::new(&notes).prepare("input.o", bytes, bytes.len() as u64, (2, 3)).is_none());
     }
     #[test]
     fn immutable_raw_views_keep_the_linked_generation_without_path_checks() {
@@ -175,7 +173,7 @@ mod tests {
             content_hash: Default::default(),
         };
         let notes = [note.clone()];
-        let memo = HashMemo::new(&notes, 64);
+        let memo = HashMemo::<64>::new(&notes);
         let pending = memo.prepare("input.o", bytes, bytes.len() as u64, (2, !3));
         assert!(memo.stable(pending));
         assert!(memo.validate(pending, (2, !3), None, || panic!("no path observation required")));
@@ -184,7 +182,7 @@ mod tests {
         assert!(memo.prepare("input.o", &foreign, bytes.len() as u64, (2, !3)).is_none());
         assert!(memo.prepare("input.o", bytes, bytes.len() as u64, (3, !3)).is_none());
         let notes = [Note { size: 1, ..note }];
-        assert!(HashMemo::new(&notes, 64).prepare("input.o", bytes, 1, (2, !3)).is_none());
+        assert!(HashMemo::<64>::new(&notes).prepare("input.o", bytes, 1, (2, !3)).is_none());
     }
     #[test]
     fn only_identical_source_views_and_a_successful_final_check_share_a_hash() {
@@ -198,7 +196,7 @@ mod tests {
             data: bytes,
             content_hash: Default::default(),
         }];
-        let memo = HashMemo::new(&notes, 32);
+        let memo = HashMemo::<32>::new(&notes);
         let pending = memo.prepare("input.o", bytes, bytes.len() as u64, (2, 3));
         assert!(pending.is_some());
         assert!(!memo.validate(pending, (2, 3), Some(NoteTime { mtime_ns: 2, stamp: 4 }), || false));
@@ -213,6 +211,6 @@ mod tests {
             "identity already verified"
         )));
         assert_eq!(memo.cached("input.o"), Some(bald_input_fingerprint::probe_hash(bytes)));
-        assert!(HashMemo::new(&notes, 1).prepare("input.o", bytes, bytes.len() as u64, (2, 3)).is_none());
+        assert!(HashMemo::<1>::new(&notes).prepare("input.o", bytes, bytes.len() as u64, (2, 3)).is_none());
     }
 }

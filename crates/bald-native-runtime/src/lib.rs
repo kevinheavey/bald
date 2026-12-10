@@ -895,7 +895,7 @@ fn arm_seeded_builder(
         return builder;
     }
     let groups: Option<Vec<_>> = (0..workers / 8)
-        .map(|_| bald_input_storage::CompactArenaSeed::reserve_with_block(storage.clone(), 8, 8 << 20))
+        .map(|_| bald_input_storage::CompactArenaSeed::reserve_with_block::<{ 8 << 20 }>(storage.clone(), 8))
         .collect();
     let Some(groups) = groups else {
         return builder;

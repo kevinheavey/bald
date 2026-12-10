@@ -125,17 +125,17 @@ pub struct CompactArenaSeed {
 }
 impl CompactArenaSeed {
     pub fn reserve(storage: LinkStorage, workers: usize) -> Option<Self> {
-        Self::reserve_with_block(storage, workers, COMPACT_ARENA_BLOCK)
+        Self::reserve_with_block::<COMPACT_ARENA_BLOCK>(storage, workers)
     }
     /// Seed workers with the same configurable first-block size supported by
     /// `CompactArena::install_current_pool_with_block`.
-    pub fn reserve_with_block(storage: LinkStorage, workers: usize, block_bytes: usize) -> Option<Self> {
-        let (workers, bytes) = compact_arena_size(workers, block_bytes)?;
+    pub fn reserve_with_block<const BLOCK_BYTES: usize>(storage: LinkStorage, workers: usize) -> Option<Self> {
+        let (workers, bytes) = compact_arena_size(workers, BLOCK_BYTES)?;
         let (base, heads) = map_compact_arena(&storage, bytes, workers)?;
         // Mapping owns the drop heads and storage retains the mapping. Save addresses
         // so the 'static start handler can move without borrowing LinkStorage.
         let slots = heads.iter().map(|head| (AtomicBool::new(false), head as *const DropHead as usize)).collect();
-        Some(Self { storage, base, block_bytes, slots })
+        Some(Self { storage, base, block_bytes: BLOCK_BYTES, slots })
     }
     /// The retained anonymous range, for nondestructive OS page advice.
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
@@ -740,9 +740,9 @@ mod tests {
 
     #[test]
     fn compact_start_handler_seeds_all_workers_without_replacing_live_ranges() {
-        for (workers, block_bytes) in [(8, 256 * 1024), (16, 512 * 1024), (8, 8 << 20)] {
+        fn check<const BLOCK_BYTES: usize>(workers: usize) {
             let storage = LinkStorage::new();
-            let seed = Arc::new(CompactArenaSeed::reserve_with_block(storage.clone(), workers, block_bytes).unwrap());
+            let seed = Arc::new(CompactArenaSeed::reserve_with_block::<BLOCK_BYTES>(storage.clone(), workers).unwrap());
             let start = seed.clone();
             let pool = rayon::ThreadPoolBuilder::new()
                 .num_threads(workers)
@@ -759,9 +759,12 @@ mod tests {
                 first.as_ptr() as usize
             });
             for (index, address) in addresses.into_iter().enumerate() {
-                assert_eq!(address, seed.base + index * block_bytes);
+                assert_eq!(address, seed.base + index * BLOCK_BYTES);
             }
         }
+        check::<{ 256 * 1024 }>(8);
+        check::<{ 512 * 1024 }>(16);
+        check::<{ 8 << 20 }>(8);
     }
 
     #[test]

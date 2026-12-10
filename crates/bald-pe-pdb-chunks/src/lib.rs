@@ -421,13 +421,13 @@ impl<'a> Image<'a> {
 
 /// `chunks` as `module`'s contributions, each with its output section's
 /// characteristics, as lld-link records chunks that are not input sections.
-pub fn contributions(image: &Image<'_>, chunks: &[Chunk], module: u16) -> Vec<Contribution> {
+pub fn contributions<const MODULE: u16>(image: &Image<'_>, chunks: &[Chunk]) -> Vec<Contribution> {
     chunks
         .iter()
         .filter_map(|chunk| {
             let (section, offset, characteristics) = image.place(chunk.rva)?;
             Some(Contribution {
-                module,
+                module: MODULE,
                 section,
                 offset,
                 size: u32::try_from(chunk.size).ok()?,

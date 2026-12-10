@@ -18,8 +18,16 @@ impl Flags {
         input.link_static = self.static_search;
         input.copy_needed = self.copy_needed;
         let mut scope = InputScope::new(input, stack);
-        scope.set_as_needed(self.as_needed);
-        scope.set_whole_archive(self.whole_archive);
+        if self.as_needed {
+            scope.set_as_needed::<true>();
+        } else {
+            scope.set_as_needed::<false>();
+        }
+        if self.whole_archive {
+            scope.set_whole_archive::<true>();
+        } else {
+            scope.set_whole_archive::<false>();
+        }
     }
 
     fn check(self, operand: &Input<'_>) {

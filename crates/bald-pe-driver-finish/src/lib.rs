@@ -644,14 +644,13 @@ pub fn finish<'link>(
                 stripped: pe_args.pdb_stripped.is_some().then_some(stripped),
             };
             let linked = if overlap_image {
-                link_with_outputs_timed(
+                link_with_outputs_timed::<MAX_PARALLEL_IMAGE_BYTES>(
                     objects,
                     (&imports, names),
                     opts,
                     timer,
                     writers,
                     &write_image,
-                    MAX_PARALLEL_IMAGE_BYTES,
                 )?
             } else {
                 link_with_pdb_output_timed(objects, (&imports, names), opts, timer, writers)?

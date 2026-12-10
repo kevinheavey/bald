@@ -79,9 +79,9 @@ pub fn edits(
         gone.extend(before.iter().filter(|c| !now.contains(c)));
         fresh.extend(after.into_iter().filter(|c| !before.contains(c)));
     }
-    edits.removed = bald_pe_pdb_chunks::contributions(&old, &gone, 0);
+    edits.removed = bald_pe_pdb_chunks::contributions::<0>(&old, &gone);
     added.extend(&fresh);
-    edits.added = bald_pe_pdb_chunks::contributions(&new, &added, 0);
+    edits.added = bald_pe_pdb_chunks::contributions::<0>(&new, &added);
     // The groups now reach the changed objects' sections and new tables.
     let sections = objects.iter().zip(layouts).flat_map(|((_, object), layout)| {
         layout.placed.iter().filter_map(move |p| {

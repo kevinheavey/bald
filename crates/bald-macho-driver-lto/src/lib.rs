@@ -227,7 +227,7 @@ pub fn run_lto<'link>(
                 }
             }
             match &worker {
-                Some(worker) => compilation.compile_adapter(
+                Some(worker) => compilation.compile_adapter::<true>(
                     worker,
                     bald_llvm_lto_types::NativeSymbols {
                         native_prevailing: true,
@@ -236,7 +236,6 @@ pub fn run_lto<'link>(
                         visible: &visible,
                         interposable: &interposable,
                     },
-                    true,
                 )?,
                 // Keep native definitions external for final arbitration.
                 None => compilation

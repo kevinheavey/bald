@@ -81,14 +81,13 @@ fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::
     .ok()
 }
 
-pub fn link_with_outputs_timed<'a>(
+pub fn link_with_outputs_timed<'a, const MAX_IMAGE_BYTES: usize>(
     objects: &'a [CoffObject<'a>],
     (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
     pdb: bald_pdb_model::OutputWriters<'_, '_>,
     image_writer: &ImageWriter<'_>,
-    max_image_bytes: usize,
 ) -> Result<LinkOutput<'a>> {
     link_output(
         objects,
@@ -96,7 +95,7 @@ pub fn link_with_outputs_timed<'a>(
         opts,
         Some(timer),
         Some(pdb),
-        (Some((image_writer, max_image_bytes)), None),
+        (Some((image_writer, MAX_IMAGE_BYTES)), None),
         12,
         0,
     )

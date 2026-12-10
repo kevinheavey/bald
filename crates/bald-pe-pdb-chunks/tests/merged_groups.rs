@@ -20,7 +20,7 @@ fn merged_chunks_keep_intrinsic_group_flags_and_output_contribution_flags() {
     let bytes = bytes.as_slice();
     let image = Image::parse(&bytes).unwrap();
     let chunks = [Chunk { rva: 0x1010, size: 4, group: Some(Group::Common) }];
-    let contributions = contributions(&image, &chunks, 3);
+    let contributions = contributions::<3>(&image, &chunks);
     assert_eq!(contributions[0].characteristics, 0xe000_0040);
     let groups = groups([
         (1, b".bss".as_slice(), 0xc000_0080, 0, 4),

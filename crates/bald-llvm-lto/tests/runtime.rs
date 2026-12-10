@@ -93,10 +93,9 @@ fn shared_runtime_sessions_are_stable_and_mismatches_fail() {
                 );
                 let visible = ["answer".to_owned()];
                 let objects = link
-                    .compile_adapter(
+                    .compile_adapter::<false>(
                         adapter,
                         NativeSymbols { linker_redefined: false, visible: &visible, ..Default::default() },
-                        false,
                     )
                     .unwrap();
                 assert!(!objects.is_empty());

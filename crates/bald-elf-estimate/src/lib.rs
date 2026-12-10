@@ -39,10 +39,10 @@ pub struct PrimedSizes {
 impl PrimedSizes {
     /// Retain the sizes already queried by the one-worker allocator probe.
     /// The returned total stops at the same first threshold crossing.
-    pub fn prefix(inputs: &[Input], limit: usize, threshold: u64) -> (Self, u64) {
-        let mut bytes = Vec::with_capacity(inputs.len().min(limit));
+    pub fn prefix<const LIMIT: usize>(inputs: &[Input], threshold: u64) -> (Self, u64) {
+        let mut bytes = Vec::with_capacity(inputs.len().min(LIMIT));
         let mut total = 0u64;
-        for input in inputs.iter().take(limit) {
+        for input in inputs.iter().take(LIMIT) {
             let size = price(input);
             bytes.push(size);
             total = total.saturating_add(size);
@@ -351,7 +351,7 @@ mod tests {
     fn retained_sample_stops_at_the_threshold_and_only_prices_its_input_slice() {
         let nominal = ESTIMATE_POLICY.nominal_library_bytes();
         let inputs = [missing_input("first"), missing_input("second"), missing_input("third")];
-        let (mut sample, total) = super::PrimedSizes::prefix(&inputs, 3, nominal + 1);
+        let (mut sample, total) = super::PrimedSizes::prefix::<3>(&inputs, nominal + 1);
         assert_eq!(total, 2 * nominal);
         assert_eq!(sample.bytes, [nominal; 2]);
         sample.bytes[1] = 7;

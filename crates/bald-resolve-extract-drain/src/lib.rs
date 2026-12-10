@@ -49,17 +49,16 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
     E: FnMut(usize, Option<Cause<'link>>),
 {
-    drain_with_threshold(members, rename, want_why, state, on_extract, SPECULATION_MIN)
+    drain_with_threshold::<SPECULATION_MIN, _, _, _>(members, rename, want_why, state, on_extract)
 }
 /// `drain` with an explicit speculation threshold, for equivalence tests.
 #[doc(hidden)]
-pub fn drain_with_threshold<'a, 'link, 'table, M, R, E>(
+pub fn drain_with_threshold<'a, 'link, 'table, const MINIMUM: usize, M, R, E>(
     members: &M,
     rename: &R,
     want_why: bool,
     state: DrainState<'_, 'link, 'table>,
     mut on_extract: E,
-    speculation_min: usize,
 ) -> Result<()>
 where
     'link: 'a,
@@ -74,7 +73,7 @@ where
         if chosen.lld_order() { Vec::new() } else { take_late_references(queue, causes, want_why, chosen.in_order()) };
     chosen.start_drain(queue.len());
     let mut head = 0usize;
-    settle(
+    settle::<MINIMUM, _, _, _>(
         lazy,
         chosen,
         members,
@@ -86,7 +85,6 @@ where
         (own_pool, read_definitions),
         &mut head,
         &mut on_extract,
-        speculation_min,
     )?;
     // Each late reference is decided once everything read before it has
     // settled, and what it extracts settles before the next one.
@@ -104,7 +102,7 @@ where
         }
         queue.push(entry);
         causes.extend(cause);
-        settle(
+        settle::<MINIMUM, _, _, _>(
             lazy,
             chosen,
             members,
@@ -116,7 +114,6 @@ where
             (own_pool, read_definitions),
             &mut head,
             &mut on_extract,
-            speculation_min,
         )?;
     }
     if !chosen.needs_restart() {
@@ -159,7 +156,7 @@ fn take_late_references<'link, 'table>(
 }
 /// Drain the queue from `head` until nothing more is queued.
 #[expect(clippy::too_many_arguments)]
-fn settle<'a, 'link, 'table, M, R, E>(
+fn settle<'a, 'link, 'table, const MINIMUM: usize, M, R, E>(
     lazy: &'table LazyTable,
     chosen: &mut Chosen<'link>,
     members: &M,
@@ -171,7 +168,6 @@ fn settle<'a, 'link, 'table, M, R, E>(
     (own_pool, read_definitions): (&Cell<bool>, &[ReadDefinition<'table>]),
     head: &mut usize,
     on_extract: &mut E,
-    speculation_min: usize,
 ) -> Result<()>
 where
     'link: 'a,
@@ -211,7 +207,7 @@ where
         let serial_reasons = want_why
             && !chosen.causal_only
             && bald_resolve_extract_chosen::reasons::needs_serial(lazy, members, &queue[*head..segment_end], live);
-        if segment_end - *head < speculation_min.max(1) || serial_reasons {
+        if segment_end - *head < MINIMUM.max(1) || serial_reasons {
             let stop = segment_end.max(*head + 1).min(end);
             while *head < stop && !chosen.needs_restart() {
                 serial_step::<false, _, _, _>(

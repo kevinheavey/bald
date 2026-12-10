@@ -173,7 +173,7 @@ fn serial_input_sample(
     workers: Option<usize>,
     inputs: &[bald_args_common::Input],
 ) -> Option<(bald_elf_estimate::PrimedSizes, u64)> {
-    (workers == Some(1)).then(|| bald_elf_estimate::PrimedSizes::prefix(inputs, 64, 1 << 20))
+    (workers == Some(1)).then(|| bald_elf_estimate::PrimedSizes::prefix::<64>(inputs, 1 << 20))
 }
 
 fn advise_serial_pages(bytes: u64) {
@@ -892,7 +892,8 @@ mod tests {
             // A caller-owned Rayon registry belongs to this thread's lifetime.
             std::thread::spawn(move || {
                 let storage = bald_input_storage::LinkStorage::new();
-                let seed = bald_input_storage::CompactArenaSeed::reserve_with_block(storage.clone(), 4, 512 * 1024);
+                let seed =
+                    bald_input_storage::CompactArenaSeed::reserve_with_block::<{ 512 * 1024 }>(storage.clone(), 4);
                 let pool = super::build_seeded(
                     rayon::ThreadPoolBuilder::new().num_threads(4),
                     seed,

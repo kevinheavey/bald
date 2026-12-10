@@ -133,11 +133,8 @@ impl<'a> Plan<'a> {
         let plan = Self {
             member: if data.len() >= bald_input_fingerprint::archive::LEAST && data.starts_with(bald_ar::ARCHIVE_MAGIC)
             {
-                Some(Box::new(bald_input_archive_copy_proof::Proof::capture(
-                    data,
-                    &plan.body,
-                    if cfg!(target_os = "linux") { 64 } else { 0 },
-                )?))
+                const SUFFIX: usize = if cfg!(target_os = "linux") { 64 } else { 0 };
+                Some(Box::new(bald_input_archive_copy_proof::Proof::capture::<SUFFIX>(data, &plan.body)?))
             } else {
                 None
             },

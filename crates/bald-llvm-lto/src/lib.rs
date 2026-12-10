@@ -76,13 +76,12 @@ impl Session {
 
     /// Compile through the shared helper; native COMDAT choices reach the
     /// existing object-format resolver without discarding contributions.
-    fn compile_native<'a>(
+    fn compile_native<'a, const PIC: bool>(
         &self,
         helper: &Path,
         (modules, names, adapter_options): (&[&[u8]], &[Option<&str>], &adapter::Options),
         native_symbols: NativeSymbols<'_>,
         options: CompileOptions<'_>,
-        pic: bool,
         select: Option<&'a mut Select<'a>>,
     ) -> Result<Vec<Vec<u8>>> {
         self.configure(options)?;
@@ -151,7 +150,7 @@ impl Session {
                 output: tuning.save_temps.as_ref().map_or(Path::new("bald-lto"), |temps| temps.output.as_path()),
                 optimize,
                 threads: options.threads,
-                pic,
+                pic: PIC,
                 cache: options.cache_dir,
                 llvm_args: &backend,
             },

@@ -18,7 +18,12 @@ fn offset(stream: &bald_llvm_yaml::Stream<'_>, node: bald_llvm_yaml::NodeId) -> 
     stream.offset(node).map_or("?".to_owned(), |at| at.to_string())
 }
 
-fn dump_node(stream: &mut bald_llvm_yaml::Stream<'_>, node: Option<bald_llvm_yaml::NodeId>, depth: usize, out: &mut String) {
+fn dump_node(
+    stream: &mut bald_llvm_yaml::Stream<'_>,
+    node: Option<bald_llvm_yaml::NodeId>,
+    depth: usize,
+    out: &mut String,
+) {
     use bald_llvm_yaml::NodeKind;
     let pad = format!("{depth}|");
     let Some(node) = node else {
@@ -60,7 +65,7 @@ fn dump_node(stream: &mut bald_llvm_yaml::Stream<'_>, node: Option<bald_llvm_yam
 
 /// Like the oracle, this stops after 50 documents (having skipped the 50th).
 pub fn dump(text: &str) -> String {
-    let mut stream = bald_llvm_yaml::Stream::new(text).with_max_depth(usize::MAX);
+    let mut stream = bald_llvm_yaml::Stream::new(text).with_max_depth::<{ usize::MAX }>();
     let mut out = String::new();
     let mut documents = 0;
     while stream.next_document() {

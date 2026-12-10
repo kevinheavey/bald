@@ -455,8 +455,7 @@ fn build_lazy_table_query_for<'link, T: ExtractionInput<'link>, F: FnOnce() -> O
     // must not depend on the worker count. Several resolution shards' worth
     // keeps workers busy (with fewer, most sat idle), and each resolution
     // shard owns whole key ranges (`LazyTable::key_ranges`).
-    let wide = NSHARDS;
-    let shards = bald_performance_policy::extraction::PRODUCTION.lazy_shards(definitions, wide);
+    let shards = bald_performance_policy::extraction::PRODUCTION.lazy_shards::<NSHARDS>(definitions);
     if shards == 1 {
         build_table::<T, false, false>(keys, files, lazy_metadata, definitions, 1, order, None)
     } else {
