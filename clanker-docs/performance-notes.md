@@ -351,6 +351,25 @@ searched for by name in every link (e28fa3d587).
 `resolve_mid_exclusions`' tail runs on ~8 of 16 shards for ~20 ms; finer
 sharding was measured before (32/64 shards: noise or slower).
 
+## Parallel LLD-order selection on Chrome release, re-measured (i9, 2026-12-10)
+
+`bald_resolve_extract_unordered` refused Chrome release twice: at its
+shared-library gate (167 reference events from libraries, all strong) and
+at `exposed_drain`. The first gate is stricter than lld needs: only a weak
+binding (a weak library reference, or a weak reference in a loaded member)
+skips later library references, so strong events with no loaded weak
+reference are plain references. With that narrowed and `exposed_drain`
+bypassed, the plan matched the ordered drain exactly (23,821 members, with
+and without ICF; `BALD_INTERNAL_VERIFY_UNORDERED=1`), but the link was
+12 ms slower (724 vs 712 median, 12 rounds). The plan's own costs: the
+definers index 20 ms (C++ archives' millions of repeated definitions defeat
+the table's 2^18 record, so every member's definitions are walked on the
+8-thread plan pool), roots 12 ms (512k root references, scattered state
+and definer lookups; no faster on the plan pool), relaxation 26 ms,
+committing 10 ms: ~70 ms against the ordered drain's 41. The narrowed gate
+is kept as a patch (`~/bald-patches/unordered-strong-dso-references.patch`
+on the i9) until a link that passes `exposed_drain` shows it pays.
+
 ## Input copies against mappings, again (i9, 2026-12-10)
 
 On Chrome release (no ICF, fragmented memory, ~670 MB of free 2 MiB
