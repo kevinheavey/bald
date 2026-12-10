@@ -329,3 +329,362 @@ int main(void) {
     );
     assert_eq!(trace, "first close\nmodule\n42\ndep\n");
 }
+
+fn reload_group(keep_leaf: bool) {
+    let mut t = TestDir::new();
+    let leaf = dso(&mut t, "leaf.so", "int foo(int); int bar(int x) {return foo(x-4);}", &[]);
+    let parent = dso(&mut t, "parent.so", "int foo(int x) {return x*2;}", &[&leaf]);
+    dso(&mut t, "left.so", "int left;", &[&parent]);
+    dso(&mut t, "right.so", "int right;", &[&parent]);
+    let keep_leaf = u8::from(keep_leaf);
+    let source = format!(
+        r#"
+int main(void) {{
+    int flags = RTLD_GLOBAL | RTLD_NOW;
+    void *left = open_checked("left.so", flags);
+    void *right = open_checked("right.so", flags);
+    void *kept = {keep_leaf} ? open_checked("leaf.so", flags) : NULL;
+    close_checked(right);
+    close_checked(left);
+    void *parent = open_checked("parent.so", flags);
+    void *leaf = open_checked("leaf.so", flags);
+    int (*bar)(int) = get(leaf, "bar");
+    printf("%d\n", bar(16));
+    close_checked(leaf);
+    close_checked(parent);
+    if (kept) close_checked(kept);
+    return 0;
+}}
+"#
+    );
+    assert_eq!(drive(&mut t, &source), "24\n");
+}
+
+#[test]
+fn unload3() {
+    reload_group(false);
+}
+
+#[test]
+fn unload5() {
+    reload_group(true);
+}
+
+#[test]
+fn unload4() {
+    let mut t = TestDir::new();
+    let three =
+        dso(&mut t, "three.so", "int add_six(int x) {return x+6;} int combine(int x) {return add_six(x/2)*2;}", &[]);
+    let four = dso(&mut t, "four.so", "int unused;", &[]);
+    let two = dso(
+        &mut t,
+        "two.so",
+        "int add_six(int x) {return x+9;} int combine(int x) {return add_six(x)*4;}",
+        &[&four, &three],
+    );
+    dso(&mut t, "one.so", "int combine(int); int foo(int x) {return combine(x/2)+8;}", &[&two, &three]);
+    let result = drive(
+        &mut t,
+        r#"
+int main(void) {
+    void *first = open_checked("one.so", RTLD_LAZY);
+    int (*foo)(int) = get(first, "foo");
+    printf("%d\n", foo(10));
+    close_checked(first);
+    void *third = open_checked("three.so", RTLD_LAZY);
+    int (*combine)(int) = get(third, "combine");
+    printf("%d\n", combine(10));
+    close_checked(third);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(result, "64\n22\n");
+}
+
+#[test]
+fn unload7() {
+    let mut t = TestDir::new();
+    let base = dso(
+        &mut t,
+        "base.so",
+        "#include <dlfcn.h>\nint probe(void) {return dlsym(RTLD_DEFAULT, \"missing_probe\") == 0;}",
+        &[],
+    );
+    dso(&mut t, "dep.so", "int dependent;", &[&base]);
+    assert_eq!(
+        drive(
+            &mut t,
+            r#"
+int main(void) {
+    void *first = open_checked("$ORIGIN/base.so", RTLD_LAZY);
+    int (*probe)(void) = get(first, "probe");
+    printf("%d\n", probe());
+    close_checked(open_checked("$ORIGIN/dep.so", RTLD_LAZY));
+    printf("%d\n", probe());
+    close_checked(first);
+    return 0;
+}
+"#
+        ),
+        "1\n1\n"
+    );
+}
+
+#[test]
+fn unload8() {
+    let mut t = TestDir::new();
+    let deepest = dso(
+        &mut t,
+        "bottom.so",
+        r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <dlfcn.h>
+static void end(void) {puts("bottom exit");}
+int bottom(void) {
+    if (!dlopen("$ORIGIN/middle.so", RTLD_LAZY)) return -1;
+    return atexit(end);
+}
+"#,
+        &[],
+    );
+    let middle = dso(&mut t, "middle.so", "int bottom(void); int middle(void) {return bottom();}", &[&deepest]);
+    dso(&mut t, "top.so", "int middle(void); int run(void) {return middle();}", &[&middle]);
+    dso(&mut t, "unrelated.so", "int unrelated;", &[]);
+    assert_eq!(
+        drive(
+            &mut t,
+            r#"
+int main(void) {
+    void *first = open_checked("$ORIGIN/top.so", RTLD_LAZY);
+    close_checked(open_checked("$ORIGIN/unrelated.so", RTLD_LAZY));
+    int (*run)(void) = get(first, "run");
+    printf("%d\n", run());
+    close_checked(first);
+    return 0;
+}
+"#
+        ),
+        "0\nbottom exit\n"
+    );
+}
+
+#[test]
+fn reldep5() {
+    let mut t = TestDir::new();
+    let first = dso(&mut t, "first.so", "int value(void) {return 42;}", &[]);
+    dso(&mut t, "second.so", "int value(void); int verify(void) {return value();}", &[&first]);
+    assert_eq!(
+        drive(
+            &mut t,
+            r#"
+int main(void) {
+    void *first = open_checked("first.so", RTLD_LAZY);
+    void *second = open_checked("second.so", RTLD_LAZY);
+    int (*verify)(void) = get(second, "verify");
+    printf("%d\n", verify());
+    close_checked(first);
+    printf("%d\n", verify());
+    close_checked(second);
+    return 0;
+}
+"#
+        ),
+        "42\n42\n"
+    );
+}
+
+#[test]
+fn reldep8() {
+    let mut t = TestDir::new();
+    let one =
+        dso(&mut t, "one.so", "#include <stdio.h>\nvoid prepare(void) {} void finish(void) {puts(\"one\");}", &[]);
+    let two = dso(
+        &mut t,
+        "two.so",
+        "void finish(void), prepare(void); \
+         __attribute__((constructor)) static void begin(void) {prepare();} \
+         __attribute__((destructor)) static void end(void) {finish();}",
+        &[],
+    );
+    dso(&mut t, "three.so", "int chain;", &[&one, &two]);
+    let trace = drive(&mut t, r#"int main(void) {close_checked(open_checked("three.so", RTLD_NOW)); puts("closed");}"#);
+    assert_eq!(trace, "one\nclosed\n");
+}
+
+#[test]
+fn neededtest4() {
+    let mut t = TestDir::new();
+    let common = dso(&mut t, "needed1.so", "int common(void) {return 11;}", &[]);
+    let missing = dso(&mut t, "needed2.so", "int optional(void) {return 31;}", &[]);
+    let removed = t.path("needed2.removed");
+    dso(
+        &mut t,
+        "needed3.so",
+        "int common(void), optional(void); int sum(void) {return common()+optional();}",
+        &[&common, &missing],
+    );
+    let trace = drive(
+        &mut t,
+        &format!(
+            r#"{SNAPSHOT}
+int main(void) {{
+    void *resident = open_checked("needed1.so", RTLD_NOW);
+    snapshot();
+    void *group = open_checked("needed3.so", RTLD_NOW);
+    int (*sum)(void) = get(group, "sum");
+    if (sum() != 42) return 1;
+    snapshot();
+    close_checked(group);
+    snapshot();
+    if (rename("$BAD", "$REMOVED")) return 2;
+    void *bad = dlopen("needed3.so", RTLD_NOW);
+    const char *error = dlerror();
+    if (bad || !error || !strstr(error, "needed2.so")) return 3;
+    snapshot();
+    void *again = open_checked("needed1.so", RTLD_NOW);
+    int (*common)(void) = get(again, "common");
+    if (common() != 11 || again != resident) return 4;
+    close_checked(again);
+    close_checked(resident);
+    snapshot();
+    return 0;
+}}
+"#
+        )
+        .replace("$BAD", missing.to_str().unwrap())
+        .replace("$REMOVED", removed.to_str().unwrap()),
+    );
+    assert_eq!(trace, "1\n7\n1\n1\n0\n");
+}
+
+#[test]
+fn loadfail() {
+    let mut t = TestDir::new();
+    for i in 1..=5 {
+        dso(&mut t, &format!("module{i}.so"), &format!("int value{i} = {i};"), &[]);
+    }
+    dso(&mut t, "fail.so", "int absent(void); int fail(void) {return absent();}", &[]);
+    let trace = drive(
+        &mut t,
+        r#"
+int main(void) {
+    void *h[5];
+    char name[32];
+    for (int i = 0; i < 5; ++i) {
+        snprintf(name, sizeof name, "module%d.so", i + 1);
+        h[i] = open_checked(name, RTLD_NOW | RTLD_GLOBAL);
+    }
+    if (dlopen("fail.so", RTLD_NOW | RTLD_GLOBAL)) return 1;
+    const char *message = dlerror();
+    if (!message || !strstr(message, "undefined symbol: absent")) return 2;
+    for (int i = 4; i >= 0; --i) {
+        snprintf(name, sizeof name, "value%d", i + 1);
+        if (*(int *)get(h[i], name) != i + 1) return 3;
+        close_checked(h[i]);
+    }
+    puts("rolled back");
+    return 0;
+}
+"#,
+    );
+    assert_eq!(trace, "rolled back\n");
+}
+
+#[test]
+fn loadtest() {
+    let mut t = TestDir::new();
+    for i in 0..6 {
+        dso(
+            &mut t,
+            &format!("module{i}.so"),
+            &format!("int first(void) {{return {i};}} int second(void) {{return {i}+10;}}"),
+            &[],
+        );
+    }
+    let result = drive(
+        &mut t,
+        r#"
+int main(void) {
+    void *modules[6] = {NULL};
+    unsigned state = 1;
+    for (int iteration = 0; iteration < 1000; ++iteration) {
+        state = 1664525u * state + 1013904223u;
+        unsigned index = (state >> 16) % 6;
+        char name[32];
+        snprintf(name, sizeof name, "module%u.so", index);
+        if (modules[index]) {
+            close_checked(modules[index]);
+            modules[index] = NULL;
+            if (dlopen(name, RTLD_LAZY | RTLD_NOLOAD)) return 1;
+        } else {
+            int flags = state & 1 ? RTLD_NOW : RTLD_LAZY;
+            if (state & 2) flags |= RTLD_GLOBAL;
+            modules[index] = open_checked(name, flags);
+            int (*first)(void) = get(modules[index], "first");
+            int (*second)(void) = get(modules[index], "second");
+            if (first() != index || second() != index + 10) return 2;
+        }
+    }
+    for (int j = 0; j < 6; ++j)
+        if (modules[j]) close_checked(modules[j]);
+    puts("1000");
+    return 0;
+}
+"#,
+    );
+    assert_eq!(result, "1000\n");
+}
+
+#[test]
+fn tst_global1() {
+    let mut t = TestDir::new();
+    dso(&mut t, "provider.so", "int value(void) {return 42;}", &[]);
+    dso(&mut t, "consumer.so", "int value(void); int call(void) {return value();}", &[]);
+    let result = drive(
+        &mut t,
+        r#"
+int main(void) {
+    void *provider = open_checked("$ORIGIN/provider.so", RTLD_GLOBAL | RTLD_LAZY);
+    void *consumer = open_checked("$ORIGIN/consumer.so", RTLD_NOW | RTLD_GLOBAL);
+    close_checked(provider);
+    int (*call)(void) = get(consumer, "call");
+    printf("%d\n", call());
+    close_checked(consumer);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(result, "42\n");
+}
+
+#[test]
+fn tst_thrlock() {
+    let mut t = TestDir::new();
+    let result = drive(
+        &mut t,
+        r#"
+#include <pthread.h>
+static void *worker(void *unused) {
+    for (int i = 0; i < 20; ++i) {
+        void *handle = open_checked("libm.so.6", RTLD_LAZY);
+        double (*func)(double) = get(handle, "sin");
+        if (func(0.0) != 0.0) abort();
+        close_checked(handle);
+    }
+    return NULL;
+}
+int main(void) {
+    pthread_t threads[10];
+    for (int i = 0; i < 10; ++i)
+        if (pthread_create(&threads[i], NULL, worker, NULL)) return 1;
+    for (int i = 0; i < 10; ++i)
+        if (pthread_join(threads[i], NULL)) return 2;
+    puts("joined");
+    return 0;
+}
+"#,
+    );
+    assert_eq!(result, "joined\n");
+}
