@@ -105,3 +105,60 @@ fn main() { fn_in_backtrace(); }
         assert!(output.contains("backtrace_probe::fn_in_backtrace") && output.contains("main.rs:4"), "{output}");
     }
 }
+
+#[test]
+fn reproducible_build_2() {
+    if !super::support::has_target(MSVC) {
+        eprintln!("requires {MSVC}");
+        return;
+    }
+    let case = Case::new(MSVC);
+    case.source("reproducible-build-aux.rs", include_str!("fixtures/reproducible-build-2/reproducible-build-aux.rs"));
+    let fixture = include_str!("fixtures/reproducible-build-2/reproducible-build.rs");
+    case.source(
+        "reproducible-build.rs",
+        &fixture
+            .replace("&Fn(i32)", "&dyn Fn(i32)")
+            .replace("&Trait<i32", "&dyn Trait<i32")
+            .replace("&reproducible_build_aux::Trait", "&dyn reproducible_build_aux::Trait"),
+    );
+    run(case.rustc("reproducible-build-aux.rs").args(["--crate-type=rlib", "--crate-name=reproducible_build_aux"]));
+
+    if msvc_std() {
+        let build = || {
+            run(case.msvc_rustc("reproducible-build.rs").args([
+                "-Clto=fat",
+                "-Clink-arg=/Brepro",
+                "-o",
+                "reproducible-build.exe",
+            ]));
+            fs::read(case.path("reproducible-build.exe")).unwrap()
+        };
+        let first = build();
+        fs::remove_file(case.path("reproducible-build.pdb")).unwrap();
+        assert_eq!(first, build());
+    }
+
+    let sysroot = run(super::support::rustc().args(["--print", "sysroot"]));
+    let original = std::path::Path::new(sysroot.trim());
+    let libdir = super::support::target_libdir(MSVC);
+    let target_libs = case.path("sysroot").join(libdir.strip_prefix(original).unwrap());
+    fs::create_dir_all(&target_libs).unwrap();
+    for entry in fs::read_dir(libdir).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_file() {
+            let target = target_libs.join(entry.file_name());
+            if fs::hard_link(entry.path(), &target).is_err() {
+                fs::copy(entry.path(), &target).unwrap();
+            }
+        }
+    }
+    let build = |sysroot: &str| {
+        run(case
+            .rustc("reproducible-build.rs")
+            .args(["--crate-type=rlib", "--sysroot", sysroot])
+            .arg(format!("--remap-path-prefix={sysroot}=/sysroot")));
+        fs::read(case.path("libreproducible_build.rlib")).unwrap()
+    };
+    assert_eq!(build(original.to_str().unwrap()), build("sysroot"));
+}

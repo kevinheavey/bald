@@ -6,6 +6,7 @@ mod arm64;
 mod artifacts;
 mod debug;
 mod libraries;
+mod link_modes;
 mod loader;
 mod mingw;
 mod raw_dylib;
