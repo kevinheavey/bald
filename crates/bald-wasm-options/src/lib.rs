@@ -132,7 +132,7 @@ impl Options {
 
     /// Resolve a requested trace lazily; default names retain the output's extension.
     pub fn time_trace_file(&self) -> Option<Cow<'_, std::path::Path>> {
-        self.time_trace.path(&self.output, ".time-trace.json")
+        self.time_trace.trace_path(&self.output)
     }
 
     pub fn write_report(&self, path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {

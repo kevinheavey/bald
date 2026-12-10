@@ -96,16 +96,16 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--compress-sections" => state.elf_layout.compress_rules.push(parse_compress_rule(diagnostics, next(arg)?)?),
         // These diagnostics write separate reports without changing the output.
         "--time-trace" => {
-            state.common.time_trace.set_trace("");
+            state.common.time_trace.set_name("");
         }
         s if s.starts_with("--time-trace=") => {
-            state.common.time_trace.set_trace(&s["--time-trace=".len()..]);
+            state.common.time_trace.set_name(&s["--time-trace=".len()..]);
         }
         "--time-trace-file" => {
-            state.common.time_trace.set_trace(next(arg)?);
+            state.common.time_trace.set_name(next(arg)?);
         }
         s if s.starts_with("--time-trace-file=") => {
-            state.common.time_trace.set_trace(&s["--time-trace-file=".len()..]);
+            state.common.time_trace.set_name(&s["--time-trace-file=".len()..]);
         }
         "--time-trace-granularity" => {
             state.common.time_trace_granularity =
@@ -135,10 +135,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.diagnostics.print_symbol_counts = Some(PathBuf::from(&s["--print-symbol-counts=".len()..]));
             state.elf_layout.content.explicit_elf_option = Some(ElfOnlyOption::PrintSymbolCounts);
         }
-        "--separate-debug-file" => state.diagnostics.separate_debug_file.enable(),
+        "--separate-debug-file" => state.diagnostics.separate_debug_file.set_name(""),
         s if s.starts_with("--separate-debug-file=") => {
-            state.diagnostics.separate_debug_file =
-                bald_args_common::side_output::SideOutput::Named(s["--separate-debug-file=".len()..].into());
+            state.diagnostics.separate_debug_file.set_name(&s["--separate-debug-file=".len()..]);
         }
         "--repro" | "-repro" => state.common.repro = true,
         // The root was found before parsing began (`bald_chroot::prescan`),
