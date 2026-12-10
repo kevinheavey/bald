@@ -776,6 +776,8 @@ dependencies = [
  "bald-args-defsym-order",
  "bald-args-script",
  "bald-args-state",
+ "bald-error",
+ "bald-error-core",
  "bald-script-sections",
 ]
 

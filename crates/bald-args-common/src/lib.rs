@@ -244,18 +244,23 @@ pub enum Temporaries {
     All,
 }
 
+#[inline]
+pub fn set_script_entry_name(name: &mut String, native: &mut Option<Vec<u8>>, entry: Vec<u8>) {
+    match String::from_utf8(entry) {
+        Ok(text) => {
+            *name = text;
+            *native = None;
+        }
+        Err(error) => {
+            name.clear();
+            *native = Some(error.into_bytes());
+        }
+    }
+}
+
 impl CommonArgs<'_> {
     pub fn set_script_entry(&mut self, entry: Vec<u8>) {
-        match String::from_utf8(entry) {
-            Ok(text) => {
-                self.entry = text;
-                self.entry_native = None;
-            }
-            Err(error) => {
-                self.entry.clear();
-                self.entry_native = Some(error.into_bytes());
-            }
-        }
+        set_script_entry_name(&mut self.entry, &mut self.entry_native, entry);
         self.entry_from_script = true;
     }
     pub fn entry_name(&self) -> &[u8] {

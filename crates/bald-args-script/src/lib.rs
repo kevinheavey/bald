@@ -21,7 +21,7 @@ fn chroot<'p, P: AsRef<Path> + ?Sized>(root: Option<&Path>, path: &'p P) -> std:
     bald_chroot::resolve(root, path.as_ref())
 }
 fn find_command_file(root: Option<&Path>, path: &str, lib_dirs: &[PathBuf], aux_hash: &mut u64) -> String {
-    let found = if Path::new(path).is_absolute() || chroot(root, path).exists() {
+    let found = if lib_dirs.is_empty() || Path::new(path).is_absolute() || chroot(root, path).exists() {
         None
     } else {
         (lib_dirs.iter()).map(|dir| dir.join(path)).find(|candidate| chroot(root, candidate).is_file())

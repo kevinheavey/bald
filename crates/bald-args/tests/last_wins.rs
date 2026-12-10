@@ -318,3 +318,36 @@ fn native_version_error_uses_the_input_header_only_for_a_link() {
     .unwrap();
     assert_eq!(error.to_string(), "must specify -platform_version");
 }
+
+#[test]
+fn default_script_readability_and_entry_follow_the_selected_driver() {
+    let dir = tempfile::tempdir().unwrap();
+    let good = dir.path().join("good.ld");
+    let missing = dir.path().join("missing.ld");
+    std::fs::write(&good, "ENTRY(winner)\n").unwrap();
+    let (good, missing) = (good.to_str().unwrap(), missing.to_str().unwrap());
+    let flags = ["-dT", missing, "--default-script", good, "input.o"];
+    assert_eq!(parse_as("ld.bfd", &flags).unwrap().common.entry, "winner");
+    let error = parse_as("ld.lld", &flags).err().unwrap().to_string();
+    assert!(error.contains(missing), "{error}");
+    std::fs::write(good, "ENTRY(winner) SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;\n").unwrap();
+    for flag in ["-T", "-dT"] {
+        let flags = [flag, good, "input.o"];
+        assert_eq!(parse_as("ld.bfd", &flags).unwrap().common.entry, "_start");
+        assert_eq!(parse_as("ld.lld", &flags).unwrap().common.entry, "winner");
+    }
+}
+
+#[test]
+fn a_directive_only_gnu_replacement_removes_the_builtin_insert_anchor() {
+    let dir = tempfile::tempdir().unwrap();
+    let insert = dir.path().join("insert.ld");
+    let entry = dir.path().join("entry.ld");
+    std::fs::write(&insert, "SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;").unwrap();
+    std::fs::write(&entry, "ENTRY(early)").unwrap();
+    let (insert, entry) = (insert.to_str().unwrap(), entry.to_str().unwrap());
+    for words in [["-T", insert, "-dT", entry, "input.o"], ["-dT", entry, "-T", insert, "input.o"]] {
+        let error = parse_as("ld.bfd", &words).err().unwrap().to_string();
+        assert!(error.contains(".text not found for insert"), "{error}");
+    }
+}

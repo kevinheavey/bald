@@ -1,6 +1,8 @@
 use anyhow::Result;
 use bald_args_script::{LinkerScriptState, ScriptInputMode, apply_linker_script};
-use bald_args_state::{CommonState, ElfDynamicState, ElfLinkState, InputState, ParseState, ScriptState};
+use bald_args_state::{
+    CommonState, DefaultScript, ElfDynamicState, ElfLinkState, InputState, ParseState, PrintRequest, ScriptState,
+};
 
 pub struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
@@ -12,7 +14,13 @@ pub struct State<'state, 'arg> {
 
 pub fn apply(mut state: State<'_, '_>, path: &str, default: bool) -> Result<()> {
     if default {
-        state.script.default_script = Some(path.to_owned());
+        let path = path.to_owned();
+        match &mut state.script.default_script {
+            Some(current) if state.common.mode.lld() => {
+                current.superseded.push(std::mem::replace(&mut current.path, path));
+            }
+            current => *current = Some(DefaultScript { path, superseded: Vec::new() }),
+        }
         return Ok(());
     }
     state.script.explicit_script = true;
@@ -20,19 +28,40 @@ pub fn apply(mut state: State<'_, '_>, path: &str, default: bool) -> Result<()> 
 }
 
 pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
-    let Some(path) = state.script.default_script.take() else {
-        return Ok(());
-    };
-    if state.script.search_dirs.1 || state.common.mode.lld() && state.script.explicit_script {
-        if state.common.mode.lld() {
+    let Some(DefaultScript { path, superseded }) = state.script.default_script.take() else { return Ok(()) };
+    let lld = state.common.mode.lld();
+    let suppressed = state.script.search_dirs.1 || lld && state.script.explicit_script;
+    if lld {
+        if matches!(state.common.deferred_print, Some(PrintRequest::Help | PrintRequest::Version)) {
+            return Ok(());
+        }
+        let mut errors = Vec::new();
+        let mut check = |path: &str| {
             bald_args_script::check_default_path(
                 state.common.chroot.as_deref(),
-                &path,
+                path,
                 &state.input.lib_dirs,
                 &mut state.common.aux_hash,
                 state.script.file_remap.as_ref(),
-            )?;
+            )
+        };
+        for earlier in superseded {
+            if let Err(error) = check(&earlier) {
+                errors.push(error);
+            }
         }
+        // LLD opens all default files before interpreting the surviving script.
+        // A selected winner is opened by apply_now on the success path.
+        if (suppressed || !errors.is_empty())
+            && let Err(error) = check(&path)
+        {
+            errors.push(error);
+        }
+        if !errors.is_empty() {
+            return Err(path_errors(errors));
+        }
+    }
+    if suppressed {
         return Ok(());
     }
     apply_now(
@@ -46,6 +75,16 @@ pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
         &path,
         true,
     )
+}
+
+#[cold]
+fn path_errors(mut errors: Vec<anyhow::Error>) -> anyhow::Error {
+    if errors.len() == 1 {
+        return errors.pop().unwrap();
+    }
+    let text = errors.iter().map(|error| format!("{error:#}")).collect::<Vec<_>>().join("\n");
+    let first = bald_error::categorize(bald_error_core::ErrorKind::InvalidInvocation, errors.swap_remove(0));
+    bald_error::message(first.kind(), text).into_anyhow()
 }
 
 fn apply_now(state: &mut State<'_, '_>, path: &str, default: bool) -> Result<()> {
@@ -123,6 +162,8 @@ fn apply_now(state: &mut State<'_, '_>, path: &str, default: bool) -> Result<()>
             )
         });
         sections.inserts.retain(|insert| !insert.section.is_empty());
+        // A directive-only replacement also removes the built-in insertion anchors.
+        sections.pending_inserts |= !sections.inserts.is_empty();
     }
     if !state.common.mode.lld()
         && let Some(script) = &state.script.script_sections
