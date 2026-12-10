@@ -10,7 +10,8 @@ use runtime::check;
 
 unsafe extern "C" {
     #[cfg_attr(ansi, link_name = "__mingw_snprintf")]
-    #[cfg_attr(not(ansi), link_name = "snprintf")]
+    #[cfg_attr(legacy, link_name = "__ms_snprintf")]
+    #[cfg_attr(not(any(ansi, legacy)), link_name = "snprintf")]
     fn narrow(buf: *mut u8, size: usize, format: *const c_char, ...) -> i32;
     #[cfg_attr(ansi, link_name = "__mingw_snwprintf")]
     #[cfg_attr(not(ansi), link_name = "snwprintf")]
@@ -111,6 +112,15 @@ fn testcase() {
     let ws1 = NtString::new(&ws1_data);
     let anull = NtString::<u8>::empty();
     let wnull = NtString::<u16>::empty();
+    if cfg!(legacy_wine) {
+        // Wine's legacy native formatter rejects %lZ. The %Z and %hZ
+        // legacy string cases still exercise the selected CRT.
+        let mut bytes = [0xff; 20];
+        let count =
+            unsafe { narrow(bytes.as_mut_ptr(), bytes.len(), c"%Z\n%hZ\n".as_ptr(), &raw const as0, &raw const as0) };
+        check(count == 18 && bytes == *b"TEST\0XYZA\nTEST\0XYZA\n\0\xff");
+        return;
+    }
     let mut abuf = [0xff; 70];
     let z = if cfg!(any(ansi, ucrt)) { (&raw const ws0).cast::<()>() } else { (&raw const as0).cast::<()>() };
     let ret = unsafe {

@@ -179,3 +179,19 @@ fn t_tls_c11() {
 fn t_tls_cpp() {
     tls_template("t_tls_cpp", true);
 }
+
+#[test]
+fn t_tls_exe_dyn() {
+    let Some(t) = Fixture::new() else { return };
+    let image = t.exe("t_tls_exe_dyn", "tls_dynamic_exe.rs", &[], &["-Wl,-u,__dyn_tls_init", "-Wl,--gc-sections"]);
+    assert_tls(&image);
+    t.expect(&image, &[], 0, "");
+}
+
+#[test]
+fn t_tls_exe_var() {
+    let Some(t) = Fixture::new() else { return };
+    let image = t.exe("t_tls_exe_var", "tls_template.rs", &["nonzero"], &["-Wl,-u,_tls_used"]);
+    assert_tls(&image);
+    t.expect(&image, &[], 0, "");
+}

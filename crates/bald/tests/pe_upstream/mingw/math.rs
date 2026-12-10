@@ -6,7 +6,10 @@ fn scalar(name: &str, config: &str) {
     if config == "power" && t.ucrt() {
         flags.push("ucrt");
     }
-    let image = t.exe(name, "scalar_math.rs", &flags, &[]);
+    // These programs use function imports only. The legacy math archive
+    // can be bound through import thunks without data auto-import fixups.
+    let link_flags = if matches!(config, "power" | "powi") { &["-Wl,--disable-auto-import"][..] } else { &[] };
+    let image = t.exe(name, "scalar_math.rs", &flags, link_flags);
     t.expect(&image, &[], 0, "");
 }
 

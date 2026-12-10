@@ -8,6 +8,11 @@ fn run_case(name: &str, config: &[&str]) {
     if config.contains(&"format_z") {
         if t.ucrt() {
             config.push("ucrt");
+        } else if !config.contains(&"ansi") {
+            config.push("legacy");
+            if !cfg!(windows) {
+                config.push("legacy_wine");
+            }
         }
         if cfg!(windows) {
             config.push("native_runtime");

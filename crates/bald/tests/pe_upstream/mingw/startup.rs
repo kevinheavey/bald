@@ -28,7 +28,7 @@ fn t_main_cpp() {
 #[test]
 fn t_winmain() {
     let Some(t) = Fixture::new() else { return };
-    let image = t.exe("t_winmain", STARTUP, &["gui"], &["-mwindows"]);
+    let image = t.exe("t_winmain", "window.rs", &[], &["-mwindows", "-lgdi32"]);
     assert!(header_field(&image, "Subsystem").contains("GUI"));
 }
 
@@ -104,5 +104,12 @@ fn t_noatexit_dll() {
     let obj = t.compile("noatexit", "plain_dll.rs", &["noatexit"]);
     t.link("libnoatexit.dll", &["-shared", &obj]);
     let image = t.exe("t_noatexit_dll", "no_atexit.rs", &[], &[]);
+    t.expect(&image, &[], 0, "");
+}
+
+#[test]
+fn t_imagebase() {
+    let Some(t) = Fixture::new() else { return };
+    let image = t.exe("t_imagebase", "image_base.rs", &[], &[]);
     t.expect(&image, &[], 0, "");
 }

@@ -9,7 +9,9 @@ use runtime::{Handle, check, thread};
 
 #[used]
 #[unsafe(link_section = ".tls$T")]
-static mut TLS_VALUE: u32 = 0;
+static mut TLS_VALUE: u32 = INITIAL;
+
+const INITIAL: u32 = if cfg!(nonzero) { 42 } else { 0 };
 
 unsafe extern "C" {
     static _tls_index: u32;
@@ -38,9 +40,9 @@ fn tls_address() -> *mut u32 {
 extern "system" fn worker(_: Handle) -> u32 {
     let value = tls_address();
     unsafe {
-        check(*value == 0);
+        check(*value == INITIAL);
         *value += 1;
-        check(*value == 1);
+        check(*value == INITIAL + 1);
     }
     0
 }
@@ -48,20 +50,20 @@ extern "system" fn worker(_: Handle) -> u32 {
 #[unsafe(no_mangle)]
 extern "C" fn main() -> i32 {
     let value = tls_address();
-    check(unsafe { *value } == 0);
+    check(unsafe { *value } == INITIAL);
     if cfg!(cpp) {
         for _ in 0..4 {
             thread(worker, null_mut());
         }
-        check(unsafe { *value } == 0);
+        check(unsafe { *value } == INITIAL);
     } else {
         let delta = core::hint::black_box(0x1234);
         unsafe {
             *value += delta;
-            check(*value == delta);
+            check(*value == INITIAL + delta);
         }
         thread(worker, null_mut());
-        check(unsafe { *value } == delta);
+        check(unsafe { *value } == INITIAL + delta);
     }
     0
 }

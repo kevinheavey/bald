@@ -3,19 +3,19 @@ t__fstat_all	run	-	Ported	mingw/stat.rs::t__fstat_all	-
 t__stat_all	run	-	Ported	mingw/stat.rs::t__stat_all	-
 t__sys_errlist	run	-	Ported	mingw/utilities.rs::t__sys_errlist	-
 t__wstat_all	run	ENABLE_TESTS_UNICODE	Ported	mingw/stat.rs::t__wstat_all	-
-t_aligned_alloc	run	-	Ported	mingw/utilities.rs::t_aligned_alloc	-
+t_aligned_alloc	run	-	Ported	mingw/utilities.rs::t_aligned_alloc	Wine with the legacy CRT reports rounded aligned block sizes; exact sizes are checked with UCRT or native Windows.
 t_ansi_io	run	-	Ported	mingw/formatting.rs::t_ansi_io	-
 t_assert	run	-	Ported	mingw/utilities.rs::t_assert	-
 t_btowc	run	-	Ported	mingw/locale.rs::t_btowc	Wine UCRT omits the high-byte C and UTF-8 locale checks; native Windows and legacy CRT configurations retain their upstream checks.
-t_char16_t	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_char16_t	run	-	Rust harness	mingw/native.rs::t_char16_t	Rust runner builds the upstream C or C++ input.
 t_cpp_dtor_atexit_order	run	-	Ported	mingw/tls.rs::t_cpp_dtor_atexit_order	Calls the C++ ABI registration function from Rust. Upstream skips GCC.
 t_crtxp_callback_order	run	-	Ported	mingw/termination.rs::t_crtxp_callback_order	Execution requires the CRT with .CRT$XP pre-terminator dispatch.
 t_ctype	run	-	Ported	mingw/locale.rs::t_ctype	-
-t_excpt_gcc_cpp	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
-t_excpt_int_divzero	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
-t_excpt_int_divzero_thrd	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
-t_excpt_int_overflow	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
-t_excpt_int_overflow_thrd	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_excpt_gcc_cpp	run	-	Ported	mingw/exceptions.rs::t_excpt_gcc_cpp	-
+t_excpt_int_divzero	run	upstream XFAIL	Ported	mingw/exceptions.rs::t_excpt_int_divzero	-
+t_excpt_int_divzero_thrd	run	upstream XFAIL	Ported	mingw/exceptions.rs::t_excpt_int_divzero_thrd	-
+t_excpt_int_overflow	run	upstream XFAIL	Ported	mingw/exceptions.rs::t_excpt_int_overflow	-
+t_excpt_int_overflow_thrd	run	upstream XFAIL	Ported	mingw/exceptions.rs::t_excpt_int_overflow_thrd	-
 t_exp_denormal	run	-	Ported	mingw/math.rs::t_exp_denormal	-
 t_expm1	run	-	Ported	mingw/math.rs::t_expm1	-
 t_fctptr	run	-	Ported	mingw/utilities.rs::t_fctptr	-
@@ -24,10 +24,10 @@ t_fesetenv_fp10	run	HOST_X86	Ported	mingw/math.rs::t_fesetenv_fp10	-
 t_fesetenv_fp4	run	HOST_X86	Ported	mingw/math.rs::t_fesetenv_fp4	-
 t_fesetenv_fp8	run	HOST_X86	Ported	mingw/math.rs::t_fesetenv_fp8	-
 t_findfirst	run	-	Ported	mingw/directory.rs::t_findfirst	The 32-bit time/64-bit size UCRT functions require native Windows; the legacy CRT variant also runs under Wine.
-t_float	run	-	Partial	mingw/math.rs::t_float	Floating-point calls are compared across all three precisions. Integer result and mixed-argument ABI variants remain open.
+t_float	run	-	Ported	mingw/math.rs::t_float	Checks the float, double, and long-double entry points, including mixed arguments and integer results.
 t_fmod	run	-	Ported	mingw/math.rs::t_fmod	-
-t_format_Z	run	-	Ported	mingw/formatting.rs::t_format_Z	Native UCRT embedded-NUL rejection is checked only on Windows.
-t_format_Z0	run	-	Ported	mingw/formatting.rs::t_format_Z0	Native UCRT embedded-NUL rejection is checked only on Windows.
+t_format_Z	run	-	Ported	mingw/formatting.rs::t_format_Z	Wine runs the native CRT subcases it implements. Windows checks embedded-NUL rejection in UCRT and the legacy format modifiers.
+t_format_Z0	run	-	Ported	mingw/formatting.rs::t_format_Z0	Wine runs the native CRT subcases it implements. Windows checks embedded-NUL rejection in UCRT and the legacy format modifiers.
 t_format_Z1	run	-	Ported	mingw/formatting.rs::t_format_Z1	-
 t_fseeki64	run	-	Ported	mingw/file_io.rs::t_fseeki64	-
 t_fseeki64_ftelli64	run	-	Ported	mingw/file_io.rs::t_fseeki64_ftelli64	-
@@ -37,17 +37,17 @@ t_fstat_f64	run	-	Ported	mingw/stat.rs::t_fstat_f64	Directory-handle classificat
 t_fstat_t64	run	-	Ported	mingw/stat.rs::t_fstat_t64	Directory-handle classification requires native Windows.
 t_fstat_t64_f64	run	-	Ported	mingw/stat.rs::t_fstat_t64_f64	Directory-handle classification requires native Windows.
 t_global_ctors	run	-	Ported	mingw/termination.rs::t_global_ctors	Explicit -lgcc archive ordering applies to the GCC toolchain.
-t_imagebase	run	-	Ported	mingw_crt.rs::executable_and_dll_constructors_run_once_and_image_base_is_correct	Checks that the GNU PE linker symbol names the loaded image base.
-t_intrin	compile/link only	-	CRT build	-	Compiler/intrinsic build coverage without an independent PE layout or loader assertion.
-t_intrin_cpp	compile/link only	-	CRT build	-	Compiler/intrinsic build coverage without an independent PE layout or loader assertion.
+t_imagebase	run	-	Ported	mingw/startup.rs::t_imagebase	-
+t_intrin	compile/link only	-	Rust harness	mingw/native.rs::t_intrin	Rust runner builds the upstream C or C++ input.
+t_intrin_cpp	compile/link only	-	Rust harness	mingw/native.rs::t_intrin_cpp	Rust runner builds the upstream C or C++ input.
 t_intrinc	run	-	Ported	mingw/utilities.rs::t_intrinc	Checks the interlocked return and storage transitions using Rust atomics. C intrinsic declarations are outside the fixture.
-t_iostream	run	!ARM64EC	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_iostream	run	!ARM64EC	Rust harness	mingw/native.rs::t_iostream	Rust runner builds the upstream C or C++ input.
 t_isfine	run	-	Ported	mingw/math.rs::t_isfine	Exercises a finite f32 converted to the CRT argument type. Original C++ overload resolution remains outside the Rust fixture.
 t_iswctype	run	-	Ported	mingw/locale.rs::t_iswctype	The blank descriptor check requires native Windows with UCRT.
-t_ivma	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_ivma	run	-	Ported	mingw/utilities.rs::t_ivma	Preserves the two pointer return types across calls using the C ABI.
 t_lfs	run	-	Ported	mingw/file_io.rs::t_lfs	-
-t_longjmp_nounwind	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
-t_longjmp_unwind	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_longjmp_nounwind	run	-	Ported	mingw/exceptions.rs::t_longjmp_nounwind	x64 SEH handler-call counts; upstream i386 registration-record coverage is outside this fixture.
+t_longjmp_unwind	run	-	Ported	mingw/exceptions.rs::t_longjmp_unwind	x64 SEH handler-call counts; upstream i386 and ARM registration variants are outside this fixture.
 t_lseeki64	run	-	Ported	mingw/file_io.rs::t_lseeki64	-
 t_main	run	-	Ported	mingw/startup.rs::t_main	-
 t_main_assert	run	-	Ported	mingw/startup.rs::t_main_assert	-
@@ -59,7 +59,7 @@ t_mbsrtowcs	run	-	Ported	mingw/locale.rs::t_mbsrtowcs	Upstream skips UCRT. Run w
 t_noatexit_dll	run	-	Ported	mingw/startup.rs::t_noatexit_dll	Requires LLVM-MinGW and a CRT with optional DLL atexit support. Upstream skips GCC.
 t_nontls_dll	run	-	Ported	mingw/startup.rs::t_nontls_dll	Requires a CRT with optional native TLS.
 t_nontls_exe	run	-	Ported	mingw/startup.rs::t_nontls_exe	Requires a CRT with optional native TLS.
-t_nullptrexception	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_nullptrexception	run	upstream XFAIL	Ported	mingw/exceptions.rs::t_nullptrexception	-
 t_pow	run	-	Ported	mingw/math.rs::t_pow	Exercises the three implementations with a reduced iteration count.
 t_powi	run	-	Ported	mingw/math.rs::t_powi	-
 t_printf	run	-	Ported	mingw/formatting.rs::t_printf	-
@@ -67,10 +67,10 @@ t_printf_g_width	run	-	Ported	mingw/formatting.rs::t_printf_g_width	-
 t_readdir	run	-	Ported	mingw/directory.rs::t_readdir	-
 t_safe_flush	run	-	Ported	mingw/termination.rs::t_safe_flush	-
 t_scrnsave	compile/link only	-	Ported	mingw/startup.rs::t_scrnsave	-
-t_setjmp	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
-t_setjmpex	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
-t_sigfpe	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
-t_sigv	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_setjmp	run	-	Ported	mingw/exceptions.rs::t_setjmp	-
+t_setjmpex	run	-	Ported	mingw/exceptions.rs::t_setjmpex	-
+t_sigfpe	run	-	Ported	mingw/exceptions.rs::t_sigfpe	Explicit raise/recovery runs under Wine. The complete SSE and x87 exception-code matrix requires native Windows.
+t_sigv	run	-	Ported	mingw/exceptions.rs::t_sigv	-
 t_snprintf	run	-	Ported	mingw/formatting.rs::t_snprintf	-
 t_snprintf0	run	-	Ported	mingw/formatting.rs::t_snprintf0	-
 t_snprintf1	run	-	Ported	mingw/formatting.rs::t_snprintf1	-
@@ -83,9 +83,9 @@ t_stat_f64	run	-	Ported	mingw/stat.rs::t_stat_f64	DOS-device and NT namespace as
 t_stat_slash	run	-	Ported	mingw/stat.rs::t_stat_slash	-
 t_stat_t64	run	-	Ported	mingw/stat.rs::t_stat_t64	DOS-device and NT namespace assertions require native Windows.
 t_stat_t64_f64	run	-	Ported	mingw/stat.rs::t_stat_t64_f64	DOS-device and NT namespace assertions require native Windows.
-t_staticconstmember	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_staticconstmember	run	-	Ported	mingw/utilities.rs::t_staticconstmember	Rust exports the same Itanium symbol and checks a volatile load from the addressable constant.
 t_stderr_buffering	run	-	Ported	mingw/file_io.rs::t_stderr_buffering	-
-t_stdint	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stdint	run	-	Rust harness	mingw/native.rs::t_stdint	Rust runner builds the upstream C or C++ input.
 t_stprintf0_a	run	-	Ported	mingw/formatting.rs::t_stprintf0_a	-
 t_stprintf0_u	run	-	Ported	mingw/formatting.rs::t_stprintf0_u	-
 t_stprintf1_a	run	-	Ported	mingw/formatting.rs::t_stprintf1_a	-
@@ -95,7 +95,7 @@ t_stprintf_u	run	-	Ported	mingw/formatting.rs::t_stprintf_u	-
 t_swprintf	run	-	Ported	mingw/formatting.rs::t_swprintf	-
 t_swprintf0	run	-	Ported	mingw/formatting.rs::t_swprintf0	-
 t_swprintf1	run	-	Ported	mingw/formatting.rs::t_swprintf1	-
-t_time	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_time	run	-	Ported	mingw/utilities.rs::t_time	-
 t_tls_ansi	run	-	Ported	mingw/tls.rs::t_tls_ansi	The Rust fixture exercises the native TLS template. C89 compiler selection remains outside the fixture.
 t_tls_c11	run	-	Ported	mingw/tls.rs::t_tls_c11	The Rust fixture exercises the native TLS template. C11 compiler selection remains outside the fixture.
 t_tls_cpp	run	!ARM64EC	Ported	mingw/tls.rs::t_tls_cpp	Exercises native TLS with the static C++ library link. C++ code generation is outside this fixture.
@@ -105,13 +105,13 @@ t_tls_dll_native_process_detach	run	-	Ported	mingw/tls.rs::t_tls_dll_native_proc
 t_tls_exe_cxa_atexit_order	run	-	Ported	mingw/tls.rs::t_tls_exe_cxa_atexit_order	-
 t_tls_exe_dtor	run	-	Ported	mingw/tls.rs::t_tls_exe_dtor	-
 t_tls_exe_dtor_atexit_order	run	-	Ported	mingw/tls.rs::t_tls_exe_dtor_atexit_order	-
-t_tls_exe_dyn	run	-	Ported	mingw_crt.rs::dynamic_crt_tls_initializer_runs_on_process_and_thread_attach	Checks the TLS directory and CRT startup at process and thread attach, including GC.
+t_tls_exe_dyn	run	-	Ported	mingw/tls.rs::t_tls_exe_dyn	-
 t_tls_exe_native	run	-	Ported	mingw/tls.rs::t_tls_exe_native	-
 t_tls_exe_native_process_detach	run	-	Ported	mingw/tls.rs::t_tls_exe_native_process_detach	Exit-status override requires native Windows.
-t_tls_exe_var	run	-	Ported	mingw_crt.rs::executable_tls_template_is_initialized_separately_for_each_thread	Checks the PE TLS template and distinct per-thread storage.
+t_tls_exe_var	run	-	Ported	mingw/tls.rs::t_tls_exe_var	-
 t_tmpfile	run	-	Ported	mingw/file_io.rs::t_tmpfile	-
 t_towctrans	run	-	Ported	mingw/locale.rs::t_towctrans	-
-t_trycatch	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_trycatch	run	-	Rust harness	mingw/native.rs::t_trycatch	Rust runner builds the upstream C or C++ input.
 t_tsearch	run	-	Ported	mingw/utilities.rs::t_tsearch	-
 t_utime	run	-	Ported	mingw/stat.rs::t_utime	The post-2038 timestamp assertion requires native Windows.
 t_vsscanf	run	-	Ported	mingw/formatting.rs::t_vsscanf	-
@@ -121,7 +121,7 @@ t_wcsrtombs	run	-	Ported	mingw/locale.rs::t_wcsrtombs	Upstream skips UCRT. Run w
 t_wcstok_s	run	-	Ported	mingw/locale.rs::t_wcstok_s	-
 t_wctob	run	-	Ported	mingw/locale.rs::t_wctob	-
 t_wctype	run	-	Ported	mingw/locale.rs::t_wctype	-
-t_winmain	compile/link only	-	Ported	mingw/startup.rs::t_winmain	GUI startup and subsystem verified. Original drawing API calls are outside this fixture.
+t_winmain	compile/link only	-	Ported	mingw/startup.rs::t_winmain	Compile/link-only GUI startup, window procedure, and GDI imports.
 t_winmain_assert	run	-	Ported	mingw/startup.rs::t_winmain_assert	-
 t_wreaddir	run	-	Ported	mingw/directory.rs::t_wreaddir	-
 complex/tests32/cimag	run	LIB32	Ported	mingw/complex.rs::cimag	-

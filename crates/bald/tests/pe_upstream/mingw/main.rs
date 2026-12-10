@@ -2,10 +2,12 @@
 
 mod complex;
 mod directory;
+mod exceptions;
 mod file_io;
 mod formatting;
 mod locale;
 mod math;
+mod native;
 mod startup;
 mod stat;
 mod support;

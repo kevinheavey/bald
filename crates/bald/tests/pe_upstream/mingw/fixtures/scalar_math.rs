@@ -221,6 +221,53 @@ macro_rules! binary {
     }};
 }
 
+macro_rules! integer_result {
+    ($float:literal, $double:literal, $wide:literal, $ty:ty, $expected:expr) => {{
+        unsafe extern "C" {
+            #[link_name = $float]
+            fn single(x: f32) -> $ty;
+            #[link_name = $double]
+            fn double(x: f64) -> $ty;
+            #[link_name = $wide]
+            fn wide(x: Wide) -> $ty;
+        }
+        let x = black_box(3.51);
+        unsafe {
+            check(single(x as f32) == $expected);
+            check(double(x) == $expected);
+            check(wide(Wide::from_f64(x)) == $expected);
+        }
+    }};
+}
+
+macro_rules! integer_argument {
+    ($float:literal, $double:literal, $wide:literal) => {{
+        unsafe extern "C" {
+            #[link_name = $float]
+            fn single(x: f32, exponent: i32) -> f32;
+            #[link_name = $double]
+            fn double(x: f64, exponent: i32) -> f64;
+            #[link_name = $wide]
+            fn wide(x: Wide, exponent: i32) -> Wide;
+        }
+        let x = black_box(3.51);
+        unsafe { close(single(x as f32, 2), double(x, 2), wide(Wide::from_f64(x), 2)) };
+    }};
+}
+
+#[cfg(float_suite)]
+unsafe extern "C" {
+    fn frexpf(x: f32, exponent: *mut i32) -> f32;
+    fn frexp(x: f64, exponent: *mut i32) -> f64;
+    fn frexpl(x: Wide, exponent: *mut i32) -> Wide;
+    fn nexttowardf(x: f32, toward: Wide) -> f32;
+    fn nexttoward(x: f64, toward: Wide) -> f64;
+    fn nexttowardl(x: Wide, toward: Wide) -> Wide;
+    fn fmaf(x: f32, y: f32, z: f32) -> f32;
+    fn fma(x: f64, y: f64, z: f64) -> f64;
+    fn fmal(x: Wide, y: Wide, z: Wide) -> Wide;
+}
+
 #[cfg(float_suite)]
 fn testcase(_: i32) {
     check(core::mem::size_of::<f32>() == 4 && core::mem::size_of::<f64>() == 8 && core::mem::size_of::<Wide>() == 16);
@@ -262,6 +309,28 @@ fn testcase(_: i32) {
     binary!("fminf", "fmin", "fminl", 0.5);
     binary!("hypotf", "hypot", "hypotl", 1.5);
     unary!("cbrtf", "cbrt", "cbrtl");
+    integer_result!("lrintf", "lrint", "lrintl", i32, 4);
+    integer_result!("llrintf", "llrint", "llrintl", i64, 4);
+    integer_result!("lroundf", "lround", "lroundl", i32, 4);
+    integer_result!("llroundf", "llround", "llroundl", i64, 4);
+    integer_result!("ilogbf", "ilogb", "ilogbl", i32, 1);
+    integer_argument!("ldexpf", "ldexp", "ldexpl");
+    integer_argument!("scalbnf", "scalbn", "scalbnl");
+    integer_argument!("scalblnf", "scalbln", "scalblnl");
+    let x = black_box(3.51);
+    let wide = Wide::from_f64(x);
+    let half = Wide::from_f64(0.5);
+    let mut exponents = [0; 3];
+    unsafe {
+        close(frexpf(x as f32, &mut exponents[0]), frexp(x, &mut exponents[1]), frexpl(wide, &mut exponents[2]));
+        check(exponents == [2; 3]);
+        check(nexttowardf(x as f32, half) < x as f32);
+        check(nexttoward(x, half) < x);
+        check(nexttowardl(wide, half).0 != wide.0);
+        close(fmaf(x as f32, 2.0, 1.5), fma(x, 2.0, 1.5), fmal(wide, Wide::from_f64(2.0), Wide::from_f64(1.5)));
+    }
+    let infinity = Wide::from_f64(f64::NEG_INFINITY).double();
+    check(infinity.is_infinite() && !infinity.is_nan());
 }
 
 #[unsafe(no_mangle)]

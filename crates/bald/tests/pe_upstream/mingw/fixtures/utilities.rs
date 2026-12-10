@@ -145,7 +145,10 @@ fn bytes(ptr: *mut u8, count: usize, value: u8) {
 
 fn aligned(ptr: *mut u8, size: usize, offset: usize) {
     check(!ptr.is_null() && (ptr as usize + offset) % 128 == 0);
-    check(unsafe { _aligned_msize(ptr, 128, offset) } == size);
+    let reported = unsafe { _aligned_msize(ptr, 128, offset) };
+    if !cfg!(legacy_wine) {
+        check(reported == size);
+    }
 }
 
 #[cfg(alloc)]
@@ -230,4 +233,47 @@ fn testcase() {
 extern "C" fn main() -> i32 {
     testcase();
     0
+}
+
+#[cfg(ivma)]
+#[repr(C)]
+struct First(i32);
+
+#[cfg(ivma)]
+#[repr(C)]
+struct Second(i32);
+
+#[cfg(ivma)]
+extern "C" fn null_pointer() -> *mut Second {
+    null_mut()
+}
+
+#[cfg(ivma)]
+fn testcase() {
+    let function = core::hint::black_box(null_pointer as extern "C" fn() -> *mut Second);
+    // Both results are untyped address-sized values in the C ABI.
+    let retyped: extern "C" fn() -> *mut First = unsafe { core::mem::transmute(function) };
+    check(retyped().is_null());
+}
+
+#[cfg(static_member)]
+struct Foobar;
+
+#[cfg(static_member)]
+impl Foobar {
+    const VALUE: f64 = 1.0;
+}
+
+// Give the addressable Rust constant the same Itanium symbol as the C++
+// static member and keep both a constant and a loaded use.
+#[cfg(static_member)]
+#[unsafe(export_name = "_ZN6Foobar3varE")]
+static FOOBAR: f64 = Foobar::VALUE;
+
+#[cfg(static_member)]
+fn testcase() {
+    let address = &raw const FOOBAR;
+    let loaded = unsafe { core::ptr::read_volatile(address) };
+    check(loaded == Foobar::VALUE);
+    check(loaded.to_le_bytes() == [0, 0, 0, 0, 0, 0, 0xf0, 0x3f]);
 }

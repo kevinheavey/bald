@@ -125,15 +125,52 @@ impl Fixture {
     }
 
     pub fn link(&self, image: &str, args: &[&str]) -> PathBuf {
+        self.link_with(&self.tools.driver, image, args)
+    }
+
+    pub fn native_exe(&self, name: &str, source: &str) -> Option<PathBuf> {
+        let cpp = source.ends_with(".cpp");
+        let driver = if cpp {
+            let compiler = if self.clang() { "clang++" } else { "g++" };
+            let (prefix, _) = self.tools.driver.rsplit_once('-').unwrap();
+            format!("{prefix}-{compiler}")
+        } else {
+            self.tools.driver.clone()
+        };
+        if !available(&driver) {
+            eprintln!("skipping {name}: install {driver}");
+            return None;
+        }
+        let dir = self.dir.dir.path();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pe_upstream/mingw/fixtures/native");
+        run(Command::new(&driver)
+            .current_dir(dir)
+            .args(["-O1", "-c"])
+            .arg(fixtures.join(source))
+            .args(["-o", "input.o"]));
+        run(Command::new(&self.tools.driver)
+            .current_dir(dir)
+            .args(["-O1", "-c"])
+            .arg(fixtures.join("libtest.c"))
+            .args(["-o", "libtest.o"]));
+        self.dir.llvm_ar("libtest.a", &[&self.dir.path("libtest.o")]);
+        let mut args = vec!["input.o", "libtest.a"];
+        if cpp {
+            args.push("-static");
+        }
+        Some(self.link_with(&driver, &format!("{name}.exe"), &args))
+    }
+
+    fn link_with(&self, compiler: &str, image: &str, args: &[&str]) -> PathBuf {
         let mut argv = vec!["-o", image];
         argv.extend_from_slice(args);
         let dir = self.dir.dir.path();
         let mut command = if self.clang() {
-            let mut command = Command::new(&self.tools.driver);
+            let mut command = Command::new(compiler);
             command.current_dir(dir).arg(format!("-fuse-ld={}", bald_executable().display())).args(argv);
             command
         } else {
-            gcc_bald_command(&self.tools.driver, dir, &argv)
+            gcc_bald_command(compiler, dir, &argv)
         };
         run(&mut command);
         self.dir.path(image)
