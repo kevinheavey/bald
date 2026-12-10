@@ -46,7 +46,7 @@ impl Proof {
             });
         }
         let sides = SideOutputs::read(&requested)?;
-        let old = read_bounded(&proof_path(cache)?, 1 << 20)?;
+        let old = read_bounded::<{ 1 << 20 }>(&proof_path(cache)?)?;
         let intact = old == sides.proof();
         if intact && sides.all_missing() {
             return Some(Self {

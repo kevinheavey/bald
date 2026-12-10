@@ -27,9 +27,9 @@ pub fn word(bytes: &[u8], offset: usize) -> Result<usize> {
 }
 /// The storage::Range or storage::Str at `offset` of `header`, as a slice of
 /// `data` with `stride`-byte elements.
-pub fn range<'a>(header: &[u8], offset: usize, data: &'a [u8], stride: usize) -> Result<&'a [u8]> {
-    let start = word(header, offset)?;
-    let size = word(header, offset + 4)?.checked_mul(stride).context("symbol table size overflow")?;
+pub fn range<'a, const OFFSET: usize, const STRIDE: usize>(header: &[u8], data: &'a [u8]) -> Result<&'a [u8]> {
+    let start = word(header, OFFSET)?;
+    let size = word(header, OFFSET + 4)?.checked_mul(STRIDE).context("symbol table size overflow")?;
     data.get(start..start.checked_add(size).context("symbol table range overflow")?)
         .context("LLVM symbol table range out of bounds")
 }
@@ -65,14 +65,14 @@ fn linker_symbols_mapped<'a, T>(data: &'a [u8], mut map: impl FnMut(Symbol<'a>, 
     if !has_symbol_layout(table) || word(table, 16).ok()? != modules {
         return None;
     }
-    let symbols = range(table, 28, table, SYMBOL_SIZE).ok()?;
+    let symbols = range::<28, SYMBOL_SIZE>(table, table).ok()?;
     let mut out = Vec::with_capacity(symbols.len() / SYMBOL_SIZE);
     for symbol in symbols.as_chunks::<SYMBOL_SIZE>().0 {
         let flags = word(symbol, 20).ok()? as u32;
         if flags & FB_GLOBAL == 0 || flags & FB_FORMAT_SPECIFIC != 0 {
             continue;
         }
-        let name = range(symbol, 0, strings, 1).ok()?;
+        let name = range::<0, 1>(symbol, strings).ok()?;
         let weak = flags & FB_WEAK != 0;
         let kind = if flags & FB_UNDEFINED != 0 {
             if weak { SymbolKind::WeakUndefined } else { SymbolKind::Undefined }
@@ -87,9 +87,9 @@ fn linker_symbols_mapped<'a, T>(data: &'a [u8], mut map: impl FnMut(Symbol<'a>, 
         // (including COMMON size/alignment), not a nondefault visibility.
         out.push(map((name, kind), (flags & 3) as u8));
     }
-    let dependencies = range(table, 68, table, 8).ok()?;
+    let dependencies = range::<68, 8>(table, table).ok()?;
     for entry in dependencies.as_chunks::<8>().0 {
-        range(entry, 0, strings, 1).ok()?;
+        range::<0, 1>(entry, strings).ok()?;
     }
     Some((out, !dependencies.is_empty()))
 }
@@ -100,7 +100,7 @@ pub fn target_triple(data: &[u8]) -> Option<&[u8]> {
     if !has_symbol_layout(tables.symbols) {
         return None;
     }
-    range(tables.symbols, 44, tables.strings, 1).ok()
+    range::<44, 1>(tables.symbols, tables.strings).ok()
 }
 /// Serialized COFF directives for a single-module bitcode file. An empty
 /// string is authoritative; missing or unfamiliar tables need LLVM's reader.
@@ -109,7 +109,7 @@ pub fn coff_linker_options(data: &[u8]) -> Option<&[u8]> {
     if tables.modules != 1 || !has_symbol_layout(tables.symbols) {
         return None;
     }
-    range(tables.symbols, 60, tables.strings, 1).ok()
+    range::<60, 1>(tables.symbols, tables.strings).ok()
 }
 /// The major version of the LLVM release that wrote bitcode `data`, from
 /// its IDENTIFICATION block (`LLVM23.1.4`), else its symbol table's
@@ -130,7 +130,7 @@ pub fn producer_major(data: &[u8]) -> Option<u32> {
             if !has_symbol_layout(tables.symbols) {
                 return None;
             }
-            range(tables.symbols, 4, tables.strings, 1).ok()?
+            range::<4, 1>(tables.symbols, tables.strings).ok()?
         }
     };
     let digits = version.iter().take_while(|b| b.is_ascii_digit()).count();

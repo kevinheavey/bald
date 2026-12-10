@@ -813,7 +813,7 @@ pub fn apply_section<'link>(
             }
             // A discarded variable's tombstone is written as is.
             R_LARCH_TLS_DTPREL32 | R_LARCH_TLS_DTPREL64 => {
-                let v = sa.wrapping_sub(tls::dtp_base(layout, symbol_flags[sym], dtp as i64, 0) as u64);
+                let v = sa.wrapping_sub(tls::dtp_base::<0>(layout, symbol_flags[sym], dtp as i64) as u64);
                 if rtype == R_LARCH_TLS_DTPREL32 {
                     Le::put_at::<u32>(dst, off, v as u32);
                 } else {

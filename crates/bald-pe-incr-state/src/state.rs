@@ -434,11 +434,11 @@ impl<'proof> State<'proof> {
 
     /// Record a name a patch defines, or (`Gone`) stops defining.
     pub fn add(&mut self, key: u128, resolved: Resolved) {
-        self.add_binding(Binding::new(key, resolved, false));
+        self.add_binding(Binding::new::<false>(key, resolved));
     }
     /// Updating a weak value does not turn it into a strong archive provider.
     pub fn add_weak(&mut self, key: u128, resolved: Resolved) {
-        self.add_binding(Binding::new(key, resolved, true));
+        self.add_binding(Binding::new::<true>(key, resolved));
     }
     fn add_binding(&mut self, binding: Binding) {
         let at = self.added.partition_point(|entry| entry.key < binding.key);

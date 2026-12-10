@@ -173,7 +173,7 @@ pub fn plan(
             if opts.stdcall.msvc {
                 export::plan_lld(&entries, opts.dll_name)
             } else {
-                export::plan_with(&entries, opts.dll_name, true)
+                export::plan_with::<true>(&entries, opts.dll_name)
             }
         })
         .transpose()?;

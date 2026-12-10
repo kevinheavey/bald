@@ -206,7 +206,8 @@ impl<'a> Header<'a> {
         };
         Ok(Self { endian, version, flags, parent_label, parent_name, cu_name, offsets, payload })
     }
-    pub fn section(&self, index: usize) -> Result<&[u8]> {
+    pub fn section<const INDEX: usize>(&self) -> Result<&[u8]> {
+        let index = INDEX;
         let a = *self.offsets.get(index).context("invalid CTF section index")?;
         let next = index.checked_add(1).context("invalid CTF section index")?;
         let b = *self.offsets.get(next).context("invalid CTF section index")?;
@@ -400,8 +401,8 @@ mod tests {
             offsets: [0; 9],
             payload: Cow::Borrowed(&[]),
         };
-        assert!(h.section(usize::MAX).is_err());
+        assert!(h.section::<{ usize::MAX }>().is_err());
         h.offsets[0] = 1;
-        assert!(h.section(0).is_err());
+        assert!(h.section::<0>().is_err());
     }
 }

@@ -185,7 +185,7 @@ pub fn kept_metadata_targets(
         if !object.name_flags.gc_metadata() {
             continue;
         }
-        for section in ordinary_metadata_sections(object, file, live, discarded, true) {
+        for section in ordinary_metadata_sections::<true>(object, file, live, discarded) {
             let Ok(relocations) = object.relas_for(section) else {
                 continue;
             };
@@ -241,7 +241,7 @@ pub fn sweep_metadata(
         if !object.name_flags.gc_metadata() {
             continue;
         }
-        for section in ordinary_metadata_sections(object, file, live, discarded, false) {
+        for section in ordinary_metadata_sections::<false>(object, file, live, discarded) {
             // Malformed lazy tables stay for the ordinary fallible writer.
             let Ok(relocations) = object.relas_for(section) else {
                 continue;
@@ -268,18 +268,17 @@ pub fn sweep_metadata(
 
 /// Named, non-allocated, non-note sections of `object` whose liveness is
 /// `live_source`, excluding debug and unwind holders and discarded sections.
-fn ordinary_metadata_sections<'a>(
+fn ordinary_metadata_sections<'a, const LIVE_SOURCE: bool>(
     object: &'a FileRef<'_>,
     file: usize,
     live: &'a Live,
     discarded: &'a [Option<Vec<bool>>],
-    live_source: bool,
 ) -> impl Iterator<Item = usize> + 'a {
     object.sections.iter().enumerate().filter_map(move |(section, header)| {
         if header.sh_flags & bald_elf_types::SHF_ALLOC != 0
             || header.sh_type == bald_elf_types::SHT_NOTE
             || !object.sec_class[section].named()
-            || live.get(InputSectionId::from_usize_unchecked(file, section)) != live_source
+            || live.get(InputSectionId::from_usize_unchecked(file, section)) != LIVE_SOURCE
             || discarded[file].as_ref().is_some_and(|mask| mask[section])
         {
             return None;

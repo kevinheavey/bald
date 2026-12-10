@@ -157,7 +157,7 @@ pub fn configure<'link>(
                 outsecs.secs[id].size = count * stride;
                 outsecs.secs[id].entsize = stride;
                 outsecs.secs[id].set_generated_alignment(cx.arch.word_size());
-                outsecs.secs[id].combine_with(parent, false);
+                outsecs.secs[id].combine_with::<false>(parent);
                 if plan.noload() {
                     bail!("GNU dynamic-relocation output section has no contents (NOLOAD)");
                 }
@@ -413,7 +413,7 @@ pub fn combine_orphan_relocations(
             outsecs.secs[plan.out_sec].size += outsecs.secs[id].size;
         }
         plan.address_sensitive = true;
-        outsecs.secs[plt].combine_with(plan.out_sec, true);
+        outsecs.secs[plt].combine_with::<true>(plan.out_sec);
         return;
     }
     let first = dynamic.map_or(0, |id| outsecs.secs[id].size);
@@ -424,7 +424,7 @@ pub fn combine_orphan_relocations(
     outsecs.secs[host].size = size;
     outsecs.secs[host].set_generated_alignment(align);
     if let Some(dynamic) = dynamic {
-        outsecs.secs[dynamic].combine_with(host, false);
+        outsecs.secs[dynamic].combine_with::<false>(host);
     }
-    outsecs.secs[plt].combine_with(host, true);
+    outsecs.secs[plt].combine_with::<true>(host);
 }

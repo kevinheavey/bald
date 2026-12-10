@@ -181,7 +181,7 @@ fn append(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if std::fs::symlink_metadata(path).is_err() {
         // Made whole under another name and linked into place: a second
         // link making it at once keeps its own, and appends to that.
-        replace(path, &[], false)?;
+        replace::<false>(path, &[])?;
     }
     let mut file = std::fs::OpenOptions::new().append(true).mode(0o600).open(path)?;
     // One write: appends to a regular file are serialized, so the records
@@ -197,7 +197,7 @@ fn append(_path: &Path, _bytes: &[u8]) -> std::io::Result<()> {
 /// Write `MAGIC` and `records` under a temporary name, then put it at
 /// `path`: over what is there with `over`, else only where nothing is.
 #[cfg(unix)]
-fn replace(path: &Path, records: &[u8], over: bool) -> std::io::Result<()> {
+fn replace<const OVER: bool>(path: &Path, records: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     let mut temporary = path.as_os_str().to_owned();
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -208,11 +208,11 @@ fn replace(path: &Path, records: &[u8], over: bool) -> std::io::Result<()> {
         let mut file = std::fs::File::create(&temporary)?;
         file.write_all(MAGIC)?;
         file.write_all(records)?;
-        if over { std::fs::rename(&temporary, path) } else { std::fs::hard_link(&temporary, path) }
+        if OVER { std::fs::rename(&temporary, path) } else { std::fs::hard_link(&temporary, path) }
     })();
     let _ = std::fs::remove_file(&temporary);
     match result {
-        Err(error) if !over && error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) if !OVER && error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         result => result,
     }
 }
@@ -236,7 +236,7 @@ fn compact(path: &Path, records: &[(Generation, u64)]) {
             records.iter().rev().filter(|(generation, _)| seen.insert(*generation)).take(KEEP).collect();
         kept.reverse();
         let bytes: Vec<u8> = kept.into_iter().flat_map(|&(generation, digest)| encode(generation, digest)).collect();
-        let _ = replace(path, &bytes, true);
+        let _ = replace::<true>(path, &bytes);
     }
     #[cfg(not(unix))]
     let _ = (path, records);

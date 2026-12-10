@@ -9,9 +9,9 @@ pub struct LldPattern {
 }
 
 impl LldPattern {
-    pub(crate) fn new(mut bytes: &[u8], quoted: bool, selector: bool) -> Result<Self, &'static str> {
+    pub(crate) fn new<const SELECTOR: bool>(mut bytes: &[u8], quoted: bool) -> Result<Self, &'static str> {
         let mut kind = 0;
-        if !quoted && selector {
+        if !quoted && SELECTOR {
             if let Some(prefix) = bytes.strip_suffix(b":") {
                 bytes = prefix;
                 kind = 1;
@@ -66,9 +66,9 @@ mod tests {
     use super::LldPattern;
     #[test]
     fn unquoted_filename_escapes_are_glob_escapes() {
-        let p = LldPattern::new(br"a\xff.o", false, true).unwrap();
+        let p = LldPattern::new::<true>(br"a\xff.o", false).unwrap();
         assert!(p.matches("axff.o".into()));
         assert!(!p.matches(r"a\xff.o".into()));
-        assert!(LldPattern::new(b"trailing\\", false, true).is_err());
+        assert!(LldPattern::new::<true>(b"trailing\\", false).is_err());
     }
 }

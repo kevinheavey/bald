@@ -471,7 +471,7 @@ fn finish(
         }
         layouts.push(layout);
     }
-    let mut auto_changed = auto_definitions.apply(&mut state, false)?;
+    let mut auto_changed = auto_definitions.apply::<false>(&mut state)?;
     auto_changed.extend(bald_pe_incr_pseudo_live::definitions::propagate(
         &mut state,
         layouts
@@ -541,7 +541,7 @@ fn finish(
     };
     replay::bindings(&state, &iat_bounds)?;
     aliases.extend(iat_bounds);
-    aliases.extend(auto_definitions.apply(&mut state, true)?);
+    aliases.extend(auto_definitions.apply::<true>(&mut state)?);
     if pdb.is_none()
         && state.guid_imports.is_some()
         && !tables.selection_proven
@@ -587,7 +587,7 @@ fn finish(
     aliases.extend(bald_pe_incr_root_patch::aliases::update(&mut state, changed.iter().copied())?);
     let pseudo = bald_pe_incr_pseudo_live::prepare(&mut state, &objects, &layouts)?;
     if let Some(plan) = &pseudo {
-        for ((key, old), (_, new)) in plan.bindings(true).into_iter().zip(plan.bindings(false)) {
+        for ((key, old), (_, new)) in plan.bindings::<true>().into_iter().zip(plan.bindings::<false>()) {
             if old != new {
                 changed.push(key);
             }

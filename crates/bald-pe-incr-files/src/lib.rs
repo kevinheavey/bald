@@ -18,7 +18,7 @@ fn reserve_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBuf>
 /// that ran out gets twice as much at the next full link, up to 16 times.
 pub fn reserve_scales(context: &InputContext<'_>) -> Vec<(Vec<u8>, u32)> {
     reserve_path(context.cache_read())
-        .and_then(|path| read_bounded(&path, 1 << 16))
+        .and_then(|path| read_bounded::<{ 1 << 16 }>(&path))
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .map(|text| parse_scales(&text))
         .unwrap_or_default()
@@ -55,7 +55,7 @@ const HOT_LIMIT: usize = 512;
 /// inputs: archive members that recent patches found changed, newest first.
 pub fn hot_objects(context: &InputContext<'_>) -> rustc_hash::FxHashSet<String> {
     hot_path(context.cache_read())
-        .and_then(|path| read_bounded(&path, 1 << 20))
+        .and_then(|path| read_bounded::<{ 1 << 20 }>(&path))
         .and_then(|bytes| String::from_utf8(bytes).ok())
         .map(|text| text.lines().map(str::to_owned).collect())
         .unwrap_or_default()
@@ -67,7 +67,7 @@ pub fn mark_hot(context: &InputContext<'_>, names: &[String]) {
     let Some(path) = hot_path(context.cache_read()) else {
         return;
     };
-    let old = read_bounded(&path, 1 << 20).and_then(|bytes| String::from_utf8(bytes).ok()).unwrap_or_default();
+    let old = read_bounded::<{ 1 << 20 }>(&path).and_then(|bytes| String::from_utf8(bytes).ok()).unwrap_or_default();
     let mut seen = rustc_hash::FxHashSet::default();
     let mut text = String::new();
     for name in names.iter().map(String::as_str).chain(old.lines()) {
@@ -101,8 +101,8 @@ pub fn state_check_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<
 
 /// The re-placing state, if its checksum says it is what a link wrote.
 pub fn read_state(cache: bald_input_cache_state::CacheRead<'_>) -> Option<Vec<u8>> {
-    let bytes = read_bounded(&state_path(cache)?, STATE_LIMIT)?;
-    let check = read_bounded(&state_check_path(cache)?, 4)?;
+    let bytes = read_bounded::<STATE_LIMIT>(&state_path(cache)?)?;
+    let check = read_bounded::<4>(&state_check_path(cache)?)?;
     (check == bald_input_cache_check::blob_check(&bytes).to_le_bytes()).then_some(bytes)
 }
 
@@ -210,7 +210,7 @@ pub fn save_patch(context: &InputContext<'_>, bytes: &[u8]) {
 /// Prefer the ordinary snapshot; packed PE32 snapshots preload their state so
 /// a patch reads its publication only once.
 pub fn load(cache: bald_input_cache_state::CacheRead<'_>) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
-    if let Some(snapshot) = patch_path(cache).and_then(|p| read_bounded(&p, SNAPSHOT_LIMIT)) {
+    if let Some(snapshot) = patch_path(cache).and_then(|p| read_bounded::<SNAPSHOT_LIMIT>(&p)) {
         return (Some(snapshot), None);
     }
     let state = read_state(cache);
@@ -220,10 +220,10 @@ pub fn load(cache: bald_input_cache_state::CacheRead<'_>) -> (Option<Vec<u8>>, O
 }
 pub fn churn_hash(cache: bald_input_cache_state::CacheRead<'_>) -> Option<[u8; 8]> {
     use std::io::Read;
-    if let Some(bytes) = churn_path(cache).and_then(|p| read_bounded(&p, 8)) {
+    if let Some(bytes) = churn_path(cache).and_then(|p| read_bounded::<8>(&p)) {
         return bytes.try_into().ok();
     }
-    let mut file = bald_input_cache_io::open_regular(&state_path(cache)?, false).ok()?;
+    let mut file = bald_input_cache_io::open_regular::<false>(&state_path(cache)?).ok()?;
     let mut header = [0; 72];
     file.read_exact(&mut header).ok()?;
     if &header[..8] != b"BPEBUNDL" {

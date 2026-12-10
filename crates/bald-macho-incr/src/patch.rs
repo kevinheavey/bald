@@ -44,7 +44,7 @@ pub fn patch(
     let cache_path = request.cache.cache_path().ok_or("no relink cache")?;
     let state_path = bald_macho_incr_state::path_beside(cache_path);
     let snapshot_path = bald_macho_patch_snapshot::path_beside(cache_path);
-    let state_file = match bald_input_cache_io::open_regular(&state_path, false) {
+    let state_file = match bald_input_cache_io::open_regular::<false>(&state_path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             // Some derived layouts retain only the ordinary snapshot. It

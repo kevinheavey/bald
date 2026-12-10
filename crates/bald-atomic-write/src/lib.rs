@@ -14,16 +14,17 @@ pub fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// are removed on write or rename errors; directory creation and error policy
 /// belong to the caller.
 pub fn replace_with(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    replace_impl(path, false, write)
+    replace_impl::<false>(path, write)
 }
 
 /// Publish a cache through an atomic file exchange where supported, avoiding
 /// rename-over-existing writeback. Otherwise retain ordinary atomic rename.
 pub fn replace_with_exchange(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
-    replace_impl(path, true, write)
+    replace_impl::<true>(path, write)
 }
 
-fn replace_impl(path: &Path, exchange: bool, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+fn replace_impl<const EXCHANGE: bool>(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
+    let exchange = EXCHANGE;
     let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     write(file.as_file_mut())?;

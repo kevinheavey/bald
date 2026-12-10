@@ -251,7 +251,7 @@ pub fn apply_relocs_arm64(
 
         if r.is_extern()
             && is_dtrace_reference(obj, r)
-            && dtrace(out, (out_base as i64 + r.r_address as i64) as usize, obj, r, true)?
+            && dtrace::<true>(out, (out_base as i64 + r.r_address as i64) as usize, obj, r)?
         {
             continue;
         }
@@ -498,7 +498,7 @@ pub fn apply_relocs_x86_64(
             Pairing::Minuend => continue,
         };
 
-        if r.is_extern() && is_dtrace_reference(obj, r) && dtrace(out, field, obj, r, false)? {
+        if r.is_extern() && is_dtrace_reference(obj, r) && dtrace::<false>(out, field, obj, r)? {
             continue;
         }
         // SUBTRACTOR pair (SUBTRACTOR from, then UNSIGNED to): to - from.
@@ -710,19 +710,19 @@ fn is_dtrace_reference(object: &MachoObject<'_>, r: RelocationInfo) -> bool {
 
 #[cold]
 #[inline(never)]
-fn dtrace(out: &mut [u8], field: usize, object: &MachoObject<'_>, r: RelocationInfo, arm: bool) -> Result<bool> {
+fn dtrace<const ARM: bool>(out: &mut [u8], field: usize, object: &MachoObject<'_>, r: RelocationInfo) -> Result<bool> {
     let name = object.sym_name(&object.symbols[r.symbolnum() as usize]);
     if !name.starts_with(b"___dtrace_") {
         return Ok(false);
     }
     let enabled = name.starts_with(b"___dtrace_isenabled$");
     if (!enabled && !name.starts_with(b"___dtrace_probe$"))
-        || (arm && r.r_type() != ARM64_RELOC_BRANCH26)
-        || (!arm && r.r_type() != X86_64_RELOC_BRANCH)
+        || (ARM && r.r_type() != ARM64_RELOC_BRANCH26)
+        || (!ARM && r.r_type() != X86_64_RELOC_BRANCH)
     {
         bail!("{}: unsupported DTrace relocation", object.name);
     }
-    if arm {
+    if ARM {
         relocation_field32(out, field, &object.name)?.write_le(if enabled { 0xd2800000 } else { 0xd503201f });
     } else {
         let start = field.checked_sub(1).context("DTrace call has no opcode")?;

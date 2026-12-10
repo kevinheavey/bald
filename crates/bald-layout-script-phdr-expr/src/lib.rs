@@ -14,7 +14,7 @@ pub fn evaluate(
     source: Option<&Sections>,
     warnings: Option<&RefCell<Vec<String>>>,
 ) -> bald_error_core::Result<u64> {
-    evaluate_for(expression, layout, flags, elf_header_size, false, source, warnings)
+    evaluate_for::<false>(expression, layout, flags, elf_header_size, source, warnings)
 }
 
 /// Check FLAGS even when a partial link emits no program-header table.
@@ -25,21 +25,20 @@ pub fn evaluate_partial_flags(
     source: Option<&Sections>,
     warnings: Option<&RefCell<Vec<String>>>,
 ) -> bald_error_core::Result<u64> {
-    evaluate_for(expression, layout, true, elf_header_size, true, source, warnings)
+    evaluate_for::<true>(expression, layout, true, elf_header_size, source, warnings)
 }
 
-fn evaluate_for(
+fn evaluate_for<const PARTIAL: bool>(
     expression: &Expr,
     layout: &dyn Env,
     flags: bool,
     elf_header_size: u64,
-    partial: bool,
     source: Option<&Sections>,
     warnings: Option<&RefCell<Vec<String>>>,
 ) -> bald_error_core::Result<u64> {
     let phase = Phase {
         layout,
-        partial,
+        partial: PARTIAL,
         warnings,
         flags,
         elf_header_size,
@@ -60,7 +59,7 @@ fn evaluate_for(
             "location counter is unavailable in PHDRS expressions",
         ));
     }
-    if partial && !layout.lld() && phase.unresolved.get() {
+    if PARTIAL && !layout.lld() && phase.unresolved.get() {
         return Err(bald_error::message(
             bald_error_core::ErrorKind::InvalidInvocation,
             "nonconstant expression for phdr flags",

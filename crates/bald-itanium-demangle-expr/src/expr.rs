@@ -288,7 +288,7 @@ pub(crate) fn expr_primary(p: &mut Parser<'_>) -> R<Id> {
         return None;
     }
     let ret = if matches!(p.peek(), b'_' | b'Z') {
-        mangled_name(p, false)?
+        mangled_name::<false>(p)?
     } else {
         let ty = p.ty()?;
         let node = *p.tree.node(ty);

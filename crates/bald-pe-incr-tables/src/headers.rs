@@ -89,8 +89,8 @@ impl Headers {
         self.optional + if self.pe32 { 96 } else { 112 } + index * 8
     }
 
-    pub fn directory(&self, image: &[u8], index: usize) -> Option<(u32, u32)> {
-        let at = self.directory_at(index);
+    pub fn directory<const INDEX: usize>(&self, image: &[u8]) -> Option<(u32, u32)> {
+        let at = self.directory_at(INDEX);
         Some((read_u32_le(image, at)?, read_u32_le(image, at + 4)?))
     }
 

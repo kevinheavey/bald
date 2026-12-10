@@ -23,7 +23,7 @@ fn number(bytes: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 fn export_slot(image: &[u8], headers: &Headers, ordinal: u16) -> Option<u32> {
-    let (directory, size) = headers.directory(image, 0)?;
+    let (directory, size) = headers.directory::<0>(image)?;
     if directory == 0 || size < 40 {
         return None;
     }

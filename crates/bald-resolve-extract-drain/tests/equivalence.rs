@@ -125,7 +125,7 @@ fn run_referrers(
     let mut queue: Vec<QueueEntry> = seeds
         .iter()
         .filter_map(|&(symbol, after_provider)| {
-            entry(symbol).map(|entry| QueueEntry { after_provider, ..QueueEntry::new(&table, entry, false) })
+            entry(symbol).map(|entry| QueueEntry { after_provider, ..QueueEntry::new::<false>(&table, entry) })
         })
         .collect();
     let mut causes: Vec<(&[u8], WhyReferrer)> = seeds

@@ -44,7 +44,7 @@ pub fn patch<D: AsRef<[u8]>>(
     if let Some(headers) = &headers {
         // CFG table bindings need general replacement when their owner changes.
         if bald_pe_incr_guard::enabled(&state) {
-            let (rva, size) = headers.directory(output, 10)?;
+            let (rva, size) = headers.directory::<10>(output)?;
             if rva != 0 && size != 0 {
                 let start = usize::try_from(headers.file_offset(u64::from(rva))?).ok()?;
                 let end = start.checked_add(size as usize)?;

@@ -267,7 +267,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                         match command {
                             SecCommand::Assign(a) => {
                                 let value =
-                                    self.eval_in((&a.expr, Some(a)), dot, Some(&SectionRef::Undefined), false)?;
+                                    self.eval_in::<false>((&a.expr, Some(a)), dot, Some(&SectionRef::Undefined))?;
                                 self.define(&a.name, value, Some(&SectionRef::Undefined));
                             }
                             SecCommand::Data(d) => {
@@ -293,7 +293,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     self.dot_sections.found_end = true;
                 }
                 let result = self
-                    .eval_in((&assignment.expr, Some(assignment)), self.dot, None, false)
+                    .eval_in::<false>((&assignment.expr, Some(assignment)), self.dot, None)
                     .with_context(|| format!("the assignment to `{}`", assignment.name))?;
                 if assignment.is_dot() {
                     self.dot_sections.prefer_next = !inputs.lld || result.0 != self.dot;
@@ -375,7 +375,8 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     .and_then(|cursor| cursor.empty_owner(index, self.dot_sections.previous))
                     .or(self.dot_sections.previous);
                 for assignment in assigns {
-                    let result = self.eval_in((&assignment.expr, Some(assignment)), body_dot, Some(&section), false)?;
+                    let result =
+                        self.eval_in::<false>((&assignment.expr, Some(assignment)), body_dot, Some(&section))?;
                     let result = bald_layout_script_defaults::empty_body(result, &section, inputs, owner);
                     self.define(&assignment.name, result, Some(&section));
                 }
@@ -743,11 +744,10 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                         continue;
                     }
                     let value = self
-                        .eval_in(
+                        .eval_in::<true>(
                             (&data.expr, None),
                             address + self.replay.last().unwrap().data[index].offset,
                             None,
-                            true,
                         )?
                         .0;
                     self.replay.last_mut().unwrap().data[index].value = Some(value);
@@ -764,7 +764,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                     .copied()
                     .unwrap_or(size);
                 let result =
-                    self.eval_in((&assignment.expr, Some(assignment)), address + offset, context.as_ref(), false)?;
+                    self.eval_in::<false>((&assignment.expr, Some(assignment)), address + offset, context.as_ref())?;
                 self.define(&assignment.name, result, context.as_ref());
             }
         }
@@ -924,15 +924,15 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         }
     }
     fn eval(&self, expression: &Expr, dot: u64) -> Result<u64> {
-        Ok(self.eval_in((expression, None), dot, None, false)?.0)
+        Ok(self.eval_in::<false>((expression, None), dot, None)?.0)
     }
-    fn eval_in(
+    fn eval_in<const DATA: bool>(
         &self,
         (expression, assignment): (&Expr, Option<&bald_script_expr::Assign>),
         dot: u64,
         section: Option<&SectionRef>,
-        data: bool,
     ) -> Result<(u64, SymbolSection)> {
+        let data = DATA;
         bald_layout_script_body_index::data::evaluate_current(
             self.inputs,
             (expression, assignment, dot, section, data),

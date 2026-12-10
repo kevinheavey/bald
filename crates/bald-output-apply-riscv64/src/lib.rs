@@ -515,7 +515,7 @@ pub fn apply_section<'link, const BE: bool>(
             R_RISCV_TLS_DTPREL32 | R_RISCV_TLS_DTPREL64 => {
                 let base = layout.tls_vaddr as i64 + 0x800;
                 let value = sa(rela.sym(), rela.r_addend)?;
-                let dtp = tls::dtp_base(layout, symbol_flags[rela.sym() as usize], base, 0);
+                let dtp = tls::dtp_base::<0>(layout, symbol_flags[rela.sym() as usize], base);
                 let v = value.wrapping_sub(dtp);
                 if rtype == R_RISCV_TLS_DTPREL64 {
                     Order::<BE>::put64(&mut dst[off..], v as u64);

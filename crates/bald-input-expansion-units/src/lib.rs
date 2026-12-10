@@ -13,12 +13,11 @@ use bald_input_scan::{MemberScan, scan_member_retained};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{LazyRows, LtoUnit, MemberUnit, RawInput};
 /// An LTO unit for bitcode `scan` describes.
-pub fn lto_unit<'link>(
+pub fn lto_unit<'link, const LAZY: bool>(
     storage: &'link LinkStorage,
     name: &'link str,
     data: &'link [u8],
     scan: MemberScan<'link>,
-    lazy: bool,
     (archive_name_len, rank): (u32, u32),
 ) -> RawInput<'link> {
     let (name, archive_offset) = match bald_input_archive::lto::parts(name, archive_name_len as usize) {
@@ -42,7 +41,7 @@ pub fn lto_unit<'link>(
             data,
             syms: scan.summary_known.then(|| scan.symbols.rows()),
             meta: scan.metadata,
-            lazy,
+            lazy: LAZY,
         })
     }))
 }
@@ -130,7 +129,7 @@ fn lazy_scanned_unit_at<'link>(
             storage.note_lto_archive_member(name, archive_name_len as usize, offset);
         }
         let origin = (archive_name_len, rank);
-        return Ok(lto_unit(storage, name, data, scan, true, origin));
+        return Ok(lto_unit::<true>(storage, name, data, scan, origin));
     }
     // SAFETY: metadata teardown does not read borrowed input.
     Ok(RawInput::Member(storage.with_arena(|arena| unsafe {
@@ -182,7 +181,7 @@ pub(crate) fn eager_unit_at<'link>(
             {
                 storage.note_lto_archive_member(name, archive_name_len as usize, offset);
             }
-            lto_unit(storage, name, data, scan, false, (archive_name_len, rank))
+            lto_unit::<false>(storage, name, data, scan, (archive_name_len, rank))
         }
     })
 }

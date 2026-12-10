@@ -200,7 +200,7 @@ impl OrderedCopy<'_, '_, '_> {
         let run = || {
             pieces.par_iter().for_each(|&(span_index, start, end)| {
                 for (index, job) in self.jobs.iter().enumerate().take(end).skip(start) {
-                    prefetch_job_source(self.writer.context.files, self.jobs, index, true);
+                    prefetch_job_source::<true>(self.writer.context.files, self.jobs, index);
                     // SAFETY: run's preflight validated all retained jobs;
                     // these chunks partition their non-overlapping ranges.
                     unsafe { self.writer.run(job, None, None) };
@@ -338,7 +338,7 @@ pub(super) fn run<'a>(
             let range = span.range();
             let jobs = &request.plan.jobs[range.clone()];
             jobs.par_iter().enumerate().for_each(|(index, job)| {
-                prefetch_job_source(writer.context.files, jobs, index, true);
+                prefetch_job_source::<true>(writer.context.files, jobs, index);
                 let gap = request.plan.job_gaps[range.start + index];
                 // SAFETY: validate_jobs and validate_reused_gaps proved the
                 // source lengths and the disjoint output/gap ranges above.

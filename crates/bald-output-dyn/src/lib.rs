@@ -390,7 +390,7 @@ fn swap_tables(
     bytes(Some(sections.dynsym_sec), &|b| swap_records(b, class.sym));
     let hash_word = arch.sysv_hash_word() as usize;
     bytes(sections.hash_sec, &|b| swap_words(b, hash_word));
-    bytes(sections.gnu_hash_sec, &|b| swap_gnu_hash(b, class, false));
+    bytes(sections.gnu_hash_sec, &|b| swap_gnu_hash::<false>(b, class));
     // SPARC's `.got.plt` is its `.plt`, written in its order already.
     bytes(sections.plt.entries().filter(|plt| plt.got != plt.code).map(|plt| plt.got), &|b| {
         let size =

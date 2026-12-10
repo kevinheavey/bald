@@ -131,7 +131,7 @@ pub fn plan<'link>(
     }
     let got = got_view(files, layout);
     let got_backed = got.file_backed();
-    write_dynamic(resolution, got, &dynamic.metadata.dynsym_map, false, |record| {
+    write_dynamic::<false>(resolution, got, &dynamic.metadata.dynsym_map, |record| {
         if got_backed && record.rtype() == R_AARCH64_AUTH_RELATIVE && packable(record.r_offset, record.r_addend as u64)
         {
             addresses.push(record.r_offset);
@@ -198,7 +198,7 @@ pub fn patch_and_write<'link>(
     }
     let got = got_view(files, layout);
     let got_backed = got.file_backed();
-    write_dynamic(resolution, got, &dynamic.metadata.dynsym_map, false, |record| {
+    write_dynamic::<false>(resolution, got, &dynamic.metadata.dynsym_map, |record| {
         if got_backed && record.rtype() == R_AARCH64_AUTH_RELATIVE && packable(record.r_offset, record.r_addend as u64)
         {
             let got_section = &layout.sections.outsecs

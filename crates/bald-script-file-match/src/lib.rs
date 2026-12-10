@@ -70,7 +70,7 @@ impl FilePattern {
         if !quoted && bytes == b"*" {
             return Ok(Self::Name(Pattern::Any));
         }
-        Ok(Self::Lld(Box::new(lld::LldPattern::new(bytes, quoted, true)?)))
+        Ok(Self::Lld(Box::new(lld::LldPattern::new::<true>(bytes, quoted)?)))
     }
     pub fn parse_exclusion(bytes: &[u8], lld: bool, quoted: bool) -> Result<Self, &'static str> {
         if !lld {
@@ -79,7 +79,7 @@ impl FilePattern {
         if !quoted && bytes == b"*" {
             return Ok(Self::Name(Pattern::Any));
         }
-        Ok(Self::Lld(Box::new(lld::LldPattern::new(bytes, quoted, false)?)))
+        Ok(Self::Lld(Box::new(lld::LldPattern::new::<false>(bytes, quoted)?)))
     }
 
     pub fn named_identity(&self) -> Option<std::borrow::Cow<'_, str>> {

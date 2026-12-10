@@ -54,7 +54,7 @@ impl<'a> SymbolPlan<'a> {
                 .directive_values(bald_coff_directive_option::DirectiveOption::AlternateName)
                 .next()
                 .is_some(),
-            exports: !gnu && o.export_directives(false).next().is_some(),
+            exports: !gnu && o.export_directives::<false>().next().is_some(),
         };
         let mut push = |name: Cow<'a, [u8]>, defined: bool, symbol: usize| {
             plan.names.push(name);
@@ -110,7 +110,7 @@ impl<'a> SymbolPlan<'a> {
         // Forwarded exports do not. GNU processes .drectve exports after
         // archive extraction.
         if gnu {
-            for name in o.export_directives(true).filter_map(coff_local_export_target) {
+            for name in o.export_directives::<true>().filter_map(coff_local_export_target) {
                 push(Cow::Owned(name.to_vec()), false, usize::MAX);
             }
         }

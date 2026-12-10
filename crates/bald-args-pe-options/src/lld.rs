@@ -173,7 +173,7 @@ pub fn handle(
         }
         "errorlimit" => {
             let text = value.unwrap_or("");
-            let Some(limit) = bald_args_spelling::numbers::llvm_signed(text, 10).and_then(|n| i32::try_from(n).ok())
+            let Some(limit) = bald_args_spelling::numbers::llvm_signed::<10>(text).and_then(|n| i32::try_from(n).ok())
             else {
                 return Err(msg(format!("/errorlimit: number expected, but got {text}")));
             };
@@ -197,7 +197,7 @@ pub fn handle(
                 return Err(msg(format!("nested {arg}")));
             }
             pending.in_lib = true;
-            state.input.groups.set_coff_lazy(true);
+            state.input.groups.set_coff_lazy::<true>();
         }
         "end-lib" => {
             no_value()?;
@@ -205,7 +205,7 @@ pub fn handle(
                 return Err(msg(format!("stray {arg}")));
             }
             pending.in_lib = false;
-            state.input.groups.set_coff_lazy(false);
+            state.input.groups.set_coff_lazy::<false>();
         }
         "aligncomm" => {
             let value = required()?;

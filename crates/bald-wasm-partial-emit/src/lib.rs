@@ -344,13 +344,12 @@ pub fn emit(
     let mut rels = vec![];
     for &(oi, ci) in &functions {
         let (bytes, mut relocs) = patcher.patch(oi, &objects[oi].code[ci], None, false, 0)?;
-        let (bytes, location) = bald_wasm_segments::segments::rewrite_code(
+        let (bytes, location) = bald_wasm_segments::segments::rewrite_code::<false>(
             &objects[oi],
             ci,
             &bytes,
             |di| data_ids[&(oi, di)],
             |ei| element_ids[&(oi, ei)],
-            false,
         )?;
         uint(&mut p, bytes.len().try_into()?);
         for r in &mut relocs {

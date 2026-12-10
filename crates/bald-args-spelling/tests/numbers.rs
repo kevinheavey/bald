@@ -20,10 +20,10 @@ fn llvm_readers_preserve_sign_radix_and_overflow_boundaries() {
         assert_eq!(llvm_unsigned(text, 0), None, "{text}");
     }
     assert_eq!(llvm_unsigned("010", 10), Some(10));
-    assert_eq!(llvm_signed("-0b11", 0), Some(-3));
-    assert_eq!(llvm_signed("-9223372036854775808", 10), Some(i64::MIN));
-    assert_eq!(llvm_signed("9223372036854775808", 10), None);
-    assert_eq!(llvm_signed("-9223372036854775809", 10), None);
+    assert_eq!(llvm_signed::<0>("-0b11"), Some(-3));
+    assert_eq!(llvm_signed::<10>("-9223372036854775808"), Some(i64::MIN));
+    assert_eq!(llvm_signed::<10>("9223372036854775808"), None);
+    assert_eq!(llvm_signed::<10>("-9223372036854775809"), None);
     assert_eq!(gnu_unsigned("+0220"), Some(144));
     assert_eq!(gnu_unsigned(" 0x90"), Some(144));
     assert_eq!(gnu_unsigned("144junk"), None);

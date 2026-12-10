@@ -164,7 +164,7 @@ impl Islands {
             .map_or(0, |section| preceding_shift(section, offset, self.stride))
     }
     fn address(&self, outsecs: &[OutputSection], output: OutputSectionId, offset: u64) -> u64 {
-        let pads = self.pads.shift(output, offset, true);
+        let pads = self.pads.shift::<true>(output, offset);
         outsecs[output].addr + offset + self.thunk_shift(output, offset) + pads
     }
     fn pad_addresses(&self, outsecs: &[OutputSection]) -> FxHashMap<u64, u64> {
@@ -205,7 +205,7 @@ impl Islands {
             return Ok(section.first_slot(start, island.group, self.stride));
         }
         let shift: u64 = section.spans(self.stride).take(island.group).map(|(_, b)| b).sum();
-        let pads = self.pads.shift(section.output, position, false);
+        let pads = self.pads.shift::<false>(section.output, position);
         if section.granule > 4 {
             let start = outsecs[section.output].addr + position + shift + pads;
             return Ok(section.first_slot(start, island.group, self.stride));
@@ -463,11 +463,11 @@ fn plan_spaced(
                         .is_some_and(|target_offset| {
                             let final_site = call.site
                                 + preceding_shift(&section, site_offset, stride)
-                                + pads.shift(output, site_offset, true);
+                                + pads.shift::<true>(output, site_offset);
                             let final_target = osec.addr
                                 + target_offset
                                 + preceding_shift(&section, target_offset, stride)
-                                + pads.shift(output, target_offset, true);
+                                + pads.shift::<true>(output, target_offset);
                             in_range(final_site, final_target, range as i64)
                         });
                     !known_direct
@@ -498,13 +498,10 @@ fn plan_spaced(
                 // that branch as much as the group's own entries.
                 let backward = group_position <= first_offset;
                 let pads_between = if backward {
-                    pads.shift(output, batch_end.saturating_sub(1), true).saturating_sub(pads.shift(
-                        output,
-                        group_position,
-                        false,
-                    ))
+                    pads.shift::<true>(output, batch_end.saturating_sub(1))
+                        .saturating_sub(pads.shift::<false>(output, group_position))
                 } else {
-                    pads.shift(output, group_position, false).saturating_sub(pads.shift(output, first_offset, true))
+                    pads.shift::<false>(output, group_position).saturating_sub(pads.shift::<true>(output, first_offset))
                 };
                 let bytes = section.bytes(group_position, count, stride) + pads_between;
                 if bytes <= margin {

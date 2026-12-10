@@ -331,7 +331,7 @@ pub fn plan<'a>(
     let (size, names_end) =
         bald_wasm_replace_image::append::code(&image, bytes, &new_bodies, &names, &mut writes, &mut placed_at)?;
     // Each body's code offset, an outgrown one's where it went.
-    let code_payload = image.section(10).ok_or("no CODE")?.payload;
+    let code_payload = image.section::<10>().ok_or("no CODE")?.payload;
     let offset = |body: u32| -> Option<u64> {
         let body = outgrown.get(&body).copied().unwrap_or(body);
         let at = placed_at.get(&body).copied().or_else(|| image.bodies.get(body as usize).map(|b| b.0))?;

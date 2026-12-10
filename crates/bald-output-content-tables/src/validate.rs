@@ -26,7 +26,7 @@ pub fn validate_jobs(
         return Ok(());
     };
     jobs.par_iter().enumerate().try_for_each(|(index, job)| -> Result<()> {
-        prefetch_job_source(files, jobs, index, false);
+        prefetch_job_source::<false>(files, jobs, index);
         let object = files.get(job.section.file().index()).with_internal_context(|| {
             format!("internal error: copy job references missing input file {}", job.section.file().index())
         })?;

@@ -330,7 +330,7 @@ pub fn scan_prepare(
                 {
                     class
                 } else {
-                    vs.classify_global(&resolution.globals, gidx, g.name(), false)
+                    vs.classify_global::<_, false>(&resolution.globals, gidx, g.name())
                 };
                 let Some(version) = version else {
                     remember_nonexported(gidx, g, Some(symver));
@@ -449,7 +449,8 @@ pub fn scan_prepare(
             if let Some(script) =
                 version_script.filter(|_| !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some()))
             {
-                let Some(version) = script.classify_global(&resolution.globals, gidx.index(), g.name(), false) else {
+                let Some(version) = script.classify_global::<_, false>(&resolution.globals, gidx.index(), g.name())
+                else {
                     return;
                 };
                 if let bald_version_script::ExportVersion::Node(node) = version {

@@ -144,7 +144,7 @@ fn parse_dylib_bytes_impl(
                 has_export_trie = true;
                 if di.export_size > 0 {
                     let s = di.export_off as usize;
-                    let e = array_bounds(data, s, di.export_size as usize, 1, "export trie")?;
+                    let e = array_bounds::<1>(data, s, di.export_size as usize, "export trie")?;
                     let names = bald_macho_export_trie::decode(&data[s..e])
                         .with_context(|| format!("{name}: malformed export trie"))?;
                     exports.extend(names.all);
@@ -157,7 +157,7 @@ fn parse_dylib_bytes_impl(
                 has_export_trie = true;
                 if trie.datasize > 0 {
                     let start = trie.dataoff as usize;
-                    let end = array_bounds(data, start, trie.datasize as usize, 1, "export trie")?;
+                    let end = array_bounds::<1>(data, start, trie.datasize as usize, "export trie")?;
                     let names = bald_macho_export_trie::decode(&data[start..end])?;
                     exports.extend(names.all);
                     weak_exports.extend(names.weak);
@@ -182,15 +182,15 @@ fn parse_dylib_bytes_impl(
         for (_, lc, command) in command_iter(data, &hdr)? {
             if lc.cmd == bald_macho_types::LC_SEGMENT_64 {
                 let segment: bald_macho_types::SegmentCommand64 = read_at(command, 0, "segment")?;
-                array_bounds(command, 72, segment.nsects as usize, 80, "dylib sections")?;
+                array_bounds::<80>(command, 72, segment.nsects as usize, "dylib sections")?;
                 for index in 0..segment.nsects as usize {
                     let section: bald_macho_types::Section64 = read_at(command, 72 + index * 80, "section")?;
                     section_kinds.push(section.flags & bald_macho_types::SECTION_TYPE);
                 }
             }
         }
-        array_bounds(data, symoff, nsyms, 16, "dylib symbol table")?;
-        let strtab_end = array_bounds(data, stroff, strsize, 1, "dylib string table")?;
+        array_bounds::<16>(data, symoff, nsyms, "dylib symbol table")?;
+        let strtab_end = array_bounds::<1>(data, stroff, strsize, "dylib string table")?;
         let strtab = &data[stroff..strtab_end];
         validate_string_table(name, strtab, "dylib string table")?;
         for i in 0..nsyms {
@@ -250,17 +250,16 @@ pub fn parse_tbd_bytes(
     arch: Option<&str>,
     keep: &dyn Fn(&[u8]) -> bool,
 ) -> bald_error_core::Result<MachoDylib> {
-    parse_tbd_bytes_impl::<true>(path, data, arch, keep, false).with_kind(ErrorKind::InvalidInput)
+    parse_tbd_bytes_impl::<true, false>(path, data, arch, keep).with_kind(ErrorKind::InvalidInput)
 }
-fn parse_tbd_bytes_impl<const EXPORTS: bool>(
+fn parse_tbd_bytes_impl<const EXPORTS: bool, const IMPLICIT: bool>(
     path: &Path,
     data: &[u8],
     arch: Option<&str>,
     keep: &dyn Fn(&[u8]) -> bool,
-    implicit: bool,
 ) -> Result<MachoDylib> {
     let text = std::str::from_utf8(data).with_context(|| format!("reading {}", path.display()))?;
-    parse_tbd_text_impl::<EXPORTS>(text, arch, keep, implicit)
+    parse_tbd_text_impl::<EXPORTS>(text, arch, keep, IMPLICIT)
         .with_context(|| format!("{}: cannot parse text stub", path.display()))
 }
 pub fn parse_tbd_implicit(
@@ -270,14 +269,14 @@ pub fn parse_tbd_implicit(
     metadata: bool,
 ) -> bald_error_core::Result<MachoDylib> {
     if metadata {
-        parse_tbd_bytes_impl::<false>(path, data, arch, &|_| false, true)
+        parse_tbd_bytes_impl::<false, true>(path, data, arch, &|_| false)
     } else {
-        parse_tbd_bytes_impl::<true>(path, data, arch, &|_| true, true)
+        parse_tbd_bytes_impl::<true, true>(path, data, arch, &|_| true)
     }
     .with_kind(ErrorKind::InvalidInput)
 }
 pub fn parse_tbd_metadata_bytes(path: &Path, data: &[u8], arch: Option<&str>) -> bald_error_core::Result<MachoDylib> {
-    parse_tbd_bytes_impl::<false>(path, data, arch, &|_| false, false).with_kind(ErrorKind::InvalidInput)
+    parse_tbd_bytes_impl::<false, false>(path, data, arch, &|_| false).with_kind(ErrorKind::InvalidInput)
 }
 #[doc(hidden)]
 pub fn parse_tbd_text<const EXPORTS: bool>(

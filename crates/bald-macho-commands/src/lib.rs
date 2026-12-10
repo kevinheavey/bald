@@ -129,12 +129,12 @@ pub fn write_header_and_commands(
             out.len()
         );
     }
-    command_string_size(header.install_name, 24, "install name")?;
+    command_string_size::<24>(header.install_name, "install name")?;
     for name in &header.dylib_names {
-        command_string_size(name, 24, "dependency name")?;
+        command_string_size::<24>(name, "dependency name")?;
     }
     for path in &header.rpaths {
-        command_string_size(path, 12, "rpath")?;
+        command_string_size::<12>(path, "rpath")?;
     }
 
     let mach_header = build_mach_header(header, segments, linkedit, out_secs)?;
@@ -156,14 +156,14 @@ pub fn write_header_and_commands(
     if matches!(header.mode, OutputMode::Dylib)
         && let Some(umbrella) = &header.options.umbrella
     {
-        let cmdsize = command_string_size(umbrella, 12, "umbrella name")?;
+        let cmdsize = command_string_size::<12>(umbrella, "umbrella name")?;
         put(out, &mut offset, &LC_SUB_FRAMEWORK.to_le_bytes());
         put(out, &mut offset, &cmdsize.to_le_bytes());
         put(out, &mut offset, &12u32.to_le_bytes());
         put_padded_string::<12>(out, &mut offset, umbrella.as_bytes(), cmdsize);
     }
     for (cmd, string) in &header.options.string_commands {
-        let cmdsize = command_string_size(string, 12, "load-command string")?;
+        let cmdsize = command_string_size::<12>(string, "load-command string")?;
         put(out, &mut offset, &cmd.to_le_bytes());
         put(out, &mut offset, &cmdsize.to_le_bytes());
         put(out, &mut offset, &12u32.to_le_bytes());
@@ -501,7 +501,7 @@ fn write_dylib_identity(out: &mut [u8], offset: &mut usize, header: &CommandHead
     if !matches!(header.mode, OutputMode::Dylib) {
         return Ok(());
     }
-    let cmdsize = command_string_size(header.install_name, 24, "install name")?;
+    let cmdsize = command_string_size::<24>(header.install_name, "install name")?;
     let command = DylibCommand {
         cmd: LC_ID_DYLIB,
         cmdsize,
@@ -594,7 +594,7 @@ fn write_dynamic_executable_commands(
     segments: &CommandSegments,
 ) -> Result<()> {
     const DYLD_PATH: &str = "/usr/lib/dyld";
-    let cmdsize = command_string_size(DYLD_PATH, 12, "dynamic-linker path")?;
+    let cmdsize = command_string_size::<12>(DYLD_PATH, "dynamic-linker path")?;
     let dylinker = DylinkerCommand { cmd: LC_LOAD_DYLINKER, cmdsize, name_off: 12 };
     put(out, offset, bytemuck::bytes_of(&dylinker));
     put_padded_string::<12>(out, offset, DYLD_PATH.as_bytes(), cmdsize);
@@ -811,7 +811,7 @@ mod tests {
 
     #[test]
     fn validates_variable_command_string_sizes() {
-        assert_eq!(command_string_size("/usr/lib/dyld", 12, "path").unwrap(), 32);
-        assert_eq!(command_string_size("libx.dylib", 24, "name").unwrap(), 40);
+        assert_eq!(command_string_size::<12>("/usr/lib/dyld", "path").unwrap(), 32);
+        assert_eq!(command_string_size::<24>("libx.dylib", "name").unwrap(), 40);
     }
 }

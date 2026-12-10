@@ -327,8 +327,8 @@ pub fn positions(
                         && statement_of(*entry).is_some_and(|s| !s.inputs && s.sh_type.is_none() && s.flags != 0)
                 })
             }).flatten();
-            let found = empty_hold.or_else(|| find_by_flags(&list, &statement_of, flags, o.sh_type, true))
-                .or_else(|| find_by_flags(&list, &statement_of, flags, o.sh_type, false))?;
+            let found = empty_hold.or_else(|| find_by_flags::<true>(&list, &statement_of, flags, o.sh_type))
+                .or_else(|| find_by_flags::<false>(&list, &statement_of, flags, o.sh_type))?;
             Some(found)
         });
         let dynamic_header = matches!(
@@ -346,7 +346,7 @@ pub fn positions(
         }
         if o.sh_type == SHT_NOTE && flags & LOAD != 0 {
             if o.name.as_ref() == b".note.gnu.build-id" && class_last[ci].is_none() {
-                after = class_anchor[ci].or_else(|| find_by_flags(&list, &statement_of, flags, o.sh_type, true));
+                after = class_anchor[ci].or_else(|| find_by_flags::<true>(&list, &statement_of, flags, o.sh_type));
             }
             if let Some(anchor) = note_anchor(&list, &statement_of, outsecs, command_sections, o.align) {
                 note_group = true;
@@ -457,19 +457,18 @@ fn note_anchor(
 /// ld's `lang_output_section_find_by_flags`: the last statement of the
 /// list that an orphan with these flags may follow. `typed` compares ELF
 /// types too, as ld does before retrying without.
-fn find_by_flags(
+fn find_by_flags<const TYPED: bool>(
     list: &[Entry],
     statement_of: &dyn Fn(Entry) -> Option<Statement>,
     flags: u32,
     sh_type: u32,
-    typed: bool,
 ) -> Option<Entry> {
     bald_layout_script_flags::placement::find(
         list,
         &|entry| statement_of(entry).map(|statement| (statement.flags, statement.sh_type)),
         flags,
         sh_type,
-        typed,
+        TYPED,
     )
 }
 
@@ -559,9 +558,9 @@ mod tests {
                 inputs: true,
             })
         };
-        assert!(find_by_flags(&list, &statement, flags, bald_elf_types::SHT_RELA, false) == Some(Entry::Command(1)));
+        assert!(find_by_flags::<false>(&list, &statement, flags, bald_elf_types::SHT_RELA) == Some(Entry::Command(1)));
         assert!(
-            find_by_flags(&list, &statement, flags, bald_elf_types::SHT_PROGBITS, false) == Some(Entry::Command(0))
+            find_by_flags::<false>(&list, &statement, flags, bald_elf_types::SHT_PROGBITS) == Some(Entry::Command(0))
         );
     }
 }

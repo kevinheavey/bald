@@ -210,7 +210,7 @@ pub fn apply_section<'link>(
                 R_PPC_ADDR32 | R_PPC_UADDR32 => Be::put_at::<u32>(dst, off, (s + a) as u32),
                 // A discarded variable's tombstone, which lld biases.
                 R_PPC_DTPREL32 => {
-                    let dtp = tls::dtp_base(layout, symbol_flags[sym], dtp, DTP_OFFSET as i64);
+                    let dtp = tls::dtp_base::<{ DTP_OFFSET as i64 }>(layout, symbol_flags[sym], dtp);
                     Be::put_at::<u32>(dst, off, (s + a - dtp) as u32);
                 }
                 _ => return Err(err("is not allowed in a non-allocated section")),

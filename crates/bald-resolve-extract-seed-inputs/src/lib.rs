@@ -35,7 +35,8 @@ impl<'table> DefinitionSeed<'table> {
             reference: self.reference,
         }
     }
-    pub fn ordered(mut self, symbol: u32, reference: bool) -> Self {
+    pub fn ordered<const REFERENCE: bool>(mut self, symbol: u32) -> Self {
+        let reference = REFERENCE;
         self.symbol = symbol;
         self.reference = reference;
         self
@@ -324,7 +325,7 @@ pub fn upgrade_common<'link, 'table>(
     seed: &mut FileSeed<'link, 'table>,
 ) {
     let definition = DefinitionSeed::new(target.as_match(lazy), Definition::Common);
-    let mut upgrade = QueueEntry::new(lazy, target, true);
+    let mut upgrade = QueueEntry::new::<true>(lazy, target);
     if member.is_some() {
         upgrade.member = member;
         seed.deferred_commons.push(definition);
@@ -441,7 +442,7 @@ pub fn collect_dso_definitions<'link, 'table>(
         if ordered {
             seed.ordered_dso.push(
                 DefinitionSeed::shared(lazy, target, Definition::Real)
-                    .ordered(dso.definition_index(symbol.unwrap_or_else(|| dso.defs[name])), false),
+                    .ordered::<false>(dso.definition_index(symbol.unwrap_or_else(|| dso.defs[name]))),
             );
             return;
         }

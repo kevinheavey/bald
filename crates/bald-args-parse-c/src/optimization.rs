@@ -163,7 +163,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut 
     Ok(true)
 }
 fn read_option_file(path: &str, common: &mut CommonState) -> Result<Vec<u8>> {
-    read_aux_file(&mut common.aux_files, common.chroot.as_deref(), path, &mut common.aux_hash, 5)
+    read_aux_file::<5>(&mut common.aux_files, common.chroot.as_deref(), path, &mut common.aux_hash)
         .map_err(|error| io_context_message(error, format!("cannot read {path}")))
 }
 

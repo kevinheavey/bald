@@ -244,7 +244,7 @@ pub fn load<'link>(
         }
     }
     let compact_arena = (paths.len() >= COMPACT_INPUT_ARENA_MIN_FILES && rayon::current_num_threads() > 1)
-        .then(|| CompactArena::install_current_pool_with_block(input_context.storage(), COMPACT_INPUT_ARENA_BLOCK))
+        .then(|| CompactArena::install_current_pool_with_block::<COMPACT_INPUT_ARENA_BLOCK>(input_context.storage()))
         .flatten();
     if pe_args.pdb.is_some() {
         input_context.read_medium_windows_inputs();

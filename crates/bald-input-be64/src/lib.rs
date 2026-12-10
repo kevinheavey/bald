@@ -148,7 +148,7 @@ fn swap_section(bytes: &mut [u8], h: &Shdr) {
         SHT_GNU_VERSYM => swap_words(bytes, 2),
         SHT_GNU_VERDEF => swap_verdef(bytes, true),
         SHT_GNU_VERNEED => swap_verneed(bytes, true),
-        SHT_GNU_HASH => swap_gnu_hash(bytes, &ELF64, true),
+        SHT_GNU_HASH => swap_gnu_hash::<true>(bytes, &ELF64),
         // s390x's SysV hash words are eight bytes, as its sh_entsize says;
         // every other target's are four.
         SHT_HASH => swap_words(bytes, if h.sh_entsize == 8 { 8 } else { 4 }),

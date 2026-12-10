@@ -76,20 +76,19 @@ pub struct Edata {
 /// through highest ordinal, followed by the lexically sorted name tables and
 /// their strings.
 pub fn plan(exports: &[Entry], dll_name: impl AsRef<[u8]>) -> bald_error_core::Result<Edata> {
-    plan_with(exports, dll_name, false)
+    plan_with::<false>(exports, dll_name)
 }
 
 /// [`plan`], letting the name table list a name more than once when
 /// `duplicate_names`, as GNU ld lists a `.def` file's `name == other`
 /// beside an export of `other`.
-pub fn plan_with(
+pub fn plan_with<const DUPLICATE_NAMES: bool>(
     exports: &[Entry],
     dll_name: impl AsRef<[u8]>,
-    duplicate_names: bool,
 ) -> bald_error_core::Result<Edata> {
     let dll_name = dll_name.as_ref();
     validate_strings(exports, dll_name)
-        .and_then(|()| plan_inner(exports, dll_name, duplicate_names, false))
+        .and_then(|()| plan_inner(exports, dll_name, DUPLICATE_NAMES, false))
         .map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
 }
 

@@ -587,11 +587,11 @@ impl<'a> CoffObject<'a> {
     }
     /// Windows exports remain supported under GNU links; native GNU exports
     /// use their DEF grammar and are processed after archive extraction.
-    pub fn export_directives(&self, gnu: bool) -> impl Iterator<Item = &[u8]> {
-        let sources = if gnu { &self.directives[..] } else { &self.directives[self.directive_start..] };
+    pub fn export_directives<const GNU: bool>(&self) -> impl Iterator<Item = &[u8]> {
+        let sources = if GNU { &self.directives[..] } else { &self.directives[self.directive_start..] };
         sources.iter().filter_map(move |directive| {
             let (name, value) = (directive.name(), directive.value());
-            (DirectiveOption::Export.is(name) && (!gnu || !directive.gnu_export())).then_some(value).flatten()
+            (DirectiveOption::Export.is(name) && (!GNU || !directive.gnu_export())).then_some(value).flatten()
         })
     }
     /// Values of one MSVC linker option embedded in `.drectve` sections.

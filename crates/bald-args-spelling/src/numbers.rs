@@ -46,12 +46,12 @@ pub fn llvm_unsigned(text: &str, radix: u32) -> Option<u64> {
 }
 
 /// The signed LLVM reader accepts a minus sign, including i64::MIN.
-pub fn llvm_signed(text: &str, radix: u32) -> Option<i64> {
+pub fn llvm_signed<const RADIX: u32>(text: &str) -> Option<i64> {
     if let Some(digits) = text.strip_prefix('-') {
-        let magnitude = llvm_unsigned(digits, radix)?;
+        let magnitude = llvm_unsigned(digits, RADIX)?;
         if magnitude == 1u64 << 63 { Some(i64::MIN) } else { i64::try_from(magnitude).ok().map(|n| -n) }
     } else {
-        llvm_unsigned(text, radix).and_then(|n| i64::try_from(n).ok())
+        llvm_unsigned(text, RADIX).and_then(|n| i64::try_from(n).ok())
     }
 }
 

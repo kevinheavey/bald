@@ -175,7 +175,7 @@ impl RelocScan for Aarch64<'_> {
             | R_AARCH64_LDST128_ABS_LO12_NC => {
                 !cx.common.has_interposable
                     || rela.r_info < self.first_global_info
-                    || cx.with_flag(cx.global(rela.sym() as usize), GF_INTERPOSABLE).is_none()
+                    || cx.with_flag::<GF_INTERPOSABLE>(cx.global(rela.sym() as usize)).is_none()
             }
             _ => false,
         };

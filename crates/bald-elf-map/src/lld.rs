@@ -63,7 +63,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     }
     let mut symbols = symbols(files, resolution, layout, &row_of);
     symbols.sort_by_key(|symbol| (symbol.row, symbol.value));
-    let extras = extra_symbols(files, resolution, layout, true);
+    let extras = extra_symbols::<true>(files, resolution, layout);
     let thunks = thunks(layout);
     let mut out = Vec::with_capacity(128 * (rows.len() + symbols.len() + layout.order.len() + 1));
     let _ = writeln!(out, "{:>width$} {:>width$} {:>8} {:>5} Out     In      Symbol", "VMA", "LMA", "Size", "Align");
@@ -109,7 +109,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
                     1,
                 );
                 out.extend_from_slice(b"                ");
-                out.extend_from_slice(&symbol_name(symbol.name, demangle, true));
+                out.extend_from_slice(&symbol_name::<true>(symbol.name, demangle));
                 out.push(b'\n');
                 symbol_index += 1;
             }
@@ -132,7 +132,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             }
             prefix(&mut out, width, extra.value, extra.value, extra.size, 1);
             out.extend_from_slice(b"                ");
-            out.extend_from_slice(&symbol_name(extra.name, demangle, true));
+            out.extend_from_slice(&symbol_name::<true>(extra.name, demangle));
             out.push(b'\n');
         }
     }
@@ -141,7 +141,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             let Some(global) = resolution.lookup(assign.name.as_bytes()) else { continue };
             prefix(&mut out, width, global.value.resolved_value(), global.value.resolved_value(), 0, 1);
             out.extend_from_slice(b"                ");
-            out.extend_from_slice(&symbol_name(global.name(), demangle, true));
+            out.extend_from_slice(&symbol_name::<true>(global.name(), demangle));
             out.push(b'\n');
         }
     }

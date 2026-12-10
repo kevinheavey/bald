@@ -44,7 +44,7 @@ fn byte_size(count: usize, width: u64, what: &str) -> Result<u64> {
 }
 fn copy_output(out: &mut Image, offset: u64, bytes: &[u8], what: &str) -> Result<()> {
     let range = output_range(out.len(), offset, bytes.len(), what)?;
-    out.copy(range, bytes, true);
+    out.copy::<true>(range, bytes);
     Ok(())
 }
 struct TableOffsets {

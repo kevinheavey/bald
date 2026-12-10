@@ -428,7 +428,7 @@ impl<'a> TopParser for Parser<'a> {
     /// The `{ ... }` of an output section description.
     fn section_contents(&mut self, sec: &mut OutputSection) -> Result<()> {
         let before = self.st.class_references.len();
-        section_items(self, &sec.name, &mut sec.body, false)?;
+        section_items::<false>(self, &sec.name, &mut sec.body)?;
         sec.class_reference = self.st.class_output(&sec.name, before);
         Ok(())
     }
@@ -714,18 +714,17 @@ fn trailer_stage(stage: &mut bald_script_clause_policy::Sequence, clause: Traile
     }
     Ok(())
 }
-fn section_items(
+fn section_items<const INCLUDED: bool>(
     p: &mut Parser<'_>,
     name: &bald_script_name::Name,
     body: &mut Vec<SecCommand>,
-    included: bool,
 ) -> Result<()> {
     loop {
         p.skip_ws();
-        if included && p.pos >= p.src.len() {
+        if INCLUDED && p.pos >= p.src.len() {
             return Ok(());
         }
-        if !included && p.eat("}") {
+        if !INCLUDED && p.eat("}") {
             return Ok(());
         }
         if p.eat(";") {
@@ -742,7 +741,7 @@ fn section_items(
         if p.unquoted_word_is("INCLUDE") {
             let path = p.file_word()?;
             p.eat(";");
-            p.include(&path, |p, _| section_items(p, name, body, true), &mut Acc::default())?;
+            p.include(&path, |p, _| section_items::<true>(p, name, body), &mut Acc::default())?;
             continue;
         }
         p.pos = save;

@@ -789,7 +789,7 @@ fn expand_path<'link>(
 ) -> Result<RawGroup<'link>> {
     if depth == 8 && !context.deep_stack {
         let context = ExpansionContext { deep_stack: true, ..*context };
-        return bald_stack_work::run(64 * 1024 * 1024, || expand_path(input, &context, depth, cursor))
+        return bald_stack_work::run::<_, { 64 * 1024 * 1024 }>(|| expand_path(input, &context, depth, cursor))
             .context("cannot allocate implicit-script expansion stack")?;
     }
     context.input.note_dependency_order(input.path.as_path(), context.dependency_group);
@@ -847,7 +847,7 @@ fn expand_path<'link>(
         Kind::Bitcode => {
             let storage = context.input.storage();
             let scan = scan_member_retained(storage, path, data)?;
-            Ok(RawGroup::One(lto_unit(storage, path, data, scan, false, (0, rank)), data.len() as u64))
+            Ok(RawGroup::One(lto_unit::<false>(storage, path, data, scan, (0, rank)), data.len() as u64))
         }
         Kind::Unknown => {
             let active = bald_input_script_depth::Active::default();

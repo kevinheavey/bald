@@ -102,7 +102,7 @@ pub fn replay(
             prefix.push(old[space].get(i).context("missing baseline prefix")?)?;
         }
         // Index the prefix as the full merge did, cycles included.
-        tables.push(indexed(prefix, 0..before[space], true).context("duplicate baseline type")?);
+        tables.push(indexed::<true>(prefix, 0..before[space]).context("duplicate baseline type")?);
     }
     let [mut tpi, mut ipi]: [Table; 2] = tables.try_into().ok().context("two type streams")?;
     let local = embedded_map(raw, &mut tpi, &mut ipi)?;

@@ -55,13 +55,13 @@ pub struct QueueEntry<'table> {
 }
 
 impl<'table> QueueEntry<'table> {
-    pub fn new(lazy: &LazyTable, entry: EntryRef<'table>, upgrade_common: bool) -> Self {
+    pub fn new<const UPGRADE_COMMON: bool>(lazy: &LazyTable, entry: EntryRef<'table>) -> Self {
         let (_, any_member, real_member) = entry.state_and_members(lazy);
         Self {
             entry,
             fallback: any_member,
-            member: if upgrade_common { real_member } else { Some(any_member) },
-            upgrade_common,
+            member: if UPGRADE_COMMON { real_member } else { Some(any_member) },
+            upgrade_common: UPGRADE_COMMON,
             after_provider: false,
             in_group: false,
             local: false,

@@ -74,7 +74,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
     // Provider claims use only immutable metadata in ordered mode. Check
     // both a first-provider pick and a scan pick after state updates move
     // into the same walk, including strong/weak duplicates and COMMON.
-    let reference = QueueEntry::new(&table, table.entry_by_name(keys, b"many").unwrap(), false);
+    let reference = QueueEntry::new::<false>(&table, table.entry_by_name(keys, b"many").unwrap());
     for member in [0, 2] {
         table.reset_states();
         let mut original = Chosen::in_scan_order(&table, files.len());
@@ -92,7 +92,7 @@ fn recording_multiply_provided_definitions_preserves_states_and_symbol_order() {
         .unwrap();
         assert_eq!(states(), original_states);
         for name in [b"unique".as_slice(), b"dup", b"many", b"common"] {
-            let entry = QueueEntry::new(&table, table.entry_by_name(keys, name).unwrap(), false);
+            let entry = QueueEntry::new::<false>(&table, table.entry_by_name(keys, name).unwrap());
             for next in 0..files.len() {
                 assert_eq!(original.admits(&table, &entry, next), fused.admits(&table, &entry, next));
             }

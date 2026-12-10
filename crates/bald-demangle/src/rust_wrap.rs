@@ -67,13 +67,13 @@ impl Parser<'_> {
         Some(())
     }
 
-    fn number(&mut self, optional: bool, backref: bool) -> Option<()> {
+    fn number<const OPTIONAL: bool, const BACKREF: bool>(&mut self) -> Option<()> {
         let start = self.pos;
-        if optional && self.src.get(self.pos) != Some(&b's') && self.src.get(self.pos) != Some(&b'G') {
+        if OPTIONAL && self.src.get(self.pos) != Some(&b's') && self.src.get(self.pos) != Some(&b'G') {
             return Some(());
         }
-        let tag = optional.then(|| self.src[self.pos]);
-        self.pos += usize::from(optional);
+        let tag = OPTIONAL.then(|| self.src[self.pos]);
+        self.pos += usize::from(OPTIONAL);
         let mut value = 0u64;
         let mut digits = false;
         while *self.src.get(self.pos)? != b'_' {
@@ -89,11 +89,11 @@ impl Parser<'_> {
             digits = true;
         }
         self.pos += 1;
-        for _ in 0..usize::from(digits) + usize::from(optional) {
+        for _ in 0..usize::from(digits) + usize::from(OPTIONAL) {
             self.overflow |= value == u64::MAX;
             value = value.wrapping_add(1);
         }
-        if backref {
+        if BACKREF {
             let target = usize::try_from(value).ok()?;
             if target >= start.checked_sub(1)? {
                 return None;
@@ -112,7 +112,7 @@ impl Parser<'_> {
     }
 
     fn optional<const TAG: u8>(&mut self) -> Option<()> {
-        if self.src.get(self.pos) == Some(&TAG) { self.number(true, false) } else { Some(()) }
+        if self.src.get(self.pos) == Some(&TAG) { self.number::<true, false>() } else { Some(()) }
     }
 
     fn list(&mut self, kind: Kind, depth: usize) -> Option<()> {
@@ -130,7 +130,7 @@ impl Parser<'_> {
         match kind {
             Kind::Arg => {
                 if self.eat::<b'L'>() {
-                    self.number(false, false)
+                    self.number::<false, false>()
                 } else if self.eat::<b'K'>() {
                     self.walk(Kind::Const, depth)
                 } else {
@@ -172,7 +172,7 @@ impl Parser<'_> {
                     self.walk(Kind::Path, depth)?;
                     self.list(Kind::Arg, depth)
                 }
-                b'B' => self.number(false, true),
+                b'B' => self.number::<false, true>(),
                 _ => None,
             },
             Kind::Type => {
@@ -183,7 +183,7 @@ impl Parser<'_> {
                     b'R' | b'Q' => {
                         self.next()?;
                         if self.eat::<b'L'>() {
-                            self.number(false, false)?;
+                            self.number::<false, false>()?;
                         }
                         self.walk(Kind::Type, depth)
                     }
@@ -215,7 +215,7 @@ impl Parser<'_> {
                         self.optional::<b'G'>()?;
                         self.list(Kind::Trait, depth)?;
                         self.eat::<b'L'>().then_some(())?;
-                        self.number(false, false)
+                        self.number::<false, false>()
                     }
                     b'W' => {
                         self.next()?;
@@ -262,7 +262,7 @@ impl Parser<'_> {
                         _ => None,
                     }
                 }
-                b'B' => self.number(false, true),
+                b'B' => self.number::<false, true>(),
                 _ => None,
             },
         }

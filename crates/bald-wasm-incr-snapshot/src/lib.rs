@@ -271,7 +271,7 @@ pub fn follow(path: &std::path::Path, before: OutputStamp, after: OutputStamp, r
         return;
     }
     let followed = (|| -> Option<()> {
-        let mut file = bald_input_cache_io::open_regular(path, true).ok()?;
+        let mut file = bald_input_cache_io::open_regular::<true>(path).ok()?;
         let mut head = [0u8; 48];
         file.read_exact(&mut head).ok()?;
         let mut words = [0u64; 5];

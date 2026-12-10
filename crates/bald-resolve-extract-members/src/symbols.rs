@@ -151,7 +151,7 @@ where
                             !order.common_backward(upgrade.index(), member)
                                 && !chosen.upgrade_blocked(order, entry, member, upgrade.index())
                         }),
-                        ..QueueEntry::new(lazy, entry, true)
+                        ..QueueEntry::new::<true>(lazy, entry)
                     });
                     if want_why {
                         member_causes.push((name, referrer));

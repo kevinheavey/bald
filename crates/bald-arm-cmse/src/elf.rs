@@ -103,17 +103,18 @@ impl Symbols {
     }
 
     /// A local symbol in `.gnu.sgstubs`, the generated object's first section.
-    pub(crate) fn push_veneer_local(&mut self, name: &[u8], kind: u8, value: u64, size: u64) {
-        self.push_bound(name, kind, 1, value, size);
+    pub(crate) fn push_veneer_local<const KIND: u8>(&mut self, name: &[u8], value: u64) {
+        let size = const { if KIND == super::STT_FUNC { super::VENEER_SIZE } else { 0 } };
+        self.push_bound::<1>(name, KIND, value, size);
     }
 
     pub(crate) fn push_undefined_global(&mut self, name: &[u8]) {
-        self.push_bound(name, 1 << 4, super::SHN_UNDEF, 0, 0);
+        self.push_bound::<{ super::SHN_UNDEF }>(name, 1 << 4, 0, 0);
     }
 
-    pub(crate) fn push_bound(&mut self, name: &[u8], info: u8, shndx: u16, value: u64, size: u64) {
+    pub(crate) fn push_bound<const SHNDX: u16>(&mut self, name: &[u8], info: u8, value: u64, size: u64) {
         let name = self.name(name);
-        self.entries.push([name, value as u32, size as u32, u32::from(info) | u32::from(shndx) << 16]);
+        self.entries.push([name, value as u32, size as u32, u32::from(info) | u32::from(SHNDX) << 16]);
     }
 
     fn table(&self) -> Vec<u8> {

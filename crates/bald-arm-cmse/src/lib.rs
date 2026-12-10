@@ -23,6 +23,7 @@ const PREFIX: &[u8] = b"__acle_se_";
 const VENEER_SIZE: u64 = 8;
 
 const STT_FUNC: u8 = 2;
+const STT_SECTION: u8 = 3;
 const STB_WEAK: u8 = 2;
 const SHN_UNDEF: u16 = 0;
 const SHN_ABS: u16 = 0xfff1;
@@ -205,12 +206,12 @@ fn plan<'a>(entries: &[&'a [u8]], previous: &[Previous]) -> Result<Plan<'a>> {
 fn veneer_object(plan: &Plan<'_>) -> Vec<u8> {
     let mut code = vec![0u8; plan.size as usize];
     let mut symbols = elf::Symbols::default();
-    symbols.push_veneer_local(b"", 3 /* STT_SECTION */, 0, 0);
-    symbols.push_veneer_local(b"$t", 0, 0, 0);
+    symbols.push_veneer_local::<STT_SECTION>(b"", 0);
+    symbols.push_veneer_local::<0>(b"$t", 0);
     for &(name, offset) in &plan.veneers {
         let at = offset as usize;
         code[at..at + 8].copy_from_slice(&[0x7f, 0xe9, 0x7f, 0xe9, 0xff, 0xf7, 0xfe, 0xbf]);
-        symbols.push_veneer_local(name, STT_FUNC, offset | 1, VENEER_SIZE);
+        symbols.push_veneer_local::<STT_FUNC>(name, offset | 1);
     }
     let first_global = symbols.len();
     let mut relocations = Vec::new();
@@ -267,7 +268,7 @@ fn import_library(veneers: &[Veneer<'_>], flags: u32) -> Vec<u8> {
     let mut symbols = elf::Symbols::default();
     for veneer in veneers {
         let info = veneer.binding << 4 | STT_FUNC;
-        symbols.push_bound(veneer.name, info, SHN_ABS, veneer.value, veneer.size);
+        symbols.push_bound::<SHN_ABS>(veneer.name, info, veneer.value, veneer.size);
     }
     elf::symbols_only(&symbols, flags)
 }

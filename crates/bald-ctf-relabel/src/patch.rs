@@ -31,21 +31,21 @@ struct Plan<'a> {
     sources: Vec<Source<'a>>,
 }
 
-fn number(row: &[u8], at: usize) -> usize {
-    wire::word(row, at).unwrap_or(u32::MAX) as usize
+fn number<const AT: usize>(row: &[u8]) -> usize {
+    wire::word(row, AT).unwrap_or(u32::MAX) as usize
 }
 
 impl<const WIDTH: usize> Table<'_, WIDTH> {
     fn name(&self, index: usize) -> &[u8] {
         let row = &self.rows[index];
-        let start = number(row, 0);
-        &self.pool[start..start + number(row, 4)]
+        let start = number::<0>(row);
+        &self.pool[start..start + number::<4>(row)]
     }
     fn contains(&self, value: &[u8]) -> bool {
         self.rows
             .binary_search_by(|row| {
-                let start = number(row, 0);
-                compare(&self.pool[start..start + number(row, 4)], value)
+                let start = number::<0>(row);
+                compare(&self.pool[start..start + number::<4>(row)], value)
             })
             .is_ok()
     }
@@ -56,8 +56,8 @@ fn table<'a, const WIDTH: usize>(pool: &'a [u8], rows: &'a [[u8; WIDTH]]) -> Res
     let mut cursor = 0;
     let mut endings = memchr::memchr_iter(0, pool);
     for row in rows {
-        let offset = number(row, 0);
-        let size = number(row, 4);
+        let offset = number::<0>(row);
+        let size = number::<4>(row);
         let end = offset.checked_add(size).context("CTF proof string overflow")?;
         ensure!(offset == cursor && endings.next() == Some(end), "invalid CTF proof string boundary");
         let name = pool.get(offset..end).context("CTF proof string extent")?;
@@ -94,23 +94,23 @@ fn parse(data: &[u8], limits: Limits) -> Result<Option<Plan<'_>>> {
     let slots = cursor.rows::<8>(slot_count)?;
     let mut end = 0;
     for row in slots {
-        let at = number(row, 0);
-        let index = number(row, 4);
+        let at = number::<0>(row);
+        let index = number::<4>(row);
         ensure!(
             at >= end && at.checked_add(4).is_some_and(|end| end <= start) && index < name_count,
             "invalid CTF proof name slot"
         );
         ensure!(
-            wire::word(prefix, at).map(|offset| offset as usize) == Some(number(&names.rows[index], 0)),
+            wire::word(prefix, at).map(|offset| offset as usize) == Some(number::<0>(&names.rows[index])),
             "CTF proof name slot identity differs"
         );
         end = at + 4;
     }
     for row in names.rows {
-        ensure!(number(row, 8) == u32::MAX as usize || number(row, 8) < source_count, "invalid CTF proof owner");
-        let at = number(row, 12);
+        ensure!(number::<8>(row) == u32::MAX as usize || number::<8>(row) < source_count, "invalid CTF proof owner");
+        let at = number::<12>(row);
         ensure!(
-            wire::word(prefix, at).map(|offset| offset as usize) == Some(number(row, 0)),
+            wire::word(prefix, at).map(|offset| offset as usize) == Some(number::<0>(row)),
             "missing CTF proof representative"
         );
     }
@@ -128,13 +128,13 @@ fn parse(data: &[u8], limits: Limits) -> Result<Option<Plan<'_>>> {
         let (string_start, _) = wire::strings(ctf).context("invalid CTF proof source")?;
         let mut previous = string_start;
         for row in labels {
-            let at = number(row, 0);
-            let size = number(row, 4);
-            let index = number(row, 8);
+            let at = number::<0>(row);
+            let size = number::<4>(row);
+            let index = number::<8>(row);
             let end = at.checked_add(size).context("CTF proof label overflow")?;
             ensure!(at >= previous && index < name_count && ctf.get(end) == Some(&0), "invalid CTF proof label range");
             ensure!(
-                ctf.get(at..end) == Some(names.name(index)) && number(&names.rows[index], 8) == owner,
+                ctf.get(at..end) == Some(names.name(index)) && number::<8>(&names.rows[index]) == owner,
                 "invalid CTF proof label identity"
             );
             previous = end + 1;
@@ -190,8 +190,8 @@ fn current<'a>(plan: &'a Plan<'_>, image: &'a [u8]) -> Option<Current<'a>> {
     let mut used = vec![false; count];
     let mut previous = 0;
     for row in plan.slots {
-        let at = number(row, 0);
-        let index = number(row, 4);
+        let at = number::<0>(row);
+        let index = number::<4>(row);
         if image.get(previous..at) != Some(&plan.prefix[previous..at]) {
             return None;
         }
@@ -204,7 +204,7 @@ fn current<'a>(plan: &'a Plan<'_>, image: &'a [u8]) -> Option<Current<'a>> {
         }
         if origin[index] == usize::MAX {
             if used[actual]
-                || number(&plan.names.rows[index], 8) == u32::MAX as usize && values[actual] != plan.names.name(index)
+                || number::<8>(&plan.names.rows[index]) == u32::MAX as usize && values[actual] != plan.names.name(index)
             {
                 return None;
             }
@@ -353,7 +353,7 @@ pub fn apply(data: &[u8], image: &[u8], changes: &[Changed<'_>], limits: Limits)
     // the entire desired dictionary independently of its previous output.
     // Partial updates still prove the complete current name bijection.
     let complete = plan.names.rows.iter().all(|row| {
-        let owner = number(row, 8);
+        let owner = number::<8>(row);
         owner == u32::MAX as usize
             || changes.binary_search_by_key(&plan.sources[owner].key, |change| change.key.as_bytes()).is_ok()
     });
@@ -374,9 +374,9 @@ pub fn apply(data: &[u8], image: &[u8], changes: &[Changed<'_>], limits: Limits)
         }
         let mut at = 0;
         for row in source.labels {
-            let start = number(row, 0);
-            let size = number(row, 4);
-            let index = number(row, 8);
+            let start = number::<0>(row);
+            let size = number::<4>(row);
+            let index = number::<8>(row);
             let end = start + size;
             if ctf[at..start] != source.ctf[at..start] || ctf[end] != 0 || memchr::memchr(0, &ctf[start..end]).is_some()
             {
@@ -413,8 +413,8 @@ pub fn apply(data: &[u8], image: &[u8], changes: &[Changed<'_>], limits: Limits)
     output.extend_from_slice(&basis[..plan.prefix.len()]);
     output.extend_from_slice(&strings);
     for row in plan.slots {
-        let at = number(row, 0);
-        Le::put_at::<u32>(&mut output, at, offsets[origin[number(row, 4)]]);
+        let at = number::<0>(row);
+        Le::put_at::<u32>(&mut output, at, offsets[origin[number::<4>(row)]]);
     }
     Ok(Some(if complete && output == image { Outcome::Unchanged } else { Outcome::Bytes(output) }))
 }

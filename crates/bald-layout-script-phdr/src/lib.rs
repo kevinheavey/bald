@@ -694,7 +694,7 @@ pub fn validate_relocatable_flags(
     }
     let warnings = RefCell::new(Vec::new());
     let headers_size = ehdr_size(arch);
-    bases::with_env(sc, outsecs, symbols, objsyms, headers_size, page, true, |env| {
+    bases::with_env::<_, true>(sc, outsecs, symbols, objsyms, headers_size, page, |env| {
         for declaration in sc.phdrs() {
             if let Some(expression) = &declaration.flags {
                 phdr_expr::evaluate_partial_flags(expression, env, headers_size, Some(sc), Some(&warnings))

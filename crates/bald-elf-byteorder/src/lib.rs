@@ -285,8 +285,8 @@ fn swap_auxiliary_chain(bytes: &mut [u8], big: bool, mut at: usize, count: usize
 
 /// `.gnu.hash`: four header words, `bloom_size` class-sized bloom words,
 /// then 32-bit buckets and chains to the end.
-pub fn swap_gnu_hash(bytes: &mut [u8], class: &Class, big: bool) {
-    let Some(bloom) = read(bytes, 8, 4, big) else {
+pub fn swap_gnu_hash<const BIG: bool>(bytes: &mut [u8], class: &Class) {
+    let Some(bloom) = read(bytes, 8, 4, BIG) else {
         return;
     };
     let head = bytes.len().min(16);

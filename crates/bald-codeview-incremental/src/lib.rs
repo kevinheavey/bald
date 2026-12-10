@@ -112,7 +112,7 @@ pub fn cycle_key(
 /// encoding; other records go in the hash chains. With `unique`, seeds the
 /// merge would have deduplicated are an error: re-merging them would not
 /// reproduce these records.
-pub fn indexed(records: Records, seeds: impl IntoIterator<Item = usize>, unique: bool) -> Result<Table> {
+pub fn indexed<const UNIQUE: bool>(records: Records, seeds: impl IntoIterator<Item = usize>) -> Result<Table> {
     let n = records.len();
     let mut table =
         Table { next: vec![u32::MAX; n], records, heads: FxHashMap::default(), cycles: FxHashMap::default() };
@@ -128,7 +128,7 @@ pub fn indexed(records: Records, seeds: impl IntoIterator<Item = usize>, unique:
         let (key, _) = cycle_key(&members, first, |_, value| Ok(value))?;
         match table.cycles.entry(key.into()) {
             // The merge reuses the first of identical cycles.
-            Entry::Occupied(_) if unique => bail!("duplicate type cycle at {first:#x}"),
+            Entry::Occupied(_) if UNIQUE => bail!("duplicate type cycle at {first:#x}"),
             Entry::Occupied(_) => {}
             Entry::Vacant(entry) => {
                 entry.insert(first);
@@ -143,7 +143,7 @@ pub fn indexed(records: Records, seeds: impl IntoIterator<Item = usize>, unique:
         let mut hash = FxHasher::default();
         record.hash(&mut hash);
         let head = table.heads.entry(hash.finish()).or_insert(u32::MAX);
-        if unique {
+        if UNIQUE {
             let mut current = *head;
             while current != u32::MAX {
                 ensure!(&table.records[current as usize] != record, "duplicate type {:#x}", FIRST + i as u32);
@@ -173,7 +173,7 @@ pub struct PrefixMerge {
 pub fn merge_prefix(raw: &[u8], old: &[Records; 2], before: [usize; 2]) -> Result<PrefixMerge> {
     let table = |space: usize| -> Result<Table> {
         ensure!(before[space] <= old[space].len(), "invalid type prefix");
-        indexed(prefix(&old[space], before[space])?, 0..before[space], true).context("duplicate prefix type")
+        indexed::<true>(prefix(&old[space], before[space])?, 0..before[space]).context("duplicate prefix type")
     };
     let (mut tpi, mut ipi) = (table(0)?, table(1)?);
     let map = embedded_map(raw, &mut tpi, &mut ipi)?;
@@ -205,8 +205,8 @@ pub fn append_graph(raw: &[u8], records: [Records; 2], previous: &Map) -> Result
             .filter(move |index| index.space == space && index.value != u32::MAX)
             .map(|index| (index.value - FIRST) as usize)
     };
-    let mut tpi = indexed(tpi, seeds(Space::Type), false)?;
-    let mut ipi = indexed(ipi, seeds(Space::Id), false)?;
+    let mut tpi = indexed::<false>(tpi, seeds(Space::Type))?;
+    let mut ipi = indexed::<false>(ipi, seeds(Space::Id))?;
     let map = embedded_map(raw, &mut tpi, &mut ipi)?;
     Ok((map, [tpi.records, ipi.records]))
 }
@@ -250,8 +250,8 @@ pub fn append_server<'a>(
     }
     ensure!(parsed.len() == total, "compiler PDB record counts differ");
     let [tpi, ipi] = records;
-    let mut tpi = indexed(tpi, std::iter::empty(), false)?;
-    let mut ipi = indexed(ipi, std::iter::empty(), false)?;
+    let mut tpi = indexed::<false>(tpi, std::iter::empty())?;
+    let mut ipi = indexed::<false>(ipi, std::iter::empty())?;
     let values = merge_records_known(&parsed, &references, Some(new[0]), &mut tpi, &mut ipi, &known)?;
     Ok((Map { records: values.into(), id_start: Some(new[0]) }, [tpi.records, ipi.records]))
 }
@@ -318,13 +318,13 @@ mod tests {
                 embedded_map(raw, &mut prefix, &mut ids).unwrap();
             }
             let len = prefix.records.len();
-            let mut resumed = indexed(prefix.records, 0..len, true).unwrap();
+            let mut resumed = indexed::<true>(prefix.records, 0..len).unwrap();
             for (raw, map) in objects[split..].iter().zip(&maps[split..]) {
                 assert_eq!(embedded_map(raw, &mut resumed, &mut ids).unwrap().records, map.records);
             }
             assert_eq!(resumed.records.bytes, tpi.records.bytes);
 
-            let mut again = indexed(resumed.records, 0..all, true).unwrap();
+            let mut again = indexed::<true>(resumed.records, 0..all).unwrap();
             for (raw, map) in objects.iter().zip(&maps) {
                 assert_eq!(embedded_map(raw, &mut again, &mut ids).unwrap().records, map.records);
             }
@@ -344,13 +344,13 @@ mod tests {
             records.push(r.unwrap()).unwrap();
         }
         // Two identical rings: a merge would have written one.
-        let error = indexed(records, 0..4, true).err().unwrap();
+        let error = indexed::<true>(records, 0..4).err().unwrap();
         assert!(format!("{error:#}").contains("duplicate type cycle at 0x1002"), "{error:#}");
         let mut records = Records::default();
         for r in record_iter(&stream[4..]) {
             records.push(r.unwrap()).unwrap();
         }
-        let mut table = indexed(records, 0..4, false).unwrap();
+        let mut table = indexed::<false>(records, 0..4).unwrap();
         let mut ids = Table::default();
         let ring = [4u32.to_le_bytes().to_vec(), stream[4..28].to_vec()].concat();
         let map = embedded_map(&ring, &mut table, &mut ids).unwrap();

@@ -74,13 +74,12 @@ pub(super) fn plan(
     let delay_layout = if imports.delay.size == 0 {
         None
     } else {
-        let data = add_output_section(
+        let data = add_output_section::<true>(
             sections,
             b".didat",
             IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
             8,
             imports.delay.size,
-            true,
         );
         let (writable, writable_off) = reserve::<
             { IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE },
@@ -151,13 +150,12 @@ fn reserve_import_thunks(
         return (0, text_idx, Vec::new());
     }
     let index = *text_idx.get_or_insert_with(|| {
-        add_output_section(
+        add_output_section::<true>(
             sections,
             b".text",
             IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ,
             16,
             0,
-            true,
         )
     });
     let padding = u64::from(opts.function_pad_min);
@@ -198,19 +196,18 @@ fn add_idata_section(sections: &mut SectionPlan<'_>, imports: &ImportPlan<'_>, g
         return Some(IdataSection::Mixed(out));
     }
     (imports.idata.size > 0).then(|| {
-        IdataSection::Short(add_output_section(
+        IdataSection::Short(add_output_section::<false>(
             sections,
             b".idata",
             IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | if gnu { 0 } else { IMAGE_SCN_MEM_WRITE },
             if gnu { 8 } else { 4 },
             imports.idata.size,
-            false,
         ))
     })
 }
 fn add_edata_section(sections: &mut SectionPlan<'_>, exports: &ExportPlan) -> Option<OutputSectionId> {
     exports.edata.as_ref().map(|edata| {
-        add_output_section(
+        add_output_section::<false>(
             sections,
             b".edata",
             IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ,
@@ -218,7 +215,6 @@ fn add_edata_section(sections: &mut SectionPlan<'_>, exports: &ExportPlan) -> Op
             // merges into `.rdata`; GNU ld keeps it a page-aligned section.
             1,
             edata.size,
-            false,
         )
     })
 }
@@ -248,7 +244,7 @@ fn add_debug_section(
     };
     let index = match sections.out_index.get(name) {
         Some(&index) => index,
-        None => add_output_section(sections, name, IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ, 4, 0, true),
+        None => add_output_section::<true>(sections, name, IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ, 4, 0),
     };
     let directory_off = align_up(sections.outsecs[index.index()].size, 4);
     let has_record = opts.pdb_path.is_some() || build_id_only;
@@ -302,13 +298,12 @@ fn reserve_arm64_range_thunks(
         return Ok(FxHashMap::default());
     }
     let index = *text_idx.get_or_insert_with(|| {
-        add_output_section(
+        add_output_section::<true>(
             sections,
             b".text",
             IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ,
             4,
             0,
-            true,
         )
     });
     let thunks = bald_pe_range_thunks::place(objects, sections, index, sites, thunk_base, imports)?;
@@ -319,13 +314,12 @@ fn reserve_arm64_range_thunks(
     output.initialized_size = None;
     Ok(thunks)
 }
-fn add_output_section(
+fn add_output_section<const INDEX_BY_NAME: bool>(
     sections: &mut SectionPlan<'_>,
     name: &'static [u8],
     chars: u32,
     align: u64,
     size: u64,
-    index_by_name: bool,
 ) -> OutputSectionId {
     sections.outsecs.push(OutSec {
         name: name.to_vec(),
@@ -338,7 +332,7 @@ fn add_output_section(
         initialized_size: None,
     });
     let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len() - 1);
-    if index_by_name {
+    if INDEX_BY_NAME {
         sections.out_index.insert(name, index);
     }
     index
@@ -361,7 +355,7 @@ fn reserve<const CHARS: u32>(
         .out_index
         .get(name)
         .copied()
-        .unwrap_or_else(|| add_output_section(sections, name, chars, align, 0, true));
+        .unwrap_or_else(|| add_output_section::<true>(sections, name, chars, align, 0));
     let section = &mut sections.outsecs[index.index()];
     let offset = align_up(section.size, align);
     section.size = offset + size;

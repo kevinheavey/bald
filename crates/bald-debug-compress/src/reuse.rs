@@ -63,7 +63,7 @@ impl<'link> Cache<'link> {
                 key.word(u64::from(level));
                 key.word(u64::from(finish));
                 key.bytes(shard);
-                Self::piece(session, key.finish(), shard, 5, || {
+                Self::piece::<5>(session, key.finish(), shard, || {
                     let mut bytes = Vec::with_capacity(shard.len() / 2 + 68);
                     bytes.extend_from_slice(&adler2::adler32_slice(shard).to_le_bytes());
                     super::raw_deflate_into(shard, level, finish, &mut bytes);
@@ -97,13 +97,13 @@ impl<'link> Cache<'link> {
             let frames: Vec<Vec<u8>> = shards.par_iter().map(|shard| super::compress_frame(shard)).collect();
             let out = frames.concat();
             frames.into_par_iter().zip(shards).for_each(|(frame, shard)| {
-                Self::piece(session, Self::zstd_key(shard), shard, 1, || frame);
+                Self::piece::<1>(session, Self::zstd_key(shard), shard, || frame);
             });
             return out;
         }
         let frames: Vec<Piece> = shards
             .par_iter()
-            .map(|shard| Self::piece(session, Self::zstd_key(shard), shard, 1, || super::compress_frame(shard)))
+            .map(|shard| Self::piece::<1>(session, Self::zstd_key(shard), shard, || super::compress_frame(shard)))
             .collect();
         let mut out = Vec::with_capacity(frames.iter().map(|f| f.len()).sum());
         for frame in frames {
@@ -123,15 +123,14 @@ impl<'link> Cache<'link> {
         reference.bytes(&key);
         reference.finish()
     }
-    fn piece(
+    fn piece<const MINIMUM: usize>(
         session: &Session,
         key: [u8; 16],
         source: &[u8],
-        minimum: usize,
         build: impl FnOnce() -> Vec<u8>,
     ) -> Piece {
         if let Some(bytes) = session.probe_plan(bald_relink_reuse::PlanPhase::Compression, key).filter(|bytes| {
-            bytes.len() >= minimum && bytes.len() <= source.len().saturating_mul(2).saturating_add(4096)
+            bytes.len() >= MINIMUM && bytes.len() <= source.len().saturating_mul(2).saturating_add(4096)
         }) {
             session.accept_plan(bald_relink_reuse::PlanPhase::Compression, key, bytes.clone());
             return Piece::Shared(bytes);
@@ -139,7 +138,7 @@ impl<'link> Cache<'link> {
         let reference = session.warm.then(|| Self::reference_key(key));
         if let Some(reference) = reference
             && let Some(stored) = session.retained(reference)
-            && let Some(bytes) = super::store::unpack(source, &stored, minimum)
+            && let Some(bytes) = super::store::unpack(source, &stored, MINIMUM)
         {
             session.accept_plan(bald_relink_reuse::PlanPhase::Compression, reference, stored);
             return Piece::Owned(bytes);

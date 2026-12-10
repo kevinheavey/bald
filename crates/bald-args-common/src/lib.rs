@@ -11,9 +11,9 @@ pub enum MultipleDefinitions {
 }
 
 impl MultipleDefinitions {
-    pub fn set_long_option(&mut self, allow: bool) {
+    pub fn set_long_option<const ALLOW: bool>(&mut self) {
         if *self != Self::LldMuldefs {
-            *self = if allow { Self::Allow } else { Self::Reject };
+            *self = if ALLOW { Self::Allow } else { Self::Reject };
         }
     }
 

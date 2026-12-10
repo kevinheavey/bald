@@ -158,7 +158,7 @@ pub fn try_large_pages(size: usize, minimum: usize) -> *mut u8 {
 #[inline]
 /// # Safety
 /// The layout must have nonzero size, as required by GlobalAlloc.
-pub unsafe fn outside_alloc(layout: Layout, zeroed: bool) -> *mut u8 {
+pub unsafe fn outside_alloc<const ZEROED: bool>(layout: Layout) -> *mut u8 {
     #[cfg(windows)]
     if virtual_layout(layout) {
         use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
@@ -166,7 +166,7 @@ pub unsafe fn outside_alloc(layout: Layout, zeroed: bool) -> *mut u8 {
         if large_page_minimum() == 0
             && let Some(kept) = reuse::take(layout.size())
         {
-            if zeroed {
+            if ZEROED {
                 // SAFETY: the kept buffer holds at least layout.size() bytes.
                 unsafe { std::ptr::write_bytes(kept, 0, layout.size()) };
             }
@@ -186,7 +186,7 @@ pub unsafe fn outside_alloc(layout: Layout, zeroed: bool) -> *mut u8 {
             VirtualAlloc(std::ptr::null(), layout.size(), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE).cast()
         };
     }
-    let ptr = unsafe { if zeroed { System.alloc_zeroed(layout) } else { System.alloc(layout) } };
+    let ptr = unsafe { if ZEROED { System.alloc_zeroed(layout) } else { System.alloc(layout) } };
     #[cfg(target_os = "linux")]
     if !ptr.is_null() && layout.size() >= CHUNK && PREFER_HUGE_PAGES.load(Ordering::Relaxed) {
         advise_heap_pages(ptr, layout.size());

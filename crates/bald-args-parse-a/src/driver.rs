@@ -28,7 +28,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 Some((_, value)) => value,
                 None => next(s)?,
             };
-            if bald_args_spelling::numbers::llvm_signed(value, 10).is_none() {
+            if bald_args_spelling::numbers::llvm_signed::<10>(value).is_none() {
                 bail!("{s}: number expected, but got '{value}'");
             }
         }
@@ -90,13 +90,13 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "-s" | "--strip-all" => {
             state.common.strip_all = true;
-            bald_args_values::retain_mode(state.common, state.elf_link, false);
+            bald_args_values::retain_mode::<false>(state.common, state.elf_link);
         }
         // GNU ld and lld keep one strip mode: a later -S undoes -s. ld64
         // ignores its obsolete -s anyway.
         "-S" | "--strip-debug" => {
             state.common.strip_debug = true;
-            bald_args_values::retain_mode(state.common, state.elf_link, false);
+            bald_args_values::retain_mode::<false>(state.common, state.elf_link);
             state.common.strip_all &= state.macho.ld64_syntax;
         }
         "--no-fork" | "-no-fork" => state.common.fork = false,

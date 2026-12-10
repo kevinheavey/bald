@@ -206,13 +206,13 @@ impl Section<'_, '_> {
         )?;
         Ok((self.layout.got_addr + self.layout.got.address_offset(target, addend)?) as i64)
     }
-    fn tls_offset_slot(&self, sym: usize, addend: i64, tp: bool) -> Result<i64> {
+    fn tls_offset_slot<const TP: bool>(&self, sym: usize, addend: i64) -> Result<i64> {
         let target = got_target(
             self.obj,
             self.resolution,
             InputSymbolId::new(self.job.section.file(), SymbolId::from_usize_unchecked(sym)),
         )?;
-        let offset = if tp {
+        let offset = if TP {
             let policy = if self.layout.lld {
                 bald_got_types::tls::Addend::Reject
             } else {
@@ -376,7 +376,7 @@ fn apply_in<'link, A: Abi>(
             }
             R_PPC64_DTPREL64 => {
                 let flags = s.layout.symbol_flags[s.job.section.file().index()][sym];
-                let base = dtp_base(s.layout, flags, s.dtp, DTP_OFFSET as i64);
+                let base = dtp_base::<{ DTP_OFFSET as i64 }>(s.layout, flags, s.dtp);
                 let v = s.value_of(rela, sym)?.wrapping_sub(base);
                 write64::<A>(dst, off, v);
             }
@@ -432,7 +432,7 @@ fn apply_in<'link, A: Abi>(
                 if !(-(1 << 25)..(1 << 25)).contains(&v) || v & 3 != 0 {
                     return Err(s.err(rtype, sym, "is out of range"));
                 }
-                patch::<A>(dst, off, 0x03ff_fffc, v as u32);
+                patch::<A, 0x03ff_fffc>(dst, off, v as u32);
             }
             R_PPC64_ENTRY
             | R_PPC64_PLTSEQ
@@ -443,7 +443,7 @@ fn apply_in<'link, A: Abi>(
             R_PPC64_REL16DX_HA => {
                 let v = s.value_of(rela, sym)?.wrapping_sub(p);
                 s.check_ha(rtype, sym, v)?;
-                patch::<A>(dst, off, 0x001f_ffc1, rel16dx_ha(v as u64));
+                patch::<A, 0x001f_ffc1>(dst, off, rel16dx_ha(v as u64));
             }
             R_PPC64_D34 => put34::<A>(&s, dst, off, s.value_of(rela, sym)?, rtype, sym)?,
             R_PPC64_D34_LO..=R_PPC64_D34_HA30 => {
@@ -571,7 +571,7 @@ fn apply_in<'link, A: Abi>(
                     R_PPC64_GOT_DTPREL16_DS
                     | R_PPC64_GOT_DTPREL16_LO_DS
                     | R_PPC64_GOT_DTPREL16_HI
-                    | R_PPC64_GOT_DTPREL16_HA => s.tls_offset_slot(sym, rela.r_addend, false)?.wrapping_sub(s.toc),
+                    | R_PPC64_GOT_DTPREL16_HA => s.tls_offset_slot::<false>(sym, rela.r_addend)?.wrapping_sub(s.toc),
                     R_PPC64_TPREL16
                     | R_PPC64_TPREL16_LO
                     | R_PPC64_TPREL16_HI

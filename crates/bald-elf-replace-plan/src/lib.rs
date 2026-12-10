@@ -65,11 +65,11 @@ fn slots(image: &Image<'_>, object: &Object<'_>, old: &Old, kind: u32, kept: Kep
     bald_elf_replace_own::array_slots(&image.elf, object, (old.replaced(), &old.prioritized), kind, kept)
 }
 /// The ranges a patch rewrites of `objects`; with `code`, only code.
-pub fn replaced(objects: &[(&Object<'_>, &Old)], code: bool) -> Spans {
+pub fn replaced<const CODE: bool>(objects: &[(&Object<'_>, &Old)]) -> Spans {
     Spans::new(
         (objects.iter())
             .flat_map(|(_, old)| old.replaced())
-            .filter(|&&(_, _, executable)| executable || !code)
+            .filter(|&&(_, _, executable)| executable || !CODE)
             .map(|&(start, size, _)| (start, size)),
     )
 }

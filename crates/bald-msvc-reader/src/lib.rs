@@ -126,9 +126,9 @@ impl Reader<'_, '_> {
             self.name_len += 1;
         }
     }
-    fn fragment(&mut self, special: bool, scope: bool) -> Result<Name> {
+    fn fragment<const SCOPE: bool>(&mut self, special: bool) -> Result<Name> {
         self.enter()?;
-        let n = self.fragment_inner(special, scope);
+        let n = self.fragment_inner(special, SCOPE);
         self.depth -= 1;
         self.charge(n?)
     }
@@ -144,7 +144,7 @@ impl Reader<'_, '_> {
             let type_len = self.type_len;
             self.name_len = 0;
             self.type_len = 0;
-            let base = self.fragment(true, false)?;
+            let base = self.fragment::<false>(true)?;
             let mark = self.state.parts.len();
             while !self.eat(b"@") {
                 if self.eat(b"$$V") || self.eat(b"$$$V") || self.eat(b"$$Z") || self.eat(b"$S") {
@@ -236,10 +236,10 @@ impl Reader<'_, '_> {
     }
     fn qname(&mut self, special: bool) -> Result<Name> {
         let mark = self.state.parts.len();
-        let n = self.fragment(special, false)?;
+        let n = self.fragment::<false>(special)?;
         self.state.parts.push(n);
         while !self.eat(b"@") {
-            let n = self.fragment(false, true)?;
+            let n = self.fragment::<true>(false)?;
             self.state.parts.push(n);
             if self.state.parts.len() - mark > 4096 {
                 return None;
@@ -400,7 +400,7 @@ impl Reader<'_, '_> {
             return Some(self.state.arena.qualify(t, cv));
         }
         if self.eat(b"?") {
-            let n = self.fragment(false, false)?;
+            let n = self.fragment::<false>(false)?;
             self.memo_name(n);
             self.expect(b"@")?;
             return Some(self.state.arena.atom(n));

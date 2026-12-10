@@ -353,7 +353,7 @@ impl RelocScan for LoongArch<'_> {
             }
             if !cx.has_ifuncs && self.short_symbol.get() != rela.sym() {
                 self.short_symbol.set(rela.sym());
-                self.short_needed.set(cx.with_flag(cx.global(rela.sym() as usize), GF_INTERPOSABLE).is_some());
+                self.short_needed.set(cx.with_flag::<GF_INTERPOSABLE>(cx.global(rela.sym() as usize)).is_some());
             }
             return Ok((cx.has_ifuncs || self.short_needed.get()).then_some(rtype));
         }

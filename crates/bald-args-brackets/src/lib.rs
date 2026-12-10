@@ -138,8 +138,8 @@ impl InputGroups {
         Ok(())
     }
 
-    pub fn set_coff_lazy(&mut self, lazy: bool) {
-        self.coff_lazy = Some(lazy);
+    pub fn set_coff_lazy<const LAZY: bool>(&mut self) {
+        self.coff_lazy = Some(LAZY);
     }
 
     pub fn lazy(&self) -> bool {

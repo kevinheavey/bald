@@ -15,7 +15,7 @@ pub fn dead_ranges(
     relas: &Relocations<'_>,
     discarded: impl Fn(usize) -> bool,
 ) -> Vec<Range<u64>> {
-    target_ranges(object, section, relas, true, discarded)
+    target_ranges::<true>(object, section, relas, discarded)
 }
 
 /// LLD retains CIEs even when all their FDEs were discarded.
@@ -46,21 +46,20 @@ pub fn collected_ranges(
     relas: &Relocations<'_>,
     discarded: impl Fn(usize) -> bool,
 ) -> Vec<Range<u64>> {
-    target_ranges(object, section, relas, false, discarded)
+    target_ranges::<false>(object, section, relas, discarded)
 }
 
-fn target_ranges(
+fn target_ranges<const NEUTRAL: bool>(
     object: &ObjectFile<'_>,
     section: usize,
     relas: &Relocations<'_>,
-    neutral: bool,
     discarded: impl Fn(usize) -> bool,
 ) -> Vec<Range<u64>> {
     let Ok(bytes) = object.section_bytes(section) else {
         return Vec::new();
     };
     ranges(bytes, object.big_endian, relas, |symbol, none| {
-        object.symbols.get(symbol).is_some_and(|sym| (neutral && none && sym.is_undef()) || discarded(symbol))
+        object.symbols.get(symbol).is_some_and(|sym| (NEUTRAL && none && sym.is_undef()) || discarded(symbol))
     })
 }
 

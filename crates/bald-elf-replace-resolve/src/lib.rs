@@ -20,7 +20,7 @@ pub fn resolve(
     let (image_globals, mut imports) = (std::mem::take(&mut plan.globals), std::mem::take(&mut plan.imports));
     // A slot an earlier patch made for one of these objects goes with the
     // object's old layout: it is not one to read again.
-    let gone = bald_elf_replace_plan::replaced(objects, false);
+    let gone = bald_elf_replace_plan::replaced::<false>(objects);
     // Nor is one an earlier patch made for another object: it is that
     // object's, and goes when the object changes again, with whatever
     // still read it (a library's function then loaded a null address).

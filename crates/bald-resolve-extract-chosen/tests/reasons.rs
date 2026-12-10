@@ -46,8 +46,10 @@ fn reports_use_definition_order_and_index_new_references_between_pops() {
     let files = units.each_ref().map(LoadedFile::Lazy);
     let table = build_lazy_table(context.keys(), &files, &[(&metadata, 3), (&[], 0)]);
     let entries: Vec<_> = names.iter().map(|name| table.entry_by_name(context.keys(), name)).collect();
-    let mut queue =
-        vec![QueueEntry::new(&table, entries[2].unwrap(), false), QueueEntry::new(&table, entries[1].unwrap(), false)];
+    let mut queue = vec![
+        QueueEntry::new::<false>(&table, entries[2].unwrap()),
+        QueueEntry::new::<false>(&table, entries[1].unwrap()),
+    ];
     let mut causes = vec![(names[2], WhyReferrer::CommandLine), (names[1], WhyReferrer::File(FileId::from_u32(1)))];
     let mut index = Index::default();
     let syms = (&symbols[..], &metadata[..], &entries[..]);
@@ -65,14 +67,14 @@ fn reports_use_definition_order_and_index_new_references_between_pops() {
     assert!(causal.reasons.is_some());
     assert_eq!(index.cause(&table, 0, syms, &queue, &causes, (0, true, usize::MAX)).unwrap().0, names[2]);
     assert_eq!(index.cause(&table, 0, syms, &queue, &causes, (1, true, usize::MAX)).unwrap().0, names[1]);
-    queue.push(QueueEntry::new(&table, entries[0].unwrap(), false));
+    queue.push(QueueEntry::new::<false>(&table, entries[0].unwrap()));
     causes.push((names[0], WhyReferrer::File(FileId::from_u32(1))));
     assert_eq!(index.cause(&table, 0, syms, &queue, &causes, (1, true, usize::MAX)).unwrap().0, names[0]);
     index.clear();
     queue.truncate(1);
     causes.truncate(1);
     assert_eq!(index.cause(&table, 0, syms, &queue, &causes, (1, true, usize::MAX)).unwrap().0, names[2]);
-    queue.push(QueueEntry::new(&table, entries[2].unwrap(), false));
+    queue.push(QueueEntry::new::<false>(&table, entries[2].unwrap()));
     causes.push((names[2], WhyReferrer::File(FileId::from_u32(1))));
     let gnu = index.cause(&table, 0, syms, &queue, &causes, (1, false, usize::MAX)).unwrap();
     assert!(matches!(gnu.1, WhyReferrer::CommandLine));

@@ -207,10 +207,10 @@ fn localize_script_records(
         name,
     ) {
         Some(class) => {
-            debug_assert_eq!(class, script.classify_global(globals, index, name, false));
+            debug_assert_eq!(class, script.classify_global::<_, false>(globals, index, name));
             class
         }
-        None => script.classify_global(globals, index, name, false),
+        None => script.classify_global::<_, false>(globals, index, name),
     };
     let localize = |index: usize, symbol: &mut Sym, name: &[u8]| {
         // Compaction already makes every hidden or internal record local
@@ -290,8 +290,8 @@ pub fn symtab_local(symbol: &Sym, name: &[u8], lld: bool, localize_hidden: bool)
 
 /// BFD clears ELF visibility when a definition is made local.
 #[inline]
-pub fn symtab_visibility(mut symbol: Sym, lld: bool, local: bool) -> Sym {
-    if !lld && local {
+pub fn symtab_visibility<const LLD: bool>(mut symbol: Sym, local: bool) -> Sym {
+    if !LLD && local {
         symbol.st_other &= !3;
     }
     symbol

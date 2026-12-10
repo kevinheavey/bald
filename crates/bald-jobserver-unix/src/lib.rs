@@ -390,7 +390,7 @@ fn open(auth: &str) -> Option<(File, File, bool)> {
     let (read, write) = (read.parse::<RawFd>().ok()?, write.parse::<RawFd>().ok()?);
     // Make can advertise descriptors a recipe did not inherit. Check both
     // ends still refer to the same pipe before treating bytes as tokens.
-    if pipe_id(read, libc::O_RDONLY)? != pipe_id(write, libc::O_WRONLY)? {
+    if pipe_id::<{ libc::O_RDONLY }>(read)? != pipe_id::<{ libc::O_WRONLY }>(write)? {
         return None;
     }
     Some((reopen(read, false)?, reopen(write, true)?, false))
@@ -436,12 +436,12 @@ fn open(auth: &str) -> Option<(File, File, bool)> {
 }
 
 #[cfg(target_os = "linux")]
-fn pipe_id(fd: RawFd, access: i32) -> Option<(libc::dev_t, libc::ino_t)> {
+fn pipe_id<const ACCESS: i32>(fd: RawFd) -> Option<(libc::dev_t, libc::ino_t)> {
     let mut stat = std::mem::MaybeUninit::uninit();
     // SAFETY: F_GETFL takes no extra argument. fstat initializes stat on success.
     unsafe {
         let flags = libc::fcntl(fd, libc::F_GETFL);
-        if flags < 0 || flags & libc::O_ACCMODE != access || libc::fstat(fd, stat.as_mut_ptr()) != 0 {
+        if flags < 0 || flags & libc::O_ACCMODE != ACCESS || libc::fstat(fd, stat.as_mut_ptr()) != 0 {
             return None;
         }
         let stat = stat.assume_init();

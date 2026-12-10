@@ -7,7 +7,7 @@ pub(crate) fn identifier(section: &[u8]) -> bool {
         && section.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
 }
 fn entries(symbols: &[u8]) -> Result<&[u8]> {
-    range(symbols, 36, symbols, 24)
+    range::<36, 24>(symbols, symbols)
 }
 /// `None` requests reconstruction of unfamiliar or absent serialized metadata.
 pub fn has_c_identifier(symbols: &[u8], strings: &[u8]) -> Result<Option<bool>> {
@@ -15,7 +15,7 @@ pub fn has_c_identifier(symbols: &[u8], strings: &[u8]) -> Result<Option<bool>> 
         return Ok(None);
     }
     for entry in entries(symbols)?.as_chunks::<24>().0.iter() {
-        if identifier(range(entry, 16, strings, 1)?) {
+        if identifier(range::<16, 1>(entry, strings)?) {
             return Ok(Some(true));
         }
     }
@@ -26,7 +26,7 @@ pub fn has_unreferenced(symbols: &[u8], strings: &[u8], mut used: impl FnMut(&[u
         return Ok(false);
     }
     for entry in entries(symbols)?.as_chunks::<24>().0.iter() {
-        let section = range(entry, 16, strings, 1)?;
+        let section = range::<16, 1>(entry, strings)?;
         if identifier(section) && !used(section) {
             return Ok(true);
         }
@@ -43,7 +43,7 @@ fn offsets(data: &[u8], mut used: impl FnMut(&[u8]) -> bool) -> Result<Vec<usize
         (uncommon.as_ptr() as usize).checked_sub(data.as_ptr() as usize).context("invalid section metadata span")?;
     let mut offsets = Vec::new();
     for (index, entry) in uncommon.as_chunks::<24>().0.iter().enumerate() {
-        let section = range(entry, 16, tables.strings, 1)?;
+        let section = range::<16, 1>(entry, tables.strings)?;
         if identifier(section) && !used(section) {
             offsets.push(base + index * 24 + 20);
         }

@@ -795,7 +795,7 @@ fn replace(
     } else {
         (uses_paths.iter().flatten())
             .map(|path| {
-                let file = bald_input_cache_io::open_regular(path, false).ok()?;
+                let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
                 // SAFETY: a read-only map of a state file only Bald writes; it
                 // closes before the commit rewrites the file.
                 unsafe { memmap2::Mmap::map(&file) }.ok()

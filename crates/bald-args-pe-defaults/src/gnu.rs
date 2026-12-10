@@ -14,7 +14,7 @@ pub fn option<'a>(state: &mut ParseState<'a>, arg: &str, mut next: impl FnMut() 
         state.common.pe_dll_option = Some("--dll");
         state.pe.gnu_dll = true;
         if state.common.mode.lld() {
-            state.common.mode.set_platform_shared(true);
+            state.common.mode.set_platform_shared::<true>();
         }
         return Ok(true);
     }
@@ -38,7 +38,7 @@ pub fn finish(state: &mut ParseState<'_>) {
         // Automatic exports follow the active -shared mode.
         state.pe.gnu_dll_only = !state.common.mode.shared();
         if !state.common.mode.relocatable() {
-            state.common.mode.set_platform_shared(true);
+            state.common.mode.set_platform_shared::<true>();
         }
     }
     if state.common.mode.lld() && !state.common.output_explicit && state.common.output.as_os_str().is_empty() {

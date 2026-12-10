@@ -60,7 +60,7 @@ impl<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLES: bool>
             return Ok(());
         }
         if first & 0xc0 == 0x40 {
-            self.value(false)?;
+            self.value::<false>()?;
         } else {
             let start = self.reader.pos;
             let value = self.reader.i33()?;
@@ -85,7 +85,7 @@ fn scan_with<const TABLES: bool>(bytes: &[u8], emit: impl FnMut(Operand) -> Resu
     let mut s = Scan::<_, false, TABLES> { reader: Reader::new(bytes), emit };
     for _ in 0..s.reader.u32()? {
         s.reader.u32()?;
-        s.value(true)?;
+        s.value::<true>()?;
     }
     operators(&mut s)
 }
@@ -102,7 +102,7 @@ pub fn skip_expression(reader: &mut Reader<'_>) -> Result<()> {
 /// Skip the broader value-type grammar used by opaque DSO table/import types.
 pub fn skip_value(reader: &mut Reader<'_>) -> Result<()> {
     let mut s = Scan::<_, true> { reader: Reader { bytes: reader.bytes, pos: reader.pos }, emit: |_| Ok(()) };
-    s.value(true)?;
+    s.value::<true>()?;
     reader.pos = s.reader.pos;
     Ok(())
 }
@@ -186,7 +186,7 @@ fn operators<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLE
                 let n = s.reader.u32()?;
                 ensure!(n <= 10, "too many select types");
                 for _ in 0..n {
-                    s.value(false)?;
+                    s.value::<false>()?;
                 }
             }
             0x1f => {

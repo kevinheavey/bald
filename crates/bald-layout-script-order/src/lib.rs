@@ -376,7 +376,7 @@ pub fn insert_order(
         {
             return Err(bald_error::implementation::literal(".got.plt not found for insert"));
         }
-        let statement_rank = insert::anchor_order(
+        let statement_rank = insert::anchor_order::<SHT_PROGBITS>(
             (arch, (!sc.lld).then_some(sc.z.now && !sc.z.norelro)),
             anchor,
             after,
@@ -384,7 +384,6 @@ pub fn insert_order(
                 .iter()
                 .find(|id| outsecs[**id].name.as_ref() == anchor)
                 .map_or_else(|| flags_from_name(anchor), |id| outsecs[*id].flags),
-            SHT_PROGBITS,
         );
         let (anchor, after) = if sc.lld
             && insert::lld_synthetic(arch, anchor)

@@ -255,7 +255,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             state.macho.sectcreate.push((seg, sect, bytes));
         }
         "-exported_symbols_list" => {
-            let names = read_pattern_list(state.common, arg, next(arg)?, 9)?;
+            let names = read_pattern_list::<9>(state.common, arg, next(arg)?)?;
             if state.macho.no_exported_symbols && !names.is_empty() {
                 bail!("cannot use both -exported_symbol* and -no_exported_symbols");
             }
@@ -263,7 +263,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         }
         // The names that must not be external.
         "-unexported_symbols_list" => {
-            let names = read_pattern_list(state.common, arg, next(arg)?, 11)?;
+            let names = read_pattern_list::<11>(state.common, arg, next(arg)?)?;
             state.macho.unexported_symbols.get_or_insert_default().extend(names);
         }
         // Symbol layout order. Each line names a symbol, optionally prefixed
@@ -461,11 +461,10 @@ fn parse_pattern(bytes: Vec<u8>) -> Result<bald_symbol_pattern::bytes::BytePatte
         .map_err(|error| anyhow::anyhow!("invalid symbol-name pattern: {error}"))
 }
 
-fn read_pattern_list(
+fn read_pattern_list<const ROTATE: u32>(
     common: &mut CommonState,
     flag: &str,
     file: &str,
-    rotate: u32,
 ) -> Result<Vec<bald_symbol_pattern::bytes::BytePattern>> {
-    read_symbol_list(common, flag, file, rotate)?.into_iter().map(|name| parse_pattern(name.into_bytes())).collect()
+    read_symbol_list(common, flag, file, ROTATE)?.into_iter().map(|name| parse_pattern(name.into_bytes())).collect()
 }

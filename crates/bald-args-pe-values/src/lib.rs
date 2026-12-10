@@ -31,14 +31,14 @@ pub fn subsystem(value: &str) -> Result<Subsystem> {
 
 /// `/STACK` and `/HEAP`: `reserve[,commit]`.
 pub fn size_pair(value: &str) -> Result<(u64, Option<u64>)> {
-    numbers(value, true)
+    numbers::<true>(value)
 }
 
 /// lld-link's parseNumbers ignores the comma tail when only one number is
 /// requested, and leaves a missing or empty second number at its default.
-pub fn numbers(value: &str, with_commit: bool) -> Result<(u64, Option<u64>)> {
+pub fn numbers<const WITH_COMMIT: bool>(value: &str) -> Result<(u64, Option<u64>)> {
     let (reserve, commit) = value.split_once(',').unwrap_or((value, ""));
-    Ok((number(reserve)?, if with_commit && !commit.is_empty() { Some(number(commit)?) } else { None }))
+    Ok((number(reserve)?, if WITH_COMMIT && !commit.is_empty() { Some(number(commit)?) } else { None }))
 }
 
 /// `YES` (or nothing) and `NO`.

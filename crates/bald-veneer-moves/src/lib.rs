@@ -72,7 +72,7 @@ impl<'a> Moves<'a> {
         let spans = &self.islands[output];
         let before = spans.partition_point(|&(position, _)| position <= offset);
         let islands = before.checked_sub(1).map_or(0, |at| spans[at].1);
-        let pads = self.pads.shift(OutputSectionId::from_usize_unchecked(output), offset, true);
+        let pads = self.pads.shift::<true>(OutputSectionId::from_usize_unchecked(output), offset);
         self.outsecs[output].addr + offset + islands + pads
     }
 

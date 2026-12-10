@@ -80,7 +80,7 @@ const _: [(); 32] = [(); std::mem::size_of::<Job>()];
 /// inputs. Fetch them 24, 16 and (when `source`) 8 jobs ahead, so each stage
 /// finds the previous one's line cached.
 #[inline]
-pub fn prefetch_job_source(files: &[FileRef<'_>], jobs: &[Job], index: usize, source: bool) {
+pub fn prefetch_job_source<const SOURCE: bool>(files: &[FileRef<'_>], jobs: &[Job], index: usize) {
     use bald_parallel_write::prefetch_read;
     let file = |job: &Job| files.get(job.section.file().index()).copied();
     let headers = |job: &Job| {
@@ -100,7 +100,7 @@ pub fn prefetch_job_source(files: &[FileRef<'_>], jobs: &[Job], index: usize, so
             prefetch_read(next);
         }
     }
-    if source
+    if SOURCE
         && let Some((file, shdr, _)) = jobs.get(index + 8).and_then(headers)
         && let Some(first) = file.data.get(shdr.sh_offset as usize)
     {

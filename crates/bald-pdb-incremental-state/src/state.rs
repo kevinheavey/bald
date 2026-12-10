@@ -348,7 +348,7 @@ pub fn rebuild_graph(raw: &[u8], state: &mut State<'_>, old: &[types::Records; 2
             records.push(record)?;
         }
         let len = records.len();
-        *records = bald_codeview_incremental::indexed(std::mem::take(records), 0..len, true)
+        *records = bald_codeview_incremental::indexed::<true>(std::mem::take(records), 0..len)
             .context("new type changes later deduplication")?
             .records;
     }

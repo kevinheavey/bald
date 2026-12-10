@@ -116,7 +116,7 @@ fn rebuild(
     plan: &Plan,
     writes: &mut Writes,
 ) -> Result<(u64, u64), String> {
-    let code = replaced(objects, true);
+    let code = replaced::<true>(objects);
     let old_code = |address: u64| code.contains(address);
     // A first patch reads the image's records once: they are the original
     // copy, and the moved one has each record where they have it.

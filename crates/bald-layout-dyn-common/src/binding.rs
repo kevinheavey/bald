@@ -220,6 +220,6 @@ impl<'a> BindingPolicy<'a> {
         }
         !self
             .version_script
-            .is_some_and(|script| script.classify_global(&resolution.globals, id, global.name(), false).is_none())
+            .is_some_and(|script| script.classify_global::<_, false>(&resolution.globals, id, global.name()).is_none())
     }
 }

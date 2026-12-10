@@ -671,7 +671,7 @@ fn run(
         .with_cache_paths(cache_paths)
         .with_read_cutoff(full_input_bytes, initial_pool.as_ref().map(rayon::ThreadPool::current_num_threads));
         let output_transaction =
-            bald_driver_reports::protection::transaction(&parsed, &input_context, record_dependencies, true);
+            bald_driver_reports::protection::transaction::<true>(&parsed, &input_context, record_dependencies);
         let execution = LinkExecution {
             runtime: LinkRuntime {
                 workers: worker_environment,
@@ -833,7 +833,7 @@ fn run(
                 bald_link_outcome::disown_failed_commit(cache_handles.commit());
                 let dependencies = input_context.dependencies();
                 let report_transaction =
-                    bald_driver_reports::protection::transaction(&parsed, &input_context, record_dependencies, false);
+                    bald_driver_reports::protection::transaction::<false>(&parsed, &input_context, record_dependencies);
                 if let Err(side) = bald_driver_reports::write_side_reports(
                     &diagnostics,
                     &report_transaction,

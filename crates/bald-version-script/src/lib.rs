@@ -34,7 +34,7 @@ impl DynamicList {
         Self::parse_file_for(text, false)
     }
     pub fn parse_file_for(text: &str, lld: bool) -> bald_error_core::Result<Vec<Pattern>> {
-        let script = VersionScript::parse_inner(text.as_bytes(), true, lld)
+        let script = VersionScript::parse_inner::<true>(text.as_bytes(), lld)
             .map_err(|error| message(error.kind(), error.message()))?;
         Ok(std::sync::Arc::unwrap_or_clone(script.nodes).into_iter().flat_map(|node| node.globals).collect())
     }
@@ -46,7 +46,7 @@ impl DynamicList {
     }
     pub fn add_bytes_for(&mut self, text: &[u8], lld: bool) -> bald_error_core::Result<()> {
         let script =
-            VersionScript::parse_inner(text, true, lld).map_err(|error| message(error.kind(), error.message()))?;
+            VersionScript::parse_inner::<true>(text, lld).map_err(|error| message(error.kind(), error.message()))?;
         self.lld = lld;
         for node in std::sync::Arc::unwrap_or_clone(script.nodes) {
             node.globals.into_iter().for_each(|pattern| self.add(pattern));
@@ -232,8 +232,8 @@ impl VersionScript {
         Self::check_syntax_bytes(text.as_bytes())
     }
     pub fn check_syntax_bytes(text: &[u8]) -> bald_error_core::Result<()> {
-        Self::parse_inner(text, false, false)
-            .or_else(|_| Self::parse_inner(text, false, true))
+        Self::parse_inner::<false>(text, false)
+            .or_else(|_| Self::parse_inner::<false>(text, true))
             .map(drop)
             .map_err(|error| message(error.kind(), error.message()))
     }
@@ -247,7 +247,7 @@ impl VersionScript {
         // A mapped script outlives its patterns' names, which can stay in it.
         let parsed = match Self::parse_kept(&bytes, bytes.keep().as_ref(), lld) {
             Ok(script) => Some((script, lld)),
-            Err(own) => match Self::parse_inner(&bytes, false, !lld) {
+            Err(own) => match Self::parse_inner::<false>(&bytes, !lld) {
                 Ok(_) => None,
                 // Both grammars reject it: report LLD's error, as the check does.
                 Err(other) => {
@@ -310,7 +310,7 @@ impl VersionScript {
     }
     /// [`Self::parse_inner`] of a version script whose bytes `keep` owns.
     fn parse_kept(text: &[u8], keep: Option<&Arc<dyn Send + Sync>>, lld: bool) -> Result<VersionScript, ParseError> {
-        let Some(keep) = keep else { return Self::parse_inner(text, false, lld) };
+        let Some(keep) = keep else { return Self::parse_inner::<false>(text, lld) };
         // SAFETY (both): `keep` is the mapping `text` borrows from.
         if let Some((globals, locals)) = unsafe { bald_version_script_lex::export_list::parse(text, keep, lld) } {
             let filters = [&[][..], &locals, &[], &[]].map(Wildcards::new); // Exact globals need no filter.
@@ -319,8 +319,8 @@ impl VersionScript {
         let tokens = unsafe { bald_version_script_lex::tokenize_shared(text, lld, keep) }?;
         Self::parse_tokens(text, tokens, false, lld)
     }
-    fn parse_inner(text: &[u8], dynamic_list: bool, lld: bool) -> Result<VersionScript, ParseError> {
-        Self::parse_tokens(text, tokenize_bytes_for(text, lld)?, dynamic_list, lld)
+    fn parse_inner<const DYNAMIC_LIST: bool>(text: &[u8], lld: bool) -> Result<VersionScript, ParseError> {
+        Self::parse_tokens(text, tokenize_bytes_for(text, lld)?, DYNAMIC_LIST, lld)
     }
     fn parse_tokens(
         text: &[u8],
@@ -430,12 +430,11 @@ impl VersionScript {
         self.nodes.iter().any(|n| n.name.is_some())
     }
     /// Classify a name, memoizing this table's answers only when `remember`.
-    pub fn classify_global<T>(
+    pub fn classify_global<T, const REMEMBER: bool>(
         &self,
         globals: &[T],
         index: usize,
         name: &[u8],
-        remember: bool,
     ) -> Option<ExportVersion> {
         // Amortize a shared searcher's construction only across large tables.
         let classify = || self.classify_with(name, globals.len() >= 4096, true, true);
@@ -443,7 +442,7 @@ impl VersionScript {
         // SAFETY: AtomicU32 has u32's size, alignment and bit validity.
         let zeroed =
             || (key, unsafe { std::mem::transmute::<Box<[u32]>, Box<[AtomicU32]>>(vec![0; globals.len()].into()) });
-        let memo = remember.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
+        let memo = REMEMBER.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
         let Some(slot) = memo.filter(|m| m.0 == key && m.1.len() == globals.len()).and_then(|m| m.1.get(index)) else {
             return classify();
         };
@@ -453,7 +452,7 @@ impl VersionScript {
             2 => return Some(ExportVersion::Base),
             node => return Some(ExportVersion::Node(node as usize - 3)),
         };
-        if remember {
+        if REMEMBER {
             let code = version.map_or(1, |v| match v {
                 ExportVersion::Base => 2,
                 ExportVersion::Node(node) => u32::try_from(node + 3).unwrap_or(0),
@@ -931,7 +930,7 @@ mod tests {
         let script = crate::VersionScript::parse(&format!("{{ global: {patterns} local: *; }};")).unwrap();
         let expected = script.classify(b"anchor_7");
         assert!(expected.is_some());
-        let classify = |count| script.classify_global(&vec![(); count], 0, b"anchor_7", false);
+        let classify = |count| script.classify_global::<_, false>(&vec![(); count], 0, b"anchor_7");
         for count in [8, 4095] {
             assert_eq!(classify(count), expected);
             assert!(!script.nodes[0].filters[0].has_shared_searcher());

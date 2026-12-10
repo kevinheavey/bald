@@ -97,11 +97,10 @@ struct ExtraSymbol<'a> {
     file: Option<usize>,
     name: &'a [u8],
 }
-fn extra_symbols<'a>(
+fn extra_symbols<'a, const LLD: bool>(
     files: &[input::FileRef],
     resolution: &Resolution<'a>,
     layout: MapLayout<'_, '_>,
-    lld: bool,
 ) -> Vec<ExtraSymbol<'a>> {
     let mut commons = rustc_hash::FxHashMap::default();
     for (fi, file) in files.iter().enumerate() {
@@ -126,7 +125,7 @@ fn extra_symbols<'a>(
                     (size, align, commons.get(&input::GlobalId::from_usize_unchecked(index)).copied())
                 }
                 Definition::Dynamic { size, .. } if copies.contains(&index) => (size, 1, None),
-                Definition::Section(origin) if lld && canonical_ifunc(files, layout, global) => {
+                Definition::Section(origin) if LLD && canonical_ifunc(files, layout, global) => {
                     (files[origin.file.index()].symbols[origin.sym.index()].st_size, 1, None)
                 }
                 Definition::Section(_)
@@ -144,9 +143,9 @@ fn extra_symbols<'a>(
 }
 
 /// Map names follow the same driver-specific spelling as diagnostics.
-fn symbol_name<'n>(name: &'n [u8], demangle: bool, lld: bool) -> std::borrow::Cow<'n, [u8]> {
+fn symbol_name<'n, const LLD: bool>(name: &'n [u8], demangle: bool) -> std::borrow::Cow<'n, [u8]> {
     if demangle {
-        let demangled = if lld { bald_demangle::llvm(name) } else { bald_demangle::gnu(name) };
+        let demangled = if LLD { bald_demangle::llvm(name) } else { bald_demangle::gnu(name) };
         if let Some(text) = demangled {
             return std::borrow::Cow::Owned(text.into_bytes());
         }

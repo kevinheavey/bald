@@ -437,7 +437,7 @@ pub fn check(
                     let start = version.iter().position(|&b| b != b'@').unwrap_or(version.len());
                     versions.get(&version[start..]).copied()
                 } else {
-                    match script.classify_global(&resolution.globals, index, global.name(), true) {
+                    match script.classify_global::<_, true>(&resolution.globals, index, global.name()) {
                         Some(ExportVersion::Node(node)) => Some(node),
                         Some(ExportVersion::Base) if script.nodes[0].name.is_none() => Some(0),
                         _ => None,

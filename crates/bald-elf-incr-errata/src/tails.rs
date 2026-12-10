@@ -9,7 +9,7 @@ pub fn prove(cache: CacheRead<'_>, plan: &mut FastPatchPlan, tree: &Tree<'_>) ->
         if tree.get(COVERAGE_KEY)?.as_deref() != Some(COVERAGE.as_slice()) {
             return None;
         }
-        let file = bald_input_cache_io::open_regular(cache.output_path()?, false).ok()?;
+        let file = bald_input_cache_io::open_regular::<false>(cache.output_path()?).ok()?;
         // SAFETY: the native generation proof authenticated this read-only image.
         let image = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         if !matches!(image.get(18..20)?, [183, 0] | [0, 183]) {

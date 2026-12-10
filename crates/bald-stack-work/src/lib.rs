@@ -30,9 +30,9 @@ impl Budget {
     }
 }
 
-pub fn run<T: Send>(bytes: usize, work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
+pub fn run<T: Send, const BYTES: usize>(work: impl FnOnce() -> T + Send) -> std::io::Result<T> {
     std::thread::scope(|scope| {
-        let handle = std::thread::Builder::new().stack_size(bytes).spawn_scoped(scope, work)?;
+        let handle = std::thread::Builder::new().stack_size(BYTES).spawn_scoped(scope, work)?;
         Ok(handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
     })
 }

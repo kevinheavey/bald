@@ -53,8 +53,12 @@ fn implicit_pe_output_exists(args: &Args<'_>) -> bool {
 }
 
 #[inline]
-pub fn transaction(args: &Args<'_>, context: &InputContext<'_>, protect: bool, has_image: bool) -> OutputTransaction {
-    if protect { guarded_transaction(args, context, has_image) } else { OutputTransaction::default() }
+pub fn transaction<const HAS_IMAGE: bool>(
+    args: &Args<'_>,
+    context: &InputContext<'_>,
+    protect: bool,
+) -> OutputTransaction {
+    if protect { guarded_transaction(args, context, HAS_IMAGE) } else { OutputTransaction::default() }
 }
 
 #[cold]

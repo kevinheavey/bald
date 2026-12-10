@@ -71,7 +71,7 @@ pub fn handle(
         "dll" => {
             no_value()?;
             state.common.pe_dll_option = Some("/dll");
-            state.common.mode.set_platform_shared(true);
+            state.common.mode.set_platform_shared::<true>();
         }
         "libpath" => state.input.lib_dirs.push(required()?.into()),
         "implib" => state.pe.out_implib = Some(required()?.into()),
@@ -113,7 +113,7 @@ pub fn handle(
         "osversion" => state.pe.os_version = version_pair(required()?)?,
         "version" => state.pe.image_version = version_pair(required()?)?,
         "base" => {
-            state.common.image_base = Some(bald_args_pe_values::numbers(required()?, false)?.0);
+            state.common.image_base = Some(bald_args_pe_values::numbers::<false>(required()?)?.0);
         }
         "stack" | "heap" => {
             let (reserve, commit) = bald_args_pe_values::size_pair(required()?)?;
@@ -248,9 +248,9 @@ pub fn handle(
         "dynamicbase" => state.pe.dynamic_base = Some(boolean(value)?),
         "align" => {
             state.pe.note_section_alignment();
-            state.pe.section_alignment = u32::try_from(bald_args_pe_values::numbers(required()?, false)?.0)?
+            state.pe.section_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?
         }
-        "filealign" => state.pe.file_alignment = u32::try_from(bald_args_pe_values::numbers(required()?, false)?.0)?,
+        "filealign" => state.pe.file_alignment = u32::try_from(bald_args_pe_values::numbers::<false>(required()?)?.0)?,
         "call-graph-ordering-file" => {
             bald_args_parse_c::optimization::call_graph_file(required()?, &mut state.common, &mut state.optimization)?
         }

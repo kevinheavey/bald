@@ -51,7 +51,7 @@ impl Call<'_, '_> {
         if !(-(1 << 25)..(1 << 25)).contains(&v) {
             return Err(err(&format!("branch is out of range: {v:#x}")));
         }
-        patch::<A>(dst, off, 0x03ff_fffc, v as u32);
+        patch::<A, 0x03ff_fffc>(dst, off, v as u32);
         if !plan.restore_r2 {
             return Ok(());
         }

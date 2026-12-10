@@ -64,7 +64,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     for list in &mut symbols {
         list.sort_unstable();
     }
-    let extras = extra_symbols(files, resolution, layout, false);
+    let extras = extra_symbols::<false>(files, resolution, layout);
     let thunks = thunks(layout);
     for &id in layout.order {
         let section = &layout.outsecs[id];
@@ -100,7 +100,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             let _ = writeln!(
                 out,
                 "                {address:#0width$x}                {}",
-                String::from_utf8_lossy(&symbol_name(name, demangle, false))
+                String::from_utf8_lossy(&symbol_name::<false>(name, demangle))
             );
         }
         for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == id) {
@@ -118,7 +118,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
                 out,
                 "                {:#0width$x}                {}",
                 extra.value,
-                String::from_utf8_lossy(&symbol_name(extra.name, demangle, false))
+                String::from_utf8_lossy(&symbol_name::<false>(extra.name, demangle))
             );
         }
         out.push(b'\n');
@@ -131,7 +131,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
                 out,
                 "                {:#0width$x}                {}",
                 global.value.resolved_value(),
-                String::from_utf8_lossy(&symbol_name(global.name(), demangle, false))
+                String::from_utf8_lossy(&symbol_name::<false>(global.name(), demangle))
             );
         }
     }

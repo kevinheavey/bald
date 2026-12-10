@@ -42,18 +42,17 @@ pub fn prove<'link>(
     changes: &ForeignChanges,
     early: Option<&EarlyBody<'_>>,
 ) -> Result<Plan<'link>, String> {
-    prove_or_return(context, cache_path, output, changes, false, early).map_err(|(reason, _)| reason)
+    prove_or_return::<false>(context, cache_path, output, changes, early).map_err(|(reason, _)| reason)
 }
 
 /// As [`prove`], and a refusal returns the snapshot as it was decoded,
 /// which the general placer reads too: but for one the proof refuses past
 /// the changed files, which it may have renamed or signed.
-pub fn prove_or_return<'link>(
+pub fn prove_or_return<'link, const RETAIN_MEMBER_HASHES: bool>(
     context: &InputContext<'link>,
     cache_path: &Path,
     output: &Path,
     changes: &ForeignChanges,
-    retain_member_hashes: bool,
     early: Option<&EarlyBody<'_>>,
 ) -> Result<Plan<'link>, (String, Option<Box<Snapshot>>)> {
     let mut snapshot = bald_input_cache_io::read_regular(&path_beside(cache_path))
@@ -61,7 +60,7 @@ pub fn prove_or_return<'link>(
         .and_then(|bytes| Snapshot::decode(&bytes))
         .ok_or_else(|| (String::from("no patch snapshot"), None))?;
     let mut saved = bald_macho_patch_saved::Saved::default();
-    let proved = prove_with(context, output, changes, (retain_member_hashes, early), &mut snapshot, &mut saved);
+    let proved = prove_with(context, output, changes, (RETAIN_MEMBER_HASHES, early), &mut snapshot, &mut saved);
     proved.map_err(|reason| (reason, saved.restore(&mut snapshot).then(|| Box::new(snapshot))))
 }
 

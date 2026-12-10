@@ -97,7 +97,8 @@ pub fn prepare(
 impl Plan {
     /// Actual symbol bindings, retaining section/absolute class. Callers prove
     /// the old bindings and replay their exact consumers before publication.
-    pub fn bindings(&self, previous: bool) -> Vec<(u128, Resolved)> {
+    pub fn bindings<const PREVIOUS: bool>(&self) -> Vec<(u128, Resolved)> {
+        let previous = PREVIOUS;
         let table = if previous { self.previous } else { self.table };
         let start = u64::from(table.rva);
         let end = start + 12 + u64::from(table.used) * 12;

@@ -151,7 +151,7 @@ pub fn seed_command_line<'link>(
         let Some(entry) = worklist.lazy.entry(name_hash(name), name_confirm(name_hash_keys, name), name.len()) else {
             continue;
         };
-        let mut queued = QueueEntry::new(worklist.lazy, entry, false);
+        let mut queued = QueueEntry::new::<false>(worklist.lazy, entry);
         queued.early = forced.iter().any(|forced| forced.as_bytes() == name);
         worklist.queue.push(queued);
         if want_why {

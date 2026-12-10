@@ -124,7 +124,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 &mut state.common.aux_hash,
                 !state.common.mode.lld(),
             )?);
-            bald_args_values::retain_mode(state.common, state.elf_link, true);
+            bald_args_values::retain_mode::<true>(state.common, state.elf_link);
         }
         s if s.starts_with("--package-metadata=") => {
             let json = &s["--package-metadata=".len()..];
@@ -200,7 +200,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // GNU ld names the archive members it extracts too under -t -t.
         "-t" | "--trace" => state.common.trace = state.common.trace.saturating_add(1),
         "-why_load" | "-whyload" => state.macho.why_load = true,
-        "--allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option(true),
+        "--allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<true>(),
         "--defsym" => push_defsym(
             state.elf_dynamic,
             next(arg)?,
@@ -319,7 +319,7 @@ fn pack_dyn_relocs(state: &mut State<'_, '_>, mode: &str) -> Result<()> {
 /// A `-O` level: lld accepts 0 through 3 (larger values act as 3).
 fn opt_level(level: &str, lld: bool) -> Result<u8> {
     let number = if lld {
-        bald_args_spelling::numbers::llvm_signed(level, 10).map(|n| n as u64)
+        bald_args_spelling::numbers::llvm_signed::<10>(level).map(|n| n as u64)
     } else {
         Some(bald_args_spelling::numbers::strtoul(level).0.unwrap_or(0))
     };

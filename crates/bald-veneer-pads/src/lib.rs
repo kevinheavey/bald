@@ -95,8 +95,8 @@ impl Pads {
     }
 
     /// [`PadSection::shift`] of `output`'s pads; zero without any.
-    pub fn shift(&self, output: OutputSectionId, offset: u64, inclusive: bool) -> u64 {
-        self.section(output).map_or(0, |section| section.shift(offset, inclusive))
+    pub fn shift<const INCLUSIVE: bool>(&self, output: OutputSectionId, offset: u64) -> u64 {
+        self.section(output).map_or(0, |section| section.shift(offset, INCLUSIVE))
     }
 
     pub fn count(&self) -> usize {

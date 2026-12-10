@@ -62,9 +62,9 @@ fn describe_id(id: u32, typ: bool) -> String {
 }
 
 /// A resource type or name as lld-link's duplicate diagnostic shows it.
-fn describe(name: &Name, typ: bool) -> String {
+fn describe<const TYP: bool>(name: &Name) -> String {
     match name {
-        Name::Id(id) => describe_id(*id, typ),
+        Name::Id(id) => describe_id(*id, TYP),
         Name::String(chars) => {
             format!("\"{}\"", String::from_utf16(chars).unwrap_or_else(|_| "(failed conversion from UTF16)".to_owned()))
         }
@@ -207,8 +207,8 @@ pub(super) fn object<'a>(
             }
             let key = format!(
                 "type {}/name {}/language {}",
-                describe(&resource.typ, true),
-                describe(&resource.name, false),
+                describe::<true>(&resource.typ),
+                describe::<false>(&resource.name),
                 resource.language
             );
             // GNU ld and lld's MinGW mode drop a repeated default manifest.

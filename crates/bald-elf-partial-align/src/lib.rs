@@ -121,7 +121,7 @@ pub fn fill(
         while left != 0 {
             let size = left.min(block.len() as u64) as usize;
             let start = usize::try_from(at)?;
-            out.copy(start..start + size, &block[..size], false);
+            out.copy::<false>(start..start + size, &block[..size]);
             at += size as u64;
             left -= size as u64;
         }

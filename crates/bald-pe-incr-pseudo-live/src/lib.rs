@@ -163,8 +163,8 @@ fn prepare_present(
         match update {
             Update::Unchanged => Ok(None),
             Update::Replace(plan) => {
-                let old = plan.bindings(true);
-                let new = plan.bindings(false);
+                let old = plan.bindings::<true>();
+                let new = plan.bindings::<false>();
                 for ((key, old), (_, new)) in old.into_iter().zip(new) {
                     if state.resolve_key(key) != Some(old) {
                         return Err("runtime pseudo-relocation bound ownership changed".into());

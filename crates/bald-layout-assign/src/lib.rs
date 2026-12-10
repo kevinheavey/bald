@@ -688,7 +688,7 @@ pub fn assign_addresses<'link>(
                         symtab_local(symbol, name, $lld, localize_hidden)
                             && ($lld || !$preserve_bounds || !preserve_bound(symbol, name))
                     };
-                    let visibility = |symbol, local| symtab_visibility(symbol, $lld, local);
+                    let visibility = |symbol, local| symtab_visibility::<$lld>(symbol, local);
                     match &global_records {
                         GlobalRecords::General(records) => compact_global_records(
                             records,

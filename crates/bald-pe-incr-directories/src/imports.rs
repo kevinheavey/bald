@@ -173,7 +173,7 @@ pub fn bind(
         // writable while it binds: new address tables outside it must lie
         // in writable storage.
         let iat_directory =
-            headers.directory(image.base(), DIRECTORY_IAT).is_some_and(|(rva, size)| rva != 0 && size != 0);
+            headers.directory::<DIRECTORY_IAT>(image.base()).is_some_and(|(rva, size)| rva != 0 && size != 0);
         let storage = [b".idata".as_slice(), b".data", b".rdata", b".text"]
             .into_iter()
             .find(|name| {

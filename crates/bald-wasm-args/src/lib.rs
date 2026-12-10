@@ -269,7 +269,7 @@ fn parse_with(
                 "--no-print-gc-sections" => print_gc = false,
                 "--build-id" => build_id.select(inline),
                 "-O" => {
-                    opts.optimize = (bald_args_spelling::numbers::llvm_signed(value()?, 10)
+                    opts.optimize = (bald_args_spelling::numbers::llvm_signed::<10>(value()?)
                         .context("invalid optimization level")? as u32)
                         .min(255) as u8
                 }
@@ -392,7 +392,7 @@ fn parse_with(
                 "--no-fatal-warnings" => opts.fatal_warnings = false,
                 "--no-shlib-sigcheck" => opts.check_shared_signatures = false,
                 "--error-limit" => {
-                    opts.error_limit = bald_args_spelling::numbers::llvm_signed(value()?, 10)
+                    opts.error_limit = bald_args_spelling::numbers::llvm_signed::<10>(value()?)
                         .ok_or_else(|| literal("invalid error limit"))? as usize
                 }
                 "--color-diagnostics" | "--no-color-diagnostics" => color_option = Some(arg),

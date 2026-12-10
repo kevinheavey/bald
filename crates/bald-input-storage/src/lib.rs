@@ -174,15 +174,15 @@ impl<'link> CompactArena<'link> {
     /// Reserve the compact region and seed every worker in the current Rayon
     /// pool with one disjoint, zero-filled first block.
     pub fn install_current_pool(storage: &'link LinkStorage) -> Option<Self> {
-        Self::install_current_pool_with_block(storage, COMPACT_ARENA_BLOCK)
+        Self::install_current_pool_with_block::<COMPACT_ARENA_BLOCK>(storage)
     }
     /// As [`Self::install_current_pool`], with a caller-selected block size.
     /// The block must be nonzero, eight-byte aligned, and no larger than the
     /// compact reservation limit.
-    pub fn install_current_pool_with_block(storage: &'link LinkStorage, block_bytes: usize) -> Option<Self> {
-        let (workers, bytes) = compact_arena_size(rayon::current_num_threads(), block_bytes)?;
+    pub fn install_current_pool_with_block<const BLOCK_BYTES: usize>(storage: &'link LinkStorage) -> Option<Self> {
+        let (workers, bytes) = compact_arena_size(rayon::current_num_threads(), BLOCK_BYTES)?;
         let (base, drop_heads) = map_compact_arena(storage, bytes, workers)?;
-        let arena = Self { base, bytes, block_bytes, drop_heads, _storage: storage };
+        let arena = Self { base, bytes, block_bytes: BLOCK_BYTES, drop_heads, _storage: storage };
         rayon::broadcast(|context| {
             if let Some(block) = arena.block(context.index()) {
                 ALIGN_ARENA.with(|local| {
