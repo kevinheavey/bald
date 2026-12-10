@@ -545,6 +545,47 @@ def check_dispatch_error(args, work, output, expected):
         raise ValueError((args, expected, run.returncode, run.stderr[:400]))
 
 
+def missing_header_links(linker, work, objects):
+    # Each backend has a different observable outcome for the same words.
+    errors = {
+        "elf": ["cannot open absent-a.obj", "cannot open absent-b.obj"],
+        "coff": ["--export-dynamic is not supported for PE targets", "cannot open absent-a.obj"],
+        "macho": ["must specify -platform_version"],
+        "wasm": ["no output file specified"],
+    }
+    output = work / "a.out"
+    previous = b"prior default output"
+    for fmt, slot in product(objects, range(3)):
+        inputs = ["absent-a.obj", "absent-b.obj"]
+        inputs.insert(slot, objects[fmt].name)
+        output.write_bytes(previous)
+        result = subprocess.run([linker, "--no-fork", "--export-dynamic", *inputs], cwd=work,
+                                capture_output=True, text=True, timeout=20)
+        lines = result.stderr.splitlines()
+        if (result.returncode != 1 or result.stdout or len(lines) != len(errors[fmt])
+                or any(text not in line for text, line in zip(errors[fmt], lines))
+                or output.read_bytes() != previous):
+            raise ValueError((fmt, inputs, result.returncode, result.stdout, result.stderr))
+    # Compare output ownership under each native personality. GNU ld deliberately
+    # removes an older ordinary image when it rejects the link.
+    reference_cases = [
+        (reference_lld("lld-link"), ["/out:a.out"], "coff", True),
+        (reference_lld("ld64.lld"), ["-arch", "arm64", "-o", "a.out"], "macho", True),
+        (reference_lld("ld.lld"), ["-o", "a.out"], "elf", True),
+        (reference_lld("wasm-ld"), ["-o", "a.out"], "wasm", True),
+        ("ld.bfd", ["-o", "a.out"], "elf", False),
+        (linker, ["-flavor", "ld.bfd", "-o", "a.out"], "elf", False),
+    ]
+    for driver, flags, fmt, keep in reference_cases:
+        output.write_bytes(previous)
+        result = subprocess.run([driver, *flags, "absent-a.obj", objects[fmt].name, "absent-b.obj"],
+                                cwd=work, capture_output=True, timeout=20)
+        if (result.returncode != 1 or not result.stderr or result.stdout or output.exists() != keep
+                or keep and output.read_bytes() != previous):
+            raise ValueError((driver, flags, result.returncode, result.stderr))
+    return len(objects) * 3 + len(reference_cases)
+
+
 def binary_failure_links(linker, work, objects):
     output = work / "failed-output"
     previous = b"previous output"
@@ -764,6 +805,8 @@ def survey(linker, work):
         if image_format(out) != fmt:
             raise ValueError((fmt, args))
         bitcode_links += 1
+    missing = missing_header_links(linker, work, objects)
+    print(f"Verified {missing} backend selection and output-preservation invocations with missing inputs.", flush=True)
     mixed = mixed_archive_links(linker, work, objects, archives, empty_archive)
     required = required_archive_links(linker, work, archives, empty_archive)
     raw = binary_payload_links(linker, work, objects, empty_archive)

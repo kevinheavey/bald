@@ -211,4 +211,61 @@ mod detector {
         kani::cover!(slot == 1 && binary && first != second && expected == InputFormat::Elf);
         kani::cover!(slot == 2 && !binary && first != second && expected == InputFormat::Wasm);
     }
+
+    fn missing_or_object(
+        root: Option<&Path>,
+        path: &Path,
+        remap: Option<InputRemap<'_>>,
+        position: usize,
+    ) -> std::io::Result<Header> {
+        if matches!(path.as_os_str().as_encoded_bytes(), b"x" | b"y") {
+            MIXED_HEADER_READS.fetch_add(1, Ordering::Relaxed);
+            Err(std::io::ErrorKind::NotFound.into())
+        } else {
+            mixed_header(root, path, remap, position)
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(12)]
+    #[kani::stub(read_remapped_header, missing_or_object)]
+    #[kani::stub(is_module_definition_input, no_mixed_definition)]
+    #[kani::stub(archive_input_format, unexpected_members)]
+    #[kani::stub(read_headers, unexpected_parallel_read)]
+    fn auto_lld_defers_a_missing_header_to_the_first_eligible_backend() {
+        let slot = usize::from(kani::any::<u8>() % 3);
+        let fmt = usize::from(kani::any::<u8>() & 3);
+        let (lld, open_target, binary): (bool, bool, bool) = kani::any();
+        const NAMES: [&str; 4] = ["e", "c", "m", "w"];
+        const FORMATS: [InputFormat; 4] = [InputFormat::Elf, InputFormat::Coff, InputFormat::Macho, InputFormat::Wasm];
+        let mut object = file_input(NAMES[fmt]);
+        object.binary = binary;
+        let x = file_input("x");
+        let y = file_input("y");
+        let inputs = match slot {
+            0 => [object, x, y],
+            1 => [x, object, y],
+            _ => [x, y, object],
+        };
+        let (result, arch, _) = detect_with_remap(None, &inputs, &[], None, DetectFlags { lld, open_target });
+        let choose = !binary && (slot == 0 || lld && open_target);
+        if choose {
+            assert!(matches!(result, Detection::Recognized(format) if format == FORMATS[fmt]));
+            assert_eq!(arch.is_some(), fmt == 0);
+        } else {
+            let Detection::Unreadable(error) = result else { panic!("first missing name was lost") };
+            assert_eq!(error.path.as_os_str().as_encoded_bytes(), b"x");
+        }
+        let reads = if choose {
+            slot + 1
+        } else if lld && open_target {
+            2
+        } else {
+            1
+        };
+        assert_eq!(MIXED_HEADER_READS.load(Ordering::Relaxed), reads);
+        kani::cover!(choose && slot == 2 && fmt == 3, "Wasm owns both earlier missing files");
+        kani::cover!(binary && lld && open_target, "a binary payload cannot claim a failed link");
+        kani::cover!(!open_target && !choose && !binary, "a fixed target stops on its first missing file");
+    }
 }

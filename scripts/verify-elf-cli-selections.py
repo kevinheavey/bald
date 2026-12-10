@@ -523,6 +523,38 @@ def short_version_inputs_survey(work, elf_drivers, wasm_drivers):
     return count
 
 
+def lld_input_errors_survey(work, drivers):
+    output = work / "rejected-inputs"
+    prior = b"preserve the previous output"
+    limit_notice = "too many errors emitted, stopping now (use --error-limit=0 to see all errors)"
+    cases = []
+    for slot, (limit_words, limit), warnings in product(
+        range(4), (([], 20), (["--error-limit=0"], 0), (["--error-limit=1"], 1),
+                   (["--error-limit=3", "--error-limit", "2"], 2)),
+        ([], ["-w"], ["--fatal-warnings"], ["--noinhibit-exec"]),
+    ):
+        words = [["absent-one.o"], ["-l", "absent"], ["absent-two.o"]]
+        words.insert(slot, ["entry.o"])
+        cases.append(([*warnings, *limit_words, *(word for group in words for word in group)], limit,
+                      ["cannot open absent-one.o: No such file or directory", "unable to find library -labsent",
+                       "cannot open absent-two.o: No such file or directory"]))
+    for size in (15, 16, 17, 19, 20, 21):
+        absent = [f"absent-{index}.o" for index in range(size)]
+        cases.append((["--threads=2", *absent, "entry.o"], 20,
+                      [f"cannot open {name}: No such file or directory" for name in absent]))
+    for words, limit, errors in cases:
+        expected = errors[:limit] + [limit_notice] if limit and len(errors) > limit else errors
+        for command in drivers:
+            output.write_bytes(prior)
+            result = subprocess.run([*command, *words, "-o", output], cwd=work,
+                                    capture_output=True, text=True, timeout=10)
+            lines = [re.sub(r"^(?:ld\.lld: error|bald: error(?:\[environment\])?): ", "", line)
+                     .removesuffix(" (os error 2)") for line in result.stderr.splitlines()]
+            require(result.returncode == 1 and not result.stdout and lines == expected and output.read_bytes() == prior,
+                    (command, words, expected, result.stdout, result.stderr))
+    return len(cases) * len(drivers)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, help="run the native comparisons with this universal bald binary")
@@ -556,6 +588,10 @@ def main():
         verify_policy_harnesses(("elf_information_precedence_respects_option_ownership_in_every_output_mode",),
                                 ("help survives a later version in conflicting modes", "an entry named --help is data"),
                                 package="bald-args-parse-a", extra_args=("-Z", "stubbing"))
+        verify_policy_harnesses(("elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix",),
+                                ("all inputs succeed", "the final real error exactly fills the budget",
+                                 "two ordered failures are followed by a truncation notice"),
+                                package="bald-args-diagnostics", extra_args=("-Z", "stubbing"))
         verify_output_conflict_harnesses()
         verify_loader_string_harnesses()
         linker = build_linker("bald")
@@ -589,6 +625,7 @@ def main():
             if name == "ld.lld":
                 auto_scripts = count
                 information = lld_information_survey(work, drivers)
+                failures = lld_input_errors_survey(work, drivers)
                 modes = lld_output_conflict_survey(work, drivers)
                 wasm_drivers = [[reference_lld("wasm-ld")], bald("wasm-ld"), automatic]
                 banners = version_handoff_survey(work, drivers, wasm_drivers)
@@ -613,7 +650,7 @@ def main():
     print(f"Verified {entries} paired entry selections, {defaults} paired script selections, "
           f"{auto_scripts} automatic script selections, {filtees} paired filtee selections, "
           f"{auto_filtees} automatic filtee selections, {information} information invocations, {modes} output-mode cases "
-          f"on each of three drivers, {banners} version handoffs, {version_inputs} version/input selections, 37 paired build-ID or job selections and two native regressions.")
+          f"on each of three drivers, {banners} version handoffs, {version_inputs} version/input selections, {failures} input failure invocations, 37 paired build-ID or job selections and two native regressions.")
 
 
 if __name__ == "__main__":

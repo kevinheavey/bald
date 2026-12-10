@@ -853,3 +853,37 @@ python3 scripts/kani.py bald-args-native
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 python3 scripts/check-cli-proof-coverage.py
 ```
+
+### Missing inputs, error limits and ownership of a previous output
+
+On production parent `18cef5e413`, an ELF LLD invocation with `-w entry.o absent-one.o -l absent absent-two.o` printed only the last failure. A missing first file could also stop automatic detection before a later object selected its backend. Comparison with the pinned linker exposed the reporting difference. Production commit `bfec6634fc` routes missing ELF inputs through the real input reader and applies the final error limit to the ordered failures. An automatic LLD invocation continues looking for format evidence after an unreadable header. Fixed-target and informational probes retain their original stopping rules.
+
+An executable check of the new routing exposed a second problem. An automatically selected Mach-O or PE backend could remove a previous image before writing any output. The runtime had cleared the ELF LLD defaults after recognizing the object and then applied GNU ld’s failed-output cleanup. Production commit `f7501e1026` keeps that cleanup out of the input-selected PE and Mach-O paths. Explicit GNU ld behavior has a separate executable control.
+
+- **Error reporting.** The Kani harness supplies eight ordered success or failure results and any machine-sized limit to the production reporter. It checks the exact visible prefix, error identity, callback order, presence of the truncation notice and the number of results the reporter consumes. Zero is unlimited. A positive limit exactly equal to the number of failures preserves the last original error. Only a further failure warrants a notice. The unwind bound is ten. The proof begins after input expansion and makes no bound on the work already done to read files.
+- **Driver selection.** The second harness calls the production detector with two unreadable files and one representative ELF, COFF, Mach-O or Wasm object, in each possible object position. It varies the LLD and open-target settings and whether the object is binary payload. It checks the selected format, the presence of ELF architecture evidence, the first unresolved path and the number of headers read. It models header I/O, uses the real header classifier and runs below the parallel header threshold. The unwind bound is twelve. All three coverage probes in each harness were reached.
+- **Real links.** Seventy invocations each on pinned LLVM LLD 23.1.5, named Bald and automatic Bald compare ordered stderr lines, exit status, stdout and preservation of an older image. The cases move the valid object between missing files and a missing library, vary warning suppression or promotion, repeat the error limit, and exercise two-thread runs with 15 through 21 missing files at selected boundaries. Twelve additional invocations identify the selected backend using four distinct diagnostic sequences. Six controls check previous-output behavior across the four pinned LLD drivers, system GNU ld and Bald’s GNU personality.
+
+Disabling the finite-budget cutoff in a temporary mutation failed the Kani assertion that the terminal result identifies the last visible error before the notice. The production run passed all assertions and reached the exact-budget and truncated cases. The reference survey on the parent also failed on the hidden errors under `-w`.
+
+Three alternating Callgrind pairs compared stripped, no-LTO development builds of `18cef5e413` and `f7501e1026` at the same path on one CPU, with one thread, no fork and incremental linking disabled. The counts include startup.
+
+| Invocation | Parent median instructions | Fixed median instructions | Change |
+| --- | ---: | ---: | ---: |
+| Named ELF link | 15,717,406 | 15,718,420 | +0.006% |
+| Named partial ELF link | 15,179,808 | 15,178,275 | -0.010% |
+| Automatic ELF link | 15,774,785 | 15,775,985 | +0.008% |
+| Named ELF link with two missing files | 13,281,802 | 15,749,845 | +18.582% |
+| Valid ELF object, two missing files, quiet with limit one | 14,812,498 | 15,913,205 | +7.431% |
+| Automatic partial Wasm link | 13,788,302 | 13,789,291 | +0.007% |
+
+The two error paths do more work. They reach the ELF reader, which can report both ordered failures or prove truncation by observing the second one. These measurements are guest instruction counts on small fixtures. Bare-metal elapsed time remains unmeasured.
+
+A separate phase-ordering gap remains. With `-r -pie absent.o`, pinned LLD reports the missing file and Bald reports the incompatible output modes. The bounded reporting proof starts after the inputs reach the ELF reader. It does not prove that every rejected CLI invocation reaches that reader.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness elf_input_errors_keep_command_order_and_only_limit_a_nonempty_suffix
+cargo kani --tests -Z stubbing -Z restrict-vtable --solver minisat -p bald-input-format --harness auto_lld_defers_a_missing_header_to_the_first_eligible_backend -Z unstable-options --cbmc-args --arrays-uf-always --object-bits 12
+python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
+python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald
+```
