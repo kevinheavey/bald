@@ -1929,3 +1929,22 @@ resolver, where the fold reads symbols in file order).
 
 So on these shapes the keyed fold is per-definition work at about Wild's cost; the remaining gap
 is not in resolution's per-name passes.
+
+### Both sides against Wild (2026-12-10, stage-gc x16 unless noted)
+
+Symbol side: one-pass selection before its fixpoint scope takes ~6.3 ms (definition lists 1.8,
+map build 3.5 of which over a third is the kernel zeroing the map's fresh entries, 40 bytes a
+name; definition words 0.8; object scan 1.1, refs 0.3), against Wild's 4.9 ms "populate symbol
+map". The fixpoint scope (17.6 ms) is the member parse and GC precompute it spawns. Shrinking an
+entry to 32 bytes is worth ~0.2 ms; not pursued.
+
+Section side: lazy GC (37c3ff9a27) re-measured with a per-file memo of each file's resolved
+global targets (the eager precompute's dedupe). Outputs byte-identical. Zed +39 ms (was +46..54):
+extract -14, resolve -38, gc 6 -> 105 ms (lazy walk 5.8 G cycles against the eager precompute's
+2.4 G: the walk reads 2.8 M of Zed's 6.3 M sections' relocations in reach order, with 168 k page
+faults the eager parse would have taken while streaming each file). stage-gc x16 -0.9 ms (the
+memo costs it ~1.3 ms): its live graph is one section in every one of the 16,001 files, a single
+chain the mark walks serially, so each step's latency (a cold relocation read) is the cost; the
+eager precompute makes each step a table lookup. Per-file precompute on first reach would do all
+of x16's work (every file is reached). Policy stays off. Wild avoids the trade by reading each
+live relocation once for both GC and the relocation scan; that fusion is the remaining route.
