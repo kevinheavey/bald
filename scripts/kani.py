@@ -6,7 +6,7 @@ A crate is checked when a Rust file under its src/ or tests/ contains a
 crate runs separately as `cargo kani --tests -Z stubbing -p CRATE`. Stubbing
 is enabled for every crate because some harnesses replace production lookups.
 With --parallel, Kani runs harnesses on its worker pool and uses terse output.
---shard INDEX COUNT distributes the ordered crates round-robin across CI jobs.
+--shard INDEX COUNT distributes crates across CI jobs by estimated verification time.
 
 Install the pinned verifier first:
     cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup
@@ -23,6 +23,39 @@ from pathlib import Path
 
 KANI_VERSION = "0.68.0"
 ROOT = Path(__file__).resolve().parent.parent
+
+
+# The slow tail of the 70-crate hosted profile (Actions run 48615358272).
+# An ordinary crate takes roughly half a minute. New crates use that estimate.
+LONG_CRATE_SECONDS = {
+    "bald-args-parse-a": 264,
+    "bald-elf-replace-eh": 246,
+    "bald-elf-replace-moves": 210,
+    "bald-elf-replace-spans": 199,
+    "bald-elf-replace-unwind": 185,
+    "bald-args-diagnostics": 127,
+    "bald-args-pe-options": 126,
+    "bald-args-values": 122,
+    "bald-elf-incr-loader": 122,
+}
+
+
+def shard_crates(crates: list[str], index: int, count: int) -> list[str]:
+    if count == 1:
+        return crates
+    if index > len(crates):
+        return []
+    loads = [0] * min(count, len(crates))
+    shards: list[list[str]] = [[] for _ in loads]
+
+    def seconds(crate: str) -> int:
+        return LONG_CRATE_SECONDS.get(crate, 35)
+
+    for crate in sorted(crates, key=seconds, reverse=True):
+        lightest = min(range(len(loads)), key=loads.__getitem__)
+        shards[lightest].append(crate)
+        loads[lightest] += seconds(crate)
+    return shards[index - 1]
 
 
 def crates_with_proofs() -> list[str]:
@@ -68,7 +101,7 @@ def main() -> int:
     index, count = args.shard
     if not 1 <= index <= count:
         parser.error("--shard requires 1 <= INDEX <= COUNT")
-    selected = selected[index - 1::count]
+    selected = shard_crates(selected, index, count)
     if args.list:
         for crate in selected:
             print(crate)
