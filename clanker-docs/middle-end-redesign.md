@@ -1357,3 +1357,20 @@ So the db front again lands where S2 did: building per-row ids and per-name
 records costs what the walk costs, and main's keyed numbering already reuses
 selection's table on these shapes. Whatever the migration gains has to come
 downstream, from consumers that stop needing per-name records.
+
+### Steps 2c and 2d: a table of views, then columns (2026-12-10)
+
+- 2c (0358d8b881): resolution's globals are a `GlobalTable`; consumers read
+  `GlobalView`s and write `GlobalMut`s. Outputs identical; level on every shape
+  (Zed -4.2 ms, noise). The bald suite passes on it (8983 tests).
+- 2d (fa1b151027): the table in three columns written in place by the walk and
+  the producer: definitions (24 B), state with name length and strong reference
+  (16 B), name starts (8 B). Outputs identical. Zed debug -7.5 ms (IQR
+  -15.3..-1.7), Bevy -1.7, rustc-driver +0.6, stage-gc x16 +0.77 over 40 rounds
+  (IQR -0.23..+1.42), stage-select and dead-4000 level: the old branch's pattern
+  (Zed -16, x16 -0.8 there, against records that still held the address).
+- 2e: the definitions column holds a 16-byte cell (`bald-resolve-definition`):
+  every variant but `Absolute` (and a non-power-of-two COMMON alignment, which
+  no source produces) packs inline; those are boxed. Outputs identical. Zed
+  debug -10.5 ms (IQR -15.0..+1.7), Bevy -1.4, rustc-driver -0.6, stage-gc x16,
+  stage-select x16 and dead-4000 level.

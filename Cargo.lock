@@ -17363,6 +17363,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-definition"
+version = "0.1.0"
+dependencies = [
+ "bald-input-types",
+]
+
+[[package]]
 name = "bald-resolve-defsym"
 version = "6.0.0"
 dependencies = [
@@ -18159,7 +18166,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
@@ -18167,6 +18174,7 @@ dependencies = [
  "bald-input-types",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-resolve-definition",
  "bald-resolve-names",
  "bald-resolve-side",
  "rustc-hash",

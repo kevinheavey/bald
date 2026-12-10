@@ -2,7 +2,7 @@ use super::select_owner;
 use bald_elf_types::{STB_GLOBAL, STB_WEAK};
 use bald_input_types::InputSymbolId;
 use bald_resolve_binding::{DefinitionPolicy, select};
-use bald_resolve_types::{Definition, Global, GlobalMut, RANK_STRONG, RANK_WEAK};
+use bald_resolve_types::{Definition, Global, RANK_STRONG, RANK_WEAK};
 
 /// Empty input or any collision-free prefix, followed by an ordinary definition.
 /// The prefix can have arbitrarily many weak definitions before or after its strong one.
@@ -19,7 +19,7 @@ fn unique_owner_step_agrees_with_full_link_binding() {
     }
     let binding = if kani::any() { STB_GLOBAL } else { STB_WEAK };
     let policy = DefinitionPolicy { lld_duplicates: kani::any(), allow_multiple_def: false };
-    let collision = select(GlobalMut::of(&mut cold), next, binding, policy, false, |_| false, |_| {});
+    let collision = cold.with_mut(|cold| select(cold, next, binding, policy, false, |_| false, |_| {}));
     let new = select_owner(strong_prefix.then_some(previous.file.index()), next.file.index(), binding);
     assert_eq!(new.is_err(), collision.is_some());
     if let Ok(owner) = new {

@@ -153,7 +153,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef => STT_NOTYPE,
             };
             let (mut copy, mut copy_value) = (global.to_global(), resolution.values.get(index));
-            self.resolve_general(index.index(), (GlobalMut::of(&mut copy), &mut copy_value))?;
+            copy.with_mut(|copy| self.resolve_general(index.index(), (copy, &mut copy_value)))?;
             let dynamic = self.layout.synthetic.dyn_info.as_ref();
             if !self.lld
                 && matches!(global.def(), Definition::Dynamic { .. })

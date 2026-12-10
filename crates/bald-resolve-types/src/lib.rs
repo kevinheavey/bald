@@ -3,7 +3,8 @@
 use bald_elf_types::{STB_GLOBAL, STB_WEAK, STT_NOTYPE};
 use bald_global_name::NamePtr;
 use bald_input_name::NameHashKeys;
-use bald_input_types::{DsoId, FileId, GlobalId, InputSymbolId, SymbolValue};
+use bald_input_types::{FileId, GlobalId, SymbolValue};
+use bald_resolve_definition::{DefCell, decode, encode};
 use bald_resolve_side::{
     CrossRefOwners, DebugUnwrap, GcParents, GlobalValues, LostCopy, PositionalHistory, ProvideActivation, ScriptSymbol,
     UniqueState, merge_visibility, start_stop_section_name,
@@ -38,104 +39,8 @@ pub fn shard_of_hash(h: u64) -> usize {
     (h as usize) & (NSHARDS - 1)
 }
 
-#[derive(Clone, Copy, Debug, Hash)]
-pub enum Definition {
-    /// Defined relative to a section (or SHN_ABS) in an input file.
-    Section(InputSymbolId),
-    /// Tentative definition; allocated in .bss during layout.
-    Common { size: u64, align: u64 },
-    /// Provided by the linker itself (e.g. __bss_start); value set after layout.
-    LinkerDefined,
-    /// An absolute value with ELF metadata, from --defsym or --just-symbols.
-    Absolute {
-        value: u64,
-        size: u64,
-        sym_type: u8,
-        /// A GNU version-node symbol: exported at the base version.
-        version_name: bool,
-    },
-    /// Weakly referenced but never defined; resolves to address 0.
-    WeakUndef,
-    /// Strongly referenced but undefined, where we expect every reference to
-    /// be consumed by relocation relaxation (__tls_get_addr, or s390x's
-    /// __tls_get_offset, when all GD/LD TLS sequences relax). Any surviving
-    /// reference is an error at relocation time.
-    DeferredUndef,
-    /// Defined by a shared object; bound at runtime. The link-time value is
-    /// the canonical PLT entry (functions) or the .bss copy (data with
-    /// direct references), assigned during layout. A source without a DSO is
-    /// a symbol left undefined in a shared library (resolved at load from
-    /// wherever): an import with no provider, no version, never copied.
-    Dynamic {
-        source: DynamicSource,
-        sym_type: u8,
-        size: u64,
-        /// The symbol was only ever weakly referenced: its .dynsym entry is
-        /// STB_WEAK, so the loader binds it to 0 rather than erroring when no
-        /// definition is found (e.g. crtbeginS's `__gmon_start__`).
-        weak: bool,
-    },
-    /// Allocated COMMON claimed by `/DISCARD/`; live references are errors.
-    DiscardedCommon { size: u64 },
-}
-
-impl Definition {
-    #[inline]
-    pub const fn section(&self) -> Option<InputSymbolId> {
-        match *self {
-            Self::Section(symbol) => Some(symbol),
-            Self::Common { .. }
-            | Self::LinkerDefined
-            | Self::Absolute { .. }
-            | Self::WeakUndef
-            | Self::DeferredUndef
-            | Self::Dynamic { .. }
-            | Self::DiscardedCommon { .. } => None,
-        }
-    }
-    /// The ELF type a shared-library definition was imported with.
-    #[inline]
-    pub const fn dynamic_type(&self) -> Option<u8> {
-        match *self {
-            Self::Dynamic { sym_type, .. } => Some(sym_type),
-            Self::Section(_)
-            | Self::Common { .. }
-            | Self::LinkerDefined
-            | Self::Absolute { .. }
-            | Self::WeakUndef
-            | Self::DeferredUndef
-            | Self::DiscardedCommon { .. } => None,
-        }
-    }
-}
-
-// Resolution stores one definition per global symbol, so keep the typed
-// dynamic-provider state from growing this hot table.
-const _: [(); 24] = [(); std::mem::size_of::<Definition>()];
-
-/// Compact provider state for a dynamic definition. Zero means an unresolved shared-library import; actual DSO IDs are encoded as `id + 1`, keeping the field four bytes without exposing a fake `DsoId`.
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct DynamicSource(u32);
-
-impl DynamicSource {
-    pub const UNRESOLVED: Self = Self(0);
-
-    #[inline]
-    pub fn provider(dso: DsoId) -> Self {
-        // ELF finish validates the finalized DSO count before resolution, so
-        // every zero-based provider ID leaves zero available for UNRESOLVED.
-        debug_assert!(dso.get() < u32::MAX);
-        Self(dso.get() + 1)
-    }
-
-    #[inline]
-    pub const fn dso(self) -> Option<DsoId> {
-        if self.0 == 0 { None } else { Some(DsoId::from_u32(self.0 - 1)) }
-    }
-}
-
-const _: [(); 4] = [(); std::mem::size_of::<DynamicSource>()];
+pub type Definition = bald_resolve_definition::Definition;
+pub type DynamicSource = bald_resolve_definition::DynamicSource;
 /// A global's fields besides its definition and name start: one 16-byte
 /// element of `GlobalTable`'s state column.
 #[derive(Clone, Copy)]
@@ -201,15 +106,15 @@ pub enum StrongReference {
 const _: [(); std::mem::size_of::<Option<u32>>()] = [(); std::mem::size_of::<Option<StrongReference>>()];
 
 /// The getters of `Global`, `GlobalView` and `GlobalMut`, written once over
-/// each type's `def_ref`, `state_ref` and `name_ref`.
+/// each type's `def` (by value), `state_ref` and `name_ref`.
 macro_rules! getters {
     () => {
-        parts! { ref def_ref def: Definition, state_ref state: GlobalState, name_ref name: NamePtr<'link> }
+        parts! { ref state_ref state: GlobalState, name_ref name: NamePtr<'link> }
         /// The address `value` (its entry in `GlobalValues`) gives this global,
         /// unless every reference must have relaxed away.
         #[inline]
         pub fn value(&self, value: SymbolValue) -> Option<u64> {
-            (!matches!(self.def_ref(), Definition::DeferredUndef)).then(|| value.resolved_value())
+            (!matches!(self.def(), Definition::DeferredUndef)).then(|| value.resolved_value())
         }
         #[inline]
         pub fn name(&self) -> &'link [u8] {
@@ -228,7 +133,7 @@ macro_rules! getters {
         /// `value` is this global's entry in `GlobalValues`.
         #[inline]
         pub fn is_undefined_weak(&self, value: SymbolValue) -> bool {
-            match self.def_ref() {
+            match self.def() {
                 Definition::WeakUndef => true,
                 Definition::Dynamic { weak: true, .. } => value.resolved_value() == 0,
                 Definition::Section(_)
@@ -292,22 +197,18 @@ macro_rules! getters {
             }
         }
         #[inline]
-        pub fn def(&self) -> Definition {
-            *self.def_ref()
-        }
-        #[inline]
         pub fn to_global(&self) -> Global<'link> {
-            Global { name: *self.name_ref(), state: *self.state_ref(), def: *self.def_ref() }
+            Global { name: *self.name_ref(), state: *self.state_ref(), def: self.def() }
         }
         state_fields! { get: rank: u8, undef_type: u8, visibility: u8, tls: u8, lost_copy: LostCopy,
         version_alias: bool, variant_cc: bool, unique: UniqueState }
     };
 }
 
-/// The setters of `Global` and `GlobalMut`, over `def_mut`, `state_mut` and `name_mut`.
+/// The setters of `Global` and `GlobalMut` (besides each one's `set_def`), over `state_mut` and `name_mut`.
 macro_rules! setters {
     () => {
-        parts! { mut def_mut def: Definition, state_mut state: GlobalState, name_mut name: NamePtr<'link> }
+        parts! { mut state_mut state: GlobalState, name_mut name: NamePtr<'link> }
         #[inline]
         pub fn set_name(&mut self, name: &'link [u8]) {
             (*self.name_mut(), self.state_mut().name_len) = NamePtr::new(name);
@@ -334,10 +235,6 @@ macro_rules! setters {
                 state.undef_type |= 0x40 | ((state.visibility & 3) << 4);
             }
             state.visibility = merge_visibility(state.visibility, 2);
-        }
-        #[inline]
-        pub fn set_def(&mut self, value: Definition) {
-            *self.def_mut() = value;
         }
         #[inline]
         pub fn or_tls(&mut self, bits: u8) {
@@ -367,6 +264,21 @@ macro_rules! state_fields {
 impl<'link> Global<'link> {
     getters!();
     setters!();
+    #[inline]
+    pub fn def(&self) -> Definition {
+        self.def
+    }
+    #[inline]
+    pub fn set_def(&mut self, value: Definition) {
+        self.def = value;
+    }
+    /// Run `f` on this record, written through the same accessors as a table's.
+    pub fn with_mut<R>(&mut self, f: impl FnOnce(GlobalMut<'_, 'link>) -> R) -> R {
+        let mut def = encode(&self.def);
+        let result = f(GlobalMut { def: &mut def, state: &mut self.state, name: &mut self.name });
+        self.def = decode(&def);
+        result
+    }
     #[inline]
     pub fn undefined(name: &'link [u8]) -> Self {
         let (name, name_len) = NamePtr::new(name);
@@ -436,33 +348,33 @@ impl RejectedSymbols {
 /// lengths are always equal.
 #[derive(Default)]
 pub struct GlobalTable<'link> {
-    defs: Vec<Definition>,
+    defs: Vec<DefCell>,
     state: Vec<GlobalState>,
     names: Vec<NamePtr<'link>>,
 }
 /// One global, read-only.
 #[derive(Clone, Copy)]
 pub struct GlobalView<'a, 'link> {
-    def: &'a Definition,
+    def: &'a DefCell,
     state: &'a GlobalState,
     name: &'a NamePtr<'link>,
 }
 /// One global, writable: a table's element, or a standalone `Global` (`of`).
 pub struct GlobalMut<'a, 'link> {
-    def: &'a mut Definition,
+    def: &'a mut DefCell,
     state: &'a mut GlobalState,
     name: &'a mut NamePtr<'link>,
 }
 /// A run of consecutive globals for one writer (`GlobalTable::par_chunks_mut`); its columns' lengths are equal.
 pub struct GlobalChunkMut<'a, 'link> {
-    defs: &'a mut [Definition],
+    defs: &'a mut [DefCell],
     state: &'a mut [GlobalState],
     names: &'a mut [NamePtr<'link>],
 }
 /// Uninitialized room for consecutive globals past a table's end
 /// (`GlobalTable::spare_mut`), written in place; its columns' lengths are equal.
 pub struct GlobalSpare<'a, 'link> {
-    defs: &'a mut [MaybeUninit<Definition>],
+    defs: &'a mut [MaybeUninit<DefCell>],
     state: &'a mut [MaybeUninit<GlobalState>],
     names: &'a mut [MaybeUninit<NamePtr<'link>>],
 }
@@ -479,7 +391,11 @@ macro_rules! element {
 
 impl<'link> GlobalView<'_, 'link> {
     getters!();
-    /// A hint to fetch this global's definition, for walks that read it a few steps later.
+    #[inline]
+    pub fn def(&self) -> Definition {
+        decode(self.def)
+    }
+    /// A hint to fetch this global's definition cell, for walks that read it a few steps later.
     #[inline(always)]
     pub fn prefetch(self) {
         bald_parallel_write::prefetch_read(self.def);
@@ -489,15 +405,19 @@ impl<'link> GlobalView<'_, 'link> {
 impl<'a, 'link> GlobalMut<'a, 'link> {
     getters!();
     setters!();
-    /// A standalone record, written through the same accessors as a table's.
     #[inline]
-    pub fn of(global: &'a mut Global<'link>) -> Self {
-        Self { def: &mut global.def, state: &mut global.state, name: &mut global.name }
+    pub fn def(&self) -> Definition {
+        decode(self.def)
+    }
+    /// Replacing a boxed definition frees its box.
+    #[inline]
+    pub fn set_def(&mut self, value: Definition) {
+        *self.def = encode(&value);
     }
     /// Replace the whole record.
     #[inline]
     pub fn set(&mut self, global: Global<'link>) {
-        (*self.def, *self.state, *self.name) = (global.def, global.state, global.name);
+        (*self.def, *self.state, *self.name) = (encode(&global.def), global.state, global.name);
     }
     /// A shorter-lived handle on the same global, for a callee that takes one by value.
     #[inline]
@@ -580,7 +500,7 @@ impl<'a, 'link> GlobalSpare<'a, 'link> {
     #[inline]
     pub fn write(&mut self, index: usize, global: Global<'link>) {
         let slot = element!(SpareSlot, (&mut *self.defs, &mut *self.state, &mut *self.names), index, get_unchecked_mut);
-        slot.def.write(global.def);
+        slot.def.write(encode(&global.def));
         slot.state.write(global.state);
         slot.name.write(global.name);
     }
@@ -607,7 +527,7 @@ impl<'a, 'link> GlobalSpare<'a, 'link> {
         // SAFETY: the caller initialized every slot; MaybeUninit<T> has T's layout.
         unsafe {
             GlobalChunkMut {
-                defs: &mut *(self.defs as *mut [MaybeUninit<Definition>] as *mut [Definition]),
+                defs: &mut *(self.defs as *mut [MaybeUninit<DefCell>] as *mut [DefCell]),
                 state: &mut *(self.state as *mut [MaybeUninit<GlobalState>] as *mut [GlobalState]),
                 names: &mut *(self.names as *mut [MaybeUninit<NamePtr<'link>>] as *mut [NamePtr<'link>]),
             }
@@ -616,7 +536,7 @@ impl<'a, 'link> GlobalSpare<'a, 'link> {
 }
 /// One slot of a `GlobalSpare`.
 struct SpareSlot<'s, 'link> {
-    def: &'s mut MaybeUninit<Definition>,
+    def: &'s mut MaybeUninit<DefCell>,
     state: &'s mut MaybeUninit<GlobalState>,
     name: &'s mut MaybeUninit<NamePtr<'link>>,
 }
@@ -683,7 +603,7 @@ impl<'link> GlobalTable<'link> {
     #[inline]
     pub fn push(&mut self, global: Global<'link>) -> GlobalId {
         let id = GlobalId::from_u32(self.defs.len() as u32);
-        self.defs.push(global.def);
+        self.defs.push(encode(&global.def));
         self.state.push(global.state);
         self.names.push(global.name);
         id

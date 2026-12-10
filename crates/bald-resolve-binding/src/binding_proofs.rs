@@ -6,7 +6,7 @@ use bald_resolve_shard_state::ShardGlobalId;
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_side::{LostCopy, UniqueState};
 use bald_resolve_types::{
-    Definition, Global, GlobalMut, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE,
+    Definition, Global, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE,
 };
 
 fn symbol() -> InputSymbolId {
@@ -89,15 +89,9 @@ fn ordinary_binding_step() {
         let policy: DefinitionPolicy = kani::any();
         // Direct input objects arrive in load order. The displaced-history
         // callback records archive/DSO metadata and only borrows the old global.
-        let collision = select(
-            GlobalMut::of(&mut global),
-            source,
-            if weak { STB_WEAK } else { STB_GLOBAL },
-            policy,
-            false,
-            |_| false,
-            |_| {},
-        );
+        let collision = global.with_mut(|global| {
+            select(global, source, if weak { STB_WEAK } else { STB_GLOBAL }, policy, false, |_| false, |_| {})
+        });
         assert_eq!(collision.is_some(), !weak && prefix.first_strong.is_some() && !policy.allow_multiple_def);
         if let Some(collision) = collision {
             assert!(!collision.previous_unique);
@@ -110,14 +104,16 @@ fn ordinary_binding_step() {
     } else {
         let file = reference_file();
         let mut tls_touched = Vec::new();
-        observe_reference(
-            false,
-            &mut UndefinedTypes::default(),
-            ShardGlobalId::from_u32(kani::any()),
-            GlobalMut::of(&mut global),
-            Declaration { file, weak, symbol_type: STT_NOTYPE },
-            &mut tls_touched,
-        );
+        global.with_mut(|global| {
+            observe_reference(
+                false,
+                &mut UndefinedTypes::default(),
+                ShardGlobalId::from_u32(kani::any()),
+                global,
+                Declaration { file, weak, symbol_type: STT_NOTYPE },
+                &mut tls_touched,
+            )
+        });
         assert!(tls_touched.is_empty());
         prefix.saw_reference = true;
         if !weak {

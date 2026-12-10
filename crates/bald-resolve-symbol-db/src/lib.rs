@@ -6,7 +6,7 @@
 use bald_elf_types::SHF_EXCLUDE;
 use bald_input_types::{FileRef, InputSymbolId, NAME_SHARDS};
 use bald_resolve_side::UniqueState;
-use bald_resolve_types::{Definition, Global, GlobalMut, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK};
+use bald_resolve_types::{Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK};
 use rayon::prelude::*;
 
 pub mod check;
@@ -291,18 +291,20 @@ fn winner(files: &[FileRef<'_>], ids: &[u32], policy: Policy, located: &impl Fn(
             continue;
         }
         let source = InputSymbolId::from_usize_unchecked(file_idx, symbol_idx);
-        let _ = bald_resolve_binding::select(
-            GlobalMut::of(&mut global),
-            source,
-            symbol.binding(),
-            bald_resolve_binding::DefinitionPolicy {
-                lld_duplicates: policy.lld_duplicates,
-                allow_multiple_def: policy.allow_multiple_def,
-            },
-            file.origin.extraction_order() != 0,
-            |previous| file.origin.loaded_before(files[previous.file.index()].origin),
-            |_| {},
-        );
+        let _ = global.with_mut(|global| {
+            bald_resolve_binding::select(
+                global,
+                source,
+                symbol.binding(),
+                bald_resolve_binding::DefinitionPolicy {
+                    lld_duplicates: policy.lld_duplicates,
+                    allow_multiple_def: policy.allow_multiple_def,
+                },
+                file.origin.extraction_order() != 0,
+                |previous| file.origin.loaded_before(files[previous.file.index()].origin),
+                |_| {},
+            )
+        });
         if matches!(global.def(), Definition::Section(selected) if selected == source) {
             chosen = id;
         }
