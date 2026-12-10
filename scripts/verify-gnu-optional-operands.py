@@ -1,4 +1,4 @@
-"""Check GNU -G operand ownership, the resulting ELF kind, and native path fallback."""
+"""Check GNU emulation precedence, -G operand ownership, ELF output and native path fallback."""
 
 import argparse
 from itertools import product
@@ -10,20 +10,87 @@ import subprocess
 import tempfile
 
 
-def invoke(command, args, work):
-    return subprocess.run([*command, *args], cwd=work, capture_output=True, timeout=20)
+def invoke(command, args, work, env=None):
+    return subprocess.run([*command, *args], cwd=work, capture_output=True, timeout=20, env=env)
 
 
-def image(command, args, work, output, expected_type):
+def image(command, args, work, output, expected_type, env=None):
     output.unlink(missing_ok=True)
-    result = invoke(command, args, work)
-    if result.returncode or result.stderr:
-        raise AssertionError((command, args, result.returncode, result.stderr))
+    result = invoke(command, args, work, env=env)
+    if result.returncode or result.stdout or result.stderr:
+        raise AssertionError((command, args, result.returncode, result.stdout, result.stderr))
     data = output.read_bytes()
     if data[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", data, 16)[0] != expected_type:
         raise AssertionError((args, data[:20]))
     if expected_type == 2 and subprocess.run([output], timeout=5).returncode != 19:
         raise AssertionError((args, "incorrect executable result"))
+
+
+def gnu_emulation_survey(work, reference, bald):
+    total = 0
+    env = {**os.environ, "LC_ALL": "C"}
+    env.pop("LDEMULATION", None)
+    commands = [[reference], *bald]
+
+    def check_message(command, words, expected, configured=None):
+        nonlocal total
+        result = invoke(command, words, work, env={**env, "LDEMULATION": configured} if configured else env)
+        if expected is None:
+            ok = result.returncode == 0 and result.stdout.startswith(b"GNU ld") and not result.stderr
+        else:
+            first = result.stderr.splitlines()[:1]
+            if expected == "missing":
+                needles = (b"missing argument to -m", b"-m requires an argument")
+            else:
+                needles = tuple((prefix + expected).encode() for prefix in
+                                ("unrecognised emulation mode: ", "unsupported emulation "))
+            ok = result.returncode == 1 and not result.stdout and any(n in line for n in needles for line in first)
+        if not ok:
+            raise AssertionError((command, words, configured, result.returncode, result.stdout[:120], result.stderr[:220]))
+        total += 1
+
+    out = work / "emulation-output"
+    names = ("elf_x86_64", "wrong")
+    for first, last, attached1, attached2 in product(names, names, (False, True), (False, True)):
+        a = ["-m" + first] if attached1 else ["-m", first]
+        b = ["-m" + last] if attached2 else ["-m", last]
+        for words in (["--version", *a, *b], [*a, "--version", *b], [*a, *b, "--version"]):
+            for command in commands:
+                check_message(command, words, last if last == "wrong" else None, "wrong-default")
+        for command in commands:
+            words = [*a, *b, "entry.o", "-o", out.name]
+            if last == "wrong":
+                out.write_bytes(b"previous output")
+                check_message(command, words, last, "wrong-default")
+                if out.read_bytes() != b"previous output":
+                    raise AssertionError((command, words, "invalid emulation replaced an existing output"))
+            else:
+                image(command, words, work, out, 2, env={**env, "LDEMULATION": "wrong-default"})
+                total += 1
+
+    # BFD ignores precisely these CPU flags when scanning for the emulation.
+    hints = ["-m486", *("-mips" + str(n) for n in range(1, 6)),
+             *("-mips" + width + revision for width in ("32", "64") for revision in ("", "r2", "r3", "r5", "r6"))]
+    for command in commands:
+        for hint in hints:
+            check_message(command, ["--version", hint], None)
+            image(command, ["-melf_x86_64", hint, "entry.o", "-o", out.name], work, out, 2, env=env)
+            total += 1
+        for words, error in [(["--version", "-m"], "missing"), (["--version", "-m", "486"], "486"),
+                             (["--version", "-mips64r4"], "ips64r4"), (["--version"], "wrong-default")]:
+            check_message(command, words, error, "wrong-default")
+
+        # BFD's raw emulation prescan sees inside output operands. Give it a
+        # relative path for the same file. Bald must preserve the literal name.
+        name = "-mwrong"
+        path = "./" + name if command == commands[0] else name
+        for option in ["-o", "--output"]:
+            image(command, ["-m", "wrong", "-melf_x86_64", option, path, "entry.o"], work, work / name, 2, env=env)
+            total += 1
+    for command in bald:
+        check_message(command, ["--version", "-map", "output.map", "-o", "-mwrong"], None)
+        check_message(command, ["--version", "-map-w"], None)
+    return total
 
 
 def small_data_survey(work, commands):
@@ -102,4 +169,5 @@ if __name__ == "__main__":
         bald = [[named, "--no-fork"], [linker, "--flavor", "ld.bfd", "--no-fork"], automatic]
         small = small_data_survey(work, [[args.gnu_ld], *bald])
         workers = worker_and_path_survey(work, bald, automatic)
-    print(f"Checked {small} GNU small-data links and {workers} Bald worker/path links.")
+        emulations = gnu_emulation_survey(work, args.gnu_ld, bald[:2])
+    print(f"Checked {small} GNU small-data links, {workers} Bald worker/path links and {emulations} GNU emulation invocations.")
