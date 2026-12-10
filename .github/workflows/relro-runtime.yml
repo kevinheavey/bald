@@ -37,6 +37,11 @@ jobs:
         shell: bash
     timeout-minutes: 75
     env:
+      # These tests inspect and load the linked ELF files. Compiling the linker
+      # itself accounted for over 16 minutes of the x64 native test step.
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
+      CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
       CARGO_INCREMENTAL: '0'
       CARGO_BUILD_JOBS: '2'
       KERNEL_BUILD_JOBS: '2'
@@ -44,6 +49,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
         if: matrix.runner == 'ubuntu-24.04'
+        with:
+          packages: binutils clang llvm-dev lld bison flex texinfo
       - name: Install uv
         uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -51,10 +58,13 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
-      - name: Loader test prerequisites
+      - name: Install native ARM64 loader prerequisites
+        if: matrix.runner == 'ubuntu-24.04-arm'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y build-essential binutils clang llvm-dev lld
+      - name: Loader test prerequisites
+        run: |
           command -v gcc
           command -v readelf
           command -v ld
@@ -65,8 +75,10 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cargo test --profile ci-test --locked -p bald --test elf_shared relro \
-            -- --nocapture --test-threads=1 2>&1 | tee relro-tests.log
+          # Keep the native modules together so an unavailable cross compiler in
+          # the other RELRO fixtures cannot hide a skipped native loader test.
+          cargo test --profile ci-test --locked -p bald --test elf_shared \
+            -- relro:: relro_matrix:: --nocapture --test-threads=1 2>&1 | tee relro-tests.log
           for test in \
             relro::terminal_relro_with_large_pages_can_be_loaded \
             relro_matrix::relro_boundaries_and_permissions \
@@ -79,10 +91,11 @@ jobs:
             echo 'A required native loader test skipped' >&2
             exit 1
           fi
+          cargo test --profile ci-test --locked -p bald --test elf_shared relro \
+            -- --skip relro:: --skip relro_matrix:: --nocapture --test-threads=1 2>&1 | tee -a relro-tests.log
       - name: Cache pinned GNU binutils
         if: matrix.runner == 'ubuntu-24.04'
         uses: actions/cache@v5
-        id: binutils
         with:
           path: ${{ runner.temp }}/bald-test
           key: binutils-2.44-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/build-gnu-ld.sh') }}
@@ -90,9 +103,6 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         shell: bash
         run: |
-          if [ "${{ steps.binutils.outputs.cache-hit }}" != true ]; then
-            sudo apt-get install -y bison flex texinfo
-          fi
           scripts/build-gnu-ld.sh "$RUNNER_TEMP/bald-test" > "$RUNNER_TEMP/binutils-paths"
           mapfile -t built < "$RUNNER_TEMP/binutils-paths"
           cargo test --profile ci-test --locked -p bald-script -p bald-script-expr -p bald-layout-script-state
