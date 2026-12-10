@@ -14122,8 +14122,6 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-types",
- "bald-llvm-lto",
- "bald-pe-driver-lto",
  "bald-pe-extract-types",
  "bald-pe-library-index",
  "rustc-hash",
@@ -14139,6 +14137,18 @@ dependencies = [
  "bald-coff-types",
  "bald-input-file-name",
  "bald-pe-extract-scan",
+ "bald-pe-extract-types",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-extract-runtime"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-coff-archive",
+ "bald-llvm-lto",
+ "bald-pe-driver-lto",
  "bald-pe-extract-types",
  "rustc-hash",
 ]
@@ -14164,7 +14174,6 @@ dependencies = [
  "bald-archive-providers",
  "bald-coff",
  "bald-coff-archive",
- "bald-coff-directive-option",
  "bald-coff-types",
  "bald-env",
  "bald-input-file-name",
@@ -14173,6 +14182,7 @@ dependencies = [
  "bald-pe-driver-lto",
  "bald-pe-extract-queue",
  "bald-pe-extract-resume",
+ "bald-pe-extract-runtime",
  "bald-pe-extract-scan",
  "bald-pe-extract-types",
  "bald-pe-library-index",

@@ -161,6 +161,14 @@ impl IdState {
         self.unresolved_claims.clear();
     }
 
+    /// Whether `other` holds the same marks and claims, however many names
+    /// either was sized for.
+    pub fn same(&self, other: &Self) -> bool {
+        let at = |bits: &[u8], id: usize| bits.get(id).copied().unwrap_or(0);
+        (0..self.bits.len().max(other.bits.len())).all(|id| at(&self.bits, id) == at(&other.bits, id))
+            && self.unresolved_claims == other.unresolved_claims
+    }
+
     /// Remember an archive claim not satisfied by its selected payload.
     pub fn claim(&mut self, id: usize) {
         self.unresolved_claims.push(id);

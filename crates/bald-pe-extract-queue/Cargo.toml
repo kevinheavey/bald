@@ -15,8 +15,6 @@ bald-pe-library-index.workspace = true
 bald-coff-types.workspace = true
 bald-coff-directive-option.workspace = true
 bald-coff-archive.workspace = true
-bald-pe-driver-lto.workspace = true
-bald-llvm-lto.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
 

@@ -175,8 +175,7 @@ vars! {
     InternalPrefault = "BALD_INTERNAL_PREFAULT",
     /// `1` checks a PE retry's replayed archive-member facts against a full parse.
     InternalTestPeReplayCheck = "BALD_INTERNAL_TEST_PE_REPLAY_CHECK",
-    /// `0` walks a PE default-library round's archive selection afresh instead
-    /// of resuming the last round's, so tests can compare the two.
+    /// `0`: a PE default-library round walks its selection afresh, not resumed.
     InternalTestPeResume = "BALD_INTERNAL_TEST_PE_RESUME",
 }
 
@@ -685,10 +684,14 @@ pub fn pe_replace() -> bool {
 /// Whether a retry that replays recorded archive-member facts also parses
 /// each replayed member and fails if its facts differ. Tests set
 /// `BALD_INTERNAL_TEST_PE_REPLAY_CHECK=1`.
-/// Whether `BALD_INTERNAL_TEST_PE_RESUME=0` keeps a PE round from resuming
-/// the last one's selection walk.
+/// Whether `BALD_INTERNAL_TEST_PE_RESUME=0` stops a PE round resuming its walk.
 pub fn pe_resume_disabled() -> bool {
     checked(hook_switch(Var::InternalTestPeResume)) == Some(false)
+}
+
+/// A `test-hooks` build, which checks skipped work; `false` in release builds.
+pub const fn test_hooks() -> bool {
+    cfg!(any(test, feature = "test-hooks"))
 }
 
 pub fn pe_replay_check() -> bool {

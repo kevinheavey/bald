@@ -175,11 +175,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         .filter(|(_, by)| by == "<command line>" || by == "/INFERASANLIBS")
         .map(|&(slot, _)| slot)
         .collect();
-    // The libraries read, by lowercase file name, to tell a member that names
-    // another (which a later round adds) as lld-link mode walks.
-    let read: rustc_hash::FxHashSet<Vec<u8>> = (archives.keys().filter_map(|&slot| paths[slot].file_name()))
-        .map(|name| name.as_encoded_bytes().to_ascii_lowercase())
-        .collect();
+    let read = bald_pe_extract_queue::ReadLibraries::new(archives.keys().map(|&slot| paths[slot].as_path()));
     let parsed = |object: &ParsedCoff<'a>,
                   symbols: &Arc<ArchiveSymbols>,
                   names: &mut bald_pe_extract_types::names::ArchiveNames<'a>| {
@@ -187,9 +183,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             symbols: symbols.clone(),
             libraries: queued_by(&object.name),
             alternates: bald_pe_extract_queue::alternates(object, symbols, |name| names.intern(name)),
-            requests_unloaded: !exports.gnu
-                && (object.directive_values(bald_coff_directive_option::DirectiveOption::DefaultLib))
-                    .any(|name| !read.contains(&bald_pe_extract_queue::library_file_name(name))),
+            requests_unloaded: !exports.gnu && read.named_by(object),
         }
     };
     let mut replay: rustc_hash::FxHashMap<(usize, u64), Arc<bald_pe_extract_queue::Parsed>> = Default::default();
@@ -296,7 +290,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         passes += 1;
         if !runtime_checked
             && lto.has_ir()
-            && let Some(roots) = bald_pe_extract_queue::runtime::roots(paths, archives, names, ar_index, lto, &objects)?
+            && let Some(roots) = bald_pe_extract_runtime::roots(paths, archives, names, ar_index, lto, &objects)?
         {
             runtime_checked = true;
             runtime_roots = roots;
@@ -397,19 +391,19 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         let (walk_base, import_base) = (objects.len(), imports.len());
         let first =
             passes == 1 && !exports.gnu && !lto.has_ir() && rewrite_member.is_none() && !bald_env::pe_resume_disabled();
-        let lld_from = lld_resume.take_if(|_| first).filter(|resume| {
-            let eager = |by: &str| objects[..eager_count].iter().any(|object| object.name == by);
-            let added = requesters.get(resume.loaded.requesters..).unwrap_or_default().iter();
-            (resume.loaded.base, resume.loaded.import_base) == (walk_base, import_base)
-                && resume.usable(|loc| cached_objects.contains_key(&loc), added.map(|(_, by)| by.as_str()), eager)
-        });
-        let lld_from = lld_from.map(|resume| {
-            let bald_pe_extract_queue::Resume { checkpoint, loaded } = *resume;
-            let kept = ((&mut objects, &mut summaries, &mut object_locs), (&mut imports, &mut import_ids));
-            (archive_claims, loaded_archive_members, replay) = loaded.restore(kept);
-            let entry = Arc::new(parsed(objects.last().expect("a loaded member"), summaries.last().unwrap(), names));
-            replay.insert(checkpoint.member(), entry.clone());
-            (checkpoint, entry)
+        let lld_from = lld_resume.take_if(|_| first).and_then(|resume| {
+            let walk = bald_pe_extract_queue::WalkMut {
+                objects: &mut objects,
+                summaries: &mut summaries,
+                locs: &mut object_locs,
+                imports: &mut imports,
+                import_ids: &mut import_ids,
+                claims: &mut archive_claims,
+                members: &mut loaded_archive_members,
+                replay: &mut replay,
+            };
+            let kept = |loc| cached_objects.contains_key(&loc);
+            resume.resume(walk, requesters, kept, |object, symbols| parsed(object, symbols, names))
         });
         let taken = std::cell::RefCell::new(None);
         let recorded =
@@ -577,12 +571,18 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             summaries.push(symbols);
             objects.push(object);
             if flagged {
-                let inputs = (
-                    (walk_base, &objects[..], &summaries[..], &object_locs[..]),
-                    (import_base, &imports[..], &import_ids[..]),
-                );
-                let loaded = (&archive_claims, &loaded_archive_members, requesters.len());
-                *taken.borrow_mut() = Some(bald_pe_extract_queue::Loaded::new(inputs, loaded));
+                *taken.borrow_mut() = Some(bald_pe_extract_queue::Loaded::new(bald_pe_extract_queue::WalkView {
+                    base: walk_base,
+                    objects: &objects,
+                    summaries: &summaries,
+                    locs: &object_locs,
+                    import_base,
+                    imports: &imports,
+                    import_ids: &import_ids,
+                    claims: &archive_claims,
+                    members: &loaded_archive_members,
+                    requesters: requesters.len(),
+                }));
             }
             Ok(selected)
         };
@@ -631,7 +631,11 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
                 }
                 Ok(loaded)
             };
+            let shadow = (bald_env::test_hooks() && lld_from.is_some()).then(|| walk.clone());
             let (outcome, checkpoint) = queue::walk_with_optional(walk, &optional, lookups, load, lld_from)?;
+            if let Some(walk) = shadow {
+                queue::check_resumed(walk, &optional, lookups, replay, &outcome)?;
+            }
             if first {
                 *lld_resume = checkpoint
                     .zip(taken.take())
@@ -664,7 +668,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         // its speculative roots before any LTO/code generation is allowed.
         if !runtime_checked
             && lto.has_ir()
-            && let Some(roots) = bald_pe_extract_queue::runtime::roots(paths, archives, names, ar_index, lto, &objects)?
+            && let Some(roots) = bald_pe_extract_runtime::roots(paths, archives, names, ar_index, lto, &objects)?
         {
             runtime_checked = true;
             runtime_roots = roots;
