@@ -5,6 +5,7 @@ use super::{
 };
 use bald_args_build_id::Request;
 pub(super) struct State<'state, 'arg> {
+    pub script_dirs: &'state dyn Fn() -> &'state [PathBuf],
     pub input: &'state mut InputState<'arg>,
     pub common: &'state mut CommonState,
     pub elf_dynamic: &'state mut ElfDynamicState,
@@ -263,7 +264,14 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
 }
 /// `default`: `-dT`, which ld reads only after the whole command line.
 fn apply_script(state: &mut State<'_, '_>, path: &str, default: bool) -> Result<()> {
-    bald_args_script_command::apply(
+    // A command script (and its INCLUDEs) sees later LLD directories. Keep
+    // them local to the read: the normal parser still records every -L once.
+    let dirs = if default { &[] } else { (state.script_dirs)() };
+    let prefix = dirs.len();
+    if prefix != 0 {
+        state.input.lib_dirs.splice(..0, dirs.iter().cloned());
+    }
+    let result = bald_args_script_command::apply(
         bald_args_script_command::State {
             input: state.input,
             common: state.common,
@@ -273,7 +281,11 @@ fn apply_script(state: &mut State<'_, '_>, path: &str, default: bool) -> Result<
         },
         path,
         default,
-    )
+    );
+    if prefix != 0 {
+        state.input.lib_dirs.drain(..prefix);
+    }
+    result
 }
 fn segment_address(layout: &mut ElfLayoutState, option: &str, addr: u64) {
     if option == "-Trodata-segment" {

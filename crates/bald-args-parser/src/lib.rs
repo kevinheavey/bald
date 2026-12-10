@@ -9,6 +9,7 @@ use anyhow::{Result, bail};
 use bald_args_common::InputKind;
 use bald_args_diagnostics::{ColorMode, Diagnostics};
 use bald_args_parse_macho::dylib_versions::Target;
+use bald_args_pe_gnu::ScriptSearch;
 use bald_args_pe_options::slash;
 use bald_args_spelling::{canonical_option, scan::joined_emulation};
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
@@ -33,21 +34,17 @@ pub fn parse_options<'arg>(
     let pe_gnu = selected.is_pe();
     let lld = selected.lld_semantics();
     let mut state = ParseState::default();
-    // BALD_INCREMENTAL stands for `--[no-]incremental` ahead of every
-    // argument, so that any on the command line (`/INCREMENTAL[:NO]` too)
-    // wins.
+    // BALD_INCREMENTAL precedes command-line switches, including /INCREMENTAL[:NO].
     if let Some(on) = requested_incremental {
         state.elf_link.set_incremental(on);
     }
     state.common.chroot = chroot;
     state.script.file_remap = script_remap;
     state.input.native_argv = native_argv;
-    let dirs = if syntax {
-        bald_driver_options::scan::lld_library_paths(words, driver).map(PathBuf::from).collect()
-    } else {
-        Vec::new()
-    };
-    state.set_lld(lld, dirs);
+    let directories = || bald_driver_options::scan::lld_library_paths(words, driver).map(PathBuf::from).collect();
+    let search = selected.script_search();
+    let script_dirs = std::cell::OnceCell::new();
+    state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
     let mut rest = words.iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
@@ -275,6 +272,7 @@ pub fn parse_options<'arg>(
             && !state.macho.ld64_syntax
             && (!original_arg.starts_with("--") || pe_gnu)
             && original_arg.len() > 2
+            && (pe_gnu || !original_arg.starts_with("-L"))
             && (pe_gnu || joined_emulation(original_arg).is_none() || original_arg.contains('='))
             && let Some(expanded) = (if pe_gnu {
                 bald_args_spelling::gnu_abbreviation_iter(original_arg, bald_driver_options::scan::pe_long_options())
@@ -382,6 +380,7 @@ pub fn parse_options<'arg>(
             arg,
             argv,
             bald_args_parse_c::State {
+                script_dirs: &|| search.for_explicit_script(&script_dirs, directories),
                 input: &mut state.input,
                 common: &mut state.common,
                 diagnostics: &mut state.diagnostics,

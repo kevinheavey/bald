@@ -376,3 +376,22 @@ fn elf_short_version_finishes_with_only_library_or_script_operands() {
         }
     }
 }
+
+#[test]
+fn late_script_directories_remain_positional_in_the_returned_native_arguments() {
+    let dir = tempfile::tempdir().unwrap();
+    let location = dir.path().to_str().unwrap();
+    let leaf = "bald-late-script-directories.ld";
+    std::fs::write(dir.path().join(leaf), "INCLUDE late-nested.ld\n").unwrap();
+    std::fs::write(dir.path().join("late-nested.ld"), "SEARCH_DIR(script-dir)\n").unwrap();
+    let words = ["-Learly", "-T", leaf, "-L", location, "-L", location, "a.o"];
+    for program in ["bald", "ld"] {
+        let parsed = args(program, &words);
+        assert_eq!(parsed.common.lib_dirs, ["early", location, location].map(PathBuf::from));
+        assert_eq!(parsed.elf.script.search_dirs, [PathBuf::from("script-dir")]);
+    }
+    assert!(
+        parse_with_diagnostics_and_program(&Diagnostics::default(), words.into_iter(), Some("ld.bfd".as_ref()))
+            .is_err()
+    );
+}
