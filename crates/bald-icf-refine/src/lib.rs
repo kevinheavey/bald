@@ -114,7 +114,6 @@ fn within(
 /// 0..4, which counts padding), its CIE pointer (4..8, which depends on
 /// section layout) and its trailing `DW_CFA_nop` padding are not compared.
 /// Compared in place: ICF compares hundreds of thousands of records.
-#[expect(clippy::too_many_arguments, reason = "both records keep their object, FDE and extent explicit")]
 fn cfi_records_equal<const IS_FDE: bool>(
     (left_object, left_index): (&ObjectFile, &FdeIndex),
     left_fde: &FdeRef,

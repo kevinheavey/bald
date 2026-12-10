@@ -18,7 +18,6 @@ bald-coff-directive-option.workspace = true
 bald-pe-warning.workspace = true
 bald-pe-option-warnings.workspace = true
 bald-pe-command-symbols.workspace = true
-bald-pe-driver-extract.workspace = true
 bald-pe-auto-import-aliases.workspace = true
 bald-pe-definition-types.workspace = true
 bald-input-file-name.workspace = true
