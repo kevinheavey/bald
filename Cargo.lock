@@ -14124,6 +14124,7 @@ dependencies = [
  "anyhow",
  "bald-archive-extract",
  "bald-archive-providers",
+ "bald-coff",
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-pe-extract-types",
