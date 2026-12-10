@@ -70,6 +70,22 @@ cargo kani --tests -Z stubbing -p bald-wasm-options --harness custom_section_fil
 python3 scripts/verify-wasm-section-retention.py --linker target/debug/bald
 ```
 
+## Wasm command exports and constructor dispatch
+
+An explicit export of `__wasm_call_ctors` (required or optional), an entry naming it, or an input reference takes constructor dispatch away from the linker. In an executable or PIE, each suppresses the implicit archive lookup for `__wasm_call_dtors`. A wildcard export has a different effect. With `--export-all`, the linker can extract the destructor archive member and expose the constructor dispatcher, yet calls to an exported function leave constructor dispatch to the caller.
+
+The archive-root proof calls the predicate shared by archive resolution and garbage collection. It varies all five resolved output kinds, the input reference, wildcard and dynamic export flags, and an absent entry or one of the two dispatcher names. Required and optional export lists each contain zero to two names drawn from those same symbols, in either order and with duplicates. The two names differ late in the actual string comparison. The existing `output_kind_induction` proof checks the initial requests and the effect of one more mode switch from every prior request state, including conflicts. The archive-root proof starts at its five successful output kinds and uses deterministic hash seeds. A single harness that also ran link validation exhausted the verifier memory on this host. The separate mode transition took 0.74 seconds and the archive-root check took 136 seconds of verification time. Omitting the optional list in a temporary mutation failed the archive-root assertion.
+
+Five instruction-level harnesses check the real command wrapper. One decodes every 32-bit target index with zero parameters and both dispatchers absent. Four check the instruction stream at arities zero through three, each for every target from 0 to 127 and all four combinations of optional constructor index 128 and destructor index 255. They check the canonical operands, argument order, the target call between the dispatchers, and the end of the function body. The unwind bounds are 20 for the archive-root predicate, five for argument forwarding and seven for the full-width target index.
+
+The link survey checks every inventoried entry and export spelling in 17 histories, six output-mode histories, Wasm32 and Wasm64, with and without an input reference to the constructor dispatcher. Named and automatic Bald agree with pinned wasm-ld on all 1,224 links. The survey checks the exact archive extraction report on successful links and the diagnostic and absence of an image on rejected links. Node runs all 408 ordinary executable outputs. Its host import records constructor and destructor effects across repeated two-argument calls, then exercises explicit constructor dispatch when exported. The survey checks PIE and shared outputs at link time. Before and after enabling the proof module behind `cfg(kani)`, the optimized `bald-wasm-image-layout` object was byte-identical (240,696 bytes, one code generation unit, LTO and debug info disabled).
+
+```sh
+cargo kani --tests -Z stubbing -p bald-wasm-options --harness explicit_constructor_dispatch_controls_the_destructor_archive_root --solver minisat
+cargo kani --tests -Z stubbing -p bald-wasm-image-layout --harness command_wrapper_ --solver minisat
+python3 scripts/verify-wasm-command-exports.py --linker target/release/bald
+```
+
 ## Wasm positional archive extraction
 
 Two providers and a permanent root distinguish eager loading, lazy extraction and transitive demand. One provider defines `apple`. The other defines `pear` and references `apple`. A separately compiled root either references `pear` or references neither symbol. Each provider can be a loose Wasm object or a single-member archive. Both input orders run through 30 pairs of option sequences. A missing `--end-lib` leaves the scope open at EOF.

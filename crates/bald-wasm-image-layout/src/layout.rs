@@ -587,3 +587,6 @@ mod tests {
         assert_eq!(wrapper_body(None, 0, 9, None), [0, 0x10, 9, 0x0b]);
     }
 }
+
+#[cfg(kani)]
+mod command_proof;
