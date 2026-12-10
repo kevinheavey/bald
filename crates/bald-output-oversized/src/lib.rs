@@ -3,6 +3,11 @@
 //! cut to size: on ext4, 8 ms for a 128 MiB estimate, on the write's critical
 //! path. Write a new working file instead and free the prepared one beside
 //! the rest of the link.
+//!
+//! A file only reserved (`bald_output_reservation`), with no pages prepared,
+//! is kept: its excess extents are freed in 1-3 ms beside the writes, where a
+//! new file would allocate the whole image serially (Blender release's
+//! 805 MiB estimate for a 249 MiB image: 14-20 ms).
 use bald_output_io::OutputTransaction;
 use bald_output_prepare::OpenedOutput;
 use std::path::Path;
@@ -57,8 +62,11 @@ pub fn settle(
 ) -> std::io::Result<(std::fs::File, Option<memmap2::MmapMut>, u64)> {
     let len = file.metadata()?.len();
     let mut opened = OpenedOutput { file, reused, prepared_map };
-    let replaced =
-        !bald_execution::embedded() && !reused && oversized(len, image) && replace(&mut opened, transaction, path);
+    let replaced = !bald_execution::embedded()
+        && !reused
+        && opened.prepared_map.is_some()
+        && oversized(len, image)
+        && replace(&mut opened, transaction, path);
     Ok((opened.file, opened.prepared_map, if replaced { 0 } else { len }))
 }
 
