@@ -22,7 +22,7 @@ pub struct Fallbacks<'a> {
     /// the auto-import object and the driver hands back its result.
     pub gnu_resume: Option<Box<bald_pe_extract_resume::Snapshot<'a>>>,
     /// The last lld-link walk's checkpoint, which the next round resumes.
-    pub lld_resume: Option<Box<bald_pe_extract_queue::Resume<'a>>>,
+    pub lld_resume: Option<Box<bald_pe_extract_member::walk::Resume<'a>>>,
 }
 impl<'a> Fallbacks<'a> {
     /// Keep a round's result for the next to continue, instead of walking

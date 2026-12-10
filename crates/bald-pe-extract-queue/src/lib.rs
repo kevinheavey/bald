@@ -19,7 +19,7 @@
 //! Which members load can depend on this order, which archive-index order
 //! does not follow: a later library can define a name an earlier member
 //! needs first, and a fallback set before a library is read keeps it out.
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use bald_archive_extract::{Frontier, IdState};
 use bald_coff_directive_option::DirectiveOption;
 use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff, names::ArchiveNames};
@@ -757,188 +757,20 @@ fn plain_definition(object: &ParsedCoff<'_>, id: usize, names: &ArchiveNames<'_>
     found
 }
 
-/// A walk's member loads up to its [`Checkpoint`], as its caller kept them:
-/// the objects, summaries and locations past `base` (the inputs before the
-/// walk), the imports past theirs, the names claimed, the members loaded,
-/// and each loaded member's queue entry; and how many libraries had their
-/// requesters then. State a walk's loads change and that is not kept here
-/// would differ in a resumed walk: `BALD_INTERNAL_TEST_PE_RESUME=0` walks
-/// afresh, which tests compare against (`tests/pe/symbols.rs`).
-pub struct Loaded<'a> {
-    pub base: usize,
-    pub objects: Vec<bald_pe_extract_types::ParsedCoff<'a>>,
-    pub summaries: Vec<Arc<ArchiveSymbols>>,
-    pub locs: Vec<Option<Member>>,
-    pub import_base: usize,
-    pub imports: Vec<bald_coff_archive::ShortImport>,
-    pub import_ids: Vec<(usize, usize)>,
-    pub claims: FxHashSet<usize>,
-    pub members: FxHashSet<Member>,
-    pub replay: Option<rustc_hash::FxHashMap<Member, Arc<Parsed>>>,
-    pub requesters: usize,
-}
-
-/// The walk state its caller's loads change, as the caller holds it: the
-/// objects, summaries and locations (past `base`, the inputs before the
-/// walk), the imports and their name IDs (past `import_base`), the names
-/// claimed and the members loaded; and how many libraries have their
-/// requesters. [`Loaded::new`] keeps all of it and [`Loaded::restore`]
-/// restores all of it, each naming every field: a field added here must be
-/// handled in both, and a load that changes other state must add it here.
-pub struct WalkView<'k, 'a> {
-    pub base: usize,
-    pub objects: &'k [bald_pe_extract_types::ParsedCoff<'a>],
-    pub summaries: &'k [Arc<ArchiveSymbols>],
-    pub locs: &'k [Option<Member>],
-    pub import_base: usize,
-    pub imports: &'k [bald_coff_archive::ShortImport],
-    pub import_ids: &'k [(usize, usize)],
-    pub claims: &'k FxHashSet<usize>,
-    pub members: &'k FxHashSet<Member>,
-    pub requesters: usize,
-}
-
-/// [`WalkView`]'s state to restore into, with the members' queue entries.
-pub struct WalkMut<'k, 'a> {
-    pub objects: &'k mut Vec<bald_pe_extract_types::ParsedCoff<'a>>,
-    pub summaries: &'k mut Vec<Arc<ArchiveSymbols>>,
-    pub locs: &'k mut Vec<Option<Member>>,
-    pub imports: &'k mut Vec<bald_coff_archive::ShortImport>,
-    pub import_ids: &'k mut Vec<(usize, usize)>,
-    pub claims: &'k mut FxHashSet<usize>,
-    pub members: &'k mut FxHashSet<Member>,
-    pub replay: &'k mut rustc_hash::FxHashMap<Member, Arc<Parsed>>,
-}
-
-impl<'a> Loaded<'a> {
-    /// The loads so far; the queue entries follow, once the caller has the
-    /// latest one.
-    pub fn new(view: WalkView<'_, 'a>) -> Self {
-        let WalkView { base, objects, summaries, locs, import_base, imports, import_ids, claims, members, requesters } =
-            view;
-        Self {
-            base,
-            objects: objects[base..].to_vec(),
-            summaries: summaries[base..].to_vec(),
-            locs: locs[base..].to_vec(),
-            import_base,
-            imports: imports[import_base..].to_vec(),
-            import_ids: import_ids[import_base..].to_vec(),
-            claims: claims.clone(),
-            members: members.clone(),
-            replay: None,
-            requesters,
-        }
-    }
-
-    /// Restore these loads into `walk`, which holds the inputs before them;
-    /// `walk`'s queue entries.
-    fn restore<'k>(self, walk: WalkMut<'k, 'a>) -> &'k mut rustc_hash::FxHashMap<Member, Arc<Parsed>> {
-        let Loaded {
-            base: _,
-            objects,
-            summaries,
-            locs,
-            import_base: _,
-            imports,
-            import_ids,
-            claims,
-            members,
-            replay,
-            requesters: _,
-        } = self;
-        let WalkMut {
-            objects: walk_objects,
-            summaries: walk_summaries,
-            locs: walk_locs,
-            imports: walk_imports,
-            import_ids: walk_import_ids,
-            claims: walk_claims,
-            members: walk_members,
-            replay: walk_replay,
-        } = walk;
-        walk_objects.extend(objects);
-        walk_summaries.extend(summaries);
-        walk_locs.extend(locs);
-        walk_imports.extend(imports);
-        walk_import_ids.extend(import_ids);
-        *walk_claims = claims;
-        *walk_members = members;
-        *walk_replay = replay.unwrap_or_default();
-        walk_replay
-    }
-}
-
-/// A round's checkpoint and its caller's loads, for the next round.
-pub struct Resume<'a> {
-    pub checkpoint: Checkpoint,
-    pub loaded: Loaded<'a>,
-}
-
-impl<'a> Resume<'a> {
-    /// Continue the next round from here, restoring these loads into
-    /// `walk`, if it can: `walk` holds the same inputs as before them, the
-    /// member stopped at is the last one loaded, every object loaded is the
-    /// one still kept (`kept`: not after a reset), and no library added since
-    /// (past this round's count of `requesters`) was requested by an input
-    /// before that member. Returns the checkpoint, with that member's queue
-    /// entry as this round makes it (`entry`), also put in `walk`'s.
-    pub fn resume(
-        self: Box<Self>,
-        walk: WalkMut<'_, 'a>,
-        requesters: &[(usize, String)],
-        kept: impl Fn(Member) -> bool,
-        entry: impl FnOnce(&bald_pe_extract_types::ParsedCoff<'a>, &Arc<ArchiveSymbols>) -> Parsed,
-    ) -> Option<(Checkpoint, Arc<Parsed>)> {
-        let Resume { checkpoint, loaded } = *self;
-        let before = |by: &str| {
-            let earlier = &loaded.objects[..loaded.objects.len().saturating_sub(1)];
-            walk.objects.iter().chain(earlier).any(|object| object.name == by)
-        };
-        let added = requesters.get(loaded.requesters..)?;
-        let usable = (walk.objects.len(), walk.imports.len()) == (loaded.base, loaded.import_base)
-            && loaded.locs.last() == Some(&Some(checkpoint.member()))
-            && loaded.locs.iter().flatten().all(|&loc| kept(loc))
-            && added.iter().all(|(_, by)| !before(by));
-        if !usable {
-            return None;
-        }
-        let member = checkpoint.member();
-        let (object, symbols) = (loaded.objects.last()?.clone(), loaded.summaries.last()?.clone());
-        let replay = loaded.restore(walk);
-        let entry = Arc::new(entry(&object, &symbols));
-        replay.insert(member, entry.clone());
-        Some((checkpoint, entry))
-    }
-}
-
-/// Check a resumed walk against walking afresh: `walk` and `optional` as the
-/// resumed walk took them, and its members' queue entries (`entries`). The
-/// fresh walk loads only those entries, so it changes nothing; it must
-/// select the same members in the same order, leave the same names missed
-/// and suspect, and end in the same state. For test builds: a resumed walk
-/// that differs means a checkpoint missed state its walk changed.
-pub fn check_resumed<'s, 'i, 'n>(
-    walk: Walk<'s>,
-    optional: &[usize],
-    lookups: (impl Fn(usize) -> Option<&'i LibraryIndex>, impl Fn(usize, usize) -> &'n [u8]),
-    entries: &rustc_hash::FxHashMap<Member, Arc<Parsed>>,
-    resumed: &Outcome,
-) -> Result<()> {
-    let load = |member: Member, _: &usize, _: &Frontier<'_>| {
-        entries.get(&member).cloned().context("a fresh walk loads a member the resumed walk did not")
-    };
-    let (fresh, _) = walk_with_optional(walk, optional, lookups, load, None)?;
-    let differs = [
-        ("order", fresh.order != resumed.order),
-        ("missed", fresh.missed != resumed.missed),
-        ("suspects", fresh.suspects != resumed.suspects),
-        ("stage one", fresh.stage_one != resumed.stage_one),
-        ("state", !fresh.state.same(&resumed.state)),
-    ];
-    let differs: Vec<_> = differs.iter().filter(|(_, differs)| *differs).map(|(what, _)| *what).collect();
-    anyhow::ensure!(differs.is_empty(), "a resumed selection walk differs from walking afresh: {}", differs.join(", "));
-    Ok(())
+/// What differs between two walks' outcomes: the members selected and their
+/// order, the names missed and suspect, the first stage, and the end state.
+pub fn outcome_differs(a: &Outcome, b: &Outcome) -> Vec<&'static str> {
+    let Outcome { order, state, missed, suspects, stage_one } = a;
+    [
+        ("order", *order != b.order),
+        ("state", !state.same(&b.state)),
+        ("missed", *missed != b.missed),
+        ("suspects", *suspects != b.suspects),
+        ("stage one", *stage_one != b.stage_one),
+    ]
+    .into_iter()
+    .filter_map(|(what, differs)| differs.then_some(what))
+    .collect()
 }
 
 /// The libraries read, by lowercase file name: a member that names another
