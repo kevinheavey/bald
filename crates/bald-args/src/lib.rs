@@ -114,23 +114,27 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
         })
     };
-    let mut render = |request| {
+    let mut render = |request, selected_driver| {
         if matches!(request, PrintRequest::Help | PrintRequest::DetailedHelp | PrintRequest::Version)
             && let Some(probe) = probe_wasm.as_deref_mut()
         {
-            *probe = driver == bald_driver_options::Driver::Native;
+            *probe = selected_driver == bald_driver_options::Driver::Native;
         }
         if matches!(request, PrintRequest::Version) {
+            if selected_driver == bald_driver_options::Driver::Coff && driver == bald_driver_options::Driver::Native {
+                return bald_args_gnu_defaults::lld_version(false);
+            }
             return version();
         }
         if matches!(request, PrintRequest::Help | PrintRequest::DetailedHelp)
             && let Some(help) =
-                bald_driver_options::info::help(program, driver, matches!(request, PrintRequest::DetailedHelp))
+                bald_driver_options::info::help(program, selected_driver, matches!(request, PrintRequest::DetailedHelp))
         {
             return help;
         }
         // Toolchains inspect the traditional help when invoking a compatible driver.
-        let request = if matches!(request, PrintRequest::Help) && driver != bald_driver_options::Driver::Native {
+        let request = if matches!(request, PrintRequest::Help) && selected_driver != bald_driver_options::Driver::Native
+        {
             PrintRequest::DetailedHelp
         } else {
             request
@@ -173,7 +177,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 bail!("{error}");
             }
             if matches!(state.common.deferred_print, Some(PrintRequest::Help)) {
-                return Ok(ControlFlow::Break(render(PrintRequest::Help)));
+                return Ok(ControlFlow::Break(render(PrintRequest::Help, driver)));
             }
             let address_error = state
                 .elf_layout
@@ -232,7 +236,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                     .or_else(|| bald_driver_options::scan::program_machine(program));
             }
             if let Some(request) = state.common.deferred_print.take() {
-                return Ok(ControlFlow::Break(render(request)));
+                return Ok(ControlFlow::Break(render(request, driver)));
             }
             if lld
                 && !pe_gnu

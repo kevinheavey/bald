@@ -9,6 +9,7 @@ struct Frontend<'a> {
 }
 
 fn frontend(program: Option<&OsStr>, driver: Driver) -> Option<Frontend<'_>> {
+    use bald_args_spelling::program::Flavor;
     let name = bald_args_spelling::program::name(program)?;
     let flavor = bald_args_spelling::program::flavor(program);
     match (driver, name, flavor) {
@@ -18,15 +19,13 @@ fn frontend(program: Option<&OsStr>, driver: Driver) -> Option<Frontend<'_>> {
             options: include_str!("help-mingw.txt"),
             detailed: include_str!("help-mingw-details.txt"),
         }),
-        (Driver::Macho, _, _) | (_, "bald-macho", _) | (_, _, Some(bald_args_spelling::program::Flavor::Macho)) => {
-            Some(Frontend {
-                name,
-                format: "Mach-O",
-                options: include_str!("help-macho.txt"),
-                detailed: include_str!("help-macho-details.txt"),
-            })
-        }
-        (_, "bald-pe", _) | (_, _, Some(bald_args_spelling::program::Flavor::Coff)) => Some(Frontend {
+        (Driver::Macho, _, _) | (_, "bald-macho", _) | (_, _, Some(Flavor::Macho)) => Some(Frontend {
+            name,
+            format: "Mach-O",
+            options: include_str!("help-macho.txt"),
+            detailed: include_str!("help-macho-details.txt"),
+        }),
+        (Driver::Coff, _, _) | (_, "bald-pe", _) | (_, _, Some(Flavor::Coff)) => Some(Frontend {
             name,
             format: "PE/COFF",
             options: include_str!("help-pe.txt"),

@@ -150,19 +150,19 @@ pub fn render_request(
     driver: Driver,
     reply: Reply,
     linking: bool,
-    mut render: impl FnMut(PrintRequest) -> String,
+    mut render: impl FnMut(PrintRequest, Driver) -> String,
 ) -> Result<String> {
     let request = match reply {
-        Reply::Driver(request) => return Ok(render(request)),
+        Reply::Driver(request) => return Ok(render(request, driver)),
         Reply::Coff(request) => request,
     };
     if !matches!(request, PrintRequest::Help | PrintRequest::DetailedHelp | PrintRequest::Version) {
-        return Ok(render(request));
+        return Ok(render(request, Driver::Coff));
     }
     let last = controls(words, || driver, |arg| super::coff_limit::operand(arg).is_some()).last();
     let help = matches!(request, PrintRequest::Version)
         && controls(words, || driver, bald_args_pe_options::slash::is_help).next().is_some();
-    let text = render(if help { PrintRequest::Help } else { request });
+    let text = render(if help { PrintRequest::Help } else { request }, Driver::Coff);
     if let Some(arg) = last
         && let Some(operand) = super::coff_limit::operand(arg)
         && bald_args_spelling::numbers::coff_error_limit(operand).is_none()

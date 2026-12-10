@@ -263,3 +263,18 @@ fn mingw_reports_the_forwarded_spelling_and_accepts_a_later_limit() {
     recovered.push("-Xlink=/errorlimit:0");
     assert_eq!(parse("ld.lld", &recovered).unwrap().elf.diagnostics.error_limit, 0);
 }
+
+#[test]
+fn automatic_coff_information_describes_the_selected_driver() {
+    for (option, expected) in [("/?", "/out:"), ("--version", "LLD")] {
+        let result = parse_with_diagnostics_and_program(
+            &Diagnostics::default(),
+            ["/subsystem:console", option].into_iter(),
+            Some(OsStr::new("bald")),
+        )
+        .unwrap();
+        let ControlFlow::Break(text) = result else { panic!("expected information") };
+        assert!(text.contains(expected), "{text}");
+        assert!(!text.contains("compatible with GNU linkers"), "{text}");
+    }
+}
