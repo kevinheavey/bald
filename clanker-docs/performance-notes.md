@@ -370,6 +370,25 @@ committing 10 ms: ~70 ms against the ordered drain's 41. The narrowed gate
 is kept as a patch (`~/bald-patches/unordered-strong-dso-references.patch`
 on the i9) until a link that passes `exposed_drain` shows it pays.
 
+## Extraction setup on Chrome release (i9, 2026-12-10)
+
+Selection's steps before the drain, measured from `select_live_inputs`'
+entry: lazy table ~15 ms (12 since `4afa27d978`'s per-shard definition
+records), seeds ~5.5, member resolution ~6.5, queue setup in `extract` ~6-7
+(filter 2.1, splitting per-file results 0.9, copying 512k queue entries 1.9
+and their causes 1.0), the drain ~40-45 (since `d0b1457744`), and member
+parsing outlasting the drain by 2-10 ms. Tried and not kept:
+- reserving each file's kept seeds up front: 6.35 vs 6.46 ms, noise;
+- recording each definition row's entry while building the table, so member
+  resolution probes only references (patch
+  `~/bald-patches/recorded-definition-entries.patch`, i9): resolution
+  6.4 -> 5.4 ms, but the build 16.5 -> 25.3 ms (2.9M scattered row writes
+  from 16 shards and a pass over 1.5M entries to map slots to final
+  ordinals). As with merge dedup's direct tables, scattered writes cost more
+  than the lookups they save.
+The seed scan already reads names' hashes from the parse metadata; nothing
+left there to remove.
+
 ## Input copies against mappings, again (i9, 2026-12-10)
 
 On Chrome release (no ICF, fragmented memory, ~670 MB of free 2 MiB
