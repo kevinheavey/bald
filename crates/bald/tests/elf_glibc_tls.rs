@@ -1,0 +1,572 @@
+//! TLS model selection and loader tests adapted from glibc's ELF suite.
+#![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+
+use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_libc::{bald_as_ld, glibc_static_available};
+use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_dynamic::driver::with_bald;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
+
+fn link(t: &TestDir, name: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
+    let image = t.path(name);
+    output_ok(with_bald("cc", t).args(inputs).args(flags).arg("-o").arg(&image), &format!("link TLS fixture {name}"));
+    image
+}
+
+fn shared(t: &mut TestDir, name: &str, source: &str, deps: &[&Path]) -> PathBuf {
+    let object = t.obj(&format!("{name}.c"), source, &["-fPIC"]);
+    let mut inputs = vec![object.as_path()];
+    inputs.extend_from_slice(deps);
+    link(t, name, &inputs, &["-shared", "-Wl,-rpath,$ORIGIN", &format!("-Wl,-soname,{name}")])
+}
+
+fn build_driver(static_driver: bool) -> TestDir {
+    let t = TestDir::new();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/glibc/tls_loader.rs");
+    let mut command = Command::new("rustc");
+    command
+        .args(["--edition=2024", "-Clinker=cc", "-Clinker-features=-lld"])
+        .arg(format!("-Clink-arg=-B{}", bald_as_ld(&t).display()));
+    if static_driver {
+        command.args(["-Ctarget-feature=+crt-static", "-Crelocation-model=static"]);
+    }
+    output_ok(command.arg(source).arg("-o").arg(t.path("driver")), "link Rust TLS driver with Bald");
+    t
+}
+
+fn drive(t: &TestDir, case: &str, static_driver: bool) {
+    static DYNAMIC: OnceLock<TestDir> = OnceLock::new();
+    static STATIC: OnceLock<TestDir> = OnceLock::new();
+    let cache = if static_driver { &STATIC } else { &DYNAMIC };
+    let driver = cache.get_or_init(|| build_driver(static_driver)).path("driver");
+    output_ok(
+        Command::new(driver).current_dir(t.dir.path()).env_remove("LD_LIBRARY_PATH").arg(case),
+        &format!("run glibc tst-tls{case} fixture"),
+    );
+}
+
+fn tls_models(mode: &str) {
+    if mode != "-pie" && !glibc_static_available() {
+        eprintln!("skipping static TLS model check: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let source = r#"
+#include <stdio.h>
+__thread int foo;
+__thread int bar __attribute__((tls_model("local-exec")));
+#define VIEW(alias, name, mode) extern __thread int alias asm(#name) __attribute__((tls_model(mode)))
+VIEW(foo_gd, foo, "global-dynamic");
+VIEW(foo_ld, foo, "local-dynamic");
+VIEW(foo_ie, foo, "initial-exec");
+VIEW(bar_gd, bar, "global-dynamic");
+VIEW(bar_ld, bar, "local-dynamic");
+VIEW(bar_ie, bar, "initial-exec");
+static int same_address(int *a, int *b) {
+    asm volatile ("" : "+r"(a), "+r"(b));
+    return a == b;
+}
+int main(void) {
+    foo = 1;
+    bar = 2;
+    printf("%d %d %d %d %d %d\n", foo_ie, bar_ie, foo_ld, bar_ld, foo_gd, bar_gd);
+    printf("%d %d %d %d %d %d\n",
+           same_address(&foo, &foo_gd), same_address(&foo, &foo_ld), same_address(&foo, &foo_ie),
+           same_address(&bar, &bar_gd), same_address(&bar, &bar_ld), same_address(&bar, &bar_ie));
+}
+"#;
+    let pic = if mode == "-static" { "-fno-pic" } else { "-fPIE" };
+    let object = t.obj("models.c", source, &[pic]);
+    let flags = if mode == "-static" { &["-static", "-no-pie"][..] } else { &[mode][..] };
+    let exe = link(&t, "tls-models", &[&object], flags);
+    let res = output_ok(&mut Command::new(exe), "run TLS model check");
+    assert_eq!(res.stdout, b"1 2 1 2 1 2\n1 1 1 1 1 1\n");
+}
+
+#[test]
+fn tst_tls1() {
+    tls_models("-pie");
+}
+
+#[test]
+fn tst_tls1_static() {
+    tls_models("-static-pie");
+}
+
+#[test]
+fn tst_tls1_static_non_pie() {
+    tls_models("-static");
+}
+
+#[test]
+fn tst_tls3() {
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        r#"
+#include <stdio.h>
+__thread int foo, bar __attribute__((tls_model("initial-exec")));
+__thread int baz __attribute__((tls_model("local-exec")));
+int check(int *, int *, int *);
+int main(void) {
+    foo = 1; bar = 2; baz = 3;
+    printf("%d\n", check(&foo, &bar, &baz));
+}
+"#,
+        &["-fPIE"],
+    );
+    let dso = shared(
+        &mut t,
+        "models.so",
+        r#"
+__thread int foo, bar;
+extern __thread int baz;
+extern __thread int ie_foo asm("foo") __attribute__((tls_model("initial-exec")));
+extern __thread int ie_bar asm("bar") __attribute__((tls_model("initial-exec")));
+int check(int *a, int *b, int *c) {
+    return &foo == a && &ie_foo == a && foo == 1
+        && &bar == b && &ie_bar == b && bar == 2
+        && &baz == c && baz == 3;
+}
+"#,
+        &[],
+    );
+    let elf = link(&t, "tls-interposition", &[&main, &dso], &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    assert_eq!(output_ok(&mut Command::new(elf), "run TLS interposition fixture").stdout, b"1\n");
+}
+
+fn base_module(t: &mut TestDir, name: &str, slot: &str) -> PathBuf {
+    let source = format!(
+        "__thread int {slot};\nint change(int expected, int *caller) {{\n\
+         if ((caller && caller != &{slot}) || {slot} != expected) return 1;\n\
+         {slot} = 16; return 0; }}\n"
+    );
+    shared(t, name, &source, &[])
+}
+
+fn tls_symbol(case: &str) {
+    let mut t = TestDir::new();
+    let base = base_module(&mut t, "base.so", "slot");
+    if matches!(case, "7" | "8") {
+        shared(
+            &mut t,
+            "parent.so",
+            r#"
+extern __thread int slot;
+__thread int generation;
+int change(int, int *);
+int check_parent(void) {
+    if (generation++) return 1;
+    slot = 42;
+    return change(42, &slot) || slot != 16;
+}
+"#,
+            &[&base],
+        );
+    }
+    if case == "8" {
+        base_module(&mut t, "second.so", "other");
+    }
+    drive(&t, case, false);
+}
+
+macro_rules! symbol_cases {
+    ($($name:ident: $number:literal;)*) => {
+        $(
+            #[test]
+            fn $name() {
+                tls_symbol($number);
+            }
+        )*
+    };
+}
+
+symbol_cases! {
+    tst_tls4: "4";
+    tst_tls5: "5";
+    tst_tls6: "6";
+    tst_tls7: "7";
+    tst_tls8: "8";
+}
+
+fn two_modules(static_driver: bool) {
+    if static_driver && !glibc_static_available() {
+        eprintln!("skipping tst-tls9-static: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    shared(&mut t, "left.so", "__thread int left;", &[]);
+    shared(&mut t, "right.so", "__thread int right;", &[]);
+    drive(&t, "9", static_driver);
+}
+
+#[test]
+fn tst_tls9() {
+    two_modules(false);
+}
+
+#[test]
+fn tst_tls9_static() {
+    two_modules(true);
+}
+
+#[test]
+fn tst_tls13() {
+    let mut t = TestDir::new();
+    let base = shared(
+        &mut t,
+        "base.so",
+        "__thread int base[2] __attribute__((tls_model(\"initial-exec\"))); int bump(void) {return base[0]++;}",
+        &[],
+    );
+    let parent = shared(
+        &mut t,
+        "parent.so",
+        r#"
+__thread int slots[2] __attribute__((tls_model("initial-exec")));
+int bump(void);
+int check_parent(void) { return bump() + slots[0]++; }
+"#,
+        &[&base],
+    );
+    let relocations = readelf_stdout(&["-Wr"], &parent);
+    assert!(relocations.contains("R_X86_64_TPOFF64"), "{relocations}");
+    drive(&t, "13", false);
+}
+
+#[test]
+fn tst_tls15() {
+    let mut t = TestDir::new();
+    shared(
+        &mut t,
+        "broken.so",
+        "extern int missing_tls_test_symbol; int *need_it(void) { return &missing_tls_test_symbol; }",
+        &[],
+    );
+    shared(
+        &mut t,
+        "request-ie.so",
+        "__thread int slot __attribute__((tls_model(\"initial-exec\"))); int check(void) { return slot; }",
+        &[],
+    );
+    drive(&t, "15", false);
+}
+
+#[test]
+fn tst_tls16() {
+    let mut t = TestDir::new();
+    shared(&mut t, "base.so", "__thread int slot;", &[]);
+    let request = shared(
+        &mut t,
+        "request-ie.so",
+        "extern __thread int slot __attribute__((tls_model(\"initial-exec\"))); int *address(void) {return &slot;}",
+        &[],
+    );
+    let relocations = readelf_stdout(&["-Wr"], &request);
+    assert!(relocations.contains("R_X86_64_TPOFF64"), "{relocations}");
+    drive(&t, "16", false);
+}
+
+#[test]
+fn tst_tls17() {
+    let mut t = TestDir::new();
+    let mut modules = Vec::new();
+    let mut declarations = String::new();
+    let mut calls = String::from("int check_parent(void) { int bad = 0;\n");
+    for index in (0..20).filter(|&index| index != 11) {
+        let source = format!("__thread int v{index} = 4; int get{index}(void) {{ return v{index}; }}");
+        modules.push(shared(&mut t, &format!("module{index}.so"), &source, &[]));
+        writeln!(declarations, "int get{index}(void);").unwrap();
+        writeln!(calls, "bad |= get{index}() != 4;").unwrap();
+    }
+    calls.push_str("return bad; }");
+    let deps = modules.iter().map(PathBuf::as_path).collect::<Vec<_>>();
+    shared(&mut t, "parent.so", &(declarations + &calls), &deps);
+    drive(&t, "17", false);
+}
+
+#[test]
+fn tst_tls18() {
+    let mut t = TestDir::new();
+    for index in 0..20 {
+        shared(
+            &mut t,
+            &format!("module{index}.so"),
+            "static __thread int value = 4; int check(void) { return *(volatile int *)&value; }",
+            &[],
+        );
+    }
+    drive(&t, "18", false);
+}
+
+const TUPLE_TYPE: &str = "struct tuple { char a; int b; long long c; };\n";
+
+fn tls_tuple_interposition(duplicate: bool) {
+    let mut t = TestDir::new();
+    let ie = "__attribute__((tls_model(\"initial-exec\")))";
+    let aliases = if duplicate {
+        format!("__thread struct tuple shared_gd = {{7,8,9}}; __thread struct tuple {ie} shared_ie = {{13,14,15}};")
+    } else {
+        format!("extern __thread struct tuple shared_gd; extern __thread struct tuple {ie} shared_ie;")
+    };
+    let one = format!(
+        "{TUPLE_TYPE}{aliases}\n\
+         __thread struct tuple own_gd = {{4,5,6}}; __thread struct tuple {ie} own_ie = {{10,11,12}};\n\
+         static __thread struct tuple local_gd = {{16,17,18}}; static __thread struct tuple {ie} local_ie = {{19,20,21}};\n\
+         void one(struct tuple **out) {{\n\
+             out[0]=&own_gd; out[1]=&shared_gd; out[2]=&own_ie;\n\
+             out[3]=&shared_ie; out[4]=&local_gd; out[5]=&local_ie; }}"
+    );
+    let two = format!(
+        "{TUPLE_TYPE}\n__thread struct tuple shared_gd = {{22,23,24}};\n\
+         __thread struct tuple {ie} shared_ie = {{25,26,27}};\n\
+         static __thread struct tuple local_gd = {{28,29,30}}; static __thread struct tuple {ie} local_ie = {{31,32,33}};\n\
+         void two(struct tuple **out) {{\n\
+             out[0]=&shared_gd; out[1]=&shared_ie; out[2]=&local_gd; out[3]=&local_ie; }}"
+    );
+    let lib1 = shared(&mut t, "one.so", &one, &[]);
+    let lib2 = shared(&mut t, "two.so", &two, &[]);
+    let main = t.obj(
+        "main.c",
+        &format!(
+            "{TUPLE_TYPE}{}",
+            r#"
+#include <stdio.h>
+__thread struct tuple local = {1,2,3};
+extern __thread struct tuple own_gd, own_ie, shared_gd, shared_ie;
+void one(struct tuple **);
+void two(struct tuple **);
+int main(void) {
+    struct tuple *a[6], *b[4];
+    one(a); two(b);
+    printf("%d %d %d %d %d %d\n", a[0] == &own_gd, a[1] == &shared_gd, a[2] == &own_ie,
+           a[3] == &shared_ie, a[1] == b[0], a[3] == b[1]);
+    printf("%d %d %lld\n", local.a, local.b, local.c);
+    for (int i = 0; i < 6; ++i) printf("%d %d %lld\n", a[i]->a, a[i]->b, a[i]->c);
+    for (int i = 2; i < 4; ++i) printf("%d %d %lld\n", b[i]->a, b[i]->b, b[i]->c);
+}
+"#
+        ),
+        &["-fPIE"],
+    );
+    let exe = link(&t, "tls-tuples", &[&main, &lib2, &lib1], &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    let out = output_ok(&mut Command::new(exe), "run TLS tuple interposition");
+    assert_eq!(
+        out.stdout,
+        b"1 1 1 1 1 1\n1 2 3\n4 5 6\n22 23 24\n10 11 12\n25 26 27\n16 17 18\n19 20 21\n28 29 30\n31 32 33\n"
+    );
+}
+
+#[test]
+fn tst_tls10() {
+    tls_tuple_interposition(true);
+}
+
+#[test]
+fn tst_tls11() {
+    tls_tuple_interposition(false);
+}
+
+#[test]
+fn tst_tls12() {
+    let mut t = TestDir::new();
+    let provider = shared(
+        &mut t,
+        "provider.so",
+        &format!("{TUPLE_TYPE}__thread struct tuple a1 = {{4,5,6}}, a2 = {{7,8,9}};"),
+        &[],
+    );
+    let consumer = shared(
+        &mut t,
+        "consumer.so",
+        &format!(
+            "{TUPLE_TYPE}{}",
+            r#"
+#include <stdio.h>
+extern __thread struct tuple a1;
+extern __thread struct tuple a2 __attribute__((tls_model("initial-exec")));
+void check(void) { printf("%d %d %lld\n%d %d %lld\n", a1.a,a1.b,a1.c,a2.a,a2.b,a2.c); }
+"#
+        ),
+        &[&provider],
+    );
+    let relocs = readelf_stdout(&["-Wr"], &consumer);
+    assert!(relocs.lines().any(|line| line.contains("R_X86_64_TPOFF64") && line.contains(" a2 ")), "{relocs}");
+    let main = t.obj("main.c", "void check(void); int main(void) { check(); return 0; }", &["-fPIE"]);
+    let exe = link(&t, "mixed-models", &[&main, &consumer], &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    assert_eq!(output_ok(&mut Command::new(exe), "run mixed TLS models").stdout, b"4 5 6\n7 8 9\n");
+}
+
+const ALIGNMENT: &str = r#"
+#include <stdint.h>
+static _Alignas(4096) volatile __thread int tls;
+static _Alignas(4096) volatile int ordinary;
+static int remainder(void) {
+    uintptr_t a = (uintptr_t)&tls, b = (uintptr_t)&ordinary;
+    asm volatile ("" : "+r"(a), "+r"(b));
+    return (a | b) & 4095;
+}
+"#;
+
+#[test]
+fn tst_tls14() {
+    let mut t = TestDir::new();
+    let dependency =
+        shared(&mut t, "linked.so", &format!("{ALIGNMENT}\nint linked_check(void) {{ return remainder(); }}"), &[]);
+    shared(&mut t, "opened.so", &format!("{ALIGNMENT}\nint opened_check(void) {{ return remainder(); }}"), &[]);
+    let main = t.obj(
+        "main.c",
+        &format!(
+            "{ALIGNMENT}{}",
+            r#"
+#include <dlfcn.h>
+#include <stdio.h>
+int linked_check(void);
+int main(void) {
+    void *handle = dlopen("opened.so", RTLD_LAZY);
+    if (!handle) return 1;
+    int (*opened_check)(void) = dlsym(handle, "opened_check");
+    if (!opened_check) return 2;
+    printf("%d %d %d\n", remainder(), linked_check(), opened_check());
+    return dlclose(handle);
+}
+"#
+        ),
+        &["-fPIE"],
+    );
+    let exe = link(&t, "tls-aligned", &[&main, &dependency], &["-pie", "-Wl,-rpath,$ORIGIN", "-ldl"]);
+    assert_eq!(output_ok(&mut Command::new(exe), "run linked and dlopened TLS alignment").stdout, b"0 0 0\n");
+}
+
+const ALIGNMENTS: [usize; 6] = [4, 16, 4096, 4, 16, 4096];
+const TEMPLATE: [i32; 6] = [1, 2, 4, 0, 0, 0];
+
+fn tls_symbols(module: &str, definition: bool) -> String {
+    let mut source = String::new();
+    for (index, (&alignment, &value)) in ALIGNMENTS.iter().zip(&TEMPLATE).enumerate() {
+        if definition {
+            let initializer = if value == 0 { String::new() } else { format!(" = {value}") };
+            writeln!(source, "_Alignas({alignment}) __thread int {module}_{index}{initializer};").unwrap();
+        } else {
+            writeln!(source, "extern __thread int {module}_{index};").unwrap();
+        }
+    }
+    source
+}
+
+fn tls_aligned_static(external: bool) {
+    if !glibc_static_available() {
+        eprintln!("skipping static TLS alignment check: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let mut source = String::from("#include <stdint.h>\n#include <stdio.h>\n");
+    source.push_str(&tls_symbols("local", !external));
+    source.push_str("int main(void) {\n");
+    for (index, alignment) in ALIGNMENTS.iter().enumerate() {
+        writeln!(
+            source,
+            "printf(\"%lu %d\\n\", (unsigned long)((uintptr_t)&local_{index} % {alignment}), local_{index});"
+        )
+        .unwrap();
+    }
+    source.push_str("return 0; }");
+    let main = t.obj("main.c", &source, &["-fPIE"]);
+    let definition = external.then(|| t.obj("data.c", &tls_symbols("local", true), &["-fPIE"]));
+    let inputs = std::iter::once(main.as_path()).chain(definition.as_deref()).collect::<Vec<_>>();
+    let exe = link(&t, "tls-static-aligned", &inputs, &["-static-pie"]);
+    assert_eq!(
+        output_ok(&mut Command::new(exe), "run static TLS alignment check").stdout,
+        b"0 1\n0 2\n0 4\n0 0\n0 0\n0 0\n"
+    );
+}
+
+#[test]
+fn tst_tlsalign_static() {
+    tls_aligned_static(false);
+}
+
+#[test]
+fn tst_tlsalign_extern_static() {
+    tls_aligned_static(true);
+}
+
+fn tls_address_views() -> String {
+    let mut addresses = String::new();
+    for module in ["main_tls", "left_tls", "right_tls"] {
+        for index in 0..6 {
+            write!(addresses, "&{module}_{index}, ").unwrap();
+        }
+    }
+    addresses
+}
+
+fn tls_cross_module(dialect: &str) {
+    let mut t = TestDir::new();
+    let addresses = tls_address_views();
+    let declarations =
+        ["main_tls", "left_tls", "right_tls"].into_iter().map(|module| tls_symbols(module, false)).collect::<String>();
+    let mut dsos = Vec::new();
+    for side in ["left", "right"] {
+        let source = format!(
+            "{declarations}\n{}\n#include <string.h>\nvoid {side}_addresses(int **out) {{\n\
+             int *p[] = {{ {addresses} }}; memcpy(out, p, sizeof p); }}",
+            tls_symbols(&format!("{side}_tls"), true)
+        );
+        let object = t.obj(&format!("{side}.c"), &source, &["-fPIC", dialect]);
+        let dso = link(&t, &format!("{side}.so"), &[&object], &["-shared", &format!("-Wl,-soname,{side}.so")]);
+        let relocations = readelf_stdout(&["-Wr"], &dso);
+        let relocation = if dialect == "-mtls-dialect=gnu2" { "R_X86_64_TLSDESC" } else { "R_X86_64_DTPMOD64" };
+        assert!(relocations.contains(relocation), "{relocations}");
+        dsos.push(dso);
+    }
+    let source = format!(
+        "#include <stdint.h>\n#include <pthread.h>\n#include <stdlib.h>\n\
+         {declarations}\n{}\nvoid left_addresses(int **); void right_addresses(int **);\n\
+         static void *worker(void *arg) {{ int *p[] = {{ {addresses} }};\n{}",
+        tls_symbols("main_tls", true),
+        r#"
+    int *left[18], *right[18];
+    const int align[] = {4,16,4096,4,16,4096};
+    const int template[] = {1,2,4,0,0,0};
+    int base = (int)(intptr_t)arg * 32;
+    for (int i = 0; i < 18; ++i) {
+        if ((uintptr_t)p[i] % align[i % 6] || *p[i] != template[i % 6]) abort();
+        *p[i] = base + i;
+    }
+    left_addresses(left);
+    right_addresses(right);
+    for (int i = 0; i < 18; ++i)
+        if (p[i] != left[i] || p[i] != right[i] || *p[i] != base + i) abort();
+    return 0;
+}
+int main(void) {
+    pthread_t threads[16];
+    for (int round = 0; round < 50; ++round) {
+        for (intptr_t n = 0; n < 16; ++n)
+            if (pthread_create(&threads[n], 0, worker, (void *)n)) return 1;
+        if (round == 0) worker((void *)16);
+        for (int n = 0; n < 16; ++n)
+            if (pthread_join(threads[n], 0)) return 2;
+    }
+    return 0;
+}
+"#
+    );
+    let main = t.obj("main.c", &source, &["-fPIE", dialect]);
+    let exe = link(&t, "tls-threads", &[&main, &dsos[0], &dsos[1]], &["-pie", "-pthread", "-Wl,-rpath,$ORIGIN"]);
+    output_ok(&mut Command::new(exe), "run TLS alignment and isolation across modules and threads");
+}
+
+#[test]
+fn tst_tls22() {
+    tls_cross_module("-mtls-dialect=gnu");
+}
+
+#[test]
+fn tst_tls22_gnu2() {
+    tls_cross_module("-mtls-dialect=gnu2");
+}
