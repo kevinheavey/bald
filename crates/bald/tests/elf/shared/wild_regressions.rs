@@ -91,9 +91,11 @@ fn wild_3182_x86_64_data_got_reserves_loader_words() {
     let user = compile_with(
         &t,
         "gcc",
-        &["-fPIC"],
-        "user.c",
-        "extern int imported_data; int read_data(void) { return imported_data; }",
+        &[],
+        "user.s",
+        ".text\n.globl read_data\n.type read_data,@function\nread_data:\n\
+         mov 0(%rip), %rax\n.reloc .-4, R_X86_64_REX_GOTPCRELX, imported_data-4\n\
+         mov (%rax), %eax\nret\n.section .note.GNU-stack,\"\",@progbits\n",
     );
     for (linker, reserved) in [(gnu, true), (personality_linker(&t, true), false)] {
         let out = t.path("libuser.so");
