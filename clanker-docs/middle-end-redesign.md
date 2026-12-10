@@ -1241,3 +1241,48 @@ ids must stay dense. The usable form is the keyed resolver's: plain names take d
 selection map's keys, with no per-row hashing of definitions. What that resolver still pays per
 row (a fold into per-key cells) or per name (records) moves between stages rather than vanishing
 as long as consumers read records; see "Route 2 results".
+
+## Symbol-id migration (branch `rewrite/symbol-ids`, from main 2026-12-10)
+
+A fresh branch from main: `rewrite/wild-model` is 242 commits behind and its
+accessor and column refactors conflict with main's since (`Global` without its
+address, d95fdf248b). What it measured stands: a front that keeps dense name ids
+and per-name records costs at least the walk (S2), so the gain needs consumers
+on per-symbol data and the walk, `Global` and `file_globals` gone (S3 re-scoped:
+~8 ms on stage-gc x16, ~18 ms on Zed).
+
+Step 1 (3c509bdf09): `bald-resolve-symbol-db` ported to main beside the walk.
+The `symbol-db-check` feature of `bald-elf-finish-resolution` resolves again
+through it and stops where a row's winner differs from the walk's: none on the
+scorecard workloads and the synthetic shapes (+30 ms on x16 when on).
+
+Step 2, the data model consumers move to:
+
+- `SymbolIndex(u32)`: a global row, `bases[file] + (symbol - first_global)`;
+  linker-made names get indices after the last input row.
+- `canonical[row]`: the row standing for the row's name: its winning
+  definition, or for an undefined name its first reference row (a second,
+  small map of undefined names, in input order). A defined row that wins is
+  its own canonical row; only references and losing definitions store
+  another.
+- Per-name state lives at the canonical row, in columns sized by rows: the
+  hot facts every consumer reads (definition kind and section, rank,
+  visibility, TLS bits, flags) packed small, the rest (`strong_ref`,
+  `lost_copy`, UNIQUE history, version aliases, absolute and COMMON payloads)
+  in a side table reached only for flagged names.
+- Address and global flags (the relocation scan's byte per global) become
+  per-row columns written at the canonical row.
+
+Consumers move in this order, each verified by the checking build against
+today's answer for the same (file, symbol): relocation scan and apply; GC
+targets; layout values and flags; symbol tables; dynamic symbols and
+relocations; then the long tail (scripts, fix-ups, diagnostics). Order-
+dependent outputs (symbol table order, dynamic symbol order) follow canonical
+row order instead of `GlobalId` order; the output policy allows it (determinism
+required, LLD byte identity dropped), and `scripts/elf-same.py` on the old
+branch compares outputs up to symbol order.
+
+The open risk is memory: per-row columns are sized by global rows, not names.
+On x16 the two are equal (1.06 M rows, 1.04 M names); on Zed rows outnumber
+names several times over, so the hot per-row state must stay a few bytes and
+everything else per name.
