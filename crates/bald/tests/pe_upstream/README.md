@@ -82,17 +82,19 @@ Source revision [binutils-2_44, `ld/testsuite/ld-pe`](https://github.com/RTEMS/s
 
 ## Zig
 
-Source revision [`18ce961fca33`, Windows cases](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/test/link/windows.zig) and [target matrix](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/test/tests.zig#L3905). The matrix covers x64 GNU and x64 MSVC, with and without libc, using Zig's native path or LLVM/LLD. The constructor case requires GNU with libc. The qualified import case and extra absolute-symbol diagnostic use the self-hosted path. The draft `zig.rs` covers every family.
+The pinned Zig tests exercise x64 GNU and MSVC, with and without libc, through Zig's native path or LLVM/LLD. Bald's Rust ports check the same linker and loader behavior with Rust, C and assembly inputs. Snapshots assert the corresponding PE/COFF fields for these inputs. The original Zig code-generation snapshots and Zig compiler/backend/libc matrix remain upstream. [Bald tests](zig.rs) · [Zig cases at `18ce961fca33`](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/test/link/windows.zig) · [Zig target matrix](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/test/tests.zig#L3905)
 
-| Case | Remaining assertions beyond the fixture port |
+| Case | Bald coverage |
 | --- | --- |
-| `static-lib` | Mixed Zig/C archives with a Zig weak function, strong data alias and array, the combined runtime result, and the archive's filtered symbol snapshot. |
-| `tls` | The Zig-emitted object section/symbol snapshot, array and local TLS assertions as written, and the other compiler/ABI/libc combinations. |
+| `static-lib` | **Ported.** x64 GNU and MSVC archives with C and Rust members. The filtered symbol check covers the weak fallback, array and strong data alias. The Rust consumer checks their combined result. |
+| `tls` | **Ported.** x64 GNU and MSVC object symbols and section-relative TLS relocations, the linked TLS template, and read/write checks of the scalar, array element and executable-local slot. |
 | `dynamic-lib-code` | **Ported.** x64 GNU and MSVC DLL exports, import library indexes, MSVC short-import records, and a consumer that calls through both a thunk and an IAT slot. |
-| `dynamic-lib-data` | **Ported.** x64 GNU and MSVC data exports, import library indexes, MSVC short-import records, and runtime imports of an array and two aliases of the same datum. |
+| `dynamic-lib-data` | **Ported.** x64 GNU and MSVC data exports, import library indexes, MSVC short-import records, and runtime imports of an array, a datum and its alias. |
 | `abs-symbol` | **Ported.** The object has an `ADDR32` relocation against an undefined symbol. A successful link copies the constant without a base relocation. An out-of-range `REL32` reference diagnoses the absolute symbol in both driver modes. |
-| `explicit-extern-lib-name` | Zig's name-bound external changes resolution for an unqualified call in another archive member too, yielding 84. Bald's explicit PE import alias fixture checks two independently selected providers. The Zig-specific compiler/linker interaction remains open. |
-| `ctor-dtor` | Cross-language Zig main/C initialization and teardown across the two eligible GNU libc backend combinations. The CRT ordering assertion has a C fixture. |
+| `explicit-extern-lib-name` | **Ported with a GNU `.def` binding.** The bound import selects the same DLL for both the main object and an unqualified reference in an extracted archive member. Both calls resolve to the second provider and sum to 84. |
+| `ctor-dtor` | **Ported.** A Rust `main` observes a C constructor and the C destructor determines the process exit status. Both GCC and Clang objects link against the x64 MinGW CRT. |
+
+The fixtures use Clang and LLVM utilities. The mixed-language archive cases use the installed Rust `x86_64-pc-windows-gnu` and `x86_64-pc-windows-msvc` targets. The constructor case also requires `x86_64-w64-mingw32-gcc`. Execution checks use native Windows or Wine.
 
 ## MinGW-w64 CRT
 

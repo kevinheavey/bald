@@ -282,3 +282,46 @@ int entry(void) {
         assert_exit(&image, 0);
     }
 }
+#[test]
+fn explicit_extern_lib_name() {
+    if !tools() || !has("llvm-ar") {
+        eprintln!("skipping: clang, llvm-readobj and llvm-ar required");
+        return;
+    }
+    let t = P::new();
+    let provider = |name: &str, value| {
+        let object = t.cc_target(
+            GNU,
+            &format!("{name}.c"),
+            &format!("int dll_entry(void) {{ return 1; }} unsigned char foo(void) {{ return {value}; }}"),
+        );
+        build_dll(&t, GNU, name, &object, "foo\n").0
+    };
+    let lib1 = provider("lib1", 43);
+    let lib2 = provider("lib2", 42);
+    let member = t.cc_target(GNU, "lib3.c", "unsigned char foo(void); unsigned char callFoo(void) { return foo(); }");
+    let archive = t.llvm_ar("lib3.a", &[&member]);
+    let main = t.cc_target(
+        GNU,
+        "entry.c",
+        "unsigned char foo(void), callFoo(void); int entry(void) { return foo() + callFoo(); }",
+    );
+    for caller in [&main, &member] {
+        let dump = readobj(&["--relocations"], caller);
+        assert!(dump.contains("IMAGE_REL_AMD64_REL32 foo ("), "{dump}");
+    }
+
+    let unqualified = t.path("unqualified.exe");
+    run(link(GNU, "entry", &unqualified).args([&main, &lib2, &lib1, &archive]));
+    assert_imports(&unqualified, "lib1.dll", &["foo"]);
+    assert_exit(&unqualified, 86);
+
+    // A .def IMPORTS binding selects the provider for every reference to
+    // foo, including the unqualified call in the extracted archive member.
+    let definition = t.path("qualified.def");
+    std::fs::write(&definition, "IMPORTS\n foo = lib2.foo\n").unwrap();
+    let qualified = t.path("qualified.exe");
+    run(link(GNU, "entry", &qualified).args([&main, &lib1, &definition, &archive]));
+    assert_imports(&qualified, "lib2.dll", &["foo"]);
+    assert_exit(&qualified, 84);
+}
