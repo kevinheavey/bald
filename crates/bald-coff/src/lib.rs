@@ -596,9 +596,14 @@ impl<'a> CoffObject<'a> {
     }
     /// Values of one MSVC linker option embedded in `.drectve` sections.
     pub fn directive_values(&self, option: DirectiveOption) -> impl Iterator<Item = &[u8]> + '_ {
+        self.directive_arguments(option).flatten()
+    }
+
+    /// Occurrences of an option, including directives missing a required value.
+    pub fn directive_arguments(&self, option: DirectiveOption) -> impl Iterator<Item = Option<&[u8]>> + '_ {
         let start =
             if self.directive_options & option.mask() != 0 { self.directive_start } else { self.directives.len() };
-        (self.directives[start..].iter()).filter_map(move |d| option.is(d.name()).then_some(d.value()).flatten())
+        (self.directives[start..].iter()).filter_map(move |d| option.is(d.name()).then_some(d.value()))
     }
 
     /// Iterate a section's already-validated relocation records without

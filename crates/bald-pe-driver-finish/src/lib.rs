@@ -608,11 +608,8 @@ pub fn finish<'link>(
         unsafe { (input_context.storage().retain_borrowed(objects), input_context.storage().retain_borrowed(opts)) };
     // Released first, the archives' record joins the deferred one; worked out
     // beside the link, it took cores and memory bandwidth the link needs.
-    let (archive_sender, late_archives) = if opts.defer_incremental_record {
-        (None, archive_sender.map(|sender| (sender, paths.clone(), datas.clone(), pe_args.delay_load.clone())))
-    } else {
-        (archive_sender, None)
-    };
+    let (archive_sender, late_archive_sender) =
+        if opts.defer_incremental_record { (None, archive_sender) } else { (archive_sender, None) };
     let names = symbol_names.map(|names| &**unsafe { input_context.storage().retain_borrowed(names) });
     let linked = bald_execution::threads::scope(|scope| -> Result<_> {
         if let Some(sender) = archive_sender {
@@ -675,7 +672,7 @@ pub fn finish<'link>(
     timer.phase("pe-link");
     if let Some(reuse) = &opts.replan {
         // The deferred record adds to the store: it saves it once done.
-        if !opts.defer_incremental_record {
+        if linked.pending_record.is_none() {
             reuse.save();
         }
         if stats {
@@ -802,11 +799,12 @@ pub fn finish<'link>(
     };
     let retained = (input_context.cache_read().cache_path())
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
-    let auto_import = opts.auto_import;
+    let delay_load = &opts.delay_load;
+    let late_archives = late_archive_sender.filter(|_| pending.is_some()).map(|sender| (sender, paths, datas));
     input_context.defer_before_cache(move |context| {
-        if let Some((sender, paths, datas, delay_load)) = late_archives {
+        if let Some((sender, paths, datas)) = late_archives {
             let _ =
-                sender.send(bald_pe_incr_archive::record(&paths, &datas, &delay_load, auto_import, auto_import_linear));
+                sender.send(bald_pe_incr_archive::record(&paths, &datas, delay_load, auto_import, auto_import_linear));
         }
         let recorded = match pending {
             Some((pending, image, imports)) => {

@@ -1,7 +1,8 @@
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
+use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
-use bald_pe_section_plan::{DefaultMerges, SectionPlan};
+use bald_pe_section_plan::{DefaultMerges, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
@@ -11,10 +12,10 @@ pub(super) fn apply<'a>(
     objects: &'a [CoffObject<'a>],
     plan: &mut SectionPlan<'a>,
     defaults: DefaultMerges,
+    attributes: &Overrides<'a>,
 ) -> Result<bool> {
     let mut moved = false;
     let mut rules = BTreeMap::<&'a [u8], &'a [u8]>::new();
-    let mut attributes = BTreeMap::new();
     // COFF processes CLI options, then defaults, then input .drectve records.
     for command_line in [true, false] {
         if !command_line && defaults != DefaultMerges::None {
@@ -44,23 +45,11 @@ pub(super) fn apply<'a>(
                 }
             }
         }
-        for (index, object) in objects
+        for object in objects
             .iter()
-            .enumerate()
-            .filter(|(_, object)| (bald_coff_types::SyntheticObject::CommandLine.is(&object.name)) == command_line)
+            .filter(|object| (bald_coff_types::SyntheticObject::CommandLine.is(&object.name)) == command_line)
         {
-            for (option, value) in object.directives() {
-                if option.eq_ignore_ascii_case(b"section") {
-                    let (name, permissions) =
-                        bald_pe_section_plan::attributes::parse(value.context("/SECTION requires a value")?)?;
-                    let entry = attributes.entry(name).or_insert((index, permissions));
-                    if index >= entry.0 {
-                        *entry = (index, permissions);
-                    }
-                }
-                if !option.eq_ignore_ascii_case(b"merge") {
-                    continue;
-                }
+            for value in object.directive_arguments(DirectiveOption::Merge) {
                 let value = value.context("/MERGE requires source=destination")?;
                 let at = value.iter().position(|&c| c == b'=').context("/MERGE requires source=destination")?;
                 let (from, to) = (&value[..at], &value[at + 1..]);
@@ -144,8 +133,7 @@ pub(super) fn apply<'a>(
         // LLD keeps process-private zero storage out of shared data.
         if defaults != DefaultMerges::None && from == b".bss" {
             let permissions = attributes
-                .get(target)
-                .map(|(_, p)| *p)
+                .permissions(target)
                 .or_else(|| plan.out_index.get(target).map(|id| plan.outsecs[id.index()].chars))
                 .unwrap_or(0);
             if permissions & 0x1000_0000 != 0 {

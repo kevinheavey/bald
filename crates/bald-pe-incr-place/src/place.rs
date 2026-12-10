@@ -596,6 +596,12 @@ pub fn place(
         let name = object.symbol_name(symbol);
         let name_key = key(name);
         let si = symbol.section_number as usize - 1;
+        let header = &object.sections[si];
+        if symbol.value >= header.size_of_raw_data.max(header.virtual_size)
+            && state.roots.as_ref().is_some_and(|roots| roots.supplies_entry(name_key))
+        {
+            return Err("the entry symbol is outside its defining section".into());
+        }
         defined.insert(name_key);
         shared[si] = bald_pe_incr_model::keys::shared(&keys[si]);
         match pinned.get(&name_key) {

@@ -121,6 +121,7 @@ fn link_output<'a>(
         !(opts.machine == bald_coff_types::IMAGE_FILE_MACHINE_ARM64 && (opts.fixed || !opts.dynamic_base)),
         "/FIXED and /DYNAMICBASE:NO are not compatible with ARM64"
     );
+    let section_overrides = section_attributes::Overrides::collect(objects)?;
     let prepare_options = PrepareOptions {
         script_sections: opts.script_sections.as_ref(),
         image_base: opts.image_base,
@@ -251,17 +252,19 @@ fn link_output<'a>(
             let (types, sections) = match background_pool(&type_sources) {
                 Some(pool) => bald_execution::threads::scope(|scope| {
                     let types = scope.spawn(|| pool.install(merge));
-                    let sections = prepare_timed(objects, imports, prepare_options, &mut phase);
+                    let sections = prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase);
                     if !types.is_finished() {
                         bald_execution::raise_lowered_threads();
                     }
                     (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
                 }),
-                None => rayon::join(merge, || prepare_timed(objects, imports, prepare_options, &mut phase)),
+                None => rayon::join(merge, || {
+                    prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase)
+                }),
             };
             (sections?, Some(types?))
         } else {
-            (prepare_timed(objects, imports, prepare_options, &mut phase)?, None)
+            (prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase)?, None)
         })
     })?;
     drop(identity);
@@ -270,7 +273,9 @@ fn link_output<'a>(
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);
     let mut security = security::reserve(objects, &mut prepared, opts)?;
-    let record_candidate = prepared.native_candidate(opts, objects);
+    // A patch can introduce new output sections, which would have to consult
+    // the original directives. Exact relinks still reuse the output.
+    let record_candidate = !section_overrides.has_alignment() && prepared.native_candidate(opts, objects);
     let pseudo_relocs = pseudo_reloc::reserve(objects, &mut prepared, opts, record_candidate)?;
     // Recorded state names objects; members read lazily may share a name.
     let record_candidate = record_candidate && !pseudo_relocs.loader() && {
@@ -334,13 +339,24 @@ fn link_output<'a>(
         }
     }
     phase("pe-security-reserve");
-    let image_layout = script::layout(
+    let reloc_alignment = section_overrides.apply_alignment(&mut prepared.outsecs);
+    let mut image_layout = script::layout(
         &mut prepared,
         bald_pe_write_headers::pe_offset_for(opts.dos_stub.as_deref(), opts.gnu_ld),
         opts.replan.as_deref(),
         opts,
         objects,
     )?;
+    if section_overrides.has_alignment() && (!opts.section_starts.is_empty() || opts.script_sections.is_some()) {
+        section_overrides.check_explicit_addresses(&prepared.outsecs)?;
+    }
+    if let Some(alignment) = reloc_alignment {
+        anyhow::ensure!(
+            image_layout.explicit_reloc.is_none_or(|rva| rva.is_multiple_of(alignment)),
+            "PE relocation section address is not a multiple of /SECTION ALIGN"
+        );
+        image_layout.reloc_alignment = alignment;
+    }
     refresh_native_imports(objects, &mut prepared);
     // Resolved symbols keep borrowing the names, as the next patch's
     // deferred record may: only /FORCE:UNRESOLVED lists any to keep.
@@ -382,6 +398,20 @@ fn link_output<'a>(
         }
     }
     phase("pe-symbols");
+    let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
+    if let Some((object, symbol)) = entry_definition.and_then(|definition| definition.source()) {
+        let object = &objects[object];
+        let symbol = &object.symbols[symbol];
+        let section = &object.sections[symbol.section_number as usize - 1];
+        let offset = if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_SECTION { 0 } else { symbol.value };
+        anyhow::ensure!(
+            offset < section.size_of_raw_data.max(section.virtual_size),
+            bald_error::resolution(format!(
+                "{}: entry symbol `{}` is outside its defining section",
+                object.name, opts.entry
+            ))
+        );
+    }
     // Room for the COFF symbol table appended last: at most every input's
     // symbol records and strings. Growing the full image copies all of it.
     let symbol_room = if opts.coff_symbols {
@@ -397,7 +427,6 @@ fn link_output<'a>(
     bald_pe_write_prepare::zero_code_storage(&mut file, objects, &prepared)?;
     let mut section_numbers = layout::section_numbers(&prepared)?;
     phase("pe-image-copy");
-    let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
     // A patch that defines an executable's missing entry would leave the entry point at its fallback: record no re-placing state, so the
     // relink is in full. A DLL's entry is optional (none under /NOENTRY); a patch that defines a missing one links in full (`missing_entry`).
     let record = record_candidate
@@ -502,7 +531,7 @@ fn link_output<'a>(
     // leaves alone: an image with any relinks in full.
     let sentinels = !relocated.absolute_sections.is_empty();
     let exception_directory = metadata::exception_directory(&mut file, &prepared, opts.replan.as_deref())?;
-    section_attributes::apply(objects, &mut prepared.outsecs)?;
+    section_overrides.apply_permissions(&mut prepared.outsecs);
     let (tls_directory, tls_alignments) = metadata::tls(&mut file, objects, &prepared, &symbols, i386, record)?;
     let entry_definition = symbols.definitions.get(opts.entry.as_bytes());
     let entry_rva = match entry_definition

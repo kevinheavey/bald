@@ -3,7 +3,7 @@ use bald_coff::CoffObject;
 use bald_pe_comdat::{comdat_info, select_with_displaced};
 use bald_pe_section_gc::gc::{self, GcOptions};
 use bald_pe_section_icf::{IcfOptions, addrsig, icf};
-use bald_pe_section_plan::{CallGraphOptions, DefaultMerges, SectionPlan};
+use bald_pe_section_plan::{CallGraphOptions, DefaultMerges, SectionPlan, attributes::Overrides};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 const PARALLEL_COMDAT_MIN_SECTIONS: usize = 32 * 1024;
@@ -13,7 +13,7 @@ pub fn plan_with_security_timed<'a>(
     icf: IcfOptions<'_>,
     discovery: bald_pe_section_discovery::DiscoveryOptions,
     slotted: Option<&rustc_hash::FxHashSet<String>>,
-    (call_graph, entry): (CallGraphOptions<'_>, &str),
+    (call_graph, entry, attributes): (CallGraphOptions<'_>, &str, &Overrides<'a>),
     phase: &mut dyn FnMut(&str),
 ) -> Result<SectionPlan<'a>> {
     let total_sections: usize = objects.iter().map(|object| object.sections.len()).sum();
@@ -119,11 +119,14 @@ pub fn plan_with_security_timed<'a>(
         comdat_info,
         folds,
         (discovery.guard_cf, &roots),
-        match (discovery.lld_link, discovery.mingw_names) {
-            (_, true) => DefaultMerges::MinGw,
-            (true, false) => DefaultMerges::Msvc,
-            (false, false) => DefaultMerges::None,
-        },
+        (
+            match (discovery.lld_link, discovery.mingw_names) {
+                (_, true) => DefaultMerges::MinGw,
+                (true, false) => DefaultMerges::Msvc,
+                (false, false) => DefaultMerges::None,
+            },
+            attributes,
+        ),
         slotted,
     )?;
     if discovery.warn_multiple {

@@ -474,6 +474,9 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     let mut advanced = Vec::new();
     let mut state_ranges = Vec::new();
     let mut seen = rustc_hash::FxHashSet::default();
+    let entry = std::cell::OnceCell::new();
+    let entry_at =
+        || *entry.get_or_init(|| bald_pe_incr_tables::headers::Headers::parse(image)?.entry_file_offset(image));
     // A changed object the last link did not record in detail.
     let mut cold = None;
     // The leading objects of the command line's directives have no PDB
@@ -555,8 +558,8 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                         .iter()
                         .any(|s| object.sections.get(s.section).is_none_or(|h| h.size_of_raw_data as usize != s.len)))
             {
-                let patch =
-                    advanced::prepare(module, &object, &broad, image).map_err(|why| format!("{name}: {why}"))?;
+                let patch = advanced::prepare(module, &object, &broad, image, &entry_at)
+                    .map_err(|why| format!("{name}: {why}"))?;
                 writes.extend(patch.writes);
                 broad = patch.encoded;
                 advanced.push(patch.change);
@@ -588,6 +591,9 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                         object.section_data(object.sections.get(slot.section).ok_or_else(unreadable)?).to_vec();
                     if guid_offset != usize::MAX && bytes.len() != slot.len {
                         return Err(format!("{name}: a section changed size").into());
+                    }
+                    if advanced::removes_entry(slot.output, slot.len, bytes.len(), &entry_at) {
+                        return Err(format!("{name}: the entry symbol is outside its defining section").into());
                     }
                     slot.len = bytes.len();
                     let length = bytes.len();

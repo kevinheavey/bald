@@ -708,7 +708,13 @@ pub struct Patch {
     pub change: Change,
 }
 /// Plan a patch of one changed object, or say why it must link in full.
-pub fn prepare(module: usize, o: &CoffObject<'_>, encoded: &[u8], image: &[u8]) -> Result<Patch, String> {
+pub fn prepare(
+    module: usize,
+    o: &CoffObject<'_>,
+    encoded: &[u8],
+    image: &[u8],
+    entry_at: &impl Fn() -> Option<usize>,
+) -> Result<Patch, String> {
     const RANGE: &str = "a recorded contribution is out of range";
     let mut context = decode(encoded).ok_or("it has no recorded patch state")?;
     let (head, sections) = shape(o, &context)?;
@@ -740,6 +746,11 @@ pub fn prepare(module: usize, o: &CoffObject<'_>, encoded: &[u8], image: &[u8]) 
         }
         let mut bytes = apply(o, si, &context).ok_or("a relocation has no recorded binding")?;
         let len = bytes.len();
+        let output = &context.outputs[s.placement.out.index()];
+        let offset = usize::try_from(output.file_off + s.placement.off).map_err(|_| RANGE)?;
+        if removes_entry(offset, s.len, len, entry_at) {
+            return Err("the entry symbol is outside its defining section".into());
+        }
         bytes.resize(s.capacity, 0);
         for (i, byte) in bytes.iter_mut().enumerate().skip(len) {
             *byte = s.fill.to_le_bytes()
@@ -788,6 +799,13 @@ pub fn prepare(module: usize, o: &CoffObject<'_>, encoded: &[u8], image: &[u8]) 
         encoded,
         change: Change { object: o.data.to_vec(), name: o.name.clone(), context, sizes, data_crcs, module },
     })
+}
+
+/// A fixed-layout patch can shorten a contribution while keeping its public
+/// symbols' addresses. The image's entry must still name an emitted byte.
+pub fn removes_entry(start: usize, old_len: usize, new_len: usize, entry_at: &impl Fn() -> Option<usize>) -> bool {
+    new_len < old_len
+        && entry_at().and_then(|at| at.checked_sub(start)).is_some_and(|offset| (new_len..old_len).contains(&offset))
 }
 impl Change {
     pub fn has_pdb(&self) -> bool {

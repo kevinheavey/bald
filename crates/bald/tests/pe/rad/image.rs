@@ -342,6 +342,17 @@ fn base_relocs() {
     assert_eq!(read_u16(&reloc, 8), (10 << 12) | 2);
     assert_eq!(read_u16(&reloc, 10), 0);
     assert_eq!(Le::get_at::<u32>(&pe_section_bytes(&path, b".data"), 0), 0x1234_5678);
+    let aligned = link_image(
+        &t,
+        "aligned-reloc.exe",
+        &["/dynamicbase", "/largeaddressaware:no", "/section:.reloc,align=16384"],
+        &[&root, &foo],
+    );
+    assert_ne!(reloc_rva % 16384, 0);
+    let (aligned_rva, aligned_reloc) = pe_section(&aligned, b".reloc");
+    assert_eq!(aligned_rva % 16384, 0);
+    assert_eq!(aligned_reloc, reloc);
+    assert_eq!(pe_data_directory(&aligned, 5), (aligned_rva as u32, size));
     for merge in ["/merge:.reloc=.rdata", "/merge:.rdata=.reloc"] {
         let error = run_err(console(&t, "bad.exe").args(["/dynamicbase", merge]).args([&root, &foo]));
         assert!(error.contains(".reloc"), "{error}");
@@ -349,17 +360,70 @@ fn base_relocs() {
 }
 
 #[test]
-#[ignore = "Bald does not support ALIGN in /SECTION"]
 fn section_directive_align_grouped_section() {
     let t = P::new();
     let object = write(&t, "prot.obj", X64, &[Section::new("prot$mem", b"mem", DATA)], &[]);
-    let dirs = directive(&t, "directive.obj", "/SECTION:prot,R,ALIGN=8192");
-    let path = link_image(&t, "aligned.exe", &[], &[&entry(&t), &object, &dirs]);
-    let (rva, bytes) = pe_section(&path, b"prot");
-    assert_eq!(bytes, b"mem");
-    assert_eq!(rva % 8192, 0);
-    let image = fs::read(path).unwrap();
-    assert_eq!(Le::get_at::<u32>(section_header(&image, b"prot"), 36), 0x4000_0040);
+    let main = entry(&t);
+    let baseline = link_image(&t, "baseline.exe", &["/section:prot,R"], &[&main, &object]);
+    assert_ne!(pe_section(&baseline, b"prot").0 % 16384, 0);
+    let dirs = directive(&t, "directive.obj", "/SECTION:prot,R,ALIGN=16384");
+    for path in [
+        link_image(&t, "directive.exe", &[], &[&main, &object, &dirs]),
+        link_image(&t, "command.exe", &["/section:prot,R", "/section:prot,align=0x4000"], &[&main, &object]),
+    ] {
+        let (rva, bytes) = pe_section(&path, b"prot");
+        assert_eq!(bytes, b"mem");
+        assert_eq!(rva % 16384, 0);
+        assert_eq!(pe_section(&path, b".text").0, pe_section(&baseline, b".text").0);
+        let image = fs::read(path).unwrap();
+        assert_eq!(Le::get_at::<u32>(&image, optional_header(&image) + 32), 4096);
+        assert_eq!(Le::get_at::<u32>(section_header(&image, b"prot"), 36), 0x4000_0040);
+    }
+}
+
+#[test]
+fn entry_must_be_inside_its_input_section() {
+    let t = P::new();
+    let next = write(&t, "next.obj", X64, &[Section::new(".text$z", b"\xc3\xc3", CODE)], &[]);
+    for value in [1, 2] {
+        let invalid = write(
+            &t,
+            "invalid.obj",
+            X64,
+            &[Section::new(".text$a", b"\xc3", CODE)],
+            &[Symbol::external("entry", 1, value)],
+        );
+        let error = run_err(console(&t, "invalid.exe").args([&invalid, &next]));
+        assert!(error.contains("entry symbol `entry` is outside its defining section"), "{error}");
+    }
+}
+
+#[test]
+fn incremental_link_rejects_entry_past_shortened_code() {
+    for replace in ["0", "1"] {
+        let t = P::new();
+        let object = |bytes: &[u8]| {
+            write(&t, "entry.obj", X64, &[Section::new(".text", bytes, CODE)], &[Symbol::external("entry", 1, 6)])
+        };
+        let path = object(b"\x90\x90\x90\x90\x90\x90\xc3\x90");
+        let link = || {
+            let mut command = console(&t, "app.exe");
+            command
+                .arg("/incremental")
+                .arg(&path)
+                .env("BALD_CACHE", t.path("link.cache"))
+                .env("BALD_INTERNAL_TEST_PE_REPLACE", replace);
+            command
+        };
+        run(&mut link());
+        let original = fs::read(t.path("app.exe")).unwrap();
+        object(b"\x90\x90\x90\x90\x90\xc3");
+        let error = run_err(&mut link());
+        assert!(error.contains("entry symbol `entry` is outside its defining section"), "{error}");
+        assert_eq!(fs::read(t.path("app.exe")).unwrap(), original);
+        object(b"\x90\x90\x90\x90\x90\x90\x90\xc3");
+        run(&mut link());
+    }
 }
 
 #[test]

@@ -422,7 +422,6 @@ fn opt_ref_dangling_section() {
 }
 
 #[test]
-#[ignore = "Bald omits the zero-length section targeted by the local relocation"]
 fn zero_length_static_comdat_referenced_by_reloc() {
     let t = P::new();
     let input = write(

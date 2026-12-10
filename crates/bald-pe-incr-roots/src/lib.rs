@@ -339,6 +339,10 @@ impl<'a> Roots<'a> {
     pub fn owned_boundary(&self, key: u128) -> bool {
         self.for_key(key).any(|r| matches!(r.action, Action::SectionBoundary { .. }))
     }
+    pub fn supplies_entry(&self, key: u128) -> bool {
+        let is_entry = |name| self.for_key(name).any(|root| root.action == Action::Entry);
+        is_entry(key) || self.aliases_for(key).any(|alias| is_entry(alias.key))
+    }
     /// A concrete address cell can keep using an existing short entry thunk.
     #[inline]
     pub fn address_cell(&self, wanted: u128) -> bool {

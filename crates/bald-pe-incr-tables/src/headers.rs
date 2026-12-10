@@ -27,6 +27,12 @@ pub struct Headers {
 }
 
 impl Headers {
+    pub fn entry_file_offset(&self, image: &[u8]) -> Option<usize> {
+        let rva = read_u32_le(image, self.optional + 16)?;
+        (rva != 0).then_some(())?;
+        usize::try_from(self.file_offset(u64::from(rva))?).ok()
+    }
+
     pub fn parse(image: &[u8]) -> Option<Headers> {
         let pe = read_u32_le(image, 0x3c)? as usize;
         if image.get(pe..pe + 4)? != b"PE\0\0" {

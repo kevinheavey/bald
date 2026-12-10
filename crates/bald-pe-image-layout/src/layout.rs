@@ -11,6 +11,7 @@ use bald_pe_write_types::{
 pub struct ImageLayout {
     pub headers_size: u64,
     pub explicit_reloc: Option<u64>,
+    pub reloc_alignment: u64,
     next_rva: u64,
     pub next_file_offset: u64,
     image_end: u64,
@@ -21,6 +22,7 @@ impl ImageLayout {
         Self {
             headers_size: self.headers_size,
             explicit_reloc: self.explicit_reloc,
+            reloc_alignment: self.reloc_alignment,
             next_rva,
             next_file_offset,
             image_end: next_rva,
@@ -234,6 +236,7 @@ fn place_sections_impl<const EXPLICIT: bool>(
     bald_pe_directory_merge::place_virtual(prepared)?;
     Ok(ImageLayout {
         explicit_reloc: None,
+        reloc_alignment: 1,
         headers_size,
         next_rva: if EXPLICIT { image_end } else { rva },
         next_file_offset: file_offset,
@@ -281,7 +284,7 @@ pub fn append_base_relocations(
 
     let rva = match layout.explicit_reloc {
         Some(rva) => rva,
-        None => checked_align_up(layout.next_rva, prepared.sect_align)?,
+        None => checked_align_up(layout.next_rva, prepared.sect_align.max(layout.reloc_alignment))?,
     };
     let end = rva.checked_add(size).context("PE relocation image layout overflows u64")?;
     if layout.explicit_reloc.is_some() {
@@ -316,7 +319,7 @@ pub fn append_base_relocations(
     prepared.outsecs.push(OutSec {
         name: b".reloc".to_vec(),
         chars: IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_DISCARDABLE,
-        align: 4,
+        align: 4.max(layout.reloc_alignment),
         size,
         rva,
         file_off: file_offset,

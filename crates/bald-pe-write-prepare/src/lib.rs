@@ -10,7 +10,7 @@ use bald_pe_export_request::AssignedExport;
 use bald_pe_import as import;
 use bald_pe_section_gc::gc::GcOptions;
 use bald_pe_section_icf::IcfOptions;
-use bald_pe_section_plan::SectionPlan;
+use bald_pe_section_plan::{SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::{DebugPlan, OutSec, Placement, TraditionalImportPlan, ValidationOptions, validate_options};
 use bald_pe_write_sections::plan_with_security_timed as plan_sections;
 use bald_pe_write_symbols::{imports, symbols};
@@ -214,6 +214,7 @@ pub fn prepare_timed<'a>(
     objects: &'a [CoffObject<'a>],
     source_imports: &[ShortImport],
     opts: PrepareOptions<'a>,
+    attributes: &Overrides<'a>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Prepared<'a>> {
     if !opts.gnu_ld {
@@ -270,7 +271,7 @@ pub fn prepare_timed<'a>(
         },
         opts.discovery,
         opts.slotted,
-        (call_graph, opts.entry),
+        (call_graph, opts.entry, attributes),
         phase,
     )?;
     if let Some(script) = opts.script_sections {
