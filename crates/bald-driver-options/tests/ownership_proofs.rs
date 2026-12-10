@@ -1,15 +1,18 @@
-#![cfg(kani)]
-
+use bald_driver_options::Driver;
+#[cfg(kani)]
 use bald_driver_options::{
-    Driver,
+    ProgramDriver,
     scan::{Options, controls},
 };
 
+#[cfg(kani)]
 mod bounds {
     include!("../src/bounds.rs");
 }
+#[cfg(kani)]
 use bounds::{may_be_owned, value_range};
 
+#[cfg(kani)]
 #[kani::proof]
 fn one_group_preserves_word_ownership_at_any_command_boundary() {
     let (head, end, arity, word): (usize, usize, usize, usize) = kani::any();
@@ -25,6 +28,7 @@ fn one_group_preserves_word_ownership_at_any_command_boundary() {
 // controls() stops the raw slice at the last candidate. Removing a suffix
 // can change optional lookahead only at its last head, where zero raw
 // operands remain. Thus every head up through the candidate stays visible.
+#[cfg(kani)]
 #[kani::proof]
 fn truncating_a_scan_at_the_last_candidate_preserves_earlier_groups() {
     let (head, cut, end, arity, truncated_arity): (usize, usize, usize, usize, usize) = kani::any();
@@ -38,6 +42,7 @@ fn truncating_a_scan_at_the_last_candidate_preserves_earlier_groups() {
     kani::cover!(prefix.end < cut);
 }
 
+#[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(6)]
 fn sparse_restart_never_skips_an_owner_at_any_command_position() {
@@ -57,6 +62,7 @@ fn sparse_restart_never_skips_an_owner_at_any_command_position() {
     kani::cover!(!possible && cut - head == 1);
 }
 
+#[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(16)]
 fn macho_section_creation_shields_every_operand() {
@@ -69,6 +75,7 @@ fn macho_section_creation_shields_every_operand() {
     assert_eq!(words.get(1 + values.len()), Some(&"-Lreal"));
 }
 
+#[cfg(kani)]
 #[kani::proof]
 #[kani::stub(bald_driver_options::scan::operand_count, selection_arity)]
 #[kani::unwind(7)]
@@ -82,48 +89,34 @@ fn owned_terminators_and_owned_options_do_not_control_the_following_word() {
 }
 
 // Isolate selector precedence from the lexical tables. These are the full
-// arities for the words used below; ownership.rs checks the production lookup.
+// arities for the words used below. The corpus test exhausts the production lookup.
 #[allow(dead_code, reason = "called through Kani stubbing")]
 fn selection_arity(_: Driver, word: &str, _: Option<&str>) -> usize {
     usize::from(matches!(word.as_bytes(), b"-o" | b"-m"))
 }
 
-// The harness supplies exactly two program identities (None or ld.lld).
-// Don't unwind the platform path parser to recover a known personality.
-#[allow(dead_code, reason = "called through Kani stubbing")]
-fn explicit_lld(_: &std::ffi::OsStr) -> bool {
-    true
-}
-#[allow(dead_code, reason = "called through Kani stubbing")]
-fn program_grammar(_: Option<&std::ffi::OsStr>, pe: bool, lld: bool) -> Driver {
-    match (lld, pe) {
-        (true, true) => Driver::Mingw,
-        (true, false) => Driver::Elf,
-        (false, true) => Driver::GnuPe,
-        (false, false) => Driver::Native,
-    }
-}
-// None of this corpus has a joined -m. The separate -m is handled before this call.
+// The corpus test checks this result against the production classifier
+// for every head that can reach the joined spelling lookup in these histories.
 #[allow(dead_code, reason = "called through Kani stubbing")]
 fn no_joined(_: &str) -> Option<&str> {
     None
 }
 
+#[cfg(kani)]
 #[kani::proof]
 #[kani::stub(bald_driver_options::scan::operand_count, selection_arity)]
-#[kani::stub(bald_args_spelling::names_ld_lld, explicit_lld)]
-#[kani::stub(Driver::for_program, program_grammar)]
 #[kani::stub(bald_args_spelling::scan::joined_emulation, no_joined)]
 #[kani::unwind(7)]
 fn visible_conflicting_selectors_choose_in_driver_order() {
     let (lld, default): (bool, bool) = kani::any();
     let args = ["-m", "i386pe", "-m", "elf"];
-    let program = lld.then(|| std::ffi::OsStr::new("ld.lld"));
+    let program = if lld { ProgramDriver::Elf } else { ProgramDriver::Native };
     assert_eq!(bald_driver_options::scan::select_pe(program, &args, default), lld);
     kani::cover!(lld);
     kani::cover!(!lld);
 }
 
+#[cfg(kani)]
 #[kani::proof]
 #[kani::unwind(16)]
 fn native_export_claims_a_switch_looking_symbol() {
@@ -133,19 +126,82 @@ fn native_export_claims_a_switch_looking_symbol() {
     assert_eq!(values, &words[1..2]);
 }
 
+#[cfg(kani)]
+fn check_selector_ownership(claimed: bool) {
+    use bald_driver_options::scan::selected_pe_override;
+    let (first32, last32): (bool, bool) = kani::any();
+    let name = |n| if n { "i386pe" } else { "i386pep" };
+    let args = ["-m", name(first32), if claimed { "-o" } else { "input.o" }, "-m", name(last32)];
+    let selected = selected_pe_override(ProgramDriver::Native, &args, true);
+    assert_eq!(selected, Some(name(if claimed { first32 } else { last32 })));
+    kani::cover!(first32 != last32);
+}
+
+#[cfg(kani)]
 #[kani::proof]
 #[kani::stub(bald_driver_options::scan::operand_count, selection_arity)]
-#[kani::stub(bald_args_spelling::names_ld_lld, explicit_lld)]
-#[kani::stub(Driver::for_program, program_grammar)]
 #[kani::stub(bald_args_spelling::scan::joined_emulation, no_joined)]
 #[kani::unwind(8)]
 fn only_an_owned_selector_can_change_the_pe_option_table() {
-    use bald_driver_options::scan::selected_pe_override;
-    let (first32, last32, claimed): (bool, bool, bool) = kani::any();
-    let name = |n| if n { "i386pe" } else { "i386pep" };
-    let args = ["-m", name(first32), if claimed { "-o" } else { "input.o" }, "-m", name(last32)];
-    let selected = selected_pe_override(None, &args, true);
-    assert_eq!(selected, Some(name(if claimed { first32 } else { last32 })));
-    kani::cover!(claimed && first32 != last32);
-    kani::cover!(!claimed && first32 != last32);
+    check_selector_ownership(true);
+}
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::stub(bald_driver_options::scan::operand_count, selection_arity)]
+#[kani::stub(bald_args_spelling::scan::joined_emulation, no_joined)]
+#[kani::unwind(8)]
+fn a_later_visible_selector_changes_the_pe_option_table() {
+    check_selector_ownership(false);
+}
+
+#[test]
+fn selector_corpus_arities_match_the_production_lookup() {
+    use bald_driver_options::scan::operand_count;
+    let words = ["-m", "-o", "input.o", "i386pe", "i386pep", "elf"];
+    for driver in [Driver::Elf, Driver::Mingw, Driver::GnuPe, Driver::Native] {
+        for word in words {
+            for next in words.into_iter().map(Some).chain([None]) {
+                assert_eq!(
+                    operand_count(driver, word, next),
+                    selection_arity(driver, word, next),
+                    "{driver:?} {word} {next:?}"
+                );
+            }
+            if word != "-m" {
+                assert_eq!(bald_args_spelling::scan::joined_emulation(word), no_joined(word));
+            }
+        }
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn pe_emulation_switches_grammar_only_for_eligible_programs() {
+    let pe: bool = kani::any();
+    let origin = match kani::any::<u8>() % 6 {
+        0 => ProgramDriver::Native,
+        1 => ProgramDriver::Gnu,
+        2 => ProgramDriver::Ld,
+        3 => ProgramDriver::Elf,
+        4 => ProgramDriver::Macho,
+        _ => ProgramDriver::Coff,
+    };
+    let grammar = bald_driver_options::scan::selected_driver(origin, &[], pe);
+    let expected = match origin {
+        ProgramDriver::Elf => {
+            if pe {
+                Driver::Mingw
+            } else {
+                Driver::Elf
+            }
+        }
+        ProgramDriver::Macho => Driver::Macho,
+        ProgramDriver::Coff => Driver::Coff,
+        _ if pe => Driver::GnuPe,
+        ProgramDriver::Native => Driver::Native,
+        ProgramDriver::Gnu => Driver::Gnu,
+        ProgramDriver::Ld => Driver::Ld,
+    };
+    assert_eq!(grammar, expected);
 }

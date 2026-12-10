@@ -77,18 +77,19 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
     let mut disagreements = BTreeSet::new();
     let diagnostics = Diagnostics::default();
     diagnostics.silence();
-    for (driver, lld) in [
-        (Driver::Gnu, false),
-        (Driver::Ld, true),
-        (Driver::GnuPe, false),
-        (Driver::Elf, true),
-        (Driver::Macho, false),
-        (Driver::Coff, false),
-        (Driver::Mingw, true),
-        (Driver::Native, true),
+    for (program, pe, driver) in [
+        ("ld.bfd", false, Driver::Gnu),
+        ("ld", false, Driver::Ld),
+        ("ld.bfd", true, Driver::GnuPe),
+        ("ld.lld", false, Driver::Elf),
+        ("ld64.lld", false, Driver::Macho),
+        ("lld-link", false, Driver::Coff),
+        ("ld.lld", true, Driver::Mingw),
+        ("bald", false, Driver::Native),
     ] {
-        let syntax = matches!(driver, Driver::Mingw | Driver::Elf);
-        let pe = matches!(driver, Driver::Mingw | Driver::GnuPe);
+        let selected = bald_args_pe_gnu::ParserDriver::select(Some(program.as_ref()), &[], pe, None);
+        assert_eq!(selected.grammar(), driver, "{program}, PE default {pe}");
+        let lld = selected.lld_semantics();
         for spelling in spellings(driver) {
             for value in ["7", "-Lhidden", "--", "full", "old;new", "glob=7", "binary", "arm64"] {
                 let words = [spelling.as_str(), value, "section", "input.o", "next.o", "last.o"];
@@ -96,13 +97,12 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
                 HEADS.with_borrow_mut(Vec::clear);
                 let parsed = parse_options(
                     &diagnostics,
-                    (None, pe, Default::default(), lld, driver),
-                    None,
+                    (None, Default::default(), selected),
                     Default::default(),
                     None,
                     None,
                     None,
-                    (&words, syntax, bald_args_parse_macho::dylib_versions::Target::Options),
+                    (&words, bald_args_parse_macho::dylib_versions::Target::Options),
                 );
                 let next = HEADS.with_borrow(|heads| {
                     heads.iter().find_map(|head| {

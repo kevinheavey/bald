@@ -21,14 +21,17 @@ pub type OptionsOutcome<'arg> = ControlFlow<information::Reply, ParseState<'arg>
 
 pub fn parse_options<'arg>(
     diagnostics: &Diagnostics,
-    (chroot, pe_gnu, mut pe_flags, lld, driver): (Option<PathBuf>, bool, slash::Flags, bool, Driver),
-    gnu_pe_i386: Option<bool>,
+    (chroot, mut pe_flags, selected): (Option<PathBuf>, slash::Flags, bald_args_pe_gnu::ParserDriver),
     native_argv: bald_native_argv::Parse,
     script_remap: Option<bald_args_elf::InputRemap>,
     requested_incremental: Option<bool>,
     rejected: Option<&mut Option<bald_args_native::rejected::RejectedElfInputs<'arg>>>,
-    (words, split_lld, target): (&[&'arg str], bool, Target<'_>),
+    (words, target): (&[&'arg str], Target<'_>),
 ) -> Result<OptionsOutcome<'arg>> {
+    let driver = selected.grammar();
+    let syntax = selected.elf_lld_syntax();
+    let pe_gnu = selected.is_pe();
+    let lld = selected.lld_semantics();
     let mut state = ParseState::default();
     // BALD_INCREMENTAL stands for `--[no-]incremental` ahead of every
     // argument, so that any on the command line (`/INCREMENTAL[:NO]` too)
@@ -39,18 +42,16 @@ pub fn parse_options<'arg>(
     state.common.chroot = chroot;
     state.script.file_remap = script_remap;
     state.input.native_argv = native_argv;
-    let dirs = if split_lld {
+    let dirs = if syntax {
         bald_driver_options::scan::lld_library_paths(words, driver).map(PathBuf::from).collect()
     } else {
         Vec::new()
     };
     state.set_lld(lld, dirs);
     let mut rest = words.iter().copied();
-    let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, split_lld);
+    let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
     state.common.llvm_grammar = driver.llvm();
-    // The automatic driver accepts GNU spellings even with LLD's ELF rules.
-    let syntax = matches!(driver, Driver::Elf | Driver::Mingw);
     if driver.llvm() {
         state.common.reproduce = bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from);
     }
@@ -356,7 +357,7 @@ pub fn parse_options<'arg>(
             argv,
             bald_args_parse_b::State {
                 pe_size_errors: &mut state.pe_size_errors,
-                gnu_pe_i386,
+                gnu_pe_i386: selected.gnu_pe_i386(),
                 input: &mut state.input,
                 input_stack: &mut state.input_stack,
                 common: &mut state.common,

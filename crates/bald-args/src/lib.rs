@@ -8,7 +8,7 @@ use bald_args_native::information::{LinkParse, short_version};
 use bald_args_native::rejected::{RejectedElfInputs, normalize_input_paths};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
-use bald_args_spelling::{names_ld_bfd, names_ld_lld, names_lld_link_or_ld64};
+use bald_args_spelling::{names_ld_bfd, names_lld_link_or_ld64};
 use bald_args_state::{CommonState, InputState, ParseState, PrintRequest};
 use bald_args_types::Args;
 use bald_args_values::print_text;
@@ -89,25 +89,19 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     let native_argv = bald_native_argv::Parse::prepare(&mut argv);
     let bfd = program.is_some_and(names_ld_bfd);
     let gnu_emulation = bfd.then(|| bald_env::get_string(bald_env::Var::LdEmulation)).flatten();
-    let selected = bald_args_pe_gnu::emulation(program, &argv, default_pe, gnu_emulation.as_deref());
+    let selected = bald_args_pe_gnu::ParserDriver::select(program, &argv, default_pe, gnu_emulation.as_deref());
     let gnu_emulation = gnu_emulation.as_deref().map(|name| name.strip_prefix("gld").unwrap_or(name));
     let pe_gnu = selected.is_pe();
     if default_pe && !pe_gnu {
         bail!("this PE/COFF driver requires a PE emulation");
     }
     // The program name picks the option grammar; ld.lld's is LLVM's.
-    let syntax = program.is_some_and(names_ld_lld);
-    let driver = scan::selected_driver(program, &argv, pe_gnu);
+    let syntax = selected.elf_lld_syntax();
+    let driver = selected.grammar();
     // `--chroot` applies to every parser read, wherever the option appears.
     let chroot = bald_chroot::prescan(scan::chroot_args_with_driver(&argv, driver));
     let script_remap = if syntax { remap::option_files(&mut argv, chroot.as_deref())? } else { None };
-    // ELF links behave as LLD unless the caller asks for GNU ld; other
-    // formats and GNU-style PE keep their own drivers' behaviour.
-    let lld = match driver {
-        Driver::Native | Driver::Gnu | Driver::Ld | Driver::Elf => !bfd,
-        Driver::Mingw => true,
-        Driver::GnuPe | Driver::Macho | Driver::Coff => false,
-    };
+    let lld = selected.lld_semantics();
     // The banner names the personality the link will use, so plain `ld`
     // (LLD semantics unless invoked as `ld.bfd`) does not claim to be GNU ld.
     let elf_lld = lld && !matches!(driver, Driver::Mingw);
@@ -160,13 +154,12 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     }
     let request = match bald_args_parser::parse_options(
         diagnostics,
-        (chroot, pe_gnu, slash::Flags::for_program(program), lld, driver),
-        if driver == Driver::GnuPe { selected.i386() } else { None },
+        (chroot, slash::Flags::for_program(program), selected),
         native_argv,
         script_remap,
         incremental.requested,
         rejected.as_deref_mut(),
-        (&argv, syntax, target.for_driver(driver)),
+        (&argv, target.for_driver(driver)),
     ) {
         Ok(ControlFlow::Continue(mut state)) => {
             // Automatic Mach-O detection may learn the driver after -w was

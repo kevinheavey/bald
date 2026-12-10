@@ -19,33 +19,47 @@ pub enum Driver {
     Coff,
     Mingw,
 }
-impl Driver {
-    pub fn for_program(program: Option<&OsStr>, pe: bool, elf: bool) -> Self {
-        let name = bald_args_spelling::program::name(program).unwrap_or("");
-        let flavor = bald_args_spelling::program::flavor(program);
-        let base = if flavor == Some(bald_args_spelling::program::Flavor::Coff) {
-            Self::Coff
-        } else if flavor == Some(bald_args_spelling::program::Flavor::Macho) {
-            Self::Macho
-        } else if elf {
-            Self::Elf
-        } else if name == "ld" || name.ends_with("-ld") || name.ends_with("ld.bfd") || name == "ld.gold" {
-            if program.is_some_and(bald_args_spelling::names_ld_bfd) { Self::Gnu } else { Self::Ld }
-        } else {
-            Self::Native
-        };
-        base.with_pe(pe)
-    }
-    fn with_pe(self, pe: bool) -> Self {
-        if !pe {
-            return self;
+/// Native grammar selected by the executable name, before any emulation or Darwin override.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProgramDriver {
+    Native,
+    Gnu,
+    Ld,
+    Elf,
+    Macho,
+    Coff,
+}
+impl ProgramDriver {
+    pub fn for_program(program: Option<&OsStr>) -> Self {
+        use bald_args_spelling::program::{Flavor, flavor, name};
+        match flavor(program) {
+            Some(Flavor::Coff) => Self::Coff,
+            Some(Flavor::Macho) => Self::Macho,
+            Some(Flavor::Elf) => Self::Elf,
+            _ => match name(program).unwrap_or("") {
+                "ld.bfd" => Self::Gnu,
+                n if n.ends_with("-ld.bfd") => Self::Gnu,
+                "ld" | "ld.gold" => Self::Ld,
+                n if n.ends_with("-ld") || n.ends_with("ld.bfd") => Self::Ld,
+                _ => Self::Native,
+            },
         }
+    }
+
+    pub fn grammar(self, pe: bool) -> Driver {
         match self {
-            Self::Elf => Self::Mingw,
-            Self::Native | Self::Ld | Self::Gnu => Self::GnuPe,
-            Self::Mingw | Self::GnuPe | Self::Macho | Self::Coff => self,
+            Self::Elf if pe => Driver::Mingw,
+            Self::Native | Self::Ld | Self::Gnu if pe => Driver::GnuPe,
+            Self::Native => Driver::Native,
+            Self::Ld => Driver::Ld,
+            Self::Gnu => Driver::Gnu,
+            Self::Elf => Driver::Elf,
+            Self::Macho => Driver::Macho,
+            Self::Coff => Driver::Coff,
         }
     }
+}
+impl Driver {
     pub fn llvm(self) -> bool {
         matches!(self, Self::Elf | Self::Macho | Self::Coff | Self::Mingw)
     }

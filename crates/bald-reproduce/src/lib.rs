@@ -20,8 +20,9 @@ impl ResponseSyntax<'_> {
             Self::Coff => return words.len(),
             Self::Linker(program) => {
                 use bald_driver_options::scan;
-                let pe = scan::select_pe(program, words, scan::configured_pe(program, None));
-                let driver = scan::selected_driver(program, words, pe);
+                let origin = bald_driver_options::ProgramDriver::for_program(program);
+                let pe = scan::select_pe(origin, words, scan::configured_pe(program, None));
+                let driver = scan::selected_driver(origin, words, pe);
                 if driver != bald_driver_options::Driver::Native {
                     return words.len();
                 }
