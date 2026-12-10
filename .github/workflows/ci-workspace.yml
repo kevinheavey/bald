@@ -103,13 +103,13 @@ jobs:
         if: runner.os == 'Linux' && matrix.suite == 'linker'
         # These small crates compile faster as one codegen unit each. Cargo still builds crates in parallel.
         run: echo 'CARGO_PROFILE_CI_TEST_CODEGEN_UNITS=1' >> "$GITHUB_ENV"
-      - name: Configure macOS workspace test builds
-        id: macos-workspace
-        if: runner.os == 'macOS' && matrix.suite == 'workspace'
+      - name: Configure macOS test builds
+        id: macos-build
+        if: runner.os == 'macOS'
         run: |
           # A stable driver path lets Cargo reuse the linked harnesses on the next runner.
           ln -sf "$(dirname "$(rustc --print target-libdir)")/bin/rust-lld" "$RUNNER_TEMP/ld64.lld"
-          config="$RUNNER_TEMP/macos-workspace.toml"
+          config="$RUNNER_TEMP/macos-$TEST_SUITE.toml"
           cat > "$config" <<EOF
           [profile.ci-test]
           codegen-units = 1
@@ -140,7 +140,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_BRANCH: ${{ github.event.repository.default_branch }}
           MACOS_BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/actions/pinned-macos/action.yml') }}
-          MACOS_WORKSPACE_CONFIG: ${{ steps.macos-workspace.outputs.digest }}
+          MACOS_CARGO_CONFIG: ${{ steps.macos-build.outputs.digest }}
           BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', format('.github/actions/pinned-{0}/action.yml', runner.os == 'macOS' && 'macos' || 'ubuntu'), 'scripts/ci/run-workspace-tests.sh') }}
         run: |
           # Cargo creates CARGO_TARGET_TMPDIR when compiling integration tests.
@@ -152,7 +152,7 @@ jobs:
             # v1 stores tracked sources and target/ci-test in a tar.zst archive.
             # For an incompatible format, bump v1 and drop the legacy fallback.
             macos_stamp() {
-              printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$1$MACOS_WORKSPACE_CONFIG" | shasum -a 256 | cut -d' ' -f1
+              printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$1$MACOS_CARGO_CONFIG" | shasum -a 256 | cut -d' ' -f1
             }
             names=("macos-$TEST_SUITE-$RUNNER_ARCH-v1-$(macos_stamp "$MACOS_BUILD_CONFIG")"
                    "macos-$TEST_SUITE-$RUNNER_ARCH-$(macos_stamp "$BUILD_CONFIG")")
@@ -227,7 +227,11 @@ jobs:
         if: matrix.suite == 'linker'
         run: |
           export RUSTC_WRAPPER=sccache
-          targets=()
+          # The bald package contains the test harnesses and a thin driver. Its linker libraries
+          # keep their own optimization levels.
+          args=(-p bald --config 'profile.ci-test.package.bald.opt-level=0'
+                --config 'profile.ci-test.package.bald.debug=0')
+          if [[ "$RUNNER_OS" == macOS ]]; then args+=(--config "$RUNNER_TEMP/macos-linker.toml"); fi
           if [[ -n "$LINKER_SHARD" ]]; then
             selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
           import json
@@ -248,13 +252,9 @@ jobs:
               echo "No linker test targets selected for shard $LINKER_SHARD" >&2
               exit 1
             fi
-            while IFS= read -r arg; do targets+=("$arg"); done <<< "$selection"
+            while IFS= read -r arg; do args+=("$arg"); done <<< "$selection"
           fi
-          # The bald package contains the test harnesses and a thin driver. Its linker libraries
-          # keep their own optimization levels.
-          bash scripts/ci/run-workspace-tests.sh -p bald \
-            --config 'profile.ci-test.package.bald.opt-level=0' \
-            --config 'profile.ci-test.package.bald.debug=0' "${targets[@]}"
+          bash scripts/ci/run-workspace-tests.sh "${args[@]}"
       - name: Save test build
         if: >-
           ${{ !cancelled() && (steps.workspace-tests.outputs.snapshot == 'true' || steps.linker-tests.outputs.snapshot == 'true' ||
