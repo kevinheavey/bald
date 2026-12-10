@@ -2003,3 +2003,13 @@ shstrtab, ~60 cycles a call; lengths could come from the member scan's pass over
 but only through new plumbing from scan to parse). Main's whole-run top on stage-gc x16 (Mcycles):
 walk resolver 347, member scan 311, page clearing 249, section scan 230, `strlen` 128, parse 114,
 the member scan's searches 99, `read_hpet` 95, GC file precompute 95, `build_object_symbols` 94.
+
+### Small items, round 4 (2026-12-10, on main)
+
+- Landed (c0614839d6): re-place patches take edits that take a protected export's address; a full
+  link binds protected exports locally since e2dbb06b28, and the refusal now applies only to an
+  image whose link still left those addresses to the loader.
+- Dropped: section-name lengths from one memchr pass over each object's name table instead of a
+  `strlen` per section (byte-identical; Zed +8.7 ms, stage-gc x16 +0.4).
+- Host: GNU 2.44 references, LLVM 22 and the ppc64be musl sysroot are configured as
+  scripts/setup.sh does; the full `bald` suite passes with no skips.
