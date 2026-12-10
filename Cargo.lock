@@ -1917,7 +1917,6 @@ dependencies = [
  "bald-resolve-extract",
  "bald-resolve-extract-onepass",
  "bald-resolve-extract-types",
- "bald-resolve-scan-order",
  "bald-script-name",
  "bald-timing",
  "rustc-hash",
@@ -3970,6 +3969,7 @@ dependencies = [
  "bald-output-io",
  "bald-rayon",
  "bald-resolve-extract-types",
+ "bald-resolve-scan-order",
  "bald-resolve-types",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -8976,7 +8976,6 @@ dependencies = [
  "bald-lto-abi",
  "bald-lto-resolution",
  "bald-resolve-extract-types",
- "bald-resolve-scan-order",
  "rustc-hash",
 ]
 

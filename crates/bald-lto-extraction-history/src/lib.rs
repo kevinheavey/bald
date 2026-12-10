@@ -1,8 +1,8 @@
 //! Optional pre-codegen extraction provenance, retained through generated inputs.
 pub mod reads;
 use bald_input_origin::{Origin, Source};
-use bald_input_types::{FileId, LazySym, RawInput};
-use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract, WhyReferrer};
+use bald_input_types::{FileId, RawInput};
+use bald_resolve_extract_types::{WhyExtract, WhyReferrer};
 
 pub struct History<'link> {
     pub sources: Vec<Source<'link>>,
@@ -37,34 +37,9 @@ impl<'link> History<'link> {
         Self { sources, live, why }
     }
     pub fn warn(&self, raw: &[RawInput<'link>], diagnostics: &bald_args_diagnostics::Diagnostics) {
-        let order = bald_resolve_scan_order::ScanOrder::new(raw);
-        let weak = |member: FileId, symbol: &[u8]| match raw[member.index()].extraction_view() {
-            ExtractionView::Summary { syms, .. } => {
-                syms.iter().any(|s| matches!(s, LazySym::Def(name) if *name == symbol))
-            }
-            ExtractionView::Object(_) | ExtractionView::Dso(_) => false,
-        };
-        let later = |referrer: FileId, symbol: &[u8]| {
-            raw.iter().enumerate().any(|(index, unit)| {
-                if !order.backward(referrer.index(), index) {
-                    return false;
-                }
-                let ExtractionView::Summary { syms, lazy: true, .. } = unit.extraction_view() else {
-                    return false;
-                };
-                syms.iter().any(|s| {
-                    matches!(s, LazySym::Def(name) | LazySym::StrongDef(name) | LazySym::Common(name) if *name == symbol)
-                })
-            })
-        };
-        bald_elf_reports::warn_backward_references(
-            diagnostics,
-            &self.why,
-            &|member, referrer| order.backward(member.index(), referrer.index()),
-            &weak,
-            &later,
-            &|index| self.sources[index.index()],
-        );
+        bald_elf_reports::warn_backward_references::<false>(diagnostics, &self.why, raw, &|index| {
+            self.sources[index.index()]
+        });
     }
     /// Combine actual post-codegen extractions with original IR/native selection.
     /// Generated paths carry no input ownership and therefore do not enter trace.

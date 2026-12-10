@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-input-cache-notes.workspace = true
 rayon.workspace = true
 bald-resolve-extract-types.workspace = true
+bald-resolve-scan-order.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true
