@@ -10,6 +10,8 @@ use bald_test_support_pe::pe::{P, has, output_with_timeout, pe_command, run};
 pub const GNU: &str = "x86_64-pc-windows-gnu";
 pub const GCC: &str = "x86_64-w64-mingw32-gcc";
 pub const MSVC: &str = "x86_64-pc-windows-msvc";
+pub const GNU32: &str = "i686-pc-windows-gnu";
+pub const MSVC32: &str = "i686-pc-windows-msvc";
 
 pub const NO_CORE: &str = r#"
 #![feature(no_core, lang_items)]
@@ -78,10 +80,15 @@ impl Case {
     pub fn gnu_rustc(&self, source: &str) -> Command {
         let mut command = self.rustc(source);
         command
-            .args(["-Clinker=x86_64-w64-mingw32-gcc", "-C"])
+            .arg(format!("-Clinker={}", self.gcc()))
+            .arg("-C")
             .arg(self.gnu_prefix("link-arg=-B"))
             .env("BALD_CACHE", "0");
         command
+    }
+
+    pub fn gcc(&self) -> &'static str {
+        if self.target == GNU32 { "i686-w64-mingw32-gcc" } else { GCC }
     }
 
     fn gnu_prefix(&self, option: &str) -> OsString {
@@ -120,10 +127,14 @@ pub fn gnu_tools() -> bool {
 }
 
 pub fn msvc_std() -> bool {
-    if has_target(MSVC) && (cfg!(all(windows, target_env = "msvc")) || std::env::var_os("LIB").is_some()) {
+    msvc_std_target(MSVC)
+}
+
+pub fn msvc_std_target(target: &str) -> bool {
+    if has_target(target) && (cfg!(all(windows, target_env = "msvc")) || std::env::var_os("LIB").is_some()) {
         return true;
     }
-    eprintln!("requires {MSVC} and the MSVC SDK");
+    eprintln!("requires {target} and the MSVC SDK");
     false
 }
 
@@ -139,7 +150,7 @@ pub fn windows_cases() -> impl Iterator<Item = Case> {
 
 impl Case {
     pub fn link_rustc(&self, source: &str) -> Command {
-        if self.target == MSVC { self.msvc_rustc(source) } else { self.gnu_rustc(source) }
+        if self.target.ends_with("-msvc") { self.msvc_rustc(source) } else { self.gnu_rustc(source) }
     }
 
     pub fn rust_dll(&self, source: &str, kind: &str, name: &str, args: &[&str]) {
