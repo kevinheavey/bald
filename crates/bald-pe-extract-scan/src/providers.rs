@@ -117,7 +117,7 @@ impl Providers {
             members[next[id]] = member;
             next[id] += 1;
         }
-        Candidates::new(starts, members, repeats)
+        Candidates { starts, members, repeats }
     }
 
     pub fn new(
