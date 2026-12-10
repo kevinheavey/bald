@@ -18,6 +18,11 @@ use std::borrow::Cow;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 pub type OptionsOutcome<'arg> = ControlFlow<information::Reply, ParseState<'arg>>;
+
+pub fn check_gnu_filtees(s: &ParseState<'_>) -> Result<(), &'static str> {
+    bald_elf_error_policy::check_filtees(s.common.mode.shared(), &s.elf_dynamic.filter, &s.elf_dynamic.auxiliary, None)
+}
+
 pub fn parse_options<'arg>(
     diagnostics: &Diagnostics,
     (chroot, pe_gnu, mut pe_flags, lld, driver): (Option<PathBuf>, bool, slash::Flags, bool, Driver),

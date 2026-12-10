@@ -76,11 +76,13 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         rpath,
         merge_strings_checked,
     } = inputs;
-    if !args.elf.output_kind.is_shared()
-        && (!args.elf.dynamic.filter.is_empty() || !args.elf.dynamic.auxiliary.is_empty())
-    {
-        anyhow::bail!("-f and -F may not be used without -shared");
-    }
+    bald_elf_error_policy::check_filtees(
+        args.elf.output_kind.is_shared(),
+        &args.elf.dynamic.filter,
+        &args.elf.dynamic.auxiliary,
+        args.elf.linking.ld_lld.then_some(args.elf.diagnostics.error_limit),
+    )
+    .map_err(bald_error::invalid_invocation)?;
     if args.elf.linking.ld_lld && !merge_strings_checked {
         validate_merge_strings(files)?;
     }
