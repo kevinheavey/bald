@@ -343,7 +343,7 @@ pub fn referenced_in<'link>(
         keep_globals.extend_from_slice(&dynamic.metadata.dynsyms);
         for id in [dynamic.layout.init_symbol, dynamic.layout.fini_symbol].into_iter().flatten() {
             // Script and absolute hooks need not name an input symbol.
-            keep_addresses.push(resolution.globals[id.index()].value.resolved_value());
+            keep_addresses.push(resolution.values.get(id).resolved_value());
         }
     }
     keep_addresses.extend(
@@ -438,7 +438,7 @@ fn binding(
         let (output, offset) =
             placed(layout, target.file.index(), selected.sym_real_section(target.sym.index())?.index())?;
         let address = output.addr.checked_add(offset)?.checked_add(symbol.st_value)?;
-        if address != resolved.value.resolved_value() {
+        if address != layout.resolution.values.get(global).resolved_value() {
             return None;
         }
         (address, matches!(resolved.visibility(), 1 | 2))

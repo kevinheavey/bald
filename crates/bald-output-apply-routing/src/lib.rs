@@ -73,7 +73,9 @@ pub fn weak_call_plt(
     let index = sym_idx.checked_sub(obj.first_global)?;
     let global = *resolution.file_globals[job.section.file().index()].get(index)?;
     let resolved = &resolution.globals[global.index()];
-    if !resolved.is_undefined_weak() && !matches!(resolved.def, bald_resolve_types::Definition::Dynamic { .. }) {
+    if !resolved.is_undefined_weak(resolution.values.get(global))
+        && !matches!(resolved.def, bald_resolve_types::Definition::Dynamic { .. })
+    {
         return None;
     }
     dynamic.plt_addr(layout.outsecs, global).map(|address| address as i64)
@@ -87,7 +89,7 @@ pub fn undefined_weak(
 ) -> Option<GlobalId> {
     let global = resolution.file_globals[job.section.file().index()][sym_idx.checked_sub(obj.first_global)?];
     let global_ref = &resolution.globals[global.index()];
-    global_ref.is_unbound_weak().then_some(global)
+    global_ref.is_unbound_weak(resolution.values.get(global)).then_some(global)
 }
 #[cold]
 #[inline(never)]

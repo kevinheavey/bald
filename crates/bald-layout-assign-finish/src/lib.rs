@@ -218,13 +218,14 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     // still missing, and the image falls back as for no symbol at all. So
     // is an import nothing provides, as a shared library's (GNU ld PR 5533).
     let defined = resolution
-        .lookup(entry)
-        .filter(|g| {
+        .lookup_idx(entry)
+        .filter(|&id| {
+            let g = &resolution.globals[id.index()];
             !(matches!(g.def, Definition::WeakUndef)
                 && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
                 || matches!(g.def, Definition::Dynamic { source, .. } if source.dso().is_none()))
         })
-        .and_then(|g| g.value());
+        .and_then(|id| resolution.globals[id.index()].value(resolution.values.get(id)));
     let entry_addr = match defined {
         Some(addr) if thumb_entry => addr | 1,
         Some(addr) => addr,
@@ -324,10 +325,13 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         if static_gnu || dynamic_gnu { bald_elf_types::ELFOSABI_GNU } else { 0 }
     };
     let ppc64_toc = if arch.is_ppc64() {
-        resolution.lookup(b".TOC.").and_then(|g| g.value()).unwrap_or_else(|| {
-            let toc = outsecs.iter().find(|s| s.name.as_ref() == b".toc" && s.size != 0).map(|s| s.addr);
-            bald_elf_ppc64::toc_pointer(got_addr, toc, opts.lld)
-        })
+        resolution
+            .lookup_idx(b".TOC.")
+            .and_then(|id| resolution.globals[id.index()].value(resolution.values.get(id)))
+            .unwrap_or_else(|| {
+                let toc = outsecs.iter().find(|s| s.name.as_ref() == b".toc" && s.size != 0).map(|s| s.addr);
+                bald_elf_ppc64::toc_pointer(got_addr, toc, opts.lld)
+            })
     } else {
         0
     };

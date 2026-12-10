@@ -154,7 +154,7 @@ impl Section<'_, '_> {
             let global = &self.resolution.globals[g.index()];
             let routed = dynamic.shared && dynamic.preemptible.contains(&g)
                 || value == 0
-                    && (global.is_unbound_weak()
+                    && (global.is_unbound_weak(self.resolution.values.get(g))
                         || matches!(global.def, bald_resolve_types::Definition::Dynamic { .. }));
             if routed && let Some(plt) = dynamic.plt_addr(self.layout.outsecs, g) {
                 return plt;

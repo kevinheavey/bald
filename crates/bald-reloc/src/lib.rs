@@ -922,7 +922,7 @@ pub fn got_target_dynsym(target: GotTarget, global_flags: &[u8], dynsym_map: &Dy
 }
 pub fn got_target_value(target: GotTarget, resolution: &Resolution, values: &[&[SymbolValue]]) -> u64 {
     match target {
-        GotTarget::Global(global_index) => resolution.globals[global_index.index()].value.resolved_value(),
+        GotTarget::Global(global_index) => resolution.values.get(global_index).resolved_value(),
         GotTarget::Local(file, symbol) => values[file.index()][symbol.index()].resolved_value(),
     }
 }

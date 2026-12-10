@@ -113,7 +113,7 @@ fn script_symbol_records(
                 if let Some(section) = relative_section {
                     (record.st_shndx, record.st_name) = section;
                 } else {
-                    let value = resolution.globals[global.index()].value.resolved_value();
+                    let value = resolution.values.get(global).resolved_value();
                     if let Some(shndx) = context.section_of_value(value) {
                         (record.st_shndx, record.st_name) = symbol_section(shndx);
                     }
@@ -258,7 +258,7 @@ fn canonical_ifunc_records(
             && let Some(record) = record_mut(records, global.index())
             && (record.sym_type() == STT_GNU_IFUNC || (context.lld() && record.sym_type() == STT_FUNC))
         {
-            let value = resolution.globals[global.index()].value.resolved_value();
+            let value = resolution.values.get(global).resolved_value();
             if !context.layout().synthetic.iplt.canonical.contains(&target) && value == record.st_value {
                 continue;
             }

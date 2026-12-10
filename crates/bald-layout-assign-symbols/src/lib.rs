@@ -125,7 +125,7 @@ pub fn relocation_globals(
 
 #[inline]
 pub fn collect_global_records<'link, T, F, P>(
-    globals: &mut [Global<'link>],
+    (globals, values): (&mut [Global<'link>], &mut [bald_input_types::SymbolValue]),
     swept: &[u64],
     symbols_per_task: usize,
     resolve: F,
@@ -133,7 +133,7 @@ pub fn collect_global_records<'link, T, F, P>(
 ) -> Result<Vec<Option<T>>>
 where
     T: Send,
-    F: Fn(usize, &mut Global<'link>) -> Result<Option<T>> + Sync,
+    F: Fn(usize, (&mut Global<'link>, &mut bald_input_types::SymbolValue)) -> Result<Option<T>> + Sync,
     P: Fn(&Global<'link>, PrefetchStage) + Sync,
 {
     const FARTHEST: usize = 24;
@@ -153,7 +153,8 @@ where
             prefetch(global, stage);
         }
     };
-    globals.par_chunks_mut(run).enumerate().for_each(|(chunk_index, chunk)| {
+    let chunks = globals.par_chunks_mut(run).zip(values.par_chunks_mut(run));
+    chunks.enumerate().for_each(|(chunk_index, (chunk, values))| {
         let base = chunk_index * run;
         if ahead_on {
             for (index, global) in chunk.iter().enumerate().take(FARTHEST) {
@@ -184,7 +185,7 @@ where
                 unsafe { out.write(base + index, None) };
                 continue;
             }
-            let record = match resolve(base + index, &mut chunk[index]) {
+            let record = match resolve(base + index, (&mut chunk[index], &mut values[index])) {
                 Ok(record) => record,
                 Err(e) => {
                     *err.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(e);

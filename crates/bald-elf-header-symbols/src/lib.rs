@@ -68,7 +68,7 @@ fn rebind_missing<'link>(
 ) -> Result<()> {
     resolution.globals[id.index()].def = Definition::WeakUndef;
     resolution.globals[id.index()].rank = bald_resolve_types::RANK_UNDEF;
-    resolution.globals[id.index()].value = bald_input_types::SymbolValue::ZERO;
+    resolution.values.set(id, bald_input_types::SymbolValue::ZERO);
     let script_symbols = inputs.options.script.sections.map(|s| s.symbols()).unwrap_or_default();
     let classification = bald_resolve_bind_undefined::classify::<false>(
         &mut resolution.globals,

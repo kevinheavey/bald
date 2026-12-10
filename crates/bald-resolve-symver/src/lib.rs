@@ -11,8 +11,8 @@ use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileRef, GlobalId, SymbolValue};
 use bald_resolve_types::{
-    Definition, Global, NameIndex, PositionalHistory, RANK_STRONG, RANK_UNDEF, StrongReference, TLS_PLAIN_REFERENCE,
-    TLS_REFERENCE, intern_alias, lookup_gidx, merge_visibility,
+    Definition, Global, GlobalValues, NameIndex, PositionalHistory, RANK_STRONG, RANK_UNDEF, StrongReference,
+    TLS_PLAIN_REFERENCE, TLS_REFERENCE, intern_alias, lookup_gidx, merge_visibility,
 };
 use bald_version_script::VersionScript;
 
@@ -49,7 +49,7 @@ type Versioned<'link> = (GlobalId, &'link [u8], usize, Definition, SymbolValue, 
 /// Point every reference to a name a versioned definition stands for at
 /// that definition, and refuse two default versions of one name.
 pub fn fold_versions<'link>(
-    globals: &mut [Global<'link>],
+    (globals, values): (&mut [Global<'link>], &mut GlobalValues),
     file_globals: &mut [&'link mut [GlobalId]],
     inputs: SymverInputs<'_, 'link>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
@@ -90,7 +90,8 @@ pub fn fold_versions<'link>(
                 return None;
             }
             let at = bald_byte_search::find(b'@', global.name())?;
-            Some((GlobalId::from_usize_unchecked(index), global.name(), at, global.def, global.value, global.rank))
+            let id = GlobalId::from_usize_unchecked(index);
+            Some((id, global.name(), at, global.def, values.get(id), global.rank))
         })
         .partition(|&(_, name, at, ..)| name.get(at + 1) == Some(&b'@'));
     if lld_duplicates && !lazy_definitions.is_empty() {
@@ -107,7 +108,7 @@ pub fn fold_versions<'link>(
             let name = storage.retain(name.to_vec()).as_slice();
             let global = &mut globals[id.index()];
             global.set_name(name);
-            defaults.push((id, name, at, global.def, global.value, global.rank));
+            defaults.push((id, name, at, global.def, values.get(id), global.rank));
         }
     }
     // Build once rather than compare every version with every --defsym.
@@ -191,14 +192,14 @@ pub fn fold_versions<'link>(
             if let Some(&index) = latest.get(&entry.1[..entry.2]) {
                 aliases.merge_definition(
                     [entry.0, merged[index].0],
-                    globals,
+                    (globals, values),
                     files,
                     allow_multiple_definitions,
                     (lld_duplicates, duplicate_warnings),
                     errors,
                 );
                 let global = &globals[entry.0.index()];
-                (entry.3, entry.4, entry.5) = (global.def, global.value, global.rank);
+                (entry.3, entry.4, entry.5) = (global.def, values.get(entry.0), global.rank);
                 merged[index] = entry;
             } else {
                 latest.insert(&entry.1[..entry.2], merged.len());
@@ -325,7 +326,8 @@ pub fn fold_versions<'link>(
                 }
                 aliases.insert(index, canonical, globals, files);
                 let global = &mut globals[index.index()];
-                (global.def, global.value, global.rank) = (def, value, rank);
+                (global.def, global.rank) = (def, rank);
+                values.set(index, value);
                 global.version_alias = index != canonical;
             }
             continue;
@@ -368,14 +370,14 @@ pub fn fold_versions<'link>(
         if let Some(index) = merged_explicit {
             aliases.merge_definition(
                 [canonical, index],
-                globals,
+                (globals, values),
                 files,
                 allow_multiple_definitions,
                 (lld_duplicates, duplicate_warnings),
                 errors,
             );
             let global = &globals[canonical.index()];
-            (def, value, rank) = (global.def, global.value, global.rank);
+            (def, value, rank) = (global.def, values.get(canonical), global.rank);
         }
         for alias in [&name[..at], versioned.as_slice()] {
             // GNU keeps each version's body; only unversioned lookup chooses
@@ -425,7 +427,7 @@ pub fn fold_versions<'link>(
                     {
                         aliases.merge_definition(
                             [canonical, index],
-                            globals,
+                            (globals, values),
                             files,
                             // A plain definition assigned to V collides
                             // with another file's foo@@V (lld's postParse
@@ -440,7 +442,7 @@ pub fn fold_versions<'link>(
                             errors,
                         );
                         let winner = &globals[canonical.index()];
-                        (def, value, rank) = (winner.def, winner.value, winner.rank);
+                        (def, value, rank) = (winner.def, values.get(canonical), winner.rank);
                         continue;
                     }
                     // When the default appeared first, its lookup aliases
@@ -452,14 +454,14 @@ pub fn fold_versions<'link>(
                     {
                         aliases.merge_definition(
                             [canonical, index],
-                            globals,
+                            (globals, values),
                             files,
                             allow_multiple_definitions,
                             (lld_duplicates, duplicate_warnings),
                             errors,
                         );
                         let global = &globals[canonical.index()];
-                        (def, value, rank) = (global.def, global.value, global.rank);
+                        (def, value, rank) = (global.def, values.get(canonical), global.rank);
                         continue;
                     }
                     if global.rank == RANK_STRONG && rank == RANK_STRONG && !allow_multiple_definitions {
@@ -494,7 +496,7 @@ pub fn fold_versions<'link>(
                     aliases.insert(index, canonical, globals, files);
                     let global = &mut globals[index.index()];
                     global.def = def;
-                    global.value = value;
+                    values.set(index, value);
                     global.rank = rank;
                     global.version_alias = index != canonical;
                 }
@@ -568,7 +570,7 @@ pub fn fold_versions<'link>(
             aliases.insert(index, canonical, globals, files);
             let global = &mut globals[index.index()];
             global.def = def;
-            global.value = value;
+            values.set(index, value);
             global.rank = rank;
             global.version_alias = index != canonical;
         } else if !lld_duplicates
@@ -599,7 +601,7 @@ pub fn fold_versions<'link>(
     } else {
         dynamic_defaults::Pending::default()
     };
-    aliases.apply(globals, file_globals, tls_candidates, files);
+    aliases.apply((globals, values), file_globals, tls_candidates, files);
     dynamic_defaults
 }
 
@@ -751,7 +753,7 @@ impl Aliases {
     fn merge_definition(
         &mut self,
         [canonical, explicit]: [GlobalId; 2],
-        globals: &mut [Global<'_>],
+        (globals, values): (&mut [Global<'_>], &mut GlobalValues),
         files: &[FileRef<'_>],
         allow_multiple: bool,
         (lld_duplicates, duplicate_warnings): (bool, Option<&bald_args_diagnostics::Diagnostics>),
@@ -797,14 +799,16 @@ impl Aliases {
         globals[canonical.index()].variant_cc = variant_cc;
         if other_wins {
             let other = &globals[explicit.index()];
-            let (def, value, rank) = (other.def, other.value, other.rank);
+            let (def, value, rank) = (other.def, values.get(explicit), other.rank);
             let global = &mut globals[canonical.index()];
-            (global.def, global.value, global.rank) = (def, value, rank);
+            (global.def, global.rank) = (def, rank);
+            values.set(canonical, value);
         }
         let global = &globals[canonical.index()];
-        let (def, value, rank) = (global.def, global.value, global.rank);
+        let (def, value, rank) = (global.def, values.get(canonical), global.rank);
         let global = &mut globals[explicit.index()];
-        (global.def, global.value, global.rank) = (def, value, rank);
+        (global.def, global.rank) = (def, rank);
+        values.set(explicit, value);
         global.version_alias = explicit != canonical;
     }
 
@@ -841,7 +845,7 @@ impl Aliases {
 
     fn apply(
         self,
-        globals: &mut [Global<'_>],
+        (globals, values): (&mut [Global<'_>], &mut GlobalValues),
         file_globals: &mut [&mut [GlobalId]],
         tls_candidates: &mut Vec<GlobalId>,
         files: &[FileRef<'_>],
@@ -885,11 +889,12 @@ impl Aliases {
             let target = self.identity_target(globals, target);
             let global = &globals[target.index()];
             let (def, value, rank, visibility, tls) =
-                (global.def, global.value, global.rank, global.visibility, global.tls);
+                (global.def, values.get(target), global.rank, global.visibility, global.tls);
             let variant_cc = global.variant_cc;
             let alias = &mut globals[source.index()];
             alias.variant_cc |= variant_cc;
-            (alias.def, alias.value, alias.rank, alias.visibility, alias.tls) = (def, value, rank, visibility, tls);
+            (alias.def, alias.rank, alias.visibility, alias.tls) = (def, rank, visibility, tls);
+            values.set(source, value);
         }
         for id in tls_candidates.iter_mut() {
             if let Some(&target) = self.targets.get(id) {

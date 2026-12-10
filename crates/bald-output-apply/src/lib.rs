@@ -756,10 +756,10 @@ fn apply_relocations_loop<
             let unresolved = (s == 0 && sym_idx >= obj.first_global)
                 .then(|| {
                     let g = resolution.file_globals[job.section.file().index()][sym_idx - obj.first_global];
-                    &resolution.globals[g.index()]
+                    (&resolution.globals[g.index()], resolution.values.get(g))
                 })
-                .filter(|g| g.is_undefined_weak());
-            if !layout.lld && unresolved.is_some_and(|g| !g.is_unbound_weak()) {
+                .filter(|(g, value)| g.is_undefined_weak(*value));
+            if !layout.lld && unresolved.is_some_and(|(g, value)| !g.is_unbound_weak(value)) {
                 return Err(reloc_err(obj, rtype, sym_idx, "conditional branch to undefined symbol not allowed"));
             }
             let displacement =

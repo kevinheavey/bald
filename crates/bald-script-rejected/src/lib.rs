@@ -150,7 +150,7 @@ pub fn restore_late(resolution: &mut Resolution<'_>, dsos: &[bald_dynamic::Share
         global.def = original.original.unwrap_or(Definition::WeakUndef);
         global.rank = original.original_rank;
         global.visibility = original.original_visibility;
-        global.value = SymbolValue::ZERO;
+        resolution.values.set(id, SymbolValue::ZERO);
         if matches!(global.def, Definition::Common { .. }) {
             resolution.has_common = true;
         }

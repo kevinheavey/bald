@@ -178,8 +178,9 @@ pub fn collect_nonpositional_common<'link>(
 }
 
 /// Undefined TLS definitions must never satisfy a loader hash lookup.
-pub fn unhashed_tls(global: &bald_resolve_types::Global<'_>) -> bool {
-    global.is_undefined_weak() && global.tls & bald_resolve_types::TLS_REFERENCE != 0
+pub fn unhashed_tls(resolution: &Resolution<'_>, id: bald_input_types::GlobalId) -> bool {
+    let global = &resolution.globals[id.index()];
+    global.is_undefined_weak(resolution.values.get(id)) && global.tls & bald_resolve_types::TLS_REFERENCE != 0
 }
 
 /// Check the representable dynamic-symbol count before allocating the tables.

@@ -208,7 +208,10 @@ impl RelocScan for Aarch64<'_> {
             581..=594 => out.slot(GotEntry::AuthAddr(s.got_target()), s.interposable(), ImportKind::Got),
             595..=598 => {
                 let weak = s.interposable().is_none()
-                    && s.gidx().is_some_and(|id| s.cx.common.resolution.globals[id.index()].is_undefined_weak());
+                    && s.gidx().is_some_and(|id| {
+                        s.cx.common.resolution.globals[id.index()]
+                            .is_undefined_weak(s.cx.common.resolution.values.get(id))
+                    });
                 if !weak {
                     out.slot(GotEntry::AuthTlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
                 }
@@ -667,7 +670,9 @@ fn tls_descriptor(s: &Site<'_>, out: &mut Demands, lld: bool, initial_exec: Opti
         out.tp_offset(s);
     } else if !lld
         && s.interposable().is_some()
-        && s.gidx().is_some_and(|id| s.cx.common.resolution.globals[id.index()].is_undefined_weak())
+        && s.gidx().is_some_and(|id| {
+            s.cx.common.resolution.globals[id.index()].is_undefined_weak(s.cx.common.resolution.values.get(id))
+        })
     {
         out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
     } else {
@@ -678,7 +683,9 @@ fn tls_descriptor(s: &Site<'_>, out: &mut Demands, lld: bool, initial_exec: Opti
 // An undefined weak descriptor must keep the loader's null-result resolver.
 fn mixed_ie(s: &Site<'_>, targets: Option<&FxHashSet<GotTarget>>) -> bool {
     targets.is_some_and(|targets| targets.contains(&s.got_target()))
-        && !s.gidx().is_some_and(|id| s.cx.common.resolution.globals[id.index()].is_undefined_weak())
+        && !s.gidx().is_some_and(|id| {
+            s.cx.common.resolution.globals[id.index()].is_undefined_weak(s.cx.common.resolution.values.get(id))
+        })
 }
 
 /// GNU ld refuses a conditional branch (TBZ, CBZ, B.cond) to a strongly

@@ -67,7 +67,7 @@ impl Calls<'_, '_, '_> {
                 self.cached.1 = if dynamic.shared {
                     dynamic.preemptible_plt(self.layout.outsecs, g)
                 } else if matches!(self.resolution.globals[g.index()].def, Definition::Dynamic { .. })
-                    || self.resolution.globals[g.index()].is_unbound_weak()
+                    || self.resolution.globals[g.index()].is_unbound_weak(self.resolution.values.get(g))
                 {
                     dynamic.plt_addr(self.layout.outsecs, g)
                 } else {

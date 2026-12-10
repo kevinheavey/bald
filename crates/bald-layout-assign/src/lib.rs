@@ -424,17 +424,18 @@ pub fn assign_addresses<'link>(
         }
         record
     };
+    let globals = resolution.globals.len();
     let mut global_records = if prep.emit_symtab {
         if fast_regular_globals {
             GlobalRecords::Fast(collect_global_records(
-                &mut resolution.globals,
+                (&mut resolution.globals, resolution.values.all_mut(globals)),
                 &resolution.gc_dead_globals,
                 symbols_per_task,
-                |index, global| {
+                |index, (global, value)| {
                     let record = if relaxing {
-                        resolve_context.resolve_fast::<true>(index, global)
+                        resolve_context.resolve_fast::<true>(index, (global, value))
                     } else {
-                        resolve_context.resolve_fast::<false>(index, global)
+                        resolve_context.resolve_fast::<false>(index, (global, value))
                     }?;
                     Ok(record.filter(|_| keep_record(index, global)).map(|record| unversioned(index, record, global)))
                 },
@@ -442,11 +443,11 @@ pub fn assign_addresses<'link>(
             )?)
         } else {
             GlobalRecords::General(collect_global_records(
-                &mut resolution.globals,
+                (&mut resolution.globals, resolution.values.all_mut(globals)),
                 &resolution.gc_dead_globals,
                 symbols_per_task,
-                |index, global| {
-                    let record = resolve_context.resolve_general(index, global)?;
+                |index, (global, value)| {
+                    let record = resolve_context.resolve_general(index, (global, value))?;
                     Ok(record.filter(|_| keep_record(index, global)))
                 },
                 |global, stage| resolve_context.prefetch(global, stage),
@@ -456,7 +457,7 @@ pub fn assign_addresses<'link>(
         // No records, but the same staged prefetches: each global's defining
         // symbol and its placement are scattered, cold reads.
         collect_global_records(
-            &mut resolution.globals,
+            (&mut resolution.globals, resolution.values.all_mut(globals)),
             &resolution.gc_dead_globals,
             symbols_per_task,
             |index, global| resolve_context.resolve_general(index, global).map(|_| None::<()>),
@@ -537,8 +538,7 @@ pub fn assign_addresses<'link>(
             if !symbols.script_syms.contains_key(name)
                 && let Some(global) = resolution.lookup_idx(name)
                 && matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
-                && let Some(owner) =
-                    prep.empty_bound_owner(name, resolution.globals[global.index()].value.resolved_value())
+                && let Some(owner) = prep.empty_bound_owner(name, resolution.values.get(global).resolved_value())
             {
                 resolution.script_sections.get_or_insert_with(Default::default).insert(global, owner.index() as u32);
             }
@@ -901,11 +901,11 @@ fn number_locals<'link>(storage: &'link LinkStorage, chunks: &mut [SymChunk<'lin
 fn assign_bulk_copies(layout: &mut PreparedLayout<'_>, resolution: &mut Resolution<'_>, copies: Vec<CopyRelocation>) {
     let dynamic = layout.synthetic.dyn_info.as_mut().unwrap();
     for copy in copies.iter().rev() {
-        if let Some(global) = resolution.globals.get_mut(copy.global.index())
+        if let Some(global) = resolution.globals.get(copy.global.index())
             && matches!(global.def, Definition::Dynamic { .. })
             && dynamic.plt_addr(&layout.sections.outsecs, copy.global).is_none()
         {
-            global.value = SymbolValue::resolved(copy.address);
+            resolution.values.set(copy.global, SymbolValue::resolved(copy.address));
         }
     }
     dynamic.metadata.copies = copies;

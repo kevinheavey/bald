@@ -31,7 +31,11 @@ pub fn render_map(
 
 /// The value `.symtab` gives a global, which GNU ld's map lists: an IFUNC's
 /// is its resolver, where references (and `Global::value`) use its stub.
-fn symtab_value(files: &[input::FileRef], layout: MapLayout<'_, '_>, global: &bald_resolve_types::Global<'_>) -> u64 {
+fn symtab_value(
+    files: &[input::FileRef],
+    layout: MapLayout<'_, '_>,
+    (global, assigned): (&bald_resolve_types::Global<'_>, input::SymbolValue),
+) -> u64 {
     if let Definition::Section(origin) = global.def
         && let Some(sym) = files[origin.file.index()].symbols.get(origin.sym.index())
         && sym.sym_type() == bald_elf_types::STT_GNU_IFUNC
@@ -43,7 +47,7 @@ fn symtab_value(files: &[input::FileRef], layout: MapLayout<'_, '_>, global: &ba
         let value = layout.deletions.map_or(sym.st_value, |d| d.remap(id, sym.st_value));
         return layout.outsecs[p.out_sec.output_index()].addr + p.offset + value;
     }
-    global.value.resolved_value()
+    assigned.resolved_value()
 }
 
 /// Rebuilt input sections retain their ownership through their fragment maps.
@@ -120,12 +124,13 @@ fn extra_symbols<'a, const LLD: bool>(
         .iter()
         .enumerate()
         .filter_map(|(index, global)| {
+            let assigned = resolution.values.get(input::GlobalId::from_usize_unchecked(index));
             let (size, align, file) = match global.def {
                 Definition::Common { size, align, .. } => {
                     (size, align, commons.get(&input::GlobalId::from_usize_unchecked(index)).copied())
                 }
                 Definition::Dynamic { size, .. } if copies.contains(&index) => (size, 1, None),
-                Definition::Section(origin) if LLD && canonical_ifunc(files, layout, global) => {
+                Definition::Section(origin) if LLD && canonical_ifunc(files, layout, (global, assigned)) => {
                     (files[origin.file.index()].symbols[origin.sym.index()].st_size, 1, None)
                 }
                 Definition::Section(_)
@@ -136,7 +141,7 @@ fn extra_symbols<'a, const LLD: bool>(
                 | Definition::Dynamic { .. }
                 | Definition::DiscardedCommon { .. } => return None,
             };
-            let value = global.value.resolved_value();
+            let value = assigned.resolved_value();
             Some(ExtraSymbol { output: address_output(layout, value)?, value, size, align, file, name: global.name() })
         })
         .collect()
@@ -156,11 +161,11 @@ fn symbol_name<'n, const LLD: bool>(name: &'n [u8], demangle: bool) -> std::borr
 fn canonical_ifunc(
     files: &[input::FileRef],
     layout: MapLayout<'_, '_>,
-    global: &bald_resolve_types::Global<'_>,
+    (global, assigned): (&bald_resolve_types::Global<'_>, input::SymbolValue),
 ) -> bool {
     let Definition::Section(origin) = global.def else { return false };
     files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
-        && global.value.resolved_value() != symtab_value(files, layout, global)
+        && assigned.resolved_value() != symtab_value(files, layout, (global, assigned))
 }
 
 fn thunks(layout: MapLayout<'_, '_>) -> Vec<(OutputSectionId, u64, u64)> {

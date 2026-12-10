@@ -8,7 +8,7 @@ use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
 use bald_resolve_types::{
-    Definition, Global, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, merge_visibility,
+    Definition, Global, GlobalValues, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, merge_visibility,
     start_stop_target,
 };
 use rustc_hash::FxHashMap;
@@ -161,7 +161,7 @@ pub fn resolve_defsym_aliases<'link>(
     name_hash_keys: &NameHashKeys,
     DefsymAliases { aliases, relocatable, allocate_common, inherit_visibility }: DefsymAliases<'_>,
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    (globals, values): (&mut Vec<Global<'link>>, &mut GlobalValues),
     start_stop_defined: &mut Vec<GlobalId>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
 ) -> (LinkerAliases<'link>, Vec<GlobalId>) {
@@ -183,7 +183,7 @@ pub fn resolve_defsym_aliases<'link>(
                 let (alias, target) = &aliases[index];
                 let found = lookup_gidx(shards, name_hash_keys, target.as_bytes()).map(|target| {
                     let global = &globals[target.index()];
-                    (global.def, global.value, global.rank, global.visibility())
+                    (global.def, values.get(target), global.rank, global.visibility())
                 });
                 let Some((mut definition, mut value, mut rank, visibility)) = found else {
                     unresolved.push(index);
@@ -232,7 +232,7 @@ pub fn resolve_defsym_aliases<'link>(
                     *size = 0;
                     *version_name = false;
                 }
-                global.value = value;
+                values.set(index, value);
                 global.rank = RANK_STRONG;
                 if inherit_visibility {
                     global.visibility = merge_visibility(global.visibility(), visibility);
@@ -263,7 +263,7 @@ pub fn resolve_defsym_aliases<'link>(
 /// file's `SHN_ABS` symbol) beside a strong one is a multiple definition,
 /// unless that one is absolute with the same value. Returns the error.
 pub fn bind_just_symbol(
-    global: &mut Global<'_>,
+    (global, id, values): (&mut Global<'_>, GlobalId, &mut GlobalValues),
     borrowed: &JustSymbol,
     files: &[bald_input_types::FileRef<'_>],
     gnu: bool,
@@ -286,7 +286,7 @@ pub fn bind_just_symbol(
         });
     }
     global.def = Definition::Absolute { value, size: borrowed.size, sym_type: borrowed.sym_type, version_name: false };
-    global.value = bald_input_types::SymbolValue::resolved(value);
+    values.set(id, bald_input_types::SymbolValue::resolved(value));
     global.rank = RANK_STRONG;
     if borrowed.visibility != 0 {
         global.visibility = merge_visibility(global.visibility(), borrowed.visibility);
@@ -317,7 +317,7 @@ fn version_nodes<'link>(
     arena: &mut bald_input_storage::LinkArena<'_, 'link>,
     keys: &NameHashKeys,
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    (globals, values): (&mut Vec<Global<'link>>, &mut GlobalValues),
     nodes: &[bald_version_script::VersionNode],
     (files, duplicate_warnings): (&[bald_input_types::FileRef<'link>], Option<&bald_args_diagnostics::Diagnostics>),
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
@@ -328,7 +328,7 @@ fn version_nodes<'link>(
         let index = intern_extra(shards, globals, keys, name);
         let global = &mut globals[index.index()];
         let borrowed = JustSymbol::version_node();
-        if let Some(error) = bind_just_symbol(global, &borrowed, files, true) {
+        if let Some(error) = bind_just_symbol((global, index, values), &borrowed, files, true) {
             bald_args_diagnostics::report_duplicate(
                 duplicate_warnings,
                 errors,

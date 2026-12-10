@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "bald-execution"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "bald-rayon",
  "tempfile",
@@ -3314,6 +3314,7 @@ name = "bald-output-reservation"
 version = "1.0.0"
 dependencies = [
  "bald-input-name",
+ "libc",
  "windows-sys",
 ]
 
@@ -3858,7 +3859,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
@@ -3866,6 +3867,7 @@ dependencies = [
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-names",
+ "bytemuck",
  "rustc-hash",
 ]
 
@@ -4106,7 +4108,6 @@ version = "1.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-error",
- "bald-error-core",
  "bald-script-relro-types",
 ]
 

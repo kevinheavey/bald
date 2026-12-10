@@ -35,7 +35,7 @@ pub fn report(
                 {
                     continue;
                 }
-                resolution.globals[id.index()].value.resolved_value()
+                resolution.values.get(id).resolved_value()
             }
             GotTarget::Local(file, symbol) => {
                 let sym = &files[file.index()].symbols[symbol.index()];

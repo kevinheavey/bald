@@ -74,7 +74,7 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         _ => None,
     };
     let definition = global.map(|global| resolution.globals[global.index()].def);
-    let undef_weak = global.is_some_and(|g| resolution.globals[g.index()].is_unbound_weak());
+    let undef_weak = global.is_some_and(|g| resolution.globals[g.index()].is_unbound_weak(resolution.values.get(g)));
     // Keep the weak address's addend when replacing PC-relative instructions
     // with load-bias-independent constants, including locally bound DSO uses.
     if !layout.lld

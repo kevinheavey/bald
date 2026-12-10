@@ -396,7 +396,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         };
         let global = resolution.file_globals[symbol.file.index()][index];
         self.global_flags[global.index()] & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
-            && resolution.globals[global.index()].is_unbound_weak()
+            && resolution.globals[global.index()].is_unbound_weak(resolution.values.get(global))
     }
 
     #[inline(always)]
@@ -410,7 +410,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             // LLD's local TLS expressions give an undefined weak symbol
             // offset zero even when a DSO makes it loader-bindable.
             && (self.lld || flags & bald_reloc_scan::GF_INTERPOSABLE == 0)
-            && resolution.globals[global.index()].is_unbound_weak()
+            && resolution.globals[global.index()].is_unbound_weak(resolution.values.get(global))
     }
 
     /// TP itself is the LLD value of an unbound weak TLS symbol.

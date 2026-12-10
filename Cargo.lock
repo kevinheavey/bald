@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-selection-policy"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -6158,7 +6158,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-symbols"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -6193,7 +6193,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-values"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -17326,7 +17326,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-defsym"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -18044,7 +18044,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-symver"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-byte-search",
@@ -18074,7 +18074,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
@@ -18082,6 +18082,7 @@ dependencies = [
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-names",
+ "bytemuck",
  "rustc-hash",
 ]
 

@@ -494,7 +494,7 @@ pub fn scan_prepare(
                     && matches!(resolution.globals[gidx.index()].def,
                     Definition::Section(r) if files[r.file.index()].symbols[r.sym.index()].sym_type() == bald_elf_types::STT_TLS)
                 || gnu_weak_executable_tls
-                    && resolution.globals[gidx.index()].is_undefined_weak()
+                    && resolution.globals[gidx.index()].is_undefined_weak(resolution.values.get(gidx))
                     && resolution.globals[gidx.index()].tls & bald_resolve_types::TLS_REFERENCE != 0
         };
         let indices: Vec<GlobalId> =

@@ -173,7 +173,7 @@ fn intern_default_provide_demand<'link>(
 /// Install non-object definitions before classifying undefined names.
 pub fn inject<'link>(
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    (globals, values): (&mut Vec<Global<'link>>, &mut bald_resolve_types::GlobalValues),
     name_hash_keys: &NameHashKeys,
     inputs: Inputs<'_, 'link>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
@@ -245,7 +245,7 @@ pub fn inject<'link>(
             let index = intern_extra(shards, globals, name_hash_keys, name);
             let global = &mut globals[index.index()];
             global.def = Definition::Absolute { value: *value, size: 0, sym_type: 0, version_name: false };
-            global.value = SymbolValue::resolved(*value);
+            values.set(index, SymbolValue::resolved(*value));
             global.rank = RANK_STRONG;
         }
         let (just_symbols, gnu) = inputs.just_symbols;
@@ -254,7 +254,7 @@ pub fn inject<'link>(
             let index = intern_extra(shards, globals, name_hash_keys, name);
             let global = &mut globals[index.index()];
             let files = inputs.files;
-            if let Some(message) = crate::bind_just_symbol(global, symbol, files, gnu) {
+            if let Some(message) = crate::bind_just_symbol((global, index, values), symbol, files, gnu) {
                 bald_args_diagnostics::report_duplicate(inputs.duplicate_warnings, errors, message, inputs.lld);
             }
             if let Definition::Absolute { sym_type, .. } = global.def
@@ -267,7 +267,7 @@ pub fn inject<'link>(
             arena,
             name_hash_keys,
             shards,
-            globals,
+            (globals, values),
             inputs.version_nodes,
             (inputs.files, inputs.duplicate_warnings),
             errors,

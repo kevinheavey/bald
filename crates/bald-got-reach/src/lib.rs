@@ -60,8 +60,8 @@ pub fn extend_far_targets(
         && layout.target.arch.is_aarch64()
         && script.is_some_and(|script| {
             script.effective_assignments().any(|assignment| {
-                resolution.lookup(assignment.name.as_bytes()).is_some_and(|global| {
-                    global.value.resolved_value() >= bald_input_types::symbol_flags::SMALL_ADDRESS_LIMIT
+                resolution.lookup_idx(assignment.name.as_bytes()).is_some_and(|id| {
+                    resolution.values.get(id).resolved_value() >= bald_input_types::symbol_flags::SMALL_ADDRESS_LIMIT
                 })
             })
         });

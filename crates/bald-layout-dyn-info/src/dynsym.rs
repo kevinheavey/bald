@@ -61,7 +61,7 @@ pub(super) fn build(
         exports.len(),
         inputs.participating_naked.len(),
     ])?;
-    let undefined_tls = |id: &GlobalId| bald_dso_selection_policy::unhashed_tls(&resolution.globals[id.index()]);
+    let undefined_tls = |id: &GlobalId| bald_dso_selection_policy::unhashed_tls(resolution, *id);
     let unhashed_exports =
         if policy.shared || policy.lld { 0 } else { exports.iter().filter(|id| undefined_tls(id)).count() };
     let hashed = |id: &GlobalId| unhashed_exports == 0 || !undefined_tls(id);

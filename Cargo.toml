@@ -168,7 +168,7 @@ bald-dso-aliases = { path = "crates/bald-dso-aliases", version = "1.0.0" }
 bald-dso-definitions = { path = "crates/bald-dso-definitions", version = "3.0.0" }
 bald-dso-gnu-hash = { path = "crates/bald-dso-gnu-hash", version = "1.0.0" }
 bald-dso-group-rescan = { path = "crates/bald-dso-group-rescan", version = "3.0.0" }
-bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version = "5.0.0" }
+bald-dso-selection-policy = { path = "crates/bald-dso-selection-policy", version = "6.0.0" }
 bald-dwarf-read = { path = "crates/bald-dwarf-read", version = "1.0.0" }
 bald-dynamic = { path = "crates/bald-dynamic", version = "1.1.0" }
 bald-dynamic-library = { path = "crates/bald-dynamic-library", version = "1.0.0" }
@@ -452,8 +452,8 @@ bald-layout-assign-records = { path = "crates/bald-layout-assign-records", versi
 bald-layout-assign-relocs = { path = "crates/bald-layout-assign-relocs", version = "1.0.0" }
 bald-layout-assign-sections = { path = "crates/bald-layout-assign-sections", version = "1.0.0" }
 bald-layout-assign-state = { path = "crates/bald-layout-assign-state", version = "2.0.0" }
-bald-layout-assign-symbols = { path = "crates/bald-layout-assign-symbols", version = "1.0.0" }
-bald-layout-assign-values = { path = "crates/bald-layout-assign-values", version = "1.0.0" }
+bald-layout-assign-symbols = { path = "crates/bald-layout-assign-symbols", version = "2.0.0" }
+bald-layout-assign-values = { path = "crates/bald-layout-assign-values", version = "2.0.0" }
 bald-layout-bin = { path = "crates/bald-layout-bin", version = "1.0.0" }
 bald-layout-bin-attrs = { path = "crates/bald-layout-bin-attrs", version = "1.0.0" }
 bald-layout-bin-chunks = { path = "crates/bald-layout-bin-chunks", version = "1.0.0" }
@@ -1088,7 +1088,7 @@ bald-reloc-scan-x86-64 = { path = "crates/bald-reloc-scan-x86-64", version = "1.
 bald-reproduce = { path = "crates/bald-reproduce", version = "1.0.0" }
 bald-resolve-bind-undefined = { path = "crates/bald-resolve-bind-undefined", version = "1.0.0" }
 bald-resolve-comdat = { path = "crates/bald-resolve-comdat", version = "1.0.0" }
-bald-resolve-defsym = { path = "crates/bald-resolve-defsym", version = "3.0.0" }
+bald-resolve-defsym = { path = "crates/bald-resolve-defsym", version = "4.0.0" }
 bald-resolve-demand-preparation = { path = "crates/bald-resolve-demand-preparation", version = "1.0.0" }
 bald-resolve-demand-state = { path = "crates/bald-resolve-demand-state", version = "1.0.0" }
 bald-resolve-dso-commons = { path = "crates/bald-resolve-dso-commons", version = "2.0.0" }
@@ -1127,9 +1127,9 @@ bald-resolve-section-names = { path = "crates/bald-resolve-section-names", versi
 bald-resolve-binding = { path = "crates/bald-resolve-binding", version = "3.0.0" }
 bald-resolve-shard-state = { path = "crates/bald-resolve-shard-state", version = "3.0.0" }
 bald-resolve-shards = { path = "crates/bald-resolve-shards", version = "2.0.0" }
-bald-resolve-symver = { path = "crates/bald-resolve-symver", version = "3.0.0" }
+bald-resolve-symver = { path = "crates/bald-resolve-symver", version = "4.0.0" }
 bald-resolve-tls = { path = "crates/bald-resolve-tls", version = "2.0.0" }
-bald-resolve-types = { path = "crates/bald-resolve-types", version = "2.0.0" }
+bald-resolve-types = { path = "crates/bald-resolve-types", version = "3.0.0" }
 bald-resolve-wrap-metadata = { path = "crates/bald-resolve-wrap-metadata", version = "2.0.0" }
 bald-resolve-wrappers = { path = "crates/bald-resolve-wrappers", version = "2.0.0" }
 bald-response = { path = "crates/bald-response", version = "2.0.0" }

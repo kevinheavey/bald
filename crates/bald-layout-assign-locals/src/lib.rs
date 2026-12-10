@@ -560,11 +560,11 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         && object.symbols.len() - local_capacity == 1
         && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
     {
-        let global = context.resolution.file_globals[file_index][0];
-        let global = &context.resolution.globals[global.index()];
-        let value = global.value;
+        let id = context.resolution.file_globals[file_index][0];
+        let global = &context.resolution.globals[id.index()];
+        let value = context.resolution.values.get(id);
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
-        if global.value().is_some_and(|value| value != 0) {
+        if global.value(value).is_some_and(|value| value != 0) {
             let mut file_value = SymbolValue::ZERO;
             let mut flag = MaybeUninit::uninit();
             let record = file_local
@@ -780,11 +780,14 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
     let dead = &context.resolution.gc_dead_globals;
     let prefetch_global = |offset: usize| {
         if ahead_on
-            && let Some(&global) = file_globals.get(offset)
-            && !dead.get(global.index() / 64).is_some_and(|word| word & (1 << (global.index() % 64)) != 0)
-            && let Some(global) = context.resolution.globals.get(global.index())
+            && let Some(&id) = file_globals.get(offset)
+            && !dead.get(id.index() / 64).is_some_and(|word| word & (1 << (id.index() % 64)) != 0)
+            && let Some(global) = context.resolution.globals.get(id.index())
         {
-            prefetch_read(&global.value);
+            prefetch_read(&global.def);
+            if let Some(value) = context.resolution.values.as_slice().get(id.index()) {
+                prefetch_read(value);
+            }
         }
     };
     for offset in 0..AHEAD {
@@ -870,11 +873,13 @@ pub fn global_slot<const WIDE: bool>(
         (bald_input_types::SymbolValue::ZERO, true, 0)
     } else {
         let global = &context.resolution.globals[global_index.index()];
+        let value = context.resolution.values.get(global_index);
         // A surviving definition at address zero is not a discarded target.
-        let discarded = global.value() == Some(0) && discarded_global(context, object, file_index, index, global.def);
+        let discarded =
+            global.value(value) == Some(0) && discarded_global(context, object, file_index, index, global.def);
         use bald_input_types::symbol_flags::{DEFERRED, UNBOUND_IMPORT};
         // Value assignment leaves every unbound/deferred import at zero.
-        let import_flags = if global.value.resolved_value() != 0 {
+        let import_flags = if value.resolved_value() != 0 {
             0
         } else {
             match global.def {
@@ -883,7 +888,7 @@ pub fn global_slot<const WIDE: bool>(
                 bald_resolve_types::Definition::Dynamic { .. } => {
                     u8::from(context.layout.synthetic.dyn_info.as_ref().is_none_or(|dynamic| {
                         dynamic.metadata.shared
-                            || (global.value.resolved_value() == 0
+                            || (value.resolved_value() == 0
                                 && !dynamic.metadata.canonical_plts.contains(&global_index)
                                 && !dynamic.metadata.copies.iter().any(|copy| copy.global == global_index))
                     })) * UNBOUND_IMPORT
@@ -895,7 +900,7 @@ pub fn global_slot<const WIDE: bool>(
                 | bald_resolve_types::Definition::DiscardedCommon { .. } => 0,
             }
         };
-        (global.value, discarded, import_flags)
+        (value, discarded, import_flags)
     };
     (
         value,

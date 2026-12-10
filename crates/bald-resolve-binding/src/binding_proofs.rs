@@ -1,7 +1,7 @@
 //! Base and induction step for one ordinary, default-visible static ELF name.
 use crate::{DefinitionPolicy, observe_reference, select};
 use bald_elf_types::{STB_GLOBAL, STB_WEAK, STT_NOTYPE};
-use bald_input_types::{FileId, InputSymbolId, SymbolId};
+use bald_input_types::{FileId, InputSymbolId, SymbolId, SymbolValue};
 use bald_resolve_shard_state::ShardGlobalId;
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_types::{
@@ -49,8 +49,8 @@ impl Prefix {
         assert_eq!(global.visibility, 0);
         assert!(!global.version_alias && !global.variant_cc);
         assert!(global.lost_copy == LostCopy::None && global.unique == UniqueState::NONE);
-        assert_eq!(global.value(), Some(0)); // No address assignment before layout.
-        assert_eq!(global.is_unbound_weak(), self.winner().is_none() && self.first_demand.is_none());
+        assert_eq!(global.value(SymbolValue::ZERO), Some(0)); // No address assignment before layout.
+        assert_eq!(global.is_unbound_weak(SymbolValue::ZERO), self.winner().is_none() && self.first_demand.is_none());
         if self.winner().is_none() {
             assert!(matches!(global.def, Definition::WeakUndef));
         }
