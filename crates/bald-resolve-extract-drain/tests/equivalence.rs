@@ -302,3 +302,27 @@ fn skipping_repeated_lld_references_does_not_change_selection_or_order() {
         );
     }
 }
+
+#[test]
+fn lld_split_member_walks_match_the_symbol_walk_with_commons() {
+    // Without causes, the LLD drain raises an extracted member's definitions
+    // before checking its references (`bald_resolve_extract_walks`).
+    for seed in 0..40 {
+        let names: Vec<Vec<u8>> = (0..400).map(|i| format!("name_{i}").into_bytes()).collect();
+        let (mut members, seeds) = scenario(seed, 300, names.len());
+        for (index, member) in members.iter_mut().enumerate() {
+            for (at, symbol) in member.iter_mut().enumerate() {
+                if symbol.0 != 0 && (index + at) % 3 == 0 {
+                    symbol.0 = 3;
+                }
+            }
+        }
+        let scenario = (members, seeds);
+        let symbol_walk = run_mode(&scenario, &names, usize::MAX, Some(false), true);
+        let split_walk = run_mode(&scenario, &names, usize::MAX, Some(true), true);
+        assert!(symbol_walk.1.len() > 10, "seed {seed} extracts too little to test");
+        assert_eq!(symbol_walk.0, split_walk.0, "seed {seed}");
+        let order = |outcome: &Outcome| outcome.1.iter().map(|v| v.0).collect::<Vec<_>>();
+        assert_eq!(order(&symbol_walk), order(&split_walk), "seed {seed}");
+    }
+}

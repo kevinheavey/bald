@@ -10,8 +10,7 @@ use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_extract_waiting::scan::Waiting;
 use bald_resolve_lazy_buffers::seen::DefinitionSet;
 use bald_resolve_lazy_providers::MemberIndex;
-use bald_resolve_lazy_table::Definition;
-use bald_resolve_lazy_table::LazyTable;
+use bald_resolve_lazy_table::{Definition, LazyTable};
 use bald_resolve_scan_order::Visit;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -19,6 +18,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 mod lld_order;
 const SPECULATION_MIN: usize = 256;
+const PLAIN: (Option<&mut DefinitionSet>, Option<&bald_resolve_extract_walks::Walks<'_>>) = (None, None);
 /// Drain state; `causes` tracks `queue` when `want_why` is set.
 pub struct DrainState<'s, 'link, 'table> {
     pub lazy: &'table LazyTable,
@@ -215,7 +215,7 @@ where
             let stop = segment_end.max(*head + 1).min(end);
             while *head < stop && !chosen.needs_restart() {
                 serial_step::<false, _, _, _>(
-                    lazy, chosen, members, rename, want_why, queue, causes, live, *head, on_extract, None,
+                    lazy, chosen, members, rename, want_why, queue, causes, live, *head, on_extract, PLAIN,
                 )?;
                 *head += 1;
             }
@@ -337,7 +337,7 @@ where
             live,
             position,
             on_extract,
-            Some(&mut defined.1),
+            (Some(&mut defined.1), None),
         )?;
         let Some(extracted) = extracted else {
             continue;
@@ -419,7 +419,7 @@ pub(crate) fn serial_step<'a, 'link, 'table, const LLD: bool, M, R, E>(
     live: &mut [bool],
     position: usize,
     on_extract: &mut E,
-    record_definitions: Option<&mut DefinitionSet>,
+    (record_definitions, walks): (Option<&mut DefinitionSet>, Option<&bald_resolve_extract_walks::Walks<'table>>),
 ) -> Result<Option<usize>>
 where
     'link: 'a,
@@ -508,7 +508,8 @@ where
         if !LLD {
             chosen.shared_commons.selected((member, chosen.visit), symbols.0, symbols.1, symbols.2);
         }
-        append_references::<LLD, _>(lazy, chosen, symbols, rename, want_why, member, live, queue, causes)?;
+        let (append, why) = (bald_resolve_extract_walks::append::<LLD, _>, (rename, want_why));
+        append(walks, lazy, chosen, symbols, why, member, live, (queue, causes))?;
     }
     Ok(Some(member))
 }

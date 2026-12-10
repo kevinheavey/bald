@@ -17466,6 +17466,7 @@ dependencies = [
  "bald-resolve-extract-queue",
  "bald-resolve-extract-types",
  "bald-resolve-extract-waiting",
+ "bald-resolve-extract-walks",
  "bald-resolve-lazy-buffers",
  "bald-resolve-lazy-providers",
  "bald-resolve-lazy-table",
@@ -17659,6 +17660,19 @@ dependencies = [
  "bald-pool-topology",
  "bald-rayon",
  "bald-resolve-scan-order",
+]
+
+[[package]]
+name = "bald-resolve-extract-walks"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-input-types",
+ "bald-rayon",
+ "bald-resolve-extract-chosen",
+ "bald-resolve-extract-members",
+ "bald-resolve-extract-queue",
+ "bald-resolve-lazy-table",
 ]
 
 [[package]]

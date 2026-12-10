@@ -329,6 +329,22 @@ whose SMT sibling is busy alike). The drain is order-dependent and runs at
 ~12 ns per symbol; shortening it needs less serial work per symbol, not
 placement or prefetching.
 
+Why prefetching did nothing: only ~110k of the walk's loads missed L2. It
+was branch-bound, ~28 cycles per symbol, about 10 of them mispredictions
+(one per two symbols) as definitions and references interleave. Splitting
+each member's symbols by kind ahead of the drain (`bald-resolve-extract-
+walks`: definitions to raise, then references to check, names without an
+entry dropped) cut `append_references`' cycles ~5x and the drain under perf
+from 68 to 41 ms. Raising a member's definitions first only drops
+references to names it defines itself, which popping would settle anyway;
+the drain equivalence tests compare both walks with and without commons.
+The lists cost ~0.5% of the link's cycles to build for every member: built
+in the link pool at the drain's start they queued behind member parsing
+and took the whole gain, so they are built on the drain's own pool.
+Chrome release -8 ms median over 16 alternating rounds (~1%), outputs of
+nine release links byte-identical; it applies only when no extraction
+causes are reported.
+
 Smaller serial pieces fixed the same day: `gc_relocation_candidates` walked
 every global on one core (~5 ms), and the Arm CMSE veneer object was
 searched for by name in every link (e28fa3d587).

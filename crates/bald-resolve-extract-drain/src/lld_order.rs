@@ -29,7 +29,7 @@ pub(crate) fn settle<'a, 'link, 'table, M, R, E>(
 where
     'link: 'a,
     'table: 'a,
-    M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>>,
+    M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
     R: Fn(&[u8]) -> Option<&'link [u8]>,
     E: FnMut(usize, Option<Cause<'link>>),
 {
@@ -38,6 +38,9 @@ where
     let when = |entry: &QueueEntry<'_>, at: usize| entry.target().max(at);
     let end = live.len();
     let reference_order = bald_resolve_extract_queue::order::ReferenceOrder::new(read_definitions);
+    // Members' symbols split by kind, for a drain that records no causes.
+    let build = || bald_resolve_extract_walks::Walks::build(lazy, end, members);
+    let walks = chosen.lld_omit_member_causes.then(|| crate::on_drain_pool(crate::drain_pool(), build));
     // The references queued so far, by when lld takes them up (sorted once:
     // there are many), and deferred references in stable per-input queues.
     // Only DSO demands need binding history; ordinary archive links allocate nothing.
@@ -186,7 +189,7 @@ where
             live,
             position,
             on_extract,
-            None,
+            (None, walks.as_ref()),
         )?;
         let Some(member) = extracted else {
             continue;
