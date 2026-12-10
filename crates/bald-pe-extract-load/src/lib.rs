@@ -62,7 +62,9 @@ pub fn prepare<'a>(
             if !coff_archive::is_archive(data) {
                 return (None, None);
             }
-            match candidate.filter(|&first| datas[first] == data) {
+            // A repeated path is usually mapped once: the same bytes, without
+            // comparing megabytes of them.
+            match candidate.filter(|&first| std::ptr::eq(datas[first], data) || datas[first] == data) {
                 Some(first) => (None, Some(first)),
                 None => (Some(index_archive(data, *rewrite_member)), None),
             }
