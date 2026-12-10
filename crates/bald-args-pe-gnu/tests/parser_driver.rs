@@ -95,3 +95,25 @@ fn automatic_parser_keeps_the_configured_gnu_option_table() {
     assert_eq!(selected, ParserDriver::GnuPe(if narrow { GnuPeTable::I386 } else { GnuPeTable::Amd64 }));
     assert_eq!(selected.gnu_pe_i386(), Some(narrow));
 }
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(4)]
+fn only_llvm_style_script_search_can_see_later_directories() {
+    use bald_args_pe_gnu::ScriptSearch;
+    let mode = parser_mode();
+    let policy = mode.script_search();
+    assert_eq!(policy == ScriptSearch::BeforeParsing, mode.elf_lld_syntax());
+    assert_eq!(policy == ScriptSearch::AtExplicitScript, !mode.elf_lld_syntax() && mode.lld_semantics());
+    assert_eq!(policy == ScriptSearch::ParsedDirectories, !mode.elf_lld_syntax() && !mode.lld_semantics());
+    let cache = std::cell::OnceCell::new();
+    let mut reads = 0;
+    for _ in 0..2 {
+        let _ = policy.for_explicit_script(&cache, || {
+            reads += 1;
+            Vec::new()
+        });
+    }
+    assert_eq!(reads, u8::from(!mode.elf_lld_syntax() && mode.lld_semantics()));
+    kani::cover!(mode == ParserDriver::Native && policy == ScriptSearch::AtExplicitScript);
+}

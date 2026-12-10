@@ -85,6 +85,56 @@ def script_entry_survey(work, driver, reference, lld):
     return checked
 
 
+def ordered_script_search_survey(root, drivers):
+    work = root / "ordered-script-search"
+    work.mkdir()
+    (work / "entry.o").write_bytes(assemble(work, ".globl _start\n_start: call pick\nadd $script_mark,%eax\n"
+                                            "mov %eax,%edi\nmov $60,%eax\nsyscall\n"))
+    for name, mark in (("a", 1), ("b", 2), ("z", 4)):
+        directory = work / name
+        directory.mkdir()
+        (directory / "pick.o").write_bytes(assemble(work, f".globl pick\npick: mov ${mark},%eax\nret\n"))
+        subprocess.run(["ar", "crs", "pick.a", "pick.o"], cwd=directory, check=True)
+        (directory / "mark.ld").write_text(f"script_mark = {16 * mark};\n")
+    # The decoy always has both files. Using either one changes the exit code.
+    (work / "z" / "libpick.a").hardlink_to(work / "z" / "pick.a")
+    (work / "z" / "select.ld").write_text("script_mark = 64;\n")
+    count = 0
+    availability = ((s, a) for s, a in product(range(4), repeat=2) if s or a)
+    for scripts, archives in availability:
+        for name, bit in (("a", 1), ("b", 2)):
+            directory = work / name
+            for filename, source, mask in (("select.ld", "mark.ld", scripts), ("libpick.a", "pick.a", archives)):
+                path = directory / filename
+                path.unlink(missing_ok=True)
+                if mask & bit:
+                    path.hardlink_to(directory / source)
+        for reverse, late, output in product((False, True), (False, True), ("-Lz", "--")):
+            order = (("b", 2), ("a", 1)) if reverse else (("a", 1), ("b", 2))
+            dirs = ["-L", order[0][0], "-L" + order[1][0]]
+            inputs = ["-T", "select.ld", "entry.o", "-lpick"]
+            words = ["-o", output, *(inputs + dirs if late else dirs + inputs)]
+            expected = None
+            if scripts and archives:
+                script = next(bit for _, bit in order if scripts & bit)
+                archive = next(bit for _, bit in order if archives & bit)
+                expected = 16 * script + archive
+            for driver in drivers:
+                image = work / output
+                image.unlink(missing_ok=True)
+                p = subprocess.run([*driver, *words], cwd=work, capture_output=True, timeout=10)
+                if expected is not None:
+                    ok = (p.returncode == 0 and not p.stdout and not p.stderr
+                          and image.read_bytes()[:6] == b"\x7fELF\x02\x01"
+                          and subprocess.run([image], timeout=5).returncode == expected)
+                else:
+                    missing = b"select.ld" if not scripts else b"-lpick"
+                    ok = p.returncode == 1 and not p.stdout and missing in p.stderr and not image.exists()
+                require(ok, (driver, words, scripts, archives, p.returncode, p.stderr))
+                count += 1
+    return count
+
+
 def default_script_survey(work, drivers, lld):
     image = work / "default-entry"
     for prefix, symbol in (("first", "early"), ("last", "late"), ("explicit", "from_script")):
@@ -647,6 +697,12 @@ def main():
                                 package="bald-args-state",
                                 extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
                                 cbmc_args=("--arrays-uf-always", "--object-bits", "12"))
+        verify_policy_harnesses(("only_llvm_style_script_search_can_see_later_directories",),
+                                ("mode == ParserDriver::Native && policy == ScriptSearch::AtExplicitScript",),
+                                package="bald-args-pe-gnu")
+        verify_policy_harnesses(("lld_search_path_operand_role",), (), package="bald-driver-options")
+        verify_policy_harnesses(("first_existing_candidate_and_miss_prefix",),
+                                ("actual == Some(5) && exact",), package="bald-input-selection")
         verify_output_conflict_harnesses()
         verify_loader_string_harnesses()
         linker = build_linker("bald")
@@ -679,6 +735,7 @@ def main():
             count = default_script_survey(work, drivers, name == "ld.lld")
             defaults += count
             if name == "ld.lld":
+                searches = ordered_script_search_survey(work, drivers)
                 auto_scripts = count
                 information = lld_information_survey(work, drivers)
                 failures = lld_input_errors_survey(work, drivers)
@@ -703,7 +760,7 @@ def main():
         native = bald("bald-elf")
         for disable in ("--no-build-id", "--build-id=none"):
             require(outcome(work, native, ("--build-id=bad", disable)) == ("ok", None), disable)
-    print(f"Verified {writers} output format selections, {entries} paired entry selections, {defaults} paired script selections, "
+    print(f"Verified {searches} ordered script and archive searches, {writers} output format selections, {entries} paired entry selections, {defaults} paired script selections, "
           f"{auto_scripts} automatic script selections, {filtees} paired filtee selections, "
           f"{auto_filtees} automatic filtee selections, {information} information invocations, {modes} output-mode cases "
           f"on each of three drivers, {banners} version handoffs, {version_inputs} version/input selections, {failures} input failure invocations, 37 paired build-ID or job selections and two native regressions.")
