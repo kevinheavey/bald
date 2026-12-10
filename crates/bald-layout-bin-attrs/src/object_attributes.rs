@@ -4,7 +4,7 @@
 //! ULEB128-tagged values. Only the file-scope subsubsection of the target's
 //! own vendor is decoded; other vendors' subsections stay opaque bytes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use anyhow::{Context, Result, bail};
 use bald_binary_read::leb128::read_uleb128;
@@ -159,4 +159,73 @@ pub fn write(vendor: &[u8], big: bool, file: impl IntoIterator<Item = (u64, Valu
         out.extend_from_slice(&raw);
     }
     out
+}
+
+/// Merge s390 and SPARC file attributes. SPARC advertises every instruction
+/// set used by the inputs. On s390, the unspecified vector ABI agrees with
+/// either explicit ABI; GNU ld warns on a conflict and keeps the larger tag.
+#[cold]
+pub fn merge_gnu(
+    files: &[bald_input_types::FileRef<'_>],
+    inputs: &[bald_input_types::InputSectionId],
+    warn: impl Fn(std::fmt::Arguments<'_>),
+) -> Result<Vec<u8>> {
+    const VENDOR: &[u8] = b"gnu";
+    const S390_VECTOR_ABI: u64 = 8;
+    const SPARC_HWCAPS: u64 = 4;
+    const SPARC_HWCAPS2: u64 = 8;
+    let first = files[inputs[0].file().index()];
+    let big = first.big_endian;
+    let sparc = first.e_machine == bald_elf_types::EM_SPARCV9;
+    let mut merged = Attributes::new();
+    let mut vendors = Vendors::new();
+    let mut common = None;
+    for (index, &input) in inputs.iter().enumerate() {
+        let obj = files[input.file().index()];
+        let data = obj.section_bytes(input.section().index())?;
+        // The usual case is one ABI record repeated in every object. Decode
+        // it once until an input changes the merged state.
+        if common == Some(data) {
+            continue;
+        }
+        let mut extra = Vendors::new();
+        let parsed = match parse(data, VENDOR, big, is_string, &mut extra) {
+            Ok(parsed) => parsed,
+            Err(error) => {
+                common = None;
+                warn(format_args!("{}: invalid .gnu.attributes: {error}", obj.name));
+                continue;
+            }
+        };
+        common = (index == 0 && (sparc || int(&parsed, S390_VECTOR_ABI) <= 2)).then_some(data);
+        for (name, bytes) in extra {
+            vendors.entry(name).or_insert(bytes);
+        }
+        for (tag, value) in parsed {
+            match merged.entry(tag) {
+                Entry::Vacant(entry) => {
+                    entry.insert(value);
+                }
+                Entry::Occupied(mut entry) => {
+                    if let (Value::Int(old), Value::Int(new)) = (entry.get_mut(), value) {
+                        if sparc && matches!(tag, SPARC_HWCAPS | SPARC_HWCAPS2) {
+                            *old |= new;
+                        } else if !sparc && tag == S390_VECTOR_ABI && *old != new {
+                            if *old > 2 || new > 2 {
+                                warn(format_args!("{}: unknown s390 vector ABI ({old} or {new})", obj.name));
+                            } else {
+                                if *old != 0 && new != 0 {
+                                    warn(format_args!("{}: conflicting s390 vector ABIs ({old} and {new})", obj.name));
+                                }
+                                *old = (*old).max(new);
+                            }
+                        } else if *old == 0 {
+                            *old = new;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(write(VENDOR, big, merged, vendors))
 }

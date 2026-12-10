@@ -24,12 +24,19 @@ pub fn decompressed_debug_suffix<'link>(
 pub fn is_gnu_property_section(name: &[u8]) -> bool {
     name == b".note.gnu.property"
 }
-/// Build attributes merged for RISC-V, ARM, AArch64 and PowerPC.
+/// Build attributes merged into a single output section.
 #[inline(always)]
 pub fn is_riscv_attributes_section(name: &[u8], machine: u16) -> bool {
     name == b".riscv.attributes"
         || (name == b".ARM.attributes" && (machine == bald_elf_types::EM_ARM || machine == bald_elf_types::EM_AARCH64))
-        || (name == b".gnu.attributes" && matches!(machine, bald_elf_types::EM_PPC | bald_elf_types::EM_PPC64))
+        || (name == b".gnu.attributes"
+            && matches!(
+                machine,
+                bald_elf_types::EM_PPC
+                    | bald_elf_types::EM_PPC64
+                    | bald_elf_types::EM_S390
+                    | bald_elf_types::EM_SPARCV9
+            ))
 }
 #[inline(always)]
 pub fn is_eh_frame_section(name: &[u8]) -> bool {

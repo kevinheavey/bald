@@ -248,3 +248,29 @@ fn a34_s390sparc_05_gnu_larl_of_a_hidden_undefined_weak_symbol_loads_zero() {
         "larl of an undefined weak becomes lay %r2, 0"
     );
 }
+
+#[test]
+fn s390x_and_sparc64_merge_gnu_attributes_through_partial_links() {
+    for (fixture, tag, first, second, expected) in [
+        (Fixture::s390x(), 8, 0, 2, "Tag_GNU_S390_ABI_Vector: hardware"),
+        (Fixture::new(), 4, 1, 2, "Tag_GNU_Sparc_HWCAPS: mul32|div32"),
+    ] {
+        let Some(t) = fixture else { continue };
+        for (name, value) in [("first", first), ("second", second)] {
+            let start = if name == "first" { ".globl _start\n_start: nop\n" } else { "" };
+            let section = format!(
+                ".text\n{start}.section .gnu.attributes,\"\",@0x6ffffff5\n\
+                 .byte 65\n.long 15\n.asciz \"gnu\"\n.byte 1\n.long 7\n.byte {tag},{value}",
+            );
+            t.assemble(name, &section);
+        }
+        t.linked(&["-r", "-o", "partial.o", "first.o", "second.o"]);
+        t.linked(&["-o", "full", "first.o", "second.o"]);
+        t.linked(&["-o", "roundtrip", "partial.o"]);
+        for output in ["partial.o", "full", "roundtrip"] {
+            let attrs = t.readelf(&["-A"], output);
+            assert_eq!(attrs.matches("Attribute Section:").count(), 1, "{output}: {attrs}");
+            assert!(attrs.contains(expected), "{output}: {attrs}");
+        }
+    }
+}

@@ -547,6 +547,11 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                 merged
             };
             (merged, b".gnu.attributes".as_slice())
+        } else if matches!(machine, bald_elf_types::EM_S390 | bald_elf_types::EM_SPARCV9) {
+            let merged = bald_layout_bin_attrs::object_attributes::merge_gnu(files, &riscv_attribute_inputs, |args| {
+                diagnostics.warn(args);
+            })?;
+            (merged, b".gnu.attributes".as_slice())
         } else {
             let invalid = |name: &str, error: &anyhow::Error| {
                 if opts.lld {
