@@ -19,6 +19,7 @@ bald-pe-gnu-directives.workspace = true
 bald-args-pe-values.workspace = true
 bald-coff.workspace = true
 anyhow.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true

@@ -192,11 +192,14 @@ pub fn imported_dll_main_warnings(
     i386: bool,
     warn: bool,
 ) -> Vec<bald_pe_warning::Warning> {
-    let mut slots: Vec<usize> = (cache.archives.iter().filter(|_| warn))
+    // Every archive's whole index, in parallel: serially 15 ms of Chromium's.
+    use rayon::prelude::*;
+    let archives: Vec<_> = cache.archives.iter().filter(|_| warn).collect();
+    let mut slots: Vec<usize> = (archives.into_par_iter())
         .filter(|(_, archive)| {
             let skipped =
                 |&(name, offset): &(&[u8], u64)| bald_pe_library_index::imported_dll_main(archive, name, offset, i386);
-            archive.index.iter().any(skipped)
+            archive.index.par_iter().any(skipped)
         })
         .map(|(&slot, _)| slot)
         .collect();

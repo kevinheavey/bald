@@ -13726,6 +13726,7 @@ dependencies = [
  "bald-coff-types",
  "bald-input-file-name",
  "bald-pe-gnu-directives",
+ "bald-rayon",
 ]
 
 [[package]]
