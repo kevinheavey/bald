@@ -10,6 +10,15 @@ pub fn link(argv: &[&str], invocation: Invocation) -> Result<Completion, CliFail
 pub struct Backend;
 
 impl NativeBackend for Backend {
+    fn rejected_elf_inputs(
+        &self,
+        inputs: bald_args_native::rejected::RejectedElfInputs<'_>,
+        diagnostics: &bald_args_diagnostics::Diagnostics,
+        error: bald_error_core::Error,
+    ) -> bald_error_core::Error {
+        bald_elf_driver_inputs::rejected::diagnose(inputs, diagnostics, error)
+    }
+
     fn link<'arg: 'link, 'link>(&self, request: LinkRequest<'arg, 'link, '_>) -> bald_error_core::Result<()> {
         let LinkRequest {
             input_context, diagnostics, output_transaction, args, timer, execution, cache_commit, ..

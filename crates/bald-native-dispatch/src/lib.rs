@@ -9,6 +9,15 @@ pub fn link(argv: &[&str], invocation: Invocation) -> Result<Completion, CliFail
 struct Universal;
 
 impl NativeBackend for Universal {
+    fn rejected_elf_inputs(
+        &self,
+        inputs: bald_args_native::rejected::RejectedElfInputs<'_>,
+        diagnostics: &bald_args_diagnostics::Diagnostics,
+        error: bald_error_core::Error,
+    ) -> bald_error_core::Error {
+        bald_elf_frontend::Backend.rejected_elf_inputs(inputs, diagnostics, error)
+    }
+
     fn link<'arg: 'link, 'link>(&self, request: LinkRequest<'arg, 'link, '_>) -> bald_error_core::Result<()> {
         match request.input_format {
             InputFormat::Elf => bald_elf_frontend::Backend.link(request),

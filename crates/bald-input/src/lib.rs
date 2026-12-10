@@ -89,17 +89,22 @@ struct ExpansionContext<'work, 'link> {
     after_default: bool,
     memory: Option<&'work bald_script_types::memory::Memory>,
 }
-fn expand_inputs_mode<'arg: 'link, 'link>(
+struct OpenedGroups<'link> {
+    ranks: Vec<u32>,
+    groups: Vec<Result<RawGroup<'link>>>,
+    literal_bindings: Option<bald_input_script::registration::Bindings>,
+}
+
+fn open_groups<'arg: 'link, 'link>(
     input_context: &InputContext<'link>,
     inputs: &[Input<'arg>],
     lib_dirs: &[PathBuf],
     static_mode: bool,
     prefer_known_len: bool,
     after: Option<u32>,
-    format_events: &[bald_script_types::OutputFormatEvent],
-) -> Result<ExpandedInputs<'link>> {
-    let collect_stats = after.is_none();
-    let mut ranks = bald_input_rank::scan_ranks(inputs, after.unwrap_or(0));
+    serial: bool,
+) -> Result<OpenedGroups<'link>> {
+    let ranks = bald_input_rank::scan_ranks(inputs, after.unwrap_or(0));
     let libraries = LibrarySearch::new(lib_dirs).with_target(library_target(input_context, inputs));
     let deferred_floor = std::sync::OnceLock::new();
     let format_fallback = std::sync::OnceLock::new();
@@ -122,7 +127,7 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
     let resolve = |(input, rank), libraries: &LibrarySearch<'_>, position| {
         resolve_input(input_context, static_mode, (input, rank, position), libraries)
     };
-    let _prefetch = (inputs.len() >= bald_input_prefetch::MIN_INPUTS).then(|| {
+    let _prefetch = (!serial && inputs.len() >= bald_input_prefetch::MIN_INPUTS).then(|| {
         bald_input_prefetch::start(
             inputs
                 .iter()
@@ -158,7 +163,7 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
     // With one lane there is no work to overlap with a large input. Keep
     // command order and avoid querying every file just to schedule the lane.
     let mut groups: Vec<Result<RawGroup<'link>>> =
-        if rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1 {
+        if serial || (rayon::current_thread_index().is_some() && rayon::current_num_threads() == 1) {
             (0..inputs.len()).map(expand_one).collect()
         } else if inputs.len() >= LARGEST_FIRST_INPUTS {
             largest_first(inputs, &expand_one)
@@ -289,6 +294,33 @@ fn expand_inputs_mode<'arg: 'link, 'link>(
         }
         literal_bindings = Some(registry.finish(&mut groups));
     }
+    Ok(OpenedGroups { ranks, groups, literal_bindings })
+}
+
+/// Read inputs up to LLD's output-option checks. Keep a result per input
+/// so the driver can report symbol donors at their original positions.
+#[cold]
+pub fn rejected_elf_inputs<'arg: 'link, 'link>(
+    context: &InputContext<'link>,
+    inputs: &[Input<'arg>],
+    directories: &[PathBuf],
+) -> Result<Vec<Result<()>>> {
+    let opened = open_groups(context, inputs, directories, false, false, None, true)?;
+    Ok(opened.groups.into_iter().map(|group| group.map(drop)).collect())
+}
+
+fn expand_inputs_mode<'arg: 'link, 'link>(
+    input_context: &InputContext<'link>,
+    inputs: &[Input<'arg>],
+    lib_dirs: &[PathBuf],
+    static_mode: bool,
+    prefer_known_len: bool,
+    after: Option<u32>,
+    format_events: &[bald_script_types::OutputFormatEvent],
+) -> Result<ExpandedInputs<'link>> {
+    let collect_stats = after.is_none();
+    let OpenedGroups { mut ranks, groups, literal_bindings } =
+        open_groups(input_context, inputs, lib_dirs, static_mode, prefer_known_len, after, false)?;
     let cap = groups.iter().map(|g| g.as_ref().map_or(0, RawGroup::len)).sum();
     let object_bytes = if collect_stats {
         groups.iter().fold(0u64, |bytes, group| bytes.saturating_add(group.as_ref().map_or(0, RawGroup::object_bytes)))

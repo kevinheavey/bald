@@ -19,10 +19,6 @@ use std::ops::ControlFlow;
 use std::path::PathBuf;
 pub type OptionsOutcome<'arg> = ControlFlow<information::Reply, ParseState<'arg>>;
 
-pub fn check_gnu_filtees(s: &ParseState<'_>) -> Result<(), &'static str> {
-    bald_elf_error_policy::check_filtees(s.common.mode.shared(), &s.elf_dynamic.filter, &s.elf_dynamic.auxiliary, None)
-}
-
 pub fn parse_options<'arg>(
     diagnostics: &Diagnostics,
     (chroot, pe_gnu, mut pe_flags, lld, driver): (Option<PathBuf>, bool, slash::Flags, bool, Driver),
@@ -30,6 +26,7 @@ pub fn parse_options<'arg>(
     native_argv: bald_native_argv::Parse,
     script_remap: Option<bald_args_elf::InputRemap>,
     requested_incremental: Option<bool>,
+    rejected: Option<&mut Option<bald_args_native::rejected::RejectedElfInputs<'arg>>>,
     (words, split_lld, target): (&[&'arg str], bool, Target<'_>),
 ) -> Result<OptionsOutcome<'arg>> {
     let mut state = ParseState::default();
@@ -415,8 +412,11 @@ pub fn parse_options<'arg>(
             return Err(error);
         }
     }
-    if let Some(name) = state.common.information.output_format.as_deref() {
-        bald_args_parse_c::optimization::oformat(lld, name)?;
+    if let Some(name) = bald_args_native::rejected::format_to_check(&state, pe_gnu)
+        && let Err(error) = bald_args_parse_c::optimization::oformat(lld, name)
+    {
+        bald_args_native::rejected::RejectedElfInputs::format_error(rejected, state, pe_gnu);
+        return Err(error);
     }
     if matches!(state.common.deferred_print, Some(PrintRequest::Help)) {
         if let Some(name) = dylib_versions.missing_operand() {

@@ -1,22 +1,24 @@
 //! A link can pick a different frontend after native option parsing.
+use crate::rejected::RejectedElfInputs;
 use bald_args_state::{ParseState, PrintRequest};
 use bald_input_format::InputFormat;
 use std::io::Write as _;
 use std::ops::ControlFlow;
 
-pub struct LinkParse {
+pub struct LinkParse<'arg> {
+    pub rejected_inputs: Option<RejectedElfInputs<'arg>>,
     pub frontend: Option<InputFormat>,
     pub version_banner: Option<String>,
     automatic: bool,
 }
 
-impl From<Option<InputFormat>> for LinkParse {
+impl From<Option<InputFormat>> for LinkParse<'_> {
     fn from(frontend: Option<InputFormat>) -> Self {
-        Self { frontend, automatic: frontend.is_none(), version_banner: None }
+        Self { rejected_inputs: None, frontend, automatic: frontend.is_none(), version_banner: None }
     }
 }
 
-impl LinkParse {
+impl LinkParse<'_> {
     #[cold]
     pub fn reject<T>(self, wasm: impl FnOnce(bool) -> Option<T>, native: impl FnOnce(Option<String>) -> T) -> T {
         if self.automatic

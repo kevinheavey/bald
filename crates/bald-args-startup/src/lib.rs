@@ -34,6 +34,9 @@ pub fn prepend(state: &mut bald_args_state::ParseState<'_>) {
         for (_, position, _, _) in &mut state.elf_dynamic.extraction_definitions {
             *position = position.saturating_add(1);
         }
+        for position in &mut state.elf_link.just_symbol_positions {
+            *position += 1;
+        }
         if let Some(position) = &mut state.script.script_position {
             *position += 1;
         }

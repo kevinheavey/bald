@@ -15,16 +15,52 @@ pub fn finish<T, E>(
     limit: usize,
     mut report: impl FnMut(&E),
 ) -> Option<Terminal<E>> {
-    let mut errors = groups.filter_map(Result::err);
-    let mut pending = errors.next()?;
+    let mut pending = None;
     let mut remaining = limit;
-    for next in errors {
-        report(&pending);
-        if remaining == 1 {
-            return Some(Terminal::LimitAfter(pending));
+    for group in groups {
+        let Err(next) = group else { continue };
+        if let Some(last) = pending.replace(next) {
+            report(&last);
+            if remaining == 1 {
+                return Some(Terminal::LimitAfter(last));
+            }
+            remaining = remaining.saturating_sub(1);
         }
-        remaining = remaining.saturating_sub(1);
-        pending = next;
     }
-    Some(Terminal::Error(pending))
+    pending.map(Terminal::Error)
+}
+
+/// LLD reports option value errors before reading inputs. A conflicting
+/// output mode is diagnosed only if reading the inputs succeeded.
+pub enum OptionError<E> {
+    BeforeInputs(E),
+    AfterInputs(E),
+}
+
+pub fn finish_rejected<E>(
+    option: OptionError<E>,
+    mut inputs: impl Iterator<Item = Result<(), E>>,
+    donors: impl Iterator<Item = (usize, Result<(), E>)>,
+    limit: usize,
+    report: impl FnMut(&E),
+) -> Terminal<E> {
+    // Donor positions count preceding ordinary inputs. Ties retain argv order.
+    let mut donors = donors.peekable();
+    let mut position = 0;
+    let ordered = std::iter::from_fn(move || {
+        if donors.peek().is_some_and(|(at, _)| *at <= position) {
+            return donors.next().map(|(_, result)| result);
+        }
+        if let Some(input) = inputs.next() {
+            position += 1;
+            return Some(input);
+        }
+        donors.next().map(|(_, result)| result)
+    });
+    match option {
+        OptionError::BeforeInputs(error) => {
+            finish(std::iter::once(Err(error)).chain(ordered), limit, report).expect("option value error")
+        }
+        OptionError::AfterInputs(error) => finish(ordered, limit, report).unwrap_or(Terminal::Error(error)),
+    }
 }

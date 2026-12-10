@@ -58,3 +58,7 @@ fn error(state: &ParseState<'_>, gnu_pe: bool, linking: bool, original: &'static
     });
     if text.is_empty() { anyhow::Error::msg(original) } else { anyhow::Error::msg(text) }
 }
+
+pub fn check_gnu_filtees(s: &ParseState<'_>) -> std::result::Result<(), &'static str> {
+    bald_elf_error_policy::check_filtees(s.common.mode.shared(), &s.elf_dynamic.filter, &s.elf_dynamic.auxiliary, None)
+}

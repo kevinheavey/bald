@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-types.workspace = true
+bald-args-native.workspace = true
 bald-binary-read.workspace = true
 bald-error.workspace = true
 bald-error-core.workspace = true
