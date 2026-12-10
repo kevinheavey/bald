@@ -3,7 +3,45 @@
 use anyhow::Result;
 use bald_args_macho::MachoArgs;
 use bald_args_output_mode::OutputMode;
+use bald_args_state::ParseState;
 use bald_args_values::parse_dylib_version;
+use bald_driver_options::Driver;
+use bald_input_format::InputFormat;
+
+pub enum Target<'a> {
+    Options,
+    Inputs(&'a mut Option<InputFormat>, fn(&ParseState<'_>) -> Option<InputFormat>),
+    Macho,
+}
+
+impl<'a> Target<'a> {
+    pub fn for_link(frontend: &'a mut Option<InputFormat>, detect: fn(&ParseState<'_>) -> Option<InputFormat>) -> Self {
+        match *frontend {
+            Some(InputFormat::Macho) => Self::Macho,
+            None => Self::Inputs(frontend, detect),
+            _ => Self::Options,
+        }
+    }
+
+    pub fn for_driver(self, driver: Driver) -> Self {
+        match self {
+            Self::Inputs(..) if driver != Driver::Native => Self::Options,
+            target => target,
+        }
+    }
+
+    #[cold]
+    fn confirms_macho(self, state: &ParseState<'_>) -> bool {
+        match self {
+            Self::Options => false,
+            Self::Macho => true,
+            Self::Inputs(frontend, detect) => {
+                *frontend = detect(state);
+                *frontend == Some(InputFormat::Macho)
+            }
+        }
+    }
+}
 
 pub struct DylibVersions<'arg>(Result<Fields<'arg>, &'static str>);
 
@@ -59,25 +97,41 @@ impl<'arg> DylibVersions<'arg> {
     }
 
     #[inline]
-    pub fn finish(self, macho: &mut MachoArgs, mode: OutputMode) -> Result<()> {
-        let fields = self.0.map_err(|name| match macho.selected_platform_error(mode.relocatable()) {
+    pub fn finish_parse(&self, state: &mut ParseState<'_>, target: Target<'_>) -> Result<()> {
+        let mode = state.common.mode;
+        let result = self.finish(&mut state.macho, mode);
+        if result.is_err() && target.confirms_macho(state) && !state.macho.uses_macho_options() {
+            return self.finish_for(&mut state.macho, mode, true);
+        }
+        result
+    }
+
+    #[inline]
+    pub fn finish(&self, macho: &mut MachoArgs, mode: OutputMode) -> Result<()> {
+        self.finish_for(macho, mode, macho.uses_macho_options())
+    }
+
+    #[inline]
+    fn finish_for(&self, macho: &mut MachoArgs, mode: OutputMode, selected: bool) -> Result<()> {
+        let platform = || if selected { macho.platform_error(mode.relocatable()) } else { None };
+        let fields = self.0.as_ref().map_err(|name| match platform() {
             Some(platform) => anyhow::anyhow!("{name}: missing argument\n{platform}"),
             None => anyhow::anyhow!("{name}: missing argument"),
         })?;
         if fields.compatibility.is_some() || fields.current.is_some() {
-            fields.apply(macho, mode)?;
+            fields.apply(macho, mode, selected)?;
         }
         Ok(())
     }
 }
 
 impl Fields<'_> {
-    fn apply(self, macho: &mut MachoArgs, mode: OutputMode) -> Result<()> {
+    fn apply(&self, macho: &mut MachoArgs, mode: OutputMode, selected: bool) -> Result<()> {
         // With no Mach-O selector the native driver can still link an ELF input.
         // In that case the selected backend owns the output-kind check.
-        let wrong_output = macho.uses_macho_options() && (!mode.shared() || macho.bundle);
-        let compatibility = self.compatibility.map(|op| op.resolve(wrong_output)).transpose();
-        let current = self.current.map(|op| op.resolve(wrong_output)).transpose();
+        let wrong_output = selected && (!mode.shared() || macho.bundle);
+        let compatibility = self.compatibility.as_ref().map(|op| op.resolve(wrong_output)).transpose();
+        let current = self.current.as_ref().map(|op| op.resolve(wrong_output)).transpose();
         let message = match (compatibility, current) {
             (Ok(compatibility), Ok(current)) => {
                 macho.compatibility_version = compatibility;
@@ -87,7 +141,7 @@ impl Fields<'_> {
             (Err(first), Err(second)) => format!("{first}\n{second}"),
             (Err(one), _) | (_, Err(one)) => one,
         };
-        if let Some(message) = macho.selected_platform_error(mode.relocatable()) {
+        if selected && let Some(message) = macho.platform_error(mode.relocatable()) {
             return Err(anyhow::Error::msg(message));
         }
         macho.check_undefined_treatment()?;

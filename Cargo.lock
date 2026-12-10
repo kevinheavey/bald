@@ -269,7 +269,9 @@ dependencies = [
  "bald-args-implicit-directives",
  "bald-args-incremental",
  "bald-args-lto",
+ "bald-args-native",
  "bald-args-ordering-fragment",
+ "bald-args-parse-macho",
  "bald-args-parser",
  "bald-args-pe",
  "bald-args-pe-compat",
@@ -458,8 +460,10 @@ name = "bald-args-native"
 version = "6.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-elf",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-input-format",
  "bald-native-argv",
 ]
 
@@ -587,6 +591,7 @@ dependencies = [
  "bald-args-values",
  "bald-driver-options",
  "bald-error",
+ "bald-input-format",
  "bald-lld-lto-options",
  "bald-symbol-pattern",
 ]
@@ -605,6 +610,7 @@ dependencies = [
  "bald-args-parse-a",
  "bald-args-parse-b",
  "bald-args-parse-c",
+ "bald-args-parse-macho",
  "bald-args-pe-compat",
  "bald-args-pe-defaults",
  "bald-args-pe-gnu",

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-format.workspace = true
 bald-error.workspace = true
 bald-args-spelling.workspace = true
 bald-driver-options.workspace = true

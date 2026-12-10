@@ -40,7 +40,7 @@ fn gnu_operand_ownership_and_scopes_reach_the_input_records() {
                     Default::default(),
                     None,
                     None,
-                    (&argv, false),
+                    (&argv, false, bald_args_parse_macho::dylib_versions::Target::Options),
                 )
                 .unwrap_or_else(|error| panic!("{argv:?}: {error}"));
                 let ControlFlow::Continue(state) = parsed else { panic!("{argv:?}") };
@@ -113,7 +113,7 @@ fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
                 Default::default(),
                 None,
                 None,
-                (&words, false),
+                (&words, false, bald_args_parse_macho::dylib_versions::Target::Options),
             );
             let Ok(ControlFlow::Continue(state)) = parsed else { continue };
             let follows = Options::new(&words, Driver::Gnu).find(|(word, _)| *word == spelling).unwrap().1;

@@ -8,7 +8,7 @@ pub(super) fn detect<'a>(
     infer_wasm: bool,
 ) -> (Detection<'a>, Option<bald_elf_types::Arch>, bool) {
     // /MACHINE is an explicit PE target whose libraries may need /LIBPATH.
-    if parsed.pe.machine.is_some() || parsed.pe.lto_cache.is_some() || parsed.pe.vfs_overlay.is_some() {
+    if parsed.pe.forces_coff_input() {
         (Detection::Recognized(InputFormat::Coff), None, false)
     } else {
         let result = detect_with_remap(

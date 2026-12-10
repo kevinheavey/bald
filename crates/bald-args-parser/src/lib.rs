@@ -8,6 +8,7 @@ mod short;
 use anyhow::{Result, bail};
 use bald_args_common::InputKind;
 use bald_args_diagnostics::{ColorMode, Diagnostics};
+use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
 use bald_args_spelling::canonical_option;
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
@@ -24,7 +25,7 @@ pub fn parse_options<'arg>(
     native_argv: bald_native_argv::Parse,
     script_remap: Option<bald_args_elf::InputRemap>,
     requested_incremental: Option<bool>,
-    (words, split_lld): (&[&'arg str], bool),
+    (words, split_lld, target): (&[&'arg str], bool, Target<'_>),
 ) -> Result<OptionsOutcome<'arg>> {
     let mut state = ParseState::default();
     // BALD_INCREMENTAL stands for `--[no-]incremental` ahead of every
@@ -418,7 +419,7 @@ pub fn parse_options<'arg>(
             diagnostics.recovered_error(format_args!("{name}: missing argument"));
         }
     } else {
-        dylib_versions.finish(&mut state.macho, state.common.mode)?;
+        dylib_versions.finish_parse(&mut state, target)?;
     }
     bald_args_script_command::finish_default(&mut state)?;
     // MinGW prints its own help or version before it runs the translated COFF command.
