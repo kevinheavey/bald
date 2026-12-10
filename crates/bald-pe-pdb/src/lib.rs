@@ -27,6 +27,7 @@ pub struct PreparedTypes<'a> {
     sources: Vec<TypeSource<'a>>,
     type_server_dir: Option<std::path::PathBuf>,
     type_server_inputs: Vec<([u8; 16], std::path::PathBuf)>,
+    ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
     merged: bald_codeview_types::Merged,
 }
 
@@ -35,15 +36,17 @@ fn prepare_types<'a>(
     sources: &[TypeSource<'a>],
     type_server_dir: Option<&std::path::Path>,
 ) -> Result<PreparedTypes<'a>> {
-    prepare_types_with_servers(sources, type_server_dir, &[])
+    prepare_types_with_servers(sources, type_server_dir, &[], None)
 }
 pub fn prepare_types_with_servers<'a>(
     sources: &[TypeSource<'a>],
     type_server_dir: Option<&std::path::Path>,
     inputs: &[([u8; 16], std::path::PathBuf)],
+    ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
 ) -> Result<PreparedTypes<'a>> {
     Ok(PreparedTypes {
-        merged: types::merge_sources_with_servers_timed(sources, type_server_dir, inputs, &mut |_| {})?,
+        merged: types::merge_sources_with_ifc_timed(sources, type_server_dir, inputs, ifcs, &mut |_| {})?,
+        ifcs,
         type_server_inputs: inputs.to_vec(),
         sources: sources.to_vec(),
         type_server_dir: type_server_dir.map(std::path::Path::to_owned),
@@ -59,6 +62,7 @@ pub struct BuildOptions<'a> {
     /// Final image directory, used after the recorded and object-relative PDB paths.
     pub type_server_dir: Option<&'a std::path::Path>,
     pub type_server_inputs: &'a [([u8; 16], std::path::PathBuf)],
+    pub ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
     pub injected_sources: &'a [(String, Vec<u8>)],
     /// lld-link's `/PDBSTREAM:name=file`: named streams of the files' bytes.
     pub named_streams: &'a [(String, Vec<u8>)],
@@ -166,6 +170,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         ensure!(
             prepared.type_server_dir.as_deref() == options.type_server_dir
                 && prepared.type_server_inputs == options.type_server_inputs
+                && prepared.ifcs.map(std::ptr::from_ref) == options.ifcs.map(std::ptr::from_ref)
                 && prepared.sources.len() == modules.len()
                 && prepared.sources.iter().zip(modules.iter()).all(|(source, module)| {
                     source.name == module.name
@@ -178,7 +183,13 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     } else {
         let sources: Vec<_> =
             modules.iter().map(|module| TypeSource { name: &module.name, types: module.types }).collect();
-        types::merge_sources_with_servers_timed(&sources, options.type_server_dir, options.type_server_inputs, phase)?
+        types::merge_sources_with_ifc_timed(
+            &sources,
+            options.type_server_dir,
+            options.type_server_inputs,
+            options.ifcs,
+            phase,
+        )?
     };
     // A module whose compiler PDB is missing, unreadable or of another
     // build keeps its public symbols and contributions, as in lld-link,

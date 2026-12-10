@@ -46,6 +46,19 @@ pub fn merge_sources_with_servers_timed(
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
+    merge_sources_with_ifc_timed(modules, output_dir, inputs, None, phase)
+}
+
+pub fn merge_sources_with_ifc_timed(
+    modules: &[bald_pdb_model::TypeSource<'_>],
+    output_dir: Option<&Path>,
+    inputs: &[([u8; 16], PathBuf)],
+    ifcs: Option<&bald_pdb_type_server::ifc::Inputs>,
+    phase: &mut dyn FnMut(&str),
+) -> Result<Merged> {
+    if let Some(ifcs) = ifcs {
+        return merge_sequential::<true>(modules, output_dir, inputs, Some(ifcs));
+    }
     // A /Zi object embeds only its type-server reference: the types it adds
     // are in the server PDB, so embedded bytes do not measure the work.
     let large = || {
@@ -58,7 +71,7 @@ pub fn merge_sources_with_servers_timed(
     {
         #[cfg(test)]
         {
-            let scalar = merge_sequential(modules, output_dir, inputs)?;
+            let scalar = merge_sequential::<false>(modules, output_dir, inputs, None)?;
             assert_eq!(merged.types.bytes, scalar.types.bytes);
             assert_eq!(merged.ids.bytes, scalar.ids.bytes);
             for (parallel, scalar) in merged.maps.iter().zip(&scalar.maps) {
@@ -68,14 +81,16 @@ pub fn merge_sources_with_servers_timed(
         }
         return Ok(merged);
     }
-    merge_sequential(modules, output_dir, inputs)
+    merge_sequential::<false>(modules, output_dir, inputs, None)
 }
 
-fn merge_sequential(
+fn merge_sequential<const IFC: bool>(
     modules: &[bald_pdb_model::TypeSource<'_>],
     output_dir: Option<&Path>,
     inputs: &[([u8; 16], PathBuf)],
+    ifcs: Option<&bald_pdb_type_server::ifc::Inputs>,
 ) -> Result<Merged> {
+    let mut ifcs = ifcs.map(bald_pdb_type_server::ifc::Resolutions::new);
     let mut tpi = Table::default();
     let mut ipi = Table::default();
     let plan = precomp::Plan::new(modules)?;
@@ -134,10 +149,15 @@ fn merge_sequential(
                 .iter()
                 .map(|index| Record { bytes: &[], refs_start: 0, refs_len: 0, space: index.space })
                 .collect();
+            let mut ifc_indices = Vec::new();
             let mut has_end = false;
             for bytes in record_iter(raw) {
                 let bytes = bytes?;
-                if is_precompiled_end(bytes) {
+                if IFC && bald_pdb_type_server::ifc::is_placeholder(bytes) {
+                    let index = ifcs.as_mut().expect("IFC inputs").resolve(bytes, &mut tpi, &mut ipi)?;
+                    ifc_indices.push((records.len(), index));
+                    records.push(Record { bytes: &[], refs_start: 0, refs_len: 0, space: index.space });
+                } else if is_precompiled_end(bytes) {
                     ensure!(!has_end, "multiple LF_ENDPRECOMP records");
                     ensure!(bytes.len() == 8, "invalid LF_ENDPRECOMP record");
                     has_end = true;
@@ -145,6 +165,23 @@ fn merge_sequential(
                 } else {
                     records.push(parse_record(bytes, &mut references)?);
                 }
+            }
+            if !ifc_indices.is_empty() {
+                let mut known = vec![None; records.len()];
+                for (slot, &index) in known.iter_mut().zip(prefix) {
+                    *slot = Some(index);
+                }
+                for (slot, index) in ifc_indices {
+                    known[slot] = Some(index);
+                }
+                return Ok(Map::embedded(bald_codeview_types::merge_records_known(
+                    &records,
+                    &references,
+                    None,
+                    &mut tpi,
+                    &mut ipi,
+                    &known,
+                )?));
             }
             Ok(Map::embedded(merge_records_seeded(&records, &references, None, &mut tpi, &mut ipi, prefix)?))
         })()

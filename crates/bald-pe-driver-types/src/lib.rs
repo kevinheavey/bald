@@ -1,3 +1,4 @@
+pub mod ifc;
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_pe_definition_types::ModuleDefinition;

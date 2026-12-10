@@ -148,9 +148,11 @@ fn attempt(
     // still reads the derived facts it needs, so veto only on falling back.
     let performance =
         matches!(&verdict, FastVerdict::Full(miss) if miss.kind() == bald_relink_reason::Kind::Performance);
-    // A changed image or full PDB must regenerate its stripped companion.
-    // Exact null links still reuse both through the side-output proof.
-    if request.options.pdb_stripped.is_some() && (patchable || matches!(verdict, FastVerdict::Patch(_))) {
+    // Stripped companions and IFC type remapping both require a full PDB rebuild.
+    // Exact null links still use the input and side-output proofs.
+    if (request.options.pdb_stripped.is_some() || request.options.ifc_debug_records && request.options.pdb.is_some())
+        && (patchable || matches!(verdict, FastVerdict::Patch(_)))
+    {
         if performance {
             bald_input_cache_state::veto_replan(context.cache_read());
         }

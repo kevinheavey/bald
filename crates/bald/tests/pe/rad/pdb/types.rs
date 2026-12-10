@@ -95,6 +95,77 @@ fn tpi_records(pdb: &[u8]) -> Vec<Vec<u8>> {
 }
 
 #[test]
+fn ifc_header_unit_types_are_resolved_once() {
+    let t = P::new();
+    let digest = [0x5a; 32];
+    let partition = b".msvc.trait.debug-records\0";
+    let records = pointer(T_INT);
+    let toc = 72 + partition.len();
+    let offset = toc + 16;
+    let mut ifc = vec![0; 72];
+    ifc[..4].copy_from_slice(b"TQE\x1a");
+    ifc[4..36].copy_from_slice(&digest);
+    ifc[36..40].copy_from_slice(&[0, 44, 0, 2]);
+    for (field, value) in [(44, 72), (48, partition.len()), (64, toc), (68, 1)] {
+        Le::put_at::<u32>(&mut ifc, field, value as u32);
+    }
+    ifc.extend_from_slice(partition);
+    ifc.extend(words(&[0, offset as u32, records.len() as u32, 1]));
+    ifc.extend_from_slice(&records);
+    fs::write(t.path("unit.ifc"), &ifc).unwrap();
+    let map = t.path("units.toml");
+    fs::write(&map, "[[header-unit]]\nname = [\"quote\", 'src\\unit.h']\nifc = \"unit.ifc\"\n").unwrap();
+
+    let mut placeholder = 2u16.to_le_bytes().to_vec();
+    placeholder.extend_from_slice(&FIRST_TYPE.to_le_bytes());
+    placeholder.extend_from_slice(&digest);
+    placeholder.extend_from_slice(b"C:\\headers\\unit.h\0");
+    let types = [type_record(0x1522, &placeholder), pointer(FIRST_TYPE)];
+    let mut symbols = 4u32.to_le_bytes().to_vec();
+    let named_type = symbol_record(0x1108, &FIRST_TYPE.to_le_bytes(), b"HeaderType");
+    subsection(&mut symbols, DEBUG_S_SYMBOLS, &named_type);
+    let a = write(
+        &t,
+        "a.obj",
+        X64,
+        &[
+            Section::new(".debug$T", &type_section(&types), DEBUG_SECTION),
+            Section::new(".debug$S", &symbols, DEBUG_SECTION),
+        ],
+        &[],
+    );
+    let b = type_object(&t, "b.obj", ".debug$T", &types);
+    let root = entry(&t);
+    let map = format!("/ifcmap:{}", map.display());
+    let cached = || {
+        let mut command = console(&t, "header.exe");
+        command
+            .env("BALD_CACHE", t.path("cache"))
+            .args(["/incremental", "/debug:full", "/pdb:header.pdb", "/ifcdebugrecords", "--stats", &map])
+            .args([&root, &a, &b]);
+        command
+    };
+    let output = cached().output().unwrap();
+    assert_ok(&output);
+    let pdb = fs::read(t.path("header.pdb")).unwrap();
+    assert_eq!(tpi_records(&pdb), [records, pointer(FIRST_TYPE)]);
+    let reader = Reader::new(&pdb).unwrap();
+    assert!(super::global_records(&reader).iter().any(|record| half(record, 2) == 0x1108
+        && Le::get_at::<u32>(record, 4) == FIRST_TYPE
+        && super::string_at(record, 8) == b"HeaderType"));
+
+    let unchanged = cached().output().unwrap();
+    assert_ok(&unchanged);
+    let stats = String::from_utf8_lossy(&unchanged.stderr);
+    assert!(stats.contains("null-link"), "{stats}");
+
+    ifc[4] ^= 1;
+    fs::write(t.path("unit.ifc"), &ifc).unwrap();
+    let error = run_err(&mut cached());
+    assert!(error.contains("IFC digest mismatch"), "{error}");
+}
+
+#[test]
 fn cyclic_type() {
     let t = P::new();
     let pointers = type_section(&[pointer(FIRST_TYPE + 1), pointer(FIRST_TYPE)]);

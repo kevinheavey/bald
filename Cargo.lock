@@ -14085,12 +14085,15 @@ dependencies = [
 name = "bald-pe-driver-types"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-pe",
  "bald-coff",
  "bald-coff-archive",
+ "bald-input-load",
  "bald-output-io",
+ "bald-pdb-type-server",
  "bald-pe-definition-types",
  "bald-pe-driver-directives",
  "bald-pe-export-request",
@@ -16354,6 +16357,7 @@ dependencies = [
  "bald-coff-types",
  "bald-error",
  "bald-incremental-slots",
+ "bald-pdb-type-server",
  "bald-pe-export-request",
  "bald-pe-guid",
  "bald-pe-image-buf",

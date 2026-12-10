@@ -246,6 +246,7 @@ fn link_output<'a>(
                     &type_sources,
                     opts.type_server_dir.as_deref(),
                     &opts.type_server_inputs,
+                    opts.ifcs.as_deref(),
                 )
             };
             let (types, sections) = match background_pool(&type_sources) {

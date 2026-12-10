@@ -479,6 +479,7 @@ pub fn pdb<'a>(
         page_size: options.pdb_page_size,
         type_server_dir: options.type_server_dir.as_deref(),
         type_server_inputs: &options.type_server_inputs,
+        ifcs: options.ifcs.as_deref(),
         injected_sources: &options.natvis,
         named_streams: &options.pdb_streams,
         linker: options.pdb_environment.as_ref().map(|[cwd, exe, pdb, command]| bald_pdb_linker::Environment {

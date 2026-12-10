@@ -75,6 +75,13 @@ pub fn handle(
         }
         "libpath" => state.input.lib_dirs.push(required()?.into()),
         "implib" => state.pe.out_implib = Some(required()?.into()),
+        "ifcmap" => state.pe.ifc_maps.push(required()?.into()),
+        "ifcdebugrecords" => {
+            if value.is_some_and(|value| !value.eq_ignore_ascii_case("no")) {
+                return Err(msg(format!("invalid value for {arg}")));
+            }
+            state.pe.ifc_debug_records = value.is_none();
+        }
         "pdb" => {
             state.pe.pdb = Some(value.ok_or_else(|| msg(format!("{arg} requires a value")))?.into());
         }
