@@ -21,18 +21,24 @@ CONFLICT = "/fixed must not be specified with /dynamicbase"
 ORDER_CONFLICT = "/order and /call-graph-order-file may not be used together"
 
 
-def header(image, bits, dll):
+def pe_fields(image, bits):
     data = image.read_bytes()
     pe, = struct.unpack_from("<I", data, 60)
     optional = pe + 24
     magic, = struct.unpack_from("<H", data, optional)
     characteristics, = struct.unpack_from("<H", data, pe + 22)
-    if (data[:2] != b"MZ" or data[pe:pe + 4] != b"PE\0\0" or magic != {32: 0x10b, 64: 0x20b}[bits]
-            or bool(characteristics & 0x2000) != dll):
+    if data[:2] != b"MZ" or data[pe:pe + 4] != b"PE\0\0" or magic != {32: 0x10b, 64: 0x20b}[bits]:
         raise ValueError("wrong PE image type")
     flags, = struct.unpack_from("<H", data, optional + 70)
-    directories = optional + (96 if bits == 32 else 112)
-    rva, size = struct.unpack_from("<II", data, directories + 5 * 8)
+    return memoryview(data)[optional:], characteristics, flags
+
+
+def header(image, bits, dll):
+    optional, characteristics, flags = pe_fields(image, bits)
+    if bool(characteristics & 0x2000) != dll:
+        raise ValueError("wrong PE image type")
+    directories = 96 if bits == 32 else 112
+    rva, size = struct.unpack_from("<II", optional, directories + 5 * 8)
     if bool(rva) != bool(size):
         raise ValueError("inconsistent base-relocation data directory")
     # RELOCS_STRIPPED, HIGH_ENTROPY_VA, DYNAMIC_BASE, NX_COMPAT, relocation directory.
@@ -67,7 +73,7 @@ def cases(coff, bits, mingw):
             yield "--disable-high-entropy-va", "--disable-reloc-section", "--high-entropy-va"
 
 
-def link(command, work, obj, bits, dll, flags, coff):
+def link(command, work, obj, bits, dll, flags, coff, read_header=header):
     image = work / ("out.dll" if dll else "out.exe")
     image.unlink(missing_ok=True)
     if coff:
@@ -87,7 +93,7 @@ def link(command, work, obj, bits, dll, flags, coff):
                 if lines[0].endswith(": " + message):
                     return message
         raise ValueError(f"{command} {args} {flags}: {result.returncode} {result.stderr.strip()}")
-    return header(image, bits, dll)
+    return read_header(image, bits, dll)
 
 
 def coff_conflicts(bald, named, work, obj):
@@ -125,6 +131,51 @@ def coff_conflicts(bald, named, work, obj):
     return comparisons
 
 
+def address_header(image, bits, _dll):
+    optional, characteristics, protection = pe_fields(image, bits)
+    base, = struct.unpack_from("<I", optional, 28) if bits == 32 else struct.unpack_from("<Q", optional, 24)
+    return (bool(characteristics & 0x2000), bool(characteristics & 0x20),
+            bool(protection & 0x20), bool(protection & 0x100), base)
+
+
+def coff_address_policy(bald, named, reference, work, obj, bits):
+    # Each spelling is labelled with its independent requested effect.
+    switches = {"/largeaddressaware": ("large", True), "-LARGEADDRESSAWARE:NO": ("large", False),
+                "/highentropyva": ("entropy", True), "/highentropyva:no": ("entropy", False),
+                "-NxCompat": ("nx", True), "/nxcompat:no": ("nx", False), "/dll": ("dll", True),
+                "/base:0x22000000": ("base", 0x22000000), "/BASE:0x33000000": ("base", 0x33000000)}
+    inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data/coff-option-effects.txt"
+    families = {"large-address", "high-entropy", "nx", "dll", "image-base"}
+    spellings = {word for line in inventory.read_text().splitlines()
+                 if (fields := line.split()) and fields[0] in families for word in fields[1:]}
+    sampled = {"/base:" if word.lower().startswith("/base:") else "/" + word[1:].lower() for word in switches}
+    if spellings != sampled:
+        raise ValueError(("COFF address/protection inventory changed", spellings ^ sampled))
+    histories = [(), *((flag,) for flag in switches), *product(switches, repeat=2)]
+    histories.extend(permutations(("-LARGEADDRESSAWARE:NO", "/dll", "/base:0x22000000", "/nxcompat:no")))
+    comparisons = 0
+    for flags in histories:
+        requested = dict(large=bits == 64, entropy=True, nx=True, dll=False, base=None)
+        requested.update(switches[flag] for flag in flags)
+        dll, large = requested["dll"], requested["large"]
+        default = ((0x10000000 if dll else 0x400000) if bits == 32 else
+                   (0x180000000 if dll else 0x140000000))
+        for command, is_reference in [(reference, True), ([named, "--no-fork"], False), ([bald, "--no-fork"], False)]:
+            # Bald deliberately keeps low-address x64 executables usable with absolute 32-bit relocations.
+            low_exe = bits == 64 and not dll and not large and not is_reference
+            preferred = requested["base"] if requested["base"] is not None else (0x400000 if low_exe else default)
+            expected = dll, large, bits == 64 and requested["entropy"], requested["nx"], preferred
+            # Automatic driver selection uses the ordinary COFF slash grammar.
+            words = flags
+            if command[0] == bald:
+                words = tuple("/" + word[1:] if word.startswith("-") else word for word in flags)
+            actual = link(command, work, obj, bits, False, words, True, address_header)
+            if actual != expected:
+                raise ValueError((command, bits, flags, actual, expected))
+            comparisons += 1
+    return comparisons
+
+
 def reference_spelling(flag, coff, mingw):
     # BFD calls all three negatives --disable-*. LLVM accepts --no-dynamicbase.
     if not coff and (not mingw or flag != "--no-dynamicbase"):
@@ -136,6 +187,7 @@ def survey(bald, bfd, work):
     count = 0
     failures = []
     conflict_checks = 0
+    address_checks = 0
     for bits, target in [(32, "i686-windows-msvc"), (64, "x86_64-windows-msvc")]:
         obj = work / f"entry{bits}.obj"
         source = "int value = 7; int *volatile pointer = &value; int entry(void) { return *pointer; }"
@@ -151,6 +203,8 @@ def survey(bald, bfd, work):
                     shutil.copy2(bald, alias)
                 else:
                     alias.symlink_to(bald)
+            if coff:
+                address_checks += coff_address_policy(bald, alias, reference, work, obj, bits)
             if coff and bits == 64:
                 conflict_checks = coff_conflicts(bald, alias, work, obj)
             for dll, flags in product((False, True), cases(coff, bits, mingw)):
@@ -169,7 +223,7 @@ def survey(bald, bfd, work):
                         failures.append((command[0].name, bits, dll, flags, actual, expected))
     if failures:
         raise ValueError(f"{len(failures)} of {count} comparisons differed; first cases: {failures[:8]}")
-    return count, conflict_checks
+    return count, conflict_checks, address_checks
 
 
 if __name__ == "__main__":
@@ -181,5 +235,5 @@ if __name__ == "__main__":
     if bfd is None:
         parser.error(f"missing GNU ld: {args.gnu_ld}")
     with tempfile.TemporaryDirectory() as directory:
-        count, conflict_checks = survey(args.linker.resolve(strict=True), Path(bfd).resolve(), Path(directory))
-    print(f"Verified {count} PE relocation-policy comparisons and {conflict_checks} COFF diagnostic comparisons.")
+        count, conflict_checks, address_checks = survey(args.linker.resolve(strict=True), Path(bfd).resolve(), Path(directory))
+    print(f"Verified {count} PE relocation-policy comparisons, {conflict_checks} COFF diagnostic comparisons and {address_checks} COFF address-policy links.")

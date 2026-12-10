@@ -42,7 +42,12 @@ fn check_header(pe32: bool, gnu: bool) {
     let mut opts = ManuallyDrop::new(PeOptions::default());
     opts.machine = if pe32 { 0x14c } else { 0x8664 };
     opts.gnu_ld = gnu;
-    opts.image_base = 0x400000;
+    let base = if pe32 { u64::from(kani::any::<u32>()) } else { kani::any() };
+    let large = kani::any();
+    let file_flags: u16 = kani::any();
+    opts.image_base = base;
+    opts.large_address_aware = large;
+    opts.file_characteristics = file_flags;
     opts.fixed = fixed;
     opts.dll = dll;
     opts.nx_compat = nx;
@@ -60,10 +65,17 @@ fn check_header(pe32: bool, gnu: bool) {
     let pe = dword(0x3c) as usize;
     assert_eq!(&image[pe..pe + 4], b"PE\0\0");
     let characteristics = word(pe + 22);
-    assert_eq!(characteristics & 1 != 0, fixed);
-    assert_eq!(characteristics & 0x2000 != 0, dll);
+    let expected =
+        file_flags | 2 | u16::from(fixed) | (u16::from(large) << 5) | (u16::from(pe32) << 8) | (u16::from(dll) << 13);
+    assert_eq!(characteristics, expected);
     let optional = pe + 24;
     assert_eq!(word(optional), if pe32 { 0x10b } else { 0x20b });
+    let encoded_base = if pe32 {
+        u64::from(dword(optional + 28))
+    } else {
+        u64::from_le_bytes(image[optional + 24..optional + 32].try_into().unwrap())
+    };
+    assert_eq!(encoded_base, base);
     let flags = word(optional + 70);
     for (bit, expected) in [(0x20, entropy), (0x40, dynamic), (0x100, nx), (0x400, no_seh), (0x4000, guard)] {
         assert_eq!(flags & bit != 0, expected);
