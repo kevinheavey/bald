@@ -484,6 +484,41 @@ pub fn resolve_mid<'link>(
         .par_iter()
         .map(|file| storage.with_arena(|arena| arena.slice_zeroed::<u32>(file.gsym_meta_all().len())))
         .collect();
+    let mut globals = GlobalTable::with_capacity(total + total / 64 + 4096);
+    if !facts {
+        globals.set_sources(
+            files.iter().map(|file| bald_global_plain::Source { symbols: file.symbols, strtab: file.strtab }).collect(),
+        );
+    }
+    let spare = globals.spare(total);
+    let spare = &spare;
+    let mut def_sections = vec![0u32; if sections.is_empty() { 0 } else { total }];
+    let recorded = bald_parallel_write::SharedMut::new(&mut def_sections);
+    // A plain name's record, written by its one definition's row: the
+    // definition, its plain word and its section.
+    let plain_record = |key: usize, file_idx: usize, row: usize| {
+        let cell = &keys.defs[key];
+        let word = cell.len.load(Relaxed);
+        let len = (word & ((1 << 24) - 1)) as usize;
+        let (weak, other) = (word >> 24 & 1 != 0, (word >> 25) as u8 & 3);
+        let visibility = match cell.visibility.load(Relaxed) {
+            0 => other,
+            refs => bald_resolve_replay::visibility_of(bald_resolve_replay::strength(other).max(refs)),
+        };
+        let def = bald_global_record::Definition::Section(bald_input_types::InputSymbolId::from_usize_unchecked(
+            file_idx,
+            files[file_idx].first_global + row,
+        ));
+        let word = bald_global_plain::plain_word(weak, visibility, len).expect("a name under 16 MiB");
+        let global = global_of(key) as usize;
+        // SAFETY: in the room, this name's alone; a section definition of an
+        // input the table's sources cover.
+        unsafe { spare.write_plain(global, def, word) };
+        if let Some(section) = sections.get(key) {
+            // SAFETY: this name's slot alone, within `total`.
+            unsafe { recorded.write(global, section.load(Relaxed)) };
+        }
+    };
     // With GC's referenced bits, each referenced row's target too: a plain
     // name's from its definition's file and recorded section, the rest left
     // to GC (`u64::MAX`).
@@ -526,6 +561,12 @@ pub fn resolve_mid<'link>(
                 *slot = global;
                 if replays {
                     flagged.push(Occurrence { global, file: index as u32, row: row as u32 });
+                } else if !facts
+                    && let Some(key) = (word as usize >> 2).checked_sub(1)
+                    && keys.defs[key].len.load(Relaxed) & ((1 << 24) - 1) != 0
+                    && least(&keys.defs[key].first_def) == Some(link_rows.base[index] + row as u32)
+                {
+                    plain_record(key, index, row);
                 }
                 if let Some(table) = table.as_deref_mut() {
                     let symbol = first_global + row;
@@ -556,16 +597,6 @@ pub fn resolve_mid<'link>(
         .collect();
     occurrences.par_sort_unstable_by_key(|occurrence| (occurrence.global, occurrence.file, occurrence.row));
     // Records: plain names from their definition, flagged ones replayed.
-    let mut globals = GlobalTable::with_capacity(total + total / 64 + 4096);
-    if !facts {
-        globals.set_sources(
-            files.iter().map(|file| bald_global_plain::Source { symbols: file.symbols, strtab: file.strtab }).collect(),
-        );
-    }
-    let spare = globals.spare(total);
-    let spare = &spare;
-    let mut def_sections = vec![0u32; if sections.is_empty() { 0 } else { total }];
-    let recorded = bald_parallel_write::SharedMut::new(&mut def_sections);
     let located = |at: u64| {
         ((at >> bald_resolve_replay::ROW_BITS) as usize, (at & ((1 << bald_resolve_replay::ROW_BITS) - 1)) as usize)
     };
@@ -592,7 +623,9 @@ pub fn resolve_mid<'link>(
                 remaining &= remaining - 1;
                 let key = word * KEY_WORD + bit;
                 let cell = &keys.defs[key];
-                if flagged_key(key) {
+                // A flagged name's record is replayed; a plain one's, its
+                // definition's row wrote.
+                if flagged_key(key) || !facts && cell.len.load(Relaxed) & ((1 << 24) - 1) != 0 {
                     continue;
                 }
                 let typed = |cell: &AtomicU32| {
@@ -615,35 +648,8 @@ pub fn resolve_mid<'link>(
                         visibility: cell.visibility.load(Relaxed),
                     }
                 };
-                // One definition: its row left its file (or name) and bits here.
                 let word = cell.len.load(Relaxed);
                 let len = (word & ((1 << 24) - 1)) as usize;
-                let (weak, other) = (word >> 24 & 1 != 0, (word >> 25) as u8 & 3);
-                if !facts && len != 0 {
-                    let file_idx = cell.name.load(Relaxed) as usize;
-                    let first = least(&cell.first_def).expect("a plain name's definition");
-                    let row = (first - link_rows.base[file_idx]) as usize;
-                    // A plain global: its definition and a plain word.
-                    let visibility = match fact.visibility {
-                        0 => other,
-                        refs => bald_resolve_replay::visibility_of(bald_resolve_replay::strength(other).max(refs)),
-                    };
-                    let def =
-                        bald_global_record::Definition::Section(bald_input_types::InputSymbolId::from_usize_unchecked(
-                            file_idx,
-                            files[file_idx].first_global + row,
-                        ));
-                    let word = bald_global_plain::plain_word(weak, visibility, len).expect("a name under 16 MiB");
-                    let global = global_of(key) as usize;
-                    // SAFETY: in the room, this name's alone; a section
-                    // definition of an input the table's sources cover.
-                    unsafe { spare.write_plain(global, def, word) };
-                    if let Some(section) = sections.get(key) {
-                        // SAFETY: this name's slot alone, within `total`.
-                        unsafe { recorded.write(global, section.load(Relaxed)) };
-                    }
-                    continue;
-                }
                 let def_at = least(&cell.first_def).map_or(NO_POSITION, |at| link_rows.position(at));
                 let (file_idx, row) = located(def_at);
                 let start = cell.name.load(Relaxed) as usize;
