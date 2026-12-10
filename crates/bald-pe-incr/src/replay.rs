@@ -17,6 +17,8 @@ pub struct Output<'a, 'c> {
     /// `bald_pe_incr_expand::Proved`.
     pub proved: std::sync::Arc<bald_pe_incr_expand::Proved>,
     pub(crate) bytes: &'a [u8],
+    /// The file `bytes` maps, which its chunk hashes are read from.
+    pub file: Option<&'a std::fs::File>,
     /// The output's chunk hashes, made once: an attempt that declines hands
     /// them to a retry that reads the same output.
     pub chunks: std::sync::Arc<std::sync::OnceLock<Vec<u128>>>,
@@ -29,6 +31,7 @@ impl<'a, 'c> Output<'a, 'c> {
             append_import_dlls: false,
             weak_duplicate_diagnostics: false,
             bytes,
+            file: None,
             added_units: None,
             removed_paths: Vec::new(),
             selected: None,

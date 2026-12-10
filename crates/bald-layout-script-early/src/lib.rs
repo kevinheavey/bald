@@ -93,15 +93,15 @@ pub fn defer(
 ) -> bald_error_core::Result<(u64, bald_script_expr::eval::SymbolSection)> {
     if env.asserts.is_some()
         && bald_error::caused_by::<bald_script_operators::DivisionByZero>(&error)
-        && pending(expression, env, 0)
+        && pending(expression, env)
     {
         let value = if env.assignment.is_none_or(|name| name == b".") { env.dot } else { 0 };
         return Ok((value, bald_script_expr::eval::SymbolSection::Absolute));
     }
     Err(error)
 }
-fn pending(expression: &bald_script_expr::Expr, env: &bald_layout_script_state::LayoutEnv<'_>, depth: u32) -> bool {
-    pending_in(expression, env, depth, &std::cell::RefCell::new(Vec::new()))
+fn pending(expression: &bald_script_expr::Expr, env: &bald_layout_script_state::LayoutEnv<'_>) -> bool {
+    pending_in(expression, env, 0, &std::cell::RefCell::new(Vec::new()))
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
@@ -155,7 +155,7 @@ fn pending_in(
 
 /// GNU sizing leaves a dot assignment untouched until forward symbols exist.
 pub fn pending_dot(expression: &bald_script_expr::Expr, env: &bald_layout_script_state::LayoutEnv<'_>) -> bool {
-    !env.sc.lld && env.previous.is_none() && pending(expression, env, 0)
+    !env.sc.lld && env.previous.is_none() && pending(expression, env)
 }
 
 /// Check pre-placement arithmetic and definite GNU header unavailability.

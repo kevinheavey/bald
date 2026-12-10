@@ -65,14 +65,43 @@ pub fn write_mapped(file: &File, writes: &[(usize, Vec<u8>)], len: Option<u64>) 
         // SAFETY: the commit holds the file open and has checked its
         // identity; this process is its only writer for the commit.
         let mut map = unsafe { memmap2::MmapOptions::new().len(end).map_mut(file) }?;
-        for (at, bytes) in writes {
-            map[*at..*at + bytes.len()].copy_from_slice(bytes);
-        }
+        copy_writes(&mut map, writes);
     }
     if new < old {
         file.set_len(new)?;
     }
     Ok(())
+}
+
+/// Copy `writes` into `map` in order, a later write winning where two
+/// overlap. Disjoint writes of several MiB (a PDB patch's pages) are copied
+/// in parallel: each first touch of a mapped page faults, and the faults
+/// of one thread made the copy most of a patch's write.
+fn copy_writes(map: &mut [u8], writes: &[(usize, Vec<u8>)]) {
+    use rayon::prelude::*;
+    let total: usize = writes.iter().map(|(_, bytes)| bytes.len()).sum();
+    let mut order: Vec<(usize, usize)> = writes.iter().map(|(at, bytes)| (*at, at + bytes.len())).collect();
+    order.sort_unstable();
+    if total < 4 << 20 || order.windows(2).any(|pair| pair[0].1 > pair[1].0) {
+        for (at, bytes) in writes {
+            map[*at..*at + bytes.len()].copy_from_slice(bytes);
+        }
+        return;
+    }
+    // Disjoint and in bounds, so cut into each write's own slice.
+    let mut by_start: Vec<&(usize, Vec<u8>)> = writes.iter().collect();
+    by_start.sort_unstable_by_key(|(at, _)| *at);
+    let mut slices = Vec::with_capacity(by_start.len());
+    let mut rest = map;
+    let mut base = 0;
+    for (at, bytes) in by_start {
+        let (_, tail) = std::mem::take(&mut rest).split_at_mut(at - base);
+        let (slice, tail) = tail.split_at_mut(bytes.len());
+        slices.push((slice, bytes.as_slice()));
+        rest = tail;
+        base = at + bytes.len();
+    }
+    slices.into_par_iter().for_each(|(slice, bytes)| slice.copy_from_slice(bytes));
 }
 
 /// Write each `(offset, bytes)` of `writes` into `file` in order, a later
@@ -188,6 +217,25 @@ fn write_all(file: &File, writes: &[(u64, &[u8])]) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::write_ranges;
+
+    /// Large disjoint writes, copied in parallel, and overlapping ones,
+    /// copied in order, land as writing each in turn does.
+    #[test]
+    fn copied_writes_match_writing_in_turn() {
+        let page = |seed: usize, len: usize| (0..len).map(|i| (i * 31 + seed) as u8).collect::<Vec<u8>>();
+        let disjoint: Vec<(usize, Vec<u8>)> = (0..1200).rev().map(|k| (k * 8192 + 7, page(k, 4096))).collect();
+        let mut overlapping = disjoint.clone();
+        overlapping.push((10, page(9, 9000)));
+        for writes in [disjoint, overlapping] {
+            let mut expected = vec![0u8; 1200 * 8192 + 16];
+            for (at, bytes) in &writes {
+                expected[*at..*at + bytes.len()].copy_from_slice(bytes);
+            }
+            let mut map = vec![0u8; expected.len()];
+            super::copy_writes(&mut map, &writes);
+            assert!(map == expected);
+        }
+    }
 
     #[test]
     fn ranges_land_in_order_and_resize() {

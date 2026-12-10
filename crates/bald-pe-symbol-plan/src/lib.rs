@@ -120,6 +120,14 @@ pub trait RecordedMembers<'a>: Send + Sync {
     /// an offset in that archive), whose bytes are `member`; `None` unless a
     /// record holds it for the archive as it is now.
     fn plan(&self, paths: &[std::path::PathBuf], key: (usize, u64), member: &'a [u8]) -> Option<RecordedPlan<'a>>;
+    /// Where the member at `key`'s directives are: `Some(None)` without a
+    /// `.drectve` section, `Some(Some((section index, offset, size)))` with
+    /// one, and `None` when the record does not say (several sections, or no
+    /// record), so the member's section headers must be read.
+    fn directives(&self, paths: &[std::path::PathBuf], key: (usize, u64)) -> Option<Option<(u32, u32, u32)>> {
+        let _ = (paths, key);
+        None
+    }
 }
 
 /// A member's recorded plan.

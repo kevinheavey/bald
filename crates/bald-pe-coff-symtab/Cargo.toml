@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-image-buf.workspace = true
 bald-binary-read.workspace = true
 bald-coff-tail-merge.workspace = true
 bald-pe-warning.workspace = true

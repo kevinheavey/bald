@@ -96,6 +96,60 @@ pub fn join_deferred() {
     drop(pending);
 }
 
+type Work = Box<dyn FnOnce() + Send>;
+
+static AFTER_RELEASE: std::sync::Mutex<Vec<Work>> = std::sync::Mutex::new(Vec::new());
+
+/// Do `work` in an early-exit worker once it has released the build
+/// ([`run_after_release`]): what the outputs want done that the build need
+/// not wait for. A link that releases no build never does it.
+pub fn after_release(work: impl FnOnce() + Send + 'static) {
+    AFTER_RELEASE.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Box::new(work));
+}
+
+/// Write `view`'s dirty pages back in order once the build is released
+/// ([`after_release`]). A new file's valid data length stays where it was
+/// until Windows writes a mapped view's pages back, which it does late and
+/// in no order, zero-filling on disk up to each page while it holds the
+/// file's paging lock: any close of the file meanwhile, a relink's
+/// included, waits, for hundreds of milliseconds. Written back in order,
+/// nothing is zero-filled. `view` must stay mapped until the process
+/// exits, as a committed output transaction leaves it.
+///
+/// A flush holds the file's lock while it writes, and the next link of the
+/// output opens the file: flushed whole, a 1 GiB PDB kept a relink started
+/// right after waiting for most of a second. Flushed a chunk at a time,
+/// still in order, an open waits for one chunk at most.
+pub fn flush_after_release(view: &[u8]) {
+    #[cfg(windows)]
+    {
+        const CHUNK: usize = 16 << 20;
+        let (at, len) = (view.as_ptr() as usize, view.len());
+        after_release(move || {
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn FlushViewOfFile(base: *const std::ffi::c_void, len: usize) -> i32;
+            }
+            for start in (0..len).step_by(CHUNK) {
+                // SAFETY: the view is still mapped (see above); flushing
+                // reads no memory, and a failure leaves the pages to Windows.
+                unsafe { FlushViewOfFile((at + start) as *const std::ffi::c_void, CHUNK.min(len - start)) };
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = view;
+}
+
+/// Do the work [`after_release`] registered if `released`, the build having
+/// been released and the link committed; else drop it undone.
+pub fn run_after_release(released: bool) {
+    let work = std::mem::take(&mut *AFTER_RELEASE.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    if released {
+        work.into_iter().for_each(|work| work());
+    }
+}
+
 static OPEN_UNTIL_EXIT: std::sync::Mutex<Vec<std::fs::File>> = std::sync::Mutex::new(Vec::new());
 
 /// Keep `file` open until the process exits, which closes it. Only for a

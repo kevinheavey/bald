@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 use bald_binary_read::endian::{ByteOrder, Le};
+pub mod ahead;
 pub mod codec;
 #[derive(Clone, Copy)]
 pub struct GuidHash {

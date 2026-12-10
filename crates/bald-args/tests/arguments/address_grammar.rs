@@ -1,9 +1,5 @@
-mod support {
-    pub mod accepted;
-}
-
+use crate::support::accepted::accepted;
 use std::ffi::OsStr;
-use support::accepted::accepted;
 
 use bald_args::parse_with_diagnostics_and_program;
 use bald_args_diagnostics::Diagnostics;

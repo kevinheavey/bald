@@ -278,17 +278,17 @@ fn binary_snapshot_reuses_nodes_after_reopening_and_rejects_bad_payloads() {
     let roots = [true, false, false, true, false];
     let open = || Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("graph-test")).unwrap();
     let session = open();
-    let cold = super::solve(Some(&session), bald_relink_reuse::PlanPhase::PeGcNodes, &ids, &edges, &roots);
+    let cold = super::solve(Some(&session), &ids, &edges, &roots);
     assert_eq!(cold.reused, 0);
     session.save_current();
     drop(session);
     let session = open();
     assert!(session.warm);
-    let warm = super::solve(Some(&session), bald_relink_reuse::PlanPhase::PeGcNodes, &ids, &edges, &roots);
+    let warm = super::solve(Some(&session), &ids, &edges, &roots);
     assert_eq!(warm.reused, ids.len());
     assert_eq!(warm.live, cold.live);
     edges[0].clear();
-    let changed = super::solve(Some(&session), bald_relink_reuse::PlanPhase::PeGcNodes, &ids, &edges, &roots);
+    let changed = super::solve(Some(&session), &ids, &edges, &roots);
     assert_eq!(changed.live, [true, false, false, true, true]);
     assert_eq!(changed.reused, 2);
     // Session entries are first-wins. Open a fresh recording generation before
@@ -297,12 +297,12 @@ fn binary_snapshot_reuses_nodes_after_reopening_and_rejects_bad_payloads() {
     let session = open();
     let mut key = Key::default();
     key.bytes(b"incremental-graph");
-    key.bytes(b"test");
+    key.bytes(b"pe-gc-nodes");
     session.record(key.finish(), b"truncated or unknown snapshot");
     session.save_current();
     drop(session);
     let session = open();
-    let bad = super::solve(Some(&session), bald_relink_reuse::PlanPhase::PeGcNodes, &ids, &edges, &roots);
+    let bad = super::solve(Some(&session), &ids, &edges, &roots);
     assert_eq!(bad.reused, 0);
     assert_eq!(bad.live, changed.live);
 }

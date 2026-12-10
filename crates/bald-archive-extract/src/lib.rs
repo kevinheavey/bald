@@ -167,7 +167,7 @@ impl IdState {
     }
     /// Borrow the current definitions and pending reference frontier.
     pub fn frontier<'a>(&'a self, queue: &'a [usize], event: u64) -> Frontier<'a> {
-        Frontier { queue, state: &self.bits, event }
+        Frontier { queue, state: &self.bits, event, pass: 0 }
     }
     /// Whether every visited claim is satisfied; otherwise replay the scan.
     pub fn can_extend(&self) -> bool {
@@ -225,12 +225,21 @@ enum Order {
 /// serial selection order.
 pub struct Frontier<'s> {
     event: u64,
+    pass: usize,
     queue: &'s [usize],
     state: &'s [u8],
 }
 impl Frontier<'_> {
     pub fn event(&self) -> u64 {
         self.event
+    }
+    /// The scheduled pass over the member's archive at `event`: with the
+    /// event, archive, member and name, the order members load in.
+    pub fn pass(&self) -> usize {
+        self.pass
+    }
+    pub fn with_pass(self, pass: usize) -> Self {
+        Self { pass, ..self }
     }
     pub fn pending(&self) -> impl Iterator<Item = usize> + '_ {
         self.queue.iter().copied().filter(|&name| !self.is_defined(name))
@@ -322,7 +331,7 @@ where
             }
             continue;
         }
-        let frontier = Frontier { queue: &queue[head..], state: &state, event: 0 };
+        let frontier = Frontier { queue: &queue[head..], state: &state, event: 0, pass: 0 };
         let symbols = load(member, &name, &frontier)?;
         for &id in symbols.defined() {
             mark(&mut state, id, DEFINED)?;
@@ -835,43 +844,5 @@ mod tests {
         .unwrap();
 
         assert_eq!(reasons, vec![(0, key("top")), (1, key("deep"))]);
-    }
-}
-
-#[cfg(test)]
-mod unique_provider_tests {
-
-    use bald_archive_providers::IdMemberOrder;
-
-    #[test]
-    fn unique_index_matches_general_index_for_every_needed_subset() {
-        let members = [vec![4, 0], vec![], vec![2], vec![1, 3]];
-        for mask in 0..128 {
-            let needed: Vec<_> = (0..7).filter(|id| mask & (1 << id) != 0).collect();
-            let mut unique = IdMemberOrder::new_unique(7, &members).unwrap();
-            let mut general = IdMemberOrder::new(7, &members).unwrap();
-            loop {
-                for id in 0..9 {
-                    assert_eq!(unique.first_unselected_provider(&id), general.first_unselected_provider(&id));
-                }
-                let selected = unique.select(needed.iter().rev());
-                assert_eq!(selected, general.select(&needed));
-                for member in 0..members.len() {
-                    assert_eq!(unique.is_selected(member), general.is_selected(member));
-                }
-                if selected.is_none() {
-                    break;
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn unique_index_checks_repeated_ids_and_domain() {
-        assert!(IdMemberOrder::new_unique(2, [vec![0], vec![0]]).is_err());
-        assert!(IdMemberOrder::new_unique(2, [vec![0, 0]]).is_err());
-        assert!(IdMemberOrder::new_unique(2, [vec![2]]).is_err());
-        let mut empty = IdMemberOrder::new_unique(0, [Vec::<usize>::new()]).unwrap();
-        assert_eq!(empty.select([&0]), None);
     }
 }

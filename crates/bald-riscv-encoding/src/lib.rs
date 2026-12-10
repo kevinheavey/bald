@@ -117,19 +117,25 @@ pub const fn patch_lo12_s(insn: u32, v: i64) -> u32 {
     (insn & 0x01ff_f07f) | (imm11_5 << 25) | (imm4_0 << 7)
 }
 
-/// Whether `count` stubs `stride` bytes apart from `stubs` each reach, with
-/// an RV64 `auipc` pair (±2 GiB), their slot `word` bytes apart from
-/// `slots`. The displacement moves steadily, so the two ends bound it.
-pub fn stubs_reach(stubs: u64, stride: u64, slots: u64, word: u64, count: u64) -> bool {
+/// Whether `count` 16-byte RV64 stubs reach their 8-byte slots with an
+/// `auipc` pair (±2 GiB). The displacement decreases by 8 per stub, so the
+/// two ends bound it. A single stub only has to reach the first slot.
+pub fn stubs_reach(stubs: u64, slots: u64, count: u64) -> bool {
     let first = slots.wrapping_sub(stubs) as i64;
-    let step = (word as i64).wrapping_sub(stride as i64);
-    let last = first.wrapping_add(step.wrapping_mul(count.saturating_sub(1) as i64));
+    let last = first.wrapping_sub(8i64.wrapping_mul(count.saturating_sub(1) as i64));
     [first, last].iter().all(|&v| i32::try_from(v.wrapping_add(0x800)).is_ok())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stub_reach_checks_the_last_slot() {
+        let stubs = (1 << 31) + 0x800;
+        assert!(stubs_reach(stubs, 0, 1));
+        assert!(!stubs_reach(stubs, 0, 2));
+    }
 
     #[test]
     fn padding_bounds_cover_signed_addends_and_deletion_width() {

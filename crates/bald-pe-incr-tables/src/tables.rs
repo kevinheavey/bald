@@ -43,6 +43,49 @@ pub fn rebuild_pdata(old: &[u8], width: usize, removed: &[(u64, u64)], added: &[
         return None;
     }
     let begin = |record: &[u8]| u64::from(Le::get_at::<u32>(record, 0));
+    let mut added_records: Vec<&[u8]> = added.chunks_exact(width).collect();
+    added_records.sort_by_key(|record| begin(record));
+    let n = old.len() / width;
+    let at = |i: usize| begin(&old[i * width..]);
+    // A sorted table keeps runs of old records whole between the removed
+    // ranges and the added records' places: copied a run at a time.
+    if (1..n).all(|i| at(i - 1) <= at(i)) && removed.is_sorted() {
+        let below = |rva: u64| {
+            let (mut lo, mut hi) = (0, n);
+            while lo < hi {
+                let mid = (lo + hi) / 2;
+                if at(mid) < rva { lo = mid + 1 } else { hi = mid }
+            }
+            lo
+        };
+        let mut spans = removed.iter().map(|r| (below(r.0), below(r.1))).peekable();
+        let mut out = Vec::with_capacity(old.len() + added.len());
+        let mut copy = |out: &mut Vec<u8>, mut from: usize, to: usize| {
+            while let Some(&(start, end)) = spans.peek().filter(|span| span.0 < to) {
+                if start > from {
+                    out.extend_from_slice(&old[from * width..start * width]);
+                }
+                from = from.max(end);
+                if end > to {
+                    break;
+                }
+                spans.next();
+            }
+            if from < to {
+                out.extend_from_slice(&old[from * width..to * width]);
+            }
+        };
+        let mut from = 0;
+        for record in added_records {
+            // After the kept records of its key, as a stable sort puts it.
+            let to = below(begin(record) + 1).max(from);
+            copy(&mut out, from, to);
+            out.extend_from_slice(record);
+            from = to;
+        }
+        copy(&mut out, from, n);
+        return Some(out);
+    }
     let mut records: Vec<&[u8]> = old
         .chunks_exact(width)
         .filter(|record| !in_ranges(removed, begin(record)))
@@ -76,5 +119,47 @@ mod tests {
         let old = [record(0x1000), record(0x2000), record(0x3000)].concat();
         let new = rebuild_pdata(&old, 12, &[(0x2000, 0x2100)], &record(0x9000)).unwrap();
         assert_eq!(new, [record(0x1000), record(0x3000), record(0x9000)].concat());
+    }
+
+    /// Runs copied whole give what filtering and sorting every record did.
+    #[test]
+    fn pdata_runs_match_a_full_sort() {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut random = move |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % n
+        };
+        for sorted in [true, false] {
+            let record = |begin: u64, tag: u64| [(begin as u32).to_le_bytes(), (tag as u32).to_le_bytes()].concat();
+            let mut begins: Vec<u64> = (0..5000).map(|_| random(20_000)).collect();
+            if sorted {
+                begins.sort_unstable();
+            }
+            let old: Vec<u8> = begins.iter().enumerate().flat_map(|(i, &b)| record(b, i as u64)).collect();
+            let mut removed: Vec<(u64, u64)> = (0..30)
+                .map(|_| {
+                    let lo = random(20_000);
+                    (lo, lo + random(300))
+                })
+                .collect();
+            removed.sort_unstable();
+            removed.dedup_by(|b, a| b.0 <= a.1);
+            let added: Vec<u8> = (0..400).flat_map(|i| record(random(21_000), 100_000 + i)).collect();
+            let expected = {
+                let begin = |r: &[u8]| u64::from(Le::get_at::<u32>(r, 0));
+                let mut records: Vec<&[u8; 8]> = old
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .filter(|r| !in_ranges(&removed, begin(&r[..])))
+                    .chain(added.as_chunks::<8>().0)
+                    .collect();
+                records.sort_by_key(|r| begin(&r[..]));
+                records.into_iter().flatten().copied().collect::<Vec<u8>>()
+            };
+            assert_eq!(rebuild_pdata(&old, 8, &removed, &added).unwrap(), expected, "sorted={sorted}");
+        }
     }
 }

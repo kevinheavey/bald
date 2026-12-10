@@ -6,6 +6,7 @@ pub mod verified;
 use bald_args_elf::{LinkArgs, OutputKind};
 use bald_elf_replace::{Changed, Options};
 use bald_elf_replace_object::Object;
+use bald_elf_replace_old::changed_objects;
 use bald_elf_replace_refused::Refused;
 use bald_elf_replace_state::{State, beside as state_path};
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict, ForeignChanges, ForeignVerdict};
@@ -262,7 +263,7 @@ fn place(
         && capacity::check(&parsed, Some(s), &attempt.changes, true).is_ok()
     {
         capacity::supports(&parsed)?;
-        let (inputs, _) = bald_elf_replace_old::changed_objects(loaded, &parsed, Some(s), &attempt.changes, &[])?;
+        let (inputs, _) = changed_objects(loaded, &parsed, Some(s), &attempt.changes, (&[], &Default::default()))?;
         if let Some(quiet) = bald_elf_replace_again::plan(&parsed, Some(s), &inputs, false, precomputed.take()) {
             drop(parsed);
             drop(map);
@@ -309,7 +310,7 @@ fn place(
         parsed.has_gnu_hidden_calls = Some(&has_hidden_calls);
     }
     let (inputs, verified) =
-        bald_elf_replace_old::changed_objects(loaded, &parsed, state.as_ref(), &attempt.changes, &remembered)?;
+        changed_objects(loaded, &parsed, state.as_ref(), &attempt.changes, (&remembered, &shelf.recorded))?;
     let empty_hidden_calls = bald_elf_replace_state::calls::Proof::default();
     let hidden_call_targets = if call_metadata && !inputs.is_empty() {
         // Retain the original admission/error order, including state-only edits.

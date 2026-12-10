@@ -40,7 +40,7 @@ fn options(script: &str) -> PeOptions {
 fn link(bytes: &[u8], opts: &PeOptions) -> anyhow::Result<Vec<u8>> {
     let objects = [CoffObject::parse("input.o", bytes)?];
     let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-    Ok(bald_pe_write_link::link_with_pdb_timed(&objects, &[], opts, &mut timer, None)?.image)
+    Ok(bald_pe_write_link::link_with_pdb_timed(&objects, &[], opts, &mut timer, None)?.image.to_vec())
 }
 fn section(image: &[u8], name: &[u8]) -> (u64, usize, usize) {
     let pe = Le::get_at::<u32>(image, 60) as usize;

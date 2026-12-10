@@ -330,7 +330,7 @@ impl<'a> Table<'a> {
         let mut result = Vec::with_capacity(wanted.len());
         let mut cached: Option<(usize, Vec<u32>)> = None;
         for &rva in wanted {
-            let upper = upper(self.blocks, 8, self.count.div_ceil(BLOCK), rva)?;
+            let upper = upper_block(self.blocks, self.count.div_ceil(BLOCK), rva)?;
             if upper == 0 {
                 result.push(0);
                 continue;
@@ -370,11 +370,11 @@ fn search(bytes: &[u8], width: usize, count: usize, key: u32) -> Option<usize> {
     }
     Some(low)
 }
-fn upper(bytes: &[u8], width: usize, count: usize, key: u32) -> Option<usize> {
+fn upper_block(bytes: &[u8], count: usize, key: u32) -> Option<usize> {
     let (mut low, mut high) = (0, count);
     while low < high {
         let mid = low + (high - low) / 2;
-        if read_u32_le(bytes, mid.checked_mul(width)?)? <= key {
+        if read_u32_le(bytes, mid.checked_mul(8)?)? <= key {
             low = mid + 1;
         } else {
             high = mid;

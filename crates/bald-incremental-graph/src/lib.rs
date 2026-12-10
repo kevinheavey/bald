@@ -2,7 +2,7 @@
 //! Recompute the downstream cone in the union of the previous/current graph.
 
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_relink_reuse::{Key, Session};
+use bald_relink_reuse::{Key, PlanPhase, Session};
 use rustc_hash::{FxHashMap, FxHashSet};
 use twox_hash::XxHash3_128;
 mod codec;
@@ -55,13 +55,8 @@ pub fn section_identities<'a>(objects: impl IntoIterator<Item = (&'a [u8], usize
     }
     (ids, starts)
 }
-pub fn solve(
-    session: Option<&Session>,
-    phase: bald_relink_reuse::PlanPhase,
-    ids: &[Id],
-    edges: &[Vec<usize>],
-    roots: &[bool],
-) -> Result {
+pub fn solve(session: Option<&Session>, ids: &[Id], edges: &[Vec<usize>], roots: &[bool]) -> Result {
+    let phase = PlanPhase::PeGcNodes;
     assert_eq!(ids.len(), edges.len());
     assert_eq!(ids.len(), roots.len());
     let indices: FxHashSet<_> = ids.iter().copied().collect();

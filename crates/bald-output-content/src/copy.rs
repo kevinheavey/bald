@@ -359,7 +359,6 @@ pub(super) fn write_retained_merge(
     outsecs: &[OutputSection],
     output: SharedMut<'_, u8>,
     early_digest: Option<(EarlyDigest<'_>, &EarlyChunks)>,
-    split: bool,
     proof: CopyRun,
 ) {
     MergeWriter {
@@ -370,7 +369,7 @@ pub(super) fn write_retained_merge(
         validated: proof.validated,
         compare_metadata: proof.compare_metadata,
     }
-    .write(split);
+    .write(false);
 }
 
 fn run_fresh<'link>(

@@ -98,3 +98,28 @@ each pool it builds, so a parallel call from a thread outside them (a stage
 thread writing the output) starts a global pool no wider than the link's
 instead of one thread per CPU: a 1 MB Mach-O link on a 96-CPU host ran 148
 threads and 0.5 s of CPU for 15 ms of wall time.
+
+Idle searches time their yields. A yield that takes more than 100 µs was
+descheduled: another program had the CPU, which then went to it for a whole
+time slice while the link's next phase published work nobody was there to
+take. For the next 50 ms idle workers wait with a short CPU spin (64 pause
+hints) instead of yielding, then return to yielding. Beside one busy loop per
+CPU on a 32-CPU i9, Firefox release took 1.18 s and links in 0.47 s this way
+(Godot debug 1.79 -> 1.21 s, Clang debug 3.90 -> 3.59 s); always spinning
+instead cost idle links 1-3% (w8 +2.8%), and this policy is neutral there
+(w6/w8/w10 paired ratios 1.008, 1.001, 1.004). The sleep thresholds, the
+announcement protocol and the wakeups are unchanged.
+
+On Windows a descheduled yield alone does not show that another program is
+busy: a pool as wide as the machine, beside the link's helpers and main
+thread, deschedules its own idle workers. Read that way, a 48-CPU EPYC
+(24 cores) spun its idle workers through most of every link, taking the
+cores' second hardware threads from the work: Clang release linked in
+0.71 s against 0.58 s, LLD in 0.52 s against 0.37 s, and the link used
+twice the CPU. There a descheduled yield starts the spin only if, over the
+last window of at least 50 ms, the machine's busy time less the process's
+own (`GetSystemTimes`, `GetProcessTimes`; both advance only at the clock
+tick) came to a quarter of its CPUs (`src/sleep/load.rs`). Idle links then
+time as with no spinning at all; elsewhere the policy is unchanged.
+The same reading is public as `rayon_core::others_busy` (re-exported by
+`rayon`): Bald keeps helper threads at normal priority while it is true.

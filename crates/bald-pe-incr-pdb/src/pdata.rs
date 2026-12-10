@@ -78,14 +78,32 @@ pub fn moved(state: &State, headers: &Headers, image: &Image<'_>, numbers: &[u16
     let old = image.base().get(start..start + old_used as usize)?;
     let new = image.read(start, used as usize)?;
     let record = state.pdata_record();
-    let begins: Vec<u32> = new.chunks_exact(record).map(begin).collect();
-    let moved: Vec<(u32, u32)> = old
-        .chunks_exact(record)
-        .enumerate()
-        .filter_map(|(i, r)| {
-            let j = begins.binary_search(&begin(r)).ok()?;
-            (i != j).then_some(((i * record) as u32, (j * record) as u32))
+    use rayon::prelude::*;
+    let begins: Vec<u32> = new.par_chunks_exact(record).map(begin).collect();
+    // Both tables are sorted, so each part of the old one finds its first
+    // record by bisection and the rest by walking on; a record out of order
+    // is found by bisection again.
+    const PART: usize = 1 << 12;
+    let parts: Vec<Vec<(u32, u32)>> = (old.par_chunks(PART * record).enumerate())
+        .map(|(p, part)| {
+            let (mut j, mut last) = (0, None);
+            let mut moved = Vec::new();
+            for (k, r) in part.chunks_exact(record).enumerate() {
+                let b = begin(r);
+                if last.is_none_or(|last| b < last) {
+                    j = begins.partition_point(|&x| x < b);
+                } else {
+                    j += begins[j..].iter().take_while(|&&x| x < b).count();
+                }
+                last = Some(b);
+                let i = p * PART + k;
+                if begins.get(j) == Some(&b) && i != j {
+                    moved.push(((i * record) as u32, (j * record) as u32));
+                }
+            }
+            moved
         })
         .collect();
+    let moved = parts.concat();
     (!moved.is_empty()).then_some((section, moved))
 }

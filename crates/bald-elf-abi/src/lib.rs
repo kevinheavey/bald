@@ -281,10 +281,6 @@ fn elf32_u32(value: u64, field: &'static str) -> Result<u32, Elf32RangeError> {
     u32::try_from(value).map_err(|_| Elf32RangeError::new(field))
 }
 
-fn elf32_i32(value: i64, field: &'static str) -> Result<i32, Elf32RangeError> {
-    i32::try_from(value).map_err(|_| Elf32RangeError::new(field))
-}
-
 impl TryFrom<&Ehdr> for Ehdr32 {
     type Error = Elf32RangeError;
 
@@ -378,7 +374,8 @@ impl TryFrom<&Dyn> for Dyn32 {
     type Error = Elf32RangeError;
 
     fn try_from(d: &Dyn) -> Result<Dyn32, Self::Error> {
-        Ok(Dyn32 { d_tag: elf32_i32(d.d_tag, "dynamic tag")?, d_val: elf32_u32(d.d_val, "dynamic value")? })
+        let d_tag = i32::try_from(d.d_tag).map_err(|_| Elf32RangeError::new("dynamic tag"))?;
+        Ok(Dyn32 { d_tag, d_val: elf32_u32(d.d_val, "dynamic value")? })
     }
 }
 

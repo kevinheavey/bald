@@ -105,8 +105,8 @@ fn check_x86_64_reach(plt: &OutputSection, lazy: Option<&OutputSection>, got_plt
 /// than wrap. RV32's auipc wraps with the address space.
 fn riscv_plt_reach(arch: Arch, plt: &OutputSection, got_plt: &OutputSection, entries: usize) -> Result<()> {
     if arch.is_32bit()
-        || bald_riscv_encoding::stubs_reach(plt.addr, 0, got_plt.addr, 0, 1)
-            && bald_riscv_encoding::stubs_reach(plt.addr + 32, 16, got_plt.addr + 16, 8, entries as u64)
+        || bald_riscv_encoding::stubs_reach(plt.addr, got_plt.addr, 1)
+            && bald_riscv_encoding::stubs_reach(plt.addr + 32, got_plt.addr + 16, entries as u64)
     {
         return Ok(());
     }

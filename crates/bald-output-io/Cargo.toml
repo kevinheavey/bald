@@ -27,6 +27,7 @@ rayon.workspace = true
 [target.'cfg(windows)'.dependencies]
 rayon.workspace = true
 bald-output-windows-map.workspace = true
+bald-output-unmap.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rayon.workspace = true

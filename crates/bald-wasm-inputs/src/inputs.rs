@@ -105,8 +105,7 @@ mod archive_pool_tests {
         let parallel = pool
             .install(|| bald_input_archive::parse_archive_with_unique_names(&context, "members.a", &bytes, false))
             .unwrap();
-        let serial =
-            bald_input_archive::parse_archive_with_unique_names_serial(&context, "members.a", &bytes, false).unwrap();
+        let serial = bald_input_archive::parse_archive_with_unique_names_serial(&context, "members.a", &bytes).unwrap();
         assert_eq!(serial.len(), 80);
         for (index, (serial, parallel)) in serial.iter().zip(&parallel).enumerate() {
             assert_eq!(serial.name, parallel.name);
@@ -119,7 +118,7 @@ mod archive_pool_tests {
             .err()
             .unwrap()
             .to_string();
-        let serial = bald_input_archive::parse_archive_with_unique_names_serial(&context, "members.a", &damaged, false)
+        let serial = bald_input_archive::parse_archive_with_unique_names_serial(&context, "members.a", &damaged)
             .err()
             .unwrap()
             .to_string();

@@ -3,6 +3,7 @@
 //! exact output generation. Resizing/re-placement must regenerate the map.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_input_cache_format::OUTPUT_DIGEST_LEN;
 use bald_input_cache_state::CacheRead;
 use std::path::{Path, PathBuf};
 
@@ -85,8 +86,7 @@ pub fn load(cache: CacheRead<'_>) -> Option<Vec<u8>> {
     if stored != bald_input_fingerprint::probe_hash(bytes.get(16..)?) {
         return None;
     }
-    let output = cache.output_path()?;
-    let digest = bald_input_cache_io::output_digest::take(output, None, None)?.bytes();
+    let digest = output_digest(cache.output_path()?)?;
     if bytes.get(16..36)? != digest {
         return None;
     }
@@ -94,6 +94,30 @@ pub fn load(cache: CacheRead<'_>) -> Option<Vec<u8>> {
         return None;
     }
     Some(bytes.get(44..)?.to_vec())
+}
+
+/// The digest `load` last took, with the output's path and identity.
+type Taken = (PathBuf, bald_input_name::MetadataIdentity, [u8; OUTPUT_DIGEST_LEN]);
+static TAKEN: std::sync::Mutex<Option<Taken>> = std::sync::Mutex::new(None);
+
+/// The output's digest, hashed whole only if its identity changed since
+/// `load` last hashed it: a relink loads the retained map for its proof and
+/// again for its commit, before it writes, and the commit trusts the same
+/// identity before writing.
+fn output_digest(output: &Path) -> Option<[u8; OUTPUT_DIGEST_LEN]> {
+    let taken = || TAKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (_, before) = bald_input_cache_io::stat_path(output)?;
+    if let Some((path, identity, digest)) = &*taken()
+        && path == output
+        && *identity == before
+    {
+        return Some(*digest);
+    }
+    let digest = bald_input_cache_io::output_digest::take(output, None, None)?.bytes();
+    if bald_input_cache_io::stat_path(output).is_some_and(|(_, after)| after == before) {
+        *taken() = Some((output.to_owned(), before, digest));
+    }
+    Some(digest)
 }
 
 /// Record only a published output and published map, never their working files.

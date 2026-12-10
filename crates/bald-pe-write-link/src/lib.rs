@@ -13,7 +13,7 @@ use bald_pe_section_plan::attributes as section_attributes;
 use bald_pe_security as security;
 use bald_pe_write_exports::ExportOptions;
 use bald_pe_write_headers::{HeaderInputs, write_headers};
-use bald_pe_write_plan::{ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded};
+use bald_pe_write_plan::{ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded};
 use bald_pe_write_prepare::{PrepareOptions, SyntheticOptions, prepare_timed};
 use parallel::alongside_image;
 /// Link without a PDB writer; optionally write bounded images while recording the next patch.
@@ -24,7 +24,17 @@ pub fn link_with_pdb_timed<'a>(
     timer: &mut bald_timing::Timer,
     image_writer: Option<(&ImageWriter<'_>, usize)>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), None, image_writer, 12, 0)
+    link_output(objects, imports, opts, Some(timer), None, (image_writer, None), 12, 0)
+}
+/// Link without a PDB writer, building the image in the output file `target` maps.
+pub fn link_into_output_timed<'a>(
+    objects: &'a [CoffObject<'a>],
+    imports: &[ShortImport],
+    opts: &'a PeOptions,
+    timer: &mut bald_timing::Timer,
+    target: &ImageTarget<'_>,
+) -> Result<LinkOutput<'a>> {
+    link_output(objects, imports, opts, Some(timer), None, (None, Some(target)), 12, 0)
 }
 /// Link while writing the PDB through a caller-owned output transaction.
 pub fn link_with_pdb_output_timed<'a>(
@@ -34,7 +44,7 @@ pub fn link_with_pdb_output_timed<'a>(
     timer: &mut bald_timing::Timer,
     pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), Some(pdb), None, 12, 0)
+    link_output(objects, imports, opts, Some(timer), Some(pdb), (None, None), 12, 0)
 }
 /// Write bounded images and PDBs to distinct destinations; the caller writes larger images later.
 /// Both writers finish before return, including on failure, so rollback is safe.
@@ -45,6 +55,19 @@ pub fn link_with_pdb_output_timed<'a>(
 /// merge's threads crowded planning's. Windows only, where it was measured:
 /// DuckDB, CMake and Blender links 7-12% faster, uv's (merge-bound) within
 /// noise. A small merge (ripgrep's 33 MiB) keeps the shared pool.
+/// Inputs below this hash quickly enough that a pool of their own costs more.
+const IDENTITY_AHEAD_MIN: usize = 64 << 20;
+
+/// For the ahead-of-time GUID identity: page faults on mapped files stop
+/// scaling past about eight threads; below normal priority, as the type merge.
+fn identity_pool() -> Option<rayon::ThreadPool> {
+    let width = (rayon::current_num_threads() / 4).clamp(1, 8);
+    bald_execution::build(rayon::ThreadPoolBuilder::new().num_threads(width).start_handler(|_| {
+        bald_execution::lower_thread_priority();
+    }))
+    .ok()
+}
+
 fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::ThreadPool> {
     let bytes = sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add);
     if !cfg!(windows) || bytes < 128 << 20 {
@@ -66,7 +89,7 @@ pub fn link_with_outputs_timed<'a>(
     image_writer: &ImageWriter<'_>,
     max_image_bytes: usize,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), Some(pdb), Some((image_writer, max_image_bytes)), 12, 0)
+    link_output(objects, imports, opts, Some(timer), Some(pdb), (Some((image_writer, max_image_bytes)), None), 12, 0)
 }
 #[expect(clippy::too_many_arguments, reason = "bounded script layout convergence")]
 fn link_output<'a>(
@@ -75,7 +98,7 @@ fn link_output<'a>(
     opts: &'a PeOptions,
     mut timer: Option<&mut bald_timing::Timer>,
     pdb_writer: Option<(&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>)>,
-    image_writer: Option<(&ImageWriter<'_>, usize)>,
+    (image_writer, image_target): (Option<(&ImageWriter<'_>, usize)>, Option<&ImageTarget<'_>>),
     reloc_size: u64,
     attempt: usize,
 ) -> Result<LinkOutput<'a>> {
@@ -192,26 +215,46 @@ fn link_output<'a>(
     let parallel_types = type_sources.iter().map(|source| source.types.len()).fold(0usize, usize::saturating_add)
         >= 32 * 1024 * 1024
         || type_sources.iter().any(|source| source.types.get(6..8) == Some(&[0x15, 0x15]));
-    let (mut prepared, prepared_types) = if parallel_types {
-        let merge = || {
-            bald_pe_pdb::prepare_types_with_servers(
-                &type_sources,
-                opts.type_server_dir.as_deref(),
-                &opts.type_server_inputs,
-            )
-        };
-        let (types, sections) = match background_pool(&type_sources) {
-            Some(pool) => bald_execution::threads::scope(|scope| {
-                let types = scope.spawn(|| pool.install(merge));
-                let sections = prepare_timed(objects, imports, prepare_options, &mut phase);
-                (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
-            }),
-            None => rayon::join(merge, || prepare_timed(objects, imports, prepare_options, &mut phase)),
-        };
-        (sections?, Some(types?))
-    } else {
-        (prepare_timed(objects, imports, prepare_options, &mut phase)?, None)
-    };
+    // The PDB's GUID hashes every input whole (`codeview_guid_and_digests`), first-touching most
+    // mapped input pages. Section planning needs it only once COMDAT, GC and ICF planning are done,
+    // so a large link works it out beside them (`bald_pe_guid::ahead`).
+    let input_bytes = objects.iter().map(|object| object.data.len()).fold(0usize, usize::saturating_add);
+    let identity = (opts.pdb_path.is_some() && input_bytes >= IDENTITY_AHEAD_MIN)
+        .then(|| bald_pe_guid::ahead::register(bald_pe_write_plan::identity_key(objects)));
+    let prepared = bald_execution::threads::scope(|ahead| -> Result<_> {
+        if let Some(ticket) = &identity {
+            ahead.spawn(move || {
+                let work = || bald_pe_write_plan::codeview_identity(objects, imports);
+                let pooled = || identity_pool().map_or_else(work, |pool| pool.install(work));
+                ticket.fulfil(std::panic::catch_unwind(std::panic::AssertUnwindSafe(pooled)).ok());
+            });
+        }
+        Ok(if parallel_types {
+            let merge = || {
+                bald_pe_pdb::prepare_types_with_servers(
+                    &type_sources,
+                    opts.type_server_dir.as_deref(),
+                    &opts.type_server_inputs,
+                )
+            };
+            let (types, sections) = match background_pool(&type_sources) {
+                Some(pool) => bald_execution::threads::scope(|scope| {
+                    let types = scope.spawn(|| pool.install(merge));
+                    let sections = prepare_timed(objects, imports, prepare_options, &mut phase);
+                    if !types.is_finished() {
+                        bald_execution::raise_lowered_threads();
+                    }
+                    (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
+                }),
+                None => rayon::join(merge, || prepare_timed(objects, imports, prepare_options, &mut phase)),
+            };
+            (sections?, Some(types?))
+        } else {
+            (prepare_timed(objects, imports, prepare_options, &mut phase)?, None)
+        })
+    })?;
+    drop(identity);
+    let (mut prepared, prepared_types) = prepared;
     phase("pe-sections");
     bald_pe_guid_policy::apply(prepared.debug_plan.as_mut(), opts);
     bald_pe_gnu_symbols::reserve(&mut prepared, objects, opts);
@@ -337,7 +380,7 @@ fn link_output<'a>(
     } else {
         0
     };
-    let mut file = image::build(&prepared, &image_layout, symbol_room)?;
+    let mut file = image::build(&prepared, &image_layout, symbol_room, image_target)?;
     script::write(&mut file, objects, &prepared, opts, &symbols, image_layout.headers_size)?;
     bald_pe_directory_merge::zero_storage(&mut file, objects, &prepared)?;
     bald_pe_write_prepare::zero_code_storage(&mut file, objects, &prepared)?;
@@ -392,7 +435,7 @@ fn link_output<'a>(
             drop(file);
             drop(symbols);
             drop(prepared);
-            return link_output(objects, imports, opts, timer, pdb_writer, image_writer, actual, attempt + 1);
+            return link_output(objects, imports, opts, timer, pdb_writer, (image_writer, None), actual, attempt + 1);
         }
     }
     let reloc_layout = bald_pe_debug_layout::finish(

@@ -382,7 +382,7 @@ pub fn route(
         && thunk.writes()
     {
         let (thunk_rva, bytes) = thunk_bytes(file, outsecs, thunk)?;
-        write_arm64_range_thunk(bytes, 0, thunk_rva, effective)?;
+        write_arm64_range_thunk(bytes, thunk_rva, effective)?;
     }
     let delta = i64::try_from(i128::from(effective) - i128::from(site_rva))
         .map_err(|e| int_context(e, "PE ARM64 branch delta exceeds i64"))?;

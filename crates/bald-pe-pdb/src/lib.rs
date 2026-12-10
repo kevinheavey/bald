@@ -411,7 +411,7 @@ pub fn write_pdb_with_prepared_types_timed(
     let uses = options.incremental_inputs.is_some().then(|| {
         let end = u32::from_le_bytes([streams[2][12], streams[2][13], streams[2][14], streams[2][15]]);
         let types = bald_pdb_uses::uses::count_types(&merged.maps, (end - 0x1000) as usize);
-        bald_pdb_uses::uses::encode(guid, &types, &indexes.module_refs)
+        bald_pdb_uses::uses::encode(guid, &types, &indexes.module_refs, indexes.names_ascii)
     });
     phase("pe-pdb-uses");
     let mut named = injected::add_keyed(options.injected_sources, &name_ids, &mut streams)?;

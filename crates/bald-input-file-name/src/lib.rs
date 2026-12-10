@@ -99,7 +99,9 @@ pub fn split_paths(value: &std::ffi::OsStr, separator: u8) -> Vec<PathBuf> {
 /// quotes (which Visual Studio's environment scripts may write around a
 /// directory) group an entry, may protect a `;`, and are removed.
 pub fn split_windows_list(value: &std::ffi::OsStr) -> Vec<PathBuf> {
-    fn split<T: Copy + PartialEq>(units: &[T], separator: T, quote: T) -> Vec<Vec<T>> {
+    fn split<T: Copy + PartialEq + From<u8>>(units: &[T]) -> Vec<Vec<T>> {
+        let separator = T::from(b';');
+        let quote = T::from(b'"');
         let mut entries = vec![Vec::new()];
         let mut quoted = false;
         for &unit in units {
@@ -117,21 +119,18 @@ pub fn split_windows_list(value: &std::ffi::OsStr) -> Vec<PathBuf> {
     {
         use std::os::unix::ffi::OsStringExt;
         let bytes = value.as_encoded_bytes();
-        split(bytes, b';', b'"').into_iter().map(|entry| PathBuf::from(std::ffi::OsString::from_vec(entry))).collect()
+        split(bytes).into_iter().map(|entry| PathBuf::from(std::ffi::OsString::from_vec(entry))).collect()
     }
     #[cfg(windows)]
     {
         use std::os::windows::ffi::{OsStrExt, OsStringExt};
         let wide: Vec<_> = value.encode_wide().collect();
-        split(&wide, u16::from(b';'), u16::from(b'"'))
-            .into_iter()
-            .map(|entry| PathBuf::from(std::ffi::OsString::from_wide(&entry)))
-            .collect()
+        split(&wide).into_iter().map(|entry| PathBuf::from(std::ffi::OsString::from_wide(&entry))).collect()
     }
     #[cfg(not(any(unix, windows)))]
     {
         let text = value.to_str().expect("unsupported native path encoding");
-        split(text.as_bytes(), b';', b'"')
+        split(text.as_bytes())
             .into_iter()
             .map(|entry| PathBuf::from(String::from_utf8(entry).expect("split at ASCII")))
             .collect()

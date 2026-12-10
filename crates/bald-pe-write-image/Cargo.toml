@@ -9,6 +9,7 @@ repository.workspace = true
 description.workspace = true
 
 [dependencies]
+bald-pe-image-buf.workspace = true
 bald-binary-read.workspace = true
 bald-pe-warning.workspace = true
 anyhow.workspace = true

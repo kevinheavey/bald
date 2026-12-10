@@ -83,8 +83,9 @@ impl OutputDigests {
         let digest = std::fs::File::open(path).ok().and_then(|file| {
             let len = usize::try_from(file.metadata().ok()?.len()).ok()?;
             let old = usize::try_from(*size).ok()?;
+            let reads = bald_parallel_reads::ParallelReads::new(&file);
             let digest = bald_output_digest::digest_updating(&mut partials.clone(), old, len, dirty, |buffer, at| {
-                crate::read_exact_at(&file, buffer, at).is_ok()
+                reads.read_exact_at(buffer, at).is_ok()
             })?;
             Some((len as u64, digest))
         });
@@ -293,8 +294,9 @@ fn partials_of(
         return None;
     }
     let len = usize::try_from(size).ok()?;
+    let reads = bald_parallel_reads::ParallelReads::new(file);
     bald_output_digest::partials_reading(len, zeroed.clone(), |buffer, at| {
-        if crate::read_exact_at(file, buffer, at).is_err() {
+        if reads.read_exact_at(buffer, at).is_err() {
             return false;
         }
         // The digest excludes its own descriptor. Check that descriptor too,

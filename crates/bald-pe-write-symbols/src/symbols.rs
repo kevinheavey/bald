@@ -211,13 +211,7 @@ fn synthesize_runtime_list<'a>(
 ) -> Option<OutputSectionId> {
     // As in GNU ld's script, the linker's list takes precedence over an
     // input's definition (libgcc's `_ctors.o` defines one in `.bss`).
-    let index = output_section(
-        sections,
-        section_name,
-        IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
-        width,
-        true,
-    );
+    let index = output_section(sections, section_name, width, true);
     // Referencing GNU's list symbol requests a single sentinel-terminated
     // array. Coalesce its input variants explicitly, rather than synthesizing
     // an empty canonical array alongside the actual read-only contributions.
@@ -301,13 +295,7 @@ fn allocate_commons<'a>(
         }
     }
 
-    let index = output_section(
-        sections,
-        common_name,
-        IMAGE_SCN_CNT_UNINITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
-        1,
-        false,
-    );
+    let index = output_section(sections, common_name, 1, false);
     let output = &mut sections.outsecs[index.index()];
     output.chars |= IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE;
     // Commons merged into initialized data remain file-backed zeros.
@@ -346,20 +334,15 @@ pub fn common_alignments<'a>(objects: &'a [CoffObject<'a>]) -> Result<FxHashMap<
 }
 
 /// Looks up `name`, creating an empty output section if it does not exist.
-fn output_section<'a>(
-    sections: &mut SectionPlan<'a>,
-    name: &'a [u8],
-    chars: u32,
-    align: u64,
-    has_raw: bool,
-) -> OutputSectionId {
+fn output_section<'a>(sections: &mut SectionPlan<'a>, name: &'a [u8], align: u64, has_raw: bool) -> OutputSectionId {
     if let Some(&index) = sections.out_index.get(name) {
         return index;
     }
+    let data = if has_raw { IMAGE_SCN_CNT_INITIALIZED_DATA } else { IMAGE_SCN_CNT_UNINITIALIZED_DATA };
     let index = OutputSectionId::from_usize_unchecked(sections.outsecs.len());
     sections.outsecs.push(OutSec {
         name: name.to_vec(),
-        chars,
+        chars: data | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE,
         align,
         size: 0,
         rva: 0,

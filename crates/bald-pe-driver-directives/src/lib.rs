@@ -14,63 +14,30 @@ pub fn validate(
     diagnostics: &bald_args_diagnostics::Diagnostics,
 ) -> Result<()> {
     let mut unsupported = std::collections::BTreeMap::new();
-    for object in objects {
-        if gnu && !bald_coff_types::SyntheticObject::from_options(&object.name) {
-            for bytes in object.raw_directives() {
-                let mut sources = Vec::new();
-                bald_coff_directive_sources::append_section(bytes, 0, &mut sources);
-                for source in sources.iter().filter(|source| !source.name().is_empty() && !source.gnu_supported()) {
-                    // GNU ld quotes the option up to the next one, trailing
-                    // blanks included; the section's NUL padding ends it.
-                    let tail = source.raw_tail();
-                    let tail = &tail[..tail.iter().position(|&b| b == 0).unwrap_or(tail.len())];
-                    let end = (1..tail.len())
-                        .find(|&at| tail[at] == b'-' && tail[at - 1].is_ascii_whitespace())
-                        .unwrap_or(tail.len());
-                    let text = &tail[..end];
-                    diagnostics.warn(format_args!(".drectve `{}' unrecognized", String::from_utf8_lossy(text)));
-                }
-            }
-            continue;
+    if gnu {
+        // GNU warns in object order.
+        for object in objects {
+            check(object, gnu, native_msvc, diagnostics, &mut |lower, name| {
+                unsupported.entry(lower).or_insert(name);
+            })?;
         }
-        for (name, value) in object.directives() {
-            if name.is_empty()
-                && let Some(value) = value
-            {
-                ensure!(gnu, "{} is not allowed in .drectve ({})", String::from_utf8_lossy(value), object.name);
-                continue;
+    } else {
+        // lld-link only fails, so read every object's directives at once
+        // (serially, 20 ms of Chromium's link): the first object's error
+        // wins, and each unsupported option names its first object.
+        use rayon::prelude::*;
+        let found: Vec<Result<Unsupported<'_>>> = objects
+            .par_iter()
+            .map(|object| {
+                let mut found = Vec::new();
+                check(object, gnu, native_msvc, diagnostics, &mut |lower, name| found.push((lower, name)))?;
+                Ok(found)
+            })
+            .collect();
+        for found in found {
+            for (lower, name) in found? {
+                unsupported.entry(lower).or_insert(name);
             }
-            if gnu && matches!(name, b"heap" | b"attr") {
-                continue;
-            }
-            use bald_coff_directive_option::DirectiveOption as Directive;
-            // Image settings (`entry`, `subsystem`, `stack`, `release`) are
-            // taken by `image_settings`; `exclude-symbols` are MinGW
-            // auto-export exclusions, as emitted by rustc; `aligncomm` applies
-            // when commons are laid out; and LLD accepts the compiler's
-            // annotations (`editandcontinue` to `inferasanlibs`) and, as link.exe
-            // does, `/INCREMENTAL` as no-ops.
-            let option = Directive::of(name);
-            if native_msvc
-                && option == Some(Directive::Merge)
-                && let Some(value) = value
-                && let Some(at) = value.iter().position(|&c| c == b'=')
-            {
-                ensure!(value[..at] != value[at + 1..], "cyclic /MERGE directives: {}", String::from_utf8_lossy(value));
-            }
-            if option.is_some_and(|option| !matches!(option, Directive::Heap | Directive::Attr)) {
-                continue;
-            }
-            let lower = name.to_ascii_lowercase();
-            if gnu {
-                diagnostics.warn(format_args!(
-                    "unrecognized .drectve /{} in {}",
-                    String::from_utf8_lossy(name),
-                    object.name
-                ));
-                continue;
-            }
-            unsupported.entry(lower).or_insert(&object.name);
         }
     }
     ensure!(
@@ -82,6 +49,76 @@ pub fn validate(
             .collect::<Vec<_>>()
             .join("; ")
     );
+    Ok(())
+}
+
+/// Unsupported option names, lowercase, each with an object naming it.
+type Unsupported<'o> = Vec<(Vec<u8>, &'o String)>;
+
+/// One object's directives: its errors, its GNU warnings, and the lowercase
+/// names of options lld-link mode does not support, with the object's name.
+fn check<'o>(
+    object: &'o bald_coff::CoffObject<'_>,
+    gnu: bool,
+    native_msvc: bool,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    unsupported: &mut dyn FnMut(Vec<u8>, &'o String),
+) -> Result<()> {
+    if gnu && !bald_coff_types::SyntheticObject::from_options(&object.name) {
+        // Every `.drectve` section's options, as parsed with the object.
+        let sources = object.directive_sources();
+        for source in sources.filter(|source| !source.name().is_empty() && !source.gnu_supported()) {
+            // GNU ld quotes the option up to the next one, trailing
+            // blanks included; the section's NUL padding ends it.
+            let tail = source.raw_tail();
+            let tail = &tail[..tail.iter().position(|&b| b == 0).unwrap_or(tail.len())];
+            let end = (1..tail.len())
+                .find(|&at| tail[at] == b'-' && tail[at - 1].is_ascii_whitespace())
+                .unwrap_or(tail.len());
+            let text = &tail[..end];
+            diagnostics.warn(format_args!(".drectve `{}' unrecognized", String::from_utf8_lossy(text)));
+        }
+        return Ok(());
+    }
+    for (name, value) in object.directives() {
+        if name.is_empty()
+            && let Some(value) = value
+        {
+            ensure!(gnu, "{} is not allowed in .drectve ({})", String::from_utf8_lossy(value), object.name);
+            continue;
+        }
+        if gnu && matches!(name, b"heap" | b"attr") {
+            continue;
+        }
+        use bald_coff_directive_option::DirectiveOption as Directive;
+        // Image settings (`entry`, `subsystem`, `stack`, `release`) are
+        // taken by `image_settings`; `exclude-symbols` are MinGW
+        // auto-export exclusions, as emitted by rustc; `aligncomm` applies
+        // when commons are laid out; and LLD accepts the compiler's
+        // annotations (`editandcontinue` to `inferasanlibs`) and, as link.exe
+        // does, `/INCREMENTAL` as no-ops.
+        let option = Directive::of(name);
+        if native_msvc
+            && option == Some(Directive::Merge)
+            && let Some(value) = value
+            && let Some(at) = value.iter().position(|&c| c == b'=')
+        {
+            ensure!(value[..at] != value[at + 1..], "cyclic /MERGE directives: {}", String::from_utf8_lossy(value));
+        }
+        if option.is_some_and(|option| !matches!(option, Directive::Heap | Directive::Attr)) {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if gnu {
+            diagnostics.warn(format_args!(
+                "unrecognized .drectve /{} in {}",
+                String::from_utf8_lossy(name),
+                object.name
+            ));
+            continue;
+        }
+        unsupported(lower, &object.name);
+    }
     Ok(())
 }
 

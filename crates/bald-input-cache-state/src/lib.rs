@@ -510,10 +510,9 @@ pub fn note_input<'link>(
     data: &'link [u8],
     time: bald_input_name::NoteTime,
     racy: bool,
-    hash: Option<u64>,
 ) {
     let source = Bytes::Unproven(data);
-    note_input_with_size(cache, path, source, data.len() as u64, time, racy, hash);
+    note_input_with_size(cache, path, source, data.len() as u64, time, racy, None);
 }
 
 /// The ledger describes the source file even when its normalized image grows.

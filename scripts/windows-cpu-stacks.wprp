@@ -6,8 +6,15 @@
    <Keyword Value="ProcessThread"/><Keyword Value="Loader"/><Keyword Value="SampledProfile"/>
    <Keyword Value="AllFaults"/><Keyword Value="HardFaults"/><Keyword Value="CSwitch"/>
   </Keywords><Stacks><Stack Value="SampledProfile"/></Stacks></SystemProvider>
+  <SystemProvider Id="BaldWaitProvider"><Keywords>
+   <Keyword Value="ProcessThread"/><Keyword Value="Loader"/><Keyword Value="SampledProfile"/>
+   <Keyword Value="CSwitch"/><Keyword Value="ReadyThread"/><Keyword Value="DiskIO"/><Keyword Value="FileIO"/>
+  </Keywords><Stacks><Stack Value="SampledProfile"/><Stack Value="CSwitch"/><Stack Value="ReadyThread"/></Stacks></SystemProvider>
   <Profile Id="BaldStacks.Verbose.Memory" Name="BaldStacks" Description="Link CPU stacks and page fault counts" LoggingMode="Memory" DetailLevel="Verbose">
    <Collectors><SystemCollectorId Value="BaldCollector"><SystemProviderId Value="BaldProvider"/></SystemCollectorId></Collectors>
+  </Profile>
+  <Profile Id="BaldWaits.Verbose.File" Name="BaldWaits" Description="Link CPU and blocked-time stacks, disk and file I/O" LoggingMode="File" DetailLevel="Verbose">
+   <Collectors><SystemCollectorId Value="BaldCollector"><SystemProviderId Value="BaldWaitProvider"/></SystemCollectorId></Collectors>
   </Profile>
  </Profiles>
 </WindowsPerformanceRecorder>

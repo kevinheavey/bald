@@ -60,6 +60,8 @@ fn counted<T>(make: impl FnOnce() -> T) -> (T, usize, usize, usize) {
 fn main() {
     // Standalone harness: fixture setup, checks and destruction are outside
     // counting, and no test-runner threads affect the counters.
+    // Large objects' keys are built on the thread pool: started uncounted.
+    rayon::broadcast(|_| ());
     for count in [0, 1, 16, 4096] {
         let mut data = vec![0; 20 + count * 40];
         Le::put_at::<u16>(&mut data, 0, 0x8664u16);

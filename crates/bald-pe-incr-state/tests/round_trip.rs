@@ -103,6 +103,7 @@ fn fixture() -> State<'static> {
         referencers: vec![(1, 0)],
         referencer_objects: vec![3],
         in_patch: Default::default(),
+        section_keys: Default::default(),
         rest_at: 0,
         rest_capacity: 0,
         stand_ins: vec![(7, 1)],

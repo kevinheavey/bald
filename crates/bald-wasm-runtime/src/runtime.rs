@@ -175,7 +175,7 @@ pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Vec<u8> 
         }
     }
     if tls.set.is_some() {
-        cooperative_fixups(&mut body, tls, 0, memory64);
+        cooperative_fixups(&mut body, tls, memory64);
     } else {
         crate::shared::emit_stores(&mut body, tls.stores, Some(tls.global), memory64);
     }
@@ -184,20 +184,18 @@ pub fn init_tls(segments: &[Segment], tls: &Tls<'_>, memory64: bool) -> Vec<u8> 
 }
 
 /// With cooperative threading, a thread's TLS GOT entries and the pointers
-/// its block holds are relative to the block address in `local`: there is
+/// its block holds are relative to the block address in local 0: there is
 /// no TLS base global to read.
-fn cooperative_fixups(body: &mut Vec<u8>, tls: &Tls<'_>, local: u32, memory64: bool) {
+fn cooperative_fixups(body: &mut Vec<u8>, tls: &Tls<'_>, memory64: bool) {
     let add = if memory64 { 0x7c } else { 0x6a };
     for &(global, offset) in tls.got {
-        body.push(0x20);
-        uint(body, local);
+        body.extend([0x20, 0]);
         ptr(body, offset, memory64);
         body.extend([add, 0x24]);
         uint(body, global);
     }
     for (offset, value) in tls.stores {
-        body.push(0x20);
-        uint(body, local);
+        body.extend([0x20, 0]);
         ptr(body, *offset, memory64);
         body.push(add);
         value.emit(body, memory64);
@@ -252,7 +250,7 @@ pub fn init_memory_cooperative(
                 }
                 copy(&mut body, index, segment.size);
                 if pic_tls && segment.address == tls.base {
-                    cooperative_fixups(&mut body, tls, 0, memory64);
+                    cooperative_fixups(&mut body, tls, memory64);
                 }
             }
             None if clear_bss && !segment.tls => {

@@ -1,11 +1,9 @@
-mod support;
-
+use crate::support::{WalkOptions, script_section, walk};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::LinkerMade;
 use bald_output_section_bits::{BackendMetadata, HostedInputs};
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
-use support::{WalkOptions, script_section, walk};
 
 #[test]
 fn absent_backend_keeps_previous_owner_but_real_empty_and_retained_outputs_own_dot() {

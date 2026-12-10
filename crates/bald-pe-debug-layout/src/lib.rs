@@ -20,7 +20,7 @@ pub struct Contexts<'a, 'link> {
 /// Loaded input and synthetic sections have produced every base-relocation
 /// site. Place that exact table first, then write the deferred debug inputs.
 pub fn finish(
-    file: &mut Vec<u8>,
+    file: &mut bald_pe_image_buf::ImageBuf,
     prepared: &mut Prepared<'_>,
     symbols: &mut symbols::Symbols<'_>,
     numbers: &mut Vec<u16>,
@@ -53,7 +53,7 @@ pub fn finish(
 
 #[expect(clippy::too_many_arguments, reason = "exact layout needs both symbol and file contexts")]
 fn insert(
-    file: &mut Vec<u8>,
+    file: &mut bald_pe_image_buf::ImageBuf,
     prepared: &mut Prepared<'_>,
     symbols: &mut symbols::Symbols<'_>,
     numbers: &mut Vec<u16>,

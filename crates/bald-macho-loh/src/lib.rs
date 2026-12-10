@@ -127,8 +127,8 @@ fn encode_adrp_add(pc: u64, target: u64, register: u32) -> Option<(u32, u32)> {
     Some((adrp, add))
 }
 
-fn output_location(out_len: usize, out_secs: &[OutSec], address: u64, width: u64) -> Option<(usize, &OutSec)> {
-    let address_end = address.checked_add(width)?;
+fn got_location(out_len: usize, out_secs: &[OutSec], address: u64) -> Option<(usize, &OutSec)> {
+    let address_end = address.checked_add(8)?;
     let section = out_secs.iter().find(|section| {
         !section.zerofill
             && address >= section.addr
@@ -136,7 +136,7 @@ fn output_location(out_len: usize, out_secs: &[OutSec], address: u64, width: u64
     })?;
     let field = u64::from(section.offset).checked_add(address - section.addr)?;
     let field = usize::try_from(field).ok()?;
-    if field.checked_add(usize::try_from(width).ok()?)? > out_len {
+    if field.checked_add(8)? > out_len {
         return None;
     }
     Some((field, section))
@@ -314,7 +314,7 @@ fn got_target(
     if !rebased_slots.contains(&got_address) {
         return None;
     }
-    let (got_field, section) = output_location(out.len(), out_secs, got_address, 8)?;
+    let (got_field, section) = got_location(out.len(), out_secs, got_address)?;
     if !section.is_section(bald_macho_types::SectionKind::Got) {
         return None;
     }

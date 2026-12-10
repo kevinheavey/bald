@@ -92,3 +92,27 @@ check. The CSV for `link.etl` is written as `link.perfView.csv`.
 - Inclusive stack totals overlap, so do not sum them as independent costs.
 - Page faults overlap in time and can occur during output mapping; a fault
   count alone does not establish storage delay.
+
+## Blocked time
+
+For a link that waits rather than computes (`--stats` phases at low CPU
+use), record the `BaldWaits` profile instead: CPU samples, context switches
+and ready-thread events with stacks, and disk and file I/O, logged to a
+file (`-filemode`), so a whole replay with its compiler steps fits.
+
+```powershell
+wpr -start .\scripts\windows-cpu-stacks.wprp!BaldWaits -filemode -instancename BaldWaits
+# ... run the links ...
+wpr -stop $trace -instancename BaldWaits
+```
+
+Two more extension commands, run like `BaldStacks.Export`:
+
+- `BaldStacks.ListProcesses <trace> <output>` writes each Bald process's ID,
+  start and duration (milliseconds from the trace's start) and command line.
+  A Windows link with early exit is two processes: the first waits, and the
+  worker (its command line quoted) links.
+- `BaldStacks.ThreadTime <trace> <process ID> <output>` writes thread-time
+  stacks in the same XML: CPU samples and `BLOCKED_TIME`, each at the stack
+  it was spent in. The samples cover every process; filter on the
+  `Process64 bald (<ID>)` frame, and use times from the trace's start.

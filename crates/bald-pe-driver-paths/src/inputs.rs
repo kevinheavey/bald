@@ -301,7 +301,7 @@ pub fn file_probe<'i, 'arg, 'c>(
             InputKind::NativeFile(path) => Some(path.as_path()),
             InputKind::Lib(_) | InputKind::Framework(_) => None,
         })
-        .filter(|path| path.is_file())
+        .filter(|path| bald_input_probe::plain_is_file(path))
         .collect();
     move |path| present.contains(path) || bald_input_probe::is_file(cache, path)
 }

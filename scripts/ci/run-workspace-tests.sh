@@ -24,14 +24,21 @@ if [[ "${PUBLISH_BUILD:-false}" == true ]]; then
     # Build before tests can create fixtures. Refresh a restored snapshot when
     # subsequent runs would otherwise repeat at least a minute of compilation.
     start=$SECONDS
-    scripts/test-all.sh --workspace-tests --no-run "$@" --quiet
+    artifacts="$RUNNER_TEMP/bald-test-artifacts.jsonl"
+    scripts/test-all.sh --workspace-tests --no-run "$@" --quiet --message-format=json-render-diagnostics > "$artifacts"
     elapsed=$((SECONDS - start))
     echo "Preparing the $RUNNER_OS test binaries took ${elapsed}s"
     if [[ ! -f "$archive" ]] || (( elapsed >= 60 )); then
-        # Only tracked files and Cargo outputs belong in the snapshot.
+        # Omit retired harnesses that Cargo left in the restored target directory.
+        excludes="$RUNNER_TEMP/bald-test-excludes.txt"
+        if ! python3 scripts/ci/inactive-test-builds.py < "$artifacts" > "$excludes"; then
+            echo "::warning::Could not identify inactive test builds, saving the full snapshot"
+            : > "$excludes"
+        fi
+        echo "Omitting $(awk 'END { print NR }' "$excludes") inactive test builds from the snapshot"
         rm -f "$archive"
         if { git ls-files -z && printf 'target/ci-test\0'; } |
-            tar -cf - --format=pax --null -T - | zstd -T0 -1 --long=27 -o "$archive.tmp"; then
+            tar -cf - --format=pax --exclude-from="$excludes" --null -T - | zstd -T0 -1 --long=27 -o "$archive.tmp"; then
             mv "$archive.tmp" "$archive"
             echo "snapshot=true" >> "$GITHUB_OUTPUT"
         else

@@ -376,7 +376,7 @@ pub fn layout_reusing(inputs: BuiltinLayout<'_, '_>, session: Option<&bald_relin
             if !control.ld_lld
                 && (headerless || scriptless)
                 && magic == Magic::Normal
-                && page == 4096
+                && page == user_placement::empty_data::PAGE_SAVING_SIZE
                 && !ld_relro
                 && flags & PF_W != 0
                 && !data_placed
@@ -384,8 +384,7 @@ pub fn layout_reusing(inputs: BuiltinLayout<'_, '_>, session: Option<&bald_relin
                 && (headerless || separate == SeparateCode::Off)
             {
                 data_placed = true;
-                *vaddr =
-                    user_placement::empty_data::page_saving_start(outsecs, &order[seg.first..], before.0, *vaddr, page);
+                *vaddr = user_placement::empty_data::page_saving_start(outsecs, &order[seg.first..], before.0, *vaddr);
                 *off += vaddr.wrapping_sub(*off) & (page - 1);
             }
             if ld_relro && gnu_insert.is_none() && seg.flags & PF_W != 0 && !data_placed {

@@ -71,7 +71,7 @@ pub fn preserve_runtime(
         return Ok(false);
     }
     let before = roots.len();
-    for name in lto.runtime_libcalls(None)? {
+    for name in lto.runtime_libcalls()? {
         if let Some(dependencies) = stubs.get_mut(&name) {
             for dependency in dependencies.drain(..) {
                 if !roots.contains(&dependency) {

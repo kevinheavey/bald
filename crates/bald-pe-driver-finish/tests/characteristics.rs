@@ -1,8 +1,13 @@
 #![cfg(kani)]
 
 use bald_args_pe::PeArgs;
-use bald_pe_driver_finish::lld_options::{dll_characteristics, file_characteristics};
+use lld_options::{dll_characteristics, file_characteristics};
 use std::mem::ManuallyDrop;
+
+#[allow(dead_code)]
+mod lld_options {
+    include!("../src/lld_options.rs");
+}
 
 #[kani::proof]
 #[kani::unwind(12)]

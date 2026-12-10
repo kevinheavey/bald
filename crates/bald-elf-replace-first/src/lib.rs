@@ -95,7 +95,7 @@ pub fn first(image: &Image<'_>, generation: [u8; 16], file_len: u64, room: Room)
         shared_ownership: false,
         objects: Vec::new(),
         selected_members: None,
-        unchanged: Vec::new(),
+        unchanged: std::sync::Arc::default(),
     }
 }
 

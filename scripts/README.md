@@ -30,6 +30,7 @@ Each script's `--help` (or docstring) has its options.
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
 | Validate a change | `scripts/test-all.sh` | `--full` adds differential, fuzz, soak, self-host and corpus runs. |
 | Find copied code | `uv run --script scripts/check-duplicates.py` | First run `npm ci --prefix scripts --ignore-scripts --no-audit --no-fund`. Matches are review candidates: test oracles deliberately reimplement behaviour, and sharing code with production would weaken them. Compare `findings.json`, not the native reports (they hold timestamps and absolute paths). |
+| Find fixed and correlated parameters | `dejasu` | Run from the Bald workspace root. See [Fixed parameter audit](#fixed-parameter-audit). |
 | Prepare a Linux cloud agent | `scripts/setup.sh` | Steps run concurrently so the cloud environment cache (which needs setup to finish in about five minutes) applies. `BALD_SETUP_BENCH=1` also builds the reference linkers and benchmark workloads. |
 | Prepare a Windows host | `scripts/setup-windows.ps1` | See [Native Windows bootstrap](#native-windows-bootstrap). |
 | Compare native PE linkers | `scripts/bench-pe.ps1` | Candidate/baseline Bald, RAD, LLD and MSVC link. |
@@ -90,6 +91,19 @@ reference failures stay visible but are not Bald findings. Without `--expect`,
 findings fail the run; `--report-only` surveys. Record a gate with
 `--expect FILE --update` using the same test selection and architectures you
 will check with.
+
+## Fixed parameter audit
+
+Dejasu finds fixed and correlated parameters across calls in the workspace.
+Bald's root manifest lists supported libraries in
+`workspace.metadata.dejasu.external-api` so Dejasu can account for downstream
+callers. Install Dejasu from its checkout with `cargo install --path . --locked`,
+then run it from the Bald workspace root. Use `--tests` to include test targets.
+[Dejasu repository](https://github.com/kevinheavey/dejasu)
+
+```sh
+dejasu --json > fixed-parameters.json
+```
 
 ## CLI audit
 

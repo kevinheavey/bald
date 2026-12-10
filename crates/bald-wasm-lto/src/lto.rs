@@ -341,14 +341,12 @@ impl<'a> Lto<'a> {
     pub fn has_extraction_definition(&self, id: usize) -> bool {
         self.extraction_symbols.is_defined(id)
     }
-    pub fn runtime_libcalls(&self, first_input: Option<usize>) -> Result<Vec<String>> {
+    /// The target's unconstrained libcall set for archive discovery.
+    pub fn runtime_libcalls(&self) -> Result<Vec<String>> {
         match (self.opened.as_ref(), self.inputs.first()) {
-            (Some(Opened { metadata_reader: reader, .. }), Some((_, metadata))) => reader.runtime_libcalls(
-                &metadata.triple,
-                &first_input.map_or_else(Vec::new, |first| {
-                    self.inputs[first..].iter().map(|(bytes, _)| *bytes).collect::<Vec<_>>()
-                }),
-            ),
+            (Some(Opened { metadata_reader: reader, .. }), Some((_, metadata))) => {
+                reader.runtime_libcalls(&metadata.triple, &[])
+            }
             _ => Ok(Vec::new()),
         }
     }

@@ -399,6 +399,21 @@ fell 5-11% for Godot, Clang, LLD, Blender, zstd and DuckDB, 3-5% for uv and
 CMake and 1-2% for SQLite, CPython and curl; ripgrep was 1.6% slower. RAD's large-pages mode was its faster one for the
 larger links, its normal mode for SQLite, zstd and curl.
 
+A later snapshot of the default set (`scripts/bench-windows-apps.py`, 12
+rounds, same host, 2026-12-10, Bald dab69bf46c), after idle workers on
+Windows stopped spinning unless other programs keep the machine busy
+(`third-party/rayon-core/BALD-PATCH.md`); every output validated:
+
+| Program | Bald | RAD/Bald | RAD large pages/Bald |
+|---|---:|---:|---:|
+| SQLite 3.50.4 | 30.7 ms | 2.49 [2.46, 2.51] | 3.06 [3.04, 3.11] |
+| ripgrep 15.1.0 | 93 ms | 1.78 [1.76, 1.80] | 1.82 [1.79, 1.84] |
+| Godot 4.4.1 | 0.661 s | 2.04 [2.03, 2.06] | 1.82 [1.81, 1.83] |
+| Clang 22.1.8 | 0.563 s | 2.62 [2.60, 2.65] | 2.37 [2.35, 2.40] |
+| LLD 22.1.8 | 0.366 s | 2.47 [2.36, 2.52] | 2.23 [2.15, 2.34] |
+| Blender 4.5.3 | 1.173 s | 2.22 [2.20, 2.25] | 2.05 [2.03, 2.07] |
+| O3DE | 1.716 s | 2.34 [2.33, 2.35] | 2.16 [2.14, 2.17] |
+
 Chromium's `chrome.dll` (pinned revision, monolithic full-debug build, 23,844
 inputs) replayed with `scripts/bench-chromium-windows.py`: 2026-12-08, the
 same EPYC 9254 host, Bald deb938fd0, one warmup and six balanced rounds per

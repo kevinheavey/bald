@@ -141,8 +141,8 @@ pub struct JobGap {
 
 impl JobGap {
     #[inline]
-    pub const fn new(leading: u32, trailing: u32) -> Self {
-        Self { leading, trailing }
+    pub const fn new(leading: u32) -> Self {
+        Self { leading, trailing: 0 }
     }
 
     #[inline]

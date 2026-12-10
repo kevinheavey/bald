@@ -52,7 +52,8 @@ pub fn affected(state: &mut State, objects: &[(usize, CoffObject<'_>)]) -> Resul
             continue;
         }
         let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
-        let now = geometry(*oi, object, &section_keys(object, &roles), &state.groups);
+        let keys = state.section_keys.get(*oi, object.data, || section_keys(object, &roles));
+        let now = geometry(*oi, object, &keys, &state.groups);
         for id in 0..2 {
             if old.map_or([0; 16], |o| o.shapes[id]) != now.shapes[id] {
                 active |= 1 << id;

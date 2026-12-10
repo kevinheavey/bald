@@ -13,9 +13,6 @@ use bald_relink_state_map::Tree;
 use numeric::{Scalar, TargetDelta};
 use writes::Writes;
 
-fn word(row: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(row.get(at..at.checked_add(8)?)?.try_into().ok()?))
-}
 fn nonallocated(sections: &[bald_elf_abi::Shdr], offset: u64, width: u64) -> bool {
     let Some(end) = offset.checked_add(width) else {
         return false;
@@ -112,7 +109,7 @@ pub fn prepare(
     }
     let addend = |row: &[u8]| Le::read::<i64>(row, 16);
     let (output, size) = *blob.jobs.get(&SectionId::from_u32(section))?;
-    let relative = word(old, 0)?;
+    let relative = u64::from_le_bytes(*old.first_chunk()?);
     if relative.checked_add(width as u64)? > size {
         return None;
     }

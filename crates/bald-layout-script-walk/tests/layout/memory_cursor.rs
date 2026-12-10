@@ -1,8 +1,6 @@
-mod support;
-
+use crate::support::{WalkOptions, script_section, walk};
 use bald_layout_merge_types::OutputSectionId;
 use bald_output_section_bits::HostedInputs;
-use support::{WalkOptions, script_section, walk};
 
 // LLD's ByteCommand evaluates expressions after assignAddresses, whereas an
 // outside assignment reads the live dot before the following orphan events.

@@ -23,13 +23,7 @@ pub fn replace_contributions(
     let replaced: FxHashSet<usize> = modules.iter().map(|m| m.0).collect();
     let old = dbi.get(module_end + 4..contribution_end).context("truncated DBI contributions")?;
     ensure!(old.len().is_multiple_of(28), "unsupported DBI contribution version");
-    let key = |e: &[u8; 28]| {
-        (
-            u16::from_le_bytes([e[0], e[1]]),
-            u32::from_le_bytes([e[4], e[5], e[6], e[7]]),
-            u16::from_le_bytes([e[16], e[17]]),
-        )
-    };
+    let key = contribution_key;
     // A kept entry at its new offset, if it moved.
     let shifted = |e: &[u8; 28]| -> Option<[u8; 28]> {
         let (section, list) = moved?;
@@ -42,43 +36,94 @@ pub fn replace_contributions(
         Le::put_at::<u32>(&mut e, 4, list[at].1);
         Some(e)
     };
+    // Millions of entries in a Debug link: each part of the old list is
+    // sorted out in parallel, an entry of a replaced module dropped, a
+    // moved one added again, and the rest kept, all in order.
+    use rayon::prelude::*;
+    type Part<'a> = (Vec<&'a [u8; 28]>, Vec<[u8; 28]>);
+    let parts: Vec<Part<'_>> = (old.as_chunks::<28>().0.par_chunks(1 << 14))
+        .map(|chunk| {
+            let (mut kept, mut moved) = (Vec::with_capacity(chunk.len()), Vec::new());
+            for e in chunk {
+                if replaced.contains(&usize::from(u16::from_le_bytes([e[16], e[17]]))) {
+                    continue;
+                }
+                match shifted(e) {
+                    Some(e) => moved.push(e),
+                    None => kept.push(e),
+                }
+            }
+            (kept, moved)
+        })
+        .collect();
     let mut added: Vec<[u8; 28]> =
         modules.iter().flat_map(|(_, list)| list.iter().map(bald_pdb_sections::sections::contribution)).collect();
-    let mut kept: Vec<&[u8; 28]> = Vec::with_capacity(old.len() / 28);
-    for e in old.as_chunks::<28>().0 {
-        if replaced.contains(&usize::from(u16::from_le_bytes([e[16], e[17]]))) {
-            continue;
-        }
-        match shifted(e) {
-            Some(e) => added.push(e),
-            None => kept.push(e),
-        }
-    }
+    added.extend(parts.iter().flat_map(|(_, moved)| moved.iter().copied()));
     added.sort_by_key(key);
-    // The kept entries are in order already, unless a writer sorted them
-    // otherwise: merge the new ones in.
-    if !kept.is_sorted_by_key(|e| key(e)) {
-        kept.sort_by_key(|e| key(e));
-    }
+    let kept_len: usize = parts.iter().map(|(kept, _)| kept.len()).sum();
     // Copied whole: a splice would write the list a byte at a time.
-    let size = (kept.len() + added.len()) * 28;
+    let size = (kept_len + added.len()) * 28;
     let mut out = Vec::with_capacity(dbi.len() - old.len() + size);
     out.extend_from_slice(&dbi[..module_end + 4]);
-    let mut next = added.iter().peekable();
-    for entry in kept {
-        while let Some(new) = next.next_if(|new| key(new) < key(entry)) {
-            out.extend_from_slice(new);
-        }
-        out.extend_from_slice(entry);
+    // The kept entries are in order already, unless a writer sorted them
+    // otherwise: merge the new ones in.
+    let ends: Vec<_> = parts.iter().filter_map(|(kept, _)| Some((*kept.first()?, *kept.last()?))).collect();
+    let mut parts = parts;
+    if !(parts.par_iter().all(|(kept, _)| kept.is_sorted_by_key(|e| key(e)))
+        && ends.windows(2).all(|pair| key(pair[0].1) <= key(pair[1].0)))
+    {
+        let mut kept: Vec<&[u8; 28]> = parts.iter().flat_map(|(kept, _)| kept.iter().copied()).collect();
+        kept.sort_by_key(|e| key(e));
+        parts = vec![(kept, Vec::new())];
     }
-    for new in next {
-        out.extend_from_slice(new);
+    // A new entry goes before the first kept one of a greater key: each
+    // part takes those below its last kept key, merged in parallel.
+    let mut taken = Vec::with_capacity(parts.len());
+    let mut from = 0;
+    for (kept, _) in &parts {
+        let to = kept.last().map_or(from, |last| from + added[from..].partition_point(|a| key(a) < key(last)));
+        taken.push(from..to);
+        from = to;
     }
+    let start = out.len();
+    out.resize(start + size, 0);
+    let (mut rest, mut slots) = (&mut out[start..], Vec::with_capacity(parts.len()));
+    for ((kept, _), range) in parts.iter().zip(&taken) {
+        let (slot, tail) = rest.split_at_mut((kept.len() + range.len()) * 28);
+        slots.push(slot);
+        rest = tail;
+    }
+    rest.copy_from_slice(added[from..].as_flattened());
+    (slots.into_par_iter().zip(&parts).zip(&taken))
+        .for_each(|((slot, (kept, _)), range)| merge(slot, kept, &added[range.clone()]));
     out.extend_from_slice(&dbi[contribution_end..]);
     *dbi = out;
     let size = u32::try_from(size + 4).map_err(|e| int_context(e, "DBI contributions overflow"))?;
     Le::put_at::<u32>(dbi, 28, size);
     Ok(())
+}
+
+/// A DBI section contribution's sort key: section, offset, module.
+fn contribution_key(e: &[u8; 28]) -> (u16, u32, u16) {
+    (u16::from_le_bytes([e[0], e[1]]), u32::from_le_bytes([e[4], e[5], e[6], e[7]]), u16::from_le_bytes([e[16], e[17]]))
+}
+
+/// Write `kept` and `added`, both in key order, into `out`, each added
+/// entry before the first kept one of a greater key.
+fn merge(out: &mut [u8], kept: &[&[u8; 28]], added: &[[u8; 28]]) {
+    let mut next = added.iter().peekable();
+    let mut at = 0;
+    let mut put = |entry: &[u8; 28]| {
+        out[at..at + 28].copy_from_slice(entry);
+        at += 28;
+    };
+    for &entry in kept {
+        while let Some(new) = next.next_if(|new| contribution_key(new) < contribution_key(entry)) {
+            put(new);
+        }
+        put(entry);
+    }
+    next.for_each(put);
 }
 
 /// `current` with `space`'s replacements applied. Records are deduplicated,

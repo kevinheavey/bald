@@ -1,6 +1,6 @@
 use bald_input_load::InputContext;
 use bald_output_side::{read_bounded, save_bytes};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 fn named_path(cache: bald_input_cache_state::CacheRead<'_>, suffix: &str) -> Option<PathBuf> {
     Some(bald_input_cache_io::side_file(cache.cache_path()?, suffix))
 }
@@ -87,16 +87,6 @@ pub fn patch_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBu
 /// no patch could use it.
 pub const STATE_LIMIT: usize = 1 << 30;
 const SNAPSHOT_LIMIT: usize = 128 << 20;
-
-/// Save `bytes` at `path` if a patch could read them back, else drop any
-/// older copy.
-fn save_within(path: &Path, bytes: &[u8], limit: usize) {
-    if bytes.len() > limit {
-        let _ = std::fs::remove_file(path);
-    } else {
-        let _ = save_bytes(path, bytes);
-    }
-}
 
 /// Where the re-placing patch's state (`bald_pe_incr_state`) is kept.
 pub fn state_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBuf> {
@@ -207,9 +197,13 @@ fn churn_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBuf> {
     named_path(cache, ".pe-churn")
 }
 
+/// Save a snapshot the patch can read back, or drop any older copy.
 pub fn save_patch(context: &InputContext<'_>, bytes: &[u8]) {
-    if let Some(path) = patch_path(context.cache_read()) {
-        save_within(&path, bytes, SNAPSHOT_LIMIT);
+    let Some(path) = patch_path(context.cache_read()) else { return };
+    if bytes.len() > SNAPSHOT_LIMIT {
+        let _ = std::fs::remove_file(path);
+    } else {
+        let _ = save_bytes(&path, bytes);
     }
 }
 

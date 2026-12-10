@@ -216,7 +216,6 @@ pub(super) fn note_native(context: &InputContext<'_>, path: &Path) {
             &[],
             bald_input_name::NoteTime { mtime_ns: 0, stamp: 0 },
             false,
-            None,
         );
     }
 }

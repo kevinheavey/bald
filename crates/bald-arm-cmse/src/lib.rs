@@ -205,19 +205,19 @@ fn plan<'a>(entries: &[&'a [u8]], previous: &[Previous]) -> Result<Plan<'a>> {
 fn veneer_object(plan: &Plan<'_>) -> Vec<u8> {
     let mut code = vec![0u8; plan.size as usize];
     let mut symbols = elf::Symbols::default();
-    symbols.push(b"", 3 /* STT_SECTION */, 1, 0, 0);
-    symbols.push(b"$t", 0, 1, 0, 0);
+    symbols.push_veneer_local(b"", 3 /* STT_SECTION */, 0, 0);
+    symbols.push_veneer_local(b"$t", 0, 0, 0);
     for &(name, offset) in &plan.veneers {
         let at = offset as usize;
         code[at..at + 8].copy_from_slice(&[0x7f, 0xe9, 0x7f, 0xe9, 0xff, 0xf7, 0xfe, 0xbf]);
-        symbols.push(name, STT_FUNC, 1, offset | 1, VENEER_SIZE);
+        symbols.push_veneer_local(name, STT_FUNC, offset | 1, VENEER_SIZE);
     }
     let first_global = symbols.len();
     let mut relocations = Vec::new();
     for (k, &(name, offset)) in plan.veneers.iter().enumerate() {
         let mut special = PREFIX.to_vec();
         special.extend_from_slice(name);
-        symbols.push_global(&special, 0, SHN_UNDEF, 0, 0);
+        symbols.push_undefined_global(&special);
         const R_ARM_THM_JUMP24: u32 = 30;
         relocations.push((offset as u32 + 4, ((first_global + k) as u32) << 8 | R_ARM_THM_JUMP24));
     }

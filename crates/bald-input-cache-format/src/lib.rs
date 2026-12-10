@@ -8,7 +8,6 @@ use bald_input_name::metadata_identity;
 use bald_input_name::{MetadataIdentity, NH_KEY_WORDS, NameHashKeys};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, SectionId, SectionNameLength};
-use rustc_hash::FxHashMap;
 use std::mem::{align_of, size_of};
 use std::path::Path;
 use std::sync::OnceLock;
@@ -643,7 +642,7 @@ pub struct Loaded<'link> {
     pub generation: [u8; 16],
     pub code_root: [u8; 16],
     pub elf_state: Option<std::num::NonZeroU128>,
-    pub index: FxHashMap<&'link [u8], EntryView<'link>>,
+    pub index: bald_input_cache_index::Index<'link, EntryView<'link>>,
     /// Check of the copied keys installed in this link's name-hash context.
     pub key_check: u32,
     /// Null-link header state from the previous link (see module docs).
@@ -801,15 +800,13 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         }
         data.get(offset..offset.checked_add(len)?)
     };
-    let mut index = FxHashMap::default();
-    index.reserve(count);
-    for i in 0..count {
+    let decode = |i: usize| -> Option<Option<(&'link [u8], EntryView<'link>)>> {
         let DecodedCacheEntry { wire_offset: entry_off, record: entry } = CacheEntryRecord::decode_at(data, i)?;
         let (path_off, path_len) = (entry.path_offset, entry.path_len);
         let path = span(path_off, path_len, 1)?;
         let key_check = rd_u32(data, entry_off + ENTRY_KEY_CHECK)?;
         if entry_key_check(data, entry_off, path)? != key_check {
-            continue;
+            return Some(None);
         }
         let meta_len = entry.metadata_count.checked_mul(size_of::<GsymMeta>())?;
         let meta = span(entry.metadata_offset, meta_len, align_of::<GsymMeta>())?;
@@ -820,7 +817,7 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
         let gcpre = span(entry.gc_precompute_offset, entry.gc_precompute_len, 8)?;
         let mergescan = span(entry.merge_scan_offset, entry.merge_scan_len, 8)?;
         let patch = span(entry.patch_offset, entry.patch_len, 8)?;
-        index.insert(
+        Some(Some((
             path,
             EntryView {
                 table_check: rd_u32(data, entry_off + ENTRY_TABLE_CHECK)?,
@@ -837,15 +834,16 @@ pub fn load<'link>(storage: &'link LinkStorage, path: &Path) -> Option<Loaded<'l
                 seclens: bytemuck::cast_slice(seclens),
                 gcpre,
                 mergescan,
-                // An input named twice has one entry for its copies: patch none.
-                patch: if index.contains_key(path) { &[] } else { patch },
+                patch,
                 entry_off,
                 path_off,
                 path_len,
                 validated: AtomicBool::new(false),
             },
-        );
-    }
+        )))
+    };
+    // An input named twice has one entry for its copies: patch none.
+    let index = bald_input_cache_index::Index::decoded(count, decode, |view| view.patch = &[])?;
     Some(Loaded {
         entries: data.get(ENTRIES_OFFSET..CacheHeader::data_offset(header.entry_count)?)?,
         generation: header.generation,

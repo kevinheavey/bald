@@ -12,8 +12,8 @@ use bald_error_core::ErrorKind;
 type DiagnosticResult<T> = std::result::Result<T, Diagnostic>;
 
 #[cold]
-fn malformed(message: impl Into<String>) -> Diagnostic {
-    Diagnostic::new(ErrorKind::InvalidInput, message)
+fn layout_overflow() -> Diagnostic {
+    Diagnostic::new(ErrorKind::InvalidInput, "PE import-table layout overflows u64")
 }
 
 #[cold]
@@ -22,12 +22,11 @@ fn invariant(message: impl Into<String>) -> Diagnostic {
 }
 
 fn align_up(value: u64, alignment: u64) -> DiagnosticResult<u64> {
-    bald_arithmetic::checked_align_up_pow2(value, alignment)
-        .ok_or_else(|| malformed("PE import-table layout overflows u64"))
+    bald_arithmetic::checked_align_up_pow2(value, alignment).ok_or_else(layout_overflow)
 }
 
 fn add(left: u64, right: u64) -> DiagnosticResult<u64> {
-    left.checked_add(right).ok_or_else(|| malformed("PE import-table layout overflows u64"))
+    left.checked_add(right).ok_or_else(layout_overflow)
 }
 
 fn bytes_for(count: usize, extra: u64, width: u64) -> DiagnosticResult<u64> {
@@ -35,7 +34,7 @@ fn bytes_for(count: usize, extra: u64, width: u64) -> DiagnosticResult<u64> {
         .ok()
         .and_then(|count| count.checked_add(extra))
         .and_then(|count| count.checked_mul(width))
-        .ok_or_else(|| malformed("PE import-table layout overflows u64"))
+        .ok_or_else(layout_overflow)
 }
 use rustc_hash::FxHashMap;
 

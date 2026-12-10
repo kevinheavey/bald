@@ -1,9 +1,7 @@
-mod support;
-
+use crate::support::{WalkOptions, script_section, walk};
 use bald_address_domains::Lma;
 use bald_layout_merge_types::OutputSectionId;
 use bald_output_section_bits::HostedInputs;
-use support::{WalkOptions, script_section, walk};
 
 #[test]
 fn lld_partial_orphans_do_not_replace_the_script_location_counter() {
