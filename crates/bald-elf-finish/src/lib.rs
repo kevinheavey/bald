@@ -289,8 +289,8 @@ pub fn finish_link_expanded<'link>(
                     && !args.elf.linking.gc_keep_exported)
                     .then_some(&opts),
                 start_stop_gc: args.elf.linking.z_flags.symbols.start_stop_gc,
-                collected_sections_file: args.elf.linking.print_gc_sections_file.as_deref(),
-                print_collected_sections: args.elf.linking.print_gc_sections && args.elf.layout.gc_sections,
+                collected_sections_file: args.elf.linking.gc_report.path(),
+                print_collected_sections: args.elf.linking.gc_report.enabled() && args.elf.layout.gc_sections,
                 script: args.elf.script.script_sections.as_deref(),
                 roots: &hook_roots,
                 needed: &needed.libraries,

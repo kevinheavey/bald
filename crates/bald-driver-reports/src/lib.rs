@@ -34,7 +34,7 @@ pub fn reports_reading_inputs(args: &Args<'_>) -> bool {
     args.common.reproduce.is_some()
         || args.common.trace != 0
         || args.elf.linking.verbose
-        || args.elf.linking.print_gc_sections
+        || args.elf.linking.gc_report.enabled()
         || args.elf.layout.print_icf_sections
         || args.elf.optimization.print_memory_usage
         || diagnostics.why_extract.is_some()
@@ -149,7 +149,7 @@ fn check_text_reports(args: &Args<'_>) -> bald_error_core::Result<()> {
         diagnostics.print_archive_stats.as_deref(),
         diagnostics.print_symbol_counts.as_deref(),
         diagnostics.print_symbol_order.as_deref(),
-        linking.print_gc_sections_file.as_deref(),
+        linking.gc_report.path(),
         args.pe.map.as_deref(),
         args.pe.lld_map.as_deref(),
         args.pe.output_def.as_deref(),
@@ -166,7 +166,7 @@ fn check_text_reports(args: &Args<'_>) -> bald_error_core::Result<()> {
         || !diagnostics.trace_symbols.is_empty()
         || args.elf.optimization.print_memory_usage
         || args.elf.layout.print_icf_sections
-        || linking.print_gc_sections && linking.ld_lld && linking.print_gc_sections_file.is_none()
+        || linking.ld_lld && linking.gc_report.uses_default_stream()
         || args.macho.why_load
         || args.macho.print_dylib_search
         || args.pe.print_search_paths

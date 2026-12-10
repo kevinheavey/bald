@@ -11,10 +11,10 @@ pub fn merge_sections(
     inputs: &[InputSectionId],
     maps: &[FragMap<'_>],
 ) -> Result<()> {
-    if !args.elf.linking.print_gc_sections || !args.elf.layout.gc_sections {
+    if !args.elf.linking.gc_report.enabled() || !args.elf.layout.gc_sections {
         return Ok(());
     }
-    let mut writer: Box<dyn Write> = match &args.elf.linking.print_gc_sections_file {
+    let mut writer: Box<dyn Write> = match args.elf.linking.gc_report.path() {
         Some(path) => Box::new(std::io::BufWriter::new(std::fs::OpenOptions::new().append(true).open(path)?)),
         None => Box::new(std::io::stderr().lock()),
     };

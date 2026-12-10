@@ -20,7 +20,7 @@ pub fn needed(args: &Args<'_>) -> bool {
         || diagnostics.print_symbol_counts.is_some()
         || diagnostics.print_symbol_order.is_some()
         || diagnostics.separate_debug_file.is_some()
-        || args.elf.linking.print_gc_sections_file.is_some()
+        || args.elf.linking.gc_report.path().is_some()
         || args.elf.linking.out_implib.is_some()
         || args.macho.dependency_info.is_some()
         || args.macho.object_path_lto.is_some()

@@ -59,7 +59,7 @@ fn llvm_shuffle_arity_and_lto_levels_follow_llvm() {
     assert!(parsed("ld.lld", &["--lto-O=2", "a.o"]).is_err());
     assert!(parsed("ld.lld", &["--call-graph-profile-sort", "a.o"]).is_err());
     let args = parsed("ld.lld", &["--print-gc-sections=discarded.txt", "a.o"]).unwrap();
-    assert_eq!(args.elf.linking.print_gc_sections_file.as_deref(), Some(std::path::Path::new("discarded.txt")));
+    assert_eq!(args.elf.linking.gc_report.path(), Some(std::path::Path::new("discarded.txt")));
 }
 
 #[test]
