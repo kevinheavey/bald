@@ -386,6 +386,26 @@ fn patch(
             })
             .collect()
     };
+    // Rebuilt Debug static libraries run to hundreds of MiB each.
+    const BUDGET: u64 = 4 << 30;
+    // Refuse a rebuild of most inputs (a version bump) from their sizes,
+    // before reading gigabytes of them only to link in full.
+    let changed_bytes = recorded
+        .iter()
+        .zip(&checks)
+        .filter_map(|(note, (_, checked))| {
+            let (metadata, id) = checked.as_ref()?.1.as_ref()?.as_ref()?;
+            let time = bald_input_name::note_time(metadata);
+            (id.size != note.size || time.mtime_ns != note.mtime_ns || time.stamp != note.stamp).then_some(id.size)
+        })
+        .fold(0u64, u64::saturating_add);
+    if changed_bytes > BUDGET {
+        return Err(bald_relink_reason::Decline::new(
+            bald_relink_reason::Kind::Performance,
+            "more than 4 GiB of inputs changed",
+        )
+        .into());
+    }
     for (note, (name, checked)) in recorded.iter().zip(checks) {
         let Some((path, stat)) = checked else {
             removed.push(name.into_owned());
@@ -400,8 +420,6 @@ fn patch(
         if id.size == note.size && stat_time.mtime_ns == note.mtime_ns && stat_time.stamp == note.stamp {
             continue;
         }
-        // Rebuilt Debug static libraries run to hundreds of MiB each.
-        const BUDGET: u64 = 4 << 30;
         budget = budget.saturating_add(id.size);
         if budget > BUDGET {
             return Err(bald_relink_reason::Decline::new(
