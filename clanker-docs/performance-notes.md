@@ -345,6 +345,29 @@ on Chrome release: per-file shard offsets and per-shard passes elsewhere
 cost more than the balance saves. The shard count also orders `.symtab`'s
 globals, so changing it changes the output bytes (not `.dynsym`).
 
+## Remaining low-width stretches (i9, 2026-12-11)
+
+After the fixes above, ~108 ms of a Chrome release link ran below 12
+busy CPUs (from ~150). What the rest is:
+
+- The LLD-order drain alone for 5-6 ms before parsing resumes: every
+  queued member was scheduled for parsing before the drain, so the
+  parsers are simply ahead; only a faster drain shortens it.
+- Resolution's last name shards, 5 ms at ~2 CPUs (see the 64-shard
+  note): each shard's walk is ordered per name, and its errors, positional
+  history and TLS tracking are per walk, so splitting a shard by name is
+  a redesign rather than a tuning change.
+- lld-order `.rela.dyn` (Chrome links in lld mode) sorts (category,
+  symbol, offset): partitioning by category, then a stable sort per run,
+  was slower (its relative run is not presorted, and the merge sort moves
+  24-byte records rather than keys); the GNU-mode partition stays.
+- Response-file expansion, 3.5 ms on one thread for a 1.9 MB file: the
+  read's fresh pages (~1.5 ms), tokenizing (~1 ms) and the `@` scan; mapping
+  the file would change the owned-buffer design for about a millisecond.
+- `par_collect_ok`'s serial unwrap (1.5 ms after the relocation scan),
+  GNU property counts and `.eh_frame` alignment are now parallel
+  (8ef83dd525); level end to end.
+
 ## Startup input pricing is not a lever (i9, 2026-12-10)
 
 Pricing Chrome's 19k command-line inputs (`prime_input_sizes`) takes ~4 ms
