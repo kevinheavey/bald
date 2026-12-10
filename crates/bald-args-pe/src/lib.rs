@@ -263,7 +263,7 @@ pub struct PeArgs {
     /// `/FUNCTIONPADMIN[:N]`: padding before each hot-patchable function.
     pub function_pad_min: Option<u32>,
     /// `/DEPENDENTLOADFLAG:N`: the load configuration's DependentLoadFlags.
-    pub dependent_load_flags: Option<u16>,
+    pub dependent_load_flags: Option<std::num::NonZeroU16>,
     /// Extended DLL characteristics beyond `/CETCOMPAT`: `/CETCOMPATSTRICT`
     /// (0x2), `/CETIPVALIDATIONRELAXED` (0x4), `/CETDYNAMICAPISINPROC` (0x8)
     /// and `/HOTPATCHCOMPATIBLE` (0x80).

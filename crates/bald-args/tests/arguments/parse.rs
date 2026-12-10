@@ -1084,6 +1084,16 @@ fn dash_spellings_shared_with_gnu_and_ld64_stay_theirs() {
 /// lld-link options take effect; unknown and unsupported ones fail by name;
 /// existing absolute paths stay inputs.
 #[test]
+fn dependent_load_flags_can_be_cleared_but_require_a_value() {
+    let parsed = ok(&["/dependentloadflag:2048", "/dependentloadflag:0", "a.obj"]);
+    assert!(parsed.pe.dependent_load_flags.is_none());
+    for missing in ["/dependentloadflag", "/dependentloadflag:"] {
+        let error = p(&[missing, "a.obj"]).err().unwrap();
+        assert_eq!(error.to_string(), "/dependentloadflag: no argument specified");
+    }
+}
+
+#[test]
 fn lld_link_options_parse() {
     let args = ok(&[
         "/tsaware:no",
@@ -1112,7 +1122,7 @@ fn lld_link_options_parse() {
     assert!(!pe.high_entropy_va && !pe.allow_bind && pe.swaprun_cd && pe.swaprun_net);
     assert!(pe.driver && pe.driver_wdm && pe.driver_uponly && pe.release && pe.repro);
     assert_eq!(pe.function_pad_min, Some(16));
-    assert_eq!(pe.dependent_load_flags, Some(0x800));
+    assert_eq!(pe.dependent_load_flags.map(std::num::NonZeroU16::get), Some(0x800));
     assert_eq!(pe.ex_dll_characteristics, 2);
     assert!(pe.force_unresolved && !pe.force_multiple && pe.whole_archive_all);
     assert_eq!(args.common.threads, Some(3));

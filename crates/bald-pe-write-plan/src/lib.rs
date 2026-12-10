@@ -241,7 +241,7 @@ pub struct PeOptions {
     /// `/FUNCTIONPADMIN`: bytes before each hot-patchable code section.
     pub function_pad_min: u32,
     /// `/DEPENDENTLOADFLAG`: the load configuration's DependentLoadFlags.
-    pub dependent_load_flags: Option<u16>,
+    pub dependent_load_flags: Option<std::num::NonZeroU16>,
     /// `/FORCE:UNRESOLVED`: undefined symbols warn and resolve to zero.
     pub force_unresolved: bool,
     /// `/FORCE:MULTIPLE`: duplicate definitions warn; the first wins.

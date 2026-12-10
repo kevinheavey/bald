@@ -64,7 +64,7 @@ pub struct State<'a> {
     pub ordered: Option<Box<bald_pe_incr_ordered_state::Groups<'a>>>,
     pub guard: Option<Box<bald_pe_incr_synthetic::Guard<'a>>>,
     pub tls_alignments: Vec<(u32, u16)>,
-    pub dependent_load_flags: Option<u16>,
+    pub dependent_load_flags: Option<std::num::NonZeroU16>,
     /// Sorted: every `/FAILIFMISMATCH` key and value the full link agreed on.
     /// A patch admits only these; `None` (a state from before they were
     /// recorded) admits none.
@@ -552,7 +552,7 @@ impl<'proof> State<'proof> {
             out.extend_from_slice(&object.to_le_bytes());
             out.extend_from_slice(&alignment.to_le_bytes());
         }
-        put(out, self.dependent_load_flags.map_or(0, |flags| usize::from(flags) + 1));
+        put(out, self.dependent_load_flags.map_or(0, |flags| usize::from(flags.get()) + 1));
         put(out, usize::from(self.exports_all));
         put_names(out, &self.added);
         put(out, self.referenced.len());
@@ -764,7 +764,9 @@ impl<'proof> State<'proof> {
         }
         let dependent_load_flags = match c.num()? {
             0 => None,
-            flags => Some(u16::try_from(flags - 1).ok()?),
+            // A snapshot that recorded an explicit zero may have cleared the object field
+            // or retained a spurious load-config warning. Rebuild it from the inputs.
+            flags => Some(std::num::NonZeroU16::new(u16::try_from(flags - 1).ok()?)?),
         };
         let exports_all = c.num()? != 0;
         let added = read_names(&mut c)?;
