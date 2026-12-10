@@ -331,3 +331,147 @@ int main(void) {
         output_ok(Command::new(exe).env_remove("LD_LIBRARY_PATH"), "check caller-specific dlopen search");
     }
 }
+
+#[test]
+fn audit_objsearch_replacement_satisfies_a_versioned_dependency() {
+    // glibc elf/tst-audit11: the loader must resolve the version need
+    // against the object selected by the auditing callback.
+    let mut t = TestDir::new();
+    std::fs::write(t.path("version.map"), "ABI_7 { global: provide; local: *; };").unwrap();
+    let provider = t.obj("provider.c", "int provide(void) { return 42; }", &["-fPIC"]);
+    let provider = link(
+        &t,
+        "libreplacement.so",
+        &[&provider],
+        &["-shared", "-Wl,-soname,liboriginal.so,--version-script=version.map"],
+    );
+    let caller = t.obj("caller.c", "int provide(void); int verify(void) { return provide() != 42; }", &["-fPIC"]);
+    let caller = link(&t, "libverify.so", &[&caller, &provider], &["-shared"]);
+    let versions = readelf_stdout(&["-WV"], &caller);
+    assert!(versions.contains("File: liboriginal.so") && versions.contains("Name: ABI_7"), "{versions}");
+    let audit = t.obj(
+        "search.c",
+        r#"
+#define _GNU_SOURCE
+#include <link.h>
+#include <string.h>
+unsigned int la_version(unsigned int version) { return LAV_CURRENT; }
+char *la_objsearch(const char *name, uintptr_t *cookie, unsigned int flag) {
+    return strcmp(name, "liboriginal.so") ? (char *) name : "$ORIGIN/libreplacement.so";
+}
+"#,
+        &["-fPIC"],
+    );
+    let audit = link(&t, "libsearch.so", &[&audit], &["-shared"]);
+    let main = t.obj(
+        "main.c",
+        r#"
+#include <dlfcn.h>
+#include <string.h>
+int main(int argc, char **argv) {
+    void *lib = dlopen("$ORIGIN/libverify.so", RTLD_NOW);
+    if (argc == 1) {
+        if (lib) return 1;
+        const char *error = dlerror();
+        return !error || !strstr(error, "liboriginal.so");
+    }
+    if (!lib) return 2;
+    int (*verify)(void) = dlsym(lib, "verify");
+    return !verify || verify() || dlclose(lib);
+}
+"#,
+        &[],
+    );
+    let exe = link(&t, "search", &[&main], &["-ldl"]);
+    output_ok(Command::new(&exe).env_remove("LD_AUDIT"), "confirm the original dependency is absent");
+    output_ok(Command::new(exe).env("LD_AUDIT", audit).arg("audited"), "resolve a version through audit replacement");
+}
+
+#[test]
+fn nodelete_data_relocation_preserves_its_dlopen_provider() {
+    // The global-scope data-relocation case from elf/tst-dlopen-nodelete-reloc.
+    let mut t = TestDir::new();
+    let provider = t.obj("state.c", "int shared_state = 17;", &["-fPIC"]);
+    link(&t, "libstate.so", &[&provider], &["-shared"]);
+    let consumer = t.obj("keep.c", "extern int shared_state; int *state_pointer = &shared_state;", &["-fPIC"]);
+    let keeper = link(&t, "libkeep.so", &[&consumer], &["-shared", "-Wl,-z,nodelete"]);
+    let tags = readelf_stdout(&["-Wd"], &keeper);
+    assert!(tags.lines().any(|line| line.contains("FLAGS_1") && line.contains("NODELETE")), "{tags}");
+    assert!(!tags.contains("libstate.so"), "{tags}");
+    let relocs = readelf_stdout(&["-Wr"], &keeper);
+    assert!(relocs.lines().any(|line| line.contains("R_X86_64_64") && line.contains(" shared_state ")), "{relocs}");
+    let main = t.obj(
+        "main.c",
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+int main(void) {
+    void *provider = dlopen("./libstate.so", RTLD_GLOBAL | RTLD_NOW);
+    if (!provider) return 1;
+    int *state = dlsym(provider, "shared_state");
+    if (!state || *state != 17) return 2;
+    void *keeper = dlopen("./libkeep.so", RTLD_LOCAL | RTLD_NOW);
+    if (!keeper) return 3;
+    int **retained = dlsym(keeper, "state_pointer");
+    if (!retained || *retained != state) return 4;
+    *state = 42;
+    if (dlclose(keeper) || dlclose(provider)) return 5;
+    provider = dlopen("./libstate.so", RTLD_NOLOAD | RTLD_NOW);
+    if (!provider) return 6;
+    int *after = dlsym(provider, "shared_state");
+    return !after || after != state || *after != 42 || dlclose(provider);
+}
+"#,
+        &[],
+    );
+    let exe = link(&t, "nodelete", &[&main], &["-ldl"]);
+    output_ok(Command::new(exe).current_dir(t.dir.path()), "check NODELETE propagation through a data relocation");
+}
+
+#[test]
+fn large_tls_alignments_keep_initialized_and_zero_fill_values() {
+    // elf/tst-tlsalign and tst-tlsalign-extern test each alignment in both
+    // TLS storage classes, through definitions in another translation unit.
+    let mut t = TestDir::new();
+    let values = t.obj(
+        "values.c",
+        r#"
+__thread int small = 11;
+__thread int medium __attribute__((aligned(32))) = 23;
+__thread int large __attribute__((aligned(4096))) = 37;
+__thread int zero_small;
+__thread int zero_medium __attribute__((aligned(32)));
+__thread int zero_large __attribute__((aligned(4096)));
+"#,
+        &["-fPIC"],
+    );
+    let main = t.obj(
+        "main.c",
+        r#"
+#include <stdint.h>
+extern __thread int small, medium, large, zero_small, zero_medium, zero_large;
+int main(void) {
+    int *addresses[] = {&small, &medium, &large, &zero_small, &zero_medium, &zero_large};
+    int alignments[] = {4, 32, 4096, 4, 32, 4096};
+    int expected[] = {11, 23, 37, 0, 0, 0};
+    for (int i = 0; i < 6; ++i)
+        if ((uintptr_t)addresses[i] % alignments[i] || *addresses[i] != expected[i]) return i + 1;
+    return 0;
+}
+"#,
+        &["-fPIE"],
+    );
+    let library = link(&t, "libalign.so", &[&values], &["-shared", "-Wl,-soname,libalign.so"]);
+    let shared = link(&t, "align-shared", &[&main, &library], &["-Wl,-rpath,$ORIGIN"]);
+    let local = link(&t, "align-local", &[&main, &values], &["-pie"]);
+    for image in [&library, &local] {
+        let headers = readelf_stdout(&["-Wl"], image);
+        assert!(
+            headers.lines().any(|line| line.trim_start().starts_with("TLS ") && line.ends_with("0x1000")),
+            "{headers}"
+        );
+    }
+    for image in [shared, local] {
+        output_ok(&mut Command::new(image), "check aligned initial TLS contents");
+    }
+}

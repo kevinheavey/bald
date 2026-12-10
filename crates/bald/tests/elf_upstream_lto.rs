@@ -279,3 +279,154 @@ define i32 @entry() {
     assert!(linked.contains("declare i32 @native_answer()"), "{linked}");
     assert!(linked.contains("call i32 @native_answer()"), "{linked}");
 }
+
+#[test]
+fn binutils_lto_drops_a_hidden_reference_optimized_out_by_the_plugin() {
+    // ld-plugin LTO 8, where a const call becomes dead only during LTO.
+    if !gcc_lto_available() {
+        return;
+    }
+    let t = TestDir::new();
+    let native = compile_with(
+        &t,
+        "gcc",
+        &["-O2"],
+        "native.c",
+        r#"
+void submit(char);
+static int result;
+void record(int value) { result = value; }
+int main(void) { submit(42); return result != 42; }
+"#,
+    );
+    let ir = compile_with(
+        &t,
+        "gcc",
+        &["-flto", "-O2"],
+        "ir.c",
+        r#"
+int unavailable(void) __attribute__((const, visibility("hidden")));
+void record(int);
+void submit(char value) {
+    int result;
+    if (unavailable())
+        result = value;
+    else
+        result = value;
+    record(result);
+}
+"#,
+    );
+    let exe = t.path("dead-call");
+    output_ok(
+        with_bald("gcc", &t).args(["-flto", "-O2"]).args([ir, native]).arg("-o").arg(&exe),
+        "link LTO with an eliminated hidden reference",
+    );
+    assert!(!readelf_stdout(&["-Ws"], &exe).contains("unavailable"));
+    output_ok(&mut Command::new(exe), "run mixed native and LTO result");
+}
+
+#[test]
+fn binutils_lto_extracts_the_entry_and_its_dependencies_from_an_ir_archive() {
+    // ld-plugin LTO 11 puts main and both of its callees in one IR archive.
+    if !gcc_lto_available() {
+        return;
+    }
+    let t = TestDir::new();
+    let flags = ["-flto", "-O1"];
+    let entry = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "entry.c",
+        r#"
+int plus(void), multiply(void);
+int main(void) { return plus() != 17 || multiply() != 25; }
+"#,
+    );
+    let plus = compile_with(&t, "gcc", &flags, "plus.c", "int plus(void) { return 17; }");
+    let multiply = compile_with(&t, "gcc", &flags, "multiply.c", "int multiply(void) { return 25; }");
+    let archive = t.path("libentry.a");
+    output_ok(Command::new("gcc-ar").arg("rcs").arg(&archive).args([plus, multiply, entry]), "index an IR archive");
+    let exe = t.path("from-archive");
+    output_ok(with_bald("gcc", &t).args(flags).arg(archive).arg("-o").arg(&exe), "link from an IR archive");
+    output_ok(&mut Command::new(exe), "run the archived entry point");
+}
+
+#[test]
+fn binutils_lto_resolves_a_native_archive_between_ir_objects() {
+    // ld-plugin LTO 13 interleaves a native archive with two IR files.
+    if !gcc_lto_available() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let flags = ["-flto", "-O2"];
+    let entry = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "entry.c",
+        r#"
+int native_answer(void), ir_answer(void);
+int main(void) { return native_answer() != 17 || ir_answer() != 25; }
+"#,
+    );
+    let ir = compile_with(&t, "gcc", &flags, "ir.c", "int ir_answer(void) { return 25; }");
+    let native = t.obj("native.c", "int native_answer(void) { return 17; }", &["-O2"]);
+    let archive = t.archive("libnative.a", &[&native], "crs");
+    let exe = t.path("interleaved");
+    output_ok(
+        with_bald("gcc", &t).args(flags).args([entry, archive, ir]).arg("-o").arg(&exe),
+        "link LTO with an interleaved native archive",
+    );
+    output_ok(&mut Command::new(exe), "run mixed archive and LTO result");
+}
+
+#[test]
+fn binutils_lto_handles_whole_archive_before_a_reference_from_ir() {
+    // ld-plugin LTO 14 places --whole-archive before the second IR consumer.
+    if !gcc_lto_available() {
+        return;
+    }
+    let t = TestDir::new();
+    let flags = ["-flto", "-O2"];
+    let entry = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "entry.c",
+        r#"
+extern int result;
+void set_result(void);
+int main(void) { set_result(); return result != 42; }
+"#,
+    );
+    let late = compile_with(
+        &t,
+        "gcc",
+        &flags,
+        "late.c",
+        r#"
+extern int result;
+int provider(void);
+void set_result(void) { result = provider(); }
+"#,
+    );
+    let provider = compile_with(&t, "gcc", &flags, "provider.c", "int result; int provider(void) { return 42; }");
+    let archive = t.path("libprovider.a");
+    output_ok(Command::new("gcc-ar").arg("rcs").arg(&archive).arg(provider), "index whole-archive LTO fixture");
+    let exe = t.path("whole");
+    output_ok(
+        with_bald("gcc", &t)
+            .args(flags)
+            .arg(entry)
+            .arg("-Wl,--whole-archive")
+            .arg(archive)
+            .arg("-Wl,--no-whole-archive")
+            .arg(late)
+            .arg("-o")
+            .arg(&exe),
+        "link LTO with a whole archive before its consumer",
+    );
+    output_ok(&mut Command::new(exe), "run result of whole-archive LTO");
+}
