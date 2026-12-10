@@ -187,7 +187,7 @@ bald-elf-arch-dynamic = { path = "crates/bald-elf-arch-dynamic", version = "1.1.
 bald-elf-archive-patch = { path = "crates/bald-elf-archive-patch", version = "1.0.0" }
 bald-elf-archive-prepare = { path = "crates/bald-elf-archive-prepare", version = "1.0.0" }
 bald-elf-archive-reuse = { path = "crates/bald-elf-archive-reuse", version = "1.0.0" }
-bald-elf-archive-units = { path = "crates/bald-elf-archive-units", version = "2.0.0" }
+bald-elf-archive-units = { path = "crates/bald-elf-archive-units", version = "3.0.0" }
 bald-elf-arm = { path = "crates/bald-elf-arm", version = "1.0.0" }
 bald-elf-arm-pc = { path = "crates/bald-elf-arm-pc", version = "1.0.0" }
 bald-elf-byteorder = { path = "crates/bald-elf-byteorder", version = "1.0.0" }
@@ -382,7 +382,7 @@ bald-input-cache-check = { path = "crates/bald-input-cache-check", version = "1.
 bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", version = "1.0.0" }
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "3.0.0" }
 bald-input-cache-index = { path = "crates/bald-input-cache-index", version = "1.0.0" }
-bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "2.0.0" }
+bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "3.0.0" }
 bald-input-cache-manifest = { path = "crates/bald-input-cache-manifest", version = "1.0.0" }
 bald-input-cache-notes = { path = "crates/bald-input-cache-notes", version = "2.0.0" }
 bald-input-cache-patch = { path = "crates/bald-input-cache-patch", version = "1.0.0" }
@@ -839,7 +839,7 @@ bald-output-section-bits = { path = "crates/bald-output-section-bits", version =
 bald-output-side = { path = "crates/bald-output-side", version = "1.0.0" }
 bald-output-spare = { path = "crates/bald-output-spare", version = "1.1.0" }
 bald-output-stage = { path = "crates/bald-output-stage", version = "1.0.0" }
-bald-output-stat = { path = "crates/bald-output-stat", version = "2.0.0" }
+bald-output-stat = { path = "crates/bald-output-stat", version = "3.0.0" }
 bald-output-superseded = { path = "crates/bald-output-superseded", version = "1.0.1" }
 bald-output-synthetic = { path = "crates/bald-output-synthetic", version = "1.0.0" }
 bald-output-tail = { path = "crates/bald-output-tail", version = "2.0.0" }
@@ -852,7 +852,7 @@ bald-pauth-data = { path = "crates/bald-pauth-data", version = "1.0.0" }
 bald-pauth-relr = { path = "crates/bald-pauth-relr", version = "1.0.0" }
 bald-pdb-dbi = { path = "crates/bald-pdb-dbi", version = "1.0.0" }
 bald-pdb-globals = { path = "crates/bald-pdb-globals", version = "2.0.0" }
-bald-pdb-incremental = { path = "crates/bald-pdb-incremental", version = "2.0.0" }
+bald-pdb-incremental = { path = "crates/bald-pdb-incremental", version = "3.0.0" }
 bald-pdb-incremental-edits = { path = "crates/bald-pdb-incremental-edits", version = "1.0.0" }
 bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", version = "1.0.0" }
 bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "1.0.0" }
