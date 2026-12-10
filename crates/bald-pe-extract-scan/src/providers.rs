@@ -57,7 +57,7 @@ impl Providers {
     pub fn cached_candidates(
         cached: &mut Option<(usize, Arc<Candidates>)>,
         archives: usize,
-        (entries, last, repeats): &(Vec<(usize, Member)>, Vec<usize>, FxHashMap<usize, Vec<usize>>),
+        (entries, last, repeats): &bald_pe_extract_types::ProviderEntries,
     ) -> Arc<Candidates> {
         match cached {
             Some((count, candidates)) if *count == archives => candidates.clone(),

@@ -12,10 +12,8 @@ pub mod names;
 use names::ArchiveNames;
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
-/// Each name's archive providers past its first definer: (archive slot, member offset).
-/// Each name ID's providers beyond its first definer: ID `i`'s stored ones
-/// are `members[starts[i]..starts[i + 1]]`; a library's repeats (`repeats`,
-/// by its slot) provide what it does at the same offsets, derived.
+/// Each name ID's providers (slot, member offset) past its first definer: `members[starts[i]..starts[i + 1]]`,
+/// and those of each library's `repeats`, derived.
 #[derive(Clone, Debug, Default)]
 pub struct ProviderCandidates {
     pub starts: Vec<usize>,
@@ -30,6 +28,9 @@ impl ProviderCandidates {
         stored.clone().chain(first.into_iter().chain(stored).flat_map(repeats))
     }
 }
+
+/// As indexed: each (ID, provider) beyond the first definer, in slot order, each ID's last such slot, and repeats.
+pub type ProviderEntries = (Vec<(usize, (usize, u64))>, Vec<usize>, rustc_hash::FxHashMap<usize, Vec<usize>>);
 
 #[derive(Clone, Copy)]
 pub struct ExportRoots<'a> {
@@ -173,8 +174,7 @@ pub struct ExtractionCache<'a> {
     pub rewrite_member: Option<&'a MemberRewrite<'a>>,
     /// The last round's GNU provider candidates and auto-import aliases, with the archive and `__imp_` name counts.
     pub provider_candidates: Option<(usize, Arc<ProviderCandidates>)>,
-    /// As indexed: each (ID, provider) beyond the first definer, in slot order, each ID's last such slot, and repeats.
-    pub provider_entries: (Vec<(usize, (usize, u64))>, Vec<usize>, rustc_hash::FxHashMap<usize, Vec<usize>>),
+    pub provider_entries: ProviderEntries,
     pub import_aliases: Option<(usize, Vec<(usize, usize)>)>,
     /// Each archive's `main`-family spellings, by slot, for entry inference.
     pub entry_archives: rustc_hash::FxHashMap<usize, [bool; 4]>,
