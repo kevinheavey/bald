@@ -56,8 +56,8 @@ jobs:
           cargo test --locked -p bald-test-support-python --test tooling wasm_validation:: -- --ignored
           uv run --managed-python --script scripts/test-wasm-sdk-source.py
           uv run --managed-python --script scripts/test-bench-wasm-scorecard.py
-          uv run --managed-python --script scripts/test-bench-riscv.py
-          uv run --managed-python --script scripts/test-bench-many-core.py
+          cargo test --locked -p bald-test-support-python --test tooling -- --ignored \
+            platform_benchmarks::riscv platform_benchmarks::many_core
       - name: Benchmark corpus and runtime contracts (no performance gate)
         run: |
           sudo apt-get install --no-install-recommends -y strace

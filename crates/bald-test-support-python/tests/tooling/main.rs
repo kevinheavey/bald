@@ -13,9 +13,15 @@ use serde_json::Value;
 #[cfg(unix)]
 mod benchmark;
 #[cfg(unix)]
+mod cli_audit;
+#[cfg(unix)]
+mod gold;
+#[cfg(unix)]
 mod guards;
 #[cfg(unix)]
 mod pgo;
+#[cfg(unix)]
+mod platform_benchmarks;
 #[cfg(unix)]
 mod portability;
 #[cfg(unix)]

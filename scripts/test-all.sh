@@ -182,11 +182,8 @@ echo
 
 start_release_section "benchmark and routing harness checks"
 uv run --managed-python --script scripts/test-publish-crate.py || exit 1
-uv run --managed-python --script scripts/test-difftest-cli.py || exit 1
 uv run --managed-python --script scripts/test-upstream-testsuites.py || exit 1
 uv run --managed-python --script scripts/test-ld64-cross.py || exit 1
-uv run --managed-python --script scripts/test-gold-semantics.py || exit 1
-uv run --managed-python --script scripts/test-bench-pe.py || exit 1
 uv run --managed-python --script scripts/test-bench-captured-apps.py || exit 1
 uv run --managed-python --script scripts/test-elf-exports.py || exit 1
 uv run --managed-python --script scripts/test-elf-verify.py || exit 1
@@ -198,11 +195,7 @@ uv run --managed-python --script scripts/test-incremental-elf-oracle.py || exit 
 cargo test --locked -p bald-bench || exit 1
 uv run --managed-python --script scripts/test-bench-scorecard.py || exit 1
 uv run --managed-python --script scripts/test-bench-wasm-scorecard.py || exit 1
-uv run --managed-python --script scripts/test-bench-riscv.py || exit 1
-uv run --managed-python --script scripts/test-bench-cross-elf.py || exit 1
-uv run --managed-python --script scripts/test-bench-many-core.py || exit 1
 uv run --managed-python --script scripts/test-bench-mold-readme.py || exit 1
-uv run --managed-python --script scripts/test-bench-cold-inputs.py || exit 1
 uv run --managed-python --script scripts/test-bench-article.py || exit 1
 uv run --managed-python --script scripts/test-bench-iterate-windows-apps.py || exit 1
 uv run --managed-python --script scripts/test-bench-iterate-chromium-windows.py || exit 1
