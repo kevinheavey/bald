@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 from elf_facts import Elf
+from elf_library_search_verification import gnu_library_survey, rooted_script_library_survey
 from reference_lld import reference_lld
 from static_elf_verification import (assemble, build_linker, require, verify_loader_string_harnesses,
                                      verify_output_conflict_harnesses, verify_policy_harnesses)
@@ -703,6 +704,8 @@ def main():
         verify_policy_harnesses(("lld_search_path_operand_role",), (), package="bald-driver-options")
         verify_policy_harnesses(("first_existing_candidate_and_miss_prefix",),
                                 ("actual == Some(5) && exact",), package="bald-input-selection")
+        verify_policy_harnesses(("rooted_native_exact_library_keeps_each_search_directory",),
+                                ("actual == Some(b'b')",), package="bald-input-selection")
         verify_output_conflict_harnesses()
         verify_loader_string_harnesses()
         linker = build_linker("bald")
@@ -731,6 +734,10 @@ def main():
             drivers = [[ref], driver]
             if name == "ld.lld":
                 drivers.append(automatic)
+            if name == "ld.bfd":
+                gnu_searches = gnu_library_survey(work, drivers)
+            else:
+                rooted_searches = rooted_script_library_survey(work, drivers)
             writers += output_format_survey(work, drivers, name == "ld.lld")
             count = default_script_survey(work, drivers, name == "ld.lld")
             defaults += count
@@ -760,7 +767,7 @@ def main():
         native = bald("bald-elf")
         for disable in ("--no-build-id", "--build-id=none"):
             require(outcome(work, native, ("--build-id=bad", disable)) == ("ok", None), disable)
-    print(f"Verified {searches} ordered script and archive searches, {writers} output format selections, {entries} paired entry selections, {defaults} paired script selections, "
+    print(f"Verified {gnu_searches} GNU positional library searches, {rooted_searches} rooted script library searches, {searches} ordered script and archive searches, {writers} output format selections, {entries} paired entry selections, {defaults} paired script selections, "
           f"{auto_scripts} automatic script selections, {filtees} paired filtee selections, "
           f"{auto_filtees} automatic filtee selections, {information} information invocations, {modes} output-mode cases "
           f"on each of three drivers, {banners} version handoffs, {version_inputs} version/input selections, {failures} input failure invocations, 37 paired build-ID or job selections and two native regressions.")
