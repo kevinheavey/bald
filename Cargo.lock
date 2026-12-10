@@ -460,6 +460,7 @@ name = "bald-args-native"
 version = "6.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-common",
  "bald-args-elf",
  "bald-args-spelling",
  "bald-args-state",
