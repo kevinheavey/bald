@@ -169,13 +169,21 @@ pub fn add_next_pe_default_libraries<'a>(
     read: impl Fn(&Path) -> Result<&'a [u8]>,
 ) -> Result<bool> {
     let mut added = false;
-    while let Some((path, source, whole)) =
+    while let Some((path, source, mode)) =
         bald_pe_driver_paths::next_pe_default_library(objects, cache, dirs, suppress_all, lld_link, recorder)?
     {
-        let data = read(&path)
-            .map_err(|e| e.context(format!("cannot read default library {} requested by {source}", path.display())))?;
-        requested.push((paths.len(), source));
-        cache.add((paths, datas), (path, data, whole), origins)?;
+        let data = if mode == bald_pe_driver_paths::LibraryMode::Promote
+            && let Some(slot) = paths.iter().position(|input| *input == path)
+        {
+            datas[slot]
+        } else {
+            read(&path).map_err(|e| {
+                e.context(format!("cannot read default library {} requested by {source}", path.display()))
+            })?
+        };
+        if let Some(slot) = cache.add((paths, datas), (path, data, mode), origins)? {
+            requested.push((slot, source));
+        }
         added = true;
     }
     Ok(added)

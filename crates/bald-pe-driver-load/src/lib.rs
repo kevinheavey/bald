@@ -60,7 +60,7 @@ pub fn load<'link>(
             library_file_machine(&input_context.resolve(path))
         });
         if let Some(machine) = machine {
-            bald_pe_driver_paths::retarget_sysroot(&mut search_dirs, &pe_args.provisional_sysroot_dirs, machine);
+            bald_pe_library_machine::retarget_sysroot(&mut search_dirs, &pe_args.provisional_sysroot_dirs, machine);
         }
     }
     if pe_args.lld_link
@@ -366,6 +366,13 @@ pub fn load<'link>(
     if i386 && !pe_args.no_entry {
         entry = i386_entry(&entry, defaulted_entry, dll, msvc_entries, pe_args.lld_link, request.ld_lld);
     }
+    let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
+    default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
+    for ((path, data), mode) in paths.iter().zip(&datas).zip(&object_modes) {
+        if coff_archive::is_archive(data) {
+            default_libraries.mark_loaded(path, mode.whole);
+        }
+    }
     let mut scan_groups = Default::default();
     let mut archive_origins = Default::default();
     let (mut lazy, mut whole_imports) = inputs::expand_whole_archives(
@@ -602,13 +609,6 @@ pub fn load<'link>(
         undecorated_only: pe_args.lld_link || request.ld_lld,
         ..stdcall::Fixups::default()
     };
-    let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
-    default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
-    for (path, data) in paths.iter().zip(&datas) {
-        if coff_archive::is_archive(data) {
-            default_libraries.mark_loaded(path);
-        }
-    }
     let mut import_wrap = bald_pe_driver_extract::import_wrap::Roots::default();
     let mut eager_entry_definitions = None;
     let mut fallbacks =

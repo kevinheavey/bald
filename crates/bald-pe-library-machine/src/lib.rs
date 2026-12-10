@@ -1,4 +1,6 @@
-//! The machine a library or object is built for, as GNU ld judges it.
+//! Probe library architectures and retarget PE SDK search paths.
+
+use std::path::PathBuf;
 
 /// The machine of the first object a library holds, as GNU ld judges a
 /// library's compatibility: `u16::MAX` for ELF, `None` when unknown (LLVM
@@ -65,4 +67,25 @@ pub fn library_data_machine(data: &[u8]) -> Option<u16> {
         buffer.copy_from_slice(data.get(at..at.checked_add(buffer.len())?)?);
         Some(())
     })
+}
+
+/// Retarget SDK paths once a regular command-line input supplies the machine.
+/// Only paths added by the SDK policy participate; user /LIBPATHs stay exact.
+pub fn retarget_sysroot(dirs: &mut [PathBuf], provisional: &[PathBuf], machine: u16) {
+    let (arch, legacy) = match machine {
+        0x14c => ("x86", ""),
+        0xaa64 => ("arm64", "arm64"),
+        _ => return,
+    };
+    for dir in dirs.iter_mut().filter(|dir| provisional.contains(dir)) {
+        let replacement = match dir.file_name().and_then(|name| name.to_str()) {
+            Some("x64") => arch,
+            Some("amd64") => legacy,
+            _ => continue,
+        };
+        dir.pop();
+        if !replacement.is_empty() {
+            dir.push(replacement);
+        }
+    }
 }

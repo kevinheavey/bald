@@ -609,3 +609,122 @@ fn infer_asan_command_line_no() {
         }
     }
 }
+
+#[test]
+fn infer_asan_respects_requested_libraries() {
+    for (crt, flavor) in [("msvcrt", "dynamic"), ("libcmt", "static")] {
+        for suffix in ["", "-x86_64"] {
+            let t = P::new();
+            for dir in ["compiler rt", "runtime only", "thunk only", "fallback"] {
+                fs::create_dir(t.path(dir)).unwrap();
+            }
+            let runtime_name = format!("clang_rt.asan_dynamic{suffix}.lib");
+            let thunk_name = format!("clang_rt.asan_{flavor}_runtime_thunk{suffix}.lib");
+            let runtime = |dir, name: &str, mark| {
+                let member = object(
+                    X64,
+                    &[Section::new(".asanrt", &[mark], READ_ONLY)],
+                    &[Symbol::external("asan_runtime", 1, 0)],
+                );
+                archive(&t, &format!("{dir}/{name}"), &[("runtime.obj", &member, &["asan_runtime"])], true)
+            };
+            let thunk = |dir, name: &str, mark| {
+                let member = object(
+                    X64,
+                    &[Section::new(".asanth", &[mark], READ_ONLY)],
+                    &[Symbol::external("asan_thunk", 1, 0)],
+                );
+                let registration = object(X64, &[Section::new(".asanreg", &[mark], READ_ONLY)], &[]);
+                archive(
+                    &t,
+                    &format!("{dir}/{name}"),
+                    &[("thunk.obj", &member, &["asan_thunk"]), ("register.obj", &registration, &[])],
+                    true,
+                )
+            };
+            let compiler_runtime = runtime("compiler rt", &runtime_name, 1);
+            let compiler_thunk = thunk("compiler rt", &thunk_name, 1);
+            let runtime_only = runtime("runtime only", &runtime_name, 1);
+            let thunk_only = thunk("thunk only", &thunk_name, 1);
+            runtime("fallback", &runtime_name, 2);
+            let fallback_thunk = thunk("fallback", &thunk_name, 2);
+            if suffix.is_empty() {
+                runtime("fallback", "clang_rt.asan_dynamic-x86_64.lib", 3);
+                thunk("fallback", &format!("clang_rt.asan_{flavor}_runtime_thunk-x86_64.lib"), 3);
+            }
+            let crt = archive(&t, &format!("{crt}.lib"), &[], true);
+            let root = write(
+                &t,
+                "entry.obj",
+                X64,
+                &[
+                    Section::new(".text", b"\xc3", CODE),
+                    Section::new(".data", &[0; 16], DATA).with_relocations(&[(0, 1, ADDR64), (8, 2, ADDR64)]),
+                ],
+                &[
+                    Symbol::external("entry", 1, 0),
+                    Symbol::external("asan_runtime", 0, 0),
+                    Symbol::external("asan_thunk", 0, 0),
+                ],
+            );
+            let request = directive(&t, "request.obj", "/INFERASANLIBS");
+            let flags = ["/libpath:fallback", "/opt:noref"];
+            let check = |image: &Path, expected_runtime, expected_thunk| {
+                assert_eq!(pe_section_bytes(image, b".asanrt"), [expected_runtime], "{flavor} {suffix}");
+                assert_eq!(pe_section_bytes(image, b".asanth"), [expected_thunk], "{flavor} {suffix}");
+                assert_eq!(pe_section_bytes(image, b".asanreg"), [expected_thunk], "{flavor} {suffix}");
+            };
+
+            for (libraries, marks) in [
+                (vec![&compiler_runtime, &compiler_thunk], [1, 1]),
+                (vec![&compiler_runtime], [1, 1]),
+                (vec![&compiler_thunk], [1, 1]),
+                (vec![&runtime_only], [1, 2]),
+                (vec![&thunk_only], [2, 1]),
+            ] {
+                let mut inputs = vec![root.as_path(), request.as_path(), crt.as_path()];
+                inputs.extend(libraries.into_iter().map(PathBuf::as_path));
+                let image = link_image(&t, "inferred.exe", &flags, &inputs);
+                check(&image, marks[0], marks[1]);
+            }
+
+            let directives = directive(
+                &t,
+                "explicit.obj",
+                &format!("/DEFAULTLIB:\"compiler rt/{runtime_name}\" /DEFAULTLIB:\"compiler rt/{thunk_name}\""),
+            );
+            let image = link_image(&t, "directives.exe", &flags, &[&root, &request, &directives, &crt]);
+            check(&image, 1, 1);
+
+            let suppressed = directive(
+                &t,
+                "suppressed.obj",
+                &format!(
+                    "/NODEFAULTLIB:\"compiler rt/{runtime_name}\" /NODEFAULTLIB:\"compiler rt/{thunk_name}\" \
+                     /DEFAULTLIB:\"compiler rt/{runtime_name}\" /DEFAULTLIB:\"compiler rt/{thunk_name}\""
+                ),
+            );
+            let image = link_image(&t, "suppressed.exe", &flags, &[&root, &request, &suppressed, &crt]);
+            let sdk_mark = if suffix.is_empty() { 3 } else { 2 };
+            check(&image, sdk_mark, sdk_mark);
+
+            let whole_compiler = format!("/wholearchive:{}", compiler_thunk.display());
+            let image = link_image(
+                &t,
+                "whole.exe",
+                &[flags[0], flags[1], &whole_compiler],
+                &[&root, &request, &crt, &compiler_runtime],
+            );
+            check(&image, 1, 1);
+            // Explicit whole-archive options must still expose real conflicts.
+            let whole_fallback = format!("/wholearchive:{}", fallback_thunk.display());
+            let error = run_err(console(&t, "conflict.exe").args(flags).args([whole_compiler, whole_fallback]).args([
+                &root,
+                &request,
+                &crt,
+                &compiler_runtime,
+            ]));
+            assert!(error.contains("duplicate symbol `asan_thunk`"), "{error}");
+        }
+    }
+}

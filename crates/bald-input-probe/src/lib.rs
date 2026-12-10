@@ -80,6 +80,7 @@ pub fn record_file_probe(context: &bald_input_load::InputContext<'_>, path: &Pat
 pub struct CanonicalSet {
     paths: Vec<std::path::PathBuf>,
     names: std::collections::HashSet<Vec<u8>>,
+    indexed: usize,
     unusual: bool,
     keys: Option<std::collections::HashSet<std::path::PathBuf>>,
 }
@@ -89,16 +90,24 @@ impl CanonicalSet {
         if let Some(keys) = &mut self.keys {
             keys.insert(canonical(path));
         }
-        match plain_name(path) {
-            Some(name) => self.names.insert(name),
-            None => std::mem::replace(&mut self.unusual, true),
-        };
         self.paths.push(path.to_path_buf());
     }
 
     pub fn contains(&mut self, path: &Path) -> bool {
-        if !self.unusual && plain_name(path).is_some_and(|name| !self.names.contains(&name)) {
-            return false;
+        if !self.unusual {
+            // Most explicit-only links never need to compare library paths.
+            // Defer their filesystem probes until an actual lookup.
+            self.unusual = self.paths[self.indexed..].iter().any(|input| match plain_name(input) {
+                Some(name) => {
+                    self.names.insert(name);
+                    false
+                }
+                None => true,
+            });
+            self.indexed = self.paths.len();
+            if !self.unusual && plain_name(path).is_some_and(|name| !self.names.contains(&name)) {
+                return false;
+            }
         }
         let paths = &self.paths;
         let keys = self.keys.get_or_insert_with(|| paths.iter().map(|path| canonical(path)).collect());
@@ -147,7 +156,26 @@ mod tests {
         }
         // Inserted after the set has canonicalized its paths.
         set.insert(&dir.path().join("a").join("y.lib"));
+        assert!(set.contains(&dir.path().join("a").join("y.lib")));
         assert!(set.contains(&dir.path().join("a").join("Y.lib")) || !cfg!(windows));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn canonical_set_checks_new_aliases_after_a_lookup() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original.lib");
+        let target = dir.path().join("target.lib");
+        let alias = dir.path().join("alias.lib");
+        std::fs::write(&original, "").unwrap();
+        std::fs::write(&target, "").unwrap();
+        std::os::unix::fs::symlink(&target, &alias).unwrap();
+
+        let mut set = CanonicalSet::default();
+        set.insert(&original);
+        assert!(!set.contains(&target));
+        set.insert(&alias);
+        assert!(set.contains(&target));
     }
 
     #[test]
