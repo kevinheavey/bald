@@ -37,6 +37,11 @@ jobs:
         shell: bash
     timeout-minutes: 75
     env:
+      # These tests inspect and load the linked ELF files. Compiling the linker
+      # itself accounted for over 16 minutes of the x64 native test step.
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
+      CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
       CARGO_INCREMENTAL: '0'
       CARGO_BUILD_JOBS: '2'
       KERNEL_BUILD_JOBS: '2'
