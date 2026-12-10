@@ -58,6 +58,7 @@ pub fn parse_options<'arg>(
     if matches!(driver, Driver::Coff | Driver::Mingw) {
         state.pe.timestamp = bald_args_pe_gnu::source_date_epoch().unwrap_or(0);
     }
+    let mut dylib_versions = Default::default();
     let mut empty_input = false;
     let mut mingw_build_id = pe_lld::BuildId::default();
     let mut short_options = Vec::new();
@@ -329,6 +330,7 @@ pub fn parse_options<'arg>(
                 elf_dynamic: &mut state.elf_dynamic,
                 diagnostics: &mut state.diagnostics,
                 macho: &mut state.macho,
+                dylib_versions: &mut dylib_versions,
                 pe_gnu,
             },
         )
@@ -407,13 +409,16 @@ pub fn parse_options<'arg>(
             return Err(error);
         }
     }
-    state
-        .common
-        .mode
-        .check_shared_pie(state.macho.ld64_syntax || state.macho.output_option.is_some())
-        .map_err(anyhow::Error::msg)?;
+    state.common.mode.check_shared_pie(state.macho.uses_macho_options()).map_err(anyhow::Error::msg)?;
     if let Some(name) = state.common.information.output_format.as_deref() {
         bald_args_parse_c::optimization::oformat(lld, name)?;
+    }
+    if matches!(state.common.deferred_print, Some(PrintRequest::Help)) {
+        if let Some(name) = dylib_versions.missing_operand() {
+            diagnostics.recovered_error(format_args!("{name}: missing argument"));
+        }
+    } else {
+        dylib_versions.finish(&mut state.macho, state.common.mode.shared())?;
     }
     bald_args_script_command::finish_default(&mut state)?;
     // MinGW prints its own help or version before it runs the translated COFF command.

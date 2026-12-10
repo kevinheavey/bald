@@ -31,6 +31,7 @@ pub struct State<'state, 'arg> {
     pub elf_dynamic: &'state mut ElfDynamicState,
     pub diagnostics: &'state mut DiagnosticsState,
     pub macho: &'state mut MachoArgs,
+    pub dylib_versions: &'state mut bald_args_parse_macho::dylib_versions::DylibVersions<'arg>,
     pub pe_gnu: bool,
 }
 
@@ -45,15 +46,16 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     }
     // Parse ld64 options before the generic prefixes that could also claim them.
     if (state.common.cross_driver_options || state.macho.ld64_syntax)
-        && bald_args_parse_macho::handle(
-            arg,
-            argv,
-            bald_args_parse_macho::State {
-                common: &mut *state.common,
-                elf_link: &mut *state.elf_link,
-                macho: &mut *state.macho,
-            },
-        )?
+        && (state.dylib_versions.take_option(arg, argv)
+            || bald_args_parse_macho::handle(
+                arg,
+                argv,
+                bald_args_parse_macho::State {
+                    common: &mut *state.common,
+                    elf_link: &mut *state.elf_link,
+                    macho: &mut *state.macho,
+                },
+            )?)
     {
         return Ok(ParseAction::Handled);
     }

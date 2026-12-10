@@ -70,11 +70,7 @@ pub fn commons<'a>(
 /// Check after parsing every option: either namespace spelling may follow
 /// `-undefined`, and a later treatment replaces an earlier one.
 pub fn validate_namespace(args: &MachoArgs, shared: bool) -> Result<()> {
-    if !args.flat_namespace
-        && let Some(treatment) = args.undefined.flat_only()
-    {
-        bail!("'-undefined {treatment}' only valid with '-flat_namespace'");
-    }
+    args.check_undefined_treatment()?;
     if (!shared || args.bundle) && (args.current_version.is_some() || args.compatibility_version.is_some()) {
         bail!("-current_version and -compatibility_version require -dylib");
     }
