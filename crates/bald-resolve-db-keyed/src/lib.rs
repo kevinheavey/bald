@@ -519,83 +519,15 @@ pub fn resolve_mid<'link>(
             unsafe { recorded.write(global, section.load(Relaxed)) };
         }
     };
-    // With GC's referenced bits, each referenced row's target too: a plain
-    // name's from its definition's file and recorded section, the rest left
-    // to GC (`u64::MAX`).
-    let mut gc_targets: Vec<&'link mut [u64]> = match policy.gc_rows {
-        Some((_, rank)) if !facts && !sections.is_empty() => files
-            .par_iter()
-            .enumerate()
-            .map(|(index, _)| {
-                let count = rank.get(index).and_then(|rank| rank.last()).map_or(0, |&count| count as usize);
-                storage.with_arena(|arena| arena.slice_zeroed::<u64>(count))
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    let mut tables: Vec<Option<&mut [u64]>> = if gc_targets.is_empty() {
-        (0..slots.len()).map(|_| None).collect()
-    } else {
-        gc_targets.iter_mut().map(|table| Some(&mut **table)).collect()
-    };
-    let mut occurrences: Vec<Occurrence> = (slots.par_iter_mut().zip(&words).enumerate())
-        .zip(tables.par_iter_mut())
-        .flat_map_iter(|((index, (slots, words)), table)| {
-            let mut flagged = Vec::new();
-            let meta = files[index].gsym_meta_all();
-            let mut cursors = [0usize; NAME_SHARDS];
-            let referenced = policy.gc_rows.and_then(|(referenced, _)| referenced.get(index).copied()).unwrap_or(&[]);
-            let first_global = files[index].first_global;
-            let mut dense = 0usize;
-            for (row, (slot, &word)) in slots.iter_mut().zip(words.iter()).enumerate() {
-                let (global, replays) = match (word as usize >> 2).checked_sub(1) {
-                    Some(key) => (global_of(key), flagged_key(key)),
-                    None => {
-                        let shard = (meta[row].h as usize) & (NAME_SHARDS - 1);
-                        let (base, locals) = &shard_locals[shard];
-                        let global = base + locals[index][cursors[shard]];
-                        cursors[shard] += 1;
-                        (global, flagged_unkeyed((global - keyed_globals) as usize))
-                    }
-                };
-                *slot = global;
-                if replays {
-                    flagged.push(Occurrence { global, file: index as u32, row: row as u32 });
-                } else if !facts
-                    && let Some(key) = (word as usize >> 2).checked_sub(1)
-                    && keys.defs[key].len.load(Relaxed) & ((1 << 24) - 1) != 0
-                    && least(&keys.defs[key].first_def) == Some(link_rows.base[index] + row as u32)
-                {
-                    plain_record(key, index, row);
-                }
-                if let Some(table) = table.as_deref_mut() {
-                    let symbol = first_global + row;
-                    if referenced.get(symbol / 64).is_some_and(|bits| bits >> (symbol % 64) & 1 != 0) {
-                        let target = match (word as usize >> 2).checked_sub(1) {
-                            // A plain record's definition: its file and
-                            // recorded section, as GC would find them.
-                            Some(key) if !replays && keys.defs[key].len.load(Relaxed) & ((1 << 24) - 1) != 0 => {
-                                match sections[key].load(Relaxed) {
-                                    0 => u64::MAX,
-                                    section => {
-                                        let file = u64::from(keys.defs[key].name.load(Relaxed));
-                                        (file << 32 | u64::from(section - 1)) + 1
-                                    }
-                                }
-                            }
-                            _ => u64::MAX,
-                        };
-                        if let Some(slot) = table.get_mut(dense) {
-                            *slot = target;
-                        }
-                        dense += 1;
-                    }
-                }
-            }
-            flagged
-        })
-        .collect();
-    occurrences.par_sort_unstable_by_key(|occurrence| (occurrence.global, occurrence.file, occurrence.row));
+    // Each keyed name, for the per-row pass: its global, whether it replays
+    // (bit 0) or has a plain record (bit 1), and a plain one's file and
+    // section + 1 (GC's target).
+    // Written for every name a row holds (and read only for those), so left
+    // unzeroed.
+    let mut info: Vec<std::mem::MaybeUninit<[u32; 4]>> = Vec::with_capacity(key_count);
+    // SAFETY: `MaybeUninit` needs no initialization.
+    unsafe { info.set_len(key_count) };
+    let key_info = bald_parallel_write::SharedInit::new(&mut info);
     // Records: plain names from their definition, flagged ones replayed.
     let located = |at: u64| {
         ((at >> bald_resolve_replay::ROW_BITS) as usize, (at & ((1 << bald_resolve_replay::ROW_BITS) - 1)) as usize)
@@ -623,11 +555,24 @@ pub fn resolve_mid<'link>(
                 remaining &= remaining - 1;
                 let key = word * KEY_WORD + bit;
                 let cell = &keys.defs[key];
-                // A flagged name's record is replayed; a plain one's, its
-                // definition's row wrote.
-                if flagged_key(key) || !facts && cell.len.load(Relaxed) & ((1 << 24) - 1) != 0 {
+                let global = global_of(key);
+                // A flagged name's record is replayed.
+                if flagged_key(key) {
+                    // SAFETY: this name's slot alone.
+                    unsafe { key_info.write(key, [global, 1, 0, 0]) };
                     continue;
                 }
+                if !facts && cell.len.load(Relaxed) & ((1 << 24) - 1) != 0 {
+                    let file_idx = cell.name.load(Relaxed) as usize;
+                    let first = least(&cell.first_def).expect("a plain name's definition");
+                    plain_record(key, file_idx, (first - link_rows.base[file_idx]) as usize);
+                    let section = sections.get(key).map_or(0, |section| section.load(Relaxed));
+                    // SAFETY: this name's slot alone.
+                    unsafe { key_info.write(key, [global, 2, file_idx as u32, section]) };
+                    continue;
+                }
+                // SAFETY: this name's slot alone.
+                unsafe { key_info.write(key, [global, 0, 0, 0]) };
                 let typed = |cell: &AtomicU32| {
                     least(cell).map_or(NO_POSITION, |at| link_rows.position(at >> 4) << 4 | u64::from(at & 15))
                 };
@@ -665,6 +610,73 @@ pub fn resolve_mid<'link>(
             demands
         })
         .collect();
+    // With GC's referenced bits, each referenced row's target too: a plain
+    // name's from its definition's file and recorded section, the rest left
+    // to GC (`u64::MAX`).
+    let mut gc_targets: Vec<&'link mut [u64]> = match policy.gc_rows {
+        Some((_, rank)) if !facts && !sections.is_empty() => files
+            .par_iter()
+            .enumerate()
+            .map(|(index, _)| {
+                let count = rank.get(index).and_then(|rank| rank.last()).map_or(0, |&count| count as usize);
+                storage.with_arena(|arena| arena.slice_zeroed::<u64>(count))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut tables: Vec<Option<&mut [u64]>> = if gc_targets.is_empty() {
+        (0..slots.len()).map(|_| None).collect()
+    } else {
+        gc_targets.iter_mut().map(|table| Some(&mut **table)).collect()
+    };
+    let mut occurrences: Vec<Occurrence> = (slots.par_iter_mut().zip(&words).enumerate())
+        .zip(tables.par_iter_mut())
+        .flat_map_iter(|((index, (slots, words)), table)| {
+            let mut flagged = Vec::new();
+            let meta = files[index].gsym_meta_all();
+            let mut cursors = [0usize; NAME_SHARDS];
+            let referenced = policy.gc_rows.and_then(|(referenced, _)| referenced.get(index).copied()).unwrap_or(&[]);
+            let first_global = files[index].first_global;
+            let mut dense = 0usize;
+            for (row, (slot, &word)) in slots.iter_mut().zip(words.iter()).enumerate() {
+                // SAFETY: a row's name occurs, so the records pass wrote it.
+                let keyed = (word as usize >> 2).checked_sub(1).map(|key| unsafe { info[key].assume_init() });
+                let (global, replays) = match keyed {
+                    Some([global, bits, ..]) => (global, bits & 1 != 0),
+                    None => {
+                        let shard = (meta[row].h as usize) & (NAME_SHARDS - 1);
+                        let (base, locals) = &shard_locals[shard];
+                        let global = base + locals[index][cursors[shard]];
+                        cursors[shard] += 1;
+                        (global, flagged_unkeyed((global - keyed_globals) as usize))
+                    }
+                };
+                *slot = global;
+                if replays {
+                    flagged.push(Occurrence { global, file: index as u32, row: row as u32 });
+                }
+                if let Some(table) = table.as_deref_mut() {
+                    let symbol = first_global + row;
+                    if referenced.get(symbol / 64).is_some_and(|bits| bits >> (symbol % 64) & 1 != 0) {
+                        // A plain record's definition: its file and recorded
+                        // section, as GC would find them.
+                        let target = match keyed {
+                            Some([_, 2, file, section]) if section != 0 => {
+                                (u64::from(file) << 32 | u64::from(section - 1)) + 1
+                            }
+                            _ => u64::MAX,
+                        };
+                        if let Some(slot) = table.get_mut(dense) {
+                            *slot = target;
+                        }
+                        dense += 1;
+                    }
+                }
+            }
+            flagged
+        })
+        .collect();
+    occurrences.par_sort_unstable_by_key(|occurrence| (occurrence.global, occurrence.file, occurrence.row));
     for (local, name) in unkeyed.iter().enumerate() {
         record(keyed_globals + local as u32, name.first_def, flagged_unkeyed(local), &name.fact, &mut history);
     }
