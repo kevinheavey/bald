@@ -1,7 +1,9 @@
+//! Compile and link smoke tests, object and archive preparation, and plugin diagnostics.
+
 use crate::support::{Case, Step, messages};
 
 case!(lto_1, 56, "LTO 1", [], |case, _| {
-    let (command, output) = case.link(
+    case.link_ok(
         "gcc",
         "-flto -fuse-linker-plugin",
         "lto-1a.c lto-1b.c",
@@ -9,7 +11,6 @@ case!(lto_1, 56, "LTO 1", [], |case, _| {
         "tmpdir/lto-1.exe",
         "",
     );
-    case.status(&command, &output, true);
 });
 
 case!(compile_2, 59, "Compile 2", [], |case, _| {
@@ -17,7 +18,7 @@ case!(compile_2, 59, "Compile 2", [], |case, _| {
 });
 
 case!(lto_2, 62, "LTO 2", [compile_2::STEP], |case, _| {
-    let (command, output) = case.link(
+    case.link_ok(
         "gcc",
         "",
         "dummy.c",
@@ -25,7 +26,6 @@ case!(lto_2, 62, "LTO 2", [compile_2::STEP], |case, _| {
         "tmpdir/lto-2.exe",
         "",
     );
-    case.status(&command, &output, true);
 });
 
 case!(compile_3a, 66, "Compile 3a", [], |case, _| {
@@ -126,7 +126,7 @@ case!(build_liblto_15_a, 132, "Build liblto-15.a", [], |case, _| {
 });
 
 case!(pr_12696, 135, "PR ld/12696", [], |case, _| {
-    let (command, output) = case.link(
+    case.link_ok(
         "g++",
         "-O2 -flto",
         "pr12696-1.cc",
@@ -134,7 +134,6 @@ case!(pr_12696, 135, "PR ld/12696", [], |case, _| {
         "tmpdir/pr12696-1r.o",
         "",
     );
-    case.status(&command, &output, true);
 });
 
 case!(compile_pr_ld_12758, 138, "Compile PR ld/12758", [], |case, _| {
@@ -147,8 +146,7 @@ case!(build_libpr12758_a, 141, "Build libpr12758.a", [], |case, _| {
 });
 
 case!(pr_12758, 144, "PR ld/12758", [compile_pr_ld_12758::STEP, build_libpr12758_a::STEP], |case, _| {
-    let (command, output) = case.link("gcc", "", "dummy.c", "-no-pie -O2 -Wl,-e,foo -nostdlib -flto -fuse-linker-plugin tmpdir/pr12758a.o -Wl,--start-group tmpdir/libpr12758.a -Wl,--end-group -Wl,--no-error-execstack", "tmpdir/pr12758.exe", "");
-    case.status(&command, &output, true);
+    case.link_ok("gcc", "", "dummy.c", "-no-pie -O2 -Wl,-e,foo -nostdlib -flto -fuse-linker-plugin tmpdir/pr12758a.o -Wl,--start-group tmpdir/libpr12758.a -Wl,--end-group -Wl,--no-error-execstack", "tmpdir/pr12758.exe", "");
 });
 
 case!(build_libpr13183_a, 148, "Build libpr13183.a", [], |case, _| {
@@ -194,7 +192,7 @@ case!(
     "PR ld/pr16846(1)",
     [compile_1_pr_ld_pr16846::STEP, compile_2_pr_ld_pr16846::STEP],
     |case, _| {
-        let (command, output) = case.link(
+        case.link_ok(
             "gcc",
             "",
             "dummy.c",
@@ -202,7 +200,6 @@ case!(
             "tmpdir/pr16846a.exe",
             "",
         );
-        case.status(&command, &output, true);
     }
 );
 
@@ -212,7 +209,7 @@ case!(
     "PR ld/pr16846(2)",
     [compile_1_pr_ld_pr16846::STEP, compile_2_pr_ld_pr16846::STEP],
     |case, _| {
-        let (command, output) = case.link(
+        case.link_ok(
             "gcc",
             "",
             "dummy.c",
@@ -220,7 +217,6 @@ case!(
             "tmpdir/pr16846b.exe",
             "",
         );
-        case.status(&command, &output, true);
     }
 );
 
@@ -425,7 +421,7 @@ case!(compile_8b, 312, "Compile 8b", [], |case, _| {
 });
 
 case!(pr_23309, 315, "PR ld/23309", [], |case, check| {
-    let (command, output) = case.link(
+    case.link_ok(
         "gcc",
         "-O2 -flto -fuse-linker-plugin -fvisibility=hidden -ffunction-sections",
         "pr23309.c",
@@ -433,7 +429,6 @@ case!(pr_23309, 315, "PR ld/23309", [], |case, check| {
         "tmpdir/pr23309.exe",
         "",
     );
-    case.status(&command, &output, true);
     if check {
         case.compare("pr23309.d", &case.dump("nm", "", "tmpdir/pr23309.exe"));
     }

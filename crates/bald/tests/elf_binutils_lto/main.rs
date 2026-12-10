@@ -7,24 +7,28 @@ mod support;
 // supply prerequisites without running their assertions a second time.
 macro_rules! case {
     ($(#[$attr:meta])* $name:ident, $line:literal, $label:literal, [$($dependency:path),*], $recipe:expr $(,)?) => {
-        mod $name {
+        pub(crate) mod $name {
             use super::*;
 
-            pub(in crate) const STEP: Step = Step {
+            pub(crate) const STEP: Step = Step {
                 label: concat!("lto.exp:", stringify!($line), " ", $label),
                 dependencies: &[$(&$dependency),*],
                 recipe: $recipe,
             };
+        }
 
-            $(#[$attr])*
-            #[test]
-            fn $name() {
-                if let Some(case) = Case::new(STEP.label) {
-                    STEP.run(&case);
-                }
+        $(#[$attr])*
+        #[test]
+        fn $name() {
+            if let Some(case) = Case::new($name::STEP.label) {
+                $name::STEP.run(&case);
             }
         }
     };
 }
 
 mod basic;
+
+mod execution;
+mod shared;
+mod standalone;

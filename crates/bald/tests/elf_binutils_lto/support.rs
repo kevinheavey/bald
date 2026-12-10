@@ -3,6 +3,7 @@ use regex_lite::Regex;
 use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::symlink;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -92,6 +93,8 @@ impl Case {
                 let object = Path::new("tmpdir").join(Path::new(file).with_extension("o"));
                 self.ok(self
                     .command(driver, "-c -fno-lto")
+                    // The upstream C fixtures include pre-C23 declarations.
+                    .args((driver == "gcc" && file.ends_with(".c")).then_some("-std=gnu17"))
                     .args(flags.split_whitespace())
                     .arg(input)
                     .arg("-o")
@@ -105,10 +108,42 @@ impl Case {
         let mut command = self.command(driver, "");
         command.arg(format!("-B{}/bin/", self.dir.path().display()));
         command.args(["-o", target, "-Ltmpdir"]);
-        command.args(flags.split_whitespace().map(|arg| {
-            arg.replace("PLUGIN", self.plugin.to_str().unwrap()).replace("-rpath-link,.", "-rpath-link,tmpdir")
-        }));
+        command.args(flags.split_whitespace().map(|arg| arg.replace("PLUGIN", self.plugin.to_str().unwrap())));
         command
+    }
+
+    pub(crate) fn link(
+        &self,
+        driver: &str,
+        compile_flags: &str,
+        sources: &str,
+        link_flags: &str,
+        target: &str,
+        after: &str,
+    ) -> (Command, Output) {
+        let objects = self.compile(driver, compile_flags, sources);
+        let mut command = self.linker(driver, link_flags, target);
+        command.args(objects).args(after.split_whitespace());
+        let output = self.output(&mut command);
+        (command, output)
+    }
+
+    pub(crate) fn link_ok(
+        &self,
+        driver: &str,
+        compile_flags: &str,
+        sources: &str,
+        link_flags: &str,
+        target: &str,
+        after: &str,
+    ) {
+        let (command, output) = self.link(driver, compile_flags, sources, link_flags, target, after);
+        self.status(&command, &output, true);
+    }
+
+    pub(crate) fn direct_link(&self, flags: &str, target: &str, objects: &[PathBuf]) {
+        let mut command = self.command(bald_bfd_executable().to_str().unwrap(), flags);
+        self.ok(command.args(["-o", target]).args(objects));
     }
 
     pub(crate) fn archive(&self, flags: &str, target: &str, objects: &[PathBuf]) {
@@ -122,6 +157,11 @@ impl Case {
     pub(crate) fn dump(&self, program: &str, flags: &str, target: &str) -> String {
         let output = self.ok(self.command(program, flags).arg(target));
         String::from_utf8(output.stdout).expect("binutils dump is text")
+    }
+
+    pub(crate) fn run(&self, target: &str, expected: &str) {
+        let output = self.ok(&mut self.command(target, ""));
+        self.compare(expected, &String::from_utf8_lossy(&output.stdout));
     }
 
     pub(crate) fn pattern(&self, regex: &str, text: &str) {
@@ -180,20 +220,16 @@ pub(crate) fn messages(output: &Output) -> String {
     String::from_utf8_lossy(&[output.stdout.as_slice(), output.stderr.as_slice()].concat()).into_owned()
 }
 
-impl Case {
-    pub(crate) fn link(
-        &self,
-        driver: &str,
-        compile_flags: &str,
-        sources: &str,
-        link_flags: &str,
-        target: &str,
-        after: &str,
-    ) -> (Command, Output) {
-        let objects = self.compile(driver, compile_flags, sources);
-        let mut command = self.linker(driver, link_flags, target);
-        command.args(objects).args(after.split_whitespace());
-        let output = self.output(&mut command);
-        (command, output)
+pub(crate) fn low_fd_limit(command: &mut Command) {
+    // SAFETY: setrlimit is async-signal-safe and only changes the child.
+    unsafe {
+        command.pre_exec(|| {
+            let limit = libc::rlimit { rlim_cur: 20, rlim_max: 20 };
+            if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0 {
+                Ok(())
+            } else {
+                Err(std::io::Error::last_os_error())
+            }
+        });
     }
 }
