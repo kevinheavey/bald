@@ -29,6 +29,20 @@ fn an_unopened_reservation_is_removed() {
 }
 
 #[test]
+fn discard_preserves_a_replacement_at_the_reserved_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let working = dir.path().join(".out.bald-1");
+    let moved = dir.path().join("moved");
+    let reservation = Reservation::default();
+    reservation.hold(&working, reserved(&working));
+    std::fs::rename(&working, &moved).unwrap();
+    std::fs::write(&working, b"replacement").unwrap();
+    drop(reservation);
+    assert_eq!(std::fs::read(working).unwrap(), b"replacement");
+    assert!(moved.exists());
+}
+
+#[test]
 fn a_failed_allocation_hands_back_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let working = dir.path().join(".out.bald-1");

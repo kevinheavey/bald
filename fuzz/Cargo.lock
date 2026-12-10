@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "3.5.0"
+version = "3.6.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -2254,6 +2254,7 @@ dependencies = [
 name = "bald-input-patch-relocs"
 version = "1.0.0"
 dependencies = [
+ "bald-arithmetic",
  "bald-binary-read",
  "bald-elf-incr-route",
  "bald-elf-types",
@@ -3311,6 +3312,10 @@ dependencies = [
 [[package]]
 name = "bald-output-reservation"
 version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "windows-sys",
+]
 
 [[package]]
 name = "bald-output-retain"

@@ -35,6 +35,41 @@ impl Drop for Reservation {
     }
 }
 
+#[cfg(windows)]
+fn remove_reserved_file(working: &Path, reserved: &std::fs::File) {
+    use std::os::windows::{fs::OpenOptionsExt as _, io::AsRawHandle as _};
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, FileDispositionInfo, SetFileInformationByHandle,
+    };
+
+    let identity = |file: &std::fs::File| bald_input_name::windows_file_identity(file).map(|id| (id.device, id.inode));
+    let Some(ours) = identity(reserved) else { return };
+    // Inspect the directory entry itself and keep it from being renamed while
+    // marking that same handle for deletion.
+    let Ok(entry) = std::fs::OpenOptions::new()
+        .access_mode(DELETE | FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(working)
+    else {
+        return;
+    };
+    if ours.1 != 0 && identity(&entry) == Some(ours) {
+        let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+        // SAFETY: entry owns the live delete-capable handle, and the buffer
+        // and its size describe the requested file information class.
+        unsafe {
+            SetFileInformationByHandle(
+                entry.as_raw_handle().cast(),
+                FileDispositionInfo,
+                (&raw const disposition).cast(),
+                size_of::<FILE_DISPOSITION_INFO>() as u32,
+            );
+        }
+    }
+}
+
 /// Remove a reservation the link never opened (it failed first), if its
 /// working file is still the one reserved.
 fn discard(held: Option<(PathBuf, JoinHandle<Option<std::fs::File>>)>) {
@@ -57,6 +92,8 @@ fn discard(held: Option<(PathBuf, JoinHandle<Option<std::fs::File>>)>) {
             drop(std::fs::remove_file(&working));
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    remove_reserved_file(&working, &file);
+    #[cfg(not(any(unix, windows)))]
     drop((working, file));
 }
