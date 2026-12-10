@@ -1,7 +1,7 @@
 #![cfg(kani)]
 
 use bald_driver_options::{
-    Driver,
+    Driver, ProgramDriver,
     scan::{Options, controls},
 };
 
@@ -87,19 +87,6 @@ fn selection_arity(_: Driver, word: &str, _: Option<&str>) -> usize {
     usize::from(matches!(word.as_bytes(), b"-o" | b"-m"))
 }
 
-// The harness supplies exactly two program identities (None or ld.lld).
-// Don't unwind the platform path parser to recover a known personality.
-fn explicit_lld(_: &std::ffi::OsStr) -> bool {
-    true
-}
-fn program_grammar(_: Option<&std::ffi::OsStr>, pe: bool, lld: bool) -> Driver {
-    match (lld, pe) {
-        (true, true) => Driver::Mingw,
-        (true, false) => Driver::Elf,
-        (false, true) => Driver::GnuPe,
-        (false, false) => Driver::Native,
-    }
-}
 // None of this corpus has a joined -m. The separate -m is handled before this call.
 fn no_joined(_: &str) -> Option<&str> {
     None
@@ -107,14 +94,12 @@ fn no_joined(_: &str) -> Option<&str> {
 
 #[kani::proof]
 #[kani::stub(bald_driver_options::scan::operand_count, selection_arity)]
-#[kani::stub(bald_args_spelling::names_ld_lld, explicit_lld)]
-#[kani::stub(Driver::for_program, program_grammar)]
 #[kani::stub(bald_args_spelling::scan::joined_emulation, no_joined)]
 #[kani::unwind(7)]
 fn visible_conflicting_selectors_choose_in_driver_order() {
     let (lld, default): (bool, bool) = kani::any();
     let args = ["-m", "i386pe", "-m", "elf"];
-    let program = lld.then(|| std::ffi::OsStr::new("ld.lld"));
+    let program = if lld { ProgramDriver::Elf } else { ProgramDriver::Native };
     assert_eq!(bald_driver_options::scan::select_pe(program, &args, default), lld);
     kani::cover!(lld);
     kani::cover!(!lld);

@@ -1,4 +1,6 @@
 use bald_args_pe::PeArgs;
+use bald_driver_options::{Driver, ProgramDriver, scan};
+use std::ffi::OsStr;
 
 /// A single-dash PE spelling with a valued GNU short prefix has a joined
 /// operand in ELF emulation. The shared --base-file extension accepts both
@@ -15,7 +17,7 @@ pub fn elf_short_operand(arg: &str) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Emulation {
+enum Emulation {
     Other,
     /// PE without an identified GNU x86 option table.
     Pe,
@@ -33,15 +35,88 @@ impl Emulation {
         }
     }
 
-    pub fn is_pe(self) -> bool {
+    fn is_pe(self) -> bool {
         self != Self::Other
     }
+}
 
-    pub fn i386(self) -> Option<bool> {
+/// The GNU PE option table selected by an x86 emulation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GnuPeTable {
+    Unspecified,
+    I386,
+    Amd64,
+}
+
+/// Native parser modes. Only GNU PE has an x86 option table. COFF and
+/// Mach-O retain their own grammar when the invocation also selects PE emulation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParserDriver {
+    Native,
+    Gnu,
+    Ld,
+    GnuPe(GnuPeTable),
+    Elf { bfd_semantics: bool },
+    Macho { pe_emulation: bool },
+    Coff { pe_emulation: bool },
+    Mingw,
+}
+
+impl ParserDriver {
+    pub fn select(program: Option<&OsStr>, argv: &[&str], default_pe: bool, environment: Option<&str>) -> Self {
+        let origin = ProgramDriver::for_program(program);
+        let emulation = emulation(origin, program, argv, default_pe, environment);
+        let pe_emulation = emulation.is_pe();
+        match scan::selected_driver(origin, argv, pe_emulation) {
+            Driver::Native => Self::Native,
+            Driver::Gnu => Self::Gnu,
+            Driver::Ld => Self::Ld,
+            Driver::GnuPe => Self::GnuPe(match emulation {
+                Emulation::I386Pe => GnuPeTable::I386,
+                Emulation::I386Pep => GnuPeTable::Amd64,
+                _ => GnuPeTable::Unspecified,
+            }),
+            // A flavor-bearing alias can also end in -ld.bfd.
+            Driver::Elf => Self::Elf { bfd_semantics: program.is_some_and(bald_args_spelling::names_ld_bfd) },
+            Driver::Macho => Self::Macho { pe_emulation },
+            Driver::Coff => Self::Coff { pe_emulation },
+            Driver::Mingw => Self::Mingw,
+        }
+    }
+
+    pub fn grammar(self) -> Driver {
         match self {
-            Self::I386Pe => Some(true),
-            Self::I386Pep => Some(false),
-            Self::Other | Self::Pe => None,
+            Self::Native => Driver::Native,
+            Self::Gnu => Driver::Gnu,
+            Self::Ld => Driver::Ld,
+            Self::GnuPe(_) => Driver::GnuPe,
+            Self::Elf { .. } => Driver::Elf,
+            Self::Macho { .. } => Driver::Macho,
+            Self::Coff { .. } => Driver::Coff,
+            Self::Mingw => Driver::Mingw,
+        }
+    }
+
+    pub fn is_pe(self) -> bool {
+        matches!(
+            self,
+            Self::GnuPe(_) | Self::Mingw | Self::Coff { pe_emulation: true } | Self::Macho { pe_emulation: true }
+        )
+    }
+
+    pub fn elf_lld_syntax(self) -> bool {
+        matches!(self, Self::Elf { .. } | Self::Mingw)
+    }
+
+    pub fn lld_semantics(self) -> bool {
+        matches!(self, Self::Native | Self::Ld | Self::Mingw | Self::Elf { bfd_semantics: false })
+    }
+
+    pub fn gnu_pe_i386(self) -> Option<bool> {
+        match self {
+            Self::GnuPe(GnuPeTable::I386) => Some(true),
+            Self::GnuPe(GnuPeTable::Amd64) => Some(false),
+            _ => None,
         }
     }
 }
@@ -51,7 +126,8 @@ impl Emulation {
 /// linker's name (`x86_64-w64-mingw32-ld`), whose default it is. Unlike GNU
 /// ld and ld.lld, which take a `-m` anywhere in argv, a `-m` word that is
 /// another option's operand (`--soname -m`) selects nothing.
-pub fn emulation(
+fn emulation(
+    origin: ProgramDriver,
     program: Option<&std::ffi::OsStr>,
     argv: &[&str],
     default_pe: bool,
@@ -68,7 +144,7 @@ pub fn emulation(
         }
     };
     let default = if default_pe && !configured.is_pe() { Emulation::Pe } else { configured };
-    bald_driver_options::scan::selected_pe_override(program, argv, default.is_pe()).map_or(default, Emulation::named)
+    bald_driver_options::scan::selected_pe_override(origin, argv, default.is_pe()).map_or(default, Emulation::named)
 }
 
 /// `--name[=value]` for a one-dash `-name[=value]` naming one of the PE
@@ -201,10 +277,10 @@ mod tests {
 
     #[test]
     fn option_separator_prevents_file_names_from_selecting_an_emulation() {
-        assert!(!emulation(None, &["--", "-mi386pep"], false, None).is_pe());
-        assert!(!emulation(None, &["--", "-m", "i386pe"], false, None).is_pe());
-        assert!(emulation(None, &["-m", "i386pep", "--", "file.o"], false, None).is_pe());
-        assert!(emulation(Some("x86_64-w64-mingw32-ld".as_ref()), &["--", "a.o"], false, None).is_pe());
+        assert!(!ParserDriver::select(None, &["--", "-mi386pep"], false, None).is_pe());
+        assert!(!ParserDriver::select(None, &["--", "-m", "i386pe"], false, None).is_pe());
+        assert!(ParserDriver::select(None, &["-m", "i386pep", "--", "file.o"], false, None).is_pe());
+        assert!(ParserDriver::select(Some("x86_64-w64-mingw32-ld".as_ref()), &["--", "a.o"], false, None).is_pe());
     }
 
     #[test]
@@ -225,10 +301,10 @@ mod tests {
         assert_eq!(long_option("--heap"), None);
         assert_eq!(long_option("-hfoo"), None);
         assert_eq!(long_option("-o"), None);
-        assert!(emulation(None, &["-m", "i386pep", "a.o"], false, None).is_pe());
-        assert!(emulation(None, &["-mi386pe", "a.o"], false, None).is_pe());
-        assert!(emulation(Some("x86_64-w64-mingw32-ld".as_ref()), &["a.o"], false, None).is_pe());
-        assert!(!emulation(Some("ld".as_ref()), &["-m", "elf_x86_64", "-m"], false, None).is_pe());
+        assert!(ParserDriver::select(None, &["-m", "i386pep", "a.o"], false, None).is_pe());
+        assert!(ParserDriver::select(None, &["-mi386pe", "a.o"], false, None).is_pe());
+        assert!(ParserDriver::select(Some("x86_64-w64-mingw32-ld".as_ref()), &["a.o"], false, None).is_pe());
+        assert!(!ParserDriver::select(Some("ld".as_ref()), &["-m", "elf_x86_64", "-m"], false, None).is_pe());
     }
 
     #[test]

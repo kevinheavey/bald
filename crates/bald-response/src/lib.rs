@@ -162,7 +162,7 @@ impl Arguments {
         let named = flavor == Some(Flavor::Coff);
         let automatic = !explicit
             && flavor.is_none()
-            && bald_driver_options::Driver::for_program(program, false, false) == bald_driver_options::Driver::Native;
+            && bald_driver_options::ProgramDriver::for_program(program) == bald_driver_options::ProgramDriver::Native;
         let gnu = flavor.is_none()
             && if explicit { name(program) == Some("ld.bfd") } else { name(program) != Some("bald-macho") };
         let mut settings = if self.isolated.is_none() && (named || automatic) {

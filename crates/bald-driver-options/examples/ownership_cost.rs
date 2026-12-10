@@ -1,6 +1,6 @@
 //! Count instructions in startup scans and native option grouping.
 use bald_driver_options::{
-    Driver,
+    Driver, ProgramDriver,
     scan::{Options, is_wasm_invocation, response_options},
 };
 use std::{ffi::OsStr, hint::black_box};
@@ -13,7 +13,7 @@ fn main() {
     let mingw = personality == "mingw";
     let name = if mingw { "ld.lld" } else { personality.as_str() };
     let program = Some(OsStr::new(name));
-    let driver = Driver::for_program(program, mingw || name.contains("mingw32"), name == "ld.lld");
+    let driver = ProgramDriver::for_program(program).grammar(mingw || name.contains("mingw32"));
     let mut args = Vec::new();
     if mingw {
         args.extend(["-m", "i386pep"]);

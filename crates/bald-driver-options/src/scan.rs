@@ -1,7 +1,7 @@
 //! Identify options without interpreting their operands as new switches.
 use crate::bounds::{may_be_owned, value_range};
-use crate::{Driver, GNU, Node};
-use bald_driver_options_trie::exact;
+use crate::{Driver, GNU, ProgramDriver};
+use bald_driver_options_trie::{exact, table_max};
 use std::ffi::OsStr;
 
 fn native_exact(arg: &str, coff_flags: bool) -> Option<(usize, u8)> {
@@ -242,7 +242,8 @@ pub fn response_options<'a>(
     };
     let Some(last) = last else { return result };
     let flavor = bald_args_spelling::program::flavor(program);
-    let base = Driver::for_program(program, false, program.is_some_and(bald_args_spelling::names_ld_lld));
+    let origin = ProgramDriver::for_program(program);
+    let base = origin.grammar(false);
     let named_wasm = flavor == Some(bald_args_spelling::program::Flavor::Wasm);
     let eligible = !named_wasm && matches!(base, Driver::Native | Driver::Ld | Driver::Gnu | Driver::Elf);
     let default_pe = eligible && default_pe_for_program(program, pe_frontend);
@@ -257,7 +258,7 @@ pub fn response_options<'a>(
                     || infer_wasm && matches!(arg, "-mwasm32" | "-mwasm64" | "wasm32" | "wasm64" | "wasm")
             })) {
         let args: Vec<_> = args.clone().collect();
-        let driver = selected_driver(program, &args, select_pe(program, &args, default_pe));
+        let driver = selected_driver(origin, &args, select_pe(origin, &args, default_pe));
         (driver, infer_wasm && wasm_options(&args, || driver))
     } else {
         (base, named_wasm)
@@ -323,20 +324,6 @@ impl<'a, 'arg> Iterator for Options<'a, 'arg> {
         self.at = values.end;
         Some((arg, &self.args[values]))
     }
-}
-
-// Extension and GNU spelling rules take at most one separate value. Driver
-// table entries can take more (for example, Mach-O's -sectcreate takes three).
-const fn table_max(nodes: &[Node]) -> usize {
-    let mut max = 1;
-    let mut i = 0;
-    while i < nodes.len() {
-        if nodes[i].5 as usize > max {
-            max = nodes[i].5 as usize;
-        }
-        i += 1;
-    }
-    max
 }
 
 fn max_operands(driver: Driver) -> usize {
@@ -477,7 +464,8 @@ pub fn pe_emulation(name: &str) -> bool {
 }
 
 fn driver(program: Option<&OsStr>, args: &[&str], pe_frontend: bool) -> Driver {
-    selected_driver(program, args, select_pe(program, args, default_pe_for_program(program, pe_frontend)))
+    let origin = ProgramDriver::for_program(program);
+    selected_driver(origin, args, select_pe(origin, args, default_pe_for_program(program, pe_frontend)))
 }
 
 fn default_pe_for_program(program: Option<&OsStr>, pe_frontend: bool) -> bool {
@@ -496,19 +484,18 @@ pub fn configured_pe(program: Option<&OsStr>, environment: Option<&str>) -> bool
     environment.map_or_else(|| program_machine(program).is_some(), |s| pe_emulation(s.strip_prefix("gld").unwrap_or(s)))
 }
 
-pub fn selected_driver(program: Option<&OsStr>, args: &[&str], pe: bool) -> Driver {
-    let lld = program.is_some_and(bald_args_spelling::names_ld_lld);
-    let chosen = Driver::for_program(program, pe, lld);
+pub fn selected_driver(origin: ProgramDriver, args: &[&str], pe: bool) -> Driver {
+    let chosen = origin.grammar(pe);
     if chosen == Driver::Ld && macho_options(args) { Driver::Macho } else { chosen }
 }
 
 /// Resolve PE emulation using the grammar in effect at each selector.
-pub fn select_pe(program: Option<&OsStr>, args: &[&str], default: bool) -> bool {
-    selected_pe_override(program, args, default).map_or(default, pe_emulation)
+pub fn select_pe(origin: ProgramDriver, args: &[&str], default: bool) -> bool {
+    selected_pe_override(origin, args, default).map_or(default, pe_emulation)
 }
 
 /// Last visible selector that can override the default PE grammar, including its exact emulation.
-pub fn selected_pe_override<'a>(program: Option<&OsStr>, args: &[&'a str], default: bool) -> Option<&'a str> {
+pub fn selected_pe_override<'a>(origin: ProgramDriver, args: &[&'a str], default: bool) -> Option<&'a str> {
     if !args.iter().any(|arg| {
         if default {
             arg.starts_with("-m")
@@ -518,12 +505,11 @@ pub fn selected_pe_override<'a>(program: Option<&OsStr>, args: &[&'a str], defau
     }) {
         return None;
     }
-    let lld = program.is_some_and(bald_args_spelling::names_ld_lld);
-    let base = Driver::for_program(program, false, lld);
+    let lld = origin == ProgramDriver::Elf;
     let mut selected = default;
     let mut winner = None;
-    let mut options = Options::new(args, base.with_pe(default));
-    let mut grammars = [Options::new(args, base), Options::new(args, base.with_pe(true))];
+    let mut options = Options::new(args, origin.grammar(default));
+    let mut grammars = [Options::new(args, origin.grammar(false)), Options::new(args, origin.grammar(true))];
     while options.at < args.len() {
         let head = options.at;
         let Some((arg, values)) = options.next() else { break };
@@ -545,7 +531,7 @@ pub fn selected_pe_override<'a>(program: Option<&OsStr>, args: &[&'a str], defau
         if lld {
             break;
         }
-        options.driver = base.with_pe(selected);
+        options.driver = origin.grammar(selected);
     }
     winner
 }

@@ -1,12 +1,13 @@
 use bald_args_common::InputKind;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_parser::parse_options;
-use bald_driver_options::Driver;
+use bald_args_pe_gnu::ParserDriver;
 use std::ops::ControlFlow;
 use std::path::Path;
 
 #[test]
 fn gnu_operand_ownership_and_scopes_reach_the_input_records() {
+    let selected = ParserDriver::select(Some("ld.bfd".as_ref()), &[], false, None);
     // (tokens, sets static search). An option-looking operand must never
     // affect search; GNU's one-dash -output is -o with an attached value.
     let events: &[(&[&str], Option<bool>)] = &[
@@ -35,13 +36,12 @@ fn gnu_operand_ownership_and_scopes_reach_the_input_records() {
                     .collect();
                 let parsed = parse_options(
                     &Diagnostics::default(),
-                    (None, false, Default::default(), false, Driver::Gnu),
-                    None,
+                    (None, Default::default(), selected),
                     Default::default(),
                     None,
                     None,
                     None,
-                    (&argv, false, bald_args_parse_macho::dylib_versions::Target::Options),
+                    (&argv, bald_args_parse_macho::dylib_versions::Target::Options),
                 )
                 .unwrap_or_else(|error| panic!("{argv:?}: {error}"));
                 let ControlFlow::Continue(state) = parsed else { panic!("{argv:?}") };
@@ -99,6 +99,7 @@ fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
             spellings.insert(format!("--{name}"));
         }
     }
+    let selected = ParserDriver::select(Some("ld.bfd".as_ref()), &[], false, None);
     let diagnostics = Diagnostics::default();
     diagnostics.silence();
     let mut disagreements = Vec::new();
@@ -109,16 +110,15 @@ fn gnu_catalog_scans_match_the_inputs_emitted_by_successful_parses() {
             let words = ["first.o", &spelling, value, "last.o"];
             let parsed = parse_options(
                 &diagnostics,
-                (None, false, Default::default(), false, Driver::Gnu),
-                None,
+                (None, Default::default(), selected),
                 Default::default(),
                 None,
                 None,
                 None,
-                (&words, false, bald_args_parse_macho::dylib_versions::Target::Options),
+                (&words, bald_args_parse_macho::dylib_versions::Target::Options),
             );
             let Ok(ControlFlow::Continue(state)) = parsed else { continue };
-            let follows = Options::new(&words, Driver::Gnu).find(|(word, _)| *word == spelling).unwrap().1;
+            let follows = Options::new(&words, selected.grammar()).find(|(word, _)| *word == spelling).unwrap().1;
             let direct: Vec<_> =
                 state.input.inputs.iter().filter(|r| r.direct).filter_map(|r| r.kind.file_path()).collect();
             let expected: &[&str] = if follows.is_empty() && value != "-Bstatic" {

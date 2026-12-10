@@ -47,3 +47,17 @@ pub fn lookup(nodes: &[Node], arg: &str, coff: bool) -> (u8, u8) {
     }
     (matched | node.2, short & !node.2)
 }
+
+// Extension and GNU spelling rules take at most one separate value. Driver
+// table entries can take more (for example, Mach-O's -sectcreate takes three).
+pub const fn table_max(nodes: &[Node]) -> usize {
+    let mut max = 1;
+    let mut i = 0;
+    while i < nodes.len() {
+        if nodes[i].5 as usize > max {
+            max = nodes[i].5 as usize;
+        }
+        i += 1;
+    }
+    max
+}

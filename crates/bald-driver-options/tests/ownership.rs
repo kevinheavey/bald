@@ -1,7 +1,7 @@
 //! The checked-in linker option tables are an independent arity oracle for
 //! the generated recognizers and the early consumers of their results.
 use bald_driver_options::{
-    Driver,
+    Driver, ProgramDriver,
     scan::{Options, chroot_args_with_driver, controls, lld_library_paths, response_options, warning_controls},
 };
 use std::ffi::OsStr;
@@ -113,9 +113,9 @@ fn wasm_selection_and_response_controls_respect_wasm_only_owners() {
 fn a_grammar_cannot_be_selected_by_one_of_its_own_operands() {
     let program = Some(OsStr::new("ld"));
     let args = ["-output-def", "-mi386pep"];
-    assert!(!bald_driver_options::scan::select_pe(program, &args, false));
+    assert!(!bald_driver_options::scan::select_pe(ProgramDriver::for_program(program), &args, false));
     let args = ["-output-def", "-mi386pep", "-m", "i386pep"];
-    assert!(bald_driver_options::scan::select_pe(program, &args, false));
+    assert!(bald_driver_options::scan::select_pe(ProgramDriver::for_program(program), &args, false));
 }
 
 #[test]
@@ -134,7 +134,11 @@ fn only_visible_selectors_choose_emulation_in_driver_order() {
             (true, true) => last_pe,
         };
         let program = lld.then(|| OsStr::new("ld.lld"));
-        assert_eq!(bald_driver_options::scan::select_pe(program, &args, default), expected, "{args:?}");
+        assert_eq!(
+            bald_driver_options::scan::select_pe(ProgramDriver::for_program(program), &args, default),
+            expected,
+            "{args:?}"
+        );
     }
 }
 
@@ -149,14 +153,14 @@ fn target_selectors_in_declared_operand_slots_do_not_choose_their_own_grammar() 
     for row in include_str!("../src/elf.txt").lines().filter(|row| !row.starts_with('#')) {
         let (kind, flag) = row.split_once(' ').unwrap();
         if matches!(kind, "1" | "3") {
-            assert!(!select_pe(Some(OsStr::new("ld.lld")), &[flag, "-m", "i386pep"], false), "{flag}");
+            assert!(!select_pe(ProgramDriver::Elf, &[flag, "-m", "i386pep"], false), "{flag}");
         }
     }
     for row in include_str!("../src/gnu-pe.txt").lines().filter(|row| row.starts_with("1 ")) {
         let name = row.split_once(' ').unwrap().1;
         for dash in ["-", "--"] {
             let flag = format!("{dash}{name}");
-            assert!(select_pe(Some(OsStr::new("x86_64-w64-mingw32-ld")), &[&flag, "-melf_x86_64"], true), "{flag}");
+            assert!(select_pe(ProgramDriver::Ld, &[&flag, "-melf_x86_64"], true), "{flag}");
         }
     }
     for row in include_str!("../src/macho.txt").lines().filter(|row| !row.starts_with('#')) {
