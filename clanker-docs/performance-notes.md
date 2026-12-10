@@ -465,6 +465,27 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   Clang 4.3 s, Godot 4.8 s. Raising at the wait alone left 8-9 s: helpers
   that started later lowered themselves again, and the PDB writers stalled
   4.9 s faulting pages that the early map's starved helpers had begun to.
+- **Where Chrome's kernel time goes.** 56 of its ~160 CPU-s are kernel, 45 of
+  them first-touch faults on mapped inputs (COFF parsing 9.4, CodeView type
+  records 9.3, the GUID hash 8.5), about 6.2 million faults in all. Reading
+  more inputs instead (the PDB-link floor lowered from 8 MiB to 1 MiB or 64
+  KiB) cut faults to 5.0 and 4.1 million but took 6.06 and 6.84 s against
+  5.42: copying through the file cache costs more than the faults. Keep 8
+  MiB.
+- **Not adopted.** PDB writers 12 and 16 instead of 8 (Chrome 6.00 and 5.91 s
+  against 5.92, noise). Resuming lld-link's selection queue after its first
+  stage in a default-library round: Chrome's new CRT libraries are requested
+  by a `libcmt` member loaded within that stage, so it never applied there;
+  of six apps only Godot's second round shrank (11 -> 6 ms), and copying the
+  stage cost Clang 1.5-3.5%. Writing the type streams (35% of Chrome's PDB)
+  early would compete with the PDB prefault, which already faults at the
+  process's limit from the type merge to the write.
+- **Under load the host's scheduler decides.** Windows Server's long fixed
+  quanta (`Win32PrioritySeparation` 0x02) leave a woken worker waiting for a
+  busy loop's whole quantum at every phase boundary: beside a busy loop per
+  CPU Clang took 3.2-4.3 s (LLD 4.0-4.4). With desktop quanta (0x26) it took
+  2.04 s (LLD 4.08, idle 0.57 and 2.53); 24 workers timed 1.79 s, within the
+  noise of 1.1-2.6 s runs.
 
 Two degraded-machine leads that were not lessons, measured 2026-12-10:
 
