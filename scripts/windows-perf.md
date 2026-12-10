@@ -358,7 +358,7 @@ uv run --script scripts/test-bench-chromium-windows.py
 uv run --script scripts/test-bench-iterate-chromium-windows.py
 uv run --script scripts/test-bench-windows-apps.py
 uv run --script scripts/test-bench-iterate-windows-apps.py
-uv run --script scripts/test-bench-windows-link-sets.py
+cargo test --locked -p bald-test-support-python --test tooling windows_link_sets -- --ignored
 ```
 
 Two import cases that need GNU dlltool run on Linux only.

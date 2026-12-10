@@ -1,6 +1,6 @@
-#![cfg(unix)]
-
+#[cfg(unix)]
 use std::fs;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -10,16 +10,25 @@ use std::time::Duration;
 use bald_test_support_drivers::output_with_timeout;
 use serde_json::Value;
 
+#[cfg(unix)]
 mod benchmark;
+#[cfg(unix)]
 mod guards;
+#[cfg(unix)]
 mod pgo;
+#[cfg(unix)]
 mod portability;
+#[cfg(unix)]
 mod reference_lld;
+#[cfg(unix)]
 mod routing;
+#[cfg(unix)]
 mod run_with;
 #[cfg(target_os = "linux")]
 mod subreaper;
+#[cfg(unix)]
 mod wasm_partial;
+mod windows_link_sets;
 
 fn workspace() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
@@ -37,6 +46,7 @@ fn python() -> Command {
     command
 }
 
+#[cfg(unix)]
 fn executable(path: &Path, contents: &str) {
     fs::write(path, contents).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
