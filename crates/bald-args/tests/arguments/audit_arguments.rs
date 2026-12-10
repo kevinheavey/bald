@@ -315,3 +315,29 @@ fn continuing_elf_version_stays_with_the_rejected_link() {
         }
     }
 }
+
+#[test]
+fn elf_short_version_finishes_with_only_library_or_script_operands() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("inputs.ld");
+    std::fs::write(&script, "INPUT(hidden.o)").unwrap();
+    for program in ["bald", "ld.lld"] {
+        let version = printed(program, &["--version"]);
+        for inputs in [&["-lmissing"][..], &["-T", script.to_str().unwrap()]] {
+            for short in ["-v", "-V"] {
+                let mut link = None.into();
+                let (reply, probe) = bald_args::parse_link(
+                    &Diagnostics::default(),
+                    [short, "-pie", "-r"].into_iter().chain(inputs.iter().copied()),
+                    Some(OsStr::new(program)),
+                    Default::default(),
+                    &mut link,
+                    false,
+                )
+                .unwrap();
+                assert!(matches!(reply, ControlFlow::Break(text) if text == version));
+                assert_eq!(probe, program == "bald");
+            }
+        }
+    }
+}
