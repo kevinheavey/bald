@@ -2013,3 +2013,26 @@ the member scan's searches 99, `read_hpet` 95, GC file precompute 95, `build_obj
   `strlen` per section (byte-identical; Zed +8.7 ms, stage-gc x16 +0.4).
 - Host: GNU 2.44 references, LLVM 22 and the ppc64be musl sysroot are configured as
   scripts/setup.sh does; the full `bald` suite passes with no skips.
+
+### GC on main, the overlap-preserving lazy targets (2026-12-10): no gain, dropped
+
+Instruction and cycle accounting against Wild at 12 threads (stage-gc x16): Bald executes 4.0 G
+instructions to Wild's 2.6 G at the same IPC; in cycles the gap is symbols +514 M, GC +344 M,
+kernel +272 M, strlen/memcpy +128 M, section classification +28 M. Main's GC there: `file_pre`
+113 M, `prepare_gc`'s target fill 92 M, parse-time relocation handling 86 M, dead-globals bits
+30 M, the mark itself ~3 M.
+
+- Lazy GC (the branch's 37c3ff9a27, ported): CPU on x16 unchanged (its own per-section passes
+  replace the relocation edges), Zed +27 ms (the eager precompute ran on cores the parse left
+  idle). Not landed.
+- Relocation tables listed by the section scan, so the relocation parse reads only their
+  headers: no change in its cycles (the cost is the per-table work). Dropped.
+- Lazy targets that keep the mark beside `finish` (copies of the rows and one word per global's
+  section definition, resolved on first read): GC cycles 133 -> 83 M on x16, but the early stage
+  fell 0.5 ms while the drain beside `finish` grew 0.55 ms: the x16 mark is one chain of 16,000
+  sections, and each step's first resolution adds dependent reads to its latency. Zed +12.7 ms,
+  stage-select x16 +0.7. Dropped (kept in /root/scratch/gc-lazy-targets-overlap.rs).
+
+So the eager GC is at its floor on these links: its precompute either overlaps idle cores (Zed)
+or, on x16, sits off the chain whose latency bounds the mark. Wild's traversal pays the same
+chain (2.9 ms).
