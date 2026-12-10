@@ -34,6 +34,14 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     Ok(true)
 }
 
+/// A script STARTUP can supply the first input before it has been prepended.
+pub fn has_link_inputs(state: &ParseState<'_>) -> bool {
+    !state.input.inputs.is_empty()
+        || !state.elf_link.just_symbols.is_empty()
+        || state.script.startup_file.is_some()
+        || (state.macho.filelist_given && state.macho.ld64_syntax)
+}
+
 // Resolve a native link after a target-dependent option error.
 #[cold]
 pub fn input_format(state: &ParseState<'_>) -> Option<InputFormat> {

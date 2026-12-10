@@ -271,3 +271,26 @@ fn lld_reports_active_output_conflicts_in_driver_order_with_the_winning_limit() 
         );
     }
 }
+
+#[test]
+fn an_lld_link_needs_inputs_before_reporting_elf_output_conflicts() {
+    for program in ["ld.lld", "bald"] {
+        let flags = ["-shared", "-pie", "-r", "--error-limit=1"];
+        let error = bald_args::parse_link(
+            &Diagnostics::default(),
+            flags.into_iter(),
+            Some(OsStr::new(program)),
+            Default::default(),
+            &mut None,
+            false,
+        )
+        .err()
+        .expect("empty link succeeded");
+        assert_eq!(error.to_string(), "no input files");
+        let options =
+            parse_with_diagnostics_and_program(&Diagnostics::default(), flags.into_iter(), Some(OsStr::new(program)))
+                .err()
+                .expect("incompatible output options were accepted");
+        assert!(options.to_string().starts_with("-shared and -pie may not be used together\n"));
+    }
+}

@@ -246,7 +246,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if pe_gnu {
                 bald_args_pe_defaults::gnu::search_paths(&mut state, program);
             }
-            state.finish_options().map_err(|why| bald_args_native::elf_output::error(&state, pe_gnu, why))?;
+            bald_args_native::elf_output::finish_options(&mut state, pe_gnu, linking)?;
             if let Some(arch) = state.optimization.emulation {
                 state.common.aux_hash ^= (arch as u64).wrapping_add(1).rotate_left(29)
                     ^ u64::from(state.optimization.osabi.unwrap_or(0)).rotate_left(41);
@@ -538,10 +538,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
         let script = state.elf_dynamic.version_script.take().unwrap_or_default();
         state.elf_dynamic.version_script = Some(script.with_default_version(&name));
     }
-    if state.input.inputs.is_empty()
-        && state.elf_link.just_symbols.is_empty()
-        && !(state.macho.filelist_given && state.macho.ld64_syntax)
-    {
+    if !bald_args_native::has_link_inputs(state) {
         bail!("no input files");
     }
     if state.elf_link.inhibit_common && !state.common.mode.shared() {
