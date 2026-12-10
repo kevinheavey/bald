@@ -160,10 +160,10 @@ pub fn finish_link_expanded<'link>(
         && !args.elf.diagnostics.debug_names
         && args.elf.diagnostics.separate_debug_file.is_none();
     let full_symtab = !args.common.discard_locals && args.elf.linking.retain_symbols.is_none();
-    let early_bound =
-        (layout_prepopulate.is_some() && image_lower_bound).then_some(early_live_file_bytes).flatten().map(|live| {
-            memory::unmerged_image_lower_bound(&files, live, full_symtab)
-        });
+    let early_bound = (layout_prepopulate.is_some() && image_lower_bound)
+        .then_some(early_live_file_bytes)
+        .flatten()
+        .map(|live| memory::unmerged_image_lower_bound(&files, live, full_symtab));
     if let (Some(prepared), Some(live)) = (&layout_prepopulate, early_live_file_bytes) {
         if let Some(bound) = early_bound {
             prepared.grow_to(|| bound);
