@@ -140,6 +140,27 @@ fn info_waits_for_the_selected_emulation_and_uses_recognisable_versions() {
     bald_script::parse(script).unwrap();
 }
 #[test]
+fn lld_information_requests_precede_conflicting_elf_output_modes() {
+    for program in ["ld.lld", "bald"] {
+        for (request, control) in [("--help", "--help"), ("--version", "--version"), ("-v", "--version")] {
+            let expected = printed(program, &[control]);
+            assert_eq!(printed(program, &[request, "-shared", "-pie"]), expected);
+            assert_eq!(printed(program, &["-pie", request, "-shared"]), expected);
+            if request != "-v" {
+                assert_eq!(printed(program, &["-shared", "-pie", "missing.o", request]), expected);
+            }
+        }
+        let error = parse_with_diagnostics_and_program(
+            &Diagnostics::default(),
+            ["-shared", "-pie", "entry.o"].into_iter(),
+            Some(OsStr::new(program)),
+        )
+        .err()
+        .expect("conflicting modes reached the linker");
+        assert_eq!(error.to_string(), "-shared and -pie may not be used together");
+    }
+}
+#[test]
 fn help_documents_options_and_preserves_gnu_abbreviations() {
     let help = printed("ld.bfd", &["--help"]);
     let detailed_help = printed("bald", &["--help-all"]);
