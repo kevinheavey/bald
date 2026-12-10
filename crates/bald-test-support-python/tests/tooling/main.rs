@@ -41,7 +41,10 @@ mod upstream_suites;
 #[cfg(unix)]
 mod wasm_partial;
 #[cfg(unix)]
+mod wasm_partial_size;
+#[cfg(unix)]
 mod wasm_validation;
+mod windows_iterations;
 mod windows_link_sets;
 
 fn workspace() -> &'static Path {

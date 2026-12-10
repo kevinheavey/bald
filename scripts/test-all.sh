@@ -194,11 +194,8 @@ uv run --managed-python --script scripts/test-bench-scorecard.py || exit 1
 uv run --managed-python --script scripts/test-bench-wasm-scorecard.py || exit 1
 uv run --managed-python --script scripts/test-bench-mold-readme.py || exit 1
 uv run --managed-python --script scripts/test-bench-article.py || exit 1
-uv run --managed-python --script scripts/test-bench-iterate-windows-apps.py || exit 1
-uv run --managed-python --script scripts/test-bench-iterate-chromium-windows.py || exit 1
 uv run --managed-python --script scripts/test-bench-windows-apps.py || exit 1
 uv run --managed-python --script scripts/test-bench-chromium-windows.py || exit 1
-uv run --managed-python --script scripts/test-bench-wasm-partial-size.py || exit 1
 uv run --managed-python --script scripts/test-artifacts.py || exit 1
 echo
 
