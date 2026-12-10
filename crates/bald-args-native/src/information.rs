@@ -33,13 +33,16 @@ impl LinkParse {
 /// a link until the runtime knows both the frontend and whether stdout carries an image.
 pub fn short_version(
     state: &ParseState<'_>,
+    elf_lld: bool,
     version: impl FnOnce() -> String,
     pending: Option<&mut Option<String>>,
 ) -> ControlFlow<String> {
     if state.common.print_version {
+        let has_input =
+            if elf_lld { state.input.inputs.iter().any(|input| input.direct) } else { !state.input.inputs.is_empty() };
         if state.macho.ld64_syntax {
             let _ = write!(std::io::stderr(), "{}", version());
-        } else if state.input.inputs.is_empty() {
+        } else if !has_input {
             return ControlFlow::Break(version());
         } else if let Some(slot) = pending {
             *slot = Some(version());
