@@ -189,10 +189,7 @@ uv run --managed-python --script scripts/test-fuzz-support.py || exit 1
 uv run --managed-python --script scripts/test-incremental-elf-oracle.py || exit 1
 cargo test --locked -p bald-bench || exit 1
 uv run --managed-python --script scripts/test-bench-scorecard.py || exit 1
-uv run --managed-python --script scripts/test-bench-wasm-scorecard.py || exit 1
 uv run --managed-python --script scripts/test-bench-mold-readme.py || exit 1
-uv run --managed-python --script scripts/test-bench-article.py || exit 1
-uv run --managed-python --script scripts/test-bench-windows-apps.py || exit 1
 echo
 
 start_release_section "native fuzz harness check"

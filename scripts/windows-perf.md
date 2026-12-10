@@ -356,7 +356,7 @@ cargo build --locked -p bald --release
 .\scripts\test-pdb-windows.ps1 -TypeServer -GcSections -Icf -OutputDirectory C:\Users\Administrator\bald-results\type-server-validation
 cargo test --locked -p bald-test-support-python --test tooling chromium_comparison -- --ignored
 cargo test --locked -p bald-test-support-python --test tooling windows_iterations::chromium -- --ignored
-uv run --script scripts/test-bench-windows-apps.py
+cargo test --locked -p bald-test-support-python --test tooling windows_app_comparison -- --ignored
 cargo test --locked -p bald-test-support-python --test tooling windows_iterations::apps -- --ignored
 cargo test --locked -p bald-test-support-python --test tooling windows_link_sets -- --ignored
 ```

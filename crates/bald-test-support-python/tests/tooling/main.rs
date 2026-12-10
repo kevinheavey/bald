@@ -45,6 +45,7 @@ mod wasm_partial;
 mod wasm_partial_size;
 #[cfg(unix)]
 mod wasm_validation;
+mod windows_app_comparison;
 mod windows_iterations;
 mod windows_link_sets;
 
