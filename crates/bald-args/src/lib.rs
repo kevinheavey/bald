@@ -4,6 +4,7 @@ use bald_args_build_elf::{ElfBuildStates, build_elf_args};
 use bald_args_common::{CommonArgs, Input};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{OrphanHandling, SectionOrder};
+use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
 use bald_args_spelling::{names_ld_bfd, names_ld_lld, names_lld_link_or_ld64};
 use bald_args_state::{CommonState, InputState, ParseState, PrintRequest};
@@ -33,19 +34,20 @@ pub fn parse_with_diagnostics_and_program<'arg, I: Iterator<Item = &'arg str>>(
     argv: I,
     program: Option<&std::ffi::OsStr>,
 ) -> bald_error_core::Result<ParseOutcome<'arg>> {
-    parse_with_diagnostics_inner(diagnostics, argv, program, Default::default(), None, None, false)
+    parse_with_diagnostics_inner(diagnostics, argv, program, Default::default(), (None, Target::Options), None, false)
         .with_kind(ErrorKind::InvalidInvocation)
 }
 
 /// A link's parse: [`parse_with_diagnostics_and_program`], with the program
 /// name from the process when not given, and what the link knows besides
-/// its command line for the incremental layout's default.
+/// its command line for the incremental layout's default. A version error
+/// records a recognized input format in `frontend` for diagnostic dispatch.
 pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &Diagnostics,
     argv: I,
     program: Option<&std::ffi::OsStr>,
     incremental: bald_args_incremental::Hints,
-    frontend: Option<InputFormat>,
+    frontend: &mut Option<InputFormat>,
     default_pe: bool,
 ) -> bald_error_core::Result<(ParseOutcome<'arg>, bool)> {
     let process = program.is_none().then(|| std::env::args_os().next()).flatten();
@@ -56,7 +58,7 @@ pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
         argv,
         program,
         incremental,
-        frontend,
+        (*frontend, Target::for_link(frontend, bald_args_native::input_format)),
         Some(&mut probe_wasm),
         default_pe,
     )
@@ -69,7 +71,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     argv: I,
     program: Option<&std::ffi::OsStr>,
     incremental: bald_args_incremental::Hints,
-    frontend: Option<InputFormat>,
+    (frontend, target): (Option<InputFormat>, Target<'_>),
     mut probe_wasm: Option<&mut bool>,
     default_pe: bool,
 ) -> Result<ParseOutcome<'arg>> {
@@ -154,7 +156,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         native_argv,
         script_remap,
         incremental.requested,
-        (&argv, syntax),
+        (&argv, syntax, target.for_driver(driver)),
     ) {
         Ok(ControlFlow::Continue(mut state)) => {
             // Automatic Mach-O detection may learn the driver after -w was

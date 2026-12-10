@@ -295,6 +295,10 @@ pub struct PeArgs {
 }
 
 impl PeArgs {
+    pub fn forces_coff_input(&self) -> bool {
+        self.machine.is_some() || self.lto_cache.is_some() || self.vfs_overlay.is_some()
+    }
+
     pub fn msvc_weak_defaults(&self) -> bool {
         self.native_msvc && !self.force_multiple && self.allow_duplicate_weak.is_none()
     }

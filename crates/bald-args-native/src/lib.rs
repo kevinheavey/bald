@@ -1,4 +1,6 @@
+use bald_args_elf::OptimizationArgs;
 use bald_args_state::ParseState;
+use bald_input_format::{DetectFlags, Detection, InputFormat};
 use bald_native_argv::PathOption;
 
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
@@ -29,4 +31,27 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         PathOption::DefaultLibrary => state.pe.directives.push(format!("/defaultlib:{value}")),
     }
     Ok(true)
+}
+
+// Resolve a native link after a target-dependent option error.
+#[cold]
+pub fn input_format(state: &ParseState<'_>) -> Option<InputFormat> {
+    if state.macho.uses_macho_options() {
+        return Some(InputFormat::Macho);
+    }
+    if state.pe.lld_link || state.pe.forces_coff_input() {
+        return Some(InputFormat::Coff);
+    }
+    let remap = OptimizationArgs::remap_rules(&state.optimization.remap_inputs);
+    let (detected, _, _) = bald_input_format::detect_with_remap(
+        state.common.chroot.as_deref(),
+        &state.input.inputs,
+        &state.pe.definitions,
+        remap.as_deref(),
+        DetectFlags { lld: state.common.mode.lld(), open_target: true },
+    );
+    match detected {
+        Detection::Recognized(format) => Some(format),
+        _ => None,
+    }
 }

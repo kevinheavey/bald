@@ -290,10 +290,31 @@ fn macho_missing_target_precedes_version_and_namespace_checks() {
                 flags.into_iter().chain(tail.iter().copied()),
                 Some(OsStr::new(program)),
                 Default::default(),
-                None,
+                &mut None,
                 false,
             );
             assert_eq!(parsed.err().unwrap().to_string(), expected);
         }
     }
+}
+
+#[test]
+fn native_version_error_uses_the_input_header_only_for_a_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("extensionless");
+    std::fs::write(&input, [0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1]).unwrap();
+    let flags = [input.to_str().unwrap(), "-current_version", "bad"];
+    let parsed = parse_as("bald", &flags).err().unwrap();
+    assert_eq!(parsed.to_string(), "-current_version bad: malformed version");
+    let error = bald_args::parse_link(
+        &Diagnostics::default(),
+        flags.into_iter(),
+        Some(OsStr::new("bald")),
+        Default::default(),
+        &mut None,
+        false,
+    )
+    .err()
+    .unwrap();
+    assert_eq!(error.to_string(), "must specify -platform_version");
 }

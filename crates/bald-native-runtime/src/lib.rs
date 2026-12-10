@@ -65,12 +65,13 @@ fn run(
     let program = invocation.program();
     let llvm_elf_driver = program.is_some_and(bald_args_spelling::names_ld_lld);
     let named_gnu_driver = llvm_elf_driver || program.is_some_and(bald_args_spelling::names_ld_bfd);
+    let mut parse_target = frontend;
     let parsed = args::parse_link(
         &diagnostics,
         argv.iter().copied(),
         program,
         bald_args_incremental::hints(),
-        frontend,
+        &mut parse_target,
         named_gnu_driver && frontend == Some(InputFormat::Coff),
     );
     let mut parsed = match parsed {
@@ -89,8 +90,8 @@ fn run(
             let wasm_help = help_target.is_none().then(|| backend.wasm_help(invocation)).flatten();
             return bald_native_types::print_reply(text, help_target, wasm_help, name);
         }
-        Err(error) if frontend.is_none() => {
-            return backend.wasm(argv, invocation, true).unwrap_or_else(|| Err(error.into()));
+        Err(error) if frontend.is_none() && matches!(parse_target, None | Some(InputFormat::Wasm)) => {
+            return backend.wasm(argv, invocation, parse_target.is_none()).unwrap_or_else(|| Err(error.into()));
         }
         Err(error) => return Err(error.into()),
     };
