@@ -148,11 +148,9 @@ if [ "$MODE" = "--deep-tests" ]; then
 else
 
 if [[ "$release_suite" != binaries && "$release_suite" != prebuilt ]]; then
-if [ "$(uname -s)" = Linux ]; then
-    start_release_section "test process reaping"
-    uv run --managed-python --script scripts/test-test-subreaper.py || exit 1
-    echo
-fi
+start_release_section "tooling regression tests"
+cargo test --locked -p bald-test-support-python --test tooling -- --ignored || exit 1
+echo
 
 start_release_section "Rust crate-size guard"
 uv run --managed-python --script scripts/check-crate-size.py || exit 1
@@ -186,13 +184,11 @@ echo
 
 start_release_section "benchmark and routing harness checks"
 uv run --managed-python --script scripts/test-publish-crate.py || exit 1
-uv run --managed-python --script scripts/test-reference-lld.py || exit 1
 uv run --managed-python --script scripts/test-difftest-cli.py || exit 1
 uv run --managed-python --script scripts/test-upstream-testsuites.py || exit 1
 uv run --managed-python --script scripts/test-ld64-cross.py || exit 1
 uv run --managed-python --script scripts/test-gold-semantics.py || exit 1
 uv run --managed-python --script scripts/test-bench-pe.py || exit 1
-uv run --managed-python --script scripts/test-bench-rwargs.py || exit 1
 uv run --managed-python --script scripts/test-bench-stats.py || exit 1
 uv run --managed-python --script scripts/test-bench-captured-apps.py || exit 1
 uv run --managed-python --script scripts/test-bench-macho-captures.py || exit 1
@@ -203,7 +199,6 @@ uv run --managed-python --script scripts/test-large-cpp-corpus.py || exit 1
 uv run --managed-python --script scripts/test-bench-exec.py || exit 1
 uv run --managed-python --script scripts/test-fuzz-support.py || exit 1
 uv run --managed-python --script scripts/test-incremental-elf-oracle.py || exit 1
-uv run --managed-python --script scripts/test-linux-portability-gate.py || exit 1
 cargo test --locked -p bald-bench || exit 1
 uv run --managed-python --script scripts/test-bench-scorecard.py || exit 1
 uv run --managed-python --script scripts/test-bench-wasm-linkers.py || exit 1
@@ -227,13 +222,10 @@ uv run --managed-python --script scripts/test-bench-iterate-chromium-windows.py 
 uv run --managed-python --script scripts/test-bench-windows-apps.py || exit 1
 uv run --managed-python --script scripts/test-bench-chromium-windows.py || exit 1
 uv run --managed-python --script scripts/test-bench-wasm-partial-size.py || exit 1
-uv run --managed-python --script scripts/test-wasm-partial-driver.py || exit 1
 uv run --managed-python --script scripts/test-pgo-source-key.py || exit 1
 uv run --managed-python --script scripts/test-pgo-storage.py || exit 1
 uv run --managed-python --script scripts/test-artifacts.py || exit 1
 uv run --managed-python --script scripts/test-pgo-retain-unchanged.py || exit 1
-uv run --managed-python --script scripts/test-route-capture-compiler.py || exit 1
-uv run --managed-python --script scripts/test-route-replay-compiler.py || exit 1
 echo
 
 start_release_section "native fuzz harness check"

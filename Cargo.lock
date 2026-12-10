@@ -19205,6 +19205,13 @@ dependencies = [
 [[package]]
 name = "bald-test-support-python"
 version = "1.0.0"
+dependencies = [
+ "bald-test-support-base",
+ "bald-test-support-drivers",
+ "libc",
+ "serde_json",
+ "tempfile",
+]
 
 [[package]]
 name = "bald-test-support-relink"
