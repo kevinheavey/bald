@@ -32,6 +32,19 @@ class CorpusTests(unittest.TestCase):
             self.assertTrue((sample_dir / 'link.log').exists())
             self.assertEqual(json.loads((sample_dir / 'sample.json').read_text()), sample)
 
+    def test_sharing_violations_are_retried_and_counted(self):
+        held = OSError('in use')
+        held.winerror = 32
+        action = Mock(side_effect=[held, held, 'validated'])
+        sample: dict = {}
+        with patch.object(bench.time, 'sleep'):
+            self.assertEqual(bench.shared_retry(sample, action), 'validated')
+        self.assertEqual(sample['sharing_retries'], 2)
+        missing = OSError('missing')
+        missing.winerror = 2
+        with self.assertRaises(OSError):
+            bench.shared_retry({}, Mock(side_effect=missing))
+
     def test_only_the_small_pages_arm_turns_bald_large_pages_off(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

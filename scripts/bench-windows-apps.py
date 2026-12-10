@@ -90,6 +90,25 @@ def summarize(samples: list[dict], rounds: int, arms: tuple[str, ...] = ARMS) ->
 OUTPUT_SUFFIXES = ('', '.pdb', '.lib', '.exp')
 
 
+def shared_retry(sample: dict, action, seconds: float = 30.0):
+    """Run `action`, retrying while another process holds a fresh output.
+
+    With Defender's real-time scanning on (desktop defaults), a just-linked
+    image stays open in its scanner for a moment, and running, debugging,
+    moving or deleting it then fails with a sharing violation (WinError 32).
+    Retries are recorded in the sample: they are not link time.
+    """
+    deadline = time.perf_counter() + seconds
+    while True:
+        try:
+            return action()
+        except OSError as error:
+            if getattr(error, 'winerror', None) != 32 or time.perf_counter() > deadline:
+                raise
+            sample['sharing_retries'] = sample.get('sharing_retries', 0) + 1
+            time.sleep(0.2)
+
+
 def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, python_home, runtime_cache=None,
                link_directory=None, validated=None):
     """Link, hash and validate one sample; its report, logs and kept outputs go to `directory`.
@@ -105,8 +124,9 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
     link_directory.mkdir(parents=True, exist_ok=True)
     # A DLL keeps the name its host imports; the host is copied beside it.
     executable = link_directory / manifest.get('output_name', 'app.exe')
+    retries: dict = {}
     for suffix in OUTPUT_SUFFIXES:
-        Path(str(executable) + suffix).unlink(missing_ok=True)
+        shared_retry(retries, lambda: Path(str(executable) + suffix).unlink(missing_ok=True))
     if 'host' in manifest:
         host = Path(manifest['host']['executable'])
         shutil.copyfile(host, link_directory / host.name)
@@ -114,7 +134,7 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
     common.response(rsp, common.replay_arguments(manifest['arguments'], executable, arm))
     command = [str(binary), '@' + str(rsp)]
     sample = {'arm': arm, 'round': round_index, 'command': command, 'directory': str(directory),
-              'timings_seconds': {}}
+              'timings_seconds': {}, **retries}
     save_json(directory / 'sample.json', sample)
     try:
         start = time.perf_counter()
@@ -152,8 +172,8 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
         if validated is not None and identity in validated:
             sample['validation'] = {'passed': True, 'reused_from': validated[identity]}
         else:
-            sample['validation'] = probe.validate(manifest, executable, directory, lldb, python_home,
-                                                   artifacts=sample['artifacts'])
+            sample['validation'] = shared_retry(sample, lambda: probe.validate(
+                manifest, executable, directory, lldb, python_home, artifacts=sample['artifacts']))
             if validated is not None and sample['validation'].get('passed'):
                 validated[identity] = str(directory)
         sample['timings_seconds']['validation'] = time.perf_counter() - start
@@ -167,7 +187,7 @@ def run_sample(manifest, arm, binary, directory, round_index, probe, lldb, pytho
     if link_directory != directory and 'reused_from' not in sample.get('validation', {}):
         for artifact in sample.get('artifacts', []):
             kept = directory / Path(artifact['path']).name
-            os.replace(artifact['path'], kept)
+            shared_retry(sample, lambda: os.replace(artifact['path'], kept))
             artifact['path'] = str(kept)
     save_json(directory / 'sample.json', sample)
     return sample
