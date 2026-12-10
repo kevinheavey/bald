@@ -790,7 +790,7 @@ fn memory_regions<const INCLUDED: bool>(parser: &mut Parser<'_>, acc: &mut Acc) 
         let name = parser.memory_name()?;
         if !quoted && name == "INCLUDE" {
             let path = parser.file_word()?;
-            parser.include(&path, |p, acc| memory_regions::<true>(p, acc), acc)?;
+            parser.include(&path, memory_regions::<true>, acc)?;
             memory_separator(parser)?;
             continue;
         }
