@@ -88,13 +88,15 @@ pub fn load<'a>(
     if !walk.members.insert(loc) {
         return Ok(Load::Claim(Arc::new(ArchiveSymbols { defined: vec![reason], ..Default::default() })));
     }
+    // The member's header, read once: each read walks it again.
+    let member = archives[&loc.0].member(loc.1);
     if let Some(loads) = caches.loads.as_deref_mut() {
-        let import = matches!(archives[&loc.0].member(loc.1), Some(coff_archive::Member::Import(_)));
+        let import = matches!(member, Some(coff_archive::Member::Import(_)));
         loads.load(loc, reason, frontier, import);
     }
     if rayon::current_num_threads() > 1
         && !caches.objects.contains_key(&loc)
-        && archives.get(&loc.0).and_then(|archive| archive.member(loc.1)).is_some_and(|member| {
+        && member.is_some_and(|member| {
             matches!(member, coff_archive::Member::Coff(_))
                 || thin_ahead && matches!(member, coff_archive::Member::Thin(_))
         })
@@ -155,7 +157,6 @@ pub fn load<'a>(
             }
         }
     }
-    let member = archives[&loc.0].member(loc.1);
     let (bytes, thin_path) = match member {
         Some(coff_archive::Member::Coff(bytes)) => (bytes, None),
         Some(coff_archive::Member::Import(bytes)) => {
