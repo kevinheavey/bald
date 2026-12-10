@@ -399,6 +399,37 @@ Set aside then:
   where the mtime may move at write-back and the save can run in the
   early-exit worker.
 
+## PE `#include` edits without the selection retry (Debug Clang, 2026-12-10)
+
+An `#include <cstdio>` edit used to decline its first re-placing attempt
+("archive selection dependencies changed") and retry with the archives'
+selection worked out again (~0.65 s). The object's selection dependencies
+(`bald_pe_incr_namespace::dependencies`, recorded per owner) had changed
+only in ways the selection walk cannot see:
+
+- New references to CRT imports. A name in `State::importable` has an
+  import member as its first definer in the link's archives (patches keep
+  that so: expand refuses a rebuilt archive that gains an earlier native
+  definer); the walk fetching it, at any point, loads only that member,
+  which defines nothing else and refers to nothing. Such references are
+  not dependencies, unless the image resolves the name to an object's
+  definition (an earlier fetch would duplicate it) or the image GUID
+  hashes the imports in order (no PDB).
+- New string literals: definitions of names the image neither defines nor
+  refers to. A check passes when the dependencies without them match the
+  recorded ones; the recorded row keeps them.
+- Definitions and references reordered among each other: the walk adds an
+  object's definitions, then follows its references
+  (`bald_pe_extract_scan::queue`), so each list keeps its order but not
+  their interleaving.
+- `/FAILIFMISMATCH` moved among the directives: its values count, sorted,
+  not its place.
+
+The edit now patches on its first attempt: ~0.65 -> ~0.34 s, the same as a
+body edit. Over three `#include` steps the image equals the retry path's but
+for its fresh CodeView GUID; two ten-minute runs of
+`fuzz-pe-relink-behavior.py` (17,900 edits) found nothing.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of

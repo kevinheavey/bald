@@ -189,7 +189,7 @@ fn once<D: AsRef<[u8]>>(
     }
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     // Say so before pulling members for a selection the patch must work out again.
-    if bald_pe_incr_selection_order::stale(&state, &objects, source.cache, selection_proven) {
+    if bald_pe_incr_selection_order::stale(&state, &objects, source.cache, selection_proven, needs_guid_order) {
         return Err(bald_relink_reason::Decline::because(
             bald_relink_reason::Cause::ArchiveSelectionChanged,
             "archive selection dependencies changed",

@@ -177,6 +177,7 @@ pub(super) fn prepare(
             valid = false;
         }
         let (row, witnessed) = owner_witness(
+            (state, needs_guid_order),
             object,
             previous.as_ref(),
             digest,

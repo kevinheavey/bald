@@ -94,7 +94,7 @@ fn selection_dependencies_preserve_reference_order_but_ignore_storage_sizes() {
     use super::dependencies;
     let facts = |source: &str| {
         let bytes = object(source)?;
-        Some(dependencies(&CoffObject::parse("input", &bytes).unwrap()))
+        Some(dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false))
     };
     let Some(first) = facts(".data\n.quad first,second\n") else {
         return;
@@ -105,6 +105,47 @@ fn selection_dependencies_preserve_reference_order_but_ignore_storage_sizes() {
         facts(".comm value,32,2\n.section .drectve,\"yn\"\n.ascii \" /ALIGNCOMM:value,10\"\n")
     );
     assert_eq!(facts(BASE), facts(".data\n.globl anchor\nanchor:.long 99\n"));
+}
+
+/// References to names a full link binds to imports load only import
+/// members, so adding or removing them leaves selection dependencies alone;
+/// any other reference, or one of those names defined, does not.
+#[test]
+fn references_to_imported_names_are_not_selection_dependencies() {
+    use super::dependencies;
+    use bald_pe_incr_state::state::name_key;
+    let imported = |key: u128| key == name_key(b"getenv") || key == name_key(b"__imp_fputs");
+    let facts = |source: &str| {
+        let bytes = object(source)?;
+        Some(dependencies(&CoffObject::parse("input", &bytes).unwrap(), &imported))
+    };
+    let Some(base) = facts(".data\n.quad first\n") else {
+        return;
+    };
+    assert_eq!(Some(base), facts(".data\n.quad getenv,first,__imp_fputs\n"));
+    assert_ne!(Some(base), facts(".data\n.quad getenv,first,second\n"));
+    assert_ne!(Some(base), facts(".data\n.quad first\n.globl getenv\ngetenv:.long 1\n"));
+    // Definitions of names nothing else knows may be left out as well.
+    let without = |source: &str| {
+        let bytes = object(source)?;
+        let fresh = |key: u128| key == name_key(b"literal");
+        Some(super::dependencies_without(&CoffObject::parse("input", &bytes).unwrap(), &imported, &fresh))
+    };
+    let defined = ".data\n.quad first\n.globl literal\nliteral:.long 1\n";
+    assert_ne!(Some(base), facts(defined));
+    assert_eq!(Some(base), without(defined));
+    assert_ne!(Some(base), without(".data\n.quad first\n.globl other\nother:.long 1\n"));
+    // Definitions and references each keep their order, but not where one
+    // falls among the other.
+    let mixed = facts(".data\n.globl own\nown:.long 1\n.quad first,second\n");
+    assert_eq!(mixed, facts(".data\n.quad first\n.globl own\nown:.long 1\n.quad second\n"));
+    assert_ne!(mixed, facts(".data\n.globl own\nown:.long 1\n.quad second,first\n"));
+    // `/FAILIFMISMATCH` values count, but not their place among directives.
+    let directives = |list: &str| facts(&format!(".data\n.quad first\n.section .drectve,\"yn\"\n.ascii \"{list}\"\n"));
+    let a = directives(" /FAILIFMISMATCH:k=1 /DEFAULTLIB:x.lib");
+    assert_eq!(a, directives(" /DEFAULTLIB:x.lib /FAILIFMISMATCH:k=1"));
+    assert_ne!(a, directives(" /DEFAULTLIB:x.lib /FAILIFMISMATCH:k=2"));
+    assert_ne!(directives(" /DEFAULTLIB:x.lib /DEFAULTLIB:y.lib"), directives(" /DEFAULTLIB:y.lib /DEFAULTLIB:x.lib"));
 }
 
 #[test]
@@ -171,7 +212,7 @@ fn packed_dependencies_distinguish_definition_kinds_and_every_type_bit() {
         let Some(bytes) = object(source) else {
             return;
         };
-        let digest = dependencies(&CoffObject::parse("input", &bytes).unwrap());
+        let digest = dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false);
         assert!(!seen.contains(&digest), "lost definition-kind information: {source}");
         seen.push(digest);
     }
@@ -179,7 +220,7 @@ fn packed_dependencies_distinguish_definition_kinds_and_every_type_bit() {
         return;
     };
     let object = CoffObject::parse("input", &bytes).unwrap();
-    let baseline = dependencies(&object);
+    let baseline = dependencies(&object, &|_| false);
     let symbol = object
         .symbols
         .iter()
@@ -188,7 +229,11 @@ fn packed_dependencies_distinguish_definition_kinds_and_every_type_bit() {
     let table = Le::get_at::<u32>(&bytes, 8) as usize;
     for bit in 0..16 {
         Le::put_at::<u16>(&mut bytes, table + symbol * 18 + 14, 1u16 << bit);
-        assert_ne!(dependencies(&CoffObject::parse("input", &bytes).unwrap()), baseline, "lost symbol type bit {bit}");
+        assert_ne!(
+            dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false),
+            baseline,
+            "lost symbol type bit {bit}"
+        );
     }
 }
 

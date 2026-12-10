@@ -2,7 +2,7 @@
 use bald_cache_codec::{Cursor, write_usize};
 use bald_coff::CoffObject;
 use bald_input_cache_state::CacheRead;
-use bald_pe_incr_model::ObjectState;
+use bald_pe_incr_model::{ObjectState, Resolved};
 use bald_pe_incr_namespace::{self as namespace, semantic};
 use bald_pe_incr_record_types::Inputs;
 use bald_pe_incr_roots::order::{Form, Order};
@@ -94,12 +94,21 @@ fn record_present(
     let semantic_objects: Vec<usize> =
         (0..inputs.objects.len()).filter(|&oi| semantic(&inputs.objects[oi].name)).collect();
     let parse = shared.is_none();
+    // Without a PDB, the image GUID hashes the imports in selection order:
+    // there an import reference stays a dependency.
+    let guid_order = inputs.guid_imports.is_some() && inputs.options.pdb_path.is_none();
+    let recorded = &*names;
+    let imported = |key: u128| {
+        !guid_order
+            && inputs.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
+            && !recorded.search(key).is_ok_and(|at| matches!(recorded.at(at).1, Resolved::Defined { .. }))
+    };
     let facts: Vec<_> = semantic_objects
         .par_iter()
         .map(|&oi| {
             let object = &inputs.objects[oi];
             let parsed = parse.then(|| namespace::parse(object));
-            (namespace::native_order_independent(object), namespace::dependencies(object), parsed)
+            (namespace::native_order_independent(object), namespace::dependencies(object, &imported), parsed)
         })
         .collect();
     for (&oi, (native, dependencies, parsed)) in semantic_objects.iter().zip(facts) {
@@ -331,7 +340,13 @@ fn begin_present(
 /// changed owner's declarations differ from its recorded ones, and a changed
 /// owner's selection is not native-order-independent. The members a patch
 /// pulls are dirty owners too, which can make independence no likelier.
-pub fn stale(state: &State<'_>, objects: &[(usize, CoffObject<'_>)], cache: CacheRead<'_>, proven: bool) -> bool {
+pub fn stale(
+    state: &State<'_>,
+    objects: &[(usize, CoffObject<'_>)],
+    cache: CacheRead<'_>,
+    proven: bool,
+    guid_order: bool,
+) -> bool {
     let Some(active) = active(state).filter(|_| !proven) else {
         return false;
     };
@@ -352,9 +367,32 @@ pub fn stale(state: &State<'_>, objects: &[(usize, CoffObject<'_>)], cache: Cach
             Active::Tree(_) => rows.as_ref().and_then(|rows| rows.get(*oi as u128)).flatten().map(|r| r.to_vec()),
         };
         recorded.is_some_and(|row| {
-            row.len() == 48 && row[..16] == state.objects[*oi].digest && row[32..] != namespace::dependencies(object)
+            row.len() == 48
+                && row[..16] == state.objects[*oi].digest
+                && !same_dependencies(state, object, &row[32..], guid_order)
         })
     })
+}
+/// Whether `key` is a name the full link would bind to an import member: its
+/// first definer in the link's archives is one (`namespace::dependencies`),
+/// and no object of the image defines it instead (fetching the import
+/// before that object loads would then make a duplicate).
+fn imports(state: &State<'_>, key: u128) -> bool {
+    state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
+        && !matches!(state.resolve_key(key), Some(Resolved::Defined { .. }))
+}
+/// Whether `object`'s selection dependencies are `recorded`, or differ only
+/// by definitions of names the image neither defines nor refers to: no
+/// other object can fetch or bind to those, so the walk selects as before.
+/// The row a patch records keeps them, as the next patch's object has them.
+fn same_dependencies(state: &State<'_>, object: &CoffObject<'_>, recorded: &[u8], guid_order: bool) -> bool {
+    let imported = |key| !guid_order && imports(state, key);
+    if namespace::dependencies(object, &imported) == recorded {
+        return true;
+    }
+    let fresh =
+        |key| state.names.search(key).is_err() && state.added.binary_search_by_key(&key, |row| row.key).is_err();
+    namespace::dependencies_without(object, &imported, &fresh) == recorded
 }
 /// Validate only dirty namespaces. Shared Pending preserves COMMON source facts.
 #[inline(always)]
@@ -389,6 +427,7 @@ pub fn prepare(
 /// inline and tree-backed order proofs.
 #[inline(always)]
 fn owner_witness(
+    (state, guid_order): (&State<'_>, bool),
     object: &CoffObject<'_>,
     previous: Option<&[u8; 48]>,
     digest: Id,
@@ -396,8 +435,8 @@ fn owner_witness(
     scope_guard: impl FnOnce(&namespace::Namespace) -> Option<Id>,
     has_strong: impl FnMut(&u128) -> bool,
 ) -> Result<([u8; 48], bool), Decline> {
-    let dependencies = namespace::dependencies(object);
-    if previous.is_some_and(|p| p[32..] != dependencies) && !selection_current {
+    let dependencies = namespace::dependencies(object, &|key| !guid_order && imports(state, key));
+    if previous.is_some_and(|p| !same_dependencies(state, object, &p[32..], guid_order)) && !selection_current {
         return Err(Decline::because(Cause::ArchiveSelectionChanged, "archive selection dependencies changed"));
     }
     let mut guard = [0; 16];
@@ -471,6 +510,7 @@ fn prepare_present(
             valid = false;
         }
         let (row, witnessed) = owner_witness(
+            (state, needs_guid_order),
             object,
             previous,
             digest,
