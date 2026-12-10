@@ -85,7 +85,7 @@ fn usage<const WHO: i32>() -> Usage {
 }
 
 #[cfg(windows)]
-fn usage(who: i32) -> Usage {
+fn usage<const WHO: i32>() -> Usage {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
@@ -93,7 +93,7 @@ fn usage(who: i32) -> Usage {
     // Windows has no fork descendants in this process model. Keep the same
     // two-bucket interface so diagnostic collection adds no runtime branch to
     // the linker proper.
-    if who != USAGE_SELF {
+    if WHO != USAGE_SELF {
         return Usage::default();
     }
     unsafe {
