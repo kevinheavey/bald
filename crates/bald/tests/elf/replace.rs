@@ -4987,13 +4987,11 @@ fn a_name_another_object_hides_does_not_stop_an_edit() {
     }
 }
 
-/// A GNU link of a shared library leaves the address of a protected export
-/// to the loader, in the word or the slot that holds it, though calls go
-/// to it directly. A patch would give the address itself: an edit to an
-/// object that takes one links in full, and one that only calls it is
-/// re-placed.
+/// A GNU link of a shared library binds a protected export locally (GNU ld
+/// PR 33260), its address included: an edit to an object that takes one is
+/// re-placed, as one that only calls it is, and loads as a full link does.
 #[test]
-fn the_address_of_a_protected_export_takes_a_full_link() {
+fn the_address_of_a_protected_export_is_re_placed() {
     if !elf_x86_64_host() {
         return;
     }
@@ -5003,7 +5001,7 @@ fn the_address_of_a_protected_export_takes_a_full_link() {
         let table = if taken { "int (*const table[2])(int) = { kept, kept };\n" } else { "" };
         format!("{guarded} int kept(int x) {{ return x + 1; }}\n{table}int api(int x) {{ return {body}; }}\n")
     };
-    for (taken, verdict) in [(false, "replace"), (true, "full")] {
+    for taken in [false, true] {
         let mut t = TestDir::new();
         t.obj("lib.c", &lib(taken, "kept(x) * 2"), &pic);
         let inputs = [t.path("lib.o")];
@@ -5011,7 +5009,7 @@ fn the_address_of_a_protected_export_takes_a_full_link() {
         assert_eq!(route(&relink(&t, "libuse.so")), "full");
         t.obj("lib.c", &lib(taken, "kept(x) * 5 + (x > 3 ? kept(x + 2) * kept(x) : 3)"), &pic);
         let log = relink(&t, "libuse.so");
-        assert_eq!(route(&log), verdict, "{log}");
+        assert_eq!(route(&log), "replace", "{log}");
         relink(&t, "fresh.so");
         assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
     }
@@ -5261,11 +5259,11 @@ fn zero_filled_thread_locals_in_one_section_stay_where_they_are() {
     }
 }
 
-/// So does the address of one the edit adds, taken by another object than
-/// the one that defines it: that object sees a name that is not its own,
-/// and the image does not export it yet.
+/// So is the address of one the edit adds, taken by another object than the
+/// one that defines it, though that object sees a name not its own and the
+/// image does not export it yet.
 #[test]
-fn the_address_of_a_protected_export_an_edit_adds_takes_a_full_link() {
+fn the_address_of_a_protected_export_an_edit_adds_is_re_placed() {
     if !elf_x86_64_host() {
         return;
     }
@@ -5287,7 +5285,7 @@ fn the_address_of_a_protected_export_an_edit_adds_takes_a_full_link() {
     t.obj("def.c", &def(true), &pic);
     t.obj("user.c", &user(true), &pic);
     let log = relink(&t, "libuse.so");
-    assert!(log.contains("give the address of added, a protected export"), "{log}");
+    assert_eq!(route(&log), "replace", "{log}");
     relink(&t, "fresh.so");
     assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
 }

@@ -109,11 +109,13 @@ pub fn resolve(
     } else {
         exported_thread_locals(image, objects, machine)
     };
-    // The protected exports whose addresses a GNU link of a shared library
-    // has the loader give, in the slots and words that hold them. An object
-    // that took one's address may have been the last to: a full link then
-    // tells the loader nothing of it, and an object that still takes it is
-    // a full link's below.
+    // The protected exports whose addresses the image's link had the loader
+    // give, in the slots and words that hold them: a GNU link of a shared
+    // library did before protected definitions bound locally (GNU ld PR
+    // 33260). An object that took one's address may have been the last to:
+    // a full link now tells the loader nothing of it, and an object that
+    // still takes it is a full link's below.
+    let mut loader_given = false;
     if let (false, Some(_), Some(table)) = (options.lld, &options.shared, image.dynsym) {
         let strings = image.elf.bytes(image.elf.sections[table].link as usize).unwrap_or_default();
         let symbols = image.elf.bytes(table).unwrap_or_default();
@@ -127,6 +129,7 @@ pub fn resolve(
         let bound =
             (image.dynamic_relocations().iter()).filter(|rela| [kinds.symbolic, kinds.glob_dat].contains(&rela.kind));
         let given: FxHashSet<(u32, u64, u64)> = bound.filter_map(given).collect();
+        loader_given = !given.is_empty();
         let took = |old: &Old| old.present.is_none() && old.addressed.iter().any(|name| given.contains(name));
         if !given.is_empty() && objects.iter().any(|(_, old)| took(old)) {
             return Err("an edited object took the address of a protected export, which the loader gave".into());
@@ -236,12 +239,10 @@ pub fn resolve(
                     calls.push(identity(&name));
                     called.entry(identity(&name)).or_insert_with(|| name.clone());
                 }
-                // A GNU link leaves the address of a shared library's
-                // protected export to the loader, in the word or the slot
-                // that holds it, though calls go to it directly. A patch
-                // gives the address itself, so such a reference takes a
-                // full link.
-                let guarded = !options.lld && options.shared.is_some() && target.import.is_none();
+                // An image whose link left protected exports' addresses to
+                // the loader (see above) is a full link's to take another:
+                // a patch gives the address itself, as links now do.
+                let guarded = loader_given && target.import.is_none();
                 if guarded && machine.takes_address(rela.kind) && protected(&name, object.symbols[index]) {
                     let name = String::from_utf8_lossy(&name);
                     return Err(format!("a full link has the loader give the address of {name}, a protected export"));

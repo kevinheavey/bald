@@ -661,11 +661,10 @@ fn a_shared_library_code_reads_thread_locals_through_the_slots_its_link_made() {
 
 /// A GNU link of a shared library binds a protected export locally (GNU ld
 /// PR 33260, as LLD does): taking its address leaves the loader nothing to
-/// bind. An object that stops taking it is patched as a full link lays it
-/// out. One that takes it again still links in full: the patch keeps the
-/// refusal it had when such slots were the loader's.
+/// bind. An object that stops taking it, or takes it again, is patched as a
+/// full link lays it out.
 #[test]
-fn an_edit_that_stops_taking_a_protected_exports_address_links_in_full() {
+fn edits_taking_a_protected_exports_address_are_patched_as_full_links() {
     if !RV.cross() {
         return;
     }
@@ -683,7 +682,7 @@ fn an_edit_that_stops_taking_a_protected_exports_address_links_in_full() {
         (true, 20, true, ""),
         (false, 20, true, ""),
         (false, 300, true, ""),
-        (true, 300, false, "a full link has the loader give the address of shown"),
+        (true, 300, true, ""),
     ] {
         RV.compile(&t, "hub.c", &hub(takes, add), &pic);
         let log = RV.link(&t, false, "libuse.so", &["-shared"], &inputs);
