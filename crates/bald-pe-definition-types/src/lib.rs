@@ -145,15 +145,15 @@ impl ModuleDefinition {
     }
 }
 
-/// Apply DEF sizes, preserving GNU explicit zero commits.
-pub fn override_sizes(sizes: Option<(u64, Option<u64>)>, reserve: &mut u64, commit: &mut u64, zero_commit: bool) {
+/// GNU applies each present DEF size, including zero. LLVM applies only nonzero components.
+pub fn override_sizes(sizes: Option<(u64, Option<u64>)>, reserve: &mut u64, commit: &mut u64, gnu: bool) {
     let Some((new_reserve, new_commit)) = sizes else {
         return;
     };
-    if new_reserve != 0 {
+    if gnu || new_reserve != 0 {
         *reserve = new_reserve;
     }
-    if let Some(new_commit) = new_commit.filter(|&value| zero_commit || value != 0) {
+    if let Some(new_commit) = new_commit.filter(|&value| gnu || value != 0) {
         *commit = new_commit;
     }
 }
