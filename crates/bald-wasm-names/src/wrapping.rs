@@ -78,3 +78,6 @@ impl ResolvedWraps {
         &self.0
     }
 }
+
+#[cfg(kani)]
+mod proofs;

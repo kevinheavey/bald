@@ -86,6 +86,36 @@ cargo kani --tests -Z stubbing -p bald-wasm-image-layout --harness command_wrapp
 python3 scripts/verify-wasm-command-exports.py --linker target/release/bald
 ```
 
+## Wasm ordered symbol wrapping
+
+The parser records each wrap name once, at its first occurrence. Archive resolution considers those requests in order. A request succeeds when the symbol table contains its name at that point, or when the name is the real or wrapper alias of a previously selected original. Extracting a wrapper can introduce symbols for later requests. The writer takes a `ResolvedWraps` from this process. The LTO visibility check recognizes requested originals and their two aliases using indexed membership.
+
+Three Kani harnesses run the production cursor. For the two requests `x,d`, each availability result is independent. The proof checks which name is queried, whether each is retained, their order and exhaustion. For `__real_x` and `__wrap_x`, the prior selection is either `x` or `z`, current availability is arbitrary, and the selected vector starts with capacity for one more name. Each proof checks the resulting names and exhaustion. A fourth harness proves the prefix decision and every retained suffix byte for all ASCII names of length zero through twelve. The native tests exercise the actual collection for every four-request history over four names and check the effective options for every two-name selection, plus empty and already prefixed Unicode originals. The proofs start at the archive decision boundary. They leave the standard library tree, arbitrary-length archive extraction and LLVM outside the symbolic model.
+
+The survey compares pinned wasm-ld with Bald's named and automatic drivers on Wasm32 and Wasm64. Automatic invocations use the explicit emulation hint. Its 1,008 native archive links check 42 histories, both archive positions, both choices of an eager definition, exact extraction rows, and the executed function result. Another 24 links put only a nested wrapper in an archive. Placing the original request before its alias is the only ordering that extracts this member, for both alias spellings. The 12 strict cases distinguish a successful redirect from a diagnostic naming the unresolved `d` in the extracted member and check preservation of an older output. The 72 full and ThinLTO links check a direct link and a relocatable link followed by a final link. A wrapped call that passes through `__real_a` returns 67, and the original returns 17. The three drivers produced 1,086 modules that were executed with Node 24.19.0. The reference was wasm-ld 23.1.5 and the bitcode producer and Bald adapter used LLVM 22.1.8.
+
+Removing the previously selected alias from the production acceptance rule made Kani fail the expected selected-count assertion. Kani 0.68.0 verified the two alias steps in 4.4 and 4.9 seconds, the two ordinary requests in 40.0 seconds and the bounded prefix in 25.7 seconds on this host. A separate attempt to model the standard library tree through repeated inserts exceeded the available memory. The family index credits the archive and alias proofs. Duplicate insertion has exhaustive native evidence for the stated alphabet and length.
+
+Optimized parent and candidate standalone linkers ran on one pinned CPU, one linker worker, with cache and incremental mode disabled. Each figure is the change in median Callgrind instruction count across three alternating pairs. All paired outputs were byte-identical. Rust crate LTO was disabled for both builds. The bitcode cases use LLVM full LTO and count the instrumented linker process. These small-fixture measurements leave large production-link wall time unmeasured.
+
+| Fixture | Instruction change |
+| --- | ---: |
+| Native, no wraps | -0.019% |
+| Native, two active | -0.581% |
+| Native, late duplicate | -0.018% |
+| Native, 64 active | -7.892% |
+| Native, 64 mixed | -3.534% |
+| Bitcode, no wraps | +0.013% |
+| Bitcode, 64 active | -3.278% |
+| Bitcode, 64 missing | -6.823% |
+
+```sh
+cargo test --locked -p bald-wasm-options --test wrap_projection
+cargo kani -p bald-wasm-names --lib --harness wrap_alias_lookup_removes_exactly_one_complete_prefix --solver minisat -Z unstable-options --cbmc-args --arrays-uf-always --object-bits 12
+cargo kani -p bald-wasm-names --lib --harness a_real_alias_requires_a_present_symbol_or_a_previously_selected_original --harness a_wrapper_alias_requires_a_present_symbol_or_a_previously_selected_original --harness a_second_unrelated_request_uses_only_the_current_symbol_table --solver minisat -Z unstable-options --cbmc-args --arrays-uf-always --unwindset memcmp.0:10 --object-bits 12
+python3 scripts/verify-wasm-wrap-order.py --linker target/release/bald
+```
+
 ## Wasm positional archive extraction
 
 Two providers and a permanent root distinguish eager loading, lazy extraction and transitive demand. One provider defines `apple`. The other defines `pear` and references `apple`. A separately compiled root either references `pear` or references neither symbol. Each provider can be a loose Wasm object or a single-member archive. Both input orders run through 30 pairs of option sequences. A missing `--end-lib` leaves the scope open at EOF.
