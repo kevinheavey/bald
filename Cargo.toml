@@ -139,7 +139,7 @@ bald-chroot = { path = "crates/bald-chroot", version = "1.0.0" }
 bald-code-addresses = { path = "crates/bald-code-addresses", version = "1.0.0" }
 bald-code-rewrite = { path = "crates/bald-code-rewrite", version = "1.0.0" }
 bald-codeview-incremental = { path = "crates/bald-codeview-incremental", version = "2.0.0" }
-bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "2.0.0" }
+bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "2.0.1" }
 bald-codeview-types = { path = "crates/bald-codeview-types", version = "2.0.0" }
 bald-coff = { path = "crates/bald-coff", version = "3.5.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "2.1.0" }
@@ -856,7 +856,7 @@ bald-pdb-globals = { path = "crates/bald-pdb-globals", version = "3.0.0" }
 bald-pdb-incremental = { path = "crates/bald-pdb-incremental", version = "4.0.0" }
 bald-pdb-incremental-edits = { path = "crates/bald-pdb-incremental-edits", version = "1.0.0" }
 bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", version = "1.0.0" }
-bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "2.0.0" }
+bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "2.0.1" }
 bald-pdb-index = { path = "crates/bald-pdb-index", version = "2.0.0" }
 bald-pdb-linker = { path = "crates/bald-pdb-linker", version = "1.0.0" }
 bald-pdb-model = { path = "crates/bald-pdb-model", version = "1.3.0" }
