@@ -17483,6 +17483,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-types",

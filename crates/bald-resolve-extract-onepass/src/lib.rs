@@ -30,6 +30,22 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 const BUCKETS: usize = 64;
 /// Inputs per summary-reading task.
 const GROUP: usize = 64;
+/// Members parsed in turn by one task.
+const PARSE_RUN: usize = 4;
+
+/// Start fetching a member's ELF header, section-name header and first
+/// section headers: its parse reads them first.
+fn prefetch_headers(view: ExtractionView<'_, '_>) {
+    let ExtractionView::Summary { data, .. } = view else { return };
+    let Some(header) = data.get(..64) else { return };
+    let shoff = u64::from_le_bytes(header[0x28..0x30].try_into().unwrap_or_default()) as usize;
+    let shstrndx = u16::from_le_bytes([header[0x3e], header[0x3f]]) as usize;
+    for at in [shoff, shoff + 64, shoff.saturating_add(shstrndx * 64)] {
+        if let Some(byte) = data.get(at) {
+            bald_parallel_write::prefetch_read(byte);
+        }
+    }
+}
 const NONE: u32 = u32::MAX;
 
 /// One archive-defined name.
@@ -495,10 +511,23 @@ fn decide<'link, T: ExtractionInput<'link>>(
         while !frontier.is_empty() {
             frontier.sort_unstable();
             frontier.dedup();
-            for &index in &frontier {
-                if started.get(index).is_some_and(|started| !started.swap(true, Relaxed)) {
-                    scope.spawn(move |_| parse_member(index));
-                }
+            let starting: Vec<usize> = frontier
+                .iter()
+                .copied()
+                .filter(|&index| started.get(index).is_some_and(|started| !started.swap(true, Relaxed)))
+                .collect();
+            // A few members per task, each fetching the next one's headers
+            // while it parses.
+            for chunk in starting.chunks(PARSE_RUN) {
+                let chunk = chunk.to_vec();
+                scope.spawn(move |_| {
+                    for (k, &index) in chunk.iter().enumerate() {
+                        if let Some(&next) = chunk.get(k + 1) {
+                            prefetch_headers(files[next].extraction_view());
+                        }
+                        parse_member(index);
+                    }
+                });
             }
             frontier = frontier
                 .par_iter()
