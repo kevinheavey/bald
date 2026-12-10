@@ -1970,3 +1970,20 @@ precompute 1.35 ms (taking the pieces 0.3, the per-file pass 0.75 with little CP
 then link options 0.6 ms. The vendored rayon's idle wait reads the clock twice per wait; on this
 host's HPET clocksource each read is a slow syscall, which inflates these short, mostly idle
 windows.
+
+### Small items, round 2 (2026-12-10)
+
+Landed on main (2336d65182): merge-string validation scans the one-byte section classes rather
+than every 64-byte header; the GC pipeline's per-file records (`FilePre`) are read in place from
+their slots (the old take-and-collect wrote fresh vectors whose first touches faulted in 2 MB huge
+pages on the critical path). Main: stage-gc x16 -0.4 ms, dead-4000 -0.4; keyed branch -1.6 and
+-0.8, Zed -6 (noisy).
+
+Looked at and left:
+- `pack_file`'s look-ahead prefetch on mostly-dead files: neutral when disabled; the cost is
+  streaming the 4-byte active-section words.
+- `Chunks::push`: its cost is first-touch faults on each file's ~800-byte inline chunk array.
+- `build_object_symbols` reads every global's symbol type (25% of its time on one `and`): a
+  swept global's flags still carry TLS, which debug-section relocations against dead globals read,
+  and the type can come from an undefined reference, so the read stays.
+- The keyed `ready` check counts every row word serially, but beside the longer GC arm.
