@@ -13,7 +13,7 @@ use bald_codeview_types::{
 };
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
-use bald_parallel_write::{SharedMut, UninitVec};
+use bald_parallel_write::SharedMut;
 use bald_pdb_model::TypeSource;
 use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
 use rayon::prelude::*;
@@ -48,10 +48,32 @@ struct Parsed<'v, 'a> {
     order: &'v [u32],
     hashes: &'v [u64],
 }
+/// A record's fingerprint and input rank. Packed: one exists for every
+/// input type record (tens of millions in a large link), and padding would
+/// add a third to each.
 #[derive(Clone, Copy)]
+#[repr(C, packed(4))]
 struct Entry {
     hash: u64,
     rank: u32,
+}
+
+/// Up to `BATCH` consecutive input ranks of one source, ordered by shard:
+/// shard `s`'s entries are `entries[bounds[s]..bounds[s + 1]]`, in rank order.
+struct Batch {
+    entries: Box<[Entry]>,
+    bounds: [u32; SHARDS + 1],
+}
+
+const BATCH: usize = 16 * 1024;
+/// A fingerprint's shard is its top bits. hashbrown tags buckets with the
+/// top seven bits of its hash and probes from the low ones, so the shard
+/// tables take the fingerprint rotated to keep both clear of the shard bits.
+const SHARD_BITS: u32 = 7;
+const SHARDS: usize = 1 << SHARD_BITS;
+
+fn shard(hash: u64) -> usize {
+    (hash >> (u64::BITS - SHARD_BITS)) as usize
 }
 
 fn dependency(value: u32, space: Space, id_start: Option<usize>) -> usize {
@@ -467,66 +489,66 @@ fn grouped<const FORCE_COLLISION: bool>(
     if total > u32::MAX as usize {
         return Ok(None);
     }
-    let mut entries = UninitVec::new(total);
-    let writer = entries.writer();
-    parsed.par_iter().zip(&starts).for_each(|(source, &start)| {
-        for (rank, &index) in source.order.iter().enumerate() {
-            let index = index as usize;
-            let entry = Entry {
-                hash: if FORCE_COLLISION {
-                    u64::from(source.records[index].space == Space::Id)
-                } else {
-                    source.hashes[index]
-                },
-                rank: (start + rank) as u32,
-            };
-            // SAFETY: prefix sums give each source a disjoint range, and its
-            // postorder visits every record exactly once.
-            unsafe { writer.write(start + rank, entry) };
-        }
-    });
-    // SAFETY: the complete source ranges were initialized above.
-    let entries = unsafe { entries.assume_init() };
     // Fingerprints only need their minimum input rank. Partition once into
     // independent hash tables instead of sorting every duplicate type record.
-    // A shard is the fingerprint's top bits. hashbrown tags buckets with the
-    // top seven bits of its hash and probes from the low ones, so give it the
-    // fingerprint rotated to keep both clear of the shard bits.
-    const SHARD_BITS: u32 = 7;
-    const SHARDS: usize = 1 << SHARD_BITS;
-    let table_hash = |hash: u64| hash.rotate_left(32);
-    let batches: Vec<_> = entries
-        .par_chunks(16384)
-        .map(|batch| {
-            let mut shards: [Vec<Entry>; SHARDS] = std::array::from_fn(|_| Vec::new());
-            for &entry in batch {
-                shards[(entry.hash >> (u64::BITS - SHARD_BITS)) as usize].push(entry);
-            }
-            shards
+    // Each batch is one exactly sized array by shard, built straight from the
+    // sources: a flat array of every entry, then per-shard vectors grown by
+    // pushing, held about three times as many bytes at their peak.
+    let ranges: Vec<(usize, std::ops::Range<usize>)> = parsed
+        .iter()
+        .enumerate()
+        .flat_map(|(source, parsed)| {
+            let len = parsed.order.len();
+            (0..len).step_by(BATCH).map(move |at| (source, at..(at + BATCH).min(len)))
         })
         .collect();
-    drop(entries);
+    let batches: Vec<Batch> = ranges
+        .par_iter()
+        .map(|(source, ranks)| {
+            let (start, source) = (starts[*source], &parsed[*source]);
+            let hash = |rank: usize| {
+                let index = source.order[rank] as usize;
+                if FORCE_COLLISION { u64::from(source.records[index].space == Space::Id) } else { source.hashes[index] }
+            };
+            let mut bounds = [0u32; SHARDS + 1];
+            for rank in ranks.clone() {
+                bounds[shard(hash(rank)) + 1] += 1;
+            }
+            for shard in 0..SHARDS {
+                bounds[shard + 1] += bounds[shard];
+            }
+            let mut next = bounds;
+            let mut entries = vec![Entry { hash: 0, rank: 0 }; ranks.len()].into_boxed_slice();
+            for rank in ranks.clone() {
+                let hash = hash(rank);
+                let at = &mut next[shard(hash)];
+                entries[*at as usize] = Entry { hash, rank: (start + rank) as u32 };
+                *at += 1;
+            }
+            Batch { entries, bounds }
+        })
+        .collect();
+    drop(ranges);
+    let table_hash = |hash: u64| hash.rotate_left(32);
     let mut representatives = vec![0u32; total];
     let writer = SharedMut::new(&mut representatives);
     (0..SHARDS).into_par_iter().for_each(|shard| {
         let mut table: hashbrown::HashTable<(u64, u32)> = hashbrown::HashTable::new();
         for batch in &batches {
-            for entry in &batch[shard] {
-                // Indexed batches and their shard buckets retain increasing
-                // input rank. The first occurrence is already the minimum;
-                // emit its representative now instead of looking it up again
-                // in a second pass over every duplicate record.
-                let representative = if let Some(previous) =
-                    table.find(table_hash(entry.hash), |&(hash, _)| hash == entry.hash)
-                {
+            for &Entry { hash, rank } in &batch.entries[batch.bounds[shard] as usize..batch.bounds[shard + 1] as usize]
+            {
+                // Batches and their shard ranges retain increasing input
+                // rank. The first occurrence is already the minimum; emit
+                // its representative now instead of looking it up again in a
+                // second pass over every duplicate record.
+                let representative = if let Some(previous) = table.find(table_hash(hash), |&(seen, _)| seen == hash) {
                     previous.1
                 } else {
-                    table
-                        .insert_unique(table_hash(entry.hash), (entry.hash, entry.rank), |&(hash, _)| table_hash(hash));
-                    entry.rank
+                    table.insert_unique(table_hash(hash), (hash, rank), |&(seen, _)| table_hash(seen));
+                    rank
                 };
                 // SAFETY: each unique input rank belongs to exactly one shard.
-                unsafe { writer.write(entry.rank as usize, representative) };
+                unsafe { writer.write(rank as usize, representative) };
             }
         }
     });
