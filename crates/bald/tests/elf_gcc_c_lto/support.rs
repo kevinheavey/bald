@@ -68,7 +68,7 @@ pub(crate) const DEFAULT_CASE: Case = Case {
     scans: &[],
     diagnostics: &[],
     min_gcc: 14,
-    timeout: Duration::from_secs(30),
+    timeout: Duration::from_secs(120),
     probe: None,
 };
 

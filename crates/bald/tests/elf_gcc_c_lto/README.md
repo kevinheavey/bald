@@ -25,8 +25,8 @@ assembler support. PR 113233 requires a native GNU/Linux LoongArch64 toolchain
 with LSX assembler support.
 
 PR 122515 normally builds nine archive members with smaller arrays so it can
-run in the regular suite. The original array sizes require more than 5 GiB
-of free temporary disk space.
+run in the regular suite. Allow 10 GiB of free temporary disk space for the
+original array sizes.
 
 ```sh
 cargo test --locked -p bald --test elf_gcc_c_lto case_pr122515_upstream_size -- --ignored

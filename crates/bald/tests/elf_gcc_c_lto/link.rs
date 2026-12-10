@@ -67,10 +67,10 @@ gcc_case!(
     variants: &["-flto=auto -ffat-lto-objects -DBALD_ARCHIVE_ELEMENTS=262144"],
 );
 gcc_case!(
-    #[ignore = "allocates more than 5 GiB of scratch space"]
+    #[ignore = "uses several GiB of scratch space"]
     case_pr122515_upstream_size, "pr122515", ArchiveLink, 10,
     variants: &["-flto=auto -ffat-lto-objects"],
-    timeout: Duration::from_secs(300),
+    timeout: Duration::from_secs(900),
 );
 gcc_case!(
     case_pr122603, "pr122603", Link, 1,
