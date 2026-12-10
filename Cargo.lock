@@ -12991,7 +12991,9 @@ dependencies = [
 name = "bald-output-reservation"
 version = "1.0.0"
 dependencies = [
+ "bald-input-name",
  "tempfile",
+ "windows-sys",
 ]
 
 [[package]]
