@@ -274,6 +274,10 @@ def main():
                         help='Every N steps, compile --equivalence-sources with each Bald arm\'s and LLD\'s clang '
                         'and require byte-identical objects')
     parser.add_argument('--equivalence-sources', nargs='+', default=EQUIVALENCE_SOURCES)
+    parser.add_argument('--commits', metavar='A..B',
+                        help='Replay the real commits in this range (first parent, oldest first) instead of '
+                             'synthetic edits: step 0 links A, each later step checks out the next commit. '
+                             'Commits that change none of the link inputs are recorded and not linked.')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('Run on native Windows after loading windows-env.ps1')
@@ -317,6 +321,14 @@ def main():
     fixture = directory / 'fixture.cpp'
     fixture.write_text(FIXTURE)
     subprocess.run(['git', '-C', str(source), 'checkout', '--', '.'], check=True)
+    commits = []
+    if args.commits:
+        first = args.commits.split('..')[0]
+        commits = [first] + subprocess.check_output(
+            ['git', '-C', str(source), 'rev-list', '--first-parent', '--reverse', args.commits], text=True).split()
+        args.steps = len(commits) - 1
+        subprocess.run(['git', '-C', str(source), 'checkout', '--quiet', '--detach', commits[0]], check=True)
+        report['commits'] = args.commits
     log_run([ninja, '-C', build, '-j', args.jobs, *inputs], build, log, env)
     if args.prepare_only:
         return 0
@@ -344,7 +356,28 @@ def main():
     rng = random.Random(args.seed)
     for step in range(args.steps + 1):
         record = {'step': step, 'links': {}}
-        if step:
+        if commits:
+            record['commit'] = commits[step]
+        if step and commits:
+            subprocess.run(['git', '-C', str(source), 'checkout', '--quiet', '--detach', commits[step]], check=True)
+            record['subject'] = subprocess.check_output(
+                ['git', '-C', str(source), 'log', '-1', '--format=%s', commits[step]], text=True).strip()
+            before = {name: (build / name).stat().st_mtime_ns for name in inputs if (build / name).exists()}
+            started = time.perf_counter()
+            if log_run([ninja, '-C', build, '-j', args.jobs, *inputs], build, log, env, check=False):
+                record['compile_failed'] = True
+            record['rebuild_seconds'] = time.perf_counter() - started
+            changed = [name for name in inputs if (build / name).exists()
+                       and before.get(name) != (build / name).stat().st_mtime_ns]
+            record['changed_inputs'] = len(changed)
+            print(f'step {step} {commits[step][:10]} {record["subject"][:70]}: {len(changed)} inputs changed, '
+                  f'rebuild {record["rebuild_seconds"]:.1f}s', flush=True)
+            if not changed:
+                print(f'step {step} {commits[step][:10]}: no link input changed', flush=True)
+                report['steps'].append(record)
+                save_json(report_path, report)
+                continue
+        elif step:
             path = source / args.sources[(step - 1) // args.edits_per_file % len(args.sources)]
             kind = args.kinds[(step - 1) % len(args.kinds)]
             original = path.read_text(encoding='utf-8')
@@ -421,6 +454,8 @@ def main():
         report['steps'].append(record)
         save_json(report_path, report)
     subprocess.run(['git', '-C', str(source), 'checkout', '--', '.'], check=True)
+    if commits:
+        subprocess.run(['git', '-C', str(source), 'checkout', '--quiet', '--detach', REVISION], check=True)
     print('REPORT', report_path, flush=True)
 
 
