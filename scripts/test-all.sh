@@ -283,7 +283,8 @@ uv run --managed-python --script scripts/test-correctness-pe-coordinates-complet
 echo
 
 start_release_section "Wasm semantic regressions"
-uv run --managed-python --script scripts/test-wasm-lto-companion.py target/release/bald-wasm || exit 1
+BALD_TEST_WASM_BINARY="$PWD/target/release/bald-wasm" \
+    cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture || exit 1
 echo
 
 [ "$MODE" != "--release-checks" ] || exit 0

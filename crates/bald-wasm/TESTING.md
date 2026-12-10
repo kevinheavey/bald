@@ -14,7 +14,8 @@ cargo test -p bald-wasm
 cargo build --profile ci-test -p bald -p bald-wasm
 cargo run --locked -p bald-lto-build --
 cargo test -p bald --test wasm_links
-uv run --managed-python --script scripts/test-wasm-lto-companion.py target/ci-test/bald-wasm
+BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" \
+  cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture
 ```
 
 The wasm tests require Clang, `llvm-ar`, `llvm-dwarfdump` and Node
