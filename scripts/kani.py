@@ -20,7 +20,7 @@ import sys
 import time
 from pathlib import Path
 
-from static_elf_verification import verify_loader_string_harnesses
+from static_elf_verification import verify_loader_string_harnesses, verify_output_conflict_harnesses
 
 KANI_VERSION = "0.68.0"
 ROOT = Path(__file__).resolve().parent.parent
@@ -114,6 +114,10 @@ def main() -> int:
         env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(filter(None, [env["CARGO_ENCODED_RUSTFLAGS"], flag]))
     else:
         env["RUSTFLAGS"] = " ".join(filter(None, [env.get("RUSTFLAGS"), flag]))
+    bounded_checks = {
+        "bald-args-native": verify_output_conflict_harnesses,
+        "bald-layout-dyn-strings": verify_loader_string_harnesses,
+    }
     results = []
     for crate in selected:
         print(f"::group::kani {crate}" if github else f"== kani {crate}", flush=True)
@@ -121,9 +125,9 @@ def main() -> int:
         command = ["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate]
         if crate == "bald-elf-stack-policy":
             rc = verify_stack_policy(command, env)
-        elif crate == "bald-layout-dyn-strings":
+        elif crate in bounded_checks:
             try:
-                verify_loader_string_harnesses(env)
+                bounded_checks[crate](env)
                 rc = 0
             except (ValueError, subprocess.CalledProcessError) as error:
                 print(error, file=sys.stderr)

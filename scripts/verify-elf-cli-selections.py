@@ -1,4 +1,4 @@
-"""Check ELF entry selection, build IDs and the implicit LLD ThinLTO job operand."""
+"""Compare ELF option selection, output metadata and diagnostics with GNU ld and LLD."""
 import argparse
 from itertools import product
 from pathlib import Path
@@ -10,7 +10,8 @@ import tempfile
 
 from elf_facts import Elf
 from reference_lld import reference_lld
-from static_elf_verification import assemble, build_linker, require, verify_loader_string_harnesses, verify_policy_harnesses
+from static_elf_verification import (assemble, build_linker, require, verify_loader_string_harnesses,
+                                     verify_output_conflict_harnesses, verify_policy_harnesses)
 
 
 def outcome(work, driver, options):
@@ -256,6 +257,110 @@ def filtee_survey(work, reference, bald, automatic, lld):
     return cases
 
 
+def lld_conflict_aliases(check):
+    partial_shared = ["-r and -shared may not be used together", "-r and --export-dynamic may not be used together"]
+    groups = [
+        ("output-kind", ("-shared", "--shared", "-Bshareable", "--Bshareable"), ["-r"], partial_shared),
+        ("output-kind", ("-r", "-relocatable", "--relocatable"), ["-shared"], partial_shared),
+        ("position-independent", ("-pie", "--pie", "-pic-executable", "--pic-executable"),
+         ["-r"], ["-r and -pie may not be used together"]),
+        ("position-independent", ("-no-pie", "--no-pie"), ["-r", "-pie"], []),
+        ("debug-information", ("--gdb-index",), ["-r"], ["-r and --gdb-index may not be used together"]),
+        ("debug-information", ("--no-gdb-index",), ["-r", "--gdb-index"], []),
+        ("identical-code-folding", ("--icf=all", "-icf=all", "--icf=safe", "-icf=safe"),
+         ["-r"], ["-r and --icf may not be used together"]),
+        ("identical-code-folding", ("--icf=none", "-icf=none"), ["-r", "--icf=all"], []),
+        ("symbol-exports", ("-E", "-export-dynamic", "--export-dynamic"), ["-r"],
+         ["-r and --export-dynamic may not be used together"]),
+        ("symbol-exports", ("-no-export-dynamic", "--no-export-dynamic"), ["-r", "-E"], []),
+    ]
+    exercised = set()
+    for family, spellings, earlier, messages in groups:
+        for word in spellings:
+            check([*earlier, word], messages, 1)
+            exercised.add((family, "flag", word))
+    for words, form, spelling in ((["--error-limit", "1"], "separate", "--error-limit"),
+                                  (["--error-limit=1"], "joined", "--error-limit=")):
+        check(["-shared", "-r", *words], [partial_shared[0],
+              "too many errors emitted, stopping now (use --error-limit=0 to see all errors)"], None)
+        exercised.add(("diagnostic-format", form, spelling))
+
+    inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data/elf-option-effects.txt"
+    listed = set()
+    for line in inventory.read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        family, form, *words = line.split()
+        for word in words:
+            if (family in ("output-kind", "position-independent")
+                or family == "debug-information" and "gdb-index" in word
+                or family == "identical-code-folding" and word.lstrip("-").startswith("icf=")
+                or family == "symbol-exports" and form == "flag"
+                or family == "diagnostic-format" and "error-limit" in word):
+                listed.add((family, form, word))
+    require(exercised == listed, ("ELF output-conflict spellings", listed - exercised, exercised - listed))
+    return len(exercised)
+
+
+def lld_output_conflict_survey(work, drivers):
+    image = work / "mode-output"
+    notice = "too many errors emitted, stopping now (use --error-limit=0 to see all errors)"
+
+    def check(flags, messages, elf_type, inputs=("entry.o",)):
+        for driver_index, driver in enumerate(drivers):
+            image.unlink(missing_ok=True)
+            if messages:
+                image.write_bytes(b"prior output")
+            result = subprocess.run([*driver, *flags, *inputs, "-o", image], cwd=work, text=True,
+                                    capture_output=True, timeout=10)
+            if messages:
+                lines = result.stderr.splitlines()
+                prefix = "ld.lld: error: " if driver_index == 0 else "bald: error[invalid-invocation]: "
+                ok = (result.returncode == 1 and lines and lines[0].startswith(prefix)
+                      and [line.removeprefix(prefix) for line in lines] == messages
+                      and image.read_bytes() == b"prior output")
+            else:
+                ok = result.returncode == 0 and not result.stderr and Elf(image.read_bytes()).type == elf_type
+            require(ok and not result.stdout, (driver, flags, messages, elf_type, result.returncode, result.stderr))
+
+    count = 0
+    for active in product((False, True), repeat=8):
+        shared, pie, partial, filters, auxiliary, index, icf, export = active
+        groups = [words for use, words in zip(active, (["-shared"], ["-pie"], ["-r"], ["-F", "x"], ["-f", "y"],
+                                                         ["--gdb-index"], ["--icf=all"], ["-E"])) if use]
+        expected = [message for condition, message in (
+            (shared and pie, "-shared and -pie may not be used together"),
+            (filters and not shared, "-F may not be used without -shared"),
+            (auxiliary and not shared, "-f may not be used without -shared"),
+            (partial and shared, "-r and -shared may not be used together"),
+            (partial and index, "-r and --gdb-index may not be used together"),
+            (partial and icf, "-r and --icf may not be used together"),
+            (partial and pie, "-r and -pie may not be used together"),
+            (partial and (shared or export), "-r and --export-dynamic may not be used together"),
+        ) if condition]
+        elf_type = 1 if partial else 3 if shared or pie else 2
+        for ordered in (groups, reversed(groups)):
+            flags = [word for group in ordered for word in group]
+            for limit in ((0, 1, 2) if expected else (0,)):
+                messages = expected[:limit] + [notice] if limit and len(expected) > limit else expected
+                check([*flags, f"--error-limit={limit}"], messages, elf_type)
+                count += 1
+
+    partial_shared = ["-r and -shared may not be used together", "-r and --export-dynamic may not be used together"]
+    for final_limit in (1, 2, 3):
+        check(["--error-limit=0", "-E", "--gdb-index", "-pie", "--icf=safe", "-r", "-shared",
+               "--no-export-dynamic", "--no-gdb-index", "-no-pie", "--icf=none", f"--error-limit={final_limit}"],
+              [partial_shared[0], notice] if final_limit == 1 else partial_shared, None)
+        count += 1
+    (work / "no-input.ld").write_text("SECTIONS {}\n")
+    for extra in ([], ["--defsym=x=1"], ["-T", "no-input.ld"], ["-m", "elf_x86_64"], ["--start-lib", "--end-lib"]):
+        for flags in (["-shared", "-pie"], ["-r", "-E", "--icf=safe"], ["-r", "-pie", "-F", "x"]):
+            check([*flags, *extra, "--error-limit=1"], ["no input files"], None, inputs=())
+            count += 1
+    check(["-shared", "-pie", "--just-symbols=entry.o"], ["-shared and -pie may not be used together"], None, inputs=())
+    return count + 1 + lld_conflict_aliases(check)
+
+
 def lld_information_survey(work, drivers):
     image = work / "information-output"
 
@@ -337,6 +442,7 @@ def main():
         verify_policy_harnesses(("elf_information_precedence_respects_option_ownership_in_every_output_mode",),
                                 ("help survives a later version in conflicting modes", "an entry named --help is data"),
                                 package="bald-args-parse-a", extra_args=("-Z", "stubbing"))
+        verify_output_conflict_harnesses()
         verify_loader_string_harnesses()
         linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:
@@ -369,6 +475,7 @@ def main():
             if name == "ld.lld":
                 auto_scripts = count
                 information = lld_information_survey(work, drivers)
+                modes = lld_output_conflict_survey(work, drivers)
             count = filtee_survey(work, ref, driver, automatic, name == "ld.lld")
             filtees += count
             if name == "ld.lld":
@@ -388,7 +495,8 @@ def main():
             require(outcome(work, native, ("--build-id=bad", disable)) == ("ok", None), disable)
     print(f"Verified {entries} paired entry selections, {defaults} paired script selections, "
           f"{auto_scripts} automatic script selections, {filtees} paired filtee selections, "
-          f"{auto_filtees} automatic filtee selections, {information} information invocations, 37 paired build-ID or job selections and two native regressions.")
+          f"{auto_filtees} automatic filtee selections, {information} information invocations, {modes} output-mode cases "
+          "on each of three drivers, 37 paired build-ID or job selections and two native regressions.")
 
 
 if __name__ == "__main__":

@@ -93,6 +93,16 @@ def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target
                 f"Kani did not establish reachability for {cover}")
 
 
+def verify_output_conflict_harnesses(env=None):
+    covers = ("partial && pie && filter && auxiliary", "truncated && limit == 2", "limit == needed && needed == 6",
+              "!linking && !has_input", "linking && symbols", "missing && count == 1",
+              "early rejection preserves four complete lines", "final kind resolution preserves three complete lines")
+    verify_policy_harnesses((), covers, package="bald-args-native",
+                            env=dict(os.environ if env is None else env, CARGO_BUILD_JOBS="1"),
+                            extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
+                            cbmc_args=("--arrays-uf-always", "--object-bits", "12"))
+
+
 def verify_loader_string_harnesses(env=None):
     # Compile each independent test binary in turn to bound peak compiler memory.
     env = dict(os.environ if env is None else env, CARGO_BUILD_JOBS="1")
