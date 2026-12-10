@@ -475,3 +475,103 @@ int main(void) {
         output_ok(&mut Command::new(image), "check aligned initial TLS contents");
     }
 }
+
+#[test]
+fn dlinfo_tracks_lazy_tls_allocation_and_the_linked_template() {
+    // elf/tst-tls-dlinfo checks the module ID and lazy allocation of TLS.
+    let mut t = TestDir::new();
+    let values = t.obj(
+        "alloc.c",
+        r#"
+__thread int first = 17;
+int *access_tls(void) { return &first; }
+"#,
+        &["-fPIC", "-mtls-dialect=gnu"],
+    );
+    let library = link(&t, "liballoc.so", &[&values], &["-shared"]);
+    let relocations = readelf_stdout(&["-Wr"], &library);
+    assert!(relocations.lines().any(|line| line.contains("DTPMOD64") && line.contains(" first ")), "{relocations}");
+    let main = t.obj(
+        "main.c",
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stddef.h>
+int main(void) {
+    void *lib = dlopen("./liballoc.so", RTLD_LAZY);
+    if (!lib) return 1;
+    size_t id = 0;
+    void *block;
+    if (dlinfo(lib, RTLD_DI_TLS_MODID, &id) || !id) return 2;
+    if (dlinfo(lib, RTLD_DI_TLS_DATA, &block) || block) return 3;
+    int *(*access_tls)(void) = dlsym(lib, "access_tls");
+    if (!access_tls) return 4;
+    int *value = access_tls();
+    if (!value || *value != 17) return 5;
+    if (dlinfo(lib, RTLD_DI_TLS_DATA, &block) || block != value) return 6;
+    return dlsym(lib, "first") != value || dlclose(lib);
+}
+"#,
+        &[],
+    );
+    let exe = link(&t, "tls-info", &[&main], &["-ldl"]);
+    output_ok(Command::new(exe).current_dir(t.dir.path()), "inspect allocation of the linked TLS module");
+}
+
+#[test]
+fn ifunc_calls_and_pointers_agree_across_visibility_modes() {
+    // elf/ifuncmain1 calls the same functions through direct, imported
+    // and returned pointers, including hidden and protected IFUNCs. With
+    // PIC callers, GNU ld can use a DSO-local PLT for a protected IFUNC.
+    let mut t = TestDir::new();
+    let resolvers = t.obj(
+        "resolve.c",
+        r#"
+typedef int Func(void);
+static int public_body(void) { return 41; }
+static int protected_body(void) { return 42; }
+static int hidden_body(void) { return 43; }
+static Func *resolve_public(void) { return public_body; }
+static Func *resolve_protected(void) { return protected_body; }
+static Func *resolve_hidden(void) { return hidden_body; }
+__attribute__((ifunc("resolve_public"))) int from_public(void);
+__attribute__((ifunc("resolve_protected"), visibility("protected"))) int from_protected(void);
+__attribute__((ifunc("resolve_hidden"), visibility("hidden"))) int from_hidden(void);
+Func *public_pointer(void) { return from_public; }
+Func *protected_pointer(void) { return from_protected; }
+Func *hidden_pointer(void) { return from_hidden; }
+int hidden_call(void) { return from_hidden(); }
+"#,
+        &["-fPIC"],
+    );
+    let library = link(&t, "libresolvers.so", &[&resolvers], &["-shared", "-Wl,-soname,libresolvers.so"]);
+    let symbols = readelf_stdout(&["--dyn-syms", "-W"], &library);
+    assert!(
+        symbols
+            .lines()
+            .any(|line| line.contains("IFUNC") && line.contains("PROTECTED") && line.ends_with(" from_protected")),
+        "{symbols}"
+    );
+    assert!(!symbols.split_whitespace().any(|field| field == "from_hidden"), "{symbols}");
+    let main = t.obj(
+        "main.c",
+        r#"
+typedef int Func(void);
+int from_public(void), from_protected(void), hidden_call(void);
+Func *public_pointer(void), *protected_pointer(void), *hidden_pointer(void);
+Func *volatile saved_public = from_public;
+Func *volatile saved_protected = from_protected;
+int main(void) {
+    if (from_public() != 41 || from_protected() != 42 || hidden_call() != 43) return 1;
+    if (saved_public != public_pointer()) return 2;
+    return saved_public() != 41 || saved_protected() != 42
+        || protected_pointer()() != 42 || hidden_pointer()() != 43;
+}
+"#,
+        &["-fPIC"],
+    );
+    for binding in ["-Wl,-z,lazy", "-Wl,-z,now"] {
+        let exe = link(&t, "ifunc", &[&main, &library], &["-pie", "-Wl,-rpath,$ORIGIN", binding]);
+        output_ok(&mut Command::new(exe), "check pointer identity of linked IFUNCs");
+    }
+}
