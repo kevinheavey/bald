@@ -31,13 +31,17 @@ impl std::fmt::Debug for FilePattern {
 }
 
 impl FilePattern {
+    pub const fn any() -> Self {
+        Self::Name(Pattern::Any)
+    }
+
     pub fn parse(text: &str) -> Self {
         Self::parse_text(text)
     }
 
     pub fn parse_bytes(bytes: &[u8]) -> Self {
         if bytes == b"*" {
-            return Self::Name(Pattern::Any);
+            return Self::any();
         }
         if let Ok(text) = std::str::from_utf8(bytes) {
             return Self::parse_text(text);
@@ -46,7 +50,7 @@ impl FilePattern {
     }
     fn parse_text(text: &str) -> Self {
         if text == "*" {
-            return Self::Name(Pattern::Any);
+            return Self::any();
         }
         match archive_separator(text.as_bytes()) {
             Some(at) => {
@@ -68,7 +72,7 @@ impl FilePattern {
             return Ok(Self::parse_bytes(bytes));
         }
         if !quoted && bytes == b"*" {
-            return Ok(Self::Name(Pattern::Any));
+            return Ok(Self::any());
         }
         Ok(Self::Lld(Box::new(lld::LldPattern::new::<true>(bytes, quoted)?)))
     }
@@ -77,7 +81,7 @@ impl FilePattern {
             return Ok(Self::parse_bytes(bytes));
         }
         if !quoted && bytes == b"*" {
-            return Ok(Self::Name(Pattern::Any));
+            return Ok(Self::any());
         }
         Ok(Self::Lld(Box::new(lld::LldPattern::new::<false>(bytes, quoted)?)))
     }

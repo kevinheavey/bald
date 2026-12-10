@@ -44,7 +44,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         forced_imports: Default::default(),
         thunk_syms: Default::default(),
         idata_plan: bald_pe_import::plan(&[], 8).unwrap(),
-        delay_plan: bald_pe_import::delay::plan(&[], false, false).unwrap(),
+        delay_plan: bald_pe_import::delay::plan::<false, false>(&[]).unwrap(),
         delay_layout: None,
         idata_section: None,
         export_requests: Default::default(),

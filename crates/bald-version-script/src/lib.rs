@@ -31,18 +31,18 @@ impl DynamicList {
     }
     /// Parse `{ name; ... };` blocks, without version tags, parents or scopes.
     pub fn parse_file(text: &str) -> bald_error_core::Result<Vec<Pattern>> {
-        Self::parse_file_for(text, false)
+        Self::parse_file_for::<false>(text)
     }
-    pub fn parse_file_for(text: &str, lld: bool) -> bald_error_core::Result<Vec<Pattern>> {
-        let script = VersionScript::parse_inner::<true>(text.as_bytes(), lld)
+    pub fn parse_file_for<const LLD: bool>(text: &str) -> bald_error_core::Result<Vec<Pattern>> {
+        let script = VersionScript::parse_inner::<true>(text.as_bytes(), LLD)
             .map_err(|error| message(error.kind(), error.message()))?;
         Ok(std::sync::Arc::unwrap_or_clone(script.nodes).into_iter().flat_map(|node| node.globals).collect())
     }
     pub fn add_file(&mut self, text: &str) -> bald_error_core::Result<()> {
-        self.add_file_for(text, false)
+        self.add_file_for::<false>(text)
     }
-    pub fn add_file_for(&mut self, text: &str, lld: bool) -> bald_error_core::Result<()> {
-        self.add_bytes_for(text.as_bytes(), lld)
+    pub fn add_file_for<const LLD: bool>(&mut self, text: &str) -> bald_error_core::Result<()> {
+        self.add_bytes_for(text.as_bytes(), LLD)
     }
     pub fn add_bytes_for(&mut self, text: &[u8], lld: bool) -> bald_error_core::Result<()> {
         let script =

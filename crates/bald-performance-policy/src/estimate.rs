@@ -58,7 +58,7 @@ impl EstimatePolicy {
     }
 
     #[inline]
-    pub fn nominal_library_bytes(self) -> u64 {
+    pub const fn nominal_library_bytes(self) -> u64 {
         self.nominal_library_bytes
     }
 

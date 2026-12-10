@@ -8,7 +8,7 @@ use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{
     SHF_GROUP, SHN_COMMON, SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX, STB_WEAK,
 };
-use bald_elf64_view::{Elf64View, SymbolTable};
+use bald_elf64_view::{Elf64View, SectionHeader, SymbolTable};
 use bald_input_elf32 as elf32;
 use bald_input_name::{NameHashKeys, c_str_hash2, name_bytes_hash, name_confirm};
 use bald_input_storage::LinkStorage;
@@ -330,7 +330,7 @@ pub fn scan_member_retained<'link>(
     name: &str,
     data: &'link [u8],
 ) -> Result<MemberScan<'link>> {
-    let mut scan = scan_member_impl(storage, name, data, true)?;
+    let mut scan = scan_member_impl::<true>(storage, name, data)?;
     if scan.is_lto && scan.has_object_only {
         scan = object_only::with_native_symbols(storage, name, data, scan)?;
     }
@@ -369,7 +369,7 @@ pub fn scan_raw_indexed_member<'link>(
 /// rather than its IR symbols. These rows must remain parallel to the ELF
 /// symbol table because full parsing can reuse them.
 pub fn scan_elf_member<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u8]) -> Result<MemberScan<'link>> {
-    scan_member_impl(storage, name, data, false)
+    scan_member_impl::<false>(storage, name, data)
 }
 
 /// Whether an LTO input has no machine code to link without a plugin: LLVM
@@ -399,11 +399,10 @@ fn checked_elf64_view<'a>(name: &str, data: &'a [u8]) -> Result<Elf64View<'a>> {
     }
 }
 
-fn scan_member_impl<'link>(
+fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
-    prefer_lto_symbols: bool,
 ) -> Result<MemberScan<'link>> {
     validate_compact_object(name, data)?;
     let name_hash_keys = storage.name_hash().keys();
@@ -425,8 +424,6 @@ fn scan_member_impl<'link>(
         });
     }
     let view = checked_elf64_view(name, data)?;
-    let sparc_registers = view.machine() == bald_elf_types::EM_SPARCV9;
-    let shnum = view.section_count();
     let shstr = view.section_name_table();
     // A large name table is cold and its names are scattered: reading each
     // section's name costs a cache miss per section. Only a name starting
@@ -474,7 +471,7 @@ fn scan_member_impl<'link>(
                     if let Some(lto_name) = gnu_name.strip_prefix(b"lto_") {
                         lto = true;
                         // `ld -r` can retain a symbol table for each LTO input.
-                        if prefer_lto_symbols
+                        if PREFER_LTO_SYMBOLS
                             && (lto_name.starts_with(b".symtab\0") || lto_name.starts_with(b".symtab."))
                             && let Some(range) = sh.file_range(data.len())
                         {
@@ -492,8 +489,7 @@ fn scan_member_impl<'link>(
             plain &= symtab_section.is_none();
             if symtab_section.is_none() {
                 symtab_section = Some((i, sh));
-                extended_indices =
-                    extended_indices.filter(|table: &bald_elf64_view::SectionHeader<'_>| table.link() as usize == i);
+                extended_indices = extended_indices.filter(|table: &SectionHeader<'_>| table.link() as usize == i);
             }
         }
         if sh.section_type() == SHT_SYMTAB_SHNDX
@@ -508,7 +504,7 @@ fn scan_member_impl<'link>(
     }
 
     if lto
-        && prefer_lto_symbols
+        && PREFER_LTO_SYMBOLS
         && !lto_symtabs.is_empty()
         && let Some(summary) = scan_gcc_lto_symbols(storage, name_hash_keys, &lto_symtabs)
     {
@@ -522,6 +518,37 @@ fn scan_member_impl<'link>(
         });
     }
 
+    let (symbols, metadata) = scan_native_symbols(
+        storage,
+        name,
+        data,
+        &view,
+        symtab_section,
+        extended_indices,
+        plain && !lto && !has_deplibs,
+    )?;
+    Ok(MemberScan {
+        has_deplibs,
+        has_object_only,
+        symbols,
+        metadata,
+        is_lto: lto,
+        summary_known: !lto || !PREFER_LTO_SYMBOLS,
+    })
+}
+
+fn scan_native_symbols<'link>(
+    storage: &'link LinkStorage,
+    name: &str,
+    data: &'link [u8],
+    view: &Elf64View<'link>,
+    symtab_section: Option<(usize, SectionHeader<'link>)>,
+    extended_indices: Option<SectionHeader<'link>>,
+    mut plain: bool,
+) -> Result<(LazyRows<'link>, &'link [GsymMeta])> {
+    let name_hash_keys = storage.name_hash().keys();
+    let sparc_registers = view.machine() == bald_elf_types::EM_SPARCV9;
+    let shnum = view.section_count();
     let mut syms = LazyRows::EMPTY;
     let mut meta: &'link [GsymMeta] = &[];
     if let Some((symtab_index, sh)) = symtab_section {
@@ -634,24 +661,13 @@ fn scan_member_impl<'link>(
                 first.flags |= GsymMeta::MEMBER_NAMES_HOLD_AT;
             }
         }
-        if plain
-            && !lto
-            && !has_deplibs
-            && let Some(first) = globals.first_mut()
-        {
+        if plain && let Some(first) = globals.first_mut() {
             first.flags |= GsymMeta::PLAIN_NATIVE_MEMBER;
         }
         meta = globals;
         syms = LazyRows::Deferred(source[0].write(LazyRowSource::new(storage, records, strtab, meta)));
     }
-    Ok(MemberScan {
-        has_deplibs,
-        has_object_only,
-        symbols: syms,
-        metadata: meta,
-        is_lto: lto,
-        summary_known: !lto || !prefer_lto_symbols,
-    })
+    Ok((syms, meta))
 }
 
 /// Cold BFD alignment repair; ordinary inputs use only the fused validation walk.

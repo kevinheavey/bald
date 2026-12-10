@@ -11,7 +11,7 @@ fn delay_load_hint_name_entries_have_hint_zero() {
         hint: 7,
         by_ordinal: false,
     }];
-    let plan = delay::plan(&needed, false, false).unwrap();
+    let plan = delay::plan::<false, false>(&needed).unwrap();
     let data_rva = 0x200000;
     let written = delay::write(&plan, (0x1000, 0x100000), data_rva, 0x300000, 0x10000000, 0x400000).unwrap();
     // The hint/name entry: a 2-byte hint, then "f" and its terminator.
@@ -33,8 +33,8 @@ fn delay_unload_copies_the_iat() {
             by_ordinal: false,
         })
         .collect();
-    let plain = delay::plan(&needed, false, false).unwrap();
-    let plan = delay::plan(&needed, false, false).unwrap().with_unload().unwrap();
+    let plain = delay::plan::<false, false>(&needed).unwrap();
+    let plan = delay::plan::<false, false>(&needed).unwrap().with_unload().unwrap();
     assert_eq!(plan.size, plain.size.next_multiple_of(8) + 24);
     let (data_rva, writable_rva) = (0x1000, 0x2000);
     let written = delay::write(&plan, (data_rva, writable_rva), 0x3000, 0x4000, 0x1_4000_0000, 0x5000).unwrap();

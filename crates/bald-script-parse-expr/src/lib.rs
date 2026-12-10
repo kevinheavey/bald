@@ -305,7 +305,7 @@ impl<'a> ExprParser for Parser<'a> {
         self.st.spec_flags.push((false, SortKind::None, FileSort::None));
         let mut spec = InputSpec {
             rank: InputSpecId::from_u32(rank),
-            file: FilePattern::parse("*"),
+            file: FilePattern::any(),
             exclude: Vec::new(),
             sections: Vec::new(),
             common: false,
@@ -367,7 +367,7 @@ impl<'a> ExprParser for Parser<'a> {
             if require_list {
                 return Err("KEEP requires an input section list".into());
             }
-            spec.add_section("*", Vec::new());
+            spec.add_pattern(bald_symbol_pattern::Pattern::Any, Vec::new());
             spec.common = true;
             return Ok(spec);
         }

@@ -62,7 +62,6 @@ fn unexpected_parallel_read(
     _: &[Input<'_>],
     _: &[PathBuf],
     _: Option<InputRemap<'_>>,
-    _: usize,
 ) -> Vec<Option<std::io::Result<Header>>> {
     panic!("two inputs reached parallel header reading")
 }

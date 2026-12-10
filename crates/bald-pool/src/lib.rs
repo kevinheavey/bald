@@ -173,7 +173,7 @@ fn serial_input_sample(
     workers: Option<usize>,
     inputs: &[bald_args_common::Input],
 ) -> Option<(bald_elf_estimate::PrimedSizes, u64)> {
-    (workers == Some(1)).then(|| bald_elf_estimate::PrimedSizes::prefix::<64>(inputs, 1 << 20))
+    (workers == Some(1)).then(|| bald_elf_estimate::PrimedSizes::prefix::<64, { 1 << 20 }>(inputs))
 }
 
 fn advise_serial_pages(bytes: u64) {

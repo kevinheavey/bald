@@ -219,7 +219,7 @@ pub fn evaluate_defined(
     symbols: &dyn Fn(&[u8]) -> Option<u64>,
     definitions: &dyn Fn(&[u8]) -> bool,
 ) -> Result<Vec<(u64, u64)>> {
-    evaluate_defined_at(sections, page, 0, symbols, definitions)
+    evaluate_defined_observed(sections, page, symbols, definitions, &Cell::new(false))
 }
 
 /// Read one field at its consumer cursor, with no graph/allocation for literals.
@@ -258,16 +258,6 @@ pub fn field_at_runtime(
     Ok(values.get(index).map(|&(start, length)| if origin { start } else { length }))
 }
 
-/// Evaluate fields at a specific consumer cursor; early MEMORY/PHDR phases use0.
-pub fn evaluate_defined_at(
-    sections: &Sections,
-    page: u64,
-    cursor: u64,
-    symbols: &dyn Fn(&[u8]) -> Option<u64>,
-    definitions: &dyn Fn(&[u8]) -> bool,
-) -> Result<Vec<(u64, u64)>> {
-    evaluate_observed(sections, page, cursor, 0, symbols, definitions, &Cell::new(false))
-}
 /// Evaluate MEMORY while retaining actually executed header-size reads.
 pub fn evaluate_defined_observed(
     sections: &Sections,

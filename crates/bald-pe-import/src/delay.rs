@@ -33,8 +33,8 @@ struct Import {
     entry: super::ImportPlan,
     thunk: u64,
 }
-pub fn plan(needed: &[Needed], arm64: bool, i386: bool) -> Result<Plan> {
-    plan_with_guard(needed, arm64, i386, false)
+pub fn plan<const ARM64: bool, const I386: bool>(needed: &[Needed]) -> Result<Plan> {
+    plan_with_guard(needed, ARM64, I386, false)
 }
 /// CFG call targets, including synthetic load thunks, occupy 16-byte slots.
 pub fn plan_with_guard(needed: &[Needed], arm64: bool, i386: bool, guard_cf: bool) -> Result<Plan> {
