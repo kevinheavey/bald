@@ -37,7 +37,7 @@ impl<'a> BindingPolicy<'a> {
         &self,
         files: &[FileRef],
         resolution: &mut Resolution<'_>,
-        before: &mut Vec<bald_resolve_types::ScriptSymbol>,
+        before: &mut Vec<bald_resolve_side::ScriptSymbol>,
     ) -> bool {
         let mut changed = Vec::new();
         for symbol in &resolution.script_symbols {

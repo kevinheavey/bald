@@ -2,7 +2,7 @@
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, STT_TLS};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, RANK_COMMON, RANK_STRONG, RANK_WEAK, Resolution, merge_visibility};
+use bald_resolve_types::{Definition, RANK_COMMON, RANK_STRONG, RANK_WEAK, Resolution};
 use rustc_hash::{FxHashMap, FxHashSet};
 mod history;
 mod lookups;
@@ -492,7 +492,7 @@ fn apply(
                     }
                 }
                 Event::Regular { kind, rank, visibility: incoming, file } => {
-                    visibility = merge_visibility(visibility, incoming);
+                    visibility = bald_resolve_side::merge_visibility(visibility, incoming);
                     if let State::Shared(provider) = state {
                         let symbol = libraries[provider].defs[candidate.name];
                         if symbol.version.is_none() && (kind == STT_TLS) != (symbol.sym_type == STT_TLS) {
@@ -578,7 +578,7 @@ pub fn apply_common_provides(result: &mut Resolution<'_>, script_symbols: &[(&[u
                 .positional_history
                 .iter()
                 .filter_map(|event| {
-                    if let bald_resolve_types::PositionalHistory::CommonDefinition { global, .. } = event {
+                    if let bald_resolve_side::PositionalHistory::CommonDefinition { global, .. } = event {
                         Some(*global)
                     } else {
                         None

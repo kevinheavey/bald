@@ -3,9 +3,8 @@ use bald_elf_types::STT_TLS;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId, SymbolValue};
-use bald_resolve_types::{
-    Definition, NameIndex, ProvideActivation, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, tls_mismatch,
-};
+use bald_resolve_side::ProvideActivation;
+use bald_resolve_types::{Definition, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, tls_mismatch};
 use bald_script_gc_roots::ScriptReads;
 use bald_script_sections::{Command, SecCommand, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -173,7 +172,7 @@ fn intern_default_provide_demand<'link>(
 /// Install non-object definitions before classifying undefined names.
 pub fn inject<'link>(
     shards: &mut NameIndex<'_>,
-    (globals, values): (&mut bald_resolve_types::GlobalTable<'link>, &mut bald_resolve_types::GlobalValues),
+    (globals, values): (&mut bald_resolve_types::GlobalTable<'link>, &mut bald_resolve_side::GlobalValues),
     name_hash_keys: &NameHashKeys,
     inputs: Inputs<'_, 'link>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,

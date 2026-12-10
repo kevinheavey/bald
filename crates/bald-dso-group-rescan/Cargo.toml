@@ -10,6 +10,7 @@ description.workspace = true
 bald-dynamic.workspace = true
 bald-dso-selection-policy.workspace = true
 bald-input-types.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 [lints]
 workspace = true

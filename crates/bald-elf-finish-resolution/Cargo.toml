@@ -33,6 +33,7 @@ bald-resolve-symbol-db = { workspace = true, optional = true }
 bald-layout-placement.workspace = true
 bald-version-script.workspace = true
 bald-resolve-run.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-resolve-wrap-metadata.workspace = true
 bald-args-elf.workspace = true

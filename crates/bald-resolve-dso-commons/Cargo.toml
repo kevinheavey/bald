@@ -18,6 +18,7 @@ bald-args-elf.workspace = true
 bald-layout-dyn-select.workspace = true
 bald-dynamic.workspace = true
 bald-input-types.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 
 [lints]

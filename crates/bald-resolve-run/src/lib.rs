@@ -7,9 +7,9 @@ use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_section_names as section_names;
 use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardOut, UndefinedClassification};
 use bald_resolve_shards::ResolveMid;
+use bald_resolve_side::visibility_name;
 use bald_resolve_types::{
     Definition, DynamicSource, GlobalTable, RANK_UNDEF, Resolution, StrongReference, intern_extra, lookup_gidx,
-    visibility_name,
 };
 use bald_script_gc_roots::ScriptReads;
 /// Inputs consumed by the merge-and-classify tail of symbol resolution.
@@ -143,7 +143,7 @@ fn diagnose_undefined<'link>(
     for &(index, reference, _) in &candidates {
         let global = globals.get(index);
         candidate[index.index()] =
-            if reference.is_none() && global.lost_copy() == bald_resolve_types::LostCopy::Weak { 2 } else { 1 };
+            if reference.is_none() && global.lost_copy() == bald_resolve_side::LostCopy::Weak { 2 } else { 1 };
     }
     let (referenced, discarded_references, locations) =
         bald_undefined_references::collect(bald_undefined_references::Inputs {
@@ -344,7 +344,7 @@ pub fn resolve_finish<'link>(
         && !symbols.ld_lld
         && dsos.iter().any(|dso| dso.refs.iter().any(|r| r.name == b"__executable_start"));
     let dynamic_spare = if standard_symbols && !relocatable && !dsos.is_empty() {
-        bald_resolve_types::STANDARD_LINKER_SYMBOLS
+        bald_resolve_side::STANDARD_LINKER_SYMBOLS
             .iter()
             .filter(|&&name| mid.lookup_def(name).is_none() && dsos.iter().any(|dso| dso.defs.contains_key(name)))
             .count()
@@ -376,7 +376,7 @@ pub fn resolve_finish<'link>(
         mut undefined,
         mut tls_candidates,
     } = merge_mid(mid, spare)?;
-    let mut values = bald_resolve_types::GlobalValues::default();
+    let mut values = bald_resolve_side::GlobalValues::default();
     let merged_len = globals.len();
     if lld_duplicates && !wrap.is_empty() {
         bald_resolve_wrap_metadata::apply(files, wrap, &file_globals, &mut shards, name_hash_keys, &mut globals);
@@ -440,7 +440,7 @@ pub fn resolve_finish<'link>(
             bald_script_gc_roots::without_absent(script, script_reads, &|name| {
                 // Reserved families can be synthesized after this table probe.
                 !name.starts_with(b"_")
-                    && !bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
+                    && !bald_resolve_side::STANDARD_LINKER_SYMBOLS.contains(&name)
                     && bald_resolve_types::lookup_gidx(&shards, name_hash_keys, name).is_none()
                     && !assigned_symbols
                         .get_or_init(|| {
@@ -507,7 +507,7 @@ pub fn resolve_finish<'link>(
     }
     // Define DSO-provided standard bounds and DSO-referenced section markers.
     if !relocatable {
-        let standard = (bald_resolve_types::STANDARD_LINKER_SYMBOLS.iter()).filter(|&&name| {
+        let standard = (bald_resolve_side::STANDARD_LINKER_SYMBOLS.iter()).filter(|&&name| {
             standard_symbols
                 && lookup_gidx(&shards, name_hash_keys, name).is_none()
                 && dsos.iter().any(|dso| dso.defs.contains_key(name))
@@ -520,7 +520,7 @@ pub fn resolve_finish<'link>(
         let mut referenced_standard: Vec<&[u8]> = Vec::new();
         let dso_names = dso_names.into_iter().inspect(|&name| {
             if referenced
-                && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
+                && bald_resolve_side::STANDARD_LINKER_SYMBOLS.contains(&name)
                 && !referenced_standard.contains(&name)
             {
                 referenced_standard.push(name);
@@ -748,7 +748,7 @@ pub fn diagnose_live_undefined<'link>(
             if inputs.relocatable && resolution.start_stop_defined.contains(&GlobalId::from_usize_unchecked(index)) {
                 return None;
             }
-            if global.lost_copy() == bald_resolve_types::LostCopy::Weak
+            if global.lost_copy() == bald_resolve_side::LostCopy::Weak
                 && (inputs.ld_lld || global.strong_ref().is_none())
             {
                 return None;
@@ -771,7 +771,7 @@ pub fn diagnose_live_undefined<'link>(
                 }
                 // Only the lost copy's own references: the relocation scan
                 // counts just those made through a defined symbol.
-                None if !inputs.ld_lld && global.lost_copy() == bald_resolve_types::LostCopy::Weak => None,
+                None if !inputs.ld_lld && global.lost_copy() == bald_resolve_side::LostCopy::Weak => None,
                 None => return None,
             };
             Some((GlobalId::from_usize_unchecked(index), reference, global.visibility()))

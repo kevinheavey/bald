@@ -7,9 +7,9 @@ use bald_graph_components::Visit;
 use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
+use bald_resolve_side::{GlobalValues, merge_visibility, start_stop_target};
 use bald_resolve_types::{
-    Definition, GlobalMut, GlobalTable, GlobalValues, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx,
-    merge_visibility, start_stop_target,
+    Definition, GlobalMut, GlobalTable, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx,
 };
 use rustc_hash::FxHashMap;
 

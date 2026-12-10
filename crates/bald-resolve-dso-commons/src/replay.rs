@@ -5,9 +5,8 @@ use bald_elf_types::{SHF_EXCLUDE, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE,
 use bald_input_types::{DsoId, FileId, FileRef, GlobalId, InputSymbolId, SymbolId};
 use bald_layout_dyn_select::{ImportFlags, SelectionOptions, UnresolvedPolicy};
 use bald_lto_abi::CommonProvider;
-use bald_resolve_types::{
-    Definition, DynamicSource, PositionalHistory, RANK_COMMON, RANK_UNDEF, RANK_WEAK, Resolution,
-};
+use bald_resolve_side::PositionalHistory;
+use bald_resolve_types::{Definition, DynamicSource, RANK_COMMON, RANK_UNDEF, RANK_WEAK, Resolution};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 #[derive(Clone, Copy)]

@@ -19,6 +19,7 @@ bald-input-types.workspace = true
 bald-layout-dyn-common.workspace = true
 bald-layout-dyn-scan.workspace = true
 bald-layout-placement.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 rustc-hash.workspace = true
 

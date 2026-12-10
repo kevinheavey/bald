@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "5.0.0"
+version = "6.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -14,6 +14,7 @@ bald-binary-read.workspace = true
 bald-error.workspace = true
 bald-byte-search.workspace = true
 bald-version-script.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-input-origin.workspace = true
 bald-script-sections.workspace = true

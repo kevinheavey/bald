@@ -56,8 +56,8 @@ pub fn canonicalize(
                 continue;
             }
             let base = symbol.alias.or(match symbol.section {
-                bald_resolve_types::ScriptSection::RelativeTo(id) => Some(id),
-                bald_resolve_types::ScriptSection::Absolute | bald_resolve_types::ScriptSection::Evaluated => None,
+                bald_resolve_side::ScriptSection::RelativeTo(id) => Some(id),
+                bald_resolve_side::ScriptSection::Absolute | bald_resolve_side::ScriptSection::Evaluated => None,
             });
             if let Some(base) = base {
                 aliases.entry(base).or_default().push(symbol.global);

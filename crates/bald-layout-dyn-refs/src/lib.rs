@@ -95,7 +95,7 @@ pub fn check_excluded_references(
                 && (matches!(g.visibility(), 1 | 2) || opts.version_script.is_some())
                 && let Some(file) = bald_layout_dyn_common::definition_file(files, resolution, gidx)
                 && let Some(kind) = if matches!(g.visibility(), 1 | 2) {
-                    Some(bald_resolve_types::visibility_name(g.visibility()))
+                    Some(bald_resolve_side::visibility_name(g.visibility()))
                 } else {
                     version_local(opts, files, resolution, gidx).then_some("local")
                 }

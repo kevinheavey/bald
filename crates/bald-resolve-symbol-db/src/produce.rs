@@ -14,9 +14,10 @@ use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId};
 use bald_resolve_shard_state::ShardOut;
 use bald_resolve_shards::ResolveMid;
+use bald_resolve_side::{PositionalHistory, merge_visibility};
 use bald_resolve_types::{
-    Definition, Global, NSHARDS, PositionalHistory, RANK_STRONG, RANK_WEAK, Shard, ShardEntry, StrongReference,
-    TLS_PLAIN_REFERENCE, merge_visibility, shard_of_hash,
+    Definition, Global, GlobalMut, GlobalTable, NSHARDS, RANK_STRONG, RANK_WEAK, Shard, ShardEntry, StrongReference,
+    TLS_PLAIN_REFERENCE, shard_of_hash,
 };
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -130,7 +131,7 @@ pub fn produce<'link>(
     // Pass 2: each row's global and each definition's record; each
     // reference leaves a key: its name, its file, and its facts.
     let total = names as usize;
-    let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
+    let mut globals = GlobalTable::with_capacity(total + total / 64 + 4096);
     let mut sections = vec![0u32; if def_sections { total } else { 0 }];
     let mut file_globals: Vec<&'link mut [u32]> = files
         .iter()
@@ -138,11 +139,11 @@ pub fn produce<'link>(
         .collect();
     let mut work = Vec::with_capacity(tasks.len());
     {
-        let (mut rest, mut section_rest) = (&mut globals.spare_capacity_mut()[..total], sections.as_mut_slice());
+        let (mut rest, mut section_rest) = (globals.spare_mut(total), sections.as_mut_slice());
         let mut slot_rest: Vec<&mut [u32]> = file_globals.iter_mut().map(|slots| &mut **slots).collect();
         for (task, &(index, _, rows)) in tasks.iter().enumerate() {
             let count = (bases[task + 1] - bases[task]) as usize;
-            let (run, tail) = std::mem::take(&mut rest).split_at_mut(count);
+            let (run, tail) = rest.split_at_mut(count);
             rest = tail;
             let take = if section_rest.is_empty() { 0 } else { count };
             let (section_run, section_tail) = std::mem::take(&mut section_rest).split_at_mut(take);
@@ -155,7 +156,7 @@ pub fn produce<'link>(
     let unknown = AtomicBool::new(false);
     let references: Vec<Vec<u64>> = work
         .into_par_iter()
-        .map(|(task, run, section_run, slots)| {
+        .map(|(task, mut run, section_run, slots)| {
             let (index, start, rows) = tasks[task];
             let (index, start) = (index as usize, start as usize);
             let file = files[index];
@@ -171,7 +172,7 @@ pub fn produce<'link>(
                     g.set_visibility(symbol.st_other & 3);
                     g.set_def(Definition::Section(InputSymbolId::from_usize_unchecked(index, first + row)));
                     g.set_rank(if symbol.binding() == STB_WEAK { RANK_WEAK } else { RANK_STRONG });
-                    run[at].write(g);
+                    run.write(at, g);
                     if let Some(section) = section_run.get_mut(at) {
                         *section = file.sym_real_section(first + row).map_or(0, |section| section.get() + 1);
                     }
@@ -204,13 +205,13 @@ pub fn produce<'link>(
     let mut keys: Vec<u64> = references.into_iter().flatten().collect();
     keys.par_sort_unstable();
     let mut runs: Vec<&[u64]> = keys.chunk_by(|a, b| a >> 32 == b >> 32).collect();
-    let mut targets: Vec<&mut Global<'link>> = Vec::with_capacity(runs.len());
+    let mut targets: Vec<GlobalMut<'_, 'link>> = Vec::with_capacity(runs.len());
     {
-        let mut rest = globals.as_mut_slice();
+        let mut rest = globals.as_chunk_mut();
         let mut base = 0usize;
         for run in &runs {
             let global = (run[0] >> 32) as usize;
-            let (_, tail) = std::mem::take(&mut rest).split_at_mut(global - base);
+            let (_, tail) = rest.split_at_mut(global - base);
             let (target, tail) = tail.split_first_mut().expect("a referenced global");
             targets.push(target);
             rest = tail;
@@ -220,7 +221,7 @@ pub fn produce<'link>(
     let demands: Vec<PositionalHistory> = runs
         .par_drain(..)
         .zip(targets)
-        .filter_map(|(run, g)| {
+        .filter_map(|(run, mut g)| {
             let global = (run[0] >> 32) as usize;
             let file = |key: u64| (key >> 8) as u32 & 0xff_ffff;
             let kind = |key: u64| (key & 0xf) as u8;
@@ -255,7 +256,7 @@ pub fn produce<'link>(
         .collect();
     Some(ResolveMid {
         name_hash_keys: storage.name_hash().keys(),
-        globals: bald_resolve_types::GlobalTable::from_vec(globals),
+        globals,
         shard_out,
         file_globals: file_globals.into_iter().map(bytemuck::cast_slice_mut).collect(),
         errors: Vec::new(),

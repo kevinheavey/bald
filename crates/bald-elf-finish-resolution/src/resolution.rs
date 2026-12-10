@@ -5,7 +5,7 @@ use bald_elf_lto_diagnostics::check;
 use bald_elf_section_edits::discard_common;
 use bald_input_types::FileRef;
 use bald_layout_bin_types::{PreLayout, PreLayoutPrescan};
-use bald_resolve_types::{self as resolve_types, Resolution};
+use bald_resolve_types::Resolution;
 use {bald_gc_pre::GcPre, bald_resolve_shards::ResolveMid};
 use {bald_layout_bin_core::MergePreparation, bald_layout_bin_merge_dedup::prescan_merge_pipelined};
 #[derive(Clone, Copy)]
@@ -232,7 +232,7 @@ pub fn run<'link>(
                     && let Some(id) = result.lookup_idx(name)
                 {
                     let mut global = result.globals.get_mut(id);
-                    global.set_visibility(resolve_types::merge_visibility(global.visibility(), *visibility));
+                    global.set_visibility(bald_resolve_side::merge_visibility(global.visibility(), *visibility));
                 }
             }
         }

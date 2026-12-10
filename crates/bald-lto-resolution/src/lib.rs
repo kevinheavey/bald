@@ -13,7 +13,7 @@ use bald_lto_abi::{
     LDPR_RESOLVED_DYN, LDPR_RESOLVED_EXEC, LDPR_RESOLVED_IR, LDPR_UNDEF, PluginSym,
 };
 use bald_lto_comdat::{Place, Selection};
-use bald_resolve_types::merge_visibility;
+use bald_resolve_side::merge_visibility;
 
 const RANK_WEAK: u8 = bald_lto_abi::RANK_WEAK;
 pub const RANK_COMMON: u8 = bald_lto_abi::RANK_COMMON;

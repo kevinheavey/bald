@@ -153,7 +153,7 @@ pub fn collect_nonpositional_common<'link>(
     state: &mut bald_layout_dyn_demand::DemandState<'link>,
 ) {
     for history in &resolution.positional_history {
-        if let bald_resolve_types::PositionalHistory::CommonDefinition { global, .. } = *history {
+        if let bald_resolve_side::PositionalHistory::CommonDefinition { global, .. } = *history {
             let global = resolution.globals.get(global);
             if let Definition::Dynamic { source, .. } = global.def()
                 && let Some(provider) = source.dso()

@@ -2,7 +2,7 @@ use bald_elf_replace_kept::Kept;
 use bald_elf_types::{SHF_ALLOC, is_gc_table};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_types::{Layout, SymtabPlan};
-use bald_resolve_types::GcParents;
+use bald_resolve_side::GcParents;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 

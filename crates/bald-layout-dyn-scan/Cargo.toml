@@ -35,6 +35,7 @@ bald-reloc-scan-m68k.workspace = true
 bald-reloc-scan-aarch64.workspace = true
 bald-reloc-scan-ppc64.workspace = true
 bald-layout-placement.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-args-elf.workspace = true

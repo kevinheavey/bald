@@ -124,7 +124,7 @@ fn defined_markers<'a, const INCLUDE_RENAMED: bool>(
         if !matches!(global.def(), Definition::LinkerDefined) || resolution.is_defsym_alias(gi) {
             continue;
         }
-        let Some(suffix) = bald_resolve_types::start_stop_suffix(global.name()) else {
+        let Some(suffix) = bald_resolve_side::start_stop_suffix(global.name()) else {
             continue;
         };
         let name = resolution.start_stop_section(suffix);
@@ -302,7 +302,7 @@ impl<'a> StartStop<'a> {
                 {
                     continue;
                 }
-                let Some(suffix) = bald_resolve_types::start_stop_target(resolution.globals.get(global).name()) else {
+                let Some(suffix) = bald_resolve_side::start_stop_target(resolution.globals.get(global).name()) else {
                     continue;
                 };
                 let index = names.iter().position(|known| *known == suffix).unwrap_or_else(|| {

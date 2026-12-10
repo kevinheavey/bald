@@ -24,7 +24,8 @@ use bald_layout_types::DynStringOffset;
 use bald_layout_types::GlobalSet;
 use bald_layout_types::IpltTable;
 use bald_layout_types::PltSlotId;
-use bald_resolve_types::{Definition, Resolution, ScriptSection};
+use bald_resolve_side::ScriptSection;
+use bald_resolve_types::{Definition, Resolution};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
@@ -233,7 +234,7 @@ pub fn write_symbols<'link>(
                 } else {
                     weak
                 };
-                let bind = if g.lost_copy() == bald_resolve_types::LostCopy::Unique && layout.gnu_unique {
+                let bind = if g.lost_copy() == bald_resolve_side::LostCopy::Unique && layout.gnu_unique {
                     bald_elf_types::STB_GNU_UNIQUE
                 } else if weak {
                     STB_WEAK
@@ -404,7 +405,7 @@ pub fn write_symbols<'link>(
                 // Only synthesized markers take their section from their
                 // spelling. Explicit aliases and script assignments can
                 // use a marker-shaped name for an entirely different value.
-                match bald_resolve_types::start_stop_suffix(g.name())
+                match bald_resolve_side::start_stop_suffix(g.name())
                     .filter(|_| resolution.start_stop_defined.contains(&gidx) && !resolution.is_defsym_alias(gidx))
                 {
                     Some(suffix) => {
@@ -460,7 +461,7 @@ pub fn write_symbols<'link>(
                     None if let Some(&index) =
                         resolution.script_sections.as_deref().and_then(|indices| indices.get(&gidx)) =>
                     {
-                        if index == bald_resolve_types::SCRIPT_ABSOLUTE {
+                        if index == bald_resolve_side::SCRIPT_ABSOLUTE {
                             SHN_ABS
                         } else {
                             sec_shndx.get(index as usize).copied().filter(|&index| index != 0).unwrap_or(SHN_ABS)
@@ -488,7 +489,7 @@ pub fn write_symbols<'link>(
                         .as_deref()
                         .and_then(|indices| indices.get(&gidx))
                         .and_then(|&index| match index {
-                            bald_resolve_types::SCRIPT_ABSOLUTE => Some(SHN_ABS),
+                            bald_resolve_side::SCRIPT_ABSOLUTE => Some(SHN_ABS),
                             index => sec_shndx.get(index as usize).copied(),
                         })
                         .filter(|&index| index != 0)

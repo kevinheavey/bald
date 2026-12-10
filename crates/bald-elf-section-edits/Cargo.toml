@@ -15,6 +15,7 @@ bald-section-class.workspace = true
 bald-layout-common-storage.workspace = true
 bald-layout-script-flags.workspace = true
 bald-args-diagnostics.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-script-sections.workspace = true
 anyhow.workspace = true

@@ -3,13 +3,13 @@ use super::Aliases;
 use bald_dynamic::SharedObject;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, GlobalTable, GlobalValues, NameIndex, StrongReference, intern_alias};
+use bald_resolve_types::{Definition, GlobalTable, NameIndex, StrongReference, intern_alias};
 use rustc_hash::FxHashSet;
 
 #[derive(Default)]
 pub struct Pending(pub(super) Vec<(GlobalId, GlobalId)>);
 pub struct BoundInputs<'a, 'link> {
-    pub globals: (&'a mut GlobalTable<'link>, &'a mut GlobalValues),
+    pub globals: (&'a mut GlobalTable<'link>, &'a mut bald_resolve_side::GlobalValues),
     pub file_globals: &'a mut [&'link mut [GlobalId]],
     pub files: &'a [FileRef<'link>],
     pub dsos: &'a [SharedObject<'link>],

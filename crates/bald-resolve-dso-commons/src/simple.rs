@@ -2,7 +2,8 @@
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STB_WEAK, STT_NOTYPE, STT_OBJECT};
 use bald_input_types::{DsoId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
+use bald_resolve_side::PositionalHistory;
+use bald_resolve_types::{Definition, DynamicSource, RANK_UNDEF, Resolution};
 
 /// Bind the history-free case directly, leaving contextual collisions to replay.
 pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &[FileRef<'_>]) -> bool {

@@ -2,7 +2,8 @@
 use bald_dynamic::SharedObject;
 use bald_elf_types::{STT_NOTYPE, STT_OBJECT};
 use bald_input_types::{DsoId, FileRef, GlobalId};
-use bald_resolve_types::{Definition, DynamicSource, PositionalHistory, RANK_UNDEF, Resolution};
+use bald_resolve_side::PositionalHistory;
+use bald_resolve_types::{Definition, DynamicSource, RANK_UNDEF, Resolution};
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
 enum Event {

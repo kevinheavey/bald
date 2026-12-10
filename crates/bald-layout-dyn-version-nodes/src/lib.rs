@@ -8,9 +8,10 @@ use bald_input_types::{FileRef, GlobalId};
 use bald_layout_dyn_select::DynamicSelection;
 use bald_layout_types::GlobalSet;
 use bald_resolve_defsym::{JustSymbol, bind_just_symbol};
+use bald_resolve_side::{ScriptSection, ScriptSymbol};
 use bald_resolve_types::{
-    Definition, InheritedVersionNodes, NodeOriginal, RANK_STRONG, Resolution, ScriptSection, ScriptSymbol,
-    intern_extra, name_confirm, name_hash, shard_of_hash,
+    Definition, InheritedVersionNodes, NodeOriginal, RANK_STRONG, Resolution, intern_extra, name_confirm, name_hash,
+    shard_of_hash,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 

@@ -20,6 +20,7 @@ bald-layout-assign-values.workspace = true
 bald-layout-symbol-range.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-types.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-version-script.workspace = true
 rayon.workspace = true

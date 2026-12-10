@@ -3866,8 +3866,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-side"
+version = "0.1.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-types",
+ "bytemuck",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-resolve-types"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
@@ -3876,7 +3886,7 @@ dependencies = [
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-names",
- "bytemuck",
+ "bald-resolve-side",
  "rustc-hash",
 ]
 
@@ -3889,6 +3899,7 @@ dependencies = [
  "bald-input-types",
  "bald-name-routes",
  "bald-rayon",
+ "bald-resolve-side",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -4358,6 +4369,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-merge-types",
+ "bald-resolve-side",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",
@@ -4391,6 +4403,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-input-types",
+ "bald-resolve-side",
  "bald-resolve-types",
  "bald-script-env",
  "bald-script-expr",

@@ -6,7 +6,8 @@ use anyhow::Result;
 use bald_elf_types::{SHF_ALLOC, SHN_UNDEF, STB_WEAK};
 use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::FileRef;
-use bald_resolve_types::{Definition, Resolution, merge_visibility};
+use bald_resolve_side::merge_visibility;
+use bald_resolve_types::{Definition, Resolution};
 use bald_script_sections::{Command, Place, SecCommand, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
 

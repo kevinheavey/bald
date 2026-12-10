@@ -4,7 +4,8 @@ use anyhow::{Result, bail};
 use bald_input_types::{FileRef, GlobalId, SymbolId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
-use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
+use bald_resolve_side::{CrossRefOwners, CrossRefTarget, SCRIPT_ABSOLUTE};
+use bald_resolve_types::{Definition, Resolution};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BoundPolicy {

@@ -340,7 +340,7 @@ pub fn assign_addresses<'link>(
         || resolution
             .undefined
             .iter()
-            .any(|id| resolution.globals.get(*id).lost_copy() != bald_resolve_types::LostCopy::None);
+            .any(|id| resolution.globals.get(*id).lost_copy() != bald_resolve_side::LostCopy::None);
     let relocation_needed = if gc_undefined || all_relocation_needed {
         let candidates = (!all_relocation_needed && resolution.undefined_assigned.is_empty()).then(|| {
             gc_relocation_candidates(
@@ -500,7 +500,7 @@ pub fn assign_addresses<'link>(
                             resolution.globals.get(global).def(),
                             bald_resolve_types::Definition::LinkerDefined
                         ))
-                        .then_some((global, bald_resolve_types::SCRIPT_ABSOLUTE));
+                        .then_some((global, bald_resolve_side::SCRIPT_ABSOLUTE));
                     }
                     SymbolSection::Dot => return None,
                 };
@@ -564,7 +564,7 @@ pub fn assign_addresses<'link>(
             {
                 owners.symbols.insert(
                     bald_input_types::GlobalId::from_usize_unchecked(index),
-                    bald_resolve_types::SCRIPT_ABSOLUTE,
+                    bald_resolve_side::SCRIPT_ABSOLUTE,
                 );
                 continue;
             }

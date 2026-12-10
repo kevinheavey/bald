@@ -1,7 +1,8 @@
 mod debug;
 pub mod script_frames;
 use bald_gc_pre::GcPre;
-use bald_resolve_types::{Definition, GcParents};
+use bald_resolve_side::GcParents;
+use bald_resolve_types::Definition;
 pub mod report;
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
 use rayon::prelude::*;
@@ -47,7 +48,7 @@ pub fn group_ring(obj: &FileRef) -> Vec<u32> {
 pub struct Live {
     base: Vec<u32>,
     bits: Vec<AtomicU64>,
-    /// What first marked each section (`bald_resolve_types::GcParents`),
+    /// What first marked each section (`bald_resolve_side::GcParents`),
     /// for a link that records it; empty otherwise.
     parents: Vec<AtomicU32>,
 }

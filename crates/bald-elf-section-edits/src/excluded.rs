@@ -3,7 +3,8 @@ use anyhow::Result;
 use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE, SHF_LINK_ORDER, SHT_NOBITS, STB_WEAK};
 use bald_input_types::{FileRef, InputSymbolId};
 use bald_layout_bin_names::is_eh_frame_section;
-use bald_resolve_types::{Definition, DynamicSource, RANK_STRONG, Resolution, merge_visibility};
+use bald_resolve_side::merge_visibility;
+use bald_resolve_types::{Definition, DynamicSource, RANK_STRONG, Resolution};
 use bald_script_sections::Sections;
 
 #[derive(Default)]

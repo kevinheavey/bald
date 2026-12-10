@@ -27,6 +27,7 @@ bald-got-types.workspace = true
 bald-android-relocs.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-dyn-inputs.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-resolve-defsym.workspace = true
 anyhow.workspace = true

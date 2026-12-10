@@ -1,6 +1,6 @@
 //! GNU visibility constraints survive reassignment independently of symbol type.
 use super::TypeSource;
-use bald_resolve_types::merge_visibility;
+use bald_resolve_side::merge_visibility;
 use bald_script_expr::Expr;
 use rustc_hash::FxHashMap;
 

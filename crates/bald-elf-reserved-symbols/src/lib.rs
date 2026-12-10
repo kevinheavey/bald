@@ -1,7 +1,7 @@
 pub mod dynamic;
 pub mod headers;
 use bald_elf_types::Arch;
-use bald_resolve_types::STANDARD_LINKER_SYMBOLS;
+use bald_resolve_side::STANDARD_LINKER_SYMBOLS;
 
 #[derive(Clone, Copy)]
 pub struct Policy {

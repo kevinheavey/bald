@@ -10,10 +10,11 @@ use bald_parallel_write::{SharedMut, assume_init_prefix, prefetch_ahead};
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
+use bald_resolve_side::{UniqueState, merge_visibility};
 use bald_resolve_types::{
-    Definition, Global, GlobalTable, GlobalView, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard,
-    ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility, name_confirm,
-    name_hash, shard_of_hash,
+    Definition, Global, GlobalMut, GlobalSpare, GlobalTable, GlobalView, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF,
+    RANK_WEAK, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE, name_confirm, name_hash,
+    shard_of_hash,
 };
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
@@ -313,7 +314,7 @@ fn shard_offsets(counts: &[u32; NSHARDS]) -> [u32; NSHARDS + 1] {
     offsets
 }
 /// Record the history a new winner displaces from `g`.
-fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: &Global<'_>, global: ShardGlobalId) {
+fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: GlobalView<'_, '_>, global: ShardGlobalId) {
     match g.rank() {
         RANK_UNDEF => {
             if let Some(StrongReference::File(file)) = g.strong_ref() {
@@ -593,12 +594,12 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     }
     u32::try_from(total).expect("global-symbol count exceeds u32");
     // Room for the linker's own names, which resolution appends later.
-    let mut globals: Vec<Global<'link>> = Vec::with_capacity(total + total / 64 + 4096);
-    let mut regions: Vec<&mut [std::mem::MaybeUninit<Global<'link>>]> = Vec::with_capacity(NSHARDS);
+    let mut globals = GlobalTable::with_capacity(total + total / 64 + 4096);
+    let mut regions: Vec<GlobalSpare<'_, 'link>> = Vec::with_capacity(NSHARDS);
     {
-        let mut rest = &mut globals.spare_capacity_mut()[..total];
+        let mut rest = globals.spare_mut(total);
         for (keyed_count, unkeyed_count, _) in &numbered {
-            let (region, tail) = std::mem::take(&mut rest).split_at_mut((keyed_count + unkeyed_count) as usize);
+            let (region, tail) = rest.split_at_mut((keyed_count + unkeyed_count) as usize);
             regions.push(region);
             rest = tail;
         }
@@ -614,10 +615,10 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             rest = tail;
         }
     }
-    type Region<'r, 'link> = &'r mut [std::mem::MaybeUninit<Global<'link>>];
+    type Region<'r, 'link> = GlobalSpare<'r, 'link>;
     // A shard's names, its region of the table and of `def_sections`.
     type Work<'r, 'link> = (((u32, u32, Shard), Region<'r, 'link>), &'r mut [u32]);
-    let resolve_shard = |(s, (((_, _, mut map), region), sections)): (usize, Work<'_, 'link>)| {
+    let resolve_shard = |(s, (((_, _, mut map), mut region), sections)): (usize, Work<'_, 'link>)| {
         let base = bases[s];
         // The shard's map of unkeyed names, now by global.
         for entry in map.iter_mut() {
@@ -627,7 +628,6 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         let mut ready = vec![0u64; region.len().div_ceil(64)];
         let mut initialized = 0usize;
         let region_len = region.len();
-        let region_ptr = region.as_mut_ptr().cast::<Global<'link>>();
         let mut errors: Vec<bald_args_diagnostics::ResolveError> = Vec::new();
         let mut unique_sources = None;
         let mut saw_common = false;
@@ -671,14 +671,12 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 if ready[word] & bit == 0 {
                     ready[word] |= bit;
                     let (name, _) = name_of(file_idx, obj, occ);
-                    // SAFETY: in the region (checked above), and not yet
-                    // initialized (its bit was clear).
-                    unsafe { region_ptr.add(gidx.index()).write(Global::undefined(name)) };
+                    // Not yet initialized: its bit was clear.
+                    region.write(gidx.index(), Global::undefined(name));
                     initialized += 1;
                 }
-                // SAFETY: initialized (its bit is set), and this walk alone
-                // reaches the region.
-                let g = unsafe { &mut *region_ptr.add(gidx.index()) };
+                // SAFETY: initialized (its bit is set).
+                let mut g = unsafe { region.assume_init_mut(gidx.index()) };
                 let name = g.name();
                 let excluded = excludes
                     && obj.sym_real_section(sym_idx).is_some_and(|section| {
@@ -720,7 +718,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                         lld_duplicates,
                         &mut undefined_types,
                         gidx,
-                        g,
+                        g.reborrow(),
                         Declaration {
                             file: FileId::from_usize_unchecked(file_idx),
                             symbol_type: sym.sym_type(),
@@ -736,7 +734,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 // copy (identical by the ODR) defines the symbol instead.
                 if excluded && sym.binding() == STB_WEAK {
                     if lld_duplicates || g.strong_ref().is_none() {
-                        g.set_lost_copy(bald_resolve_types::LostCopy::Weak);
+                        g.set_lost_copy(bald_resolve_side::LostCopy::Weak);
                     }
                     continue;
                 }
@@ -751,17 +749,17 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                     // references are still refused, as GNU ld refuses
                     // them when the group lost to an LTO object that
                     // internalized the name.
-                    if g.lost_copy() == bald_resolve_types::LostCopy::None {
-                        g.set_lost_copy(bald_resolve_types::LostCopy::Strong);
+                    if g.lost_copy() == bald_resolve_side::LostCopy::None {
+                        g.set_lost_copy(bald_resolve_side::LostCopy::Strong);
                     }
                     if sym.binding() == STB_WEAK {
-                        g.set_lost_copy(bald_resolve_types::LostCopy::Weak);
+                        g.set_lost_copy(bald_resolve_side::LostCopy::Weak);
                     } else if (lld_duplicates || excluded) && g.strong_ref().is_none() {
                         g.set_strong_ref(Some(StrongReference::File(FileId::from_usize_unchecked(file_idx))));
                         g.set_unresolved_type(sym.sym_type());
                     }
                     if lld_duplicates && sym.binding() == bald_elf_types::STB_GNU_UNIQUE {
-                        g.set_lost_copy(bald_resolve_types::LostCopy::Unique);
+                        g.set_lost_copy(bald_resolve_side::LostCopy::Unique);
                     }
                     if g.unresolved_type() == STT_NOTYPE {
                         g.set_unresolved_type(sym.sym_type());
@@ -773,7 +771,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                 // a weak definition must not change its addressing model.
                 // Ordinary definitions keep TLS bookkeeping off this path.
                 if sym.sym_type() == STT_TLS || g.tls() & TLS_REFERENCE != 0 {
-                    record_tls_definition(files, file_idx, sym_idx, g, gidx.get(), &mut tls_touched);
+                    record_tls_definition(files, file_idx, sym_idx, g.reborrow(), gidx.get(), &mut tls_touched);
                 }
                 if sym.is_common() {
                     saw_common = true;
@@ -788,7 +786,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
                             }
                         }
                         _ => {
-                            record_displaced(&mut positional_history, g, gidx);
+                            record_displaced(&mut positional_history, g.view(), gidx);
                             g.set_def(Definition::Common { size: sym.st_size, align: common_align(sym.st_value) });
                             if let Some(slot) = sections.get_mut(gidx.index()) {
                                 *slot = 0;
@@ -802,7 +800,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
 
                 let source = InputSymbolId::from_usize_unchecked(file_idx, sym_idx);
                 let collision = bald_resolve_binding::select(
-                    g,
+                    g.reborrow(),
                     source,
                     sym.binding(),
                     bald_resolve_binding::DefinitionPolicy { lld_duplicates, allow_multiple_def },
@@ -863,7 +861,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         }
         debug_assert_eq!(initialized, region_len);
         // SAFETY: the walk initialized every global of the region.
-        let globals: &mut [Global<'link>] = unsafe { std::slice::from_raw_parts_mut(region_ptr, initialized) };
+        let globals = unsafe { region.assume_init() };
         let undefined = (globals.iter().enumerate())
             .filter(|(_, global)| global.rank() == RANK_UNDEF)
             .map(|(index, _)| GlobalId::from_u32(base + index as u32))
@@ -874,7 +872,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         // reference disagree (Mold #1788); one a definition never binds
         // has nothing else to mismatch.
         tls_touched.retain(|&index| {
-            let global = &globals[index as usize];
+            let global = globals.at(index as usize);
             global.rank() != RANK_UNDEF
                 || global.tls() & (TLS_REFERENCE | TLS_PLAIN_REFERENCE) == TLS_REFERENCE | TLS_PLAIN_REFERENCE
         });
@@ -904,15 +902,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let keyed = keyed
         .zip(bald_resolve_name_keys::table(storage))
         .map(|(_, table)| bald_resolve_names::KeyedNames::new(table, word_bases.clone(), word_bits.clone()));
-    ResolveMid {
-        name_hash_keys,
-        globals: GlobalTable::from_vec(globals),
-        shard_out,
-        file_globals,
-        errors: Vec::new(),
-        keyed,
-        def_sections,
-    }
+    ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new(), keyed, def_sections }
 }
 
 /// A second definition of an absolute symbol with the same value is not a
@@ -938,7 +928,7 @@ fn record_tls_definition(
     files: &[FileRef<'_>],
     file: usize,
     symbol: usize,
-    global: &mut Global<'_>,
+    mut global: GlobalMut<'_, '_>,
     index: u32,
     touched: &mut Vec<u32>,
 ) {

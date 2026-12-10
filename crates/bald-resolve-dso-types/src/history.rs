@@ -1,15 +1,15 @@
 //! Type facts for historical native winners; results remain contextual.
 use bald_elf_types::{STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, STT_TLS};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, PositionalHistory, Resolution};
-use rustc_hash::FxHashMap;
+use bald_resolve_side::PositionalHistory;
+use bald_resolve_types::{Definition, Resolution};
 
 pub(super) fn collect(
     resolution: &Resolution<'_>,
     files: &[FileRef<'_>],
     nominations: &[Option<GlobalId>],
-) -> FxHashMap<GlobalId, u16> {
-    let mut kinds: FxHashMap<_, _> = resolution
+) -> rustc_hash::FxHashMap<GlobalId, u16> {
+    let mut kinds: rustc_hash::FxHashMap<_, _> = resolution
         .positional_history
         .iter()
         .filter_map(|event| {
@@ -26,7 +26,7 @@ pub(super) fn collect(
         })
         .collect();
     if !nominations.iter().flatten().any(|id| kinds.contains_key(id)) {
-        return FxHashMap::default();
+        return rustc_hash::FxHashMap::default();
     }
     // Each file's definitions of historical winners, found in parallel; the
     // masks are unions, so merging them in any order is exact.

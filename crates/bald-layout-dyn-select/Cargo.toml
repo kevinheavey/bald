@@ -17,6 +17,7 @@ bald-dso-group-rescan.workspace = true
 bald-layout-dyn-demand.workspace = true
 bald-dso-selection-policy.workspace = true
 rayon.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-args-elf.workspace = true

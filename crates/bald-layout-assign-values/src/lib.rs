@@ -15,10 +15,8 @@ use bald_layout_symbol_range::array_lookup_name;
 use bald_layout_types::CopyRelocation;
 use bald_parallel_write::prefetch_read;
 use bald_resolve_defsym::check_undefined_alias_target;
-use bald_resolve_types::{
-    Definition, GlobalMut, GlobalTable, GlobalView, LostCopy, Resolution, StrongReference, TLS_COMMON,
-    start_stop_section_name,
-};
+use bald_resolve_side::{LostCopy, start_stop_section_name};
+use bald_resolve_types::{Definition, GlobalMut, GlobalView, Resolution, StrongReference, TLS_COMMON};
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -154,9 +152,8 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 Definition::Section(r) => self.files[r.file.index()].symbols[r.sym.index()].sym_type(),
                 Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef => STT_NOTYPE,
             };
-            let (mut copy, mut copy_value) =
-                (GlobalTable::from_vec(vec![global.to_global()]), resolution.values.get(index));
-            self.resolve_general(index.index(), (copy.at_mut(0), &mut copy_value))?;
+            let (mut copy, mut copy_value) = (global.to_global(), resolution.values.get(index));
+            self.resolve_general(index.index(), (GlobalMut::of(&mut copy), &mut copy_value))?;
             let dynamic = self.layout.synthetic.dyn_info.as_ref();
             if !self.lld
                 && matches!(global.def(), Definition::Dynamic { .. })

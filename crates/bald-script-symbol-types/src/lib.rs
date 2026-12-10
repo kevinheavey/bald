@@ -16,7 +16,8 @@ mod visibility;
 
 use bald_elf_types::{STT_NOTYPE, STT_OBJECT};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Resolution, ScriptSection, ScriptSymbol};
+use bald_resolve_side::{ScriptSection, ScriptSymbol};
+use bald_resolve_types::{Definition, Resolution};
 use bald_script_expr::Expr;
 use bald_script_operators::BinOp;
 use bald_script_sections::{Command, SecCommand, Sections};
@@ -116,7 +117,7 @@ fn script_symbols_observed(
         let (sym_type, visibility, thumb) = types[index];
         if !ld_lld && last[name] == index {
             let mut symbol = resolution.globals.get_mut(global);
-            symbol.set_visibility(bald_resolve_types::merge_visibility(symbol.visibility(), visibility));
+            symbol.set_visibility(bald_resolve_side::merge_visibility(symbol.visibility(), visibility));
         }
         if last[name] == index
             && (sym_type != STT_NOTYPE
@@ -304,7 +305,7 @@ fn assignment_types(
             }
         };
         for (index, visibility) in path.drain(..).rev() {
-            value.1 = bald_resolve_types::merge_visibility(value.1, visibility);
+            value.1 = bald_resolve_side::merge_visibility(value.1, visibility);
             sources[index] = TypeSource::Value(value);
         }
     }
@@ -313,7 +314,7 @@ fn assignment_types(
             let TypeSource::Value((_, visibility, _)) = source else {
                 unreachable!("every assignment type was settled")
             };
-            *visibility = bald_resolve_types::merge_visibility(*visibility, inherited);
+            *visibility = bald_resolve_side::merge_visibility(*visibility, inherited);
         }
     }
     sources

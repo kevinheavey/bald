@@ -38,7 +38,7 @@ impl DynShape {
         if self.provide_overrides.is_empty() {
             return;
         }
-        if let bald_resolve_types::ProvideActivation::Overrides(names) = &mut resolution.active_script_provides {
+        if let bald_resolve_side::ProvideActivation::Overrides(names) = &mut resolution.active_script_provides {
             for decision in &self.provide_overrides {
                 let mut global = resolution.globals.get_mut(decision.global);
                 names.insert(global.name(), decision.active);

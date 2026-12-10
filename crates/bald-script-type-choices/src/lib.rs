@@ -103,7 +103,7 @@ pub fn settle<'link, T>(
     files: &[bald_input_types::FileRef<'_>],
     mut affects_scan: impl FnMut(
         &mut bald_resolve_types::Resolution<'link>,
-        &mut Vec<bald_resolve_types::ScriptSymbol>,
+        &mut Vec<bald_resolve_side::ScriptSymbol>,
     ) -> bool,
     mut compute: impl FnMut(&mut bald_resolve_types::Resolution<'link>) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {

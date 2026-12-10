@@ -10,7 +10,8 @@ use bald_input_types::GlobalId;
 use bald_layout_dyn_select::EffectiveDynamic;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{CopyAlias, CopyRelocation};
-use bald_resolve_types::{PositionalHistory, Resolution};
+use bald_resolve_side::PositionalHistory;
+use bald_resolve_types::Resolution;
 
 use bald_layout_dyn_strings::base::dynamic_metadata;
 
@@ -249,7 +250,7 @@ fn copy_alignments(history: &[PositionalHistory]) -> FxHashMap<GlobalId, u64> {
 mod common_alignment_tests {
     use super::copy_alignments;
     use bald_input_types::GlobalId;
-    use bald_resolve_types::PositionalHistory;
+    use bald_resolve_side::PositionalHistory;
     #[test]
     fn common_copy_alignment_uses_existing_history_padding() {
         let ids = [0, 1, 2, 3].map(GlobalId::from_usize_unchecked);

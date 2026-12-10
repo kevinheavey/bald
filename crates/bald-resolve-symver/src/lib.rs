@@ -10,9 +10,10 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use bald_elf_types::{SHF_TLS, STT_NOTYPE, STT_TLS};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileRef, GlobalId, SymbolValue};
+use bald_resolve_side::{GlobalValues, PositionalHistory, merge_visibility};
 use bald_resolve_types::{
-    Definition, GlobalTable, GlobalValues, GlobalView, NameIndex, PositionalHistory, RANK_STRONG, RANK_UNDEF,
-    StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE, intern_alias, lookup_gidx, merge_visibility,
+    Definition, GlobalTable, GlobalView, NameIndex, RANK_STRONG, RANK_UNDEF, StrongReference, TLS_PLAIN_REFERENCE,
+    TLS_REFERENCE, intern_alias, lookup_gidx,
 };
 use bald_version_script::VersionScript;
 

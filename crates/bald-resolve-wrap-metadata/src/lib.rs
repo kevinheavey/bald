@@ -1,9 +1,9 @@
 //! LLD parses binding/visibility under original names before wrapping references.
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
+use bald_resolve_side::merge_visibility;
 use bald_resolve_types::{
     Definition, GlobalTable, NameIndex, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, intern_extra, lookup_gidx,
-    merge_visibility,
 };
 
 pub fn apply<'link>(
@@ -317,7 +317,7 @@ pub fn debug_unwraps(
     files: &[bald_input_types::FileRef<'_>],
     resolution: &bald_resolve_types::Resolution<'_>,
     wrap: &[String],
-) -> Vec<bald_resolve_types::DebugUnwrap> {
+) -> Vec<bald_resolve_side::DebugUnwrap> {
     use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
     let wrappers: Vec<(GlobalId, &[u8], Option<GlobalId>)> = (wrap.iter())
         .filter_map(|name| {
@@ -338,7 +338,7 @@ pub fn debug_unwraps(
             (symbols.iter().zip(slots.iter()).enumerate()).filter_map(move |(offset, (symbol, slot))| {
                 let &(_, _, real) =
                     wrappers.iter().find(|(wrapper, name, _)| wrapper == slot && object.sym_name(symbol) == *name)?;
-                Some(bald_resolve_types::DebugUnwrap { file: file as u32, offset: offset as u32, real })
+                Some(bald_resolve_side::DebugUnwrap { file: file as u32, offset: offset as u32, real })
             })
         })
         .collect()

@@ -96,7 +96,8 @@ pub fn after_gc(
     dsos: &[bald_dynamic::SharedObject<'_>],
     discarded: &[Option<Vec<bool>>],
 ) -> Result<()> {
-    use bald_resolve_types::{Definition, PositionalHistory, RANK_COMMON};
+    use bald_resolve_side::PositionalHistory;
+    use bald_resolve_types::{Definition, RANK_COMMON};
     if !resolution.has_common || dsos.is_empty() {
         return Ok(());
     }

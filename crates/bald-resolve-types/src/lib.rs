@@ -1,10 +1,16 @@
 //! Sharded global symbol resolution in deterministic input order.
 //! Per-file dense maps let relocations reference globals without hashing names.
 use bald_elf_types::{STB_GLOBAL, STB_WEAK, STT_NOTYPE};
+use bald_global_name::NamePtr;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{DsoId, FileId, GlobalId, InputSymbolId, SymbolValue};
+use bald_resolve_side::{
+    CrossRefOwners, DebugUnwrap, GcParents, GlobalValues, LostCopy, PositionalHistory, ProvideActivation, ScriptSymbol,
+    UniqueState, merge_visibility, start_stop_section_name,
+};
 use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
+use std::mem::MaybeUninit;
 pub const NSHARDS: usize = bald_input_types::NAME_SHARDS;
 pub type ShardEntry = bald_resolve_names::ShardEntry;
 pub type Shard = bald_resolve_names::Shard;
@@ -130,14 +136,15 @@ impl DynamicSource {
 }
 
 const _: [(); 4] = [(); std::mem::size_of::<DynamicSource>()];
+/// A global's fields besides its definition and name start: one 16-byte
+/// element of `GlobalTable`'s state column.
 #[derive(Clone, Copy)]
-pub struct Global<'link> {
-    name_start: bald_global_name::NamePtr<'link>,
+#[repr(C)]
+pub struct GlobalState {
     name_len: u32,
     /// Origin of a non-weak undefined reference, if one was seen, as
     /// `strong_ref()` encodes it: 0 none, 1 forced, 2 expression, else file + 3.
     strong: u32,
-    def: Definition,
     rank: u8,
     /// Low nibble: ELF type. Bits 4–6: archive visibility; bit 7: settled IR COMMON provider.
     undef_type: u8,
@@ -154,39 +161,14 @@ pub struct Global<'link> {
     /// LLD UNIQUE winner or losing-definition history.
     unique: UniqueState,
 }
+const _: [(); 16] = [(); std::mem::size_of::<GlobalState>()];
 
-/// One-byte UNIQUE history: selected, absent, or the first losing file. Large file ordinals use the diagnostic-only provenance map.
-#[repr(transparent)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct UniqueState(u8);
-impl UniqueState {
-    pub const NONE: Self = Self(0);
-    pub const SELECTED: Self = Self(1);
-    pub fn lost(file: usize) -> Self {
-        Self(file.saturating_add(2).min(u8::MAX as usize) as u8)
-    }
-    pub const fn is_lost(self) -> bool {
-        self.0 >= 2
-    }
-    pub const fn lost_file(self) -> Option<usize> {
-        if self.0 >= 2 && self.0 != u8::MAX { Some(self.0 as usize - 2) } else { None }
-    }
-    pub const fn encode(self) -> u8 {
-        self.0
-    }
-    /// Every byte represents absent, selected, an inline ordinal, or overflow.
-    pub const fn decode(value: u8) -> Self {
-        Self(value)
-    }
-}
-
-/// Whether COMDAT discarded any definition, including a weak one.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum LostCopy {
-    None,
-    Strong,
-    Unique,
-    Weak,
+/// One global as a standalone value: the parts a `GlobalTable` stores in its columns.
+#[derive(Clone, Copy)]
+pub struct Global<'link> {
+    name: NamePtr<'link>,
+    state: GlobalState,
+    def: Definition,
 }
 
 pub const TLS_REFERENCE: u8 = 1;
@@ -218,129 +200,179 @@ pub enum StrongReference {
 // record: the explicit state is representationally free.
 const _: [(); std::mem::size_of::<Option<u32>>()] = [(); std::mem::size_of::<Option<StrongReference>>()];
 
-/// Sparse regular-object history that final global resolution deliberately forgets but positional `--as-needed` selection still needs.
-#[derive(Clone, Copy, Debug)]
-pub enum PositionalHistory {
-    /// A strong reference preceded the name's first regular definition.
-    Demand { global: GlobalId, file: FileId },
-    /// A winning weak definition was later displaced by a stronger one.
-    WeakDefinition { global: GlobalId, file: FileId },
-    /// A winning COMMON definition was later displaced by a strong one.
-    /// COMMON does not retain a source symbol; its file is recovered lazily.
-    CommonDefinition {
-        global: GlobalId,
-        /// A displaced COMMON copy's alignment: log2 + 1, or zero when its
-        /// initialized provider determines alignment. Fits existing padding.
-        copy_alignment: u8,
-    },
+/// The getters of `Global`, `GlobalView` and `GlobalMut`, written once over
+/// each type's `def_ref`, `state_ref` and `name_ref`.
+macro_rules! getters {
+    () => {
+        parts! { ref def_ref def: Definition, state_ref state: GlobalState, name_ref name: NamePtr<'link> }
+        /// The address `value` (its entry in `GlobalValues`) gives this global,
+        /// unless every reference must have relaxed away.
+        #[inline]
+        pub fn value(&self, value: SymbolValue) -> Option<u64> {
+            (!matches!(self.def_ref(), Definition::DeferredUndef)).then(|| value.resolved_value())
+        }
+        #[inline]
+        pub fn name(&self) -> &'link [u8] {
+            // SAFETY: the pair was produced together by `NamePtr::new`.
+            unsafe { self.name_ref().get(self.state_ref().name_len) }
+        }
+        #[inline]
+        pub fn strong_ref(&self) -> Option<StrongReference> {
+            match self.state_ref().strong {
+                0 => None,
+                1 => Some(StrongReference::Forced),
+                2 => Some(StrongReference::Expression),
+                file => Some(StrongReference::File(FileId::from_u32(file - 3))),
+            }
+        }
+        /// `value` is this global's entry in `GlobalValues`.
+        #[inline]
+        pub fn is_undefined_weak(&self, value: SymbolValue) -> bool {
+            match self.def_ref() {
+                Definition::WeakUndef => true,
+                Definition::Dynamic { weak: true, .. } => value.resolved_value() == 0,
+                Definition::Section(_)
+                | Definition::Common { .. }
+                | Definition::LinkerDefined
+                | Definition::Absolute { .. }
+                | Definition::DeferredUndef
+                | Definition::Dynamic { .. }
+                | Definition::DiscardedCommon { .. } => false,
+            }
+        }
+        /// A genuinely weak unresolved target, excluding waived strong references.
+        #[inline]
+        pub fn is_unbound_weak(&self, value: SymbolValue) -> bool {
+            self.strong_ref().is_none() && self.is_undefined_weak(value)
+        }
+        /// Earliest strong input or forced reference, for positional DSO selection.
+        #[inline]
+        pub fn strong_reference(&self) -> Option<StrongReference> {
+            self.strong_ref()
+        }
+        /// Binding preserved for a definition lost during COMDAT selection.
+        #[inline]
+        pub fn unresolved_binding(&self) -> u8 {
+            if self.lost_copy() == LostCopy::Unique {
+                bald_elf_types::STB_GNU_UNIQUE
+            } else if self.strong_ref().is_some() {
+                bald_elf_types::STB_GLOBAL
+            } else {
+                bald_elf_types::STB_WEAK
+            }
+        }
+        #[inline]
+        pub fn unresolved_type(&self) -> u8 {
+            self.undef_type() & 15
+        }
+        #[inline]
+        pub fn archive_visibility(&self) -> Option<u8> {
+            (self.undef_type() & 0x40 != 0).then_some((self.undef_type() >> 4) & 3)
+        }
+        /// LLD preserves STT_COMMON even after allocating the tentative definition.
+        #[inline]
+        pub fn common_type(&self, lld: bool) -> u8 {
+            if self.tls() & TLS_COMMON != 0 {
+                bald_elf_types::STT_TLS
+            } else if lld && self.unresolved_type() == bald_elf_types::STT_COMMON {
+                bald_elf_types::STT_COMMON
+            } else {
+                bald_elf_types::STT_OBJECT
+            }
+        }
+        /// The `st_info` this global writes for its defining symbol's: a
+        /// `--defsym` alias of a weak definition, the one strong global a weak
+        /// symbol defines, is GLOBAL, as in GNU ld and lld.
+        #[inline]
+        pub fn defined_info(&self, st_info: u8) -> u8 {
+            match (self.rank(), st_info >> 4) {
+                (RANK_WEAK, STB_GLOBAL) => (STB_WEAK << 4) | (st_info & 0xf),
+                (RANK_STRONG, STB_WEAK) => (STB_GLOBAL << 4) | (st_info & 0xf),
+                _ => st_info,
+            }
+        }
+        #[inline]
+        pub fn def(&self) -> Definition {
+            *self.def_ref()
+        }
+        #[inline]
+        pub fn to_global(&self) -> Global<'link> {
+            Global { name: *self.name_ref(), state: *self.state_ref(), def: *self.def_ref() }
+        }
+        state_fields! { get: rank: u8, undef_type: u8, visibility: u8, tls: u8, lost_copy: LostCopy,
+        version_alias: bool, variant_cc: bool, unique: UniqueState }
+    };
 }
 
-const _: () = core::assert!(std::mem::size_of::<PositionalHistory>() == 12);
-
-/// Each global's address, filled in after layout: a column beside the
-/// `Global`s rather than a field of theirs, so resolution writes and reads
-/// 48-byte records (56 with it: stage-gc x16 +1.6 ms and Zed debug +13.6 ms
-/// for 16 more bytes). Every global's value is zero until set.
-#[derive(Default)]
-pub struct GlobalValues(Vec<SymbolValue>);
-
-impl GlobalValues {
-    #[inline]
-    pub fn get(&self, id: GlobalId) -> SymbolValue {
-        self.0.get(id.index()).copied().unwrap_or(SymbolValue::ZERO)
-    }
-
-    #[inline]
-    pub fn set(&mut self, id: GlobalId, value: SymbolValue) {
-        if id.index() >= self.0.len() {
-            self.cover(id.index() + 1);
+/// The setters of `Global` and `GlobalMut`, over `def_mut`, `state_mut` and `name_mut`.
+macro_rules! setters {
+    () => {
+        parts! { mut def_mut def: Definition, state_mut state: GlobalState, name_mut name: NamePtr<'link> }
+        #[inline]
+        pub fn set_name(&mut self, name: &'link [u8]) {
+            (*self.name_mut(), self.state_mut().name_len) = NamePtr::new(name);
         }
-        self.0[id.index()] = value;
-    }
-
-    /// Room for `globals` values, zero-filled by fresh pages where it grows.
-    pub fn cover(&mut self, globals: usize) {
-        if globals > self.0.len() {
-            let mut grown: Vec<SymbolValue> = bytemuck::zeroed_vec(globals.max(self.0.len() * 2));
-            grown[..self.0.len()].copy_from_slice(&self.0);
-            self.0 = grown;
+        #[inline]
+        pub fn set_strong_ref(&mut self, reference: Option<StrongReference>) {
+            self.state_mut().strong = match reference {
+                None => 0,
+                Some(StrongReference::Forced) => 1,
+                Some(StrongReference::Expression) => 2,
+                Some(StrongReference::File(file)) => file.get().checked_add(3).expect("input file index overflow"),
+            };
         }
-    }
-
-    /// The values set so far: past its end, every value is zero.
-    #[inline]
-    pub fn as_slice(&self) -> &[SymbolValue] {
-        &self.0
-    }
-
-    /// Back to zero for every global from `globals` on, as for globals
-    /// popped off the table that a later intern could append again.
-    pub fn clear_from(&mut self, globals: usize) {
-        if let Some(tail) = self.0.get_mut(globals..) {
-            tail.fill(SymbolValue::ZERO);
+        #[inline]
+        pub fn set_unresolved_type(&mut self, kind: u8) {
+            let state = self.state_mut();
+            state.undef_type = (state.undef_type & 0xf0) | (kind & 15);
         }
-    }
-
-    /// Every global's value, `globals` of them, for a pass that writes them
-    /// in order beside the `Global`s.
-    pub fn all_mut(&mut self, globals: usize) -> &mut [SymbolValue] {
-        self.cover(globals);
-        &mut self.0[..globals]
-    }
+        /// LLD excludes archives by locality, without changing published visibility.
+        #[inline]
+        pub fn hide_archive(&mut self) {
+            let state = self.state_mut();
+            if state.undef_type & 0x40 == 0 {
+                state.undef_type |= 0x40 | ((state.visibility & 3) << 4);
+            }
+            state.visibility = merge_visibility(state.visibility, 2);
+        }
+        #[inline]
+        pub fn set_def(&mut self, value: Definition) {
+            *self.def_mut() = value;
+        }
+        #[inline]
+        pub fn or_tls(&mut self, bits: u8) {
+            self.state_mut().tls |= bits;
+        }
+        state_fields! { set: set_rank rank: u8, set_undef_type undef_type: u8, set_visibility visibility: u8,
+        set_tls tls: u8, set_lost_copy lost_copy: LostCopy, set_version_alias version_alias: bool,
+        set_variant_cc variant_cc: bool, set_unique unique: UniqueState }
+    };
 }
 
-/// By-value getter and setter pairs for `Global`'s fields.
-macro_rules! field_accessors {
-    ($($get:ident $set:ident: $ty:ty),*) => {$(
-        #[inline] pub fn $get(&self) -> $ty { self.$get }
-        #[inline] pub fn $set(&mut self, value: $ty) { self.$get = value; }
+/// A record's parts, by `&` or `&mut` (deref coercion makes one body serve fields that are values or references).
+macro_rules! parts {
+    (ref $($f:ident $field:ident: $ty:ty),*) => {$( #[inline] fn $f(&self) -> &$ty { &self.$field } )*};
+    (mut $($f:ident $field:ident: $ty:ty),*) => {$( #[inline] fn $f(&mut self) -> &mut $ty { &mut self.$field } )*};
+}
+/// By-value getters or setters of `GlobalState`'s plain fields.
+macro_rules! state_fields {
+    (get: $($field:ident: $ty:ty),*) => {$(
+        #[inline] pub fn $field(&self) -> $ty { self.state_ref().$field }
+    )*};
+    (set: $($set:ident $field:ident: $ty:ty),*) => {$(
+        #[inline] pub fn $set(&mut self, value: $ty) { self.state_mut().$field = value; }
     )*};
 }
 
 impl<'link> Global<'link> {
-    /// The address `value` (its entry in `GlobalValues`) gives this global,
-    /// unless every reference must have relaxed away.
-    #[inline]
-    pub fn value(&self, value: SymbolValue) -> Option<u64> {
-        (!matches!(self.def, Definition::DeferredUndef)).then(|| value.resolved_value())
-    }
-
-    #[inline]
-    pub fn name(&self) -> &'link [u8] {
-        // SAFETY: the pair was produced together by `NamePtr::new`.
-        unsafe { self.name_start.get(self.name_len) }
-    }
-    #[inline]
-    pub fn set_name(&mut self, name: &'link [u8]) {
-        (self.name_start, self.name_len) = bald_global_name::NamePtr::new(name);
-    }
-    #[inline]
-    pub fn strong_ref(&self) -> Option<StrongReference> {
-        match self.strong {
-            0 => None,
-            1 => Some(StrongReference::Forced),
-            2 => Some(StrongReference::Expression),
-            file => Some(StrongReference::File(FileId::from_u32(file - 3))),
-        }
-    }
-    #[inline]
-    pub fn set_strong_ref(&mut self, reference: Option<StrongReference>) {
-        self.strong = match reference {
-            None => 0,
-            Some(StrongReference::Forced) => 1,
-            Some(StrongReference::Expression) => 2,
-            Some(StrongReference::File(file)) => file.get().checked_add(3).expect("input file index overflow"),
-        };
-    }
-
+    getters!();
+    setters!();
     #[inline]
     pub fn undefined(name: &'link [u8]) -> Self {
-        let (name_start, name_len) = bald_global_name::NamePtr::new(name);
-        Self {
-            name_start,
+        let (name, name_len) = NamePtr::new(name);
+        let state = GlobalState {
             name_len,
             strong: 0,
-            def: Definition::WeakUndef,
             rank: RANK_UNDEF,
             undef_type: STT_NOTYPE,
             visibility: 0,
@@ -349,98 +381,8 @@ impl<'link> Global<'link> {
             version_alias: false,
             variant_cc: false,
             unique: UniqueState::NONE,
-        }
-    }
-
-    /// `value` is this global's entry in `GlobalValues`.
-    #[inline]
-    pub fn is_undefined_weak(&self, value: SymbolValue) -> bool {
-        match self.def {
-            Definition::WeakUndef => true,
-            Definition::Dynamic { weak: true, .. } => value.resolved_value() == 0,
-            Definition::Section(_)
-            | Definition::Common { .. }
-            | Definition::LinkerDefined
-            | Definition::Absolute { .. }
-            | Definition::DeferredUndef
-            | Definition::Dynamic { .. }
-            | Definition::DiscardedCommon { .. } => false,
-        }
-    }
-
-    /// A genuinely weak unresolved target, excluding waived strong references.
-    #[inline]
-    pub fn is_unbound_weak(&self, value: SymbolValue) -> bool {
-        self.strong_ref().is_none() && self.is_undefined_weak(value)
-    }
-
-    /// Earliest strong input or forced reference, for positional DSO selection.
-    pub fn strong_reference(&self) -> Option<StrongReference> {
-        self.strong_ref()
-    }
-
-    /// Binding preserved for a definition lost during COMDAT selection.
-    pub fn unresolved_binding(&self) -> u8 {
-        if self.lost_copy == LostCopy::Unique {
-            bald_elf_types::STB_GNU_UNIQUE
-        } else if self.strong_ref().is_some() {
-            bald_elf_types::STB_GLOBAL
-        } else {
-            bald_elf_types::STB_WEAK
-        }
-    }
-
-    pub fn unresolved_type(&self) -> u8 {
-        self.undef_type & 15
-    }
-
-    pub fn set_unresolved_type(&mut self, kind: u8) {
-        self.undef_type = (self.undef_type & 0xf0) | (kind & 15);
-    }
-
-    /// LLD excludes archives by locality, without changing published visibility.
-    pub fn hide_archive(&mut self) {
-        if self.undef_type & 0x40 == 0 {
-            self.undef_type |= 0x40 | ((self.visibility() & 3) << 4);
-        }
-        self.visibility = merge_visibility(self.visibility(), 2);
-    }
-
-    pub fn archive_visibility(&self) -> Option<u8> {
-        (self.undef_type & 0x40 != 0).then_some((self.undef_type >> 4) & 3)
-    }
-
-    /// LLD preserves STT_COMMON even after allocating the tentative definition.
-    #[inline]
-    pub fn common_type(&self, lld: bool) -> u8 {
-        if self.tls & TLS_COMMON != 0 {
-            bald_elf_types::STT_TLS
-        } else if lld && self.unresolved_type() == bald_elf_types::STT_COMMON {
-            bald_elf_types::STT_COMMON
-        } else {
-            bald_elf_types::STT_OBJECT
-        }
-    }
-
-    field_accessors! {
-        def set_def: Definition, rank set_rank: u8, undef_type set_undef_type: u8, visibility set_visibility: u8,
-        tls set_tls: u8, lost_copy set_lost_copy: LostCopy, version_alias set_version_alias: bool,
-        variant_cc set_variant_cc: bool, unique set_unique: UniqueState
-    }
-    #[inline]
-    pub fn or_tls(&mut self, bits: u8) {
-        self.tls |= bits;
-    }
-
-    /// The `st_info` this global writes for its defining symbol's: a
-    /// `--defsym` alias of a weak definition, the one strong global a weak
-    /// symbol defines, is GLOBAL, as in GNU ld and lld.
-    pub fn defined_info(&self, st_info: u8) -> u8 {
-        match (self.rank, st_info >> 4) {
-            (RANK_WEAK, STB_GLOBAL) => (STB_WEAK << 4) | (st_info & 0xf),
-            (RANK_STRONG, STB_WEAK) => (STB_GLOBAL << 4) | (st_info & 0xf),
-            _ => st_info,
-        }
+        };
+        Self { name, state, def: Definition::WeakUndef }
     }
 }
 
@@ -448,26 +390,6 @@ pub const RANK_UNDEF: u8 = 0;
 pub const RANK_WEAK: u8 = 1;
 pub const RANK_COMMON: u8 = 2;
 pub const RANK_STRONG: u8 = 3;
-
-/// ELF combines visibility by constraint rather than by binding strength or numeric encoding: INTERNAL is strongest, then HIDDEN, PROTECTED and DEFAULT.
-pub fn merge_visibility(current: u8, incoming: u8) -> u8 {
-    let strength = |visibility| match visibility {
-        1 => 3, // STV_INTERNAL
-        2 => 2, // STV_HIDDEN
-        3 => 1, // STV_PROTECTED
-        _ => 0, // STV_DEFAULT
-    };
-    if strength(incoming) > strength(current) { incoming } else { current }
-}
-
-pub fn visibility_name(visibility: u8) -> &'static str {
-    match visibility {
-        1 => "internal",
-        2 => "hidden",
-        3 => "protected",
-        _ => "default-visible",
-    }
-}
 
 /// Original binding and visibility of a symbol assigned in a rejected body.
 #[derive(Clone, Copy, Default)]
@@ -508,198 +430,340 @@ impl RejectedSymbols {
     }
 }
 
-/// Cold ownership metadata created only for requested cross-reference checks.
-pub enum CrossRefTarget {
-    Output(u32),
-    Named(Box<[u8]>),
-}
+/// Every global of a link, indexed by `GlobalId`, in three columns: passes
+/// that read definitions or state touch only those, and the walk's first
+/// write of a global touches one line of each dense column. The columns'
+/// lengths are always equal.
 #[derive(Default)]
-pub struct CrossRefOwners {
-    pub symbols: FxHashMap<GlobalId, u32>,
-    pub named: FxHashMap<GlobalId, Box<[u8]>>,
-    pub common: Option<CrossRefTarget>,
-    pub tls_common: Option<CrossRefTarget>,
+pub struct GlobalTable<'link> {
+    defs: Vec<Definition>,
+    state: Vec<GlobalState>,
+    names: Vec<NamePtr<'link>>,
 }
-
-/// Conditional assignments retain demand independently of their final value.
-#[derive(Default)]
-pub enum ProvideActivation<'link> {
-    /// Final LinkerDefined state is sufficient without an overriding assignment.
-    #[default]
-    Resolved,
-    /// No PROVIDE was demanded; skip all expression and lookup work.
-    Inactive,
-    /// Only names whose final definitions obscure their demand need a side table.
-    Overrides(Box<FxHashMap<&'link [u8], bool>>),
-}
-
-/// Every global of a link, indexed by `GlobalId`.
-#[derive(Default)]
-pub struct GlobalTable<'link>(Vec<Global<'link>>);
 /// One global, read-only.
 #[derive(Clone, Copy)]
-pub struct GlobalView<'a, 'link>(&'a Global<'link>);
-/// One global, writable.
-pub struct GlobalMut<'a, 'link>(&'a mut Global<'link>);
-/// A run of consecutive globals for one parallel writer (`GlobalTable::par_chunks_mut`).
-pub struct GlobalChunkMut<'a, 'link>(&'a mut [Global<'link>]);
+pub struct GlobalView<'a, 'link> {
+    def: &'a Definition,
+    state: &'a GlobalState,
+    name: &'a NamePtr<'link>,
+}
+/// One global, writable: a table's element, or a standalone `Global` (`of`).
+pub struct GlobalMut<'a, 'link> {
+    def: &'a mut Definition,
+    state: &'a mut GlobalState,
+    name: &'a mut NamePtr<'link>,
+}
+/// A run of consecutive globals for one writer (`GlobalTable::par_chunks_mut`); its columns' lengths are equal.
+pub struct GlobalChunkMut<'a, 'link> {
+    defs: &'a mut [Definition],
+    state: &'a mut [GlobalState],
+    names: &'a mut [NamePtr<'link>],
+}
+/// Uninitialized room for consecutive globals past a table's end
+/// (`GlobalTable::spare_mut`), written in place; its columns' lengths are equal.
+pub struct GlobalSpare<'a, 'link> {
+    defs: &'a mut [MaybeUninit<Definition>],
+    state: &'a mut [MaybeUninit<GlobalState>],
+    names: &'a mut [MaybeUninit<NamePtr<'link>>],
+}
 
-macro_rules! delegate {
-    ($($name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {$(
-        #[inline] pub fn $name(&self, $($arg: $ty),*) $(-> $ret)? { self.0.$name($($arg),*) }
-    )*};
-}
-macro_rules! delegate_mut {
-    ($($name:ident($($arg:ident: $ty:ty),*);)*) => {$(
-        #[inline] pub fn $name(&mut self, $($arg: $ty),*) { self.0.$name($($arg),*) }
-    )*};
-}
-macro_rules! getters {
-    () => {
-        delegate! {
-            value(value: SymbolValue) -> Option<u64>; name() -> &'link [u8]; strong_ref() -> Option<StrongReference>;
-            is_undefined_weak(value: SymbolValue) -> bool; is_unbound_weak(value: SymbolValue) -> bool;
-            strong_reference() -> Option<StrongReference>; unresolved_binding() -> u8; unresolved_type() -> u8;
-            archive_visibility() -> Option<u8>; common_type(lld: bool) -> u8; def() -> Definition; rank() -> u8;
-            undef_type() -> u8; visibility() -> u8; tls() -> u8; lost_copy() -> LostCopy; version_alias() -> bool;
-            variant_cc() -> bool; unique() -> UniqueState; defined_info(st_info: u8) -> u8;
-        }
-        #[inline]
-        pub fn to_global(&self) -> Global<'link> {
-            *self.0
-        }
-    };
+/// The parts of the record at `$i` of three equal-length columns, checked once against their length.
+macro_rules! element {
+    ($ty:ident, $cols:expr, $i:expr, $get:ident) => {{
+        let (index, (defs, state, names)) = ($i, $cols);
+        assert!(index < defs.len(), "global index out of range");
+        // SAFETY: in bounds of every column, as their lengths are equal.
+        unsafe { $ty { def: defs.$get(index), state: state.$get(index), name: names.$get(index) } }
+    }};
 }
 
 impl<'link> GlobalView<'_, 'link> {
     getters!();
-    /// A hint to fetch this global, for walks that read it a few steps later.
+    /// A hint to fetch this global's definition, for walks that read it a few steps later.
     #[inline(always)]
     pub fn prefetch(self) {
-        bald_parallel_write::prefetch_read(self.0);
+        bald_parallel_write::prefetch_read(self.def);
     }
 }
 
-impl<'link> GlobalMut<'_, 'link> {
+impl<'a, 'link> GlobalMut<'a, 'link> {
     getters!();
-    delegate_mut! {
-        set_name(name: &'link [u8]); set_strong_ref(reference: Option<StrongReference>); set_unresolved_type(kind: u8);
-        hide_archive(); set_def(value: Definition); set_rank(value: u8); set_undef_type(value: u8);
-        set_visibility(value: u8); set_tls(value: u8); set_lost_copy(value: LostCopy); set_version_alias(value: bool);
-        set_variant_cc(value: bool); set_unique(value: UniqueState); or_tls(bits: u8);
+    setters!();
+    /// A standalone record, written through the same accessors as a table's.
+    #[inline]
+    pub fn of(global: &'a mut Global<'link>) -> Self {
+        Self { def: &mut global.def, state: &mut global.state, name: &mut global.name }
     }
     /// Replace the whole record.
     #[inline]
     pub fn set(&mut self, global: Global<'link>) {
-        *self.0 = global;
+        (*self.def, *self.state, *self.name) = (global.def, global.state, global.name);
     }
     /// A shorter-lived handle on the same global, for a callee that takes one by value.
     #[inline]
     pub fn reborrow(&mut self) -> GlobalMut<'_, 'link> {
-        GlobalMut(self.0)
+        GlobalMut { def: self.def, state: self.state, name: self.name }
     }
     #[inline]
     pub fn view(&self) -> GlobalView<'_, 'link> {
-        GlobalView(self.0)
+        GlobalView { def: self.def, state: self.state, name: self.name }
     }
 }
 
-impl<'link> GlobalChunkMut<'_, 'link> {
-    delegate! { len() -> usize; is_empty() -> bool; }
+impl<'a, 'link> GlobalChunkMut<'a, 'link> {
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.defs.len()
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.defs.is_empty()
+    }
     /// The chunk's `index`th global.
     #[inline]
+    pub fn at(&self, index: usize) -> GlobalView<'_, 'link> {
+        element!(GlobalView, (&*self.defs, &*self.state, &*self.names), index, get_unchecked)
+    }
+    /// The chunk's `index`th global, writable.
+    #[inline]
     pub fn at_mut(&mut self, index: usize) -> GlobalMut<'_, 'link> {
-        GlobalMut(&mut self.0[index])
+        element!(GlobalMut, (&mut *self.defs, &mut *self.state, &mut *self.names), index, get_unchecked_mut)
     }
     /// The chunk's `index`th global, or `None` past its end.
     #[inline]
     pub fn try_at(&self, index: usize) -> Option<GlobalView<'_, 'link>> {
-        self.0.get(index).map(GlobalView)
+        (index < self.len()).then(|| self.at(index))
     }
     #[inline]
     pub fn iter(&self) -> impl ExactSizeIterator<Item = GlobalView<'_, 'link>> {
-        self.0.iter().map(GlobalView)
+        let columns = self.defs.iter().zip(&*self.state).zip(&*self.names);
+        columns.map(|((def, state), name)| GlobalView { def, state, name })
     }
+    /// The first `mid` globals, and the rest.
+    #[inline]
+    pub fn split_at_mut(self, mid: usize) -> (Self, Self) {
+        let (defs, defs_tail) = self.defs.split_at_mut(mid);
+        let (state, state_tail) = self.state.split_at_mut(mid);
+        let (names, names_tail) = self.names.split_at_mut(mid);
+        (Self { defs, state, names }, Self { defs: defs_tail, state: state_tail, names: names_tail })
+    }
+    /// The first global, writable for the chunk's lifetime, and the rest.
+    #[inline]
+    pub fn split_first_mut(self) -> Option<(GlobalMut<'a, 'link>, Self)> {
+        if self.is_empty() {
+            return None;
+        }
+        let (first, rest) = self.split_at_mut(1);
+        let global = GlobalMut { def: &mut first.defs[0], state: &mut first.state[0], name: &mut first.names[0] };
+        Some((global, rest))
+    }
+}
+
+impl<'a, 'link> GlobalSpare<'a, 'link> {
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.defs.len()
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.defs.is_empty()
+    }
+    /// The first `mid` slots, and the rest.
+    #[inline]
+    pub fn split_at_mut(self, mid: usize) -> (Self, Self) {
+        let (defs, defs_tail) = self.defs.split_at_mut(mid);
+        let (state, state_tail) = self.state.split_at_mut(mid);
+        let (names, names_tail) = self.names.split_at_mut(mid);
+        (Self { defs, state, names }, Self { defs: defs_tail, state: state_tail, names: names_tail })
+    }
+    /// Initialize the `index`th slot with `global`.
+    #[inline]
+    pub fn write(&mut self, index: usize, global: Global<'link>) {
+        let slot = element!(SpareSlot, (&mut *self.defs, &mut *self.state, &mut *self.names), index, get_unchecked_mut);
+        slot.def.write(global.def);
+        slot.state.write(global.state);
+        slot.name.write(global.name);
+    }
+    /// The `index`th global, writable.
+    /// # Safety
+    /// `write` initialized the slot.
+    #[inline]
+    pub unsafe fn assume_init_mut(&mut self, index: usize) -> GlobalMut<'_, 'link> {
+        let slot = element!(SpareSlot, (&mut *self.defs, &mut *self.state, &mut *self.names), index, get_unchecked_mut);
+        // SAFETY: the caller initialized the slot.
+        unsafe {
+            GlobalMut {
+                def: slot.def.assume_init_mut(),
+                state: slot.state.assume_init_mut(),
+                name: slot.name.assume_init_mut(),
+            }
+        }
+    }
+    /// The globals, every one written.
+    /// # Safety
+    /// `write` initialized every slot.
+    #[inline]
+    pub unsafe fn assume_init(self) -> GlobalChunkMut<'a, 'link> {
+        // SAFETY: the caller initialized every slot; MaybeUninit<T> has T's layout.
+        unsafe {
+            GlobalChunkMut {
+                defs: &mut *(self.defs as *mut [MaybeUninit<Definition>] as *mut [Definition]),
+                state: &mut *(self.state as *mut [MaybeUninit<GlobalState>] as *mut [GlobalState]),
+                names: &mut *(self.names as *mut [MaybeUninit<NamePtr<'link>>] as *mut [NamePtr<'link>]),
+            }
+        }
+    }
+}
+/// One slot of a `GlobalSpare`.
+struct SpareSlot<'s, 'link> {
+    def: &'s mut MaybeUninit<Definition>,
+    state: &'s mut MaybeUninit<GlobalState>,
+    name: &'s mut MaybeUninit<NamePtr<'link>>,
 }
 
 impl<'link> GlobalTable<'link> {
     #[inline]
     pub fn new() -> Self {
-        Self(Vec::new())
+        Self::default()
     }
-    #[inline]
+    /// A table of standalone records (a copy, for small and test tables).
     pub fn from_vec(globals: Vec<Global<'link>>) -> Self {
-        Self(globals)
+        let mut table = Self::with_capacity(globals.len());
+        for global in globals {
+            table.push(global);
+        }
+        table
     }
     #[inline]
     pub fn with_capacity(capacity: usize) -> Self {
-        Self(Vec::with_capacity(capacity))
+        Self {
+            defs: Vec::with_capacity(capacity),
+            state: Vec::with_capacity(capacity),
+            names: Vec::with_capacity(capacity),
+        }
     }
-    delegate! { len() -> usize; is_empty() -> bool; capacity() -> usize; }
-    delegate_mut! { reserve(additional: usize); truncate(len: usize); }
-    /// Address and length: this table's identity, for memos keyed by it.
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.defs.len()
+    }
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.defs.is_empty()
+    }
+    #[inline]
+    pub fn capacity(&self) -> usize {
+        self.defs.capacity().min(self.state.capacity()).min(self.names.capacity())
+    }
+    pub fn reserve(&mut self, additional: usize) {
+        self.defs.reserve(additional);
+        self.state.reserve(additional);
+        self.names.reserve(additional);
+    }
+    pub fn truncate(&mut self, len: usize) {
+        self.defs.truncate(len);
+        self.state.truncate(len);
+        self.names.truncate(len);
+    }
+    /// The definitions column's address and length: this table's identity, for memos keyed by it.
     #[inline]
     pub fn identity(&self) -> (usize, usize) {
-        (self.0.as_ptr() as usize, self.0.len())
+        (self.defs.as_ptr() as usize, self.defs.len())
     }
-    /// Move the globals to a fresh allocation of the same capacity.
-    #[inline]
+    /// Move the globals to fresh allocations of the same capacity.
     pub fn refresh(&mut self) {
-        let mut fresh = Vec::with_capacity(self.0.capacity());
-        fresh.append(&mut self.0);
-        self.0 = fresh;
+        fn fresh<T>(column: &mut Vec<T>) {
+            let mut fresh = Vec::with_capacity(column.capacity());
+            fresh.append(column);
+            *column = fresh;
+        }
+        fresh(&mut self.defs);
+        fresh(&mut self.state);
+        fresh(&mut self.names);
     }
     #[inline]
     pub fn push(&mut self, global: Global<'link>) -> GlobalId {
-        let id = GlobalId::from_u32(self.0.len() as u32);
-        self.0.push(global);
+        let id = GlobalId::from_u32(self.defs.len() as u32);
+        self.defs.push(global.def);
+        self.state.push(global.state);
+        self.names.push(global.name);
         id
+    }
+    /// The first `count` slots past the end, to write in place before `set_len`; capacity must cover them.
+    pub fn spare_mut(&mut self, count: usize) -> GlobalSpare<'_, 'link> {
+        GlobalSpare {
+            defs: &mut self.defs.spare_capacity_mut()[..count],
+            state: &mut self.state.spare_capacity_mut()[..count],
+            names: &mut self.names.spare_capacity_mut()[..count],
+        }
+    }
+    /// # Safety
+    /// Every global below `len` is initialized (as through `spare_mut`), and `len` is within capacity.
+    pub unsafe fn set_len(&mut self, len: usize) {
+        // SAFETY: as the caller guarantees, for each column.
+        unsafe {
+            self.defs.set_len(len);
+            self.state.set_len(len);
+            self.names.set_len(len);
+        }
     }
     #[inline]
     pub fn get(&self, id: GlobalId) -> GlobalView<'_, 'link> {
-        GlobalView(&self.0[id.index()])
+        self.at(id.index())
     }
     /// `get`, or `None` past the end.
     #[inline]
     pub fn try_get(&self, id: GlobalId) -> Option<GlobalView<'_, 'link>> {
-        self.0.get(id.index()).map(GlobalView)
+        (id.index() < self.len()).then(|| self.at(id.index()))
     }
     #[inline]
     pub fn at(&self, index: usize) -> GlobalView<'_, 'link> {
-        GlobalView(&self.0[index])
+        element!(GlobalView, (&self.defs, &self.state, &self.names), index, get_unchecked)
     }
     #[inline]
     pub fn get_mut(&mut self, id: GlobalId) -> GlobalMut<'_, 'link> {
-        GlobalMut(&mut self.0[id.index()])
+        self.at_mut(id.index())
     }
     #[inline]
     pub fn at_mut(&mut self, index: usize) -> GlobalMut<'_, 'link> {
-        GlobalMut(&mut self.0[index])
+        element!(GlobalMut, (&mut self.defs, &mut self.state, &mut self.names), index, get_unchecked_mut)
     }
     #[inline]
     pub fn iter(&self) -> impl ExactSizeIterator<Item = GlobalView<'_, 'link>> + DoubleEndedIterator + Clone {
-        self.0.iter().map(GlobalView)
+        let columns = self.defs.iter().zip(&self.state).zip(&self.names);
+        columns.map(|((def, state), name)| GlobalView { def, state, name })
     }
     #[inline]
     pub fn iter_range(&self, range: std::ops::Range<usize>) -> impl ExactSizeIterator<Item = GlobalView<'_, 'link>> {
-        self.0[range].iter().map(GlobalView)
+        let columns = self.defs[range.clone()].iter().zip(&self.state[range.clone()]).zip(&self.names[range]);
+        columns.map(|((def, state), name)| GlobalView { def, state, name })
+    }
+    /// The whole table as one writable run.
+    #[inline]
+    pub fn as_chunk_mut(&mut self) -> GlobalChunkMut<'_, 'link> {
+        GlobalChunkMut { defs: &mut self.defs, state: &mut self.state, names: &mut self.names }
     }
     #[inline]
     pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = GlobalMut<'_, 'link>> + DoubleEndedIterator {
-        self.0.iter_mut().map(GlobalMut)
+        let columns = self.defs.iter_mut().zip(&mut self.state).zip(&mut self.names);
+        columns.map(|((def, state), name)| GlobalMut { def, state, name })
     }
     #[inline]
     pub fn par_iter(&self) -> impl IndexedParallelIterator<Item = GlobalView<'_, 'link>> {
-        self.0.par_iter().map(GlobalView)
+        let columns = self.defs.par_iter().zip(self.state.par_iter()).zip(self.names.par_iter());
+        columns.map(|((def, state), name)| GlobalView { def, state, name })
     }
     #[inline]
     pub fn par_iter_mut(&mut self) -> impl IndexedParallelIterator<Item = GlobalMut<'_, 'link>> {
-        self.0.par_iter_mut().map(GlobalMut)
+        let columns = self.defs.par_iter_mut().zip(self.state.par_iter_mut()).zip(self.names.par_iter_mut());
+        columns.map(|((def, state), name)| GlobalMut { def, state, name })
     }
     /// Consecutive runs of `size` globals (the last may be shorter), the `n`th starting at global `n * size`.
     #[inline]
     pub fn par_chunks_mut(&mut self, size: usize) -> impl IndexedParallelIterator<Item = GlobalChunkMut<'_, 'link>> {
-        rayon::slice::ParallelSliceMut::par_chunks_mut(&mut *self.0, size).map(GlobalChunkMut)
+        use rayon::slice::ParallelSliceMut;
+        let columns =
+            self.defs.par_chunks_mut(size).zip(self.state.par_chunks_mut(size)).zip(self.names.par_chunks_mut(size));
+        columns.map(|((defs, state), names)| GlobalChunkMut { defs, state, names })
     }
 }
 
@@ -791,15 +855,6 @@ pub struct Resolution<'link> {
     /// spelled `foo`, ascending: debug sections still name `foo` there
     /// (GNU PR 16910). Empty without `--wrap`.
     pub debug_unwraps: Vec<DebugUnwrap>,
-}
-
-/// One file's global slot that `--wrap` redirected: `offset` counts from
-/// the file's `first_global`; `real` is the unwrapped name's global, if any.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DebugUnwrap {
-    pub file: u32,
-    pub offset: u32,
-    pub real: Option<GlobalId>,
 }
 
 pub struct InheritedVersionNodes {
@@ -901,30 +956,6 @@ impl<'link> Resolution<'link> {
     }
 }
 
-/// `Resolution::script_sections`' entry for a symbol the script evaluation made absolute.
-pub const SCRIPT_ABSOLUTE: u32 = u32::MAX;
-
-/// A script assignment's symbol type and section (see `Resolution::script_symbols`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ScriptSymbol {
-    /// GNU ARM function assignments retain their source instruction state.
-    pub thumb: bool,
-    pub global: GlobalId,
-    pub sym_type: u8,
-    pub section: ScriptSection,
-    /// GNU ld's `x = f`: the global named, whose ppc64 local entry it keeps.
-    pub alias: Option<GlobalId>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScriptSection {
-    Evaluated,
-    Absolute,
-    /// The output section of this global's definition (ld.lld's
-    /// `f + 1`, which is relative to `f`'s section).
-    RelativeTo(GlobalId),
-}
-
 pub fn lookup_gidx(shards: &NameIndex<'_>, keys: &NameHashKeys, name: &[u8]) -> Option<GlobalId> {
     let h = name_hash(name);
     shards.find(shard_of_hash(h), h, name_confirm(keys, name), name.len()).map(GlobalId::from_u32)
@@ -955,45 +986,4 @@ pub fn intern_alias(shards: &mut NameIndex<'_>, keys: &NameHashKeys, name: &[u8]
     if shards.find(shard_of_hash(h), h, c, name.len()).is_none() {
         shards.insert_new(shard_of_hash(h), c, name.len(), target.index() as u32);
     }
-}
-
-/// `__start_SECNAME` / `__stop_SECNAME` encapsulation symbols: if SECNAME is a valid C identifier, the linker defines them as the bounds of the output
-/// section of that name. Returns the section name.
-pub fn start_stop_target(name: &[u8]) -> Option<&[u8]> {
-    let sec = name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_"))?;
-    bald_elf_types::is_c_identifier(sec).then_some(sec)
-}
-
-/// The part of a `__start_`/`__stop_` name after the prefix, whatever it is.
-pub fn start_stop_suffix(name: &[u8]) -> Option<&[u8]> {
-    name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_")).filter(|suffix| !suffix.is_empty())
-}
-
-/// The default-visibility names the linker defines at the image's standard
-/// bounds when anything names them, a shared library's definition
-/// included (LLD's `addReservedSymbols`; GNU ld's default script). An
-/// executable defines its own and exports it, as both linkers do.
-pub const STANDARD_LINKER_SYMBOLS: [&[u8]; 8] =
-    [b"__bss_start", b"end", b"_end", b"etext", b"_etext", b"__etext", b"edata", b"_edata"];
-
-/// What first marked each section a garbage collection kept: a chain of
-/// them from a section ends at a root, and is one reason it is live.
-pub struct GcParents {
-    /// Each file's first section's index in `words`, and their count.
-    pub base: Vec<u32>,
-    /// `UNKNOWN`, `ROOT`, `SECTION` plus a section's index in `words`, or
-    /// `FILE` with the index of a file that keeps the section by itself.
-    pub words: Vec<u32>,
-}
-impl GcParents {
-    pub const UNKNOWN: u32 = 0;
-    pub const ROOT: u32 = 1;
-    pub const SECTION: u32 = 2;
-    pub const FILE: u32 = 1 << 31;
-}
-
-/// Canonical section identity shared by resolution and final bound metadata.
-#[inline]
-pub fn start_stop_section_name<'a>(renamed: &[(&'a [u8], &'a [u8])], suffix: &'a [u8]) -> &'a [u8] {
-    renamed.iter().find(|(spelled, _)| *spelled == suffix).map_or(suffix, |(_, section)| section)
 }

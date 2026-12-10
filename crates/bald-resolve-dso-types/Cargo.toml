@@ -22,6 +22,7 @@ bald-resolve-dso-commons.workspace = true
 bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-error.workspace = true
 [dev-dependencies]

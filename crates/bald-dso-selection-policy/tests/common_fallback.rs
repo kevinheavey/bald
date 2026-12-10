@@ -3,7 +3,8 @@ use bald_dynamic::SharedObject;
 use bald_input_storage::{ArenaAlloc, LinkStorage};
 use bald_input_types::DsoId;
 use bald_layout_dyn_demand::DemandState;
-use bald_resolve_types::{Definition, DynamicSource, NSHARDS, PositionalHistory, Resolution, Shard, intern_extra};
+use bald_resolve_side::PositionalHistory;
+use bald_resolve_types::{Definition, DynamicSource, NSHARDS, Resolution, Shard, intern_extra};
 use bald_test_support_elf_images::shared_image;
 use bald_test_support_resolution::empty_resolution;
 

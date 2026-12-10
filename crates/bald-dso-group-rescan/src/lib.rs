@@ -3,7 +3,8 @@
 use bald_dso_selection_policy::order::InputOrder;
 use bald_dynamic::SharedObject;
 use bald_input_types::FileRef;
-use bald_resolve_types::{Definition, PositionalHistory, Resolution, StrongReference};
+use bald_resolve_side::PositionalHistory;
+use bald_resolve_types::{Definition, Resolution, StrongReference};
 
 pub fn required(
     files: &[FileRef<'_>],

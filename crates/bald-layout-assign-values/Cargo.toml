@@ -18,6 +18,7 @@ bald-got-types.workspace = true
 bald-script-expr.workspace = true
 bald-script-env.workspace = true
 bald-layout-placement.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true

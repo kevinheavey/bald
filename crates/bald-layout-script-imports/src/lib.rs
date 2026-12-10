@@ -161,7 +161,7 @@ pub fn provided(
             continue;
         }
         if matches!(&resolution.active_script_provides,
-            bald_resolve_types::ProvideActivation::Overrides(names)
+            bald_resolve_side::ProvideActivation::Overrides(names)
                 if names.get(a.name.as_bytes()) == Some(&true))
         {
             queue.push(std::cmp::Reverse((1, index)));

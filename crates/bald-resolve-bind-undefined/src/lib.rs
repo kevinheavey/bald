@@ -4,10 +4,8 @@ use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_resolve_section_names as section_names;
 use bald_resolve_section_names::alloc_output_names;
 use bald_resolve_shard_state::UndefinedClassification;
-use bald_resolve_types::{
-    Definition, DynamicSource, GlobalTable, RANK_UNDEF, StrongReference, start_stop_suffix, start_stop_target,
-    tls_mismatch,
-};
+use bald_resolve_side::{start_stop_suffix, start_stop_target};
+use bald_resolve_types::{Definition, DynamicSource, GlobalTable, RANK_UNDEF, StrongReference, tls_mismatch};
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
 pub struct Inputs<'a, 'link> {
@@ -144,7 +142,7 @@ pub fn classify<'link, const HEADER_START: bool>(
     for (index, found) in undefined.into_iter().zip(providers) {
         let mut global = globals.at_mut(index);
         if inputs.symbols.ld_lld
-            && global.lost_copy() == bald_resolve_types::LostCopy::Weak
+            && global.lost_copy() == bald_resolve_side::LostCopy::Weak
             && !matches!(global.strong_ref(), Some(StrongReference::Forced | StrongReference::Expression))
         {
             global.set_strong_ref(None);
@@ -276,7 +274,7 @@ pub fn classify<'link, const HEADER_START: bool>(
         } else if (global.visibility() == 0 || inputs.relocatable)
             && inputs.shared
             && (inputs.script_layout.is_none() || inputs.symbols.ld_lld || weak_ref || start_stop_target(global.name()).is_none_or(|name| !section_names::renamed(inputs.files, inputs.script_layout, name)))
-            && (inputs.symbols.ld_lld || global.lost_copy() != bald_resolve_types::LostCopy::Strong || global.strong_ref().is_some())
+            && (inputs.symbols.ld_lld || global.lost_copy() != bald_resolve_side::LostCopy::Strong || global.strong_ref().is_some())
             // A versioned reference names a version no provider defined,
             // so it cannot become an import (its verneed has no file). A
             // relocatable output keeps it undefined, versioned, as ld does.
@@ -299,7 +297,7 @@ pub fn classify<'link, const HEADER_START: bool>(
             });
             if weak_unresolved {
                 global.set_strong_ref(None);
-            } else if global.strong_ref().is_some() || global.lost_copy() == bald_resolve_types::LostCopy::Weak {
+            } else if global.strong_ref().is_some() || global.lost_copy() == bald_resolve_side::LostCopy::Weak {
                 strong_dynamic_references.push(index);
             }
         } else if weak_unresolved {
@@ -329,7 +327,7 @@ fn reference_lost_strong<'link>(
         .iter()
         .copied()
         .filter(|&i| {
-            globals.at(i).lost_copy() == bald_resolve_types::LostCopy::Strong && globals.at(i).strong_ref().is_none()
+            globals.at(i).lost_copy() == bald_resolve_side::LostCopy::Strong && globals.at(i).strong_ref().is_none()
         })
         .map(|i| (globals.at(i).name(), i))
         .collect();

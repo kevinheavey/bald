@@ -13,7 +13,8 @@ use bald_input_types::GlobalId;
 use bald_layout_assign_values::{GlobalRecords, GlobalResolveContext};
 use bald_layout_placement::symbol_section;
 use bald_layout_types::{CopyRelocation, SymChunk};
-use bald_resolve_types::{Definition, Resolution, ScriptSection};
+use bald_resolve_side::ScriptSection;
+use bald_resolve_types::{Definition, Resolution};
 use rustc_hash::FxHashSet;
 
 fn record_mut<'r>(records: &'r mut GlobalRecords<'_>, index: usize) -> Option<&'r mut Sym> {

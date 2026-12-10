@@ -4,8 +4,9 @@ use bald_elf_types::{STB_GLOBAL, STB_WEAK, STT_NOTYPE};
 use bald_input_types::{FileId, InputSymbolId, SymbolId, SymbolValue};
 use bald_resolve_shard_state::ShardGlobalId;
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
+use bald_resolve_side::{LostCopy, UniqueState};
 use bald_resolve_types::{
-    Definition, Global, LostCopy, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE, UniqueState,
+    Definition, Global, GlobalMut, RANK_STRONG, RANK_UNDEF, RANK_WEAK, StrongReference, TLS_PLAIN_REFERENCE,
 };
 
 fn symbol() -> InputSymbolId {
@@ -88,8 +89,15 @@ fn ordinary_binding_step() {
         let policy: DefinitionPolicy = kani::any();
         // Direct input objects arrive in load order. The displaced-history
         // callback records archive/DSO metadata and only borrows the old global.
-        let collision =
-            select(&mut global, source, if weak { STB_WEAK } else { STB_GLOBAL }, policy, false, |_| false, |_| {});
+        let collision = select(
+            GlobalMut::of(&mut global),
+            source,
+            if weak { STB_WEAK } else { STB_GLOBAL },
+            policy,
+            false,
+            |_| false,
+            |_| {},
+        );
         assert_eq!(collision.is_some(), !weak && prefix.first_strong.is_some() && !policy.allow_multiple_def);
         if let Some(collision) = collision {
             assert!(!collision.previous_unique);
@@ -106,7 +114,7 @@ fn ordinary_binding_step() {
             false,
             &mut UndefinedTypes::default(),
             ShardGlobalId::from_u32(kani::any()),
-            &mut global,
+            GlobalMut::of(&mut global),
             Declaration { file, weak, symbol_type: STT_NOTYPE },
             &mut tls_touched,
         );

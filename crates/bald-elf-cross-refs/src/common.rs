@@ -1,6 +1,7 @@
 use crate::OwnerInputs;
 use bald_input_types::FileRef;
-use bald_resolve_types::{CrossRefOwners, CrossRefTarget, Definition, Resolution, SCRIPT_ABSOLUTE};
+use bald_resolve_side::{CrossRefOwners, CrossRefTarget, SCRIPT_ABSOLUTE};
+use bald_resolve_types::{Definition, Resolution};
 use bald_script_sections::Place;
 
 fn logical(input: &OwnerInputs<'_, '_>, tls: bool, file: Option<&FileRef<'_>>) -> Option<CrossRefTarget> {

@@ -20,6 +20,7 @@ bald-relink-reuse.workspace = true
 bald-output-rel-metadata.workspace = true
 bald-layout-script-state.workspace = true
 bald-layout-placement.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true

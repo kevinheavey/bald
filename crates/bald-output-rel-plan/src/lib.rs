@@ -384,7 +384,7 @@ fn plan_for<'link, const LLD: bool>(
                         resolution.globals.at(index).def(),
                         Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }
                     ) && (resolution.globals.at(index).name() != obj.sym_name(symbol)
-                        || resolution.globals.at(index).lost_copy() != bald_resolve_types::LostCopy::None)
+                        || resolution.globals.at(index).lost_copy() != bald_resolve_side::LostCopy::None)
                 {
                     object_references[index] = true;
                 }
@@ -414,13 +414,13 @@ fn plan_for<'link, const LLD: bool>(
         let g = resolution.globals.at(index);
         let filtered = retained.get(index) == Some(&false);
         if !LLD
-            && g.lost_copy() == bald_resolve_types::LostCopy::Strong
+            && g.lost_copy() == bald_resolve_side::LostCopy::Strong
             && !matches!(g.def(), Definition::Section(_) | Definition::Absolute { .. })
             && g.strong_ref().is_none()
             || filtered && entry.is_none_or(|id| id.index() != index)
             || omitted[index]
-                && !(g.lost_copy() != bald_resolve_types::LostCopy::None
-                    && (LLD || g.lost_copy() == bald_resolve_types::LostCopy::Weak))
+                && !(g.lost_copy() != bald_resolve_side::LostCopy::None
+                    && (LLD || g.lost_copy() == bald_resolve_side::LostCopy::Weak))
             || (LLD && !object_references[index] || needed.get(index) == Some(&false))
                 && matches!(g.def(), Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
         {
@@ -433,7 +433,7 @@ fn plan_for<'link, const LLD: bool>(
                 .filter(|&&binding| {
                     binding != 0
                         && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                        && g.lost_copy() == bald_resolve_types::LostCopy::None
+                        && g.lost_copy() == bald_resolve_side::LostCopy::None
                 })
                 .copied()
                 .unwrap_or_else(|| g.unresolved_binding())
@@ -525,7 +525,7 @@ fn plan_for<'link, const LLD: bool>(
                     && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
                 {
                     unresolved_binding()
-                } else if g.lost_copy() == bald_resolve_types::LostCopy::Unique {
+                } else if g.lost_copy() == bald_resolve_side::LostCopy::Unique {
                     bald_elf_types::STB_GNU_UNIQUE
                 } else if weak {
                     STB_WEAK

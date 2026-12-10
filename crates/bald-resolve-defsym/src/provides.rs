@@ -1,7 +1,8 @@
 //! Reconcile GNU DSO-only default demand after conditional libraries settle.
 use bald_dynamic::SharedObject;
 use bald_input_types::{DsoId, GlobalId};
-use bald_resolve_types::{ProvideActivation, Resolution, StrongReference};
+use bald_resolve_side::ProvideActivation;
+use bald_resolve_types::{Resolution, StrongReference};
 use bald_script_sections::Sections;
 use rustc_hash::{FxHashMap, FxHashSet};
 

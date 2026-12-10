@@ -15,6 +15,7 @@ rustc-hash.workspace = true
 bald-args-elf.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-resolve-section-names.workspace = true
 bald-resolve-shard-state.workspace = true

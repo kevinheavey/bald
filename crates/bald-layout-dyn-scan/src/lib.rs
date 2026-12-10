@@ -242,8 +242,8 @@ pub fn scan_prepare(
                 }
                 Definition::Common { .. } | Definition::DiscardedCommon { .. } => visible,
                 Definition::LinkerDefined
-                    if bald_resolve_types::start_stop_suffix(g.name()).is_some()
-                        || ((bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&g.name())
+                    if bald_resolve_side::start_stop_suffix(g.name()).is_some()
+                        || ((bald_resolve_side::STANDARD_LINKER_SYMBOLS.contains(&g.name())
                             || !lld_exports && bald_elf_reserved_symbols::gnu_export_bound(g.name()))
                             || !lld_exports && !shared && g.name() == b"__executable_start")
                         || g.name() == b"__global_pointer$"
@@ -438,7 +438,7 @@ pub fn scan_prepare(
                                 || script_defined.contains(g.name())
                                 || resolution.is_defsym_alias(gidx)
                                 || resolution.start_stop_defined.contains(&gidx)
-                                || ((bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&g.name())
+                                || ((bald_resolve_side::STANDARD_LINKER_SYMBOLS.contains(&g.name())
                                     || !lld_exports && bald_elf_reserved_symbols::gnu_export_bound(g.name()))
                                     || !lld_exports && !shared && g.name() == b"__executable_start"))
                 }

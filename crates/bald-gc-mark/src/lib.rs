@@ -9,7 +9,8 @@ use bald_gc_unwind::{
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId, SymbolId};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_types::{Definition, GcParents, GlobalView, Resolution};
+use bald_resolve_side::GcParents;
+use bald_resolve_types::{Definition, GlobalView, Resolution};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 /// Mark state carried across the staged (resolve-overlapped) gc:

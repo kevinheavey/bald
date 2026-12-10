@@ -1,4 +1,4 @@
-use bald_resolve_types::start_stop_section_name;
+use bald_resolve_side::start_stop_section_name;
 
 #[test]
 fn explicit_rename_selects_canonical_bound_identity() {

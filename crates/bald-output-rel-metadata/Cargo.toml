@@ -20,6 +20,7 @@ bald-script-env.workspace = true
 bald-layout-script-state.workspace = true
 bald-elf-abi.workspace = true
 bald-input-types.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-layout-placement.workspace = true
 bald-input-cache-state.workspace = true

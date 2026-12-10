@@ -15,6 +15,7 @@ rustc-hash.workspace = true
 bald-input-types.workspace = true
 bald-input-name.workspace = true
 bald-name-routes.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 
 [lints]

@@ -13,6 +13,7 @@ bald-script-early.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-script-state.workspace = true
 bald-layout-types.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-script-sections.workspace = true
 bald-script-expr.workspace = true

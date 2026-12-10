@@ -1,9 +1,9 @@
 use super::*;
 use bald_input_storage::ArenaAlloc;
 use bald_resolve_shard_state::ShardOut;
+use bald_resolve_side::PositionalHistory;
 use bald_resolve_types::{
-    Global, GlobalTable, NSHARDS, PositionalHistory, RANK_COMMON, Shard, ShardEntry, name_confirm, name_hash,
-    shard_of_hash,
+    Global, GlobalTable, NSHARDS, RANK_COMMON, Shard, ShardEntry, name_confirm, name_hash, shard_of_hash,
 };
 
 fn merged_snapshot(workers: usize) -> Vec<String> {

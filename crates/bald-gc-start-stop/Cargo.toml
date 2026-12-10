@@ -19,6 +19,7 @@ bald-gc-edges.workspace = true
 bald-gc-pre.workspace = true
 bald-input-types.workspace = true
 bald-parallel-write.workspace = true
+bald-resolve-side.workspace = true
 bald-resolve-types.workspace = true
 bald-version-script.workspace = true
 rayon.workspace = true
