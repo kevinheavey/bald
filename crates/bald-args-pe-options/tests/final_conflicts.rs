@@ -7,17 +7,17 @@ use std::mem::ManuallyDrop;
 
 // These two conflicts use literal diagnostics. No sysroot or toolchain
 // directory was supplied, so enumerating a directory would be a failure.
-fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
+pub fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
     panic!("unexpected formatted diagnostic")
 }
 
-fn unexpected_directory<P>(path: P) -> std::io::Result<std::fs::ReadDir> {
+pub fn unexpected_directory<P>(path: P) -> std::io::Result<std::fs::ReadDir> {
     std::mem::forget(path);
     panic!("unexpected directory lookup")
 }
 
 // All side outputs and implicit output naming are disabled in this fixture.
-fn unexpected_extension<S>(_: &std::path::Path, extension: S) -> std::path::PathBuf {
+pub fn unexpected_extension<S>(_: &std::path::Path, extension: S) -> std::path::PathBuf {
     std::mem::forget(extension);
     panic!("unexpected derived output path")
 }

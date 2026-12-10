@@ -6,11 +6,11 @@ use std::mem::ManuallyDrop;
 
 // Valid headers on this path require no formatted error. If formatting is
 // reached, fail the proof immediately rather than exploring the formatter.
-fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
+pub fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
     panic!("formatted a diagnostic while encoding valid headers")
 }
 
-fn unexpected_error<T>(_: bald_error_core::ErrorKind, error: T) -> bald_error_core::Error {
+pub fn unexpected_error<T>(_: bald_error_core::ErrorKind, error: T) -> bald_error_core::Error {
     std::mem::forget(error);
     panic!("writer rejected valid header inputs")
 }
@@ -52,27 +52,7 @@ fn check_header(pe32: bool, gnu: bool) {
     opts.dll_characteristics = extra;
     let rva: u32 = kani::any();
     let size: u32 = kani::any();
-    let inputs = HeaderInputs {
-        options: header_options(&opts, no_seh),
-        dos_stub: None,
-        output_sections: &[],
-        section_order: &[],
-        statement_only: &[],
-        text_section: None,
-        entry_rva: 0,
-        image_end: 0x1000,
-        headers_size: 512,
-        reloc_rva: rva.into(),
-        reloc_size: size.into(),
-        import_dirs: [0; 4],
-        exception_dir: [0; 2],
-        export_dir: [0; 2],
-        tls_dir: [0; 2],
-        debug_dir: [0; 2],
-        delay_dir: [0; 2],
-        load_config_dir: [0; 2],
-        resource_dir: [0; 2],
-    };
+    let inputs = HeaderInputs { reloc_rva: rva.into(), reloc_size: size.into(), ..empty_inputs(&opts, no_seh) };
     let mut image = [0u8; 512];
     assert!(ManuallyDrop::new(write_headers(&mut image, &inputs)).is_ok());
     let word = |offset: usize| u16::from_le_bytes(image[offset..offset + 2].try_into().unwrap());
@@ -94,4 +74,70 @@ fn check_header(pe32: bool, gnu: bool) {
     assert_eq!(dword(directory + 4), size);
     kani::cover!(pe32 && size > 0 && !fixed && dynamic);
     kani::cover!(!pe32 && size == 0 && fixed && !dynamic);
+}
+
+fn empty_inputs(opts: &PeOptions, no_seh: bool) -> HeaderInputs<'static> {
+    HeaderInputs {
+        options: header_options(opts, no_seh),
+        dos_stub: None,
+        output_sections: &[],
+        section_order: &[],
+        statement_only: &[],
+        text_section: None,
+        entry_rva: 0,
+        image_end: 0x1000,
+        headers_size: 512,
+        reloc_rva: 0,
+        reloc_size: 0,
+        import_dirs: [0; 4],
+        exception_dir: [0; 2],
+        export_dir: [0; 2],
+        tls_dir: [0; 2],
+        debug_dir: [0; 2],
+        delay_dir: [0; 2],
+        load_config_dir: [0; 2],
+        resource_dir: [0; 2],
+    }
+}
+
+#[kani::proof]
+#[kani::stub(bald_error::categorize, unexpected_error)]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::unwind(8)]
+fn pe_version_fields_and_subsystem_reach_their_distinct_header_offsets() {
+    match (kani::any(), kani::any()) {
+        (false, false) => check_versions(false, false),
+        (false, true) => check_versions(false, true),
+        (true, false) => check_versions(true, false),
+        (true, true) => check_versions(true, true),
+    }
+}
+
+fn check_versions(pe32: bool, gnu: bool) {
+    let fields: [u16; 7] = kani::any();
+    let mut opts = ManuallyDrop::new(PeOptions::default());
+    opts.machine = if pe32 { 0x14c } else { 0x8664 };
+    opts.gnu_ld = gnu;
+    opts.image_base = 0x400000;
+    opts.os_version = (fields[0], fields[1]);
+    opts.image_version = (fields[2], fields[3]);
+    opts.subsystem_version = (fields[4], fields[5]);
+    opts.subsystem = fields[6];
+    let mut image = [0; 512];
+    let inputs = empty_inputs(&opts, false);
+    assert!(ManuallyDrop::new(write_headers(&mut image, &inputs)).is_ok());
+    let pe = u32::from_le_bytes(image[0x3c..0x40].try_into().unwrap()) as usize;
+    assert_eq!(&image[pe..pe + 4], b"PE\0\0");
+    let optional = pe + 24;
+    let word = |offset: usize| u16::from_le_bytes(image[optional + offset..optional + offset + 2].try_into().unwrap());
+    assert_eq!(word(0), if pe32 { 0x10b } else { 0x20b });
+    assert_eq!(word(40), fields[0]);
+    assert_eq!(word(42), fields[1]);
+    assert_eq!(word(44), fields[2]);
+    assert_eq!(word(46), fields[3]);
+    assert_eq!(word(48), fields[4]);
+    assert_eq!(word(50), fields[5]);
+    assert_eq!(word(68), fields[6]);
+    kani::cover!(matches!(fields, [12, 0, 0, 0, 8, 9, 3]));
 }
