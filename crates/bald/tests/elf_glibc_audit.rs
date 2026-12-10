@@ -1009,3 +1009,122 @@ int main(void) {
 fn tst_audit_tlsdesc() {
     descriptor_audit(true);
 }
+
+#[test]
+fn tst_audit_tlsdesc_dlopen2() {
+    let mut t = TestDir::new();
+    let list = r#"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+static void check_tls(void) {
+    void *modules[19];
+    for (int i = 0; i < 19; ++i) {
+        char name[32];
+        snprintf(name, sizeof name, "audit-tls-%d.so", i);
+        modules[i] = dlopen(name, RTLD_NOW);
+        if (!modules[i]) {fputs(dlerror(), stderr); abort();}
+        int (*bump)(void) = dlsym(modules[i], "bump");
+        if (!bump || bump() != 1 || bump() != 2) abort();
+    }
+    for (int i = 18; i >= 0; --i) if (dlclose(modules[i])) abort();
+}
+"#;
+    let audit = module(
+        &mut t,
+        "namespace.so",
+        &format!(
+            "#include <link.h>\n{list}\nunsigned int la_version(unsigned int version) {{return version;}}\n\
+             void la_preinit(uintptr_t *cookie) {{check_tls(); dprintf(2,\"auditor TLS checked\\n\");}}"
+        ),
+        &[],
+        &[],
+    );
+    for index in 0..19 {
+        let dso = module_cc(
+            &mut t,
+            &format!("audit-tls-{index}.so"),
+            "__thread volatile int state[1024]; int bump(void) {return ++state[1023];}",
+            &[],
+            &[],
+            &["-mtls-dialect=gnu2"],
+        );
+        assert!(readelf_stdout(&["-Wr"], &dso).contains("R_X86_64_TLSDESC"));
+    }
+    let exe = program(
+        &mut t,
+        &format!("{list}\nint main(void) {{ check_tls(); puts(\"base TLS checked\"); return 0; }}"),
+        &[],
+        &[],
+    );
+    let output = run(&t, &exe, Some(&audit), false);
+    assert_eq!(output.stdout, b"base TLS checked\n");
+    assert_eq!(output.stderr, b"auditor TLS checked\n");
+}
+
+#[test]
+fn tst_dlopen_auditdup() {
+    let mut t = TestDir::new();
+    let audit = module(
+        &mut t,
+        "dup-audit.so",
+        r#"
+#include <dlfcn.h>
+#include <link.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+unsigned int la_version(unsigned int version) {return version;}
+static int watched;
+unsigned int la_objopen(struct link_map *map, Lmid_t ns, uintptr_t *cookie) {
+    if (ns == LM_ID_BASE && strstr(map->l_name, "watched.so")) watched = 1;
+    return 0;
+}
+void la_activity(uintptr_t *cookie, unsigned int activity) {
+    if (!watched || activity != LA_ACT_CONSISTENT) return;
+    watched = 0;
+    void *handle = dlmopen(LM_ID_BASE, "helper.so", RTLD_NOW);
+    if (!handle) {fputs(dlerror(), stderr); abort();}
+    int (*value)(void) = dlsym(handle, "value");
+    if (!value || value() != 42 || dlclose(handle)) abort();
+    dprintf(2, "nested lookup\n");
+}
+"#,
+        &[],
+        &[],
+    );
+    let helper = module(&mut t, "helper.so", "int value(void) {return 42;}", &[], &[]);
+    module(
+        &mut t,
+        "watched.so",
+        r#"
+#include <stdio.h>
+int value(void);
+int state;
+__attribute__((constructor)) static void setup(void) {state += value();}
+__attribute__((destructor)) static void cleanup(void) {puts("closed");}
+"#,
+        &[&helper],
+        &[],
+    );
+    let exe = program(
+        &mut t,
+        r#"
+#include <dlfcn.h>
+#include <stdio.h>
+int main(void) {
+    void *first = dlopen("watched.so", RTLD_NOW);
+    void *second = dlopen("watched.so", RTLD_NOW);
+    if (!first || first != second) return 1;
+    int *state = dlsym(second, "state");
+    if (!state || *state != 42 || dlclose(first) || dlclose(second)) return 2;
+    return 0;
+}
+"#,
+        &[],
+        &[],
+    );
+    let out = run(&t, &exe, Some(&audit), false);
+    assert_eq!(out.stdout, b"closed\n");
+    assert_eq!(out.stderr, b"nested lookup\n");
+}

@@ -124,15 +124,14 @@ fn tst_ifunc_arg_3() {
 #include <stdint.h>
 #include <stdio.h>
 #include <sys/ifunc.h>
-#ifdef _IFUNC_ARG_AT_HWCAP
+#ifdef _IFUNC_HWCAP_MAX
 int main(void) {
-    uint64_t words[] = {0, 11, 22, 33, 44};
+    unsigned long words[] = {0, 11, 22, 33, 44};
     for (unsigned count = 0; count <= 4; ++count) {
         words[0] = sizeof(uint64_t) * (count + 1);
         for (unsigned index = 0; index <= 5; ++index) {
             unsigned expected = index && index <= count ? words[index] : 0;
-            const __ifunc_arg_t *args = (const __ifunc_arg_t *)words;
-            if (__ifunc_hwcap(index, _IFUNC_ARG_HWCAP, args) != expected) return 1;
+            if (__ifunc_hwcap(index, _IFUNC_ARG_HWCAP, words) != expected) return 1;
             if (__ifunc_hwcap(index, 99, NULL) != (index == 1 ? 99 : 0)) return 2;
         }
     }
@@ -513,14 +512,21 @@ fn powerpc_cache(static_link: bool, dynamic_load: bool) {
 #include <stdio.h>
 #include <sys/auxv.h>
 #include <unistd.h>
+#include <string.h>
 int verify(int *error) {
     errno = *error;
     unsigned long aux = getauxval(AT_DCACHEBSIZE);
     *error = errno;
     long queried = sysconf(_SC_LEVEL1_DCACHE_LINESIZE);
-    if (!aux || queried < 1) return 77;
-    if (aux != (unsigned long)queried) {
-        fprintf(stderr, "auxv cache line %lu, sysconf %ld\n", aux, queried);
+    if (!aux) return 77;
+    // Some emulators advertise the cache geometry via auxv but not sysconf.
+    unsigned char buffer[1024] __attribute__((aligned(512)));
+    memset(buffer, 1, sizeof buffer);
+    asm volatile("dcbz 0,%0" :: "r"(buffer + 512) : "memory");
+    unsigned count = 0;
+    for (unsigned i = 0; i < sizeof buffer; ++i) count += buffer[i] == 0;
+    if (aux != count || (queried > 0 && aux != (unsigned long)queried)) {
+        fprintf(stderr, "auxv cache line %lu, sysconf %ld, dcbz %u\n", aux, queried, count);
         return 1;
     }
     return 0;
@@ -588,4 +594,32 @@ fn tst_cache_ppc_static() {
 #[test]
 fn tst_cache_ppc_static_dlopen() {
     powerpc_cache(true, true);
+}
+
+#[test]
+fn check_gnu_tls() {
+    use bald_test_support_base::cross::sysroot_path;
+    use bald_test_support_base::elf_tools::readelf_stdout;
+
+    let Some(t) = Cross::glibc::<false>(
+        "i686-linux-gnu-",
+        &["qemu-i386-static", "qemu-i386"],
+        "/usr/i686-linux-gnu",
+        "skipping i386 GNU TLS check: cross compiler, glibc or QEMU unavailable",
+    ) else {
+        return;
+    };
+    let libc = sysroot_path(t.sysroot).join("lib/libc.so.6");
+    let versions = readelf_stdout(&["-WV"], &libc);
+    if versions.contains("GLIBC_ABI_GNU_TLS") {
+        let definitions = versions.split_once("Version needs section").map_or(versions.as_str(), |pair| pair.0);
+        assert!(definitions.lines().any(|line| line.ends_with("Name: GLIBC_ABI_GNU_TLS")), "{definitions}");
+    }
+    t.write("value.c", "__thread volatile int member = 41; int increment(void) {return ++member;}");
+    t.cc(&["-fPIC", "-mtls-dialect=gnu", "-shared", "value.c", "-Wl,-soname,value.so", "-o", "value.so"]);
+    let relocs = t.readelf(&["-r"], "value.so");
+    assert!(relocs.contains("R_386_TLS_DTPMOD32") && relocs.contains("___tls_get_addr"), "{relocs}");
+    t.write("main.c", "#include <stdio.h>\nint increment(void); int main(void) {printf(\"%d\\n\", increment());}");
+    t.cc(&["main.c", "./value.so", "-o", "main"]);
+    t.expect("main", "42\n");
 }

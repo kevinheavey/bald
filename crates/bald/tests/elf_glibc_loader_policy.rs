@@ -459,3 +459,149 @@ int main(void) {
         assert_eq!(out.stdout, b"0 0 0\n", "{mask}");
     }
 }
+
+fn secure_environment(static_link: bool) {
+    if static_link && !glibc_static_available() {
+        eprintln!("skipping secure static environment: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let host = program(&mut t, "int main(void) {return 0;}", None, &[]);
+    let ld = loader(&host);
+    if !listing(&ld, "").contains("glibc.rtld.enable_secure:") {
+        eprintln!("skipping secure environment: loader lacks glibc.rtld.enable_secure");
+        return;
+    }
+    let filtered = [
+        "GLIBC_TUNABLES",
+        "LD_AUDIT",
+        "LD_LIBRARY_PATH",
+        "LD_PRELOAD",
+        "LD_PROFILE",
+        "MALLOC_TRACE",
+        "RES_OPTIONS",
+        "LD_DEBUG",
+        "LD_DEBUG_OUTPUT",
+        "LD_BIND_NOW",
+    ];
+    let names: Vec<_> = filtered.iter().map(|name| format!("\"{name}\"")).collect();
+    let source = format!(
+        r#"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(void) {{
+    const char *names[] = {{ {} }};
+    for (unsigned i = 0; i < sizeof names / sizeof *names; ++i)
+        if (getenv(names[i])) {{fprintf(stderr, "retained %s\n", names[i]);return 1;}}
+    const char *unrelated = getenv("BALD_SECURE_TEST");
+    if (!unrelated || strcmp(unrelated, "retained")) return 2;
+    puts("secure environment");
+    return 0;
+}}
+"#,
+        names.join(", ")
+    );
+    let flags = if static_link { &["-static", "-no-pie"][..] } else { &[][..] };
+    let image = program(&mut t, &source, None, flags);
+    let mut command = Command::new(image);
+    command
+        .env_clear()
+        .envs(filtered.into_iter().map(|name| (name, "1")))
+        .env("LD_AUDIT", "")
+        .env("LD_PRELOAD", "")
+        .env("GLIBC_TUNABLES", "glibc.rtld.enable_secure=1")
+        .env("BALD_SECURE_TEST", "retained");
+    assert_eq!(
+        output_ok(&mut command, "verify filtering under simulated secure execution").stdout,
+        b"secure environment\n"
+    );
+}
+
+#[test]
+fn tst_env_setuid() {
+    secure_environment(false);
+}
+
+#[test]
+fn tst_env_setuid_static() {
+    secure_environment(true);
+}
+
+#[test]
+fn tst_env_setuid_tunables() {
+    let mut t = TestDir::new();
+    let image =
+        program(&mut t, "#include <stdlib.h>\nint main(void) {return getenv(\"GLIBC_TUNABLES\") != NULL;}", None, &[]);
+    let ld = loader(&image);
+    if !listing(&ld, "").contains("glibc.rtld.enable_secure:") {
+        eprintln!("skipping secure tunable parsing: loader lacks glibc.rtld.enable_secure");
+        return;
+    }
+    for sample in [
+        "glibc.malloc.check=2:glibc.malloc.mmap_threshold=4096",
+        "glibc.malloc.check=1:glibc.malloc.check=2",
+        "glibc.malloc.perturb=0x55:glibc.malloc.check=2",
+        "glibc.malloc.perturb=0x800:glibc.malloc.check=4",
+        ":glibc.malloc.garbage=2:glibc.malloc.check=1",
+    ] {
+        let secure = format!("glibc.rtld.enable_secure=1:{sample}");
+        output_ok(Command::new(&image).env_clear().env("GLIBC_TUNABLES", &secure), "strip secure tunables");
+        let values = listing(&ld, &secure);
+        for name in ["glibc.malloc.check", "glibc.malloc.mmap_threshold", "glibc.malloc.perturb"] {
+            assert_eq!(tunable(&values, name), 0, "{secure}");
+        }
+    }
+}
+
+#[test]
+fn tst_dlopen_sgid() {
+    let mut t = TestDir::new();
+    let hold = t.path("search");
+    std::fs::create_dir(&hold).unwrap();
+    let obj = t.obj("marker.c", "int marker(void) {return 42;}", &["-fPIC"]);
+    let dso = hold.join("libbald_secure_search.so");
+    output_ok(
+        with_bald("cc", &t).args(["-shared", "-Wl,-soname,libbald_secure_search.so"]).arg(obj).arg("-o").arg(dso),
+        "link isolated secure-search fixture",
+    );
+    let image = program(
+        &mut t,
+        r#"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(void) {
+    void *handle = dlopen("libbald_secure_search.so", RTLD_NOW);
+    if (getenv("LD_LIBRARY_PATH")) {
+        if (!handle) return 1;
+        int (*marker)(void) = dlsym(handle, "marker");
+        if (!marker || marker() != 42 || dlclose(handle)) return 2;
+        puts("accessible");
+    } else {
+        const char *error = dlerror();
+        if (handle || !error || !strstr(error, "cannot open shared object file")) return 3;
+        puts("blocked");
+    }
+    return 0;
+}
+"#,
+        None,
+        &[],
+    );
+    if !listing(&loader(&image), "").contains("glibc.rtld.enable_secure:") {
+        eprintln!("skipping secure dlopen search: loader lacks glibc.rtld.enable_secure");
+        return;
+    }
+    for (mode, expected) in [("0", &b"accessible\n"[..]), ("1", &b"blocked\n"[..])] {
+        let output = output_ok(
+            Command::new(&image)
+                .env_clear()
+                .env("LD_LIBRARY_PATH", &hold)
+                .env("GLIBC_TUNABLES", format!("glibc.rtld.enable_secure={mode}")),
+            "check dynamic library search policy under simulated secure execution",
+        );
+        assert_eq!(output.stdout, expected);
+    }
+}

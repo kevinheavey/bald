@@ -670,3 +670,255 @@ fn tst_valgrind_smoke() {
     let expected = format!("bin: {}\nld.so: {}\n", exe.display(), loader.display());
     assert_eq!(out.stdout, expected.as_bytes());
 }
+
+#[test]
+fn tst_sprof_basic() {
+    let mut t = TestDir::new();
+    let library = shared(&mut t, "profile.so", "int recorded(int value) {return value ^ 17;}");
+    let exe = app(
+        &mut t,
+        r#"
+int recorded(int);
+int main(void) {
+    for (int i = 0; i < 50; ++i)
+        if (recorded(i) != (i ^ 17)) return 1;
+    return 0;
+}
+"#,
+        &[&library],
+        &["-Wl,-z,lazy,-rpath,$ORIGIN"],
+    );
+    let out = output_ok(
+        Command::new(exe).env_clear().env("LD_PROFILE", "profile.so").env("LD_PROFILE_OUTPUT", t.dir.path()),
+        "profile a Bald-linked shared object",
+    );
+    assert!(out.stderr.is_empty());
+    let profile = t.path("profile.so.profile");
+    let bytes = std::fs::read(&profile).unwrap();
+    assert!(bytes.len() > 128 && bytes.iter().any(|&byte| byte != 0));
+    if Command::new("sprof").arg("--version").output().is_ok_and(|out| out.status.success()) {
+        output_ok(Command::new("sprof").arg("-p").arg(library).arg(profile), "print the loader's profile");
+    }
+}
+
+#[test]
+fn noload_mem() {
+    let mut t = TestDir::new();
+    shared(&mut t, "noload.so", "int value(void) {return 42;}");
+    let exe = app(
+        &mut t,
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <stdio.h>
+int main(void) {
+    for (int i = 0; i < 32; ++i) {
+        if (dlopen("$ORIGIN/noload.so", RTLD_NOLOAD | RTLD_LAZY)) return 1;
+        void *loaded = dlopen("$ORIGIN/noload.so", RTLD_NOW);
+        if (!loaded) return 2;
+        void *again = dlopen("$ORIGIN/noload.so", RTLD_NOLOAD | RTLD_LAZY);
+        if (again != loaded || dlclose(again) || dlclose(loaded)) return 3;
+    }
+    puts("NOLOAD state verified");
+    return 0;
+}
+"#,
+        &[],
+        &["-ldl"],
+    );
+    assert_eq!(run(&exe), "NOLOAD state verified\n");
+    if let Some(mut tool) = valgrind() {
+        let out = output_ok(tool.arg(exe), "check NOLOAD loading and cleanup under Memcheck");
+        assert_eq!(out.stdout, b"NOLOAD state verified\n");
+    }
+}
+
+fn static_tls_allocation(limited: bool) {
+    if !glibc_static_available() {
+        eprintln!("skipping static TLS allocation: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let image = app(
+        &mut t,
+        r#"
+#include <stdio.h>
+static volatile __thread unsigned char big[16 * 1024 * 1024];
+int main(void) {
+    big[0] = 10;
+    big[sizeof big - 1] = 32;
+    if (big[0] + big[sizeof big - 1] != 42) return 1;
+    puts("TLS ready");
+    return 0;
+}
+"#,
+        &[],
+        &["-static", "-no-pie"],
+    );
+    let headers = readelf_stdout(&["-Wl"], &image);
+    let tls = headers.lines().find(|line| line.trim_start().starts_with("TLS ")).unwrap();
+    let mem_size = tls.split_whitespace().nth(5).unwrap().trim_start_matches("0x");
+    assert!(u64::from_str_radix(mem_size, 16).unwrap() >= 16 * 1024 * 1024, "{tls}");
+    assert_eq!(run(&image), "TLS ready\n");
+    if limited {
+        let output = Command::new("/bin/sh")
+            .args(["-c", "ulimit -v 8192 || exit 64; exec \"$1\"", "tls-limit"])
+            .arg(image)
+            .output()
+            .unwrap();
+        let message = String::from_utf8_lossy(&output.stderr);
+        assert_ne!(output.status.code(), Some(64), "setting the fixture memory limit failed: {message}");
+        assert!(!output.status.success() && output.stdout.is_empty(), "{message}");
+        assert!(message.to_ascii_lowercase().contains("tls"), "{message}");
+    }
+}
+
+#[test]
+fn tst_tls_allocation_failure_static() {
+    static_tls_allocation(false);
+}
+
+#[test]
+fn tst_tls_allocation_failure_static_patched() {
+    static_tls_allocation(true);
+}
+
+#[test]
+fn vismain() {
+    let mut t = TestDir::new();
+    let mut libraries = Vec::new();
+    for (index, local, in_module, intercept) in [(1, 4, 10, 30), (2, 8, 20, 40)] {
+        libraries.push(shared(
+            &mut t,
+            &format!("visibility{index}.so"),
+            &format!(
+                r#"
+#define PROTECTED __attribute__((visibility("protected")))
+typedef int (*function)(void);
+PROTECTED int local(void) {{return {local};}}
+PROTECTED int in_module(void) {{return {in_module};}}
+PROTECTED int intercept(void) {{return {intercept};}}
+function local{index}(void) {{return local;}}
+function module{index}(void) {{return in_module;}}
+function intercept{index}(void) {{return intercept;}}
+int call{index}(void) {{return local() + in_module() + intercept();}}
+"#
+            ),
+        ));
+    }
+    let preload = shared(&mut t, "intercept.so", "int intercept(void) {return 100;}");
+    let executable = app(
+        &mut t,
+        r#"
+#include <stdio.h>
+typedef int (*function)(void);
+__attribute__((visibility("protected"))) int local(void) {return 1;}
+int in_module(void), intercept(void);
+function local1(void), local2(void), module1(void), module2(void), intercept1(void), intercept2(void);
+int call1(void), call2(void);
+int main(void) {
+    if (local == local1() || local == local2() || local1() == local2()) return 1;
+    if (in_module != module1() || in_module == module2()) return 2;
+    if (intercept == intercept1() || intercept == intercept2() || intercept1() == intercept2()) return 3;
+    printf("%d %d %d %d %d\n", local(), in_module(), intercept(), call1(), call2());
+    return 0;
+}
+"#,
+        &[&libraries[0], &libraries[1]],
+        &["-pie", "-Wl,-rpath,$ORIGIN"],
+    );
+    let out = output_ok(Command::new(executable).env("LD_PRELOAD", preload), "check protected function binding");
+    assert_eq!(out.stdout, b"1 10 100 44 68\n");
+}
+
+#[test]
+fn tst_dl_addr_inside_object() {
+    let mut t = TestDir::new();
+    let image = shared(&mut t, "ranges.so", "int marker(void) {return 42;} char content[4096];");
+    let executable = app(
+        &mut t,
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <link.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <unistd.h>
+static int trace(struct dl_phdr_info *info, size_t bytes, void *output) {
+    uintptr_t *bounds = output;
+    if (info->dlpi_addr != bounds[0]) return 0;
+    for (unsigned i = 0; i < info->dlpi_phnum; ++i) {
+        const ElfW(Phdr) *segment = &info->dlpi_phdr[i];
+        if (segment->p_type != PT_LOAD) continue;
+        uintptr_t start = info->dlpi_addr + segment->p_vaddr, end = start + segment->p_memsz;
+        if (start < bounds[1]) bounds[1] = start;
+        if (end > bounds[2]) bounds[2] = end;
+    }
+    return 1;
+}
+static int belongs(uintptr_t address, void *base) {
+    Dl_info info;
+    return dladdr((void *)address, &info) && info.dli_fbase == base;
+}
+int main(int argc, char **argv) {
+    if (argc != 2) return 1;
+    void *handle = dlopen(argv[1], RTLD_NOW);
+    if (!handle) return 2;
+    void *symbol = dlsym(handle, "marker");
+    Dl_info info;
+    if (!symbol || !dladdr(symbol, &info)) return 3;
+    uintptr_t bounds[3] = {(uintptr_t)info.dli_fbase, UINTPTR_MAX, 0};
+    dl_iterate_phdr(trace, bounds);
+    if (bounds[1] == UINTPTR_MAX || bounds[2] <= bounds[1]) return 4;
+    uintptr_t page = sysconf(_SC_PAGESIZE);
+    uintptr_t end = (bounds[2] + page - 1) / page * page;
+    if (!belongs(bounds[1], info.dli_fbase) || !belongs(bounds[2]-1, info.dli_fbase)) return 5;
+    if (belongs(bounds[1]-1, info.dli_fbase) || belongs(end, info.dli_fbase)) return 6;
+    puts("object extents");
+    return dlclose(handle);
+}
+"#,
+        &[],
+        &["-ldl"],
+    );
+    let out = output_ok(Command::new(executable).arg(image), "check dladdr at ELF load boundaries");
+    assert_eq!(out.stdout, b"object extents\n");
+}
+
+#[test]
+fn tst_big_note() {
+    let mut t = TestDir::new();
+    let marker = t.obj(
+        "note.S",
+        r#"
+.section .note.fixture,"a",@note
+.balign 4
+.long 5, 65536, 1
+.asciz "BALD"
+.balign 4
+.zero 65536
+.text
+.globl answer
+.type answer,@function
+answer:
+    mov $42, %eax
+    ret
+.size answer,.-answer
+.section .note.GNU-stack,"",@progbits
+"#,
+        &[],
+    );
+    let library = link(&t, "note.so", &[&marker], &["-shared", "-nostdlib", "-Wl,-soname,note.so"]);
+    let phdr = readelf_stdout(&["-Wl"], &library);
+    assert!(
+        phdr.lines().any(|line| {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            fields.first() == Some(&"NOTE")
+                && u64::from_str_radix(fields[4].trim_start_matches("0x"), 16).is_ok_and(|size| size >= 65536)
+        }),
+        "{phdr}"
+    );
+    let exe =
+        app(&mut t, "int answer(void); int main(void) {return answer() != 42;}", &[&library], &["-Wl,-rpath,$ORIGIN"]);
+    assert!(run(&exe).is_empty());
+}

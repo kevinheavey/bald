@@ -934,3 +934,64 @@ fn tst_dlopenfail() {
 fn tst_dlopenfail_2() {
     failed_nodelete_group(true);
 }
+
+#[test]
+fn reldep6() {
+    let mut t = TestDir::new();
+    let one = dso(
+        &mut t,
+        "first.so",
+        "static int value = 41; int *const address = &value; int **slot_address(void) {return (int **)&address;}",
+        &[],
+    );
+    dso(&mut t, "second.so", "extern int *const address; int *read_value(void) {return address;}", &[&one]);
+    let result = drive(
+        &mut t,
+        r#"
+int main(void) {
+    void *one = open_checked("first.so", RTLD_NOW);
+    void *two = open_checked("second.so", RTLD_NOW);
+    int **(*slot_address)(void) = get(one, "slot_address");
+    int *(*read_value)(void) = get(two, "read_value");
+    int *address = *slot_address();
+    if (read_value() != address || *address != 41) return 1;
+    close_checked(one);
+    if (read_value() != address || *read_value() != 41) return 2;
+    ++*read_value();
+    printf("%d\n", *address);
+    close_checked(two);
+    return 0;
+}
+"#,
+    );
+    assert_eq!(result, "42\n");
+}
+
+#[test]
+fn tst_dlmopen_dlerror() {
+    let mut t = TestDir::new();
+    dso(&mut t, "namespace.so", "int value(void) {return 42;}", &[]);
+    let result = drive(
+        &mut t,
+        r#"
+int main(void) {
+    void *base = open_checked("namespace.so", RTLD_NOW);
+    void *other = dlmopen(LM_ID_NEWLM, "namespace.so", RTLD_NOW);
+    if (!other || base == other) return 1;
+    for (int i = 0; i < 4; ++i) {
+        if (dlsym(other, "absent_namespace_symbol")) return 2;
+        const char *error = dlerror();
+        if (!error || !strstr(error, "absent_namespace_symbol") || dlerror()) return 3;
+        int (*base_value)(void) = get(base, "value");
+        int (*other_value)(void) = get(other, "value");
+        if (base_value == other_value || base_value() != 42 || other_value() != 42 || dlerror()) return 4;
+    }
+    close_checked(other);
+    close_checked(base);
+    puts("namespace errors verified");
+    return 0;
+}
+"#,
+    );
+    assert_eq!(result, "namespace errors verified\n");
+}

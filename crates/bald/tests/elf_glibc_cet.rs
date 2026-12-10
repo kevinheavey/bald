@@ -298,3 +298,30 @@ fn check_cet() {
     let notes = readelf_stdout(&["-Wn"], &object);
     assert!(notes.contains("x86 feature: IBT, SHSTK"), "{notes}");
 }
+
+#[test]
+fn tst_cet_property_1() {
+    let mut t = TestDir::new();
+    let image = main(
+        &mut t,
+        r#"
+#include <sys/platform/x86.h>
+#include <stdio.h>
+int main(void) {
+    if (CPU_FEATURE_ACTIVE(IBT)) {
+        if (!CPU_FEATURE_PRESENT(IBT)) return 1;
+        puts("IBT");
+    }
+    return 0;
+}
+"#,
+        Cet::Full,
+        &[],
+        false,
+    );
+    let notes = readelf_stdout(&["-Wn"], &image);
+    assert!(notes.contains("IBT"), "{notes}");
+    let status = run(&image, "");
+    assert!(status.is_empty() || status == b"IBT\n");
+    assert!(run(&image, "glibc.cpu.hwcaps=-IBT").is_empty());
+}

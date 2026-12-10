@@ -493,3 +493,75 @@ fn tst_dl_is_dso() {
     assert_eq!(fs::read_link(lib.join("libbald_c_fixture.so.6")).unwrap(), Path::new("libc-2.12.so"));
     assert_eq!(fs::read_link(lib.join("ld-bald-fixture.so.2")).unwrap(), Path::new("ld-2.12.so"));
 }
+
+#[test]
+fn tst_stringtable() {
+    let Some(mut cmd) = ldconfig() else { return };
+    let mut t = TestDir::new();
+    let library = t.path("fixture.so");
+    marker(&mut t, &library, None, 42, None);
+    let dir = t.path("many");
+    fs::create_dir(&dir).unwrap();
+    let names: Vec<_> =
+        (0..96).flat_map(|index| [format!("lib{index}.so"), format!("libprefixlib{index}.so")]).collect();
+    for name in &names {
+        fs::hard_link(&library, dir.join(name)).unwrap();
+    }
+    let conf = t.path("ld.so.conf");
+    let cache = t.path("ld.so.cache");
+    fs::write(&conf, format!("{}\n", dir.display())).unwrap();
+    output_ok(
+        cmd.args(["-X", "-i", "-c", "new", "-C"]).arg(&cache).arg("-f").arg(conf),
+        "construct an ldconfig cache containing shared string suffixes",
+    );
+    let data = fs::read(cache).unwrap();
+    assert!(data.starts_with(b"glibc-ld.so.cache1.1"));
+    let field = |offset: usize| u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap()) as usize;
+    let count = field(20);
+    let start = 48 + 24 * count;
+    let end = start + field(24);
+    let mut keys = std::collections::BTreeMap::new();
+    for entry in 0..count {
+        let key = field(48 + 24 * entry + 4);
+        assert!((start..end).contains(&key), "string pointer outside the cache string table");
+        let tail = &data[key..end];
+        let name = std::str::from_utf8(&tail[..tail.iter().position(|byte| *byte == 0).unwrap()]).unwrap();
+        if names.iter().any(|expected| expected == name) {
+            let value = field(48 + 24 * entry + 8);
+            assert!((start..end).contains(&value), "path pointer outside the cache string table");
+            let tail = &data[value..end];
+            let file = std::str::from_utf8(&tail[..tail.iter().position(|byte| *byte == 0).unwrap()]).unwrap();
+            assert_eq!(file, dir.join(name).to_str().unwrap());
+            keys.insert(name, (key, value, file.len() - name.len()));
+        }
+    }
+    assert_eq!(keys.len(), names.len(), "{keys:?}");
+    for index in 0..96 {
+        let (short, short_path, prefix_size) = keys[format!("lib{index}.so").as_str()];
+        let (long, long_path, _) = keys[format!("libprefixlib{index}.so").as_str()];
+        // A key can share storage with either path or with the longer name.
+        let prefix = "libprefix".len();
+        assert!(
+            [short_path + prefix_size, long_path + prefix_size + prefix, long + prefix].contains(&short),
+            "suffix for lib{index}.so is stored independently"
+        );
+    }
+}
+
+#[test]
+fn tst_ldconfig_bad_aux_cache() {
+    let Some(mut root) = Root::new() else { return };
+    root.marker(SONAME, "", 42, None);
+    root.configure();
+    // Exercise a stale format signature without passing untrusted offsets to the loader.
+    let aux_dir = root.root.join("var/cache/ldconfig");
+    fs::create_dir_all(&aux_dir).unwrap();
+    let aux = aux_dir.join("aux-cache");
+    fs::write(&aux, b"old cache format\n").unwrap();
+    output_ok(
+        root.namespace().arg(&root.ldconfig).arg("-r").arg(&root.root),
+        "regenerate loader cache with an unrecognized auxiliary file",
+    );
+    assert_eq!(root.load(SONAME), "42");
+    assert!(!fs::read(aux).unwrap().starts_with(b"old cache format"));
+}

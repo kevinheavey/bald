@@ -887,3 +887,225 @@ int main(void) {
     let exe = link(&t, "surplus", &[&source], &["-pie", "-ldl"]);
     output_ok(Command::new(exe).env_remove("GLIBC_TUNABLES"), "allocate at least 1664 bytes of surplus static TLS");
 }
+
+#[test]
+fn tst_tls_tp_offset() {
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "offset.c",
+        r#"
+#define _GNU_SOURCE
+#include <link.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+static volatile __thread unsigned char slot __attribute__((tls_model("initial-exec"))) = 42;
+static int observe(struct dl_phdr_info *info, size_t size, void *data) {
+    if (info->dlpi_name[0]) return 0;
+    for (unsigned i = 0; i < info->dlpi_phnum; ++i) {
+        if (info->dlpi_phdr[i].p_type != PT_TLS) continue;
+        uintptr_t base = (uintptr_t)info->dlpi_tls_data;
+        uintptr_t pointer = (uintptr_t)__builtin_thread_pointer();
+        uintptr_t address = (uintptr_t)&slot;
+        if (base && address >= base && address - base < info->dlpi_phdr[i].p_memsz
+                 && address < pointer && pointer == (uintptr_t)pthread_self())
+            *(uintptr_t *)data = pointer - address;
+    }
+    return 1;
+}
+static uintptr_t offset(void) {
+    uintptr_t value = 0;
+    dl_iterate_phdr(observe, &value);
+    return value;
+}
+static void *worker(void *expected) {
+    return slot == 42 && offset() == *(uintptr_t *)expected ? expected : NULL;
+}
+int main(void) {
+    uintptr_t expected = offset();
+    if (!expected || slot != 42) return 1;
+    slot = 43;
+    pthread_t thread;
+    void *result;
+    if (pthread_create(&thread, NULL, worker, &expected) || pthread_join(thread, &result)) return 2;
+    if (result != &expected || slot != 43) return 3;
+    puts("thread pointer offsets");
+    return 0;
+}
+"#,
+        &["-fPIE"],
+    );
+    let image = link(&t, "offset", &[&main], &["-pie", "-pthread"]);
+    assert_eq!(
+        output_ok(&mut Command::new(image), "check per-thread PT_TLS placement").stdout,
+        b"thread pointer offsets\n"
+    );
+}
+
+#[test]
+fn tst_x86_64_tls_1() {
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "wide.c",
+        r#"
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+static volatile __thread uint64_t tls_word;
+static pthread_key_t key;
+static const uint64_t values[] = {(1ULL << 57) - 1, UINT64_MAX};
+static void *worker(void *check) {
+    if (tls_word || pthread_getspecific(key)) return NULL;
+    for (int i = 0; i < 2; ++i) {
+        tls_word = values[i];
+        if (tls_word != values[i]) return NULL;
+        if (pthread_setspecific(key, (void *)(uintptr_t)values[i])) return NULL;
+        if ((uintptr_t)pthread_getspecific(key) != values[i]) return NULL;
+    }
+    return check;
+}
+int main(void) {
+    pthread_t thread;
+    void *result;
+    int check;
+    if (pthread_key_create(&key, NULL)) return 1;
+    if (worker(&check) != &check) return 2;
+    if (pthread_create(&thread, NULL, worker, &check) || pthread_join(thread, &result) || result != &check) return 3;
+    if (tls_word != UINT64_MAX || (uintptr_t)pthread_getspecific(key) != UINT64_MAX) return 4;
+    puts("full-width TLS");
+    return pthread_key_delete(key);
+}
+"#,
+        &["-fPIE", "-O2"],
+    );
+    let image = link(&t, "wide", &[&main], &["-pie", "-pthread"]);
+    assert_eq!(
+        output_ok(&mut Command::new(image), "round-trip full-width TLS and TSD words").stdout,
+        b"full-width TLS\n"
+    );
+}
+
+#[test]
+fn tst_gnu2_tls2_amx() {
+    let mut t = TestDir::new();
+    tls_slot(&mut t, "dynamic0.so", 2048, "global-dynamic", "-mtls-dialect=gnu2");
+    let main = t.obj(
+        "amx.c",
+        r#"
+#define _GNU_SOURCE
+#include <asm/prctl.h>
+#include <dlfcn.h>
+#include <immintrin.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+
+struct config {
+    uint8_t palette, start, padding[14];
+    uint16_t columns[16];
+    uint8_t rows[16];
+} __attribute__((aligned(64)));
+
+static int active;
+static unsigned allocations;
+extern void *__libc_malloc(size_t);
+void *malloc(size_t size) {
+    if (active) {
+        ++allocations;
+        _tile_zero(2);
+    }
+    return __libc_malloc(size);
+}
+
+int main(void) {
+    if (syscall(SYS_arch_prctl, ARCH_REQ_XCOMP_PERM, 18) != 0) return 77;
+    void *handle = dlopen("$ORIGIN/dynamic0.so", RTLD_NOW);
+    if (!handle) return 1;
+    int (*bump)(void) = dlsym(handle, "bump");
+    if (!bump) return 2;
+    struct config state = {.palette = 1, .columns = {[2] = 64}, .rows = {[2] = 16}};
+    unsigned char source[1024], target[1024];
+    for (unsigned i = 0; i < sizeof source; ++i) source[i] = (i ^ 73) & 255;
+    _tile_loadconfig(&state);
+    _tile_loadd(2, source, 64);
+    active = 1;
+    int result = bump();
+    active = 0;
+    _tile_stored(2, target, 64);
+    _tile_release();
+    if (result != 1 || !allocations || memcmp(source, target, sizeof source)) return 3;
+    puts("AMX preserved");
+    return dlclose(handle);
+}
+"#,
+        &["-fPIE", "-mamx-tile", "-O1"],
+    );
+    let image = link(&t, "amx", &[&main], &["-pie", "-rdynamic", "-ldl"]);
+    let out = Command::new(image).env("GLIBC_TUNABLES", "glibc.rtld.optional_static_tls=0").output().unwrap();
+    if out.status.code() == Some(77) {
+        eprintln!("skipping AMX TLS descriptor check: kernel tile permission unavailable");
+        return;
+    }
+    assert!(out.status.success(), "{:?}: {}", out.status, String::from_utf8_lossy(&out.stderr));
+    assert_eq!(out.stdout, b"AMX preserved\n");
+}
+
+#[test]
+fn tst_recursive_tls() {
+    let mut t = TestDir::new();
+    for index in 0..16 {
+        tls_slot(&mut t, &format!("dynamic{index}.so"), 1024, "global-dynamic", "-mtls-dialect=gnu");
+    }
+    let interposer = shared(
+        &mut t,
+        "allocator.so",
+        r#"
+#include <stddef.h>
+static __thread volatile unsigned malloc_counter __attribute__((tls_model("global-dynamic")));
+extern void *__libc_malloc(size_t);
+static int track;
+void set_tracking(void) {track = 1;}
+unsigned count_allocations(void) {return malloc_counter;}
+void *malloc(size_t size) {
+    if (track) ++malloc_counter;
+    return __libc_malloc(size);
+}
+"#,
+        &[],
+    );
+    let main = t.obj(
+        "recursive.c",
+        r#"
+#include <dlfcn.h>
+#include <stdio.h>
+void set_tracking(void);
+unsigned count_allocations(void);
+int main(void) {
+    void *handles[16];
+    set_tracking();
+    for (int i = 0; i < 16; ++i) {
+        char name[40];
+        snprintf(name, sizeof name, "$ORIGIN/dynamic%d.so", i);
+        handles[i] = dlopen(name, RTLD_NOW);
+        if (!handles[i]) {fputs(dlerror(), stderr); return 1;}
+        int (*bump)(void) = dlsym(handles[i], "bump");
+        if (!bump || bump() != 1) return 2;
+    }
+    if (!count_allocations()) return 3;
+    for (int i = 15; i >= 0; --i) if (dlclose(handles[i])) return 4;
+    puts("allocator TLS accessed");
+    return 0;
+}
+"#,
+        &["-fPIE"],
+    );
+    let executable = link(&t, "recursive", &[&main, &interposer], &["-pie", "-Wl,-rpath,$ORIGIN", "-ldl"]);
+    assert_eq!(
+        output_ok(&mut Command::new(executable), "access TLS from an interposed allocator").stdout,
+        b"allocator TLS accessed\n"
+    );
+}
