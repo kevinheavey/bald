@@ -549,14 +549,13 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     normalize_input_paths(state);
     let root = state.common.chroot.clone();
     bald_chroot::rebase(root.as_deref(), &mut state.common.output);
-    for path in [
-        &mut state.common.map_file,
-        &mut state.common.dependency_file,
-        &mut state.elf_link.print_gc_sections_file,
-        &mut state.diagnostics.separate_debug_file,
-    ]
-    .into_iter()
-    .flatten()
+    if let bald_args_common::GcReport::File(path) = &mut state.elf_link.gc_report {
+        bald_chroot::rebase(root.as_deref(), path);
+    }
+    for path in
+        [&mut state.common.map_file, &mut state.common.dependency_file, &mut state.diagnostics.separate_debug_file]
+            .into_iter()
+            .flatten()
     {
         bald_chroot::rebase(root.as_deref(), path);
     }

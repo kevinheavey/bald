@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Selection of the policy for duplicate strong definitions.
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -305,3 +305,38 @@ impl std::fmt::Display for UnknownFlag {
     }
 }
 impl std::error::Error for UnknownFlag {}
+
+/// Destination of the ELF garbage-collection report. The default stream
+/// depends on the driver. Only a named destination reserves a file.
+#[derive(Clone, Default)]
+pub enum GcReport {
+    #[default]
+    Disabled,
+    DefaultStream,
+    File(PathBuf),
+}
+
+impl GcReport {
+    pub fn from_operand(operand: &str) -> Self {
+        match operand {
+            "" => Self::Disabled,
+            "-" => Self::DefaultStream,
+            file => Self::File(file.into()),
+        }
+    }
+
+    pub fn enabled(&self) -> bool {
+        !matches!(self, Self::Disabled)
+    }
+
+    pub fn uses_default_stream(&self) -> bool {
+        matches!(self, Self::DefaultStream)
+    }
+
+    pub fn path(&self) -> Option<&Path> {
+        match self {
+            Self::File(path) => Some(path.as_path()),
+            Self::Disabled | Self::DefaultStream => None,
+        }
+    }
+}

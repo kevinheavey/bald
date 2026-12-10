@@ -58,8 +58,7 @@ pub fn append<'link>(
     elf.dynamic.wrap_script_reads.clear();
     elf.layout.print_icf_sections = false;
     elf.linking.incremental = false;
-    elf.linking.print_gc_sections = false;
-    elf.linking.print_gc_sections_file = None;
+    elf.linking.gc_report = Default::default();
     elf.linking.no_cross_refs.clear();
     elf.diagnostics.print_map = false;
     elf.diagnostics.why_live.clear();

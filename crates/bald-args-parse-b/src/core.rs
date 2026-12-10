@@ -4,6 +4,7 @@ use super::{
 };
 use anyhow::bail;
 use bald_args_brackets::Bracket;
+use bald_args_common::GcReport;
 use bald_args_state::{ParseAction, PrintRequest};
 use bald_error::implementation::{literal, message as msg};
 pub(super) struct State<'state, 'arg> {
@@ -105,15 +106,13 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             return Ok(ParseAction::Print(PrintRequest::Sysroot(state.elf_link.sysroot.clone().unwrap_or_default())));
         }
         "--print-gc-sections" => {
-            state.elf_link.print_gc_sections = true;
-            state.elf_link.print_gc_sections_file = None;
+            state.elf_link.gc_report = GcReport::DefaultStream;
         }
         s if s.starts_with("--print-gc-sections=") && state.common.mode.lld() => {
             let file = &s["--print-gc-sections=".len()..];
-            state.elf_link.print_gc_sections = !file.is_empty();
-            state.elf_link.print_gc_sections_file = (!matches!(file, "" | "-")).then(|| file.into());
+            state.elf_link.gc_report = GcReport::from_operand(file);
         }
-        "--no-print-gc-sections" => state.elf_link.print_gc_sections = false,
+        "--no-print-gc-sections" => state.elf_link.gc_report = GcReport::Disabled,
         "--start-stop" => state.elf_link.z.flags.symbols.start_stop_all = true,
         s if s == "--retain-symbols-file" || s.starts_with("--retain-symbols-file=") => {
             let path = if s == "--retain-symbols-file" { next(arg)? } else { &s["--retain-symbols-file=".len()..] };
