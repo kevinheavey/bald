@@ -12,9 +12,8 @@ pub struct LoadedInputs<'link> {
     pub imports: Vec<ShortImport>,
     pub entry: String,
     pub paths: Vec<PathBuf>,
-    /// Response-file inputs, excluding actual generated LTO data. Computed
-    /// only when requested; display names do not identify synthetic inputs.
-    pub response_paths: Option<Vec<PathBuf>>,
+    /// Response-file inputs and their selection options.
+    pub response_paths: Option<Vec<(&'static str, PathBuf)>>,
     /// The bytes of each of `paths`.
     pub datas: Vec<&'link [u8]>,
     pub thin_paths: Vec<PathBuf>,
@@ -41,6 +40,22 @@ pub struct LoadedInputs<'link> {
     /// Records what the next link's selection replay reads of the archive
     /// members, from the link's objects: a job for after the release.
     pub selection_facts: Option<SelectionFacts<'link>>,
+}
+
+/// Capture native input paths before whole archives expand into member display names.
+pub fn response_inputs(
+    paths: &[PathBuf],
+    datas: &[&[u8]],
+    whole: impl Iterator<Item = bool>,
+) -> Vec<(&'static str, PathBuf)> {
+    paths
+        .iter()
+        .zip(datas)
+        .zip(whole)
+        .map(|((path, data), whole)| {
+            (if whole && bald_coff_archive::is_archive(data) { "/wholearchive:" } else { "" }, path.clone())
+        })
+        .collect()
 }
 
 /// `LoadedInputs::selection_facts`.

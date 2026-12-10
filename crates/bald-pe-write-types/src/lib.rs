@@ -449,14 +449,15 @@ pub fn pdb_command_line<'a>(
 }
 
 /// `/LINKREPROFULLPATHRSP`: absolute native input paths, Windows-quoted.
-pub fn full_path_rsp(paths: &[std::path::PathBuf]) -> Vec<u8> {
+pub fn full_path_rsp(paths: &[(&str, std::path::PathBuf)]) -> Vec<u8> {
     let mut out = Vec::new();
-    for path in paths {
+    for (prefix, path) in paths {
         if path.as_os_str().as_encoded_bytes().starts_with(b"<") {
             continue;
         }
         let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
         out.push(b'"');
+        out.extend_from_slice(prefix.as_bytes());
         let mut slashes = 0;
         for &byte in path.as_os_str().as_encoded_bytes() {
             if byte == b'\\' {

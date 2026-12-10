@@ -359,6 +359,14 @@ impl Server {
         Ok(Self::from_streams(ServerStreams::read(bytes)?))
     }
 
+    /// Read the identity of an explicitly supplied type server. Type records
+    /// are read only if an input object actually references this server.
+    pub fn read_guid(bytes: &[u8]) -> Result<[u8; 16]> {
+        let msf = msf::Reader::new(bytes)?;
+        let info = msf.stream(1)?.context("type-server PDB has no info stream")?;
+        Ok(info.get(12..28).context("truncated PDB info GUID")?.try_into().unwrap())
+    }
+
     fn from_streams(streams: ServerStreams) -> Self {
         Self {
             guid: streams.guid,

@@ -481,7 +481,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 3: i386 entry symbol ___ImageBase is undefined with manifest_tool"]
     test_linkrepro_manifest_test,
     "COFF/linkrepro-manifest.test",
     &["x86", "gnutar", "manifest_tool"],
@@ -829,7 +828,6 @@ case!(
 );
 
 case!(
-    #[ignore = "FileCheck step 9: RSP-NEXT at fixture line 25"]
     test_linkreprofullpathrsp_test,
     "COFF/linkreprofullpathrsp.test",
     &["x86"],

@@ -1532,7 +1532,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 2: expected success, got exit status: 1"]
     test_invalid_input_pdb_ll,
     "COFF/invalid-input-pdb.ll",
     &["x86"],

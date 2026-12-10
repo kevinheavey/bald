@@ -17,7 +17,6 @@ case!(test_edata_s, "COFF/edata.s", &["x86"], &[], |test| {
 });
 
 case!(
-    #[ignore = "FileCheck step 5: CHECK at fixture line 14"]
     test_eh_frame_suffix_sorting_s,
     "COFF/eh_frame_suffix_sorting.s",
     &["x86"],
@@ -38,7 +37,6 @@ case!(
 );
 
 case!(
-    #[ignore = "FileCheck step 8: CHECK-NEXT at fixture line 26"]
     test_eh_frame_terminator_s,
     "COFF/eh_frame_terminator.s",
     &["x86"],
@@ -292,7 +290,6 @@ case!(test_entry_mangled_test, "COFF/entry-mangled.test", &["x86"], &[], |test| 
 });
 
 case!(
-    #[ignore = "FileCheck step 12: CHECK at fixture line 24"]
     test_entry_weak_external_s,
     "COFF/entry-weak-external.s",
     &["x86"],

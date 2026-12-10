@@ -89,7 +89,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 24: expected success, got exit status: 1"]
     test_fatlto_fatlto_test,
     "COFF/fatlto/fatlto.test",
     &["x86"],

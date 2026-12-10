@@ -291,10 +291,15 @@ pub fn load<'link>(
     let mut dll_cdecl = rustc_hash::FxHashSet::default();
     let mut resource_paths = Vec::new();
     let import_order = (!import_definitions.is_empty()).then(|| paths.clone());
+    let response_paths = pe_args
+        .full_path_rsp
+        .as_ref()
+        .map(|_| bald_pe_driver_types::response_inputs(&paths, &datas, modes.iter().map(|mode| mode.whole)));
     for ((path, data), mode) in paths.into_iter().zip(datas).zip(modes) {
         if pe_args.lld_link && data.starts_with(b"Microsoft C/C++ MSF 7.00") {
-            let server = bald_pdb_type_server::type_server::Server::read(data)?;
-            type_server_inputs.push((server.guid, path));
+            if let Ok(guid) = bald_pdb_type_server::type_server::Server::read_guid(data) {
+                type_server_inputs.push((guid, path));
+            }
         } else if coff::is_resource(data) {
             // CMake/windres also names COFF objects `.res`; only resource magic selects conversion.
             resource_paths.push((path, data));
@@ -359,7 +364,7 @@ pub fn load<'link>(
                 && library_data_machine(data) == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386)
         });
     let gnu_underscore = gnu && pe_args.leading_underscore == Some(true);
-    let prefix = i386 || gnu_underscore;
+    let mut prefix = i386 || gnu_underscore;
     if gnu_underscore && !i386 && defaulted_entry && !pe_args.no_entry {
         entry.insert(0, '_');
     }
@@ -589,7 +594,6 @@ pub fn load<'link>(
             .position(|path| bald_input_file_name::of_path(path) == import.library)
             .context("whole import archive disappeared from inputs")?;
     }
-    // ExtractionCache is non_exhaustive: start from its default and set fields.
     let mut extraction_cache = ExtractionCache::default();
     extraction_cache.scan_groups = scan_groups;
     extraction_cache.gnu_export_slots = gnu_export_slots;
@@ -677,6 +681,7 @@ pub fn load<'link>(
         let lld_link_inference = msvc_entries && subsystem.is_none();
         if !i386 && objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386) {
             i386 = true;
+            prefix = true;
             if !pe_args.no_entry {
                 entry = i386_entry(&entry, defaulted_entry, dll, msvc_entries, pe_args.lld_link, request.ld_lld);
                 continue;
@@ -891,9 +896,12 @@ pub fn load<'link>(
     let selection_facts =
         bald_pe_selection_facts::take(input_context, (&mut extraction_cache, &paths), pe_args.lld_link)
             .map(|pending| Box::new(move |objects: &[coff::CoffObject<'link>]| pending.record(objects)) as _);
+    let response_paths = response_paths.map(|mut response| {
+        response.extend(fallbacks.requesters.iter().map(|(slot, _)| ("/defaultlib:", paths[*slot].clone())));
+        response
+    });
     let symbol_names = bald_pe_driver_extract::finish(extraction_cache, fallbacks);
-    // Keep the selected bitcode inputs' directive-only views: exports remain
-    // effective even when codegen discarded their defining COMDAT copy.
+    // Keep directives even when codegen discarded their defining COMDAT copy.
     if let Some(before) = native_before_lto.filter(|_| !lto.gnu_ld()) {
         inputs::order_lto_objects(&mut objects, |o| {
             if lto.is_generated(o.data) {
@@ -937,17 +945,12 @@ pub fn load<'link>(
         })
         .collect::<Result<Vec<_>>>()?;
     drop(retained_imports);
-    // Preserve extraction chronology: a member loaded on an archive rescan
-    // follows earlier loads, including members from later command-line inputs.
     let lto_emitted = lto.take_emitted();
     let mut comdats = lto.take_comdats();
     if pe_args.force_multiple || request.allow_multiple_definition || request.noinhibit_exec {
         warnings.append(&mut comdats.duplicates);
         warnings.append(&mut comdats.strong.warnings);
     }
-    let response_paths = pe_args.full_path_rsp.as_ref().map(|_| {
-        paths.iter().zip(&datas).filter(|(_, data)| !lto.is_generated(data)).map(|(path, _)| path.clone()).collect()
-    });
     let thin_paths = lto.into_thin_paths();
     let mut objects: Vec<_> = objects
         .into_iter()

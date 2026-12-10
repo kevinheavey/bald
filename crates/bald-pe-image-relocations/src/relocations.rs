@@ -263,6 +263,13 @@ fn apply_section(
             Err(_) if dwarf && symbol.section_number > 0 => {
                 return Ok(Step::Skip);
             }
+            Err(_)
+                if !opts.mingw
+                    && bald_pe_resolve_target::ignored_local(symbol, placements)
+                    && object.section_name_at(job.section) == b".eh_frame" =>
+            {
+                return Ok(Step::Discarded { unloaded: true });
+            }
             Err(error) if opts.gnu && prepared.demangle && error.to_string().starts_with("undefined symbol `") => {
                 return Err(bald_error::resolution(bald_pe_names::undefined_symbol(
                     object.symbol_name(symbol),
@@ -779,6 +786,9 @@ pub fn entry_rva(
         thunk_rvas: &imports.thunks,
     };
     let target = bald_pe_resolve_target::resolve_name(name.as_bytes(), &context, || None).ok()?;
+    if target.unresolved {
+        return None;
+    }
     Some(if target.absolute { target.rva.wrapping_sub(image_base) & u64::from(u32::MAX) } else { target.rva })
 }
 

@@ -850,7 +850,6 @@ case!(test_crt_dyn_initializer_order_test, "COFF/crt-dyn-initializer-order.test"
 });
 
 case!(
-    #[ignore = "FileCheck step 7: MSVC at fixture line 53"]
     test_ctors_dtors_priority_s,
     "COFF/ctors_dtors_priority.s",
     &["x86"],

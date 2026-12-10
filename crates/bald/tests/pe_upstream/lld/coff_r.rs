@@ -27,7 +27,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 3: expected success, got exit status: 1"]
     test_reloc_discarded_dwarf_s,
     "COFF/reloc-discarded-dwarf.s",
     &["x86"],

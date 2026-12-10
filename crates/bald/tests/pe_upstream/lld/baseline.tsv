@@ -128,7 +128,7 @@ COFF/constant.test	pass	-
 COFF/could-not-open.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
 COFF/crt-chars.test	pass	-
 COFF/crt-dyn-initializer-order.test	pass	-
-COFF/ctors_dtors_priority.s	ignored	FileCheck step 7: MSVC at fixture line 53
+COFF/ctors_dtors_priority.s	pass	-
 COFF/cygwin-symbols.s	ignored	FileCheck step 5: DATANOBSS-NEXT at fixture line 74
 COFF/debug-dwarf.test	pass	-
 COFF/debug-fastlink.test	pass	-
@@ -166,8 +166,8 @@ COFF/duplicate-dwarf.s	ignored	Step 4: expected success, got exit status: 1; Fil
 COFF/duplicate-imp-func.s	ignored	Step 10: expected failure, got exit status: 0
 COFF/duplicate.test	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK-ALPHA at fixture line 7
 COFF/edata.s	pass	-
-COFF/eh_frame_suffix_sorting.s	ignored	FileCheck step 5: CHECK at fixture line 14
-COFF/eh_frame_terminator.s	ignored	FileCheck step 8: CHECK-NEXT at fixture line 26
+COFF/eh_frame_suffix_sorting.s	pass	-
+COFF/eh_frame_terminator.s	pass	-
 COFF/empty-section-decl.yaml	ignored	FileCheck step 4: CHECK-NEXT at fixture line 9
 COFF/empty-subsection.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
 COFF/entry-drectve.test	pass	-
@@ -179,7 +179,7 @@ COFF/entry-inference32.test	ignored	FileCheck step 3: CHECK at fixture line 5
 COFF/entry-inference332.test	ignored	FileCheck pipeline differs at step 4 (expected success, got exit status: 2)
 COFF/entry-inference4.test	ignored	FileCheck step 4: WINMAIN at fixture line 29
 COFF/entry-mangled.test	pass	-
-COFF/entry-weak-external.s	ignored	FileCheck step 12: CHECK at fixture line 24
+COFF/entry-weak-external.s	pass	-
 COFF/entrylib.ll	pass	-
 COFF/error-limit.test	ignored	Step 2: expected success, got exit status: 1; FileCheck DEFAULT at fixture line 4
 COFF/exclude-all.s	pass	-
@@ -206,7 +206,7 @@ COFF/exportas.test	ignored	Step 40: expected success, got exit status: 1; FileCh
 COFF/failifmismatch.test	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 22
 COFF/fatlto/fatlto-invalid-obj.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
 COFF/fatlto/fatlto-invalid.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
-COFF/fatlto/fatlto.test	ignored	Step 24: expected success, got exit status: 1
+COFF/fatlto/fatlto.test	pass	-
 COFF/filealign.test	pass	-
 COFF/filename-casing.s	ignored	Step 4: expected success, got exit status: 1; FileCheck OBJECT at fixture line 10
 COFF/filetype.test	pass	-
@@ -285,7 +285,7 @@ COFF/internal.test	pass	-
 COFF/invalid-debug-type.test	pass	-
 COFF/invalid-debug.test	pass	-
 COFF/invalid-entry.s	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
-COFF/invalid-input-pdb.ll	ignored	Step 2: expected success, got exit status: 1
+COFF/invalid-input-pdb.ll	pass	-
 COFF/invalid-obj.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
 COFF/invalid-section-number.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
 COFF/largeaddressaware.test	pass	-
@@ -301,12 +301,12 @@ COFF/link-dll-i386.s	ignored	FileCheck pipeline differs at step 6 (expected succ
 COFF/link-dll-stdcall.s	ignored	Step 10: expected success, got exit status: 1; FileCheck ERROR-DAG at fixture line 86
 COFF/link-dll.s	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
 COFF/linkenv.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
-COFF/linkrepro-manifest.test	ignored	Step 3: i386 entry symbol ___ImageBase is undefined with manifest_tool
+COFF/linkrepro-manifest.test	gated	requires manifest_tool (passes when enabled)
 COFF/linkrepro-pdb.test	ignored	FileCheck step 10: LIST at fixture line 20
 COFF/linkrepro-res.test	pass	-
 COFF/linkrepro-thin-archives.s	pass	-
 COFF/linkrepro.test	ignored	FileCheck step 28: LIST at fixture line 74
-COFF/linkreprofullpathrsp.test	ignored	FileCheck step 9: RSP-NEXT at fixture line 25
+COFF/linkreprofullpathrsp.test	pass	-
 COFF/loadcfg-short.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
 COFF/loadcfg-size.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
 COFF/loadcfg-uninitialized.test	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 3
@@ -452,7 +452,7 @@ COFF/print-search-paths-arm64.s	ignored	Step 3: expected success, got exit statu
 COFF/print-search-paths.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK-NEXT at fixture line 9
 COFF/relative_search_paths.test	pass	-
 COFF/reloc-arm.test	ignored	Step 2: expected success, got exit status: 1
-COFF/reloc-discarded-dwarf.s	ignored	Step 3: expected success, got exit status: 1
+COFF/reloc-discarded-dwarf.s	pass	-
 COFF/reloc-discarded-early.s	pass	-
 COFF/reloc-discarded-early2.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
 COFF/reloc-discarded.s	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 14
