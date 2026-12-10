@@ -63,6 +63,17 @@ fn llvm_shuffle_arity_and_lto_levels_follow_llvm() {
 }
 
 #[test]
+fn disabling_gc_reports_releases_a_previously_named_destination() {
+    for last in ["--no-print-gc-sections", "--print-gc-sections="] {
+        let args = parsed("ld.lld", &["--gc-sections", "--print-gc-sections=/dev/stdout", last, "a.o"]).unwrap();
+        assert!(args.elf.layout.gc_sections);
+        let report = &args.elf.linking.gc_report;
+        assert!(!report.enabled());
+        assert!(report.path().is_none());
+    }
+}
+
+#[test]
 fn pe_numbers_share_parse_numbers_and_resource_id_grammar() {
     let args = parsed(
         "lld-link",
