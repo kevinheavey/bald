@@ -113,7 +113,6 @@ jobs:
         id: linker-tests
         if: matrix.suite == 'linker'
         run: |
-          export RUSTC_WRAPPER=sccache
           targets=()
           if [[ -n "$LINKER_SHARD" ]]; then
             selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
@@ -142,6 +141,7 @@ jobs:
           for mode in "${order[@]}"; do
             export SCCACHE_DIR="$RUNNER_TEMP/compiler-$mode"
             sccache --start-server
+            export RUSTC_WRAPPER=sccache
             args=(-p bald --config 'profile.ci-test.package.bald.opt-level=0'
                   --config 'profile.ci-test.package.bald.debug=0' "${targets[@]}")
             if [[ "$mode" == proposed ]]; then args+=(--config "$RUNNER_TEMP/macos-workspace.toml"); fi
