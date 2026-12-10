@@ -536,13 +536,21 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   it debug information the PDB must read. Phase fault counts are the whole
   process's: icf-base's 1.1 million are mostly that hash's, not ICF's.
 - **Not adopted.** PDB writers 12 and 16 instead of 8 (Chrome 6.00 and 5.91 s
-  against 5.92, noise). Resuming lld-link's selection queue after its first
-  stage in a default-library round: Chrome's new CRT libraries are requested
-  by a `libcmt` member loaded within that stage, so it never applied there;
-  of six apps only Godot's second round shrank (11 -> 6 ms), and copying the
-  stage cost Clang 1.5-3.5%. Writing the type streams (35% of Chrome's PDB)
-  early would compete with the PDB prefault, which already faults at the
-  process's limit from the type merge to the write.
+  against 5.92, noise). Writing the type streams (35% of Chrome's PDB) early
+  would compete with the PDB prefault, which already faults at the process's
+  limit from the type merge to the write.
+- **A default-library round resumes the selection walk.** lld-link mode
+  replays its selection queue whenever a round adds libraries. Chrome's
+  second round exists for `libvcruntime` and `libucrt`, which `libcmt`'s
+  `initializers.obj` names; the entry point loads it, in the first fallback
+  round. The walk keeps a checkpoint just before it parses the first member
+  naming a library not read (`bald_pe_extract_queue::Checkpoint`), and the
+  next round resumes there when its inputs agree. Chrome's second round
+  fell from about 140 to 115 ms (Chrome 5.635 -> 5.598 s, 10 rounds); six
+  other apps, 12 rounds each, were unchanged. Most of what remains is new
+  work, the CRT members those libraries supply. A checkpoint at the end of
+  the first stage instead never applied to Chrome, and copying the stage
+  cost Clang 1.5-3.5%.
 - **Under load the host's scheduler decides.** Windows Server's long fixed
   quanta (`Win32PrioritySeparation` 0x02) leave a woken worker waiting for a
   busy loop's whole quantum at every phase boundary: beside a busy loop per

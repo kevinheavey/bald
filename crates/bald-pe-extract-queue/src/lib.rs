@@ -1,5 +1,9 @@
 //! lld-link's selection order, as its one task queue.
 //!
+//! A walk keeps a [`Checkpoint`] just before it parses the first member that
+//! names a library not loaded yet: a later round, which reads that library,
+//! walks exactly as this one did until then, and resumes there.
+//!
 //! lld-link reads its command-line inputs first in, first out. Parsing an
 //! object defines its names and, for a reference to a name some library
 //! already read provides, queues that member; the libraries its directives
@@ -23,6 +27,7 @@ use bald_pe_library_index::LibraryIndex;
 use rustc_hash::FxHashSet;
 use std::collections::VecDeque;
 use std::sync::Arc;
+pub mod runtime;
 
 type Member = (usize, u64);
 
@@ -54,6 +59,9 @@ pub struct Parsed {
     pub symbols: Arc<ArchiveSymbols>,
     pub libraries: Vec<usize>,
     pub alternates: Vec<Alternate>,
+    /// Whether its directives name a library not loaded yet, which a later
+    /// round may add.
+    pub requests_unloaded: bool,
 }
 
 /// The `/ALTERNATENAME` pairs `object` declares, by symbol ID; `intern`
@@ -234,6 +242,179 @@ pub struct Outcome {
     pub stage_one: usize,
 }
 
+/// Where in the walk a drain runs: the first stage's two drains (0, 1) or
+/// the first fallback round's (2), with that round's state.
+#[derive(Clone, Default)]
+struct Point {
+    stage: u8,
+    /// Members loaded in the first stage, then the names aliased and whether
+    /// the round set a fallback or had tasks queued.
+    stage_one: usize,
+    aliased: FxHashSet<usize>,
+    new: bool,
+    busy: bool,
+}
+
+/// A walk's queue just before it parsed a member that requests a library
+/// not loaded yet, up to its first fallback round, with what it read.
+#[derive(Clone)]
+pub struct Checkpoint {
+    inputs: Inputs,
+    point: Point,
+    /// The member, loaded but not parsed, and the name it was loaded for.
+    member: (Member, usize),
+    tasks: Vec<(Member, usize)>,
+    libraries: Vec<(usize, usize)>,
+    state: IdState,
+    lazy: Vec<u64>,
+    spilled: Vec<Member>,
+    read: FxHashSet<usize>,
+    pulled: FxHashSet<Member>,
+    order: Vec<Member>,
+    fetching: Vec<usize>,
+    fetched: usize,
+    missed: Vec<usize>,
+    by_command_line: Vec<bool>,
+    suspects: Vec<(Member, usize)>,
+    declared: Vec<Alternate>,
+}
+
+impl Checkpoint {
+    /// The member the walk stopped at.
+    pub fn member(&self) -> Member {
+        self.member.0
+    }
+}
+
+/// What a first stage reads besides its libraries' names, which do not
+/// change: the names defined ahead, the command line (each object's
+/// symbols, the libraries it queues and its fallbacks), the command line's
+/// `/DEFAULTLIB`s, and the fetches not to make.
+#[derive(Clone, PartialEq)]
+struct Inputs {
+    defined: Vec<usize>,
+    command_line: Vec<StepInput>,
+    deferred: Vec<usize>,
+    banned: Vec<(Member, usize)>,
+    /// Read after the first stage: the late roots, optional roots, and
+    /// whether fallbacks apply.
+    late: (Vec<usize>, Vec<usize>, bool),
+}
+
+/// A first stage's inputs: names defined ahead, the command line, its
+/// `/DEFAULTLIB`s and the fetches not to make.
+type FirstInputs<'r, 's> = (&'r [usize], &'r [Step<'s>], &'r [usize], &'r FxHashSet<(Member, usize)>);
+
+#[derive(Clone)]
+enum StepInput {
+    Object(Arc<ArchiveSymbols>, Vec<usize>, Vec<Alternate>),
+    Library(usize),
+}
+
+impl PartialEq for StepInput {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Object(a, libraries, alternates), Self::Object(b, other_libraries, other_alternates)) => {
+                // A round may rebuild a summary (the command line's, without
+                // the delay-load helper), so compare what the walk reads.
+                (Arc::ptr_eq(a, b)
+                    || a.defined == b.defined && a.undefined == b.undefined && a.weak_ids.get() == b.weak_ids.get())
+                    && libraries == other_libraries
+                    && alternates == other_alternates
+            }
+            (Self::Library(a), Self::Library(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Inputs {
+    fn of((defined, command_line, deferred, banned): FirstInputs<'_, '_>, late: (&[usize], &[usize], bool)) -> Self {
+        let command_line = (command_line.iter())
+            .map(|step| match step {
+                Step::Object(parsed) => {
+                    StepInput::Object(parsed.symbols.clone(), parsed.libraries.clone(), parsed.alternates.clone())
+                }
+                Step::Library(slot) => StepInput::Library(*slot),
+            })
+            .collect();
+        let mut banned: Vec<_> = banned.iter().copied().collect();
+        banned.sort_unstable();
+        let late = (late.0.to_vec(), late.1.to_vec(), late.2);
+        Self { defined: defined.to_vec(), command_line, deferred: deferred.to_vec(), banned, late }
+    }
+
+    /// Whether a walk reading `self` reaches `point` as one reading `saved`.
+    fn reach(&self, saved: &Self, point: &Point) -> bool {
+        self.defined == saved.defined
+            && self.command_line == saved.command_line
+            && self.deferred == saved.deferred
+            && self.banned == saved.banned
+            && (point.stage < 2 || self.late == saved.late)
+    }
+}
+
+impl Queue<'_> {
+    /// The queue now, for `member`'s parse to resume from; none while a
+    /// command-line object waits, which the checkpoint cannot hold.
+    fn checkpoint(&self, inputs: &Inputs, point: &Point, member: (Member, usize)) -> Option<Checkpoint> {
+        let (mut tasks, mut libraries) = (Vec::new(), Vec::new());
+        for (at, task) in self.tasks.iter().enumerate() {
+            match *task {
+                Task::Object(_) => return None,
+                Task::Library(slot) => libraries.push((at, slot)),
+                Task::Member(member, reason) => tasks.push((member, reason)),
+            }
+        }
+        Some(Checkpoint {
+            inputs: inputs.clone(),
+            point: point.clone(),
+            member,
+            tasks,
+            libraries,
+            state: self.state.clone(),
+            lazy: self.lazy.clone(),
+            spilled: self.spilled.clone(),
+            read: self.read.clone(),
+            pulled: self.pulled.clone(),
+            order: self.order.clone(),
+            fetching: self.fetching.clone(),
+            fetched: self.fetched,
+            missed: self.missed.clone(),
+            by_command_line: self.by_command_line.clone(),
+            suspects: self.suspects.clone(),
+            declared: self.declared.clone(),
+        })
+    }
+
+    /// Continue from `saved`; a later round may know more names.
+    fn restore(&mut self, saved: Checkpoint) {
+        let names = self.lazy.len().max(saved.lazy.len());
+        self.lazy = saved.lazy;
+        self.lazy.resize(names, NONE);
+        let names = self.by_command_line.len().max(saved.by_command_line.len());
+        self.by_command_line = saved.by_command_line;
+        self.by_command_line.resize(names, false);
+        let mut tasks = saved.tasks.into_iter();
+        let mut libraries = saved.libraries.into_iter().peekable();
+        self.tasks.clear();
+        loop {
+            if libraries.peek().is_some_and(|&(at, _)| at == self.tasks.len()) {
+                let (_, slot) = libraries.next().expect("peeked");
+                self.tasks.push_back(Task::Library(slot));
+            } else if let Some((member, reason)) = tasks.next() {
+                self.tasks.push_back(Task::Member(member, reason));
+            } else {
+                break;
+            }
+        }
+        self.tasks.extend(libraries.map(|(_, slot)| Task::Library(slot)));
+        (self.state, self.spilled, self.read, self.pulled) = (saved.state, saved.spilled, saved.read, saved.pulled);
+        (self.order, self.fetching, self.fetched) = (saved.order, saved.fetching, saved.fetched);
+        (self.missed, self.suspects, self.declared) = (saved.missed, saved.suspects, saved.declared);
+    }
+}
+
 /// Run the queue; `index` lists a library's names (if any) with each one's member,
 /// `name` gives the name at a position of a library's archive index, and
 /// `load` parses a member.
@@ -242,19 +423,28 @@ pub fn walk<'s, 'i, 'n>(
     lookups: (impl Fn(usize) -> Option<&'i LibraryIndex>, impl Fn(usize, usize) -> &'n [u8]),
     load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
 ) -> Result<Outcome> {
-    walk_with_optional(walk, &[], lookups, load)
+    Ok(walk_with_optional(walk, &[], lookups, load, None)?.0)
 }
 
 /// [`walk`] with `/INCLUDEOPTIONAL` roots: like lld-link, each round fetches
 /// those a read library provides after setting that round's fallbacks, so a
 /// fallback's member loads first.
+///
+/// `resume` continues an earlier round's [`Checkpoint`], with the member it
+/// stopped at as this round parses it, if this walk's first stage reads the
+/// same inputs; the caller's state must be as it was there, and no library
+/// new since may be one an object loaded before that member requests.
+/// Returns this walk's own checkpoint, if it took one.
 pub fn walk_with_optional<'s, 'i, 'n>(
     walk: Walk<'s>,
     optional: &[usize],
     (index, name): (impl Fn(usize) -> Option<&'i LibraryIndex>, impl Fn(usize, usize) -> &'n [u8]),
     mut load: impl FnMut(Member, &usize, &Frontier<'_>) -> Result<Arc<Parsed>>,
-) -> Result<Outcome> {
+    resume: Option<(Checkpoint, Arc<Parsed>)>,
+) -> Result<(Outcome, Option<Checkpoint>)> {
     let Walk { symbol_count, defined, command_line, deferred_libraries, stage_two, fallbacks, banned } = walk;
+    let inputs = Inputs::of((&defined, &command_line, deferred_libraries, banned), (stage_two, optional, fallbacks));
+    let resume = resume.filter(|(saved, _)| inputs.reach(&saved.inputs, &saved.point));
     let mut queue = Queue {
         tasks: VecDeque::new(),
         state: IdState::new(symbol_count)?,
@@ -271,16 +461,9 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         declared: Vec::new(),
     };
     queue.state.add_definitions(defined)?;
-    for step in command_line {
-        queue.tasks.push_back(match step {
-            Step::Object(parsed) => Task::Object(parsed),
-            Step::Library(slot) => {
-                queue.read.insert(slot);
-                Task::Library(slot)
-            }
-        });
-    }
-    let mut drain = |queue: &mut Queue<'s>| -> Result<()> {
+    let (mut checkpoint, mut tried) = (None, false);
+    // `point`: where a drain that may keep a checkpoint runs.
+    let mut drain = |queue: &mut Queue<'s>, point: Option<&Point>| -> Result<()> {
         while let Some(task) = queue.tasks.pop_front() {
             match task {
                 Task::Object(parsed) => queue.parse(parsed, true)?,
@@ -327,6 +510,10 @@ pub fn walk_with_optional<'s, 'i, 'n>(
                     }
                     let frontier = queue.state.frontier(&queue.fetching[queue.fetched..], 0);
                     let parsed = load(member, &reason, &frontier)?;
+                    // Only the first such member: its caller keeps its loads there.
+                    if parsed.requests_unloaded && !std::mem::replace(&mut tried, true) {
+                        checkpoint = point.and_then(|point| queue.checkpoint(&inputs, point, (member, reason)));
+                    }
                     queue.parse(&parsed, false)?;
                     if !queue.state.is_defined(reason) {
                         queue.state.claim(reason);
@@ -336,39 +523,59 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         }
         Ok(())
     };
-    drain(&mut queue)?;
-    for &library in deferred_libraries {
-        queue.queue_library(library);
+    let resumed = match resume {
+        Some((saved, parsed)) => {
+            let (point, (_, reason)) = (saved.point.clone(), saved.member);
+            queue.restore(saved);
+            queue.parse(&parsed, false)?;
+            if !queue.state.is_defined(reason) {
+                queue.state.claim(reason);
+            }
+            Some(point)
+        }
+        None => {
+            for step in command_line {
+                queue.tasks.push_back(match step {
+                    Step::Object(parsed) => Task::Object(parsed),
+                    Step::Library(slot) => {
+                        queue.read.insert(slot);
+                        Task::Library(slot)
+                    }
+                });
+            }
+            None
+        }
+    };
+    let stage = resumed.as_ref().map(|point| point.stage);
+    if stage.is_none_or(|stage| stage == 0) {
+        drain(&mut queue, Some(&Point::default()))?;
+        for &library in deferred_libraries {
+            queue.queue_library(library);
+        }
     }
-    drain(&mut queue)?;
-    let stage_one = queue.order.len();
-    for &id in stage_two {
-        queue.reference(id)?;
+    if stage.is_none_or(|stage| stage <= 1) {
+        drain(&mut queue, Some(&Point { stage: 1, ..Point::default() }))?;
     }
     // Fallbacks are set before the queue runs again, each round; a queued
     // fetch still leaves its name undefined until the member loads.
-    let mut aliased = FxHashSet::default();
-    loop {
-        let mut new = false;
-        for (_, from, to) in sorted(&queue.declared) {
-            if !fallbacks || !queue.state.referenced_undefined(from) || aliased.contains(&from) {
-                continue;
+    let (stage_one, mut aliased, mut round) = match resumed.filter(|point| point.stage == 2) {
+        Some(point) => (point.stage_one, point.aliased, Some((point.new, point.busy))),
+        None => {
+            for &id in stage_two {
+                queue.reference(id)?;
             }
-            // Only to a fallback defined, available from a library read or
-            // itself aliased (lld-link's resolveAlternateNames); later rounds
-            // try the others again.
-            queue.grow(to);
-            if !(queue.state.is_defined(to) || queue.provides(to) || aliased.contains(&to)) {
-                continue;
-            }
-            aliased.insert(from);
-            queue.settle(from);
-            queue.reference(to)?;
-            new = true;
+            (queue.order.len(), FxHashSet::default(), None)
         }
-        reference_optional(&mut queue, optional)?;
-        let busy = !queue.tasks.is_empty();
-        drain(&mut queue)?;
+    };
+    let mut first_round = true;
+    loop {
+        let (new, busy) = match round.take() {
+            Some(flags) => flags,
+            None => fallback_round(&mut queue, &mut aliased, (fallbacks, optional))?,
+        };
+        let point = first_round.then(|| Point { stage: 2, stage_one, aliased: aliased.clone(), new, busy });
+        drain(&mut queue, point.as_ref())?;
+        first_round = false;
         if !new && !busy {
             break;
         }
@@ -405,9 +612,40 @@ pub fn walk_with_optional<'s, 'i, 'n>(
             break;
         }
         reference_optional(&mut queue, optional)?;
-        drain(&mut queue)?;
+        drain(&mut queue, None)?;
     }
-    Ok(Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects, stage_one })
+    let outcome =
+        Outcome { order: queue.order, state: queue.state, missed: queue.missed, suspects: queue.suspects, stage_one };
+    Ok((outcome, checkpoint))
+}
+
+/// One fallback round's settings: fallbacks are set before the queue runs
+/// again, then the optional roots. Whether a fallback was new, and whether
+/// tasks are queued.
+fn fallback_round(
+    queue: &mut Queue<'_>,
+    aliased: &mut FxHashSet<usize>,
+    (fallbacks, optional): (bool, &[usize]),
+) -> Result<(bool, bool)> {
+    let mut new = false;
+    for (_, from, to) in sorted(&queue.declared) {
+        if !fallbacks || !queue.state.referenced_undefined(from) || aliased.contains(&from) {
+            continue;
+        }
+        // Only to a fallback defined, available from a library read or
+        // itself aliased (lld-link's resolveAlternateNames); later rounds
+        // try the others again.
+        queue.grow(to);
+        if !(queue.state.is_defined(to) || queue.provides(to) || aliased.contains(&to)) {
+            continue;
+        }
+        aliased.insert(from);
+        queue.settle(from);
+        queue.reference(to)?;
+        new = true;
+    }
+    reference_optional(queue, optional)?;
+    Ok((new, !queue.tasks.is_empty()))
 }
 
 /// Fetch each of `optional` that is undefined and that a read library
@@ -457,4 +695,115 @@ fn plain_definition(object: &ParsedCoff<'_>, id: usize, names: &ArchiveNames<'_>
         }
     }
     found
+}
+
+/// A walk's member loads up to its [`Checkpoint`], as its caller kept them:
+/// the objects, summaries and locations past `base` (the inputs before the
+/// walk), the imports past theirs, the names claimed, the members loaded,
+/// and each loaded member's queue entry; and how many libraries had their
+/// requesters then. State a walk's loads change and that is not kept here
+/// would differ in a resumed walk: `BALD_INTERNAL_TEST_PE_RESUME=0` walks
+/// afresh, which tests compare against (`tests/pe/symbols.rs`).
+pub struct Loaded<'a> {
+    pub base: usize,
+    pub objects: Vec<bald_pe_extract_types::ParsedCoff<'a>>,
+    pub summaries: Vec<Arc<ArchiveSymbols>>,
+    pub locs: Vec<Option<Member>>,
+    pub import_base: usize,
+    pub imports: Vec<bald_coff_archive::ShortImport>,
+    pub import_ids: Vec<(usize, usize)>,
+    pub claims: FxHashSet<usize>,
+    pub members: FxHashSet<Member>,
+    pub replay: Option<rustc_hash::FxHashMap<Member, Arc<Parsed>>>,
+    pub requesters: usize,
+}
+
+/// A walk's objects, summaries and locations, and its imports and their
+/// name IDs, each with the count before the walk.
+type Kept<'k, 'a> = (
+    (usize, &'k [bald_pe_extract_types::ParsedCoff<'a>], &'k [Arc<ArchiveSymbols>], &'k [Option<Member>]),
+    (usize, &'k [bald_coff_archive::ShortImport], &'k [(usize, usize)]),
+);
+
+impl<'a> Loaded<'a> {
+    /// The loads so far, with the names claimed, the members loaded and how
+    /// many libraries have their requesters now; the queue entries follow.
+    pub fn new(
+        ((base, objects, summaries, locs), (import_base, imports, import_ids)): Kept<'_, 'a>,
+        (claims, members, requesters): (&FxHashSet<usize>, &FxHashSet<Member>, usize),
+    ) -> Self {
+        Self {
+            base,
+            objects: objects[base..].to_vec(),
+            summaries: summaries[base..].to_vec(),
+            locs: locs[base..].to_vec(),
+            import_base,
+            imports: imports[import_base..].to_vec(),
+            import_ids: import_ids[import_base..].to_vec(),
+            claims: claims.clone(),
+            members: members.clone(),
+            replay: None,
+            requesters,
+        }
+    }
+}
+
+/// [`Kept`]'s vectors, to extend.
+type KeptMut<'k, 'a> = (
+    (&'k mut Vec<bald_pe_extract_types::ParsedCoff<'a>>, &'k mut Vec<Arc<ArchiveSymbols>>, &'k mut Vec<Option<Member>>),
+    (&'k mut Vec<bald_coff_archive::ShortImport>, &'k mut Vec<(usize, usize)>),
+);
+
+impl<'a> Loaded<'a> {
+    /// Extend `kept` with these loads; the names claimed, the members loaded
+    /// and their queue entries.
+    pub fn restore(
+        self,
+        ((objects, summaries, locs), (imports, import_ids)): KeptMut<'_, 'a>,
+    ) -> (FxHashSet<usize>, FxHashSet<Member>, rustc_hash::FxHashMap<Member, Arc<Parsed>>) {
+        objects.extend(self.objects);
+        summaries.extend(self.summaries);
+        locs.extend(self.locs);
+        imports.extend(self.imports);
+        import_ids.extend(self.import_ids);
+        (self.claims, self.members, self.replay.unwrap_or_default())
+    }
+}
+
+/// A round's checkpoint and its caller's loads, for the next round.
+pub struct Resume<'a> {
+    pub checkpoint: Checkpoint,
+    pub loaded: Loaded<'a>,
+}
+
+impl Resume<'_> {
+    /// Whether the next round can continue from here: the member stopped at
+    /// is the last one `loaded` holds, every object loaded is the one kept
+    /// (`kept`: not after a reset), and no library added since (`added`, its
+    /// requesters) was requested by an input before that member (`eager`).
+    pub fn usable<'r>(
+        &self,
+        kept: impl Fn(Member) -> bool,
+        mut added: impl Iterator<Item = &'r str>,
+        eager: impl Fn(&str) -> bool,
+    ) -> bool {
+        let loaded = &self.loaded;
+        let before = &loaded.objects[..loaded.objects.len().saturating_sub(1)];
+        loaded.locs.last() == Some(&Some(self.checkpoint.member()))
+            && loaded.locs.iter().flatten().all(|&loc| kept(loc))
+            && added.all(|by| !eager(by) && before.iter().all(|object| object.name != by))
+    }
+}
+
+/// A `/DEFAULTLIB` name as the file it names, lowercase: its last path
+/// component, with `.lib` added where it has no extension.
+pub fn library_file_name(name: &[u8]) -> Vec<u8> {
+    let name = name.trim_ascii();
+    let name = name.strip_prefix(b"\"").and_then(|name| name.strip_suffix(b"\"")).unwrap_or(name);
+    let file = name.rsplit(|&byte| byte == b'/' || byte == b'\\').next().unwrap_or(name);
+    let mut file = file.to_ascii_lowercase();
+    if !file.contains(&b'.') {
+        file.extend_from_slice(b".lib");
+    }
+    file
 }

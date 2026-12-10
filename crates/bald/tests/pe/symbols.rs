@@ -895,3 +895,44 @@ int mainCRTStartup(void){ ExitProcess(0); return 1; }
     let error = stderr(&linked);
     assert!(error.contains("undefined symbol `__imp_ExitProcess`"), "{error}");
 }
+
+/// A member that names a library not read yet makes the next default-library
+/// round resume the selection walk at that member; resuming must select and
+/// lay out what walking the round afresh does.
+#[test]
+fn a_default_library_round_resumes_as_a_fresh_walk() {
+    if !tools() {
+        eprintln!("skipping: tools unavailable");
+        return;
+    }
+    let t = P::new();
+    let cc = |name: &str, src: &str| t.cc_flags("x86_64-pc-windows-msvc", name, src, &["-fms-omit-default-lib"]);
+    let later = cc("resume_later.c", "int later_value(void) { return 5; }\nint later_unused(void) { return 9; }\n");
+    t.llvm_lib("resume_later.lib", &[&later]);
+    let early = cc(
+        "resume_early.c",
+        "#pragma comment(lib, \"resume_later\")\nint later_value(void);\nint early_value(void) { return later_value() + 1; }\n",
+    );
+    let other = cc("resume_other.c", "int other_value(void) { return 2; }\n");
+    t.llvm_lib("resume_early.lib", &[&early, &other]);
+    let root = cc(
+        "resume_root.c",
+        "#pragma comment(lib, \"resume_early\")\nint early_value(void);\nint other_value(void);\nint mainCRTStartup(void) { return early_value() + other_value(); }\n",
+    );
+    let link = |name: &str, resume: bool| {
+        let out = t.path(name);
+        let mut command = bald_as_lld_link(t.dir.path());
+        command
+            .args(["--no-fork", "/subsystem:console", "/entry:mainCRTStartup", "/brepro"])
+            .arg(format!("/libpath:{}", t.dir.path().display()))
+            .arg(format!("/out:{}", out.display()))
+            .arg(&root);
+        if !resume {
+            command.env("BALD_INTERNAL_TEST_PE_RESUME", "0");
+        }
+        assert_ok(&command.output().unwrap());
+        std::fs::read(out).unwrap()
+    };
+    let (resumed, walked) = (link("resumed.exe", true), link("walked.exe", false));
+    assert!(resumed == walked, "resuming the walk changed the image");
+}

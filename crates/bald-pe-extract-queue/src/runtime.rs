@@ -7,7 +7,7 @@ use bald_pe_extract_types::{CachedArchive, ParsedCoff};
 use rustc_hash::FxHashMap;
 use std::path::PathBuf;
 
-pub(super) fn roots(
+pub fn roots(
     paths: &[PathBuf],
     archives: &FxHashMap<usize, CachedArchive<'_>>,
     names: &ArchiveNames<'_>,

@@ -175,6 +175,9 @@ vars! {
     InternalPrefault = "BALD_INTERNAL_PREFAULT",
     /// `1` checks a PE retry's replayed archive-member facts against a full parse.
     InternalTestPeReplayCheck = "BALD_INTERNAL_TEST_PE_REPLAY_CHECK",
+    /// `0` walks a PE default-library round's archive selection afresh instead
+    /// of resuming the last round's, so tests can compare the two.
+    InternalTestPeResume = "BALD_INTERNAL_TEST_PE_RESUME",
 }
 
 impl Var {
@@ -279,6 +282,7 @@ pub fn check_always() -> Result<(), EnvError> {
     branch_range_value(hook(Var::InternalTestAarch64BranchRange))?;
     hook_switch(Var::InternalTestPeReplace)?;
     hook_switch(Var::InternalTestPeReplayCheck)?;
+    hook_switch(Var::InternalTestPeResume)?;
     hook_switch(Var::InternalTestCommitCrash)?;
     verify_output_value()?;
     Ok(())
@@ -681,6 +685,12 @@ pub fn pe_replace() -> bool {
 /// Whether a retry that replays recorded archive-member facts also parses
 /// each replayed member and fails if its facts differ. Tests set
 /// `BALD_INTERNAL_TEST_PE_REPLAY_CHECK=1`.
+/// Whether `BALD_INTERNAL_TEST_PE_RESUME=0` keeps a PE round from resuming
+/// the last one's selection walk.
+pub fn pe_resume_disabled() -> bool {
+    checked(hook_switch(Var::InternalTestPeResume)) == Some(false)
+}
+
 pub fn pe_replay_check() -> bool {
     checked(hook_switch(Var::InternalTestPeReplayCheck)).unwrap_or(false)
 }
