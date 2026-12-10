@@ -206,25 +206,13 @@ where
     S: SymbolIds,
 {
     let mut load = load;
-    extend(
+    extend::<false, _, _, _, _, _>(
         IdState::new(symbol_count)?,
         defined,
         roots.into_iter().map(|root| (root, false)),
         definer,
         |member, name, _: &Frontier<'_>| load(member, name),
-        Order::Stack,
     )
-}
-
-/// The order in which pending references pull their members.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Order {
-    /// The most recent reference first, skipping a name a member selected
-    /// meanwhile defined.
-    Stack,
-    /// lld-link's: a reference to a name nothing defines yet queues the
-    /// name's member at once, and queued members load first-in first-out.
-    Reference,
 }
 
 /// Names waiting on the extraction stack, and the definitions made so far.
@@ -282,16 +270,15 @@ where
     // first library's member is pulled (and a duplicate reported) however
     // the referencing object orders its references, and the first-loaded
     // member's COMDAT copies are the ones kept.
-    extend(previous, defined, roots, definer, load, Order::Reference)
+    extend::<true, _, _, _, _, _>(previous, defined, roots, definer, load)
 }
 
-fn extend<M, D, I, F, S>(
+fn extend<const REFERENCE_ORDER: bool, M, D, I, F, S>(
     previous: IdState,
     defined: D,
     roots: I,
     mut definer: impl FnMut(usize) -> Option<M>,
     mut load: F,
-    order: Order,
 ) -> Result<(FxHashSet<M>, IdState)>
 where
     M: Copy + Eq + Hash,
@@ -308,7 +295,7 @@ where
     }
     // In reference order a name is queued only while nothing defines it, and
     // `head` is the next to pull; the stack pops from the end instead.
-    let wanted = |state: &[u8], id: usize| order == Order::Stack || state[id] & DEFINED == 0;
+    let wanted = |state: &[u8], id: usize| !REFERENCE_ORDER || state[id] & DEFINED == 0;
     let mut queue = Vec::new();
     let mut head = 0;
     for (root, pending) in roots {
@@ -318,14 +305,11 @@ where
     }
     let mut pulled = FxHashSet::default();
     loop {
-        let name = match order {
-            Order::Stack => queue.pop(),
-            Order::Reference => queue.get(head).copied().inspect(|_| head += 1),
-        };
+        let name = if REFERENCE_ORDER { queue.get(head).copied().inspect(|_| head += 1) } else { queue.pop() };
         let Some(name) = name else {
             break;
         };
-        if order == Order::Stack && state[name] & DEFINED != 0 {
+        if !REFERENCE_ORDER && state[name] & DEFINED != 0 {
             continue;
         }
         let Some(member) = definer(name) else {
@@ -585,7 +569,12 @@ mod tests {
 
     #[test]
     fn alias_continuations_match_full_restarts_in_order_and_state() {
-        for (seed, order) in (0..64u64).flat_map(|seed| [(seed, Order::Stack), (seed, Order::Reference)]) {
+        check_alias_continuations::<false>();
+        check_alias_continuations::<true>();
+    }
+
+    fn check_alias_continuations<const REFERENCE_ORDER: bool>() {
+        for seed in 0..64u64 {
             let mut random = seed + 1;
             let mut next = || {
                 random = random.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -620,22 +609,20 @@ mod tests {
                         undefined: members[member].undefined.clone(),
                     })
                 };
-                let (_, restarted) = extend(
+                let (_, restarted) = extend::<REFERENCE_ORDER, _, _, _, _, _>(
                     IdState::new(1).unwrap(),
                     eager.iter().copied(),
                     roots.iter().map(|&root| (root, false)),
                     lookup,
                     |member, reason, _: &Frontier<'_>| load(member, reason, &mut restarted_order),
-                    order,
                 )
                 .unwrap();
-                let (_, continued) = extend(
+                let (_, continued) = extend::<REFERENCE_ORDER, _, _, _, _, _>(
                     state,
                     eager.iter().copied(),
                     roots.iter().map(|&root| (root, false)),
                     lookup,
                     |member, reason, _: &Frontier<'_>| load(member, reason, &mut continued_order),
-                    order,
                 )
                 .unwrap();
                 assert_eq!(restarted_order, continued_order, "seed {seed}, round {round}");

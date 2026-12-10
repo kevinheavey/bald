@@ -416,35 +416,16 @@ pub fn build_lazy_table<'link, T: ExtractionInput<'link>>(
     files: &[T],
     lazy_metadata: &[(&'link [GsymMeta], usize)],
 ) -> LazyTable {
-    build_lazy_table_query(keys, files, lazy_metadata, None::<fn() -> Option<NameQueries>>)
+    build_lazy_table_query_for_driver(keys, files, lazy_metadata, None::<fn() -> Option<NameQueries>>, false)
 }
 
-pub fn build_lazy_table_query<'link, T: ExtractionInput<'link>, F: FnOnce() -> Option<NameQueries>>(
-    keys: &NameHashKeys,
-    files: &[T],
-    lazy_metadata: &[(&'link [GsymMeta], usize)],
-    queries: Option<F>,
-) -> LazyTable {
-    build_lazy_table_query_for(keys, files, lazy_metadata, (false, queries))
-}
-
-/// Compatibility entry point with explicit driver after the query factory.
+/// LLD's COMMON upgrade candidates include global function definitions.
 pub fn build_lazy_table_query_for_driver<'link, T: ExtractionInput<'link>, F: FnOnce() -> Option<NameQueries>>(
     keys: &NameHashKeys,
     files: &[T],
     lazy_metadata: &[(&'link [GsymMeta], usize)],
     queries: Option<F>,
     lld: bool,
-) -> LazyTable {
-    build_lazy_table_query_for(keys, files, lazy_metadata, (lld, queries))
-}
-
-/// LLD's COMMON upgrade candidates include global function definitions.
-fn build_lazy_table_query_for<'link, T: ExtractionInput<'link>, F: FnOnce() -> Option<NameQueries>>(
-    keys: &NameHashKeys,
-    files: &[T],
-    lazy_metadata: &[(&'link [GsymMeta], usize)],
-    (lld, queries): (bool, Option<F>),
 ) -> LazyTable {
     let mut order = ScanOrder::new(files);
     if lld {

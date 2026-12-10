@@ -359,23 +359,6 @@ pub fn large_expansion_workers(
     PRODUCTION.large_expansion(current, bytes, TopologySnapshot::current().physical_cores())
 }
 
-/// Select a single pool from the full census already priced for large non-GC
-/// inputs. None denotes that this more expensive census was not collected.
-fn full_input_single_workers(
-    environment: bald_env::WorkerConfig,
-    requested: Option<usize>,
-    bytes: Option<u64>,
-    inputs: usize,
-) -> Option<usize> {
-    if !allows_automatic_route(environment, requested) {
-        return None;
-    }
-    let bytes = bytes?;
-    PRODUCTION.full_input_single_pool(bytes, inputs, usize::MAX)?;
-    compact_smt_workers(bytes)
-        .or_else(|| PRODUCTION.full_input_single_pool(bytes, inputs, TopologySnapshot::current().physical_cores()))
-}
-
 // Keep one worker per physical core without removing its SMT sibling from
 // the scheduler's choices. Large links on a 16-core SMT host repay that
 // flexibility; forcing the first sibling of every core slows their front end.
@@ -418,14 +401,18 @@ pub fn full_input_single_workers_for_output(
     inputs: usize,
     output: &std::path::Path,
 ) -> Option<usize> {
-    if allows_automatic_route(environment, None)
-        && let Some(workers) = bytes.and_then(|bytes| reused_medium_single_workers(bytes, inputs, output))
-    {
+    if environment.configured() {
+        return None;
+    }
+    let bytes = bytes?;
+    if let Some(workers) = reused_medium_single_workers(bytes, inputs, output) {
         return Some(workers);
     }
-    let original = full_input_single_workers(environment, None, bytes, inputs)?;
+    PRODUCTION.full_input_single_pool(bytes, inputs, usize::MAX)?;
+    let original = compact_smt_workers(bytes)
+        .or_else(|| PRODUCTION.full_input_single_pool(bytes, inputs, TopologySnapshot::current().physical_cores()))?;
     #[cfg(all(target_os = "linux", target_arch = "aarch64", target_endian = "little"))]
-    if let Some(workers) = bald_performance_policy::pool::arm_fresh_single_workers(bytes?, inputs, original)
+    if let Some(workers) = bald_performance_policy::pool::arm_fresh_single_workers(bytes, inputs, original)
         && !output.try_exists().unwrap_or(true)
     {
         return Some(workers);
@@ -817,14 +804,10 @@ mod tests {
     }
 
     #[test]
-    fn full_input_single_pool_preserves_user_worker_choices() {
+    fn full_input_single_pool_requires_a_census() {
         let automatic = bald_env::WorkerConfig::default();
-        for requested in [0, 1, 4, 16, 32, 96] {
-            for bytes in [768 << 20, 2 << 30, 8 << 30] {
-                assert_eq!(super::full_input_single_workers(automatic, Some(requested), Some(bytes), 1_000), None);
-            }
-        }
-        assert_eq!(super::full_input_single_workers(automatic, None, None, 1_000), None);
+        let output = std::path::Path::new("unused");
+        assert_eq!(super::full_input_single_workers_for_output(automatic, None, 1_000, output), None);
     }
 
     #[test]

@@ -3,14 +3,16 @@ use std::cell::Cell;
 
 #[test]
 fn small_dynamic_links_require_a_complete_tiny_object_set() {
-    assert!(is_small_dynamic_link::<565_312>(23, 14, 9));
-    assert!(!is_small_dynamic_link::<565_312>(97, 14, 9));
+    assert!(ESTIMATE_POLICY.small_dynamic_input_counts(23, 14, 9));
+    assert!(!ESTIMATE_POLICY.small_dynamic_input_counts(97, 14, 9));
     // Start/end files plus one object is enough; fewer is not a driver link.
-    assert!(is_small_dynamic_link::<775_024>(17, 7, 10));
-    assert!(is_small_dynamic_link::<565_312>(11, 6, 5));
-    assert!(!is_small_dynamic_link::<565_312>(23, 5, 9));
-    assert!(!is_small_dynamic_link::<565_312>(23, 14, 3));
-    assert!(!is_small_dynamic_link::<{ ESTIMATE_POLICY.small_dynamic_max_direct_bytes() }>(23, 14, 9));
+    assert!(ESTIMATE_POLICY.small_dynamic_input_counts(17, 7, 10));
+    assert!(ESTIMATE_POLICY.small_dynamic_input_counts(11, 6, 5));
+    assert!(!ESTIMATE_POLICY.small_dynamic_input_counts(23, 5, 9));
+    assert!(!ESTIMATE_POLICY.small_dynamic_input_counts(23, 14, 3));
+    let limit = ESTIMATE_POLICY.small_dynamic_max_direct_bytes();
+    assert!(ESTIMATE_POLICY.small_dynamic_direct_bytes(limit - 1));
+    assert!(!ESTIMATE_POLICY.small_dynamic_direct_bytes(limit));
 }
 
 #[test]

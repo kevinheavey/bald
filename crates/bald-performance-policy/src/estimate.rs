@@ -33,18 +33,12 @@ impl EstimatePolicy {
             .contains(&inputs)
     }
 
+    /// Check the input mix before pricing any of the direct files.
     #[inline]
-    pub fn small_dynamic_link(
-        self,
-        inputs: usize,
-        direct_files: usize,
-        dynamic_libraries: usize,
-        direct_file_bytes: u64,
-    ) -> bool {
+    pub fn small_dynamic_input_counts(self, inputs: usize, direct_files: usize, dynamic_libraries: usize) -> bool {
         inputs <= self.small_dynamic_max_inputs
             && direct_files >= self.small_dynamic_min_direct_files
             && dynamic_libraries >= self.small_dynamic_min_libraries
-            && direct_file_bytes < self.small_dynamic_max_direct_bytes
     }
 
     #[inline]

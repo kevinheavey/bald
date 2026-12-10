@@ -92,7 +92,7 @@ pub fn layout<'a>(
         let mut symbols = bald_pe_image_layout::symbols::resolve(objects, opts, prepared)?;
         let imports = bald_pe_image_layout::symbols::import_addresses(prepared);
         bald_pe_gnu_symbols::define_all(&mut symbols, objects, prepared, &imports, opts);
-        let program = walk::run(prepared, objects, opts, Some(&symbols), result.headers_size, false)?;
+        let program = walk::run::<false>(prepared, objects, opts, Some(&symbols), result.headers_size)?;
         let mut changed = false;
         for (kind, id, off, size) in program.tables {
             match kind {
@@ -156,7 +156,7 @@ pub fn define<'a>(
     }) {
         return Ok(());
     }
-    let program = walk::run(prepared, objects, opts, Some(symbols), headers, true)?;
+    let program = walk::run::<true>(prepared, objects, opts, Some(symbols), headers)?;
     for assignment in program.assignments {
         if assignment.provide
             && (symbols.definitions.contains_key(assignment.name) || symbols.absolutes.contains_key(assignment.name))
@@ -185,7 +185,7 @@ pub fn write(
     if opts.script_sections.is_none() {
         return Ok(());
     }
-    let program = walk::run(prepared, objects, opts, Some(symbols), headers, true)?;
+    let program = walk::run::<true>(prepared, objects, opts, Some(symbols), headers)?;
     for (out, offset, bytes) in program.data {
         let out = &prepared.outsecs[out.index()];
         if out.raw_size() == 0 {

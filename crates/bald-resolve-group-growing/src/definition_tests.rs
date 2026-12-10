@@ -2,7 +2,7 @@ use super::{DEFINED, EagerName, Event, GrowingPasses};
 use bald_input_name::{NameHashContext, name_bytes_hash, name_confirm};
 use bald_input_types::{GsymMeta, LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
-use bald_resolve_lazy_table::{build_lazy_table_query, raise_definition_state};
+use bald_resolve_lazy_table::{build_lazy_table_query_for_driver, raise_definition_state};
 use bald_resolve_queries::NameQueries;
 use bald_resolve_scan_order::Visit;
 
@@ -48,11 +48,12 @@ fn raised_lazy_states_replace_flags_except_for_common_queries_across_replay() {
             })
             .collect();
         let files = [Input { symbols: &symbols, metadata: &metadata }];
-        let lazy = build_lazy_table_query(
+        let lazy = build_lazy_table_query_for_driver(
             keys,
             &files,
             &[(metadata.as_slice(), 16_385)],
             Some(|| Some(NameQueries::collect(keys, &files, &[], &|_| None))),
+            false,
         );
         assert!(lazy.filters_definitions());
         assert_eq!(lazy.has_common_queries(), common);

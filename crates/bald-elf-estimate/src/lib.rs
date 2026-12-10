@@ -18,14 +18,6 @@ pub struct InputEstimate {
     pub small_dynamic_link: bool,
 }
 
-pub fn is_small_dynamic_link<const DIRECT_FILE_BYTES: u64>(
-    inputs: usize,
-    direct_files: usize,
-    dynamic_libraries: usize,
-) -> bool {
-    ESTIMATE_POLICY.small_dynamic_link(inputs, direct_files, dynamic_libraries, DIRECT_FILE_BYTES)
-}
-
 /// Sizes priced once for one link's command-line inputs, keyed by the
 /// address range of that input slice. Large links consult the size of every
 /// input several times during startup routing. The link owns it: a later
@@ -239,7 +231,7 @@ fn small_dynamic_inputs(inputs: &[Input]) -> bool {
             dynamic_libraries += 1;
         }
     }
-    is_small_dynamic_link::<0>(inputs.len(), direct_files, dynamic_libraries)
+    ESTIMATE_POLICY.small_dynamic_input_counts(inputs.len(), direct_files, dynamic_libraries)
 }
 
 pub fn input_bytes_estimate(inputs: &[Input]) -> InputEstimate {
