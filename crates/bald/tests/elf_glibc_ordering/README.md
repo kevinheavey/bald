@@ -3,6 +3,8 @@
 Run the regular cases with `cargo test --locked -p bald --test elf_glibc_ordering`
 on x86-64 GNU/Linux. The extended upstream case, which builds 600 DSOs, is
 available with `cargo test --locked -p bald --test elf_glibc_ordering -- --ignored`.
+The extended case checks the DFS result. The original expected-failure mode
+can stall in glibc's legacy sorter.
 
 The fixture data is from glibc revision
 [`04e750e7`](https://github.com/bminor/glibc/tree/04e750e75b73957cf1c791535a3f4319534a52fc/elf).
