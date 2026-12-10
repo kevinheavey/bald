@@ -89,3 +89,20 @@ fn gnu_target_probes_keep_logical_paths_and_search_past_open_errors() {
         );
     }
 }
+
+#[test]
+#[cfg(unix)]
+fn missing_native_library_stops_after_the_default_directories() {
+    use bald_input_libsearch::LibrarySearch;
+    use bald_input_load::InputContext;
+    use bald_input_storage::LinkStorage;
+    use std::os::unix::ffi::OsStrExt;
+    let root = tempfile::tempdir().unwrap();
+    let storage = LinkStorage::new();
+    let context = InputContext::new(&storage, Default::default(), false, false, None)
+        .with_default_library_dirs(true, Some(Arch::X86_64))
+        .with_sysroot(Some(root.path()));
+    let search = LibrarySearch::new(&[]);
+    let name = std::ffi::OsStr::from_bytes(b"missing\xff");
+    assert!(search.find_native(&context, name, false).unwrap_err().to_string().contains("cannot find -lmissing"));
+}
