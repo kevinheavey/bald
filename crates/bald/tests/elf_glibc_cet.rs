@@ -3,7 +3,7 @@
 
 use bald_test_support_base::elf_core::{TestDir, output_ok};
 use bald_test_support_base::elf_libc::glibc_static_available;
-use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_base::elf_tools::{objdump_mnemonics, readelf_stdout};
 use bald_test_support_dynamic::driver::with_bald;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -324,4 +324,194 @@ int main(void) {
     let status = run(&image, "");
     assert!(status.is_empty() || status == b"IBT\n");
     assert!(run(&image, "glibc.cpu.hwcaps=-IBT").is_empty());
+}
+
+#[test]
+fn tst_cet_property_2() {
+    let mut t = TestDir::new();
+    let provider = dso(
+        &mut t,
+        "targets.so",
+        r#"
+int increment(int input) {return input + 1;}
+int decrement(int input) {return input - 1;}
+"#,
+        Cet::Full,
+        None,
+        false,
+    );
+    let image = main(
+        &mut t,
+        r#"
+#include <stdio.h>
+#include <sys/platform/x86.h>
+
+int increment(int);
+int decrement(int);
+
+static int (*volatile target)(int);
+__attribute__((noinline)) static int call_target(int value) {
+    int (*call)(int) = target;
+    return call(value);
+}
+
+int main(void) {
+    target = increment;
+    int up = call_target(41);
+    target = decrement;
+    int down = call_target(43);
+    if (up != 42 || down != 42) return 1;
+    printf("calls passed; IBT %d\n", CPU_FEATURE_ACTIVE(IBT) != 0);
+    return 0;
+}
+"#,
+        Cet::Full,
+        &[&provider],
+        false,
+    );
+    let notes = readelf_stdout(&["-Wn"], &image);
+    assert!(notes.contains("IBT"), "{notes}");
+    for symbol in ["increment", "decrement"] {
+        let instructions = objdump_mnemonics("objdump", &provider, symbol);
+        assert_eq!(instructions.first().map(String::as_str), Some("endbr64"), "{symbol}");
+    }
+    let result = run(&image, "");
+    assert!(result == b"calls passed; IBT 0\n" || result == b"calls passed; IBT 1\n", "{result:?}");
+    assert_eq!(run(&image, "glibc.cpu.hwcaps=-IBT"), b"calls passed; IBT 0\n");
+}
+
+#[derive(Clone, Copy)]
+enum LegacyEntry {
+    Main,
+    InitArray,
+    DsoInit,
+}
+
+const LEGACY_TRANSFER: &str = r#"
+#include <setjmp.h>
+static jmp_buf context;
+
+__attribute__((noinline)) static void resume(int result) {
+    longjmp(context, result);
+}
+
+static int transfer(void) {
+    int result = setjmp(context);
+    if (!result) resume(42);
+    return result;
+}
+"#;
+
+const LEGACY_INIT: &str = r#"
+static int initialized;
+__attribute__((constructor)) static void init(void) {
+    initialized = transfer();
+}
+
+int init_result(void) {
+    return initialized;
+}
+"#;
+
+fn legacy_transfer(entry: LegacyEntry, static_link: bool, masked: bool) {
+    if static_link && !glibc_static_available() {
+        eprintln!("skipping static shadow-stack compatibility: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let (source, dso) = match entry {
+        LegacyEntry::Main => (
+            format!("{LEGACY_TRANSFER}\nint main(void) {{return transfer() != 42 || CPU_FEATURE_ACTIVE(SHSTK);}}"),
+            None,
+        ),
+        LegacyEntry::InitArray => (
+            format!(
+                "{LEGACY_TRANSFER}{LEGACY_INIT}\nint main(void) {{return init_result() != 42 || CPU_FEATURE_ACTIVE(SHSTK);}}"
+            ),
+            None,
+        ),
+        LegacyEntry::DsoInit => (
+            "int init_result(void); int main(void) {return init_result() != 42 || CPU_FEATURE_ACTIVE(SHSTK);}"
+                .to_owned(),
+            Some(dso(&mut t, "legacy-init.so", &format!("{LEGACY_TRANSFER}{LEGACY_INIT}"), Cet::Legacy, None, false)),
+        ),
+    };
+    let source = format!("#include <sys/platform/x86.h>\n{source}");
+    let deps: Vec<_> = dso.as_deref().into_iter().collect();
+    let cet = if masked { Cet::Full } else { Cet::Legacy };
+    let image = main(&mut t, &source, cet, &deps, static_link);
+    let tunable = if masked { "glibc.cpu.hwcaps=-SHSTK" } else { "glibc.cpu.hwcaps=SHSTK" };
+    assert!(run(&image, tunable).is_empty());
+}
+
+macro_rules! legacy_transfer_cases {
+    ($($test:ident: $entry:ident, $static:literal, $masked:literal;)*) => {
+        $(
+            #[test]
+            fn $test() {
+                legacy_transfer(LegacyEntry::$entry, $static, $masked);
+            }
+        )*
+    };
+}
+
+legacy_transfer_cases! {
+    tst_shstk_legacy_1a: Main, false, false;
+    tst_shstk_legacy_1a_static: Main, true, false;
+    tst_shstk_legacy_1c: Main, false, true;
+    tst_shstk_legacy_1c_static: Main, true, true;
+    tst_shstk_legacy_1d: InitArray, false, false;
+    tst_shstk_legacy_1d_static: InitArray, true, false;
+    tst_shstk_legacy_1f: DsoInit, false, false;
+}
+
+fn call_unmarked_dso(cet: Cet, tunable: &str, static_link: bool) {
+    if static_link && !glibc_static_available() {
+        eprintln!("skipping static CET compatibility: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let library =
+        dso(&mut t, "unmarked.so", "int legacy_target(int value) {return value + 1;}", Cet::Legacy, None, false);
+    let source = r#"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <sys/platform/x86.h>
+
+static int (*volatile target)(int);
+
+int main(int argc, char **argv) {
+    if (argc != 2) return 1;
+    if (CPU_FEATURE_ACTIVE(IBT) || CPU_FEATURE_ACTIVE(SHSTK)) return 2;
+    void *handle = dlopen(argv[1], RTLD_NOW | RTLD_LOCAL);
+    if (!handle) {fputs(dlerror(), stderr); return 3;}
+    target = dlsym(handle, "legacy_target");
+    if (!target || target(41) != 42) return 4;
+    return dlclose(handle);
+}
+"#;
+    let object = t.obj("unmarked-caller.c", source, &["-fPIE", cet.cc()]);
+    let flags = if static_link { &["-static", "-no-pie", "-ldl"][..] } else { &["-pie", "-ldl"][..] };
+    let image = link(&t, "cet", &[&object], cet, flags);
+    let notes = readelf_stdout(&["-Wn"], &image);
+    assert_eq!(notes.contains("IBT") && notes.contains("SHSTK"), matches!(cet, Cet::Full), "{notes}");
+    output_ok(
+        Command::new(image).arg(library).env_remove("LD_LIBRARY_PATH").env("GLIBC_TUNABLES", tunable),
+        "call an unmarked shared-library target with CET inactive",
+    );
+}
+
+#[test]
+fn tst_cet_legacy_7() {
+    call_unmarked_dso(Cet::Legacy, "", false);
+}
+
+#[test]
+fn tst_cet_legacy_9() {
+    call_unmarked_dso(Cet::Full, "glibc.cpu.hwcaps=-IBT,-SHSTK", false);
+}
+
+#[test]
+fn tst_cet_legacy_9_static() {
+    call_unmarked_dso(Cet::Full, "glibc.cpu.hwcaps=-IBT,-SHSTK", true);
 }
