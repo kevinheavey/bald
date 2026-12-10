@@ -33,31 +33,31 @@ pub mod valid_driver {
 #[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
 #[kani::unwind(16)]
 fn elf_information_precedence_respects_option_ownership_in_every_output_mode() {
+    let mut s = ManuallyDrop::new(ParseState::default());
+    s.common.mode = OutputMode::arbitrary_elf(true);
     let event = kani::any::<u8>() % 8;
     let (conflict, prior_help) = match event {
-        0 => check::<0, false>(),
-        1 => check::<1, false>(),
-        2 => check::<2, false>(),
-        3 => check::<3, false>(),
-        4 => check::<0, true>(),
-        5 => check::<1, true>(),
-        6 => check::<2, true>(),
-        _ => check::<3, true>(),
+        0 => check::<0, false>(&mut s),
+        1 => check::<1, false>(&mut s),
+        2 => check::<2, false>(&mut s),
+        3 => check::<3, false>(&mut s),
+        4 => check::<0, true>(&mut s),
+        5 => check::<1, true>(&mut s),
+        6 => check::<2, true>(&mut s),
+        _ => check::<3, true>(&mut s),
     };
     kani::cover!(event == 1 && conflict && prior_help, "help survives a later version in conflicting modes");
     kani::cover!(event == 4 && !prior_help, "an entry named --help is data");
 }
 
 // Specialize the word and role so symbolic execution follows only that handler.
-fn check<const OPTION: u8, const OPERAND: bool>() -> (bool, bool) {
+fn check<const OPTION: u8, const OPERAND: bool>(s: &mut ParseState) -> (bool, bool) {
     let (request, word) = match OPTION {
         0 => (Request::Help, "--help"),
         1 => (Request::Version, "--version"),
         2 => (Request::ShortVersion, "-v"),
         _ => (Request::CapitalVersion, "-V"),
     };
-    let mut s = ManuallyDrop::new(ParseState::default());
-    s.common.mode = OutputMode::arbitrary_elf(true);
     let prior_help: bool = kani::any();
     let prior_version: bool = kani::any();
     let prior_banner: bool = kani::any();
@@ -70,7 +70,6 @@ fn check<const OPTION: u8, const OPERAND: bool>() -> (bool, bool) {
     };
     s.common.print_version = prior_banner;
     let before = (s.common.mode.shared(), s.common.mode.pie(), s.common.mode.relocatable());
-    let s = &mut *s;
     let mut rest = [word, "next.o"].into_iter();
     let mut argv = JoinedValues::new(&mut rest, true);
     let result = ManuallyDrop::new(driver::handle(
@@ -97,7 +96,13 @@ fn check<const OPTION: u8, const OPERAND: bool>() -> (bool, bool) {
         prior_banner || !OPERAND && matches!(request, Request::ShortVersion | Request::CapitalVersion)
     );
     if OPERAND {
-        assert!(s.common.entry.explicit() && s.common.entry.as_bytes() == word.as_bytes());
+        let name = s.common.entry.as_bytes();
+        assert!(s.common.entry.explicit());
+        assert_eq!(name.len(), word.len());
+        let index = usize::from(kani::any::<u8>());
+        if index < name.len() {
+            assert_eq!(name[index], word.as_bytes()[index]);
+        }
     }
     assert_eq!((s.common.mode.shared(), s.common.mode.pie(), s.common.mode.relocatable()), before);
     (before.0 && before.1, prior_help)
