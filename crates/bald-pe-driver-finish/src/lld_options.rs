@@ -18,7 +18,7 @@ pub fn function_padding(objects: &mut [CoffObject<'_>], pe_args: &PeArgs, machin
         }
         Some(padding) => padding,
     };
-    if pe_args.ex_dll_characteristics & 0x80 != 0 && padding < 6 {
+    if !pe_args.ex_dll_characteristics.accepts_function_padding(padding) {
         bail!("/hotpatchcompatible: requires at least 6 bytes of /functionpadmin");
     }
     if padding != 0 {

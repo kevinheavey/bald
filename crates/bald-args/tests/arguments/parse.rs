@@ -1123,7 +1123,7 @@ fn lld_link_options_parse() {
     assert!(pe.driver && pe.driver_wdm && pe.driver_uponly && pe.release && pe.repro);
     assert_eq!(pe.function_pad_min, Some(16));
     assert_eq!(pe.dependent_load_flags.map(std::num::NonZeroU16::get), Some(0x800));
-    assert_eq!(pe.ex_dll_characteristics, 2);
+    assert_eq!(pe.ex_dll_characteristics.encoded(false), 2);
     assert!(pe.force_unresolved && !pe.force_multiple && pe.whole_archive_all);
     assert_eq!(args.common.threads, Some(3));
     assert!(args.common.stats);

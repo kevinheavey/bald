@@ -6,6 +6,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_pe_compat::joined_path;
 use bald_args_state::ParseState;
 use bald_error::implementation::{literal, message as msg};
+use bald_pe_write_types::characteristics::ExtendedFlag;
 use std::path::PathBuf;
 /// What `handle` learnt that only the end of the command line can apply.
 #[derive(Default)]
@@ -113,10 +114,10 @@ pub fn handle(
                 None => return Err(msg(format!("/dependentloadflag: invalid argument: {text}"))),
             }
         }
-        "hotpatchcompatible" => set_ex(pe, 0x80, flag()?),
-        "cetcompatstrict" => set_ex(pe, 0x2, flag()?),
-        "cetipvalidationrelaxed" => set_ex(pe, 0x4, flag()?),
-        "cetdynamicapisinproc" => set_ex(pe, 0x8, flag()?),
+        "hotpatchcompatible" => pe.ex_dll_characteristics.set(ExtendedFlag::HotpatchCompatible, flag()?),
+        "cetcompatstrict" => pe.ex_dll_characteristics.set(ExtendedFlag::CetCompatStrict, flag()?),
+        "cetipvalidationrelaxed" => pe.ex_dll_characteristics.set(ExtendedFlag::CetIpValidationRelaxed, flag()?),
+        "cetdynamicapisinproc" => pe.ex_dll_characteristics.set(ExtendedFlag::CetDynamicApisInProc, flag()?),
         // lld-link writes no Rich header either way.
         "emittoolversioninfo" => {
             flag()?;
@@ -310,11 +311,4 @@ pub fn handle(
         _ => return Ok(false),
     }
     Ok(true)
-}
-fn set_ex(pe: &mut bald_args_pe::PeArgs, bit: u32, on: bool) {
-    if on {
-        pe.ex_dll_characteristics |= bit;
-    } else {
-        pe.ex_dll_characteristics &= !bit;
-    }
 }

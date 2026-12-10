@@ -225,7 +225,7 @@ pub struct PeOptions {
     pub cet_compat: bool,
     /// Extended DLL characteristics besides CET_COMPAT (`/CETCOMPATSTRICT`,
     /// `/HOTPATCHCOMPATIBLE`, ...), written in the debug directory.
-    pub ex_dll_characteristics: u32,
+    pub ex_dll_characteristics: bald_pe_write_types::characteristics::ExtendedCharacteristics,
     pub fixed: bool,
     pub dynamic_base: bool,
     pub nx_compat: bool,
@@ -410,7 +410,7 @@ impl Default for PeOptions {
             incremental_archives: None,
             incremental_reserve_scales: Vec::new(),
             cet_compat: false,
-            ex_dll_characteristics: 0,
+            ex_dll_characteristics: Default::default(),
             fixed: false,
             dynamic_base: true,
             nx_compat: true,

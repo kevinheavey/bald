@@ -1,4 +1,5 @@
 pub mod bounds;
+pub mod characteristics;
 mod native;
 pub mod pdb;
 

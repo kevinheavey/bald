@@ -267,7 +267,7 @@ pub struct PeArgs {
     /// Extended DLL characteristics beyond `/CETCOMPAT`: `/CETCOMPATSTRICT`
     /// (0x2), `/CETIPVALIDATIONRELAXED` (0x4), `/CETDYNAMICAPISINPROC` (0x8)
     /// and `/HOTPATCHCOMPATIBLE` (0x80).
-    pub ex_dll_characteristics: u32,
+    pub ex_dll_characteristics: bald_pe_write_types::characteristics::ExtendedCharacteristics,
     /// `/FORCE:UNRESOLVED`: undefined symbols are warnings and resolve to 0.
     pub force_unresolved: bool,
     /// `/FORCE:MULTIPLE`: duplicate definitions are warnings; the first wins.
@@ -499,7 +499,7 @@ impl Default for PeArgs {
             repro: false,
             function_pad_min: None,
             dependent_load_flags: None,
-            ex_dll_characteristics: 0,
+            ex_dll_characteristics: Default::default(),
             force_unresolved: false,
             force_multiple: false,
             force_multiple_res: false,
