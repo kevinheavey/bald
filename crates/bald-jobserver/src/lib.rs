@@ -74,6 +74,7 @@ impl JobSlots {
         #[cfg(target_os = "linux")]
         {
             let short = is_short(sizes);
+            bald_exiting::register_linking();
             if short {
                 Self::reconsider_placement();
             }
@@ -89,7 +90,14 @@ impl JobSlots {
                     // Confined: at least half the domain's cores, whatever
                     // the machine-wide load (mostly other domains') says.
                     let floor = bald_cache_placement::confined().map_or(0, |cores| cores / 2);
-                    bald_execution::cap_workers((1 + idle).max(floor));
+                    // Beside other programs' work, and no other link, the
+                    // share a scheduler gives a full pool: ripgrep debug
+                    // beside a busy loop per CPU took 255 ms on one worker,
+                    // 118 on eight, and LLD 165. A build's concurrent links
+                    // keep to the idle CPUs: 96 of Firedancer's at once
+                    // ran best on one worker each.
+                    let share = load::fair_share_now().filter(|_| bald_exiting::other_links() == 0).unwrap_or(0);
+                    bald_execution::cap_workers((1 + idle).max(floor).max(share));
                     return None;
                 }
                 None => Inner::Load(load::LoadSlots::start()?),

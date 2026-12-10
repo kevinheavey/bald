@@ -24,6 +24,7 @@ bald-pe-driver-paths.workspace = true
 bald-input-cache-state.workspace = true
 bald-pe-extract-load.workspace = true
 bald-pe-extract-traverse.workspace = true
+bald-pe-extract-resume.workspace = true
 bald-pe-extract-types.workspace = true
 bald-pe-library-index.workspace = true
 anyhow.workspace = true

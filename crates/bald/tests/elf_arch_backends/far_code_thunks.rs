@@ -2,6 +2,7 @@
 use crate::support::assemble;
 use bald_test_support_base::bald_as;
 use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::elf_image::Image;
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -140,7 +141,16 @@ fn aarch64_bti_pad_for_a_target_deep_in_its_section_follows_the_section() {
         let out =
             Command::new(bald_as(d, flavor)).env("BALD_CACHE", "0").arg(&main).arg("-o").arg(&exe).output().unwrap();
         assert!(out.status.success(), "{flavor}: link failed: {}", String::from_utf8_lossy(&out.stderr));
-        let listing = Command::new("llvm-objdump").args(["-d", "--no-show-raw-insn"]).arg(&exe).output().unwrap();
+        // Both pads must follow the far input section. Start at its last function
+        // so objdump never expands the preceding 128 MiB of padding.
+        let start = Image::read(&exe).symbol("sfar2");
+        let listing = Command::new("llvm-objdump")
+            .args(["-d", "--no-show-raw-insn"])
+            .arg(format!("--start-address={start:#x}"))
+            .arg(&exe)
+            .output()
+            .unwrap();
+        assert!(listing.status.success(), "{}", String::from_utf8_lossy(&listing.stderr));
         let listing = String::from_utf8_lossy(&listing.stdout);
         // A pad for each target: `bti c`, then a `b` to it.
         let lines: Vec<&str> = listing.lines().collect();

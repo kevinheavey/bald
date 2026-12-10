@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const CATALOG: &str = include_str!("data/input-roles.txt");
+const CATALOG: &str = include_str!("../data/input-roles.txt");
 
 thread_local! {
     static OBSERVED: RefCell<Option<Vec<PathBuf>>> = const { RefCell::new(None) };
@@ -63,8 +63,8 @@ fn wasm_parser_and_early_scans_agree_with_every_declared_operand_role() {
 #[test]
 fn every_named_wasm_handler_and_alias_has_an_operand_contract() {
     let names: BTreeSet<_> = catalog().map(|(name, _)| name).collect();
-    let parser = include_str!("../src/lib.rs").split_once("match key {").unwrap().1;
-    let spelling = include_str!("../src/spelling.rs").split_once("fn with_value").unwrap().0;
+    let parser = include_str!("../../src/lib.rs").split_once("match key {").unwrap().1;
+    let spelling = include_str!("../../src/spelling.rs").split_once("fn with_value").unwrap().0;
     let (table, _) = spelling.split_once("];").unwrap();
     for line in parser
         .lines()
@@ -87,7 +87,7 @@ const JOINED_PREFIXES: &[&str] = &["-o", "-O", "-e", "-z", "-m", "-L", "-l", "-u
 
 #[test]
 fn joined_prefixes_unknown_options_and_the_separator_preserve_file_roles() {
-    for line in include_str!("../src/lib.rs").lines() {
+    for line in include_str!("../../src/lib.rs").lines() {
         if let Some((_, rest)) = line.split_once("_ if arg.starts_with(\"") {
             let prefix = rest.split_once('"').unwrap().0;
             assert!(JOINED_PREFIXES.contains(&prefix), "unclassified joined prefix {prefix}");

@@ -5,11 +5,13 @@ use crate::gate::WorkerGate;
 use crate::latch::CoreLatch;
 use crate::sync::{Condvar, Mutex};
 use crossbeam_utils::CachePadded;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::thread;
 
 mod counters;
+#[cfg(windows)]
+mod load;
 pub(crate) use self::counters::THREADS_MAX;
 use self::counters::{AtomicCounters, JobsEventCounter};
 
@@ -77,9 +79,67 @@ const WIDE_ROUNDS_UNTIL_SLEEPY: u32 = 256;
 const SHORT_ROUNDS_UNTIL_SLEEPY: u32 = 2;
 const BACKOFF_YIELD_INTERVAL: u32 = 4;
 
+/// A yield that took longer than this was descheduled: another runnable
+/// task had the CPU. On an idle machine it returns in about a microsecond.
+const DESCHEDULED_NANOS: u64 = 100_000;
+/// How long idle workers spin instead of yielding after one was.
+const CONTENDED_NANOS: u64 = 50_000_000;
+
+/// Until when, in nanoseconds since `epoch`, the machine counts as busy.
+static CONTENDED_UNTIL: AtomicU64 = AtomicU64::new(0);
+
+fn now_nanos() -> u64 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    u64::try_from(EPOCH.get_or_init(std::time::Instant::now).elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
+
+/// An idle worker's wait between searches. On an idle machine it yields,
+/// which costs a syscall and keeps sibling hyperthreads free. Where a yield
+/// was descheduled, the CPU went to another program for a whole time slice
+/// while the link's next phase published work no one was there to take:
+/// beside one busy loop per CPU, Firefox's link (171 ms idle) took 1.29 s.
+/// There, for a while, idle workers spin instead, and it took 0.56 s.
+#[inline]
+fn idle_wait() {
+    let now = now_nanos();
+    if now < CONTENDED_UNTIL.load(Ordering::Relaxed) {
+        for _ in 0..64 {
+            std::hint::spin_loop();
+        }
+        return;
+    }
+    thread::yield_now();
+    let after = now_nanos();
+    if after.saturating_sub(now) > DESCHEDULED_NANOS && others_busy(after) {
+        CONTENDED_UNTIL.store(after.saturating_add(CONTENDED_NANOS), Ordering::Relaxed);
+    }
+}
+
+/// Whether a descheduled yield means other programs are busy. On Windows,
+/// one alone does not (see `load`); elsewhere it is taken to.
+#[cfg(windows)]
+fn others_busy(now: u64) -> bool {
+    load::others_busy(now)
+}
+
+#[cfg(not(windows))]
+fn others_busy(_now: u64) -> bool {
+    true
+}
+
+/// [`crate::others_busy`].
+pub(crate) fn others_busy_now() -> bool {
+    #[cfg(windows)]
+    return load::others_busy(now_nanos());
+    #[cfg(not(windows))]
+    false
+}
+
 impl Sleep {
     pub(super) fn new(n_threads: usize, gate: Option<Arc<WorkerGate>>) -> Sleep {
         assert!(n_threads <= THREADS_MAX);
+        #[cfg(windows)]
+        load::start(now_nanos());
         Sleep {
             worker_sleep_states: (0..n_threads).map(|_| Default::default()).collect(),
             counters: AtomicCounters::new(),
@@ -154,16 +214,16 @@ impl Sleep {
     ) -> bool {
         if idle_state.rounds < ROUNDS_UNTIL_SLEEPY {
             if !BACKOFF || idle_state.rounds % BACKOFF_YIELD_INTERVAL == 0 {
-                thread::yield_now();
+                idle_wait();
             }
             idle_state.rounds += 1;
         } else if idle_state.rounds == ROUNDS_UNTIL_SLEEPY {
             idle_state.jobs_counter = self.announce_sleepy();
             idle_state.rounds += 1;
-            thread::yield_now();
+            idle_wait();
         } else if idle_state.rounds < ROUNDS_UNTIL_SLEEPING {
             idle_state.rounds += 1;
-            thread::yield_now();
+            idle_wait();
         } else {
             debug_assert_eq!(idle_state.rounds, ROUNDS_UNTIL_SLEEPING);
             return self.sleep(idle_state, latch, ROUNDS_UNTIL_SLEEPY, has_injected_jobs);
@@ -184,16 +244,16 @@ impl Sleep {
             // linker phases; retain periodic cooperation without a syscall
             // on every round. Ordinary wide searches keep their old policy.
             if !BACKOFF || idle_state.rounds % BACKOFF_YIELD_INTERVAL == 0 {
-                thread::yield_now();
+                idle_wait();
             }
             idle_state.rounds += 1;
         } else if idle_state.rounds == WIDE_ROUNDS_UNTIL_SLEEPY {
             idle_state.jobs_counter = self.announce_sleepy();
             idle_state.rounds += 1;
-            thread::yield_now();
+            idle_wait();
         } else if idle_state.rounds < WIDE_ROUNDS_UNTIL_SLEEPY + 1 {
             idle_state.rounds += 1;
-            thread::yield_now();
+            idle_wait();
         } else {
             debug_assert_eq!(idle_state.rounds, WIDE_ROUNDS_UNTIL_SLEEPY + 1);
             return self.sleep(idle_state, latch, WIDE_ROUNDS_UNTIL_SLEEPY, has_injected_jobs);
@@ -209,15 +269,15 @@ impl Sleep {
         has_injected_jobs: impl FnOnce() -> bool,
     ) -> bool {
         if idle_state.rounds < SHORT_ROUNDS_UNTIL_SLEEPY {
-            thread::yield_now();
+            idle_wait();
             idle_state.rounds += 1;
         } else if idle_state.rounds == SHORT_ROUNDS_UNTIL_SLEEPY {
             idle_state.jobs_counter = self.announce_sleepy();
             idle_state.rounds += 1;
-            thread::yield_now();
+            idle_wait();
         } else if idle_state.rounds < SHORT_ROUNDS_UNTIL_SLEEPY + 1 {
             idle_state.rounds += 1;
-            thread::yield_now();
+            idle_wait();
         } else {
             debug_assert_eq!(idle_state.rounds, SHORT_ROUNDS_UNTIL_SLEEPY + 1);
             return self.sleep(idle_state, latch, SHORT_ROUNDS_UNTIL_SLEEPY, has_injected_jobs);

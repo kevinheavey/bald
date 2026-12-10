@@ -134,7 +134,7 @@ pub fn place(
         return Err(format!("{} changes COFF machine", object.name).into());
     }
     let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
-    let keys = bald_pe_incr_model::keys::section_keys(object, &roles);
+    let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(object, &roles));
     let detail = state.objects[oi].detail.as_ref().ok_or_else(|| format!("{} has no patch record yet", object.name))?;
     // A patch leaves kept DWARF out (`CoffObject::keep_dwarf` is the full
     // link's): it would clear the object's units, leaving holes in `.debug_*`.

@@ -1,8 +1,4 @@
-mod support {
-    pub mod checked;
-}
-
-use support::checked::checked;
+use crate::support::checked::checked;
 
 /// GNU ld 2.44 (and 2.42) m68k emulations declare `--got` with a
 /// required argument (ld/emultempl/m68kelf.em, `getopt_long`), so

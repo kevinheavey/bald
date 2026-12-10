@@ -59,7 +59,7 @@ fn main() {
         .collect();
     let run = || {
         let mut records = global.clone();
-        let output = replace_publics(&psi, &mut records, &changed, None).unwrap();
+        let output = replace_publics(&psi, &mut records, &changed, None, &mut false).unwrap();
         (output, records)
     };
     let (output, records) = run();

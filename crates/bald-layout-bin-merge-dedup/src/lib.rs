@@ -255,7 +255,7 @@ fn prescan_grouped<'link>(
     {
         return Ok(None);
     }
-    let Some(grouped) = bald_layout_bin_merge_grouped::scan(files, merge_inputs, true)? else {
+    let Some(grouped) = bald_layout_bin_merge_grouped::scan(files, merge_inputs)? else {
         return Ok(None);
     };
     let n = merge_inputs.len();

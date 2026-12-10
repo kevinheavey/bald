@@ -38,7 +38,7 @@ fn decode(data: &[u8], generation: [u8; 16], output: CacheOutputIdentity) -> Opt
     }
     let tag = scope(generation, output);
     let state = State::decode(payload.strip_prefix(tag.as_slice())?)?;
-    (state.generation == generation && state.output_size == output.identity().size).then_some(state.unchanged)
+    (state.generation == generation && state.output_size == output.identity().size).then(|| state.into_unchanged())
 }
 pub(super) fn load(cache: &Path, loaded: &Loaded<'_>) -> Vec<(String, u64)> {
     let read = || {
@@ -76,13 +76,13 @@ fn ledgers_bind_generation_output_and_every_encoded_byte() {
     let state = State {
         generation: [7; 16],
         output_size: 4096,
-        unchanged: vec![("lib.a(member.o)".into(), 12345)],
+        unchanged: std::sync::Arc::new(vec![("lib.a(member.o)".into(), 12345)]),
         ..State::default()
     };
     let mut data = scope(state.generation, output);
     data.extend_from_slice(&state.encode());
     data.extend_from_slice(&probe_hash(&data).to_le_bytes());
-    assert_eq!(decode(&data, state.generation, output), Some(state.unchanged));
+    assert_eq!(decode(&data, state.generation, output).as_ref(), Some(&*state.unchanged));
     assert!(decode(&data, [8; 16], output).is_none());
     let moved = CacheOutputIdentity::new(output.identity(), 790);
     assert!(decode(&data, [7; 16], moved).is_none());
@@ -99,15 +99,7 @@ pub(super) fn save(cache: CacheCommit<'_>, loaded: &Loaded<'_>, members: &[(Stri
     let write = || -> Option<()> {
         let output = bald_fast_relink_commit::patched_identity(cache, cache.output_path()?, None)?;
         let mut data = scope(loaded.generation, output);
-        data.extend_from_slice(
-            &State {
-                generation: loaded.generation,
-                output_size: output.identity().size,
-                unchanged: members.to_vec(),
-                ..State::default()
-            }
-            .encode(),
-        );
+        data.extend_from_slice(&State::ledger(loaded.generation, output.identity().size, members).encode());
         data.extend_from_slice(&probe_hash(&data).to_le_bytes());
         if data.len() as u64 > LIMIT {
             return None;

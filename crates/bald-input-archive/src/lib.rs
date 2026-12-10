@@ -118,9 +118,8 @@ pub fn parse_archive_with_unique_names_serial<'link>(
     context: &InputContext<'link>,
     archive_path: &'link str,
     data: &'link [u8],
-    thin: bool,
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<true, true>(context, archive_path, data, thin, (false, None), (false, false), (None, 0))
+    parse_archive_impl::<true, true>(context, archive_path, data, false, (false, None), (false, false), (None, 0))
         .map(|archive| archive.members)
 }
 

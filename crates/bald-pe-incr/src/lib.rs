@@ -85,7 +85,14 @@ fn once<D: AsRef<[u8]>>(
     let known = state.objects.len();
     // The relink cache proves the output is the last link's; the state may
     // be older, if a link failed to replace it.
-    let chunks = source.chunks.get_or_init(|| image::chunk_hashes(output));
+    let chunks = source.chunks.get_or_init(|| {
+        let read = source.file.map(bald_parallel_reads::ParallelReads::new);
+        (read.as_ref())
+            .and_then(|reads| {
+                image::chunk_hashes_reading(output.len(), |buffer, at| reads.read_exact_at(buffer, at).is_ok())
+            })
+            .unwrap_or_else(|| image::chunk_hashes(output))
+    });
     if image::digest_of(output.len(), chunks) != state.image_hash {
         return Err("the re-placing state does not describe the output".into());
     }
@@ -235,7 +242,12 @@ fn once<D: AsRef<[u8]>>(
     }
     given_up.extend(cold_given_up.into_iter().map(|pin| (pin.key, pin)));
     let new_references = pull::new_references(&state, &objects);
-    if pull::needed(&state, &objects, &given_up) || !new_references.is_empty() {
+    // A selection the frontend proved (`selection_proven`) is the full
+    // link's, member for member: it pulls nothing new, and no library's
+    // first definer of a new reference is a member the image lacks, or it
+    // would have selected that member. Parsing every archive again to find
+    // so read gigabytes of Debug libraries' member headers.
+    if !selection_proven && (pull::needed(&state, &objects, &given_up) || !new_references.is_empty()) {
         maps.extend(state.archives.iter().map(|(path, _)| {
             if changed.contains_key(path) {
                 return None;

@@ -170,3 +170,15 @@ A hinted name then takes `index_ids[position]` and is neither hashed nor
 read; check mode also compares each hinted entry's name with the member's.
 The index is interned before extraction, so the ID equals the one a lookup
 would find. Extraction ~207 → ~146 ms; relinks ~1.20 → ~1.13 s.
+
+The light parse then took a third of extraction's CPU: each replayed
+member's section headers (tens of thousands in a Debug object) read,
+checked and copied, faulting in their pages, only to find its `.drectve`
+section. Records (`BPESEL03`) now hold that section's index, offset and
+size, or that a member has none or several; a member with one or none is
+built by `CoffObject::parse_replayed` from its file header and that section
+alone, and has no sections until it is parsed in full. Before the patch
+nothing reads a replayed member's sections (suspects, LTO and the full link
+after a declined patch parse it in full first); check mode compares its
+machine and directives with a full parse. Extraction ~150 → ~97 ms;
+`#include` relinks ~0.70 → ~0.64 s.

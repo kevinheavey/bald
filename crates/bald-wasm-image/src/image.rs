@@ -233,7 +233,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
                 !objects[oi].relocs(chunk).iter().any(|r| matches!(r.kind, 8 | 22)),
                 "function-offset relocation in compressed code is unsupported"
             );
-            let patched = patcher.patch(oi, chunk, None, None, &code_offsets)?;
+            let patched = patcher.patch(oi, chunk, None, &code_offsets)?;
             let (bytes, mut location) = bald_wasm_segments::segments::rewrite_code(
                 &objects[oi],
                 ci,
@@ -734,7 +734,7 @@ pub fn image(input: Image<'_, '_>) -> Result<Linked> {
     // Relocate every contribution at once (debug info is most of a -g
     // image), then concatenate them in input order.
     let patch = |&(_, oi, custom): &(usize, usize, &bald_wasm_object::object::Custom<'_>)| {
-        patcher.patch(oi, &custom.chunk, None, Some(bald_wasm_patch::tombstone(&custom.name)), &code_offsets)
+        patcher.patch(oi, &custom.chunk, Some(bald_wasm_patch::tombstone(&custom.name)), &code_offsets)
     };
     let patched: Vec<Result<Vec<u8>>> = match archive_pool.as_deref() {
         Some(pool) => pool.install(|| {

@@ -209,7 +209,7 @@ impl ServerStreams {
         // Convert that source reference back to a normal item dependency before
         // merging, retaining its file and line without stale input module IDs.
         if ids.iter().any(|r| u16_at(r, 2).ok() == Some(0x1607)) {
-            let names_index = named_stream(&info, b"/names")?.context("type-server PDB has no /names stream")?;
+            let names_index = names_stream(&info)?.context("type-server PDB has no /names stream")?;
             let names = msf.stream(names_index)?.context("type-server /names stream is absent")?;
             ensure!(u32_at(&names, 0)? == 0xeffeeffe && u32_at(&names, 4)? == 1, "unsupported PDB /names format");
             let size = u32_at(&names, 8)? as usize;
@@ -310,7 +310,7 @@ impl Server {
     }
 }
 
-fn named_stream(info: &[u8], wanted: &[u8]) -> Result<Option<usize>> {
+fn names_stream(info: &[u8]) -> Result<Option<usize>> {
     let size = u32_at(info, 28)? as usize;
     let end = 32usize.checked_add(size).context("PDB named-stream strings size overflow")?;
     let strings = info.get(32..end).context("truncated PDB named-stream strings")?;
@@ -342,7 +342,7 @@ fn named_stream(info: &[u8], wanted: &[u8]) -> Result<Option<usize>> {
         let offset = u32_at(info, at)? as usize;
         let stream = u32_at(info, at + 4)? as usize;
         let end = cstring_end(strings, offset)?;
-        if &strings[offset..end - 1] == wanted {
+        if &strings[offset..end - 1] == b"/names" {
             return Ok(Some(stream));
         }
         at += 8;

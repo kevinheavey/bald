@@ -13,12 +13,7 @@ use bald_script_types::{IncludeLoader, Script};
 
 /// Parse a script that includes no other file.
 pub fn parse(text: &str) -> bald_error_core::Result<Script> {
-    parse_with(text, None)
-}
-
-/// Parse a script, resolving `INCLUDE "file"` through `load`.
-fn parse_with(text: &str, load: Option<&IncludeLoader<'_>>) -> bald_error_core::Result<Script> {
-    bald_script_parse::parse_with(text, load)
+    bald_script_parse::parse(text)
 }
 
 #[cfg(test)]

@@ -473,6 +473,7 @@ fn write_file_mode(
         map.par_chunks_mut(1024 * 1024)
             .zip(bytes.par_chunks(1024 * 1024))
             .for_each(|(output, input)| output.copy_from_slice(input));
+        bald_output_unmap::flush_after_release(&map);
         transaction.state().mappings.push(Box::new(map));
         return Ok(());
     }
@@ -718,6 +719,7 @@ pub fn write_pdb_into(
         // length fixed before mapping and no concurrent file writers.
         let mut map = unsafe { MmapMut::map_mut(&file) }?;
         populate(&mut map)?;
+        bald_output_unmap::flush_after_release(&map);
         transaction.state().mappings.push(Box::new(map));
         return Ok(());
     }

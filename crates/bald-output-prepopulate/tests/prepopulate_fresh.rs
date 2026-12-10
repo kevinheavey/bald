@@ -14,9 +14,13 @@ fn an_output_that_may_not_be_reused_is_prepared_as_a_new_file() {
     let old = vec![0xa5; (2 << 20) + 17];
     fs::write(&path, &old).unwrap();
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    if !prepopulate_supported_on_file_system(&fs::File::open(&path).unwrap()) {
+    let file = fs::File::open(&path).unwrap();
+    // Where writers fault a moderate fresh output in large folios, nothing
+    // prepares it (see bald_large_folio_output::UNPREPARED_MAX_BYTES).
+    if !prepopulate_supported_on_file_system(&file) || bald_large_folio_output::large_folios(&file) {
         return;
     }
+    drop(file);
     let inode = fs::metadata(&path).unwrap().ino();
     // Mapped as a loader maps it, its descriptor closed.
     let loaded = unsafe { memmap2::Mmap::map(&fs::File::open(&path).unwrap()) }.unwrap();

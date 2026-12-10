@@ -111,11 +111,11 @@ fn main() {
     let mut header = vec![0; 0x204];
     Le::put_at::<u32>(&mut header, 60, 0x80u32);
     let run = || {
-        let mut file = header.clone();
+        let mut file = bald_pe_image_buf::ImageBuf::heap(header.clone());
         let mut warnings = Vec::new();
         append(&mut file, black_box(&inputs), &mut warnings);
         black_box(warnings);
-        file
+        file.to_vec()
     };
     let file = run();
     let size = file.len();

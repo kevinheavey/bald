@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-error.workspace = true
 bald-execution.workspace = true
 bald-output-compare-policy.workspace = true
+bald-large-folio-output.workspace = true
 anyhow.workspace = true
 bald-output-io.workspace = true
 bald-output-populate.workspace = true

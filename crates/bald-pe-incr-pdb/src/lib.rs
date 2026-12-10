@@ -16,6 +16,8 @@ use bald_pe_write_types::OutputSectionId;
 #[derive(Clone, Copy)]
 pub struct PdbInput<'p> {
     pub bytes: &'p [u8],
+    /// The file `bytes` maps, which large streams are read from instead.
+    pub file: Option<&'p std::fs::File>,
     pub page_size: Option<u32>,
     /// GNU ld's rule for public functions (`ModuleMetadata::code_publics`).
     pub code_publics: bool,
@@ -267,7 +269,7 @@ pub fn update(
     let sections =
         sections.map(|headers| bald_pdb_incremental_edits::sections::Sections { headers, names: &section_names });
     let update = bald_pdb_incremental::incremental::prepare(
-        pdb,
+        (pdb, pdb_input.file),
         guid,
         &changes,
         sections,

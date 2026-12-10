@@ -1,7 +1,7 @@
 //! Reading records back: each archive's record is read on first use and
 //! kept for the link, and a member's plan borrows its names from the
 //! member's bytes or the record's inline bytes.
-use crate::{ALTERNATE_NAMES, DEFINED, EXPORTS, INLINE, TABLE_SHIFT, file, header};
+use crate::{ALTERNATE_NAMES, DEFINED, EXPORTS, INLINE, NO_DIRECTIVES, SEVERAL_DIRECTIVES, TABLE_SHIFT, file, header};
 use bald_pe_extract_types::CachedArchive;
 use bald_pe_symbol_plan::{RecordedMembers, RecordedPlan, SymbolPlan};
 use std::borrow::Cow;
@@ -62,6 +62,7 @@ impl<'b> Reader<'b> {
 /// One member's fields, after its offset.
 struct Member<'b> {
     flags: u8,
+    drectve: Option<Option<(u32, u32, u32)>>,
     names: usize,
     entries: &'b [u8],
     inline: &'b [u8],
@@ -70,14 +71,17 @@ struct Member<'b> {
 fn fields<'b>(reader: &mut Reader<'b>) -> Option<Member<'b>> {
     reader.u16()?; // The machine, which light parsing reads again.
     let flags = reader.u8()?;
-    reader.u32()?; // The directives' location, which light parsing reads again.
-    reader.u32()?;
+    let drectve = match (reader.u32()?, reader.u32()?, reader.u32()?) {
+        (NO_DIRECTIVES, ..) => Some(None),
+        (SEVERAL_DIRECTIVES, ..) => None,
+        one => Some(Some(one)),
+    };
     let names = reader.usize()?;
     let weak = reader.usize()?;
     let entries = reader.take(names.checked_add(weak)?.checked_mul(16)?)?;
     let inline_len = reader.usize()?;
     let inline = reader.take(inline_len)?;
-    Some(Member { flags, names, entries, inline })
+    Some(Member { flags, drectve, names, entries, inline })
 }
 
 /// The recorded facts a retry that selects archive members again replays,
@@ -153,14 +157,29 @@ impl<'a> Recorded<'a> {
     }
 }
 
+/// A member's record: its archive record's bytes, where its fields start,
+/// and the record's archive table as this link has it.
+type MemberRecord<'a> = (&'a [u8], usize, Vec<Option<usize>>);
+
+impl<'a> Recorded<'a> {
+    /// The record of the member at `key`: its archive record's bytes, where
+    /// its fields start, and the record's archive table as this link has it.
+    fn member(&self, paths: &[PathBuf], (slot, offset): (usize, u64)) -> Option<MemberRecord<'a>> {
+        let mut archives = self.archives.lock().unwrap_or_else(|e| e.into_inner());
+        let loaded = archives.entry(slot).or_insert_with(|| self.load(paths, slot)).as_ref()?;
+        let at = loaded.members.binary_search_by_key(&offset, |&(offset, _)| offset).ok()?;
+        Some((loaded.bytes, loaded.members[at].1, loaded.table.clone()))
+    }
+}
+
 impl<'a> RecordedMembers<'a> for Recorded<'a> {
-    fn plan(&self, paths: &[PathBuf], (slot, offset): (usize, u64), data: &'a [u8]) -> Option<RecordedPlan<'a>> {
-        let (bytes, start, table) = {
-            let mut archives = self.archives.lock().unwrap_or_else(|e| e.into_inner());
-            let loaded = archives.entry(slot).or_insert_with(|| self.load(paths, slot)).as_ref()?;
-            let at = loaded.members.binary_search_by_key(&offset, |&(offset, _)| offset).ok()?;
-            (loaded.bytes, loaded.members[at].1, loaded.table.clone())
-        };
+    fn directives(&self, paths: &[PathBuf], key: (usize, u64)) -> Option<Option<(u32, u32, u32)>> {
+        let (bytes, start, _) = self.member(paths, key)?;
+        fields(&mut Reader { bytes, at: start })?.drectve
+    }
+
+    fn plan(&self, paths: &[PathBuf], key: (usize, u64), data: &'a [u8]) -> Option<RecordedPlan<'a>> {
+        let (bytes, start, table) = self.member(paths, key)?;
         let fields = fields(&mut Reader { bytes, at: start })?;
         let mut names = Vec::with_capacity(fields.names);
         let mut defined = Vec::with_capacity(fields.names);
@@ -228,6 +247,7 @@ pub fn prepare<'a>(
         Some((archive.index.get(rank as usize)?.0, *archive.index_ids.get(rank as usize)?))
     };
     let entries: Vec<_> = hints.into_iter().map(entry).collect();
+    let drectve = recorded.and_then(|recorded| recorded.directives(paths, key));
     if bald_env::pe_replay_check() {
         let full = bald_coff::CoffObject::parse(name.clone(), bytes)?;
         let expected = SymbolPlan::new(&full, false);
@@ -243,10 +263,25 @@ pub fn prepare<'a>(
                 && hinted.all(|(name, entry)| entry.is_none_or(|(indexed, _)| indexed == name)),
             "{name}: replayed selection facts differ from the member's"
         );
+        if let Some(drectve) = drectve {
+            let replayed = bald_coff::CoffObject::parse_replayed(name.clone(), bytes, drectve)?;
+            anyhow::ensure!(
+                replayed.header.machine == full.header.machine
+                    && replayed.directives().eq(full.directives())
+                    && replayed.raw_directives().eq(full.raw_directives()),
+                "{name}: replayed directives differ from the member's"
+            );
+        }
     }
     let mut ids: Vec<Option<usize>> = entries.into_iter().map(|entry| entry.map(|(_, id)| id)).collect();
     let weak = weak.into_iter().zip(ids.split_off(plan.names.len().min(ids.len()))).collect();
-    Ok(Some(Prepared { object: bald_coff::CoffObject::parse_light(name, bytes)?, plan, ids, weak }))
+    // Its one directive section, if any, as recorded: the section headers,
+    // tens of thousands in a Debug object, are not read.
+    let object = match drectve {
+        Some(drectve) => bald_coff::CoffObject::parse_replayed(name, bytes, drectve)?,
+        None => bald_coff::CoffObject::parse_light(name, bytes)?,
+    };
+    Ok(Some(Prepared { object, plan, ids, weak }))
 }
 
 /// A recorded member, prepared (see `prepare`), with its summary in `cache`:

@@ -1,9 +1,7 @@
-mod support;
-
+use crate::support::{WalkOptions, script_section, walk};
 use bald_layout_merge_types::OutputSectionId;
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
-use support::{WalkOptions, script_section, walk};
 
 #[test]
 fn lld_restores_nonalloc_dot_without_restoring_the_current_output_owner() {

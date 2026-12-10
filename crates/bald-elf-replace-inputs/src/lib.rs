@@ -46,6 +46,9 @@ pub struct Shelf<'l, 'c, 'link> {
     pub others: Others<'l, 'c, 'link>,
     /// The objects the patch reads in another form than their files', kept as long.
     pub copies: bald_elf_replace_object::Copies,
+    /// The cache's member keys by archive, built once for every reader
+    /// (Bald's own debug build's 75,000 took 9 ms each time).
+    pub recorded: std::sync::OnceLock<AllRecordedKeys<'l, 'l>>,
 }
 /// Every object's symbol tables, read once for a patch, and an unreadable input.
 pub struct Tables<'a> {
@@ -157,7 +160,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         order: &'c FxHashMap<String, usize>,
     ) -> Self {
         let others = Others::new(loaded, changes, context, machine, order);
-        Self { loaded, changes, state, keys, context, order, maps: OnceCell::new(), others, copies: Default::default() }
+        let (maps, copies, recorded) = (OnceCell::new(), Default::default(), std::sync::OnceLock::new());
+        Self { loaded, changes, state, keys, context, order, maps, others, copies, recorded }
     }
     /// Whether an input of the cached link may name one of `names`, other
     /// than to define it in a section (bit 20 of a record), by the cache's
@@ -240,7 +244,7 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     /// Every unchanged object of `maps` the link has or could select; any unreadable input.
     fn objects(&self, maps: &[Mapped<'link>]) -> (Vec<Member<'_>>, Option<String>) {
         let placed: FxHashSet<&str> = (self.state.iter().flat_map(|s| &s.objects)).map(|o| o.key.as_str()).collect();
-        let keys = AllRecordedKeys::new(self.loaded);
+        let keys = self.recorded.get_or_init(|| AllRecordedKeys::new(self.loaded));
         let inputs: Vec<_> = (maps.iter().map(|(path, map)| (path.as_str(), *map)))
             .chain((self.changes.files.iter()).map(|f| (f.cache_path.as_str(), Some(f.data))))
             .enumerate()
@@ -375,7 +379,10 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
             }
         }
         let place = |t: &Table<'_>| self.order.get(&bald_elf_replace_old::stable(&t.member.path)).copied();
-        tables.sort_by_key(|table| place(table).unwrap_or(usize::MAX));
+        // Keyed once each, on every core: a key normalizes a member's path,
+        // and keying every comparison kept one thread 120 ms on Bald's own
+        // debug build, whose archives hold tens of thousands of members.
+        tables.par_sort_by_cached_key(|table| place(table).unwrap_or(usize::MAX));
         Tables { tables, incomplete, lookup: OnceCell::new() }
     }
     /// What the objects other than `skip` (by address) say of `names`; those that define one.

@@ -516,8 +516,18 @@ impl Default for PeOptions {
 
 /// Deterministic identity shared by the PE CodeView record and PDB stream 1,
 /// and the per-object digests it mixes, which an incremental snapshot records
-/// too.
+/// too: as a link worked it out ahead (`bald_pe_guid::ahead`), if it did.
 pub fn codeview_guid_and_digests(objects: &[CoffObject], imports: &[ShortImport]) -> ([u8; 16], Vec<[u8; 16]>) {
+    bald_pe_guid::ahead::take(identity_key(objects)).unwrap_or_else(|| codeview_identity(objects, imports))
+}
+
+/// What a link registers its ahead-of-time identity under.
+pub fn identity_key(objects: &[CoffObject]) -> (usize, usize) {
+    (objects.as_ptr() as usize, objects.len())
+}
+
+/// `codeview_guid_and_digests`, always worked out here.
+pub fn codeview_identity(objects: &[CoffObject], imports: &[ShortImport]) -> ([u8; 16], Vec<[u8; 16]>) {
     // `collect` keeps input order, so the identity does not depend on
     // scheduling. The COFF timestamp is excluded for reproducible builds.
     let object_digests: Vec<[u8; 16]> = objects.par_iter().map(coff_content_digest).collect();
@@ -794,7 +804,7 @@ pub struct LinkOutput<'a> {
     pub incremental_state: Option<Vec<u8>>,
     /// The use-count tables (`bald_pdb_uses`) beside `incremental_state`.
     pub incremental_uses: Option<[Vec<u8>; 2]>,
-    pub image: Vec<u8>,
+    pub image: bald_pe_image_buf::ImageBuf,
     pub pdb: Option<Vec<u8>>,
     pub exports: Vec<ExportSymbol>,
     /// The `/LLDMAP` text, when `PeOptions::lld_map` asked for it.
@@ -932,3 +942,5 @@ pub fn aligned_size(value: u64, alignment: u64) -> Result<u64> {
 
 /// Caller-owned destination for an immutable, completed PE image.
 pub type ImageWriter<'a> = dyn Fn(&[u8]) -> anyhow::Result<()> + Sync + 'a;
+/// Where the image is built: given its length and room to grow, the output file's mapping.
+pub type ImageTarget<'a> = dyn Fn(usize, usize) -> Option<bald_pe_image_buf::ImageBuf> + Sync + 'a;

@@ -55,7 +55,7 @@ fn compute_optional<'link>(
         return Ok(layout);
     };
     drop(layout);
-    rebind_missing(diagnostics, inputs, resolution, id, args, true)?;
+    rebind_missing(diagnostics, inputs, resolution, id, args)?;
     compute_layout(diagnostics, cache, inputs, resolution, None).map_err(bald_error_core::Error::into_anyhow)
 }
 #[cold]
@@ -65,7 +65,6 @@ fn rebind_missing<'link>(
     resolution: &mut Resolution<'link>,
     id: bald_input_types::GlobalId,
     args: &LinkArgs<'_, '_>,
-    strict: bool,
 ) -> Result<()> {
     resolution.globals[id.index()].def = Definition::WeakUndef;
     resolution.globals[id.index()].rank = bald_resolve_types::RANK_UNDEF;
@@ -83,7 +82,7 @@ fn rebind_missing<'link>(
             dsos: inputs.dsos,
             // BFD's unavailable optional header symbol is not an unresolved
             // shared-output import, though a real DSO can still provide it.
-            shared: !strict && args.elf.output_kind.is_shared(),
+            shared: false,
             dynamic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie() || !inputs.dsos.is_empty(),
             pic: args.elf.output_kind.is_shared() || args.elf.output_kind.is_pie(),
             relocatable: false,
@@ -110,16 +109,15 @@ fn rebind_missing<'link>(
             script: inputs.options.script.sections,
             discarded: inputs.discarded,
             files: inputs.files,
-            unresolved: if strict { bald_args_elf::Unresolved::ReportAll } else { args.elf.linking.unresolved },
-            undef_action: if !strict || args.elf.linking.undef_action == bald_args_elf::UndefAction::ReportOnly {
-                args.elf.linking.undef_action
-            } else {
-                bald_args_elf::UndefAction::Fail
+            unresolved: bald_args_elf::Unresolved::ReportAll,
+            undef_action: match args.elf.linking.undef_action {
+                bald_args_elf::UndefAction::ReportOnly => bald_args_elf::UndefAction::ReportOnly,
+                _ => bald_args_elf::UndefAction::Fail,
             },
             ignore_unresolved: &args.elf.linking.ignore_unresolved,
             // ELF finish checks explicit header requirements after the final layout.
             require_defined: &[],
-            shared: !strict && args.elf.output_kind.is_shared(),
+            shared: false,
             no_undefined: args.elf.linking.no_undefined,
             ld_lld: false,
             debug: bald_layout_bin_names::DebugOutput::new(args.common.strip_debug, false, false)
@@ -133,7 +131,7 @@ fn rebind_missing<'link>(
     }
     // Bind real providers and diagnose using the input visibility first. Only
     // an unavailable automatic anchor is omitted from the rebuilt dynamic table.
-    if strict && result.is_ok() && matches!(resolution.globals[id.index()].def, Definition::WeakUndef) {
+    if result.is_ok() && matches!(resolution.globals[id.index()].def, Definition::WeakUndef) {
         resolution.globals[id.index()].visibility = 2;
     }
     result

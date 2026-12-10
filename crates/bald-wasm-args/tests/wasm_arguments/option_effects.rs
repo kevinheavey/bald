@@ -1,8 +1,8 @@
 use bald_wasm_args::parse;
 use std::collections::{BTreeMap, BTreeSet};
 
-const EFFECTS: &str = include_str!("data/option-effects.txt");
-const ROLES: &str = include_str!("data/input-roles.txt");
+const EFFECTS: &str = include_str!("../data/option-effects.txt");
+const ROLES: &str = include_str!("../data/input-roles.txt");
 
 #[test]
 fn every_named_spelling_has_one_primary_effect() {

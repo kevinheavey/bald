@@ -72,7 +72,7 @@ pub fn section_keys(object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>]) -> 
     let mut ordinals: FxHashMap<&[u8], usize> = FxHashMap::default();
     let mut siblings = FxHashMap::default();
     let mut associative = false;
-    let mut keys: Vec<_> = (0..object.sections.len())
+    let numbers: Vec<usize> = (0..object.sections.len())
         .map(|si| {
             let role = comdats.get(si).copied().flatten();
             let next = match role {
@@ -83,14 +83,22 @@ pub fn section_keys(object: &CoffObject<'_>, comdats: &[Option<Comdat<'_>>]) -> 
                 _ if numbered(role) => Some(ordinals.entry(object.section_name_at(si)).or_default()),
                 _ => None,
             };
-            let ordinal = next.map_or(0, |next| {
+            next.map_or(0, |next| {
                 let ordinal = *next;
                 *next += 1;
                 ordinal
-            });
-            base_key(object, role, si, ordinal)
+            })
         })
         .collect();
+    // Tens of thousands of sections in a large object: their keys are built
+    // and hashed in parallel.
+    use rayon::prelude::*;
+    let key = |(si, &ordinal): (usize, &usize)| base_key(object, comdats.get(si).copied().flatten(), si, ordinal);
+    let mut keys: Vec<_> = if numbers.len() < 1024 {
+        numbers.iter().enumerate().map(key).collect()
+    } else {
+        numbers.par_iter().enumerate().map(key).collect()
+    };
     if !associative {
         return keys;
     }

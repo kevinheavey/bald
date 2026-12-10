@@ -25,6 +25,20 @@ pub fn chunk_hashes(bytes: &[u8]) -> Vec<u128> {
     }
 }
 
+/// [`chunk_hashes`] of a `len`-byte image that `read` reads, a chunk at a
+/// time, rather than of bytes in memory: hashing a mapped image faults its
+/// pages in one by one. `None` if a read fails.
+pub fn chunk_hashes_reading(len: usize, read: impl Fn(&mut [u8], u64) -> bool + Sync) -> Option<Vec<u128>> {
+    (0..len.div_ceil(CHUNK))
+        .into_par_iter()
+        .map_init(Vec::new, |buffer, k| {
+            let start = k * CHUNK;
+            buffer.resize(CHUNK.min(len - start), 0);
+            read(buffer, start as u64).then(|| hash(buffer))
+        })
+        .collect()
+}
+
 /// An image's digest from its length and chunk hashes: what binds a
 /// re-placing state to the image it describes.
 pub fn digest_of(len: usize, chunks: &[u128]) -> [u8; 16] {

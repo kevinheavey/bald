@@ -189,10 +189,10 @@ fn build(
             discard_locals: flags & 32 != 0,
             retain: (flags & 64 != 0).then_some(retain.as_slice()),
         };
-        let mut actual = base();
+        let mut actual = bald_pe_image_buf::ImageBuf::heap(base());
         let mut warnings = vec![bald_pe_warning::Warning::from("earlier warning")];
         append(&mut actual, &inputs, &mut warnings);
-        outputs.push((actual, warnings.iter().map(ToString::to_string).collect()));
+        outputs.push((actual.to_vec(), warnings.iter().map(ToString::to_string).collect()));
     }
     outputs
 }

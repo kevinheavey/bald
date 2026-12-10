@@ -76,14 +76,13 @@ impl Patcher<'_, '_> {
         &self,
         oi: usize,
         c: &Chunk<'_>,
-        data_index: Option<usize>,
         tombstone: Option<u64>,
         code_offsets: &Locations,
         bytes: &mut [u8],
     ) -> Result<()> {
         // Applied directly: proving and replaying a retained chunk cost twice
         // the relocation it skips.
-        self.apply(oi, c, data_index, tombstone, code_offsets, Destination { bytes, offsets: None })
+        self.apply(oi, c, None, tombstone, code_offsets, Destination { bytes, offsets: None })
     }
     fn apply(
         &self,
@@ -424,16 +423,9 @@ impl Patcher<'_, '_> {
             _ => None,
         }
     }
-    pub fn patch(
-        &self,
-        oi: usize,
-        c: &Chunk<'_>,
-        data_index: Option<usize>,
-        tombstone: Option<u64>,
-        code_offsets: &Locations,
-    ) -> Result<Vec<u8>> {
+    pub fn patch(&self, oi: usize, c: &Chunk<'_>, tombstone: Option<u64>, code_offsets: &Locations) -> Result<Vec<u8>> {
         let mut bytes = c.bytes.to_vec();
-        self.in_place(oi, c, data_index, tombstone, code_offsets, &mut bytes)?;
+        self.in_place(oi, c, tombstone, code_offsets, &mut bytes)?;
         Ok(bytes)
     }
     /// Capture only function-offset data relocations during the existing walk.

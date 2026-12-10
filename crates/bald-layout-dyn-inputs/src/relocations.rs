@@ -185,19 +185,17 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
     }
     Ok(counts)
 }
-/// Recount LLD's inspection image after it discards forbidden text relocations.
+/// Recount LLD's dynamic x86-64 inspection image after it discards forbidden text relocations.
 #[expect(clippy::too_many_arguments)]
 pub fn without_textrel(
     files: &[FileRef],
     resolution: &Resolution,
-    dynamic_present: bool,
     preemptible: &GlobalSet,
     binding: (&[u8], &bald_layout_types::IpltTable),
     abs64_sites: &mut [Vec<SectionRelocationId>],
     pic: bool,
     relr_word: Option<u64>,
     placed: (&[OutputSection], &[&mut [Placement]]),
-    arch: bald_elf_types::Arch,
     deletions: &Deletions,
     scripted: bool,
 ) -> Result<DynamicRelocCounts> {
@@ -212,14 +210,14 @@ pub fn without_textrel(
     count(
         files,
         resolution,
-        dynamic_present,
+        true,
         preemptible,
         binding,
         abs64_sites,
         pic,
         relr_word,
         placed,
-        (arch, true),
+        (bald_elf_types::Arch::X86_64, true),
         deletions,
         &bald_aarch64_memtag::relocations::Tags::default(),
         None,

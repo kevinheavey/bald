@@ -77,7 +77,7 @@ fn input_only_capability_keeps_dependencies_and_vetoes_but_no_derived_records() 
     assert!(!recorder.read().input_snapshots_enabled());
     assert!(recorder.copy_hashes().is_none());
     let time = NoteTime { mtime_ns: 9, stamp: 7 };
-    note_input(recorder, "input.o", b"actual bytes", time, true, None);
+    note_input(recorder, "input.o", b"actual bytes", time, true);
     note_miss(recorder, Path::new("missing.a"));
     note_warning(recorder, "retained warning");
     assert!(null_allowed(recorder.read()));

@@ -1,8 +1,4 @@
-mod support {
-    pub mod checked;
-}
-
-use support::checked::checked;
+use crate::support::checked::checked;
 
 /// LLD 23 `checkOptions` (lld/ELF/Driver.cpp) refuses
 /// `-r` together with `--export-dynamic`/`-E` ("-r and --export-dynamic may

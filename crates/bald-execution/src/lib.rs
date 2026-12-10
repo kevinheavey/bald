@@ -82,16 +82,111 @@ static POOL_CAP: AtomicUsize = AtomicUsize::new(0);
 
 /// Run this thread below normal priority, so that the scheduler runs the
 /// link's critical-path threads first when both are ready: for work that
-/// overlaps the critical path and may take any idle CPU. Windows only; a
+/// overlaps the critical path and may take any idle CPU. Before the link
+/// waits on such work, it calls [`raise_lowered_threads`]. Windows only; a
 /// no-op elsewhere.
 pub fn lower_thread_priority() {
     #[cfg(windows)]
-    {
-        use windows_sys::Win32::System::Threading::{
-            GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
-        };
+    lowered::lower();
+}
+
+/// Return every thread [`lower_thread_priority`] lowered to normal
+/// priority: the link is about to wait on their work. Windows runs no
+/// below-normal thread while normal ones keep every CPU busy, except for a
+/// starvation boost every few seconds: beside a busy loop per CPU, Clang's
+/// link waited 34 s for its GUID identity (46 s in all, 4.5 s when raised).
+pub fn raise_lowered_threads() {
+    #[cfg(windows)]
+    lowered::raise();
+}
+
+#[cfg(windows)]
+mod lowered {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{Mutex, PoisonError};
+    use windows_sys::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
+    };
+
+    /// The threads below normal priority now: an identity (a handle value
+    /// may be reused once closed) and a handle, as an address.
+    static LOWERED: Mutex<Vec<(u64, usize)>> = Mutex::new(Vec::new());
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    /// Withdraws its thread's entry as the thread exits.
+    struct Registered(u64);
+
+    impl Drop for Registered {
+        fn drop(&mut self) {
+            let mut lowered = LOWERED.lock().unwrap_or_else(PoisonError::into_inner);
+            // Absent once `raise` closed it.
+            if let Some(index) = lowered.iter().position(|&(id, _)| id == self.0) {
+                let (_, handle) = lowered.swap_remove(index);
+                // SAFETY: a handle `lower` duplicated and only this list owns.
+                unsafe { CloseHandle(handle as HANDLE) };
+            }
+        }
+    }
+
+    thread_local! {
+        static REGISTERED: std::cell::Cell<Option<Registered>> = const { std::cell::Cell::new(None) };
+    }
+
+    /// Set once the link waited on lowered work: later threads stay normal.
+    static RAISED: AtomicBool = AtomicBool::new(false);
+
+    pub(super) fn lower() {
+        // Beside other programs' work, a below-normal thread may not run at
+        // all, and may hold a page the link's own threads then fault on: the
+        // PDB writers waited 4.9 s on the early map's starved helpers.
+        if RAISED.load(Ordering::Relaxed) || rayon::others_busy() {
+            return;
+        }
+        let mut handle: HANDLE = std::ptr::null_mut();
+        // SAFETY: duplicates this thread's pseudo-handle into a real one
+        // with the same access, within this process.
+        let duplicated = unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                GetCurrentThread(),
+                GetCurrentProcess(),
+                &mut handle,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            )
+        } != 0;
+        // Under the lock, so that a concurrent `raise` either sees this
+        // thread or runs after its priority was lowered.
+        let mut lowered = LOWERED.lock().unwrap_or_else(PoisonError::into_inner);
+        if RAISED.load(Ordering::Relaxed) {
+            if duplicated {
+                // SAFETY: a handle this function just duplicated.
+                unsafe { CloseHandle(handle) };
+            }
+            return;
+        }
         // SAFETY: the pseudo-handle names this thread.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+        if duplicated {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            lowered.push((id, handle as usize));
+            drop(lowered);
+            REGISTERED.set(Some(Registered(id)));
+        }
+    }
+
+    pub(super) fn raise() {
+        let mut lowered = LOWERED.lock().unwrap_or_else(PoisonError::into_inner);
+        RAISED.store(true, Ordering::Relaxed);
+        for (_, handle) in lowered.drain(..) {
+            // SAFETY: handles `lower` duplicated, owned by the list until now.
+            unsafe {
+                SetThreadPriority(handle as HANDLE, THREAD_PRIORITY_NORMAL);
+                CloseHandle(handle as HANDLE);
+            }
+        }
     }
 }
 
@@ -327,6 +422,45 @@ fn creation_mask() -> io::Result<u32> {
     #[cfg(not(unix))]
     {
         Ok(0)
+    }
+}
+
+#[cfg(all(test, windows))]
+mod priority_tests {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, GetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL, THREAD_PRIORITY_NORMAL,
+    };
+
+    fn priority() -> i32 {
+        // SAFETY: the pseudo-handle names this thread.
+        unsafe { GetThreadPriority(GetCurrentThread()) }
+    }
+
+    #[test]
+    fn raising_restores_lowered_threads_and_keeps_later_ones_normal() {
+        let (lowered, raised) = (std::sync::Barrier::new(2), std::sync::Barrier::new(2));
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                super::lower_thread_priority();
+                // Beside other programs' work it stays normal.
+                let first = priority();
+                lowered.wait();
+                raised.wait();
+                (first, priority())
+            });
+            lowered.wait();
+            super::raise_lowered_threads();
+            raised.wait();
+            let (first, after) = worker.join().unwrap();
+            assert!(first == THREAD_PRIORITY_BELOW_NORMAL || rayon::others_busy(), "{first}");
+            assert_eq!(after, THREAD_PRIORITY_NORMAL);
+        });
+        // Once raised, later threads are not lowered.
+        let later = std::thread::spawn(|| {
+            super::lower_thread_priority();
+            priority()
+        });
+        assert_eq!(later.join().unwrap(), THREAD_PRIORITY_NORMAL);
     }
 }
 

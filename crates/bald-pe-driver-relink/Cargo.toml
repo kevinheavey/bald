@@ -31,6 +31,7 @@ bald-relink-reason.workspace = true
 bald-pe-relink-artifact.workspace = true
 bald-input-cache-notes.workspace = true
 rayon.workspace = true
+bald-parallel-reads.workspace = true
 memmap2.workspace = true
 bald-pe-incr.workspace = true
 bald-pe-incr-pdb.workspace = true

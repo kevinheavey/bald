@@ -192,34 +192,44 @@ pub fn write_msf(
                 .flat_map(|(stream, blocks)| stream.chunks(block_size * 128).zip(blocks.chunks(128)))
                 .collect();
             let shared = bald_parallel_write::SharedMut::new(out);
-            // Bound mapped-page fault concurrency on Windows. More writers
-            // can spend substantially more CPU time contending in the kernel;
-            // a 9950X (32 threads) copies Debug clang's 1.1 GB PDB fastest
-            // with 8, and a 7700X (16) O3DE's 1.2 GB one with 8, not 4.
-            let batches = if cfg!(windows) {
-                let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
-                balanced_batches(jobs.iter().map(|(stream, _)| stream.len()), writers)
-            } else {
-                (0..jobs.len()).map(|i| i..i + 1).collect()
-            };
-            batches.par_iter().for_each(|batch| {
-                for (stream, blocks) in &jobs[batch.clone()] {
-                    let mut first = 0;
-                    while first < blocks.len() {
-                        let mut end = first + 1;
-                        while end < blocks.len() && blocks[end] == blocks[end - 1] + 1 {
-                            end += 1;
-                        }
-                        let chunk = &stream[first * block_size..(end * block_size).min(stream.len())];
-                        let at = blocks[first] as usize * block_size;
-                        // SAFETY: the checked, unique block allocation above
-                        // assigns this job exclusive ownership of this contiguous
-                        // run. Stop at reserved FPM gaps instead of copying them.
-                        unsafe { shared.range(at..at + chunk.len()) }.copy_from_slice(chunk);
-                        first = end;
+            let write = |(stream, blocks): &(&[u8], &[u32])| {
+                let mut first = 0;
+                while first < blocks.len() {
+                    let mut end = first + 1;
+                    while end < blocks.len() && blocks[end] == blocks[end - 1] + 1 {
+                        end += 1;
                     }
+                    let chunk = &stream[first * block_size..(end * block_size).min(stream.len())];
+                    let at = blocks[first] as usize * block_size;
+                    // SAFETY: the checked, unique block allocation above
+                    // assigns this job exclusive ownership of this contiguous
+                    // run. Stop at reserved FPM gaps instead of copying them.
+                    unsafe { shared.range(at..at + chunk.len()) }.copy_from_slice(chunk);
+                    first = end;
                 }
-            });
+            };
+            if cfg!(windows) {
+                // Bound mapped-page fault concurrency on Windows. More writers
+                // can spend substantially more CPU time contending in the
+                // kernel; a 9950X (32 threads) copies Debug clang's 1.1 GB PDB
+                // fastest with 8, and a 7700X (16) O3DE's 1.2 GB one with 8,
+                // not 4. Writers take contiguous grains, eight per writer, as
+                // they finish rather than one equal byte share each: a share
+                // whose pages fault slowly (in Chromium's 6.8 GB PDB) left two
+                // writers copying alone for half the write. Grains, not single
+                // jobs, keep each writer's faults in its own page tables:
+                // interleaved 1 MiB jobs slowed Clang's write by half.
+                let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
+                let grains = balanced_batches(jobs.iter().map(|(stream, _)| stream.len()), writers * 8);
+                let next = std::sync::atomic::AtomicUsize::new(0);
+                (0..writers).into_par_iter().for_each(|_| {
+                    while let Some(grain) = grains.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                        jobs[grain.clone()].iter().for_each(write);
+                    }
+                });
+            } else {
+                jobs.par_iter().for_each(write);
+            }
         } else {
             for (stream, blocks) in streams.iter().zip(&stream_blocks) {
                 let mut first = 0;

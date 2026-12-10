@@ -102,13 +102,13 @@ impl Symbols {
         at
     }
 
-    /// A local symbol of type `kind`.
-    pub(crate) fn push(&mut self, name: &[u8], kind: u8, shndx: u16, value: u64, size: u64) {
-        self.push_bound(name, kind, shndx, value, size);
+    /// A local symbol in `.gnu.sgstubs`, the generated object's first section.
+    pub(crate) fn push_veneer_local(&mut self, name: &[u8], kind: u8, value: u64, size: u64) {
+        self.push_bound(name, kind, 1, value, size);
     }
 
-    pub(crate) fn push_global(&mut self, name: &[u8], kind: u8, shndx: u16, value: u64, size: u64) {
-        self.push_bound(name, 1 << 4 | kind, shndx, value, size);
+    pub(crate) fn push_undefined_global(&mut self, name: &[u8]) {
+        self.push_bound(name, 1 << 4, super::SHN_UNDEF, 0, 0);
     }
 
     pub(crate) fn push_bound(&mut self, name: &[u8], info: u8, shndx: u16, value: u64, size: u64) {

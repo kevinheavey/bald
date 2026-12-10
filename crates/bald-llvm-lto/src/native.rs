@@ -110,17 +110,16 @@ impl<'session, 'input> NativeLink<'session, 'input> {
     }
 
     /// Record every discovery probe so installing an adapter defeats null reuse.
-    /// With `build_missing`, a missing helper
-    /// is built with libLTO's own LLVM when its development files allow.
+    /// Build a missing helper with libLTO's own LLVM when its development
+    /// files allow.
     /// `verbose` reports each discovered helper skipped.
     pub fn adapter(
         &mut self,
         explicit: Option<&Path>,
-        build_missing: bool,
         verbose: bool,
         probe: impl FnMut(&Path) -> Result<()>,
     ) -> Result<std::path::PathBuf> {
-        adapter::Options { helper: explicit.map(Path::to_owned), build_missing, verbose, ..Default::default() }
+        adapter::Options { helper: explicit.map(Path::to_owned), build_missing: true, verbose, ..Default::default() }
             .discover(self.session.lib.path(), self.session.runtime(), probe)
     }
 

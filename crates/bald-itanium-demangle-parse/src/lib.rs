@@ -592,7 +592,7 @@ impl<'a> Parser<'a> {
             return None;
         }
         // A lone `void` is an empty parameter list.
-        if types.len() == 1 && self.tree.is_builtin(types[0], b'v') {
+        if types.len() == 1 && self.tree.is_void(types[0]) {
             return Some(self.add(Kind::ArgList, None, None));
         }
         Some(self.list(Kind::ArgList, types))

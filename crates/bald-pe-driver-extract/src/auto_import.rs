@@ -11,12 +11,42 @@ use rustc_hash::FxHashSet;
 use std::sync::Arc;
 
 pub type Alias = (Vec<u8>, Vec<u8>);
+/// Whether a name has a property, such as an object's definition.
+type NameTest<'t> = dyn Fn(&[u8]) -> bool + 't;
 
 #[derive(Default)]
 pub struct Aliases {
     pub names: Vec<Vec<u8>>,
     seen: FxHashSet<Vec<u8>>,
     relocator_referenced: bool,
+    last: Option<Discovered>,
+}
+
+/// What a discovery read: objects' bytes, imports' members, name and archive counts.
+struct Discovered {
+    objects: FxHashSet<(usize, usize)>,
+    imports: Vec<(usize, u64)>,
+    names: usize,
+    archives: usize,
+}
+
+fn defines(symbol: &bald_coff_types::Symbol) -> bool {
+    symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && (symbol.section_number != 0 || symbol.value != 0)
+}
+
+/// The names of `imports` of each type that matters here: data, then code.
+fn import_names(imports: &[coff_archive::ShortImport]) -> [FxHashSet<&[u8]>; 2] {
+    // A CONST import's bare name is its slot, which needs no fixup.
+    [coff_archive::IMPORT_TYPE_DATA, coff_archive::IMPORT_TYPE_CODE]
+        .map(|kind| imports.iter().filter(|i| i.import_type == kind).map(|i| i.name.as_slice()).collect())
+}
+
+/// An object's undefined external names, then its `/INCLUDE` names.
+fn references<'o>(o: &'o ParsedCoff<'_>) -> impl Iterator<Item = &'o [u8]> + 'o {
+    (o.symbols.iter())
+        .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number == 0 && s.value == 0)
+        .map(|s| o.symbol_name(s))
+        .chain(o.directive_values(bald_coff_directive_option::DirectiveOption::Include))
 }
 impl Aliases {
     /// The synthetic object for `aliases`. Auto-import needs the MinGW
@@ -25,13 +55,16 @@ impl Aliases {
     /// keeping a bitcode definition through LTO (GNU ld PRs 33180, 30343).
     /// A name no input mentions stays unreferenced: the writer reports it if
     /// the image needs it.
+    /// The machine is the first object's, else `machine`'s, else AMD64.
     pub fn object(
         &mut self,
-        machine: u16,
+        (objects, machine): (&[ParsedCoff<'_>], Option<u16>),
         aliases: &[Alias],
         cache: &ExtractionCache<'_>,
         i386: bool,
     ) -> Result<Vec<u8>> {
+        let machine = objects.first().map(|o| o.header.machine).or(machine);
+        let machine = machine.unwrap_or(bald_coff_types::IMAGE_FILE_MACHINE_AMD64);
         let relocator: &[u8] = if i386 { b"__pei386_runtime_relocator" } else { b"_pei386_runtime_relocator" };
         let reference = !self.relocator_referenced && cache.names.lookup(relocator).is_some();
         self.relocator_referenced |= reference;
@@ -45,6 +78,32 @@ impl Aliases {
         cache: &ExtractionCache<'_>,
         gnu: bool,
     ) -> Result<Option<Vec<Alias>>> {
+        let key = |o: &ParsedCoff<'_>| (o.data.as_ptr() as usize, o.data.len());
+        // lld-link mode restarts no extraction for its aliases.
+        let read = gnu.then(|| Discovered {
+            objects: objects.iter().map(key).collect(),
+            imports: imports.iter().map(|import| import.member).collect(),
+            names: cache.names.symbol_count(),
+            archives: cache.archives.len(),
+        });
+        // The objects of the last discovery decided their names already and
+        // would decide them alike, given objects added since define nothing.
+        let added: Option<Vec<&ParsedCoff<'_>>> = (self.last.take().zip(read.as_ref()))
+            .filter(|_| cache.active_alias_targets.is_empty())
+            .filter(|(last, read)| {
+                last.imports == read.imports && (last.names, last.archives) == (read.names, read.archives)
+            })
+            .filter(|(last, read)| last.objects.iter().all(|object| read.objects.contains(object)))
+            .map(|(last, _)| objects.iter().filter(|&o| !last.objects.contains(&key(o))).collect());
+        self.last = read;
+        let alternate = bald_coff_directive_option::DirectiveOption::AlternateName;
+        if let Some(added) = added.filter(|added| {
+            added
+                .iter()
+                .all(|o| o.symbols.iter().all(|s| !defines(s)) && o.directive_values(alternate).next().is_none())
+        }) {
+            return self.discover_added(objects, &added, imports, cache);
+        }
         let definitions = || {
             objects.iter().flat_map(|o| {
                 o.symbols.iter().filter_map(|s| {
@@ -66,17 +125,7 @@ impl Aliases {
                     .filter_map(|s| (s.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL).then_some(o.symbol_name(s)))
             }))
             .collect();
-        // A CONST import's bare name is its slot, which needs no fixup.
-        let data_imports: FxHashSet<_> = imports
-            .iter()
-            .filter(|i| i.import_type == coff_archive::IMPORT_TYPE_DATA)
-            .map(|i| i.name.as_slice())
-            .collect();
-        let code_imports: FxHashSet<_> = imports
-            .iter()
-            .filter(|i| i.import_type == coff_archive::IMPORT_TYPE_CODE)
-            .map(|i| i.name.as_slice())
-            .collect();
+        let imported = import_names(imports);
         let mut generated = Vec::new();
         let candidates = objects
             .iter()
@@ -92,38 +141,79 @@ impl Aliases {
             .chain(
                 objects.iter().flat_map(|o| o.directive_values(bald_coff_directive_option::DirectiveOption::Include)),
             );
+        let (defined, aliased) = (|name: &[u8]| defined.contains(name), |name: &[u8]| aliases.contains(name));
         for name in candidates {
-            if name.starts_with(b"__imp_")
-                || defined.contains(name)
-                || !gnu && aliases.contains(name)
-                || code_imports.contains(name)
-            {
-                continue;
-            }
-            if self.seen.contains(name) {
-                continue;
-            }
-            // A name an archive defines, such as a CONST import's bare
-            // name (its slot), normally loads rather than auto-imports.
-            // An IAT already selected earlier in GNU input order retains
-            // its alias even when a later, still-lazy archive defines it.
-            let archived = |name: &[u8]| {
-                (cache.names.lookup(name)).is_some_and(|i| cache.definers.get(i).is_some_and(Option::is_some))
-            };
-            let indirect = [b"__imp_".as_slice(), name].concat();
-            if archived(name) && !data_imports.contains(name) && !(gnu && defined.contains(indirect.as_slice())) {
-                continue;
-            }
-            let available =
-                data_imports.contains(name) || defined.contains(indirect.as_slice()) || archived(indirect.as_slice());
-            if !available {
-                continue;
-            }
-            self.seen.insert(name.to_owned());
-            self.names.push(name.to_owned());
-            generated.push((name.to_owned(), indirect));
+            self.decide(name, (gnu, &defined, &aliased), &imported, cache, &mut generated);
         }
         Ok((!generated.is_empty()).then_some(generated))
+    }
+
+    /// GNU `discover` where only `added` objects can mention a new name:
+    /// those names, with the objects' definitions found by name.
+    fn discover_added(
+        &mut self,
+        objects: &[ParsedCoff<'_>],
+        added: &[&ParsedCoff<'_>],
+        imports: &[coff_archive::ShortImport],
+        cache: &ExtractionCache<'_>,
+    ) -> Result<Option<Vec<Alias>>> {
+        let names: Vec<&[u8]> = (added.iter().flat_map(|o| references(o)))
+            .filter(|name| !name.starts_with(b"__imp_") && !self.seen.contains(*name))
+            .collect();
+        if names.is_empty() {
+            return Ok(None);
+        }
+        let wanted: Vec<Vec<u8>> = names.iter().flat_map(|&name| [name.to_vec(), [b"__imp_", name].concat()]).collect();
+        let mut found = vec![false; wanted.len()];
+        for o in objects {
+            for name in o.symbols.iter().filter(|s| defines(s)).map(|s| o.symbol_name(s)) {
+                for (found, _) in found.iter_mut().zip(&wanted).filter(|(_, wanted)| wanted.as_slice() == name) {
+                    *found = true;
+                }
+            }
+        }
+        let defined = |name: &[u8]| wanted.iter().zip(&found).any(|(wanted, &found)| found && wanted == name);
+        let (imported, mut generated) = (import_names(imports), Vec::new());
+        for name in names {
+            self.decide(name, (true, &defined, &|_| false), &imported, cache, &mut generated);
+        }
+        Ok((!generated.is_empty()).then_some(generated))
+    }
+
+    /// Generate `name`'s alias if it needs one: `defined` and `aliased` say
+    /// whether an object defines a name or makes it a weak or alternate one.
+    fn decide(
+        &mut self,
+        name: &[u8],
+        (gnu, defined, aliased): (bool, &NameTest<'_>, &NameTest<'_>),
+        [data_imports, code_imports]: &[FxHashSet<&[u8]>; 2],
+        cache: &ExtractionCache<'_>,
+        generated: &mut Vec<Alias>,
+    ) {
+        if name.starts_with(b"__imp_") || defined(name) || !gnu && aliased(name) || code_imports.contains(name) {
+            return;
+        }
+        if self.seen.contains(name) {
+            return;
+        }
+        // A name an archive defines, such as a CONST import's bare
+        // name (its slot), normally loads rather than auto-imports.
+        // An IAT already selected earlier in GNU input order retains
+        // its alias even when a later, still-lazy archive defines it.
+        let archived = |name: &[u8]| {
+            (cache.names.lookup(name)).is_some_and(|i| cache.definers.get(i).is_some_and(Option::is_some))
+        };
+        let indirect = [b"__imp_".as_slice(), name].concat();
+        if archived(name) && !data_imports.contains(name) && !(gnu && defined(indirect.as_slice())) {
+            return;
+        }
+        let available = data_imports.contains(name) || defined(indirect.as_slice()) || archived(indirect.as_slice());
+        if !available {
+            return;
+        }
+        self.seen.insert(name.to_owned());
+        self.names.push(name.to_owned());
+        generated.push((name.to_owned(), indirect));
     }
 }
 

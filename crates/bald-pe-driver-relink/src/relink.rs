@@ -400,19 +400,29 @@ fn patch(
             )
             .into());
         }
-        // Map large inputs (rebuilt Debug libraries): the patches compare
-        // their objects' digests, so their whole-file hash is not needed.
+        // Large inputs (rebuilt Debug libraries) are not hashed whole: the
+        // patches compare their objects' digests. They are read in parallel,
+        // a handle per thread, rather than mapped: hashing a mapped library
+        // faulted its pages in one by one, two thirds of that pass's time.
+        // One past 1 GiB is mapped, not to hold it all in memory.
         let entry = carried.as_mut().and_then(|carry| carry.inputs.remove(name.as_ref()));
         reused &= entry.as_ref().is_none_or(|entry| entry.0 == id);
         let (data, time, digest) = if let Some((_, data, time, digest)) = entry.filter(|entry| entry.0 == id) {
             (data, time, digest)
         } else if id.size >= 4 << 20 {
-            let (map, time) = bald_input_cache_io::open_stable_patch_candidate(path, id)
+            let (file, time) = bald_input_cache_io::open_stable_patch_candidate(path, id)
+                .ok_or_else(|| format!("{path} changed while it was read"))?;
+            let data = if id.size > 1 << 30 {
                 // SAFETY: a read-only map of an input whose identity was just
                 // checked; the patch only reads it.
-                .and_then(|(file, time)| Some((unsafe { memmap2::Mmap::map(&file) }.ok()?, time)))
-                .ok_or_else(|| format!("{path} changed while it was read"))?;
-            (InputBytes::Mapped(map), time, bald_input_fingerprint::UNKNOWN_CONTENT_HASH)
+                InputBytes::Mapped(unsafe { memmap2::Mmap::map(&file) }.map_err(|_| format!("cannot map {path}"))?)
+            } else {
+                let data = read_whole(&file, id.size)
+                    .filter(|_| bald_input_cache_io::stat_file(&file) == Some(id))
+                    .ok_or_else(|| format!("{path} changed while it was read"))?;
+                InputBytes::Owned(data)
+            };
+            (data, time, bald_input_fingerprint::UNKNOWN_CONTENT_HASH)
         } else {
             let (data, time) = read_stable_patch_candidate(path, id, BUDGET)
                 .ok_or_else(|| format!("{path} changed while it was read"))?;
@@ -747,16 +757,17 @@ fn replace(
         snapshot.filter(|bytes| bald_pe_incremental::incremental::recorded_generation(bytes) == Some(revision));
     // Map the output and PDB: a patch reads only what it changes. The maps
     // close before the commit, which may resize the files.
-    let map = |path: &Path, id: bald_input_name::MetadataIdentity| -> Option<memmap2::Mmap> {
+    let map = |path: &Path, id: bald_input_name::MetadataIdentity| -> Option<(std::fs::File, memmap2::Mmap)> {
         let file = std::fs::File::open(path).ok()?;
         if bald_input_cache_io::stat_file(&file) != Some(id) {
             return None;
         }
         // SAFETY: a read-only map of a file whose identity was just checked;
         // the commit rechecks it before writing.
-        unsafe { memmap2::Mmap::map(&file) }.ok()
+        let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
+        Some((file, map))
     };
-    let output = map(c.request.output, c.identity).ok_or("the output is missing or changing")?;
+    let (output_file, output) = map(c.request.output, c.identity).ok_or("the output is missing or changing")?;
     let pdb = match &c.request.options.pdb {
         Some(path) => {
             let unreadable = "the PDB is missing or changing";
@@ -784,8 +795,11 @@ fn replace(
             .collect()
     };
     let source_path = (c.request.options.pdb_source_path.as_ref()).map(|p| bald_input_file_name::of_path(p));
-    let input = pdb.as_ref().map(|(_, _, bytes)| bald_pe_incr_pdb::PdbInput {
+    // The PDB's large streams are read from its file, not through the map
+    // (see `bald_pdb_msf::msf::Reader::with_file`).
+    let input = pdb.as_ref().map(|(_, _, (file, bytes))| bald_pe_incr_pdb::PdbInput {
         bytes,
+        file: Some(file),
         page_size: c.request.options.pdb_page_size,
         code_publics: !c.request.options.lld_link,
         uses: packed_uses.or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]]))),
@@ -828,6 +842,7 @@ fn replace(
             paths.get(name).cloned().unwrap_or_else(|| name.to_owned())
         };
         let mut source = bald_pe_incr::replay::Output::new(&output, c.cache.read());
+        source.file = Some(&output_file);
         source.append_import_dlls = !c.request.options.lld_link && !c.request.ld_lld;
         source.weak_duplicate_diagnostics = c.request.options.lld_link
             && !c.request.options.allow_duplicate_weak.unwrap_or(c.request.options.lld_mingw);
@@ -869,7 +884,7 @@ fn replace(
         // Unmapping the PDB costs tens of milliseconds, for every page the
         // patch read: let it run beside the commit, which may grow and
         // rename a mapped file but not shrink it.
-        if (writes.len as u64) < map.len() as u64 {
+        if (writes.len as u64) < map.1.len() as u64 {
             drop(map);
         } else {
             unmapping = Unmapping::start(map);
@@ -904,7 +919,8 @@ struct Unmapping(Option<std::thread::JoinHandle<()>>);
 
 impl Unmapping {
     fn start<T: Send + 'static>(view: T) -> Self {
-        if bald_execution::embedded() {
+        // On macOS, release the PDB view before the commit records its file identity.
+        if cfg!(target_os = "macos") || bald_execution::embedded() {
             drop(view);
             return Self(None);
         }
@@ -921,7 +937,18 @@ impl Drop for Unmapping {
     }
 }
 
-/// A changed input: read whole, or mapped when large.
+/// The `size` bytes of `file`, read in parallel.
+fn read_whole(file: &std::fs::File, size: u64) -> Option<Vec<u8>> {
+    use rayon::prelude::*;
+    let mut data = vec![0u8; usize::try_from(size).ok()?];
+    let reads = bald_parallel_reads::ParallelReads::new(file);
+    (data.par_chunks_mut(1 << 20).enumerate())
+        .try_for_each(|(k, chunk)| reads.read_exact_at(chunk, (k << 20) as u64))
+        .ok()?;
+    Some(data)
+}
+
+/// A changed input: read whole, or mapped when past 1 GiB.
 enum InputBytes {
     Owned(Vec<u8>),
     Mapped(memmap2::Mmap),

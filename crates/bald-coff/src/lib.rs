@@ -34,6 +34,7 @@ pub struct CoffObject<'a> {
     string_table_off: usize,
     section_names: Vec<SectionName>,
     droppable_sections: Vec<u8>,
+    gnu_lto_sections: bool,
     directives: Vec<Directive<'a>>,
     directive_start: usize,
     directive_options: u32, // DirectiveOption::mask_of the directives from directive_start
@@ -61,53 +62,65 @@ impl<'a> CoffObject<'a> {
     pub fn parse_light(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
         Self::parse_impl(name.into(), data, false).with_kind(ErrorKind::InvalidInput)
     }
+    /// [`Self::parse_light`] of an archive member whose selection facts were
+    /// recorded when a link parsed it in full, from its archive of the same
+    /// identity: its header and its one `.drectve` section, `(section index,
+    /// file offset, size)` as recorded, if any. No section headers are read;
+    /// the object has no sections until it is parsed again in full.
+    pub fn parse_replayed(
+        name: impl Into<String>,
+        data: &'a [u8],
+        drectve: Option<(u32, u32, u32)>,
+    ) -> bald_error_core::Result<CoffObject<'a>> {
+        let name = name.into();
+        let replayed = || -> Result<CoffObject<'a>> {
+            let (header, symbol_size) = object_header(&name, data)?;
+            let mut directives = Vec::new();
+            let mut raw_directives = RawSectionsCache::default();
+            if let Some((index, at, size)) = drectve {
+                let raw = if size == 0 {
+                    &[][..]
+                } else {
+                    bald_binary_read::slice(data, at as usize, size as usize)
+                        .with_context(|| format!("{name}: recorded directives are outside the object"))?
+                };
+                raw_directives.push(raw);
+                bald_coff_directive_sources::append_section(raw, index, &mut directives);
+            }
+            Ok(CoffObject {
+                origin: Default::default(),
+                name: name.clone(),
+                data,
+                header,
+                sections: Vec::new(),
+                symbols: Vec::new(),
+                selected_comdats: Vec::new(),
+                hotpatch_padding: 0,
+                lto_generated: false,
+                lto_summary: false,
+                symbol_records: &[],
+                symbol_size,
+                defined_external_count: 0,
+                string_table_off: 0,
+                section_names: Vec::new(),
+                droppable_sections: Vec::new(),
+                gnu_lto_sections: false,
+                directive_options: DirectiveOption::mask_of(directives.iter().map(|d| d.name())),
+                directives,
+                directive_start: 0,
+                raw_directives,
+                relocations: Vec::new(),
+            })
+        };
+        replayed().with_kind(ErrorKind::InvalidInput)
+    }
     /// Whether [`Self::parse_light`] made this object: it has symbols it did not decode.
     pub fn is_light(&self) -> bool {
         self.symbols.is_empty() && self.header.number_of_symbols != 0
     }
     fn parse_impl(name: String, data: &'a [u8], decode: bool) -> Result<CoffObject<'a>> {
-        if data.len() < std::mem::size_of::<FileHeader>() {
-            bail!("{name}: too small for a COFF header");
-        }
-        // Archive headers can be unaligned; sec_off includes the optional header.
         let bigobj = bald_coff_archive::is_bigobj(data);
-        if !bigobj && data.starts_with(&[0, 0, 0xff, 0xff]) {
-            return Err(bald_error::unsupported(format!(
-                "{name}: not a native COFF object (an MSVC /GL object?); recompile without /GL"
-            )));
-        }
-        let (header, sec_off, symbol_size) = if bigobj {
-            let h = FixedRecord::<56>::at(data, 0).context("truncated bigobj header")?;
-            if h.u16_le::<4>() != 2 {
-                bail!("{name}: unsupported bigobj version {}", h.u16_le::<4>());
-            }
-            (
-                ObjectHeader {
-                    machine: h.u16_le::<6>(),
-                    number_of_sections: h.u32_le::<44>(),
-                    time_date_stamp: h.u32_le::<8>(),
-                    pointer_to_symbol_table: h.u32_le::<48>(),
-                    number_of_symbols: h.u32_le::<52>(),
-                    size_of_optional_header: 0,
-                    characteristics: 0,
-                },
-                56,
-                20,
-            )
-        } else {
-            let h: FileHeader =
-                bald_binary_read::pod(data, 0).with_context(|| format!("{name}: too small for a COFF header"))?;
-            let off = 20usize
-                .checked_add(h.size_of_optional_header as usize)
-                .context("COFF section-header offset overflow")?;
-            (ObjectHeader::from(h), off, SYMBOL_SIZE)
-        };
-        if !matches!(
-            header.machine,
-            IMAGE_FILE_MACHINE_UNKNOWN | IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_I386
-        ) {
-            return Err(bald_error::unsupported(format!("{name}: unsupported COFF machine {:#06x}", header.machine)));
-        }
+        let (header, sec_off, symbol_size) = object_header_at(&name, data)?;
         // Section headers follow the (optional-header-less for objects) file
         // header immediately.
         let nsec = header.number_of_sections as usize;
@@ -263,6 +276,7 @@ impl<'a> CoffObject<'a> {
         }
         let mut section_names = Vec::with_capacity(sections.len());
         let mut droppable_sections = Vec::with_capacity(sections.len());
+        let mut gnu_lto_sections = false;
         let mut directives = Vec::new();
         let mut directive_start = 0;
         let mut raw_directives = RawSectionsCache::default();
@@ -311,6 +325,7 @@ impl<'a> CoffObject<'a> {
             } else {
                 0
             });
+            gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
             section_names.push(cached);
         }
         Ok(CoffObject {
@@ -330,6 +345,7 @@ impl<'a> CoffObject<'a> {
             string_table_off,
             section_names,
             droppable_sections,
+            gnu_lto_sections,
             directive_options: DirectiveOption::mask_of(directives[directive_start..].iter().map(|d| d.name())),
             directives,
             directive_start,
@@ -338,6 +354,16 @@ impl<'a> CoffObject<'a> {
         })
     }
     /// Resolve inline or string-table names, borrowed from sym or mapped input.
+    /// Whether an external symbol's name contains `byte`. One search of the
+    /// string table and what follows it rules out every long name at once.
+    pub fn external_name_contains(&self, byte: u8) -> bool {
+        let long = memchr::memchr(byte, self.data.get(self.string_table_off..).unwrap_or_default()).is_some();
+        self.symbols.iter().any(|symbol| {
+            symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                && (long || symbol.long_name_offset().is_none())
+                && self.symbol_name(symbol).contains(&byte)
+        })
+    }
     pub fn symbol_name<'s>(&'s self, sym: &'s Symbol) -> &'s [u8] {
         let raw = &sym.name_raw;
         if let Some(off) = sym.long_name_offset() {
@@ -418,6 +444,10 @@ impl<'a> CoffObject<'a> {
         }
         let end = sh.name.iter().position(|&c| c == 0).unwrap_or(8);
         &sh.name[..end]
+    }
+    /// Whether any section is named `.gnu.lto_*`, GCC's LTO GIMPLE.
+    pub fn has_gnu_lto_sections(&self) -> bool {
+        self.gnu_lto_sections
     }
     /// Resolve a section name from metadata cached while parsing the object.
     #[inline]
@@ -544,6 +574,57 @@ impl<'a> CoffObject<'a> {
     pub fn relocs(&self, section_index: usize) -> impl ExactSizeIterator<Item = Reloc> + '_ {
         self.relocations[section_index].iter()
     }
+}
+
+/// An object's file header, where its section headers start, and its
+/// symbol record size (bigobj's are 20 bytes).
+fn object_header_at(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize, usize)> {
+    if data.len() < std::mem::size_of::<FileHeader>() {
+        bail!("{name}: too small for a COFF header");
+    }
+    // Archive headers can be unaligned; sec_off includes the optional header.
+    let bigobj = bald_coff_archive::is_bigobj(data);
+    if !bigobj && data.starts_with(&[0, 0, 0xff, 0xff]) {
+        return Err(bald_error::unsupported(format!(
+            "{name}: not a native COFF object (an MSVC /GL object?); recompile without /GL"
+        )));
+    }
+    let (header, sec_off, symbol_size) = if bigobj {
+        let h = FixedRecord::<56>::at(data, 0).context("truncated bigobj header")?;
+        if h.u16_le::<4>() != 2 {
+            bail!("{name}: unsupported bigobj version {}", h.u16_le::<4>());
+        }
+        (
+            ObjectHeader {
+                machine: h.u16_le::<6>(),
+                number_of_sections: h.u32_le::<44>(),
+                time_date_stamp: h.u32_le::<8>(),
+                pointer_to_symbol_table: h.u32_le::<48>(),
+                number_of_symbols: h.u32_le::<52>(),
+                size_of_optional_header: 0,
+                characteristics: 0,
+            },
+            56,
+            20,
+        )
+    } else {
+        let h: FileHeader =
+            bald_binary_read::pod(data, 0).with_context(|| format!("{name}: too small for a COFF header"))?;
+        let off =
+            20usize.checked_add(h.size_of_optional_header as usize).context("COFF section-header offset overflow")?;
+        (ObjectHeader::from(h), off, SYMBOL_SIZE)
+    };
+    if !matches!(
+        header.machine,
+        IMAGE_FILE_MACHINE_UNKNOWN | IMAGE_FILE_MACHINE_AMD64 | IMAGE_FILE_MACHINE_ARM64 | IMAGE_FILE_MACHINE_I386
+    ) {
+        return Err(bald_error::unsupported(format!("{name}: unsupported COFF machine {:#06x}", header.machine)));
+    }
+    Ok((header, sec_off, symbol_size))
+}
+
+fn object_header(name: &str, data: &[u8]) -> Result<(ObjectHeader, usize)> {
+    object_header_at(name, data).map(|(header, _, symbol_size)| (header, symbol_size))
 }
 
 /// IMAGE_SCN_LNK_INFO alone keeps a section, as lld-link and GNU ld do.

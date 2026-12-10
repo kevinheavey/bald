@@ -59,7 +59,7 @@ impl Links {
     fn full(&self, mtime_ns: u64, object: Option<ParsedFileRecord<'static>>, veto: bool) {
         self.link(|handles| {
             let time = NoteTime { mtime_ns, stamp: 1 };
-            note_input(handles.recorder(), "lib.a", b"!<arch>\n", time, false, None);
+            note_input(handles.recorder(), "lib.a", b"!<arch>\n", time, false);
             if let Some(object) = object {
                 record(handles.recorder(), &object).unwrap();
             }
@@ -122,7 +122,7 @@ fn a_cache_never_vouches_for_an_output_whose_recording_failed() {
     assert_eq!(links.stored(), (links.argument_hash(), 10));
     links.link(|handles| {
         let time = NoteTime { mtime_ns: 20, stamp: 1 };
-        note_input(handles.recorder(), "lib.a", b"!<arch>\n", time, false, None);
+        note_input(handles.recorder(), "lib.a", b"!<arch>\n", time, false);
         // Finished once already: finishing again is the invariant failure.
         drop(finish_recording(handles.commit(), Vec::new()).unwrap());
         assert!(finish_recording(handles.commit(), Vec::new()).is_err());
@@ -141,7 +141,7 @@ fn racy_large_inputs_always_record_a_content_digest() {
         static DATA: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
         let data = DATA.get_or_init(|| vec![42; (4 << 20) + 1]);
         links.link(|handles| {
-            note_input(handles.recorder(), "large.o", data, NoteTime { mtime_ns: 10, stamp: 1 }, racy, None);
+            note_input(handles.recorder(), "large.o", data, NoteTime { mtime_ns: 10, stamp: 1 }, racy);
             let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
             persist_best_effort(finalized, true);
             finalize_output_best_effort(handles.commit());
@@ -173,7 +173,7 @@ fn teardown_hashes_the_rooted_source_instead_of_its_host_shadow() {
     let session =
         open_for_output(&storage, &mode, &output, 7, 8, 0, false).map(|session| session.with_chroot(Some(&root)));
     let handles = CacheHandles::new(session.as_ref());
-    note_input(handles.recorder(), logical.to_str().unwrap(), contents, time, false, None);
+    note_input(handles.recorder(), logical.to_str().unwrap(), contents, time, false);
     let finalized = finish_recording(handles.commit(), Vec::new()).unwrap();
     persist_best_effort(finalized, true);
     finalize_output_best_effort(handles.commit());
@@ -235,7 +235,7 @@ fn racy_mapped_inputs_keep_the_digest_of_the_foreground_read() {
     let mapped = Box::leak(Box::new(unsafe { memmap2::Mmap::map(&file).unwrap() }));
     links.link(|handles| {
         let time = bald_input_name::note_time(&file.metadata().unwrap());
-        note_input(handles.recorder(), path.to_str().unwrap(), &*mapped, time, true, None);
+        note_input(handles.recorder(), path.to_str().unwrap(), &*mapped, time, true);
         let mut writer = &file;
         writer.seek(SeekFrom::Start(0)).unwrap();
         writer.write_all(&vec![99; old.len()]).unwrap();
@@ -447,14 +447,7 @@ fn declined_compact_proof_publishes_a_complete_primary_binding_once() {
     assert_eq!(handles.commit().cache_path(), Some(primary.as_path()));
     assert_eq!(args_identity(handles.commit().read()), Some(arguments));
     let metadata = std::fs::metadata(&input).unwrap();
-    note_input(
-        handles.recorder(),
-        input.to_str().unwrap(),
-        b"input",
-        bald_input_name::note_time(&metadata),
-        true,
-        None,
-    );
+    note_input(handles.recorder(), input.to_str().unwrap(), b"input", bald_input_name::note_time(&metadata), true);
     persist_best_effort(finish_recording(handles.commit(), Vec::new()).unwrap(), true);
     assert_eq!(std::fs::read(&compact).unwrap(), b"leave this prospective record alone");
     let storage = LinkStorage::new();

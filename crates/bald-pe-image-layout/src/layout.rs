@@ -255,7 +255,7 @@ pub fn section_numbers(prepared: &Prepared<'_>) -> Result<Vec<u16>> {
 }
 
 pub fn append_base_relocations(
-    file: &mut Vec<u8>,
+    file: &mut bald_pe_image_buf::ImageBuf,
     prepared: &mut Prepared<'_>,
     layout: &ImageLayout,
     section_numbers: &mut Vec<u16>,

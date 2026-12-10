@@ -108,6 +108,13 @@ use wasm_sync as sync;
 
 use self::registry::{CustomSpawn, DefaultSpawn, ThreadSpawn};
 
+/// Whether other programs keep the machine busy: on Windows, whether they
+/// took a quarter of its CPUs over the last window of at least 50 ms (see
+/// `sleep/load.rs`); elsewhere, not known, so false.
+pub fn others_busy() -> bool {
+    sleep::others_busy_now()
+}
+
 /// Returns the maximum number of threads that Rayon supports in a single thread pool.
 ///
 /// If a higher thread count is requested by calling `ThreadPoolBuilder::num_threads` or by setting

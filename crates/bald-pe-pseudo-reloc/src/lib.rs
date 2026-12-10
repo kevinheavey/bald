@@ -53,6 +53,11 @@ pub fn reserve<'a>(
     let wanted: FxHashSet<&[u8]> = (opts.auto_import_symbols.iter().map(Vec::as_slice))
         .chain(prepared.weak_aliases.iter().chain(&prepared.directive_aliases).map(|&(from, _)| from))
         .collect();
+    // Few names are wanted: rule out most others by length, not hash.
+    let mut lengths = vec![false; wanted.iter().map(|name| name.len() + 1).max().unwrap_or(0)];
+    for name in &wanted {
+        lengths[name.len()] = true;
+    }
     let defined: FxHashSet<_> = objects
         .par_iter()
         .enumerate()
@@ -69,7 +74,7 @@ pub fn reserve<'a>(
                 })
                 .map(move |symbol| object.symbol_name(symbol))
         })
-        .filter(|name| wanted.contains(name))
+        .filter(|name| lengths.get(name.len()).copied().unwrap_or(false) && wanted.contains(name))
         .collect();
     let mut imported: FxHashMap<&[u8], &[u8]> = opts
         .auto_import_symbols
@@ -100,6 +105,8 @@ pub fn reserve<'a>(
     // first error as a serial pass gives them.
     let sites = |oi: usize, object: &CoffObject<'_>| -> Result<Vec<(usize, usize)>> {
         let mut sites = Vec::new();
+        // Whether each symbol names an imported definition: 0 not yet asked.
+        let mut named = vec![0u8; object.symbols.len()];
         for (si, section) in object.sections.iter().enumerate() {
             let placement = prepared.placements[oi][si];
             if placement.dropped
@@ -114,8 +121,14 @@ pub fn reserve<'a>(
                     .symbols
                     .get(reloc.symbol.index())
                     .context("auto-import relocation symbol is out of range")?;
-                if symbol.section_number == 0 && symbol.value == 0 && imported.contains_key(object.symbol_name(symbol))
-                {
+                if symbol.section_number != 0 || symbol.value != 0 {
+                    continue;
+                }
+                let named = &mut named[reloc.symbol.index()];
+                if *named == 0 {
+                    *named = 1 + u8::from(imported.contains_key(object.symbol_name(symbol)));
+                }
+                if *named == 2 {
                     sites.push((si, ri));
                 }
             }

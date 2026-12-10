@@ -29,10 +29,8 @@ pub fn link(
         )));
     }
     let target = target.or(invocation.target());
-    if invocation.is_one_shot() {
-        bald_jobserver::JobSlots::note_start();
-    }
     let _scope = if invocation.is_one_shot() {
+        bald_jobserver::JobSlots::note_start();
         None
     } else {
         bald_env::check_always().map_err(invalid_environment)?;
@@ -272,6 +270,7 @@ fn run(
     };
     if done_fd.is_some() {
         bald_input_cache_io::output_digest::note_forked();
+        bald_exiting::prepare();
     }
     // Reserve a plugin process while the CLI is still single-threaded.
     // Format detection uses only serial or joined, scoped work.
@@ -805,6 +804,7 @@ fn run(
                     bald_link_outcome::report_boundary_error(color, ErrorKind::InternalInvariant, error);
                 }
                 drop(tearing_down);
+                bald_output_unmap::run_after_release(done_fd.is_some());
                 if elf_input {
                     let workers = pool::threads(worker_environment, parsed.common.threads);
                     // A quick exit discards the inputs' pages together with its

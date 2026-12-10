@@ -156,7 +156,7 @@ impl NativeBackend for Backend {
         let estimate = (cfg!(target_os = "linux")
             && execution.defer_pool
             && pool::allows_automatic_route(execution.runtime.workers, args.common.threads))
-        .then(|| bald_elf_estimate::input_bytes_estimate(&args.common.inputs, false));
+        .then(|| bald_elf_estimate::input_bytes_estimate(&args.common.inputs));
         if let Some(estimate) = &estimate {
             request.worker_route = pool::pe_small_route(
                 execution.runtime.workers,

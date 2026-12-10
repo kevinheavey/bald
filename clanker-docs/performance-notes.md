@@ -231,6 +231,49 @@ blocks at all, Chrome release takes about 1.05 s instead of 0.75 s (its 2 GiB
 of input copies fault 600,000 small pages); smaller read cutoffs did not help
 (64, 16, 4 KiB: 1.33, 1.05, 1.14).
 
+## Fresh output preparation against large folios (i9, 6.17, 2026-12-10)
+
+Wild 0.10.0 links ClickHouse release in ~500 ms to Bald's ~595 ms. Its GC
+keeps more and it writes fewer locals, but the measurable difference was the
+fresh output: Bald prepared its 1.3 GB, 4 KiB page by page during input
+processing (`bald-output-populate`), 350k of the link's 600k faults and
+memory bandwidth taken from the front end. Wild only advises
+`MADV_HUGEPAGE` and lets its writers fault: ext4 from 6.16 maps up to 2 MiB
+per fault. Huge-page advice on Bald's preparation map instead cut the faults
+to Wild's level but ran preparation fast enough to slow expand and layout by
+~30 ms. Skipping preparation and faulting at write time (the non-streaming
+route already advises) took ClickHouse release to ~575 ms.
+
+The catch is contiguous memory. With 60 GB in the page cache the i9 had
+~350 MB in free 2 MiB blocks, and faulting a large output's folios stalled
+in direct compaction and reclaim: ClickHouse debug (6.0 GB) +49%, PyTorch
+debug (3.8 GB) +24%, Blender and Clang debug +4%, while TensorFlow release
+(0.78 GB) gained 10% and Godot debug (1.09 GB) stayed level. Bald with
+preparation beats Wild on ClickHouse debug there (1.62 against 1.85 s), so
+Wild's way is the fragile one for big outputs on a lived-in machine. Fresh
+estimates up to 1.5 GiB on large-folio ext4 are now not prepared
+(`bald_large_folio_output::UNPREPARED_MAX_BYTES`); 17-workload sweep, 4
+rounds: TensorFlow release -9%, ClickHouse release -4%, Clang and Firefox
+release ~-5%, nothing beyond +-1.6% noise otherwise (Godot debug's median
++4% had a +1% minimum). Busy CPUs: ClickHouse release -11%, TensorFlow
+release -8%; dirty backlog -4% and -7%.
+
+Why more workers do not help (same day): the link is DRAM-bandwidth bound.
+`perf stat` on ClickHouse release counted ~500M last-level misses for Bald
+(about 32 GB, ~56 GB/s over the link) and ~450M for Wild (29 GB, ~58 GB/s).
+From 16 to 32 workers Bald's instructions stay at ~50G while its cycles
+double: P-core IPC 1.36 -> 0.70, E-core 0.73 -> 0.46, every function about
+1.6-2x slower per unit (`clear_page_erms` 2.4x, the build-id digest 2x).
+Wild runs 61G instructions at IPC 0.94 / 0.62. Wild's lead at full width is
+its ~10% lower traffic, not its thread count. Bald's misses are spread over
+many passes that each walk input data (GC precompute ~2%, relocation scan,
+member and section scans, layout prepass, `.eh_frame`, local symbols, all
+1-3%); there is no single pass to remove. Gains need fused passes.
+
+Not reached by the 1.5 GiB limit: libmergedlo debug (0.80 GB output, -19%
+unprepared) because its pre-layout estimate is the 2 GiB cap, as for the
+2.5-6 GB debug outputs.
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.
@@ -297,10 +340,11 @@ What did not pay, or was set aside:
   thread joined before it, had gained nothing.
 - Reading the PDB's large streams with positional reads (a `ReOpenFile`
   handle per thread, page hashes standing in for `write_back`'s compare)
-  instead of through the map: no unmap cost, and 17 ms better than the
-  above at later steps, but the first relink after a full link was ~90 ms
-  slower (reads of the PDB the full link had just written through its map).
-  Not kept.
+  instead of through the map: no unmap cost. First measured ~90 ms slower
+  on the first relink after a full link, but that was the write-back
+  stall below; once the full link flushed its outputs in order it was
+  faster on every step (#include ~0.88 -> ~0.85 s, body edits ~0.50 ->
+  ~0.48 s), and is kept.
 - A replayed member's light parse (`CoffObject::parse_light`) is about
   20 ns per section, ~0.35 CPU-s across Clang's 2,142 replayed members;
   reading the headers alone is 1.1 ms of its 30 ms on `clangSema.lib`, and
@@ -311,14 +355,49 @@ What did not pay, or was set aside:
   IDs.
 - A step that removes many names from a globals-hash bucket still hashes
   each record's name there; comparing in place only pays for a few.
-- Relinks of body, line and helper edits (~0.5 s) sometimes stall 0.2-0.5 s
-  before re-placing starts, at 0.00-0.3 CPUs: in the open and stat of the
-  PDB (`stat_path` up to 94 ms) and earlier in startup. No bald process is
-  running meanwhile; the disk writes the previous links' dirty PDB pages
-  back in bursts of up to 1 GB/s. Not attributed further (it needs
-  context-switch stacks, which the export does not take).
-- Placement (`pe-replace-place`, ~50 ms) is serial and diffuse: cold-object
-  detail, `place`, section and symbol keys, each a few milliseconds.
+- Relinks of body, line and helper edits (~0.5 s) stalled 0.2-0.5 s, at no
+  CPU, in roughly every other replay: closing a PDB handle (NTFS cleanup)
+  waited for the file's paging lock while the mapped page writer wrote the
+  PDB back, zero-filling on disk (`CcZeroDataOnDisk`). A full link creating
+  the 1.1 GB PDB (or image) through a mapping leaves its valid data length
+  at 0 for ~20-30 s, until Windows writes the pages back late and in no
+  order. The early-exit worker now flushes those views in order after it
+  releases the build (`bald_output_unmap::flush_after_release`): valid
+  data is whole when the link returns, the worker lives ~1.5 s longer, and
+  12 relinks in four replays showed no stall. Found with thread-time
+  stacks (`scripts/windows-cpu-stacks.md`, `BaldWaits`).
+  That flush holds the file's lock while it writes, and a link of the same
+  output started within ~2 s opens the file to check its identity
+  (`bald_output_stage::followed_identity`): flushed whole, cached full
+  relinks run back to back waited 0.5-2 s (Clang 1.6x, Godot and Blender
+  1.3x the build before the flush). Flushed in 16 MiB chunks, in order, an
+  open waits for one chunk; back-to-back relinks matched or beat that build
+  and replays showed no stall.
+- Placement (`pe-replace-place`, ~46 ms) is serial and diffuse: `place`,
+  selection, section and symbol keys, each a few milliseconds. A first-
+  edited object's cold detail (127K symbols) runs its lookups in parallel,
+  13 -> 7 ms.
+
+Body, line and helper relinks later reached ~0.31 s: the DBI section
+contributions merged in parallel parts, the ~1M-record exception table
+rebuilt and mapped by runs instead of per record (tables ~17.5 -> 9.5 ms,
+the PDB patch's start ~17 -> 3 ms), and the patch's disjoint mapped writes
+copied in parallel (write ~14 -> 9 ms; its page faults were most of it).
+Set aside then:
+
+- Reading a rebuilt `clangSema.lib` (672 MB) whole is ~40 ms of every such
+  relink, at ~17 GB/s from the cache: bandwidth-bound. Proving members
+  unchanged without reading them would trust archive metadata.
+- Reading PDB streams into uninitialized memory (`ReadFile` on a raw
+  pointer) instead of zeroing ~600 MB first changed nothing measurable:
+  the cache copy is the bound, not the zeroing.
+- `write_back` hashes the 386 MB global-records stream (~7 ms) to find its
+  few hundred changed pages; skipping that needs every writer of the stream
+  (procedures, references, publics, reindexing) to record its ranges.
+- The retained side-output map seals itself with a content digest of the
+  image (~52 CPU-ms at startup). An identity seal is unsafe on Windows,
+  where the mtime may move at write-back and the save can run in the
+  early-exit worker.
 
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
@@ -341,7 +420,63 @@ the CPUs other runnable tasks left idle: one worker beside 32 busy threads.
 Mold and Wild start their whole pool and get the scheduler's share. The gate
 now never budgets below that share (`fair_share`): busy-CPU Clang debug
 16.6 -> 4.2 s (Mold 6.2, Wild 6.1), Godot debug 5.1 -> 1.7 s (2.6, 2.5),
-Firefox release 1.85 -> 1.2 s (Mold 1.1, Wild 0.8). Firefox still loses:
-under load its gc and layout phases run at 0.4-0.7 CPUs with 15 tokens held,
-so serial stretches, not worker count, bound it there. Short links (< 256
-MiB) keep their one-shot idle-CPU sizing, tuned for many concurrent links.
+Firefox release 1.85 -> 1.2 s (Mold 1.1, Wild 0.8). Firefox still lost:
+under load its gc and layout phases ran at 0.4-0.7 CPUs with 15 tokens held,
+and every worker count (1 to 32) took 1.1-1.3 s. Its idle workers yielded
+between searches, and each yield gave a busy loop the CPU for a whole time
+slice. Workers now spin instead for a while after a yield is descheduled
+(`third-party/rayon-core/BALD-PATCH.md`): busy-CPU Firefox release 1.18 ->
+0.47 s (Wild 0.74), Godot debug 1.79 -> 1.21 s (Wild 1.74), Clang debug
+3.90 -> 3.59 s (Wild 5.73), idle links neutral.
+
+A short link (< 256 MiB, ripgrep debug, 32 ms idle) sized itself by idle
+CPUs alone and ran on one worker beside busy CPUs: 0.26 s, Wild 0.27, LLD
+0.19 (one Bald worker takes 129 ms idle against LLD's 205 ms on one thread;
+LLD only degraded less). Once workers spin rather than yield, more help
+(8 workers: 0.12 s), so a short link beside other programs' work also takes
+the fair share: 0.11 s. Links of one build keep to the idle CPUs: each
+registers in a per-user table (`bald_exiting::register_linking`), and one
+that finds another live link sizes as before (32 concurrent ripgrep links:
+0.52 s either way). Incremental relinks of
+Bald's own debug build slow by x2-3 (patches 0.4 s, null links 0.33 s) and
+full links by x4 under the same load.
+
+On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
+
+- **Idle links spun.** A pool as wide as the machine, beside the link's
+  helpers, deschedules its own idle workers, so the spin above ran through
+  most of every idle link and took the cores' second hardware threads from
+  the work (twice the CPU: Clang release 27.9 against 14.0 CPU-s). There a
+  descheduled yield now starts the spin only while other programs' busy
+  time comes to a quarter of the CPUs (`rayon_core::others_busy`). Idle,
+  against the spin: Clang release 0.71 -> 0.58 s, LLD 0.50 -> 0.37 s, Godot
+  0.74 -> 0.68 s, Chrome 5.85 -> 5.55 s; Blender and CPython unchanged. A
+  pool capped at 32 workers timed about the same, so worker count was not
+  the cause.
+- **Below-normal helpers starved.** Work beside the critical path (the
+  GUID identity, the PDB type merge, the PDB's early-map faulting) runs below
+  normal priority, which idle links need: at normal priority Clang took 8.6%
+  longer and Chrome 5.1%. Windows runs no below-normal thread while normal
+  ones keep every CPU busy, beyond a starvation boost every few seconds, and
+  beside a busy loop per CPU Clang waited 34 s for its GUID identity (41 s
+  in all; Godot 24 s). Threads are no longer lowered while other programs
+  are busy, and a link about to wait on lowered work raises it to normal for
+  the rest of the process (`bald_execution::raise_lowered_threads`): busy
+  Clang 4.3 s, Godot 4.8 s. Raising at the wait alone left 8-9 s: helpers
+  that started later lowered themselves again, and the PDB writers stalled
+  4.9 s faulting pages that the early map's starved helpers had begun to.
+
+Two degraded-machine leads that were not lessons, measured 2026-12-10:
+
+- **Cold inputs.** Bald slows more than Mold relative to its own warm time
+  (Clang debug x2.3 against x1.8) only because its warm time is lower. Both
+  read the same 17.6 GB; the drive gives 5.17 GB/s to 64 parallel readers,
+  so 3.4 s is the floor. Bald links in 3.68 s (4.8 GB/s over the whole link,
+  compute-only phases included), Mold in 3.92 s. Godot debug and Firefox
+  release are as close to their floors. Nothing to adopt.
+- **Short links under load.** LLD slows least relative to its own idle time
+  (ripgrep debug x2.1) because its idle time is 91 ms against Bald's 33.
+  With the fair share and the yield change, Bald is fastest there in absolute
+  terms: busy CPUs 114 ms (LLD 189, Wild 290, Mold 509), with a dirty backlog
+  too 123 ms (LLD 218). Cold, Wild leads by 5 ms (39 against 44) of a ~32 ms
+  disk floor.

@@ -60,9 +60,9 @@ pub fn place_with_roots<'a>(
             let out = placements[input.object().index()][input.section().index()].out;
             (out, previous != out)
         });
-        for (input, out, _) in &mut plan.contribution_order {
-            *out = plan.placements[input.object().index()][input.section().index()].out;
-        }
+        plan.contribution_order.par_iter_mut().for_each(|(input, out, _)| {
+            *out = placements[input.object().index()][input.section().index()].out;
+        });
     }
     // GNU's default PE scripts align the lookup table to the target word
     // after the descriptor terminator, even when dlltool declares ALIGN(4).

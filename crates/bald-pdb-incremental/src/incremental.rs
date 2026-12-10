@@ -56,8 +56,10 @@ pub struct Replacing<'a> {
     pub moved: Option<(u16, Vec<(u32, u32)>)>,
 }
 /// `sections` is the image's new section table, when the patch changed it.
+/// `pdb` is the PDB's bytes, and the file they map, if any: large streams
+/// are read from it rather than through the map.
 pub fn prepare(
-    bytes: &[u8],
+    pdb: (&[u8], Option<&std::fs::File>),
     guid: [u8; 16],
     changes: &[Change<'_>],
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
@@ -65,10 +67,10 @@ pub fn prepare(
     replacing: Replacing<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update, String> {
-    prepare_checked(bytes, guid, changes, sections, page_size, replacing, phase).map_err(|error| format!("{error:#}"))
+    prepare_checked(pdb, guid, changes, sections, page_size, replacing, phase).map_err(|error| format!("{error:#}"))
 }
 fn prepare_checked(
-    bytes: &[u8],
+    (bytes, file): (&[u8], Option<&std::fs::File>),
     guid: [u8; 16],
     changes: &[Change<'_>],
     sections: Option<bald_pdb_incremental_edits::sections::Sections<'_>>,
@@ -77,6 +79,10 @@ fn prepare_checked(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update> {
     let reader = crate::msf::Reader::new(bytes)?;
+    let reader = match file {
+        Some(file) => reader.with_file(file),
+        None => reader,
+    };
     reader.unaliased().context("aliased MSF")?;
     let stream = |i| reader.stream(i)?.context("missing PDB stream");
     // The streams a patch appends to (types, ids, global symbols) are read
@@ -322,8 +328,17 @@ fn prepare_checked(
     let contribution_end = module_end.checked_add(u32_at(&dbi, 28)? as usize).context("DBI overflow")?;
     let records_stream = u16_at(&dbi, 20)? as usize;
     let mut global = reader.stream_reserving(records_stream, spare)?.context("missing PDB stream")?;
+    // The global records only grow, except where a procedure reference is
+    // patched in place or a repair reindexes them: otherwise `write_back`
+    // need not compare the old ones, hundreds of MiB, with the file.
+    let old_global_len = global.len();
+    let mut global_rewritten = reindexed.is_some();
     let globals_hash_stream = u16_at(&dbi, 12)? as usize;
     let mut globals_hash: Option<bald_pdb_globals::globals::GlobalsHash> = None;
+    // Whether the full link found every global and public name ASCII, and
+    // no patch since added one that is not (`bald_pdb_uses`).
+    let names_ascii = uses.as_ref().is_some_and(Uses::names_ascii);
+    let mut psi_ascii = names_ascii;
     if let Some(repair) = &reindexed {
         streams.extend(reindex::modules(&reader, &dbi, repair, &types[1], &mut global)?);
     }
@@ -348,10 +363,10 @@ fn prepare_checked(
         let patched =
             crate::index::patch_procedures(old_module, old_size, &built.bytes, built.symbols_size, module, &mut global);
         match patched {
-            Ok(()) => {}
+            Ok(()) => global_rewritten = true,
             Err(_) if change.contributions.is_some() => {
                 if globals_hash.is_none() {
-                    globals_hash = Some(bald_pdb_globals::globals::GlobalsHash::parse(&stream(globals_hash_stream)?)?);
+                    globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
                 }
                 phase("pe-patch-globals-parse");
                 bald_pdb_globals::globals::replace_procedures(
@@ -380,7 +395,7 @@ fn prepare_checked(
             Err(_) if change.contributions.is_some() => {
                 phase("pe-patch-procedures");
                 if globals_hash.is_none() {
-                    globals_hash = Some(bald_pdb_globals::globals::GlobalsHash::parse(&stream(globals_hash_stream)?)?);
+                    globals_hash = Some(globals_hash_of(&stream(globals_hash_stream)?, names_ascii)?);
                 }
                 let previous: Vec<u32> = old_module
                     .get(old_lines_end + 4..)
@@ -476,6 +491,7 @@ fn prepare_checked(
         )?;
     }
     phase("pe-patch-global-references");
+    let gsi_ascii = globals_hash.as_ref().map_or(names_ascii, |hash| hash.names_ascii());
     if let Some(hash) = globals_hash {
         streams.insert(globals_hash_stream, hash.encode()?);
         phase("pe-patch-globals-hash");
@@ -491,6 +507,7 @@ fn prepare_checked(
             &mut global,
             &publics,
             retiring.then_some(&retired as bald_pdb_globals::globals::Retired<'_>),
+            &mut psi_ascii,
         )?;
         streams.insert(psi_stream, psi);
         phase("pe-patch-publics");
@@ -558,10 +575,16 @@ fn prepare_checked(
         streams.insert(usize::from(hash), hashes);
     }
     phase("pe-patch-type-hashes");
+    if !global_rewritten {
+        kept.insert(records_stream, std::iter::once(0..old_global_len).collect());
+    }
     let mut info = info;
     info.get_mut(12..28).context("truncated GUID")?.copy_from_slice(&guid);
     streams.insert(1, info);
-    let uses = uses.map(|mut uses| uses.writes(guid));
+    let uses = uses.map(|mut uses| {
+        uses.set_names_ascii(gsi_ascii && psi_ascii);
+        uses.writes(guid)
+    });
     // A re-placing patch matches a full link in behaviour, not bytes, so it
     // may grow streams in place rather than repack the whole file.
     let written = reader.write_back(streams, page_size, replacing, &kept)?;
@@ -578,4 +601,11 @@ fn prepare_checked(
         len: written.len,
         uses,
     })
+}
+
+/// The globals hash `gsi`, knowing its names all ASCII if `names_ascii`.
+fn globals_hash_of(gsi: &[u8], names_ascii: bool) -> Result<bald_pdb_globals::globals::GlobalsHash> {
+    let mut hash = bald_pdb_globals::globals::GlobalsHash::parse(gsi)?;
+    hash.trust_ascii(names_ascii);
+    Ok(hash)
 }

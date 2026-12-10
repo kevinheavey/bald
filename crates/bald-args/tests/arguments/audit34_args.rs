@@ -1,11 +1,7 @@
-mod support {
-    pub mod parsed;
-}
-
+use crate::support::parsed::parsed;
 use bald_args_common::InputKind;
 use bald_args_elf::SortCommon;
 use bald_args_types::Args;
-use support::parsed::parsed;
 
 fn files(args: &Args<'_>) -> Vec<String> {
     args.common

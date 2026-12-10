@@ -10,7 +10,10 @@ use bald_elf_replace_object::Object;
 use bald_elf_replace_plan::{Old, Plan, replaced};
 use bald_elf_replace_state::State;
 use bald_elf_types::{STB_LOCAL, STT_FILE, STT_SECTION, STT_TLS};
-use rayon::prelude::{ParallelIterator as _, ParallelSlice as _};
+use rayon::prelude::{
+    IndexedParallelIterator as _, IntoParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _,
+    ParallelSlice as _, ParallelSliceMut as _,
+};
 
 /// What a patch changes in how the image binds names beyond its objects'
 /// own definitions, which `.symtab` shows as a full link does.
@@ -228,10 +231,25 @@ pub fn rewrite(
         // With room for the changed objects' own: a table of a million
         // entries is not copied to add the first of them.
         let spare: usize = objects.iter().map(|(object, _)| object.symbols.len()).sum();
-        let mut kept = Vec::with_capacity(symbols.len() + spare);
-        for share in shares {
-            kept.extend(share?);
+        let shares: Vec<Vec<Symbol>> = shares.into_iter().collect::<Result<_, _>>()?;
+        let total: usize = shares.iter().map(Vec::len).sum();
+        let mut kept = Vec::with_capacity(total + spare);
+        // Copied to their places on every core: one thread took 13 ms to
+        // gather the shares of a million entries.
+        let mut rest = &mut kept.spare_capacity_mut()[..total];
+        let mut places = Vec::with_capacity(shares.len());
+        for share in &shares {
+            let (place, after) = rest.split_at_mut(share.len());
+            places.push(place);
+            rest = after;
         }
+        places.into_par_iter().zip(&shares).for_each(|(place, share)| {
+            for (slot, symbol) in place.iter_mut().zip(share) {
+                slot.write(*symbol);
+            }
+        });
+        // SAFETY: the shares filled the first `total` slots, each once.
+        unsafe { kept.set_len(total) };
         Ok(kept)
     };
     let (were_local, were_global) = old.split_at(first_global.max(1).min(old.len()));
@@ -354,13 +372,16 @@ pub fn rewrite(
         globals.push(Symbol { name: offset, info: (binding << 4) | kind, ..Symbol::default() });
     }
     let gnu = |symbol: &Symbol| symbol.binding() == bald_elf_types::STB_GNU_UNIQUE || symbol.kind() == 10;
-    let gnu_abi = (bindings.hidden != Hidden::Local).then(|| locals.iter().chain(&globals).any(gnu));
+    let gnu_abi = (bindings.hidden != Hidden::Local).then(|| locals.par_iter().chain(&globals).any(gnu));
     let first = u32::try_from(locals.len() + 1).map_err(|_| "too many symbols")?;
-    let mut symtab = Vec::with_capacity((1 + locals.len() + globals.len()) * Symbol::default().encode().len());
-    symtab.extend_from_slice(&Symbol::default().encode());
-    for symbol in locals.iter().chain(&globals) {
-        symtab.extend_from_slice(&symbol.encode());
-    }
+    // Encoded on every core too: a million entries took one 10 ms.
+    let width = Symbol::default().encode().len();
+    let mut symtab = vec![0u8; (1 + locals.len() + globals.len()) * width];
+    let (null, rows) = symtab.split_at_mut(width);
+    null.copy_from_slice(&Symbol::default().encode());
+    rows.par_chunks_mut(width)
+        .zip(locals.par_iter().chain(&globals))
+        .for_each(|(row, symbol)| row.copy_from_slice(&symbol.encode()));
     let _ = string;
     let (names_kept, names_added) = (strings.len() as u64, added);
     Ok(Symbols { symtab, names_kept, names_added, first_global: first, defined, gnu_abi })

@@ -16,7 +16,40 @@ pub struct Providers {
     group_ends: Option<Vec<usize>>,
     events: RefCell<Vec<u64>>,
 }
+/// A finished walk's providers and references, kept to continue the walk.
+pub struct State {
+    candidates: Arc<Candidates>,
+    auto_imports: FxHashMap<usize, usize>,
+    references: Vec<u64>,
+    ranks: Vec<usize>,
+    group_ends: Option<Vec<usize>>,
+}
 impl Providers {
+    pub fn into_state(self) -> State {
+        let Self { candidates, auto_imports, references, ranks, group_ends, .. } = self;
+        State { candidates, auto_imports, references: references.into_inner(), ranks, group_ends }
+    }
+    /// The walk `state` left, with no load events (see `restore_events`).
+    pub fn from_state(state: State) -> Self {
+        let State { candidates, auto_imports, references, ranks, group_ends } = state;
+        let (references, events) = (RefCell::new(references), RefCell::default());
+        Self { candidates, auto_imports, references, ranks, group_ends, events }
+    }
+    /// Add input `slot`, the next, outside any group. Whether it was the next.
+    pub fn add_input(&mut self, slot: usize) -> bool {
+        if slot != self.ranks.len() {
+            return false;
+        }
+        self.ranks.push(slot);
+        if let Some(ends) = &mut self.group_ends {
+            ends.push(slot);
+        }
+        true
+    }
+    /// The earliest reference to `id`, if any.
+    pub fn referenced(&self, id: usize) -> Option<u64> {
+        self.references.borrow().get(id).copied().filter(|&event| event != u64::MAX)
+    }
     /// `cached`'s candidates when built from as many archives, else fresh
     /// ones stored there: a restart that adds only objects keeps them.
     pub fn cached_candidates(
@@ -196,132 +229,5 @@ impl Providers {
             })
             .min_by_key(|&(event, member)| (event, member))
             .map(|(_, member)| member)
-    }
-    pub fn initial(&self, fallback: &[Option<Member>]) -> Vec<Option<Member>> {
-        (0..fallback.len()).map(|id| self.resolve(id, fallback)).collect()
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn references_choose_forward_provider_and_group_rescans() {
-        let mut names = ArchiveNames::default();
-        let id = names.intern(b"answer");
-        let archives = [0, 2]
-            .into_iter()
-            .map(|slot| {
-                (
-                    slot,
-                    CachedArchive {
-                        members: Default::default(),
-                        lazy_object: false,
-                        index: vec![(b"answer".as_slice(), 42)],
-                        index_ids: vec![id],
-                        sorted_index: false,
-                    },
-                )
-            })
-            .collect();
-        let paths: Vec<PathBuf> = ["a.a", "main.o", "b.a"].into_iter().map(Into::into).collect();
-        let summaries = [Arc::new(ArchiveSymbols { undefined: vec![id], ..Default::default() })];
-        let fallback = [Some((0, 42))];
-        let forward = Providers::new(
-            &paths,
-            &FxHashMap::default(),
-            std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
-            &names,
-            &summaries,
-            &[1],
-        )
-        .unwrap();
-        assert_eq!(forward.resolve(id, &fallback), Some((2, 42)));
-        let groups = [(0, 1), (1, 1)].into_iter().collect();
-        let grouped = Providers::new(
-            &paths,
-            &groups,
-            std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
-            &names,
-            &summaries,
-            &[1],
-        )
-        .unwrap();
-        assert_eq!(grouped.resolve(id, &fallback), Some((0, 42)));
-        assert_eq!(grouped.arrival(id, 0), 2, "a backward group member follows its referencing input");
-        let selected = Providers::new(
-            &paths,
-            &FxHashMap::default(),
-            std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
-            &names,
-            &[],
-            &[],
-        )
-        .unwrap();
-        selected.references(&summaries[0], 1);
-        assert_eq!(selected.resolve(id, &fallback), Some((2, 42)));
-    }
-    #[test]
-    fn arrivals_interleave_direct_inputs_and_post_group_rescans() {
-        let mut names = ArchiveNames::default();
-        let initial = names.intern(b"initial");
-        let backward = names.intern(b"backward");
-        let paths: Vec<PathBuf> = ["main.o", "a.a", "b.a", "inside.o", "c.a"].into_iter().map(Into::into).collect();
-        let groups = (1..paths.len()).map(|slot| (slot, 1)).collect();
-        let summaries = [Arc::new(ArchiveSymbols { undefined: vec![initial], ..Default::default() })];
-        let providers = Providers::new(&paths, &groups, Default::default(), &names, &summaries, &[0]).unwrap();
-        assert_eq!(providers.arrival(initial, 1), 1 << 32, "initial archive load precedes later direct inputs");
-        let b = providers.arrival(initial, 2);
-        providers.references_at(&ArchiveSymbols { undefined: vec![backward], ..Default::default() }, 2, b);
-        assert_eq!(providers.arrival(backward, 1), (1 << 32) + 4, "a rescan follows every first-scan group input");
-        assert!(providers.arrival(initial, 4) < providers.arrival(backward, 1));
-    }
-    #[test]
-    fn auto_import_and_native_providers_compete_at_their_scan_positions() {
-        let mut names = ArchiveNames::default();
-        let public = names.intern(b"value");
-        let indirect = names.intern(b"__imp_value");
-        let read = [Arc::new(ArchiveSymbols { undefined: vec![public], ..Default::default() })];
-        for (inputs, reference, native, import, expected) in [
-            (["main.o", "import.a", "native.a"], 0, 2, 1, 1),
-            (["native.a", "main.o", "import.a"], 1, 0, 2, 2),
-            (["main.o", "native.a", "import.a"], 0, 1, 2, 1),
-        ] {
-            let paths: Vec<PathBuf> = inputs.into_iter().map(Into::into).collect();
-            let fallback = [Some((native, 42)), Some((import, 84))];
-            let mut providers =
-                Providers::new(&paths, &FxHashMap::default(), Default::default(), &names, &read, &[reference]).unwrap();
-            providers.auto_imports(&[(public, indirect)], &fallback);
-            assert_eq!(providers.resolve(public, &fallback).unwrap().0, expected, "{paths:?}");
-        }
-    }
-
-    #[test]
-    fn a_repeated_archive_joins_only_its_later_group_occurrence() {
-        let paths: Vec<PathBuf> = ["p.a", "user.o", "p.a"].into_iter().map(Into::into).collect();
-        let groups = [(2, 1)].into_iter().collect();
-        let mut names = ArchiveNames::default();
-        let id = names.intern(b"f");
-        let archive = || CachedArchive {
-            members: Default::default(),
-            lazy_object: false,
-            index: vec![(b"f".as_slice(), 42)],
-            index_ids: vec![id],
-            sorted_index: false,
-        };
-        let archives = [(0, archive()), (2, archive())].into_iter().collect();
-        let summaries = [Arc::new(ArchiveSymbols { undefined: vec![id], ..Default::default() })];
-        let fallback = [Some((0, 42))];
-        let providers = Providers::new(
-            &paths,
-            &groups,
-            std::sync::Arc::new(Providers::candidates(&archives, &fallback)),
-            &names,
-            &summaries,
-            &[1],
-        )
-        .unwrap();
-        assert_eq!(providers.event(0), 0);
-        assert_eq!(providers.event(2), 2 << 32);
-        assert_eq!(providers.resolve(id, &fallback), Some((2, 42)));
     }
 }

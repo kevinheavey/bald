@@ -87,7 +87,7 @@ pub(super) fn supplement<'a>(
     let mut index = bald_output_gdb_index::prepare(sections, Some(&pubs), hint)?
         .context("Rust supplement has no compilation units")?;
     if let Some(main) = main {
-        index = index.with_main(0x1c, &main)?; // DW_LANG_Rust
+        index = index.with_rust_main(&main)?;
     }
     Ok(Supplement::Complete(Box::new(index)))
 }

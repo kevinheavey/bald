@@ -15,7 +15,7 @@ fn appended_public_fields_terminator_and_padding_match_wire_bytes() {
         PublicSymbol { name: b"a", section: 0x1234, offset: 0x12345678, function: true },
         PublicSymbol { name: b"xyz", section: 0xabcd, offset: u32::MAX, function: false },
     ];
-    replace_publics(&psi, &mut global, &symbols, None).unwrap();
+    replace_publics(&psi, &mut global, &symbols, None, &mut false).unwrap();
     assert_eq!(&global[..7], &[0xa5; 7]);
     assert_eq!(
         &global[7..],
@@ -60,7 +60,7 @@ fn malformed_saved_public_indices_leave_existing_records_untouched() {
     psi.extend(empty);
     let old = PublicSymbol { name: b"original", section: 1, offset: 8, function: true };
     let mut records = Vec::new();
-    let saved = replace_publics(&psi, &mut records, &[old], None).unwrap();
+    let saved = replace_publics(&psi, &mut records, &[old], None, &mut false).unwrap();
     let original_records = records.clone();
     let changed = PublicSymbol { name: b"replacement", section: 1, offset: 16, function: false };
     let hash_len = Le::get_at::<u32>(&saved, 0) as usize;
@@ -72,9 +72,9 @@ fn malformed_saved_public_indices_leave_existing_records_untouched() {
     for (at, value) in mutations {
         let mut bad = saved.clone();
         Le::put_at::<u32>(&mut bad, at, value);
-        let result = replace_publics(&bad, &mut records, std::slice::from_ref(&changed), Some(&|_| false));
+        let result = replace_publics(&bad, &mut records, std::slice::from_ref(&changed), Some(&|_| false), &mut false);
         assert!(result.is_err(), "accepted mutation {at}={value}");
         assert_eq!(records, original_records, "mutation {at} changed records");
-        assert_eq!(saved, replace_publics(&saved, &mut records, &[], None).unwrap());
+        assert_eq!(saved, replace_publics(&saved, &mut records, &[], None, &mut false).unwrap());
     }
 }

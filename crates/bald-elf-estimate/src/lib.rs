@@ -243,8 +243,8 @@ fn small_dynamic_inputs(inputs: &[Input]) -> bool {
     is_small_dynamic_link(inputs.len(), direct_files, dynamic_libraries, 0)
 }
 
-pub fn input_bytes_estimate(inputs: &[Input], allow_archive_rescue: bool) -> InputEstimate {
-    input_bytes_estimate_with_sizes(inputs, allow_archive_rescue, None)
+pub fn input_bytes_estimate(inputs: &[Input]) -> InputEstimate {
+    input_bytes_estimate_with_sizes(inputs, false, None)
 }
 
 /// Reuse any sizes measured for this command before the relink check.

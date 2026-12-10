@@ -1,9 +1,7 @@
-mod support;
-
+use crate::support::{WalkOptions, script_section, walk};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::LinkerMade;
 use bald_output_section_bits::BackendMetadata;
-use support::{WalkOptions, script_section, walk};
 
 #[test]
 fn empty_backend_after_overlay_keeps_aligned_history_for_overlapping_data() {
