@@ -1,6 +1,6 @@
 //! Parallel final ELF symbol resolution.
 use anyhow::{Result, bail};
-use bald_cardinality::Cardinality;
+use bald_cardinality::ShardedRegisters;
 use bald_elf_types::{SHF_TLS, STB_WEAK, STT_NOTYPE, STT_TLS};
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
 use bald_global_record::{
@@ -39,27 +39,6 @@ type KeyWords<'a> = Vec<(usize, &'a mut [u32], &'a mut [u64])>;
 struct KeyedNames<'link> {
     ranges: &'link [usize],
     seen: Box<[AtomicU8]>,
-}
-const SKETCH_REGISTERS: usize = 512;
-struct NameSketches(Box<[AtomicU8]>);
-impl NameSketches {
-    fn new() -> Self {
-        Self((0..NSHARDS * SKETCH_REGISTERS).map(|_| AtomicU8::new(0)).collect())
-    }
-    #[inline]
-    fn insert(&self, shard: usize, confirm: u64) {
-        let (index, value) = Cardinality::register_of(confirm);
-        let register = &self.0[shard * SKETCH_REGISTERS + index];
-        if register.load(Ordering::Relaxed) < value {
-            register.fetch_max(value, Ordering::Relaxed);
-        }
-    }
-    fn estimates(&self) -> [usize; NSHARDS] {
-        std::array::from_fn(|shard| {
-            let registers = &self.0[shard * SKETCH_REGISTERS..][..SKETCH_REGISTERS];
-            Cardinality::from_registers(std::array::from_fn(|i| registers[i].load(Ordering::Relaxed))).capacity()
-        })
-    }
 }
 /// Each file's occurrences are counting-sorted by shard into a single
 /// slice, with `offsets[s]..offsets[s+1]` delimiting shard `s`'s bucket.
@@ -133,7 +112,7 @@ pub fn resolve_phase1<'link>(
     // Without keys, every name goes in a shard map: size each from a
     // sketch of its distinct names.
     let sketches = (partition_end == 0 && bald_performance_policy::symbols::PRODUCTION.sketch_shard_names(occurrences))
-        .then(NameSketches::new);
+        .then(|| ShardedRegisters::new(NSHARDS));
     let sketches = sketches.as_ref();
     let key_of = |keys: Option<&[usize]>, row: usize, (hash, confirm, len): (u64, u64, usize)| -> u32 {
         // An empty name is never keyed, so its occurrences agree.
@@ -298,7 +277,7 @@ pub fn resolve_phase1<'link>(
                 .reduce(|| [0u32; NSHARDS], |a, b| std::array::from_fn(|s| a[s] + b[s]));
             std::array::from_fn(|s| totals[s] as usize / 2)
         },
-        NameSketches::estimates,
+        |sketches| std::array::from_fn(|shard| sketches.shard(shard).capacity()),
     ));
     Ok(Phase1 { per_file, slots, wrapped, distinct, real_bindings, unkeyed, keyed })
 }
@@ -354,6 +333,10 @@ pub struct ResolveMid<'link> {
     /// symbol at hand (GC's targets skip reading it again); 0 otherwise.
     /// Empty when not recorded.
     pub def_sections: Vec<u32>,
+    /// Per file, when the resolver filled them: each referenced global's
+    /// GC target word in dense referenced order (see `bald_gc_mark`), or
+    /// `u64::MAX` where GC resolves it itself. Empty otherwise.
+    pub gc_targets: Vec<&'link mut [u64]>,
 }
 impl<'link> ResolveMid<'link> {
     /// The phase-2 definition of `symbols[first_global + local_idx]` of `file`.
@@ -411,7 +394,14 @@ pub struct ResolvePolicy<'a> {
     pub demangle: bool,
     /// Record each global's defining section (`ResolveMid::def_sections`).
     pub def_sections: bool,
+    /// GC's per-file referenced-global bits and their prefix ranks
+    /// (`bald_gc_pre::GcPre::referenced`, `rank`), for a resolver that fills
+    /// `ResolveMid::gc_targets` as it numbers rows.
+    pub gc_rows: Option<GcRows<'a>>,
 }
+
+/// Per file, GC's referenced-global bits, then their per-word prefix ranks.
+pub type GcRows<'a> = (&'a [&'a [u64]], &'a [&'a [u32]]);
 
 pub fn resolve_mid<'link>(
     storage: &'link LinkStorage,
@@ -441,6 +431,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
         lld_duplicates,
         demangle,
         def_sections,
+        gc_rows: _,
     } = policy;
     let name_hash_keys = storage.name_hash().keys();
     let Phase1 { per_file, slots: file_globals, wrapped, distinct, real_bindings, unkeyed, keyed } = phase1;
@@ -914,7 +905,16 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let keyed = keyed
         .zip(bald_resolve_name_keys::table(storage))
         .map(|(_, table)| bald_resolve_names::KeyedNames::new(table, word_bases.clone(), word_bits.clone()));
-    ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new(), keyed, def_sections }
+    ResolveMid {
+        name_hash_keys,
+        globals,
+        shard_out,
+        file_globals,
+        errors: Vec::new(),
+        keyed,
+        def_sections,
+        gc_targets: Vec::new(),
+    }
 }
 
 /// A second definition of an absolute symbol with the same value is not a

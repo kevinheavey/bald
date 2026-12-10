@@ -36,7 +36,7 @@ pub struct GcEarly<'link> {
 /// A resolved global edge target. Zero means unresolved; non-zero words pack
 /// an [`InputSectionId`] plus one so the hot table stays one `u64` per entry.
 #[repr(transparent)]
-#[derive(Clone, Copy, bytemuck::Zeroable)]
+#[derive(Clone, Copy, bytemuck::Zeroable, bytemuck::Pod)]
 struct GcTarget(u64);
 impl GcTarget {
     #[inline]
@@ -291,7 +291,7 @@ fn prepare_gc<'link, 'd, F>(
     keys: usize,
     (lld, replacing, relocatable, record): (bool, bool, bool, bool),
     (key_of, recorded): (F, &[u32]),
-    discarded: &[Option<Vec<bool>>],
+    (discarded, prefilled): (&[Option<Vec<bool>>], Vec<&'link mut [u64]>),
 ) -> GcEarly<'link>
 where
     F: Fn(FileId, SymbolId) -> Option<(usize, DefSource<'d>)> + Sync,
@@ -302,10 +302,13 @@ where
     // DENSE packed table (one slot per referenced global, in bit order —
     // matching the dense indices the edge words carry). A couple of MB total,
     // so the drain's random lookups stay cache-resident.
+    let mut prefilled: Vec<Option<&'link mut [u64]>> = prefilled.into_iter().map(Some).collect();
+    prefilled.resize_with(files.len(), || None);
     let targets: Vec<&'link [GcTarget]> = files
         .par_iter()
+        .zip(prefilled)
         .enumerate()
-        .map(|(fi, obj)| {
+        .map(|(fi, (obj, prefilled))| {
             let nref = *pre.rank[fi].last().unwrap_or(&0) as usize;
             // SAFETY: nref counts set bits in this object's symbol bitmap, so
             // it cannot exceed the validated Sym table; GcTarget is smaller.
@@ -335,6 +338,28 @@ where
                 }
                 Some((key, def))
             };
+            let resolve = |key: usize, def: DefSource<'d>| {
+                cache.get(key, || {
+                    let def = def.def();
+                    match (recorded.get(key), def) {
+                        (Some(&section), Definition::Section(r)) if section != 0 => {
+                            Some(InputSectionId::new(r.file, SectionId::from_u32(section - 1)))
+                        }
+                        _ => definition_section(files, def),
+                    }
+                })
+            };
+            // Resolution filled the plain names' targets; the rest
+            // (`u64::MAX`) are found here.
+            if let Some(table) = prefilled.filter(|table| table.len() == nref) {
+                let t: &'link mut [GcTarget] = bytemuck::cast_slice_mut(table);
+                for (di, i) in referenced().enumerate() {
+                    if t[di].0 == u64::MAX {
+                        t[di] = lookup(i).map_or(GcTarget(0), |(key, def)| resolve(key, def));
+                    }
+                }
+                return &*t;
+            }
             let mut ahead = referenced();
             let mut ring = [None; AHEAD];
             for slot in &mut ring {
@@ -344,15 +369,7 @@ where
             for _ in referenced() {
                 let next = ahead.next().and_then(lookup);
                 if let Some((key, def)) = std::mem::replace(&mut ring[di % AHEAD], next) {
-                    t[di] = cache.get(key, || {
-                        let def = def.def();
-                        match (recorded.get(key), def) {
-                            (Some(&section), Definition::Section(r)) if section != 0 => {
-                                Some(InputSectionId::new(r.file, SectionId::from_u32(section - 1)))
-                            }
-                            _ => definition_section(files, def),
-                        }
-                    });
+                    t[di] = resolve(key, def);
                 }
                 di += 1;
             }
@@ -451,7 +468,7 @@ fn warn_unlinked_patchable_entries(object: &FileRef<'_>) {
 pub fn gc_early<'link>(
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
-    (mid, def_sections): (&bald_resolve_shards::ResolveMid<'link>, Vec<u32>),
+    (mid, def_sections, gc_targets): (&bald_resolve_shards::ResolveMid<'link>, Vec<u32>, Vec<&'link mut [u64]>),
     pre: GcPre<'link>,
     entry: &[u8],
     policy: (bool, bool, bool, bool),
@@ -472,7 +489,7 @@ pub fn gc_early<'link>(
             },
             &def_sections,
         ),
-        discarded,
+        (discarded, gc_targets),
     );
     early.def_sections = def_sections;
     if let Some(Definition::Section(r)) = mid.lookup_def(entry)
@@ -713,7 +730,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
             },
             &def_sections,
         ),
-        inputs.discarded,
+        (inputs.discarded, Vec::new()),
     );
     early.def_sections = def_sections;
     if early.pre.lazy {

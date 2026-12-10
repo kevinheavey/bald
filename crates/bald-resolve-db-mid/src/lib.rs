@@ -456,6 +456,7 @@ pub fn finish<'link>(
         errors: Vec::new(),
         keyed: None,
         def_sections: Vec::new(), // not recorded: GC reads each symbol's section
+        gc_targets: Vec::new(),
     }
 }
 

@@ -303,6 +303,10 @@ pub fn run<'link>(
                     demangle: diag.demangles(),
                     def_sections: matches!(&gc_work, GcWork::Ready(pre) if pre.lazy)
                         || overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
+                    gc_rows: match &gc_work {
+                        GcWork::Ready(pre) if overlap_gc && !pre.lazy => Some((&pre.referenced, &pre.rank)),
+                        GcWork::Disabled | GcWork::Ready(_) => None,
+                    },
                 },
                 resolve.wrap.is_empty(),
                 &force_undefined.iter().map(|name| name.as_bytes()).collect::<Vec<_>>(),
@@ -317,10 +321,11 @@ pub fn run<'link>(
                             || !mid.shard_out.iter().any(|shard| shard.saw_common)) =>
                 {
                     let def_sections = std::mem::take(&mut mid.def_sections);
+                    let gc_targets = std::mem::take(&mut mid.gc_targets);
                     let mut early = bald_gc_mark::gc_early(
                         input_context.storage(),
                         files,
-                        (&mid, def_sections),
+                        (&mid, def_sections, gc_targets),
                         gc_pre,
                         gc.entry,
                         (

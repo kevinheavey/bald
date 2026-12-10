@@ -67,6 +67,7 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
                 errors: vec![ResolveError::other("initial".to_string())],
                 keyed: None,
                 def_sections: Vec::new(),
+                gc_targets: Vec::new(),
             },
             8,
         )

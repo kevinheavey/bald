@@ -484,11 +484,34 @@ pub fn resolve_mid<'link>(
         .par_iter()
         .map(|file| storage.with_arena(|arena| arena.slice_zeroed::<u32>(file.gsym_meta_all().len())))
         .collect();
+    // With GC's referenced bits, each referenced row's target too: a plain
+    // name's from its definition's file and recorded section, the rest left
+    // to GC (`u64::MAX`).
+    let mut gc_targets: Vec<&'link mut [u64]> = match policy.gc_rows {
+        Some((_, rank)) if !facts && !sections.is_empty() => files
+            .par_iter()
+            .enumerate()
+            .map(|(index, _)| {
+                let count = rank.get(index).and_then(|rank| rank.last()).map_or(0, |&count| count as usize);
+                storage.with_arena(|arena| arena.slice_zeroed::<u64>(count))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mut tables: Vec<Option<&mut [u64]>> = if gc_targets.is_empty() {
+        (0..slots.len()).map(|_| None).collect()
+    } else {
+        gc_targets.iter_mut().map(|table| Some(&mut **table)).collect()
+    };
     let mut occurrences: Vec<Occurrence> = (slots.par_iter_mut().zip(&words).enumerate())
-        .flat_map_iter(|(index, (slots, words))| {
+        .zip(tables.par_iter_mut())
+        .flat_map_iter(|((index, (slots, words)), table)| {
             let mut flagged = Vec::new();
             let meta = files[index].gsym_meta_all();
             let mut cursors = [0usize; NAME_SHARDS];
+            let referenced = policy.gc_rows.and_then(|(referenced, _)| referenced.get(index).copied()).unwrap_or(&[]);
+            let first_global = files[index].first_global;
+            let mut dense = 0usize;
             for (row, (slot, &word)) in slots.iter_mut().zip(words.iter()).enumerate() {
                 let (global, replays) = match (word as usize >> 2).checked_sub(1) {
                     Some(key) => (global_of(key), flagged_key(key)),
@@ -503,6 +526,29 @@ pub fn resolve_mid<'link>(
                 *slot = global;
                 if replays {
                     flagged.push(Occurrence { global, file: index as u32, row: row as u32 });
+                }
+                if let Some(table) = table.as_deref_mut() {
+                    let symbol = first_global + row;
+                    if referenced.get(symbol / 64).is_some_and(|bits| bits >> (symbol % 64) & 1 != 0) {
+                        let target = match (word as usize >> 2).checked_sub(1) {
+                            // A plain record's definition: its file and
+                            // recorded section, as GC would find them.
+                            Some(key) if !replays && keys.defs[key].len.load(Relaxed) & ((1 << 24) - 1) != 0 => {
+                                match sections[key].load(Relaxed) {
+                                    0 => u64::MAX,
+                                    section => {
+                                        let file = u64::from(keys.defs[key].name.load(Relaxed));
+                                        (file << 32 | u64::from(section - 1)) + 1
+                                    }
+                                }
+                            }
+                            _ => u64::MAX,
+                        };
+                        if let Some(slot) = table.get_mut(dense) {
+                            *slot = target;
+                        }
+                        dense += 1;
+                    }
                 }
             }
             flagged
@@ -671,5 +717,6 @@ pub fn resolve_mid<'link>(
         errors: Vec::new(),
         keyed: Some(KeyedNames::new(probe, word_globals, word_bits)),
         def_sections,
+        gc_targets,
     })
 }

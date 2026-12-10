@@ -47,6 +47,28 @@ impl Cardinality {
         (estimate * 1.1).ceil() as usize
     }
 }
+/// Per-shard estimates filled from many threads at once.
+pub struct ShardedRegisters(Box<[std::sync::atomic::AtomicU8]>);
+impl ShardedRegisters {
+    pub fn new(shards: usize) -> Self {
+        Self((0..shards * 512).map(|_| std::sync::atomic::AtomicU8::new(0)).collect())
+    }
+    #[inline]
+    pub fn insert(&self, shard: usize, hash: u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let (index, value) = Cardinality::register_of(hash);
+        let register = &self.0[shard * 512 + index];
+        if register.load(Relaxed) < value {
+            register.fetch_max(value, Relaxed);
+        }
+    }
+    /// Shard `shard`'s estimate.
+    pub fn shard(&self, shard: usize) -> Cardinality {
+        let registers = &self.0[shard * 512..][..512];
+        Cardinality::from_registers(std::array::from_fn(|i| registers[i].load(std::sync::atomic::Ordering::Relaxed)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Cardinality;
@@ -119,3 +141,4 @@ mod tests {
         }
     }
 }
+
