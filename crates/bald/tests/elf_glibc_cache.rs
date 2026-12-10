@@ -271,3 +271,185 @@ fn tst_glibc_hwcaps_prepend_cache() {
     root.refresh();
     assert_eq!(load(&root), "2");
 }
+
+fn root_program(root: &mut Root, source: &str, flags: &[&str]) {
+    let object = root.test.obj("test.c", source, &["-fPIE"]);
+    output_ok(
+        with_bald("cc", &root.test).arg(object).args(flags).arg("-o").arg(root.root.join("test")),
+        "link isolated-root program",
+    );
+}
+
+#[test]
+fn tst_rootdir() {
+    let Some(mut root) = Root::new() else { return };
+    let shared = root.root.join(SONAME);
+    marker(&mut root.test, &shared, Some(SONAME), 42, None);
+    assert_eq!(root.load(SONAME), "missing");
+    let out = output_ok(
+        root.namespace().env("LD_LIBRARY_PATH", "/").arg("chroot").arg(&root.root).args(["/runner", SONAME]),
+        "resolve library through LD_LIBRARY_PATH=/ inside temporary root",
+    );
+    assert_eq!(out.stdout, b"42\n");
+}
+
+#[test]
+fn tst_dlopen_self_container() {
+    let Some(mut root) = Root::new() else { return };
+    for flag in ["-no-pie", "-pie"] {
+        root_program(
+            &mut root,
+            r#"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static int rejected(const char *path) {
+    if (dlopen(path, RTLD_LAZY)) return 0;
+    const char *error = dlerror();
+    return error && strstr(error, "cannot dynamically load") && strstr(error, "executable");
+}
+int main(int argc, char **argv) {
+    char *canonical = realpath(argv[0], NULL);
+    if (!canonical || !rejected(argv[0]) || !rejected(canonical)) return 1;
+    free(canonical);
+    puts("rejected");
+    return 0;
+}
+"#,
+            &[flag, "-ldl"],
+        );
+        symlink("/test", root.root.join("alias")).unwrap();
+        let out = output_ok(
+            root.namespace().arg("chroot").arg(&root.root).arg("/alias"),
+            "reject dlopen of self under an alternate path",
+        );
+        assert_eq!(out.stdout, b"rejected\n");
+        fs::remove_file(root.root.join("alias")).unwrap();
+    }
+}
+
+#[test]
+fn tst_dlopen_tlsmodid_container() {
+    let Some(mut root) = Root::new() else { return };
+    let tool = Path::new("/usr/bin/iconv");
+    if !tool.is_file() {
+        eprintln!("skipping container TLS module ID check: iconv unavailable");
+        return;
+    }
+    fs::copy(tool, root.root.join("iconv")).unwrap();
+    root_program(
+        &mut root,
+        r#"
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+static __thread int state = 41;
+static void *check(void *success) {
+    if (++state != 42) return NULL;
+    return success;
+}
+int main(void) {
+    for (int i = 0; i < 100; ++i) {
+        if (dlopen("/iconv", RTLD_LAZY)) return 1;
+        const char *error = dlerror();
+        if (!error || !strstr(error, "cannot dynamically load") || !strstr(error, "executable")) return 2;
+        pthread_t thread;
+        void *result;
+        if (pthread_create(&thread, NULL, check, &thread) || pthread_join(thread, &result) || result != &thread) return 3;
+    }
+    if (++state != 42) return 4;
+    puts("100 rejections");
+    return 0;
+}
+"#,
+        &["-pie", "-pthread", "-ldl"],
+    );
+    let out = output_ok(
+        root.namespace().arg("chroot").arg(&root.root).arg("/test"),
+        "reject an isolated iconv executable while allocating TLS in new threads",
+    );
+    assert_eq!(out.stdout, b"100 rejections\n");
+}
+
+#[test]
+fn tst_preload_pthread_libc() {
+    let Some(root) = Root::new() else { return };
+    let library = output_ok(Command::new("cc").arg("-print-file-name=libpthread.so.0"), "find libpthread");
+    let libpthread = std::str::from_utf8(&library.stdout).unwrap().trim();
+    fs::copy(libpthread, root.root.join("lib/libpthread.so.0")).unwrap();
+    let out = output_ok(
+        root.namespace()
+            .arg("chroot")
+            .arg(&root.root)
+            .args([LOADER, "--preload", "libpthread.so.0", "/lib/libc.so.6"])
+            .env("LD_BIND_NOW", "1"),
+        "run libc with an eagerly relocated pthread preload",
+    );
+    let version = String::from_utf8(out.stdout).unwrap();
+    assert!(version.contains("GNU C Library"), "{version}");
+}
+
+#[test]
+fn tst_pldd() {
+    if !Path::new("/usr/bin/pldd").is_file() {
+        eprintln!("skipping pldd case: pldd unavailable");
+        return;
+    }
+    let scope = fs::read_to_string("/proc/sys/kernel/yama/ptrace_scope").unwrap_or_default();
+    if matches!(scope.trim().parse::<u8>(), Ok(2..)) {
+        eprintln!("skipping pldd case: ptrace of a child is disabled");
+        return;
+    }
+    let mut t = TestDir::new();
+    let fixture = t.obj(
+        "pldd.c",
+        r#"
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/prctl.h>
+#include <unistd.h>
+int main(void) {
+    int ready[2];
+    if (pipe(ready)) return 1;
+    pid_t parent = getpid();
+    pid_t child = fork();
+    if (child == -1) return 2;
+    if (child == 0) {
+        if (prctl(PR_SET_PDEATHSIG, SIGTERM) || getppid() != parent) _exit(3);
+        close(ready[0]);
+        close(1);
+        close(2);
+        if (write(ready[1], "x", 1) != 1) _exit(4);
+        close(ready[1]);
+        alarm(20);
+        pause();
+        _exit(0);
+    }
+    close(ready[1]);
+    char byte;
+    if (read(ready[0], &byte, 1) != 1) return 5;
+    close(ready[0]);
+    char pid[32];
+    snprintf(pid, sizeof pid, "%ld", (long) child);
+    execl("/usr/bin/pldd", "pldd", pid, NULL);
+    return 6;
+}
+"#,
+        &["-fPIE"],
+    );
+    let executable = t.path("inspect");
+    output_ok(with_bald("cc", &t).arg(fixture).args(["-pie", "-o"]).arg(&executable), "link pldd's child fixture");
+    let out = Command::new("timeout").arg("20s").arg(executable).env_clear().output().unwrap();
+    let diagnostic = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() && diagnostic.contains("Operation not permitted") {
+        eprintln!("skipping pldd case: ptrace of the test child unavailable");
+        return;
+    }
+    assert!(out.status.success(), "pldd: {diagnostic}");
+    let listing = String::from_utf8(out.stdout).unwrap();
+    assert!(listing.lines().any(|line| line.ends_with("/libc.so.6")), "{listing}");
+    assert!(listing.lines().any(|line| line.ends_with("/ld-linux-x86-64.so.2")), "{listing}");
+}
