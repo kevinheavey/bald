@@ -114,7 +114,7 @@ pub fn prove<'s>(
         let skip = changed.iter().map(|c| c.object.identity).collect();
         let (asked, narrowed) = (with_spellings(&candidates, &versioned), OnceCell::new());
         let remaining = (shelf.asked(tables, &narrowed, &asked))
-            .reference_strength(&asked, &skip, true)
+            .reference_strength::<true>(&asked, &skip)
             .ok_or("cannot prove import reference strength")?;
         let remains = |name: &Vec<u8>| {
             remaining.contains(name) || spelled(name).is_some_and(|spelled| remaining.contains(spelled))

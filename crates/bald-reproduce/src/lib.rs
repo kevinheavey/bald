@@ -557,15 +557,16 @@ fn native_file_name(path: &Path) -> std::borrow::Cow<'_, str> {
 /// One ustar member. Names too long for the 100-byte field use the ustar
 /// prefix split first and a GNU long-name record only when that is not enough.
 fn tar_append(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
-    tar_append_entry(tar, name, data, b'0');
+    tar_append_entry::<b'0'>(tar, name, data);
 }
 
 /// A directory member; `name` ends in `/`.
 fn tar_append_directory(tar: &mut Vec<u8>, name: &str) {
-    tar_append_entry(tar, name, &[], b'5');
+    tar_append_entry::<b'5'>(tar, name, &[]);
 }
 
-fn tar_append_entry(tar: &mut Vec<u8>, name: &str, data: &[u8], kind: u8) {
+fn tar_append_entry<const KIND: u8>(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
+    let kind = KIND;
     let native_name = bald_input_file_name::restore(name.as_bytes());
     let name = native_name.as_ref();
     fn header(tar: &mut Vec<u8>, name: &[u8], prefix: &[u8], size: usize, kind: u8) {

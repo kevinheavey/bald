@@ -199,6 +199,12 @@ impl ExportNodes {
         self.nodes.get(global).copied().filter(|&node| node != Self::NONE).map(|node| node as usize)
     }
 }
+enum MatchPolicy {
+    Default,
+    Explicit,
+    Full,
+}
+
 impl VersionScript {
     pub fn parse(text: &str) -> bald_error_core::Result<VersionScript> {
         Self::parse_with(text, false)
@@ -437,7 +443,7 @@ impl VersionScript {
         name: &[u8],
     ) -> Option<ExportVersion> {
         // Amortize a shared searcher's construction only across large tables.
-        let classify = || self.classify_with(name, globals.len() >= 4096, true, true);
+        let classify = || self.classify_with(name, globals.len() >= 4096, MatchPolicy::Default);
         let key = globals.as_ptr() as usize;
         // SAFETY: AtomicU32 has u32's size, alignment and bit validity.
         let zeroed =
@@ -479,7 +485,7 @@ impl VersionScript {
     /// A `.symver` name (`base@VER`, `base@@VER`) is matched only against the
     /// node naming VER: see [`Self::classify_versioned`].
     pub fn classify(&self, name: &[u8]) -> Option<ExportVersion> {
-        self.classify_with(name, false, true, true)
+        self.classify_with(name, false, MatchPolicy::Default)
     }
     /// Whether `classify` reads only the name's bytes, cheaply enough to run
     /// on every defined global at parse: no C++ patterns to demangle for.
@@ -505,15 +511,15 @@ impl VersionScript {
     }
     /// Classify only names explicitly matched by the script.
     pub fn classify_explicit(&self, name: &[u8], accelerate: bool) -> Option<ExportVersion> {
-        self.classify_with(name, accelerate, false, true)
+        self.classify_with(name, accelerate, MatchPolicy::Explicit)
     }
     /// Match the complete spelling across the whole script, including @ suffixes.
     pub fn classify_full(&self, name: &[u8]) -> Option<ExportVersion> {
-        self.classify_with(name, false, true, false)
+        self.classify_with(name, false, MatchPolicy::Full)
     }
-    fn classify_with(&self, name: &[u8], accelerate: bool, unmatched: bool, symver: bool) -> Option<ExportVersion> {
+    fn classify_with(&self, name: &[u8], accelerate: bool, policy: MatchPolicy) -> Option<ExportVersion> {
         // One search serves both symbol-version checks below.
-        let at = if symver { bald_byte_search::find(b'@', name) } else { None };
+        let at = if matches!(policy, MatchPolicy::Full) { None } else { bald_byte_search::find(b'@', name) };
         if let Some(at) = at {
             let version = name[at + 1..].strip_prefix(b"@");
             let default = version.is_some();
@@ -602,7 +608,7 @@ impl VersionScript {
         if local.is_some() || star_local.is_some() {
             return None;
         }
-        if !unmatched {
+        if matches!(policy, MatchPolicy::Explicit) {
             return None;
         }
         // Matched nothing: default is to export (ld keeps unmatched globals

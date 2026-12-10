@@ -58,7 +58,7 @@ const DW_UT_SPLIT_COMPILE: u8 = 0x05;
 const DW_UT_SPLIT_TYPE: u8 = 0x06;
 
 /// Walk the unit headers of `.debug_info` (or `.debug_types`).
-pub fn units(section: &[u8], dwarf4_types: bool, endian: Endian) -> Result<Vec<Unit>> {
+pub fn units<const DWARF4_TYPES: bool>(section: &[u8], endian: Endian) -> Result<Vec<Unit>> {
     let mut out = Vec::new();
     let mut p = 0usize;
     while section.len().saturating_sub(p) >= 4 {
@@ -97,7 +97,7 @@ pub fn units(section: &[u8], dwarf4_types: bool, endian: Endian) -> Result<Vec<U
         } else {
             abbrev_offset = r.offset(offset_size)?;
             addr_size = r.u8()?;
-            type_unit = dwarf4_types;
+            type_unit = DWARF4_TYPES;
         }
         let (type_signature, type_offset) =
             if type_unit { (Some(r.u64()?), r.offset(offset_size)?) } else { (None, 0) };

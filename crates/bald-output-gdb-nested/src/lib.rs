@@ -80,7 +80,7 @@ pub fn discover(sections: &DebugSections<'_>, strings: &Strings<'_>) -> Result<V
         };
         Ok(EndianSlice::new(bytes, endian))
     })?;
-    let units = units(sections.info, false, sections.endian)?;
+    let units = units::<false>(sections.info, sections.endian)?;
     Ok(units
         .par_iter()
         .with_max_len(1)

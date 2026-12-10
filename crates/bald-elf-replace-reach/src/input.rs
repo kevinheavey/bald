@@ -9,11 +9,11 @@ use bald_elf_types::{
 /// The supported sections have ordinary script placement, and each nonempty
 /// one is checked separately for a name witnessing its previous presence.
 /// Unwind records may refer back to code only through FDE initial locations.
-pub fn ordinary(object: &Object<'_>, properties: bool) -> bool {
+pub fn ordinary<const PROPERTIES: bool>(object: &Object<'_>) -> bool {
     if object.elf.header.machine != EM_X86_64 || !object.groups.is_empty() {
         return false;
     }
-    if properties
+    if PROPERTIES
         && !object.elf.find(b".note.GNU-stack").is_some_and(|i| object.elf.sections[i].flags & SHF_EXECINSTR == 0)
     {
         return false;
@@ -21,7 +21,7 @@ pub fn ordinary(object: &Object<'_>, properties: bool) -> bool {
     let mut seen_property = false;
     for (index, section) in object.elf.sections.iter().enumerate().filter(|(i, _)| object.allocated(*i)) {
         let name = object.section_name(index);
-        if properties
+        if PROPERTIES
             && name == b".note.gnu.property"
             && section.kind == SHT_NOTE
             && section.flags == SHF_ALLOC

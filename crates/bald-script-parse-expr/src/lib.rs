@@ -346,7 +346,7 @@ impl<'a> ExprParser for Parser<'a> {
             if !quoted && is_sort_keyword(w) && self.peek() == Some(b'(') {
                 // SORT_BY_NAME(file)(sections): the files are put in order, and the section order applies within each one.
                 let keyword = SortWord::parse(w).expect("a sort keyword");
-                let (chain, names) = bald_script_parse_selectors::sort_group(self, keyword, true)?;
+                let (chain, names) = bald_script_parse_selectors::sort_group::<true>(self, keyword)?;
                 let [bald_script_parse_selectors::SortPattern { name: pattern, exclude, .. }] = names.as_slice() else {
                     return Err(
                         format!("{} around a file name takes exactly one pattern {}", chain[0], self.here()).into()
@@ -413,7 +413,7 @@ impl<'a> ExprParser for Parser<'a> {
                     bald_script_parse_selectors::record_group(&mut spec, &mut plain_start, self.st.lld);
                     exclusions.clear();
                     let keyword = SortWord::parse(keyword).expect("a sort keyword");
-                    let (chain, names) = bald_script_parse_selectors::sort_group(self, keyword, false)?;
+                    let (chain, names) = bald_script_parse_selectors::sort_group::<false>(self, keyword)?;
                     if !self.st.lld && names.len() != 1 {
                         return Err("GNU section sorting requires exactly one pattern".into());
                     }

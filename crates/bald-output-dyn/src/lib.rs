@@ -409,7 +409,7 @@ fn swap_tables(
     }
     bytes(sections.relr_dyn_sec, &|b| swap_words(b, class.word));
     bytes(sections.gnu_version_sec, &|b| swap_words(b, 2));
-    bytes(sections.gnu_version_r_sec, &|b| swap_verneed(b, false));
-    bytes(sections.gnu_version_d_sec, &|b| swap_verdef(b, false));
+    bytes(sections.gnu_version_r_sec, &|b| swap_verneed::<false>(b));
+    bytes(sections.gnu_version_d_sec, &|b| swap_verdef::<false>(b));
     bytes(Some(sections.dynamic_sec), &|b| swap_records(b, class.dyn_));
 }

@@ -251,13 +251,13 @@ impl<'a> Parser<'a> {
             return None;
         }
         if self.check(b'H') {
-            let prefix = self.prefix(true)?;
+            let prefix = self.prefix::<true>()?;
             let ret = self.add(Kind::XobjMemberFunction, Some(prefix), None);
             return self.check(b'E').then_some(ret);
         }
-        let qualifiers = self.cv_qualifiers(true)?;
+        let qualifiers = self.cv_qualifiers::<true>()?;
         let ref_qualifier = self.ref_qualifier_kind();
-        let prefix = self.prefix(true)?;
+        let prefix = self.prefix::<true>()?;
         let mut ret = self.wrap(qualifiers, prefix);
         if let Some(kind) = ref_qualifier {
             ret = self.add(kind, Some(ret), None);
@@ -283,14 +283,14 @@ impl<'a> Parser<'a> {
     }
     /// `[r] [V] [K]` and the `D` qualifiers, outermost first.
     #[expect(clippy::wildcard_enum_match_arm)]
-    fn cv_qualifiers(&mut self, member_fn: bool) -> R<Vec<(Kind, Option<Id>)>> {
+    fn cv_qualifiers<const MEMBER_FN: bool>(&mut self) -> R<Vec<(Kind, Option<Id>)>> {
         let mut out = Vec::new();
         loop {
             let c = self.peek();
             let kind_and_right = match c {
                 b'r' | b'V' | b'K' => {
                     self.pos += 1;
-                    let kind = match (c, member_fn) {
+                    let kind = match (c, MEMBER_FN) {
                         (b'r', false) => Kind::Restrict,
                         (b'r', true) => Kind::RestrictThis,
                         (b'V', false) => Kind::Volatile,
@@ -325,7 +325,7 @@ impl<'a> Parser<'a> {
             };
             out.push(kind_and_right);
         }
-        if !member_fn && self.peek() == b'F' {
+        if !MEMBER_FN && self.peek() == b'F' {
             for (kind, _) in &mut out {
                 *kind = match *kind {
                     Kind::Restrict => Kind::RestrictThis,
@@ -337,7 +337,7 @@ impl<'a> Parser<'a> {
         }
         Some(out)
     }
-    pub fn prefix(&mut self, substable: bool) -> R<Id> {
+    pub fn prefix<const SUBSTABLE: bool>(&mut self) -> R<Id> {
         let mut ret: Option<Id> = None;
         loop {
             let c = self.peek();
@@ -383,7 +383,7 @@ impl<'a> Parser<'a> {
             if self.peek() == b'E' {
                 break;
             }
-            if substable {
+            if SUBSTABLE {
                 self.add_substitution(ret?);
             }
         }
@@ -651,7 +651,7 @@ impl<'a> Parser<'a> {
     fn ty_inner(&mut self) -> R<Id> {
         let c = self.peek();
         if matches!(c, b'r' | b'V' | b'K') || (c == b'D' && matches!(self.peek_next(), b'x' | b'o' | b'O' | b'w')) {
-            let qualifiers = self.cv_qualifiers(false)?;
+            let qualifiers = self.cv_qualifiers::<false>()?;
             let inner = if self.peek() == b'F' { self.function_type()? } else { self.ty()? };
             // A ref-qualifier moves outside the cv-qualifiers, so they print
             // in the right order.

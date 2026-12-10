@@ -20,7 +20,7 @@ const P2: u64 = 0xc2b2ae3d27d4eb4f;
 
 #[inline]
 #[target_feature(enable = "avx512f")]
-unsafe fn stripe(acc: __m512i, data: *const u8, secret: *const u8, copy: Copy, nt: bool) -> __m512i {
+unsafe fn stripe<const NT: bool>(acc: __m512i, data: *const u8, secret: *const u8, copy: Copy) -> __m512i {
     // SAFETY: the caller provides two readable 64-byte stripes.
     let data_pointer = data;
     let (data, secret) = unsafe { (_mm512_loadu_si512(data.cast()), _mm512_loadu_si512(secret.cast())) };
@@ -28,7 +28,7 @@ unsafe fn stripe(acc: __m512i, data: *const u8, secret: *const u8, copy: Copy, n
     // accepted 64-byte read/write is bounded; destination+at is 64-aligned.
     unsafe {
         let at = (data_pointer as usize).wrapping_sub(copy.source as usize) & !63;
-        if nt && at <= copy.len.saturating_sub(64) && copy.len >= 64 {
+        if NT && at <= copy.len.saturating_sub(64) && copy.len >= 64 {
             let bytes = _mm512_loadu_si512(copy.source.add(at).cast());
             _mm512_stream_si512(copy.dest.add(at).cast(), bytes);
         }
@@ -60,7 +60,7 @@ pub(super) unsafe fn copy_hash(data: &[u8], body: usize, output: &mut [u8]) -> u
             // SAFETY: a complete block supplies 16 stripes; secret offsets
             // 0..=120 each leave at least 64 readable bytes.
             acc = unsafe {
-                stripe(acc, data.as_ptr().add(block * 1024 + i * 64), SECRET.as_ptr().add(i * 8), copy, true)
+                stripe::<true>(acc, data.as_ptr().add(block * 1024 + i * 64), SECRET.as_ptr().add(i * 8), copy)
             };
         }
         acc = _mm512_xor_si512(acc, _mm512_srli_epi64::<47>(acc));
@@ -73,10 +73,10 @@ pub(super) unsafe fn copy_hash(data: &[u8], body: usize, output: &mut [u8]) -> u
     for i in 0..(data.len() - 1 - at) / 64 {
         // SAFETY: these are the complete remaining stripes, bounded above
         // by 15; each secret offset leaves a complete 64-byte stripe.
-        acc = unsafe { stripe(acc, data.as_ptr().add(at + i * 64), SECRET.as_ptr().add(i * 8), copy, true) };
+        acc = unsafe { stripe::<true>(acc, data.as_ptr().add(at + i * 64), SECRET.as_ptr().add(i * 8), copy) };
     }
     // SAFETY: the input exceeds 240 bytes, and secret[121..185] is in bounds.
-    acc = unsafe { stripe(acc, data.as_ptr().add(data.len() - 64), SECRET.as_ptr().add(121), copy, false) };
+    acc = unsafe { stripe::<false>(acc, data.as_ptr().add(data.len() - 64), SECRET.as_ptr().add(121), copy) };
     // SAFETY: the eight lanes supply 64 writable bytes.
     unsafe { _mm512_storeu_si512(lanes.as_mut_ptr().cast(), acc) };
     _mm_sfence();

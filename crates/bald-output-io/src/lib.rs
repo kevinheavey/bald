@@ -440,26 +440,25 @@ pub enum OutputMode {
 /// image; 16 ms mapped). macOS keeps one serial `write_all`: parallel `pwrite` was slower, and a
 /// writable output mmap was byte-correct but macOS refused to execute the signed vnode.
 pub fn write_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mode: OutputMode) -> Result<()> {
-    write_file_mode(path, bytes, transaction, mode, true)
+    write_file_mode::<true>(path, bytes, transaction, mode)
 }
 /// Write independently of any previous inode, which may still back an input
 /// mapping. Required when image output overlaps readers in PDB generation.
 /// The transaction restores the predecessor if either parallel job fails.
 pub fn write_fresh_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mode: OutputMode) -> Result<()> {
-    write_file_mode(path, bytes, transaction, mode, false)
+    write_file_mode::<false>(path, bytes, transaction, mode)
 }
 
-fn write_file_mode(
+fn write_file_mode<const REUSE: bool>(
     path: &Path,
     bytes: &[u8],
     transaction: &OutputTransaction,
     mode: OutputMode,
-    reuse: bool,
 ) -> Result<()> {
     if let Some(mut file) = open_special(path)? {
         return file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())));
     }
-    let (mut file, _) = open_output_mode(path, transaction, mode, reuse)?;
+    let (mut file, _) = open_output_mode(path, transaction, mode, REUSE)?;
     #[cfg(windows)]
     if bytes.len() >= 64 * 1024 * 1024
         && bald_output_windows_map::image_mapping_supported()
@@ -480,7 +479,7 @@ fn write_file_mode(
     // Not for an image written beside PDB or record work: the copy would
     // take the workers that work needs.
     #[cfg(target_os = "linux")]
-    if reuse && bytes.len() >= 16 * 1024 * 1024 && rayon::current_num_threads() > 1 {
+    if REUSE && bytes.len() >= 16 * 1024 * 1024 && rayon::current_num_threads() > 1 {
         use rayon::prelude::*;
         file.set_len(bytes.len() as u64)
             .map_err(|error| io_msg(error, format!("cannot size output file {}", path.display())))?;

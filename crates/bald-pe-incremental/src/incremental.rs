@@ -373,7 +373,7 @@ impl Plan {
     }
 }
 pub fn prepare<D: AsRef<[u8]>>(encoded: &[u8], changed: &BTreeMap<String, D>, image: &[u8]) -> Result<Plan, Miss> {
-    prepare_impl(encoded, changed, image, false)
+    prepare_impl::<_, false>(encoded, changed, image)
 }
 
 /// Plan only edits that preserve every input contribution and reported symbol.
@@ -382,17 +382,16 @@ pub fn prepare_fixed_geometry<D: AsRef<[u8]>>(
     changed: &BTreeMap<String, D>,
     image: &[u8],
 ) -> Result<Plan, Miss> {
-    prepare_impl(encoded, changed, image, true)
+    prepare_impl::<_, true>(encoded, changed, image)
 }
 
-fn prepare_impl<D: AsRef<[u8]>>(
+fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
-    fixed_geometry: bool,
 ) -> Result<Plan, Miss> {
     let mut touched = Vec::new();
-    prepare_recorded(encoded, changed, image, fixed_geometry, &mut touched)
+    prepare_recorded(encoded, changed, image, FIXED_GEOMETRY, &mut touched)
         .map_err(|decline| Miss { changed: touched, ..decline.into() })
 }
 

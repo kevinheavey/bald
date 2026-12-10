@@ -27,6 +27,13 @@ pub struct LayoutPrepopulate {
     reused: bool,
 }
 
+#[derive(Clone, Copy)]
+enum StartMode {
+    Reserved,
+    Deferred,
+    Sparse,
+}
+
 impl LayoutPrepopulate {
     pub fn streaming_supported(&self) -> bool {
         self.streaming_supported
@@ -42,7 +49,7 @@ impl LayoutPrepopulate {
         workers: usize,
         allow_tmpfs: bool,
     ) -> Result<Option<Self>> {
-        Self::start_impl(staging, path, (len, limit), workers, true, allow_tmpfs, false)
+        Self::start_impl(staging, path, (len, limit), workers, StartMode::Reserved, allow_tmpfs)
     }
 
     /// Reserve an output now but start faulting pages after `resume`.
@@ -54,7 +61,7 @@ impl LayoutPrepopulate {
         workers: usize,
         allow_tmpfs: bool,
     ) -> Result<Option<Self>> {
-        Self::start_impl(staging, path, span, workers, true, allow_tmpfs, true)
+        Self::start_impl(staging, path, span, workers, StartMode::Deferred, allow_tmpfs)
     }
 
     pub fn resume(&self) {
@@ -91,7 +98,7 @@ impl LayoutPrepopulate {
         if !cfg!(target_os = "linux") {
             return Ok(None);
         }
-        Self::start_impl(staging, path, (len, len), workers, false, true, false)
+        Self::start_impl(staging, path, (len, len), workers, StartMode::Sparse, true)
     }
 
     fn start_impl(
@@ -99,15 +106,12 @@ impl LayoutPrepopulate {
         path: &Path,
         (len, limit): (usize, usize),
         workers: usize,
-        reserve: bool,
+        mode: StartMode,
         allow_tmpfs: bool,
-        deferred: bool,
     ) -> Result<Option<Self>> {
         if bald_execution::embedded() || staging.prefers_fresh_sparse() {
             return Ok(None);
         }
-        #[cfg(not(target_os = "linux"))]
-        let _ = reserve;
         // Prepared at the working file, as `open_staged` opens it: an output
         // that may be reused is renamed there, else a fresh file is created.
         let Some(working) = staging.working_path(path) else {
@@ -125,35 +129,33 @@ impl LayoutPrepopulate {
                     return Ok(None);
                 };
                 if !bald_output_stage::reusable_handle(&file) || !staging.may_overwrite(&file) {
-                    return Self::fresh(staging, path, working, (len, limit), workers, reserve, allow_tmpfs, deferred);
+                    return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
                 }
                 let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
                 if std::fs::rename(path, &working).is_err() {
                     drop(change);
-                    return Self::fresh(staging, path, working, (len, limit), workers, reserve, allow_tmpfs, deferred);
+                    return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
                 }
                 staging.stage(path, &working);
                 drop(change);
                 (file, true)
             }
             _ => {
-                return Self::fresh(staging, path, working, (len, limit), workers, reserve, allow_tmpfs, deferred);
+                return Self::fresh(staging, path, working, (len, limit), workers, mode, allow_tmpfs);
             }
         };
-        Self::prepare(staging, path, working, file, reused, (len, limit), workers, reserve, allow_tmpfs, deferred)
+        Self::prepare(staging, path, working, file, reused, (len, limit), workers, mode, allow_tmpfs)
     }
 
     /// Prepare a fresh working file for `path`.
-    #[expect(clippy::too_many_arguments, reason = "the fresh output and its preparation policy stay explicit")]
     fn fresh(
         staging: &Staging,
         path: &Path,
         working: PathBuf,
         span: (usize, usize),
         workers: usize,
-        reserve: bool,
+        mode: StartMode,
         allow_tmpfs: bool,
-        deferred: bool,
     ) -> Result<Option<Self>> {
         let mut options = OpenOptions::new();
         options.read(true).write(true).create_new(true);
@@ -164,7 +166,7 @@ impl LayoutPrepopulate {
             Ok(file) => {
                 staging.stage(path, &working);
                 drop(change);
-                Self::prepare(staging, path, working, file, false, span, workers, reserve, allow_tmpfs, deferred)
+                Self::prepare(staging, path, working, file, false, span, workers, mode, allow_tmpfs)
             }
             Err(_) => Ok(None),
         }
@@ -179,12 +181,11 @@ impl LayoutPrepopulate {
         reused: bool,
         (len, limit): (usize, usize),
         workers: usize,
-        reserve: bool,
+        mode: StartMode,
         allow_tmpfs: bool,
-        deferred: bool,
     ) -> Result<Option<Self>> {
-        #[cfg(not(target_os = "linux"))]
-        let _ = reserve;
+        #[cfg(target_os = "linux")]
+        let reserve = !matches!(mode, StartMode::Sparse);
         let metadata = file.metadata()?;
         let identity = bald_output_stage::file_identity(&file, &metadata);
         let cleanup = || abandon(staging, path, &working, reused, identity);
@@ -293,7 +294,7 @@ impl LayoutPrepopulate {
         // large, ineligible output.
         let old_size = usize::try_from(metadata.len()).unwrap_or(usize::MAX);
         let compare = bald_output_compare_policy::enabled(old_size, reused);
-        let control = std::sync::Arc::new(if deferred && (!reused || reused_window) {
+        let control = std::sync::Arc::new(if matches!(mode, StartMode::Deferred) && (!reused || reused_window) {
             control.with_deferred_start()
         } else {
             control

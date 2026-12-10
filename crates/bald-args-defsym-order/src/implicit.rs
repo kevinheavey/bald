@@ -270,7 +270,7 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
     let original = order.original_sections.as_ref().map(|s| s.commands().as_slice()).unwrap_or_default();
     let mut start = 0;
     for event in leading {
-        ordered.event(event, original, &numbers, &mut start, false, 0)?;
+        ordered.event::<false>(event, original, &numbers, &mut start, 0)?;
     }
     // Positional assignments retain their argument position among explicit
     // script/defsym events. Positional layouts are still appended after the
@@ -284,7 +284,7 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
         }
         while events.peek().is_some_and(|(position, _)| *position <= script.position) {
             let (position, event) = events.next().unwrap();
-            ordered.event(event, original, &numbers, &mut start, true, position)?;
+            ordered.event::<true>(event, original, &numbers, &mut start, position)?;
         }
         if let Some((start, commands)) = &script.command_fragment {
             if script.applied_fragment {
@@ -321,7 +321,7 @@ pub fn prepare(elf: &mut ElfArgs, scripts: &[ImplicitScript]) -> Result<Option<O
         }
     }
     for (position, event) in events {
-        ordered.event(event, original, &numbers, &mut start, true, position)?;
+        ordered.event::<true>(event, original, &numbers, &mut start, position)?;
     }
     ordered.extend(&original[start..], true, start, usize::MAX);
     if !ordered.lld && original_len != 0 {
@@ -357,13 +357,12 @@ impl OrderedCommands {
         }
     }
 
-    fn event(
+    fn event<const SOURCE: bool>(
         &mut self,
         event: CliScriptEvent,
         original: &[Command],
         numbers: &[(String, u64)],
         start: &mut usize,
-        source: bool,
         position: usize,
     ) -> Result<()> {
         if let Some(positions) = &mut self.positions
@@ -376,7 +375,7 @@ impl OrderedCommands {
         }
         match event {
             CliScriptEvent::Script(end) => {
-                self.extend(&original[*start..end], source, *start, position);
+                self.extend(&original[*start..end], SOURCE, *start, position);
                 *start = end;
             }
             CliScriptEvent::DeferredScript(end) => *start = end,

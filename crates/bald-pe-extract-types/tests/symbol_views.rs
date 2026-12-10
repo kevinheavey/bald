@@ -24,7 +24,7 @@ fn symbol_views_preserve_resolution_kinds_and_directives() {
         ],
     };
     let bytes = summary(0x8664, &metadata).unwrap();
-    let lld_bytes = summary_for_linker(0x8664, &metadata, true).unwrap();
+    let lld_bytes = summary_for_linker::<true>(0x8664, &metadata).unwrap();
     let object = coff::CoffObject::parse("summary", &bytes).unwrap();
     let mut names = ArchiveNames::default();
     let symbols = coff_archive_symbols(&object, &mut names);

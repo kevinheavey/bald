@@ -73,14 +73,13 @@ impl Tables<'_> {
     }
     /// Selected, unchanged objects' references; the full index is reused if made.
     pub fn references(&self, names: &FxHashSet<Vec<u8>>, skip: &FxHashSet<usize>) -> Option<FxHashSet<Vec<u8>>> {
-        self.reference_strength(names, skip, false)
+        self.reference_strength::<false>(names, skip)
     }
     /// Restrict the existing lazy reference scan to strong references when requested.
-    pub fn reference_strength(
+    pub fn reference_strength<const STRONG: bool>(
         &self,
         names: &FxHashSet<Vec<u8>>,
         skip: &FxHashSet<usize>,
-        strong: bool,
     ) -> Option<FxHashSet<Vec<u8>>> {
         if self.incomplete.is_some() {
             return None;
@@ -100,7 +99,7 @@ impl Tables<'_> {
                         continue;
                     }
                     let symbol = Symbol::read(table.symtab, global.symbol as usize * SYMBOL_SIZE)?;
-                    if (!strong || !global.weak) && string(table.strtab, symbol.name) == Some(name.as_slice()) {
+                    if (!STRONG || !global.weak) && string(table.strtab, symbol.name) == Some(name.as_slice()) {
                         used.insert(name.clone());
                     }
                 }
@@ -115,7 +114,7 @@ impl Tables<'_> {
                 for i in table.first_global.min(count)..count {
                     let symbol = Symbol::read(table.symtab, i * SYMBOL_SIZE)?;
                     if symbol.binding() == STB_LOCAL
-                        || strong && symbol.binding() == bald_elf_types::STB_WEAK
+                        || STRONG && symbol.binding() == bald_elf_types::STB_WEAK
                         || symbol.shndx != u32::from(SHN_UNDEF)
                     {
                         continue;

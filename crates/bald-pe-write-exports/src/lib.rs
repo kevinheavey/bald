@@ -72,10 +72,10 @@ pub fn collect(
             }
             request.name = undecorate_export(&request.name).into();
         }
-        decorate_targets(&mut requests[msvc..], objects, imports, true, opts.stdcall)?;
+        decorate_targets::<true>(&mut requests[msvc..], objects, imports, opts.stdcall)?;
     } else if opts.stdcall.msvc {
         let directives = requests.len() - opts.requests.len();
-        decorate_targets(&mut requests[directives..], objects, imports, false, opts.stdcall)?;
+        decorate_targets::<false>(&mut requests[directives..], objects, imports, opts.stdcall)?;
     }
     if !i386 && !opts.stdcall.msvc {
         // Extraction already chose the fixup target; retain it for the import library.
@@ -537,13 +537,13 @@ fn c_name(symbol: &[u8], i386: bool) -> &[u8] {
 /// `-export:` directives, `.def` files and `/EXPORT:` spell them): each
 /// local target that is not defined is, on i386, its `_name` C symbol, else
 /// lld-link's findMangle() of it (GNU ld's stdcall fixup in GNU mode).
-fn decorate_targets(
+fn decorate_targets<const I386: bool>(
     requests: &mut [ExportRequest],
     objects: &[CoffObject<'_>],
     imports: &[ShortImport],
-    i386: bool,
     stdcall: StdcallExports,
 ) -> Result<()> {
+    let i386 = I386;
     if requests.is_empty() {
         return Ok(());
     }

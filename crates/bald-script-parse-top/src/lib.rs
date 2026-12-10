@@ -773,24 +773,24 @@ fn parse_insert(parser: &mut Parser<'_>, acc: &mut Acc, start: usize) -> Result<
 fn parse_memory(parser: &mut Parser<'_>, acc: &mut Acc) -> Result<()> {
     acc.include_implicit_regions(parser.st);
     parser.expect("{")?;
-    memory_regions(parser, acc, false)
+    memory_regions::<false>(parser, acc)
 }
 /// The region declarations of a MEMORY command, up to its `}` or, in a file
 /// it INCLUDEs (which GNU ld allows there), the end of that file.
-fn memory_regions(parser: &mut Parser<'_>, acc: &mut Acc, included: bool) -> Result<()> {
+fn memory_regions<const INCLUDED: bool>(parser: &mut Parser<'_>, acc: &mut Acc) -> Result<()> {
     loop {
         parser.skip_ws();
-        if included && parser.pos >= parser.src.len() {
+        if INCLUDED && parser.pos >= parser.src.len() {
             return Ok(());
         }
-        if !included && parser.eat("}") {
+        if !INCLUDED && parser.eat("}") {
             return Ok(());
         }
         let quoted = parser.script_name_is_quoted();
         let name = parser.memory_name()?;
         if !quoted && name == "INCLUDE" {
             let path = parser.file_word()?;
-            parser.include(&path, |p, acc| memory_regions(p, acc, true), acc)?;
+            parser.include(&path, |p, acc| memory_regions::<true>(p, acc), acc)?;
             memory_separator(parser)?;
             continue;
         }

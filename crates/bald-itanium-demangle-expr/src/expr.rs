@@ -112,7 +112,7 @@ fn unresolved_name(p: &mut Parser<'_>) -> R<Id> {
     {
         p.unresolved_spelling = UnresolvedSpelling::CurrentUsed;
         // libiberty goes on without a scope when the prefix fails.
-        let prefix = p.prefix(false);
+        let prefix = p.prefix::<false>();
         p.check(b'E');
         prefix
     } else {

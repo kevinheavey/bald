@@ -12,7 +12,7 @@ fn visits_are_bounded_independently_of_output_and_reset_per_render() {
         );
         let mut work = 16;
         let mut out = String::new();
-        let result = arena.render_type("", (id, 0), &Decl::Text("x"), &mut out, 0, false, &mut work);
+        let result = arena.render_type::<false>("", (id, 0), &Decl::Text("x"), &mut out, 0, &mut work);
         if fanout >= 32 {
             assert_eq!(result, None);
             assert_eq!(work, 0);

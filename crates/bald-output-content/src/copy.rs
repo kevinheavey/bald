@@ -114,8 +114,8 @@ struct MergeWriter<'a> {
     compare_metadata: bool,
 }
 impl MergeWriter<'_> {
-    fn write(self, split: bool) {
-        let split_chunk = split.then_some(4096usize);
+    fn write<const SPLIT: bool>(self) {
+        let split_chunk = SPLIT.then_some(4096usize);
         self.groups.par_iter().for_each(|group| {
             let output_section = &self.outsecs[group.outsec];
             if output_section.flags & SHF_COMPRESSED != 0 {
@@ -211,7 +211,7 @@ impl OrderedCopy<'_, '_, '_> {
             });
         };
         if overlap_merge {
-            rayon::join(run, || self.merge.write(true));
+            rayon::join(run, || self.merge.write::<true>());
         } else {
             run();
         }
@@ -369,7 +369,7 @@ pub(super) fn write_retained_merge(
         validated: proof.validated,
         compare_metadata: proof.compare_metadata,
     }
-    .write(false);
+    .write::<false>();
 }
 
 fn run_fresh<'link>(
@@ -540,7 +540,7 @@ fn run_fresh<'link>(
         Ok(())
     };
     if overlap_merge {
-        let (result, ()) = rayon::join(run, || merge.write(true));
+        let (result, ()) = rayon::join(run, || merge.write::<true>());
         result
     } else {
         run()

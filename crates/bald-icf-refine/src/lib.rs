@@ -115,18 +115,17 @@ fn within(
 /// section layout) and its trailing `DW_CFA_nop` padding are not compared.
 /// Compared in place: ICF compares hundreds of thousands of records.
 #[expect(clippy::too_many_arguments, reason = "both records keep their object, FDE and extent explicit")]
-fn cfi_records_equal(
+fn cfi_records_equal<const IS_FDE: bool>(
     (left_object, left_index): (&ObjectFile, &FdeIndex),
     left_fde: &FdeRef,
     left: (u32, u32),
     (right_object, right_index): (&ObjectFile, &FdeIndex),
     right_fde: &FdeRef,
     right: (u32, u32),
-    is_fde: bool,
     arch: Arch,
 ) -> bool {
     // Candidates of one file mostly share a CIE.
-    if !is_fde && std::ptr::eq(left_object, right_object) && left_fde.eh_shndx == right_fde.eh_shndx && left == right {
+    if !IS_FDE && std::ptr::eq(left_object, right_object) && left_fde.eh_shndx == right_fde.eh_shndx && left == right {
         return true;
     }
     let (Ok(left_bytes), Some(left_relas), Ok(right_bytes), Some(right_relas)) = (
@@ -140,11 +139,11 @@ fn cfi_records_equal(
     let (left_start, right_start) = (left.0 as usize, right.0 as usize);
     let left_end = (left_start + left.1 as usize).min(left_bytes.len());
     let right_end = (right_start + right.1 as usize).min(right_bytes.len());
-    let mut left_fields = within(left_fde.record_relocations(&left_relas, !is_fde), left_start, left_end);
-    let mut right_fields = within(right_fde.record_relocations(&right_relas, !is_fde), right_start, right_end);
+    let mut left_fields = within(left_fde.record_relocations(&left_relas, !IS_FDE), left_start, left_end);
+    let mut right_fields = within(right_fde.record_relocations(&right_relas, !IS_FDE), right_start, right_end);
     // Offsets from each record's start; relocated fields sit at the same
     // offsets in equal records, so the bytes between them line up.
-    let mut position = if is_fde { 8 } else { 0 };
+    let mut position = if IS_FDE { 8 } else { 0 };
     loop {
         let (left_rela, right_rela) = match (left_fields.next(), right_fields.next()) {
             (None, None) => break,
@@ -157,7 +156,7 @@ fn cfi_records_equal(
             let symbol = object.symbols.get(rela.sym() as usize)?;
             Some(symbol.st_value.wrapping_add(rela.r_addend as u64))
         };
-        if is_fde && offset == 8 && anchor(left_object, &left_rela) != anchor(right_object, &right_rela) {
+        if IS_FDE && offset == 8 && anchor(left_object, &left_rela) != anchor(right_object, &right_rela) {
             return false;
         }
         if offset != right_rela.r_offset as usize - right_start
@@ -171,7 +170,7 @@ fn cfi_records_equal(
         }
         position = position.max(offset + field(arch, left_rela.rtype()).0);
     }
-    let (left_end, right_end) = if is_fde {
+    let (left_end, right_end) = if IS_FDE {
         (
             fde_identity_end(left_bytes, left_start + position, left_end),
             fde_identity_end(right_bytes, right_start + position, right_end),
@@ -233,23 +232,21 @@ fn candidates_equal(
         return false;
     }
     for (left_fde, right_fde) in left_fdes.iter().zip(right_fdes) {
-        if !cfi_records_equal(
+        if !cfi_records_equal::<true>(
             (left_object, left_index),
             left_fde,
             (left_fde.off, left_fde.len),
             (right_object, right_index),
             right_fde,
             (right_fde.off, right_fde.len),
-            true,
             arch,
-        ) || !cfi_records_equal(
+        ) || !cfi_records_equal::<false>(
             (left_object, left_index),
             left_fde,
             (left_fde.cie_off, left_fde.cie_len),
             (right_object, right_index),
             right_fde,
             (right_fde.cie_off, right_fde.cie_len),
-            false,
             arch,
         ) {
             return false;

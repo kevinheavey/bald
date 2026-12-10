@@ -38,14 +38,13 @@ pub enum GotReach {
 /// layout's check passes a margin, so slots it adds absorb the drift of the
 /// layout they cause, and the apply pass none.
 #[inline]
-pub fn gotpcrel_reach(
+pub fn gotpcrel_reach<const MARGIN: i64>(
     kind: GotUse,
     pic: bool,
     absolute: bool,
     (symbol, addend, place): (i64, i64, i64),
-    margin: i64,
 ) -> GotReach {
-    let fits = |value: i64| -(1i64 << 31) + margin <= value && value < (1i64 << 31) - margin;
+    let fits = |value: i64| -(1i64 << 31) + MARGIN <= value && value < (1i64 << 31) - MARGIN;
     if kind == GotUse::RelaxAlu32ToImmediate {
         return if !pic && u32::try_from(symbol).is_ok() { GotReach::Immediate } else { GotReach::Slot };
     }

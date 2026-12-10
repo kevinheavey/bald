@@ -408,10 +408,10 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             let mut summary = if !self.comdats.gnu_ld {
                 match bald_pe_lto_support::symbols::ordered(bytes) {
                     Some(symbols) => summary_object(machine, linker_options, &symbols)?,
-                    None => summary_with_options(machine, metadata, linker_options, true)?,
+                    None => summary_with_options::<true>(machine, metadata, linker_options)?,
                 }
             } else {
-                summary_with_options(machine, metadata, linker_options, false)?
+                summary_with_options::<false>(machine, metadata, linker_options)?
             };
             if let Some(renamed) = bald_pe_command_symbols::rewrite(&summary, &self.wrap.renames) {
                 summary = renamed;
@@ -723,19 +723,23 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     }
 }
 pub fn summary(machine: u16, metadata: &ModuleMetadata) -> Result<Vec<u8>> {
-    summary_for_linker(machine, metadata, false)
+    summary_for_linker::<false>(machine, metadata)
 }
 /// Model GNU's optional weak declarations or LLD's archive demand explicitly.
-pub fn summary_for_linker(machine: u16, metadata: &ModuleMetadata, lld: bool) -> Result<Vec<u8>> {
-    summary_with_options(machine, metadata, &metadata.linker_options, lld)
+pub fn summary_for_linker<const LLD: bool>(machine: u16, metadata: &ModuleMetadata) -> Result<Vec<u8>> {
+    summary_with_options::<LLD>(machine, metadata, &metadata.linker_options)
 }
-fn summary_with_options(machine: u16, metadata: &ModuleMetadata, linker_options: &[u8], lld: bool) -> Result<Vec<u8>> {
+fn summary_with_options<const LLD: bool>(
+    machine: u16,
+    metadata: &ModuleMetadata,
+    linker_options: &[u8],
+) -> Result<Vec<u8>> {
     let mut symbols = Vec::new();
     for (name, attributes) in &metadata.symbols {
         // LLD reads weak IR undefineds as ordinary archive demand; native
         // COFF weak externals and GNU links keep their existing policy.
         let definition = attributes & 0x700;
-        if attributes & 0x3800 == 0x800 || !lld && definition == 0x500 {
+        if attributes & 0x3800 == 0x800 || !LLD && definition == 0x500 {
             continue;
         }
         let section = if matches!(definition, 0x400 | 0x500 | 0x200) { 0i16 } else { 1 };

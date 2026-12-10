@@ -224,7 +224,7 @@ fn file_far_targets(
                 }
                 value.is_some_and(|value| {
                     let site = (value as i64, rela.r_addend, place);
-                    gotpcrel_reach(kind, pic, absolute, site, MARGIN) != GotReach::Slot
+                    gotpcrel_reach::<MARGIN>(kind, pic, absolute, site) != GotReach::Slot
                 })
             };
             if !in_reach {

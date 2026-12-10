@@ -157,8 +157,8 @@ pub fn split_icf_atoms(objects: &mut [MachoObject]) {
 ///
 /// With `unexported`, local and hidden functions get atoms too, for
 /// deduplication, which folds whatever no other image can see.
-pub fn split_weak_functions(objects: &mut [MachoObject], unexported: bool, literals: bool) {
-    let mode = Narrow { unexported, literals };
+pub fn split_weak_functions<const LITERALS: bool>(objects: &mut [MachoObject], unexported: bool) {
+    let mode = Narrow { unexported, literals: LITERALS };
     objects.par_iter_mut().for_each(|object| split_object(object, Some(mode), false, None));
 }
 

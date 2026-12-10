@@ -246,7 +246,8 @@ fn walk<const RECORD: usize>(bytes: &mut [u8], big: bool, mut swap: impl FnMut(&
 }
 
 /// `.gnu.version_d`: Verdef records, each with its chain of Verdaux.
-pub fn swap_verdef(bytes: &mut [u8], big: bool) {
+pub fn swap_verdef<const BIG: bool>(bytes: &mut [u8]) {
+    let big = BIG;
     walk::<20>(bytes, big, |bytes, at, big| {
         let aux = read(bytes, at + 12, 4, big)? as usize;
         let count = read(bytes, at + 6, 2, big)? as usize;
@@ -257,7 +258,8 @@ pub fn swap_verdef(bytes: &mut [u8], big: bool) {
 }
 
 /// `.gnu.version_r`: Verneed records, each with its chain of Vernaux.
-pub fn swap_verneed(bytes: &mut [u8], big: bool) {
+pub fn swap_verneed<const BIG: bool>(bytes: &mut [u8]) {
+    let big = BIG;
     walk::<16>(bytes, big, |bytes, at, big| {
         let count = read(bytes, at + 2, 2, big)? as usize;
         let aux = read(bytes, at + 8, 4, big)? as usize;
@@ -361,10 +363,10 @@ mod tests {
             le[i + 12..i + 16].copy_from_slice(&next.to_le_bytes());
         }
         let mut be = le.clone();
-        swap_verneed(&mut be, false);
+        swap_verneed::<false>(&mut be);
         assert_eq!(&be[8..12], &16u32.to_be_bytes());
         assert_eq!(&be[38..40], &3u16.to_be_bytes());
-        swap_verneed(&mut be, true);
+        swap_verneed::<true>(&mut be);
         assert_eq!(be, le);
     }
 

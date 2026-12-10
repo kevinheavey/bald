@@ -408,12 +408,11 @@ pub fn build<'link>(inputs: EmitRelocInputs<'_, 'link>) -> Result<EmitRelocOutpu
                                     || values[fi][si].get(symbol_flags[fi][si]).unwrap_or(0),
                                     |(section, offset)| outsecs[section].addr + offset,
                                 ) as i64;
-                                match gotpcrel_reach(
+                                match gotpcrel_reach::<0>(
                                     kind,
                                     pic,
                                     absolute || !lld,
                                     (symbol, addend, (sec_addr + p.offset + r_offset) as i64),
-                                    0,
                                 ) {
                                     GotReach::PcRelative => {
                                         rtype = R_X86_64_PC32;

@@ -575,8 +575,8 @@ fn swap_verbatim_table(bytes: &mut [u8], sh_type: u32, flags: u32) {
     match sh_type {
         SHT_GROUP | SHT_SYMTAB_SHNDX | SHT_HASH => swap_words(bytes, 4),
         SHT_GNU_VERSYM => swap_words(bytes, 2),
-        SHT_GNU_VERDEF => swap_verdef(bytes, true),
-        SHT_GNU_VERNEED => swap_verneed(bytes, true),
+        SHT_GNU_VERDEF => swap_verdef::<true>(bytes),
+        SHT_GNU_VERNEED => swap_verneed::<true>(bytes),
         SHT_GNU_HASH => swap_gnu_hash::<true>(bytes, &ELF32),
         SHT_LLVM_CALL_GRAPH_PROFILE => swap_words(bytes, 8),
         _ if u64::from(flags) & SHF_COMPRESSED != 0 => {

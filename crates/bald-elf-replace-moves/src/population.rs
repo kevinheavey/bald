@@ -69,7 +69,7 @@ pub fn read<'a>(
             continue;
         }
         let Ok(object) = Object::parse(data) else { return Ok(None) };
-        if !ordinary(&object, false) {
+        if !ordinary::<false>(&object) {
             return Ok(None);
         }
         files.push((key.to_owned(), object));

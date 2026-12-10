@@ -137,17 +137,16 @@ impl Arena {
     // Each argument expansion creates at most 256 type/declarator frames.
     // Charge branching in shared graphs rather than each linear frame.
     pub fn render(&self, input: &str, id: Id, name: &str, out: &mut String) -> Option<()> {
-        self.render_type(input, (id, 0), &Decl::Text(name), out, 0, false, &mut 262144)
+        self.render_type::<false>(input, (id, 0), &Decl::Text(name), out, 0, &mut 262144)
     }
     #[allow(clippy::too_many_arguments)]
-    fn render_type(
+    fn render_type<const NO_CALL: bool>(
         &self,
         input: &str,
         (id, extra_cv): (Id, u8),
         name: &Decl<'_>,
         out: &mut String,
         depth: usize,
-        no_call: bool,
         work: &mut usize,
     ) -> Option<()> {
         if depth > 256 || out.len() > 65536 {
@@ -175,24 +174,24 @@ impl Arena {
                 let p = Decl::Pointer(id, cv, name);
                 match self.nodes[inner].kind {
                     Kind::Function { call, .. } => {
-                        self.render_type(input, (inner, 0), &Decl::Wrapped(call, &p), out, depth + 1, true, work)?
+                        self.render_type::<true>(input, (inner, 0), &Decl::Wrapped(call, &p), out, depth + 1, work)?
                     }
                     Kind::Array { .. } => {
-                        self.render_type(input, (inner, 0), &Decl::Wrapped("", &p), out, depth + 1, false, work)?
+                        self.render_type::<false>(input, (inner, 0), &Decl::Wrapped("", &p), out, depth + 1, work)?
                     }
                     Kind::Atom { .. } | Kind::Pointer { .. } => {
-                        self.render_type(input, (inner, 0), &p, out, depth + 1, false, work)?
+                        self.render_type::<false>(input, (inner, 0), &p, out, depth + 1, work)?
                     }
                 }
             }
             Kind::Array { inner, dims } => {
                 let n = Decl::Array(dims, name);
-                self.render_type(input, (inner, cv), &n, out, depth + 1, false, work)?;
+                self.render_type::<false>(input, (inner, cv), &n, out, depth + 1, work)?;
             }
             Kind::Function { ret, .. } => {
-                let n = Decl::Function(id, no_call, name);
+                let n = Decl::Function(id, NO_CALL, name);
                 if let Some(r) = ret {
-                    self.render_type(input, (r, 0), &n, out, depth + 1, false, work)?;
+                    self.render_type::<false>(input, (r, 0), &n, out, depth + 1, work)?;
                 } else {
                     n.emit(self, input, out, depth + 1, work)?;
                 }
@@ -334,7 +333,7 @@ impl Decl<'_> {
                     if i != 0 {
                         out.push_str(", ");
                     }
-                    a.render_type(input, (*id, 0), &Self::Text(""), out, depth + 1, false, work)?;
+                    a.render_type::<false>(input, (*id, 0), &Self::Text(""), out, depth + 1, work)?;
                 }
                 out.push(')');
                 out.push_str(cv_text(suffix.cv));

@@ -148,8 +148,12 @@ fn relaxed(
     }
     let form = classify_gotpcrel_for(kind, section, offset, addend, executable, context.lld);
     if matches!(form, GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate)
-        && bald_x86_got_relax::gotpcrel_reach(form, context.pie, target.absolute, (target.address as i64, addend, 0), 0)
-            != bald_x86_got_relax::GotReach::Immediate
+        && bald_x86_got_relax::gotpcrel_reach::<0>(
+            form,
+            context.pie,
+            target.absolute,
+            (target.address as i64, addend, 0),
+        ) != bald_x86_got_relax::GotReach::Immediate
     {
         GotUse::Slot
     } else {
@@ -255,12 +259,11 @@ pub fn apply(
         R_X86_64_GOTPCREL | R_X86_64_GOTPCRELX | R_X86_64_REX_GOTPCRELX => {
             match relaxed(kind, section, offset, addend, target, executable, context) {
                 form @ (GotUse::RelaxMovToLea | GotUse::RelaxMov32ToLea) => {
-                    if bald_x86_got_relax::gotpcrel_reach(
+                    if bald_x86_got_relax::gotpcrel_reach::<0>(
                         form,
                         context.pie,
                         target.absolute || !context.lld,
                         (s, addend, place),
-                        0,
                     ) == bald_x86_got_relax::GotReach::Immediate
                     {
                         bald_x86_got_relax::rewrite_immediate(section, at, form, kind);
