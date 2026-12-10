@@ -547,7 +547,7 @@ def proofs():
         ("bald-elf-replace-first", "--lib", ["reserved_table_bytes_have_an_exclusive_file_backed_placement"],
          ["touching allocated neighbor permits growth", "file-only alias occupies the growth tail",
           "same-start section extends into the reservation", "extended section count occupies no file bytes"]),
-        ("bald-elf-replace-eh", "--lib", ["moved_displacement_reaches_the_original_target",
+        ("bald-elf-replace-eh", "--lib", ["movement_fixture_decodes_its_three_pointer_fields",
          "moving_unwind_records_preserves_their_encoded_targets",
          "compacted_cie_pointer_reaches_its_owner_or_declines", "narrow_record_keeps_its_pc_or_declines_movement",
          "header_displacements_reach_all_three_elf64_targets_or_decline"] +

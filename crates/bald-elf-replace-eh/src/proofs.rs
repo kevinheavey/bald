@@ -1,30 +1,9 @@
 use super::{fde_at, move_records, replacement_cie};
 
-// In the loader's modulo-2^64 address space the field offset cancels when
-// moving a PC-relative pointer. Check this once for an arbitrary field,
-// independently of record parsing, byte copying and pointer encoding.
-#[kani::proof]
-fn moved_displacement_reaches_the_original_target() {
-    let (from, to, offset, displacement): (u64, u64, u64, i64) = kani::any();
-    let target = from.wrapping_add(offset).wrapping_add_signed(displacement);
-    let next = moved_displacement(from, to, displacement);
-    assert_eq!(to.wrapping_add(offset).wrapping_add(next), target);
-}
+const POINTERS: [usize; 3] = [19, 36, 45];
 
-fn moved_displacement(from: u64, to: u64, displacement: i64) -> u64 {
-    from.wrapping_sub(to).wrapping_add_signed(displacement)
-}
-
-/// A serialized zPLR CIE and FDE. Personality (indirect), initial PC, and
-/// LSDA are separate fields. The remaining bytes include range and CFI.
-#[kani::proof]
-#[kani::unwind(12)]
-fn moving_unwind_records_preserves_their_encoded_targets() {
-    let signed: bool = kani::any();
-    let encoding = if signed { 0x1b } else { 0x13 };
-    let (from, to): (u64, u64) = kani::any();
-    // Both loaded sections fit in the address space.
-    kani::assume(from <= u64::MAX - 56 && to <= u64::MAX - 56);
+/// A serialized zPLR CIE and FDE with unconstrained range and CFI bytes.
+fn encoded_records(encoding: u8, words: [u32; 3]) -> [u8; 56] {
     let mut data = [0u8; 56];
     data[..18].copy_from_slice(&[24, 0, 0, 0, 0, 0, 0, 0, 1, b'z', b'P', b'L', b'R', 0, 1, 0x78, 16, 7]);
     data[18] = encoding | 0x80;
@@ -35,31 +14,63 @@ fn moving_unwind_records_preserves_their_encoded_targets() {
     data[40..44].copy_from_slice(&kani::any::<[u8; 4]>());
     data[44] = 4;
     data[49..56].copy_from_slice(&kani::any::<[u8; 7]>());
-    let fields = [19, 36, 45];
-    let original: [u32; 3] = kani::any();
+    for (at, word) in POINTERS.into_iter().zip(words) {
+        data[at..at + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    data
+}
+
+fn record_layout(encoding: u8) -> ((usize, u8), super::Fde) {
+    (
+        (19, encoding | 0x80),
+        super::Fde { start: 28, end: 56, cie: 0, begin: 36, range: 40, encoding, lsda: Some((45, encoding)) },
+    )
+}
+
+#[kani::proof]
+#[kani::unwind(12)]
+fn movement_fixture_decodes_its_three_pointer_fields() {
+    let encoding = if kani::any() { 0x1b } else { 0x13 };
+    let data = encoded_records(encoding, kani::any());
+    let (personality, fde) = record_layout(encoding);
+    assert_eq!(replacement_cie(&data[..28]).unwrap().personality, Some(personality));
+    assert_eq!(fde_at(&data, 28), Some(fde));
+}
+
+/// Personality (indirect), initial PC, and LSDA are separate fields.
+#[kani::proof]
+#[kani::unwind(12)]
+fn moving_unwind_records_preserves_their_encoded_targets() {
+    let signed: bool = kani::any();
+    let encoding = if signed { 0x1b } else { 0x13 };
+    let (from, to): (u64, u64) = kani::any();
+    // Both loaded sections fit in the address space.
+    kani::assume(from <= u64::MAX - 56 && to <= u64::MAX - 56);
+    let original = kani::any();
+    let data = encoded_records(encoding, original);
     let mut expected = data;
     let mut fits = true;
     let mut absent = false;
     let mut lost_lsda = false;
-    for (index, (&at, raw)) in fields.iter().zip(original).enumerate() {
-        data[at..at + 4].copy_from_slice(&raw.to_le_bytes());
+    for (index, (&at, raw)) in POINTERS.iter().zip(original).enumerate() {
         let displacement = if signed { i64::from(raw as i32) } else { i64::from(raw) };
-        let next = moved_displacement(from, to, displacement);
-        let mut word = next as u32;
+        let target = (from + at as u64).wrapping_add_signed(displacement);
+        // The loader sign- or zero-extends the serialized word, then adds
+        // its address modulo 2^64. Check the target it would actually see.
+        let mut word = target.wrapping_sub(to + at as u64) as u32;
         if index == 2 && raw == 0 {
             absent = true;
             word = 0;
         } else {
             let decoded = if signed { i64::from(word as i32) } else { i64::from(word) };
-            let reaches = decoded as u64 == next;
+            let reaches = (to + at as u64).wrapping_add_signed(decoded) == target;
             fits &= reaches && (raw == 0) == (word == 0);
             lost_lsda |= index == 2 && raw != 0 && word == 0 && reaches;
         }
         expected[at..at + 4].copy_from_slice(&word.to_le_bytes());
     }
-    let cie = replacement_cie(&data[..28]).unwrap();
-    let fde = fde_at(&data, 28).unwrap();
-    let output = move_records(&data, cie.personality.into_iter(), &[fde], from, to);
+    let (personality, fde) = record_layout(encoding);
+    let output = move_records(&data, std::iter::once(personality), &[fde], from, to);
     assert_eq!(output.is_some(), fits);
     if let Some(output) = output {
         assert_eq!(output.len(), data.len());
