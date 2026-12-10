@@ -10,6 +10,8 @@ import subprocess
 import tarfile
 import tempfile
 
+from macho_verify import LC_MAIN, MachO
+from pe_verify import Checker as PeChecker, Image as PeImage
 from reference_lld import reference_lld
 
 
@@ -110,6 +112,62 @@ def input_version_diagnostics(linker, work):
             raise ValueError((args, linked.returncode, linked.stderr))
         controls += 1
     return comparisons, controls
+
+
+def native_entry_selection(linker, work):
+    """Read the instructions at the entry address recorded in each finished image."""
+    work.mkdir()
+    asm = b".text\n.globl _early,_late\n_early: mov $23,%eax\nret\n_late: mov $47,%eax\nret\n"
+    total = 0
+    for name, target, defaults in (
+            ("ld64.lld", "x86_64-apple-macos11", ["-arch", "x86_64", "-platform_version", "macos", "11", "11"]),
+            ("lld-link", "x86_64-windows-msvc", ["/nodefaultlib", "/subsystem:console"]),
+            ("ld.lld", "x86_64-windows-gnu", ["-m", "i386pep", "--subsystem", "console"]),
+            ("ld.bfd", "x86_64-windows-gnu", ["-m", "i386pep", "--subsystem", "console"])):
+        case = work / name
+        case.mkdir()
+        subprocess.run(["clang", "--target=" + target, "-x", "assembler", "-c", "-", "-o", "entry.o"],
+                       cwd=case, input=asm, check=True)
+        if name == "ld64.lld":
+            (case / "libSystem.tbd").write_text(
+                "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos ]\n"
+                "install-name: /usr/lib/libSystem.B.dylib\nexports:\n"
+                "  - targets: [ x86_64-macos ]\n    symbols: [ dyld_stub_binder ]\n...\n")
+            defaults = [*defaults, "-L.", "-lSystem"]
+        named = case / name
+        named.symlink_to(linker)
+        ref = shutil.which(name) if name == "ld.bfd" else reference_lld(name)
+        commands = [ref, named]
+        if name != "ld.bfd":
+            automatic = case / "bald"
+            automatic.symlink_to(linker)
+            commands.append(automatic)
+        for history in (("_early",), ("_late",), ("_early", "_late"), ("_late", "_early")):
+            flags = []
+            for symbol in history:
+                flags.extend(["/entry:" + symbol] if name == "lld-link" else ["-e", symbol])
+            for words in ([*flags, "entry.o"], ["entry.o", *flags]):
+                for command in commands:
+                    output = case / "image"
+                    output.unlink(missing_ok=True)
+                    destination = ["/out:image"] if name == "lld-link" else ["-o", "image"]
+                    result = subprocess.run([command, *defaults, *words, *destination], cwd=case,
+                                            capture_output=True, timeout=10)
+                    if result.returncode or result.stderr or result.stdout:
+                        raise ValueError((command, words, result.stdout, result.stderr))
+                    data = output.read_bytes()
+                    if name == "ld64.lld":
+                        [(at, _)] = MachO(data).command(LC_MAIN)
+                        offset, = struct.unpack_from("<Q", data, at + 8)
+                        code = data[offset:offset + 6]
+                    else:
+                        image = PeImage(data)
+                        code = PeChecker(image).read(image.entry, 6)
+                    expected = 23 if history[-1] == "_early" else 47
+                    if code != b"\xb8" + struct.pack("<I", expected) + b"\xc3":
+                        raise ValueError((command, words, code, expected))
+                    total += 1
+    return total
 
 
 def macho_rpaths(image):
@@ -836,6 +894,8 @@ if __name__ == "__main__":
         print(f"Verified {responses} native-response precedence links.", flush=True)
         if args.native_responses_only:
             raise SystemExit(0)
+        entries = native_entry_selection(args.linker.resolve(strict=True), work / "entries")
+        print(f"Verified the instructions at the selected entry in {entries} native images.", flush=True)
         versions, controls = input_version_diagnostics(args.linker.resolve(strict=True), work / "version-inputs")
         print(f"Verified {versions} input-selected Mach-O version diagnostics and {controls} routing controls.", flush=True)
         (count, archives, bitcode, native, references, rejected, mixed, archive_only,

@@ -54,7 +54,7 @@ def selected_entry(image):
     table = next(section for section in elf.sections if section["name"] == ".symtab")
     entries = {sym["value"]: sym["name"] for sym in elf.symbols(table) if sym["name"] in ENTRY_SYMBOLS}
     require(elf.type == 2 and len(entries) == len(ENTRY_SYMBOLS), (image, entries))
-    return entries.get(elf.entry)
+    return entries.get(elf.entry, elf.entry)
 
 
 def script_entry_survey(work, driver, reference, lld):
@@ -78,6 +78,12 @@ def script_entry_survey(work, driver, reference, lld):
                        ["-entry", "late"], ["-entry=late"]):
             cases.append((["-e", "early", *option, *script_flags], "late"))
             cases.append(([*script_flags, *option, "--entry=early"], "early"))
+        for empty in (["-e", ""], ["--entry", ""], ["--entry="], ["-entry", ""], ["-entry="]):
+            for before in (True, False):
+                history = ["-eearly", *empty]
+                flags = [*history, *script_flags] if before else [*script_flags, *history]
+                cases.append((flags, default if lld else 0))
+                cases.append(([*flags, "--entry=late"], "late"))
         for flags, expected in cases:
             for command in ([reference], driver):
                 actual = selected(command, flags)
@@ -654,6 +660,10 @@ def main():
     if args.linker:
         linker = args.linker.resolve(strict=True)
     else:
+        verify_policy_harnesses(("final_cli_entry_replaces_every_prior_source_and_preserves_empty_option_semantics",),
+                                ("an LLVM empty option clears a native script name", "GNU retains an explicit empty entry",
+                                 "a frontend may request an explicit empty entry", "a four-byte UTF-8 name reaches the handoff"),
+                                package="bald-args-common", extra_args=("-Z", "stubbing"))
         verify_policy_harnesses(("explicit_elf_entry_overrides_script_entry_and_script_defaults",
                                  "elf_script_entry_preserves_symbol_bytes",
                                  "an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it"),
@@ -731,6 +741,8 @@ def main():
             require(ref, f"{name} must be on PATH")
             driver = bald(name)
             entries += script_entry_survey(work, driver, ref, name == "ld.lld")
+            if name == "ld.lld":
+                entries += script_entry_survey(work, automatic, ref, True)
             drivers = [[ref], driver]
             if name == "ld.lld":
                 drivers.append(automatic)
