@@ -122,10 +122,9 @@ jobs:
             packages+=(llvm-dev)
           fi
           if [[ "$GRID_SHARD" == x86 ]]; then
-            # The multilib headers and all grid tools are in main and universe.
-            # Limit both architectures before pinned-ubuntu hashes and fetches its indexes.
-            sed -i 's/^Components:.*/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources
-            packages+=(libc6-dev:i386)
+            # The amd64 multilib package supplies the native 32-bit libc and loader.
+            packages+=(libc6-dev-i386)
+            echo "RELOC_GRID_LIBDIR_I386=/usr/lib32" >> "$GITHUB_ENV"
           else
             packages+=(qemu-user-static)
           fi
@@ -136,7 +135,6 @@ jobs:
           echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/pinned-ubuntu
         with:
-          i386: ${{ matrix.shard == 'x86' }}
           packages: ${{ steps.grid.outputs.packages }}
       - name: Build the debug linker
         if: inputs.shard != 'all'
