@@ -734,10 +734,14 @@ fn validate_file_merge_strings(file: &FileRef<'_>) -> Result<()> {
     // The parse-time classes carry SHF_MERGE: read only merge sections'
     // headers, not every one of a function-sections object's thousands.
     let classes = (file.sec_class.len() == file.sections.len()).then_some(file.sec_class);
-    for (index, section) in file.sections.iter().enumerate() {
-        if classes.is_some_and(|classes| !classes[index].merge()) {
-            continue;
-        }
+    // Scan the one-byte classes, not the headers: a header is read only for
+    // a merge section.
+    let candidates: Box<dyn Iterator<Item = usize>> = match classes {
+        Some(classes) => Box::new(classes.iter().enumerate().filter(|(_, class)| class.merge()).map(|(index, _)| index)),
+        None => Box::new(0..file.sections.len()),
+    };
+    for index in candidates {
+        let section = &file.sections[index];
         if section.sh_flags & SHF_MERGE == 0
             || section.sh_size == 0
             || section.sh_type == SHT_NOBITS
