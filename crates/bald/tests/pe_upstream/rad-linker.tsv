@@ -1,0 +1,138 @@
+upstream declaration	source line	audited Linux gate	historical Linux RAD	historical Linux Bald	historical Wine RAD	historical Wine Bald	historical triage	historical LLD verdict	platform or invocation note
+linker/abs_vs_abs	1847	no	PASS	FAIL	PASS	FAIL	ERROR_NUMBER	FAIL	-
+linker/abs_vs_common	1810	no	PASS	FAIL	PASS	FAIL	RAD_SYMBOL_POLICY	FAIL	-
+linker/abs_vs_regular	1757	no	PASS	FAIL	PASS	FAIL	RAD_SYMBOL_POLICY	FAIL	-
+linker/abs_vs_weak	1700	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/alt_name	4357	no	PASS	FAIL	PASS	FAIL	RAD_ALIAS_POLICY	FAIL	-
+linker/base_relocs	2451	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	PASS	-
+linker/comdat_any	3060	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_associative	3913	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_associative_loop	3997	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_associative_non_comdat	4046	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_associative_out_of_bounds	4103	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_exact_match	3734	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_external_symbol_at_nonzero_offset	3137	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_external_symbol_at_zero_offset	3207	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_external_symbol_uses_leader_offset	3284	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_largest	3817	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_largest_external_symbol_uses_selected_offset	3360	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_no_duplicates	3592	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_same_size	3650	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/comdat_with_offset	4163	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/common_block	2375	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/communal_var_vs_regular	4523	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/communal_var_vs_regular_comdat	4590	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/cyclic_type	6753	no	PASS	FAIL	PASS	FAIL	RAD_INTERFACE	FAIL	-
+linker/debug_p_and_debug_t_in_obj	6273	no	PASS	FAIL	PASS	FAIL	VALIDATION_POLICY	FAIL	-
+linker/debug_p_sig_mismatch	5698	no	PASS	FAIL	PASS	FAIL	RAD_DIAGNOSTIC	FAIL	-
+linker/def_file_full	2889	no	SKIP	SKIP	PASS	FAIL	RAD_SYNTAX	SKIP	Inactive in historical Linux build
+linker/defer_duplicate_imp_link	5200	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/defer_imp_link	9349	no	SKIP	SKIP	SKIP	SKIP	-	-	Inactive even in historical Wine build
+linker/defer_impl_link_to_second_search_pass	5125	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/delay_import	4724	no	SKIP	SKIP	FAIL	FAIL	-	-	Inactive in historical Linux build / Windows CRT or delay-load libraries required
+linker/delay_import_user32	4891	no	SKIP	SKIP	FAIL	FAIL	-	-	Inactive in historical Linux build / Windows CRT or delay-load libraries required
+linker/determ_test	7773	no	SKIP	SKIP	CRASH	CRASH	-	-	Inactive in historical Linux build / Historical Windows compiler/tool startup blocker
+linker/empty_section	4939	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/fail_if_mismatch	5609	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/find_merged_pdata	2154	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/first_member_header	5060	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/flag_conf	2293	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/function_pad_min	5023	no	PASS	FAIL	PASS	FAIL	RAD_LAYOUT	FAIL	-
+linker/gen_rrt	6083	no	PASS	FAIL	PASS	FAIL	RAD_INTERFACE	FAIL	-
+linker/get_msf_stream_pages	6790	no	UNTESTED	UNTESTED	UNTESTED	UNTESTED	-	-	Upstream unit check without linker invocation
+linker/ghash_basic	7476	no	PASS	FAIL	PASS	FAIL	MALFORMED_FIXTURE	FAIL	-
+linker/ghash_check_corrupt	7258	no	PASS	FAIL	PASS	FAIL	MALFORMED_FIXTURE	FAIL	-
+linker/ghash_check_hash_alg	7393	no	PASS	FAIL	PASS	FAIL	MALFORMED_FIXTURE	FAIL	-
+linker/ghash_check_magic	7295	no	PASS	FAIL	PASS	FAIL	MALFORMED_FIXTURE	FAIL	-
+linker/ghash_check_version	7344	no	PASS	FAIL	PASS	FAIL	MALFORMED_FIXTURE	FAIL	-
+linker/ghash_match_debug_t	7434	no	PASS	FAIL	PASS	FAIL	MALFORMED_FIXTURE	FAIL	-
+linker/guard_cf_pulls_load_config	2208	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/guardsym_directive	5651	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_associative_child_prevents_fold	8118	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_comdat_reloc_targets_fold	8166	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/icf_comdat_symlink_chain	8939	yes	PASS	FAIL	PASS	FAIL	BUG	FAIL	-
+linker/icf_cpp_identical_functions_fold	9285	no	CRASH	CRASH	CRASH	CRASH	-	-	Historical Windows compiler/tool startup blocker
+linker/icf_cpp_multihop_functions_do_not_fold	9307	no	CRASH	CRASH	CRASH	CRASH	-	-	Historical Windows compiler/tool startup blocker
+linker/icf_cyclic_icf	8428	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_fold_diamond	8336	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_fold_two_funcs	8047	no	PASS	FAIL	PASS	FAIL	RAD_LAYOUT	FAIL	-
+linker/icf_fold_with_largest_align	8671	yes	PASS	FAIL	PASS	FAIL	OPTIMIZATION_GAP	PASS	-
+linker/icf_identical_bytes_different_color_spaces_do_not_fold	8792	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_llvm_addrsig	9017	no	FAIL	FAIL	CRASH	CRASH	-	-	Historical Windows compiler/tool startup blocker
+linker/icf_llvm_addrsig_external_symbol	9047	no	FAIL	FAIL	CRASH	CRASH	-	-	Historical Windows compiler/tool startup blocker
+linker/icf_multihop_reloc_target_colors_do_not_fold	8852	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_pdata_differs_by_function_color	9150	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_pdata_xdata_fold	9074	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_readonly_non_vftable_data_policy	9248	no	PASS	FAIL	PASS	FAIL	RAD_FOLD_POLICY	FAIL	-
+linker/icf_reloc_target_symbol_types_do_not_fold	8489	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_same_but_different	8235	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_unresolved_reloc_targets_do_not_fold	8585	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_vftable_and_vbtable_policy	9193	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/icf_vftable_external_symbol_at_nonzero_offset	3446	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/image_base	3009	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/import_export	2665	no	SKIP	SKIP	FAIL	FAIL	-	-	Inactive in historical Linux build / Windows CRT or delay-load libraries required
+linker/import_kernel32	4658	no	SKIP	SKIP	PASS	PASS	-	-	Inactive in historical Linux build
+linker/include	4454	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/infer_asan	7726	no	SKIP	SKIP	CRASH	CRASH	-	-	Inactive in historical Linux build / Historical Windows compiler/tool startup blocker
+linker/invalid_bss	2335	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/lib_member_imp_and_regular_symbol_queued_once	2607	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/lib_member_reloc_apply_off_out_of_bounds	9460	no	SKIP	SKIP	SKIP	SKIP	-	-	Inactive even in historical Wine build
+linker/link_undef	765	no	PASS	FAIL	PASS	FAIL	ERROR_NUMBER	FAIL	-
+linker/link_unref_undef	801	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/long_section_name	5663	no	PASS	FAIL	PASS	FAIL	RAD_DEBUG_POLICY	FAIL	-
+linker/machine_compat_check	436	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/merge	631	no	PASS	FAIL	PASS	FAIL	RAD_MERGE_POLICY	FAIL	-
+linker/merge_duplicate_types	6385	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/ms_link_icf_section_flag_eligibility	7886	no	SKIP	SKIP	SKIP	SKIP	-	-	Inactive even in historical Wine build
+linker/ms_link_icfs_identical_comdats	7821	no	SKIP	SKIP	FAIL	FAIL	-	-	Inactive in historical Linux build
+linker/opt_ref_dangling_section	5312	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/opt_ref_weak_alias_comdat	5561	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/out_of_bounds_section_number	575	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/patch_cv_symbol_tree	7559	no	UNTESTED	UNTESTED	UNTESTED	UNTESTED	-	-	Upstream unit check without linker invocation
+linker/pch_sig_fallback	5896	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/pdbstripped	7149	no	PASS	FAIL	PASS	FAIL	UNSUPPORTED_FEATURE	FAIL	-
+linker/psi_addr_map_radix_sort	7117	no	UNTESTED	UNTESTED	UNTESTED	UNTESTED	-	-	Upstream unit check without linker invocation
+linker/reloc_against_removed_comdat	4219	yes	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/reloc_apply_off_out_of_bounds	9433	no	SKIP	SKIP	SKIP	SKIP	-	-	Inactive even in historical Wine build
+linker/relocate_undefined_section_symbol	5400	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/removed_section	4981	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/second_member_header	5092	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/sect_align	4282	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/sect_symbol	2065	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/section_directive_align_grouped_section	739	no	PASS	UNTESTED	PASS	UNTESTED	NOT_EXERCISED	UNTESTED	Upstream early return for Bald
+linker/section_directive_read_only_grouped_section	713	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/section_sort	2250	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/simple_lib_test	2532	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/simple_link_test	490	no	PASS	FAIL	PASS	FAIL	RAD_LAYOUT	FAIL	-
+linker/undef_reloc_section	2120	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/undef_section	2020	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/undef_weak_lib	1863	no	PASS	FAIL	PASS	FAIL	RAD_WEAK_POLICY	FAIL	-
+linker/undef_weak_search_alias	1895	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/utf16_rsp	2995	no	SKIP	SKIP	PASS	PASS	-	-	Inactive in historical Linux build
+linker/validate_gsi	6901	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/validate_gsi_procs_and_typedefs	6954	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/validate_info_stream	6860	no	UNTESTED	UNTESTED	UNTESTED	UNTESTED	-	-	Upstream unit check without linker invocation
+linker/validate_psi	7046	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/weak_alias_comdat_duplicate_fallback	5480	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/weak_alias_vs_weak_alias	1048	no	PASS	FAIL	PASS	FAIL	ERROR_NUMBER	FAIL	-
+linker/weak_alias_vs_weak_antidep	1204	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/weak_alias_vs_weak_lib	1096	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/weak_alias_vs_weak_nolib	1150	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/weak_antidep_vs_weak_alias	1599	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/weak_antidep_vs_weak_antidep	1437	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/weak_antidep_vs_weak_lib	1551	no	PASS	FAIL	PASS	FAIL	BUG	FAIL	-
+linker/weak_antidep_vs_weak_nolib	1503	no	PASS	FAIL	PASS	FAIL	BUG	FAIL	-
+linker/weak_cycle	1940	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/weak_lib_vs_weak_alias	953	no	PASS	FAIL	PASS	FAIL	ERROR_NUMBER	FAIL	-
+linker/weak_lib_vs_weak_antidep	994	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/weak_lib_vs_weak_lib	828	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/weak_lib_vs_weak_nolib	899	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/weak_nolib_vs_weak_alias	1354	no	PASS	FAIL	PASS	FAIL	ERROR_NUMBER	FAIL	-
+linker/weak_nolib_vs_weak_antidep	1389	yes	PASS	FAIL	PASS	FAIL	BUG	PASS	-
+linker/weak_nolib_vs_weak_lib	1306	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/weak_nolib_vs_weak_nolib	1258	no	PASS	FAIL	PASS	FAIL	UNRESOLVED	FAIL	-
+linker/weak_tag	1975	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/weak_vs_common	1647	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/whole_archive	7613	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/zero_length_comdat_referenced_by_reloc	3515	yes	PASS	PASS	PASS	PASS	-	-	-
+linker/zero_length_static_comdat_referenced_by_reloc	3560	no	PASS	UNTESTED	PASS	UNTESTED	NOT_EXERCISED	UNTESTED	Upstream early return for Bald

@@ -1,0 +1,123 @@
+# Windows linker test inventory
+
+Audited on 2026-12-10 against Bald `cfe214f6bd` plus 34 draft Rust tests for the `pe_upstream` integration target. The draft fixtures are cited by filename and were pending at publication. Coverage labels include those fixtures. A port can cover the same behavior with different inputs, and a partial port leaves the named upstream assertion or configuration open. LLD and RAD harness coverage is distinct from Rust ports and passing results.
+
+| Upstream | Scope | Inventory |
+| --- | --- | --- |
+| GNU binutils 2.44 | All six PE-specific drivers in `ld/testsuite/ld-pe` | [GNU case tables](#gnu-binutils) |
+| Zig | All seven cases in `test/link/windows.zig` and their target variants | [Zig case table](#zig) |
+| MinGW-w64 | 179 entries covering all declared CRT test programs and DLL TLS subcases | [CRT register](mingw-crt.tsv) |
+| Rust | 64 Windows link, link-driver, loader, and related cases from `run-make` | [Rust register](rust-run-make.tsv) |
+| LLVM LLD 23.1.1 | All 565 lit tests in `lld/test/COFF` and `lld/test/MinGW` | [LLD register](llvm-lld.tsv) |
+| RAD Linker v0.9.28-alpha | All 137 declarations in `src/linker/tests/linker_tests.c`, with 76 in the audited Linux gate | [RAD register](rad-linker.tsv) |
+
+In the registers, **Open** means the upstream assertion still needs a port. **Related** points to coverage of a similar behavior. A `-` cell indicates an inapplicable field or an unavailable reference.
+
+The draft Rust target runs with `cargo test --profile ci-test --locked -p bald --test pe_upstream -- --nocapture` in a checkout that contains those fixtures. Its PE32 runtime and executable process-detach assertions require a native Windows run.
+
+## GNU binutils
+
+Source revision [binutils-2_44, `ld/testsuite/ld-pe`](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/tree/binutils-2_44/ld/testsuite/ld-pe). The generic DejaGnu harness supports `--target`, and the checked-in [nightly targets](../../../../scripts/nightly.sh) are Linux targets. The tables below cover the PE-specific drivers.
+
+### pe.exp
+
+| Case | Existing Bald coverage and remaining assertions |
+| --- | --- |
+| `.secrel32`, `.secidx`, `.secrel32 w/ relocs`, `.secidx w/ relocs` | **Ported for MinGW targets.** The draft Rust relocation case in `binutils.rs` checks index and byte offset, with and without a base relocation, on i386, x64, and ARM64. The Cygwin x86/x64 `--disable-auto-import` variants and ARM WinCE branches are open. |
+| `Empty export table`, `TLS directory entry` | **Partial.** x64 semantic ports exist. The PE32 tables and original target-specific TLS header values remain open. ARM WinCE requires a supported linker target. |
+| `pe-aarch64` | **Open.** The default-layout immediate, branch and return disassembly fixture is absent. |
+| `aarch64` | **Partial.** The existing port checks `SECTION`, `SECREL` and `ADDR64`. The 0x1000-image-base matrix remains open. It covers `ADDR32`, `ADDR64`, `ADDR32NB`, branch and call `BRANCH26`, `BRANCH19`, `BRANCH14`, `PAGEBASE_REL21`, `REL21`, scaled `PAGEOFFSET_12L` from 8 through 128 bits, and `PAGEOFFSET_12A`, with signed addends. [Related ARM64 tests](../pe/arm64.rs) |
+| `image_size` | **Partial.** The Rust fixture checks aligned PE image bounds. The upstream script and data layout are open. |
+| `export_dynamic_warning` | **Ported.** The Rust fixture checks the warning, cancellation, and the export table when using `--export-all-symbols`. |
+| `longsecn` | **Partial.** [GNU name tests](../pe/mingw_gnu.rs) exercise final-image defaults. The original mix of long, short, and grouped input sections and its header dump are open. |
+| `longsecn-1`, `longsecn-2` | **Partial.** Explicit final-image disable/enable has a Rust port. The original multi-section, code/data/grouped-name matrix is open. |
+| `longsecn-3`, `longsecn-4`, `longsecn-5` | **Blocked.** Relocatable output with default, disabled, and enabled long names, respectively. Bald's [PE frontend](../../../bald-pe-frontend/src/lib.rs) rejects `-r`. |
+| `orphan`, `orphan_nu` | **Partial.** The port checks broad orphan placement. The exact two `.foo` placements around `.rdata`, mixed flags and sizes, and the `--no-leading-underscore` variant remain open. The COFF input audit covers ordering by kind. [Audited checkout](https://github.com/kevinheavey/bald/blob/cfe214f6bd51b48c5c889ac08d084250a01af695/crates/bald/tests/audit34_coffin.rs) |
+| `reloc` | **Partial.** Other Rust tests check base relocation presence and targets. The original relocation blocks, counts, padding, and loader type encodings across GNU targets are open. |
+| `weakdef-1` | **Ported.** A PE32 weak definition stays live under GC and the instruction resolves to the selected data. |
+| `pr19803` | **Partial.** The x64 startup entry is kept under GC without an export. The original decorated startup names and target-specific symbol-table positions remain open. |
+| `PR 19803: not exporting swept symbols` | **Partial.** The port checks the live entry and dead section. The upstream xfail uses the linked DLL/import output and its specific negative symbol check. |
+| `pr26659-weak-undef-sym` | **Partial.** [GNU weak external coverage](../pe/mingw_gnu.rs) checks a guarded call to an undefined weak function. The exact two independent `.refptr` slots and disassembly of both guarded call sites remain open. |
+| `cfi`, `cfi32` | **Ported for MinGW x64 and i386.** One CIE/FDE survives a duplicate COMDAT. The original unwind register sequences and Cygwin i386 run remain open. |
+| `non-C aligned common` | **Partial.** C commons are checked by the aligned-common port. The hand-assembled non-C symbol and exact symbol-table alignment are open. |
+| `exclude-symbols-embedded-i386`, `exclude-symbols-embedded-x86_64` | **Open as upstream cases.** The two embedded `.drectve` fixtures and their precise export sets are absent. [Export exclusions](../pe/exports.rs) exercise related flags. |
+| `exclude-symbols-def-i386`, `exclude-symbols-def-x86_64` | **Partial.** The x64 `.def` exclusion and explicit ordinal case is ported. PE32 and the full upstream export lists remain open. |
+| `symbols-ordinals-hints-exports-ld`, `symbols-ordinals-hints-imports-ld` | **Partial.** The x64 named hints and `NONAME` ordinal round trip is ported. The original table snapshots, i386, and additional eligible targets remain open. |
+| `symbols-ordinals-hints-exports-dlltool` | **Open.** Build the export object with `dlltool -e` and check the resulting DLL name-pointer table. |
+| `symbols-ordinals-hints-imports-dlltool` | **Partial.** A `dlltool -l` x64 import archive is exercised. Other architecture variants and the original complete table dump remain open. |
+
+### pe-compile.exp
+
+| Case | Existing Bald coverage and remaining assertions |
+| --- | --- |
+| `vers-script-1` | **Open.** Anonymous `global: *` and complete `--output-def` export list. |
+| `vers-script-2` | **Open.** Anonymous `local: *` and empty `--output-def` export list. |
+| `vers-script-3` | **Partial.** [GNU option tests](../pe/mingw_gnu.rs) check wildcard-based locality. The original anonymous mixed patterns and full definition-file listing remain open. |
+| `vers-script-4` | **Partial.** A single named node is covered. The ordered two-node export/hide case and complete definition-file listing remain open. |
+| `basefile-secrel` | **Partial.** [Base-file tests](../pe/core_runtime.rs) check positive addresses. The assertion that a `.secrel32` field leaves a zero-byte base file is open. |
+| `aligned common 1` through `aligned common 4` | **Partial.** The Rust port covers four alignments from Clang. The four original compiler-specific common fixtures and exact `nm` output across target variants remain open. |
+
+### Direct DLL drivers
+
+| Driver | Existing Bald coverage and remaining assertions |
+| --- | --- |
+| `pe-run.exp` | **Ported for x64.** The direct `.dll` and `.sl` links and both archive-named symlinks have import-table and runtime checks. Windows hosts use a copy for the archive-named case. Native symlink runs and original compiler/target variants remain open. |
+| `pe-run2.exp` | **Partial.** [DLL input tests](../pe/dll_inputs.rs) and [runtime tests](../pe/core_runtime.rs) cover i386 fastcall/stdcall decoration, `--kill-at`, and fixups. The decorated `.dll` and `.sl` direct and symlink links, each followed by a loader run, remain open as a matrix. |
+| `pe-run2-def.exp` | **Partial.** Existing i386 `.def` decoration and library-search tests cover related behavior. The upstream `.def` provider matrix needs the `-l` import-library case, direct `.dll` and `.sl`, both symlinks, and its four runtime checks. |
+
+### pdb.exp
+
+| Case | Remaining assertions |
+| --- | --- |
+| `test1` / `pdb1` | **Partial.** Current fixture checks the PE RSDS GUID and age against the PDB and reads public symbols. Original CodeView filename, exact info stream and named-stream fields, TPI/IPI headers, DBI substreams, section stream, and public hash/address-map bytes remain open. |
+| `test2` / `pdb2` | **Partial.** Current fixture checks the selected archive member and a live section contribution. Original module record values, names/order for loose and archived objects, and exact section contribution substream remain open. |
+| `test3` / `pdb-strings` | **Open.** Merge two object string tables and verify deduplication and complete `/names` stream contents. |
+| `test4` / `pdb3` | **Open.** Exact DBI source-file substream and both modules' C13 file/checksum/line data after GC. |
+| `test5` / `pdb-types1` | **Open.** TPI type index range, merged records, bucket/hash sizing, hash values, and index-offset skip list. |
+| `test6` / `pdb-types2` | **Open.** IPI type index range, remapping, merged records, bucket/hash sizing, hash values, and skip list. |
+| `test7` / `pdb-types3` | **Open.** Further IPI remapping, record deduplication, hash list, and skip list. |
+| `test8` / `pdb-syms1` | **Open.** Exact GSI, shared symbol record stream and both module symbol streams. |
+| `test9` / `pdb-syms2` | **Partial.** [Existing PDB tests](../pe/options_debug.rs) and [LLD option tests](../pe/lld_link_options.rs) cover related module records. The GNU fixture's module symbols and synthetic linker `S_OBJNAME`, `S_COMPILE3`, and `S_ENVBLOCK` checks remain open. |
+| `test10` / `pdb-inlineelines1` | **Open.** C13 inlinee line records in the second module after type, file and checksum remapping. |
+
+## Zig
+
+Source revision [`18ce961fca33`, Windows cases](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/test/link/windows.zig) and [target matrix](https://github.com/ziglang/zig/blob/18ce961fca33704095d3d09ddbc34703164812d0/test/tests.zig#L3905). The matrix covers x64 GNU and x64 MSVC, with and without libc, using Zig's native path or LLVM/LLD. The constructor case requires GNU with libc. The qualified import case and extra absolute-symbol diagnostic use the self-hosted path. The draft `zig.rs` covers every family.
+
+| Case | Remaining assertions beyond the fixture port |
+| --- | --- |
+| `static-lib` | Mixed Zig/C archives with a Zig weak function, strong data alias and array, the combined runtime result, and the archive's filtered symbol snapshot. |
+| `tls` | The Zig-emitted object section/symbol snapshot, array and local TLS assertions as written, and the other compiler/ABI/libc combinations. |
+| `dynamic-lib-code` | Exact filtered export and import-library snapshots from Zig and the corresponding target combinations. The Bald fixture exercises thunk and IAT calls. |
+| `dynamic-lib-data` | Exact data export and archive snapshots from Zig and target combinations. The fixture already checks data import and alias identity. |
+| `abs-symbol` | Relocation snapshot and the self-hosted Zig diagnostic for an incompatible relocation against an absolute symbol. The positive copied-value behavior is covered. |
+| `explicit-extern-lib-name` | Zig's name-bound external changes resolution for an unqualified call in another archive member too, yielding 84. Bald's explicit PE import alias fixture checks two independently selected providers. The Zig-specific compiler/linker interaction remains open. |
+| `ctor-dtor` | Cross-language Zig main/C initialization and teardown across the two eligible GNU libc backend combinations. The CRT ordering assertion has a C fixture. |
+
+## MinGW-w64 CRT
+
+Source revision [`6bbf64ca2c67`](https://github.com/mingw-w64/mingw-w64/tree/6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875/mingw-w64-crt/testcases). The [register](mingw-crt.tsv) distinguishes direct linker/loader cases from generic CRT behavioral tests and inventories conditional and compile-only targets too.
+
+The register covers 120 main runtime programs, 44 complex-math runtime targets, four compile/link-only programs, and eleven DLL TLS subcases. Upstream disables the unregistered `t_try1.cpp` fixture due to broken exception macros. The register identifies 23 open linker-oriented entries, seven partial ports and five entries with related Bald coverage. Three entries have equivalent ports. Most remaining rows exercise runtime library APIs or compiler builds.
+
+The open linker-oriented cases include no-TLS EXE/DLL, no-atexit DLL, independent EXE native TLS callbacks, CRT/C++ destructor ordering, DLL TLS registration/lifecycle variants, `t_safe_flush`, and the GUI/Unicode startup variants. Existing equivalents for CRT startup and thread-local templates leave gaps in architecture, CRT version and toolchain combinations. The `t_tls_dll` subcases exercise dynamic loading even where a callback kind has a standalone Bald fixture.
+
+## Rust run-make
+
+Source revision [`e25a27c333ec`](https://github.com/rust-lang/rust/tree/e25a27c333ec51e8c440bb867f8f2995dcca69c3/tests/run-make). The [register](rust-run-make.tsv) names PE/COFF cases, PE-specific branches of cross-platform tests, Windows loader smoke tests, and Rust-driver cases that can be mistaken for linker ports. The inventory excludes generic cross-platform compiler tests without a Windows-specific link expectation. The pinned tree contains 439 top-level and 124 nested harnesses. Of the 64 listed, 18 are open, 11 are partial, 20 have related Bald coverage, two have equivalent ports, and 13 primarily check Rust's driver or code generation.
+
+The largest groups still open are full `raw-dylib` target and ABI matrices, real cross-dylib inlining, GNU dlltool discovery/override, standard-library import and deployment contracts, Rust-produced PDB sidecars, and native MSVC diagnostics. Driver-only checks use Rust's compiler harness or a fake linker and need separate attribution from PE linker behavior.
+
+## LLVM LLD
+
+Sources [COFF](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/lld/test/COFF), [MinGW](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/lld/test/MinGW), and [lit configuration](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.1/lld/test/lit.cfg.py). The [register](llvm-lld.tsv) lists 562 COFF tests and three MinGW tests with their feature directives. Auxiliary `Inputs` files are excluded as lit excludes them.
+
+Bald already has the [lit harness](../../../../scripts/difftest-lld-lit.py) for these suites. The default invocation selects ELF. A COFF/MinGW run requires those suite names. Differential mode applies upstream assertions to LLD and captures the parallel Bald invocation for exit status, diagnostics, and artifact presence. The report's output facts are ELF-specific. Strict mode applies upstream assertions to Bald. There is no checked-in case-by-case COFF/MinGW strict baseline or PE pass gate. A cited historical investigation is evidence of an audit, independent of a current pass result or an individual Rust port.
+
+Current harness gaps include PE artifact comparisons for PDBs, import libraries and output-dependent link steps, SDK/host feature selection, and unsupported linker targets such as ARM64EC and ARM64X. The register records explicit target references and the DIA, manifest and Windows features on affected files. `COFF/driver-windows.test` requires native Windows. Target markers on a multi-architecture test can affect one branch of that file.
+
+## RAD Linker
+
+Source revision [v0.9.28-alpha](https://github.com/EpicGames/raddebugger/blob/bf7e2f7655e43bd09b4589924e5f5cf83a673aa3/src/linker/tests/linker_tests.c). The [RAD register](rad-linker.tsv) lists all declarations, the audited Linux gate, and historical Linux and Wine verdicts taken from the [2026-10-22 results](https://github.com/kevinheavey/bald/tree/7257a9938e/scripts/results/rad-testsuite). Historical verdicts are tied to Bald revision `48709ea32`.
+
+The audited checkout's RAD harness runs upstream assertions as written. Its deep validation gates 76 cases on Linux and reports native Windows results separately. The other 61 declarations are outside that gate. Some are SDK-dependent, disabled upstream, or specific to RAD. The register keeps the historical `PASS`, `FAIL`, `CRASH`, `UNTESTED` and `SKIP` values. Cases with no linker invocation are excluded from the set of missing linker ports. The harness and pass list are available at the audited revision. [RAD harness](https://github.com/kevinheavey/bald/blob/cfe214f6bd51b48c5c889ac08d084250a01af695/scripts/difftest-rad-testsuite.py) · [Linux pass list](https://github.com/kevinheavey/bald/blob/cfe214f6bd51b48c5c889ac08d084250a01af695/scripts/expectations/rad-testsuite/bald-passes-linux.txt)

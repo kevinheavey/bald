@@ -1,0 +1,180 @@
+upstream case	kind	configuration	coverage	Bald evidence	remaining assertion
+t__fstat_all	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t__stat_all	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t__sys_errlist	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_aligned_alloc	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_ansi_io	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_assert	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_btowc	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_char16_t	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_cpp_dtor_atexit_order	run	-	Open	-	Static C++ CRT destructor versus atexit execution order.
+t_crtxp_callback_order	run	-	Partial	mingw_crt.rs::crt_startup_callbacks_and_atexit_follow_table_order	Ordered C/C++ initializer placement and atexit covered. Full .CRT$XPW termination sequence and libcrtxp DLL callbacks remain.
+t_ctype	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_excpt_gcc_cpp	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_excpt_int_divzero	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_excpt_int_divzero_thrd	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_excpt_int_overflow	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_excpt_int_overflow_thrd	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_exp_denormal	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_expm1	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fctptr	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fesetenv	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fesetenv_fp10	run	HOST_X86	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fesetenv_fp4	run	HOST_X86	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fesetenv_fp8	run	HOST_X86	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_findfirst	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_float	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fmod	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_format_Z	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_format_Z0	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_format_Z1	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fseeki64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fseeki64_ftelli64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fseeko64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fstat	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fstat_f64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fstat_t64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_fstat_t64_f64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_global_ctors	run	-	Partial	mingw_crt.rs::executable_and_dll_constructors_run_once_and_image_base_is_correct	EXE and DLL constructors exactly once covered. Library unload destructor counts and explicit libgcc archive ordering remain.
+t_imagebase	run	-	Ported	mingw_crt.rs::executable_and_dll_constructors_run_once_and_image_base_is_correct	Checks that the GNU PE linker symbol names the loaded image base.
+t_intrin	compile/link only	-	CRT build	-	Compiler/intrinsic build coverage without an independent PE layout or loader assertion.
+t_intrin_cpp	compile/link only	-	CRT build	-	Compiler/intrinsic build coverage without an independent PE layout or loader assertion.
+t_intrinc	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_iostream	run	!ARM64EC	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_isfine	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_iswctype	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_ivma	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_lfs	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_longjmp_nounwind	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_longjmp_unwind	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_lseeki64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_main	run	-	Related	pe/core_runtime.rs::end_to_end_mingw_crt_program_runs	Exact CRT startup smoke/exit fixture remains; broader MinGW startup and C++ integration already exercised.
+t_main_assert	run	-	Related	pe/core_runtime.rs::end_to_end_mingw_crt_program_runs	Exact CRT startup smoke/exit fixture remains; broader MinGW startup and C++ integration already exercised.
+t_main_cpp	run	-	Related	pe/core_runtime.rs::end_to_end_mingw_crt_program_runs	Exact CRT startup smoke/exit fixture remains; broader MinGW startup and C++ integration already exercised.
+t_matherr	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_mbrlen	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_mbrtowc	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_mbsrtowcs	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_noatexit_dll	run	-	Open	-	Clang-dependent DLL with no implicit atexit support. Upstream skips GCC.
+t_nontls_dll	run	-	Open	-	DLL without TLS must have an absent/zero TLS directory when dynamically loaded.
+t_nontls_exe	run	-	Open	-	Executable without TLS must have an absent/zero TLS directory.
+t_nullptrexception	run	upstream XFAIL	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_pow	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_powi	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_printf	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_printf_g_width	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_readdir	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_safe_flush	run	-	Open	-	libprocdetach DLL shutdown, stdio flushing order and complete runtime output.
+t_scrnsave	compile/link only	-	Open	-	Compile/link-only Win32 screen saver with -mwindows and -lscrnsave.
+t_setjmp	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_setjmpex	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_sigfpe	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_sigv	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_snprintf	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_snprintf0	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_snprintf1	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_snwprintf	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_snwprintf0	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_snwprintf1	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_speed_powl	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stat	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stat_f64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stat_slash	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stat_t64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stat_t64_f64	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_staticconstmember	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stderr_buffering	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stdint	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stprintf0_a	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stprintf0_u	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stprintf1_a	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stprintf1_u	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stprintf_a	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_stprintf_u	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_swprintf	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_swprintf0	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_swprintf1	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_time	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_tls_ansi	run	-	Open	-	Native TLS through CRT helpers in C89 mode and thread isolation.
+t_tls_c11	run	-	Open	-	C11 TLS through the CRT configuration and its per-thread fixture.
+t_tls_cpp	run	!ARM64EC	Open	-	Static C++ runtime/thread-local compatibility. Upstream disables this on Arm64EC.
+t_tls_dll	run	-	Open	-	LoadLibrary/FreeLibrary matrix. Eleven DLL fixtures are inventoried below by file.
+t_tls_dll_native	run	-	Partial	mingw_crt.rs::dll_tls_callbacks_precede_entry_and_run_for_a_new_thread	Imported DLL native TLS process/thread attach and thread detach covered. Full CRT fixture and platform skip paths remain.
+t_tls_dll_native_process_detach	run	-	Partial	mingw_crt.rs::executable_and_dll_tls_callbacks_run_during_process_detach	Port checks explicit DLL unload. The statically imported DLL’s process-exit callback and exit-code test remain.
+t_tls_exe_cxa_atexit_order	run	-	Open	-	Executable C++ ABI TLS destructor and atexit ordering. Needs the corresponding MinGW CRT and C++ runtime.
+t_tls_exe_dtor	run	-	Open	-	CRT TLS destructor registration and execution on thread exit.
+t_tls_exe_dtor_atexit_order	run	-	Open	-	TLS destructor vs atexit when the executable exits.
+t_tls_exe_dyn	run	-	Ported	mingw_crt.rs::dynamic_crt_tls_initializer_runs_on_process_and_thread_attach	Checks the TLS directory and CRT startup at process and thread attach, including GC.
+t_tls_exe_native	run	-	Partial	mingw_crt.rs::dll_tls_callbacks_precede_entry_and_run_for_a_new_thread	Equivalent callback sequence in a DLL. The EXE-hosted attach/thread-detach fixture remains.
+t_tls_exe_native_process_detach	run	-	Partial	mingw_crt.rs::executable_and_dll_tls_callbacks_run_during_process_detach	Native Windows uses output from the process-detach callback. The upstream status-override variant and native runtime verification remain.
+t_tls_exe_var	run	-	Ported	mingw_crt.rs::executable_tls_template_is_initialized_separately_for_each_thread	Checks the PE TLS template and distinct per-thread storage.
+t_tmpfile	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_towctrans	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_trycatch	run	-	CRT runtime	-	Upstream exception/unwind or runtime-fault behavior. No dedicated port of this CRT case. Broader PE unwind coverage is separate.
+t_tsearch	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_utime	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_vsscanf	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_wassert	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_wcrtomb	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_wcsrtombs	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_wcstok_s	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_wctob	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_wctype	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+t_winmain	compile/link only	-	Related	pe/archives_comdat.rs; pe/mingw_gnu.rs::default_entries_are_gnu_lds	GUI -mwindows compile/link fixture.
+t_winmain_assert	run	-	Related	pe/core_runtime.rs; pe/archives_comdat.rs	GUI startup plus assertion/exit path.
+t_wreaddir	run	-	CRT runtime	-	Upstream library/API or language-runtime assertion. No dedicated port of this CRT case identified.
+complex/tests32/cimag	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/creal	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/cabs	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/cacos	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/cacosh	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/carg	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/casin	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/casinh	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/catan	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/catanh	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/ccos	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/ccosh	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/cexp	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/clog	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/conj	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/cpow	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/cproj	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/csin	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/csinh	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/csqrt	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/ctan	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests32/ctanh	run	LIB32	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/cimag	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/creal	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/cabs	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/cacos	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/cacosh	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/carg	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/casin	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/casinh	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/catan	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/catanh	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/ccos	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/ccosh	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/cexp	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/clog	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/conj	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/cpow	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/cproj	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/csin	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/csinh	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/csqrt	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/ctan	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+complex/tests64/ctanh	run	LIB64	CRT runtime	-	Complex math behavior using the CRT test archive. No dedicated port.
+t_tls_dll/libtls01.dll	DLL subcase	Windows loader; CRT-dependent	Partial	mingw_crt.rs::dll_tls_callbacks_precede_entry_and_run_for_a_new_thread; mingw_crt.rs::executable_and_dll_tls_callbacks_run_during_process_detach	native PE TLS callbacks. Imported thread lifecycle and explicit unload are covered separately. The upstream dynamically loaded DLL sequence and old Windows branches remain.
+t_tls_dll/libtls02.dll	DLL subcase	Windows loader; CRT-dependent	Open	mingw_crt.rs::dynamic_crt_tls_initializer_runs_on_process_and_thread_attach	CRT dynamic TLS initialization. The EXE fixture covers dynamic TLS. This DLL registers and observes its callback through GetProcAddress/LoadLibrary.
+t_tls_dll/libtls03.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	CRT one-shot TLS destructor. Register and observe the CRT TLS destructor on thread detach.
+t_tls_dll/libtls04.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	CRT onexit callback. Register onexit in a DLL and check unload behavior.
+t_tls_dll/libtls05.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	CRT atexit callback. Register atexit in a DLL and check unload behavior.
+t_tls_dll/libtls06.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	C++ ABI TLS destructor. Register the __cxa TLS destructor variant.
+t_tls_dll/libtls07.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	MinGW C++ ABI TLS destructor. Register the MinGW __cxa TLS destructor variant.
+t_tls_dll/libtls08.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	C++ ABI one-shot thread destructor. Register the __cxa thread-atexit variant and observe detach.
+t_tls_dll/libtls09.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	MinGW one-shot thread destructor. Register the MinGW __cxa thread-atexit variant and observe detach.
+t_tls_dll/libtls10.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	GCC mingwthr TLS key destructor. Check __mingwthr key destructor registration and execution.
+t_tls_dll/libtls11.dll	DLL subcase	Windows loader; CRT-dependent	Open	-	w64mingwthr TLS key destructor. Check __w64_mingwthr key destructor registration and execution.
