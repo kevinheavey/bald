@@ -1,0 +1,43 @@
+name: MinGW regression
+on:
+  push:
+    branches: ['verify/mingw-wrapper-20261210']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mingw:
+    runs-on: windows-2025
+    env:
+      BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL: '0'
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '1'
+      CARGO_PROFILE_CI_TEST_DEBUG: '0'
+      CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
+      SCCACHE_DIR: ${{ github.workspace }}/target/native-tests-sccache
+      SCCACHE_CACHE_SIZE: 2G
+      SCCACHE_IDLE_TIMEOUT: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-windows
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - run: uv python install
+      - name: Install LLVM tools
+        run: . .\scripts\ci-install-windows-llvm.ps1
+      - uses: ./.github/actions/windows-pe-lto
+        with:
+          save: false
+      - uses: ./.github/actions/windows-rust-cache
+        with:
+          key-prefix: bald-native-tests-sccache-v1
+      - name: Verify file handling
+        run: cargo test --locked -p bald-pe-image-buf -p bald-output-reservation
+      - name: Verify MinGW GCC's plugin arguments
+        shell: powershell
+        run: |
+          . .\scripts\windows-env.ps1 -Quiet
+          Get-Command x86_64-w64-mingw32-gcc -ErrorAction Stop
+          cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald --test pe_coff_links mingw_links_report_plugins_bald_does_not_run -- --nocapture
+          exit $LASTEXITCODE
