@@ -28,6 +28,8 @@ mod run_with;
 mod subreaper;
 #[cfg(unix)]
 mod wasm_partial;
+#[cfg(unix)]
+mod wasm_validation;
 mod windows_link_sets;
 
 fn workspace() -> &'static Path {
