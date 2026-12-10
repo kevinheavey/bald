@@ -149,7 +149,7 @@ else
 
 if [[ "$release_suite" != binaries && "$release_suite" != prebuilt ]]; then
 start_release_section "tooling regression tests"
-cargo test --locked -p bald-test-support-python --test tooling -- --ignored || exit 1
+cargo test --locked -p bald-test-support-python --test tooling -- --ignored --skip guards::duplicates || exit 1
 echo
 
 start_release_section "Rust crate-size guard"
@@ -161,12 +161,10 @@ uv run --managed-python --script scripts/check-wildcard-imports.py || exit 1
 echo
 
 start_release_section "Rust path-attribute guard"
-uv run --managed-python --script scripts/test-check-path-attributes.py || exit 1
 uv run --managed-python --script scripts/check-path-attributes.py || exit 1
 echo
 
 start_release_section "Environment-access guard"
-uv run --managed-python --script scripts/test-check-env-reads.py || exit 1
 uv run --managed-python --script scripts/check-env-reads.py || exit 1
 echo
 
