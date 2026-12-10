@@ -1987,3 +1987,19 @@ Looked at and left:
   swept global's flags still carry TLS, which debug-section relocations against dead globals read,
   and the type can come from an undefined reference, so the read stays.
 - The keyed `ready` check counts every row word serially, but beside the longer GC arm.
+
+### Small items, round 3 (2026-12-10, on main)
+
+Main now matches the keyed branch on stage-gc x16 (75.8 vs 76.3 ms) and beats it on dead-4000
+(10.8 vs 11.9), so small items go to main directly. Landed: the archive member scan builds its two
+section-name searchers once (main 13b0ea5be4; -0.2..-0.4 ms, near noise).
+
+Measured and dropped: skipping `alloc_zeroed`'s memset for carves from a fresh bump chunk (neutral;
+the memset faults come from realloc growth of one-pass selection's lists, not zeroed allocations).
+
+Inherent, left: the member scan's first read of every section header (137 MB, cold; it needs
+them all for the symbol table, group and LTO checks) and parse's `strlen` of section names (cold
+shstrtab, ~60 cycles a call; lengths could come from the member scan's pass over the same table,
+but only through new plumbing from scan to parse). Main's whole-run top on stage-gc x16 (Mcycles):
+walk resolver 347, member scan 311, page clearing 249, section scan 230, `strlen` 128, parse 114,
+the member scan's searches 99, `read_hpet` 95, GC file precompute 95, `build_object_symbols` 94.
