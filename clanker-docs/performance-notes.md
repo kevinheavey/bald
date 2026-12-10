@@ -328,6 +328,23 @@ alternating rounds: Blender release -10 ms min / -13 median, libmergedlo
 Godot release level. The open's `fallocate` over the reserved range still
 takes ~2 ms, waiting on the shrink's inode lock.
 
+## Low-width stretches of a Chrome release link (i9, 2026-12-10)
+
+A frame-pointer profile counted ~150 ms below 12 busy CPUs. The split of
+lazy members' symbols for the LLD-order drain ran on the drain pool's 8
+workers while the link pool idled waiting for extractions (7 ms); on the
+link pool it overlaps the last parses (8bb44e16ba, -9..-12 ms). The drain
+then runs alone 5-6 ms before its first extractions reach the parsers,
+spread over repeat checks, the initial read sort and first members.
+
+Resolution's numbering and precedence walks run one task per name shard,
+16 of them on 24 workers, so 8 workers idle and the slowest shard (16-22
+ms) sets the end. 64 shards (with the `unkeyed` file mask widened past
+u16, which otherwise wraps silently in release builds) was 9-17 ms slower
+on Chrome release: per-file shard offsets and per-shard passes elsewhere
+cost more than the balance saves. The shard count also orders `.symtab`'s
+globals, so changing it changes the output bytes (not `.dynsym`).
+
 ## Startup input pricing is not a lever (i9, 2026-12-10)
 
 Pricing Chrome's 19k command-line inputs (`prime_input_sizes`) takes ~4 ms
