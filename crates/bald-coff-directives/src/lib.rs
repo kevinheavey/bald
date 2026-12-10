@@ -121,7 +121,9 @@ static SPECIAL: [bool; 256] = {
 /// (`SPECIAL`): sixteen at a time where SSE2 (all of x86-64) compares them.
 #[inline]
 fn plain_len(data: &[u8]) -> usize {
-    let mut at = 0;
+    let at = 0;
+    #[cfg(target_arch = "x86_64")]
+    let mut at = at;
     #[cfg(target_arch = "x86_64")]
     while at + 16 <= data.len() {
         use core::arch::x86_64::{_mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8};

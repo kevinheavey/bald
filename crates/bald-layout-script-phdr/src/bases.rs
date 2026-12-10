@@ -45,7 +45,6 @@ pub fn load_addresses(
     })
 }
 
-#[expect(clippy::too_many_arguments, reason = "the layout facts an expression environment reads are independent")]
 pub(super) fn with_env<T, const RELOCATABLE: bool>(
     sc: &Sections,
     outputs: &[OutputSection],
