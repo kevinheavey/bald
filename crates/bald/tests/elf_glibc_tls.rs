@@ -38,12 +38,20 @@ fn build_driver(static_driver: bool) -> TestDir {
 }
 
 fn drive(t: &TestDir, case: &str, static_driver: bool) {
+    drive_tunable(t, case, static_driver, "");
+}
+
+fn drive_tunable(t: &TestDir, case: &str, static_driver: bool, tunable: &str) {
     static DYNAMIC: OnceLock<TestDir> = OnceLock::new();
     static STATIC: OnceLock<TestDir> = OnceLock::new();
     let cache = if static_driver { &STATIC } else { &DYNAMIC };
     let driver = cache.get_or_init(|| build_driver(static_driver)).path("driver");
     output_ok(
-        Command::new(driver).current_dir(t.dir.path()).env_remove("LD_LIBRARY_PATH").arg(case),
+        Command::new(driver)
+            .current_dir(t.dir.path())
+            .env_remove("LD_LIBRARY_PATH")
+            .env("GLIBC_TUNABLES", tunable)
+            .arg(case),
         &format!("run glibc tst-tls{case} fixture"),
     );
 }
@@ -569,4 +577,187 @@ fn tst_tls22() {
 #[test]
 fn tst_tls22_gnu2() {
     tls_cross_module("-mtls-dialect=gnu2");
+}
+
+fn tls_slot(t: &mut TestDir, name: &str, size: usize, model: &str, dialect: &str) {
+    let source = format!(
+        "__thread int slot[{size}] __attribute__((tls_model(\"{model}\")));\n\
+         int bump(void) {{return ++slot[0];}}\n\
+         int reset(void) {{return slot[0] = 0;}}",
+    );
+    let object = t.obj(&format!("{name}.c"), &source, &["-fPIC", dialect, "-O2"]);
+    let soname = format!("-Wl,-soname,{name}");
+    let image = link(t, name, &[&object], &["-shared", "-Wl,--no-as-needed", &soname, "-lc"]);
+    let expected = match (model, dialect) {
+        ("initial-exec", _) => "R_X86_64_TPOFF64",
+        (_, "-mtls-dialect=gnu2") => "R_X86_64_TLSDESC",
+        _ => "R_X86_64_DTPMOD64",
+    };
+    let relocs = readelf_stdout(&["-Wr"], &image);
+    assert!(relocs.contains(expected), "{relocs}");
+}
+
+#[test]
+fn tst_tls19() {
+    let mut t = TestDir::new();
+    let a = shared(
+        &mut t,
+        "initial.so",
+        "static __thread int slot __attribute__((tls_model(\"initial-exec\")))=666; int first(void){return slot;}",
+        &[],
+    );
+    let b = shared(
+        &mut t,
+        "local.so",
+        "static __thread int slot __attribute__((tls_model(\"local-dynamic\")))=42; int second(void){return slot;}",
+        &[],
+    );
+    shared(
+        &mut t,
+        "entry.so",
+        "int first(void), second(void); int verify(void) {return first()!=666 || second()!=42;}",
+        &[&a, &b],
+    );
+    drive(&t, "tls19", false);
+}
+
+fn initial_exec_case(namespaces: bool) {
+    let mut t = TestDir::new();
+    tls_slot(&mut t, "dynamic0.so", 2048, "global-dynamic", "-mtls-dialect=gnu");
+    for index in 0..2 {
+        tls_slot(&mut t, &format!("initial{index}.so"), 96, "initial-exec", "-mtls-dialect=gnu");
+    }
+    tls_slot(&mut t, "too-large.so", 4096, "initial-exec", "-mtls-dialect=gnu");
+    drive(&t, if namespaces { "initial-exec-namespaces" } else { "initial-exec" }, false);
+}
+
+#[test]
+fn tst_tls_ie() {
+    initial_exec_case(false);
+}
+
+#[test]
+fn tst_tls_ie_dlmopen() {
+    initial_exec_case(true);
+}
+
+#[test]
+fn tst_tls_manydynamic() {
+    let mut t = TestDir::new();
+    for index in 0..32 {
+        tls_slot(&mut t, &format!("dynamic{index}.so"), 512, "global-dynamic", "-mtls-dialect=gnu");
+    }
+    drive(&t, "many-dynamic", false);
+}
+
+#[test]
+fn tst_tls21() {
+    let mut t = TestDir::new();
+    tls_slot(&mut t, "dynamic0.so", 1024, "global-dynamic", "-mtls-dialect=gnu");
+    drive(&t, "concurrent", false);
+}
+
+fn dynamic_first_access(dialect: &str, tunable: &str) {
+    let mut t = TestDir::new();
+    tls_slot(&mut t, "dynamic0.so", 1024, "global-dynamic", dialect);
+    drive_tunable(&t, "first-access", false, tunable);
+}
+
+#[test]
+fn tst_tls23() {
+    dynamic_first_access("-mtls-dialect=gnu", "");
+}
+
+fn reuse_tls_id(dialect: &str) {
+    let mut t = TestDir::new();
+    for index in 0..4 {
+        tls_slot(&mut t, &format!("dynamic{index}.so"), 1024, "global-dynamic", dialect);
+    }
+    drive(&t, "reuse-id", false);
+}
+
+#[test]
+fn tst_tls20() {
+    reuse_tls_id("-mtls-dialect=gnu");
+}
+
+#[test]
+fn tst_tlsgap() {
+    reuse_tls_id("-mtls-dialect=gnu2");
+}
+
+#[test]
+fn tst_gnu2_tls1() {
+    let mut t = TestDir::new();
+    let library = t.obj(
+        "slot.c",
+        r#"
+extern __thread int external;
+static __thread int local = 2;
+int *get_external(void) {return &external;}
+int *get_local(void) {return &local;}
+void change(void) {external = 3; local = 4;}
+"#,
+        &["-fPIC", "-mtls-dialect=gnu2"],
+    );
+    let dso = link(&t, "slots.so", &[&library], &["-shared", "-Wl,-soname,slots.so"]);
+    let relocs = readelf_stdout(&["-Wr"], &dso);
+    assert!(relocs.matches("R_X86_64_TLSDESC").count() >= 2, "{relocs}");
+    let main = t.obj(
+        "main.c",
+        r#"
+__thread int external = 1;
+int *get_external(void), *get_local(void);
+void change(void);
+int main(void) {
+    int *ex = get_external(), *local = get_local();
+    if (ex != &external || *ex != 1 || *local != 2) return 1;
+    change();
+    return *ex != 3 || *local != 4 || get_external() != ex || get_local() != local;
+}
+"#,
+        &["-fPIE"],
+    );
+    let exe = link(&t, "gnu2", &[&main, &dso], &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    output_ok(&mut Command::new(exe), "verify GNU2 TLS reads and writes");
+}
+
+macro_rules! tls_first_access {
+    ($($test:ident: $tunable:literal;)*) => {
+        $(
+            #[test]
+            fn $test() {
+                dynamic_first_access("-mtls-dialect=gnu2", $tunable);
+            }
+        )*
+    };
+}
+
+tls_first_access! {
+    tst_gnu2_tls2: "";
+    tst_gnu2_tls2_x86_noxsave: "glibc.cpu.hwcaps=-XSAVE";
+    tst_gnu2_tls2_x86_noxsavec: "glibc.cpu.hwcaps=-XSAVEC";
+    tst_gnu2_tls2_x86_noxsavexsavec: "glibc.cpu.hwcaps=-XSAVE,-XSAVEC";
+}
+
+fn reject_tls_executable(pie: bool) {
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "unopenable.c",
+        "__thread int marker = 42; int main(void) {return marker != 42;}",
+        &[if pie { "-fPIE" } else { "-fno-pie" }],
+    );
+    link(&t, "executable", &[&main], &[if pie { "-pie" } else { "-no-pie" }]);
+    tls_slot(&mut t, "dynamic0.so", 1024, "global-dynamic", "-mtls-dialect=gnu");
+    drive(&t, "reject-executable", false);
+}
+
+#[test]
+fn tst_dlopen_tlsmodid() {
+    reject_tls_executable(false);
+}
+
+#[test]
+fn tst_dlopen_tlsmodid_pie() {
+    reject_tls_executable(true);
 }
