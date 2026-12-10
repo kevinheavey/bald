@@ -19,7 +19,7 @@ const LTO_OPTIONS: &[&str] = &[
 ];
 
 #[derive(Clone, Copy)]
-#[allow(dead_code)] // Target-specific cases only use the link action.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub(crate) enum Action {
     Assemble,
     Link,
@@ -28,7 +28,7 @@ pub(crate) enum Action {
     IncrementalLink,
 }
 
-#[allow(dead_code)] // The target-specific cases only inspect WPA dumps.
+#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub(crate) enum Artifact {
     Symbols,
     Assembly,
@@ -52,6 +52,7 @@ pub(crate) struct Case {
     pub scans: &'static [Scan],
     pub diagnostics: &'static [Diagnostic],
     pub min_gcc: u32,
+    pub timeout: Duration,
     pub probe: Option<(&'static str, &'static str)>,
 }
 
@@ -66,7 +67,8 @@ pub(crate) const DEFAULT_CASE: Case = Case {
     suppress_link_flags: "",
     scans: &[],
     diagnostics: &[],
-    min_gcc: 0,
+    min_gcc: 14,
+    timeout: Duration::from_secs(30),
     probe: None,
 };
 
@@ -74,18 +76,18 @@ impl Case {
     pub(crate) fn run(&self) {
         static GCC_VERSION: OnceLock<Option<u32>> = OnceLock::new();
         let Some(version) = *GCC_VERSION.get_or_init(gcc_version) else {
-            eprintln!("skipping {}: native GCC with liblto_plugin.so is required", self.name);
+            eprintln!("skipping: {}: native GCC with liblto_plugin.so is required", self.name);
             return;
         };
         if version < self.min_gcc {
-            eprintln!("skipping {}: requires GCC {}, found GCC {version}", self.name, self.min_gcc);
+            eprintln!("skipping: {}: requires GCC {}, found GCC {version}", self.name, self.min_gcc);
             return;
         }
-        if let Some((flags, source)) = self.probe {
-            if !supports_target(flags, source) {
-                eprintln!("skipping {}: GCC or its assembler does not support {flags}", self.name);
-                return;
-            }
+        if let Some((flags, source)) = self.probe
+            && !supports_target(flags, source)
+        {
+            eprintln!("skipping: {}: GCC or its assembler does not support {flags}", self.name);
+            return;
         }
         for flags in self.variants {
             self.run_variant(flags);
@@ -166,6 +168,21 @@ impl Case {
                 self.name
             );
         }
+        // The diagnostic-pragmas cases also check that GCC suppresses the
+        // warning at every call site without a dg-lto-warning directive.
+        if self.diagnostics.iter().any(|Diagnostic(_, _, _, pattern)| *pattern == "-Wfree-nonheap-object") {
+            for warning in
+                stderr.lines().filter(|text| text.contains("warning:") && text.ends_with("[-Wfree-nonheap-object]"))
+            {
+                assert!(
+                    self.diagnostics
+                        .iter()
+                        .any(|Diagnostic(file, line, _, _)| warning.contains(&format!("{file}:{line}:"))),
+                    "{}: unexpected warning ({flags})\n{warning}",
+                    self.name
+                );
+            }
+        }
     }
 
     fn scan(&self, dir: &Path, Scan(artifact, pattern, expected): &Scan) {
@@ -198,7 +215,7 @@ impl Case {
     }
 
     fn ok(&self, command: &mut Command) -> Output {
-        let (output, timed_out) = output_with_timeout(command, Duration::from_secs(30));
+        let (output, timed_out) = output_with_timeout(command, self.timeout);
         assert!(!timed_out, "{}: {command:?} timed out", self.name);
         assert!(
             output.status.success(),
