@@ -282,12 +282,24 @@ mod route_tests {
             LazySym::WeakUndef(b"v"),
         ];
         let meta = [1, 3, 2, 1, 0].map(|h| GsymMeta { len: 1, flags: 0, h, c: 0 });
+        let member = bald_input_types::MemberUnit {
+            grouped: false.into(),
+            has_deplibs: false,
+            name: "lib.a(m.o)",
+            archive_name_len: 5,
+            rank: 0,
+            read_until: 0.into(),
+            data: &[],
+            syms: LazyRows::Ready(&syms),
+            meta: &meta,
+        };
         for shards in [1, 2, 4, 8] {
-            let routes = DefinitionRoutes::new(LazyRows::Ready(&syms), &meta, shards);
+            let routes = Routes::new(&RawInput::Member(&member), &meta, shards, false, &|_| true, &|_| {});
             for shard in 0..shards {
                 let expected: Vec<_> =
                     [1, 2, 3].into_iter().filter(|&i| meta[i].h as usize & (shards - 1) == shard).collect();
-                assert_eq!(routes.shard(shard), expected);
+                let indices: Vec<_> = routes.shard(shard).iter().map(|route| route.index()).collect();
+                assert_eq!(indices, expected);
             }
         }
     }
