@@ -10,7 +10,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/48656283615/attempts/1/logs" > "$RUNNER_TEMP/logs.zip" 2>"$RUNNER_TEMP/reason"; then
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/48656283615/attempts/2/logs" > "$RUNNER_TEMP/logs.zip" 2>"$RUNNER_TEMP/reason"; then
             echo "::warning::$(head -c 400 "$RUNNER_TEMP/reason")"
             exit 1
           fi
@@ -19,7 +19,7 @@ jobs:
           from pathlib import Path
           with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"],"logs.zip")) as z:
               lines=[line for name in z.namelist() if '/' not in name for line in z.read(name).decode(errors='replace').splitlines()]
-          errors=[s for s in lines if re.search(r"\bErr:\d+|Z [EW]: |Could not connect|Failed to fetch|Connection failed",s)]
+          errors=[s for s in lines if 'Tried to start delayed item' not in s and re.search(r"\bErr:\d+|Z [EW]: |Could not connect|Failed to fetch|Connection failed",s)]
           for line in errors[-18:]:
               print("::notice::"+line.replace("%","%25")[:500])
           print(len(errors),"matching lines")
