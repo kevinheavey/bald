@@ -1,5 +1,5 @@
 use anyhow::Result;
-use bald_args_elf::LinkArgs;
+use bald_args_elf::{LinkArgs, UndefAction};
 use bald_layout::{LayoutInputs, compute as compute_layout};
 use bald_layout_types::Layout;
 use bald_resolve_types::{Definition, Resolution};
@@ -111,8 +111,8 @@ fn rebind_missing<'link>(
             files: inputs.files,
             unresolved: bald_args_elf::Unresolved::ReportAll,
             undef_action: match args.elf.linking.undef_action {
-                bald_args_elf::UndefAction::ReportOnly => bald_args_elf::UndefAction::ReportOnly,
-                _ => bald_args_elf::UndefAction::Fail,
+                UndefAction::ReportOnly => UndefAction::ReportOnly,
+                UndefAction::Warn | UndefAction::Fail => UndefAction::Fail,
             },
             ignore_unresolved: &args.elf.linking.ignore_unresolved,
             // ELF finish checks explicit header requirements after the final layout.
