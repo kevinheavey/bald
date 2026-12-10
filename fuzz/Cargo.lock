@@ -905,7 +905,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-codeview-incremental"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1469,7 +1469,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-types"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-property-read",
 ]
@@ -3423,7 +3423,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3524,7 +3524,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-merge"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3555,7 +3555,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-server"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3569,7 +3569,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-uses"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

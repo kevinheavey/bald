@@ -1291,7 +1291,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-codeview-incremental"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-reindex"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -1313,7 +1313,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -4114,7 +4114,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-types"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-property-read",
 ]
@@ -13238,7 +13238,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-globals"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13254,7 +13254,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13316,7 +13316,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13420,7 +13420,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-index"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13430,7 +13430,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-merge"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13464,7 +13464,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-server"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -13478,7 +13478,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-uses"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -14140,7 +14140,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -14180,7 +14180,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
