@@ -1895,3 +1895,19 @@ definer, and resolution then folds every row again, numbers globals by compactin
 writes records. Landed meanwhile: one-pass selection parses members four per task, fetching the
 next member's headers (main e7e79b02d7; stage-select x16 -1.6 ms, Zed -13 ms). Measured and
 dropped: the same look-ahead in the archive member scan (expand unchanged), 16 workers.
+
+### Keyed resolution after the per-row summary (2026-12-10)
+
+Stage markers on stage-gc x16 (ac062c6ec6): fold 2.6 ms, per-key pass (records + per-key
+summary) 2.7, per-row pass 1.2 (from 4.4 before the summary), unkeyed 0.4, replay 0.2; the 2.7 ms
+"alloc" window is mostly layout's classify prepass sharing the cores. Resolution's own work is
+~7 ms, against Wild's 6.8 ms "resolve symbols". Measured and dropped:
+- Cut 4 alone (records at definition rows): +0.3 ms; superseded by the summary pass.
+- `seen` in the definition cell's spare byte: neutral.
+- Write prefetch (`prefetchw`) for the fold's cells: neutral.
+- Selection marking a name's only definition (word bit 0) so the fold stores without an atomic:
+  the `lock cmpxchg` hotspot disappears but the stall moves to the next load; neutral. The fold
+  is bound by its scattered cell lines, not the lock.
+- Parallel merge of the per-file GC precompute pieces (`precompute_pipelined`): neutral.
+Before resolution: COMDAT and the GC merge 1.36 ms at under half the cores' cycles, link options
+0.64 ms.
