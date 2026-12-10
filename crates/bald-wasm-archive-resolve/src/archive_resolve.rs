@@ -49,7 +49,7 @@ pub struct Resolved<'a> {
     pub shared_definitions: HashMap<String, usize>,
     pub variants: BTreeMap<String, bald_wasm_variants::variants::Resolution>,
     /// The --wrap names wasm-ld wraps, in command-line order.
-    pub wrapped: Vec<String>,
+    pub wrapped: bald_wasm_names::wrapping::ResolvedWraps,
 }
 pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<'a>>> {
     let ResolvedInputs {
@@ -162,7 +162,7 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
     let mut parsed_members = Pending::new(parse_pool.map_or(0, |pool| pool.current_num_threads().saturating_mul(2)));
     let mut unselected: Vec<(usize, usize)> = Vec::new();
     let mut selected_for = vec![None; lazy.len()];
-    let mut wraps = wrap::Wraps::default();
+    let mut wraps = opts.wrap.resolve();
     let resolved = scoped(parse_pool.map(|pool| &**pool), |parallel| {
         // Keep resolution on the caller while scoped jobs fill ordered slots.
         // Scope completion joins unused speculative work on every return path.
@@ -187,9 +187,10 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
             // into a second table used solely to discover additional inputs. Stub
             // dependencies and LTO still need the normal closure below.
             if lazy.is_empty() && lto.input_count() == 0 && !lto.dirty() && stubs.is_empty() {
-                while wraps.next(opts, |name| {
-                    wrap::in_objects(&objects, &active, name) || shared_definitions.contains_key(name)
-                }) {}
+                while wraps
+                    .next(|name| wrap::in_objects(&objects, &active, name) || shared_definitions.contains_key(name))
+                {
+                }
                 let mut duplicate_warnings = Vec::new();
                 let (defs, variants) =
                     definitions(&objects, &active, opts, &mut duplicate_warnings, &lto, archive_pool.as_deref(), &[])?;
@@ -290,17 +291,17 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
                 needed.extend(runtime.needed.iter().copied());
                 lto.extend_needed(&mut names, &mut needed, !incremental_needed)?;
                 if !incremental_needed {
-                    wrap::needed(&wraps.wrapped, &mut names, &mut needed);
+                    wrap::needed(wraps.names(), &mut names, &mut needed);
                 }
                 // Selected bitcode can define what wrapping references, as it
                 // can any other name above; no member is selected for it.
-                let wrapping = !wraps.wrapped.is_empty();
+                let wrapping = !wraps.names().is_empty();
                 needed.retain(|&n| unresolved(n, &names) && !(wrapping && lto.has_extraction_definition(n)));
                 queue.rebuild(&extraction, &needed);
             }
             bald_wasm_archive_lto::stubs::activate(
                 &mut stubs,
-                &wraps.wrapped,
+                wraps.names(),
                 &weak_stubs,
                 &mut roots,
                 &mut names,
@@ -392,7 +393,7 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
                 {
                     roots.push("__wasm_call_dtors".into());
                 }
-            } else if wraps.next(opts, |name| {
+            } else if wraps.next(|name| {
                 names
                     .find(name)
                     .is_some_and(|id| needed.contains(&id) || extraction.first_unselected_provider(&id).is_some())
@@ -400,7 +401,7 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
                     || shared_definitions.contains_key(name)
                     || wrap::in_objects(&objects, &active, name)
             }) {
-                for id in wrappers.decide(&wraps.wrapped, &mut names, &mut needed, unresolved) {
+                for id in wrappers.decide(wraps.names(), &mut names, &mut needed, unresolved) {
                     queue.push(&extraction, id);
                 }
             } else if lto.dirty() {
@@ -424,7 +425,7 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
                     lto: &lto,
                     shared: (&shared_definitions, &library_positions),
                     runtime_roots: &runtime.selected_roots,
-                    wrapped: &wraps.wrapped,
+                    wrapped: wraps.names(),
                 });
                 if !order.unselected.is_empty() {
                     unselected.extend(order.unselected.into_iter().rev());
@@ -531,7 +532,7 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
                         unselected: &mut unselected,
                         unreached: &mut unreached,
                         runtime_roots: &runtime.selected_roots,
-                        wrapped: &wraps.wrapped,
+                        wrapped: wraps.names(),
                     })
                     && let Some(slots) = &mut retained_definitions
                     && replay_definitions(
@@ -619,7 +620,7 @@ pub fn run<'ctx, 'a>(input: ResolvedInputs<'ctx, 'a>) -> Result<Option<Resolved<
         roots,
         shared_definitions,
         variants,
-        wrapped: wraps.wrapped,
+        wrapped: wraps.finish(),
     }))
 }
 struct Reorder<'x, 'a> {

@@ -241,14 +241,8 @@ fn link_impl<'a>(
     if let Some(toolchain) = lto_toolchain {
         crate::relink::note_toolchain(context, opts, &toolchain);
     }
-    let mut effective_opts;
-    let opts = if opts.wrap.is_empty() {
-        opts
-    } else {
-        effective_opts = opts.clone();
-        effective_opts.wrap.retain(|name| wrapped.contains(name));
-        &effective_opts
-    };
+    let effective_opts = opts.with_resolved_wraps(&wrapped);
+    let opts = effective_opts.as_ref();
     reports::extracted(opts, &extraction_rows)?;
     timer.phase("wasm-resolution");
     drop(lazy);
@@ -292,7 +286,7 @@ fn link_impl<'a>(
     {
         bald_wasm_import_names::import_names(&objects, &active, &defs)?;
     }
-    wrap::apply(opts, &mut objects, &mut active, &mut defs, storage)?;
+    wrap::apply(&wrapped, opts.relocatable(), &mut objects, &mut active, &mut defs, storage)?;
     normalize_import_signatures(&mut objects, &active, &defs)?;
     if opts.relocatable() {
         recover_signature_mismatches(&mut objects, &active, &defs, diagnostics, storage, None, None)?;

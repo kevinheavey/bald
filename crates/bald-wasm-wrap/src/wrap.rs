@@ -42,33 +42,6 @@ impl Wrappers {
     }
 }
 
-/// wasm-ld takes each --wrap in turn once the inputs are loaded, and wraps a
-/// name only if its symbol table then holds it; the members that wrapping
-/// extracts can add names for the next --wrap only.
-#[derive(Default)]
-pub struct Wraps {
-    /// The names wrapped so far, in command-line order.
-    pub wrapped: Vec<String>,
-    stage: usize,
-}
-
-impl Wraps {
-    /// Decide the next --wrap, given whether the inputs so far reference or
-    /// define a name; false when every --wrap is decided. A name an earlier
-    /// wrap added (its `__real_` or `__wrap_` name) exists too.
-    pub fn next(&mut self, opts: &Options, present: impl Fn(&str) -> bool) -> bool {
-        let Some(name) = opts.wrap_order.get(self.stage) else {
-            return false;
-        };
-        self.stage += 1;
-        let added = (name.strip_prefix("__real_")).or_else(|| name.strip_prefix("__wrap_"));
-        if present(name) || self.wrapped.iter().any(|earlier| added == Some(earlier.as_str())) {
-            self.wrapped.push(name.clone());
-        }
-        true
-    }
-}
-
 /// Whether an active object references or defines `name`.
 pub fn in_objects(objects: &[Object], active: &[bool], name: &str) -> bool {
     (objects.iter().zip(active)).any(|(o, &active)| active && o.symbols.iter().any(|s| !s.local() && s.name == name))
@@ -106,13 +79,14 @@ fn find_global(objects: &[Object], active: &[bool], name: &str) -> Option<Ref> {
 }
 
 pub fn apply<'a>(
-    opts: &Options,
+    wraps: &bald_wasm_names::wrapping::ResolvedWraps,
+    relocatable: bool,
     objects: &mut Vec<Object<'a>>,
     active: &mut Vec<bool>,
     defs: &mut bald_wasm_definitions::definitions::Definitions<'a>,
     storage: &'a bald_input_storage::LinkStorage,
 ) -> Result<()> {
-    if opts.wrap.is_empty() {
+    if wraps.names().is_empty() {
         return Ok(());
     }
     // The original symbol keeps its insertion slot when --wrap redirects its
@@ -142,7 +116,7 @@ pub fn apply<'a>(
     // wrapping: with --wrap=foo --wrap=__wrap_foo, foo still reaches the
     // __wrap_foo definition, and only __wrap_foo's own references move on.
     let mut wrapped = Vec::new();
-    for name in opts.wrap_order.iter().filter(|name| opts.wrap.contains(*name)) {
+    for name in wraps.names() {
         let original = defs.get(name.as_str()).copied().or_else(|| find_global(objects, active, name));
         let Some(original) = original else {
             // Only an archive member nothing extracted has the wrapped
@@ -150,7 +124,7 @@ pub fn apply<'a>(
             // calls an arbitrary function; a call to it traps here instead,
             // as to a missing weak function.
             let real = format!("__real_{name}");
-            let final_link = !opts.relocatable();
+            let final_link = !relocatable;
             for (object, _) in (objects.iter_mut().zip(&*active)).filter(|(_, a)| **a && final_link) {
                 for s in &mut object.symbols {
                     if s.kind == 0 && s.undefined() && !s.local() && s.name == real {

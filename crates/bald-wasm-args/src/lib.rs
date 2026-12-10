@@ -249,12 +249,7 @@ fn parse_with(
                     opts.print_map = true;
                     opts.map = None;
                 }
-                "--wrap" | "-wrap" => {
-                    let name = value()?;
-                    if opts.wrap.insert(name.to_owned()) {
-                        opts.wrap_order.push(name.to_owned());
-                    }
-                }
+                "--wrap" | "-wrap" => opts.wrap.insert(value()?),
                 "--trace" | "-t" => opts.trace = true,
                 "--time" => opts.time = true,
                 "--stats" | "--perf" | "-perf" => opts.stats = true,

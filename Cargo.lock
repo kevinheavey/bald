@@ -20391,6 +20391,7 @@ dependencies = [
  "bald-special-output",
  "bald-wasm-binary",
  "bald-wasm-memory-policy",
+ "bald-wasm-names",
  "bald-wasm-output-kind",
  "bald-wasm-unresolved",
  "tempfile",
