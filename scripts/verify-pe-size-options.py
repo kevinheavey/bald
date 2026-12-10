@@ -168,6 +168,72 @@ def check_invalid_operands(bald, gnu, work):
     return count
 
 
+def conflict_outcome(command, flags, obj, work, bits, coff):
+    result, image = link(command, flags, obj, work, bits, coff)
+    if result.returncode:
+        if image.exists():
+            raise ValueError((command, flags, "error left an image"))
+        messages = []
+        for line in result.stderr.splitlines():
+            for prefix in (": error: ", ": error[invalid-invocation]: "):
+                if prefix in line:
+                    line = line.split(prefix, 1)[1]
+                    break
+            messages.append(line.replace("/FIXED", "/fixed").replace("/DYNAMICBASE", "/dynamicbase"))
+        return result.returncode, tuple(messages)
+    if image.exists():
+        return 0, header_sizes(image, bits)
+    return 0, "information" if result.stdout.strip() else "empty"
+
+
+def check_size_conflicts(bald, gnu, work):
+    (work / "order.txt").write_text("entry\n")
+    ordering = ["/order:@order.txt", "/call-graph-ordering-file:graph.txt"]
+    reloc = ["/fixed", "/dynamicbase"]
+    count = 0
+    for bits in (32, 64):
+        symbol = "_entry" if bits == 32 else "entry"
+        (work / "graph.txt").write_text(f"{symbol} {symbol} 5\n")
+        obj = entry_object(work, bits, function_sections=True)
+        for grammar, reference, candidates in drivers(bald, gnu, work):
+            if grammar == "gnu-pe":
+                continue
+            coff = grammar == "coff"
+
+            def compare(switches, expected=None):
+                flags = ["/subsystem:console", *switches] if coff else switches
+                baseline = conflict_outcome(reference, flags, obj, work, bits, coff)
+                if expected is not None and baseline != expected:
+                    raise ValueError((reference, flags, baseline, expected))
+                for command in candidates:
+                    got = conflict_outcome(command, flags, obj, work, bits, coff)
+                    if got != baseline:
+                        raise ValueError((command, flags, got, baseline))
+                return len(candidates)
+
+            def forwarded(words):
+                return words if coff else ["--Xlink=" + word for word in words]
+
+            for relocations in ([], reloc, [*reloc, "/fixed:no"]):
+                for order in ([], ordering):
+                    for stack, heap in (("9", "8"), ("S", "8"), ("9", "H"), ("S", "H")):
+                        history = options(grammar, (("heap", heap), ("stack", stack)))
+                        for limit in (0, 1, 2):
+                            controls = forwarded([*order, *relocations, f"/errorlimit:{limit}"])
+                            flags = history + controls if limit == 1 else controls + history
+                            count += compare(flags)
+            if coff:
+                # A later limit can enable or cancel truncation through every inventoried prefix.
+                for value, prior in (("1", "0"), ("0", "1"), ("-1", "1")):
+                    for words in inventory_operands("coff", {"diagnostic-limit": value}):
+                        count += compare([*reloc, f"/errorlimit:{prior}", "/heap:H", *words])
+            for info in (("/?",) if coff else ("--help", "--version")):
+                invalid = forwarded([*reloc, *ordering, "/stack:S"])
+                for sequence in ([info, *invalid], [*invalid, info]):
+                    count += compare(sequence, (0, "information"))
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bald", required=True, type=Path)
@@ -182,3 +248,4 @@ if __name__ == "__main__":
         print(f"Verified {compare(bald, gnu, work)} PE size precedence comparisons.")
         print(f"Verified {check_widths(bald, gnu, work)} PE size-width cases.")
         print(f"Verified {check_invalid_operands(bald, gnu, work)} PE malformed-size cases.")
+        print(f"Verified {check_size_conflicts(bald, gnu, work)} combined PE diagnostic cases.")

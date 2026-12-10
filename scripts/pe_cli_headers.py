@@ -9,10 +9,11 @@ import subprocess
 from reference_lld import EXE, reference_lld
 
 
-def entry_object(work, bits):
+def entry_object(work, bits, *, function_sections=False):
     obj = work / f"entry{bits}.obj"
     target = "i686-windows-msvc" if bits == 32 else "x86_64-windows-msvc"
-    subprocess.run(["clang", "--target=" + target, "-x", "c", "-c", "-", "-o", obj], check=True,
+    flags = ["-ffunction-sections"] if function_sections else []
+    subprocess.run(["clang", "--target=" + target, *flags, "-x", "c", "-c", "-", "-o", obj], check=True,
                    input="int entry(void) { return 0; }", text=True)
     return obj
 
