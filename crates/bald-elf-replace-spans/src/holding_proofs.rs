@@ -27,8 +27,17 @@ fn the_last_eligible_retained_owner_decides_containment() {
     assert_eq!(holds_from(later, query.0, query.1), owns(earlier, query) || owns(later, query));
 }
 
+// The offset proof verifies this replacement for every eligible owner.
+// Assert eligibility at each call made by the real sorting and search code.
+#[allow(dead_code, reason = "called through kani::stub")]
+fn eligible_owner_contains(owner: (u64, u64), start: u64, size: u64) -> bool {
+    assert!(owner.0 <= start);
+    owns(owner, (start, size))
+}
+
 #[kani::proof]
 #[kani::unwind(5)]
+#[kani::stub(super::holds_from, eligible_owner_contains)]
 fn three_unsorted_owners_match_an_exhaustive_search() {
     let ranges: [(u64, u64); 3] = kani::any();
     let query: (u64, u64) = kani::any();
