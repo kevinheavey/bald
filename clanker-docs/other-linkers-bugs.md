@@ -19,10 +19,10 @@ here.
 | GNU ld | 865 | 0 |
 | GNU gold | 382 | 4 |
 | LLD | 245 | 1 |
-| mold | 32 | 0 |
+| mold | 34 | 0 |
 | RAD Linker | 1 | 0 |
 | Wild | 106 | 0 |
-| Total | 1631 | 5 |
+| Total | 1633 | 5 |
 
 ## GNU ld
 
@@ -1550,9 +1550,9 @@ Source: github.com/llvm/llvm-project issues (ELF, COFF, Mach-O and WebAssembly).
 
 ## mold
 
-Source: github.com/rui314/mold issues.
+Source reports come from Mold issues and pull requests. [Mold tracker](https://github.com/rui314/mold)
 
-### Handled (32)
+### Handled (34)
 
 - [mold #509](https://github.com/rui314/mold/issues/509): `-r -flinker-output=nolto-rel` on GCC LTO objects did not run the plugin, so GCC's whole-program pass (and its -Wsuggest-final-methods warning) never ran and the output kept LTO IR instead of machine code. Test: [`elf_shared::mold_509_relocatable_gcc_lto_link_runs_whole_program_pass`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #827](https://github.com/rui314/mold/issues/827): an `--as-needed` library that ends up unneeded (only a weak undefined reference and some COMMONs name its symbols) must stay unneeded; Mold loaded it. Test: [`elf_gnu_resolution::mold_827_an_unneeded_as_needed_library_leaves_commons_alone`](../crates/bald/tests/elf_gnu_resolution/commons_against_shared_definitions.rs).
@@ -1564,6 +1564,7 @@ Source: github.com/rui314/mold issues.
 - [mold #1543](https://github.com/rui314/mold/issues/1543): `-r` dropped the versions of `.symver` definitions (`foo@VER_1`, `foo@@VER_2` became two plain `foo`), so glibc's libc.so lost its compat versions ("undefined symbol: dlerror, version GLIBC_2.34"). Test: [`elf_shared::mold_1543_relocatable_link_keeps_symver_versions`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1741](https://github.com/rui314/mold/issues/1741): Mold #1741 and #1543: a local STT_SECTION symbol in SHN_ABS, which `objcopy -R` leaves behind (glibc's libc_pic.a, Ruby's libruby.o), made Mold panic. Test: [`malformed_input_errors::mold_1741_1543_absolute_section_symbol_links`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs), [`malformed_input_errors::mold_1741_relocatable_link_of_a_relocation_against_an_absolute_section_symbol`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs).
 - [mold #1742](https://github.com/rui314/mold/issues/1742): `libdep.so`'s reference to `s`, which `lib.a(a.o)` (extracted for `fa`) and `libbase.so` define weakly, made Mold extract the unrelated earlier member `lib.a(b.o)`, which also defines `s` weakly but calls a symbol nothing defines: "undefined symbol: missing". Test: [`elf_shared::mold_1742_shared_library_reference_extracts_no_archive_member`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
+- Mold concatenated input `.gnu.attributes` sections, producing invalid ELF attributes. Bald emits a single merged section in final and relocatable links. Tests cover PowerPC64 ABI attributes, the s390x vector ABI, and SPARC64 hardware capability masks. [Mold PR #1750](https://github.com/rui314/mold/pull/1750) · [`elf_arch_backends::gnu_attributes_merge_into_one_subsection`](../crates/bald/tests/elf_arch_backends/ppc64_script_aliases_toc_and_attributes.rs) · [`elf_arch_backends::s390x_and_sparc64_merge_gnu_attributes_through_partial_links`](../crates/bald/tests/elf_arch_backends/s390x_sparc_backends.rs)
 - [mold #1756](https://github.com/rui314/mold/issues/1756): `-r` cleared SHF_GNU_RETAIN on input sections, so a later `--gc-sections` link could discard them. Test: [`elf_shared::mold_1756_relocatable_link_keeps_shf_gnu_retain`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1758](https://github.com/rui314/mold/issues/1758): a weak definition (`sig = 2`) overrode another object's COMMON `sig` in either input order, so `main` returned 2. Test: [`elf_shared::mold_1758_common_symbol_beats_a_weak_definition`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1760](https://github.com/rui314/mold/issues/1760): a quoted version-script name holding a backslash, `"a\b"`, was looked up as `a\\b`, so the object's `a\b` got no version ("symbol not found") and was not exported. Test: [`elf_shared::mold_1760_quoted_version_script_name_with_a_backslash`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
@@ -1577,6 +1578,7 @@ Source: github.com/rui314/mold issues.
 - [mold #1772](https://github.com/rui314/mold/issues/1772): an ARM `R_ARM_ABS32` whose r_offset was changed to 0xfffffffc panicked reading the implicit addend from its 8-byte `.data` (GNU ld and LLD crash on it too). Test: [`malformed_input_errors::mold_1772_arm_relocation_offset_past_the_section`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs).
 - [mold #1773](https://github.com/rui314/mold/issues/1773): an i386 `R_386_32` moved from offset 0 to 1 of a 4-byte section, so its implicit addend runs past the section end, panicked reading the addend in `-r` mode. Test: [`malformed_input_errors::mold_1773_i386_implicit_addend_past_the_section_end`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs).
 - [mold #1775](https://github.com/rui314/mold/issues/1775): in `-r` mode, a `.rela.data` relocation naming symbol 65535 of a two-entry symbol table panicked with an index out of bounds. Test: [`malformed_input_errors::mold_1775_relocatable_link_checks_relocation_symbol_indices`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs).
+- When a library search found a linker-script symlink inside the sysroot that pointed outside it, Mold looked on the host for the script’s absolute inputs. Bald’s `ld.lld` mode resolves those inputs under the sysroot and covers scripts opened by path, via `-l`, via `INCLUDE`, and with `-T`. [Mold PR #1778](https://github.com/rui314/mold/pull/1778) · [`elf_linker_scripts::lld_roots_absolute_inputs_in_symlinked_sysroot_scripts`](../crates/bald/tests/elf/linker_scripts.rs)
 - [mold #1784](https://github.com/rui314/mold/issues/1784): with `--relax`, the default-version alias `foobar@@New` of a strong definition that overrides a weak one (in an object whose call relaxes) kept a pre-relaxation address 4 bytes off `foobar_new`, so a program calling `foobar` ran the wrong code. Test: [`riscv64::mold_1784_relaxation_keeps_a_default_version_alias_on_its_definition`](../crates/bald/tests/riscv64.rs).
 - [mold #1785](https://github.com/rui314/mold/issues/1785): a strong native definition followed by a strong IR one of the same function linked silently (the native copy won), while the reverse order was a duplicate-symbol error. Test: [`elf_shared::mold_1785_native_and_ir_strong_duplicates_are_diagnosed_in_either_order`](../crates/bald/tests/elf/shared/lto_symbol_rules.rs).
 - [mold #1786](https://github.com/rui314/mold/issues/1786): `-r` turned `GLOBAL HIDDEN UND hfn` into `GLOBAL DEFAULT UND`, so a later final link bound the hidden reference to a shared library's definition, which linking the original objects refuses. Test: [`elf_shared::mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
