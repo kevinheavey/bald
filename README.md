@@ -117,8 +117,9 @@ and Windows SDK libraries.
 Large pages make big Windows links 20-35% faster. Bald uses them when its
 process holds the "Lock pages in memory" right: grant it to your account in
 `secpol.msc` (Local Policies, User Rights Assignment), then sign out and back
-in. A terminal's token may still lack it (a non-elevated administrator's can);
-`bald --stats` ends with whether a link had large pages, and why not.
+in. A standard account granted it keeps it without elevation; a
+non-elevated administrator's token may not. `bald --stats` ends with whether
+a link had large pages, and why not.
 
 Other languages such as Go are also supported.
 
