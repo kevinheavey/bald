@@ -1,0 +1,333 @@
+//! Standalone loader checks based on glibc's elf tests. The Rust harness
+//! builds every executable and shared library under test with Bald.
+
+#![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+
+use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_dynamic::driver::with_bald;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn link(t: &TestDir, name: &str, objects: &[&Path], args: &[&str]) -> PathBuf {
+    let image = t.path(name);
+    output_ok(
+        with_bald("cc", t).current_dir(t.dir.path()).args(objects).args(args).arg("-o").arg(&image),
+        "link glibc loader fixture",
+    );
+    image
+}
+
+#[test]
+fn relr_bitmaps_relocate_sparse_pointer_tables_in_pie_and_dso() {
+    // Inspired by tst-relr, tst-relr-pie and tst-relr-mod2. Span multiple
+    // bitmap words and include holes that must remain null.
+    let mut t = TestDir::new();
+    let mut source = String::from("static int a, b;\nstatic int *volatile pointers[] = {\n");
+    for i in 0..230 {
+        source.push_str(match i % 17 {
+            0 | 1 | 7 => "0,",
+            4 | 8 => "&b,",
+            _ => "&a,",
+        });
+    }
+    source.push_str(
+        r#"
+};
+int check(void) {
+    for (int i = 0; i < 230; ++i) {
+        int r = i % 17;
+        int *expected = (r == 0 || r == 1 || r == 7) ? 0 : (r == 4 || r == 8) ? &b : &a;
+        if (pointers[i] != expected) return 1;
+    }
+    return 0;
+}
+"#,
+    );
+    let table = t.obj("table.c", &source, &["-O2", "-fPIC"]);
+    let main = t.obj("main.c", "int check(void); int main(void) { return check(); }", &["-fPIE"]);
+    let library = link(&t, "libbitmap.so", &[&table], &["-shared", "-Wl,-soname,libbitmap.so,-z,pack-relative-relocs"]);
+    let dso_main = link(&t, "dso-main", &[&main, &library], &["-pie"]);
+    let pie = link(&t, "bitmap-pie", &[&main, &table], &["-pie", "-Wl,-z,pack-relative-relocs"]);
+    for image in [&library, &pie] {
+        let tags = readelf_stdout(&["-Wd"], image);
+        assert!(tags.contains("(RELR)") && tags.contains("(RELRSZ)") && tags.contains("(RELRENT)"), "{tags}");
+    }
+    let unpacked = link(&t, "unpacked", &[&main, &table], &["-no-pie", "-Wl,-z,nopack-relative-relocs"]);
+    assert!(!readelf_stdout(&["-Wd"], &unpacked).contains("(RELR)"));
+    for image in [dso_main, pie, unpacked] {
+        output_ok(Command::new(image).env("LD_LIBRARY_PATH", t.dir.path()), "run pointer table check");
+    }
+}
+
+#[test]
+fn dlvsym_resolves_a_version_whose_elf_hash_is_zero() {
+    // glibc elf/tst-version-hash-zero uses this version string.
+    let mut t = TestDir::new();
+    std::fs::write(t.path("versions.map"), "PPPPPPPPPPPP { global: test_value; local: *; };").unwrap();
+    let data = t.obj("data.c", "int test_value = 42;", &["-fPIC"]);
+    link(&t, "libzero.so", &[&data], &["-shared", "-Wl,--version-script=versions.map"]);
+    let main = t.obj(
+        "version.c",
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+int main(void) {
+    void *lib = dlopen("./libzero.so", RTLD_NOW);
+    if (!lib) return 1;
+    int *exact = dlvsym(lib, "test_value", "PPPPPPPPPPPP");
+    if (!exact || exact != dlsym(lib, "test_value") || *exact != 42) return 2;
+    dlerror();
+    if (dlvsym(lib, "test_value", "OTHER_VERSION") || !dlerror()) return 3;
+    return dlclose(lib);
+}
+"#,
+        &[],
+    );
+    let exe = link(&t, "version", &[&main], &["-ldl"]);
+    output_ok(Command::new(exe).current_dir(t.dir.path()), "check zero-hash symbol version");
+}
+
+#[test]
+fn audited_dlopen_keeps_tls_descriptors_thread_local() {
+    // Exercise the loader path of glibc elf/tst-audit-tlsdesc-dlopen
+    // with both local and preemptible descriptor-backed TLS.
+    let mut t = TestDir::new();
+    let module = t.obj(
+        "tls.c",
+        r#"
+__thread int global;
+static __thread int local;
+int *address_global(void) { return &global; }
+int *address_local(void) { return &local; }
+"#,
+        &["-fPIC", "-mtls-dialect=gnu2"],
+    );
+    let library = link(&t, "libtls.so", &[&module], &["-shared"]);
+    let relocs = readelf_stdout(&["-Wr"], &library);
+    assert_eq!(relocs.matches("R_X86_64_TLSDESC ").count(), 2, "{relocs}");
+    let audit = t.obj(
+        "audit.c",
+        r#"
+#define _GNU_SOURCE
+#include <link.h>
+#include <unistd.h>
+unsigned int la_version(unsigned int version) {
+    (void)version;
+    write(2, "audit active\n", 13);
+    return LAV_CURRENT;
+}
+"#,
+        &["-fPIC"],
+    );
+    let auditor = link(&t, "libaudit.so", &[&audit], &["-shared"]);
+    let main = t.obj(
+        "main.c",
+        r#"
+#include <pthread.h>
+#include <dlfcn.h>
+static int *(*global_address)(void), *(*local_address)(void);
+static void *worker(void *unused) {
+    int *global = global_address(), *local = local_address();
+    if (*global || *local || global == local) return (void *)1;
+    *global = 101;
+    *local = 102;
+    return 0;
+}
+int main(void) {
+    void *mod = dlopen("./libtls.so", RTLD_LAZY);
+    if (!mod) return 1;
+    global_address = dlsym(mod, "address_global");
+    local_address = dlsym(mod, "address_local");
+    if (!global_address || !local_address) return 2;
+    *global_address() = 11;
+    *local_address() = 12;
+    pthread_t thread;
+    void *result;
+    if (pthread_create(&thread, 0, worker, 0) || pthread_join(thread, &result) || result) return 3;
+    if (*global_address() != 11 || *local_address() != 12) return 4;
+    return dlclose(mod);
+}
+"#,
+        &[],
+    );
+    let exe = link(&t, "tls", &[&main], &["-ldl", "-pthread"]);
+    let result = output_ok(
+        Command::new(exe).current_dir(t.dir.path()).env("LD_AUDIT", auditor),
+        "run audited TLS descriptor fixture",
+    );
+    assert_eq!(result.stderr, b"audit active\n");
+}
+
+#[test]
+fn dlopen_rejects_pie_and_non_pie_executables() {
+    // glibc elf/tst-dlopen-self checks both paths and both ELF file types.
+    let mut t = TestDir::new();
+    let source = r#"
+#include <dlfcn.h>
+#include <stdlib.h>
+#include <string.h>
+static int refused(const char *path, const char *expected) {
+    if (dlopen(path, RTLD_LAZY)) return 0;
+    const char *message = dlerror();
+    return message && strstr(message, expected);
+}
+int main(int argc, char **argv) {
+    char *absolute = realpath(argv[0], 0);
+    const char *expected = argv[1];
+    int ok = absolute && refused(argv[0], expected) && refused(absolute, expected);
+    free(absolute);
+    return !ok;
+}
+"#;
+    let main = t.obj("self.c", source, &["-fPIE"]);
+    for (name, mode, message) in [
+        ("self-pie", "-pie", "cannot dynamically load position-independent executable"),
+        ("self-exec", "-no-pie", "cannot dynamically load executable"),
+    ] {
+        let exe = link(&t, name, &[&main], &[mode, "-ldl"]);
+        output_ok(
+            Command::new(format!("./{name}")).current_dir(exe.parent().unwrap()).arg(message),
+            "dlopen of executable",
+        );
+    }
+}
+
+#[test]
+fn dlmopen_reuses_empty_namespaces_without_sharing_dso_state() {
+    // glibc elf/tst-dlmopen-twice opens and closes a DSO in fresh namespaces
+    // while keeping other namespaces in use.
+    let mut t = TestDir::new();
+    let dep = t.obj("dep.c", "static int count = 40; int tick(void) { return ++count; }", &["-fPIC"]);
+    let dep = link(&t, "libcounter.so", &[&dep], &["-shared", "-Wl,-soname,libcounter.so"]);
+    let runner = t.obj("runner.c", "int tick(void); int next(void) { return tick(); }", &["-fPIC"]);
+    let runner = link(&t, "librunner.so", &[&runner, &dep], &["-shared", "-Wl,-rpath,$ORIGIN"]);
+    let main = t.obj(
+        "namespaces.c",
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <link.h>
+int main(void) {
+    void *handles[3];
+    int (*next[3])(void);
+    for (int i = 0; i < 3; ++i) {
+        void *temporary = dlmopen(LM_ID_NEWLM, "./libcounter.so", RTLD_NOW);
+        if (!temporary || dlclose(temporary)) return 1;
+        handles[i] = dlmopen(LM_ID_NEWLM, "./librunner.so", RTLD_NOW);
+        if (!handles[i]) return 2;
+        next[i] = dlsym(handles[i], "next");
+        if (!next[i] || next[i]() != 41) return 3;
+    }
+    for (int i = 2; i >= 0; --i) {
+        if (next[i]() != 42 || dlclose(handles[i])) return 4;
+    }
+    return 0;
+}
+"#,
+        &[],
+    );
+    let exe = link(&t, "namespaces", &[&main], &["-ldl"]);
+    let needed = readelf_stdout(&["-Wd"], &runner);
+    assert!(needed.contains("libcounter.so") && needed.contains("$ORIGIN"), "{needed}");
+    output_ok(Command::new(exe).current_dir(t.dir.path()), "check independent loader namespaces");
+}
+
+#[test]
+fn dlclose_destructor_can_lazily_bind_to_an_interposing_dso() {
+    // glibc elf/tst-dlclose-lazy exercises resolution from a dependency
+    // destructor after the interposing object's destructor ran. Bind the
+    // interposed entry during construction, leaving its nested call lazy.
+    let mut t = TestDir::new();
+    let dep = t.obj(
+        "dep.c",
+        r#"
+#include <unistd.h>
+#include <stdlib.h>
+void selected(int bind_late) { abort(); }
+void retain_dependency(void) {}
+__attribute__((constructor)) static void start(void) { selected(0); }
+__attribute__((destructor)) static void finish(void) { selected(1); }
+"#,
+        &["-fPIC"],
+    );
+    let dep = link(&t, "liblate.so", &[&dep], &["-shared", "-Wl,-soname,liblate.so,-z,lazy"]);
+    let relocs = readelf_stdout(&["-Wr"], &dep);
+    assert!(relocs.lines().any(|line| line.contains("JUMP_SLOT") && line.contains(" selected ")), "{relocs}");
+    let front = t.obj(
+        "front.c",
+        r#"
+#include <unistd.h>
+void retain_dependency(void);
+__attribute__((constructor)) static void start(void) { retain_dependency(); }
+__attribute__((destructor)) static void finish(void) { write(1, "front\n", 6); }
+__attribute__((weak)) void late(void) { write(1, "interposed\n", 11); }
+void selected(int bind_late) { if (bind_late) late(); }
+"#,
+        &["-fPIC"],
+    );
+    let front = link(&t, "libfront.so", &[&front, &dep], &["-shared", "-Wl,-rpath,$ORIGIN,-z,lazy"]);
+    let relocs = readelf_stdout(&["-Wr"], &front);
+    assert!(relocs.lines().any(|line| line.contains("JUMP_SLOT") && line.contains(" late ")), "{relocs}");
+    let main = t.obj(
+        "loader.c",
+        r#"
+#include <dlfcn.h>
+int main(void) {
+    void *lib = dlopen("./libfront.so", RTLD_LAZY | RTLD_GLOBAL);
+    if (!lib) return 1;
+    return dlclose(lib);
+}
+"#,
+        &[],
+    );
+    let exe = link(&t, "dlclose", &[&main], &["-ldl"]);
+    let result =
+        output_ok(Command::new(exe).current_dir(t.dir.path()).env_remove("LD_BIND_NOW"), "run lazy destructor fixture");
+    assert_eq!(result.stdout, b"front\ninterposed\n");
+}
+
+#[test]
+fn dlopen_searches_the_calling_dsos_origin_path() {
+    // glibc elf/tst-dlopenrpath: a caller in the executable cannot see the
+    // dependency's search path, while a caller in the shared object can.
+    let mut t = TestDir::new();
+    std::fs::create_dir(t.path("private")).unwrap();
+    let dep = t.obj("private.c", "int hidden_answer(void) { return 42; }", &["-fPIC"]);
+    link(&t, "private/libhidden-fixture.so", &[&dep], &["-shared"]);
+    let caller = t.obj(
+        "caller.c",
+        r#"
+#include <dlfcn.h>
+int lookup(void) {
+    void *lib = dlopen("libhidden-fixture.so", RTLD_NOW);
+    if (!lib) return -1;
+    int (*hidden_answer)(void) = dlsym(lib, "hidden_answer");
+    int answer = hidden_answer ? hidden_answer() : -2;
+    return dlclose(lib) ? -3 : answer;
+}
+"#,
+        &["-fPIC"],
+    );
+    let main = t.obj(
+        "direct.c",
+        r#"
+#include <dlfcn.h>
+int lookup(void);
+int main(void) {
+    void *lib = dlopen("libhidden-fixture.so", RTLD_NOW);
+    if (lib) return 1;
+    return lookup() != 42;
+}
+"#,
+        &[],
+    );
+    for (option, tag) in [("--disable-new-dtags", "(RPATH)"), ("--enable-new-dtags", "(RUNPATH)")] {
+        let dtag = format!("-Wl,{option},-rpath,$ORIGIN/private,-soname,libcaller.so");
+        let runner = link(&t, "libcaller.so", &[&caller], &["-shared", "-ldl", &dtag]);
+        let dynamic = readelf_stdout(&["-Wd"], &runner);
+        assert!(dynamic.lines().any(|line| line.contains(tag) && line.contains("$ORIGIN/private")), "{dynamic}");
+        let exe = link(&t, "direct", &[&main, &runner], &["-Wl,-rpath,$ORIGIN", "-ldl"]);
+        output_ok(Command::new(exe).env_remove("LD_LIBRARY_PATH"), "check caller-specific dlopen search");
+    }
+}
