@@ -1527,7 +1527,7 @@ dependencies = [
 
 [[package]]
 name = "bald-exiting"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "libc",
 ]
@@ -3720,6 +3720,7 @@ version = "2.1.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",
+ "bald-exiting",
  "libc",
 ]
 

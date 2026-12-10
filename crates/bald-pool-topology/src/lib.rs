@@ -138,14 +138,15 @@ impl TopologySnapshot {
     /// [`bald_cache_domain::largest`]) while the host is otherwise idle: on
     /// a Ryzen 9 7950X3D, its 96 MB-cache CCD with SMT linked rustc's driver
     /// 7% faster, mid-sized Rust and C++ links 7-12%, small ones 3-13%. A
-    /// busy host keeps both dies for the links running beside this one.
+    /// busy host keeps both dies for the links running beside this one; an
+    /// earlier link's teardown does not make it busy (`bald_exiting`).
     /// Call before creating workers, which inherit the calling thread's mask.
     pub fn prefer_cache_domain() {
         #[cfg(target_os = "linux")]
         if !bald_execution::embedded()
             && performance_cpu_mask().is_none()
             && let Some(domain) = CpuMask::current().and_then(|current| largest_cache(&current))
-            && bald_cache_domain::quiet(domain.count() / 4)
+            && bald_cache_domain::quiet(domain.count() / 4 + bald_exiting::tearing_down().unwrap_or(0))
         {
             domain.set_all_threads();
         }
