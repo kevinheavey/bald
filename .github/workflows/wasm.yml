@@ -73,7 +73,8 @@ jobs:
       - name: Package and relocate WebAssembly LTO toolchain
         run: |
           uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --output "$RUNNER_TEMP/bald-wasm-package"
-          BALD_THREADS=2 uv run --managed-python --script scripts/test-wasm-package.py --package "$RUNNER_TEMP/bald-wasm-package"
+          BALD_THREADS=2 BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/bald-wasm-package" \
+            cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
       - name: WebAssembly LTO without host LLVM
         run: |
           sudo "$(uv python find --managed-python)" scripts/test-wasm-package-isolated.py --package "$RUNNER_TEMP/bald-wasm-package" --report "$RUNNER_TEMP/isolated-lto.json"
@@ -199,8 +200,8 @@ jobs:
             --linker "$RUNNER_TEMP/wasm-package/bin/bald-wasm" --directory "$RUNNER_TEMP/sqlite-acceptance"
       - name: Relocation and isolation
         run: |
-          uv run --managed-python --script scripts/test-wasm-package.py --package "$RUNNER_TEMP/wasm-package" \
-            --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang"
+          BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/wasm-package" CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
+            cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
           sudo "$(uv python find --managed-python)" scripts/test-wasm-package-isolated.py --package "$RUNNER_TEMP/wasm-package" \
             --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang" --report "$RUNNER_TEMP/wasm-isolated.json"
       - name: Upload acceptance evidence
@@ -280,8 +281,8 @@ jobs:
             --llvm-config "$RUNNER_TEMP/wasm-llvm/install/bin/llvm-config" \
             --llvm-license "$RUNNER_TEMP/wasm-llvm/install/LLVM-NOTICES" --cxx clang++ \
             --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang" --output "$RUNNER_TEMP/wasm-package"
-          uv run --managed-python --script scripts/test-wasm-package.py --package "$RUNNER_TEMP/wasm-package" \
-            --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang"
+          BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/wasm-package" CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
+            cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
       - name: Build and test Windows package
         if: runner.os == 'Windows'
         shell: pwsh
@@ -298,7 +299,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 2 --llvm-config "$env:RUNNER_TEMP/wasm-llvm/install/bin/llvm-config.exe" --llvm-license "$env:RUNNER_TEMP/wasm-llvm/install/LLVM-NOTICES" --cxx "$llvmTools/clang++.exe" --clang "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe" --output "$env:RUNNER_TEMP/wasm-package"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          uv run --managed-python --script scripts/test-wasm-package.py --package "$env:RUNNER_TEMP/wasm-package" --clang "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe"
+          $env:BALD_TEST_WASM_PACKAGE = "$env:RUNNER_TEMP/wasm-package"
+          $env:CLANG = "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe"
+          cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Upload package identity
         if: always()

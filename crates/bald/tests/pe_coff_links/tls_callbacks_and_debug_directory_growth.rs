@@ -1,8 +1,9 @@
 //! File, RVA, debug-directory and TLS coordinates of warm incremental
 //! lld-link images whose CRT callback storage begins as NOBITS and then
 //! grows relocatable callback pointers, merged into `.rdata` or not, in each
-//! alignment domain; scripts/test-correctness-pe-coordinates-completion.py
-//! also runs these images under an emulator.
+//! alignment domain. The pe_coordinates test also runs these images under an emulator.
+
+use bald_test_support_host_tools::pe_fixtures::{tls_callback_edit, tls_callback_entry};
 
 use crate::lld_link_fixture::{Image, Section};
 use crate::warm_fresh_links::Twins;
@@ -54,20 +55,7 @@ fn tls_callback_backing_and_debug_pointers_stay_consistent_across_growth() {
     let Some(twins) = Twins::new(&[]) else { return };
     let bald = twins.bald("lld-link");
     for arch in ["x86_64", "i686", "aarch64"] {
-        let (prefix, word, slot) = if arch == "i686" { ("_", ".long", 4) } else { ("", ".quad", 8) };
-        let code = if arch == "aarch64" { "mov w0,#42" } else { "mov $42,%eax" };
-        let callback_return = if arch == "i686" { "retl $12" } else { "ret" };
-        let fixed = twins.obj(
-            "fixed",
-            &format!(
-                ".text\n.globl {prefix}entry\n{prefix}entry:{code}\nret\n.data\nindex:.long 0\n{word} {prefix}entry\n\
-                 .section .tls$AAA,\"dw\"\nstart:\n.section .tls$ZZZ,\"dw\"\nend:\n\
-                 .section .CRT$XLA,\"bw\"\ncallbacks:.zero {slot}\n.section .CRT$XLZ,\"bw\"\n.zero {slot}\n\
-                 .section .rdata$tls,\"dr\"\n.p2align 3\n.globl {prefix}_tls_used\n\
-                 {prefix}_tls_used:{word} start,end,index,callbacks+{slot}\n.long 0,0\n"
-            ),
-            arch,
-        );
+        let fixed = twins.obj("fixed", &tls_callback_entry(arch), arch);
         for align in [16, 512, 4096, 8192] {
             for merge in [false, true] {
                 let pdb = format!("/pdb:{}", twins.path("image.pdb").display());
@@ -91,16 +79,7 @@ fn tls_callback_backing_and_debug_pointers_stay_consistent_across_growth() {
                 let fresh_pdb = format!("/pdb:{}", twins.path("fresh/image.pdb").display());
                 for (step, count) in [0, 8, 80, 600, 0].into_iter().enumerate() {
                     let fill = step as u8 + 1;
-                    let mut source = format!(".section .tls$M,\"dw\"\n.fill {},1,{fill}\n", count.max(1));
-                    if count > 0 {
-                        source += &format!(
-                            ".text\ncb:{callback_return}\n.section .CRT$XLC,\"dr\"\n.rept {count}\n{word} cb\n.endr\n.data\n{}",
-                            format!("{word} cb\n").repeat(count)
-                        );
-                    } else {
-                        source += &format!(".section .CRT$XLC,\"bw\"\n.zero {slot}\n");
-                    }
-                    let edit = twins.obj("edit", &source, arch);
+                    let edit = twins.obj("edit", &tls_callback_edit(arch, fill, count), arch);
                     let args = [&flags[..], &[fixed.as_str(), &edit]].concat();
                     let warm = twins.link(&bald, &args, "out", true);
                     let log = String::from_utf8_lossy(&warm.stderr);

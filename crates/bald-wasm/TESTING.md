@@ -86,8 +86,8 @@ Run against the LLVM 18 compiler or a matching SDK Clang after building a
 package ([LTO.md](LTO.md#toolchain-packages)):
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-package.py --package /path/to/new-bald-installation \
-  --clang /path/to/matching/clang
+BALD_TEST_WASM_PACKAGE=/path/to/new-bald-installation CLANG=/path/to/matching/clang \
+  cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
 sudo uv run --managed-python --script scripts/test-wasm-package-isolated.py \
   --package /path/to/new-bald-installation --clang /path/to/matching/clang
 ```

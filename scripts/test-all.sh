@@ -247,7 +247,8 @@ echo
 start_release_section "PE relocation verifier"
 BALD_TEST_LINKER="$PWD/target/release/bald" \
     cargo test --locked -p bald-test-support-python --test relocations coff:: -- --ignored || exit 1
-uv run --managed-python --script scripts/test-correctness-pe-coordinates-completion.py target/release/bald || exit 1
+BALD_TEST_LINKER="$PWD/target/release/bald" \
+    cargo test --locked -p bald-test-support-python --test pe_coordinates -- --ignored || exit 1
 echo
 
 start_release_section "Wasm semantic regressions"
