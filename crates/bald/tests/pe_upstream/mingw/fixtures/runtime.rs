@@ -24,9 +24,21 @@ fn panic(_: &PanicInfo<'_>) -> ! {
     unsafe { abort() }
 }
 
+#[track_caller]
 pub fn check(condition: bool) {
     if !condition {
-        unsafe { abort() }
+        let location = core::panic::Location::caller();
+        write_stdout(location.file().as_bytes());
+        write_stdout(b":");
+        let mut digits = [b'0'; 6];
+        let mut line = location.line();
+        for digit in digits.iter_mut().rev() {
+            *digit += (line % 10) as u8;
+            line /= 10;
+        }
+        write_stdout(&digits);
+        write_stdout(b": fixture check failed\r\n");
+        unsafe { ExitProcess(3) }
     }
 }
 

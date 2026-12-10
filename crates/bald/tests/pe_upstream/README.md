@@ -6,7 +6,7 @@ Audited on 2026-12-10 against Bald `cfe214f6bd` plus 34 draft Rust tests for the
 | --- | --- | --- |
 | GNU binutils 2.44 | All six PE-specific drivers in `ld/testsuite/ld-pe` | [GNU case tables](#gnu-binutils) |
 | Zig | All seven cases in `test/link/windows.zig` and their target variants | [Zig case table](#zig) |
-| MinGW-w64 | 182 registered CRT test programs and DLL TLS subcases | [CRT register](mingw-crt.tsv) |
+| MinGW-w64 | 183 registered CRT test programs and DLL TLS subcases | [CRT register](mingw-crt.tsv) |
 | Rust | 64 Windows link, link-driver, loader, and related cases from `run-make` | [Rust register](rust-run-make.tsv) |
 | LLVM LLD 23.1.1 | All 565 lit tests in `lld/test/COFF` and `lld/test/MinGW` | [LLD register](llvm-lld.tsv) |
 | RAD Linker | All 159 declarations at upstream revision `5b0d5f67a4`, mapped to `pe_rad` or documented exceptions | [RAD register](rad-linker.tsv) |
@@ -102,7 +102,7 @@ Source revision [`6bbf64ca2c67`](https://github.com/mingw-w64/mingw-w64/tree/6bb
 
 The register covers the main runtime programs, the complex-math targets, compile/link-only programs, and the eleven DLL TLS subcases. Upstream disables the unregistered `t_try1.cpp` fixture due to broken exception macros.
 
-Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe_mingw_crt -- --nocapture`. They compile Rust fixtures for `x86_64-pc-windows-gnu`, link them with Bald and the MinGW CRT selected by the compiler driver, and run them under Wine or on Windows. The tests look for `x86_64-w64-mingw32-clang` from LLVM-MinGW or `x86_64-w64-mingw32-gcc` and use LLVM tools to inspect the images. Some startup assertions require a recent MinGW-w64 CRT.
+Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe_mingw_crt -- --nocapture`. They compile Rust fixtures for `x86_64-pc-windows-gnu`, link them with Bald and the MinGW CRT selected by the compiler driver, and run them under Wine or on Windows. The tests look for `x86_64-w64-mingw32-clang` from LLVM-MinGW or `x86_64-w64-mingw32-gcc` and use LLVM tools to inspect the images. Some startup assertions require a recent MinGW-w64 CRT. The complex-math ports also use `i686-pc-windows-gnu` and the corresponding MinGW driver. They link PE32 fixtures when those tools are installed and run them when a reference PE32 probe succeeds. The register identifies assertions that require native Windows.
 
 ## Rust run-make
 

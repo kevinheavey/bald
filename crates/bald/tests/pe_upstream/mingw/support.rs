@@ -3,33 +3,46 @@ use bald_test_support_base::elf_tools::available;
 use bald_test_support_pe::pe::{P, gcc_bald_command, output_with_timeout, pe_command, run, stderr};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Duration;
 
-pub const TARGET: &str = "x86_64-pc-windows-gnu";
-pub const CLANG: &str = "x86_64-w64-mingw32-clang";
-const GCC: &str = "x86_64-w64-mingw32-gcc";
+const TARGET_X64: &str = "x86_64-pc-windows-gnu";
+const TARGET_X86: &str = "i686-pc-windows-gnu";
 
-static TOOLS: LazyLock<Option<Tools>> = LazyLock::new(|| {
-    let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
-    let output = Command::new(&rustc).args(["--target", TARGET, "--print", "target-libdir"]).output().ok()?;
-    let libdir = String::from_utf8_lossy(&output.stdout);
-    let core = std::fs::read_dir(libdir.trim()).ok()?.flatten().any(|entry| {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        name.starts_with("libcore-") && name.ends_with(".rlib")
-    });
-    if !output.status.success() || !core {
-        return None;
-    }
-    let clang = available(CLANG);
-    (clang || available(GCC)).then_some(Tools { rustc, clang })
-});
+static X64: LazyLock<Option<Tools>> = LazyLock::new(|| Tools::find(TARGET_X64, "x86_64"));
+static X86: LazyLock<Option<Tools>> = LazyLock::new(|| Tools::find(TARGET_X86, "i686"));
 
 struct Tools {
     rustc: OsString,
+    target: &'static str,
+    driver: String,
     clang: bool,
+    crt_symbols: std::sync::OnceLock<String>,
+}
+
+impl Tools {
+    fn find(target: &'static str, arch: &str) -> Option<Self> {
+        let rustc = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
+        let output = Command::new(&rustc).args(["--target", target, "--print", "target-libdir"]).output().ok()?;
+        let libdir = String::from_utf8_lossy(&output.stdout);
+        let core = std::fs::read_dir(libdir.trim()).ok()?.flatten().any(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name.starts_with("libcore-") && name.ends_with(".rlib")
+        });
+        if !output.status.success() || !core {
+            return None;
+        }
+        let clang_driver = format!("{arch}-w64-mingw32-clang");
+        let gcc_driver = format!("{arch}-w64-mingw32-gcc");
+        let clang = available(&clang_driver);
+        if !clang && !available(&gcc_driver) {
+            return None;
+        }
+        let driver = if clang { clang_driver } else { gcc_driver };
+        Some(Self { rustc, target, driver, clang, crt_symbols: std::sync::OnceLock::new() })
+    }
 }
 
 pub struct Fixture {
@@ -40,8 +53,16 @@ pub struct Fixture {
 
 impl Fixture {
     pub fn new() -> Option<Self> {
-        let Some(tools) = TOOLS.as_ref() else {
-            eprintln!("skipping: install Rust target {TARGET} and an x64 MinGW-w64 compiler driver");
+        Self::from_tools(X64.as_ref(), TARGET_X64)
+    }
+
+    pub fn new_i686() -> Option<Self> {
+        Self::from_tools(X86.as_ref(), TARGET_X86)
+    }
+
+    fn from_tools(tools: Option<&'static Tools>, target: &str) -> Option<Self> {
+        let Some(tools) = tools else {
+            eprintln!("skipping: install Rust target {target} and its MinGW-w64 compiler driver");
             return None;
         };
         Some(Self { dir: P::new(), tools, wine_prefix: wine_prefix() })
@@ -51,10 +72,20 @@ impl Fixture {
         self.tools.clang
     }
 
+    pub fn ucrt(&self) -> bool {
+        run(Command::new(&self.tools.driver)
+            .args(["-dM", "-E", "-include", "_mingw.h", "-x", "c", "-"])
+            .stdin(Stdio::null()))
+        .lines()
+        .any(|line| line.starts_with("#define _UCRT "))
+    }
+
     pub fn has_crt_symbol(&self, symbol: &str) -> bool {
-        let driver = if self.clang() { CLANG } else { GCC };
-        let archive = run(Command::new(driver).arg("-print-file-name=libmingw32.a"));
-        let symbols = run(Command::new("llvm-nm").args(["--defined-only", "--just-symbol-name", archive.trim()]));
+        let driver = &self.tools.driver;
+        let symbols = self.tools.crt_symbols.get_or_init(|| {
+            let archive = run(Command::new(driver).arg("-print-file-name=libmingw32.a"));
+            run(Command::new("llvm-nm").args(["--defined-only", "--just-symbol-name", archive.trim()]))
+        });
         if symbols.lines().any(|line| line == symbol) {
             return true;
         }
@@ -66,7 +97,15 @@ impl Fixture {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/pe_upstream/mingw/fixtures").join(source);
         let mut command = Command::new(&self.tools.rustc);
         command
-            .args(["--target", TARGET, "--edition=2024", "--crate-type=lib", "--emit=obj", "-Cpanic=abort", "-O"])
+            .args([
+                "--target",
+                self.tools.target,
+                "--edition=2024",
+                "--crate-type=lib",
+                "--emit=obj",
+                "-Cpanic=abort",
+                "-O",
+            ])
             .arg("--crate-name")
             .arg(name)
             .arg(path);
@@ -83,11 +122,11 @@ impl Fixture {
         argv.extend_from_slice(args);
         let dir = self.dir.dir.path();
         let mut command = if self.clang() {
-            let mut command = Command::new(CLANG);
+            let mut command = Command::new(&self.tools.driver);
             command.current_dir(dir).arg(format!("-fuse-ld={}", bald_executable().display())).args(argv);
             command
         } else {
-            gcc_bald_command(GCC, dir, &argv)
+            gcc_bald_command(&self.tools.driver, dir, &argv)
         };
         run(&mut command);
         self.dir.path(image)
@@ -105,12 +144,33 @@ impl Fixture {
             eprintln!("skipping execution of {}: install Wine or run on Windows", image.display());
             return None;
         };
+        if self.tools.target == TARGET_X86 && !cfg!(windows) && !self.wine_runs_pe32() {
+            eprintln!("skipping PE32 execution of {}: this Wine runner could not launch a PE32 probe", image.display());
+            return None;
+        }
         let (out, timed_out) = output_with_timeout(
             command.current_dir(self.dir.dir.path()).env("WINEPREFIX", self.wine_prefix.dir.path()).args(args),
             Duration::from_secs(90),
         );
         assert!(!timed_out, "{} timed out: {}", image.display(), stderr(&out));
         Some(out)
+    }
+
+    fn wine_runs_pe32(&self) -> bool {
+        static RUNS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *RUNS.get_or_init(|| {
+            // Use the compiler driver's reference linker to probe the runner
+            // independently of any Bald-produced images.
+            let obj = self.compile("probe_pe32", "startup.rs", &["check_argv"]);
+            run(Command::new(&self.tools.driver).current_dir(self.dir.dir.path()).args([&obj, "-o", "probe_pe32.exe"]));
+            let image = self.dir.path("probe_pe32.exe");
+            let Some(mut command) = pe_command(&image) else { return false };
+            let (out, timed_out) = output_with_timeout(
+                command.current_dir(self.dir.dir.path()).env("WINEPREFIX", self.wine_prefix.dir.path()),
+                Duration::from_secs(30),
+            );
+            !timed_out && out.status.success()
+        })
     }
 
     pub fn expect(&self, image: &Path, args: &[&str], status: i32, stdout: &str) {

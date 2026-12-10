@@ -10,8 +10,8 @@ unsafe extern "system" {
 }
 
 #[cfg_attr(wide, unsafe(export_name = "ScreenSaverProcW"))]
-#[cfg_attr(not(wide), unsafe(no_mangle))]
-extern "system" fn ScreenSaverProc(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize {
+#[cfg_attr(not(wide), unsafe(export_name = "ScreenSaverProc"))]
+extern "system" fn screen_saver_proc(window: Handle, message: u32, wparam: usize, lparam: isize) -> isize {
     unsafe { DefScreenSaverProc(window, message, wparam, lparam) }
 }
 
