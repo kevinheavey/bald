@@ -5,11 +5,12 @@ A crate is checked when a Rust file under its src/ or tests/ contains a
 `#[kani::proof]`, so new harnesses are picked up without editing CI. Each
 crate runs separately as `cargo kani --tests -Z stubbing -p CRATE`. Stubbing
 is enabled for every crate because some harnesses replace production lookups.
+With --parallel, Kani runs harnesses on its worker pool and uses terse output.
 
 Install the pinned verifier first:
     cargo install --locked kani-verifier --version 0.68.0 && cargo kani setup
 
-Usage: scripts/kani.py [--list] [CRATE...]
+Usage: scripts/kani.py [--list] [--parallel] [CRATE...]
 """
 
 import argparse
@@ -47,6 +48,7 @@ def installed_version() -> str | None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--list", action="store_true", help="print the crates with harnesses and exit")
+    parser.add_argument("--parallel", action="store_true", help="verify harnesses in parallel within each crate")
     parser.add_argument("crates", nargs="*", help="check only these crates")
     args = parser.parse_args()
 
@@ -71,11 +73,12 @@ def main() -> int:
         return 2
 
     github = "GITHUB_ACTIONS" in os.environ
+    flags = ["--jobs", "--output-format=terse"] if args.parallel else []
     results = []
     for crate in selected:
         print(f"::group::kani {crate}" if github else f"== kani {crate}", flush=True)
         start = time.monotonic()
-        rc = subprocess.run(["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate], cwd=ROOT).returncode
+        rc = subprocess.run(["cargo", "kani", "--tests", "-Z", "stubbing", *flags, "-p", crate], cwd=ROOT).returncode
         results.append((crate, rc, time.monotonic() - start))
         if github:
             print("::endgroup::", flush=True)
