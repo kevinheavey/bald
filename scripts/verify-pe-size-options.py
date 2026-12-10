@@ -21,11 +21,15 @@ def options(grammar, history):
     return flags
 
 
+def header_sizes(image, bits):
+    return struct.unpack_from("<4I" if bits == 32 else "<4Q", optional_header(image, bits), 72)
+
+
 def sizes(command, flags, obj, work, bits, coff):
     result, image = link(command, flags, obj, work, bits, coff)
     if result.returncode:
         raise ValueError((command, flags, result.returncode, result.stderr))
-    return struct.unpack_from("<4I" if bits == 32 else "<4Q", optional_header(image, bits), 72)
+    return header_sizes(image, bits)
 
 
 def observed(command, flags, obj, work, bits, grammar):
@@ -115,6 +119,55 @@ def check_widths(bald, gnu, work):
     return count
 
 
+def invalid_outcome(command, flags, obj, work, bits, grammar):
+    result, image = link(command, flags, obj, work, bits, grammar == "coff")
+    if result.returncode:
+        if image.exists():
+            raise ValueError((command, flags, "rejection produced an image"))
+        if grammar == "gnu-pe":
+            return result.returncode, None
+        _, marker, value = result.stderr.rstrip("\r\n").partition("invalid number: ")
+        if not marker:
+            raise ValueError((command, flags, result.stderr))
+        return result.returncode, value
+    if image.exists():
+        return 0, header_sizes(image, bits)
+    if flags[-1] not in ("/?", "--help") or not result.stdout.strip():
+        raise ValueError((command, flags, "expected a linked image or help"))
+    return 0, "help"
+
+
+def check_invalid_operands(bald, gnu, work):
+    count = 0
+    for bits in (32, 64):
+        obj = entry_object(work, bits)
+        for grammar, reference, candidates in drivers(bald, gnu, work):
+            coff = grammar == "coff"
+            base = ["/subsystem:console"] if coff else []
+            histories = []
+            for name, other in (("stack", "heap"), ("heap", "stack")):
+                for value in ("bad", "2,", "2,4,6", "2,4oops"):
+                    histories.extend([((name, value), (name, "9")), ((name, "9"), (name, value)),
+                                      ((name, value), (other, "7"))])
+                histories.append(((name, "bad-" + name), (other, "bad-" + other)))
+            sequences = [options(grammar, history) for history in histories]
+            if coff:
+                sequences.extend([["/STACK:", "/STACK:9"], ["/STACK:9", "/STACK:"], ["/STACK:bad", "/?"]])
+            if grammar == "mingw":
+                sequences.extend([["--stack=", "--stack=9"], ["--stack=9", "--stack="], ["--stack=bad", "--help"]])
+                for ordinary, forwarded in (("--stack=bad", "--Xlink=/stack:9"), ("--stack=9", "--Xlink=/stack:bad")):
+                    sequences.extend([[ordinary, forwarded], [forwarded, ordinary]])
+            for sequence in sequences:
+                flags = [*base, *sequence]
+                expected = invalid_outcome(reference, flags, obj, work, bits, grammar)
+                for command in candidates:
+                    actual = invalid_outcome(command, flags, obj, work, bits, grammar)
+                    if actual != expected:
+                        raise ValueError((command, flags, actual, expected))
+                    count += 1
+    return count
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bald", required=True, type=Path)
@@ -128,3 +181,4 @@ if __name__ == "__main__":
         bald = args.bald.resolve(strict=True)
         print(f"Verified {compare(bald, gnu, work)} PE size precedence comparisons.")
         print(f"Verified {check_widths(bald, gnu, work)} PE size-width cases.")
+        print(f"Verified {check_invalid_operands(bald, gnu, work)} PE malformed-size cases.")
