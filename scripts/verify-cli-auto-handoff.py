@@ -38,6 +38,80 @@ def reference_output(fmt, name, output):
     return [reference_lld(driver), *flags]
 
 
+def input_version_diagnostics(linker, work):
+    work.mkdir()
+    for name, target in (("macho", "arm64-apple-macos11"), ("elf", "x86_64-linux-gnu"),
+                         ("coff", "x86_64-windows-msvc"), ("wasm", "wasm32")):
+        subprocess.run(["clang", "--target=" + target, "-x", "c", "-c", "-", "-o", name],
+                       cwd=work, input=b"int entry(void){return 3;}", check=True)
+    for name, members in (("empty.a", []), ("macho.a", ["macho"]), ("elf.a", ["elf"])):
+        subprocess.run(["llvm-ar", "rcs", name, *members], cwd=work, check=True)
+    (work / "opaque").write_text("unrecognized input")
+    reference = reference_lld("ld64.lld")
+    inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data/macho-option-effects.txt"
+    names = [name for line in inventory.read_text().splitlines() if line.startswith("dylib-version separate ")
+             for name in line.split()[2:]]
+    if not names:
+        raise ValueError("missing dylib-version spellings")
+
+    def failure(command, args, reference=False):
+        out = work / "rejected"
+        out.unlink(missing_ok=True)
+        result = subprocess.run([*command, "-o", out, *args], cwd=work, capture_output=True, text=True, timeout=20)
+        prefix = ": error: " if reference else ": error[invalid-invocation]: "
+        lines = result.stderr.splitlines()
+        if result.returncode != 1 or result.stdout or out.exists() or not lines or prefix not in lines[0]:
+            raise ValueError((command, args, result.returncode, result.stdout, result.stderr))
+        # Bald renders additional lines of a single diagnostic without a second prefix.
+        return tuple(line.split(prefix, 1)[-1] for line in lines)
+
+    bald = [linker, "--no-fork"]
+    comparisons = 0
+    controls = 0
+    for flag in names:
+        for version in ([flag, "bad"], ["-undefined", "suppress", flag, "bad"], [flag], [flag, "-help"]):
+            ref = failure([reference], ["-arch", "arm64", "macho", *version], reference=True)
+            if ref[-2:] != ("must specify -platform_version", "missing or unsupported -arch arm64"):
+                raise ValueError((version, ref))
+            for inputs in (["macho"], ["macho", "elf"], ["opaque", "macho"], ["empty.a", "macho.a"],
+                           ["--remap-inputs=elf=macho", "elf"], ["--remap-inputs=wasm=macho", "wasm"],
+                           ["macho", "wasm"], ["-framework", "Unavailable"]):
+                for args in ([*inputs, *version], [*version, *inputs]) if len(version) > 1 else ([*inputs, *version],):
+                    actual = failure(bald, args)
+                    if actual != ref[:-1]:
+                        raise ValueError((args, actual, ref))
+                    comparisons += 1
+        # Bald's partial linker infers its architecture; the version flag still belongs to dylibs.
+        args = ["-r", "macho.a", flag, "bad"]
+        if failure(bald, args) != (f"{flag} bad: only valid with -dylib",):
+            raise ValueError(args)
+        controls += 1
+        for inputs in ([], ["elf"], ["coff"], ["elf.a"], ["elf", "macho"], ["missing"], ["opaque"],
+                       ["empty.a"], ["-b", "binary", "macho"], ["/machine:x64", "macho"],
+                       ["--remap-inputs=macho=elf", "macho"]):
+            args = [*inputs, flag, "bad"]
+            if failure(bald, args) != (f"{flag} bad: malformed version",):
+                raise ValueError(args)
+            controls += 1
+        for inputs, option in ((["wasm"], flag), (["wasm", "macho"], flag),
+                               (["--remap-inputs=elf=wasm", "elf"], "--remap-inputs=elf=wasm")):
+            args = [*inputs, flag, "bad"]
+            if failure(bald, args) != (f"unsupported WebAssembly option: {option}",):
+                raise ValueError(args)
+            controls += 1
+        # Only the winning operand is validated. A successful generic parse
+        # must still reach the ELF partial linker after a malformed predecessor.
+        image = work / "replaced.o"
+        image.unlink(missing_ok=True)
+        args = [*bald, "-r", flag, "bad", flag, "1", "elf", "-o", image]
+        linked = subprocess.run(args, cwd=work, capture_output=True, timeout=20)
+        if (linked.returncode or linked.stdout or linked.stderr or image_format(image) != "elf"
+                or struct.unpack_from("<H", image.read_bytes(), 16)[0] != 1):
+            raise ValueError((args, linked.returncode, linked.stderr))
+        controls += 1
+    return comparisons, controls
+
+
 def macho_rpaths(image):
     data = image.read_bytes()
     if data[:4] != b"\xcf\xfa\xed\xfe":
@@ -719,6 +793,8 @@ if __name__ == "__main__":
         print(f"Verified {responses} native-response precedence links.", flush=True)
         if args.native_responses_only:
             raise SystemExit(0)
+        versions, controls = input_version_diagnostics(args.linker.resolve(strict=True), work / "version-inputs")
+        print(f"Verified {versions} input-selected Mach-O version diagnostics and {controls} routing controls.", flush=True)
         (count, archives, bitcode, native, references, rejected, mixed, archive_only,
          required, raw, raw_errors, repeated) = survey(args.linker.resolve(strict=True), work)
     print(f"Verified {count} option-ownership links, {archives} archive links, {bitcode} bitcode links, "
