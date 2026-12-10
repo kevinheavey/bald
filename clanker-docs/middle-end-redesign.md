@@ -2036,3 +2036,27 @@ kernel +272 M, strlen/memcpy +128 M, section classification +28 M. Main's GC the
 So the eager GC is at its floor on these links: its precompute either overlaps idle cores (Zed)
 or, on x16, sits off the chain whose latency bounds the mark. Wild's traversal pays the same
 chain (2.9 ms).
+
+### Resolution walk and fresh memory on main (2026-12-10): no gain, dropped
+
+Main's walk on stage-gc x16 is 16 shards on 12 workers: a round of 12, then 4 (shard ~4 ms
+when 12 run at once, ~2.2-3.3 ms when 4 do: the walk is bound by memory traffic, not by
+scheduling). Its occurrences are 1.008 M first definitions of fresh names, 16 k later
+definitions and 16 k references (no weak or non-default-visibility references). Tried, outputs
+unchanged, none kept:
+
+- Each shard's walk split into three parts by shard-local number, each part rescanning the
+  shard's occurrences: x16 +1.25 ms, select x16 +1.8 (the walk's cycles +36%).
+- Four extra OS threads taking the round's last four shards (16 walks at once on CCD0's 16
+  CPUs): x16 -0.4 (noise), select +0.6, dead-4000 +0.4.
+- Lookahead off: x16 +4 ms (it pays for its ~14% of the walk's cycles).
+- Undefined globals from a list of the walk's referenced-first globals instead of a scan of
+  all of them: level everywhere.
+- Kernel zeroing: `clear_page` is ~250 M cycles against Wild's ~50 M; Bald takes ~700 MB of
+  fresh pages per link against Wild's ~480 MB, half of the zeroing in the 72 huge pages of
+  mimalloc's advised arena. Without huge pages (`MIMALLOC_ALLOW_THP=0`) x16 is +3.0 ms,
+  dead-4000 +0.4: the TLB gain outweighs the zeroing. A smaller footprint is the lever, not
+  the page size.
+
+Found on the way and fixed on main (ad67069612): back-to-back links sized their pools from the
+previous link's teardown (x16 alternated 12 and 4 workers, 78 and 140 ms).
