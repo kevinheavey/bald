@@ -181,6 +181,16 @@ parallel planner does. Each member is processed once, so no relaxation
 rounds (the planner's 26 ms) and no global definers index (its 20 ms): the
 definers needed are those of loaded members, counted per state cell.
 
+Measured before building it: lld's load times are nearly unique per member.
+Of Chrome release's 23,821 extracted members, 13,905 load at their own input
+position (each a time of its own), 13,906 distinct times in all, and buckets
+of 64 or more members hold only 3,237. Bucketed processing would be about as
+serial as the drain, so the design was not built. What the data does show:
+the order-sensitive decisions (names with another definer) are ~2% of the
+references, and the rest are already cheap in the drain since the split
+member walks; a parallel exact planner must still compute load times for
+those decisions, which the existing relaxation does at ~70 ms on Chrome.
+
 Open question before stage 2 (the hot/cold split of `Global`, ~840 sites):
 what the walk's 200 cycles per occurrence are. Next: measure the walk alone
 (single thread, P-core, `perf stat` branch and TLB counters, first-touch
