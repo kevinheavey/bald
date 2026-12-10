@@ -737,7 +737,9 @@ fn validate_file_merge_strings(file: &FileRef<'_>) -> Result<()> {
     // Scan the one-byte classes, not the headers: a header is read only for
     // a merge section.
     let candidates: Box<dyn Iterator<Item = usize>> = match classes {
-        Some(classes) => Box::new(classes.iter().enumerate().filter(|(_, class)| class.merge()).map(|(index, _)| index)),
+        Some(classes) => {
+            Box::new(classes.iter().enumerate().filter(|(_, class)| class.merge()).map(|(index, _)| index))
+        }
         None => Box::new(0..file.sections.len()),
     };
     for index in candidates {
