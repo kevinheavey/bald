@@ -16,12 +16,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
-PIPELINES = {
-    "bald-elf": "bald-elf-driver",
-    "bald-macho": "bald-macho-driver",
-    "bald-pe": "bald-pe-driver",
-    "bald-wasm": "bald-wasm-frontend",
-}
+STANDALONE = ("bald-elf", "bald-macho", "bald-pe", "bald-wasm")
 ENVIRONMENT = {
     **os.environ,
     "BALD_CACHE": "0",
@@ -64,27 +59,12 @@ def run(command, *, success=True, env=None, cwd=ROOT):
     return result
 
 
-def dependency_names(package):
-    tree = run([
-        "cargo", "tree", "--locked", "-p", package, "-e", "normal",
-        "--prefix", "none", "--format", "{p}",
-    ]).stdout
-    return {line.split()[0] for line in tree.splitlines()}
-
-
 def check_dependencies():
-    for name, pipeline in PIPELINES.items():
-        names = dependency_names(name)
-        linked = names.intersection(PIPELINES.values())
-        assert linked == {pipeline}, f"{name} links unexpected pipelines: {linked}"
-        assert "bald" not in names, f"{name} depends on universal bald"
-        print(f"PASS: {name} dependency isolation", flush=True)
-    executables = {"bald", "bald-lto-build", *PIPELINES}
-    for package in sorted(executables):
-        library = package + "-lib"
-        cli = dependency_names(library).intersection(executables)
-        assert not cli, f"{library} depends on command-line packages: {cli}"
-        print(f"PASS: {library} has no command-line package dependencies", flush=True)
+    subprocess.run(
+        ["cargo", "test", "--locked", "-p", "bald-test-support-base",
+         "--test", "standalone_dependencies", "--", "--ignored"],
+        cwd=ROOT, check=True,
+    )
 
 
 def check_equivalence(directory, package, objects, flags, output):
@@ -434,7 +414,7 @@ def main():
     clang = shutil.which("clang")
     if clang is None:
         raise SystemExit("clang is required for the format-binary gate")
-    for name in ["bald", *PIPELINES]:
+    for name in ["bald", *STANDALONE]:
         assert binary(directory, name).is_file(), f"missing binary: {binary(directory, name)}"
         summary = run([binary(directory, name), "--help"]).stdout
         detailed = run([binary(directory, name), "--help-all"]).stdout

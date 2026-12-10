@@ -125,7 +125,7 @@ runs:
       if: inputs.group == 'elf'
       shell: bash
       run: |
-        uv run --managed-python --script scripts/test-format-binaries.py --checks dependencies
+        cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored
         cargo run --quiet --locked -p bald-lto-build -- --output "$RUNNER_TEMP/release-binaries/libbald-lto.so"
     - uses: actions/upload-artifact@v7
       id: artifact
