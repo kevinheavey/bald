@@ -754,3 +754,26 @@ cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-script-command --
 cargo kani --tests -Z stubbing -p bald-args-state --harness an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
+
+### ELF filter and auxiliary loader names
+
+For a shared object, each filter names a library the loader consults for the object's symbols. GNU ld 2.44 emits only the final filter. Pinned ld.lld keeps every filter, including duplicates. Both drivers keep auxiliary names in occurrence order and preserve explicit empty names. The survey reads the `DT_FILTER` and `DT_AUXILIARY` values as offsets into the linked dynamic string table. A competing pair of SONAME options checks that the string table still names the shared object correctly.
+
+Reference invocations against production parent `860f2d63d4` exposed a diagnostic difference. Bald reported both `-f` and `-F` when just one was present and classified the failure as invalid input. With both options, GNU reports only `-F` and does so before it opens an input. LLD opens inputs first and then reports `-F` followed by `-f`, independent of argument order. At an error limit of one it replaces the second diagnostic with the truncation notice. The shared check now reports an invalid invocation. The named GNU ELF link checks the options before input discovery. The ELF backend checks the request after input discovery for LLD and automatic selection. The parse-only API continues to return the collected options when no link is requested.
+
+The diagnostic proof symbolically chooses output eligibility, driver, presence of both option kinds, and any machine-word error limit. It compares presence, length and an arbitrary byte of the diagnostic. It uses empty strings as operands so that presence must be detected independently of name contents. Its unwind bound is three. Replaying the old combined diagnostic fails the message-length assertion.
+
+The executable comparisons include all 64 three-option histories over two filter values and two auxiliary values. The LLD spellings exercised by the survey must exactly match the dynamic-filter forms in the ELF grammar inventory. The cases also exercise GNU short and long forms, flag-looking operands, executable, PIE and relocatable outputs, input-error priority, help, version and repeated LLD error limits. The suite runs 96 named GNU cases, 97 named LLD cases, and the same 97 LLD cases through the automatic driver. These cases use a single x86-64 ELF input or a missing or absent input. Runtime loader lookup, non-UTF-8 names, audit inheritance, and diagnostic priority against other option families remain open.
+
+On x86-64 Linux, three alternating Callgrind pairs compared production commit `3873fefc93` with `860f2d63d4`. Each complete link used the same executable path, CPU, input object, one linker thread and disabled incremental linking. The executables were stripped development builds. Percentages are changes in median guest instructions, including process startup. Bare-metal latency was not measured.
+
+| Link | LLD | GNU |
+| --- | ---: | ---: |
+| Ordinary executable | +0.001% | +0.003% |
+| Shared object with filter and auxiliary | +0.001% | +0.002% |
+| Rejected executable with both options | +0.013% | −3.389% |
+
+```sh
+cargo kani --tests -p bald-elf-error-policy --harness non_shared_filtee_diagnostics_follow_driver_order_and_limit
+python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
+```

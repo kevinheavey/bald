@@ -153,6 +153,100 @@ def default_script_survey(work, drivers, lld):
     return len(cases)
 
 
+def filtee_survey(work, reference, bald, automatic, lld):
+    image = work / "filtees.so"
+    commands = [[reference], bald, *([automatic] if lld else [])]
+    filter_tag, aux_tag = 0x7fffffff, 0x7ffffffd
+    filter_msg = "-F may not be used without -shared"
+    aux_msg = "-f may not be used without -shared"
+    limit_msg = "too many errors emitted, stopping now (use --error-limit=0 to see all errors)"
+
+    def check(flags, expected, inputs=("entry.o",)):
+        for index, command in enumerate(commands):
+            image.unlink(missing_ok=True)
+            result = subprocess.run([*command, *flags, *inputs, "-o", image], cwd=work, capture_output=True,
+                                    text=True, timeout=10)
+            if result.returncode == 0 and expected in ("help", "version"):
+                ok = (result.stdout.strip() and not result.stderr and not image.exists()
+                      and ("usage:" in result.stdout.lower()) == (expected == "help"))
+            elif result.returncode == 0 and image.is_file() and isinstance(expected, tuple):
+                elf = Elf(image.read_bytes())
+                dynamic = next(sec for sec in elf.sections if sec["name"] == ".dynamic")
+                strings = elf.body(elf.sections[dynamic["link"]])
+                sonames, filtees = [], []
+                for tag, offset in struct.iter_unpack("<QQ", elf.body(dynamic)):
+                    if tag in (14, filter_tag, aux_tag):
+                        name = strings[offset:strings.index(0, offset)].decode()
+                        if tag == 14:
+                            sonames.append(name)
+                        else:
+                            filtees.append((tag, name))
+                ok = not result.stderr and not result.stdout and elf.type == 3 and (sonames, filtees) == expected
+            else:
+                lines = result.stderr.splitlines()
+                if expected == "missing input":
+                    message_ok = len(lines) == 1 and "absent.o" in lines[0] and "No such file" in lines[0]
+                else:
+                    messages = [line.rsplit(": ", 1)[-1] for line in lines]
+                    message_ok = messages == expected and (index == 0 or "error[invalid-invocation]" in lines[0])
+                ok = result.returncode == 1 and not result.stdout and not image.exists() and message_ok
+            require(ok, (command, flags, inputs, expected, result.returncode, result.stdout[:100], result.stderr))
+
+    # Duplicate and empty names are distinct occurrences. Read the strings through the dynamic tags' offsets.
+    tokens = [(filter_tag, "a"), (filter_tag, ""), (aux_tag, "a"), (aux_tag, "b")]
+    cases = 0
+    for events in product(tokens, repeat=3):
+        args = []
+        for tag, value in events:
+            args.extend(["-F" if tag == filter_tag else "-f", value])
+        filters = [x for x in events if x[0] == filter_tag]
+        auxiliaries = [x for x in events if x[0] == aux_tag]
+        check(["-h", "old", *args, "-shared", "--soname", "new"],
+              (["new"], (filters if lld else filters[-1:]) + auxiliaries))
+        cases += 1
+
+    exercised = set()
+    for tag, name, short in ((filter_tag, "filter", "-F"), (aux_tag, "auxiliary", "-f")):
+        spellings = [[short, "-shared"]]
+        for dash in ("-", "--"):
+            spellings.extend([[dash + name, "-shared"], [dash + name + "=-shared"]])
+        if not lld:
+            spellings.append([short + "-shared"])
+        for words in spellings:
+            check(["-shared", *words], ([], [(tag, "-shared")]))
+            cases += 1
+            if lld:
+                exercised.add(("separate", words[0]) if len(words) == 2 else ("joined", words[0].partition("=")[0] + "="))
+    if lld:
+        inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data/elf-option-effects.txt"
+        listed = set()
+        for line in inventory.read_text().splitlines():
+            if line.startswith("dynamic-filters "):
+                _, form, *words = line.split()
+                listed.update((form, word) for word in words)
+        require(exercised == listed, ("ELF filter spellings", listed - exercised, exercised - listed))
+
+    for args, messages in [(["-F", ""], [filter_msg]), (["-f", ""], [aux_msg]),
+                           (["-F", "x", "-f", "y"], [filter_msg, aux_msg] if lld else [filter_msg]),
+                           (["-f", "y", "-F", "x"], [filter_msg, aux_msg] if lld else [filter_msg])]:
+        for mode in ([], ["-pie"], ["-r"], ["--noinhibit-exec"]):
+            check([*mode, *args], messages)
+            cases += 1
+    both = ["-f", "y", "-F", "x"]
+    for inputs in ((), ("absent.o",)):
+        check(both, (["no input files"] if not inputs else "missing input") if lld else [filter_msg], inputs)
+        cases += 1
+    for request in ("help", "version"):
+        check([*both, "--" + request], request)
+        cases += 1
+    if lld:
+        for earlier, later in ((0, 1), (1, 2), (2, 0)):
+            check([f"--error-limit={earlier}", *both, f"--error-limit={later}"],
+                  [filter_msg, limit_msg if later == 1 else aux_msg])
+            cases += 1
+    return cases
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--linker", type=Path, help="run the native comparisons with this universal bald binary")
@@ -178,6 +272,8 @@ def main():
             extra_args=("-Z", "stubbing"))
         verify_policy_harnesses(("thread_selection_and_thinlto_override",),
                                 ("explicit ThinLTO jobs override the spelling",), package="bald-args-spelling")
+        verify_policy_harnesses(("non_shared_filtee_diagnostics_follow_driver_order_and_limit",),
+                                ("filter && aux && !shared && lld && limit == 1",), package="bald-elf-error-policy")
         linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:
         work = Path(directory)
@@ -195,7 +291,7 @@ def main():
                        input=b"int probe(void) { return 1; }", check=True)
         subprocess.run([*automatic, "-r", "probe.o", "-o", "probe.out"], cwd=work, check=True)
         require((work / "probe.out").read_bytes()[:8] == b"\0asm\x01\0\0\0", "expected automatic Wasm dispatch")
-        entries = defaults = auto_scripts = 0
+        entries = defaults = auto_scripts = filtees = auto_filtees = 0
         for name in ["ld.bfd", "ld.lld"]:
             ref = reference_lld(name) if name == "ld.lld" else shutil.which(name)
             require(ref, f"{name} must be on PATH")
@@ -208,6 +304,10 @@ def main():
             defaults += count
             if name == "ld.lld":
                 auto_scripts = count
+            count = filtee_survey(work, ref, driver, automatic, name == "ld.lld")
+            filtees += count
+            if name == "ld.lld":
+                auto_filtees = count
             options = ("--build-id=bad", "--build-id=0x12345678", "--build-id=none", "--build-id")
             cases = list(product(options, repeat=2))
             if name == "ld.lld":
@@ -222,7 +322,8 @@ def main():
         for disable in ("--no-build-id", "--build-id=none"):
             require(outcome(work, native, ("--build-id=bad", disable)) == ("ok", None), disable)
     print(f"Verified {entries} paired entry selections, {defaults} paired script selections, "
-          f"{auto_scripts} automatic script selections, 37 paired build-ID or job selections and two native regressions.")
+          f"{auto_scripts} automatic script selections, {filtees} paired filtee selections, "
+          f"{auto_filtees} automatic filtee selections, 37 paired build-ID or job selections and two native regressions.")
 
 
 if __name__ == "__main__":
