@@ -20,14 +20,14 @@ impl Writer {
             self.bit += 1;
         }
     }
-    pub fn vbr(&mut self, mut value: u64, width: usize) {
+    pub fn vbr<const WIDTH: usize>(&mut self, mut value: u64) {
         loop {
-            let mut chunk = value & ((1 << (width - 1)) - 1);
-            value >>= width - 1;
+            let mut chunk = value & ((1 << (WIDTH - 1)) - 1);
+            value >>= WIDTH - 1;
             if value != 0 {
-                chunk |= 1 << (width - 1);
+                chunk |= 1 << (WIDTH - 1);
             }
-            self.bits(chunk, width);
+            self.bits(chunk, WIDTH);
             if value == 0 {
                 break;
             }
@@ -38,28 +38,28 @@ impl Writer {
             self.bits(0, 1);
         }
     }
-    pub fn block(&mut self, id: u64, data: &[u8]) {
+    pub fn block<const ID: u64>(&mut self, data: &[u8]) {
         self.bits(1, 2);
-        self.vbr(id, 8);
-        self.vbr(3, 4);
+        self.vbr::<8>(ID);
+        self.vbr::<4>(3);
         self.align();
         self.bits((data.len() / 4) as u64, 32);
         for byte in data {
             self.bits(u64::from(*byte), 8);
         }
     }
-    /// Defines [literal record `code`, blob] with a `width`-bit abbrev ID.
-    pub fn define_blob(&mut self, width: usize, code: u64) {
-        self.bits(2, width);
-        self.vbr(2, 5);
+    /// Defines [literal record `CODE`, blob] with a `WIDTH`-bit abbrev ID.
+    pub fn define_blob<const WIDTH: usize, const CODE: u64>(&mut self) {
+        self.bits(2, WIDTH);
+        self.vbr::<5>(2);
         self.bits(1, 1);
-        self.vbr(code, 8);
+        self.vbr::<8>(CODE);
         self.bits(0, 1);
         self.bits(5, 3);
     }
-    pub fn blob_record(&mut self, abbreviation: u64, data: &[u8]) {
-        self.bits(abbreviation, 3);
-        self.vbr(data.len() as u64, 6);
+    pub fn blob_record<const ABBREVIATION: u64>(&mut self, data: &[u8]) {
+        self.bits(ABBREVIATION, 3);
+        self.vbr::<6>(data.len() as u64);
         self.align();
         for byte in data {
             self.bits(u64::from(*byte), 8);
@@ -68,9 +68,9 @@ impl Writer {
     }
     pub fn set_bid(&mut self, id: u64) {
         self.bits(3, 3);
-        self.vbr(1, 6);
-        self.vbr(1, 6);
-        self.vbr(id, 6);
+        self.vbr::<6>(1);
+        self.vbr::<6>(1);
+        self.vbr::<6>(id);
     }
     pub fn end(&mut self) {
         self.bits(0, 3);
@@ -81,8 +81,8 @@ impl Writer {
 /// A block body holding one blob record through a local abbreviation.
 pub fn blob(data: &[u8]) -> Vec<u8> {
     let mut w = Writer::default();
-    w.define_blob(3, 1);
-    w.blob_record(4, data);
+    w.define_blob::<3, 1>();
+    w.blob_record::<4>(data);
     w.end();
     w.bytes
 }
@@ -91,8 +91,8 @@ pub fn blob(data: &[u8]) -> Vec<u8> {
 /// `strings`.
 pub fn bitcode_with_symtab(table: &[u8], strings: &[u8]) -> Vec<u8> {
     let mut file = Writer::bitcode();
-    file.block(8, &[0; 4]);
-    file.block(25, &blob(table));
-    file.block(23, &blob(strings));
+    file.block::<8>(&[0; 4]);
+    file.block::<25>(&blob(table));
+    file.block::<23>(&blob(strings));
     file.bytes
 }

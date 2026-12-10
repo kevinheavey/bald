@@ -1282,7 +1282,7 @@ fn big_endian_debug_indexes_and_split_files_keep_their_byte_order_and_run() {
         ("sparc64-linux-gnu-", "/usr/sparc64-linux-gnu", ["qemu-sparc64-static", "qemu-sparc64"]),
         ("m68k-linux-gnu-", "/usr/m68k-linux-gnu", ["qemu-m68k-static", "qemu-m68k"]),
     ] {
-        let Some(t) = Cross::glibc(prefix, &qemus, sysroot, false, "skipping missing cross debug toolchain") else {
+        let Some(t) = Cross::glibc::<false>(prefix, &qemus, sysroot, "skipping missing cross debug toolchain") else {
             continue;
         };
         t.write("helper.c", "__attribute__((noinline)) int helper(int x) { return x + 2; }\n");

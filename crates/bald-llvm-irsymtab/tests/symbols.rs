@@ -122,15 +122,15 @@ fn identified(producer: &str) -> Vec<u8> {
     if producer.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.') {
         // DEFINE_ABBREV [literal 1, array, char6].
         block.bits(2, 3);
-        block.vbr(3, 5);
+        block.vbr::<5>(3);
         block.bits(1, 1);
-        block.vbr(1, 8);
+        block.vbr::<8>(1);
         block.bits(0, 1);
         block.bits(3, 3);
         block.bits(0, 1);
         block.bits(4, 3);
         block.bits(4, 3);
-        block.vbr(producer.len() as u64, 6);
+        block.vbr::<6>(producer.len() as u64);
         for b in producer.bytes() {
             let value = match b {
                 b'a'..=b'z' => b - b'a',
@@ -142,16 +142,16 @@ fn identified(producer: &str) -> Vec<u8> {
         }
     } else {
         block.bits(3, 3);
-        block.vbr(1, 6);
-        block.vbr(producer.len() as u64, 6);
+        block.vbr::<6>(1);
+        block.vbr::<6>(producer.len() as u64);
         for b in producer.bytes() {
-            block.vbr(u64::from(b), 6);
+            block.vbr::<6>(u64::from(b));
         }
     }
     block.end();
     let mut file = Writer::bitcode();
-    file.block(13, &block.bytes);
-    file.block(8, &[0; 4]);
+    file.block::<13>(&block.bytes);
+    file.block::<8>(&[0; 4]);
     file.bytes
 }
 
@@ -264,17 +264,17 @@ fn hiding_tables_preserves_nonminimal_vbr_block_ids() {
     let (table, strings) = table(&[("def", FB_GLOBAL)]);
     let body = bald_test_support_bitcode::blob(&table);
     let mut file = Writer::bitcode();
-    file.block(8, &[0; 4]);
+    file.block::<8>(&[0; 4]);
     file.bits(1, 2);
     file.bits(25 | 0x80, 8);
     file.bits(0, 8);
-    file.vbr(3, 4);
+    file.vbr::<4>(3);
     file.align();
     file.bits((body.len() / 4) as u64, 32);
     for byte in body {
         file.bits(u64::from(byte), 8);
     }
-    file.block(23, &bald_test_support_bitcode::blob(&strings));
+    file.block::<23>(&bald_test_support_bitcode::blob(&strings));
     assert!(linker_symbols(&file.bytes).is_some());
     let hidden = without_symbol_tables(&file.bytes).unwrap().unwrap();
     assert!(linker_symbols(&hidden).is_none());

@@ -29,11 +29,10 @@ const PPC_MAIN: &str =
 /// are F2031/F2032.
 #[test]
 fn ppc64_gnu_writable_pc_relative_words_to_loader_bound_symbols_stay_dynamic() {
-    let Some(mut cross) = Cross::glibc(
+    let Some(mut cross) = Cross::glibc::<false>(
         "powerpc64le-linux-gnu-",
         &["qemu-ppc64le-static", "qemu-ppc64le"],
         "/usr/powerpc64le-linux-gnu",
-        false,
         "skipping: no powerpc64le-linux-gnu toolchain",
     ) else {
         return;

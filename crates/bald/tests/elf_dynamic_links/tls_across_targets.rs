@@ -16,11 +16,10 @@ int main(void) {
 
 #[test]
 fn arm_gnu_tls_descriptor_for_undefined_weak_stays_a_descriptor() {
-    let Some(mut c) = Cross::glibc(
+    let Some(mut c) = Cross::glibc::<false>(
         "arm-linux-gnueabihf-",
         &["qemu-arm-static", "qemu-arm"],
         "/usr/arm-linux-gnueabihf",
-        false,
         "skipping: no arm-linux-gnueabihf gcc / qemu-arm / sysroot",
     ) else {
         return;

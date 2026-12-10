@@ -14,15 +14,15 @@ fn success(command: &mut Command) -> Output {
     assert!(out.status.success(), "{command:?}: {}", String::from_utf8_lossy(&out.stderr));
     out
 }
-fn exported_bytes(path: &Path, name: &str, readobj: &Path, size: usize) -> Vec<u8> {
+fn exported_bytes<const SIZE: usize>(path: &Path, name: &str, readobj: &Path) -> [u8; SIZE] {
     let text = String::from_utf8(success(Command::new(readobj).arg("--coff-exports").arg(path)).stdout).unwrap();
     let block = text.split("Export {").find(|s| s.lines().any(|l| l.trim() == format!("Name: {name}"))).unwrap();
     let value = block.lines().find_map(|l| l.trim().strip_prefix("RVA: 0x")).unwrap();
     let rva = u64::from_str_radix(value, 16).unwrap();
-    read_at_rva(path, rva, size).to_vec()
+    read_at_rva(path, rva, SIZE).try_into().unwrap()
 }
 fn exported_word(path: &Path, name: &str, readobj: &Path) -> u32 {
-    u32::from_le_bytes(exported_bytes(path, name, readobj, 4).try_into().unwrap())
+    u32::from_le_bytes(exported_bytes::<4>(path, name, readobj))
 }
 fn source(kind: &str, words: usize, value: u32, tag: u32) -> String {
     let contents = std::iter::repeat_n(format!("i32 {value}"), words).collect::<Vec<_>>().join(", ");
@@ -30,9 +30,9 @@ fn source(kind: &str, words: usize, value: u32, tag: u32) -> String {
         "target triple = \"x86_64-pc-windows-msvc\"\n$group = comdat {kind}\n@group = global [{words} x i32] [{contents}], comdat\n@tag = global i32 {tag}, comdat($group)\n"
     )
 }
-fn link(binary: &Path, objects: &[PathBuf], output: &Path, bald: bool) -> Command {
+fn link<const BALD: bool>(binary: &Path, objects: &[PathBuf], output: &Path) -> Command {
     let mut cmd = Command::new(binary);
-    if bald {
+    if BALD {
         cmd.arg("--no-fork");
     }
     // Spell Bald's link as the lld-link reference's: a GNU option would make
@@ -58,7 +58,7 @@ pub fn check(bald: &Path) {
     std::fs::copy(&helper, root.path().join(HELPER_FILE_NAME)).unwrap();
     // A bald link of `objects` with the libLTO and helper under test.
     let lto_link = |objects: &[PathBuf], output: &Path| {
-        let mut command = link(bald, objects, output, true);
+        let mut command = link::<true>(bald, objects, output);
         command.arg(format!("--lto-library={}", lib.display())).arg(format!("--lto-adapter={}", helper.display()));
         command
     };
@@ -143,7 +143,7 @@ pub fn check(bald: &Path) {
             // Native LLD is the reference for actual section sizes/contents;
             // LLD's bitcode reader itself does not implement every selection.
             let reference = root.path().join("reference.dll");
-            let expected = link(&lld, &native, &reference, false).output().unwrap();
+            let expected = link::<false>(&lld, &native, &reference).output().unwrap();
             // LLD (18 and 23.1.1) diagnoses duplicate associative globals when LARGEST
             // replaces an earlier leader. Check Bald against the group rule
             // directly in that case; do not treat this reference bug as policy.
@@ -175,7 +175,7 @@ pub fn check(bald: &Path) {
             if case == 1 && modes[0] == modes[1] {
                 let output = root.path().join("auto.dll");
                 success(
-                    link(&installed, &bitcode, &output, true)
+                    link::<true>(&installed, &bitcode, &output)
                         .env_remove("BALD_LTO_ADAPTER")
                         .arg(format!("--lto-library={}", lib.display())),
                 );
@@ -236,7 +236,7 @@ pub fn check(bald: &Path) {
         let output = root.path().join("inline.dll");
         success(lto_link(&inputs, &output).arg("/export:answer"));
         assert_eq!(
-            exported_bytes(&output, "answer", &readobj, 6),
+            exported_bytes::<6>(&output, "answer", &readobj),
             [0xb8, 42, 0, 0, 0, 0xc3],
             "{mode} cross-module fold"
         );
@@ -266,12 +266,12 @@ pub fn check(bald: &Path) {
             );
             assert_eq!(exported_word(&output, "tag", &readobj), 43);
             assert_eq!(
-                exported_bytes(&output, "group", &readobj, 6),
+                exported_bytes::<6>(&output, "group", &readobj),
                 [0xb8, 43, 0, 0, 0, 0xc3],
                 "{mode} optimized leader"
             );
             assert_eq!(
-                exported_bytes(&output, "answer", &readobj, 6),
+                exported_bytes::<6>(&output, "answer", &readobj),
                 [0xb8, 43, 0, 0, 0, 0xc3],
                 "{mode} selected COMDAT inline"
             );
@@ -285,7 +285,7 @@ pub fn check(bald: &Path) {
         compile(&native, &inputs[0], &["-O2"]);
         success(lto_link(&inputs, &output).arg("/export:answer"));
         assert_eq!(exported_word(&output, "tag", &readobj), 13);
-        assert_eq!(exported_bytes(&output, "answer", &readobj, 1), [0xe9], "{mode} call native winner");
+        assert_eq!(exported_bytes::<1>(&output, "answer", &readobj), [0xe9], "{mode} call native winner");
         let duplicate = vec![inputs[0].clone(), inputs[0].clone(), inputs[1].clone(), inputs[2].clone()];
         success(lto_link(&duplicate, &output).arg("/export:answer"));
         assert_eq!(exported_word(&output, "tag", &readobj), 13, "{mode} repeated native input");
@@ -311,7 +311,7 @@ pub fn check(bald: &Path) {
         let late = vec![inputs[1].clone(), inputs[2].clone(), archive];
         success(lto_link(&late, &output).args(["/export:answer", "/export:trigger"]));
         assert_eq!(exported_word(&output, "tag", &readobj), 13, "{mode} late native winner");
-        assert_eq!(exported_bytes(&output, "answer", &readobj, 1), [0xe9], "{mode} recompiled after extraction");
+        assert_eq!(exported_bytes::<1>(&output, "answer", &readobj), [0xe9], "{mode} recompiled after extraction");
 
         // One IR input still needs selection against native contributions;
         // automatic discovery must use the helper for this case as well.
@@ -321,7 +321,7 @@ pub fn check(bald: &Path) {
         compile(&ir, &ir_object, &["-O2", &format!("-flto={mode}")]);
         let single = vec![inputs[0].clone(), ir_object];
         success(
-            link(&installed, &single, &output, true)
+            link::<true>(&installed, &single, &output)
                 .env_remove("BALD_LTO_ADAPTER")
                 .arg(format!("--lto-library={}", lib.display())),
         );

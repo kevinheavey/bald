@@ -198,11 +198,10 @@ fn cross_link(cross: &Cross, ld: Ld, lld: bool, args: &[&str]) -> std::process::
 /// prints `7 7 1`. GNU ld also links the `.rodata` word in a `-pie`.
 #[test]
 fn ppc64_pc_relative_words_to_a_shared_library_function_link_in_executables() {
-    let Some(mut cross) = Cross::glibc(
+    let Some(mut cross) = Cross::glibc::<false>(
         "powerpc64le-linux-gnu-",
         &["qemu-ppc64le-static", "qemu-ppc64le"],
         "/usr/powerpc64le-linux-gnu",
-        false,
         "skipping: no powerpc64le-linux-gnu toolchain",
     ) else {
         return;
@@ -263,11 +262,10 @@ int main(void) {
 /// resolved against them at link time (the program prints `9 1 7 1`).
 #[test]
 fn s390x_lld_pie_read_only_pc64_words_to_shared_library_symbols_link() {
-    let Some(mut cross) = Cross::glibc(
+    let Some(mut cross) = Cross::glibc::<false>(
         "s390x-linux-gnu-",
         &["qemu-s390x-static", "qemu-s390x"],
         "/usr/s390x-linux-gnu",
-        false,
         "skipping: no s390x-linux-gnu toolchain",
     ) else {
         return;

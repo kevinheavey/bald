@@ -10,11 +10,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn setup() -> Option<Cross> {
-    Cross::glibc(
+    Cross::glibc::<true>(
         "arm-linux-gnueabihf-",
         &["qemu-arm-static", "qemu-arm"],
         "/usr/arm-linux-gnueabihf",
-        true,
         "skipping: no arm-linux-gnueabihf toolchain, sysroot or qemu-arm",
     )
 }

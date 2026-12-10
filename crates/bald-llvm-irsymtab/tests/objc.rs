@@ -3,10 +3,10 @@ use bald_test_support_bitcode::Writer;
 
 fn record(body: &mut Writer, code: u64, values: &[u8]) {
     body.bits(3, 3);
-    body.vbr(code, 6);
-    body.vbr(values.len() as u64, 6);
+    body.vbr::<6>(code);
+    body.vbr::<6>(values.len() as u64);
     for &byte in values {
-        body.vbr(u64::from(byte), 6);
+        body.vbr::<6>(u64::from(byte));
     }
 }
 
@@ -17,7 +17,7 @@ fn module(code: u64, section: &[u8]) -> Vec<u8> {
     record(&mut body, code, section);
     body.end();
     let mut file = Writer::bitcode();
-    file.block(8, &body.bytes);
+    file.block::<8>(&body.bytes);
     file.bytes
 }
 
