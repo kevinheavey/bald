@@ -43,7 +43,11 @@ pub const PRODUCTION: OutputPolicy = OutputPolicy {
     giant_stream_workers: 32,
     normal_ordered_chunk_bytes: 4 << 20,
     giant_ordered_chunk_bytes: 8 << 20,
-    late_fallocate_min_bytes: 128 << 20,
+    // From 1 MiB, as Mold allocates every output: a build that renames a
+    // fresh output over the last (`ld -o $@.tmp && mv`) otherwise has ext4
+    // allocate all of its delayed blocks inside the rename (auto_da_alloc).
+    // Firedancer's 61 MB binary: rename 115 -> 23 ms, link unchanged.
+    late_fallocate_min_bytes: 1 << 20,
     populate_min_bytes: 64 << 10,
     parallel_discard_min_bytes: 8 << 20,
     parallel_discard_min_workers: 4,
@@ -214,9 +218,9 @@ mod tests {
 
     #[test]
     fn allocation_and_copy_routes_preserve_boundaries() {
-        assert!(!PRODUCTION.late_fallocate(false, false, (128 << 20) - 1));
-        assert!(PRODUCTION.late_fallocate(false, false, 128 << 20));
-        assert!(!PRODUCTION.late_fallocate(true, false, 128 << 20));
+        assert!(!PRODUCTION.late_fallocate(false, false, (1 << 20) - 1));
+        assert!(PRODUCTION.late_fallocate(false, false, 1 << 20));
+        assert!(!PRODUCTION.late_fallocate(true, false, 1 << 20));
         assert!(!PRODUCTION.parallel_page_discard((8 << 20) - 1, 8, false));
         assert!(PRODUCTION.parallel_page_discard(8 << 20, 8, false));
         assert!(!PRODUCTION.parallel_page_discard(8 << 20, 8, true));
