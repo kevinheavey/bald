@@ -163,6 +163,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: reloc-grid-${{ matrix.shard }}
-          path: |
-            ${{ runner.temp }}/reloc-grid/results/report.txt
-            ${{ runner.temp }}/reloc-grid/results/*.jsonl
+          # Pass one directory so the runner translates the whole path into the container.
+          path: ${{ runner.temp }}/reloc-grid/results/
+          if-no-files-found: error
