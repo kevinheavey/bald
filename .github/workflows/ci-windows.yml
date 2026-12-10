@@ -214,6 +214,8 @@ jobs:
       SCCACHE_DIR: ${{ github.workspace }}/target/msys2-sccache
       SCCACHE_CACHE_SIZE: 2G
       SCCACHE_IDLE_TIMEOUT: '0'
+      # sccache passes each dependency path to rustc on the Windows command line.
+      CARGO_BUILD_BUILD_DIR: D:/b
       CARGO_TARGET_DIR: ${{ github.workspace }}/target/msys2
     steps:
       - uses: actions/checkout@v7
