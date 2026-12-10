@@ -739,7 +739,7 @@ bald-msvc-demangle = { path = "crates/bald-msvc-demangle", version = "1.0.0" }
 bald-msvc-reader = { path = "crates/bald-msvc-reader", version = "1.0.0" }
 bald-msvc-syntax = { path = "crates/bald-msvc-syntax", version = "1.0.0" }
 bald-name-routes = { path = "crates/bald-name-routes", version = "1.0.0" }
-bald-name-table = { path = "crates/bald-name-table", version = "1.0.0" }
+bald-name-table = { path = "crates/bald-name-table", version = "1.1.0" }
 bald-native-argv = { path = "crates/bald-native-argv", version = "1.2.0" }
 bald-native-dispatch = { path = "crates/bald-native-dispatch", version = "1.0.0" }
 bald-native-process = { path = "crates/bald-native-process", version = "1.0.0" }

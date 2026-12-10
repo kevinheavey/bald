@@ -11168,7 +11168,7 @@ dependencies = [
 
 [[package]]
 name = "bald-name-table"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "hashbrown 0.15.5",
  "rustc-hash",
@@ -15492,6 +15492,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-types",
  "bald-error",
+ "bald-name-table",
  "bald-pe-image-layout",
  "bald-pe-resolve-target",
  "bald-pe-warning",
@@ -15925,6 +15926,7 @@ dependencies = [
  "bald-call-graph-types",
  "bald-coff",
  "bald-coff-types",
+ "bald-name-table",
  "bald-parallel-write",
  "bald-pe-section-plan",
  "bald-pe-write-plan",

@@ -18,6 +18,28 @@ pub fn hash_slice(name: &[u8]) -> u64 {
     hash.finish()
 }
 
+/// The lengths of a few names, to rule out most other names by length
+/// before hashing them.
+#[derive(Default)]
+pub struct Lengths(Vec<u64>);
+impl Lengths {
+    pub fn of<'n>(names: impl IntoIterator<Item = &'n [u8]>) -> Self {
+        let mut bits = Vec::new();
+        for name in names {
+            let (word, bit) = (name.len() / 64, name.len() % 64);
+            if bits.len() <= word {
+                bits.resize(word + 1, 0);
+            }
+            bits[word] |= 1 << bit;
+        }
+        Self(bits)
+    }
+    /// Whether one of the names has `name`'s length.
+    pub fn admits(&self, name: &[u8]) -> bool {
+        self.0.get(name.len() / 64).is_some_and(|word| word & (1 << (name.len() % 64)) != 0)
+    }
+}
+
 pub trait NameEntry<Storage> {
     type Id: Copy;
     fn name<'a>(&'a self, storage: &'a Storage) -> &'a [u8];
