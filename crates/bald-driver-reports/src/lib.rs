@@ -122,9 +122,22 @@ pub fn validate_format_options(args: &Args<'_>, input_format: InputFormat) -> ba
     Ok(())
 }
 
+pub fn print_version_banner(banner: Option<String>) {
+    if let Some(text) = banner {
+        let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
+    }
+}
+
+pub fn check_stdout(args: &Args<'_>) -> bald_error_core::Result<()> {
+    if bald_special_output::names_stdout(&args.common.output) {
+        check_text_reports(args)?;
+    }
+    Ok(())
+}
+
 /// Check the output stream before any of the link's reports write to it.
 #[cold]
-pub fn check_stdout(args: &Args<'_>) -> bald_error_core::Result<()> {
+fn check_text_reports(args: &Args<'_>) -> bald_error_core::Result<()> {
     let common = &args.common;
     let diagnostics = &args.elf.diagnostics;
     let linking = &args.elf.linking;

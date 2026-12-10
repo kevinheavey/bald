@@ -13,7 +13,7 @@ fn incremental(program: &str, flags: &[&str], cargo_test_or_script: bool) -> boo
         flags.iter().copied(),
         Some(OsStr::new(program)),
         hints,
-        &mut None,
+        &mut None.into(),
         false,
     )
     .unwrap() else {
