@@ -1849,3 +1849,32 @@ clean under `BALD_INTERNAL_DB_MID=1`; real links (Zed, rustc-driver, mold, bevy)
 
 Order: 2 and 4 share the per-file pass; 3 feeds it; 1 is independent. Measure after each lands
 on the branch, but decide only on the combination.
+
+### Coordinated rewrite: cut 2 landed, and where the Wild gap sits (2026-12-10)
+
+Cut 2 (f5b4e1b780): the keyed per-row pass writes GC's target word for each referenced row of a
+plain name; `gc_early` resolves only the rest. Byte-identical; stage-gc x16 -0.8 ms, stage-select
+x16 -0.6, dead-4000 -0.3. prepare_gc's fill fell from 5.7 to ~0 Mcycles but the per-row pass
+grew 3.2 (the extra `sections[key]` read; prefetching it was neutral).
+
+Whole-run timelines (perf, 2 ms buckets, stage-gc x16): Bald's member scan runs 4-16 ms on 16
+threads, selection 16-24, object parse + GC precompute 24-44 (`scan_sections`, `object_parse_impl`,
+`strlen` of section names: ~150 cycles per section over 2.14 M sections), prepare / resolve 44-58,
+GC through write 58-78. Wild loads and builds its symbol db 4-26 ms, then does all section work
+(`resolve_sections`, ~345 Mcycles) and layout 30-66. Bald's back half is ~16 ms faster; its front
+end through resolution is ~28 ms slower.
+
+Ruled out on this host:
+- Width: the post-expansion pool is 12 workers (`widths.wide`, also for an explicit
+  `--threads=16`, via `explicit_wide_route`). 16 workers measured +2.4 ms on stage-gc x16, +1.3
+  on stage-select x16. Per-thread sample rates match Wild's; the gap is work, not parallelism
+  (SMT-weighted, Bald does ~26% more core work, matching 77 vs 61 ms).
+- Page faults: Bald 74 k vs Wild 71 k. Bald zeroes ~2.3x the anonymous memory (clear_page 7.8% of
+  cycles vs 3.5%); Wild loses 13.6% to mmap-lock spinning instead. Pre-sizing one-pass selection's
+  per-bucket lists (the largest realloc-copy source) was neutral.
+- `read_hpet` is 2.2% of Bald's cycles (20x Wild's) because this host's clocksource is HPET; it
+  costs little on a TSC host.
+
+So the remaining resolve cuts (1, 3, 4) are bounded at ~6 ms together; closing the rest needs
+section work moved off the front end, which the lazy-GC measurement above shows costs Zed
+unless the per-section walk itself is fused with layout (Wild's model).
