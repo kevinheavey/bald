@@ -1,0 +1,172 @@
+//! ELF metadata contracts adapted from glibc's elf build checks.
+#![cfg(all(target_os = "linux", target_arch = "x86_64", target_env = "gnu"))]
+
+use bald_test_support_base::elf_core::{TestDir, output_ok};
+use bald_test_support_base::elf_tools::readelf_stdout;
+use bald_test_support_dynamic::driver::with_bald;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn link(t: &TestDir, file: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
+    let image = t.path(file);
+    output_ok(
+        with_bald("cc", t).current_dir(t.dir.path()).args(inputs).args(flags).arg("-o").arg(&image),
+        &format!("link ELF metadata fixture {file}"),
+    );
+    image
+}
+
+const PIC_SOURCE: &str = r#"
+static int storage;
+static __attribute__((constructor)) void init(void) { storage = 31; }
+static __attribute__((destructor)) void fini(void) { storage = 0; }
+int exported(void) { return storage; }
+"#;
+
+fn pic_library(t: &mut TestDir) -> PathBuf {
+    let object = t.obj("library.c", PIC_SOURCE, &["-fPIC"]);
+    link(t, "library.so", &[&object], &["-shared", "-Wl,-soname,library.so"])
+}
+
+#[test]
+fn check_textrel() {
+    let mut t = TestDir::new();
+    let library = pic_library(&mut t);
+    let tags = readelf_stdout(&["-Wd"], &library);
+    assert!(tags.contains("(SONAME)") && tags.contains("(INIT_ARRAY)"), "{tags}");
+    assert!(
+        !tags.lines().any(|line| line.contains("(TEXTREL)") || line.split_whitespace().any(|word| word == "TEXTREL")),
+        "{tags}"
+    );
+}
+
+#[test]
+fn check_initfini() {
+    let mut t = TestDir::new();
+    let library = pic_library(&mut t);
+    let symbols = readelf_stdout(&["-W", "--dyn-syms"], &library);
+    assert!(symbols.lines().any(|line| line.ends_with(" exported")), "{symbols}");
+    assert!(
+        !symbols.lines().any(|line| matches!(line.split_whitespace().nth(7), Some("_init" | "_fini"))),
+        "{symbols}"
+    );
+    let dynamic = readelf_stdout(&["-Wd"], &library);
+    assert!(dynamic.contains("(INIT)") && dynamic.contains("(FINI)"), "{dynamic}");
+    assert!(dynamic.contains("(INIT_ARRAY)") && dynamic.contains("(FINI_ARRAY)"), "{dynamic}");
+}
+
+#[test]
+fn check_wx_segment() {
+    let mut t = TestDir::new();
+    let library = pic_library(&mut t);
+    let main = t.obj("main.c", "int exported(void); int main(void) {return exported() != 31;}", &["-fPIE"]);
+    let exe = link(&t, "safe-layout", &[&main, &library], &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    for image in [&library, &exe] {
+        let headers = readelf_stdout(&["-Wl"], image);
+        let loads = headers.lines().filter(|line| line.trim_start().starts_with("LOAD ")).collect::<Vec<_>>();
+        assert!(!loads.is_empty(), "{headers}");
+        for load in loads {
+            let flags = load.split_whitespace().skip(6).collect::<Vec<_>>();
+            assert!(flags.len() >= 2, "malformed load header: {load}");
+            let flags = flags[..flags.len() - 1].concat();
+            assert!(!(flags.contains('W') && flags.contains('E')), "{load}");
+        }
+    }
+    output_ok(&mut Command::new(exe), "run default hardened load layout");
+}
+
+#[test]
+fn check_execstack() {
+    let mut t = TestDir::new();
+    let body = ".text\n.globl exported\n.type exported,@function\nexported: ret\n";
+    for (name, note, expected) in [("nonexec", "", false), ("exec", "x", true)] {
+        let source = format!("{body}.section .note.GNU-stack,\"{note}\",@progbits\n");
+        let obj = t.obj(&format!("{name}.s"), &source, &[]);
+        let so = link(&t, &format!("{name}.so"), &[&obj], &["-shared"]);
+        let headers = readelf_stdout(&["-Wl"], &so);
+        let stack = headers.lines().find(|line| line.trim_start().starts_with("GNU_STACK ")).unwrap();
+        let flags = stack.split_whitespace().nth(6).expect("GNU_STACK flags");
+        assert!(flags.contains('W'));
+        assert_eq!(flags.contains('E'), expected, "{stack}");
+    }
+}
+
+const RELR_TABLE: &str = r#"
+static int left = 12, right = 30;
+static int *volatile pointers[] = {&left, &right, 0, &right, &left, 0, 0, &right};
+int check_table(void) {
+    if (pointers[0] != &left || pointers[1] != &right || pointers[2] != 0
+        || pointers[3] != &right || pointers[4] != &left || pointers[5] != 0
+        || pointers[6] != 0 || pointers[7] != &right) return -1;
+    return *pointers[0] + *pointers[1];
+}
+"#;
+
+fn relr_module(dependency: Option<bool>) {
+    let mut t = TestDir::new();
+    let mut source = RELR_TABLE.to_owned();
+    let mut providers = Vec::new();
+    if let Some(versioned) = dependency {
+        let ext = t.obj("provider.c", "int extra(void) { return 100; }", &["-fPIC"]);
+        let mut options = vec!["-shared", "-nostdlib", "-Wl,-soname,provider.so,-z,pack-relative-relocs"];
+        if versioned {
+            std::fs::write(t.path("versions.map"), "PROVIDER_1 { global: extra; local: *; };").unwrap();
+            options.push("-Wl,--version-script=versions.map");
+        }
+        providers.push(link(&t, "provider.so", &[&ext], &options));
+        source.push_str("int extra(void); int relr_check(void) { return check_table() + extra(); }");
+    } else {
+        source.push_str("int relr_check(void) { return check_table(); }");
+    }
+    let obj = t.obj("packed.c", &source, &["-fPIC"]);
+    let inputs = std::iter::once(obj.as_path()).chain(providers.iter().map(PathBuf::as_path)).collect::<Vec<_>>();
+    let image = link(
+        &t,
+        "packed.so",
+        &inputs,
+        &["-shared", "-nostdlib", "-Wl,-soname,packed.so,-z,pack-relative-relocs,-rpath,$ORIGIN"],
+    );
+    let tags = readelf_stdout(&["-Wd"], &image);
+    for tag in ["(RELR)", "(RELRSZ)", "(RELRENT)"] {
+        assert!(tags.contains(tag), "{tags}");
+    }
+    assert_eq!(tags.contains("(NEEDED)"), dependency.is_some(), "{tags}");
+    assert_eq!(tags.contains("(VERNEED)"), dependency == Some(true), "{tags}");
+    assert!(!tags.contains("libc.so"), "{tags}");
+    let main = t.obj(
+        "program.c",
+        "#include <stdio.h>\nint relr_check(void); int main(void) {printf(\"%d\\n\", relr_check());}",
+        &["-fPIE"],
+    );
+    let exe = link(&t, "packed-program", &[&main, &image], &["-pie", "-Wl,-rpath,$ORIGIN"]);
+    let result = output_ok(&mut Command::new(exe), "run RELR DSO with minimal dynamic metadata");
+    assert_eq!(result.stdout, if dependency.is_some() { b"142\n".as_slice() } else { b"42\n".as_slice() });
+}
+
+#[test]
+fn tst_relr2() {
+    relr_module(None);
+}
+
+#[test]
+fn tst_relr3() {
+    relr_module(Some(false));
+}
+
+#[test]
+fn tst_relr4() {
+    relr_module(Some(true));
+}
+
+#[test]
+fn check_tst_relr_pie() {
+    let mut t = TestDir::new();
+    let main = t.obj("program.c", &format!("{RELR_TABLE}\nint main(void) {{return check_table() != 42;}}"), &["-fPIE"]);
+    let exe = link(&t, "packed-pie", &[&main], &["-pie", "-Wl,-z,pack-relative-relocs"]);
+    let versions = readelf_stdout(&["-WV"], &exe);
+    let libc = versions.split("File: libc.so.6").nth(1).expect("PIE must record a libc version requirement");
+    let libc = libc.split("File:").next().unwrap();
+    assert!(libc.contains("GLIBC_ABI_DT_RELR"), "{versions}");
+    assert!(readelf_stdout(&["-Wd"], &exe).contains("(RELR)"));
+    output_ok(&mut Command::new(exe), "run PIE with GLIBC_ABI_DT_RELR");
+}
