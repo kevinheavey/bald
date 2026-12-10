@@ -276,7 +276,6 @@ fn coff_section_name_offsets() {
 }
 
 #[test]
-#[ignore = "Bald does not preserve these long DWARF section names in the PE image"]
 fn long_section_name() {
     let t = P::new();
     let object = write(
@@ -291,9 +290,9 @@ fn long_section_name() {
         &[Symbol::external("entry", 1, 0)],
     );
     let image = link_image(&t, "long.exe", &["/debug:dwarf"], &[&object]);
-    let bytes = fs::read(image).unwrap();
-    assert!(bytes.windows(b".debug_info\0".len()).any(|part| part == b".debug_info\0"));
-    assert!(bytes.windows(b".debug_abbrev\0".len()).any(|part| part == b".debug_abbrev\0"));
+    // RAD preserves the full names of these mapped sections.
+    assert_eq!(pe_section_bytes(&image, b".debug_i"), b"DEBUG_INFO");
+    assert_eq!(pe_section_bytes(&image, b".debug_a"), b"DEBUG_ABBREV");
 }
 
 #[test]

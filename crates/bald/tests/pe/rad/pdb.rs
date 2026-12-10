@@ -1,3 +1,5 @@
+mod types;
+
 use std::fs;
 
 use bald_binary_read::endian::{ByteOrder, Le};
@@ -305,4 +307,77 @@ fn pdbstripped_relink_regenerates_both_outputs() {
     let full = Reader::new(&full).unwrap().stream(1).unwrap().unwrap();
     let after = Reader::new(&after).unwrap().stream(1).unwrap().unwrap();
     assert_eq!(&after[8..28], &full[8..28]);
+}
+
+fn global_records(msf: &Reader<'_>) -> Vec<Vec<u8>> {
+    let dbi = msf.stream(3).unwrap().unwrap();
+    let gsi = msf.stream(half(&dbi, 12) as usize).unwrap().unwrap();
+    let records = msf.stream(half(&dbi, 20) as usize).unwrap().unwrap();
+    hash_records(&gsi)
+        .map(|offset| records[offset..offset + 2 + usize::from(half(&records, offset))].to_vec())
+        .collect()
+}
+
+fn module_symbols(msf: &Reader<'_>, index: u16) -> Vec<u8> {
+    let dbi = msf.stream(3).unwrap().unwrap();
+    let mut module = &dbi[64..64 + Le::get_at::<u32>(&dbi, 24) as usize];
+    assert!(index > 0);
+    for _ in 1..index {
+        let name = string_at(module, 64);
+        let object = string_at(module, 65 + name.len());
+        module = &module[(66 + name.len() + object.len()).next_multiple_of(4)..];
+    }
+    let mut symbols = msf.stream(half(module, 34) as usize).unwrap().unwrap();
+    symbols.truncate(Le::get_at::<u32>(module, 36) as usize);
+    symbols
+}
+
+#[test]
+fn validate_gsi_procs_and_typedefs() {
+    const S_END: &[u8] = &[2, 0, 6, 0];
+    const S_GPROC32: u16 = 0x1110;
+    const S_LPROC32: u16 = 0x110f;
+    const S_PROCREF: u16 = 0x1125;
+    const S_LPROCREF: u16 = 0x1127;
+    const S_UDT: u16 = 0x1108;
+
+    let t = P::new();
+    let mut symbols = symbol_record(0x1101, &0x123u32.to_le_bytes(), b"debug.obj");
+    symbols.extend(symbol_record(S_GPROC32, &[0; 35], b"global_proc"));
+    symbols.extend_from_slice(S_END);
+    symbols.extend(symbol_record(S_UDT, &0x74u32.to_le_bytes(), b"global_typedef"));
+    symbols.extend(symbol_record(S_LPROC32, &[0; 35], b"local_proc"));
+    symbols.extend(symbol_record(S_UDT, &0x74u32.to_le_bytes(), b"local_typedef"));
+    symbols.extend_from_slice(S_END);
+    let mut c13 = 4u32.to_le_bytes().to_vec();
+    subsection(&mut c13, DEBUG_S_SYMBOLS, &symbols);
+    let debug = write(&t, "debug.obj", X64, &[Section::new(".debug$S", &c13, READ_ONLY | 0x0200_0000)], &[]);
+    let pdb = module_pdb(&t, &debug);
+    let msf = Reader::new(&pdb).unwrap();
+    let records = global_records(&msf);
+    for (name, reference_kind, procedure_kind) in
+        [(b"global_proc".as_slice(), S_PROCREF, S_GPROC32), (b"local_proc".as_slice(), S_LPROCREF, S_LPROC32)]
+    {
+        let refs: Vec<_> = records.iter().filter(|record| half(record, 2) == reference_kind).collect();
+        assert_eq!(refs.len(), 1);
+        let reference = refs[0];
+        assert_eq!(string_at(reference, 14), name);
+        assert_eq!(Le::get_at::<u32>(reference, 4), 0);
+        let index = half(reference, 12);
+        assert_eq!(index, 2);
+        // RAD checks fixed offsets. Follow each reference to its procedure in Bald's module stream.
+        let module = module_symbols(&msf, index);
+        let offset = Le::get_at::<u32>(reference, 8) as usize;
+        assert_eq!(half(&module, offset + 2), procedure_kind);
+        assert_eq!(string_at(&module, offset + 39), name);
+        if procedure_kind == S_LPROC32 {
+            let local = offset + 2 + usize::from(half(&module, offset));
+            assert_eq!(half(&module, local + 2), S_UDT);
+            assert_eq!(string_at(&module, local + 8), b"local_typedef");
+        }
+    }
+    let typedefs: Vec<_> = records.iter().filter(|record| half(record, 2) == S_UDT).collect();
+    assert_eq!(typedefs.len(), 1);
+    assert_eq!(string_at(typedefs[0], 8), b"global_typedef");
+    assert_eq!(Le::get_at::<u32>(typedefs[0], 4), 0x74);
 }

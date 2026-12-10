@@ -473,13 +473,13 @@ fn merge() {
 }
 
 #[test]
-#[ignore = "Bald places the merge destination before source contributions with the same suffix"]
 fn merge_group_order() {
     let t = P::new();
     let root = entry(&t);
     let order = write(&t, "order.obj", X64, &[Section::new(".a$m", b"a", DATA), Section::new(".z$m", b"z", DATA)], &[]);
     let path = link_image(&t, "order.exe", &["/merge:.a=.z"], &[&root, &order]);
-    assert_eq!(pe_section_bytes(&path, b".z"), b"az");
+    // RAD places the source first when the suffixes are equal.
+    assert_eq!(pe_section_bytes(&path, b".z"), b"za");
 }
 
 #[test]

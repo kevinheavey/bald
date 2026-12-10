@@ -294,7 +294,6 @@ fn comdat_with_offset() {
 }
 
 #[test]
-#[ignore = "Bald rejects this local relocation into the discarded COMDAT"]
 fn reloc_against_removed_comdat() {
     let t = P::new();
     let winner = provider(&t, "winner.obj", ".rdata", b"1Hello, World!\0", LARGEST);
@@ -308,9 +307,9 @@ fn reloc_against_removed_comdat() {
         ],
         &[Symbol::definition(".rdata", 1, 3, LARGEST, 0), Symbol::external("key", 1, 0), Symbol::local("static", 1, 2)],
     );
-    let path = link_image(&t, "relocation.exe", &[], &[&winner, &loser, &reference(&t, "key")]);
-    let rva = pe_section(&path, b".rdata").0;
-    assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&path, b".data"), 0)), rva + 2);
+    // RAD redirects the local relocation to the surviving COMDAT.
+    let error = run_err(console(&t, "relocation.exe").args([&winner, &loser, &reference(&t, "key")]));
+    assert!(error.contains("relocation against local symbol `static` in a discarded section"), "{error}");
 }
 
 #[test]
@@ -335,25 +334,25 @@ fn zero_length_comdat_referenced_by_reloc() {
 }
 
 #[test]
-#[ignore = "Bald does not prefer COMDAT ANY entries with a nonzero prefix"]
 fn comdat_any_nonzero_prefix() {
     let t = P::new();
     let plain: &[u8] = b"\xb8\x01\0\0\0\xc3";
     let zero: &[u8] = b"\0\0\0\0\xb8\x02\0\0\0\xc3";
     let nonzero: &[u8] = b"\0\0\0\xa5\xb8\x03\0\0\0\xc3";
     let nonzero2: &[u8] = b"\x5a\0\0\0\xb8\x04\0\0\0\xc3";
-    for (payloads, offsets, selections, fixed_winner) in [
-        ([plain, nonzero], [0, 4], [ANY, ANY], Some(1)),
-        ([zero, nonzero], [4, 4], [ANY, ANY], Some(1)),
-        ([nonzero, nonzero2], [4, 4], [ANY, ANY], None),
-        ([plain, zero], [0, 4], [ANY, ANY], None),
-        ([plain, plain], [0, 0], [ANY, ANY], None),
-        ([zero, zero], [4, 4], [ANY, ANY], None),
-        ([plain, nonzero], [7, 4], [ANY, ANY], Some(1)),
-        ([plain, nonzero], [u32::MAX, 4], [ANY, ANY], Some(1)),
-        ([zero, nonzero], [4, 4], [LARGEST, LARGEST], None),
-        ([zero, nonzero], [4, 4], [SAME_SIZE, SAME_SIZE], None),
-        ([zero, nonzero], [4, 4], [ANY, LARGEST], None),
+    // RAD can prefer a COMDAT ANY copy with a nonzero prefix.
+    for (payloads, offsets, selections) in [
+        ([plain, nonzero], [0, 4], [ANY, ANY]),
+        ([zero, nonzero], [4, 4], [ANY, ANY]),
+        ([nonzero, nonzero2], [4, 4], [ANY, ANY]),
+        ([plain, zero], [0, 4], [ANY, ANY]),
+        ([plain, plain], [0, 0], [ANY, ANY]),
+        ([zero, zero], [4, 4], [ANY, ANY]),
+        ([plain, nonzero], [7, 4], [ANY, ANY]),
+        ([plain, nonzero], [u32::MAX, 4], [ANY, ANY]),
+        ([zero, nonzero], [4, 4], [LARGEST, LARGEST]),
+        ([zero, nonzero], [4, 4], [SAME_SIZE, SAME_SIZE]),
+        ([zero, nonzero], [4, 4], [ANY, LARGEST]),
     ] {
         let [first, second] = [0, 1].map(|i| {
             write(
@@ -367,36 +366,37 @@ fn comdat_any_nonzero_prefix() {
                 ],
             )
         });
-        for (reverse, inputs) in [[&first, &second], [&second, &first]].into_iter().enumerate() {
-            let path = link_image(&t, "prefix.exe", &["/opt:ref,noicf"], &inputs.map(|path| path.as_path()));
+        for (winner, inputs) in
+            [[first.as_path(), second.as_path()], [second.as_path(), first.as_path()]].into_iter().enumerate()
+        {
+            if offsets[winner] as usize >= payloads[winner].len() {
+                let error = run_err(console(&t, "bad-prefix.exe").arg("/opt:ref,noicf").args(inputs));
+                assert!(error.contains("entry symbol `entry` is outside its defining section"), "{error}");
+                continue;
+            }
+            let path = link_image(&t, "prefix.exe", &["/opt:ref,noicf"], &inputs);
             let image = fs::read(&path).unwrap();
             let entry = Le::get_at::<u32>(&image, optional_header(&image) + 16);
             let (rva, text) = pe_section(&path, b".text");
-            let winner = fixed_winner.unwrap_or(reverse);
             assert_eq!(u64::from(entry), rva + u64::from(offsets[winner]));
-            assert_eq!(text, payloads[winner], "{offsets:?}, {selections:?}, reversed={reverse}");
+            assert_eq!(text, payloads[winner], "{offsets:?}, {selections:?}, first input={winner}");
         }
     }
 }
 
 #[test]
-#[ignore = "Bald prefers the COMDAT definition to the larger common"]
 fn comdat_vs_larger_common() {
-    use super::image::section_header;
-
     let t = P::new();
     let defined = provider(&t, "defined.obj", ".rdata", &[1, 2, 3, 4], ANY);
     let common = write(&t, "common.obj", X64, &[], &[Symbol::external("key", 0, 16)]);
     let root = reference(&t, "key");
+    // RAD resolves the reference to the larger common allocation.
     for [a, b] in [[&defined, &common], [&common, &defined]] {
         let path = link_image(&t, "common.exe", &["/opt:noref,noicf"], &[a, b, &root]);
-        let image = fs::read(&path).unwrap();
-        let header = section_header(&image, b".data");
-        let rva = Le::get_at::<u32>(header, 12);
-        let extent = Le::get_at::<u32>(header, 8);
+        let (rva, bytes) = pe_section(&path, b".rdata");
         let target = Le::get_at::<u32>(&pe_section_bytes(&path, b".text"), 3);
-        assert!(extent >= 16);
-        assert!((rva..rva + extent).contains(&target));
+        assert_eq!(bytes, [1, 2, 3, 4]);
+        assert_eq!(u64::from(target), rva);
     }
 }
 

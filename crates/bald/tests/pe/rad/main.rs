@@ -9,4 +9,5 @@ mod image;
 mod imports;
 mod inputs;
 mod pdb;
+mod sections;
 mod weak;

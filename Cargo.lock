@@ -38,6 +38,7 @@ dependencies = [
  "bald-binary-read",
  "bald-bumpalloc",
  "bald-coff",
+ "bald-coff-types",
  "bald-elf-lib",
  "bald-elf-types",
  "bald-elf64-view",

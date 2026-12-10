@@ -46,6 +46,10 @@ pub struct Symbol<'a> {
 }
 
 impl<'a> Symbol<'a> {
+    pub fn undefined_section(name: &'a str, characteristics: u32) -> Self {
+        Self { class: bald_coff_types::IMAGE_SYM_CLASS_SECTION, ..Self::external(name, 0, characteristics) }
+    }
+
     pub fn external(name: &'a str, section: i16, value: u32) -> Self {
         Self { name, section, value, class: 2, type_code: 0, aux: None }
     }

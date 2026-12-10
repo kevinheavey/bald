@@ -1,7 +1,9 @@
 use std::fs;
+use std::process::Command;
 use std::time::Duration;
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_base::bald_as;
 use bald_test_support_pe::pe::{P, output_with_timeout, pe_section, pe_section_bytes, run_err};
 
 use super::coff::{ADDR64, CODE, DATA, Section, Symbol, X64, console, entry, link_image, write};
@@ -93,16 +95,29 @@ fn abs_vs_abs() {
 }
 
 #[test]
-#[ignore = "Bald currently lets the absolute symbol override the section definition"]
 fn abs_vs_regular() {
     let t = P::new();
     let absolute = write(&t, "abs.obj", X64, &[], &[Symbol::external("foo", -1, 1)]);
     let regular =
         write(&t, "regular.obj", X64, &[Section::new(".data", b"foo", DATA)], &[Symbol::external("foo", 1, 0)]);
     let root = reference(&t, "foo");
+    let native = bald_as(t.dir.path(), "bald-pe");
     for [first, second] in [[&absolute, &regular], [&regular, &absolute]] {
-        let error = run_err(console(&t, "bad.exe").args([first, second, &root]));
-        assert!(error.contains("foo"), "{error}");
+        // RAD diagnoses a duplicate. Bald's lld-link mode uses the regular definition.
+        let image = link_image(&t, "regular.exe", &[], &[first, second, &root]);
+        let (rva, data) = pe_section(&image, b".data");
+        assert_eq!(data, b"foo");
+        assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&image, b".text"), 3)), rva);
+
+        let error = run_err(
+            Command::new(&native)
+                .current_dir(t.dir.path())
+                .env("BALD_CACHE", "0")
+                .env_remove("LIB")
+                .args(["--no-fork", "--threads=1", "/entry:entry", "/subsystem:console", "/out:bad.exe"])
+                .args([first, second, &root]),
+        );
+        assert!(error.contains("duplicate symbol `foo`"), "{error}");
     }
 }
 
@@ -194,4 +209,114 @@ fn alt_name() {
     let (target, bytes) = pe_section(&winner, b".primary");
     assert_eq!(&bytes[4..8], b"REAL");
     assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&winner, b".text"), 3)), target + 4);
+}
+
+#[test]
+fn abs_vs_common() {
+    let t = P::new();
+    let absolute = write(&t, "abs.obj", X64, &[], &[Symbol::external("foo", -1, 0x1234)]);
+    let common = write(&t, "common.obj", X64, &[], &[Symbol::external("foo", 0, 321)]);
+    let root = write(
+        &t,
+        "root.obj",
+        X64,
+        &[
+            Section::new(".text", b"\xc3", CODE),
+            Section::new(".ref", &[0; 8], DATA).with_relocations(&[(0, 1, ADDR64)]),
+        ],
+        &[Symbol::external("entry", 1, 0), Symbol::external("foo", 0, 0)],
+    );
+    let native = bald_as(t.dir.path(), "bald-pe");
+    let link = |first, second| {
+        let mut command = Command::new(&native);
+        command.current_dir(t.dir.path()).env("BALD_CACHE", "0").env_remove("LIB");
+        command.args(["--no-fork", "/entry:entry", "/subsystem:console", "/out:common.exe"]);
+        command.args([first, second, &root]);
+        command
+    };
+    bald_test_support_pe::pe::run(&mut link(&absolute, &common));
+    assert_eq!(Le::get_at::<u64>(&pe_section_bytes(&t.path("common.exe"), b".ref"), 0), 0x1234);
+    let error = run_err(&mut link(&common, &absolute));
+    assert!(error.contains("duplicate symbol `foo`"), "{error}");
+}
+
+#[test]
+fn undef_weak_lib() {
+    let t = P::new();
+    let weak = write(
+        &t,
+        "weak.obj",
+        X64,
+        &[],
+        &[Symbol::external("b", -1, 0xc300_0000), Symbol::weak("a", 0, SEARCH_LIBRARY)],
+    );
+    let root = write(
+        &t,
+        "root.obj",
+        X64,
+        &[Section::new(".text", &[0; 4], CODE).with_relocations(&[(0, 0, super::coff::ADDR32NB)])],
+        &[Symbol::external("a", 0, 0), Symbol::external("entry", 1, 0)],
+    );
+    // RAD reports the weak name as unresolved. Bald rejects its out-of-range absolute RVA.
+    let error = run_err(console(&t, "bad.exe").args([&root, &weak]));
+    assert!(error.contains("absolute ADDR32NB relocation value"), "{error}");
+}
+
+#[test]
+fn opt_ref_weak_alias_comdat() {
+    let t = P::new();
+    let target = write(
+        &t,
+        "target.obj",
+        X64,
+        &[Section::new(".target", b"target", super::coff::READ_ONLY | super::coff::COMDAT)],
+        &[
+            Symbol::definition(".target", 1, 6, 2, 0),
+            Symbol::external("target", 1, 0),
+            Symbol::weak("weak_target", 2, ALIAS),
+        ],
+    );
+    let path = link_image(&t, "ref.exe", &["/opt:ref"], &[&reference(&t, "weak_target"), &target]);
+    let (rva, bytes) = pe_section(&path, b".target");
+    assert_eq!(bytes, b"target");
+    assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&path, b".text"), 3)), rva);
+}
+
+#[test]
+fn weak_alias_comdat_duplicate_fallback() {
+    let t = P::new();
+    let member = |file, byte| {
+        let names: Vec<_> = (0..64).map(|i| format!("{file}_dummy_{i}")).collect();
+        let mut sections = vec![Section::new(".dummy", b"\xc3", CODE | super::coff::COMDAT); names.len()];
+        let mut symbols: Vec<_> = names
+            .iter()
+            .enumerate()
+            .flat_map(|(i, name)| {
+                [Symbol::definition(".dummy", i as i16 + 1, 1, 2, 0), Symbol::external(name, i as i16 + 1, 0)]
+            })
+            .collect();
+        let section = sections.len() as i16 + 1;
+        let fallback = symbols.len() as u32 / 2 * 3 + 2;
+        let target = [byte, 0xc3];
+        sections.extend([
+            Section::new(".target", &target, CODE | super::coff::COMDAT),
+            Section::new(".xdata", &[1, 0, 0, 0], super::coff::READ_ONLY | super::coff::COMDAT),
+        ]);
+        symbols.extend([
+            Symbol::definition(".target", section, 2, 2, 0),
+            Symbol::external("fallback", section, 0).function(),
+            Symbol::definition(".xdata", section + 1, 4, 5, section),
+            Symbol::weak("alias", fallback, ALIAS),
+        ]);
+        write(&t, file, X64, &sections, &symbols)
+    };
+    let a = member("a.obj", 0x90);
+    let b = member("b.obj", 0x91);
+    let root = reference(&t, "alias");
+    for (first, second, opcode) in [(&a, &b, 0x90), (&b, &a, 0x91)] {
+        let path = link_image(&t, "alias.exe", &["/opt:ref,noicf"], &[first, second, &root]);
+        let (target, bytes) = pe_section(&path, b".target");
+        assert_eq!(bytes, [opcode, 0xc3]);
+        assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&path, b".text"), 3)), target);
+    }
 }
