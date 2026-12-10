@@ -209,7 +209,7 @@ fn prove<'arg: 'r, 'link: 'r, 'r>(
         // (`unmoved`): the proof of one is made only of the few bytes such
         // an edit changes, and of more only that nothing changed.
         let routes = args.elf.linking.z_flags.cet.rewrite_endbr && !args.elf.output_kind.is_relocatable();
-        match cached_fast_relink_within(cache, &args.common.inputs, routes, unmoved::MOST, retry) {
+        match cached_fast_relink_within::<{ unmoved::MOST }>(cache, &args.common.inputs, routes, retry) {
             FastVerdict::Full(
                 FastRelinkMiss::InspectionBytePolicy { .. } | FastRelinkMiss::InspectionFilePolicy { .. },
             ) => cached_null_relink(cache, &args.common.inputs, FastRelinkMiss::PatchProofFailed),

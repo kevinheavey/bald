@@ -91,7 +91,7 @@ pub fn run() {
         section_offsets: &sections,
     };
     let global = (shape != "ordinary").then_some(0);
-    let run = || patcher.patch(0, black_box(&objects[0].defined_globals[0]), black_box(global), false, 0).unwrap();
+    let run = || patcher.patch::<false>(0, black_box(&objects[0].defined_globals[0]), black_box(global), 0).unwrap();
     let (output, relocs) = run();
     let mut expected = body.clone();
     for &offset in &offsets {

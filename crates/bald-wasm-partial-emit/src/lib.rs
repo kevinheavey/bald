@@ -243,7 +243,7 @@ pub fn emit(
         for &(oi, gi) in &globals {
             let ty = bald_wasm_value_types::remap_value(objects[oi].global_types[gi], &type_maps[oi])?;
             bald_wasm_value_types::write_global(&mut p, ty);
-            let (bytes, mut relocs) = patcher.patch(oi, &objects[oi].defined_globals[gi], Some(gi), false, 0)?;
+            let (bytes, mut relocs) = patcher.patch::<false>(oi, &objects[oi].defined_globals[gi], Some(gi), 0)?;
             for r in &mut relocs {
                 r.offset += p.len();
             }
@@ -343,7 +343,7 @@ pub fn emit(
     uint(&mut p, functions.len() as u32);
     let mut rels = vec![];
     for &(oi, ci) in &functions {
-        let (bytes, mut relocs) = patcher.patch(oi, &objects[oi].code[ci], None, false, 0)?;
+        let (bytes, mut relocs) = patcher.patch::<false>(oi, &objects[oi].code[ci], None, 0)?;
         let (bytes, location) = bald_wasm_segments::segments::rewrite_code::<false>(
             &objects[oi],
             ci,
@@ -374,7 +374,7 @@ pub fn emit(
             for &(oi, di) in &group.inputs {
                 let start = base + data_layout.offsets[&(oi, di)];
                 let (bytes, mut relocs) =
-                    patcher.patch(oi, &objects[oi].data[di], None, false, segment_addresses[&(oi, di)])?;
+                    patcher.patch::<false>(oi, &objects[oi].data[di], None, segment_addresses[&(oi, di)])?;
                 p[start..start + bytes.len()].copy_from_slice(&bytes);
                 for r in &mut relocs {
                     r.offset += start;
@@ -396,7 +396,7 @@ pub fn emit(
             if custom.chunk.discarded || !opts.keep_custom(&custom.name) {
                 continue;
             }
-            let (bytes, mut relocs) = patcher.patch(oi, &custom.chunk, None, true, 0)?;
+            let (bytes, mut relocs) = patcher.patch::<true>(oi, &custom.chunk, None, 0)?;
             // A COMDAT section must remain independently discardable after -r.
             let key = (custom.name.as_str(), comdat_sections.contains(&custom.section).then_some((oi, custom.section)));
             let slot = *custom_slots.entry(key).or_insert_with(|| {

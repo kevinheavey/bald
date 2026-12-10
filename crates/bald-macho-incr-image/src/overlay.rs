@@ -35,13 +35,13 @@ impl<'f, 'i> Overlay<'f, 'i> {
         let mapped = (cfg!(target_os = "macos") && file_len >= 1 << 20)
             .then(|| unsafe { memmap2::Mmap::map(file) }.ok())
             .flatten();
-        Self::with_map(file, limit, mapped, cfg!(target_os = "macos"))
+        Self::with_map::<{ cfg!(target_os = "macos") }>(file, limit, mapped)
     }
 
     /// An overlay reading the file through `mapped` where present.
-    /// `compare_unmapped` reads each whole page an unmapped write replaces,
+    /// `COMPARE_UNMAPPED` reads each whole page an unmapped write replaces,
     /// so rewriting identical bytes leaves the page unchanged.
-    pub fn with_map(file: &'f File, limit: u64, mapped: Option<memmap2::Mmap>, compare_unmapped: bool) -> Self {
+    pub fn with_map<const COMPARE_UNMAPPED: bool>(file: &'f File, limit: u64, mapped: Option<memmap2::Mmap>) -> Self {
         let file_len = mapped
             .as_ref()
             .map_or_else(|| file.metadata().map_or(0, |metadata| metadata.len()), |mapped| mapped.len() as u64);
@@ -50,7 +50,7 @@ impl<'f, 'i> Overlay<'f, 'i> {
             limit,
             file_len,
             mapped: mapped.map(std::sync::Arc::new),
-            compare_unmapped,
+            compare_unmapped: COMPARE_UNMAPPED,
             pages: BTreeMap::new(),
         }
     }
@@ -318,7 +318,7 @@ mod tests {
     fn untouched_ranges_are_those_with_no_loaded_page_within_the_file() {
         let mut file = tempfile::tempfile().unwrap();
         file.write_all(&vec![7; 4 * PAGE as usize]).unwrap();
-        let mut overlay = Overlay::with_map(&file, 4 * PAGE, None, false);
+        let mut overlay = Overlay::with_map::<false>(&file, 4 * PAGE, None);
         overlay.write(PAGE + 5, b"x").unwrap();
         assert!(overlay.untouched(0, PAGE as usize));
         assert!(!overlay.untouched(PAGE - 1, 2));
@@ -336,7 +336,7 @@ mod tests {
         file.write_all(&bytes).unwrap();
         let map = Some(unsafe { memmap2::Mmap::map(&file) }.unwrap());
         for mapped in [None, map] {
-            let mut overlay = Overlay::with_map(&file, 4 * PAGE, mapped, false);
+            let mut overlay = Overlay::with_map::<false>(&file, 4 * PAGE, mapped);
             overlay.write(PAGE - 2, b"abcd").unwrap();
             let (at, len) = (PAGE - 10, 2 * PAGE as usize + 300);
             let peeked = overlay.peek(at, len).unwrap();

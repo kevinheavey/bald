@@ -348,10 +348,10 @@ fn cli_contract_outcome() {
     // proof of heap allocation and stack reconstruction.
     let mut inputs = ManuallyDrop::new(std::array::from_fn::<_, { 1 + LIMIT }, _>(|i| {
         if i == 0 {
-            s.input.input(InputKind::File("entry.o".into()), true)
+            s.input.input::<true>(InputKind::File("entry.o".into()))
         } else {
             s.input.link_static = m.operands.flags[i - 1];
-            s.input.input(InputKind::Lib(String::new()), false)
+            s.input.input::<false>(InputKind::Lib(String::new()))
         }
     }));
     finish_library_search(&mut inputs[..1 + m.operands.len], s.common.mode.relocatable());

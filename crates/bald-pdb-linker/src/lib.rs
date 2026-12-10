@@ -62,7 +62,7 @@ pub struct Environment<'a> {
 /// S_COMPILE3: lld's fillLinkerVerRecord(), language LINK, backend
 /// 14.10.25019 (debuggers want an MSVC linker version), no frontend.
 fn compile_record(out: &mut Vec<u8>, machine: u16) -> Result<()> {
-    let record = begin_symbol_record(out, 0x113c);
+    let record = begin_symbol_record::<0x113c>(out);
     push32(out, 7);
     push16(out, codeview_machine(machine));
     for value in [0, 0, 0, 0, 14, 10, 25019, 0] {
@@ -99,7 +99,7 @@ pub fn symbols(machine: u16, environment: &Environment<'_>, image: &[u8], groups
             command_len -= 1;
         }
     }
-    let record = begin_symbol_record(&mut out, 0x113d);
+    let record = begin_symbol_record::<0x113d>(&mut out);
     out.push(0);
     for field in ["cwd", environment.cwd, "exe", environment.exe, "pdb", environment.pdb] {
         out.extend_from_slice(&bald_input_file_name::restore(field.as_bytes()));
@@ -127,7 +127,7 @@ pub fn section_record(
     characteristics: u32,
     name: &[u8],
 ) -> Result<()> {
-    let record = begin_symbol_record(out, 0x1136);
+    let record = begin_symbol_record::<0x1136>(out);
     push16(out, number);
     out.extend_from_slice(&[12, 0]);
     for value in [rva, length, characteristics] {
@@ -139,7 +139,7 @@ pub fn section_record(
 }
 
 pub fn group_record(out: &mut Vec<u8>, group: &CoffGroup) -> Result<()> {
-    let record = begin_symbol_record(out, 0x1137);
+    let record = begin_symbol_record::<0x1137>(out);
     push32(out, group.size);
     push32(out, group.characteristics);
     push32(out, group.offset);
@@ -162,13 +162,13 @@ pub fn import_symbols(machine: u16, module: &ImportModule) -> Result<Vec<u8>> {
 
 /// One thunk's four records of an `Import:<dll>` module.
 pub fn thunk_symbols(out: &mut Vec<u8>, machine: u16, dll: &str, thunk: &bald_pdb_model::ImportThunk) -> Result<()> {
-    let record = begin_symbol_record(out, 0x1101);
+    let record = begin_symbol_record::<0x1101>(out);
     push32(out, 0);
     out.extend_from_slice(dll.as_bytes());
     out.push(0);
     finish_symbol_record(out, record)?;
     compile_record(out, machine)?;
-    let record = begin_symbol_record(out, 0x1102);
+    let record = begin_symbol_record::<0x1102>(out);
     for _ in 0..3 {
         push32(out, 0); // parent, end, next
     }
@@ -179,7 +179,7 @@ pub fn thunk_symbols(out: &mut Vec<u8>, machine: u16, dll: &str, thunk: &bald_pd
     out.extend_from_slice(thunk.name.as_slice());
     out.push(0);
     finish_symbol_record(out, record)?;
-    let record = begin_symbol_record(out, 0x0006);
+    let record = begin_symbol_record::<0x0006>(out);
     finish_symbol_record(out, record)
 }
 

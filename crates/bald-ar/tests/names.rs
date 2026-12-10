@@ -12,11 +12,11 @@ fn names_keep_dialect_precedence_and_do_not_cross_a_nul() {
         (b"dir/name.o/", None),
         (b"\n/", None),
     ] {
-        assert_eq!(long_name_end(entry, 0), expected);
+        assert_eq!(long_name_end::<0>(entry), expected);
     }
     // GNU's fallback newline does not take precedence over a later /newline,
     // even if an embedded NUL precedes it. This is the original byte policy.
-    assert_eq!(long_name_end(b"a\n\0b/\n", b'\n'), Some(4));
+    assert_eq!(long_name_end::<b'\n'>(b"a\n\0b/\n"), Some(4));
     assert_eq!(gnu_member_name(b"/0             ", b"dir/new\nline.o/\n"), Some(b"dir/new\nline.o".as_slice()));
 }
 
@@ -37,13 +37,8 @@ fn long_prefixes_and_terminators_at_vector_boundaries() {
                 let mut storage = vec![b'x'; alignment + end];
                 storage.extend_from_slice(suffix);
                 let entry = &storage[alignment..];
-                for (fallback, expected) in [0, b'\n', b'/'].into_iter().zip(expected) {
-                    assert_eq!(
-                        long_name_end(entry, fallback),
-                        expected,
-                        "alignment={alignment}, end={end}, suffix={suffix:?}, fallback={fallback}"
-                    );
-                }
+                let actual = [long_name_end::<0>(entry), long_name_end::<b'\n'>(entry), long_name_end::<b'/'>(entry)];
+                assert_eq!(actual, expected, "alignment={alignment}, end={end}, suffix={suffix:?}");
             }
         }
     }

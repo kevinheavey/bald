@@ -32,7 +32,8 @@ impl Flags {
 
 fn check_live(input: &InputState<'_>, flags: Flags) {
     let direct = kani::any();
-    let operand = input.input(InputKind::File("probe.o".into()), direct);
+    let kind = InputKind::File("probe.o".into());
+    let operand = if direct { input.input::<true>(kind) } else { input.input::<false>(kind) };
     flags.check(&operand);
     assert_eq!(operand.direct, direct);
     assert_eq!(operand.binary, input.binary_format);

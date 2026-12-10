@@ -26,12 +26,11 @@ pub struct Patcher<'view, 'a> {
     pub section_offsets: &'view HashMap<Ref, u64>,
 }
 impl Patcher<'_, '_> {
-    pub fn patch(
+    pub fn patch<const DEBUG: bool>(
         &self,
         oi: usize,
         chunk: &Chunk<'_>,
         global: Option<usize>,
-        debug: bool,
         place: u64,
     ) -> Result<(Vec<u8>, Vec<Reloc>)> {
         let Self { objects, resolution, symbol_ids, type_maps, got, values, code_locations, .. } = *self;
@@ -78,7 +77,7 @@ impl Patcher<'_, '_> {
             }
         }
         edits.sort_by_key(|(r, _)| r.offset);
-        let key = self.replan.map(|_| self.reuse_key(oi, chunk, debug, place, &edits));
+        let key = self.replan.map(|_| self.reuse_key(oi, chunk, DEBUG, place, &edits));
         if let Some((session, key)) = self.replan.zip(key)
             && let Some(payload) = session.probe(key)
             && let Some(result) = reuse::decode(&payload)
@@ -96,7 +95,7 @@ impl Patcher<'_, '_> {
             // A type index (R_WASM_TYPE_INDEX_LEB) has no symbol to resolve.
             let r = if rel.kind == 6 { None } else { Some(resolve((oi, rel.index()))) };
             if r.is_some_and(|target| !symbol_ids.contains_key(&target)) {
-                ensure!(debug, "live relocation targets a discarded symbol");
+                ensure!(DEBUG, "live relocation targets a discarded symbol");
                 let start = bytes.len();
                 bytes.resize(start + rel.width(), 0);
                 rel.write_value(&mut bytes[start..], 0)?;

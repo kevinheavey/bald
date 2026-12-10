@@ -6,7 +6,7 @@ use bald_elf_types::{
 use bald_input_storage::LinkStorage;
 mod mapping;
 pub fn binary_object<'link>(storage: &'link LinkStorage, path: &std::path::Path, data: &[u8]) -> &'link [u8] {
-    let (mut out, data_off) = headers(path, data.len() as u64, false);
+    let (mut out, data_off) = headers::<false>(path, data.len() as u64);
     out[data_off..][..data.len()].copy_from_slice(data);
     storage.retain(out).as_slice()
 }
@@ -20,14 +20,14 @@ pub fn mapped_binary_object<'link>(
     path: &std::path::Path,
     data: &[u8],
 ) -> Option<&'link [u8]> {
-    let (head, data_off) = headers(path, data.len() as u64, true);
+    let (head, data_off) = headers::<true>(path, data.len() as u64);
     let mapping = mapping::Mapping::new(&head, data_off, data)?;
     Some(storage.retain(mapping).bytes())
 }
 
 /// The object's headers and tables, and where its `.data` bytes go: after
-/// the ELF header, or (`tables_first`) after all tables, on a page boundary.
-fn headers(path: &std::path::Path, size: u64, tables_first: bool) -> (Vec<u8>, usize) {
+/// the ELF header, or (`TABLES_FIRST`) after all tables, on a page boundary.
+fn headers<const TABLES_FIRST: bool>(path: &std::path::Path, size: u64) -> (Vec<u8>, usize) {
     // ld's name mangling: the path as written, with everything that is not
     // alphanumeric turned into an underscore.
     let stem: String = path
@@ -92,7 +92,7 @@ fn headers(path: &std::path::Path, size: u64, tables_first: bool) -> (Vec<u8>, u
     let align8 = |v: u64| (v + 7) & !7;
     let symtab_size = (syms.len() * std::mem::size_of::<Sym>()) as u64;
     let shnum = 5u64;
-    let (data_off, symtab_off) = if tables_first {
+    let (data_off, symtab_off) = if TABLES_FIRST {
         let tables = align8(ehdr_size + symtab_size + strtab.len() as u64 + shstrtab.len() as u64);
         (mapping::page_align(tables + shnum * shdr_size), ehdr_size)
     } else {
@@ -179,7 +179,7 @@ fn headers(path: &std::path::Path, size: u64, tables_first: bool) -> (Vec<u8>, u
 
     let tables_end = (shoff + shdrs.len() as u64 * shdr_size) as usize;
     // The copied layout holds the data as well; the mapped one only headers.
-    let mut out = vec![0u8; if tables_first { tables_end } else { tables_end.max((data_off + size) as usize) }];
+    let mut out = vec![0u8; if TABLES_FIRST { tables_end } else { tables_end.max((data_off + size) as usize) }];
     out[..ehdr_size as usize].copy_from_slice(bytemuck::bytes_of(&ehdr));
     out[symtab_off as usize..][..symtab_size as usize].copy_from_slice(bytemuck::cast_slice(&syms));
     out[strtab_off as usize..][..strtab.len()].copy_from_slice(&strtab);

@@ -489,7 +489,7 @@ pub fn scan_prepare(
     let preempt_exports = binding.may_preempt_any(files);
     let preemptible = if preempt_exports || gnu_executable_tls {
         let classify = |&gidx: &GlobalId| {
-            preempt_exports && binding.preemptible_export(files, resolution, gidx, true)
+            preempt_exports && binding.preemptible_export::<true>(files, resolution, gidx)
                 || gnu_executable_tls
                     && matches!(resolution.globals[gidx.index()].def,
                     Definition::Section(r) if files[r.file.index()].symbols[r.sym.index()].sym_type() == bald_elf_types::STT_TLS)

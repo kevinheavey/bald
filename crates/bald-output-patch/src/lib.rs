@@ -489,7 +489,7 @@ pub fn patch_output_beside(
     }
     bald_output_io::stage_for_patch(path, &file, output_transaction, mode)?;
     #[cfg(target_os = "linux")]
-    bald_output_patch_write::populate_writes(
+    bald_output_patch_write::populate_writes::<{ bald_input_patch_bytes::MAP_ABOVE_BYTES }>(
         &map,
         operations.iter().filter_map(|op| match op {
             ValidatedPatchOperation::Window(patch) => Some(patch.output().as_range()),
@@ -498,7 +498,6 @@ pub fn patch_output_beside(
             | ValidatedPatchOperation::FieldWrite(_)
             | ValidatedPatchOperation::Resize(_) => None,
         }),
-        bald_input_patch_bytes::MAP_ABOVE_BYTES,
     );
     let refill = |map: &mut [u8], from: usize, to: usize| {
         if to <= from {

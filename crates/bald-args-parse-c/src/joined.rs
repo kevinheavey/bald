@@ -250,7 +250,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-ashared" | "-adefault" => state.input.link_static = false,
         s if s.starts_with('-') => return Err(bald_args_common::UnknownFlag(s.to_owned()).into()),
         _ => {
-            let input = state.input.input(InputKind::File(arg.to_owned().into()), true);
+            let input = state.input.input::<true>(InputKind::File(arg.to_owned().into()));
             state.input.inputs.push(input);
         }
     }

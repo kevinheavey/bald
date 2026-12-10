@@ -643,9 +643,9 @@ mod tests {
         }
         assert_eq!(key(&bucket_sort(&order)), key(&expected));
     }
-    fn fixture_record(kind: u16, prefix: usize, name: &[u8]) -> Vec<u8> {
+    fn fixture_record<const KIND: u16>(prefix: usize, name: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
-        let start = begin_symbol_record(&mut out, kind);
+        let start = begin_symbol_record::<KIND>(&mut out);
         out.resize(4 + prefix, 0);
         out.extend_from_slice(name);
         if !name.is_empty() {
@@ -662,7 +662,7 @@ mod tests {
             symbols: vec![bald_pdb_model::PublicSymbol { name: b"entry", section: 2, offset: 17, function: true }],
             ..Module::default()
         };
-        let udt = fixture_record(0x1108, 4, b"Type");
+        let udt = fixture_record::<0x1108>(4, b"Type");
         let mut stream = 4u32.to_le_bytes().to_vec();
         stream.extend_from_slice(&udt);
         let size = stream.len() as u32;
@@ -697,11 +697,11 @@ mod tests {
 
     #[test]
     fn scope_free_records_are_shared_and_referenced_by_every_module() {
-        let udt = fixture_record(0x1108, 4, b"Type");
-        let other = fixture_record(0x1108, 4, b"Other");
-        let constant = fixture_record(0x1107, 6, b"constant");
-        let proc = fixture_record(0x1110, 35, b"procedure");
-        let end = fixture_record(0x0006, 0, b"");
+        let udt = fixture_record::<0x1108>(4, b"Type");
+        let other = fixture_record::<0x1108>(4, b"Other");
+        let constant = fixture_record::<0x1107>(6, b"constant");
+        let proc = fixture_record::<0x1110>(35, b"procedure");
+        let end = fixture_record::<0x0006>(0, b"");
         let mut stream = 4u32.to_le_bytes().to_vec();
         stream.extend_from_slice(&proc);
         stream.extend_from_slice(&end);
@@ -731,11 +731,11 @@ mod tests {
     #[test]
     fn procedure_references_match_truncated_long_names() {
         let long = vec![b'p'; MAX_RECORD_NAME + 100];
-        let proc = fixture_record(0x1110, 35, &long);
-        let end = fixture_record(0x0006, 0, b"");
+        let proc = fixture_record::<0x1110>(35, &long);
+        let end = fixture_record::<0x0006>(0, b"");
         let stream = [4u32.to_le_bytes().as_slice(), &proc, &end].concat();
         let size = stream.len() as u32;
-        let mut global = fixture_record(0x1125, 10, record_name(&long));
+        let mut global = fixture_record::<0x1125>(10, record_name(&long));
         Le::put_at(&mut global, 8, 4u32);
         Le::put_at(&mut global, 12, 1u16);
         patch_procedures(&stream, size, &stream, size, 0, &mut global).unwrap();
@@ -743,8 +743,8 @@ mod tests {
 
     #[test]
     fn carried_references_require_the_same_records() {
-        let udt = fixture_record(0x1108, 4, b"Type");
-        let other = fixture_record(0x1108, 4, b"Other");
+        let udt = fixture_record::<0x1108>(4, b"Type");
+        let other = fixture_record::<0x1108>(4, b"Other");
         let global = [udt.clone(), other.clone()].concat();
         let mut module = vec![0xaa; 12]; // symbols and lines
         module.extend_from_slice(&8u32.to_le_bytes());
@@ -759,13 +759,13 @@ mod tests {
 
     #[test]
     fn parallel_global_scan_preserves_scopes_deduplication_and_module_references() {
-        let udt = fixture_record(0x1108, 4, b"Type");
-        let constant = fixture_record(0x1107, 6, b"constant");
-        let local = fixture_record(0x110c, 10, b"local");
-        let global = fixture_record(0x110d, 10, b"global");
-        let proc = fixture_record(0x1110, 35, b"procedure");
-        let local_proc = fixture_record(0x110f, 35, b"static_procedure");
-        let end = fixture_record(0x0006, 0, b"");
+        let udt = fixture_record::<0x1108>(4, b"Type");
+        let constant = fixture_record::<0x1107>(6, b"constant");
+        let local = fixture_record::<0x110c>(10, b"local");
+        let global = fixture_record::<0x110d>(10, b"global");
+        let proc = fixture_record::<0x1110>(35, b"procedure");
+        let local_proc = fixture_record::<0x110f>(35, b"static_procedure");
+        let end = fixture_record::<0x0006>(0, b"");
         let mut first = 4u32.to_le_bytes().to_vec();
         for record in [&udt, &udt, &proc, &udt, &local, &global, &end, &local, &constant] {
             first.extend_from_slice(record);

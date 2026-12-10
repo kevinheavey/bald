@@ -119,7 +119,7 @@ impl<'a, 'input> Pages<'a, 'input> {
         // SAFETY: a read-only view of the validated source inode, held
         // until publication, as for the linker's mapped inputs.
         let mapped = (image.code_limit >= 1 << 20).then(|| unsafe { memmap2::Mmap::map(file) }.ok()).flatten();
-        Self { overlay: Overlay::with_map(file, image.code_limit as u64, mapped, true), borrow_inputs }
+        Self { overlay: Overlay::with_map::<true>(file, image.code_limit as u64, mapped), borrow_inputs }
     }
 
     /// Put `bytes` at file offset `at`, which must lie in the signed prefix.

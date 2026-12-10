@@ -48,7 +48,7 @@ impl<'a> BindingPolicy<'a> {
             if old == symbol.sym_type {
                 continue;
             }
-            let preemptible = self.shared && self.preemptible_export(files, resolution, symbol.global, true);
+            let preemptible = self.shared && self.preemptible_export::<true>(files, resolution, symbol.global);
             if old == STT_TLS
                 || symbol.sym_type == STT_TLS
                 || !preemptible && (old == STT_GNU_IFUNC || symbol.sym_type == STT_GNU_IFUNC)
@@ -63,7 +63,7 @@ impl<'a> BindingPolicy<'a> {
         let current = std::mem::replace(&mut resolution.script_symbols, std::mem::take(before));
         let affects_binding = changed
             .iter()
-            .any(|&(global, preemptible)| self.preemptible_export(files, resolution, global, true) != preemptible);
+            .any(|&(global, preemptible)| self.preemptible_export::<true>(files, resolution, global) != preemptible);
         *before = std::mem::replace(&mut resolution.script_symbols, current);
         affects_binding
     }
@@ -79,27 +79,25 @@ impl<'a> BindingPolicy<'a> {
     }
     /// Classify a symbol already selected for the output's export table.
     #[inline]
-    pub fn preemptible_export(
+    pub fn preemptible_export<const HAS_PLT: bool>(
         &self,
         files: &[FileRef],
         resolution: &Resolution<'_>,
         id: GlobalId,
-        has_plt: bool,
     ) -> bool {
         // Ordinary LLD exports interpose without consulting their input type.
         // Protected visibility still binds locally, including COMMON/script symbols.
         if self.lld && self.bsymbolic == Bsymbolic::Off && !self.dynamic_list_symbolic {
             return resolution.globals[id.index()].visibility() != 3;
         }
-        self.preemptible_export_general(files, resolution, id, has_plt)
+        self.preemptible_export_general::<HAS_PLT>(files, resolution, id)
     }
     #[inline(never)]
-    fn preemptible_export_general(
+    fn preemptible_export_general<const HAS_PLT: bool>(
         &self,
         files: &[FileRef],
         resolution: &Resolution<'_>,
         id: GlobalId,
-        has_plt: bool,
     ) -> bool {
         let global = &resolution.globals[id.index()];
         // Protection applies to COMMON too, before storage is assigned.
@@ -144,7 +142,7 @@ impl<'a> BindingPolicy<'a> {
                 });
             if !local_tls
                 && (sym_type != Some(STT_GNU_IFUNC)
-                    || has_plt && !files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_ARM)
+                    || HAS_PLT && !files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_ARM)
                     || files.first().is_some_and(|file| {
                         file.e_machine == bald_elf_types::EM_S390
                             || file.e_machine == bald_elf_types::EM_LOONGARCH && !explicit_list
@@ -201,7 +199,7 @@ impl<'a> BindingPolicy<'a> {
         }
         let global = &resolution.globals[id];
         if global.visibility() != 0
-            || !self.preemptible_export(files, resolution, GlobalId::from_usize_unchecked(id), true)
+            || !self.preemptible_export::<true>(files, resolution, GlobalId::from_usize_unchecked(id))
         {
             return false;
         }

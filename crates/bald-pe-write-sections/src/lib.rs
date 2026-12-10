@@ -50,7 +50,13 @@ pub fn plan_with_security_timed<'a>(
     // What selection kept, to tell collected COMDATs from rejected ones.
     let selected = gc.is_some().then(|| comdat_kept.clone());
     let gc_key = icf.reuse.zip(gc).map(|(_, options)| {
-        bald_pe_section_reuse::key(objects, &comdat_info, &comdat_kept, None, format!("{options:?}").as_bytes(), false)
+        bald_pe_section_reuse::key::<false>(
+            objects,
+            &comdat_info,
+            &comdat_kept,
+            None,
+            format!("{options:?}").as_bytes(),
+        )
     });
     let definitions = if let Some((session, key)) = icf.reuse.zip(gc_key)
         && let Some(kept) = bald_pe_section_reuse::load_masks(session, key, objects)
@@ -72,7 +78,7 @@ pub fn plan_with_security_timed<'a>(
     let folds = if icf.mode.enabled() {
         let unique = addrsig::constraints(objects, &comdat_info, &comdat_kept, icf)?;
         let key = icf.reuse.map(|_| {
-            bald_pe_section_reuse::key(objects, &comdat_info, &comdat_kept, unique.as_deref(), &icf.policy(), true)
+            bald_pe_section_reuse::key::<true>(objects, &comdat_info, &comdat_kept, unique.as_deref(), &icf.policy())
         });
         bald_pe_section_reuse::folds(icf.reuse, key.unwrap_or_default(), objects, || {
             icf::fold_reusing(objects, &comdat_info, &comdat_kept, definitions, unique.as_deref(), phase, icf)

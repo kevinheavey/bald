@@ -356,7 +356,7 @@ fn walk<'a, const LEADING: bool>(
                 let offset: usize =
                     offset.trim_end_matches('/').trim().parse().context("invalid thin archive name offset")?;
                 let entry = long_names.get(offset..).context("thin archive name offset is out of bounds")?;
-                let end = bald_ar::long_name_end(entry, 0).context("unterminated thin archive member name")?;
+                let end = bald_ar::long_name_end::<0>(entry).context("unterminated thin archive member name")?;
                 &entry[..end]
             } else {
                 let field = header.name_field().trim_ascii_end();
@@ -477,7 +477,7 @@ fn member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Option<&'a [u8]> {
         None => std::str::from_utf8(offset).ok()?.trim().parse::<usize>().ok()?,
     };
     let entry = long_names.get(offset..)?;
-    let end = bald_ar::long_name_end(entry, 0)?;
+    let end = bald_ar::long_name_end::<0>(entry)?;
     Some(&entry[..end])
 }
 

@@ -72,7 +72,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "-framework" | "-weak_framework" if macho => {
             let kind = InputKind::Framework(next(arg)?.to_string());
-            state.input.inputs.push(Input { weak: arg == "-weak_framework", ..state.input.input(kind, false) });
+            state.input.inputs.push(Input { weak: arg == "-weak_framework", ..state.input.input::<false>(kind) });
         }
         "-b" | "--format" => set_input_format(&mut state, next(arg)?)?,
         s if s.starts_with("--format=") => set_input_format(&mut state, &s[9..])?,
@@ -154,11 +154,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // A library whose absence at runtime is tolerated.
         "-weak_library" if macho => {
             let kind = InputKind::File(next("-weak_library")?.into());
-            state.input.inputs.push(Input { weak: true, ..state.input.input(kind, false) });
+            state.input.inputs.push(Input { weak: true, ..state.input.input::<false>(kind) });
         }
         s if macho && s.starts_with("-weak-l") => {
             let kind = InputKind::Lib(s["-weak-l".len()..].to_string());
-            state.input.inputs.push(Input { weak: true, ..state.input.input(kind, false) });
+            state.input.inputs.push(Input { weak: true, ..state.input.input::<false>(kind) });
         }
         // Deprecated in ld64, which links these as -l, a path and
         // -framework would, warning.
@@ -239,7 +239,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "-force_load" if macho => {
             let kind = InputKind::File(next("-force_load")?.into());
-            state.input.inputs.push(Input { whole_archive: true, ..state.input.input(kind, false) });
+            state.input.inputs.push(Input { whole_archive: true, ..state.input.input::<false>(kind) });
         }
         _ => return Ok(ParseAction::Unrecognized),
     }
@@ -278,7 +278,7 @@ fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) 
     {
         state.common.rpath.push(value);
     } else if !state.common.mode.lld() && bald_args_script::r_is_archive(root, &value, &mut state.common.aux_hash) {
-        let mut input = state.input.input(InputKind::File(value.into()), true);
+        let mut input = state.input.input::<true>(InputKind::File(value.into()));
         input.binary = false;
         state.input.inputs.push(input);
     } else {

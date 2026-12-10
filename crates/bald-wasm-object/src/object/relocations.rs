@@ -123,10 +123,10 @@ impl<'a> Relocs<'a> {
         self.into_iter()
     }
     /// Visit only the indices of one kind without expanding compact records.
-    pub fn each_of_kind(self, kind: u8, mut f: impl FnMut(u32)) {
+    pub fn each_of_kind<const KIND: u8>(self, mut f: impl FnMut(u32)) {
         match self.0 {
-            Slice::Compact(v) => v.iter().filter(|r| r.kind == kind).for_each(|r| f(r.index)),
-            Slice::Wide(v) => v.iter().filter(|r| r.kind == kind).for_each(|r| f(r.index)),
+            Slice::Compact(v) => v.iter().filter(|r| r.kind == KIND).for_each(|r| f(r.index)),
+            Slice::Wide(v) => v.iter().filter(|r| r.kind == KIND).for_each(|r| f(r.index)),
         }
     }
 }
@@ -168,6 +168,12 @@ impl ExactSizeIterator for Iter<'_> {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn check_kind<const KIND: u8>(actual: &Relocations, expected: &[Reloc]) {
+        let mut indices = Vec::new();
+        actual.slice(0..actual.len()).each_of_kind::<KIND>(|index| indices.push(index));
+        assert_eq!(indices, expected.iter().filter(|r| r.kind == KIND).map(|r| r.index).collect::<Vec<_>>());
+    }
+
     #[test]
     fn compact_and_promoted_arrays_preserve_values() {
         let mut actual = Relocations::default();
@@ -177,11 +183,12 @@ mod tests {
             actual.push(r.clone());
             expected.push(r);
             assert_eq!(matches!(actual.0, Storage::Compact(_)), i < 3);
-            for kind in 0..6 {
-                let mut indices = Vec::new();
-                actual.slice(0..actual.len()).each_of_kind(kind, |index| indices.push(index));
-                assert_eq!(indices, expected.iter().filter(|r| r.kind == kind).map(|r| r.index).collect::<Vec<_>>());
-            }
+            check_kind::<0>(&actual, &expected);
+            check_kind::<1>(&actual, &expected);
+            check_kind::<2>(&actual, &expected);
+            check_kind::<3>(&actual, &expected);
+            check_kind::<4>(&actual, &expected);
+            check_kind::<5>(&actual, &expected);
             for (a, e) in actual.slice(0..actual.len()).into_iter().zip(&expected) {
                 assert_eq!((a.kind, a.offset, a.index, a.addend), (e.kind, e.offset, e.index, e.addend));
             }

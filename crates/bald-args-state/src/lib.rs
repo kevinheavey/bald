@@ -124,10 +124,10 @@ impl<'arg> InputState<'arg> {
         }
     }
     #[inline]
-    pub fn input(&self, kind: InputKind<'arg>, direct: bool) -> Input<'arg> {
+    pub fn input<const DIRECT: bool>(&self, kind: InputKind<'arg>) -> Input<'arg> {
         Input {
             kind,
-            direct,
+            direct: DIRECT,
             script_applied: false,
             as_needed: self.as_needed,
             copy_needed: self.copy_needed,
@@ -141,17 +141,17 @@ impl<'arg> InputState<'arg> {
     }
     #[inline]
     pub fn push_file(&mut self, path: impl Into<std::borrow::Cow<'arg, str>>) {
-        self.inputs.push(self.input(InputKind::File(path.into()), true));
+        self.inputs.push(self.input::<true>(InputKind::File(path.into())));
     }
     pub fn push_transported_file(&mut self, path: &str) -> anyhow::Result<bool> {
         if let Some(path) = self.native_argv.file(path).map_err(anyhow::Error::msg)? {
-            self.inputs.push(self.input(InputKind::NativeFile(path), true));
+            self.inputs.push(self.input::<true>(InputKind::NativeFile(path)));
             return Ok(true);
         }
         Ok(false)
     }
     pub fn push(&mut self, kind: InputKind<'arg>) {
-        self.inputs.push(self.input(kind, false));
+        self.inputs.push(self.input::<false>(kind));
     }
 }
 pub struct CommonState {

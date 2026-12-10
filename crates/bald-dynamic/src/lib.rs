@@ -688,7 +688,7 @@ fn aarch64_features(data: &[u8], sections: &[Shdr], ehdr: &Ehdr) -> u32 {
         // A corrupt note is not trusted: the library then lacks the bits.
         // AArch64 libraries are LP64 (ELFCLASS64).
         .flat_map(|(note, align)| {
-            parse_gnu_properties(note, big, false, align, |kind| kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND)
+            parse_gnu_properties::<false>(note, big, align, |kind| kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND)
                 .unwrap_or_default()
         })
         .filter(|&(kind, _)| kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND)

@@ -33,13 +33,12 @@ pub struct ExpandedArchive<'link> {
     pub index: Option<index::Index<'link>>,
 }
 
-pub fn parse_archive<'link>(
+pub fn parse_archive<'link, const THIN: bool>(
     context: &InputContext<'link>,
     archive_path: &'link str,
     data: &'link [u8],
-    thin: bool,
 ) -> Result<Vec<Member<'link>>> {
-    parse_archive_impl::<false, true>(context, archive_path, data, thin, (true, None), (false, false), (None, 0))
+    parse_archive_impl::<false, true>(context, archive_path, data, THIN, (true, None), (false, false), (None, 0))
         .map(|archive| archive.members)
 }
 

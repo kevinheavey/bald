@@ -164,7 +164,7 @@ fn patch_file<'link>(
     // The archive parser names members for the life of the link.
     let name: &'static str = Box::leak(changed.path.clone().into_boxed_str());
     let data: &'static [u8] = changed.data;
-    let members = bald_input_archive::parse_archive(context, name, data, false)
+    let members = bald_input_archive::parse_archive::<false>(context, name, data)
         .map_err(|_| String::from("a changed archive does not parse"))?;
     if members.len() != record.members.len() {
         return Err("a changed archive gained or lost members".into());

@@ -509,7 +509,7 @@ fn parse_with(
         if help {
             print!("{HELP}");
         } else {
-            print!("{}", bald_args_gnu_defaults::lld_version(false));
+            print!("{}", bald_args_gnu_defaults::lld_version::<false>());
         }
     }
     let color = match color_option.and_then(bald_args_diagnostics::color_value) {
@@ -556,7 +556,7 @@ fn parse_with(
         return Ok(None);
     }
     if print_version {
-        let version = bald_args_gnu_defaults::lld_version(false);
+        let version = bald_args_gnu_defaults::lld_version::<false>();
         if bald_wasm_options::names_stdout(&opts.output) {
             eprint!("{version}");
         } else {

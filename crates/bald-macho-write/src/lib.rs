@@ -331,7 +331,8 @@ impl<'data> SymtabBuilder<'data> {
                 // The name table holds each name once, so no later name can
                 // repeat this one: it is looked up, against earlier paths,
                 // but not recorded.
-                let offset = intern_deferred(&self.strtab, &mut self.interned, pending, bytes, names.hash(*id), false)?;
+                let offset =
+                    intern_deferred::<false>(&self.strtab, &mut self.interned, pending, bytes, names.hash(*id))?;
                 self.named[id.index()] = offset;
                 return Ok(offset);
             }
@@ -339,7 +340,7 @@ impl<'data> SymtabBuilder<'data> {
         if bytes.is_empty() {
             return Ok(0);
         }
-        intern_deferred(&self.strtab, &mut self.interned, pending, bytes, hash, true)
+        intern_deferred::<true>(&self.strtab, &mut self.interned, pending, bytes, hash)
     }
 
     fn write_common_symbols<const LOCAL: bool>(&mut self, input: &View<'_, 'data>) -> Result<()> {

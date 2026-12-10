@@ -1,5 +1,15 @@
 use bald_elf_property_read::read;
 
+fn read_class(
+    data: &[u8],
+    big: bool,
+    elf32: bool,
+    align: u64,
+    valid_size: impl Fn(u32, u32) -> bool,
+) -> Result<Vec<(u32, &[u8])>, String> {
+    if elf32 { read::<true>(data, big, align, valid_size) } else { read::<false>(data, big, align, valid_size) }
+}
+
 fn word(value: u32, big: bool) -> [u8; 4] {
     if big { value.to_be_bytes() } else { value.to_le_bytes() }
 }
@@ -40,13 +50,13 @@ fn foreign_owners_cannot_contribute_properties_or_hide_following_records() {
                         } else {
                             [foreign.as_slice(), valid.as_slice()].concat()
                         };
-                        let values = read(&bytes, big, elf32, 4, |_, size| size == 4).unwrap();
+                        let values = read_class(&bytes, big, elf32, 4, |_, size| size == 4).unwrap();
                         assert_eq!(values, vec![(0xc000_0002, &property[8..12])]);
                     }
                 }
             }
             for owner in [b"GNU".as_slice(), b"GNUx", b"GNU\0x"] {
-                assert!(read(&note(owner, 5, &property, big), big, elf32, 4, |_, _| true).unwrap().is_empty());
+                assert!(read_class(&note(owner, 5, &property, big), big, elf32, 4, |_, _| true).unwrap().is_empty());
             }
         }
     }
@@ -58,20 +68,20 @@ fn descriptor_cannot_borrow_header_or_payload_from_the_next_note() {
         for elf32 in [false, true] {
             for size in 1..8 {
                 let bytes = [note(b"GNU\0", 5, &vec![0; size], big), note(b"GNU\0", 5, &[0; 16], big)].concat();
-                assert!(read(&bytes, big, elf32, 4, |_, _| true).is_err());
+                assert!(read_class(&bytes, big, elf32, 4, |_, _| true).is_err());
             }
             let mut payload = Vec::new();
             payload.extend(word(0xc000_0002, big));
             payload.extend(word(u32::MAX, big));
             let bytes = note(b"GNU\0", 5, &payload, big);
-            assert!(read(&bytes, big, elf32, 4, |_, _| true).is_err());
+            assert!(read_class(&bytes, big, elf32, 4, |_, _| true).is_err());
             let mut huge = note(b"GNU\0", 5, &[], big);
             huge[4..8].copy_from_slice(&word(u32::MAX, big));
-            assert!(read(&huge, big, elf32, 4, |_, _| true).is_err());
+            assert!(read_class(&huge, big, elf32, 4, |_, _| true).is_err());
             // Incomplete trailing framing is ignored, as opposed to recognized
             // GNU descriptors whose declared extent must be validated.
             for size in 0..12 {
-                assert!(read(&vec![0xff; size], big, elf32, 4, |_, _| true).unwrap().is_empty());
+                assert!(read_class(&vec![0xff; size], big, elf32, 4, |_, _| true).unwrap().is_empty());
             }
         }
     }
@@ -95,14 +105,14 @@ fn eight_aligned_sections_pad_foreign_names_and_descriptors_to_eight() {
             for descsz in [0, 1, 4, 8, 12] {
                 let foreign = framed_note(&vec![b'X'; length], 1, &vec![0; descsz], big, 8);
                 let bytes = [foreign, framed_note(b"GNU\0", 5, &property, big, 8)].concat();
-                let values = read(&bytes, big, false, 8, |_, size| size == 4).unwrap();
+                let values = read::<false>(&bytes, big, 8, |_, size| size == 4).unwrap();
                 assert_eq!(values, vec![(0xc000_0002, &property[8..12])], "{length} {descsz}");
             }
         }
         // GNU ld parses no note of a section aligned to neither 4 nor 8.
         let bytes = framed_note(b"GNU\0", 5, &property, big, 8);
-        assert!(read(&bytes, big, false, 16, |_, _| true).unwrap().is_empty());
-        assert_eq!(read(&bytes, big, false, 1, |_, _| true).unwrap().len(), 1);
+        assert!(read::<false>(&bytes, big, 16, |_, _| true).unwrap().is_empty());
+        assert_eq!(read::<false>(&bytes, big, 1, |_, _| true).unwrap().len(), 1);
     }
 }
 
@@ -116,7 +126,7 @@ fn truncated_descriptors_never_read_the_next_note() {
                 let mut first = note(b"GNU\0", 5, &property[..size], big);
                 // The neighbor's header follows the shortened descriptor.
                 first.extend(&neighbor);
-                let error = read(&first, big, elf32, 4, |_, size| size == 4).unwrap_err();
+                let error = read_class(&first, big, elf32, 4, |_, size| size == 4).unwrap_err();
                 // GNU ld: the descriptor is too short or misaligned for the
                 // class, or its one header's payload is missing, whatever
                 // bytes follow it.
@@ -145,7 +155,7 @@ fn property_payloads_stay_inside_their_descriptor() {
             let mut bytes = note(b"GNU\0", 5, &descriptor, big);
             bytes.extend(note(b"GNU\0", 5, &and_property(big, elf32, 1), big));
             assert_eq!(
-                read(&bytes, big, elf32, 4, |_, _| true).unwrap_err(),
+                read_class(&bytes, big, elf32, 4, |_, _| true).unwrap_err(),
                 "corrupt GNU_PROPERTY_TYPE (5) type (0xc0000002) datasz: 0x4"
             );
         }

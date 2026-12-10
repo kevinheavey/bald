@@ -95,7 +95,7 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
     // relocation must never receive the sentinel for a collected type.
     for (oi, object) in objects.iter().enumerate().filter(|(oi, o)| active[*oi] && o.custom_type_relocs) {
         for custom in object.custom.iter().filter(|c| !c.chunk.discarded && opts.keep_custom(&c.name)) {
-            object.relocs(&custom.chunk).each_of_kind(6, |index| {
+            object.relocs(&custom.chunk).each_of_kind::<6>(|index| {
                 add(&mut new, &mut order, type_maps[oi][index as usize]);
             });
         }
@@ -125,7 +125,7 @@ pub fn retain(uses: Uses<'_, '_>) -> anyhow::Result<()> {
         if let Some(ty) = bald_wasm_value_types::concrete(object.global_types[gi]) {
             add(&mut new, &mut order, type_maps[oi][ty as usize]);
         }
-        object.relocs(&object.defined_globals[gi]).each_of_kind(6, |index| {
+        object.relocs(&object.defined_globals[gi]).each_of_kind::<6>(|index| {
             add(&mut new, &mut order, type_maps[oi][index as usize]);
         });
         for reference in object.global_refs[gi].iter().filter(|r| r.kind == 6) {

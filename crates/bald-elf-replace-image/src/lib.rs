@@ -148,7 +148,8 @@ impl<'a> Image<'a> {
         let ibt = elf
             .find(b".note.gnu.property")
             .and_then(|i| {
-                bald_elf_types::parse_gnu_properties(elf.bytes(i)?, false, false, elf.sections[i].align, |_| true).ok()
+                bald_elf_types::parse_gnu_properties::<false>(elf.bytes(i)?, false, elf.sections[i].align, |_| true)
+                    .ok()
             })
             .is_some_and(|properties| properties.iter().any(|&(kind, value)| kind == guard && value & features != 0));
         let tls = (elf.segments.iter()).find(|s| s.kind == bald_elf_types::PT_TLS).map(|s| Tls {
