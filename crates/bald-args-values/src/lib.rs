@@ -15,6 +15,11 @@ use std::path::{Path, PathBuf};
 pub fn required_value<'arg>(argv: &mut impl Iterator<Item = &'arg str>, flag: &str) -> Result<&'arg str> {
     argv.next().ok_or_else(|| msg(format!("{flag} requires an argument")))
 }
+/// Validate the threshold for both the separate and joined GNU small-data options.
+#[inline]
+pub fn gpsize(value: &str) -> Result<()> {
+    bald_args_spelling::numbers::gnu_unsigned(value).map(|_| ()).ok_or_else(|| msg(format!("invalid number `{value}'")))
+}
 /// One `--compress-sections` rule: the glob and what to do with what it
 /// matches.
 pub fn parse_compress_rule(diagnostics: &Diagnostics, text: &str) -> Result<(String, DebugCompress)> {

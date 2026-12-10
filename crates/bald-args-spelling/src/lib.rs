@@ -402,12 +402,7 @@ pub fn demangle_option(arg: &str) -> Option<bool> {
     Some(on)
 }
 
-/// `--name=value` for options whose arm reads the value as the next word.
-///
-/// getopt accepts the joined spelling for every long option that takes a
-/// value, so ld, lld and mold all read `--dynamic-linker=/lib/ld.so` or
-/// `--output=a.out`. The arms take the separated form; this adapter splits
-/// the joined one and hands the value back as the next argument.
+/// Present a joined value such as `--output=a.out` to the handler as its next word.
 pub struct JoinedValues<'a, 'arg, I> {
     rest: &'a mut I,
     value: Option<&'arg str>,
@@ -419,10 +414,15 @@ impl<'a, 'arg, I: Iterator<Item = &'arg str>> JoinedValues<'a, 'arg, I> {
         Self { rest, value: None, lld }
     }
 
-    /// Retry an expanded option before reading another operand.
-    pub fn prepend(&mut self, value: &'arg str) {
-        debug_assert!(self.value.is_none());
-        self.value = Some(value);
+    /// Consume a claimed operand or leave the exact word for the next handler.
+    #[inline(always)]
+    pub fn next_if_map<T>(&mut self, claim: impl FnOnce(&'arg str) -> Option<T>) -> Option<T> {
+        let word = self.next()?;
+        let value = claim(word);
+        if value.is_none() {
+            self.value = Some(word);
+        }
+        value
     }
 
     /// Restore an unread joined operand before retrying the expanded spelling.

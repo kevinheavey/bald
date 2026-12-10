@@ -1,4 +1,5 @@
 use super::{InputState, Result, bail};
+use bald_args_values::gpsize;
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
     argv: &mut I,
@@ -98,12 +99,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
 fn ctf_sharing(method: &str) -> Result<()> {
     if method != "share-unconflicted" {
         bail!("--ctf-share-types={method} is not implemented: supported method is share-unconflicted");
-    }
-    Ok(())
-}
-fn gpsize(value: &str) -> Result<()> {
-    if bald_args_spelling::numbers::gnu_unsigned(value).is_none() {
-        bail!("invalid number `{value}'");
     }
     Ok(())
 }

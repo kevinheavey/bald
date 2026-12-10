@@ -16,11 +16,8 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     }
     let native = &mut state.input.native_argv;
     let (kind, value) = if let Some(kind) = PathOption::separate(arg) {
-        let Some(word) = words.next() else { return Ok(false) };
-        let Some(value) = native.separate_path_value(word).map_err(anyhow::Error::msg)? else {
-            words.prepend(word);
-            return Ok(false);
-        };
+        let claimed = words.next_if_map(|word| native.separate_path_value(word).transpose());
+        let Some(value) = claimed.transpose().map_err(anyhow::Error::msg)? else { return Ok(false) };
         (kind, value)
     } else if let Some(option) = native.path_option(arg).map_err(anyhow::Error::msg)? {
         option
