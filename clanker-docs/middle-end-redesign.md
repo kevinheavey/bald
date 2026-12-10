@@ -1286,3 +1286,13 @@ The open risk is memory: per-row columns are sized by global rows, not names.
 On x16 the two are equal (1.06 M rows, 1.04 M names); on Zed rows outnumber
 names several times over, so the hot per-row state must stay a few bytes and
 everything else per name.
+
+Measured with the checking build (global rows against names): stage-gc x16 1.04 M
+against 1.02 M, Zed debug 4.48 M against 2.19 M, rustc-driver 0.39 M against
+0.19 M, Bevy dylib 3.02 M against 0.99 M (55, 1, 0 and 0 names with several
+definitions). So per-name state cannot move into row-sized columns: at today's
+48 bytes per name it would double Zed's table and triple Bevy's. Wild's model
+works because its per-row state is ~12 bytes (definition, file, a flags word)
+and it keeps nothing per name. The target is therefore a per-row column of a
+few bytes (canonical row; hot flags) plus per-name facts only where a name
+needs them, not `Global` re-indexed by row.

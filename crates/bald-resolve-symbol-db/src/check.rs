@@ -104,4 +104,10 @@ pub fn verify(
         20,
     );
     assert!(wrong == 0, "symbol db differs from resolution on {wrong} of {checked} rows:\n{}", lines.join("\n"));
+    eprintln!(
+        "bald: symbol db: {} global rows, {} names, {checked} named rows checked, {} with alternatives",
+        db.canonical.len(),
+        mid.globals.len(),
+        db.alternatives
+    );
 }
