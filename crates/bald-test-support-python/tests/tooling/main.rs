@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use bald_test_support_drivers::output_with_timeout;
 
+mod benchmark;
 mod guards;
 mod portability;
 mod reference_lld;

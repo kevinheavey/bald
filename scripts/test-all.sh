@@ -187,9 +187,7 @@ uv run --managed-python --script scripts/test-upstream-testsuites.py || exit 1
 uv run --managed-python --script scripts/test-ld64-cross.py || exit 1
 uv run --managed-python --script scripts/test-gold-semantics.py || exit 1
 uv run --managed-python --script scripts/test-bench-pe.py || exit 1
-uv run --managed-python --script scripts/test-bench-stats.py || exit 1
 uv run --managed-python --script scripts/test-bench-captured-apps.py || exit 1
-uv run --managed-python --script scripts/test-bench-macho-captures.py || exit 1
 uv run --managed-python --script scripts/test-elf-exports.py || exit 1
 uv run --managed-python --script scripts/test-elf-verify.py || exit 1
 uv run --managed-python --script scripts/test-macho-pe-verify.py || exit 1
@@ -209,9 +207,6 @@ uv run --managed-python --script scripts/test-bench-mold-readme.py || exit 1
 uv run --managed-python --script scripts/test-bench-cold-inputs.py || exit 1
 uv run --managed-python --script scripts/test-bench-article.py || exit 1
 uv run --managed-python --script scripts/test-bench-host.py || exit 1
-uv run --managed-python --script scripts/test-bench-relink-payback.py || exit 1
-uv run --managed-python --script scripts/test-bench-scorecard-family.py || exit 1
-uv run --managed-python --script scripts/test-incremental-perf-policy.py || exit 1
 uv run --managed-python --script scripts/test-relink-vs-cold.py || exit 1
 uv run --managed-python --script scripts/test-replace-sessions.py || exit 1
 uv run --managed-python --script scripts/test-wasm-size-report.py || exit 1
