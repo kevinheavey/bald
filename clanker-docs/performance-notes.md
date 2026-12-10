@@ -274,6 +274,29 @@ Not reached by the 1.5 GiB limit: libmergedlo debug (0.80 GB output, -19%
 unprepared) because its pre-layout estimate is the 2 GiB cap, as for the
 2.5-6 GB debug outputs.
 
+## GC cost on release links, and why GC from roots does not pay (i9, 2026-12-10)
+
+Chrome release without ICF (Wild 0.10.0 has none), fork mode: Bald ~742 ms,
+Wild ~598. Without `--gc-sections` the gap is still ~100 ms (707 vs 607),
+so GC accounts for ~45 ms of it. By phase, GC on against off: extract +9 ms
+(the per-file edge precompute is pipelined with archive member parsing, so
+its ~400 CPU-ms mostly hides), a 14 ms gc phase, resolve -16 ms, layout
++38 ms: merge dedup needs liveness, so with GC it runs in layout (~630
+CPU-ms of merge grouping) instead of overlapped in resolve.
+
+Marking from the roots without the edge table (as Wild does) was assessed
+and dropped: it would move the ~80% of the relocation walk that live
+sections need from the overlapped precompute onto the critical path after
+resolution (~20 ms at the drain's ~16 cores) to save ~9 ms, and the
+`referenced` bitmap the full walk yields also feeds start/stop roots, dead
+globals, GNU frame roots, merge dedup and the relink cache. Edges are
+already deduplicated per section, and a relocation costs ~10 ns.
+
+The rest of the gap: archive extraction plus resolution ~225 ms against
+Wild's symbol load ~135 ms; the write (231-245 against ~157 ms that day)
+partly compaction and reclaim for large output folios, with Bald holding
+5.3 GB RSS against Wild's 4.1 GB (989k faults against 389k).
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.
