@@ -103,7 +103,7 @@ pub fn parse_options<'arg>(
             state.input.push_file(source);
             continue;
         }
-        let normalized = (driver == Driver::Coff).then(|| bald_driver_options::normalize_coff(arg)).flatten();
+        let normalized = bald_driver_options::normalize_coff(driver, arg);
         let arg = normalized.as_deref().unwrap_or(arg);
         if matches!(arg, "--flavor" | "-flavor") {
             bail!("{arg} must be the first option and may only be specified once");
