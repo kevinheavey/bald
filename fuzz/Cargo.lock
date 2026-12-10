@@ -3711,7 +3711,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-rayon"
-version = "1.13.0"
+version = "1.14.0"
 dependencies = [
  "bald-rayon-core",
  "either",
@@ -3719,7 +3719,7 @@ dependencies = [
 
 [[package]]
 name = "bald-rayon-core"
-version = "1.14.0"
+version = "1.15.0"
 dependencies = [
  "crossbeam-deque",
  "crossbeam-utils",
