@@ -231,7 +231,7 @@ pub fn prepare_link_expanded<'link>(
                             || diagnostics.backrefs_exclude().is_some(),
                         backrefs: diagnostics.backrefs_exclude().map(|_| diagnostics),
                         trace_symbols: &args.elf.diagnostics.trace_symbols,
-                        entry: args.common.entry_name(),
+                        entry: args.common.entry.as_bytes(),
                         init_fini: [args.common.init.as_deref(), args.elf.linking.fini.as_deref()],
                         undefined: &lto_roots,
                         undefined_globs: &args.elf.dynamic.undefined_glob,
@@ -639,9 +639,9 @@ fn check_bitcode_targets(raw: &[input_types::RawInput<'_>], live: Option<&[bool]
 fn extraction_roots(args: &LinkArgs<'_, '_>) -> (Vec<bald_script_name::Name>, bool) {
     let mut roots = Vec::new();
     if args.elf.output_kind.is_relocatable() {
-        let explicit = args.common.entry_explicit || args.elf.linking.ld_lld && args.common.entry_from_script;
+        let explicit = args.common.entry.explicit() || args.elf.linking.ld_lld && args.common.entry.from_script();
         if explicit {
-            roots.push(args.common.entry_name().into());
+            roots.push(args.common.entry.as_bytes().into());
         }
         return (roots, explicit);
     }
@@ -655,9 +655,9 @@ fn extraction_roots(args: &LinkArgs<'_, '_>) -> (Vec<bald_script_name::Name>, bo
     let script = args.elf.script.script_sections.as_deref();
     // The default entry comes from GNU ld's built-in script.
     let default_script = script.is_none_or(|script| script.insert().is_some());
-    let (entry, script_root) = (common.entry_name(), common.entry_from_script);
+    let (entry, script_root) = (common.entry.as_bytes(), common.entry.from_script());
     let entry_root = args.elf.linking.ld_lld
-        || common.entry_explicit
+        || common.entry.explicit()
         || script_root
         || (default_script && !args.elf.output_kind.is_shared());
     if entry_root && !entry.is_empty() {

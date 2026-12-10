@@ -169,6 +169,62 @@ impl<'arg> IgnoredArgs<'arg> {
     }
 }
 
+/// The winning entry name and its source. Script symbols may contain native bytes.
+#[derive(Clone, Debug, Default)]
+pub enum EntryPoint {
+    #[default]
+    DriverDefault,
+    /// An ELF GNU replacement script without ENTRY uses `start`.
+    ScriptFallback,
+    CommandLine(String),
+    Script(Vec<u8>),
+}
+
+impl EntryPoint {
+    pub fn set_cli(&mut self, symbol: &str, lld: bool) {
+        if lld && symbol.is_empty() {
+            *self = Self::DriverDefault;
+        } else {
+            self.set_explicit(symbol);
+        }
+    }
+
+    pub fn set_explicit(&mut self, symbol: &str) {
+        *self = Self::CommandLine(symbol.into());
+    }
+
+    pub fn explicit(&self) -> bool {
+        matches!(self, Self::CommandLine(_))
+    }
+
+    pub fn from_script(&self) -> bool {
+        matches!(self, Self::Script(_))
+    }
+
+    pub fn requested(&self) -> bool {
+        matches!(self, Self::CommandLine(_) | Self::Script(_))
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::DriverDefault => b"_start",
+            Self::ScriptFallback => b"start",
+            Self::CommandLine(name) => name.as_bytes(),
+            Self::Script(name) => name,
+        }
+    }
+
+    /// PE and Mach-O accept text entry names. ELF uses the original bytes.
+    pub fn text(&self) -> &str {
+        match self {
+            Self::DriverDefault => "_start",
+            Self::ScriptFallback => "start",
+            Self::CommandLine(name) => name,
+            Self::Script(name) => std::str::from_utf8(name).unwrap_or_default(),
+        }
+    }
+}
+
 /// Arguments shared by multiple output formats or consumed by the top-level
 /// link coordinator.
 #[derive(Clone)]
@@ -183,14 +239,9 @@ pub struct CommonArgs<'arg> {
     pub output_name: PathBuf,
     pub output_explicit: bool,
     pub version_banner: Option<String>,
-    pub entry: String,
-    pub entry_native: Option<Vec<u8>>,
-    /// Whether `-e` named the entry, rather than the format's default.
-    pub entry_explicit: bool,
+    pub entry: EntryPoint,
     /// `--thumb-entry`: the entry address has its Thumb bit set.
     pub thumb_entry: bool,
-    /// Whether a script's `ENTRY` named it.
-    pub entry_from_script: bool,
     pub strip_all: bool,
     pub strip_debug: bool,
     /// gold's `--strip-debug-gdb`: only the debug sections gdb reads.
@@ -242,33 +293,6 @@ pub enum Temporaries {
     None,
     /// `--discard-none`: every one.
     All,
-}
-
-#[inline]
-pub fn set_script_entry_name(name: &mut String, native: &mut Option<Vec<u8>>, entry: Vec<u8>) {
-    match String::from_utf8(entry) {
-        Ok(text) => {
-            *name = text;
-            *native = None;
-        }
-        Err(error) => {
-            name.clear();
-            *native = Some(error.into_bytes());
-        }
-    }
-}
-
-impl CommonArgs<'_> {
-    pub fn set_script_entry(&mut self, entry: Vec<u8>) {
-        set_script_entry_name(&mut self.entry, &mut self.entry_native, entry);
-        self.entry_from_script = true;
-    }
-    pub fn entry_name(&self) -> &[u8] {
-        if self.entry_explicit {
-            return self.entry.as_bytes();
-        }
-        self.entry_native.as_deref().unwrap_or(self.entry.as_bytes())
-    }
 }
 
 /// An argument that looks like an option no parser recognizes. GNU-style

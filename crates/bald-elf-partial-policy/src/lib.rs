@@ -46,8 +46,7 @@ fn validate_gc_roots(
                 )
             })
         };
-        let entry_root =
-            (args.common.entry_explicit || args.common.entry_from_script) && defined(args.common.entry_name());
+        let entry_root = (args.common.entry.requested()) && defined(args.common.entry.as_bytes());
         let lifecycle_root = args.common.init.as_deref().is_some_and(|name| defined(name.as_bytes()))
             || args.elf.linking.fini.as_deref().is_some_and(|name| defined(name.as_bytes()));
         if !entry_root && !lifecycle_root && !undefined.iter().any(|name| defined(name.as_bytes())) {

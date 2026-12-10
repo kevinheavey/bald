@@ -275,13 +275,10 @@ pub fn finish_link_expanded<'link>(
                 lld: args.elf.linking.ld_lld,
                 relocatable: args.elf.output_kind.is_relocatable(),
                 enabled: args.elf.layout.gc_sections,
-                entry: if args.elf.output_kind.is_relocatable()
-                    && !args.common.entry_explicit
-                    && !args.common.entry_from_script
-                {
+                entry: if args.elf.output_kind.is_relocatable() && !args.common.entry.requested() {
                     b"".as_slice()
                 } else {
-                    args.common.entry_name()
+                    args.common.entry.as_bytes()
                 },
                 keep_exported: args.elf.output_kind.is_shared()
                     || args.elf.exports_dynamic(!dsos.is_empty())
@@ -361,7 +358,7 @@ pub fn finish_link_expanded<'link>(
                     why_live: post_resolution::WhyLiveOptions {
                         symbols: &args.elf.diagnostics.why_live,
                         gc_sections: args.elf.layout.gc_sections,
-                        entry: args.common.entry_name(),
+                        entry: args.common.entry.as_bytes(),
                     },
                     symbol_counts: args.elf.diagnostics.print_symbol_counts.as_deref(),
                     icf: post_resolution::IcfOptions {
@@ -585,8 +582,8 @@ pub fn finish_link_expanded<'link>(
             storage,
             bald_output_rel::RelocatableOutput {
                 alignment_padding: &alignment_padding,
-                entry: (args.common.entry_explicit || args.common.entry_from_script)
-                    .then_some((args.common.entry_name(), args.common.thumb_entry)),
+                entry: (args.common.entry.requested())
+                    .then_some((args.common.entry.as_bytes(), args.common.thumb_entry)),
                 diagnostics,
                 script_data: &script_data,
                 output_machine: opts.target.output_machine,

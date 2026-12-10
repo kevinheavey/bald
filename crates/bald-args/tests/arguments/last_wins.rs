@@ -329,14 +329,14 @@ fn default_script_readability_and_entry_follow_the_selected_driver() {
     std::fs::write(&good, "ENTRY(winner)\n").unwrap();
     let (good, missing) = (good.to_str().unwrap(), missing.to_str().unwrap());
     let flags = ["-dT", missing, "--default-script", good, "input.o"];
-    assert_eq!(parse_as("ld.bfd", &flags).unwrap().common.entry, "winner");
+    assert_eq!(parse_as("ld.bfd", &flags).unwrap().common.entry.text(), "winner");
     let error = parse_as("ld.lld", &flags).err().unwrap().to_string();
     assert!(error.contains(missing), "{error}");
     std::fs::write(good, "ENTRY(winner) SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;\n").unwrap();
     for flag in ["-T", "-dT"] {
         let flags = [flag, good, "input.o"];
-        assert_eq!(parse_as("ld.bfd", &flags).unwrap().common.entry, "_start");
-        assert_eq!(parse_as("ld.lld", &flags).unwrap().common.entry, "winner");
+        assert_eq!(parse_as("ld.bfd", &flags).unwrap().common.entry.text(), "_start");
+        assert_eq!(parse_as("ld.lld", &flags).unwrap().common.entry.text(), "winner");
     }
 }
 

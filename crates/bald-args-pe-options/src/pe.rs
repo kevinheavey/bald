@@ -64,8 +64,7 @@ pub fn handle(
             state.common.output_explicit = !state.common.output.as_os_str().is_empty();
         }
         "entry" => {
-            state.common.entry = required()?.into();
-            state.common.entry_explicit = true;
+            state.common.entry.set_explicit(required()?);
             state.pe.entry_after_no_entry = state.pe.no_entry;
         }
         "dll" => {

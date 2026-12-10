@@ -478,8 +478,7 @@ pub fn partial_warnings(
     diagnostics: &Diagnostics,
 ) -> Result<()> {
     if !args.elf.linking.ld_lld {
-        let entry =
-            if args.common.entry_explicit || args.common.entry_from_script { args.common.entry_name() } else { &[] };
+        let entry = if args.common.entry.requested() { args.common.entry.as_bytes() } else { &[] };
         report_link_warnings(files, warnings, resolution, entry, args.elf.layout.gc_sections, None, diagnostics)?;
     }
     if bald_args_diagnostics::warnings_block_output(

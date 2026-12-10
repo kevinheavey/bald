@@ -194,10 +194,10 @@ fn output_forms() {
 
 #[test]
 fn entry_forms() {
-    assert_eq!(ok(&["-e", "start", "a.o"]).common.entry, "start");
-    assert_eq!(ok(&["-estart", "a.o"]).common.entry, "start"); // glued
-    assert_eq!(ok(&["--entry=start", "a.o"]).common.entry, "start");
-    assert_eq!(ok(&["a.o"]).common.entry, "_start"); // default
+    assert_eq!(ok(&["-e", "start", "a.o"]).common.entry.text(), "start");
+    assert_eq!(ok(&["-estart", "a.o"]).common.entry.text(), "start"); // glued
+    assert_eq!(ok(&["--entry=start", "a.o"]).common.entry.text(), "start");
+    assert_eq!(ok(&["a.o"]).common.entry.text(), "_start"); // default
 }
 
 #[test]
@@ -602,7 +602,7 @@ fn pe_gnu_options_take_one_dash() {
     ]);
     assert!(a.pe.stdcall.kill_at);
     assert!(a.pe.stdcall.fixup && !a.pe.stdcall.fixup_warnings);
-    assert!(!a.common.entry.starts_with("nable"));
+    assert!(!a.common.entry.text().starts_with("nable"));
     assert_eq!(a.pe.out_implib.as_deref(), Some(Path::new("app.lib")));
     assert_eq!(a.pe.os_version.0, 6);
     assert!(a.pe.export_all_symbols);
@@ -1192,7 +1192,7 @@ fn single_dash_long_options_are_long_options() {
         "ignore-all",
         "a.o",
     ]);
-    assert_eq!(a.common.entry, "start");
+    assert_eq!(a.common.entry.text(), "start");
     assert!(a.elf.layout.eh_frame_hdr);
     assert!(a.elf.optimization.emit_relocs);
     assert!(a.elf.dynamic.legacy_rpath);
@@ -1205,13 +1205,13 @@ fn single_dash_long_options_are_long_options() {
     assert_eq!(a.elf.linking.unresolved, Unresolved::IgnoreAll);
     assert_eq!(paths(&a), ["F:a.o"]);
     let a = ok(&["-enable-new-dtags", "-entry", "go", "-noinhibit-exec", "a.o"]);
-    assert_eq!(a.common.entry, "go");
+    assert_eq!(a.common.entry.text(), "go");
     assert!(!a.elf.dynamic.legacy_rpath);
     assert_eq!(a.elf.linking.undef_action, UndefAction::ReportOnly);
     assert_eq!(ok(&["-error-unresolved-symbols", "a.o"]).elf.linking.undef_action, UndefAction::Fail);
     // Clusters gcc and others pass stay short options.
     let a = ok(&["-estart", "-m", "elf_x86_64", "-znow", "-lc", "-omagic", "a.o"]);
-    assert_eq!(a.common.entry, "start");
+    assert_eq!(a.common.entry.text(), "start");
     assert_eq!(a.common.output, PathBuf::from("magic"));
     assert_eq!(paths(&a), ["L:c", "F:a.o"]);
 }

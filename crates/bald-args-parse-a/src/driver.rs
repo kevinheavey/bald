@@ -39,21 +39,18 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.output_explicit = !state.common.mode.lld() || !output.is_empty();
         }
         "-e" | "--entry" => {
-            state.common.entry = next("-e")?.to_string();
-            if state.common.entry.is_empty() && state.macho.ld64_syntax {
+            let symbol = next("-e")?;
+            if symbol.is_empty() && state.macho.ld64_syntax {
                 bail!("undefined entry symbol: empty -e");
             }
-            state.common.entry_explicit = !state.common.mode.lld() || !state.common.entry.is_empty();
-            if state.common.mode.lld() && state.common.entry.is_empty() {
-                state.common.entry = "_start".into();
-            }
+            state.common.entry.set_cli(symbol, state.common.mode.lld());
         }
         s if s.starts_with("--thumb-entry=") || s == "--thumb-entry" => {
-            state.common.entry = match s.strip_prefix("--thumb-entry=") {
-                Some(symbol) => symbol.to_string(),
-                None => next(s)?.to_string(),
+            let symbol = match s.strip_prefix("--thumb-entry=") {
+                Some(symbol) => symbol,
+                None => next(s)?,
             };
-            state.common.entry_explicit = true;
+            state.common.entry.set_explicit(symbol);
             state.common.thumb_entry = true;
         }
         // GNU interprets a directory as an rpath. LLD always treats -R as an rpath.

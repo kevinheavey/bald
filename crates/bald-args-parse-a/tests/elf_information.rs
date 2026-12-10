@@ -97,7 +97,7 @@ fn check<const OPTION: u8, const OPERAND: bool>() -> (bool, bool) {
         prior_banner || !OPERAND && matches!(request, Request::ShortVersion | Request::CapitalVersion)
     );
     if OPERAND {
-        assert!(s.common.entry_explicit && s.common.entry == word);
+        assert!(s.common.entry.explicit() && s.common.entry.as_bytes() == word.as_bytes());
     }
     assert_eq!((s.common.mode.shared(), s.common.mode.pie(), s.common.mode.relocatable()), before);
     (before.0 && before.1, prior_help)

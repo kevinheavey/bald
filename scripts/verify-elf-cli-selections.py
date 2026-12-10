@@ -659,7 +659,7 @@ def main():
                                  "an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it"),
                                 ("explicit && has_script_entry && replaces_sections",
                                  "!explicit && !has_script_entry && replaces_sections && !lld",
-                                 "state.common.entry_native.is_some()", "!cli && !lld && !replaces"), extra_args=("-Z", "stubbing"))
+                                 "len == 1 && bytes[0] == 0xff", "!cli && !lld && !replaces"), extra_args=("-Z", "stubbing"))
         verify_policy_harnesses(("superseded_default_scripts_are_checked_by_lld_and_only_the_winner_is_interpreted",
                                  "directive_only_replacements_require_resolution_of_retained_gnu_insert_anchors",
                                  "a_named_gnu_insertion_uses_anchors_from_the_selected_layout"),
