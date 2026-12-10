@@ -597,19 +597,21 @@ fn tst_cache_ppc_static_dlopen() {
     powerpc_cache(true, true);
 }
 
+fn i386_glibc() -> Option<Cross> {
+    Cross::glibc::<false>(
+        "i686-linux-gnu-",
+        &["qemu-i386-static", "qemu-i386"],
+        "/usr/i686-linux-gnu",
+        "skipping i386 glibc check: cross compiler, glibc or QEMU unavailable",
+    )
+}
+
 #[test]
 fn check_gnu_tls() {
     use bald_test_support_base::cross::sysroot_path;
     use bald_test_support_base::elf_tools::readelf_stdout;
 
-    let Some(t) = Cross::glibc::<false>(
-        "i686-linux-gnu-",
-        &["qemu-i386-static", "qemu-i386"],
-        "/usr/i686-linux-gnu",
-        "skipping i386 GNU TLS check: cross compiler, glibc or QEMU unavailable",
-    ) else {
-        return;
-    };
+    let Some(t) = i386_glibc() else { return };
     let libc = sysroot_path(t.sysroot).join("lib/libc.so.6");
     let versions = readelf_stdout(&["-WV"], &libc);
     if versions.contains("GLIBC_ABI_GNU_TLS") {
@@ -623,4 +625,41 @@ fn check_gnu_tls() {
     t.write("main.c", "#include <stdio.h>\nint increment(void); int main(void) {printf(\"%d\\n\", increment());}");
     t.cc(&["main.c", "./value.so", "-o", "main"]);
     t.expect("main", "42\n");
+}
+
+#[test]
+fn tst_ld_sse_use() {
+    let Some(t) = i386_glibc() else { return };
+    t.write(
+        "library.c",
+        r#"
+__attribute__((sseregparm)) float combine(float a, float b, float c) {
+    return a * 1.25f + b * 2.0f + c * 4.0f;
+}
+"#,
+    );
+    t.cc(&["-fPIC", "-msse2", "-mfpmath=sse", "-shared", "library.c", "-Wl,-soname,fp.so", "-o", "fp.so"]);
+    t.write(
+        "main.c",
+        r#"
+#include <stdio.h>
+__attribute__((sseregparm)) float combine(float, float, float);
+int main(void) {
+    if (combine(1.0f, 2.0f, 3.0f) != 17.25f) return 1;
+    if (combine(2.0f, 3.0f, 4.0f) != 24.5f) return 2;
+    puts("i386 SSE arguments preserved");
+    return 0;
+}
+"#,
+    );
+    t.cc(&["-msse2", "-mfpmath=sse", "-fplt", "main.c", "./fp.so", "-Wl,-z,lazy", "-o", "main"]);
+    let relocations = t.readelf(&["-r"], "main");
+    assert!(
+        relocations.lines().any(|line| line.contains("R_386_JUMP_SLOT") && line.contains("combine")),
+        "{relocations}"
+    );
+    t.expect("main", "i386 SSE arguments preserved\n");
+    let (trace, code) = t.run("main", &[("LD_BIND_NOW", "1")]);
+    assert_eq!(code, Some(0), "{trace}");
+    assert_eq!(trace, "i386 SSE arguments preserved\n");
 }
