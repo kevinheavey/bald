@@ -256,23 +256,16 @@ impl MemoryPolicy {
 
     /// Bytes of a fresh reservation prepared before liveness is known.
     /// Reservations of up to 256 MiB overshoot their images most, and pages
-    /// past the final size are truncated serially, so they prepare a quarter
+    /// past the final size are truncated serially, so they prepare nothing
     /// until GC prices the live input. Larger reservations sit near their
-    /// images, and holding them back costs more than it saves. The GC
-    /// routes' smallest reservation, 32 MiB, is their floor rather than a
-    /// priced image, and a quarter of it can already exceed the image (a
-    /// synthetic link whose GC kept 4 MB prepared 8 MB, 8% slower), so it
-    /// prepares nothing before GC. Rust's 48 MiB release link still gains
-    /// from its quarter.
+    /// images, and holding them back costs more than it saves. A quarter
+    /// prepared early did not pay: stage-gc x16, whose GC keeps 0.5 MB of a
+    /// 128 MiB estimate, was 3.6 ms slower (4.7%), and the links it was kept
+    /// for were level without it (Rust's 48 MiB release link +0.07 ms over
+    /// 60 rounds, w8-gc's 64 MiB +0.3 ms within noise; 7950X3D, 2026-12-10).
     #[inline]
     pub fn prepopulate_hold(self, len: usize) -> usize {
-        if len <= 32 << 20 {
-            0
-        } else if len <= 256 << 20 {
-            len / 4
-        } else {
-            len
-        }
+        if len <= 256 << 20 { 0 } else { len }
     }
 
     /// Bound speculative faults until liveness prices a large estimate.
