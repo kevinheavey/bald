@@ -1333,3 +1333,27 @@ reference in input order, which is the minimum file. So the producer:
 
 Global order changes (canonical row order instead of shard-major first
 occurrence); outputs are compared up to symbol order.
+
+### Step 2b result: the producer breaks even (2026-12-10)
+
+`bald-resolve-symbol-db::produce` (feature `symbol-db-producer`, dispatched by
+`bald-resolve-mid-source`, phase 1 deferred to fallback) builds `ResolveMid` from
+the rows for links whose every name is plain: two passes over row chunks of 4,096
+(eligibility and definitions by shard; then each row's global, each definition's
+record, and a key per reference), the shard tables built once from the
+definitions, and references' facts applied from their sorted keys (first strong
+reference, first type, visibility, Demand when the reference precedes the
+definition). Outputs identical on stage-gc x16, stage-select x16 and dead-4000
+(stripped, so global order is not visible there).
+
+Timings (20 rounds, against the same branch with the walk): stage-gc x16 -0.57 ms
+(IQR -1.13..+0.47), stage-select x16 +1.04, dead-4000 +0.08. Phase 1 leaving the
+front saves ~2 ms before resolution; the producer itself takes about what the
+keyed walk took. Two earlier versions lost 7.5 ms: four row passes, then one
+input holding all 16,000 of x16's references processed by one task with an
+atomic update per reference on fresh pages.
+
+So the db front again lands where S2 did: building per-row ids and per-name
+records costs what the walk costs, and main's keyed numbering already reuses
+selection's table on these shapes. Whatever the migration gains has to come
+downstream, from consumers that stop needing per-name records.

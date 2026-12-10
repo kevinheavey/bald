@@ -2364,6 +2364,7 @@ dependencies = [
  "bald-relative-report",
  "bald-relink-reuse",
  "bald-resolve-comdat",
+ "bald-resolve-mid-source",
  "bald-resolve-shards",
  "bald-script-object-values",
  "bald-script-page-types",
@@ -2415,6 +2416,7 @@ dependencies = [
  "bald-output-io",
  "bald-rayon",
  "bald-resolve-dso-types",
+ "bald-resolve-mid-source",
  "bald-resolve-run",
  "bald-resolve-shards",
  "bald-resolve-symbol-db",
@@ -17887,6 +17889,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-mid-source"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-resolve-shards",
+ "bald-resolve-symbol-db",
+]
+
+[[package]]
 name = "bald-resolve-name-keys"
 version = "1.0.0"
 dependencies = [
@@ -18048,11 +18061,14 @@ name = "bald-resolve-symbol-db"
 version = "0.1.0"
 dependencies = [
  "bald-elf-types",
+ "bald-input-storage",
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-binding",
+ "bald-resolve-shard-state",
  "bald-resolve-shards",
  "bald-resolve-types",
+ "bytemuck",
  "hashbrown 0.15.5",
 ]
 

@@ -108,9 +108,15 @@ pub fn finish_link_expanded<'link>(
             bald_join::join(
                 serial,
                 || dedup_comdats(storage, &files, args.elf.linking.ld_lld),
-                || {
+                || -> anyhow::Result<bald_resolve_mid_source::Phase1Input<'_, 'link>> {
                     let keyed = !args.elf.output_kind.is_shared();
-                    resolve_phase1(storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, keyed)
+                    let (wrap, lld) = (&args.elf.dynamic.wrap[..], args.elf.linking.ld_lld);
+                    if cfg!(feature = "symbol-db-producer") {
+                        return Ok(bald_resolve_mid_source::Phase1Input::Deferred { wrap, lld, keyed });
+                    }
+                    Ok(bald_resolve_mid_source::Phase1Input::Ready(Box::new(resolve_phase1(
+                        storage, &files, wrap, lld, keyed,
+                    )?)))
                 },
             )
         },

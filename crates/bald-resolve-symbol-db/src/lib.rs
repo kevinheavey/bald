@@ -9,6 +9,7 @@ use bald_resolve_types::{Definition, Global, RANK_COMMON, RANK_STRONG, RANK_UNDE
 use rayon::prelude::*;
 
 pub mod check;
+pub mod produce;
 
 const BUCKETS: usize = NAME_SHARDS * 4;
 const GROUP: usize = 64;
@@ -63,7 +64,7 @@ fn bucket_of(hash: u64) -> usize {
 /// Whether a defined row is no definition at all for resolution: its
 /// section was discarded with a COMDAT group or by `SHF_EXCLUDE`.
 #[inline]
-fn dropped(file: FileRef<'_>, symbol: usize, mask: Option<&[bool]>, excludes: bool) -> bool {
+pub(crate) fn dropped(file: FileRef<'_>, symbol: usize, mask: Option<&[bool]>, excludes: bool) -> bool {
     (mask.is_some() || excludes)
         && file.sym_real_section(symbol).is_some_and(|section| {
             mask.is_some_and(|mask| mask[section.index()])

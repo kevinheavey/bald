@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-resolve-mid-source.workspace = true
 bald-elf-gc-report.workspace = true
 bald-dso-selection-policy.workspace = true
 bald-output-compress.workspace = true
@@ -86,6 +87,10 @@ bald-relative-report.workspace = true
 bald-process-lifetime.workspace = true
 bald-timing.workspace = true
 rayon.workspace = true
+
+[features]
+# Resolution's middle stage from the symbol db where every name is plain (rewrite).
+symbol-db-producer = ["bald-elf-finish-resolution/symbol-db-producer"]
 
 [lints]
 workspace = true

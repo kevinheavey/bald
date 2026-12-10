@@ -1,0 +1,23 @@
+[package]
+name = "bald-resolve-mid-source"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-input-storage.workspace = true
+bald-input-types.workspace = true
+bald-resolve-shards.workspace = true
+bald-resolve-symbol-db = { workspace = true, optional = true }
+
+[features]
+# Build resolution's middle stage from the rows where every name is plain (rewrite).
+symbol-db-producer = ["dep:bald-resolve-symbol-db"]
+
+[lints]
+workspace = true

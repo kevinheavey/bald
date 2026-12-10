@@ -61,7 +61,7 @@ pub struct ResolutionRequest<'a, 'link> {
     pub dso_indices: &'a [usize],
     pub merge_pipeline: Option<(&'a [usize], &'a bald_layout_bin_merge_scan::MergePipeline<'link>)>,
     pub bin_options: bald_layout_bin_types::options::BinOptions<'a>,
-    pub phase1: bald_resolve_shards::Phase1<'link>,
+    pub phase1: bald_resolve_mid_source::Phase1Input<'a, 'link>,
     pub discarded: Vec<Option<Vec<bool>>>,
     pub gc_work: GcWork<'link>,
 }
@@ -289,10 +289,13 @@ pub fn run<'link>(
     let (resolve_arm, pre_core) = bald_join::join(
         rayon::current_num_threads() == 1,
         || -> anyhow::Result<ResolveArm<'link>> {
-            let mut mid = bald_resolve_shards::resolve_mid(
-                input_context.storage(),
+            let storage = input_context.storage();
+            let mid_discarded = symbol_discarded.as_deref().unwrap_or(&discarded);
+            let def_sections = overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files));
+            let mut mid = bald_resolve_mid_source::resolve_mid(
+                storage,
                 files,
-                symbol_discarded.as_deref().unwrap_or(&discarded),
+                mid_discarded,
                 phase1,
                 bald_resolve_shards::ResolvePolicy {
                     relocatable: resolve.relocatable,
@@ -300,9 +303,9 @@ pub fn run<'link>(
                     duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
                     lld_duplicates: resolve.lld_duplicates,
                     demangle: diag.demangles(),
-                    def_sections: overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
+                    def_sections,
                 },
-            );
+            )?;
             #[cfg(feature = "symbol-db-check")]
             {
                 bald_resolve_symbol_db::check::verify(

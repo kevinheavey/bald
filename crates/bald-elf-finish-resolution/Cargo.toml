@@ -28,6 +28,7 @@ bald-layout-bin-names.workspace = true
 bald-layout-control.workspace = true
 bald-icf-types.workspace = true
 bald-resolve-shards.workspace = true
+bald-resolve-mid-source.workspace = true
 bald-resolve-symbol-db = { workspace = true, optional = true }
 bald-layout-placement.workspace = true
 bald-version-script.workspace = true
@@ -65,6 +66,8 @@ bald-script-symbol-types.workspace = true
 [features]
 # Resolve again through the symbol db and stop where it disagrees (rewrite checking build).
 symbol-db-check = ["dep:bald-resolve-symbol-db"]
+# Build resolution's middle stage from the rows where every name is plain (rewrite).
+symbol-db-producer = ["bald-resolve-mid-source/symbol-db-producer"]
 
 [lints]
 workspace = true
