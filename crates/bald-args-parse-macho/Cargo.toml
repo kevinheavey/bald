@@ -21,5 +21,8 @@ bald-args-output-mode.workspace = true
 bald-args-state.workspace = true
 bald-args-values.workspace = true
 
+[dev-dependencies]
+bald-args-elf.workspace = true
+
 [lints]
 workspace = true

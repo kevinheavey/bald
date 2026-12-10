@@ -103,3 +103,34 @@ fn explicit_icf_disable_overrides_every_prior_request() {
     kani::cover!(alias && previous == IcfRequest::SafeThunks);
     kani::cover!(!alias && optimization > 0 && previous == IcfRequest::Mode(IcfArg::All));
 }
+
+#[kani::proof]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::unwind(32)]
+fn dylib_safety_and_retention_switches_preserve_independent_requests() {
+    let mut common = ManuallyDrop::new(CommonState::default());
+    let mut elf = ManuallyDrop::new(ElfLinkState::default());
+    let mut macho = ManuallyDrop::new(MachoArgs::default());
+    assert!(!macho.app_extension_safe && !macho.dead_strippable_dylib && !macho.dead_strip_dylibs);
+    let safe: bool = kani::any();
+    let marked: bool = kani::any();
+    let strip: bool = kani::any();
+    macho.app_extension_safe = safe;
+    macho.dead_strippable_dylib = marked;
+    macho.dead_strip_dylibs = strip;
+    let state = State { common: &mut common, elf_link: &mut elf, macho: &mut macho };
+    let mut args = ["libnext.dylib"].into_iter();
+    let switch = kani::any::<u8>() & 3;
+    let result = match switch {
+        0 => handle("-application_extension", &mut args, state),
+        1 => handle("-no_application_extension", &mut args, state),
+        2 => handle("-mark_dead_strippable_dylib", &mut args, state),
+        _ => handle("-dead_strip_dylibs", &mut args, state),
+    };
+    assert!(matches!(result, Ok(true)));
+    assert_eq!(args.next(), Some("libnext.dylib"));
+    assert_eq!(macho.app_extension_safe, switch == 0 || (switch > 1 && safe));
+    assert_eq!(macho.dead_strippable_dylib, marked || switch == 2);
+    assert_eq!(macho.dead_strip_dylibs, strip || switch == 3);
+}

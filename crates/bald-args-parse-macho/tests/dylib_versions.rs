@@ -1,6 +1,8 @@
 #![cfg(kani)]
 
-use bald_args_macho::MachoArgs;
+use bald_args_elf::OutputKind;
+use bald_args_macho::{MachoArgs, UndefinedTreatment};
+use bald_args_output_mode::OutputMode;
 use bald_args_parse_macho::{State, dylib_versions::DylibVersions, handle};
 use bald_args_state::{CommonState, ElfLinkState};
 use std::mem::ManuallyDrop;
@@ -22,6 +24,12 @@ pub fn numeric_fixture(value: &str) -> anyhow::Result<u32> {
         "" | "bad" => Err(anyhow::Error::msg("malformed version")),
         _ => panic!("unexpected dylib-version operand"),
     }
+}
+
+fn dylib_mode() -> OutputMode {
+    let mut mode = OutputMode::default();
+    mode.set_macho_output(true);
+    mode
 }
 
 #[kani::proof]
@@ -59,6 +67,7 @@ fn argument(compatibility: bool, alias: bool) -> &'static str {
 fn dylib_version_aliases_replace_only_their_own_field_before_validation() {
     let mut macho = ManuallyDrop::new(MachoArgs::default());
     macho.ld64_syntax = true;
+    macho.explicit_platform_version = true;
     let mut versions = DylibVersions::default();
     let first: bool = kani::any();
     let second: bool = kani::any();
@@ -70,7 +79,7 @@ fn dylib_version_aliases_replace_only_their_own_field_before_validation() {
         assert_eq!(words.next(), Some("next.o"));
     }
 
-    let result = ManuallyDrop::new(versions.finish(&mut macho, true));
+    let result = ManuallyDrop::new(versions.finish(&mut macho, dylib_mode()));
     assert_eq!(result.is_ok(), !bad || first == second);
     if result.is_ok() {
         let prior = (first != second).then_some(0x10203);
@@ -125,6 +134,46 @@ fn only_a_missing_operand_discards_the_previous_version_requests() {
     let mut word = empty.then_some("").into_iter();
     assert!(versions.take_option(name, &mut word));
     assert_eq!(versions.missing_operand(), if empty { None } else { Some(name) });
-    let result = ManuallyDrop::new(versions.finish(&mut macho, true));
+    let result = ManuallyDrop::new(versions.finish(&mut macho, dylib_mode()));
     assert!(result.is_err());
+}
+
+#[kani::proof]
+#[kani::stub(bald_args_values::parse_dylib_version, numeric_fixture)]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, discard_error)]
+#[kani::stub(std::fmt::format, diagnostic_text)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::unwind(32)]
+fn absent_platform_precedes_a_malformed_dylib_version() {
+    let mut macho = ManuallyDrop::new(MachoArgs::default());
+    let named_or_arch: bool = kani::any();
+    let output_selector: bool = kani::any();
+    macho.ld64_syntax = named_or_arch;
+    macho.output_option = output_selector.then_some("-dylib");
+    if kani::any() {
+        macho.undefined = UndefinedTreatment::Suppress;
+    }
+    let has_platform: bool = kani::any();
+    if has_platform {
+        assert!(macho.set_platform_version((1, 11 << 16, 11 << 16)).is_ok());
+    }
+    let mut mode = dylib_mode();
+    let partial: bool = kani::any();
+    if partial {
+        assert!(mode.select(OutputKind::Relocatable, true).is_ok());
+    }
+
+    let mut versions = DylibVersions::default();
+    assert!(versions.take_option(argument(kani::any(), kani::any()), &mut ["bad"].into_iter()));
+    let result = ManuallyDrop::new(versions.finish(&mut macho, mode));
+    let error = result.as_ref().unwrap_err();
+    let message =
+        error.downcast_ref::<&'static str>().copied().or_else(|| error.downcast_ref::<String>().map(String::as_str));
+    let required = !has_platform && !partial;
+    assert_eq!(macho.platform_error(mode.relocatable()).is_some(), required);
+    assert_eq!(message == Some("must specify -platform_version"), (named_or_arch || output_selector) && required);
+    kani::cover!(
+        required && !named_or_arch && output_selector && matches!(macho.undefined, UndefinedTreatment::Suppress)
+    );
+    kani::cover!(!has_platform && partial && named_or_arch);
 }
