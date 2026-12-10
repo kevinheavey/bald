@@ -5,8 +5,8 @@ struct Writer {
     bit: usize,
 }
 impl Writer {
-    fn bits(&mut self, value: u64, width: usize) {
-        for i in 0..width {
+    fn bits<const WIDTH: usize>(&mut self, value: u64) {
+        for i in 0..WIDTH {
             if self.bit / 8 == self.data.len() {
                 self.data.push(0);
             }
@@ -14,11 +14,11 @@ impl Writer {
             self.bit += 1;
         }
     }
-    fn vbr(&mut self, mut value: usize, width: usize) {
-        let limit = 1 << (width - 1);
+    fn vbr<const WIDTH: usize>(&mut self, mut value: usize) {
+        let limit = 1 << (WIDTH - 1);
         loop {
-            let rest = value >> (width - 1);
-            self.bits(((value & (limit - 1)) | if rest != 0 { limit } else { 0 }) as u64, width);
+            let rest = value >> (WIDTH - 1);
+            self.bits::<WIDTH>(((value & (limit - 1)) | if rest != 0 { limit } else { 0 }) as u64);
             if rest == 0 {
                 break;
             }
@@ -27,30 +27,30 @@ impl Writer {
     }
     fn align(&mut self) {
         while !self.bit.is_multiple_of(32) {
-            self.bits(0, 1);
+            self.bits::<1>(0);
         }
     }
     fn blob(&mut self, id: usize, bytes: &[u8]) -> Result<()> {
-        self.bits(1, 2);
-        self.vbr(id, 8);
-        self.vbr(3, 4);
+        self.bits::<2>(1);
+        self.vbr::<8>(id);
+        self.vbr::<4>(3);
         self.align();
         let length = self.data.len();
-        self.bits(0, 32);
+        self.bits::<32>(0);
         let begin = self.data.len();
-        self.bits(2, 3);
-        self.vbr(2, 5); // DEFINE_ABBREV, two operands
-        self.bits(1, 1);
-        self.vbr(1, 8); // literal record code 1
-        self.bits(0, 1);
-        self.bits(5, 3); // blob
-        self.bits(4, 3);
-        self.vbr(bytes.len(), 6);
+        self.bits::<3>(2);
+        self.vbr::<5>(2); // DEFINE_ABBREV, two operands
+        self.bits::<1>(1);
+        self.vbr::<8>(1); // literal record code 1
+        self.bits::<1>(0);
+        self.bits::<3>(5); // blob
+        self.bits::<3>(4);
+        self.vbr::<6>(bytes.len());
         self.align();
         self.data.extend_from_slice(bytes);
         self.bit += bytes.len() * 8;
         self.align();
-        self.bits(0, 3);
+        self.bits::<3>(0);
         self.align();
         let words = u32::try_from((self.data.len() - begin) / 4)?;
         self.data[length..length + 4].copy_from_slice(&words.to_le_bytes());

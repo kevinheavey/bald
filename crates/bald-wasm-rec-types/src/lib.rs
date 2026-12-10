@@ -36,9 +36,9 @@ pub struct SubType {
     pub composite: Composite,
 }
 
-fn count(reader: &mut Reader<'_>, limit: u32) -> Result<usize> {
+fn count<const LIMIT: u32>(reader: &mut Reader<'_>) -> Result<usize> {
     let n = reader.u32()?;
-    ensure!(n <= limit, "type count exceeds implementation limit");
+    ensure!(n <= LIMIT, "type count exceeds implementation limit");
     // Each item needs at least one byte; do not allocate from untrusted counts.
     ensure!(n as usize <= reader.bytes.len() - reader.pos, "truncated type list");
     Ok(n as usize)
@@ -67,19 +67,19 @@ fn subtype(reader: &mut Reader<'_>) -> Result<SubType> {
     }
     let composite = match opcode {
         0x60 => {
-            let params = count(reader, 1000)?;
+            let params = count::<1000>(reader)?;
             let mut values = Vec::with_capacity(params);
             for _ in 0..params {
                 values.push(read_value(reader)?);
             }
-            let results = count(reader, 1000)?;
+            let results = count::<1000>(reader)?;
             for _ in 0..results {
                 values.push(read_value(reader)?);
             }
             Composite::Func(FuncType { values: values.into_boxed_slice(), params })
         }
         0x5f => {
-            let n = count(reader, 10_000)?;
+            let n = count::<10_000>(reader)?;
             let mut fields = Vec::with_capacity(n);
             for _ in 0..n {
                 fields.push(field(reader)?);
@@ -96,7 +96,7 @@ pub fn read_group(reader: &mut Reader<'_>) -> Result<(Vec<SubType>, bool)> {
     let explicit = reader.bytes.get(reader.pos) == Some(&0x4e);
     let n = if explicit {
         reader.byte()?;
-        count(reader, 1_000_000)?
+        count::<1_000_000>(reader)?
     } else {
         1
     };

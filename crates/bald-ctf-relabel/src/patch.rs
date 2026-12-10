@@ -89,9 +89,9 @@ fn parse(data: &[u8], limits: Limits) -> Result<Option<Plan<'_>>> {
     ensure!(start.checked_add(pool_size) == Some(length), "CTF proof output extent differs");
     let template = cursor.take(length)?;
     let (prefix, pool) = template.split_at(start);
-    let names = table(pool, cursor.rows(name_count, 16)?.as_chunks::<16>().0)?;
+    let names = table(pool, cursor.rows::<16>(name_count)?)?;
     ensure!(name_count != 0 && names.name(0).is_empty(), "invalid CTF proof empty name");
-    let slots = cursor.rows(slot_count, 8)?.as_chunks::<8>().0;
+    let slots = cursor.rows::<8>(slot_count)?;
     let mut end = 0;
     for row in slots {
         let at = number(row, 0);
@@ -116,7 +116,7 @@ fn parse(data: &[u8], limits: Limits) -> Result<Option<Plan<'_>>> {
     }
     let forbidden_pool = cursor.blob()?;
     let forbidden_count = cursor.word()?;
-    let forbidden = table(forbidden_pool, cursor.rows(forbidden_count, 8)?.as_chunks::<8>().0)?;
+    let forbidden = table(forbidden_pool, cursor.rows::<8>(forbidden_count)?)?;
     ensure!(source_count <= data.len() / 68 && source_count <= bounds[4], "CTF proof source count exceeds extent");
     let mut sources = Vec::with_capacity(source_count.min(64));
     for owner in 0..source_count {
@@ -124,7 +124,7 @@ fn parse(data: &[u8], limits: Limits) -> Result<Option<Plan<'_>>> {
         let ctf = cursor.blob()?;
         let context = cursor.blob()?;
         let count = cursor.word()?;
-        let labels = cursor.rows(count, 12)?.as_chunks::<12>().0;
+        let labels = cursor.rows::<12>(count)?;
         let (string_start, _) = wire::strings(ctf).context("invalid CTF proof source")?;
         let mut previous = string_start;
         for row in labels {

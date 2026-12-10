@@ -93,15 +93,15 @@ impl Calls<'_, '_, '_> {
 }
 
 #[inline]
-fn fits(value: i64, bits: u32) -> bool {
-    let half = 1i64 << (bits - 1);
+fn fits<const BITS: u32>(value: i64) -> bool {
+    let half = 1i64 << (BITS - 1);
     (-half..half).contains(&value)
 }
 
 /// Whether the rounded high part of `target` lies within the PCALA range.
 #[inline]
 fn pcala_reaches(target: u64, p: u64) -> bool {
-    fits((target.wrapping_add(0x800) & !0xfff).wrapping_sub(p & !0xfff) as i64, 32)
+    fits::<32>((target.wrapping_add(0x800) & !0xfff).wrapping_sub(p & !0xfff) as i64)
 }
 
 /// Does the previous high relocation begin a 64-bit sequence? Its upper relocation
@@ -420,11 +420,11 @@ pub fn apply_section<'link>(
             let d = if weak_zero { 0 } else { target.wrapping_sub(p) as i64 };
             let d = if obj.elf32 { i64::from(d as i32) } else { d };
             let in_range = match rtype {
-                R_LARCH_B16 => fits(d, 18),
-                R_LARCH_B21 => fits(d, 23),
-                R_LARCH_CALL30 if !removed => fits(d, 32),
+                R_LARCH_B16 => fits::<18>(d),
+                R_LARCH_B21 => fits::<23>(d),
+                R_LARCH_CALL30 if !removed => fits::<32>(d),
                 R_LARCH_CALL36 if !removed => (-(1i64 << 37) - 0x2_0000..(1i64 << 37) - 0x2_0000).contains(&d),
-                _ => fits(d, 28),
+                _ => fits::<28>(d),
             };
             if !in_range {
                 return Err(err("is out of branch range"));
@@ -477,7 +477,7 @@ pub fn apply_section<'link>(
             // it, the address must fit 32 bits signed.
             R_LARCH_ABS_HI20 => {
                 if !layout.arch.is_32bit()
-                    && !fits(sa as i64, 32)
+                    && !fits::<32>(sa as i64)
                     && !extended(relas, i, R_LARCH_ABS64_LO20, rela.sym())
                 {
                     return Err(err("is out of range"));
@@ -496,7 +496,7 @@ pub fn apply_section<'link>(
             // the pair's low part has nothing left to patch.
             R_LARCH_PCALA_HI20 | R_LARCH_GOT_PC_HI20 if removed => {
                 let d = sa.wrapping_sub(p) as i64;
-                if !fits(d, 22) || d & 3 != 0 {
+                if !fits::<22>(d) || d & 3 != 0 {
                     return Err(err("was relaxed to pcaddi out of its range"));
                 }
                 Le::put_at::<u32>(dst, off, j20(PCADDI | rd(read32(dst, off)), (d >> 2) as u64));
@@ -543,7 +543,7 @@ pub fn apply_section<'link>(
                 let high_offset = dels.map_or(rela.r_offset, |d| d.remap(rela.r_offset));
                 let delta = target.wrapping_sub(job.addr.wrapping_add(high_offset));
                 let delta = if obj.elf32 { delta as i32 as i64 } else { delta as i64 };
-                if !obj.elf32 && !fits(delta.wrapping_add(0x800), 32) {
+                if !obj.elf32 && !fits::<32>(delta.wrapping_add(0x800)) {
                     return Err(err("is out of range"));
                 }
                 patch32(dst, off, |w| {
@@ -647,7 +647,7 @@ pub fn apply_section<'link>(
                     slot(sym, GotEntry::TlsIndex)?.wrapping_add_signed(a)
                 };
                 let d = target.wrapping_sub(p) as i64;
-                if !fits(d, 22) || d & 3 != 0 {
+                if !fits::<22>(d) || d & 3 != 0 {
                     return Err(err("is out of range"));
                 }
                 patch32(dst, off, |w| j20(w, (d >> 2) as u64));
@@ -677,7 +677,7 @@ pub fn apply_section<'link>(
             }
             R_LARCH_32_PCREL => {
                 let d = sa.wrapping_sub(p) as i64;
-                if !fits(d, 32) {
+                if !fits::<32>(d) {
                     return Err(err("is out of range"));
                 }
                 Le::put_at::<u32>(dst, off, d as u32);
@@ -703,7 +703,7 @@ pub fn apply_section<'link>(
                         // The extreme code model's `li.d` of the low part,
                         // which `lu32i.d`/`lu52i.d` extend: no `pcaddi`.
                         patch32(dst, off, |w| k12(w, g));
-                    } else if fits(d, 22) {
+                    } else if fits::<22>(d) {
                         let r = rd(read32(dst, off));
                         Le::put_at::<u32>(dst, off, j20(PCADDI | r, (d >> 2) as u64));
                     } else if dels.is_some_and(|d| d.deleted_at(rela.r_offset.wrapping_sub(4))) {
@@ -720,7 +720,7 @@ pub fn apply_section<'link>(
                 let insn = if desc() == TlsDescForm::Descriptor {
                     let g = slot(sym, GotEntry::TlsDesc)?.wrapping_add_signed(a);
                     let d = g.wrapping_sub(p) as i64;
-                    if !fits(d, 22) || d & 3 != 0 {
+                    if !fits::<22>(d) || d & 3 != 0 {
                         return Err(err("is out of range"));
                     }
                     j20(PCADDI | rd(read32(dst, off)), (d >> 2) as u64)
@@ -793,7 +793,7 @@ pub fn apply_section<'link>(
             // two vanish when the variable is within 2 KiB of TP, and the
             // access then reads `$tp` itself.
             R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R if removed => {
-                if !fits(sa.wrapping_sub(tp) as i64, 12) {
+                if !fits::<12>(sa.wrapping_sub(tp) as i64) {
                     return Err(err("was relaxed away out of the thread pointer's reach"));
                 }
             }
@@ -806,7 +806,7 @@ pub fn apply_section<'link>(
                 let v = sa.wrapping_sub(tp);
                 patch32(dst, off, |w| {
                     let w = k12(w, v);
-                    if fits(v as i64, 12) { with_rj(w, 2) } else { w }
+                    if fits::<12>(v as i64) { with_rj(w, 2) } else { w }
                 });
             }
             // A discarded variable's tombstone is written as is.

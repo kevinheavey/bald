@@ -661,21 +661,21 @@ fn section_trailer(p: &mut Parser<'_>, sec: &mut OutputSection) -> Result<()> {
     loop {
         p.skip_ws();
         if p.eat(">") {
-            trailer_stage(&mut stage, 1, false)?;
+            trailer_stage(&mut stage, TrailerClause::Region)?;
             let name = trailer_name(p)?;
             p.st.reference_region(&name);
             sec.region = Some(name);
         } else if p.eat("=") {
-            trailer_stage(&mut stage, 4, false)?;
+            trailer_stage(&mut stage, TrailerClause::Fill)?;
             sec.fill = Some(p.fill_value_for(true)?);
         } else if p.eat(":") {
-            trailer_stage(&mut stage, 3, true)?;
+            trailer_stage(&mut stage, TrailerClause::ProgramHeader)?;
             sec.phdrs.push(trailer_name(p)?);
         } else {
             let save = p.pos;
             match p.optional_ident()? {
                 Some(w) if w == "AT" && p.eat(">") => {
-                    trailer_stage(&mut stage, 2, false)?;
+                    trailer_stage(&mut stage, TrailerClause::LoadRegion)?;
                     let name = trailer_name(p)?;
                     p.st.reference_region(&name);
                     sec.lma_region = Some(name);
@@ -700,8 +700,16 @@ fn section_trailer(p: &mut Parser<'_>, sec: &mut OutputSection) -> Result<()> {
 fn trailer_name(p: &mut Parser<'_>) -> Result<bald_script_name::Name> {
     p.script_name_bytes()
 }
-fn trailer_stage(stage: &mut bald_script_clause_policy::Sequence, next: u8, repeated: bool) -> Result<()> {
-    if !stage.advance(next, repeated) {
+#[derive(Clone, Copy)]
+enum TrailerClause {
+    Region = 1,
+    LoadRegion,
+    ProgramHeader,
+    Fill,
+}
+
+fn trailer_stage(stage: &mut bald_script_clause_policy::Sequence, clause: TrailerClause) -> Result<()> {
+    if !stage.advance(clause as u8, matches!(clause, TrailerClause::ProgramHeader)) {
         return Err("repeated or misordered output-section trailer".into());
     }
     Ok(())
