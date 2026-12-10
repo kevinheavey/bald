@@ -352,7 +352,15 @@ busy CPUs (from ~150). What the rest is:
 
 - The LLD-order drain alone for 5-6 ms before parsing resumes: every
   queued member was scheduled for parsing before the drain, so the
-  parsers are simply ahead; only a faster drain shortens it.
+  parsers are simply ahead; only a faster drain shortens it. Overlapping
+  its setup with the walk split (4c6b02843c) cut the drain ~4 ms. Its loop
+  (~35 ms, 23.8k members) ignores removed misses (no change from skipping
+  the member view or the parse-scheduling file read, nor from prefetching
+  states and metadata 8 ahead, all pinned to P-cores). Re-measured ceiling
+  on 2026-12-11: replacing the drain with Wild's parallel closure (11.7 ms
+  instead of ~43) left Chrome release level end to end (min 676 vs 666,
+  median 682 both, 12 rounds): member parsing sets extraction's pace, so
+  no drain algorithm, however fast, speeds this link.
 - Resolution's last name shards, 5 ms at ~2 CPUs (see the 64-shard
   note). Splitting each shard into three walks over disjoint ranges of
   its globals (errors and displaced history merged back by occurrence
