@@ -396,15 +396,19 @@ where
     Ok(pool.install(operation))
 }
 
+/// A parallel call outside every pool (from a stage thread) starts Rayon's
+/// global pool: keep it no wider than the widest of the link's pools, which
+/// each pool the link builds reports here, `width` workers wide.
+pub fn bound_global_pool(width: usize) {
+    static WIDEST: AtomicUsize = AtomicUsize::new(0);
+    rayon::set_default_num_threads(WIDEST.fetch_max(width, Ordering::Relaxed).max(width));
+}
+
 pub fn build(builder: rayon::ThreadPoolBuilder) -> Result<rayon::ThreadPool, rayon::ThreadPoolBuildError> {
     let state = CURRENT.with(|slot| slot.borrow().clone());
     let Some(state) = state else {
         let builder = gated(capped_builder(builder, process_maximum()));
-        // A parallel call outside every pool (from a stage thread) starts
-        // Rayon's global pool: no wider than the widest of the link's.
-        static WIDEST: AtomicUsize = AtomicUsize::new(0);
-        let width = builder.get_num_threads();
-        rayon::set_default_num_threads(WIDEST.fetch_max(width, Ordering::Relaxed).max(width));
+        bound_global_pool(builder.get_num_threads());
         return builder.build();
     };
     let count = limit(builder.get_num_threads());

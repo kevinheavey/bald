@@ -323,7 +323,7 @@ bald-env = { path = "crates/bald-env", version = "2.10.0" }
 bald-error = { path = "crates/bald-error", version = "1.0.0" }
 bald-error-core = { path = "crates/bald-error-core", version = "1.0.0" }
 bald-exiting = { path = "crates/bald-exiting", version = "2.0.0" }
-bald-execution = { path = "crates/bald-execution", version = "1.4.0" }
+bald-execution = { path = "crates/bald-execution", version = "1.5.0" }
 bald-cache-placement = { path = "crates/bald-cache-placement", version = "1.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "2.0.0" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "1.0.0" }

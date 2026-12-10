@@ -672,6 +672,9 @@ pub fn build_seeded(
         builder
     };
     if use_caller {
+        // As `bald_execution::build` does: a stage thread's parallel calls
+        // would otherwise start a global pool a worker per CPU wide.
+        bald_execution::bound_global_pool(builder.get_num_threads());
         let pool = builder.use_current_thread().build()?;
         // Rayon's caller-owned lane does not run the start handler.
         if let Some(seed) = seed {
