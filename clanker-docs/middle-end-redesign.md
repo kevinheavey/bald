@@ -1948,3 +1948,25 @@ chain the mark walks serially, so each step's latency (a cold relocation read) i
 eager precompute makes each step a table lookup. Per-file precompute on first reach would do all
 of x16's work (every file is reached). Policy stays off. Wild avoids the trade by reading each
 live relocation once for both GC and the relocation scan; that fusion is the remaining route.
+
+### Layout and setup against Wild (2026-12-10, stage-gc x16)
+
+Layout after GC (markers): bin_core with scan_prepare 7.6 ms, binscan 1.1, base 0.5, address
+assignment 3.7 (Wild's "assign symbol addresses" 5.4). perf's default sample-rate cap
+(`perf_event_max_sample_rate` 16000, 25% CPU) throttled earlier timelines into alternating empty
+0.5 ms windows; with the cap raised the bin_core window is fully busy: relocation global flags
+~2.2 ms, classification and chunking ~2.75 ms, merge scan and bin core ~1.5 ms.
+
+- Landed (main 2d5b5b8a8c): `build_global_flags` reads no symbol for a GC-swept global
+  (stage-gc x16 -1.1 ms).
+- Measured and dropped: deferring the classify prepass to after GC when --gc-sections is on
+  (stage-gc x16 +2.5 ms, Zed +34 ms: the prepass does work the post-GC path does less well); a
+  parallel take-and-merge of the pipelined GC precompute pieces (+0.7 ms).
+- Branch: the GC pipeline holds compact per-file records (`FilePre`) assembled once, instead of a
+  `GcPre` per file merged serially (stage-gc x16 0, dead-4000 -0.47 ms).
+
+Setup before resolution: COMDAT and the keyed `ready` check 0.6 ms beside the pipelined GC
+precompute 1.35 ms (taking the pieces 0.3, the per-file pass 0.75 with little CPU, assembly 0.2),
+then link options 0.6 ms. The vendored rayon's idle wait reads the clock twice per wait; on this
+host's HPET clocksource each read is a slow syscall, which inflates these short, mostly idle
+windows.
