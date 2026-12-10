@@ -87,7 +87,8 @@ int main(void) {
     int expected = FEATURE && !(hwcap2 & HWCAP2_POE) ? 2 : 1;
     if (indirect() != expected) return 1;
     if (!(first & _IFUNC_ARG_HWCAP) || (uint32_t)first != (uint32_t)hwcap) return 2;
-    if (size < sizeof(__ifunc_arg_t) || values[0] != hwcap || values[1] != hwcap2) return 3;
+    /* The resolver argument block can be shorter than the compiler's header. */
+    if (size < 3 * sizeof(unsigned long) || values[0] != hwcap || values[1] != hwcap2) return 3;
     puts("IFUNC arguments");
     return 0;
 }
