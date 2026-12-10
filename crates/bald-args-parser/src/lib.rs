@@ -415,7 +415,6 @@ pub fn parse_options<'arg>(
             return Err(error);
         }
     }
-    state.common.mode.check_shared_pie(state.macho.uses_macho_options()).map_err(anyhow::Error::msg)?;
     if let Some(name) = state.common.information.output_format.as_deref() {
         bald_args_parse_c::optimization::oformat(lld, name)?;
     }
