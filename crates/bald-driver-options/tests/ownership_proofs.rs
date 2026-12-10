@@ -83,15 +83,18 @@ fn owned_terminators_and_owned_options_do_not_control_the_following_word() {
 
 // Isolate selector precedence from the lexical tables. These are the full
 // arities for the words used below; ownership.rs checks the production lookup.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn selection_arity(_: Driver, word: &str, _: Option<&str>) -> usize {
     usize::from(matches!(word.as_bytes(), b"-o" | b"-m"))
 }
 
 // The harness supplies exactly two program identities (None or ld.lld).
 // Don't unwind the platform path parser to recover a known personality.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn explicit_lld(_: &std::ffi::OsStr) -> bool {
     true
 }
+#[allow(dead_code, reason = "called through kani::stub")]
 fn program_grammar(_: Option<&std::ffi::OsStr>, pe: bool, lld: bool) -> Driver {
     match (lld, pe) {
         (true, true) => Driver::Mingw,
@@ -101,6 +104,7 @@ fn program_grammar(_: Option<&std::ffi::OsStr>, pe: bool, lld: bool) -> Driver {
     }
 }
 // None of this corpus has a joined -m. The separate -m is handled before this call.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn no_joined(_: &str) -> Option<&str> {
     None
 }

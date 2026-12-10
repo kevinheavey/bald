@@ -66,6 +66,7 @@ fn wasm_invalid_color_supersedes_forced_color_unless_consumed() {
 
 static TERMINAL: AtomicBool = AtomicBool::new(false);
 
+#[allow(dead_code, reason = "called through kani::stub")]
 fn stderr_is_terminal(_: &Stderr) -> bool {
     TERMINAL.load(Ordering::Relaxed)
 }
@@ -73,6 +74,7 @@ fn stderr_is_terminal(_: &Stderr) -> bool {
 static CAPABLE: AtomicBool = AtomicBool::new(false);
 
 #[cfg(unix)]
+#[allow(dead_code, reason = "called through kani::stub")]
 fn term_name(var: bald_env::Var) -> Option<std::ffi::OsString> {
     assert_eq!(var, bald_env::Var::Term);
     assert!(TERMINAL.load(Ordering::Relaxed), "a pipe never needs TERM");

@@ -7,6 +7,7 @@ use std::ptr::NonNull;
 
 // Materialization reserves space for every live position before writing.
 // This trap makes any attempted allocator growth a failed proof obligation.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn unexpected_growth(_: &Global, _: NonNull<u8>, _: Layout, _: Layout) -> Result<NonNull<[u8]>, AllocError> {
     panic!("materializing this bitmap required a larger allocation")
 }
