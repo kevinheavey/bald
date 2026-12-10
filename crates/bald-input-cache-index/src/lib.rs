@@ -1,0 +1,248 @@
+//! A loaded relink cache's entries by input path, built on several threads.
+//!
+//! Every relink loads the index before anything else can be decided. As a
+//! map holding each entry (176 bytes) it took one thread 10-13 ms of every
+//! relink of Bald's own debug build, whose cache holds 75,000. Here each
+//! thread decodes its share of the entries in place, and the places are
+//! found by path through 64 tables, each filled on its own thread in the
+//! entries' order.
+
+use hashbrown::HashTable;
+use std::hash::Hasher as _;
+
+const SHARDS: usize = 64;
+/// Fewer entries than this are indexed on the calling thread.
+const PARALLEL_FROM: usize = 16_384;
+
+/// Entries keyed by path, each path once: of entries with one path, the
+/// last is kept, after `repeated` adjusted it.
+pub struct Index<'k, V> {
+    entries: Vec<Option<(&'k [u8], V)>>,
+    /// Each live entry's path hash and place, in the shard its hash picks.
+    shards: Vec<HashTable<(u64, u32)>>,
+    live: usize,
+}
+
+type Slot<'a, 'k, V> = &'a Option<(&'k [u8], V)>;
+/// An entry's place while it is decoded.
+type Unset<'k, V> = std::mem::MaybeUninit<Option<(&'k [u8], V)>>;
+/// A shard's places, and the earlier and later places of each path seen twice.
+type Shard = Option<(HashTable<(u64, u32)>, Vec<(usize, usize)>)>;
+pub type Iter<'a, 'k, V> = std::iter::FilterMap<
+    std::slice::Iter<'a, Option<(&'k [u8], V)>>,
+    fn(Slot<'a, 'k, V>) -> Option<(&'a &'k [u8], &'a V)>,
+>;
+
+fn hash(path: &[u8]) -> u64 {
+    let mut hasher = rustc_hash::FxHasher::default();
+    hasher.write(path);
+    hasher.finish()
+}
+
+fn shard_of(hash: u64) -> usize {
+    // The table hashes by the low bits; the shard is told by the high ones.
+    (hash >> 58) as usize % SHARDS
+}
+
+fn threads(count: usize) -> usize {
+    if count < PARALLEL_FROM { 1 } else { std::thread::available_parallelism().map_or(1, usize::from).min(8) }
+}
+
+impl<'k, V: Send + Sync> Index<'k, V> {
+    /// Index what `decode` gives for each of `0..count`. `decode` saying
+    /// None fails the whole; an entry it skips (`Some(None)`) is not indexed.
+    pub fn decoded(
+        count: usize,
+        decode: impl Fn(usize) -> Option<Option<(&'k [u8], V)>> + Sync,
+        repeated: impl Fn(&mut V) + Sync,
+    ) -> Option<Self> {
+        let mut entries: Vec<Option<(&'k [u8], V)>> = Vec::with_capacity(count);
+        let mut hashes = vec![0u64; count];
+        let threads = threads(count);
+        let per = count.div_ceil(threads).max(1);
+        let failed = std::sync::atomic::AtomicBool::new(false);
+        {
+            let slots = &mut entries.spare_capacity_mut()[..count];
+            let decode = &decode;
+            let failed = &failed;
+            let fill = move |first: usize, slots: &mut [Unset<'k, V>], hashes: &mut [u64]| {
+                for (at, (slot, hash_slot)) in slots.iter_mut().zip(hashes.iter_mut()).enumerate() {
+                    let entry = match decode(first + at) {
+                        Some(entry) => entry,
+                        None => {
+                            failed.store(true, std::sync::atomic::Ordering::Relaxed);
+                            None
+                        }
+                    };
+                    *hash_slot = entry.as_ref().map_or(0, |(path, _)| hash(path));
+                    slot.write(entry);
+                }
+            };
+            std::thread::scope(|scope| {
+                let mut pieces = slots.chunks_mut(per).zip(hashes.chunks_mut(per)).enumerate();
+                let first = pieces.next();
+                for (piece, (slots, hashes)) in pieces {
+                    scope.spawn(move || fill(piece * per, slots, hashes));
+                }
+                if let Some((_, (slots, hashes))) = first {
+                    fill(0, slots, hashes);
+                }
+            });
+        }
+        // SAFETY: every slot of the first `count` was written above, once.
+        unsafe { entries.set_len(count) };
+        if failed.into_inner() {
+            return None;
+        }
+        // Each shard's places, in the entries' order; and the earlier entry
+        // of a path seen twice, which the later one replaces.
+        let fill = |shard: usize| {
+            let (mut table, mut replaced) = (HashTable::new(), Vec::new());
+            // (Told apart by hash first: an entry is read only by its shard.)
+            for (at, &hash) in hashes.iter().enumerate().filter(|&(_, &hash)| shard_of(hash) == shard) {
+                let Some((path, _)) = entries[at].as_ref() else { continue };
+                let same = |&(_, place): &(u64, u32)| entries[place as usize].as_ref().is_some_and(|(p, _)| p == path);
+                let place = u32::try_from(at).ok()?;
+                match table.find_mut(hash, same) {
+                    Some(slot) => {
+                        replaced.push((slot.1 as usize, at));
+                        slot.1 = place;
+                    }
+                    None => _ = table.insert_unique(hash, (hash, place), |&(hash, _)| hash),
+                }
+            }
+            Some((table, replaced))
+        };
+        let parts: Vec<Shard> = if threads > 1 {
+            let fill = &fill;
+            std::thread::scope(|scope| {
+                let mut work: Vec<_> =
+                    (0..SHARDS).collect::<Vec<_>>().chunks(SHARDS.div_ceil(threads)).map(<[usize]>::to_vec).collect();
+                let first = work.remove(0);
+                let others: Vec<_> = work
+                    .into_iter()
+                    .map(|shards| scope.spawn(move || shards.into_iter().map(fill).collect::<Vec<_>>()))
+                    .collect();
+                let mut parts: Vec<_> = first.into_iter().map(fill).collect();
+                for other in others {
+                    parts.extend(other.join().unwrap_or_default());
+                }
+                parts
+            })
+        } else {
+            (0..SHARDS).map(fill).collect()
+        };
+        let mut shards = Vec::with_capacity(SHARDS);
+        let mut replaced = Vec::new();
+        for part in parts {
+            let (table, gone) = part?;
+            shards.push(table);
+            replaced.extend(gone);
+        }
+        if shards.len() != SHARDS {
+            return None;
+        }
+        // Rare: a path the cache lists twice keeps its later entry, adjusted.
+        for (earlier, later) in replaced {
+            entries[earlier] = None;
+            if let Some((_, value)) = entries[later].as_mut() {
+                repeated(value);
+            }
+        }
+        let live = shards.iter().map(HashTable::len).sum();
+        Some(Index { entries, shards, live })
+    }
+}
+
+impl<'k, V> Index<'k, V> {
+    pub fn get<Q: AsRef<[u8]> + ?Sized>(&self, key: &Q) -> Option<&V> {
+        let key = key.as_ref();
+        let hash = hash(key);
+        let same = |&(_, place): &(u64, u32)| self.entries[place as usize].as_ref().is_some_and(|(p, _)| *p == key);
+        let &(_, place) = self.shards[shard_of(hash)].find(hash, same)?;
+        self.entries[place as usize].as_ref().map(|(_, value)| value)
+    }
+
+    pub fn contains_key<Q: AsRef<[u8]> + ?Sized>(&self, key: &Q) -> bool {
+        self.get(key).is_some()
+    }
+
+    pub fn iter(&self) -> Iter<'_, 'k, V> {
+        self.entries.iter().filter_map(|slot| slot.as_ref().map(|(path, value)| (path, value)))
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &&'k [u8]> + Clone {
+        self.iter().map(|(path, _)| path)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &V> + Clone {
+        self.iter().map(|(_, value)| value)
+    }
+
+    pub fn len(&self) -> usize {
+        self.live
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.live == 0
+    }
+}
+
+impl<V, Q: AsRef<[u8]> + ?Sized> std::ops::Index<&Q> for Index<'_, V> {
+    type Output = V;
+    fn index(&self, key: &Q) -> &V {
+        self.get(key).expect("no cache entry for that path")
+    }
+}
+
+impl<'a, 'k, V> IntoIterator for &'a Index<'k, V> {
+    type Item = (&'a &'k [u8], &'a V);
+    type IntoIter = Iter<'a, 'k, V>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Index;
+
+    fn check(count: usize) {
+        // Every fifth entry repeats the path of the one five before it; every seventh is skipped.
+        let paths: Vec<String> =
+            (0..count).map(|at| format!("lib.a(m{}.o)", if at % 5 == 4 { at - 4 } else { at })).collect();
+        let index = Index::decoded(
+            count,
+            |at| Some((at % 7 != 6).then(|| (paths[at].as_bytes(), at))),
+            |value| *value += 1_000_000,
+        )
+        .unwrap();
+        let mut known = std::collections::HashMap::new();
+        for at in (0..count).filter(|at| at % 7 != 6) {
+            known.entry(paths[at].clone()).and_modify(|value| *value = at + 1_000_000).or_insert(at);
+        }
+        let mut expected: Vec<(String, usize)> = known.into_iter().collect();
+        assert_eq!(index.len(), expected.len());
+        for (path, value) in &expected {
+            assert_eq!(index.get(path), Some(value), "{path}");
+        }
+        assert!(!index.contains_key("absent.o"));
+        let mut listed: Vec<(String, usize)> =
+            index.iter().map(|(path, value)| (String::from_utf8(path.to_vec()).unwrap(), *value)).collect();
+        listed.sort();
+        expected.sort();
+        assert_eq!(listed, expected);
+    }
+
+    #[test]
+    fn repeated_and_skipped_entries_index_alike_on_one_thread_or_several() {
+        check(1_000);
+        check(40_000);
+    }
+
+    #[test]
+    fn an_entry_that_fails_to_decode_fails_the_whole() {
+        assert!(Index::<u32>::decoded(3, |at| (at != 1).then_some(Some((&b"x"[..], 0))), |_| ()).is_none());
+        assert!(Index::<u32>::decoded(40_000, |at| (at != 30_000).then_some(None), |_| ()).is_none());
+    }
+}

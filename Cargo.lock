@@ -4862,10 +4862,11 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-format"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-check",
+ "bald-input-cache-index",
  "bald-input-cache-notes",
  "bald-input-name",
  "bald-input-storage",
@@ -4873,6 +4874,13 @@ dependencies = [
  "bald-running-build-id",
  "bytemuck",
  "memmap2",
+]
+
+[[package]]
+name = "bald-input-cache-index"
+version = "1.0.0"
+dependencies = [
+ "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
