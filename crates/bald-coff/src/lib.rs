@@ -62,14 +62,21 @@ struct SectionName {
 use bald_coff_types::sections::long_name_offset;
 impl<'a> CoffObject<'a> {
     pub fn parse(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
-        Self::parse_impl(name.into(), data, true).with_kind(ErrorKind::InvalidInput)
+        ParsedHeaders::read(name.into(), data)
+            .and_then(|headers| {
+                let decoded = headers.decode_symbols()?;
+                headers.finish(decoded)
+            })
+            .with_kind(ErrorKind::InvalidInput)
     }
     /// [`Self::parse`] without decoding the symbol table: its headers,
     /// sections, relocation tables and directives, and no `symbols`. For an
     /// archive member whose symbols are known from elsewhere: decoding every
     /// symbol of a Debug object is most of parsing it.
     pub fn parse_light(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
-        Self::parse_impl(name.into(), data, false).with_kind(ErrorKind::InvalidInput)
+        ParsedHeaders::read(name.into(), data)
+            .and_then(|headers| headers.finish((Vec::new(), 0)))
+            .with_kind(ErrorKind::InvalidInput)
     }
     /// [`Self::parse_light`] of an archive member whose selection facts were
     /// recorded when a link parsed it in full, from its archive of the same
@@ -131,8 +138,24 @@ impl<'a> CoffObject<'a> {
     pub fn is_light(&self) -> bool {
         self.symbols.is_empty() && self.header.number_of_symbols != 0
     }
-    fn parse_impl(name: String, data: &'a [u8], decode: bool) -> Result<CoffObject<'a>> {
-        let bigobj = bald_coff_archive::is_bigobj(data);
+}
+
+/// Validated ranges shared by full parsing and the directive-only path.
+struct ParsedHeaders<'a> {
+    name: String,
+    data: &'a [u8],
+    header: ObjectHeader,
+    sections: Vec<SectionHeader>,
+    relocations: Vec<RelocationTable<'a>>,
+    symbol_records: &'a [u8],
+    symbol_size: usize,
+    string_table_off: usize,
+    string_table_end: usize,
+    last_string_nul: Option<usize>,
+}
+
+impl<'a> ParsedHeaders<'a> {
+    fn read(name: String, data: &'a [u8]) -> Result<Self> {
         let (header, sec_off, symbol_size) = object_header_at(&name, data)?;
         // Section headers follow the (optional-header-less for objects) file
         // header immediately.
@@ -227,10 +250,40 @@ impl<'a> CoffObject<'a> {
         } else {
             None
         };
-        let mut symbols = vec![Symbol::placeholder(); if decode { nsym } else { 0 }];
+        Ok(Self {
+            name,
+            data,
+            header,
+            sections,
+            relocations,
+            symbol_records,
+            symbol_size,
+            string_table_off,
+            string_table_end,
+            last_string_nul,
+        })
+    }
+
+    fn decode_symbols(&self) -> Result<(Vec<Symbol>, usize)> {
+        let Self {
+            ref name,
+            data,
+            ref header,
+            ref sections,
+            symbol_records,
+            symbol_size,
+            string_table_off,
+            string_table_end,
+            last_string_nul,
+            ..
+        } = *self;
+        let nsec = sections.len();
+        let nsym = header.number_of_symbols as usize;
+        let bigobj = symbol_size != SYMBOL_SIZE;
+        let mut symbols = vec![Symbol::placeholder(); nsym];
         let mut defined_external_count = 0usize;
         let mut i = 0;
-        while decode && i < nsym {
+        while i < nsym {
             let mut sym = if bigobj {
                 let r = FixedRecord::<20>::at(symbol_records, i * symbol_size).context("truncated bigobj symbol")?;
                 let mut name_raw = [0; 8];
@@ -262,15 +315,7 @@ impl<'a> CoffObject<'a> {
                 );
             }
             if let Some(offset) = sym.long_name_offset() {
-                validate_string_offset(
-                    &name,
-                    string_table_off,
-                    string_table_end,
-                    last_string_nul,
-                    offset,
-                    "symbol",
-                    i,
-                )?;
+                validate_string_offset(name, string_table_off, string_table_end, last_string_nul, offset, "symbol", i)?;
                 sym.name_len = u32::try_from(
                     memchr::memchr(0, &data[string_table_off + offset..string_table_end])
                         .expect("validated string terminator"),
@@ -287,6 +332,22 @@ impl<'a> CoffObject<'a> {
             // slots already line up with their raw symbol-table indices.
             i = next;
         }
+        Ok((symbols, defined_external_count))
+    }
+
+    fn finish(self, (symbols, defined_external_count): (Vec<Symbol>, usize)) -> Result<CoffObject<'a>> {
+        let Self {
+            name,
+            data,
+            header,
+            sections,
+            relocations,
+            symbol_records,
+            symbol_size,
+            string_table_off,
+            string_table_end,
+            last_string_nul,
+        } = self;
         let mut section_names = Vec::with_capacity(sections.len());
         let mut droppable_sections = Vec::with_capacity(sections.len());
         let mut gnu_lto_sections = false;
@@ -370,6 +431,9 @@ impl<'a> CoffObject<'a> {
             non_gnu: Default::default(),
         })
     }
+}
+
+impl<'a> CoffObject<'a> {
     /// Resolve inline or string-table names, borrowed from sym or mapped input.
     /// Whether an external symbol's name contains `BYTE`. One search of the
     /// string table and what follows it rules out every long name at once.
