@@ -2,31 +2,85 @@
 //! link processes its inputs, held for the output's open: ext4 took 15-32 ms
 //! to allocate Chrome's 703 MB on a full disk, on the write's critical path.
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+
+type Allocation = JoinHandle<Option<std::fs::File>>;
+
+struct Held {
+    working: PathBuf,
+    /// The bytes requested so far.
+    len: u64,
+    allocation: Allocation,
+}
 
 /// One link's reservation, if it has one.
 #[derive(Default)]
-pub struct Reservation(Mutex<Option<(PathBuf, JoinHandle<Option<std::fs::File>>)>>);
+pub struct Reservation(Mutex<Option<Held>>);
 
 impl Reservation {
-    /// Hold `working`, a staged fresh working file whose blocks `handle` is
-    /// allocating; `handle` hands the file back if the allocation succeeded.
-    pub fn hold(&self, working: &Path, handle: JoinHandle<Option<std::fs::File>>) {
-        let previous = self.lock().replace((working.to_owned(), handle));
+    /// Hold `working`, a staged fresh working file whose first `len` bytes
+    /// `allocation` is allocating; it hands the file back if that succeeded.
+    pub fn hold(&self, working: &Path, len: u64, allocation: Allocation) {
+        let previous = self.lock().replace(Held { working: working.to_owned(), len, allocation });
         discard(previous);
+    }
+
+    /// The bytes the held reservation requested, if there is one.
+    pub fn requested(&self) -> Option<u64> {
+        self.lock().as_ref().map(|held| held.len)
+    }
+
+    /// Extend the held reservation to `len` bytes on a thread of its own,
+    /// once its earlier allocation is done. If this allocation fails, the
+    /// output's open allocates (and reports) what it lacks itself.
+    pub fn grow(&self, len: u64) {
+        let mut held = self.lock();
+        let Some(Held { working, len: requested, allocation }) = held.take_if(|held| held.len < len) else {
+            return;
+        };
+        // The thread takes the earlier allocation from here; if no thread
+        // starts, it is still here to keep.
+        let earlier = Arc::new(Mutex::new(Some(allocation)));
+        let take = Arc::clone(&earlier);
+        let extend = move || {
+            let file = take.lock().ok()?.take()?.join().ok().flatten()?;
+            allocate(&file, len);
+            Some(file)
+        };
+        let (len, allocation) = match std::thread::Builder::new().name("bald-reserve".into()).spawn(extend) {
+            Ok(allocation) => (len, allocation),
+            Err(_) => {
+                let kept = earlier.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+                (requested, kept.expect("an unstarted thread leaves its allocation"))
+            }
+        };
+        *held = Some(Held { working, len, allocation });
     }
 
     /// The reserved working file `working`, once its allocation is done; none
     /// if there is none or the allocation failed.
     pub fn take(&self, working: &Path) -> Option<std::fs::File> {
-        let (_, handle) = self.lock().take_if(|(held, _)| held == working)?;
-        handle.join().ok().flatten()
+        let held = self.lock().take_if(|held| held.working == working)?;
+        held.allocation.join().ok().flatten()
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(PathBuf, JoinHandle<Option<std::fs::File>>)>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Held>> {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+/// Allocate `file`'s first `len` bytes, extending it; failure is left to the
+/// output's open, which allocates the image again.
+fn allocate(file: &std::fs::File, len: u64) {
+    #[cfg(target_os = "linux")]
+    if let Ok(len) = libc::off_t::try_from(len) {
+        use std::os::fd::AsRawFd as _;
+        // SAFETY: a plain allocation request on an owned file descriptor.
+        unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, len) };
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (file, len);
 }
 
 impl Drop for Reservation {
@@ -72,11 +126,11 @@ fn remove_reserved_file(working: &Path, reserved: &std::fs::File) {
 
 /// Remove a reservation the link never opened (it failed first), if its
 /// working file is still the one reserved.
-fn discard(held: Option<(PathBuf, JoinHandle<Option<std::fs::File>>)>) {
-    let Some((working, handle)) = held else {
+fn discard(held: Option<Held>) {
+    let Some(Held { working, allocation, .. }) = held else {
         return;
     };
-    let Ok(Some(file)) = handle.join() else {
+    let Ok(Some(file)) = allocation.join() else {
         return;
     };
     #[cfg(unix)]

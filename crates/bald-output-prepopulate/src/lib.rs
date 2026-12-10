@@ -390,12 +390,13 @@ pub fn reserve_fresh(staging: &Staging, path: &Path, len: usize) {
 /// output's open; false (`file` closed) if no thread could start.
 #[cfg(target_os = "linux")]
 fn hold_reservation(staging: &Staging, working: &Path, file: std::fs::File, len: usize) -> bool {
+    let requested = len as u64;
     let len = libc::off_t::try_from(len).unwrap_or(0);
     // SAFETY: a plain allocation request on an owned file descriptor.
     let allocate = move || (unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, len) } == 0).then_some(file);
     match std::thread::Builder::new().name("bald-reserve".into()).spawn(allocate) {
         Ok(handle) => {
-            staging.reservation().hold(working, handle);
+            staging.reservation().hold(working, requested, handle);
             true
         }
         Err(_) => false,

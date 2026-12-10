@@ -411,6 +411,16 @@ fn moderate_gc_prepopulate_mib(inputs: &[Input<'_>], primed: Option<&PrimedSizes
     MEMORY_POLICY.moderate_gc_prepopulate_mib(input_count, total_input_bytes, head_input_bytes)
 }
 
+/// A lower bound on the image from its `live` copied bytes, merged sections
+/// left out: unmerged bytes less a sixteenth, plus a third of the input
+/// string tables when the symbol table is kept in full.
+pub fn unmerged_image_lower_bound(files: &[FileRef], live: u64, full_symtab: bool) -> usize {
+    let merge: u64 = files.iter().map(|file| file.merge_bytes).sum();
+    let unmerged = live.saturating_sub(merge);
+    let names: usize = if full_symtab { files.iter().map(|file| file.strtab.len()).sum() } else { 0 };
+    usize::try_from(unmerged - unmerged / 16).unwrap_or(0).saturating_add(names / 3)
+}
+
 pub fn live_file_section_bytes(files: &[FileRef], discarded: &[Option<Vec<bool>>]) -> u64 {
     live_file_section_bytes_known(files, discarded, None)
 }

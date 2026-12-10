@@ -12992,6 +12992,7 @@ name = "bald-output-reservation"
 version = "1.0.0"
 dependencies = [
  "bald-input-name",
+ "libc",
  "tempfile",
  "windows-sys",
 ]

@@ -313,6 +313,33 @@ ICF -5 min, -21 median), ClickHouse release -14 min / -36 median, Godot
 debug -29, Blender and PyTorch release -3..-6; TensorFlow, Firefox,
 libmergedlo level.
 
+The command-line estimate misses both ways. Chrome's 512 MiB left 158 MiB
+for the open to allocate, 8-56 ms with the disk 93% full; Blender's and
+libmergedlo's 805 MiB were over twice their images, so
+`bald_output_oversized` replaced the file and the open allocated the whole
+image (14-20 ms). On ext4 here, allocation costs ~0.06 ms/MiB, while
+cutting never-written extents costs 0.5-3 ms for 170-557 MiB, off the
+critical path on the existing shrink thread. So a bare reservation (no
+prepared pages) is now always kept and cut to size, and once resolution
+knows the live bytes the reservation grows (`Reservation::grow`) to 4/3 of
+`unmerged_image_lower_bound` (images ran 1.04-1.44x that bound). 8-10
+alternating rounds: Blender release -10 ms min / -13 median, libmergedlo
+-8 / -10, Chrome release -6 / -12 (ICF -4 / -12), Chrome arm64 -16 / -4,
+Godot release level. The open's `fallocate` over the reserved range still
+takes ~2 ms, waiting on the shrink's inode lock.
+
+## Startup input pricing is not a lever (i9, 2026-12-10)
+
+Pricing Chrome's 19k command-line inputs (`prime_input_sizes`) takes ~4 ms
+of wall time on ~32 threads, ~1.5 ms above a C loop doing the same work
+(serial spawns at ~40 us each, then ~0.6 ms before each thread runs; the
+stats themselves run at the C rate). Fewer threads did not help (1024
+inputs per worker level, 2048 slower), nor did delaying heap huge-page
+advice past it. Wild spends its first 20+ ms on one CPU; Bald is wide from
+~14 ms. Moving `@` scanning after the length filter in
+`bald_layout_version_checks::expected_definitions` cut that pass from 1.7%
+to 0.25% of user cycles.
+
 ## LLD-order extraction drain on Chrome release (i9, 2026-12-10)
 
 The longest serial stretch of a Chrome release link (no ICF) is the
