@@ -56,6 +56,18 @@ fn shard(hash: u64) -> usize {
     (hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (u64::BITS - SHARD_BITS)) as usize
 }
 
+impl bald_coff::SymbolNames for ArchiveNames<'_> {
+    fn table(&self) -> u64 {
+        self.table
+    }
+    fn count(&self) -> usize {
+        self.count
+    }
+    fn lookup(&self, name: &[u8]) -> Option<usize> {
+        ArchiveNames::lookup(self, name)
+    }
+}
+
 impl<'a> ArchiveNames<'a> {
     pub fn symbol_count(&self) -> usize {
         self.count

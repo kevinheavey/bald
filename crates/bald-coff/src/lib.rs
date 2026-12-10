@@ -749,6 +749,22 @@ fn validate_string_offset(
 
 /// Windows resource streams start with a null resource header. Build systems
 /// such as SCons can give these files an .obj extension; inspect their bytes.
+/// A link's table of symbol-name IDs, which objects' `name_ids` refer to.
+pub trait SymbolNames: Send + Sync {
+    /// The table's identity (`CoffObject::name_ids`'s `table`).
+    fn table(&self) -> u64;
+    /// How many IDs it has given: each is less.
+    fn count(&self) -> usize;
+    fn lookup(&self, name: &[u8]) -> Option<usize>;
+}
+impl std::fmt::Debug for dyn SymbolNames + '_ {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SymbolNames({}, {} names)", self.table(), self.count())
+    }
+}
+/// The link's finished name table, where extraction made one.
+pub type Names<'a> = Option<&'a (dyn SymbolNames + 'a)>;
+
 pub fn is_resource(data: &[u8]) -> bool {
     data.starts_with(&[0, 0, 0, 0, 32, 0, 0, 0, 0xff, 0xff, 0, 0, 0xff, 0xff, 0, 0])
 }

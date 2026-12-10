@@ -26,7 +26,7 @@ fn recorded(extra: &str, merge: Option<&str>, target: &str, machine: u16) -> boo
         ..PeOptions::default()
     };
     let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-    let output = bald_pe_write_link::link_with_pdb_timed(&objects, &[], &options, &mut timer, None).unwrap();
+    let output = bald_pe_write_link::link_with_pdb_timed(&objects, (&[], None), &options, &mut timer, None).unwrap();
     assert_eq!(output.incremental.is_some(), output.incremental_state.is_some());
     output.incremental_state.is_some()
 }

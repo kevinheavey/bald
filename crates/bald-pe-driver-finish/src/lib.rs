@@ -67,13 +67,13 @@ pub fn finish<'link>(
         .filter(|path| path != output && !pe_args.no_implib && pe_args.out_implib.is_none());
     let out_implib = pe_args.out_implib.as_ref().or(default_implib.as_ref());
     let LoadedInputs {
+        symbol_names,
         mut objects,
         imports,
         entry,
         paths,
         response_paths,
         datas,
-        thin_paths: _,
         resource_paths,
         type_server_inputs,
         module_definition,
@@ -85,8 +85,8 @@ pub fn finish<'link>(
         subsystem: inferred_subsystem,
         settings,
         warnings: load_warnings,
-        lto_emitted: _,
         implicit_assignments,
+        ..
     } = loaded;
     ensure!(
         !ld_lld || module_definition.as_ref().is_none_or(|definition| definition.excluded_symbols.is_empty()),
@@ -613,8 +613,8 @@ pub fn finish<'link>(
     // a job after the release makes it (`LinkOutput::pending_record`), and
     // it borrows the objects and options until then.
     opts.defer_incremental_record = opts.incremental_record && bald_input_cache_io::output_digest::forked();
-    // SAFETY: neither drops by reading what it borrows; the inputs outlive
-    // the link's storage, which holds both until the link ends.
+    // SAFETY: none drops by reading what it borrows (nor the name table below);
+    // the inputs outlive the link's storage, which holds them until the link ends.
     let (objects, opts): (&'link Vec<coff::CoffObject<'link>>, &'link PeOptions) =
         unsafe { (input_context.storage().retain_borrowed(objects), input_context.storage().retain_borrowed(opts)) };
     // Released first, the archives' record joins the deferred one; worked out
@@ -624,6 +624,7 @@ pub fn finish<'link>(
     } else {
         (archive_sender, None)
     };
+    let names = symbol_names.map(|names| &**unsafe { input_context.storage().retain_borrowed(names) });
     let linked = bald_execution::threads::scope(|scope| -> Result<_> {
         if let Some(sender) = archive_sender {
             let (paths, datas, delay_load) = (&paths, &datas, &pe_args.delay_load);
@@ -646,7 +647,7 @@ pub fn finish<'link>(
             let linked = if overlap_image {
                 link_with_outputs_timed(
                     objects,
-                    &imports,
+                    (&imports, names),
                     opts,
                     timer,
                     (&mut write_pdb, &hint),
@@ -654,18 +655,18 @@ pub fn finish<'link>(
                     MAX_PARALLEL_IMAGE_BYTES,
                 )?
             } else {
-                link_with_pdb_output_timed(objects, &imports, opts, timer, (&mut write_pdb, &hint))?
+                link_with_pdb_output_timed(objects, (&imports, names), opts, timer, (&mut write_pdb, &hint))?
             };
             if stats {
                 eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
             }
             linked
         } else if mapped_output {
-            link_into_output_timed(objects, &imports, opts, timer, &map_output)?
+            link_into_output_timed(objects, (&imports, names), opts, timer, &map_output)?
         } else {
             let image: &bald_pe_write_plan::ImageWriter<'_> = &write_image;
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
-            link_with_pdb_timed(objects, &imports, opts, timer, image)?
+            link_with_pdb_timed(objects, (&imports, names), opts, timer, image)?
         })
     })
     // A failed link still reports what loading found, as lld-link and

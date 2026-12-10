@@ -892,11 +892,10 @@ pub fn load<'link>(
         Default::default()
     };
     let relocator: &[u8] = if i386 { b"__pei386_runtime_relocator" } else { b"_pei386_runtime_relocator" };
-    let runtime_relocator_known =
-        (pe_args.lld_link || request.ld_lld) && extraction_cache.names.lookup(relocator).is_some();
+    let runtime_relocator_known = lld && extraction_cache.names.lookup(relocator).is_some();
     let roots = std::mem::take(&mut extraction_cache.optional_gc_roots);
     let auto_import_linear = extraction_cache.scan_groups.is_empty();
-    drop((extraction_cache, fallbacks));
+    let symbol_names = bald_pe_driver_extract::finish(extraction_cache, fallbacks);
     // Keep the selected bitcode inputs' directive-only views: exports remain
     // effective even when codegen discarded their defining COMDAT copy.
     if let Some(before) = native_before_lto.filter(|_| !lto.gnu_ld()) {
@@ -974,6 +973,7 @@ pub fn load<'link>(
     timer.phase("pe-parse");
     Ok((
         LoadedInputs {
+            symbol_names,
             implicit_assignments,
             objects,
             imports,

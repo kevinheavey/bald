@@ -3,6 +3,7 @@ use bald_coff_archive as coff_archive;
 use bald_pe_driver_lto::lto;
 use bald_pe_extract_types::{ExportRoots, ExtractionCache, ParsedCoff};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub mod import_wrap;
 pub mod stdcall;
@@ -29,6 +30,13 @@ impl<'a> Fallbacks<'a> {
             walk.hand_back(objects, imports);
         }
     }
+}
+
+/// End extraction, keeping only its name table, to which the selected
+/// objects' symbols' name IDs refer.
+pub fn finish<'a>(cache: ExtractionCache<'a>, _: Fallbacks<'a>) -> Option<Arc<dyn bald_coff::SymbolNames + 'a>> {
+    let ExtractionCache { names, .. } = cache;
+    Some(Arc::new(names))
 }
 
 /// Parse eager COFF objects and lazily extract the live members of every

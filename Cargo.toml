@@ -141,7 +141,7 @@ bald-code-rewrite = { path = "crates/bald-code-rewrite", version = "1.0.0" }
 bald-codeview-incremental = { path = "crates/bald-codeview-incremental", version = "1.0.0" }
 bald-codeview-reindex = { path = "crates/bald-codeview-reindex", version = "1.0.0" }
 bald-codeview-types = { path = "crates/bald-codeview-types", version = "1.0.0" }
-bald-coff = { path = "crates/bald-coff", version = "3.2.0" }
+bald-coff = { path = "crates/bald-coff", version = "3.3.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "2.1.0" }
 bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "2.0.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }
@@ -1029,7 +1029,7 @@ bald-pe-write-prepare = { path = "crates/bald-pe-write-prepare", version = "1.0.
 bald-pe-write-reloc = { path = "crates/bald-pe-write-reloc", version = "1.0.0" }
 bald-pe-write-sections = { path = "crates/bald-pe-write-sections", version = "1.0.0" }
 bald-pe-write-symbols = { path = "crates/bald-pe-write-symbols", version = "1.0.0" }
-bald-pe-write-types = { path = "crates/bald-pe-write-types", version = "2.0.0" }
+bald-pe-write-types = { path = "crates/bald-pe-write-types", version = "2.1.0" }
 bald-performance-policy = { path = "crates/bald-performance-policy", version = "1.1.0" }
 bald-plt-unwind = { path = "crates/bald-plt-unwind", version = "1.0.0" }
 bald-plt-unwind-types = { path = "crates/bald-plt-unwind-types", version = "1.0.0" }

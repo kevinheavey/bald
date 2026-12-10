@@ -1,3 +1,4 @@
+use bald_pe_write_types::SyntheticOptions;
 use bstr::BString;
 pub mod data_crcs;
 pub mod synthetics;
@@ -180,31 +181,8 @@ pub struct PrepareOptions<'a> {
     /// Diagnose native LINK conflicts between absolute and section or earlier common definitions.
     pub strict_msvc_absolutes: bool,
     pub entry: &'a str,
-}
-#[derive(Clone, Copy)]
-pub struct SyntheticOptions<'a> {
-    /// The extended DLL characteristics record (CET_COMPAT is 1); zero writes none.
-    pub ex_dll_characteristics: u32,
-    /// `/BUILD-ID`: a CodeView record even without a PDB.
-    pub build_id: bool,
-    pub build_id_guid: Option<[u8; 16]>,
-    /// GNU ld's `.buildid` section for the debug directory.
-    pub gnu_debug_directory: bool,
-    /// lld-link's `/DEBUG:DWARF`: a CodeView record of zeros.
-    pub debug_record: bool,
-    /// `/NODBGDIRMERGE`: the debug directory in its own `.cvinfo` section.
-    pub separate_debug_directory: bool,
-    pub guard_cf: bool,
-    pub function_pad_min: u32,
-    pub timestamp: u32,
-    pub machine: u16,
-    pub section_alignment: u32,
-    pub pdb_path: Option<&'a str>,
-    pub repro: bool,
-    /// `/FORCE:UNRESOLVED`: undefined symbols become absolute zero.
-    pub force_unresolved: bool,
-    /// lld-link's `/SECTIONLAYOUT`: these output sections first, in order.
-    pub section_layout: &'a [Vec<u8>],
+    /// The name table the objects' name IDs refer to, if any.
+    pub names: bald_coff::Names<'a>,
 }
 #[derive(Clone, Copy)]
 pub struct DelayLayout {
@@ -278,6 +256,7 @@ pub fn prepare_timed<'a>(
             export_all: opts.exports.all_symbols,
             filter: opts.exports.filter,
             imports: source_imports,
+            names: opts.names,
         }),
         IcfOptions {
             command_absolute_values: opts.command_absolute_values,

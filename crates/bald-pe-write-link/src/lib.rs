@@ -14,37 +14,38 @@ use bald_pe_security as security;
 use bald_pe_write_exports::ExportOptions;
 use bald_pe_write_headers::{HeaderInputs, write_headers};
 use bald_pe_write_plan::{ImageTarget, ImageWriter, LinkOutput, PeOptions, PendingRecord, Recorded};
-use bald_pe_write_prepare::{PrepareOptions, SyntheticOptions, prepare_timed};
+use bald_pe_write_prepare::{PrepareOptions, prepare_timed};
+use bald_pe_write_types::SyntheticOptions;
 use parallel::alongside_image;
 /// Link without a PDB writer; optionally write bounded images while recording the next patch.
 pub fn link_with_pdb_timed<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
     image_writer: Option<(&ImageWriter<'_>, usize)>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), None, (image_writer, None), 12, 0)
+    link_output(objects, (imports, names), opts, Some(timer), None, (image_writer, None), 12, 0)
 }
 /// Link without a PDB writer, building the image in the output file `target` maps.
 pub fn link_into_output_timed<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
     target: &ImageTarget<'_>,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), None, (None, Some(target)), 12, 0)
+    link_output(objects, (imports, names), opts, Some(timer), None, (None, Some(target)), 12, 0)
 }
 /// Link while writing the PDB through a caller-owned output transaction.
 pub fn link_with_pdb_output_timed<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
     pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), Some(pdb), (None, None), 12, 0)
+    link_output(objects, (imports, names), opts, Some(timer), Some(pdb), (None, None), 12, 0)
 }
 /// Write bounded images and PDBs to distinct destinations; the caller writes larger images later.
 /// Both writers finish before return, including on failure, so rollback is safe.
@@ -82,19 +83,28 @@ fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::
 
 pub fn link_with_outputs_timed<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
     pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
     image_writer: &ImageWriter<'_>,
     max_image_bytes: usize,
 ) -> Result<LinkOutput<'a>> {
-    link_output(objects, imports, opts, Some(timer), Some(pdb), (Some((image_writer, max_image_bytes)), None), 12, 0)
+    link_output(
+        objects,
+        (imports, names),
+        opts,
+        Some(timer),
+        Some(pdb),
+        (Some((image_writer, max_image_bytes)), None),
+        12,
+        0,
+    )
 }
 #[expect(clippy::too_many_arguments, reason = "bounded script layout convergence")]
 fn link_output<'a>(
     objects: &'a [CoffObject<'a>],
-    imports: &[ShortImport],
+    (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     mut timer: Option<&mut bald_timing::Timer>,
     pdb_writer: Option<(&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>)>,
@@ -200,6 +210,7 @@ fn link_output<'a>(
             force_unresolved: opts.force_unresolved,
             section_layout: &opts.section_layout,
         },
+        names,
     };
     // Type graphs need no output addresses. Overlap their merge with COMDAT, GC and layout planning for substantial PDB links, joining before either
     // result is consumed. Error selection still prefers section planning.
@@ -435,7 +446,16 @@ fn link_output<'a>(
             drop(file);
             drop(symbols);
             drop(prepared);
-            return link_output(objects, imports, opts, timer, pdb_writer, (image_writer, None), actual, attempt + 1);
+            return link_output(
+                objects,
+                (imports, names),
+                opts,
+                timer,
+                pdb_writer,
+                (image_writer, None),
+                actual,
+                attempt + 1,
+            );
         }
     }
     let reloc_layout = bald_pe_debug_layout::finish(

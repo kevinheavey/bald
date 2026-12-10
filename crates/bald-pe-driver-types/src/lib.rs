@@ -4,6 +4,8 @@ use bald_pe_definition_types::ModuleDefinition;
 use std::path::PathBuf;
 
 pub struct LoadedInputs<'link> {
+    /// Extraction's name table, which the objects' name IDs refer to.
+    pub symbol_names: Option<std::sync::Arc<dyn bald_coff::SymbolNames + 'link>>,
     pub implicit_assignments: Vec<bald_script_expr::Assign>,
     pub objects: Vec<CoffObject<'link>>,
     pub imports: Vec<ShortImport>,

@@ -40,7 +40,7 @@ fn options(script: &str) -> PeOptions {
 fn link(bytes: &[u8], opts: &PeOptions) -> anyhow::Result<Vec<u8>> {
     let objects = [CoffObject::parse("input.o", bytes)?];
     let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-    Ok(bald_pe_write_link::link_with_pdb_timed(&objects, &[], opts, &mut timer, None)?.image.to_vec())
+    Ok(bald_pe_write_link::link_with_pdb_timed(&objects, (&[], None), opts, &mut timer, None)?.image.to_vec())
 }
 fn section(image: &[u8], name: &[u8]) -> (u64, usize, usize) {
     let pe = Le::get_at::<u32>(image, 60) as usize;
@@ -439,7 +439,8 @@ fn pseudo_reloc_input_brackets_table_and_precedes_following_inputs() {
     let alias = object_from(".weak dv\n.set dv, __imp_dv\n");
     let objects = [CoffObject::parse("input.o", &bytes).unwrap(), CoffObject::parse("alias.o", &alias).unwrap()];
     let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-    let image = bald_pe_write_link::link_with_pdb_timed(&objects, &imports, &opts, &mut timer, None).unwrap().image;
+    let image =
+        bald_pe_write_link::link_with_pdb_timed(&objects, (&imports, None), &opts, &mut timer, None).unwrap().image;
     let (rva, off, _) = section(&image, b".rdata");
     let start = Le::get_at::<u64>(&image, off);
     let end = Le::get_at::<u64>(&image, off + 8);
@@ -533,7 +534,8 @@ fn direct_dll_order_uses_the_sanitized_synthetic_object_name() {
     {
         opts.script_sections = script;
         let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-        let image = bald_pe_write_link::link_with_pdb_timed(&objects, &imports, &opts, &mut timer, None).unwrap().image;
+        let image =
+            bald_pe_write_link::link_with_pdb_timed(&objects, (&imports, None), &opts, &mut timer, None).unwrap().image;
         assert_eq!(import_dlls(&image), ["alpha.dll", "zeta.dll"]);
     }
 }
@@ -549,7 +551,8 @@ fn scripted_mixed_imports_keep_native_and_synthetic_reservations() {
             "SECTIONS {{ .text : {{ *(.text) }} .idata : {{ {padding} KEEP(SORT(*)(.idata$2)) KEEP(SORT(*)(.idata$3)) LONG(0); LONG(0); LONG(0); LONG(0); LONG(0); . = ALIGN(8); KEEP(SORT(*)(.idata$4)) __IAT_start__ = .; SORT(*)(.idata$5) __IAT_end__ = .; KEEP(SORT(*)(.idata$6)) KEEP(SORT(*)(.idata$7)) }} }}"
         ));
         let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-        let image = bald_pe_write_link::link_with_pdb_timed(&objects, &imports, &opts, &mut timer, None).unwrap().image;
+        let image =
+            bald_pe_write_link::link_with_pdb_timed(&objects, (&imports, None), &opts, &mut timer, None).unwrap().image;
         let (rva, file, _) = section(&image, b".idata");
         let shift = if padding.is_empty() { 0 } else { 4 };
         let first = Le::get_at::<u32>(&image, file + shift + 12) as u64;
