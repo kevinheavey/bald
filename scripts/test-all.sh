@@ -263,7 +263,8 @@ start_release_section "standalone format binaries"
 format_checks=all
 [ -z "$validation_inputs" ] || format_checks=binaries
 uv run --managed-python --script scripts/test-format-binaries.py --checks "$format_checks" target/release || exit 1
-uv run --managed-python --script scripts/test-process-heap-policy.py target/release || exit 1
+BALD_TEST_RELEASE_DIR="$PWD/target/release" \
+    cargo test --locked -p bald-test-support-drivers --test process_heap_policy -- --ignored --nocapture || exit 1
 echo
 
 start_release_section "required native LTO helper"
