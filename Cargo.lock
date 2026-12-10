@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "bald-archive-extract"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
@@ -4138,7 +4138,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.9.0"
+version = "2.10.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
