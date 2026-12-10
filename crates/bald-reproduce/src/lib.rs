@@ -1,48 +1,18 @@
+mod arguments;
 use anyhow::{Context, Result};
+use arguments::Group;
 use rayon::prelude::*;
 use std::path::{Component, Path, PathBuf};
 
 /// The option grammar used by the captured invocation.
 #[derive(Clone, Copy)]
-pub enum ResponseSyntax<'a> {
-    Linker(Option<&'a std::ffi::OsStr>),
-    Coff,
+pub enum ResponseSyntax {
+    /// Automatic dispatch can select COFF output with the native grammar.
+    Linker {
+        driver: bald_driver_options::Driver,
+        coff_output: bool,
+    },
     Wasm,
-}
-
-impl ResponseSyntax<'_> {
-    fn positional_start(self, words: &[&str]) -> usize {
-        if !words.contains(&"--") {
-            return words.len();
-        }
-        // Only the native and Wasm grammars accept a literal input tail.
-        let driver = match self {
-            Self::Coff => return words.len(),
-            Self::Linker(program) => {
-                use bald_driver_options::scan;
-                let origin = bald_driver_options::ProgramDriver::for_program(program);
-                let pe = scan::select_pe(origin, words, scan::configured_pe(program, None));
-                let driver = scan::selected_driver(origin, words, pe);
-                if driver != bald_driver_options::Driver::Native {
-                    return words.len();
-                }
-                Some(driver)
-            }
-            Self::Wasm => None,
-        };
-        let mut at = 0;
-        while let Some(&word) = words.get(at) {
-            if word == "--" {
-                return at + 1;
-            }
-            let owned = match driver {
-                Some(driver) => bald_driver_options::scan::operand_count(driver, word, words.get(at + 1).copied()),
-                None => usize::from(bald_args_spelling::wasm::separate_value(word)),
-            };
-            at += 1 + owned;
-        }
-        words.len()
-    }
 }
 
 /// What a command-line path is relative to: the working directory, and the
@@ -154,11 +124,11 @@ pub fn write(
     output_transaction: &bald_output_io::OutputTransaction,
     chroot: Option<&Path>,
     elf: bool,
-    syntax: ResponseSyntax<'_>,
+    syntax: ResponseSyntax,
     binary_inputs: &[(&str, PathBuf)],
     mut warn_unreadable: impl FnMut(&Path, &std::io::Error),
 ) -> Result<()> {
-    let pe = matches!(syntax, ResponseSyntax::Coff);
+    let pe = matches!(syntax, ResponseSyntax::Linker { coff_output: true, .. });
     let stem = path
         .file_name()
         .map(|n| {
@@ -173,15 +143,19 @@ pub fn write(
     files.extend(dependencies);
     files.extend(binary_inputs.iter().map(|(_, source)| source.clone()));
     let mut filelists = rustc_hash::FxHashMap::default();
-    let cs_generate = argv.iter().any(|arg| {
-        matches!(
-            *arg,
-            "--lto-cs-profile-generate" | "--plugin-opt=cs-profile-generate" | "-plugin-opt=cs-profile-generate"
-        )
+    let mut original = argv.to_vec();
+    let mut native = bald_native_argv::Parse::prepare(&mut original);
+    let groups = syntax.groups(&original);
+    let heads = groups.clone().filter_map(|group| match group {
+        Group::Words { head, values } => Some((head, values)),
+        Group::LiteralTail(_) => None,
     });
-    for (i, arg) in argv.iter().enumerate() {
-        if *arg == "-filelist"
-            && let Some(spec) = argv.get(i + 1)
+    let cs_generate = std::cell::OnceCell::new();
+    let mut coff_output_named = false;
+    for (arg, values) in heads.clone() {
+        coff_output_named |= pe && bald_response::names_lld_link_output(arg.as_bytes());
+        if arg == "-filelist"
+            && let Some(spec) = values.first()
         {
             let entries = bald_args_macho::read_filelist(spec).with_context(|| format!("-filelist {spec}"))?;
             let list =
@@ -195,13 +169,22 @@ pub fn write(
             .or_else(|| arg.strip_prefix("--plugin-opt=sample-profile="))
             .or_else(|| arg.strip_prefix("--plugin-opt=cs-profile-path="))
             .or_else(|| {
-                (matches!(*arg, "--lto-sample-profile" | "--lto-cs-profile-file"))
-                    .then(|| argv.get(i + 1).copied())
+                (matches!(arg, "--lto-sample-profile" | "--lto-cs-profile-file"))
+                    .then(|| values.first().copied())
                     .flatten()
             });
         if let Some(value) = value
-            && !(cs_generate
-                && (arg.starts_with("--lto-cs-profile-file") || arg.starts_with("--plugin-opt=cs-profile-path=")))
+            && !((arg.starts_with("--lto-cs-profile-file") || arg.starts_with("--plugin-opt=cs-profile-path="))
+                && *cs_generate.get_or_init(|| {
+                    heads.clone().any(|(flag, _)| {
+                        matches!(
+                            flag,
+                            "--lto-cs-profile-generate"
+                                | "--plugin-opt=cs-profile-generate"
+                                | "-plugin-opt=cs-profile-generate"
+                        )
+                    })
+                }))
         {
             files.push(bald_input_file_name::path(value).into_owned());
         }
@@ -263,276 +246,181 @@ pub fn write(
     }
     // Use the selected frontend even when PE's output name was defaulted.
     let windows = cfg!(windows) || pe;
-    if pe && !argv.iter().any(|arg| bald_response::names_lld_link_output(arg.as_bytes())) {
+    if pe && !coff_output_named {
         response.push(format!("/out:{}", file_name(&output.to_string_lossy())));
     }
-    // The next argument is the value of an option that keeps it.
-    let mut kept_value = None;
-    let mut skip_reproduce_value = false;
-    let mut original = argv.to_vec();
-    let mut native = bald_native_argv::Parse::prepare(&mut original);
-    let tail = if native.active() { syntax.positional_start(&original) } else { original.len() };
-    for (index, arg) in original.iter().enumerate() {
-        if index >= tail {
-            let path = native.output(arg).map_err(anyhow::Error::msg)?;
-            response.push(stored_path(&path, &base));
-            continue;
-        }
-        let path = if kept_value.is_some() {
-            native.operand(arg)
-        } else {
-            if let Some(name) = native.unclaimed_option(arg).map_err(anyhow::Error::msg)? {
-                response.push(name);
+    for group in groups {
+        let (head, values) = match group {
+            Group::LiteralTail(paths) => {
+                response.push("--".to_owned());
+                for &word in paths {
+                    let path = native.output(word).map_err(anyhow::Error::msg)?;
+                    if binary_names.contains(word) {
+                        response.push(word.to_owned());
+                    } else {
+                        response.push(stored_path(&path, &base));
+                    }
+                }
                 continue;
             }
-            native.file(arg)
+            Group::Words { head, values } => (head, values),
         };
-        if let Some(path) = path.map_err(anyhow::Error::msg)? {
-            let value = match kept_value.take() {
-                Some(KeptValue::FileName) => native_file_name(&path).into_owned(),
-                Some(KeptValue::Verbatim) => bald_input_file_name::of_path(&path).into_owned(),
-                _ => stored_path(&path, &base),
-            };
-            response.push(value);
+        if head == "-filelist" {
+            if let Some(entries) = values.first().and_then(|spec| filelists.get(spec)) {
+                response.extend(entries.iter().map(|path| stored_path(path, &base)));
+            }
             continue;
         }
-        if let Some((kind, value)) = native.path_option(arg).map_err(anyhow::Error::msg)? {
+        if matches!(
+            head,
+            "--rsp-quoting"
+                | "-rsp-quoting"
+                | "--reproduce"
+                | "-reproduce"
+                | "--repro"
+                | "-repro"
+                | "--chroot"
+                | "-chroot"
+        ) || ["--rsp-quoting=", "-rsp-quoting=", "--reproduce=", "-reproduce=", "--chroot=", "-chroot="]
+            .iter()
+            .any(|prefix| head.starts_with(prefix))
+            || lld_link_reproduce(head)
+        {
+            continue;
+        }
+        let arg = head;
+        if let Some(name) = native.unclaimed_option(arg).map_err(anyhow::Error::msg)? {
+            response.push(name);
+        } else if let Some(path) = native.file(arg).map_err(anyhow::Error::msg)? {
+            response.push(stored_path(&path, &base));
+        } else if let Some((kind, value)) = native.path_option(arg).map_err(anyhow::Error::msg)? {
             match kind {
                 bald_native_argv::PathOption::OsoPrefix => response.extend(["-oso_prefix".to_owned(), value]),
                 bald_native_argv::PathOption::Rpath => response.extend(["--rpath".to_owned(), value]),
-                bald_native_argv::PathOption::RpathLink => response.extend(["--rpath-link".to_owned(), value]),
+                bald_native_argv::PathOption::RpathLink => {
+                    response.extend(["--rpath-link".to_owned(), stored_search_path(&value, &base)])
+                }
                 bald_native_argv::PathOption::DefaultLibrary => {
                     let path = rewritten.get(&value).unwrap_or(&value);
                     response.push(format!("/defaultlib:{path}"));
                 }
             }
-            continue;
-        }
-        if kept_value.is_none() && *arg == "-filelist" {
-            skip_reproduce_value = true;
-            continue;
-        }
-        if skip_reproduce_value && let Some(entries) = filelists.get(arg) {
-            skip_reproduce_value = false;
-            response.extend(entries.iter().map(|path| stored_path(path, &base)));
-            continue;
-        }
-        if skip_reproduce_value {
-            skip_reproduce_value = false;
-            continue;
-        }
-        if let Some(kept) = kept_value.take() {
-            let value = match (kept, rewritten.get(*arg)) {
-                (KeptValue::RecordedFile, Some(replacement)) => replacement.as_str(),
-                (KeptValue::FileName, _) => file_name(arg),
-                (KeptValue::Verbatim, _) | (KeptValue::RecordedFile, None) => arg,
-            };
-            response.push(value.to_string());
-            continue;
-        }
-        // Options whose value is a name in the output, a directory to
-        // search at RUNTIME, or another report's path — never a file this
-        // link read. Some of them (the dynamic linker especially) ARE opened
-        // by the link, so matching the recorded path alone would rewrite
-        // `-dynamic-linker /lib64/ld-linux-x86-64.so.2` into a relative path
-        // and produce a program the loader cannot start.
-        let keeps_value = |arg: &str| {
-            (elf && matches!(arg, "-F" | "-filter" | "--filter"))
-                || matches!(
-                    arg,
-                    "-force_load"
-                        | "-o"
-                        | "--output"
-                        | "-dynamic-linker"
-                        | "--dynamic-linker"
-                        | "-I"
-                        | "-soname"
-                        | "-h"
-                        | "--soname"
-                        | "-rpath"
-                        | "--rpath"
-                        | "-R"
-                        | "-rpath-link"
-                        | "--rpath-link"
-                        | "-oso_prefix"
-                        | "-object_path_lto"
-                        | "-add_ast_path"
-                        | "-Map"
-                        | "-map"
-                        | "--Map"
-                        | "--dependency-file"
-                        | "--why-extract"
-                        | "--print-archive-stats"
-                        | "--print-symbol-counts"
-                        | "--time-trace"
-                        | "--separate-debug-file"
-                        | "--package-metadata"
-                        | "-e"
-                        | "--entry"
-                        | "-init"
-                        | "-fini"
-                )
-        };
-        if keeps_value(arg) {
-            kept_value = Some(if matches!(*arg, "-R" | "-force_load") {
-                KeptValue::RecordedFile
-            } else if names_a_report(arg) {
-                KeptValue::FileName
-            } else {
-                KeptValue::Verbatim
-            });
-            response.push((*arg).to_string());
-            continue;
-        }
-        // Replay quoting is chosen here, independently of the original file.
-        if matches!(*arg, "--rsp-quoting" | "-rsp-quoting") {
-            skip_reproduce_value = true;
-            continue;
-        }
-        if arg.starts_with("--rsp-quoting=") || arg.starts_with("-rsp-quoting=") {
-            continue;
-        }
-        if arg.starts_with("--reproduce") {
-            if *arg == "--reproduce" {
-                skip_reproduce_value = true;
+        } else {
+            // Remaps are positional and the last exact rule wins. Reassert the
+            // archived binary lookup after any original remaps, before its input.
+            if let Some(rule) = binary_rules.get(arg) {
+                response.push(rule.clone());
             }
-            continue;
-        }
-        // lld-link's spellings, `/reproduce:` and `/linkrepro:`, in any
-        // case, with or without an `/out:` to tell the flavour by.
-        if lld_link_reproduce(arg) {
-            continue;
-        }
-        // The archive holds every file at its logical path, so the replay
-        // needs no root, and must not write another archive of itself.
-        if matches!(*arg, "--repro" | "-repro") || arg.starts_with("--chroot=") || arg.starts_with("-chroot=") {
-            continue;
-        }
-        if matches!(*arg, "--chroot" | "-chroot") {
-            skip_reproduce_value = true;
-            continue;
-        }
-        // Remaps are positional and the last exact rule wins. Reassert the
-        // archived binary lookup after any original remaps, before its input.
-        if let Some(rule) = binary_rules.get(arg) {
-            response.push(rule.clone());
-        }
-        let out = if binary_names.contains(arg) {
-            (*arg).to_string()
-        } else if let Some((flag, value)) = arg.split_once('=')
-            && names_a_report(flag)
-        {
-            let path = native.file(value).map_err(anyhow::Error::msg)?;
-            let name = path.as_deref().map_or_else(|| file_name(value).into(), native_file_name);
-            format!("{flag}={name}")
-        } else if let Some(value) = arg.strip_prefix("-o")
-            && !value.is_empty()
-            && !(pe && bald_response::names_lld_link_output(arg.as_bytes()))
-        {
-            // A joined `-o/dir/out`, as the ELF parser reads it.
-            let path = native.operand(value).map_err(anyhow::Error::msg)?;
-            match path.as_deref() {
-                Some(path) => format!("-o{}", native_file_name(path)),
-                None if value.starts_with('-') => (*arg).to_string(),
-                None => format!("-o{}", file_name(value)),
-            }
-        } else if let Some((flag, value)) = arg.split_once('=')
-            && matches!(flag, "-rpath-link" | "--rpath-link")
-        {
-            format!("{flag}={}", stored_search_path(value, &base))
-        } else if let Some((flag, dir)) = arg.split_once('=')
-            && (matches!(flag, "--sysroot" | "-sysroot") || !elf && !pe && flag == "-syslibroot")
-        {
-            format!("{flag}={}", stored_dir(bald_input_file_name::path(dir).as_ref(), &base))
-        } else if let Some((flag, value)) = arg.rsplit_once('=')
-            && matches!(flag, "--plugin-opt=sample-profile" | "--plugin-opt=cs-profile-path")
-            && let Some(path) = rewritten.get(value)
-        {
-            format!("{flag}={path}")
-        } else if let Some(dir) = arg.strip_prefix("-L").filter(|d| !d.is_empty()) {
-            format!("-L{}", stored_library_dir(dir, &base))
-        } else if let Some(dir) = arg.strip_prefix("--library-path=") {
-            format!("--library-path={}", stored_library_dir(dir, &base))
-        } else if !elf
-            && !pe
-            && let Some(dir) = arg.strip_prefix("-F").filter(|dir| !dir.is_empty())
-        {
-            format!("-F{}", stored_dir(bald_input_file_name::path(dir).as_ref(), &base))
-        } else if let Some(replacement) = rewritten.get(*arg) {
-            replacement.clone()
-        } else if let Some((flag, value)) = arg.split_once('=')
-            && !keeps_value(flag)
-            && let Some(replacement) = rewritten.get(value)
-        {
-            format!("{flag}={replacement}")
-        } else if let Some(file) = arg.strip_prefix("-R")
-            && let Some(replacement) = rewritten.get(file)
-        {
-            format!("-R{replacement}")
-        } else if let Some(script) = arg.strip_prefix("-T")
-            && let Some(replacement) = rewritten.get(script)
-        {
-            format!("-T{replacement}")
-        } else if windows && let Some((flag, value)) = arg.split_once(':') {
-            // lld-link joins every value with a colon: `/def:x.def`.
-            if names_a_pe_report(flag) {
+            let out = if binary_names.contains(arg) {
+                arg.to_string()
+            } else if let Some((flag, value)) = arg.split_once('=')
+                && names_a_report(flag)
+            {
                 let path = native.file(value).map_err(anyhow::Error::msg)?;
                 let name = path.as_deref().map_or_else(|| file_name(value).into(), native_file_name);
-                format!("{flag}:{name}")
-            } else if flag.eq_ignore_ascii_case("/libpath") || flag.eq_ignore_ascii_case("-libpath") {
-                format!("{flag}:{}", stored_dir(bald_input_file_name::path(value).as_ref(), &base))
-            } else if value.starts_with('@')
-                && ["order", "sectionlayout"]
-                    .iter()
-                    .any(|name| flag.trim_start_matches(['/', '-']).eq_ignore_ascii_case(name))
-                && let Some(replacement) = rewritten.get(&value[1..])
+                format!("{flag}={name}")
+            } else if let Some(value) = arg.strip_prefix("-o")
+                && !value.is_empty()
+                && !(pe && bald_response::names_lld_link_output(arg.as_bytes()))
             {
-                format!("{flag}:@{replacement}")
-            } else if flag.starts_with(['/', '-'])
+                // A joined `-o/dir/out`, as the ELF parser reads it.
+                let path = native.operand(value).map_err(anyhow::Error::msg)?;
+                match path.as_deref() {
+                    Some(path) => format!("-o{}", native_file_name(path)),
+                    None if value.starts_with('-') => arg.to_string(),
+                    None => format!("-o{}", file_name(value)),
+                }
+            } else if let Some((flag, value)) = arg.split_once('=')
+                && matches!(flag, "-rpath-link" | "--rpath-link")
+            {
+                format!("{flag}={}", stored_search_path(value, &base))
+            } else if let Some((flag, dir)) = arg.split_once('=')
+                && (matches!(flag, "--sysroot" | "-sysroot") || !elf && !pe && flag == "-syslibroot")
+            {
+                format!("{flag}={}", stored_dir(bald_input_file_name::path(dir).as_ref(), &base))
+            } else if let Some((flag, value)) = arg.rsplit_once('=')
+                && matches!(flag, "--plugin-opt=sample-profile" | "--plugin-opt=cs-profile-path")
+                && let Some(path) = rewritten.get(value)
+            {
+                format!("{flag}={path}")
+            } else if let Some(dir) = arg.strip_prefix("-L").filter(|d| !d.is_empty()) {
+                format!("-L{}", stored_library_dir(dir, &base))
+            } else if let Some(dir) = arg.strip_prefix("--library-path=") {
+                format!("--library-path={}", stored_library_dir(dir, &base))
+            } else if !elf
+                && !pe
+                && let Some(dir) = arg.strip_prefix("-F").filter(|dir| !dir.is_empty())
+            {
+                format!("-F{}", stored_dir(bald_input_file_name::path(dir).as_ref(), &base))
+            } else if let Some(replacement) = rewritten.get(arg) {
+                replacement.clone()
+            } else if let Some((flag, value)) = arg.split_once('=')
+                && !keeps_verbatim(flag, elf)
+                && !matches!(flag, "-R" | "-force_load")
                 && let Some(replacement) = rewritten.get(value)
             {
-                format!("{flag}:{replacement}")
-            } else {
-                (*arg).to_string()
-            }
-        } else {
-            (*arg).to_string()
-        };
-        response.push(out);
-    }
-    // A bare `-L dir` (value in the next argument) has to follow the same
-    // rewrite; walk once more with that one-argument lookahead.
-    let mut fixed = Vec::with_capacity(response.len());
-    let mut tokens = response.into_iter();
-    while let Some(token) = tokens.next() {
-        let value = match token.as_str() {
-            "-rpath-link" | "--rpath-link" => tokens.next().map(|v| stored_search_path(&v, &base)),
-            "-dylib_file" => tokens.next().map(|v| {
-                if let Some((install, path)) = v.split_once(':') {
-                    format!("{install}:{}", rewritten.get(path).map_or(path, String::as_str))
+                format!("{flag}={replacement}")
+            } else if let Some(file) = arg.strip_prefix("-R")
+                && let Some(replacement) = rewritten.get(file)
+            {
+                format!("-R{replacement}")
+            } else if let Some(script) = arg.strip_prefix("-T")
+                && let Some(replacement) = rewritten.get(script)
+            {
+                format!("-T{replacement}")
+            } else if windows && let Some((flag, value)) = arg.split_once(':') {
+                // lld-link joins every value with a colon: `/def:x.def`.
+                if names_a_pe_report(flag) {
+                    let path = native.file(value).map_err(anyhow::Error::msg)?;
+                    let name = path.as_deref().map_or_else(|| file_name(value).into(), native_file_name);
+                    format!("{flag}:{name}")
+                } else if flag.eq_ignore_ascii_case("/libpath") || flag.eq_ignore_ascii_case("-libpath") {
+                    format!("{flag}:{}", stored_dir(bald_input_file_name::path(value).as_ref(), &base))
+                } else if value.starts_with('@')
+                    && ["order", "sectionlayout"]
+                        .iter()
+                        .any(|name| flag.trim_start_matches(['/', '-']).eq_ignore_ascii_case(name))
+                    && let Some(replacement) = rewritten.get(&value[1..])
+                {
+                    format!("{flag}:@{replacement}")
+                } else if flag.starts_with(['/', '-'])
+                    && let Some(replacement) = rewritten.get(value)
+                {
+                    format!("{flag}:{replacement}")
                 } else {
-                    v
+                    arg.to_string()
                 }
-            }),
-            "--sysroot" | "-sysroot" => {
-                tokens.next().map(|v| stored_dir(bald_input_file_name::path(&v).as_ref(), &base))
-            }
-            "-syslibroot" | "-F" if !elf && !pe => {
-                tokens.next().map(|v| stored_dir(bald_input_file_name::path(&v).as_ref(), &base))
-            }
-            "-L" | "--library-path" => tokens.next().map(|v| stored_library_dir(&v, &base)),
-            _ => None,
-        };
-        fixed.push(token);
-        if let Some(value) = value {
-            fixed.push(value);
+            } else {
+                arg.to_string()
+            };
+            response.push(out);
+        }
+        for arg in values {
+            let decoded = native.operand(arg).map_err(anyhow::Error::msg)?;
+            let value = decoded.as_deref().map(bald_input_file_name::of_path);
+            let value = value.as_deref().unwrap_or(arg);
+            let path = match head {
+                "-L" | "--library-path" | "-library-path" => stored_library_dir(value, &base),
+                "--sysroot" | "-sysroot" => stored_dir(bald_input_file_name::path(value).as_ref(), &base),
+                "-syslibroot" | "-F" if !elf && !pe => stored_dir(bald_input_file_name::path(value).as_ref(), &base),
+                "-rpath-link" | "--rpath-link" => stored_search_path(value, &base),
+                "-dylib_file" => value.split_once(':').map_or_else(
+                    || value.to_owned(),
+                    |(install, path)| format!("{install}:{}", rewritten.get(path).map_or(path, String::as_str)),
+                ),
+                flag if names_a_report(flag) => {
+                    decoded.as_deref().map_or_else(|| file_name(value).into(), native_file_name).into_owned()
+                }
+                flag if keeps_verbatim(flag, elf) => value.to_owned(),
+                _ => rewritten.get(value).cloned().unwrap_or_else(|| value.to_owned()),
+            };
+            response.push(path);
         }
     }
-
     // Response tokens are separate lines, but whitespace within a path is not
     // a token separator. Quote for the replay's tokenizer (see `windows`).
     let mut response_bytes = Vec::new();
-    for line in &fixed {
+    for line in &response {
         let bytes = bald_input_file_name::restore(line.as_bytes());
         bald_response_bytes::quoting::write_argument(&mut response_bytes, &bytes, windows);
     }
@@ -579,14 +467,55 @@ pub fn write(
     Ok(())
 }
 
-/// How the replay stores the value of an option that keeps it.
-#[derive(Clone, Copy)]
-enum KeptValue {
-    Verbatim,
-    /// A report's path: only its file name, written beside the replay.
-    FileName,
-    /// Redirect a recorded input, including a force-loaded archive or GNU -R FILE.
-    RecordedFile,
+/// Names written into the output keep their spelling even when another
+/// input happens to have the same name.
+fn keeps_verbatim(arg: &str, elf: bool) -> bool {
+    (elf && matches!(arg, "-F" | "-filter" | "--filter"))
+        || matches!(
+            arg,
+            "-u" | "--undefined"
+                | "-export-if-defined"
+                | "--export-if-defined"
+                | "-export"
+                | "--export"
+                | "-wrap"
+                | "--wrap"
+                | "-y"
+                | "--trace-symbol"
+                | "-trace-symbol"
+                | "--keep-section"
+                | "-keep-section"
+                | "-undefined"
+                | "-o"
+                | "--output"
+                | "-dynamic-linker"
+                | "--dynamic-linker"
+                | "-I"
+                | "-soname"
+                | "-h"
+                | "--soname"
+                | "-rpath"
+                | "--rpath"
+                | "-rpath-link"
+                | "--rpath-link"
+                | "-oso_prefix"
+                | "-object_path_lto"
+                | "-add_ast_path"
+                | "-Map"
+                | "-map"
+                | "--Map"
+                | "--dependency-file"
+                | "--why-extract"
+                | "--print-archive-stats"
+                | "--print-symbol-counts"
+                | "--time-trace"
+                | "--separate-debug-file"
+                | "--package-metadata"
+                | "-e"
+                | "--entry"
+                | "-init"
+                | "-fini"
+        )
 }
 
 fn names_a_report(flag: &str) -> bool {

@@ -865,6 +865,7 @@ dependencies = [
  "bald-args-elf",
  "bald-args-macho",
  "bald-args-pe",
+ "bald-args-pe-gnu",
 ]
 
 [[package]]

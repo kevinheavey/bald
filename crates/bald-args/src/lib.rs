@@ -276,7 +276,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 bald_env::check_incremental(state.elf_link.incremental_explicit)?;
             }
             state.pe_size_errors.finish()?;
-            let mut args = finish_parse(diagnostics, state, pe_gnu, incremental, rejected)?;
+            let mut args = finish_parse(diagnostics, state, selected, incremental, rejected)?;
             args.common.version_banner = banner.take();
             if lld {
                 args.elf.dynamic.lld_binding_defaults();
@@ -682,10 +682,11 @@ fn build_common_args<'arg>(
 fn finish_parse<'arg>(
     diagnostics: &Diagnostics,
     mut state: ParseState<'arg>,
-    pe_gnu: bool,
+    driver: bald_args_pe_gnu::ParserDriver,
     incremental: bald_args_incremental::Hints,
     rejected: Option<&mut Option<RejectedElfInputs<'arg>>>,
 ) -> Result<Args<'arg>> {
+    let pe_gnu = driver.is_pe();
     if state.macho.ld64_syntax && state.diagnostics.save_temps {
         bail!("option -save-temps is not supported by bald: Mach-O LTO keeps no intermediate files");
     }
@@ -793,7 +794,7 @@ fn finish_parse<'arg>(
     if elf.linking.cmse_implib || !elf.linking.ld_lld {
         elf.linking.out_implib = pe.out_implib.clone();
     }
-    Ok(Args { gnu_pe: pe_gnu, relink_ignored_args, common, macho, pe, elf })
+    Ok(Args { driver, relink_ignored_args, common, macho, pe, elf })
 }
 
 // Wrapped command definitions use the same persistent provenance as scripts.
