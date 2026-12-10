@@ -1,10 +1,10 @@
-use std::fs::{self, File, FileTimes};
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 
 use serde_json::Value;
 
-use super::{evaluate, successful};
+use super::{evaluate, rewrite_preserving_mtime, successful};
 
 mod apps;
 mod chromium;
@@ -28,19 +28,6 @@ with redirect_stdout(sys.stderr):
 
 fn git(root: &Path, args: &[&str]) {
     successful(Command::new("git").arg("-C").arg(root).args(args));
-}
-
-fn rewrite_preserving_mtime(path: &Path, contents: &str) {
-    let metadata = fs::metadata(path).unwrap();
-    fs::write(path, contents).unwrap();
-    File::options()
-        .write(true)
-        .open(path)
-        .unwrap()
-        .set_times(
-            FileTimes::new().set_accessed(metadata.accessed().unwrap()).set_modified(metadata.modified().unwrap()),
-        )
-        .unwrap();
 }
 
 fn write_json(path: &Path, value: &Value) {

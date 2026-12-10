@@ -96,7 +96,9 @@ fn measure(root: &Path, direct: bool, output: &str, baseline: bool) -> Value {
     };
     bench(
         r#"
+from itertools import count
 calls = []
+clock = count(step=0.125)
 def run(command, **kwargs):
     if command[0] == "perf":
         Path(command[command.index("-o") + 1]).write_text("123,,instructions:u,1,100.00\n")
@@ -104,7 +106,8 @@ def run(command, **kwargs):
     calls.append(command)
     contents = {"stable": "output", "unstable": str(len(calls)), "linker": command[0]}[data["output"]]
     Path(command[command.index("-o") + 1]).write_bytes(contents.encode())
-with patch.object(bench.subprocess, "run", side_effect=run):
+with patch.object(bench.subprocess, "run", side_effect=run), \
+     patch.object(bench.time, "perf_counter", side_effect=clock.__next__):
     try:
         before = Path("/baseline") if data["baseline"] else None
         result = [bench.measure(data["stages"], Path("/linker"), root, {}, 3, 3, before), calls]

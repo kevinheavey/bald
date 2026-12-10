@@ -1,5 +1,4 @@
-#[cfg(unix)]
-use std::fs;
+use std::fs::{self, File, FileTimes};
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -93,4 +92,17 @@ fn evaluate_with(command: &mut Command, code: &str, input: Value) -> Value {
     serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!("{error}: invalid JSON from Python: {}", String::from_utf8_lossy(&output.stdout))
     })
+}
+
+fn rewrite_preserving_mtime(path: &Path, contents: &str) {
+    let metadata = fs::metadata(path).unwrap();
+    fs::write(path, contents).unwrap();
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_times(
+            FileTimes::new().set_accessed(metadata.accessed().unwrap()).set_modified(metadata.modified().unwrap()),
+        )
+        .unwrap();
 }

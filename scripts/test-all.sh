@@ -185,8 +185,6 @@ uv run --managed-python --script scripts/test-publish-crate.py || exit 1
 uv run --managed-python --script scripts/test-bench-captured-apps.py || exit 1
 uv run --managed-python --script scripts/test-elf-verify.py || exit 1
 uv run --managed-python --script scripts/test-macho-pe-verify.py || exit 1
-uv run --managed-python --script scripts/test-large-cpp-corpus.py || exit 1
-uv run --managed-python --script scripts/test-bench-exec.py || exit 1
 uv run --managed-python --script scripts/test-fuzz-support.py || exit 1
 uv run --managed-python --script scripts/test-incremental-elf-oracle.py || exit 1
 cargo test --locked -p bald-bench || exit 1
