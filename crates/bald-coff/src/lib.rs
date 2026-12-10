@@ -354,6 +354,16 @@ impl<'a> CoffObject<'a> {
         })
     }
     /// Resolve inline or string-table names, borrowed from sym or mapped input.
+    /// Whether an external symbol's name contains `byte`. One search of the
+    /// string table and what follows it rules out every long name at once.
+    pub fn external_name_contains(&self, byte: u8) -> bool {
+        let long = memchr::memchr(byte, self.data.get(self.string_table_off..).unwrap_or_default()).is_some();
+        self.symbols.iter().any(|symbol| {
+            symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                && (long || symbol.long_name_offset().is_none())
+                && self.symbol_name(symbol).contains(&byte)
+        })
+    }
     pub fn symbol_name<'s>(&'s self, sym: &'s Symbol) -> &'s [u8] {
         let raw = &sym.name_raw;
         if let Some(off) = sym.long_name_offset() {
