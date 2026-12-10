@@ -1,9 +1,8 @@
 name: Kani proofs
 
 on:
-  schedule:
-    - cron: '47 23 * * *' # 03:47 in Asia/Dubai, after the workspace tests start
-  workflow_dispatch:
+  push:
+    branches: [verify/kani-coverage-20261210]
 
 permissions:
   contents: read
@@ -14,6 +13,10 @@ concurrency:
 
 jobs:
   kani:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container:
@@ -44,5 +47,29 @@ jobs:
           cargo install --locked kani-verifier --version 0.68.0
           cargo kani setup
           cargo kani --version
-      - name: Verify every harness
-        run: uv run --managed-python --script scripts/kani.py --parallel
+      - name: Profile verification across the full crate list
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          mapfile -t crates < <(uv run --managed-python --script scripts/kani.py --list)
+          mkdir -p "$RUNNER_TEMP/kani-profile"
+          rc=0
+          for ((i=SHARD; i<${#crates[@]}; i+=8)); do
+            crate="${crates[i]}"
+            log="$RUNNER_TEMP/kani-profile/$crate.log"
+            start=$SECONDS
+            if cargo kani --tests -Z stubbing -Z unstable-options --harness-timeout 180s --jobs --output-format=terse -p "$crate" >"$log" 2>&1; then
+              echo "$crate passed in $((SECONDS-start))s"
+            else
+              rc=1
+              echo "::error title=$crate failed in $((SECONDS-start))s::$(grep -E '^(error|Verification failed for|Failed harnesses|.*(TIMEOUT|TIMED OUT))' "$log" | tail -7 | tr '\n' ' ' | cut -c1-800)"
+            fi
+            grep -E '^(Complete -|Verification failed for|[[:space:]]*Failed harnesses|Verification Time:)' "$log" | tail -8 || true
+          done
+          exit "$rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kani-profile-${{ matrix.shard }}
+          path: ${{ runner.temp }}/kani-profile
+          retention-days: 3
