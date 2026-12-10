@@ -2,7 +2,7 @@
 
 [cases.csv](cases.csv) contains 1,848 rows with upstream source links, Bald test links where identified, the type of coverage, and the available target or option information. Filter by `suite` and `status` to work through the remaining cases. The newer mold rows have their own suite value so they can be filtered separately from the v3.0.0 runner baseline.
 
-Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald/tree/a31f9979285851808ffbd5e0c059b9c016d6880a). This is a source inventory. The LLVMgold rows also include the subsequent Rust ports. Pass results in the mold baseline column come from Bald’s checked-in expectations. The other statuses describe fixture and test coverage.
+Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald/tree/a31f9979285851808ffbd5e0c059b9c016d6880a). This is a source inventory. The LLVMgold and binutils LTO rows also include the subsequent Rust ports. Pass results in the mold baseline column come from Bald’s checked-in expectations. The other statuses describe fixture and test coverage.
 
 ## Coverage by suite
 
@@ -14,7 +14,7 @@ Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald
 | glibc ELF | Make test target or generated DSO scenario | 556 | 12 adapted targets, 5 partial mappings, 1 existing overlap, and 538 unmapped. Several targets map to the same Rust test. |
 | GCC C LTO | DejaGnu source family | 224 | 5 adapted families, 11 compile-only families, and 208 unmapped. |
 | LLVMgold | lit test file | 91 | 88 adaptations, 1 partial adaptation, and 2 ignored gaps. The partial adaptation also includes an ignored check. |
-| binutils `ld-plugin/lto.exp` | Declared driver entry or standalone check | 261 | 4 adaptations, 29 existing overlaps, 82 preparation entries, and 146 unmapped. |
+| binutils `ld-plugin/lto.exp` | Declared driver entry or standalone check | 261 | 178 adaptations, 82 preparation entries exercised in Rust, and 1 partial adaptation with an ignored diagnostic assertion. |
 | binutils `ld-plugin/plugin.exp` | Declared driver entry or standalone check | 36 | Arbitrary GNU linker-plugin harness and companion tool checks. Bald supports the compiler LTO plugins. |
 
 ## How to read the status
@@ -26,7 +26,7 @@ Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald
 - **Unmapped** means this inventory found no confirmed case-by-case Rust mapping. Equivalent coverage may exist under a different test name or with independent inputs.
 - **Compile-only**, **preparation**, and **unsupported plugin** identify entries to consider separately when estimating the linker port. Preparation is inferred from compiler commands and object/archive build labels. Some named driver entries include more than one assertion. [Bald plugin compatibility](https://github.com/kevinheavey/bald/blob/a31f9979285851808ffbd5e0c059b9c016d6880a/clanker-docs/compatibility.md#lto)
 
-Run the [LLVMgold Rust ports](../../crates/bald/tests/elf_llvmgold/README.md) with `cargo test -p bald --test elf_llvmgold -- --nocapture`.
+Run the [LLVMgold Rust ports](../../crates/bald/tests/elf_llvmgold/README.md) with `cargo test -p bald --test elf_llvmgold -- --nocapture`. Run the [binutils LTO Rust ports](../../crates/bald/tests/elf_binutils_lto/README.md) with `cargo test --locked -p bald --test elf_binutils_lto` on x86-64 Linux.
 
 ## Upstream snapshots and enumeration
 
