@@ -238,25 +238,7 @@ jobs:
                 --config 'profile.ci-test.package.bald.debug=0')
           if [[ "$RUNNER_OS" == macOS ]]; then args+=(--config "$RUNNER_TEMP/macos-linker.toml"); fi
           if [[ -n "$LINKER_SHARD" ]]; then
-            selection=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c '
-          import json
-          from pathlib import Path
-          import sys
-
-          package = next(package for package in json.load(sys.stdin)["packages"] if package["name"] == "bald")
-          first_shard = set(Path(".github/linker-test-shard-1.txt").read_text().splitlines())
-          for target in package["targets"]:
-              kind = target["kind"]
-              if target["doctest"] or (target["test"] and kind not in (["bin"], ["test"])):
-                  sys.exit(f"Unsupported linker test target: {target}")
-              if target["test"] and (target["name"] in first_shard) == (sys.argv[1] == "1"):
-                  print("--bin" if kind == ["bin"] else "--test")
-                  print(target["name"])
-          ' "$LINKER_SHARD")
-            if [[ -z "$selection" ]]; then
-              echo "No linker test targets selected for shard $LINKER_SHARD" >&2
-              exit 1
-            fi
+            selection=$(python3 scripts/ci/linker-test-targets.py "$LINKER_SHARD")
             while IFS= read -r arg; do args+=("$arg"); done <<< "$selection"
           fi
           bash scripts/ci/run-workspace-tests.sh "${args[@]}"

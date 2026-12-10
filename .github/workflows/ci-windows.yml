@@ -30,7 +30,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [windows, windows-workspace, windows-release]
+        include:
+          - {job: windows, shard: '1'}
+          - {job: windows-linker-2, shard: '2'}
+          - {job: windows-workspace}
+          - {job: windows-release}
     runs-on: windows-2025
     # An uncached PE LTO runtime build adds about 30 minutes on a 4-core runner,
     # so allow every matrix job time to build it on a cache miss. Building
@@ -88,7 +92,7 @@ jobs:
         if: matrix.job == 'windows-release'
         run: cargo build --release --locked -p bald
       - uses: ./.github/actions/windows-rust-cache
-        if: matrix.job == 'windows'
+        if: matrix.shard
         with:
           key-prefix: bald-native-tests-sccache-v1
       - uses: ./.github/actions/windows-rust-cache
@@ -133,18 +137,17 @@ jobs:
           cargo test --config .github/windows-native-tests.toml --profile ci-test --locked --workspace --exclude bald --tests --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Linker integration tests
-        if: matrix.job == 'windows'
+        if: matrix.shard
         shell: powershell
         env:
           BALD_REQUIRE_PE_LTO: "1"
+          LINKER_SHARD: ${{ matrix.shard }}
         run: |
           . .\scripts\windows-env.ps1 -Quiet
           Get-Command mt.exe -ErrorAction Stop | Out-Null
-          # Every bald test target: PE links natively, and ELF, Mach-O and
-          # Wasm links cross from a Windows host. Targets gated to other
-          # hosts compile to empty binaries.
-          # Only the test harnesses and thin driver live in the bald package.
-          cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald --tests --no-fail-fast -- --nocapture
+          $targets = @(python scripts/ci/linker-test-targets.py $env:LINKER_SHARD)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Report compiler cache statistics
         if: matrix.job != 'windows-release'
