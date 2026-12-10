@@ -58,9 +58,12 @@ pub fn build_global_flags(
 ) -> Vec<u8> {
     let ahead_on = bald_parallel_write::prefetch_ahead();
     let globals = &resolution.globals;
+    // A global the GC sweep left in a dropped section is no live
+    // relocation's target: its flags skip reading its symbol.
+    let swept = |g: usize| resolution.gc_dead_globals.get(g / 64).is_some_and(|word| word >> (g % 64) & 1 != 0);
     let classify = |(g, glob): (usize, bald_global_table::GlobalRef<'_, '_>)| {
         if ahead_on {
-            prefetch_definition(files, &resolution.globals, g);
+            prefetch_definition(files, &resolution.globals, g, &swept);
         }
         let preempt = preemptible.contains(&GlobalId::from_usize_unchecked(g));
         let mut f = 0u8;
@@ -71,6 +74,12 @@ pub fn build_global_flags(
                 f |= GF_BASE_REL
             }
             Definition::Dynamic { .. } => f |= GF_DYNAMIC,
+            Definition::Section(_) if swept(g) => {
+                f |= GF_BASE_REL;
+                if !preempt || glob.visibility() == 3 {
+                    f |= GF_RELAXABLE;
+                }
+            }
             Definition::Section(r) => {
                 let s = &files[r.file.index()].symbols[r.sym.index()];
                 if !s.is_abs() {
@@ -126,8 +135,16 @@ pub fn build_global_flags(
     }
 }
 #[inline(always)]
-fn prefetch_definition(files: &[FileRef], globals: &bald_global_table::GlobalTable<'_>, g: usize) {
+fn prefetch_definition(
+    files: &[FileRef],
+    globals: &bald_global_table::GlobalTable<'_>,
+    g: usize,
+    swept: &impl Fn(usize) -> bool,
+) {
     let definition = |ahead: usize| {
+        if swept(g + ahead) {
+            return None;
+        }
         globals
             .get(g + ahead)?
             .def()
