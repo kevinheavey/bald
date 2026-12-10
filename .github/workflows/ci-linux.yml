@@ -117,7 +117,7 @@ jobs:
             exit 1
           fi
       - name: riscv64 relink differential checks
-        run: uv run --managed-python --script scripts/test-riscv-relink.py target/ci-test/bald --seeds 8
+        run: cargo test --profile ci-test --locked -p bald-test-support-relink --test riscv_relaxation -- --ignored --nocapture
       - name: ARMv8 SHA-256 implementation
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc

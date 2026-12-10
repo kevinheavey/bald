@@ -258,7 +258,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.shard == '1' }}
         env:
           RUSTC_WRAPPER: sccache
-        run: uv run --managed-python --script scripts/test-linux-portability.py
+        run: cargo test --locked -p bald-test-support-drivers --test linux_portability -- --ignored --nocapture
       - name: Stop compiler cache and report statistics
         id: compiler-stats
         if: ${{ !cancelled() && steps.start-cache.outcome == 'success' }}

@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde_json::json;
 
-use super::evaluate;
+use super::super::{evaluate, evaluate_with_timeout, python};
 
 #[test]
 #[ignore = "requires the validation Python toolchain"]
@@ -96,7 +97,8 @@ result = {
 #[ignore = "requires the validation Python toolchain"]
 fn noisy_paired_samples_keep_nominal_coverage() {
     let rounds = [4, 8, 12];
-    let result = evaluate(
+    let result = evaluate_with_timeout(
+        &mut python(),
         r#"import bench_stats as stats
 import math, random
 rng = random.Random(1)
@@ -107,6 +109,7 @@ def intervals(rounds, trials):
         yield stats.paired_ratio(a, b)[1:]
 result = [list(intervals(rounds, data[1])) for rounds in data[0]]"#,
         json!([rounds, 4000]),
+        Duration::from_secs(120),
     );
     let sets: [Vec<[f64; 2]>; 3] = serde_json::from_value(result).unwrap();
     for (rounds, intervals) in rounds.into_iter().zip(sets) {

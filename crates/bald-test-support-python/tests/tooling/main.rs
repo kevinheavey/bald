@@ -28,8 +28,6 @@ mod pgo;
 #[cfg(unix)]
 mod platform_benchmarks;
 #[cfg(unix)]
-mod portability;
-#[cfg(unix)]
 mod reference_lld;
 #[cfg(unix)]
 mod routing;
@@ -79,14 +77,25 @@ fn executable(path: &Path, contents: &str) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+
+#[cfg(unix)]
 fn run(command: &mut Command) -> Output {
-    let (output, timed_out) = output_with_timeout(command, Duration::from_secs(30));
+    run_with_timeout(command, COMMAND_TIMEOUT)
+}
+
+fn run_with_timeout(command: &mut Command, timeout: Duration) -> Output {
+    let (output, timed_out) = output_with_timeout(command, timeout);
     assert!(!timed_out, "{command:?} timed out");
     output
 }
 
 fn successful(command: &mut Command) -> Output {
-    let output = run(command);
+    successful_with_timeout(command, COMMAND_TIMEOUT)
+}
+
+fn successful_with_timeout(command: &mut Command, timeout: Duration) -> Output {
+    let output = run_with_timeout(command, timeout);
     assert!(output.status.success(), "{command:?}: {}\n{}", output.status, String::from_utf8_lossy(&output.stderr));
     output
 }
@@ -96,10 +105,14 @@ fn evaluate(code: &str, input: Value) -> Value {
 }
 
 fn evaluate_with(command: &mut Command, code: &str, input: Value) -> Value {
+    evaluate_with_timeout(command, code, input, COMMAND_TIMEOUT)
+}
+
+fn evaluate_with_timeout(command: &mut Command, code: &str, input: Value, timeout: Duration) -> Value {
     let program = format!(
         "import json, sys\nfrom script_support import load_script\ndata = json.loads(sys.argv[1])\n{code}\nprint(json.dumps(result))"
     );
-    let output = successful(command.args(["-c", &program, &input.to_string()]));
+    let output = successful_with_timeout(command.args(["-c", &program, &input.to_string()]), timeout);
     serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!("{error}: invalid JSON from Python: {}", String::from_utf8_lossy(&output.stdout))
     })

@@ -120,7 +120,7 @@ workspace_tests() {
 linux_portability_tests() {
     if [ "$(uname -s)" = Linux ]; then
         echo "== required cross-format portability regressions =="
-        uv run --managed-python --script scripts/test-linux-portability.py || return
+        cargo test --locked -p bald-test-support-drivers --test linux_portability -- --ignored --nocapture || return
         echo
     fi
 }
