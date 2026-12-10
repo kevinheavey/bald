@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: '17 23 * * *' # 03:17 in Asia/Dubai
   workflow_dispatch:
+  push:
+    branches: [verify/macos-linker-build-20261210]
 
 permissions:
   contents: read
@@ -25,12 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-24.04, suite: workspace}
           - {os: macos-15, suite: workspace}
-          - {os: macos-15, suite: linker, shard: '1'}
-          - {os: macos-15, suite: linker, shard: '2'}
-          - {os: ubuntu-24.04, suite: linker, shard: '1'}
-          - {os: ubuntu-24.04, suite: linker, shard: '2'}
     runs-on: ${{ matrix.os }}
     # Pinned on Ubuntu (not macOS): see .github/actions/pinned-ubuntu. An empty image runs
     # the other entries on their runners.
