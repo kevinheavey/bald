@@ -421,8 +421,8 @@ fn open(auth: &str) -> Option<(File, File, bool)> {
     let (read, write) = (read.parse::<RawFd>().ok()?, write.parse::<RawFd>().ok()?);
     // Make can advertise descriptors a recipe did not inherit. The two ends
     // of a macOS pipe have different inodes: check each names the other.
-    let (reader, reader_peer) = pipe_handles(read, libc::O_RDONLY)?;
-    let (writer, writer_peer) = pipe_handles(write, libc::O_WRONLY)?;
+    let (reader, reader_peer) = pipe_handles::<{ libc::O_RDONLY }>(read)?;
+    let (writer, writer_peer) = pipe_handles::<{ libc::O_WRONLY }>(write)?;
     if reader_peer != writer || writer_peer != reader {
         return None;
     }
@@ -450,9 +450,9 @@ fn pipe_id<const ACCESS: i32>(fd: RawFd) -> Option<(libc::dev_t, libc::ino_t)> {
 }
 
 /// A pipe end's kernel handle and its peer's, if `fd` is a pipe opened for
-/// `access` (`struct pipe_fdinfo` from `<sys/proc_info.h>`).
+/// `ACCESS` (`struct pipe_fdinfo` from `<sys/proc_info.h>`).
 #[cfg(target_os = "macos")]
-fn pipe_handles(fd: RawFd, access: i32) -> Option<(u64, u64)> {
+fn pipe_handles<const ACCESS: i32>(fd: RawFd) -> Option<(u64, u64)> {
     #[repr(C)]
     struct PipeFdInfo {
         // struct proc_fileinfo
@@ -475,7 +475,7 @@ fn pipe_handles(fd: RawFd, access: i32) -> Option<(u64, u64)> {
     // `size` bytes into the zeroed buffer, every bit pattern of which is valid.
     let info = unsafe {
         let flags = libc::fcntl(fd, libc::F_GETFL);
-        if flags < 0 || flags & libc::O_ACCMODE != access {
+        if flags < 0 || flags & libc::O_ACCMODE != ACCESS {
             return None;
         }
         let written = libc::proc_pidfdinfo(libc::getpid(), fd, PROC_PIDFDPIPEINFO, info.as_mut_ptr().cast(), size);

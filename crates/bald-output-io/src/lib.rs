@@ -611,7 +611,7 @@ pub fn clone_artifact<const EXECUTABLE: bool>(
             return Ok(None);
         };
         transaction.staging.clear_leftovers(path, &working);
-        bald_output_clone::copy(source, &working, EXECUTABLE)?
+        bald_output_clone::copy::<EXECUTABLE>(source, &working)?
             .map(|ready| adopt_prepared_artifact(path, ready, transaction))
             .transpose()
     }
@@ -636,7 +636,7 @@ pub fn prepare_signed_patch(
             return Ok(None);
         };
         transaction.staging.clear_leftovers(path, &working);
-        Ok(Some(bald_output_clone::Pending::start(source, working, true, transaction.staging.clone())?))
+        Ok(Some(bald_output_clone::Pending::start(source, working, transaction.staging.clone())?))
     }
     #[cfg(not(target_os = "macos"))]
     {
