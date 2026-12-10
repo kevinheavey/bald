@@ -842,3 +842,6 @@ mod input_format_tests {
         ));
     }
 }
+
+#[cfg(kani)]
+mod archive_priority;

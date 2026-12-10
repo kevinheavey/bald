@@ -68,7 +68,10 @@ fn check(count: usize, orders: &[[usize; 3]]) {
         for (generation, old) in previous.iter().enumerate() {
             for (edit, new) in current.iter().enumerate() {
                 let (nodes, _) = update_indexed(old, &new.ids, &new.edges, &new.roots, &new.indices);
-                assert!(nodes.iter().map(|n| &n.live).eq(&new.expected), "old={generation} new={edit} order={order:?}");
+                core::assert!(
+                    nodes.iter().map(|n| &n.live).eq(&new.expected),
+                    "old={generation} new={edit} order={order:?}"
+                );
             }
         }
     }

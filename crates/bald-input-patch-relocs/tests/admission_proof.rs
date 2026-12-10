@@ -36,6 +36,7 @@ fn singleton_independent<I: Iterator<Item = (u64, u64)> + Clone>(mut ranges: I) 
     true
 }
 
+#[allow(dead_code, reason = "called through kani::stub")]
 fn unexpected_sort<T: Ord>(_: &mut [T]) {
     unreachable!("one field cannot require sorting")
 }

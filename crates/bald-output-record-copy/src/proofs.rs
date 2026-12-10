@@ -53,6 +53,7 @@ fn worker_count() -> usize {
 
 // Failure must be atomic whether the first comparison queues its run or skips it.
 impl RecordCopy<'_, '_> {
+    #[allow(dead_code, reason = "called through kani::stub")]
     fn arbitrary_match(&self) -> bool {
         kani::any()
     }

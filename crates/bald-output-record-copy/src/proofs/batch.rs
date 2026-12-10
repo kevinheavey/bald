@@ -11,6 +11,7 @@ impl RecordCopy<'_, '_> {
         a[0] == b[0] && a[1] == b[1] && a[2] == b[2]
     }
 
+    #[allow(dead_code, reason = "called through kani::stub")]
     fn unexpected_second_comparison<const CHUNK: usize>(self) {
         unreachable!("single-worker reservation already compared these short runs");
     }
@@ -40,6 +41,7 @@ fn comparison_and_changed_copy_match_the_single_row_postconditions() {
 }
 
 // Batches that fit in one comparison chunk must stay on the serial path.
+#[allow(dead_code, reason = "called through kani::stub")]
 trait SmallBatch: rayon::iter::ParallelIterator {
     fn unexpected_parallel_for_each<F: Fn(Self::Item) + Sync + Send>(self, _: F) {
         unreachable!("a small batch must not launch parallel work");
@@ -102,6 +104,7 @@ impl RecordCopy<'_, '_> {
     // All destinations and sources are zero except for the DIRTY source.
     // Its identity gives exact equality for this fixture without unrolling
     // a page-sized memcmp. Comparing a long run here would do the work twice.
+    #[allow(dead_code, reason = "called through kani::stub")]
     fn matches_queue_fixture(&self) -> bool {
         assert!(self.bytes.len() <= CHUNK_BYTES);
         self.source.as_ptr() != bytemuck::bytes_of(&DIRTY).as_ptr()
