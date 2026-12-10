@@ -257,3 +257,10 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
 fn strip_prefix_ignore_case<'a>(arg: &'a str, prefix: &str) -> Option<&'a str> {
     arg.get(..prefix.len()).filter(|head| head.eq_ignore_ascii_case(prefix)).map(|_| &arg[prefix.len()..])
 }
+
+pub fn is_help(arg: &str) -> bool {
+    matches!(arg, "/?" | "-?")
+        || arg.eq_ignore_ascii_case("/help")
+        || arg.eq_ignore_ascii_case("-help")
+        || arg.eq_ignore_ascii_case("--help")
+}

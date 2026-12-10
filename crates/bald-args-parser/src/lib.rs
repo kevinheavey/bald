@@ -1,4 +1,5 @@
 #![forbid(clippy::pub_use)]
+mod coff_limit;
 pub mod information;
 #[cfg(test)]
 mod ownership;
@@ -11,10 +12,11 @@ use bald_args_pe_options::slash;
 use bald_args_spelling::canonical_option;
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
 use bald_driver_options::Driver;
+use information::Reply;
 use std::borrow::Cow;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-pub type OptionsOutcome<'arg> = ControlFlow<PrintRequest, ParseState<'arg>>;
+pub type OptionsOutcome<'arg> = ControlFlow<information::Reply, ParseState<'arg>>;
 pub fn parse_options<'arg>(
     diagnostics: &Diagnostics,
     (chroot, pe_gnu, mut pe_flags, lld, driver): (Option<PathBuf>, bool, slash::Flags, bool, Driver),
@@ -60,6 +62,8 @@ pub fn parse_options<'arg>(
     let mut mingw_build_id = pe_lld::BuildId::default();
     let mut short_options = Vec::new();
     let mut mingw_xlink = Vec::new();
+    let reply =
+        |request, coff| Ok(ControlFlow::Break(if coff { Reply::Coff(request) } else { Reply::Driver(request) }));
     let mut retry = None;
     while let Some((expanded, source)) =
         retry.take().or_else(|| short_options.pop().or_else(|| argv.next()).map(|arg| (None, arg)))
@@ -87,14 +91,13 @@ pub fn parse_options<'arg>(
             }
             empty_input = true;
         }
-        // lld-link's help switches, in any case and with either prefix.
-        if (driver == Driver::Coff || driver == Driver::Native && pe_flags.coff_options_only(&state))
-            && (matches!(arg, "/?" | "-?")
-                || arg.eq_ignore_ascii_case("/help")
-                || arg.eq_ignore_ascii_case("-help")
-                || arg.eq_ignore_ascii_case("--help"))
-        {
-            return Ok(ControlFlow::Break(PrintRequest::Help));
+        if driver == Driver::Coff || driver == Driver::Native && pe_flags.coff_options_only(&state) {
+            if slash::is_help(arg) {
+                return reply(PrintRequest::Help, true);
+            }
+            if arg.eq_ignore_ascii_case("--version") {
+                return reply(PrintRequest::Version, true);
+            }
         }
         // Relative files and nested absolute paths cannot be options. Avoid
         // PE option dispatch and lowercasing for ordinary absolute inputs.
@@ -106,8 +109,14 @@ pub fn parse_options<'arg>(
             state.input.push_file(source);
             continue;
         }
-        let normalized =
-            if arg.as_bytes().get(1) == Some(&b'?') { bald_driver_options::normalize_coff(driver, arg) } else { None };
+        let second = arg.as_bytes().get(1);
+        if matches!(second, Some(b'e' | b'E' | b'?'))
+            && matches!(driver, Driver::Native | Driver::Coff)
+            && coff_limit::handle(arg, driver == Driver::Coff, &mut state, diagnostics)
+        {
+            continue;
+        }
+        let normalized = if second == Some(&b'?') { bald_driver_options::normalize_coff(driver, arg) } else { None };
         let arg = normalized.as_deref().unwrap_or(arg);
         if matches!(arg, "--flavor" | "-flavor") {
             bail!("{arg} must be the first option and may only be specified once");
@@ -333,7 +342,9 @@ pub fn parse_options<'arg>(
             error
         })? {
             ParseAction::Handled => continue,
-            ParseAction::Print(request) => return Ok(ControlFlow::Break(request)),
+            ParseAction::Print(request) => {
+                return reply(request, driver == Driver::Coff || pe_flags.coff_options_only(&state));
+            }
             ParseAction::Unrecognized => {}
         }
         match bald_args_parse_b::handle(
@@ -356,7 +367,9 @@ pub fn parse_options<'arg>(
             },
         )? {
             ParseAction::Handled => continue,
-            ParseAction::Print(request) => return Ok(ControlFlow::Break(request)),
+            ParseAction::Print(request) => {
+                return reply(request, driver == Driver::Coff || pe_flags.coff_options_only(&state));
+            }
             ParseAction::Unrecognized => {}
         }
         let result = bald_args_parse_c::handle(
@@ -407,13 +420,18 @@ pub fn parse_options<'arg>(
     if driver == Driver::Mingw
         && let Some(request) = state.common.deferred_print.take()
     {
-        return Ok(ControlFlow::Break(request));
+        return reply(request, false);
     }
     pe_lld::finish_xlink(mingw_xlink, &mut state, diagnostics, &mut pe_flags)?;
     if pe_gnu && syntax {
         state.pe.include_glob.append(&mut state.elf_dynamic.undefined_glob);
     }
-    slash::finish(&mut state, pe_flags)?;
+    let result = slash::finish(&mut state, pe_flags);
+    if let Some(operand) = state.coff_limit_error.take() {
+        let later = result.and_then(|()| state.pe_size_errors.finish());
+        return Err(coff_limit::invalid(&operand, later));
+    }
+    result?;
     if state.pe.lld_link && !state.pe.lld_mingw {
         state.pe.export_all_symbols = false;
     }

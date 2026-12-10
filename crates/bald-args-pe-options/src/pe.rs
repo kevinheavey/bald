@@ -58,15 +58,6 @@ pub fn handle(
         "lib" if program_is_lld_link && value.is_none() => {
             diagnostics.warn(format_args!("ignoring /lib since it's not the first argument"));
         }
-        "errorlimit" if arg.starts_with('/') || program_is_lld_link || state.pe.lld_link && value.is_some() => {
-            let text = value.unwrap_or("");
-            let Some(limit) = bald_args_spelling::numbers::llvm_signed(text, 10).and_then(|n| i32::try_from(n).ok())
-            else {
-                return Err(msg(format!("/errorlimit: number expected, but got {text}")));
-            };
-            state.diagnostics.error_limit = limit as usize;
-            diagnostics.set_error_limit(limit as usize);
-        }
         "out" => {
             let output = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
             state.common.output = state.input.native_argv.output(output).map_err(msg)?;
