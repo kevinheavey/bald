@@ -844,7 +844,6 @@ pub fn load<'link>(
         });
     };
     drop(late_wrapping);
-    bald_pe_selection_facts::record(input_context, (&extraction_cache, &paths), pe_args.lld_link, timer);
     let mut imports = imports;
     if !direct_dll_paths.is_empty() {
         for import in &mut imports {
@@ -889,6 +888,9 @@ pub fn load<'link>(
     let runtime_relocator_known = lld && extraction_cache.names.lookup(relocator).is_some();
     let roots = std::mem::take(&mut extraction_cache.optional_gc_roots);
     let auto_import_linear = extraction_cache.scan_groups.is_empty();
+    let selection_facts =
+        bald_pe_selection_facts::take(input_context, (&mut extraction_cache, &paths), pe_args.lld_link)
+            .map(|pending| Box::new(move |objects: &[coff::CoffObject<'link>]| pending.record(objects)) as _);
     let symbol_names = bald_pe_driver_extract::finish(extraction_cache, fallbacks);
     // Keep the selected bitcode inputs' directive-only views: exports remain
     // effective even when codegen discarded their defining COMDAT copy.
@@ -988,6 +990,7 @@ pub fn load<'link>(
             settings,
             warnings,
             lto_emitted,
+            selection_facts,
         },
         compact_arena,
     ))

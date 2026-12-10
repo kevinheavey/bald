@@ -193,10 +193,6 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     let recorded =
         options.incremental_inputs.map(|inputs| bald_pdb_incremental_state::state::recorded_modules(modules, inputs));
     let lens = [merged.types.len(), merged.ids.len()];
-    // The type maps of compiler PDBs, which their modules' states share:
-    // every one, as a patch may first edit any module naming one.
-    let server_maps =
-        options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(&merged, |_| true));
     phase("pe-pdb-types");
     // Every stream's bytes take pages of their own, so their sum bounds the file.
     let types_size = merged.types.bytes.len() + merged.ids.bytes.len();
@@ -210,16 +206,24 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
     // A module's relocated symbols and lines are read only to build its
     // stream. Release them as each stream is built, so a large link does not
     // hold its debug input, its module streams and the mapped PDB at once.
-    let built: Vec<Result<ModuleStream>> = modules
-        .par_iter_mut()
-        .enumerate()
-        .map(|(i, module)| {
-            let stream = build_module_stream_keyed(module, &name_ids, &merged.maps[i], &merged.ids)
-                .with_context(|| format!("{}: writing PDB module", module.name));
-            module.release_stream_inputs();
-            stream
-        })
-        .collect();
+    // The type maps of compiler PDBs, which their modules' states share:
+    // every one, as a patch may first edit any module naming one. Encoded
+    // beside the module streams, which read the same maps.
+    let (server_maps, built): (_, Vec<Result<ModuleStream>>) = rayon::join(
+        || options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(&merged, |_| true)),
+        || {
+            modules
+                .par_iter_mut()
+                .enumerate()
+                .map(|(i, module)| {
+                    let stream = build_module_stream_keyed(module, &name_ids, &merged.maps[i], &merged.ids)
+                        .with_context(|| format!("{}: writing PDB module", module.name));
+                    module.release_stream_inputs();
+                    stream
+                })
+                .collect()
+        },
+    );
     let modules = &*modules;
     // Import thunks' modules and the linker module have no types or lines
     // of their own. An import library's `<dll>` module has no stream: it

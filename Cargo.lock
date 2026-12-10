@@ -16125,7 +16125,6 @@ dependencies = [
  "bald-pe-extract-types",
  "bald-pe-symbol-plan",
  "bald-rayon",
- "bald-timing",
  "rustc-hash",
 ]
 

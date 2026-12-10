@@ -37,7 +37,13 @@ pub struct LoadedInputs<'link> {
     /// `/lldemit:llvm` or `/lldemit:asm`: the files LTO emitted, which are
     /// the output instead of an image.
     pub lto_emitted: Option<Vec<(PathBuf, Vec<u8>)>>,
+    /// Records what the next link's selection replay reads of the archive
+    /// members, from the link's objects: a job for after the release.
+    pub selection_facts: Option<SelectionFacts<'link>>,
 }
+
+/// `LoadedInputs::selection_facts`.
+pub type SelectionFacts<'link> = Box<dyn FnOnce(&[CoffObject<'link>]) + Send + 'link>;
 
 use bald_args_common::Input;
 use bald_args_pe::PeArgs;

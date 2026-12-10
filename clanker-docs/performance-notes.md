@@ -622,9 +622,22 @@ of 7: 2.48 s against 2.37 s without `/INCREMENTAL`, from 2.76 s. What
 remains is the incremental layout itself (interior code references while
 relocating, slot sizes while sorting, a larger PDB), the compiler-PDB maps
 stream, and the members' selection facts (24 ms, first links only: later
-links rewrite only changed archives' records). Deferring those facts would
-keep the extraction cache's shared objects alive past the point the link
-takes them over whole.
+links rewrite only changed archives' records).
+
+Those facts are now written after the release too: when extraction ends,
+its name lookups and each member's (slot, offset, bytes) move to a
+`bald_pe_selection_facts::Pending`, whose job finds each member's parse
+among the link's objects by its bytes. (Keeping the extraction cache for
+the job instead kept its shared objects alive past the point the link
+takes them over whole: every link failed.) Relocation's interior-reference
+proof collects a section's targets and takes its object's lock once, not
+once per relocation, and the compiler-PDB maps are encoded beside the
+module streams. Medians of 9: 2.49 s against 2.42 s without `/INCREMENTAL`;
+the arms alternate, and a link right after its own arm's previous one runs
+~0.15 s slower (that run's 1.5 GB of outputs were just deleted): counting
+only the others, 2.40 s against 2.31 s. What remains is the incremental
+layout: slots in every section, its reserve, interior references, a larger
+image and PDB.
 
 A patch then took 0.25-0.44 s. A module's type-server record changes as
 its compiler PDB grows, which read the whole TPI (450 MB, 41 ms) on every
