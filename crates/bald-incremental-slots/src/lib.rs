@@ -43,7 +43,7 @@ pub enum CodeLevel {
 }
 
 const LEVELS: [CodeLevel; 4] = [CodeLevel::Ladder, CodeLevel::Quarter, CodeLevel::Eighth, CodeLevel::Sixteenth];
-const _: () = assert!(bald_env::MAX_INCREMENTAL_CODE_LEVEL as usize == LEVELS.len() - 1);
+const _: () = core::assert!(bald_env::MAX_INCREMENTAL_CODE_LEVEL as usize == LEVELS.len() - 1);
 
 /// How a Mach-O `--incremental` layout slots atoms: the thousandths its
 /// DWARF frames grow by, and its code's room level.

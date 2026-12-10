@@ -253,7 +253,7 @@ fn matches_name(pattern: &Pattern, name: &[u8]) -> bool {
     pattern.matches(name)
 }
 
-const _: () = assert!(std::mem::size_of::<FilePattern>() == std::mem::size_of::<Pattern>());
+const _: () = core::assert!(std::mem::size_of::<FilePattern>() == std::mem::size_of::<Pattern>());
 
 #[cfg(test)]
 mod tests {

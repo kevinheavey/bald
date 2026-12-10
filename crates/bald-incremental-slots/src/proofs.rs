@@ -5,7 +5,9 @@ fn smallest_fitting_rung() {
     let size: u64 = kani::any();
     let need = u128::from(size) + u128::from(size / 2) + 48;
     match checked_incremental_slot(size) {
-        None => assert!(need > (3u128 << 62)),
+        None => {
+            assert!(need > (3u128 << 62));
+        }
         Some(0) => assert_eq!(size, 0),
         Some(slot) => {
             assert_ne!(size, 0);

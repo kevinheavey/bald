@@ -26,6 +26,7 @@ fn memory_type_unsigned_field() {
 
 // Record each call to the unsigned writer in a fixed-width slot. The
 // independent harness above checks the real implementation of that primitive.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn record_field(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_le_bytes());
 }

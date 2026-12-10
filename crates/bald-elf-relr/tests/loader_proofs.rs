@@ -26,6 +26,7 @@ fn two_elf64_places_are_encoded_once_in_loader_order() {
 
 // The window fixture is already ordered. Check that precondition in place of
 // exploring the standard library sort a second time.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn already_sorted<T: Ord>(places: &mut [T]) {
     assert_eq!(places.len(), 3);
     assert!(places[0] <= places[1] && places[1] <= places[2]);
