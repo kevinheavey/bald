@@ -1296,3 +1296,40 @@ works because its per-row state is ~12 bytes (definition, file, a flags word)
 and it keeps nothing per name. The target is therefore a per-row column of a
 few bytes (canonical row; hot flags) plus per-name facts only where a name
 needs them, not `Global` re-indexed by row.
+
+### Step 2b design: the db producer behind today's API (2026-12-10)
+
+Step 2a (cb3dd9964c): `Global`'s fields are private, every consumer goes through
+accessors; outputs identical, timings level.
+
+Who reads a section-defined name's first strong reference (an audit of the 106
+reads outside resolution): ~94 only matter for undefined, weak-undefined,
+dynamic, COMMON, linker-made or lost-copy names. The rest: GNU group rescans
+(only with COMMONs), PROVIDE operands, symbol-version folds and `--wrap`
+transfers (small name sets), and four readers of the `-u` marker (`Forced`),
+coupled to resolution's value only through `force_names`. Resolution's own
+`PositionalHistory::Demand` (a strong reference displaced by the name's first
+definition) feeds positional shared-library selection.
+
+The first strong reference is order-free: the walk keeps the first non-weak
+reference in input order, which is the minimum file. So the producer:
+
+1. Builds the per-shard name tables (`Shard`, the same `NameIndex` later stages
+   look names up in) directly from the rows: definitions in input order (the
+   symbol db's map, its winners by the replayed precedence rules), then names no
+   input defines, at their first reference. One insert per name, no separate
+   numbering.
+2. Calls a name plain when it has one definition, a default-visibility non-TLS
+   winner, and only plain references (default visibility, no TLS, no variant
+   calling convention, no `--wrap`, no discarded or excluded section). A plain
+   name's record comes from its winner; its first strong reference is the
+   minimum over its non-weak references; a Demand is recorded when that
+   reference's file precedes the winner's.
+3. Gives every other name (several definitions, any special row, no definition)
+   today's ordered walk over its own rows only.
+4. Numbers names by rank over a bitmap of canonical rows (row order), writes
+   each row's id into `file_globals` in one sequential pass per file, and
+   rewrites the tables' entries to those ids.
+
+Global order changes (canonical row order instead of shard-major first
+occurrence); outputs are compared up to symbol order.
