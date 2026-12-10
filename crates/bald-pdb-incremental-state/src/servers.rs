@@ -123,8 +123,13 @@ pub fn encode(merged: &Merged, wanted: impl Fn(usize) -> bool) -> Option<Vec<u8>
                 write_chunk(&mut bytes, &map.records[first..first + count], space)?;
                 chunks.push(Chunk { kind, first: 0, count, offset, len: bytes.len() - offset });
             }
-            let entry =
-                Entry { path: facts.path.clone(), guid: facts.guid, digest: facts.digest, counts: facts.counts, chunks };
+            let entry = Entry {
+                path: facts.path.clone(),
+                guid: facts.guid,
+                digest: facts.digest,
+                counts: facts.counts,
+                chunks,
+            };
             Some((entry, bytes))
         })
         .collect();
