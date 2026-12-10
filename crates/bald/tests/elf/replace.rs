@@ -6079,3 +6079,55 @@ fn static_zero_filled_data_keeps_its_place() {
         assert_eq!(big(&t).as_deref(), Some(before.as_str()), "the array moved: {log}");
     }
 }
+
+/// An object between `--start-lib` and `--end-lib` is loaded only when a
+/// name it defines is asked for. An edit that stops asking for one of a
+/// lazily loaded logger's names is still patched while another loaded
+/// object asks for it: a full link loads the logger all the same. Once the
+/// edit drops the last request, the patch is refused, and the link in full
+/// leaves the logger out.
+#[test]
+fn a_dropped_request_another_loaded_object_still_makes_is_patched() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        "#include <stdio.h>\nint value(int x); int other(int x);\n\
+         int main(void) { printf(\"%d %d\\n\", value(3), other(3)); return 0; }\n",
+        FLAGS,
+    );
+    t.obj("logger.c", "int logged; void note(int x) { logged += x; }\n", FLAGS);
+    let lib = |calls: bool, k: i32| {
+        let call = if calls { "note(x);" } else { "" };
+        format!("void note(int x);\nint value(int x) {{ {call} return x * {k}; }}\n")
+    };
+    let other = |calls: bool| {
+        let call = if calls { "note(x);" } else { "" };
+        format!("void note(int x);\nint other(int x) {{ {call} return x + 1; }}\n")
+    };
+    t.obj("lib.c", &lib(true, 5), FLAGS);
+    t.obj("other.c", &other(true), FLAGS);
+    let lazy = |t: &TestDir| {
+        vec![
+            main.clone(),
+            "-Wl,--start-lib".into(),
+            t.path("lib.o"),
+            t.path("other.o"),
+            t.path("logger.o"),
+            "-Wl,--end-lib".into(),
+        ]
+    };
+    let inputs = lazy(&t);
+    let (_, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "full", "{log}");
+    t.obj("lib.c", &lib(false, 6), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+    // Now no loaded object asks for the logger.
+    t.obj("other.c", &other(false), FLAGS);
+    let (_, log) = link(&t, &inputs, false);
+    assert!(log.contains("no longer asks for a name that may have had an input loaded"), "{log}");
+    assert_runs_like_fresh(&t, &inputs, &log, "full");
+}

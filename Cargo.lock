@@ -3242,6 +3242,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
+ "bald-elf-replace-kept-loaded",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
  "bald-elf-replace-state",
@@ -3436,6 +3437,16 @@ dependencies = [
  "bald-binary-read",
  "bald-input-cache-io",
  "tempfile",
+]
+
+[[package]]
+name = "bald-elf-replace-kept-loaded"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-format",
+ "bald-input-types",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]

@@ -268,6 +268,7 @@ bald-elf-replace-imports = { path = "crates/bald-elf-replace-imports", version =
 bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "1.1.0" }
 bald-elf-replace-inputs = { path = "crates/bald-elf-replace-inputs", version = "1.0.0" }
 bald-elf-replace-kept = { path = "crates/bald-elf-replace-kept", version = "1.1.0" }
+bald-elf-replace-kept-loaded = { path = "crates/bald-elf-replace-kept-loaded", version = "1.0.0" }
 bald-elf-replace-loads = { path = "crates/bald-elf-replace-loads", version = "1.0.0" }
 bald-elf-replace-localized = { path = "crates/bald-elf-replace-localized", version = "1.0.0" }
 bald-elf-replace-needed = { path = "crates/bald-elf-replace-needed", version = "1.0.0" }
