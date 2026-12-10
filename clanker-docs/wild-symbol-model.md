@@ -61,6 +61,27 @@ Each stage keeps outputs byte-identical to main.
   unkeyed) changed nothing (resolve 86-92 against 83-91 ms): the charged
   cycles are not memory latency a prefetch hides.
 
+Measured alone (same day): single-threaded on one P-core the walk takes
+172 ms (36 ns, ~210 instructions per occurrence at IPC ~2.3; 0.8 branch
+misses, 0.18 L3 misses, 0.2 TLB walks each) and numbering 58 ms (12 ns,
+~58 instructions). The walk scales: 45 ms at 4 threads, 28 at 8, 16 with
+its 16 shard tasks. Its instructions spread thin: the lookahead ~20%, the
+COMDAT-discard test ~8% (also run for undefined symbols, which no group
+discards), first-occurrence setup ~10%, the name pointer rebuilt for every
+occurrence ~3.5%, loop overhead ~25%. Skipping the discard and exclude tests
+for undefined symbols and the name rebuild cut the walk's instructions 5%
+and its time not measurably (15.7 vs 15.8 ms minimum, 6 runs).
+
+So numbering already costs about Wild's whole per-row work (one hash
+probe), and the walk is the extra: it must mostly disappear, as in Wild,
+not get cheaper. Design (stage 1, revised): numbering keeps a small summary
+per name as it visits every occurrence (definitions seen, the first one,
+the first strong reference, whether every occurrence is plain: default
+visibility, no TLS or variant call convention, not COMMON, UNIQUE, wrapped,
+excluded or in a discarded group). A plain name's record is built from its
+summary; the rule walk visits only the other names' occurrences, in
+(file, symbol) order as now.
+
 Open question before stage 2 (the hot/cold split of `Global`, ~840 sites):
 what the walk's 200 cycles per occurrence are. Next: measure the walk alone
 (single thread, P-core, `perf stat` branch and TLB counters, first-touch
