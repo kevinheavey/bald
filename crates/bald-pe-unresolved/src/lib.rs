@@ -48,11 +48,8 @@ pub fn report<'a>(
     // Like lld-link, report every missing name, not just the first.
     let mut errors = Vec::new();
     for (name, object) in unresolved(objects, prepared, symbols, (imports, library_imports), scan) {
-        let message = format!(
-            "undefined symbol `{}` referenced by {}",
-            bald_pe_names::diagnostic_symbol(name, prepared.i386, gnu && prepared.demangle),
-            objects[object].name
-        );
+        let message =
+            bald_pe_names::undefined_symbol(name, Some(&objects[object].name), prepared.i386, gnu && prepared.demangle);
         if !force {
             errors.push(message);
             continue;
@@ -87,11 +84,7 @@ pub fn report<'a>(
         missing.sort_unstable();
         for name in missing {
             warnings.push(
-                format!(
-                    "undefined symbol `{}` referenced by <root>",
-                    bald_pe_names::diagnostic_symbol(name, prepared.i386, gnu && prepared.demangle)
-                )
-                .into(),
+                bald_pe_names::undefined_symbol(name, Some("<root>"), prepared.i386, gnu && prepared.demangle).into(),
             );
             symbols.unresolved.insert(name);
             symbols.absolutes.insert(name, 0);

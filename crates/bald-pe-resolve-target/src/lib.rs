@@ -192,5 +192,5 @@ pub fn resolve_name(
         };
         name = next;
     }
-    Err(bald_error::resolution(format!("undefined symbol `{}`", String::from_utf8_lossy(original))))
+    Err(bald_error::resolution(bald_pe_names::undefined_symbol(original, None, false, false)))
 }

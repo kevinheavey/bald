@@ -1,5 +1,5 @@
 mod equal;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use bald_coff as coff;
 use bald_coff_archive as coff_archive;
 use bald_input_storage::par_collect_ok;
@@ -87,7 +87,8 @@ pub fn prepare<'a>(
         } else if let Some(archive) = archive {
             parsed_at.insert(i, parsed.len());
             repeat_of.push(None);
-            let (index, sorted, members) = archive?;
+            let (index, sorted, members) =
+                archive.with_context(|| format!("{}: cannot read archive", paths[i].display()))?;
             parsed.push((i, (Arc::new(index), sorted, members), false));
         } else if lazy.get(i).copied().unwrap_or(false) && (coff::is_coff(d) || bald_llvm_lto::is_bitcode(d)) {
             // A `/START-LIB` object: an archive of one member, indexed by its

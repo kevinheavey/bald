@@ -19,6 +19,32 @@ const BY_NAME: u16 = 1;
 const NO_PREFIX: u16 = 2;
 const UNDECORATE: u16 = 3;
 
+#[test]
+fn missing_import_names_the_required_library_kind() {
+    // RAD #842 reports which kind of dependency supplies a missing `__imp_` symbol.
+    let t = P::new();
+    for (name, import) in [("__imp_missing_dependency", true), ("missing_ordinary", false)] {
+        let root = reference(&t, name);
+        let error = run_err(console(&t, "unresolved.exe").arg(root));
+        assert!(error.contains(&format!("undefined symbol `{name}` referenced by ")), "{error}");
+        assert_eq!(error.contains("link the import library"), import, "{error}");
+    }
+}
+
+#[test]
+fn malformed_archive_diagnostic_names_the_input() {
+    let t = P::new();
+    let root = entry(&t);
+    let healthy = archive(&t, "healthy.lib", &[], true);
+    let bad = t.path("truncated.lib");
+    fs::write(&bad, b"!<arch>\npartial archive header").unwrap();
+    for inputs in [[&healthy, &bad], [&bad, &healthy]] {
+        let error = run_err(console(&t, "truncated.exe").arg(&root).args(inputs));
+        assert!(error.contains("truncated.lib: cannot read archive"), "{error}");
+        assert!(error.contains("truncated archive member header"), "{error}");
+    }
+}
+
 fn short_import(dll: &str, symbol: &str, kind: u16, hint: u16) -> Vec<u8> {
     let mut bytes = vec![0; 20];
     bytes[2..4].copy_from_slice(&0xffffu16.to_le_bytes());

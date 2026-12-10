@@ -264,9 +264,11 @@ fn apply_section(
                 return Ok(Step::Skip);
             }
             Err(error) if opts.gnu && prepared.demangle && error.to_string().starts_with("undefined symbol `") => {
-                return Err(bald_error::resolution(format!(
-                    "undefined symbol `{}`",
-                    bald_pe_names::diagnostic_symbol(object.symbol_name(symbol), prepared.i386, true)
+                return Err(bald_error::resolution(bald_pe_names::undefined_symbol(
+                    object.symbol_name(symbol),
+                    None,
+                    prepared.i386,
+                    true,
                 )));
             }
             target => target?,
