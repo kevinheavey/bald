@@ -10,11 +10,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/149544864400/logs" > "$RUNNER_TEMP/job.log"
+          if ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/48656283615/attempts/1/logs" > "$RUNNER_TEMP/logs.zip" 2>"$RUNNER_TEMP/reason"; then
+            echo "::warning::$(head -c 400 "$RUNNER_TEMP/reason")"
+            exit 1
+          fi
           python3 - <<'PY'
-          import os,re
+          import os,re,zipfile
           from pathlib import Path
-          lines=Path(os.environ["RUNNER_TEMP"],"job.log").read_text().splitlines()
+          with zipfile.ZipFile(Path(os.environ["RUNNER_TEMP"],"logs.zip")) as z:
+              lines=[line for name in z.namelist() if '/' not in name for line in z.read(name).decode(errors='replace').splitlines()]
           errors=[s for s in lines if re.search(r"\bErr:\d+|Z [EW]: |Could not connect|Failed to fetch|Connection failed",s)]
           for line in errors[-18:]:
               print("::notice::"+line.replace("%","%25")[:500])
