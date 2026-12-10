@@ -129,10 +129,38 @@ fn discards_hold(
     keep: &[Option<bool>],
 ) -> bool {
     use bald_coff_types::IMAGE_COMDAT_SELECT_ANY;
+    // A section defining an external name besides its leader's, found in
+    // one pass: an object can discard tens of thousands of COMDATs.
+    let mut others = vec![false; object.sections.len()];
+    for symbol in &object.symbols {
+        let Some(si) = usize::try_from(symbol.section_number).ok().and_then(|n| n.checked_sub(1)) else { continue };
+        if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+            && let Some(Some(Comdat::Leader { key, .. })) = roles.get(si)
+            && object.symbol_name(symbol) != *key
+            && let Some(other) = others.get_mut(si)
+        {
+            *other = true;
+        }
+    }
+    // Where the full link put a name, nothing since moved it: its owner is
+    // the full link's unless this patch placed that object again, found by
+    // bisection (`State::owner_of` scans what the patch placed on every
+    // call, slow once per discarded copy).
+    let placed: rustc_hash::FxHashSet<u32> = state.placed_owners.iter().map(|o| o.2).collect();
+    let full_owner = |rva: u64| {
+        let owners = state.owners.get()?;
+        let last = owners.partition_point(|o| o.0 <= rva).checked_sub(1)?;
+        let first = owners[..last].partition_point(|o| o.0 < owners[last].0);
+        (owners[first..=last].iter()).filter(|o| rva < o.1 && !placed.contains(&o.2)).map(|o| o.2 as usize).min()
+    };
+    let added = |k: u128| state.added.binary_search_by_key(&k, |row| row.key).is_ok();
     roles.iter().enumerate().all(|(si, role)| {
         let Some(Comdat::Leader { key, selection }) = role else { return true };
         if keep[si] != Some(false) {
             return true;
+        }
+        if *selection != IMAGE_COMDAT_SELECT_ANY || others[si] {
+            return false;
         }
         let k = bald_pe_incr_state::state::name_key(key);
         let kept_any = match any_comdat(state, k) {
@@ -140,14 +168,8 @@ fn discards_hold(
             None => state.patch_comdats.get(&k) == Some(&IMAGE_COMDAT_SELECT_ANY),
         };
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve_key(k) else { return false };
-        *selection == IMAGE_COMDAT_SELECT_ANY
-            && kept_any
-            && state.owner_of(rva).is_some_and(|owner| owner < oi)
-            && !object.symbols.iter().any(|s| {
-                s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                    && s.section_number == si as i32 + 1
-                    && object.symbol_name(s) != *key
-            })
+        let owner = if added(k) { state.owner_of(rva) } else { full_owner(rva).or_else(|| state.owner_of(rva)) };
+        kept_any && owner.is_some_and(|owner| owner < oi)
     })
 }
 
