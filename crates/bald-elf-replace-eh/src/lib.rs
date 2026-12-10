@@ -143,8 +143,8 @@ pub fn end(data: &[u8]) -> Option<usize> {
 /// alone: a patch of a large image looks at a handful of its records.
 pub fn fde_at(data: &[u8], at: usize) -> Option<Fde> {
     let record_at = |offset| match entry_at(data, offset)?.ok()? {
-        Entry::Record(record) if record.format() == Format::Dwarf32 => Some(record),
-        _ => None,
+        Entry::Record(record) => (record.format() == Format::Dwarf32).then_some(record),
+        Entry::Terminator { .. } => None,
     };
     let fde: Record<'_> = record_at(at)?;
     let cie_at = fde.id_offset().checked_sub(fde.id() as usize)?;
