@@ -764,6 +764,19 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   working-set minimum of 8 GiB (Clang 4.6%, Godot 2.5% faster; 1 GiB did
   nothing, and on a desktop 8 GiB would push other programs out). What
   remains is touching fewer fresh pages: Clang's link holds 4.8 GiB.
+  Its commits (ETW `VirtualAlloc` stacks, `scripts/windows-cpu-stacks.md`'s
+  tools) rise steadily to a 4.4 GiB peak at the end of the link and are not
+  returned before exit, so little is freed to be reused: Linux's sharing and
+  splitting of freed chunk-sized blocks, enabled on Windows, took as many
+  large pages (Clang 4,874 MiB against 4,850) and timed within noise. Of the
+  magazines' fresh chunks, the PDB takes about two thirds: each type source's
+  parsed records, order and hashes about 960 MiB (`SourceBuffers`; a
+  `Record` is 24 bytes), grouping entries and maps about 550 (`Entry` is 16
+  bytes with padding, its hash a copy of the source's), module collection
+  548 (relocated `.debug$S` copied into `Module`) and module streams 306
+  (built in memory, then copied into the mapped PDB); member parsing takes
+  200. At roughly 50 ms of Clang's link per GiB of fresh pages without large
+  pages, each is a few percent at most.
 - **A default-library round resumes the selection walk.** lld-link mode
   replays its selection queue whenever a round adds libraries. Chrome's
   second round exists for `libvcruntime` and `libucrt`, which `libcmt`'s
