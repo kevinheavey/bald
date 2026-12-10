@@ -20,6 +20,57 @@ fn symtab_has(image: &Path, name: &str) -> bool {
     readelf_ok(&["-sW"], image).lines().any(|line| line.split_whitespace().nth(7) == Some(name))
 }
 
+/// Wild #3176: a dependency's section address cannot be the executable's entry.
+#[test]
+fn wild_3176_gnu_entry_from_a_dependency() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let fallback = compile_with(
+        &t,
+        "gcc",
+        &[],
+        "fallback.s",
+        ".text\n.globl fallback\nfallback: mov $60,%eax; mov $42,%edi; syscall\n.section .note.GNU-stack,\"\",@progbits\n",
+    );
+    for (entry, expected_entry) in [(".text\n_start: ret", None), (".set _start, 0x1234", Some("0x1234"))] {
+        let dep = compile_with(
+            &t,
+            "gcc",
+            &[],
+            "dep.s",
+            &format!(".globl _start\n.type _start,@function\n{entry}\n.section .note.GNU-stack,\"\",@progbits\n"),
+        );
+        let library = t.path("libdep.so");
+        checked(
+            Command::new(bald_bfd_executable())
+                .args(["-shared", "-soname", "libdep.so"])
+                .arg(dep)
+                .arg("-o")
+                .arg(&library),
+        );
+        let executable = t.path("entry");
+        let output = checked(
+            personality_driver(&t, "gcc", false)
+                .args(["-nostdlib", "-pie", "-Wl,--no-as-needed,-e,_start", "-Wl,-rpath,$ORIGIN"])
+                .arg(&fallback)
+                .arg(&library)
+                .arg("-o")
+                .arg(&executable),
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        if let Some(expected) = expected_entry {
+            let header = readelf_ok(&["-hW"], &executable);
+            assert!(header.lines().any(|line| line.contains("Entry point") && line.ends_with(expected)), "{header}");
+            assert!(!stderr.contains("cannot find entry symbol"), "{stderr}");
+        } else {
+            assert!(stderr.contains("cannot find entry symbol _start; defaulting to"), "{stderr}");
+            assert_eq!(run(&executable).status.code(), Some(42));
+        }
+    }
+}
+
 /// Wild #3148: compiler-generated .ctf and .BTF sections were dropped.
 #[test]
 fn wild_3148_ctf_and_btf_sections_are_kept() {

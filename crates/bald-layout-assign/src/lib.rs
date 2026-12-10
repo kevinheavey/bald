@@ -50,7 +50,7 @@ pub struct AssignInputs<'a, 'link> {
     pub cache: bald_input_cache_state::CacheRead<'link>,
     pub storage: &'link LinkStorage,
     pub diagnostics: &'a Diagnostics,
-    pub files: &'a [FileRef<'link>],
+    pub objects: (&'a [FileRef<'link>], &'a [bald_dynamic::SharedObject<'link>]),
     pub options: AssignOptions<'a>,
     pub deletions: Deletions,
     pub folds: &'a [SectionFold],
@@ -62,7 +62,8 @@ pub fn assign_addresses<'link>(
     bin: Bin<'link>,
     shape: DynShape,
 ) -> Result<Layout<'link>> {
-    let AssignInputs { cache, storage, diagnostics, files, options, deletions, folds, incremental_recording } = inputs;
+    let AssignInputs { cache, storage, diagnostics, options, deletions, folds, incremental_recording, .. } = inputs;
+    let (files, _) = inputs.objects;
     let script_merge = bin.script_merge.clone();
     let icf_folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
     let reuse = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfLayout);
@@ -403,9 +404,8 @@ pub fn assign_addresses<'link>(
     let keep_record = |_index, global: &bald_resolve_types::Global<'link>| !global.version_alias;
     let lazy_versions = !resolution.lazy_default_versions.is_empty();
     let versions = options.sections.lld && (lazy_versions || files.iter().any(|file| file.versioned_globals));
-    // LLD lists a defined global under its name before any default version.
-    // Check versioned inputs here instead of searching every name; quoted
-    // synthetic assignments keep their literal spelling.
+    // LLD lists defined globals before default versions. Check versioned inputs
+    // here instead of searching every name. Quoted assignments keep their spelling.
     let defsym_aliases = resolution.defsym_aliases.as_slice();
     let unversioned = |index,
                        mut record: bald_layout_assign_values::FastGlobalOut<'link>,
@@ -849,7 +849,7 @@ pub fn assign_addresses<'link>(
     finish(FinishInputs {
         script_syms: &symbols.script_syms,
         diagnostics,
-        files,
+        objects: inputs.objects,
         resolution,
         options: options.finish,
         deletions,
