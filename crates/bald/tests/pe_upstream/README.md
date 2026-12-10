@@ -71,7 +71,7 @@ Source revision [`e25a27c333ec`](https://github.com/rust-lang/rust/tree/e25a27c3
 
 Run the Rust ports with `cargo test --profile ci-test --locked -p bald --test pe_rust_run_make -- --nocapture`. The freestanding MSVC cases use Rust-generated COFF objects and archives. The standard-library MSVC cases require the target and an MSVC SDK. The GNU cases require the `x86_64-pc-windows-gnu` Rust target and x86-64 MinGW GCC. Several cases also use Clang, LLVM binary tools, or GNU dlltool. The shared PE runner executes images on Windows or through Wine. The PE32 runtime, restricted System32 PATH, and executable TLS process-detach assertions run on native Windows. The PE32 import matrix also runs on cross hosts with the relevant i686 Rust target and MinGW toolchain.
 
-The Rust target includes all 18 cases originally marked Open and the two cases that cited pending draft ports. Partial and Related entries track remaining upstream assertions or target configurations. Compiler-driver and code generation entries describe rustc behavior independently of the PE linker.
+The Rust target has a test for each register entry. Tests that check rustc argument construction, diagnostics, or object generation retain that attribution in the register. Set `BALD_TEST_RUSTC` to the absolute path of a Rust 1.102 compiler to run the cases that depend on fixes newer than the workspace toolchain. The December 10, 2026 nightly is one such toolchain.
 
 ## LLVM LLD
 

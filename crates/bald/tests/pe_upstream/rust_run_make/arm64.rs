@@ -20,8 +20,6 @@ impl Sync for i32 {{}}
 #[lang = "copy"]
 pub trait Copy {{}}
 impl Copy for i32 {{}}
-#[lang = "drop_glue"]
-pub unsafe fn drop_glue<T: ?Sized>(_: &mut T) {{}}
 pub static VALUE: i32 = 42;
 "#
         ),

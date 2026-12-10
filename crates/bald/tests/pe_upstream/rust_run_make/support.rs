@@ -23,10 +23,25 @@ pub trait PointeeSized {}
 pub trait MetaSized: PointeeSized {}
 #[lang = "sized"]
 pub trait Sized: MetaSized {}
+#[lang = "drop_glue"]
+pub unsafe fn drop_glue<T: ?Sized>(_: &mut T) {}
 "#;
 
 pub fn rustc() -> Command {
-    Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| OsString::from("rustc")))
+    Command::new(
+        std::env::var_os("BALD_TEST_RUSTC")
+            .or_else(|| std::env::var_os("RUSTC"))
+            .unwrap_or_else(|| OsString::from("rustc")),
+    )
+}
+
+pub fn has_rust_1_102() -> bool {
+    static VERSION: std::sync::OnceLock<(u32, u32)> = std::sync::OnceLock::new();
+    *VERSION.get_or_init(|| {
+        let output = run(rustc().arg("--version"));
+        let mut fields = output.split_ascii_whitespace().nth(1).unwrap().split('.');
+        (fields.next().unwrap().parse().unwrap(), fields.next().unwrap().parse().unwrap())
+    }) >= (1, 102)
 }
 
 pub fn has_target(target: &str) -> bool {

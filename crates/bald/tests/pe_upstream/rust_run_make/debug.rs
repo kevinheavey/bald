@@ -113,16 +113,7 @@ fn reproducible_build_2() {
         return;
     }
     let case = Case::new(MSVC);
-    case.source("reproducible-build-aux.rs", include_str!("fixtures/reproducible-build-2/reproducible-build-aux.rs"));
-    let fixture = include_str!("fixtures/reproducible-build-2/reproducible-build.rs");
-    case.source(
-        "reproducible-build.rs",
-        &fixture
-            .replace("&Fn(i32)", "&dyn Fn(i32)")
-            .replace("&Trait<i32", "&dyn Trait<i32")
-            .replace("&reproducible_build_aux::Trait", "&dyn reproducible_build_aux::Trait"),
-    );
-    run(case.rustc("reproducible-build-aux.rs").args(["--crate-type=rlib", "--crate-name=reproducible_build_aux"]));
+    stage_reproducibility_inputs(&case);
 
     if msvc_std() {
         let build = || {
@@ -136,7 +127,7 @@ fn reproducible_build_2() {
         };
         let first = build();
         fs::remove_file(case.path("reproducible-build.pdb")).unwrap();
-        assert_eq!(first, build());
+        assert!(first == build(), "complete builds differ");
     }
 
     let sysroot = run(super::support::rustc().args(["--print", "sysroot"]));
@@ -160,5 +151,92 @@ fn reproducible_build_2() {
             .arg(format!("--remap-path-prefix={sysroot}=/sysroot")));
         fs::read(case.path("libreproducible_build.rlib")).unwrap()
     };
-    assert_eq!(build(original.to_str().unwrap()), build("sysroot"));
+    assert!(build(original.to_str().unwrap()) == build("sysroot"), "sysroot spelling changed the archive");
+}
+
+#[test]
+fn reproducible_build() {
+    if !super::support::has_target(MSVC) {
+        eprintln!("requires {MSVC}");
+        return;
+    }
+    let case = Case::new(MSVC);
+    stage_reproducibility_inputs(&case);
+
+    if msvc_std() {
+        for settings in [&[][..], &["-g"][..], &["-O"][..]] {
+            let build = || {
+                run(case.msvc_rustc("reproducible-build.rs").args(settings).args([
+                    "-Clink-arg=/Brepro",
+                    "-o",
+                    "main.exe",
+                ]));
+                fs::read(case.path("main.exe")).unwrap()
+            };
+            let first = build();
+            for file in ["main.exe", "main.pdb"] {
+                if case.path(file).is_file() {
+                    fs::remove_file(case.path(file)).unwrap();
+                }
+            }
+            assert!(first == build(), "complete builds differ for {settings:?}");
+        }
+    }
+
+    let rlib = "libreproducible_build.rlib";
+    let build = |args: &[&str]| {
+        run(case.rustc("reproducible-build.rs").args(["--crate-type=rlib", "-o", rlib]).args(args));
+        fs::read(case.path(rlib)).unwrap()
+    };
+    assert!(build(&["-La"]) == build(&["-Lb"]), "library search path changed the archive");
+    assert!(
+        build(&["--remap-path-prefix=/a=/c"]) == build(&["--remap-path-prefix=/b=/c"]),
+        "remap prefix changed the archive"
+    );
+    let original_dep = "libreproducible_build_aux.rlib";
+    fs::copy(case.path(original_dep), case.path("libalias.rlib")).unwrap();
+    assert!(
+        build(&["--extern", "reproducible_build_aux=libreproducible_build_aux.rlib"])
+            == build(&["--extern", "reproducible_build_aux=libalias.rlib"]),
+        "extern filename changed the archive"
+    );
+
+    let other_dir = case.path("different-dir");
+    fs::create_dir(&other_dir).unwrap();
+    fs::copy(case.path("reproducible-build.rs"), other_dir.join("reproducible-build.rs")).unwrap();
+    for mode in ["path", "cwd", "empty"] {
+        let build_in = |dir: &std::path::Path| {
+            let mut command = case.rustc("reproducible-build.rs");
+            command
+                .current_dir(dir)
+                .env("RUSTC_BOOTSTRAP", "1")
+                .arg(format!("-L{}", case.temp.dir.path().display()))
+                .args(["--crate-type=rlib", "-Cdebuginfo=0", "-o"])
+                .arg(case.path(rlib));
+            match mode {
+                "path" => command.arg(format!("--remap-path-prefix={}=/b", dir.display())),
+                "cwd" => command.arg("-Zremap-cwd-prefix=."),
+                _ => command.arg("-Zremap-cwd-prefix="),
+            };
+            run(&mut command);
+            fs::read(case.path(rlib)).unwrap()
+        };
+        assert!(
+            build_in(case.temp.dir.path()) == build_in(&other_dir),
+            "build directory changed the archive in {mode} mode"
+        );
+    }
+}
+
+fn stage_reproducibility_inputs(case: &Case) {
+    case.source("reproducible-build-aux.rs", include_str!("fixtures/reproducible-build-2/reproducible-build-aux.rs"));
+    let fixture = include_str!("fixtures/reproducible-build-2/reproducible-build.rs");
+    case.source(
+        "reproducible-build.rs",
+        &fixture
+            .replace("&Fn(i32)", "&dyn Fn(i32)")
+            .replace("&Trait<i32", "&dyn Trait<i32")
+            .replace("&reproducible_build_aux::Trait", "&dyn reproducible_build_aux::Trait"),
+    );
+    run(case.rustc("reproducible-build-aux.rs").args(["--crate-type=rlib", "--crate-name=reproducible_build_aux"]));
 }

@@ -135,3 +135,80 @@ extern_fn_2 in extern_2
         }
     }
 }
+
+#[test]
+fn raw_dylib_cross_compilation() {
+    use super::support::{GNU32, NO_CORE};
+
+    if !has("llvm-objdump") || !has("llvm-readobj") {
+        eprintln!("requires llvm-objdump and llvm-readobj");
+        return;
+    }
+    for (target, expected, other) in [(GNU32, "coff-i386", "coff-x86-64"), (GNU, "coff-x86-64", "coff-i386")] {
+        let case = Case::new(target);
+        let arch = target.split('-').next().unwrap();
+        if !has(&mingw_tool(arch, "dlltool")) {
+            eprintln!("requires a MinGW dlltool for {target}");
+            continue;
+        }
+        case.source(
+            "upstream.rs",
+            &format!(
+                r#"{NO_CORE}
+#[link(name = "provider", kind = "raw-dylib")]
+extern "C" {{ fn imported(); }}
+pub fn call() {{ unsafe {{ imported(); }} }}
+"#
+            ),
+        );
+        run(case.rustc("upstream.rs").env("RUSTC_BOOTSTRAP", "1").args(["--crate-type=rlib", "-Cpanic=abort"]));
+        let members = run(std::process::Command::new("llvm-objdump").arg("-a").arg(case.path("libupstream.rlib")));
+        assert!(members.contains(&format!("file format {expected}")), "{members}");
+        assert!(!members.contains(&format!("file format {other}")), "{members}");
+    }
+}
+
+#[test]
+fn raw_dylib_custom_dlltool() {
+    if !gnu_tools() || !has("llvm-readobj") {
+        return;
+    }
+    let dlltool = mingw_tool("x86_64", "dlltool");
+    if !has(&dlltool) {
+        eprintln!("requires {dlltool}");
+        return;
+    }
+    let case = Case::new(GNU);
+    #[cfg(windows)]
+    let (wrapper, contents) =
+        ("wrapper.cmd", "@echo called custom dlltool>\"%BALD_DLLTOOL_MARKER%\"\r\n@\"%BALD_DLLTOOL_FOR_TEST%\" %*\r\n");
+    #[cfg(unix)]
+    let (wrapper, contents) = (
+        "wrapper",
+        "#!/bin/sh\nprintf 'called custom dlltool\\n' >\"$BALD_DLLTOOL_MARKER\"\nexec \"$BALD_DLLTOOL_FOR_TEST\" \"$@\"\n",
+    );
+    case.source(wrapper, contents);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(case.path(wrapper), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    case.source(
+        "consumer.rs",
+        r#"
+#[link(name = "provider", kind = "raw-dylib")]
+extern "C" { fn imported(); }
+fn main() { unsafe { imported(); } }
+"#,
+    );
+    run(case
+        .gnu_rustc("consumer.rs")
+        .env("BALD_DLLTOOL_FOR_TEST", dlltool)
+        .env("BALD_DLLTOOL_MARKER", case.path("marker.txt"))
+        .arg(format!("-Cdlltool={}", case.path(wrapper).display()))
+        .args(["-o", "consumer.exe"]));
+    let marker = fs::read_to_string(case.path("marker.txt")).unwrap();
+    assert_eq!(marker.trim(), "called custom dlltool");
+    let imports = readobj(&["--coff-imports"], &case.path("consumer.exe"));
+    assert!(imports.contains("Name: provider.dll") && imports.contains("Symbol: imported "), "{imports}");
+}

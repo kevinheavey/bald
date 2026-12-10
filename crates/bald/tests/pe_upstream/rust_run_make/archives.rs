@@ -135,3 +135,48 @@ fn native_link_modifier_verbatim_linker() {
     assert!(error.contains("native"), "{error}");
     assert!(!case.path("missing.exe").exists());
 }
+
+#[test]
+fn native_link_modifier_verbatim_rustc() {
+    if !has_target(MSVC) {
+        eprintln!("requires {MSVC}");
+        return;
+    }
+    let case = Case::new(MSVC);
+    let exact = "upstream_some_strange_name.ext";
+    static_library(&case, exact);
+    case.source(
+        "wrapper.rs",
+        r#"
+#![no_std]
+extern "C" { fn from_native() -> i32; }
+pub fn call_native() -> i32 { unsafe { from_native() } }
+"#,
+    );
+    run(case.rustc("wrapper.rs").arg("--crate-type=rlib").arg(format!("-lstatic:+verbatim={exact}")));
+    for file in ["libnative.a", "native.a", "native.lib"] {
+        fs::copy(case.path(exact), case.path(file)).unwrap();
+    }
+    let error = run_err(case.rustc("wrapper.rs").args([
+        "--crate-type=rlib",
+        "-lstatic:+verbatim=native",
+        "-o",
+        "missing.rlib",
+    ]));
+    assert!(error.contains("native"), "{error}");
+    assert!(!case.path("missing.rlib").exists());
+    fs::remove_file(case.path(exact)).unwrap();
+
+    case.source(
+        "consumer.rs",
+        &format!(
+            r#"{NO_STD_ENTRY}
+extern crate wrapper;
+#[no_mangle]
+pub extern "C" fn entry() -> i32 {{ wrapper::call_native() }}
+"#
+        ),
+    );
+    run(case.msvc_rustc("consumer.rs").args(ENTRY).args(["-o", "consumer.exe"]));
+    case.execute("consumer.exe", &[], 42);
+}
