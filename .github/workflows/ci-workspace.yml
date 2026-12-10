@@ -103,6 +103,20 @@ jobs:
         if: runner.os == 'Linux' && matrix.suite == 'linker'
         # These small crates compile faster as one codegen unit each. Cargo still builds crates in parallel.
         run: echo 'CARGO_PROFILE_CI_TEST_CODEGEN_UNITS=1' >> "$GITHUB_ENV"
+      - name: Configure macOS workspace test builds
+        id: macos-workspace
+        if: runner.os == 'macOS' && matrix.suite == 'workspace'
+        run: |
+          # A stable driver path lets Cargo reuse the linked harnesses on the next runner.
+          ln -sf "$(dirname "$(rustc --print target-libdir)")/bin/rust-lld" "$RUNNER_TEMP/ld64.lld"
+          config="$RUNNER_TEMP/macos-workspace.toml"
+          cat > "$config" <<EOF
+          [profile.ci-test]
+          codegen-units = 1
+          [target.aarch64-apple-darwin]
+          rustflags = ["-Clink-arg=-fuse-ld=$RUNNER_TEMP/ld64.lld"]
+          EOF
+          echo "digest=$(shasum -a 256 < "$config" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Restore compiler cache
         id: compiler-cache
         uses: actions/cache/restore@v5
@@ -126,6 +140,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_BRANCH: ${{ github.event.repository.default_branch }}
           MACOS_BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', '.github/actions/pinned-macos/action.yml') }}
+          MACOS_WORKSPACE_CONFIG: ${{ steps.macos-workspace.outputs.digest }}
           BUILD_CONFIG: ${{ hashFiles('rust-toolchain.toml', '.cargo/config.toml', format('.github/actions/pinned-{0}/action.yml', runner.os == 'macOS' && 'macos' || 'ubuntu'), 'scripts/ci/run-workspace-tests.sh') }}
         run: |
           # Cargo creates CARGO_TARGET_TMPDIR when compiling integration tests.
@@ -137,7 +152,7 @@ jobs:
             # v1 stores tracked sources and target/ci-test in a tar.zst archive.
             # For an incompatible format, bump v1 and drop the legacy fallback.
             macos_stamp() {
-              printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$1" | shasum -a 256 | cut -d' ' -f1
+              printf '%s\n' "$ImageVersion" "$RUNNER_TEMP" "$HOME" "$DEVELOPER_DIR" "$1$MACOS_WORKSPACE_CONFIG" | shasum -a 256 | cut -d' ' -f1
             }
             names=("macos-$TEST_SUITE-$RUNNER_ARCH-v1-$(macos_stamp "$MACOS_BUILD_CONFIG")"
                    "macos-$TEST_SUITE-$RUNNER_ARCH-$(macos_stamp "$BUILD_CONFIG")")
@@ -204,7 +219,9 @@ jobs:
           CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
         run: |
           # SDK tests launch their own Cargo with a restricted PATH.
-          bash scripts/ci/run-workspace-tests.sh --workspace --exclude bald --config 'build.rustc-wrapper="sccache"'
+          config=(--config 'build.rustc-wrapper="sccache"')
+          if [[ "$RUNNER_OS" == macOS ]]; then config+=(--config "$RUNNER_TEMP/macos-workspace.toml"); fi
+          bash scripts/ci/run-workspace-tests.sh --workspace --exclude bald "${config[@]}"
       - name: Linker executable and integration tests
         id: linker-tests
         if: matrix.suite == 'linker'
