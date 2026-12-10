@@ -242,7 +242,12 @@ fn once<D: AsRef<[u8]>>(
     }
     given_up.extend(cold_given_up.into_iter().map(|pin| (pin.key, pin)));
     let new_references = pull::new_references(&state, &objects);
-    if pull::needed(&state, &objects, &given_up) || !new_references.is_empty() {
+    // A selection the frontend proved (`selection_proven`) is the full
+    // link's, member for member: it pulls nothing new, and no library's
+    // first definer of a new reference is a member the image lacks, or it
+    // would have selected that member. Parsing every archive again to find
+    // so read gigabytes of Debug libraries' member headers.
+    if !selection_proven && (pull::needed(&state, &objects, &given_up) || !new_references.is_empty()) {
         maps.extend(state.archives.iter().map(|(path, _)| {
             if changed.contains_key(path) {
                 return None;
