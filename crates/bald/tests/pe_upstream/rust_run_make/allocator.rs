@@ -28,6 +28,7 @@ fn no_alloc_shim() {
     for (configuration, object) in [("provide_shim", "with_shim.obj"), ("missing_shim", "without_shim.obj")] {
         run(case.rustc("allocator.rs").env("RUSTC_BOOTSTRAP", "1").args([
             "-Cpanic=abort",
+            "-O",
             "--emit=obj",
             "--cfg",
             configuration,

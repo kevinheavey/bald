@@ -98,6 +98,9 @@ impl Case {
             .arg(format!("-Clinker={}", self.gcc()))
             .arg("-C")
             .arg(self.gnu_prefix("link-arg=-B"))
+            // Rust's DLL references use explicit import records. Keep the MinGW
+            // startup's direct CRT calls on the regular archive providers too.
+            .arg("-Clink-arg=-Wl,--disable-auto-import")
             .env("BALD_CACHE", "0");
         command
     }
