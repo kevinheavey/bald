@@ -215,7 +215,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         .transpose()?;
     if let Some(gnu) = &mut gnu {
         if exports.auto_import {
-            let aliases = gnu::Providers::cached_aliases(import_aliases, names);
+            let aliases = gnu::Providers::cached_aliases(import_aliases, names, archives);
             gnu.auto_imports(aliases, ar_index);
         }
         gnu.restore_events(gnu_member_events);

@@ -66,10 +66,11 @@ impl Providers {
     pub fn cached_aliases<'c>(
         cached: &'c mut Option<(usize, Vec<(usize, usize)>)>,
         names: &mut ArchiveNames<'_>,
+        archives: &FxHashMap<usize, CachedArchive<'_>>,
     ) -> &'c [(usize, usize)] {
         let count = names.import_names().len();
         if cached.as_ref().is_none_or(|(built, _)| *built != count) {
-            let aliases = bald_pe_extract_types::auto_import::aliases(names);
+            let aliases = bald_pe_extract_types::auto_import::aliases_paired(names, &pairs(names, archives));
             *cached = Some((names.import_names().len(), aliases));
         }
         &cached.as_ref().expect("just built").1
@@ -230,4 +231,26 @@ impl Providers {
             .min_by_key(|&(event, member)| (event, member))
             .map(|(_, member)| member)
     }
+}
+
+/// Each `__imp_` ID's bare ID where a short import member lists the two
+/// together (adjacent, at one offset), so the bare name needs no lookup.
+fn pairs(names: &ArchiveNames<'_>, archives: &FxHashMap<usize, CachedArchive<'_>>) -> Vec<usize> {
+    let (mut bare_of, mut read) = (vec![usize::MAX; names.symbol_count()], rustc_hash::FxHashSet::default());
+    for CachedArchive { index, index_ids: ids, .. } in archives.values() {
+        // A repeated library shares its first's index.
+        if !index.first().is_none_or(|first| read.insert((first.0.as_ptr(), index.len()))) {
+            continue;
+        }
+        for (at, &(name, offset)) in index.iter().enumerate() {
+            let Some(public) = name.strip_prefix(b"__imp_").filter(|_| bare_of[ids[at]] == usize::MAX) else {
+                continue;
+            };
+            let paired = |other: usize| index.get(other).is_some_and(|&entry| entry == (public, offset));
+            if let Some(other) = [at.wrapping_sub(1), at + 1].into_iter().find(|&other| paired(other)) {
+                bare_of[ids[at]] = ids[other];
+            }
+        }
+    }
+    bare_of
 }
