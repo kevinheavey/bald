@@ -754,11 +754,29 @@ fn key_value<'v>(object: &CoffObject<'_>, option: &str, argument: &'v [u8]) -> R
     }
 }
 
+#[inline]
 fn validate_string_offset(
     object: &str,
     table_start: usize,
     table_end: usize,
     last_nul: Option<usize>,
+    offset: usize,
+    kind: &str,
+    index: usize,
+) -> Result<()> {
+    let start = table_start.checked_add(offset);
+    if offset >= 4 && start.is_some_and(|start| start <= table_end && last_nul.is_some_and(|nul| nul >= start)) {
+        return Ok(());
+    }
+    string_offset_error(object, (table_start, table_end, last_nul), offset, kind, index)
+}
+
+/// [`validate_string_offset`]'s error, out of the per-symbol path.
+#[cold]
+#[inline(never)]
+fn string_offset_error(
+    object: &str,
+    (table_start, table_end, last_nul): (usize, usize, Option<usize>),
     offset: usize,
     kind: &str,
     index: usize,
