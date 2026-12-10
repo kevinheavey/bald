@@ -798,6 +798,49 @@ capture's GDScript fixture. Two fixes got edits of
   members count. `print`'s `getenv`/`fputs` still retry: the CRT members
   defining them load after the edited object.
 
+## PE relinks of real commits (Debug Clang, 2026-12-11)
+
+`scripts/bench-incremental-windows.py --commits A..B` replays a range of
+real commits instead of synthetic edits: LLVM release/22.x from 22.1.1 to
+22.1.8 (179 commits, every one of them rebuilding some of clang.exe's inputs)
+through the Debug clang replay tree, `bald-incremental` against `bald-full`,
+EPYC 9254. LLVM's default `LLVM_APPEND_VC_REV=ON` stamps the commit into
+`VCSRevision.h`, so each commit rebuilds `Version.cpp`, `LTO.cpp`,
+`AsmPrinter.cpp` and `IRSymtab.cpp`, which each hold a copy of one string
+literal whose name hashes the revision.
+
+At first none of the first five commits patched: the four copies rename the
+literal together,
+so the patch saw changed discarded COMDATs (`discarded_comdats` is only a
+digest) and a member, `Version.cpp`'s, that might no longer be pulled in.
+Each fallback cost ~1.8 s against a 1.37 s plain link. With the stamp off,
+34 of 66 linked commits patched (0.33 s median); the rest of the C++ fixes
+added or renamed inline functions and fell back the same way.
+
+What changed, all commits replayed with the stamp on:
+
+- A rebuilt member still pulled in by a plain definition something else
+  refers to is not "no longer needed" (`bald_pe_incr_pull::drop`).
+- The full link records which names it kept as ANY COMDATs, and those some
+  copy of which selects by size or contents. A changed discarded set is
+  accepted when every discarded copy and the kept one are ANY, the kept one
+  comes earlier in input order and the section defines no other name
+  (`place::discards_hold`). That check is linear: per discarded copy, it
+  cost 6.2 s on `SemaTemplateInstantiate.cpp`'s object.
+- The 4 GiB input budget is checked from the inputs' sizes before reading
+  them (a version bump's fallback, 1.7 -> 1.4 s).
+- Hot members are bounded by a sixteenth of the objects' bytes (at least
+  64 MiB), not only by count: header edits had marked 445 members hot,
+  doubling `.text` (157 -> 354 MB) and the state (60 -> 300 MB), so every
+  later patch and full link slowed.
+
+Result: 164 of 179 commits patch, 0.60 s median; all 179 links take 137.7 s
+against 245.1 s for plain links. The 15 fallbacks: seven version bumps (budget),
+six reselections or discarded-set changes the check cannot prove (a winner
+after the object, or a section with other names), one "no longer defines the
+name it had", and one header edit rebuilding ~300 members that runs out of
+`.rdata` reserve only after 3 s of detail, reselection and placement work.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of
