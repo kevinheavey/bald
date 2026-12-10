@@ -3284,6 +3284,7 @@ dependencies = [
 name = "bald-elf-replace-dynsym"
 version = "4.0.0"
 dependencies = [
+ "bald-elf-hash",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-state",
@@ -3296,6 +3297,7 @@ name = "bald-elf-replace-eh"
 version = "2.0.0"
 dependencies = [
  "bald-binary-read",
+ "bald-eh-frame-read",
  "bald-elf-replace-elf",
  "bald-rayon",
  "rustc-hash",
@@ -3308,7 +3310,9 @@ dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
  "bald-elf-crel",
+ "bald-elf-hash",
  "bald-elf-types",
+ "bald-elf64-view",
  "bald-input-types",
  "bald-rayon",
  "bald-reloc-records",
@@ -3745,6 +3749,7 @@ dependencies = [
 name = "bald-elf-replace-reloc"
 version = "1.0.0"
 dependencies = [
+ "bald-arithmetic",
  "bald-elf-replace-elf",
  "bald-elf-types",
  "bald-x86-got-relax",
@@ -5436,6 +5441,7 @@ dependencies = [
 name = "bald-input-patch-relocs"
 version = "1.0.0"
 dependencies = [
+ "bald-arithmetic",
  "bald-binary-read",
  "bald-elf-incr-route",
  "bald-elf-types",
@@ -11850,6 +11856,7 @@ name = "bald-output-apply-util"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-arithmetic",
  "bald-binary-read",
  "bald-binary-write",
  "bald-elf-ppc64",

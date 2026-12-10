@@ -1,4 +1,4 @@
-use super::{fde_at, move_records, parse_cie};
+use super::{fde_at, move_records, replacement_cie};
 
 /// A serialized zPLR CIE and FDE. Personality (indirect), initial PC, and
 /// LSDA are separate fields. The remaining bytes include range and CFI.
@@ -44,7 +44,7 @@ fn moving_unwind_records_preserves_their_encoded_targets() {
         }
         expected[at..at + 4].copy_from_slice(&word.to_le_bytes());
     }
-    let cie = parse_cie(&data, 8, 28).unwrap();
+    let cie = replacement_cie(&data[..28]).unwrap();
     let fde = fde_at(&data, 28).unwrap();
     let output = move_records(&data, cie.personality.into_iter(), &[fde], from, to);
     assert_eq!(output.is_some(), fits);

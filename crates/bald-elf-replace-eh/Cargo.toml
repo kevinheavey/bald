@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-eh-frame-read.workspace = true
 rayon.workspace = true
 bald-binary-read.workspace = true
 bald-elf-replace-elf.workspace = true

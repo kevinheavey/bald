@@ -145,24 +145,7 @@ pub fn apply(
     };
     match kind {
         R_AARCH64_NONE => Ok(None),
-        R_AARCH64_ABS64 => {
-            let field = at.checked_add(8).and_then(|end| section.get_mut(at..end));
-            let field = field.ok_or("a relocation is outside its section")?;
-            if target.weak_undefined {
-                field.copy_from_slice(&addend.to_le_bytes());
-                return Ok(None);
-            }
-            if let Some(index) = target.import {
-                if !context.pie {
-                    return Err("an absolute reference to an import needs a copy relocation".into());
-                }
-                field.copy_from_slice(&addend.to_le_bytes());
-                return Ok(Some(Dynamic::Symbolic(index, addend)));
-            }
-            let value = s.wrapping_add(addend);
-            field.copy_from_slice(&value.to_le_bytes());
-            Ok((context.pie && !target.absolute).then_some(Dynamic::Relative(value)))
-        }
+        R_AARCH64_ABS64 => bald_elf_replace_reloc::absolute64(section, at, addend, target, context.pie),
         R_AARCH64_ABS32 | R_AARCH64_ABS16 | R_AARCH64_MOVW_UABS_G0..=R_AARCH64_MOVW_SABS_G2 => {
             defined(target)?;
             if context.pie && !target.absolute {

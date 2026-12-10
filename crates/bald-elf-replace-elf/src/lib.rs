@@ -1,3 +1,4 @@
+use bald_binary_read::FixedRecord;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
 
@@ -11,7 +12,6 @@ pub struct Header {
     pub phoff: u64,
     pub shoff: u64,
     phnum: usize,
-    shnum: usize,
     pub shstrndx: usize,
 }
 
@@ -89,7 +89,7 @@ pub struct Dyn {
 pub fn hashed(hash: &[u8], symbols: &[u8], names: &[u8], name: &[u8]) -> Option<Option<usize>> {
     let word = |at: usize| u32_at(hash, at);
     let (buckets, first, filter) = (word(0)? as usize, word(4)? as usize, word(8)? as usize * 8);
-    let wanted = name.iter().fold(5381, |hash: u32, &byte| hash.wrapping_mul(33).wrapping_add(u32::from(byte)));
+    let wanted = bald_elf_hash::gnu_hash(name);
     let mut at = word(16 + filter + (wanted as usize).checked_rem(buckets)? * 4)? as usize;
     let mut found = None;
     while at >= first && at != 0 {
@@ -291,18 +291,22 @@ impl Segment {
 
 impl Section {
     pub fn read(data: &[u8], at: usize) -> Option<Self> {
-        Some(Self {
-            name: u32_at(data, at)?,
-            kind: u32_at(data, at + 4)?,
-            flags: u64_at(data, at + 8)?,
-            addr: u64_at(data, at + 16)?,
-            offset: u64_at(data, at + 24)?,
-            size: u64_at(data, at + 32)?,
-            link: u32_at(data, at + 40)?,
-            info: u32_at(data, at + 44)?,
-            align: u64_at(data, at + 48)?,
-            entsize: u64_at(data, at + 56)?,
-        })
+        FixedRecord::at(data, at).map(Self::from_record)
+    }
+    #[inline]
+    fn from_record(row: FixedRecord<'_, SECTION_SIZE>) -> Self {
+        Self {
+            name: row.u32_le::<0>(),
+            kind: row.u32_le::<4>(),
+            flags: row.u64_le::<8>(),
+            addr: row.u64_le::<16>(),
+            offset: row.u64_le::<24>(),
+            size: row.u64_le::<32>(),
+            link: row.u32_le::<40>(),
+            info: row.u32_le::<44>(),
+            align: row.u64_le::<48>(),
+            entsize: row.u64_le::<56>(),
+        }
     }
     pub fn encode(self) -> [u8; SECTION_SIZE] {
         let mut out = [0; SECTION_SIZE];
@@ -438,16 +442,9 @@ pub fn symbol_tables(data: &[u8]) -> Option<(&[u8], &[u8], usize)> {
         return None;
     }
     let shoff = usize::try_from(u64_at(data, 40)?).ok()?;
-    let mut count = usize::from(u16_at(data, 60)?);
-    if count == 0 && shoff != 0 {
-        count = usize::try_from(Section::read(data, shoff)?.size).ok()?;
-    }
-    let header = |i: usize| shoff.checked_add(i.checked_mul(SECTION_SIZE)?);
-    let symtab = (0..count).find_map(|i| {
-        let at = header(i)?;
-        (u32_at(data, at + 4)? == SHT_SYMTAB).then(|| Section::read(data, at)).flatten()
-    })?;
-    let strtab = Section::read(data, header(usize::try_from(symtab.link).ok()?)?)?;
+    let headers = bald_elf64_view::section_records(data, shoff, u16_at(data, 60)?).ok()?;
+    let symtab = headers.iter().find(|row| row.u32_le::<4>() == SHT_SYMTAB).map(Section::from_record)?;
+    let strtab = Section::from_record(headers.get(usize::try_from(symtab.link).ok()?)?);
     Some((
         span(data, symtab.offset, symtab.size)?,
         span(data, strtab.offset, strtab.size)?,
@@ -472,36 +469,30 @@ impl<'a> Elf<'a> {
         }
         let phoff = u64_at(data, 32)?;
         let shoff = u64_at(data, 40)?;
-        let mut header = Header {
+        let sections = bald_elf64_view::section_records(
+            data,
+            usize::try_from(shoff).ok()?,
+            if shoff == 0 { 0 } else { u16_at(data, 60)? },
+        )
+        .ok()?;
+        let shstrndx = u16_at(data, 62)?;
+        let header = Header {
             kind: u16_at(data, 16)?,
             machine: u16_at(data, 18)?,
             phoff,
             shoff,
             phnum: usize::from(u16_at(data, 56)?),
-            shnum: usize::from(u16_at(data, 60)?),
-            shstrndx: usize::from(u16_at(data, 62)?),
+            shstrndx: if shoff == 0 {
+                usize::from(shstrndx)
+            } else {
+                bald_elf64_view::section_name_index(sections, shstrndx)
+            },
         };
-        let shoff = usize::try_from(shoff).ok()?;
-        if shoff != 0 {
-            let first = Section::read(data, shoff)?;
-            if header.shnum == 0 {
-                header.shnum = usize::try_from(first.size).ok()?;
-            }
-            if header.shstrndx == usize::from(SHN_XINDEX) {
-                header.shstrndx = usize::try_from(first.link).ok()?;
-            }
-        }
         let phoff = usize::try_from(phoff).ok()?;
         let segments = (0..header.phnum)
             .map(|i| Segment::read(data, phoff.checked_add(i.checked_mul(SEGMENT_SIZE)?)?))
             .collect::<Option<Vec<_>>>()?;
-        let sections = if shoff == 0 {
-            Vec::new()
-        } else {
-            (0..header.shnum)
-                .map(|i| Section::read(data, shoff.checked_add(i.checked_mul(SECTION_SIZE)?)?))
-                .collect::<Option<Vec<_>>>()?
-        };
+        let sections: Vec<_> = sections.iter().map(Section::from_record).collect();
         let extended = sections.iter().find(|s| s.kind == SHT_SYMTAB_SHNDX).and_then(|s| s.bytes(data));
         Some(Self { data, header, segments, sections, extended })
     }

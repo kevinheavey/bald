@@ -98,7 +98,7 @@ fn tpoff(context: &Context, value: i64) -> Result<i64, String> {
 }
 
 fn tpoff32(value: i64) -> Result<u32, String> {
-    i32::try_from(value).map(|v| v as u32).map_err(|_| "a thread-local offset is out of range".into())
+    bald_arithmetic::signed_word32(value).ok_or_else(|| "a thread-local offset is out of range".into())
 }
 
 /// Rewrite `bytes[at - before..]` to `with`, if it held `was` there.
@@ -169,8 +169,33 @@ fn write64(section: &mut [u8], at: usize, value: u64) -> Result<(), String> {
     Ok(())
 }
 
+/// Apply an absolute 64-bit address, reporting the loader relocation it needs.
+#[inline]
+pub fn absolute64(
+    section: &mut [u8],
+    at: usize,
+    addend: i64,
+    target: &Target,
+    pie: bool,
+) -> Result<Option<Dynamic>, String> {
+    if target.weak_undefined {
+        write64(section, at, addend as u64)?;
+        return Ok(None);
+    }
+    if let Some(index) = target.import {
+        if !pie {
+            return Err("an absolute reference to an import needs a copy relocation".into());
+        }
+        write64(section, at, addend as u64)?;
+        return Ok(Some(Dynamic::Symbolic(index, addend)));
+    }
+    let value = (target.address as i64).wrapping_add(addend);
+    write64(section, at, value as u64)?;
+    Ok((pie && !target.absolute).then_some(Dynamic::Relative(value)))
+}
+
 fn pc32(value: i64) -> Result<u32, String> {
-    i32::try_from(value).map(|v| v as u32).map_err(|_| "a PC-relative relocation is out of range".into())
+    bald_arithmetic::signed_word32(value).ok_or_else(|| "a PC-relative relocation is out of range".into())
 }
 
 /// Apply one relocation to `section`, whose first byte loads at `base`.
@@ -189,22 +214,7 @@ pub fn apply(
     let sap = s.wrapping_add(addend).wrapping_sub(place);
     match kind {
         R_X86_64_NONE => Ok(None),
-        R_X86_64_64 => {
-            if target.weak_undefined {
-                write64(section, at, addend as u64)?;
-                return Ok(None);
-            }
-            if let Some(index) = target.import {
-                if !context.pie {
-                    return Err("an absolute reference to an import needs a copy relocation".into());
-                }
-                write64(section, at, addend as u64)?;
-                return Ok(Some(Dynamic::Symbolic(index, addend)));
-            }
-            let value = s.wrapping_add(addend);
-            write64(section, at, value as u64)?;
-            Ok((context.pie && !target.absolute).then_some(Dynamic::Relative(value)))
-        }
+        R_X86_64_64 => absolute64(section, at, addend, target, context.pie),
         R_X86_64_PC32 | R_X86_64_PLT32 => {
             if target.weak_undefined && kind == R_X86_64_PC32 && context.pie {
                 return Err("a PC-relative reference to an undefined weak name".into());

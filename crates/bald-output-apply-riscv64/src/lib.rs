@@ -708,37 +708,18 @@ pub fn apply_section<'link, const BE: bool>(
             }
             // In-place arithmetic (debug frames, exception tables, label diffs).
             R_RISCV_ADD8 | R_RISCV_SUB8 | R_RISCV_SET6 | R_RISCV_SUB6 | R_RISCV_SET8 => {
-                let v = sa(rela.sym(), rela.r_addend)? as i8;
-                let cur = dst[off] as i8;
-                dst[off] = match rtype {
-                    R_RISCV_ADD8 => cur.wrapping_add(v) as u8,
-                    R_RISCV_SUB8 => cur.wrapping_sub(v) as u8,
-                    R_RISCV_SET8 => v as u8,
-                    R_RISCV_SET6 => ((cur as u8) & 0xc0) | (v as u8 & 0x3f),
-                    _ => ((cur as u8) & 0xc0) | ((cur as u8).wrapping_sub(v as u8) & 0x3f),
-                };
+                let value = sa(rela.sym(), rela.r_addend)? as u8;
+                dst[off] = bald_riscv_encoding::label8(rtype, dst[off], value);
             }
             R_RISCV_ADD16 | R_RISCV_SUB16 | R_RISCV_SET16 => {
-                let v = sa(rela.sym(), rela.r_addend)? as u16;
-                let cur = Order::<BE>::get16(&dst[off..]);
-                let out = match rtype {
-                    R_RISCV_ADD16 => cur.wrapping_add(v),
-                    R_RISCV_SUB16 => cur.wrapping_sub(v),
-                    _ => v,
-                };
-                Order::<BE>::put16(&mut dst[off..], out);
+                let value = sa(rela.sym(), rela.r_addend)? as u16;
+                let now = Order::<BE>::get16(&dst[off..]);
+                Order::<BE>::put16(&mut dst[off..], bald_riscv_encoding::label16(rtype, now, value));
             }
             R_RISCV_ADD32 | R_RISCV_SUB32 | R_RISCV_SET32 => {
-                let v = sa(rela.sym(), rela.r_addend)?;
-                // SET/SUB pairs form label differences modulo the word width.
-                let v = v as u32;
-                let cur = Order::<BE>::get32(&dst[off..]);
-                let out = match rtype {
-                    R_RISCV_ADD32 => cur.wrapping_add(v),
-                    R_RISCV_SUB32 => cur.wrapping_sub(v),
-                    _ => v,
-                };
-                Order::<BE>::put32(&mut dst[off..], out);
+                let value = sa(rela.sym(), rela.r_addend)? as u32;
+                let now = Order::<BE>::get32(&dst[off..]);
+                Order::<BE>::put32(&mut dst[off..], bald_riscv_encoding::label32(rtype, now, value));
             }
             R_RISCV_ADD64 | R_RISCV_SUB64 => {
                 let v = sa(rela.sym(), rela.r_addend)? as u64;

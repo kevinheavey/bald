@@ -207,22 +207,7 @@ pub fn apply(
                 return Err("alignment padding a patch did not trim would misalign what follows it".into());
             }
         }
-        R_RISCV_64 => {
-            let field = field::<8>(section, at)?;
-            if target.weak_undefined {
-                *field = addend.to_le_bytes();
-                return Ok(None);
-            }
-            if let Some(index) = target.import {
-                if !context.pie {
-                    return Err("an absolute reference to an import needs a copy relocation".into());
-                }
-                *field = addend.to_le_bytes();
-                return Ok(Some(Dynamic::Symbolic(index, addend)));
-            }
-            *field = value.to_le_bytes();
-            return Ok((context.pie && !target.absolute).then_some(Dynamic::Relative(value)));
-        }
+        R_RISCV_64 => return bald_elf_replace_reloc::absolute64(section, at, addend, target, context.pie),
         R_RISCV_32 => {
             defined(target)?;
             if context.pie && !target.absolute {
@@ -314,36 +299,18 @@ pub fn apply(
         R_RISCV_ADD8 | R_RISCV_SUB8 | R_RISCV_SET8 | R_RISCV_SET6 | R_RISCV_SUB6 => {
             defined(target)?;
             let [byte] = field::<1>(section, at)?;
-            let (now, value) = (*byte, value as u8);
-            *byte = match kind {
-                R_RISCV_ADD8 => now.wrapping_add(value),
-                R_RISCV_SUB8 => now.wrapping_sub(value),
-                R_RISCV_SET8 => value,
-                R_RISCV_SET6 => (now & 0xc0) | (value & 0x3f),
-                _ => (now & 0xc0) | (now.wrapping_sub(value) & 0x3f),
-            };
+            *byte = bald_riscv_encoding::label8(kind, *byte, value as u8);
         }
         R_RISCV_ADD16 | R_RISCV_SUB16 | R_RISCV_SET16 => {
             defined(target)?;
             let field = field::<2>(section, at)?;
-            let (now, value) = (u16::from_le_bytes(*field), value as u16);
-            let out = match kind {
-                R_RISCV_ADD16 => now.wrapping_add(value),
-                R_RISCV_SUB16 => now.wrapping_sub(value),
-                _ => value,
-            };
-            *field = out.to_le_bytes();
+            let now = u16::from_le_bytes(*field);
+            *field = bald_riscv_encoding::label16(kind, now, value as u16).to_le_bytes();
         }
         R_RISCV_ADD32 | R_RISCV_SUB32 | R_RISCV_SET32 => {
             defined(target)?;
-            // SET/SUB pairs form label differences modulo the word width.
-            let (now, value) = (read32(section, at)?, value as u32);
-            let out = match kind {
-                R_RISCV_ADD32 => now.wrapping_add(value),
-                R_RISCV_SUB32 => now.wrapping_sub(value),
-                _ => value,
-            };
-            write32(section, at, out)?;
+            let now = read32(section, at)?;
+            write32(section, at, bald_riscv_encoding::label32(kind, now, value as u32))?;
         }
         R_RISCV_ADD64 | R_RISCV_SUB64 => {
             defined(target)?;

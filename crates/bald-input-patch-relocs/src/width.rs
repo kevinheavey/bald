@@ -32,8 +32,8 @@ impl ScalarWidth {
             Self::B4 => {
                 let field = bytes.first_chunk::<4>()?;
                 let prior = if big { i32::from_be_bytes(*field) } else { i32::from_le_bytes(*field) };
-                let value = i32::try_from(i64::from(prior) + delta).ok()?;
-                u64::from(if big { value.swap_bytes() } else { value }.cast_unsigned()).to_le_bytes()
+                let value = bald_arithmetic::signed_word32(i64::from(prior) + delta)?;
+                u64::from(if big { value.swap_bytes() } else { value }).to_le_bytes()
             }
             Self::B8 => {
                 let field = *bytes.first_chunk::<8>()?;

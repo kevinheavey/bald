@@ -1,19 +1,14 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_eh_frame_read::{
+    Entry, Format, Record,
+    augmentation::{Cie, replacement_cie},
+    entry_at,
+};
 use bald_elf_replace_elf::{Rela, u16_at, u32_at, u64_at};
 use rustc_hash::FxHashMap;
 
 const PCREL: u8 = 0x10;
 const OMIT: u8 = 0xff;
-
-/// A CIE's pointer encodings.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Cie {
-    fde: u8,
-    lsda: Option<u8>,
-    /// The personality pointer's offset in the section, and its encoding.
-    personality: Option<(usize, u8)>,
-    augmented: bool,
-}
 
 /// An FDE's fields, as offsets in its section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,55 +66,6 @@ fn read(data: &[u8], at: usize, encoding: u8) -> Option<i64> {
     })
 }
 
-fn parse_cie(data: &[u8], body: usize, end: usize) -> Option<Cie> {
-    let data = data.get(..end)?;
-    let mut at = body;
-    let version = *data.get(at)?;
-    at += 1;
-    let augmentation_end = at + data.get(at..end)?.iter().position(|&b| b == 0)?;
-    let augmentation = data.get(at..augmentation_end)?;
-    at = augmentation_end + 1;
-    if augmentation.contains(&b'h') {
-        return None; // the obsolete "eh" augmentation carries a pointer
-    }
-    uleb(data, &mut at)?; // code alignment
-    uleb(data, &mut at)?; // data alignment (sleb; only skipped)
-    if version == 1 {
-        at += 1;
-    } else {
-        uleb(data, &mut at)?;
-    }
-    let mut cie = Cie { fde: 0, ..Cie::default() };
-    if augmentation.first() != Some(&b'z') {
-        return (augmentation.is_empty() && at <= end).then_some(cie);
-    }
-    cie.augmented = true;
-    let length = usize::try_from(uleb(data, &mut at)?).ok()?;
-    let augmentation_end = at.checked_add(length)?;
-    let data = data.get(..augmentation_end)?;
-    for &letter in &augmentation[1..] {
-        match letter {
-            b'L' => {
-                cie.lsda = Some(*data.get(at)?);
-                at += 1;
-            }
-            b'P' => {
-                let encoding = *data.get(at)?;
-                at += 1;
-                cie.personality = Some((at, encoding));
-                skip_encoded(data, &mut at, encoding)?;
-            }
-            b'R' => {
-                cie.fde = *data.get(at)?;
-                at += 1;
-            }
-            b'S' | b'B' | b'G' => {}
-            _ => return None,
-        }
-    }
-    Some(cie)
-}
-
 /// Decode a single length-checked record at its original section offset.
 fn parse_fde(data: &[u8], at: usize, end: usize, cie_at: usize, cie: Cie) -> Result<Fde, &'static str> {
     let begin = at + 8;
@@ -156,30 +102,18 @@ pub fn parse(data: &[u8]) -> Result<Frames, String> {
     let mut fdes = Vec::with_capacity(data.len() / 16);
     let mut at = 0;
     while at + 4 <= data.len() {
-        let length = u32_at(data, at).ok_or("eh_frame truncated")? as usize;
-        if length == 0 {
-            return Ok(Frames { cies, fdes, end: at });
-        }
-        if length == 0xffff_ffff {
+        let entry = entry_at(data, at).ok_or("eh_frame truncated")?.map_err(|error| error.to_string())?;
+        let Entry::Record(record) = entry else { break };
+        if record.format() != Format::Dwarf32 {
             return Err("64-bit eh_frame records are not re-placed".into());
         }
-        if length < 4 {
-            return Err("an eh_frame record is shorter than its id".into());
-        }
-        // The loop proves the four-byte length exists; subtraction checks
-        // both overflow and section bounds before computing the endpoint.
-        if length > data.len() - at - 4 {
-            return Err("an eh_frame record overruns its section".into());
-        }
-        let end = at + 4 + length;
-        let id_at = at + 4;
-        let id = u32_at(data, id_at).ok_or("eh_frame truncated")? as usize;
-        if id == 0 {
-            let cie = parse_cie(data, id_at + 4, end).ok_or("an unsupported CIE")?;
+        let end = record.end();
+        if record.is_cie() {
+            let cie = replacement_cie(record.bytes()).map_err(|_| "an unsupported CIE")?;
             cies.insert(at, (end, cie));
             (last_cie_at, last_cie) = (at, cie);
         } else {
-            let cie_at = id_at.checked_sub(id).ok_or("an FDE names no CIE")?;
+            let cie_at = record.id_offset().checked_sub(record.id() as usize).ok_or("an FDE names no CIE")?;
             if cie_at != last_cie_at {
                 last_cie = cies.get(&cie_at).ok_or("an FDE precedes its CIE")?.1;
                 last_cie_at = cie_at;
@@ -208,26 +142,26 @@ pub fn end(data: &[u8]) -> Option<usize> {
 /// The FDE at `at` of `data`, an `.eh_frame` section, read with its CIE
 /// alone: a patch of a large image looks at a handful of its records.
 pub fn fde_at(data: &[u8], at: usize) -> Option<Fde> {
-    let length = u32_at(data, at)? as usize;
-    let id_at = at.checked_add(4)?;
-    let end = id_at.checked_add(length)?;
-    if length < 4 || length == 0xffff_ffff || end > data.len() {
-        return None;
-    }
-    let cie_at = id_at.checked_sub(u32_at(data, id_at).filter(|&id| id != 0)? as usize)?;
-    let cie_length = u32_at(data, cie_at)? as usize;
-    let cie_end = cie_at.checked_add(4)?.checked_add(cie_length)?;
-    if cie_length < 4 || cie_length == 0xffff_ffff || cie_end > at || u32_at(data, cie_at + 4)? != 0 {
-        return None;
-    }
-    let cie = parse_cie(data, cie_at + 8, cie_end)?;
-    parse_fde(data, at, end, cie_at, cie).ok()
+    let record_at = |offset| match entry_at(data, offset)?.ok()? {
+        Entry::Record(record) if record.format() == Format::Dwarf32 => Some(record),
+        _ => None,
+    };
+    let fde: Record<'_> = record_at(at)?;
+    let cie_at = fde.id_offset().checked_sub(fde.id() as usize)?;
+    let cie = record_at(cie_at).filter(|cie| fde.is_fde() && cie.is_cie() && cie.end() <= at)?;
+    parse_fde(data, at, fde.end(), cie_at, replacement_cie(cie.bytes()).ok()?).ok()
 }
 
 /// `frames`' section `data` loaded at `to` instead of `from`: every
 /// PC-relative field adjusted so that it names what it did.
 pub fn moved(data: &[u8], frames: &Frames, from: u64, to: u64) -> Option<Vec<u8>> {
-    move_records(data, frames.cies.values().filter_map(|(_, cie)| cie.personality), &frames.fdes, from, to)
+    move_records(
+        data,
+        frames.cies.iter().filter_map(|(&start, (_, cie))| cie.personality.map(|(offset, enc)| (start + offset, enc))),
+        &frames.fdes,
+        from,
+        to,
+    )
 }
 
 fn move_records(
