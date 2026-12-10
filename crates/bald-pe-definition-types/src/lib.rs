@@ -58,11 +58,16 @@ impl DefinitionSize {
     }
 
     fn merge(&mut self, next: Self) {
-        *self = match (*self, next) {
-            (old, Self::Absent) => old,
-            (Self::WithCommit(_, c) | Self::InheritedCommit(_, c), Self::Reserve(r)) => Self::InheritedCommit(r, c),
-            (_, next) => next,
-        };
+        match next {
+            Self::Absent => {}
+            Self::Reserve(r) => {
+                *self = match *self {
+                    Self::WithCommit(_, c) | Self::InheritedCommit(_, c) => Self::InheritedCommit(r, c),
+                    _ => next,
+                };
+            }
+            _ => *self = next,
+        }
     }
 }
 
@@ -88,6 +93,14 @@ impl DefImport {
         (self.internal.as_ref().map(|s| s.as_bstr())).or(self.name.as_ref().map(|s| s.as_bstr())).unwrap_or_default()
     }
 }
+// Most DEF files populate only a few of the lists. Skip the append machinery
+// for the remaining lists, including the common scalar-only case.
+fn append_entries<T>(current: &mut Vec<T>, next: &mut Vec<T>) {
+    if !next.is_empty() {
+        current.append(next);
+    }
+}
+
 impl ModuleDefinition {
     /// GNU adds exports and imports across DEF files; scalar directives use
     /// the last file that specifies them.
@@ -107,11 +120,11 @@ impl ModuleDefinition {
         if next.description.is_some() {
             self.description = next.description;
         }
-        self.sections.append(&mut next.sections);
-        self.exports.append(&mut next.exports);
-        self.excluded_symbols.append(&mut next.excluded_symbols);
-        self.directives.append(&mut next.directives);
-        self.imports.append(&mut next.imports);
+        append_entries(&mut self.sections, &mut next.sections);
+        append_entries(&mut self.exports, &mut next.exports);
+        append_entries(&mut self.excluded_symbols, &mut next.excluded_symbols);
+        append_entries(&mut self.directives, &mut next.directives);
+        append_entries(&mut self.imports, &mut next.imports);
     }
 
     /// What GNU ld's `--output-def` writes between the `LIBRARY` line and
