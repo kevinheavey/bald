@@ -1,0 +1,19 @@
+#![cfg(kani)]
+#![feature(pattern)]
+
+pub mod address_split;
+pub mod address_steps;
+
+#[kani::proof]
+#[kani::stub(<anyhow::Error as std::ops::Drop>::drop, address_steps::unexpected_error_drop)]
+#[kani::stub(std::fmt::format, address_steps::unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::stub(str::split_once, address_split::split_address_key)]
+#[kani::unwind(2)]
+fn coff_address_requests_entropy() {
+    if kani::any() {
+        address_steps::check_address_step::<2>();
+    } else {
+        address_steps::check_address_step::<3>();
+    }
+}

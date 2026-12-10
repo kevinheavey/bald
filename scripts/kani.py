@@ -47,9 +47,8 @@ def installed_version() -> str | None:
     return None
 
 
-def verify_stack_policy(command: list[str], env: dict[str, str]) -> int:
-    # The three-file proof has one section per file. The target-default table and
-    # string comparisons need a larger bound. Discover CBMC's IDs for this build.
+def verify_with_loop_bounds(command: list[str], env: dict[str, str], *, cbmc_args=()) -> int:
+    # Discover the loop IDs for this compiler build. Unwinding assertions remain enabled.
     backend = ["-Z", "unstable-options"]
     listing = subprocess.run([*command, *backend, "--output-format", "old", "--cbmc-args", "--show-loops"],
                              cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -64,15 +63,23 @@ def verify_stack_policy(command: list[str], env: dict[str, str]) -> int:
 
     for harness, report in zip(parts[1::2], parts[2::2], strict=True):
         args = [*command, "--exact", "--harness", harness]
-        if harness == "input_admission_controls_the_stack_header_and_warning_origin":
-            bounds = []
-            for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
+        bounds = []
+        for loop, function in re.findall(r"^Loop (\S+):\n  [^\n]+ function ([^\n]+)$", report, re.MULTILINE):
+            if harness == "input_admission_controls_the_stack_header_and_warning_origin":
+                # Three files, with one section each.
                 if function == "bald_elf_stack_policy::gnu" or "closure@bald_elf_stack_policy::gnu::" in function:
                     bounds.append(f"{loop}:4")
                 elif "closure@bald_elf_stack_policy::contributes::" in function:
                     bounds.append(f"{loop}:2")
-            if bounds:
-                args.extend([*backend, "--cbmc-args", "--unwindset", ",".join(bounds)])
+            elif harness.startswith("coff_address_requests_") or harness == "address_key_split_matches_the_standard_library":
+                # Only bytewise operations on the option literals need a larger bound.
+                byte_loops = ("memcmp", "core::slice::memchr::memchr_naive",
+                              "core::slice::ascii::<impl [u8]>::eq_ignore_ascii_case_simple",
+                              "core::num::<impl u64>::from_ascii_bytes_radix_impl", "bald_args_spelling::auto_radix_digits")
+                if function in byte_loops or "::to_ascii_lowercase::" in function:
+                    bounds.append(f"{loop}:24")
+        if bounds:
+            args.extend([*backend, "--cbmc-args", *cbmc_args, "--unwindset", ",".join(bounds)])
         result = subprocess.run(args, cwd=ROOT, env=env)
         if result.returncode:
             return result.returncode
@@ -123,8 +130,11 @@ def main() -> int:
         print(f"::group::kani {crate}" if github else f"== kani {crate}", flush=True)
         start = time.monotonic()
         command = ["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate]
-        if crate == "bald-elf-stack-policy":
-            rc = verify_stack_policy(command, env)
+        if crate == "bald-args-pe-options":
+            rc = verify_with_loop_bounds([*command, "-Z", "restrict-vtable", "--solver", "minisat"],
+                                         dict(env, CARGO_BUILD_JOBS="1"), cbmc_args=("--object-bits", "12", "--arrays-uf-never"))
+        elif crate == "bald-elf-stack-policy":
+            rc = verify_with_loop_bounds(command, env)
         elif crate in bounded_checks:
             try:
                 bounded_checks[crate](env)
