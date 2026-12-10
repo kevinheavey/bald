@@ -453,3 +453,43 @@ int main(void) {
     assert!(listing.lines().any(|line| line.ends_with("/libc.so.6")), "{listing}");
     assert!(listing.lines().any(|line| line.ends_with("/ld-linux-x86-64.so.2")), "{listing}");
 }
+
+#[test]
+fn tst_dl_hwcaps_split() {
+    let Some(mut root) = Root::new() else { return };
+    root.configure();
+    root.marker(SONAME, "", 1, None);
+    root.marker(SONAME, "first", 2, None);
+    root.marker(SONAME, "second", 3, None);
+    root.refresh();
+    for (list, expected) in [
+        ("", "1"),
+        (":", "1"),
+        ("::", "1"),
+        ("first", "2"),
+        (":first", "2"),
+        ("first:", "2"),
+        (":first:", "2"),
+        ("first:second", "2"),
+        ("first::second", "2"),
+        (":first:second:", "2"),
+        ("second::first", "3"),
+        ("unknown::second", "3"),
+    ] {
+        let actual = Root::check(root.in_root(&["--glibc-hwcaps-prepend", list], SONAME));
+        assert_eq!(actual, expected, "{list:?}");
+    }
+}
+
+#[test]
+fn tst_dl_is_dso() {
+    let Some(mut cmd) = ldconfig() else { return };
+    let mut t = TestDir::new();
+    let lib = t.path("lib");
+    for (name, soname) in [("libc-2.12.so", "libbald_c_fixture.so.6"), ("ld-2.12.so", "ld-bald-fixture.so.2")] {
+        marker(&mut t, &lib.join(name), Some(soname), 42, None);
+    }
+    output_ok(cmd.args(["-i", "-n"]).arg(&lib), "recognize version-named ELF libraries in ldconfig");
+    assert_eq!(fs::read_link(lib.join("libbald_c_fixture.so.6")).unwrap(), Path::new("libc-2.12.so"));
+    assert_eq!(fs::read_link(lib.join("ld-bald-fixture.so.2")).unwrap(), Path::new("ld-2.12.so"));
+}

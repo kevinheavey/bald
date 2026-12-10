@@ -281,3 +281,181 @@ stack_cases! {
     tst_execstack_prog_static_noexecstack: Program, true, "glibc.rtld.execstack=0";
     tst_execstack_prog_static_tunable: Default, true, "glibc.rtld.execstack=2";
 }
+
+#[test]
+fn tst_decorate_maps() {
+    let mut t = TestDir::new();
+    let image = program(
+        &mut t,
+        r#"
+#define _GNU_SOURCE
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+static pthread_barrier_t barrier;
+static void *worker(void *unused) {
+    pthread_barrier_wait(&barrier);
+    pthread_barrier_wait(&barrier);
+    return NULL;
+}
+static int snapshot(void) {
+    FILE *maps = fopen("/proc/self/maps", "r");
+    if (!maps) return 1;
+    char line[512];
+    int stack = 0, malloc = 0;
+    while (fgets(line, sizeof line, maps)) {
+        if (strstr(line, "glibc: pthread stack")) ++stack;
+        if (strstr(line, "glibc: malloc")) ++malloc;
+    }
+    fclose(maps);
+    printf("%d %d\n", stack, malloc);
+    return 0;
+}
+int main(void) {
+    volatile char *p = malloc(2 * 1024 * 1024);
+    if (!p) return 1;
+    p[0] = 42;
+    pthread_t thread;
+    if (pthread_barrier_init(&barrier, NULL, 2) || pthread_create(&thread, NULL, worker, NULL)) return 2;
+    pthread_barrier_wait(&barrier);
+    int result = snapshot();
+    pthread_barrier_wait(&barrier);
+    if (pthread_join(thread, NULL)) return 3;
+    free((void *)p);
+    return result;
+}
+"#,
+        None,
+        &["-pthread"],
+    );
+    let ld = loader(&image);
+    if !listing(&ld, "").contains("glibc.mem.decorate_maps:") {
+        eprintln!("skipping mapping decoration: loader lacks glibc.mem.decorate_maps");
+        return;
+    }
+    let run = |enabled| {
+        let out = output_ok(
+            Command::new(&image).env_clear().env("GLIBC_TUNABLES", format!("glibc.mem.decorate_maps={enabled}")),
+            "read glibc process mapping annotations",
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(run(0), "0 0\n");
+    let out = run(1);
+    let fields: Vec<u32> = out.split_whitespace().map(|field| field.parse().unwrap()).collect();
+    // Kernels without PR_SET_VMA_ANON_NAME leave both counters at zero.
+    let probe = t.obj(
+        "probe.c",
+        r#"
+#define _GNU_SOURCE
+#include <sys/mman.h>
+#include <sys/prctl.h>
+int main(void) {
+    void *p = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return 2;
+    return prctl(PR_SET_VMA, PR_SET_VMA_ANON_NAME, p, 4096, "bald") != 0;
+}
+"#,
+        &["-fPIE"],
+    );
+    let support = t.path("probe");
+    output_ok(with_bald("cc", &t).arg(probe).arg("-o").arg(&support), "link mapping annotation probe");
+    if Command::new(support).status().unwrap().success() {
+        assert_eq!(fields[0], 1, "{out}");
+        assert!(fields[1] > 0, "{out}");
+    } else {
+        assert_eq!(fields, [0, 0]);
+    }
+}
+
+fn map_32bit(tunable_mode: bool, alignment: bool) {
+    let mut t = TestDir::new();
+    let object = t.obj(
+        "library.c",
+        "#include <stdint.h>\nstatic int marker; uintptr_t address(void) {return (uintptr_t)&marker;}",
+        &["-fPIC"],
+    );
+    let library = t.path("mapping.so");
+    let mut link = with_bald("cc", &t);
+    link.args(["-shared", "-Wl,-soname,mapping.so"]).arg(object);
+    if alignment {
+        link.arg("-Wl,-z,max-page-size=0x200000");
+    }
+    output_ok(link.arg("-o").arg(&library), "link executable mapping test DSO");
+    let image = program(
+        &mut t,
+        r#"
+#include <stdio.h>
+#include <stdint.h>
+uintptr_t address(void);
+int main(void) {printf("%lu %lu\n", (unsigned long)(uintptr_t)&main, (unsigned long)address());}
+"#,
+        Some(&library),
+        &["-no-pie"],
+    );
+    let ld = loader(&image);
+    if tunable_mode && !listing(&ld, "").contains("glibc.cpu.prefer_map_32bit_exec:") {
+        eprintln!("skipping low address hint: loader lacks the mapping tunable");
+        return;
+    }
+    let mut child = Command::new(image);
+    child.env_clear();
+    if tunable_mode {
+        child.env("GLIBC_TUNABLES", "glibc.cpu.prefer_map_32bit_exec=1");
+    } else {
+        child.env("LD_PREFER_MAP_32BIT_EXEC", "1");
+    }
+    let output = output_ok(&mut child, "run with low executable mapping preference");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let addresses: Vec<_> = text.split_whitespace().map(|value| value.parse::<u64>().unwrap()).collect();
+    assert_eq!(addresses.len(), 2, "{text}");
+    assert!(addresses.iter().all(|address| *address > 0 && *address < 0xffff_ffff), "{text}");
+}
+
+#[test]
+fn tst_map_32bit_1a() {
+    map_32bit(false, false);
+}
+
+#[test]
+fn tst_map_32bit_1b() {
+    map_32bit(true, false);
+}
+
+#[test]
+fn tst_map_32bit_2() {
+    map_32bit(false, true);
+}
+
+#[test]
+fn tst_hwcap_tunables() {
+    let mut t = TestDir::new();
+    let image = program(
+        &mut t,
+        r#"
+#define _GNU_SOURCE
+#include <stdio.h>
+#include <string.h>
+#include <sys/platform/x86.h>
+int main(void) {
+    unsigned char src[511], dst[511];
+    for (int i = 0; i < sizeof src; ++i) src[i] = i ^ 71;
+    void *(*volatile copy)(void *, const void *, size_t) = memcpy;
+    copy(dst, src, sizeof src);
+    if (memcmp(src, dst, sizeof src)) return 1;
+    printf("%d %d %d\n", CPU_FEATURE_ACTIVE(AVX), CPU_FEATURE_ACTIVE(AVX2), CPU_FEATURE_ACTIVE(AVX512F));
+    return 0;
+}
+"#,
+        None,
+        &[],
+    );
+    for mask in ["-AVX,-AVX2,-AVX512F", ",-,-AVX,,-AVX2,-AVX512F,,"] {
+        let out = output_ok(
+            Command::new(&image).env_clear().env("GLIBC_TUNABLES", format!("glibc.cpu.hwcaps={mask}")),
+            "check disabled CPU features and memcpy fallback",
+        );
+        assert_eq!(out.stdout, b"0 0 0\n", "{mask}");
+    }
+}

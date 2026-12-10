@@ -279,3 +279,80 @@ fn tst_audit10() {
         vector_arguments(64, "-mavx512f", 1, false);
     }
 }
+
+#[test]
+fn tst_split_dynreloc() {
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        r#"
+#include <stdio.h>
+static int value = 42;
+static int *volatile extra __attribute__((section(".bar"))) = &value;
+int main(void) {printf("foo %d\n", *extra);return 0;}
+"#,
+        &["-fPIE"],
+    );
+    let script = t.path("layout.ld");
+    std::fs::write(&script, "SECTIONS { .bar : { *(.bar) } } INSERT AFTER .rela.dyn;\n").unwrap();
+    let exe = link(&t, "split", &[&main], &["-pie", &format!("-Wl,-T,{}", script.display())]);
+    let sections = readelf_stdout(&["-WS"], &exe);
+    let start = sections.find(" .rela.dyn ").unwrap();
+    assert!(sections[start..].contains(" .bar "), "{sections}");
+    let output = output_ok(Command::new(exe).env("LD_BIND_NOW", "1"), "run ELF with inserted relocated section");
+    assert_eq!(output.stdout, b"foo 42\n");
+}
+
+fn plt_rewrite(mode: u8) {
+    let mut t = TestDir::new();
+    let help = output_ok(Command::new("ld").arg("--help"), "find mark-plt support");
+    if !String::from_utf8(help.stdout).unwrap().contains("-z mark-plt") {
+        eprintln!("skipping PLT rewrite check: system linker cannot generate DT_X86_64_PLT");
+        return;
+    }
+    let module_source = match mode {
+        1 => "int inner(void) {return 42;} int invoke(void) {return inner();}",
+        _ => "int distant(void); int (*saved)(void); int invoke(void) {return distant() + saved();}",
+    };
+    let object = t.obj("marked.c", module_source, &["-fPIC", "-fsemantic-interposition"]);
+    let library = t.path("marked.so");
+    // The marked DSO is the GNU runtime-loader fixture. Bald links the caller.
+    output_ok(
+        Command::new("cc")
+            .arg(object)
+            .args(["-shared", "-Wl,-z,mark-plt,-z,now,-soname,marked.so", "-o"])
+            .arg(&library),
+        "link GNU PLT fixture",
+    );
+    let tags = readelf_stdout(&["-Wd"], &library);
+    assert!(tags.contains("X86_64_PLT"), "{tags}");
+    let source = if mode == 1 {
+        "int invoke(void); int main(void) {return invoke() != 42;}"
+    } else {
+        "int invoke(void); extern int (*saved)(void); int distant(void) {return 21;} int main(void) {saved=distant;return invoke()!=42;}"
+    };
+    let main = t.obj("caller.c", source, &["-fPIC"]);
+    let executable = link(&t, "rewrite", &[&main, &library], &["-no-pie", "-Wl,-z,now,-rpath,$ORIGIN", "-rdynamic"]);
+    let out = output_ok(
+        Command::new(executable)
+            .env_clear()
+            .env("GLIBC_TUNABLES", format!("glibc.cpu.plt_rewrite={mode}"))
+            .env("LD_DEBUG", "files:bindings"),
+        "run loader PLT rewrite mode",
+    );
+    let log = String::from_utf8(out.stderr).unwrap();
+    assert!(log.contains("marked.so") && log.contains(if mode == 1 { "inner" } else { "distant" }), "{log}");
+    if mode == 1 && log.contains("changing '") {
+        assert!(log.contains("changing 'inner' PLT entry") && log.contains("direct branch"), "{log}");
+    }
+}
+
+#[test]
+fn tst_plt_rewrite1() {
+    plt_rewrite(1);
+}
+
+#[test]
+fn tst_plt_rewrite2() {
+    plt_rewrite(2);
+}
