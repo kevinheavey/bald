@@ -1675,3 +1675,35 @@ fn lld_input_errors_keep_their_order_and_limit_under_quiet() {
         assert_eq!(std::fs::read(&out).unwrap(), b"prior output");
     }
 }
+
+#[test]
+fn lld_reads_inputs_between_format_and_mode_diagnostics() {
+    let t = TestDir::new();
+    let driver = t.path("ld.lld");
+    bald_test_support_lld::stage_elf_linker(bald_test_support_base::bald_bfd_executable(), &driver).unwrap();
+    let out = t.path("prior");
+    std::fs::write(&out, b"prior output").unwrap();
+    for (format, expected) in [
+        ("binary", ["cannot open donor.o", "cannot open missing.o"]),
+        ("absent", ["unknown --oformat value: absent", "cannot open donor.o"]),
+    ] {
+        let result = Command::new(&driver)
+            .current_dir(t.path(""))
+            .args(["-r", "-pie", "--error-limit=2", "--oformat", format, "--just-symbols=donor.o", "missing.o", "-o"])
+            .arg(&out)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(result.stderr).unwrap();
+        assert_eq!(result.status.code(), Some(1), "{stderr}");
+        let mut lines = stderr.lines();
+        for message in expected {
+            assert!(lines.next().is_some_and(|line| line.contains(message)), "{stderr}");
+        }
+        if format == "absent" {
+            assert!(lines.next().is_some_and(|line| line.contains("too many errors emitted")), "{stderr}");
+        }
+        assert!(lines.next().is_none(), "{stderr}");
+        assert!(result.stdout.is_empty());
+        assert_eq!(std::fs::read(&out).unwrap(), b"prior output");
+    }
+}

@@ -462,8 +462,12 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-args-elf",
+ "bald-args-script",
  "bald-args-spelling",
+ "bald-args-startup",
  "bald-args-state",
+ "bald-args-values",
+ "bald-elf-error-policy",
  "bald-input-format",
  "bald-native-argv",
 ]
@@ -622,7 +626,6 @@ dependencies = [
  "bald-args-targets",
  "bald-args-values",
  "bald-driver-options",
- "bald-elf-error-policy",
  "bald-env",
  "bald-error",
  "bald-input-format",
@@ -2200,6 +2203,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-args-native",
  "bald-binary-read",
  "bald-dynamic",
  "bald-elf-abi",
@@ -2224,6 +2228,7 @@ dependencies = [
  "bald-resolve-types",
  "bald-script-name",
  "bald-script-targets",
+ "bald-script-types",
  "bald-test-support-resolution",
  "bytemuck",
  "rustc-hash",
@@ -2450,9 +2455,12 @@ dependencies = [
 name = "bald-elf-frontend"
 version = "1.0.0"
 dependencies = [
+ "bald-args-diagnostics",
+ "bald-args-native",
  "bald-args-script",
  "bald-driver-reports",
  "bald-elf-driver",
+ "bald-elf-driver-inputs",
  "bald-error",
  "bald-error-core",
  "bald-input-format",
@@ -11208,6 +11216,7 @@ name = "bald-native-dispatch"
 version = "1.0.0"
 dependencies = [
  "bald-args-diagnostics",
+ "bald-args-native",
  "bald-args-spelling",
  "bald-bumpalloc",
  "bald-driver-options",
@@ -11313,6 +11322,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
+ "bald-args-native",
  "bald-args-types",
  "bald-elf-estimate",
  "bald-env",

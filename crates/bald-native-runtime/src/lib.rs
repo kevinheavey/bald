@@ -88,10 +88,18 @@ fn run(
             return bald_native_types::print_reply(text, help_target, wasm_help, name);
         }
         Err(error) => {
+            let rejected = handoff.rejected_inputs.take();
+            let target = handoff.frontend.or(named_gnu_driver.then_some(InputFormat::Elf));
             return handoff.reject(
                 |probe| backend.wasm(argv, invocation, probe),
                 |banner| {
                     bald_driver_reports::print_version_banner(banner);
+                    let error = match rejected {
+                        Some(inputs) if inputs.applies_to(target) => {
+                            backend.rejected_elf_inputs(inputs, &diagnostics, error)
+                        }
+                        _ => error,
+                    };
                     Err(error.into())
                 },
             );

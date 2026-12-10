@@ -101,6 +101,7 @@ fn semantic_dispatch_agrees_with_early_option_boundaries() {
                     Default::default(),
                     None,
                     None,
+                    None,
                     (&words, syntax, bald_args_parse_macho::dylib_versions::Target::Options),
                 );
                 let next = HEADS.with_borrow(|heads| {

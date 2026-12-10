@@ -102,7 +102,7 @@ impl<'arg> InputState<'arg> {
     pub fn group(&self) -> u32 {
         self.groups.group()
     }
-    fn finish_default_dirlist(&mut self) {
+    pub fn finish_default_dirlist(&mut self) {
         if let Some(list) = self.default_dirlist.take() {
             let list = list.strip_prefix("P,").unwrap_or(&list);
             let dirs = list.split(':').filter(|dir| !dir.is_empty());

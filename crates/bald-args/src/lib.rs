@@ -5,12 +5,13 @@ use bald_args_common::{CommonArgs, Input};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::{OrphanHandling, SectionOrder};
 use bald_args_native::information::{LinkParse, short_version};
+use bald_args_native::rejected::{RejectedElfInputs, normalize_input_paths};
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
 use bald_args_spelling::{names_ld_bfd, names_ld_lld, names_lld_link_or_ld64};
 use bald_args_state::{CommonState, InputState, ParseState, PrintRequest};
 use bald_args_types::Args;
-use bald_args_values::{expand_sysroot_path, print_text};
+use bald_args_values::print_text;
 use bald_driver_options::{Driver, scan};
 use bald_error::ResultExt as _;
 use bald_error::implementation::anyhow_context as context_error_literal;
@@ -48,7 +49,7 @@ pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
     argv: I,
     program: Option<&std::ffi::OsStr>,
     incremental: bald_args_incremental::Hints,
-    link: &mut LinkParse,
+    link: &mut LinkParse<'arg>,
     default_pe: bool,
 ) -> bald_error_core::Result<(ParseOutcome<'arg>, bool)> {
     let process = program.is_none().then(|| std::env::args_os().next()).flatten();
@@ -60,11 +61,14 @@ pub fn parse_link<'arg, I: Iterator<Item = &'arg str>>(
         program,
         incremental,
         (link.frontend, Target::for_link(&mut link.frontend, bald_args_native::input_format)),
-        Some((&mut probe_wasm, &mut link.version_banner)),
+        Some((&mut probe_wasm, &mut link.version_banner, &mut link.rejected_inputs)),
         default_pe,
     )
-    .with_kind(ErrorKind::InvalidInvocation)?;
-    Ok((parsed, probe_wasm))
+    .with_kind(ErrorKind::InvalidInvocation);
+    if let Some(inputs) = &mut link.rejected_inputs {
+        inputs.prepare();
+    }
+    Ok((parsed?, probe_wasm))
 }
 
 fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
@@ -73,11 +77,14 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
     program: Option<&std::ffi::OsStr>,
     incremental: bald_args_incremental::Hints,
     (frontend, target): (Option<InputFormat>, Target<'_>),
-    link_info: Option<(&mut bool, &mut Option<String>)>,
+    link_info: Option<(&mut bool, &mut Option<String>, &mut Option<RejectedElfInputs<'arg>>)>,
     default_pe: bool,
 ) -> Result<ParseOutcome<'arg>> {
     let linking = link_info.is_some();
-    let (mut probe_wasm, link_banner) = link_info.unzip();
+    let (mut probe_wasm, link_banner, mut rejected) = match link_info {
+        Some((probe, banner, inputs)) => (Some(probe), Some(banner), Some(inputs)),
+        None => (None, None, None),
+    };
     let mut argv: Vec<&'arg str> = argv.collect();
     let native_argv = bald_native_argv::Parse::prepare(&mut argv);
     let bfd = program.is_some_and(names_ld_bfd);
@@ -158,6 +165,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         native_argv,
         script_remap,
         incremental.requested,
+        rejected.as_deref_mut(),
         (&argv, syntax, target.for_driver(driver)),
     ) {
         Ok(ControlFlow::Continue(mut state)) => {
@@ -243,7 +251,11 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if pe_gnu {
                 bald_args_pe_defaults::gnu::search_paths(&mut state, program);
             }
-            bald_args_native::elf_output::finish_options(&mut state, pe_gnu, linking)?;
+            let finished = bald_args_native::elf_output::finish_options(&mut state, pe_gnu, linking);
+            if let Err(error) = finished {
+                RejectedElfInputs::mode_error(rejected, state, pe_gnu);
+                return Err(error);
+            }
             if let Some(arch) = state.optimization.emulation {
                 state.common.aux_hash ^= (arch as u64).wrapping_add(1).rotate_left(29)
                     ^ u64::from(state.optimization.osabi.unwrap_or(0)).rotate_left(41);
@@ -263,7 +275,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
             if linking {
                 if driver == Driver::Gnu {
-                    bald_args_parser::check_gnu_filtees(&state).map_err(bald_error::invalid_invocation)?;
+                    bald_args_native::elf_output::check_gnu_filtees(&state).map_err(bald_error::invalid_invocation)?;
                 }
                 if let Some(message) = state.macho.selected_platform_error(state.common.mode.relocatable()) {
                     bail!(message);
@@ -271,7 +283,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 bald_env::check_incremental(state.elf_link.incremental_explicit)?;
             }
             state.pe_size_errors.finish()?;
-            let mut args = finish_parse(diagnostics, state, pe_gnu, incremental)?;
+            let mut args = finish_parse(diagnostics, state, pe_gnu, incremental, rejected)?;
             args.common.version_banner = banner.take();
             if lld {
                 args.elf.dynamic.lld_binding_defaults();
@@ -288,7 +300,10 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
         Err(_) if bald_args_parser::information::coff_version_requested(&argv, driver) => {
             bald_args_parser::information::Reply::Coff(PrintRequest::Version)
         }
-        Err(error) => return Err(error),
+        Err(error) => {
+            RejectedElfInputs::version_on_error(rejected, link_banner, version);
+            return Err(error);
+        }
     };
     bald_args_parser::information::render_request(&argv, driver, request, linking, render).map(ControlFlow::Break)
 }
@@ -541,25 +556,7 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     if state.elf_link.inhibit_common && !state.common.mode.shared() {
         bail!("--no-define-common may not be used without -shared");
     }
-    bald_args_script::expand_sysroot_inputs(
-        &mut state.input.inputs,
-        state.elf_link.sysroot.as_deref(),
-        state.common.mode.lld(),
-    );
-    for directory in &mut state.input.lib_dirs {
-        if state.common.mode.lld() {
-            if directory.as_os_str().as_encoded_bytes().starts_with(b"=")
-                && let Some(tail) = directory.to_str().and_then(|path| path.strip_prefix('='))
-            {
-                *directory = match state.elf_link.sysroot.as_deref().filter(|root| !root.as_os_str().is_empty()) {
-                    Some(root) => root.join(tail.trim_start_matches('/')),
-                    None => PathBuf::from(tail),
-                };
-            }
-        } else {
-            *directory = expand_sysroot_path(directory, state.elf_link.sysroot.as_deref());
-        }
-    }
+    normalize_input_paths(state);
     let root = state.common.chroot.clone();
     bald_chroot::rebase(root.as_deref(), &mut state.common.output);
     for path in [
@@ -697,6 +694,7 @@ fn finish_parse<'arg>(
     mut state: ParseState<'arg>,
     pe_gnu: bool,
     incremental: bald_args_incremental::Hints,
+    rejected: Option<&mut Option<RejectedElfInputs<'arg>>>,
 ) -> Result<Args<'arg>> {
     if state.macho.ld64_syntax && state.diagnostics.save_temps {
         bail!("option -save-temps is not supported by bald: Mach-O LTO keeps no intermediate files");
@@ -725,6 +723,15 @@ fn finish_parse<'arg>(
         && !state.common.mode.relocatable()
     {
         bail!("--strip-all and --emit-relocs may not be used together");
+    }
+    if state.common.mode.relocatable()
+        && (state.common.mode.pie() || state.common.mode.shared())
+        && bald_args_native::is_elf_lld(&state, pe_gnu)
+        && bald_args_native::has_link_inputs(&state)
+        && let Err(error) = bald_args_native::elf_output::resolve(&state, pe_gnu)
+    {
+        RejectedElfInputs::mode_error(rejected, state, pe_gnu);
+        return Err(error);
     }
     let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
     bald_args_incremental::finish(&mut state, incremental);
