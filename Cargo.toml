@@ -301,7 +301,7 @@ bald-elf-replace-valid = { path = "crates/bald-elf-replace-valid", version = "1.
 bald-elf-replace-writable = { path = "crates/bald-elf-replace-writable", version = "1.0.0" }
 bald-elf-replace-zeroed = { path = "crates/bald-elf-replace-zeroed", version = "1.1.0" }
 bald-elf-replan = { path = "crates/bald-elf-replan", version = "1.0.0" }
-bald-elf-reports = { path = "crates/bald-elf-reports", version = "2.0.0" }
+bald-elf-reports = { path = "crates/bald-elf-reports", version = "3.0.0" }
 bald-elf-reserved-symbols = { path = "crates/bald-elf-reserved-symbols", version = "1.0.0" }
 bald-elf-reuse = { path = "crates/bald-elf-reuse", version = "1.0.0" }
 bald-elf-rpath = { path = "crates/bald-elf-rpath", version = "1.0.0" }
@@ -319,7 +319,7 @@ bald-elf-types = { path = "crates/bald-elf-types", version = "1.0.0" }
 bald-elf-x86-64 = { path = "crates/bald-elf-x86-64", version = "1.0.0" }
 bald-elf64-view = { path = "crates/bald-elf64-view", version = "1.1.0" }
 bald-default-cache = { path = "crates/bald-default-cache", version = "1.0.0" }
-bald-env = { path = "crates/bald-env", version = "2.8.0" }
+bald-env = { path = "crates/bald-env", version = "2.9.0" }
 bald-error = { path = "crates/bald-error", version = "1.0.0" }
 bald-error-core = { path = "crates/bald-error-core", version = "1.0.0" }
 bald-exiting = { path = "crates/bald-exiting", version = "1.2.0" }
@@ -899,7 +899,7 @@ bald-pe-driver-types = { path = "crates/bald-pe-driver-types", version = "1.0.0"
 bald-pe-export = { path = "crates/bald-pe-export", version = "1.0.0" }
 bald-pe-export-request = { path = "crates/bald-pe-export-request", version = "4.0.0" }
 bald-pe-extract-load = { path = "crates/bald-pe-extract-load", version = "1.0.0" }
-bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "13.1.0" }
+bald-pe-extract-scan = { path = "crates/bald-pe-extract-scan", version = "14.0.0" }
 bald-pe-extract-queue = { path = "crates/bald-pe-extract-queue", version = "1.0.0" }
 bald-pe-extract-resume = { path = "crates/bald-pe-extract-resume", version = "1.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "1.0.0" }
@@ -990,7 +990,7 @@ bald-pe-lto-policy = { path = "crates/bald-pe-lto-policy", version = "3.0.0" }
 bald-pe-lto-selection = { path = "crates/bald-pe-lto-selection", version = "1.0.0" }
 bald-pe-lto-support = { path = "crates/bald-pe-lto-support", version = "1.0.0" }
 bald-pe-map = { path = "crates/bald-pe-map", version = "1.0.0" }
-bald-pe-names = { path = "crates/bald-pe-names", version = "1.1.0" }
+bald-pe-names = { path = "crates/bald-pe-names", version = "2.0.0" }
 bald-pe-option-files = { path = "crates/bald-pe-option-files", version = "4.0.0" }
 bald-pe-option-warnings = { path = "crates/bald-pe-option-warnings", version = "1.0.0" }
 bald-pe-pdb = { path = "crates/bald-pe-pdb", version = "2.0.0" }
