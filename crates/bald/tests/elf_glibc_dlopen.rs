@@ -955,3 +955,261 @@ fn tst_initorder2() {
     let exe = build_program(&mut t, "int main(void) { puts(\"main\"); }", &[&a, &d, &c]);
     check(&exe, "init: d\ninit: c\ninit: b\ninit: a\nmain\nfini: a\nfini: b\nfini: c\nfini: d\n");
 }
+
+fn local_lookup(use_origin: bool) {
+    let mut t = TestDir::new();
+    for (file, increment) in [("left.so", 22), ("right.so", 52)] {
+        module(&mut t, file, &format!("int foo(int); int query(int n) {{ return foo(n) + {increment}; }}"), &[], &[]);
+    }
+    let paths = if use_origin { "one(\"${ORIGIN}/left.so\");" } else { "one(\"left.so\"); one(\"right.so\");" };
+    let exe = build_program(
+        &mut t,
+        &format!(
+            r#"
+#include <stdlib.h>
+int foo(int value) {{ return value + 10; }}
+static void one(const char *path) {{
+    void *handle = dlopen(path, RTLD_LAZY);
+    if (!handle) {{ fputs(dlerror(), stderr); abort(); }}
+    int (*query)(int) = dlsym(handle, "query");
+    if (!query) abort();
+    printf("%d\n", query(10));
+    if (dlclose(handle)) abort();
+}}
+int main(void) {{ {paths} return 0; }}
+"#
+        ),
+        &[],
+    );
+    check(&exe, if use_origin { "42\n" } else { "42\n72\n" });
+}
+
+#[test]
+fn origtest() {
+    local_lookup(true);
+}
+
+#[test]
+fn restest1() {
+    local_lookup(false);
+}
+
+#[test]
+fn restest2() {
+    let mut t = TestDir::new();
+    let exe = build_program(
+        &mut t,
+        r#"
+#include <stdlib.h>
+#include <unistd.h>
+static pid_t real_pid;
+pid_t getpid(void) {
+    pid_t (*next)(void) = dlsym(RTLD_NEXT, "getpid");
+    if (!next) abort();
+    real_pid = next();
+    return real_pid + 26;
+}
+int main(void) {
+    pid_t (*lookup)(void) = dlsym(RTLD_DEFAULT, "getpid");
+    if (!lookup || lookup != getpid) return 1;
+    pid_t observed = lookup();
+    printf("%d %d\n", real_pid > 0, observed - real_pid);
+    return 0;
+}
+"#,
+        &[],
+    );
+    check(&exe, "1 26\n");
+}
+
+#[test]
+fn constload1() {
+    let mut t = TestDir::new();
+    module(&mut t, "inner.so", "int outer_value(void); int inner_value(void) {return outer_value() - 21;}", &[], &[]);
+    let outer = r#"
+#include <dlfcn.h>
+#include <stdlib.h>
+#include <stdio.h>
+static void *inner;
+int inner_value(void);
+int outer_value(void) { return -21; }
+int query(void) { return 42 + inner_value(); }
+static __attribute__((constructor)) void init(void) {
+    inner = dlopen("inner.so", RTLD_GLOBAL | RTLD_LAZY);
+    if (!inner) abort();
+    puts("loaded");
+}
+static __attribute__((destructor)) void fini(void) {
+    if (dlclose(inner)) abort();
+    puts("closed");
+}
+"#;
+    module(&mut t, "outer.so", outer, &[], &[]);
+    let exe = build_program(
+        &mut t,
+        r#"
+int main(void) {
+    void *h = dlopen("outer.so", RTLD_GLOBAL | RTLD_LAZY);
+    if (!h) return 1;
+    int (*query)(void) = dlsym(h, "query");
+    if (!query) return 2;
+    printf("%d\n", query());
+    return dlclose(h);
+}
+"#,
+        &[],
+    );
+    check(&exe, "loaded\n0\nclosed\n");
+}
+
+#[test]
+fn unload6() {
+    let mut t = TestDir::new();
+    for (file, dependency) in [("two.so", "three.so"), ("three.so", "one.so")] {
+        module(
+            &mut t,
+            file,
+            &format!(
+                r#"
+#include <dlfcn.h>
+#include <stdlib.h>
+static void *child;
+static __attribute__((constructor)) void init(void) {{
+    child = dlopen("{dependency}", RTLD_LAZY);
+    if (!child) abort();
+}}
+static __attribute__((destructor)) void fini(void) {{
+    if (dlclose(child)) abort();
+}}
+"#
+            ),
+            &[],
+            &[],
+        );
+    }
+    module(
+        &mut t,
+        "one.so",
+        r#"
+#include <dlfcn.h>
+int query(int n) {
+    void *h = dlopen("two.so", RTLD_LAZY);
+    return !h || dlclose(h) ? -1 : n + 8;
+}
+"#,
+        &[],
+        &[],
+    );
+    let exe = build_program(
+        &mut t,
+        r#"
+int main(void) {
+    void *h = dlopen("one.so", RTLD_LAZY);
+    if (!h) return 1;
+    int (*query)(int) = dlsym(h, "query");
+    if (!query) return 2;
+    printf("%d\n", query(16));
+    return 0;
+}
+"#,
+        &[],
+    );
+    check(&exe, "24\n");
+}
+
+#[test]
+fn tst_dlsym_error() {
+    let mut t = TestDir::new();
+    let exe = build_program(
+        &mut t,
+        r#"
+#include <string.h>
+int main(void) {
+    void *libc = dlopen("libc.so.6", RTLD_LAZY);
+    if (!libc) return 1;
+    void *scopes[] = {RTLD_DEFAULT, RTLD_NEXT, libc};
+    const char *versions[] = {NULL, "NO_SUCH_VERSION", "GLIBC_PRIVATE"};
+    for (int scope = 0; scope < 3; ++scope)
+        for (int version = 0; version < 3; ++version) {
+            char name[40];
+            snprintf(name, sizeof name, "missing_symbol_%d_%d", scope, version);
+            const char *ver = versions[version];
+            void *symbol = ver ? dlvsym(scopes[scope], name, ver) : dlsym(scopes[scope], name);
+            if (symbol) return 2;
+            const char *error = dlerror();
+            if (!error || !strstr(error, ": undefined symbol: ")) return 3;
+            puts(strstr(error, ": undefined symbol: "));
+            if (dlerror()) return 4;
+        }
+    return dlclose(libc);
+}
+"#,
+        &[],
+    );
+    let mut expected = String::new();
+    for scope in 0..3 {
+        for (version, suffix) in ["", ", version NO_SUCH_VERSION", ", version GLIBC_PRIVATE"].iter().enumerate() {
+            expected.push_str(&format!(": undefined symbol: missing_symbol_{scope}_{version}{suffix}\n"));
+        }
+    }
+    check(&exe, &expected);
+}
+
+#[test]
+fn tst_dlmopen_gethostbyname() {
+    let mut t = TestDir::new();
+    module(
+        &mut t,
+        "lookup.so",
+        "#include <netdb.h>\n#include <nss.h>\nint lookup(void) {\n\
+         if (__nss_configure_lookup(\"hosts\", \"files\")) return -1;\n\
+         return gethostbyname(\"localhost\") != 0; }",
+        &[],
+        &[],
+    );
+    let exe = build_program(
+        &mut t,
+        r#"
+int main(void) {
+    void *h = dlmopen(LM_ID_NEWLM, "lookup.so", RTLD_NOW);
+    if (!h) return 1;
+    int (*lookup)(void) = dlsym(h, "lookup");
+    if (!lookup) return 2;
+    printf("%d\n", lookup());
+    return dlclose(h);
+}
+"#,
+        &[],
+    );
+    check(&exe, "1\n");
+}
+
+#[test]
+fn tst_global2() {
+    let mut t = TestDir::new();
+    module(&mut t, "provider.so", "int call_me(void) { return 42; }", &[], &[]);
+    let parent = module(
+        &mut t,
+        "parent.so",
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+int test(void) {
+    void *provider = dlopen("provider.so", RTLD_LAZY | RTLD_GLOBAL);
+    if (!provider) return -1;
+    int (*call_me)(void) = dlsym(RTLD_DEFAULT, "call_me");
+    int result = call_me ? call_me() : -2;
+    return dlclose(provider) ? -3 : result;
+}
+"#,
+        &[],
+        &["-Wl,--enable-new-dtags"],
+    );
+    let main =
+        t.obj("main.c", "#include <stdio.h>\nint test(void); int main(void) {printf(\"%d\\n\", test());}", &["-fPIE"]);
+    let exe = link(&t, "global2", &[&main, &parent], &["-pie", "-Wl,--enable-new-dtags"]);
+    for image in [&parent, &exe] {
+        assert!(readelf_stdout(&["-Wd"], image).contains("(RUNPATH)"));
+    }
+    check(&exe, "42\n");
+}
