@@ -140,6 +140,41 @@ fn info_waits_for_the_selected_emulation_and_uses_recognisable_versions() {
     bald_script::parse(script).unwrap();
 }
 #[test]
+fn gnu_emulation_diagnostics_use_the_last_visible_selector_before_information_requests() {
+    let version = printed("ld.bfd", &["--version"]);
+    for words in [
+        &["-m", "wrong", "-melf_x86_64", "--version"][..],
+        &["--version", "-melf_x86_64", "-o", "-mwrong"],
+        &["--version", "-m486", "-mips64r6"],
+        &["--version", "-map", "output.map"],
+        &["-map-w", "--version"],
+    ] {
+        let outcome = parse_with_diagnostics_and_program(
+            &Diagnostics::default(),
+            words.iter().copied(),
+            Some(OsStr::new("ld.bfd")),
+        )
+        .unwrap_or_else(|error| panic!("{words:?}: {error}"));
+        let ControlFlow::Break(text) = outcome else { panic!("{words:?} did not print the version") };
+        assert_eq!(text, version, "{words:?}");
+    }
+    for (words, diagnostic) in [
+        (&["--version", "-mwrong"][..], "unsupported emulation wrong"),
+        (&["--version", "-m"][..], "-m requires an argument"),
+        (&["-mwrong", "-o", "-melf_x86_64", "--version"][..], "unsupported emulation wrong"),
+        (&["--version", "-m", "ips64r6"][..], "unsupported emulation ips64r6"),
+    ] {
+        let error = parse_with_diagnostics_and_program(
+            &Diagnostics::default(),
+            words.iter().copied(),
+            Some(OsStr::new("ld.bfd")),
+        )
+        .err()
+        .expect("invalid emulation must precede the version banner");
+        assert!(error.to_string().contains(diagnostic), "{words:?}: {error}");
+    }
+}
+#[test]
 fn lld_information_requests_precede_conflicting_elf_output_modes() {
     for program in ["ld.lld", "bald"] {
         for (request, control) in [("--help", "--help"), ("--version", "--version"), ("-v", "--version")] {

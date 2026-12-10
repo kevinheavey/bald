@@ -30,11 +30,17 @@ fn main() {
     // Integer slices into one blob avoid hundreds of PIE loader relocations.
     let mut option_names = String::new();
     let mut identities = BTreeMap::new();
+    // Specialize joined -m recognition to the relevant part of the same catalogs.
+    let mut m_spellings: BTreeSet<_> = single.iter().map(String::as_str).filter(|name| name.starts_with('m')).collect();
     let options = options
         .lines()
         .filter(|line| !line.starts_with('#'))
         .filter_map(|line| line.split_once(' '))
         .map(|(name, identity)| {
+            // A GNU long-only abbreviation can take precedence over joined -mNAME.
+            if name.starts_with('m') && identity.starts_with("regular@") {
+                m_spellings.extend((2..=name.len()).map(|end| &name[..end]));
+            }
             let start = u16::try_from(option_names.len()).expect("GNU option blob exceeds u16");
             let len = u8::try_from(name.len()).expect("GNU option name exceeds u8");
             option_names.push_str(name);
@@ -45,10 +51,17 @@ fn main() {
         })
         .collect::<Vec<_>>()
         .join(",");
+    let m_spellings = m_spellings.iter().map(|name| format!("{name:?}")).collect::<Vec<_>>().join(" | ");
+    let m_long = names
+        .iter()
+        .filter(|name| name.starts_with('m'))
+        .map(|name| format!("{name:?}"))
+        .collect::<Vec<_>>()
+        .join(" | ");
     let output = Path::new(&std::env::var_os("OUT_DIR").unwrap()).to_path_buf();
     std::fs::write(
         output.join("long_options.rs"),
-        format!("fn parsed_long_option(name: &str) -> bool {{ matches!(name, {patterns}) }}\nfn gnu_required_option(name: &str) -> bool {{ matches!(name, {required}) }}\n"),
+        format!("fn parsed_long_option(name: &str) -> bool {{ matches!(name, {patterns}) }}\nfn gnu_required_option(name: &str) -> bool {{ matches!(name, {required}) }}\nfn m_single_or_prefix(name: &str) -> bool {{ matches!(name, {m_spellings}) }}\nfn m_long(name: &str) -> bool {{ matches!(name, {m_long}) }}\n"),
     )
     .unwrap();
     std::fs::write(output.join("driver_options.rs"),

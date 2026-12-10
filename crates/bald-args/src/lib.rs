@@ -304,16 +304,13 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
 /// GNU ld picks its emulation from `-m` (or LDEMULATION) before it parses
 /// anything else (`get_emulation`), so an unknown one fails even a
 /// `--version` probe. `ldemul_choose_mode` drops a leading "gld".
-fn gnu_emulation_prescan<'a>(argv: &[&'a str], mut chosen: Option<&'a str>) -> Result<()> {
-    // Only the separate spelling: bald's own grammar takes ld64 and PE
-    // options that also begin with -m (-map, -major-os-version=...).
-    if argv.contains(&"-m") {
-        for (arg, values) in scan::Options::new(argv, Driver::Gnu) {
-            if arg == "-m" {
-                chosen = values.first().copied();
-            }
-        }
-    }
+fn gnu_emulation_prescan<'a>(argv: &[&'a str], configured: Option<&'a str>) -> Result<()> {
+    use scan::EmulationOption;
+    let chosen = match scan::gnu_emulation_option(argv) {
+        Some(EmulationOption::Named(name)) => Some(name),
+        Some(EmulationOption::Missing) => bail!("-m requires an argument"),
+        None => configured,
+    };
     match chosen {
         Some(name) => bald_args_values::check_emulation(name.strip_prefix("gld").unwrap_or(name)).map(drop),
         None => Ok(()),
