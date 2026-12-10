@@ -2,6 +2,8 @@ name: RELRO runtime
 
 on:
   workflow_dispatch:
+  push:
+    branches: ['verify/relro-runtime-ab-20261210']
 
 permissions:
   contents: read
@@ -21,6 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        profile: [candidate, baseline]
     runs-on: ${{ matrix.runner }}
     # Pinned on x86-64 only (Ubuntu's snapshot service has no ARM ports archive): see .github/actions/pinned-ubuntu. An empty image runs
     # the other entries on their runners.
@@ -39,9 +42,9 @@ jobs:
     env:
       # These tests inspect and load the linked ELF files. Compiling the linker
       # itself accounted for over 16 minutes of the x64 native test step.
-      CARGO_PROFILE_CI_TEST_OPT_LEVEL: '0'
-      CARGO_PROFILE_CI_TEST_DEBUG: '0'
-      CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: '1'
+      CARGO_PROFILE_CI_TEST_OPT_LEVEL: ${{ matrix.profile == 'candidate' && '0' || '3' }}
+      CARGO_PROFILE_CI_TEST_DEBUG: ${{ matrix.profile == 'candidate' && '0' || 'line-tables-only' }}
+      CARGO_PROFILE_CI_TEST_CODEGEN_UNITS: ${{ matrix.profile == 'candidate' && '1' || '16' }}
       CARGO_INCREMENTAL: '0'
       CARGO_BUILD_JOBS: '2'
       KERNEL_BUILD_JOBS: '2'
@@ -143,7 +146,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: relro-runtime-${{ matrix.runner }}
+          name: relro-runtime-${{ matrix.runner }}-${{ matrix.profile }}
           path: |
             relro-tests.log
             ${{ runner.temp }}/relro-kernels/runtime-*.log
