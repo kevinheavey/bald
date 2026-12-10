@@ -118,7 +118,16 @@ fn record_present(
                     && recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
                     && only_user(name, oi as u32)
             };
-            (namespace::native_order_independent(object), namespace::dependencies(object, &imported, &private), parsed)
+            let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
+            let settled = |key: u128| {
+                imported(key)
+                    || member(oi)
+                        && recorded.search(key).is_ok_and(|at| {
+                            matches!(recorded.at(at).1, Resolved::Defined { .. })
+                                && recorded.owner(at).is_some_and(|o| (o as usize) < oi && member(o as usize))
+                        })
+            };
+            (namespace::native_order_independent(object), namespace::dependencies(object, &settled, &private), parsed)
         })
         .collect();
     for (&oi, (native, dependencies, parsed)) in semantic_objects.iter().zip(facts) {
@@ -403,7 +412,23 @@ fn dependencies(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_orde
     state.selection_dependencies.get(oi, object.data, || work_out(state, oi, object, guid_order))
 }
 fn work_out(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
-    let imported = |key| !guid_order && imports(state, key);
+    // A reference the walk meets defined: an import offer (`imports`), or a
+    // name an archive member fetched before this one defines. Members load
+    // in image order, as the full link recorded it (`require_physical_order`);
+    // command-line objects do not (a library read before them loads first).
+    let physical = state.roots.as_ref().and_then(|r| r.selection_order.as_ref()).is_some()
+        && require_physical_order(state).is_ok();
+    let member = |o: usize| state.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
+    let imported = |key| {
+        !guid_order && imports(state, key)
+            || physical
+                && member(oi)
+                && state.added.binary_search_by_key(&key, |row| row.key).is_err()
+                && state.names.search(key).is_ok_and(|at| {
+                    matches!(state.names.at(at).1, Resolved::Defined { .. })
+                        && state.names.owner(at).is_some_and(|o| (o as usize) < oi && member(o as usize))
+                })
+    };
     let private = |name: &[u8]| {
         let key = name_key(name);
         // An auto-import link's ledger (`State::pseudo`) roots names as
