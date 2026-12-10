@@ -8,9 +8,11 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use bald_test_support_drivers::output_with_timeout;
+use serde_json::Value;
 
 mod benchmark;
 mod guards;
+mod pgo;
 mod portability;
 mod reference_lld;
 mod routing;
@@ -50,4 +52,14 @@ fn successful(command: &mut Command) -> Output {
     let output = run(command);
     assert!(output.status.success(), "{command:?}: {}\n{}", output.status, String::from_utf8_lossy(&output.stderr));
     output
+}
+
+fn evaluate(code: &str, input: Value) -> Value {
+    let program = format!(
+        "import json, sys\nfrom script_support import load_script\ndata = json.loads(sys.argv[1])\n{code}\nprint(json.dumps(result))"
+    );
+    let output = successful(python().args(["-c", &program, &input.to_string()]));
+    serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
+        panic!("{error}: invalid JSON from Python: {}", String::from_utf8_lossy(&output.stdout))
+    })
 }
