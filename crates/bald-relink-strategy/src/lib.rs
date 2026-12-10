@@ -483,8 +483,14 @@ fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat
 
 /// Whether the output is as its last link left it: by the identity its cache
 /// recorded, or a cold link's [`first_mark`]. `Some(None)` for its first link.
+/// An output a build renamed after linking (`<name>.tmp` to `<name>`) counts
+/// as kept while the renamed file is unchanged and small enough to copy
+/// back: the patch restores a copy of it (`bald_output_renamed`).
 fn previous_output_kept(cache: CacheCommit<'_>) -> Option<Option<bool>> {
-    let current = bald_input_cache_io::stat_path(cache.output_path()?).map(|(_, identity)| identity);
+    let output = cache.output_path()?;
+    let current = bald_input_cache_io::stat_path(output)
+        .map(|(_, identity)| identity)
+        .or_else(|| bald_output_renamed::previous_identity(output));
     // A cold link disowns the cache it found: the mark it left is newer.
     if let Some(loaded) =
         cache.read().loaded().map(|loaded| loaded.output().identity()).filter(|id| id.size != u64::MAX)

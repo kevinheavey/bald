@@ -373,10 +373,17 @@ does that first link leave room for patches, as nothing will patch its
 output, so it writes what `--no-incremental` writes. The
 output's next link prepares the cache (and leaves the room), so the first
 relink after a clean build links in full and later ones patch. Nor does such a link prepare one when the
-output's last link left it moved or changed (a build that links to a temporary
-name and renames it, or strips it in place), as nothing could patch it;
+output's last link left it moved or changed (a build that moves it elsewhere,
+or strips it in place), as nothing could patch it;
 rustc's links, whose output is restored from a copy kept beside the cache,
-still do. A copy of a rustc-driven output is kept beside its cache only once a
+still do. So does a build that links to `<name>.tmp` and renames it to
+`<name>` (`-o $@.tmp && mv $@.tmp $@`), for outputs of up to 4 MiB: when
+`<name>` is still exactly the file the last link wrote (same size,
+modification time, inode and device), the next link copies it to
+`<name>.tmp` and patches the copy, leaving `<name>` as it was until the
+build renames over it. Larger renamed outputs link in full: copying them
+cost about as much as a patch saves, and Firedancer's larger edited outputs
+declined their patches anyway. A copy of a rustc-driven output is kept beside its cache only once a
 link has found that output deleted (rustc deletes a binary Cargo also names
 under `target/<profile>/` before each link); that link links in full. Test
 binaries, which rustc leaves in place, keep no copy. Pass `--incremental` to

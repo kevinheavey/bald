@@ -53,16 +53,17 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     t.compile("entry.s", &entry(43), &["-g"]);
     link(&t, "out", &[], 43);
     assert!(cache(&t, "out"));
-    // A build that links each output under a temporary name and renames it
-    // leaves nothing to patch: its next link prepares no cache either. One
-    // that leaves the output where it was prepares again.
-    link(&t, "renamed.tmp", &[], 43);
-    std::fs::rename(t.path("renamed.tmp"), t.path("renamed")).unwrap();
-    let again = link(&t, "renamed.tmp", &[], 43);
+    // A build that moves each output away after linking it leaves nothing
+    // to patch: its next link prepares no cache either. One that leaves the
+    // output where it was prepares again. (A `<name>.tmp` renamed to
+    // `<name>` is the exception; see the test below.)
+    link(&t, "moved", &[], 43);
+    std::fs::rename(t.path("moved"), t.path("elsewhere")).unwrap();
+    let again = link(&t, "moved", &[], 43);
     assert!(again.contains("deferred (its last output was moved or changed)"), "{again}");
-    assert!(!cache(&t, "renamed.tmp"));
-    let kept = link(&t, "renamed.tmp", &[], 43);
-    assert!(!kept.contains("deferred") && cache(&t, "renamed.tmp"), "{kept}");
+    assert!(!cache(&t, "moved"));
+    let kept = link(&t, "moved", &[], 43);
+    assert!(!kept.contains("deferred") && cache(&t, "moved"), "{kept}");
     // However large: Cargo links a workspace's test binaries at once, and
     // their caches held the build on writeback.
     t.compile("big.s", ".section .debug_big,\"\",@progbits\n.zero 285212672\n", &[]);
@@ -89,4 +90,68 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     assert!(!asked.contains("deferred") && cache(&t, "asked"), "{asked}");
     let named = link(&t, "named", &["--cache=named.cache"], 43);
     assert!(!named.contains("deferred") && t.path("named.cache").exists(), "{named}");
+}
+
+/// A build that links to `<name>.tmp` and renames it to `<name>`
+/// (Firedancer's `-o $@.tmp && mv $@.tmp $@`) still relinks incrementally:
+/// the renamed file is the output the cache describes, so the next link
+/// prepares the cache and the one after patches a copy of it. The build's
+/// own file stays as it was until the build renames the new output over it.
+#[test]
+fn a_build_that_renames_its_tmp_output_still_patches_a_copy() {
+    if !x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    fn link(t: &TestDir, objects: &[&str]) -> String {
+        let result = Command::new(bald_executable())
+            .current_dir(t.dir.path())
+            .args(["--no-fork", "--stats", "-o", "app.tmp"])
+            .args(objects)
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INCREMENTAL")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(result.status.success(), "{stderr}");
+        stderr
+    }
+    let cache = |t: &TestDir| t.path("app.tmp.bald-cache.d/app.tmp.bald-cache").exists();
+    let rename = |t: &TestDir| std::fs::rename(t.path("app.tmp"), t.path("app")).unwrap();
+    let pad = ".data\n.globl pad\npad: .zero 65536\n";
+    t.compile("entry.s", &entry(42), &["-g"]);
+    t.compile("pad.s", pad, &[]);
+    let first = link(&t, &["entry.o", "pad.o"]);
+    assert!(first.contains("deferred (first link)") && !cache(&t), "{first}");
+    rename(&t);
+    let second = link(&t, &["entry.o", "pad.o"]);
+    assert!(!second.contains("deferred") && cache(&t), "{second}");
+    rename(&t);
+    let before = std::fs::read(t.path("app")).unwrap();
+    t.compile("entry.s", &entry(43), &["-g"]);
+    let edit = link(&t, &["entry.o", "pad.o"]);
+    assert!(edit.contains("patch-link"), "{edit}");
+    assert_eq!(std::fs::read(t.path("app")).unwrap(), before, "the build's file is untouched until its rename");
+    assert_eq!(run(&t.path("app.tmp")).status.code(), Some(43));
+    rename(&t);
+    assert_eq!(run(&t.path("app")).status.code(), Some(43));
+    // A renamed file the build changed afterwards is not the cached output:
+    // the link is in full, and still right.
+    let mut changed = std::fs::read(t.path("app")).unwrap();
+    changed.push(0);
+    std::fs::write(t.path("app"), &changed).unwrap();
+    t.compile("entry.s", &entry(44), &["-g"]);
+    let full = link(&t, &["entry.o", "pad.o"]);
+    assert!(!full.contains("patch-link"), "{full}");
+    assert_eq!(run(&t.path("app.tmp")).status.code(), Some(44));
+    // Past the copy limit, the output's links defer the cache as for any
+    // output moved away.
+    std::fs::remove_dir_all(t.path("app.tmp.bald-cache.d")).unwrap();
+    std::fs::remove_file(t.path("app.tmp")).unwrap();
+    t.compile("big.s", ".data\n.globl big\nbig: .zero 8388608\n", &[]);
+    link(&t, &["entry.o", "big.o"]);
+    rename(&t);
+    let big = link(&t, &["entry.o", "big.o"]);
+    assert!(big.contains("deferred (its last output was moved or changed)") && !cache(&t), "{big}");
 }

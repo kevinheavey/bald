@@ -12991,6 +12991,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-renamed"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-io",
+ "bald-input-name",
+ "libc",
+ "tempfile",
+]
+
+[[package]]
 name = "bald-output-reservation"
 version = "1.0.0"
 dependencies = [
@@ -13016,6 +13026,7 @@ dependencies = [
  "bald-input-storage",
  "bald-output-digest",
  "bald-output-lease",
+ "bald-output-renamed",
  "bald-output-spare",
  "bald-output-stat",
  "bald-retained-build-id",
@@ -16862,6 +16873,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-input-storage",
+ "bald-output-renamed",
  "bald-output-retain",
  "bald-relink-cost",
  "bald-relink-null",
