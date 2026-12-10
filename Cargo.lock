@@ -14812,6 +14812,7 @@ dependencies = [
  "bald-pe-incr-names",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
+ "bald-rayon",
  "bald-relink-reuse",
  "tempfile",
 ]

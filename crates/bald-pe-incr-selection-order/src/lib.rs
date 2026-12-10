@@ -8,7 +8,7 @@ use bald_pe_incr_record_types::Inputs;
 use bald_pe_incr_roots::order::{Form, Order};
 use bald_pe_incr_selection::Selected;
 use bald_pe_incr_source_state::Pending;
-use bald_pe_incr_state::state::State;
+use bald_pe_incr_state::state::{PATCHED, State, name_key};
 use bald_relink_reason::{Cause, Decline};
 use bald_relink_reuse::Session;
 use bald_relink_state_map::{Tree, initial};
@@ -55,17 +55,19 @@ pub fn record(
     inputs: &Inputs<'_, '_>,
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
+    only_user: &(dyn Fn(&[u8], u32) -> bool + Sync),
 ) -> Option<Box<Order>> {
     if inputs.archives.is_empty() {
         return None;
     }
-    record_present(inputs, states, names)
+    record_present(inputs, states, names, only_user)
 }
 #[inline(never)]
 fn record_present(
     inputs: &Inputs<'_, '_>,
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
+    only_user: &(dyn Fn(&[u8], u32) -> bool + Sync),
 ) -> Option<Box<Order>> {
     if inputs.options.gc_sections
         || inputs.options.icf.enabled()
@@ -108,7 +110,15 @@ fn record_present(
         .map(|&oi| {
             let object = &inputs.objects[oi];
             let parsed = parse.then(|| namespace::parse(object));
-            (namespace::native_order_independent(object), namespace::dependencies(object, &imported), parsed)
+            // A definition only its object knows: it owns the name and is
+            // its only user (a COMDAT's definers use it too).
+            // Not with auto-import, whose ledger roots names as patches add them.
+            let private = |name: &[u8]| {
+                !inputs.options.auto_import
+                    && recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
+                    && only_user(name, oi as u32)
+            };
+            (namespace::native_order_independent(object), namespace::dependencies(object, &imported, &private), parsed)
         })
         .collect();
     for (&oi, (native, dependencies, parsed)) in semantic_objects.iter().zip(facts) {
@@ -369,7 +379,7 @@ pub fn stale(
         recorded.is_some_and(|row| {
             row.len() == 48
                 && row[..16] == state.objects[*oi].digest
-                && !same_dependencies(state, object, &row[32..], guid_order)
+                && !same_dependencies(state, *oi, object, &row[32..], guid_order)
         })
     })
 }
@@ -381,18 +391,53 @@ fn imports(state: &State<'_>, key: u128) -> bool {
     state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
         && !matches!(state.resolve_key(key), Some(Resolved::Defined { .. }))
 }
-/// Whether `object`'s selection dependencies are `recorded`, or differ only
-/// by definitions of names the image neither defines nor refers to: no
-/// other object can fetch or bind to those, so the walk selects as before.
-/// The row a patch records keeps them, as the next patch's object has them.
-fn same_dependencies(state: &State<'_>, object: &CoffObject<'_>, recorded: &[u8], guid_order: bool) -> bool {
+/// Whether `object`, `state.objects[oi]`'s new bytes, has the selection
+/// dependencies its owner row `recorded` holds.
+fn same_dependencies(state: &State<'_>, oi: usize, object: &CoffObject<'_>, recorded: &[u8], guid_order: bool) -> bool {
+    dependencies(state, oi, object, guid_order) == recorded
+}
+/// `namespace::dependencies` as a patch sees them: import references, and
+/// definitions of names the object owns and alone uses, as the full link
+/// recorded users and patches since record them (`bald_pe_incr_live_users`).
+fn dependencies(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
+    state.selection_dependencies.get(oi, object.data, || work_out(state, oi, object, guid_order))
+}
+fn work_out(state: &State<'_>, oi: usize, object: &CoffObject<'_>, guid_order: bool) -> [u8; 16] {
     let imported = |key| !guid_order && imports(state, key);
-    if namespace::dependencies(object, &imported) == recorded {
-        return true;
-    }
-    let fresh =
-        |key| state.names.search(key).is_err() && state.added.binary_search_by_key(&key, |row| row.key).is_err();
-    namespace::dependencies_without(object, &imported, &fresh) == recorded
+    let private = |name: &[u8]| {
+        let key = name_key(name);
+        // An auto-import link's ledger (`State::pseudo`) roots names as
+        // patches add them: none is private there, as when it was recorded.
+        if state.pseudo.is_some() {
+            return false;
+        }
+        // Other objects that refer to it now: patches' references, and the
+        // full link's users (`State::referencers`) not laid out again since.
+        let patched = |user: u32| state.referenced.binary_search(&(PATCHED, user)).is_ok();
+        let start = state.referenced.partition_point(|r| r.0 < key);
+        if state.referenced[start..].iter().take_while(|r| r.0 == key).any(|r| r.1 as usize != oi) {
+            return false;
+        }
+        let Ok(at) = state.names.search(key) else {
+            return true;
+        };
+        if state.names.owner(at) != Some(oi as u32) {
+            return false;
+        }
+        if state.used.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 0) {
+            return true;
+        }
+        // More users than the table holds, or a root (an export, the entry):
+        // not private, as the full link found.
+        let Ok(row) = state.referencers.binary_search_by_key(&(at as u32), |row| row.0) else {
+            return false;
+        };
+        let from = state.referencers[row].1 as usize;
+        let to = state.referencers.get(row + 1).map_or(state.referencer_objects.len(), |next| next.1 as usize);
+        (state.referencer_objects.get(from..to))
+            .is_some_and(|users| users.iter().all(|&user| user as usize == oi || patched(user)))
+    };
+    namespace::dependencies(object, &imported, &private)
 }
 /// Validate only dirty namespaces. Shared Pending preserves COMMON source facts.
 #[inline(always)]
@@ -427,7 +472,7 @@ pub fn prepare(
 /// inline and tree-backed order proofs.
 #[inline(always)]
 fn owner_witness(
-    (state, guid_order): (&State<'_>, bool),
+    (state, guid_order, oi): (&State<'_>, bool, usize),
     object: &CoffObject<'_>,
     previous: Option<&[u8; 48]>,
     digest: Id,
@@ -435,8 +480,8 @@ fn owner_witness(
     scope_guard: impl FnOnce(&namespace::Namespace) -> Option<Id>,
     has_strong: impl FnMut(&u128) -> bool,
 ) -> Result<([u8; 48], bool), Decline> {
-    let dependencies = namespace::dependencies(object, &|key| !guid_order && imports(state, key));
-    if previous.is_some_and(|p| !same_dependencies(state, object, &p[32..], guid_order)) && !selection_current {
+    let dependencies = dependencies(state, oi, object, guid_order);
+    if previous.is_some_and(|p| p[32..] != dependencies) && !selection_current {
         return Err(Decline::because(Cause::ArchiveSelectionChanged, "archive selection dependencies changed"));
     }
     let mut guard = [0; 16];
@@ -510,7 +555,7 @@ fn prepare_present(
             valid = false;
         }
         let (row, witnessed) = owner_witness(
-            (state, needs_guid_order),
+            (state, needs_guid_order, *oi),
             object,
             previous,
             digest,

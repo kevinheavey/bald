@@ -469,6 +469,40 @@ body edit. Over three `#include` steps the image equals the retry path's but
 for its fresh CodeView GUID; two ten-minute runs of
 `fuzz-pe-relink-behavior.py` (17,900 edits) found nothing.
 
+## PE edit replays on captured applications (2026-12-10)
+
+`scripts/bench-incremental-windows-apps.py` replays the same edit kinds
+through a captured application's own Ninja build (Blender, O3DE's launcher):
+it edits a library source, rebuilds the link's inputs and relinks from the
+captured command line, dropping `/OPT:REF`, which turns `/INCREMENTAL` off
+as in lld-link. Run it after a full link has the inputs in the cache: a
+link right after a rebuild reads them cold (4.7 s against 1.5 s on Blender).
+
+Blender 4.5 (Release, clang-cl, RTTI) fell back to full links on every edit
+at first, for reasons the Debug LLVM replay never meets:
+
+- C++ vtables with RTTI are COMDATs selected by size (`largest`); placement
+  refused any object holding a COMDAT selected by contents. It now keeps
+  them when the object's copies (selection, key, size, bytes) are as the
+  full link recorded (`bald_pe_incr_refs::policy::comdat_selection_digest`):
+  with every other copy unchanged, so is every choice.
+- Asserts embed `__FILE__:__LINE__` strings, so moving lines renames string
+  literals: definitions of names only their object defines and uses are no
+  longer selection dependencies (`namespace::dependencies`' `private`),
+  decided alike when recorded and when a patch checks.
+- Weak externals' auxiliary records hold their target's symbol index, which
+  moves when an edit adds symbols before it: the target is hashed by name,
+  and only the search mode of the record.
+
+Every Blender edit kind then patches on its first attempt, 0.16-0.36 s
+against 1.33-1.52 s full links; the patched image passes the capture's
+Python fixture. Testing the private definitions costs two name lookups
+each, so they run in parallel and once per patch (`SelectionDependencies`).
+
+O3DE's launcher (MSVC `/Zi`) does not patch at all: its objects' types live
+in type-server PDBs, which a rebuild rewrites, and the patch refuses a
+changed input it does not link.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of

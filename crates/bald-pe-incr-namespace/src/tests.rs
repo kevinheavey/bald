@@ -94,7 +94,7 @@ fn selection_dependencies_preserve_reference_order_but_ignore_storage_sizes() {
     use super::dependencies;
     let facts = |source: &str| {
         let bytes = object(source)?;
-        Some(dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false))
+        Some(dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false, &|_| false))
     };
     let Some(first) = facts(".data\n.quad first,second\n") else {
         return;
@@ -117,7 +117,7 @@ fn references_to_imported_names_are_not_selection_dependencies() {
     let imported = |key: u128| key == name_key(b"getenv") || key == name_key(b"__imp_fputs");
     let facts = |source: &str| {
         let bytes = object(source)?;
-        Some(dependencies(&CoffObject::parse("input", &bytes).unwrap(), &imported))
+        Some(dependencies(&CoffObject::parse("input", &bytes).unwrap(), &imported, &|_| false))
     };
     let Some(base) = facts(".data\n.quad first\n") else {
         return;
@@ -125,11 +125,11 @@ fn references_to_imported_names_are_not_selection_dependencies() {
     assert_eq!(Some(base), facts(".data\n.quad getenv,first,__imp_fputs\n"));
     assert_ne!(Some(base), facts(".data\n.quad getenv,first,second\n"));
     assert_ne!(Some(base), facts(".data\n.quad first\n.globl getenv\ngetenv:.long 1\n"));
-    // Definitions of names nothing else knows may be left out as well.
+    // Definitions private to the object may be left out as well.
     let without = |source: &str| {
         let bytes = object(source)?;
-        let fresh = |key: u128| key == name_key(b"literal");
-        Some(super::dependencies_without(&CoffObject::parse("input", &bytes).unwrap(), &imported, &fresh))
+        let private = |name: &[u8]| name == b"literal";
+        Some(super::dependencies(&CoffObject::parse("input", &bytes).unwrap(), &imported, &private))
     };
     let defined = ".data\n.quad first\n.globl literal\nliteral:.long 1\n";
     assert_ne!(Some(base), facts(defined));
@@ -212,7 +212,7 @@ fn packed_dependencies_distinguish_definition_kinds_and_every_type_bit() {
         let Some(bytes) = object(source) else {
             return;
         };
-        let digest = dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false);
+        let digest = dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false, &|_| false);
         assert!(!seen.contains(&digest), "lost definition-kind information: {source}");
         seen.push(digest);
     }
@@ -220,7 +220,7 @@ fn packed_dependencies_distinguish_definition_kinds_and_every_type_bit() {
         return;
     };
     let object = CoffObject::parse("input", &bytes).unwrap();
-    let baseline = dependencies(&object, &|_| false);
+    let baseline = dependencies(&object, &|_| false, &|_| false);
     let symbol = object
         .symbols
         .iter()
@@ -230,7 +230,7 @@ fn packed_dependencies_distinguish_definition_kinds_and_every_type_bit() {
     for bit in 0..16 {
         Le::put_at::<u16>(&mut bytes, table + symbol * 18 + 14, 1u16 << bit);
         assert_ne!(
-            dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false),
+            dependencies(&CoffObject::parse("input", &bytes).unwrap(), &|_| false, &|_| false),
             baseline,
             "lost symbol type bit {bit}"
         );

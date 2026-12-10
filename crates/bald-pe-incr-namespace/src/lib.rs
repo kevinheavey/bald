@@ -112,17 +112,15 @@ fn finish(object: &CoffObject<'_>, strong: Vec<u128>, common: Vec<u128>) -> Name
 /// else and refers to nothing, so adding or removing one changes no object's
 /// selection or order. A link that records other import offers than the
 /// patch sees records other dependencies, which then do not match.
-pub fn dependencies(object: &CoffObject<'_>, imported: &dyn Fn(u128) -> bool) -> [u8; 16] {
-    dependencies_without(object, imported, &|_| false)
-}
-
-/// [`dependencies`] also without the plain definitions of names `fresh`
-/// selects: a patch passes those no object of the image defines or refers
-/// to, which nothing else can then fetch or bind to.
-pub fn dependencies_without(
+///
+/// So is a definition of a name `private` to the object: it is the name's
+/// only definer and user, so no fetch or binding anywhere depends on it, whether an
+/// edit adds it, removes it or renames it (a string literal whose contents,
+/// `__FILE__:__LINE__` in an assert say, changed).
+pub fn dependencies(
     object: &CoffObject<'_>,
-    imported: &dyn Fn(u128) -> bool,
-    fresh: &dyn Fn(u128) -> bool,
+    imported: &(dyn Fn(u128) -> bool + Sync),
+    private: &(dyn Fn(&[u8]) -> bool + Sync),
 ) -> [u8; 16] {
     let considered = |symbol: &bald_coff_types::Symbol| {
         if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
@@ -133,7 +131,7 @@ pub fn dependencies_without(
         }
         let key = || name_key(object.symbol_name(symbol));
         let reference = symbol.section_number == 0 && symbol.value == 0;
-        !(reference && imported(key()) || symbol.section_number > 0 && fresh(key()))
+        !(reference && imported(key()) || symbol.section_number > 0 && private(object.symbol_name(symbol)))
     };
     // The walk adds an object's definitions, then follows its references in
     // order (`bald_pe_extract_scan::queue`): each kind keeps its order, but
@@ -142,14 +140,18 @@ pub fn dependencies_without(
     let plain_reference = |symbol: &bald_coff_types::Symbol| {
         symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0 && symbol.value == 0
     };
-    let declared = object.symbols.iter().enumerate().filter(|(_, symbol)| considered(symbol));
+    // Each definition's test may look its name up twice in the image's
+    // tables, and a Debug object has tens of thousands: test them in parallel.
+    use rayon::prelude::*;
+    let counted: Vec<bool> = object.symbols.par_iter().map(considered).collect();
+    let declared = object.symbols.iter().enumerate().filter(|&(index, _)| counted[index]);
     let ordered: Vec<(usize, &bald_coff_types::Symbol)> = declared
         .clone()
         .filter(|(_, symbol)| !plain_reference(symbol))
         .chain(declared.filter(|(_, symbol)| plain_reference(symbol)))
         .collect();
     let mut key = Key::with_capacity(64 + object.symbols.len().min(1024) * 32);
-    key.bytes(b"pe-selection-dependencies-3");
+    key.bytes(b"pe-selection-dependencies-5");
     key.word(object.header.machine as u64);
     key.word(ordered.len() as u64);
     key.word(ordered.iter().filter(|(_, symbol)| plain_reference(symbol)).count() as u64);
@@ -170,10 +172,13 @@ pub fn dependencies_without(
             if let Some(target) = target {
                 key.compact_bytes(object.symbol_name(target));
             }
+            // The search mode, not the target's symbol index before it: that
+            // moves with every symbol an edit adds earlier, and the target is
+            // hashed by name above.
             let aux = object.first_aux_record(index);
             key.word(u64::from(aux.is_some()));
             if let Some(aux) = aux {
-                key.compact_bytes(aux);
+                key.compact_bytes(aux.get(4..8).unwrap_or(aux));
             }
         }
     }

@@ -237,7 +237,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
                 private_weak: invariants.private_weak,
-                discarded_comdats: bald_pe_incr_refs::policy::discarded_comdats_digest(
+                discarded_comdats: bald_pe_incr_refs::policy::comdat_selection_digest(
                     object,
                     &p.comdats[oi],
                     |si| p.placements[oi][si].discarded(),
@@ -301,7 +301,12 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         &observed.into_inner().unwrap(),
     );
     if weak.is_none()
-        && let Some(order) = bald_pe_incr_selection_order::record(inputs, &objects, &mut names)
+        && let Some(order) =
+            bald_pe_incr_selection_order::record(inputs, &objects, &mut names, &|name: &[u8], oi: u32| {
+                let hash = fx(name);
+                let start = refs.partition_point(|r| r.0 < hash);
+                refs[start..].iter().take_while(|r| r.0 == hash).all(|r| r.1 == oi)
+            })
     {
         roots.roots.get_or_insert_with(Box::default).selection_order = Some(order);
     }
@@ -361,6 +366,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         referencer_objects,
         in_patch: Default::default(),
         section_keys: Default::default(),
+        selection_dependencies: Default::default(),
         kept_aliases: kept_aliases(inputs),
         local_imports: local_imports(inputs),
         weak_defaults,

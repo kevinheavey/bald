@@ -1833,6 +1833,24 @@ fn re_placing_refuses_content_comdats_and_damaged_state() {
     assert_full(&out, "exact-match COMDAT");
     assert!(stderr(&out).contains("selected by its contents"), "{}", stderr(&out));
 
+    // An edit that leaves such a COMDAT as it was (a C++ vtable with RTTI,
+    // say) leaves its selection as it was: it patches.
+    let t = P::new();
+    let code = |value: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: movl ${value},%eax\nretq\n.fill {value},1,0x90\n\
+                 .section .rdata,\"dr\",largest,table\n.globl table\ntable: .long 7\n"
+            ),
+        )
+    };
+    let o = code(1);
+    link_replacing(&t, &o, &[]);
+    code(42);
+    assert_patched(&link_replacing(&t, &o, &[]), "unchanged largest COMDAT");
+    assert_exit(&t, 42);
+
     let t = P::new();
     let o = cv(&t, "entry.c", "int entry(void){return 42;}");
     link_replacing(&t, &o, &[]);

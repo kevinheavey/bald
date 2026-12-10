@@ -43,6 +43,25 @@ impl SectionKeys {
     }
 }
 
+/// Objects' selection dependencies a patch worked out, by object index and
+/// the object's bytes.
+#[derive(Default)]
+pub struct SelectionDependencies(std::sync::Mutex<rustc_hash::FxHashMap<(usize, usize, usize), [u8; 16]>>);
+
+impl SelectionDependencies {
+    /// Object `oi`'s dependencies, whose bytes are `data`: `work` works them
+    /// out the first time.
+    pub fn get(&self, oi: usize, data: &[u8], work: impl FnOnce() -> [u8; 16]) -> [u8; 16] {
+        let key = (oi, data.as_ptr() as usize, data.len());
+        let lock = || self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(&dependencies) = lock().get(&key) {
+            return dependencies;
+        }
+        let dependencies = work();
+        *lock().entry(key).or_insert(dependencies)
+    }
+}
+
 pub struct State<'a> {
     /// Current authenticated object-qualified binding directory, if recorded.
     pub binding_root: [u8; 16],
@@ -96,6 +115,9 @@ pub struct State<'a> {
     pub in_patch: rustc_hash::FxHashSet<usize>,
     /// Their section keys, built once for the patch's steps (not recorded).
     pub section_keys: SectionKeys,
+    /// Their archive-selection dependencies, worked out once for the patch's
+    /// checks (`bald_pe_incr_selection_order`; not recorded).
+    pub selection_dependencies: SelectionDependencies,
     pub archives: Vec<(String, [u8; 16])>,
     /// For archives holding hot members: their imports/bitcode/provider-order digest
     /// and symbol index (`bald_pe_incr_archive::digest_and_selection`).
@@ -892,6 +914,7 @@ impl<'proof> State<'proof> {
         let binding_root = read_binding_root(&mut c)?;
         c.is_done().then_some(State {
             section_keys: SectionKeys::default(),
+            selection_dependencies: SelectionDependencies::default(),
             binding_root,
             guid_imports_updated,
             pseudo,

@@ -291,17 +291,19 @@ pub fn place(
     {
         return Err(format!("{} defines the entry point the image lacks", object.name).into());
     }
-    // A COMDAT kept by comparing contents might now select another copy.
-    if roles.iter().any(|role| {
-        matches!(role, Some(Comdat::Leader { selection, .. })
-            if !matches!(*selection, bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES))
-    }) {
-        return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
-    }
     let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state)?;
-    if bald_pe_incr_refs::policy::discarded_comdats_digest(object, &roles, |si| keep[si] == Some(false), |_| true)
+    // A COMDAT kept by comparing contents might now select another copy,
+    // unless the object's copies are as they were (`comdat_selection_digest`).
+    if bald_pe_incr_refs::policy::comdat_selection_digest(object, &roles, |si| keep[si] == Some(false), |_| true)
         != state.objects[oi].discarded_comdats
     {
+        let contents = roles.iter().any(|role| {
+            matches!(role, Some(Comdat::Leader { selection, .. })
+                if !matches!(*selection, bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES))
+        });
+        if contents {
+            return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
+        }
         return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
     }
     if state.symtab_policy.first().copied().unwrap_or(0) & 8 != 0 {
