@@ -430,9 +430,8 @@ mod tests {
             assert_eq!(names.lookup(&name), Some(id));
             assert_eq!(names.intern(&name), id);
         }
-        let entry = names.shards.iter().flat_map(|shard| shard.iter()).find(|entry| entry.id == id).unwrap();
-        assert!(matches!(entry.name, std::borrow::Cow::Borrowed(_)));
-        assert_eq!(entry.name.as_ptr(), borrowed.as_ptr());
+        assert!(matches!(names.names[id], std::borrow::Cow::Borrowed(_)));
+        assert_eq!(names.names[id].as_ptr(), borrowed.as_ptr());
         assert_eq!(names.symbol_count(), 1025);
     }
 }
