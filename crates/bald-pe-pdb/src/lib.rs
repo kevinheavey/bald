@@ -160,10 +160,10 @@ pub fn write_pdb_with_prepared_types_timed(
     let incremental = options
         .incremental_inputs
         .map_or_else(Vec::new, |inputs| bald_pdb_incremental_state::state::record(modules, &merged, inputs));
-    // The type maps of compiler PDBs, which their modules' states share.
-    let server_maps = options.incremental_inputs.and_then(|inputs| {
-        bald_pdb_incremental_state::servers::encode(&merged, |mi| inputs.contains(&modules[mi].name))
-    });
+    // The type maps of compiler PDBs, which their modules' states share:
+    // every one, as a patch may first edit any module naming one.
+    let server_maps =
+        options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(&merged, |_| true));
     phase("pe-pdb-types");
     // Every stream's bytes take pages of their own, so their sum bounds the file.
     let types_size = merged.types.bytes.len() + merged.ids.bytes.len();

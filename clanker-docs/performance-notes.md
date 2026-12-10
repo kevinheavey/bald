@@ -577,11 +577,21 @@ of the linked PDB, with its record counts and a digest of them
 patch accepts a changed MSF input that a recorded entry names, checks that
 its first records are the recorded ones (else it was written anew: full
 link), merges only the appended records, and appends their indices to the
-stream. Second edits of a file then patch in 0.29-0.33 s against 2.7-2.9 s
-full links. First edits of an archive member still link in full: with no
-patch record yet, the cold path finds no consistent old place for a COMDAT
-(function-local statics, RTTI locators). Full links scan each compiler
-PDB's shared map once, not once per module that names it.
+stream. Full links scan each compiler PDB's shared map once, not once per
+module that names it.
+
+First edits of an archive member then still linked in full, for two
+reasons. The cold path (`bald_pe_incr_cold`), which rebuilds a member's
+detail from where its contributions lie, wanted every COMDAT it provided at
+a section start, but a COMDAT in an ordered group (`.tls$` of a
+function-local `thread_local`, `.rdata$r` RTTI) has its place in the
+group's row; such a COMDAT now keeps that place. And the stream held only
+the maps of modules the full link recorded in detail: it now holds every
+compiler PDB's, and a module with no recorded state finds its map by the
+GUID its LF_TYPESERVER2 names. Each chunk holds its indices as zigzag LEB128
+differences: O3DE's 28 million take 32 MB, not 113 MB, and a patch reads
+them in 6-26 ms. Every edit of the replay now patches, 0.26-0.51 s against
+2.6-2.7 s full links.
 
 Godot 4.4 (SCons, clang-cl, static CRT): every edit kind patches,
 0.12-0.26 s against ~0.75 s full links, and the patched editor passes the

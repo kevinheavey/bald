@@ -9,14 +9,16 @@
 //! `MAGIC`. Each compiler PDB's entry names it, its GUID, the counts and
 //! digest of its records (`bald_codeview_types::ServerFacts`), and its
 //! chunks: of each kind of record (TPI, IPI, converted source names), the
-//! indices of a run of them, in order.
+//! indices of a run of them, in order. A compiler PDB's records mostly merge
+//! to consecutive indices: a chunk holds each index's difference from the
+//! one before, zigzag LEB128, about a quarter of their size.
 
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{FIRST, Index, Map, Merged, Space};
 
 /// The stream's name in the PDB's named-stream map.
 pub const STREAM: &str = "/bald-type-servers";
-const MAGIC: &[u8; 4] = b"BTS1";
+const MAGIC: &[u8; 4] = b"BTS2";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chunk {
@@ -24,6 +26,8 @@ pub struct Chunk {
     pub first: usize,
     pub count: usize,
     pub offset: usize,
+    /// Its bytes.
+    pub len: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +46,50 @@ pub struct Directory {
     pub at: usize,
 }
 
+/// Append `indices`, all of `space`, as a chunk's bytes.
+fn write_chunk(out: &mut Vec<u8>, indices: &[Index], space: Space) -> Option<()> {
+    let mut previous = i64::from(FIRST);
+    for index in indices {
+        if index.space != space || index.value < FIRST {
+            return None;
+        }
+        let delta = i64::from(index.value) - previous;
+        previous = i64::from(index.value);
+        let mut zigzag = ((delta << 1) ^ (delta >> 63)) as u64;
+        while zigzag >= 0x80 {
+            out.push(zigzag as u8 | 0x80);
+            zigzag >>= 7;
+        }
+        out.push(zigzag as u8);
+    }
+    Some(())
+}
+
+/// A chunk's `count` indices of `space`, from its bytes.
+fn read_chunk(bytes: &[u8], count: usize, space: Space, out: &mut Vec<Index>) -> Option<()> {
+    let mut previous = i64::from(FIRST);
+    let mut at = 0;
+    for _ in 0..count {
+        let mut zigzag = 0u64;
+        let mut shift = 0;
+        loop {
+            let byte = *bytes.get(at)?;
+            at += 1;
+            zigzag |= u64::from(byte & 0x7f) << shift;
+            if byte < 0x80 {
+                break;
+            }
+            shift += 7;
+            if shift > 35 {
+                return None;
+            }
+        }
+        previous += (zigzag >> 1) as i64 ^ -((zigzag & 1) as i64);
+        out.push(Index { space, value: u32::try_from(previous).ok().filter(|&value| value >= FIRST)? });
+    }
+    (at == bytes.len()).then_some(())
+}
+
 fn put(out: &mut Vec<u8>, value: usize) -> Option<()> {
     out.extend_from_slice(&u32::try_from(value).ok()?.to_le_bytes());
     Some(())
@@ -50,37 +98,42 @@ fn put(out: &mut Vec<u8>, value: usize) -> Option<()> {
 /// The stream for the compiler PDBs of the modules `wanted` says a patch
 /// may change, or `None` if there are none.
 pub fn encode(merged: &Merged, wanted: impl Fn(usize) -> bool) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut directory = Directory::default();
+    use rayon::prelude::*;
     let mut seen = rustc_hash::FxHashSet::default();
-    for (mi, facts) in merged.servers.iter().enumerate() {
-        let Some(facts) = facts else { continue };
-        if !wanted(mi) || !seen.insert(facts.path.as_str()) {
-            continue;
-        }
-        let map = merged.maps.get(mi)?;
-        let [types, ids, strings] = facts.counts;
-        if map.id_start != Some(types) || map.records.len() != types + ids + strings {
-            continue;
-        }
-        let mut chunks = Vec::new();
-        for (kind, (first, count)) in [(0, types), (types, ids), (types + ids, strings)].into_iter().enumerate() {
-            let space = if kind == 0 { Space::Type } else { Space::Id };
-            chunks.push(Chunk { kind, first: 0, count, offset: out.len() });
-            for index in &map.records[first..first + count] {
-                if index.space != space || index.value < FIRST {
-                    return None;
-                }
-                out.extend_from_slice(&index.value.to_le_bytes());
+    let servers: Vec<usize> = (merged.servers.iter().enumerate())
+        .filter(|(mi, facts)| facts.as_ref().is_some_and(|facts| wanted(*mi) && seen.insert(facts.path.as_str())))
+        .map(|(mi, _)| mi)
+        .collect();
+    // Each compiler PDB's chunks, encoded in parallel: a /Zi link's maps
+    // hold tens of millions of indices.
+    let encoded: Vec<Option<(Entry, Vec<u8>)>> = servers
+        .par_iter()
+        .map(|&mi| {
+            let facts = merged.servers[mi].as_ref()?;
+            let map = merged.maps.get(mi)?;
+            let [types, ids, strings] = facts.counts;
+            if map.id_start != Some(types) || map.records.len() != types + ids + strings {
+                return None;
             }
-        }
-        directory.entries.push(Entry {
-            path: facts.path.clone(),
-            guid: facts.guid,
-            digest: facts.digest,
-            counts: facts.counts,
-            chunks,
-        });
+            let mut bytes = Vec::new();
+            let mut chunks = Vec::new();
+            for (kind, (first, count)) in [(0, types), (types, ids), (types + ids, strings)].into_iter().enumerate() {
+                let space = if kind == 0 { Space::Type } else { Space::Id };
+                let offset = bytes.len();
+                write_chunk(&mut bytes, &map.records[first..first + count], space)?;
+                chunks.push(Chunk { kind, first: 0, count, offset, len: bytes.len() - offset });
+            }
+            let entry =
+                Entry { path: facts.path.clone(), guid: facts.guid, digest: facts.digest, counts: facts.counts, chunks };
+            Some((entry, bytes))
+        })
+        .collect();
+    let mut out = Vec::with_capacity(encoded.iter().flatten().map(|(_, bytes)| bytes.len()).sum::<usize>() + 4096);
+    let mut directory = Directory::default();
+    for (mut entry, bytes) in encoded.into_iter().flatten() {
+        entry.chunks.iter_mut().for_each(|chunk| chunk.offset += out.len());
+        out.extend_from_slice(&bytes);
+        directory.entries.push(entry);
     }
     if directory.entries.is_empty() {
         return None;
@@ -103,7 +156,7 @@ fn write_directory(out: &mut Vec<u8>, directory: &Directory) -> Option<()> {
         }
         put(out, entry.chunks.len())?;
         for chunk in &entry.chunks {
-            for value in [chunk.kind, chunk.first, chunk.count, chunk.offset] {
+            for value in [chunk.kind, chunk.first, chunk.count, chunk.offset, chunk.len] {
                 put(out, value)?;
             }
         }
@@ -150,9 +203,14 @@ pub fn parse(stream: &[u8]) -> Option<Directory> {
         let counts = [reader.num()?, reader.num()?, reader.num()?];
         let chunks = (0..reader.num()?)
             .map(|_| {
-                let chunk =
-                    Chunk { kind: reader.num()?, first: reader.num()?, count: reader.num()?, offset: reader.num()? };
-                let end = chunk.offset.checked_add(chunk.count.checked_mul(4)?)?;
+                let chunk = Chunk {
+                    kind: reader.num()?,
+                    first: reader.num()?,
+                    count: reader.num()?,
+                    offset: reader.num()?,
+                    len: reader.num()?,
+                };
+                let end = chunk.offset.checked_add(chunk.len)?;
                 (chunk.kind < 3 && end <= at).then_some(chunk)
             })
             .collect::<Option<Vec<_>>>()?;
@@ -172,8 +230,7 @@ impl Entry {
                 return None;
             }
             let space = if chunk.kind == 0 { Space::Type } else { Space::Id };
-            let bytes = stream.get(chunk.offset..chunk.offset + chunk.count * 4)?;
-            part.extend(bytes.as_chunks::<4>().0.iter().map(|value| Index { space, value: u32::from_le_bytes(*value) }));
+            read_chunk(stream.get(chunk.offset..chunk.offset + chunk.len)?, chunk.count, space, part)?;
         }
         if parts.iter().map(Vec::len).ne(self.counts) {
             return None;
@@ -212,13 +269,10 @@ pub fn append(
             continue;
         }
         let space = if kind == 0 { Space::Type } else { Space::Id };
-        entry.chunks.push(Chunk { kind, first: old, count: counts[kind] - old, offset: directory.at + out.len() });
-        for index in &map.records[starts[kind] + old..starts[kind] + counts[kind]] {
-            if index.space != space || index.value < FIRST {
-                return None;
-            }
-            out.extend_from_slice(&index.value.to_le_bytes());
-        }
+        let offset = out.len();
+        write_chunk(&mut out, &map.records[starts[kind] + old..starts[kind] + counts[kind]], space)?;
+        let (first, count, len) = (old, counts[kind] - old, out.len() - offset);
+        entry.chunks.push(Chunk { kind, first, count, offset: directory.at + offset, len });
     }
     entry.counts = counts;
     entry.digest = digest;
@@ -244,6 +298,21 @@ mod tests {
 
     fn indices(space: Space, values: std::ops::Range<u32>) -> Vec<Index> {
         values.map(|value| Index { space, value: FIRST + value }).collect()
+    }
+
+    #[test]
+    fn chunks_round_trip_any_jump() {
+        let values = [FIRST, FIRST, FIRST + 1, u32::MAX, FIRST + 3, FIRST + 0x7fff, FIRST + 2, FIRST + 0x40_0000];
+        let indices: Vec<Index> = values.iter().map(|&value| Index { space: Space::Id, value }).collect();
+        let mut bytes = Vec::new();
+        write_chunk(&mut bytes, &indices, Space::Id).unwrap();
+        let mut read = Vec::new();
+        read_chunk(&bytes, indices.len(), Space::Id, &mut read).unwrap();
+        assert_eq!(read, indices);
+        // Truncated, padded, or of the other space: no chunk.
+        assert!(read_chunk(&bytes[..bytes.len() - 1], indices.len(), Space::Id, &mut Vec::new()).is_none());
+        assert!(read_chunk(&[&bytes[..], &[0]].concat(), indices.len(), Space::Id, &mut Vec::new()).is_none());
+        assert!(write_chunk(&mut Vec::new(), &indices, Space::Type).is_none());
     }
 
     #[test]

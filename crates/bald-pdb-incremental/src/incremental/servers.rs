@@ -5,7 +5,7 @@
 //! records, and appends their indices to the PDB's map.
 
 use crate::types::{self, Map};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use bald_pdb_incremental_state::{servers, state::State};
 use bald_pdb_type_server::type_server::{Dependency, ServerStreams, named_stream};
 use bald_pdb_uses::uses::Uses;
@@ -31,7 +31,11 @@ pub fn grow(
     types: &mut [types::Records; 2],
     mut uses: Option<&mut Uses<'_>>,
 ) -> Result<Option<Written>> {
-    if changed.is_empty() && states.iter().all(|state| state.server.is_none()) {
+    // A module the full link recorded no state for (an archive member's
+    // first edit) names its compiler PDB only by its type-server record.
+    let named: Vec<Option<Dependency<'_>>> =
+        inputs.iter().map(|input| Dependency::parse(input)).collect::<Result<_>>()?;
+    if changed.is_empty() && named.iter().all(Option::is_none) && states.iter().all(|state| state.server.is_none()) {
         return Ok(None);
     }
     let index = named_stream(info, servers::STREAM.as_bytes())?.context("the PDB has no compiler PDB maps")?;
@@ -71,12 +75,24 @@ pub fn grow(
         };
         maps.insert(at, (map, server.guid, server.age));
     }
-    for (state, input) in states.iter_mut().zip(inputs) {
+    for (state, dependency) in states.iter_mut().zip(named) {
+        if state.server.is_none()
+            && let Some(dependency) = &dependency
+        {
+            ensure!(state.fresh, "a module's types moved to the compiler PDB {}", dependency.name);
+            // By its GUID, if no other compiler PDB has it (Microsoft's CRT
+            // PDBs share one).
+            let mut found = directory.entries.iter().filter(|entry| entry.guid == dependency.guid);
+            match (found.next(), found.next()) {
+                (Some(entry), None) => state.server = Some(entry.path.clone()),
+                _ => bail!("no single map of the compiler PDB {}", dependency.name),
+            }
+        }
         let Some(path) = &state.server else { continue };
         let at = (directory.entries.iter().position(|entry| &entry.path == path))
             .with_context(|| format!("no map of the compiler PDB {path}"))?;
         let entry = &directory.entries[at];
-        let dependency = Dependency::parse(input)?.with_context(|| format!("a module no longer names {path}"))?;
+        let dependency = dependency.with_context(|| format!("a module no longer names {path}"))?;
         match maps.get(&at) {
             Some((map, guid, age)) => {
                 dependency.validate(*guid, *age)?;

@@ -1228,6 +1228,40 @@ fn discarded_initializer_copies_leave_the_crt_table_alone() {
     }
 }
 
+/// An archive member's first edit rebuilds its detail from where its
+/// contributions lie. A COMDAT in an ordered group (`inline thread_local`'s
+/// `.tls$`) has its place in the group's row, not among the member's section
+/// starts: it keeps it there, and the edit patches.
+#[test]
+fn first_member_edits_keep_ordered_comdats() {
+    if !tools() || !has("llvm-lib") {
+        return;
+    }
+    let t = P::new();
+    let main = cc(
+        &t,
+        "a.cpp",
+        "extern \"C\" unsigned _tls_index = 0; int other(int); extern \"C\" int entry(void){return other(1);}",
+    );
+    let member = |n: u32| {
+        let object = cc(
+            &t,
+            "b.cpp",
+            &format!(
+                "inline thread_local int counter = 0; int bump(){{return ++counter;}} int other(int x){{volatile int k=x;for(int i=0;i<{n};i++)k+=i;return k;}}"
+            ),
+        );
+        t.llvm_lib("b.lib", &[&object])
+    };
+    let library = member(3);
+    let objects: [&Path; 2] = [&main, &library];
+    link(&t, &objects);
+    for n in [20, 30] {
+        member(n);
+        assert_patched(&link(&t, &objects), &format!("member edit {n}"));
+    }
+}
+
 /// Every program linked against the MSVC C runtime merges its control-flow
 /// guard pointers (`.00cfg`) into `.rdata`. Such an image still patches
 /// edits to other objects; an object contributing those pointers links in

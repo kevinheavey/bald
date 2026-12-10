@@ -249,11 +249,13 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>) -> Result<Cold,
     type Named = Vec<(u128, u64)>;
     let (given_up, gone): (Named, Named) = gone.into_par_iter().partition(|&(key, _)| !state.movable(key));
     // A COMDAT this object provided must keep its place to stay its own.
+    // In an ordered group (`.tls$`, `.rdata$r`), its row records that.
     let misplaced = roles.par_iter().enumerate().find_map_first(|(si, role)| match role {
         Some(Comdat::Leader { key, .. })
             if let Some(Resolved::Defined { rva, .. }) = state.resolve(key)
                 && run_of(rva).is_some()
-                && starts.get(&si).copied().flatten().is_none() =>
+                && starts.get(&si).copied().flatten().is_none()
+                && section_ordered[si].is_none() =>
         {
             Some(key)
         }
