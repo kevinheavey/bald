@@ -462,11 +462,11 @@ fn expand_input_script<'link>(
             .chain(parsed_dirs.borrow().iter().map(|dir| dir.join(name)))
             .find_map(|candidate| probe(context.input, candidate).ok())
             .unwrap_or_else(|| PathBuf::from(name));
-        included.borrow_mut().insert(name.as_os_str().to_owned(), std::sync::Arc::<Path>::from(found.as_path()));
         let text = mmap_input(context.input, &found)
             .map(|data| data.to_vec())
             .with_context(|| format!("cannot read INCLUDEd script {}", found.display()))
             .with_kind(ErrorKind::Environment)?;
+        included.borrow_mut().insert(name.as_os_str().to_owned(), (found, std::cell::OnceCell::new()));
         Ok(text)
     };
     if data.is_empty() && !input.script_applied && looks_like_object_name(path.as_path()) {
@@ -611,6 +611,8 @@ fn expand_input_script<'link>(
             effects.push(dir.clone());
         }
     };
+    let included = included.into_inner();
+    let script_in_sysroot = std::cell::OnceCell::new();
     let mut last = 0;
     for (index, mut entry) in script.inputs.into_iter().enumerate() {
         if base_context.input.lld() {
@@ -673,17 +675,18 @@ fn expand_input_script<'link>(
             let (path, identity) = searched_library(storage, &lib.to_string_lossy(), found, context.input.lld());
             (path, identity)
         } else {
-            let direct = context.input.script_input_path(path.as_path(), &entry.path);
+            let included =
+                entry.include.as_ref().filter(|_| context.input.lld()).and_then(|name| included.get(name.as_os_str()));
+            let direct = if let Some((included, inside)) = included {
+                context.input.script_input_path(included, &entry.path, inside)
+            } else {
+                context.input.script_input_path(path.as_path(), &entry.path, &script_in_sysroot)
+            };
             let mut searched = false;
             let resolved = if direct.is_absolute() {
                 probe(context.input, direct).unwrap_or_else(|path| path)
             } else {
-                let included = entry
-                    .include
-                    .as_ref()
-                    .filter(|_| context.input.lld())
-                    .and_then(|name| included.borrow().get(name.as_os_str()).cloned());
-                let parent = if let Some(included) = &included {
+                let parent = if let Some((included, _)) = included {
                     bald_script_text::script_parent(included)
                 } else {
                     input_parent
@@ -774,7 +777,7 @@ fn expand_input_script<'link>(
         scripts.push(ImplicitScript::default());
     }
     if (context.input.lld() && depth != 0
-        || depth == 0 && !input.script_applied && !nested_scripts && included.borrow().is_empty())
+        || depth == 0 && !input.script_applied && !nested_scripts && included.is_empty())
         && let Some(first) = scripts.first_mut()
     {
         first.replay_search_dirs = Some(if context.input.lld() { search_effects } else { script.search_dirs });

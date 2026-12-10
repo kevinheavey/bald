@@ -2,6 +2,7 @@ use bald_elf_types::Arch;
 use bald_input_cache_state::CacheHandles;
 use bald_input_load::InputContext;
 use bald_input_storage::LinkStorage;
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -15,7 +16,7 @@ fn inferred_defaults_respect_explicit_target_and_empty_sysroot() {
     assert!(dirs.contains(&PathBuf::from("/usr/lib/aarch64-linux-gnu")));
     assert!(!dirs.contains(&PathBuf::from("/usr/lib/x86_64-linux-gnu")));
     assert_eq!(
-        context.script_input_path(Path::new("input.ld"), Path::new("=/usr/lib/libfoo.so")),
+        context.script_input_path(Path::new("input.ld"), Path::new("=/usr/lib/libfoo.so"), &OnceCell::new()),
         Path::new("/usr/lib/libfoo.so")
     );
     let context = context.with_default_library_dirs(true, Some(Arch::X86));
@@ -52,7 +53,7 @@ fn script_sysroot_markers_follow_personality() {
         for marker in ["$SYSROOT/lib", "${SYSROOT}/lib", "=/lib"] {
             let expected = if lld && marker.starts_with('$') { Path::new(marker) } else { Path::new("/sdk/lib") };
             assert_eq!(context.expand_search_dir(Path::new(marker)), expected);
-            assert_eq!(context.script_input_path(Path::new("a.ld"), Path::new(marker)), expected);
+            assert_eq!(context.script_input_path(Path::new("a.ld"), Path::new(marker), &OnceCell::new()), expected);
         }
     }
 }

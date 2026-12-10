@@ -347,7 +347,7 @@ impl<'a> InputContext<'a> {
         bald_chroot::resolve(self.chroot.as_deref(), path)
     }
     /// Absolute INPUT/GROUP names in scripts inside the sysroot are rooted there. Explicit `=` and `$SYSROOT` names request this even in outside scripts.
-    pub fn script_input_path(&self, script: &Path, input: &Path) -> PathBuf {
+    pub fn script_input_path(&self, script: &Path, input: &Path, inside: &std::cell::OnceCell<bool>) -> PathBuf {
         if self.lld
             && let Some(tail) = input.as_os_str().as_encoded_bytes().strip_prefix(b"=")
         {
@@ -365,7 +365,9 @@ impl<'a> InputContext<'a> {
         {
             return input.to_path_buf();
         }
-        bald_script_text::sysroot_input_path(self.sysroot.as_deref(), self.chroot.as_deref(), script, input)
+        let root = self.sysroot.as_deref();
+        let chroot = self.chroot.as_deref();
+        bald_script_text::sysroot_input_path(root, chroot, script, input, (self.lld, inside))
     }
     /// Retain a completed link's executor so input cleanup can reuse its workers.
     pub fn retain_executor(&self, pool: rayon::ThreadPool) -> &'a rayon::ThreadPool {
