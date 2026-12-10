@@ -47,62 +47,63 @@ where
         .map(|event| (std::ptr::from_ref(event.state) as usize, Binding::Unseen))
         .collect();
     let bound = bald_resolve_extract_queue::repeats::AddressFilter::new(regular_bindings.keys().copied());
-    // Members' symbols split by kind (the walk itself for a drain that records no causes).
     let names = |entry: EntryRef<'table>| bound.may_hold(std::ptr::from_ref(entry.state(lazy)) as usize);
     let names = (!regular_bindings.is_empty()).then_some(&names as &(dyn Fn(EntryRef<'table>) -> bool + Sync));
+    // Idle link-pool workers split while this thread sets up (no walk needed).
     let build = || bald_resolve_extract_walks::Walks::build(lazy, end, members, names);
-    // On the link pool: its parsers have run out of work until the drain
-    // extracts more, while the drain pool's 8 workers took Chrome release's
-    // split 7 ms.
-    let walks = build();
-    // A repeat of a pending plain reference decides nothing (see `Repeats`),
-    // unless a report reads its cause or a DSO's reference binds its name.
-    let mut repeats = Repeats::new(chosen.lld_omit_member_causes, lazy.name_key_bound());
-    // The filter spares the hash lookup for nearly every name, which it misses.
+    // The filter spares nearly every name the hash lookup.
     let binds = |bindings: &Bindings, name: bald_resolve_lazy_table::EntryRef<'table>| {
         let key = std::ptr::from_ref(name.state(lazy)) as usize;
         bound.may_hold(key) && bindings.contains_key(&key)
     };
-    let mut read = Vec::with_capacity(queue.len() - *head);
-    for (position, entry) in queue.iter_mut().enumerate().skip(*head) {
-        // Option/glob roots were queued first, so the stable queue rank
-        // puts script reads after them at the same end-of-input frontier.
-        let referrer = if entry.late_expression {
-            end
-        } else if entry.early {
-            0
-        } else {
-            match causes.get(position) {
-                Some(&(_, WhyReferrer::File(file))) => file.index(),
-                _ => end,
+    let omit_member_causes = chosen.lld_omit_member_causes;
+    let setup = || {
+        // A repeat of a pending plain reference decides nothing (see `Repeats`),
+        // unless a report reads its cause or a DSO's reference binds its name.
+        let mut repeats = Repeats::new(omit_member_causes, lazy.name_key_bound());
+        let mut read = Vec::with_capacity(queue.len() - *head);
+        for (position, entry) in queue.iter_mut().enumerate().skip(*head) {
+            // Option/glob roots were queued first, so the stable queue rank
+            // puts script reads after them at the same end-of-input frontier.
+            let referrer = if entry.late_expression {
+                end
+            } else if entry.early {
+                0
+            } else {
+                match causes.get(position) {
+                    Some(&(_, WhyReferrer::File(file))) => file.index(),
+                    _ => end,
+                }
+            };
+            let at = when(entry, referrer);
+            let name = entry.entry;
+            if !repeats.skip(entry, at, || binds(&regular_bindings, name)) {
+                read.push((at, position));
             }
-        };
-        let at = when(entry, referrer);
-        let name = entry.entry;
-        if !repeats.skip(entry, at, || binds(&regular_bindings, name)) {
-            read.push((at, position));
         }
-    }
-    bald_resolve_extract_waiting::initial::sort(&mut read, end.saturating_add(1));
+        bald_resolve_extract_waiting::initial::sort(&mut read, end.saturating_add(1));
+        let waiting = Waiting::new(end);
+        *head = queue.len();
+        let mut eager_strong = rustc_hash::FxHashMap::<usize, usize>::default();
+        if !regular_bindings.is_empty() {
+            for (position, entry) in queue.iter().enumerate() {
+                let key = std::ptr::from_ref(entry.entry.state(lazy)) as usize;
+                if let Some(&(_, WhyReferrer::File(file))) = causes.get(position)
+                    && bound.may_hold(key)
+                    && regular_bindings.contains_key(&key)
+                    && reference_order.get(file.index(), entry.entry.state(lazy)) == 0
+                {
+                    eager_strong.entry(key).and_modify(|at| *at = (*at).min(file.index())).or_insert(file.index());
+                }
+            }
+        }
+        (repeats, read, waiting, eager_strong)
+    };
+    let ((mut repeats, read, mut waiting, eager_strong), walks) = rayon::join(setup, build);
     let mut next_read = 0;
-    let mut waiting = Waiting::new(live.len());
-    *head = queue.len();
     let mut now = 0;
     let mut defined = 0;
     let mut stack = Vec::new();
-    let mut eager_strong = rustc_hash::FxHashMap::<usize, usize>::default();
-    if !regular_bindings.is_empty() {
-        for (position, entry) in queue.iter().enumerate() {
-            let key = std::ptr::from_ref(entry.entry.state(lazy)) as usize;
-            if let Some(&(_, WhyReferrer::File(file))) = causes.get(position)
-                && bound.may_hold(key)
-                && regular_bindings.contains_key(&key)
-                && reference_order.get(file.index(), entry.entry.state(lazy)) == 0
-            {
-                eager_strong.entry(key).and_modify(|at| *at = (*at).min(file.index())).or_insert(file.index());
-            }
-        }
-    }
     loop {
         chosen.causal_only = !stack.is_empty();
         let position = match stack.pop() {
