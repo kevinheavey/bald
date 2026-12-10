@@ -143,7 +143,6 @@ pub fn build_elf_args(
         gdb_index,
         debug_names,
         separate_debug_file: _,
-        separate_debug_on: _,
         print_map,
         why_live,
         error_limit,

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-args-common.workspace = true
 bald-wasm-names.workspace = true
 bald-wasm-unresolved.workspace = true
 bald-lld-lto-options.workspace = true

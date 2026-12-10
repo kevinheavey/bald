@@ -110,7 +110,7 @@ pub(crate) fn side_effects(opts: &Options) -> bool {
         || opts.trace
         || !opts.trace_symbols.is_empty()
         || opts.verbose
-        || opts.time_trace.is_some()
+        || opts.time_trace.enabled()
         || opts.reproduce.is_some()
         || opts.dependency_file.as_deref().is_some_and(bald_special_output::is_special)
         || opts.lto_object.is_some()

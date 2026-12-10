@@ -259,7 +259,7 @@ fn parse_with(
                 }
                 "--incremental" => explicit_incremental = Some(true),
                 "--no-incremental" => explicit_incremental = Some(false),
-                "--time-trace" => opts.time_trace = Some(inline.map_or_else(PathBuf::new, PathBuf::from)),
+                "--time-trace" => opts.time_trace.set_trace(inline.unwrap_or("")),
                 "--trace-symbol" | "-y" => {
                     opts.trace_symbols.insert(value()?.to_owned());
                 }

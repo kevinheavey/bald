@@ -20379,6 +20379,7 @@ name = "bald-wasm-options"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-common",
  "bald-cache-path-policy",
  "bald-env",
  "bald-input-file-name",

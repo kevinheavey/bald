@@ -1,3 +1,4 @@
+pub mod side_output;
 use std::path::{Path, PathBuf};
 
 /// Selection of the policy for duplicate strong definitions.

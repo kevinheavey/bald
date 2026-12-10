@@ -35,7 +35,7 @@ pub fn link(
     report_files::check_outputs(opts, cache.commit().cache_path(), &context).with_kind(ErrorKind::InvalidInvocation)?;
     let mut timer = bald_timing::Timer::new(
         opts.time || opts.stats,
-        opts.time_trace.is_some(),
+        opts.time_trace.enabled(),
         std::time::Instant::now(),
         None,
         None,

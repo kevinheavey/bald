@@ -552,29 +552,18 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     if let bald_args_common::GcReport::File(path) = &mut state.elf_link.gc_report {
         bald_chroot::rebase(root.as_deref(), path);
     }
-    for path in
-        [&mut state.common.map_file, &mut state.common.dependency_file, &mut state.diagnostics.separate_debug_file]
-            .into_iter()
-            .flatten()
-    {
+    for path in [&mut state.common.map_file, &mut state.common.dependency_file].into_iter().flatten() {
         bald_chroot::rebase(root.as_deref(), path);
     }
-    let beside_output = |suffix: &str| {
-        let mut path = state.common.output.clone().into_os_string();
-        path.push(suffix);
-        PathBuf::from(path)
-    };
-    if state.common.repro && state.common.reproduce.is_none() {
-        state.common.reproduce = Some(beside_output(".repro.tar"));
+    if let bald_args_common::side_output::SideOutput::Named(path) = &mut state.diagnostics.separate_debug_file {
+        bald_chroot::rebase(root.as_deref(), path);
     }
-    let separate_debug_file = state
-        .diagnostics
-        .separate_debug_on
-        .then(|| state.diagnostics.separate_debug_file.take().unwrap_or_else(|| beside_output(".dbg")));
-    let time_trace = state
-        .common
-        .time_trace_on
-        .then(|| state.common.time_trace.take().unwrap_or_else(|| beside_output(".time-trace.json")));
+    let image = &state.common.output;
+    if state.common.repro && state.common.reproduce.is_none() {
+        state.common.reproduce = Some(bald_args_common::side_output::beside(image, ".repro.tar"));
+    }
+    let separate_debug_file = std::mem::take(&mut state.diagnostics.separate_debug_file).into_path(image, ".dbg");
+    let time_trace = std::mem::take(&mut state.common.time_trace).into_path(image, ".time-trace.json");
     let auxiliary_files = std::mem::take(&mut state.common.aux_files);
     Ok(FinalizedOptions { build_id, auxiliary_files, separate_debug_file, time_trace })
 }
@@ -613,7 +602,6 @@ fn build_common_args<'arg>(
         aux_hash: _,
         aux_files: _,
         time_trace: _,
-        time_trace_on: _,
         time_trace_granularity,
         reproduce,
         repro: _,
