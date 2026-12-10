@@ -170,3 +170,119 @@ fn check_tst_relr_pie() {
     assert!(readelf_stdout(&["-Wd"], &exe).contains("(RELR)"));
     output_ok(&mut Command::new(exe), "run PIE with GLIBC_ABI_DT_RELR");
 }
+
+fn nolink_libc(explicit_loader_dependency: bool) {
+    let mut t = TestDir::new();
+    let hosted = t.obj("hosted.c", "int main(void) {return 0;}", &["-fPIE"]);
+    let hosted = link(&t, "hosted", &[&hosted], &["-pie"]);
+    let headers = readelf_stdout(&["-Wl"], &hosted);
+    let loader = headers
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'))
+        .expect("hosted PIE should contain a dynamic interpreter");
+    let object = t.obj(
+        "start.s",
+        ".text\n.globl _start\n_start:\nmov $231, %eax\nxor %edi, %edi\nsyscall\n.section .note.GNU-stack,\"\",@progbits\n",
+        &[],
+    );
+    let interp = format!("-Wl,--dynamic-linker={loader}");
+    let mut flags = vec!["-nostdlib", "-pie", &interp, "-Wl,--no-as-needed"];
+    if explicit_loader_dependency {
+        flags.push(loader);
+    }
+    let exe = link(&t, "no-libc", &[&object], &flags);
+    let dynamic = readelf_stdout(&["-Wd"], &exe);
+    assert!(!dynamic.contains("libc.so"), "{dynamic}");
+    assert_eq!(dynamic.matches("(NEEDED)").count(), usize::from(explicit_loader_dependency), "{dynamic}");
+    output_ok(&mut Command::new(exe), "run dynamic process with no libc dependency");
+}
+
+#[test]
+fn tst_nolink_libc_1() {
+    nolink_libc(true);
+}
+
+#[test]
+fn tst_nolink_libc_2() {
+    nolink_libc(false);
+}
+
+#[test]
+fn tst_main1() {
+    let mut t = TestDir::new();
+    let source = "#include <stdio.h>\nint main(void) { puts(\"DSO main\"); return 0; }";
+    let dso_main = t.obj("dso.c", source, &["-fPIC"]);
+    let library = link(&t, "main.so", &[&dso_main], &["-shared", "-Wl,-soname,main.so"]);
+    let empty = t.obj("empty.c", "", &[]);
+    let exe = link(&t, "dso-entry", &[&empty, &library], &["-no-pie", "-Wl,-rpath,$ORIGIN"]);
+    assert_eq!(output_ok(&mut Command::new(exe), "run main defined in a shared object").stdout, b"DSO main\n");
+}
+
+fn nodeps(opened: bool) {
+    let mut t = TestDir::new();
+    let object = t.obj(
+        "pointers.c",
+        r#"
+#include <string.h>
+void *copy_ptr = memcpy;
+void *move_ptr = memmove;
+void *set_ptr = memset;
+int verify(void) {
+    char data[4] = {0}, a[4] = {1,2,3,4};
+    void *(*copy)(void *, const void *, size_t) = copy_ptr;
+    void *(*move)(void *, const void *, size_t) = move_ptr;
+    void *(*set)(void *, int, size_t) = set_ptr;
+    copy(data, a, 4);
+    move(data, data+1, 3);
+    set(data+3, 5, 1);
+    return data[0] == 2 && data[1] == 3 && data[2] == 4 && data[3] == 5;
+}
+"#,
+        &["-fPIC"],
+    );
+    let dso = link(&t, "nodeps.so", &[&object], &["-shared", "-nostdlib", "-Wl,-soname,nodeps.so"]);
+    assert!(!readelf_stdout(&["-Wd"], &dso).contains("(NEEDED)"));
+    let program = if opened {
+        let empty = t.obj("empty.c", "", &["-fPIC"]);
+        link(
+            &t,
+            "opened.so",
+            &[&empty],
+            &["-shared", "-nostdlib", "-Wl,--no-as-needed,-rpath,$ORIGIN", "-lc", "-L.", "-l:nodeps.so"],
+        );
+        r#"
+#include <dlfcn.h>
+#include <stdio.h>
+int main(void) {
+    void *handle = dlopen("opened.so", RTLD_NOW);
+    if (!handle) { fputs(dlerror(), stderr); return 1; }
+    int (*verify)(void) = dlsym(handle, "verify");
+    if (!verify) return 2;
+    printf("%d\n", verify());
+    return dlclose(handle);
+}
+"#
+    } else {
+        "#include <stdio.h>\nint verify(void); int main(void) {printf(\"%d\\n\", verify());}"
+    };
+    let main = t.obj("entry.c", program, &["-fPIE"]);
+    let exe = if opened {
+        link(&t, "entry", &[&main], &["-pie", "-ldl", "-Wl,-rpath,$ORIGIN"])
+    } else {
+        link(&t, "entry", &[&main], &["-pie", "-Wl,-rpath,$ORIGIN,--no-as-needed", "-lc", "-L.", "-l:nodeps.so"])
+    };
+    assert_eq!(
+        output_ok(&mut Command::new(exe), "initialize IFUNC references in a DSO without explicit libc linkage").stdout,
+        b"1\n"
+    );
+}
+
+#[test]
+fn tst_nodeps1() {
+    nodeps(false);
+}
+
+#[test]
+fn tst_nodeps2() {
+    nodeps(true);
+}
