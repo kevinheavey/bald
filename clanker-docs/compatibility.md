@@ -365,11 +365,14 @@ See [measuring Cargo relinks](cargo-relink-benchmark.md) for a comparison
 on a particular filesystem or project.
 
 A link that is incremental
-only by default (no `--incremental`, `BALD_INCREMENTAL` or named cache)
+only by default (no `--incremental`, `BALD_INCREMENTAL` or named cache), or
+not incremental by `--no-incremental` or `BALD_INCREMENTAL=0`,
 prepares no cache on its output's first link: a build
-from scratch links most outputs once, and preparing a cache costs CPU. The
-output's next link prepares it, so the first relink after a clean build links
-in full and later ones patch. Nor does such a link prepare one when the
+from scratch links most outputs once, and preparing a cache costs CPU. Nor
+does that first link leave room for patches, as nothing will patch its
+output, so it writes what `--no-incremental` writes. The
+output's next link prepares the cache (and leaves the room), so the first
+relink after a clean build links in full and later ones patch. Nor does such a link prepare one when the
 output's last link left it moved or changed (a build that links to a temporary
 name and renames it, or strips it in place), as nothing could patch it;
 rustc's links, whose output is restored from a copy kept beside the cache,

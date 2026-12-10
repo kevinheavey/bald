@@ -617,6 +617,11 @@ fn run(
             link_storage,
             continuation,
         );
+        // A link that defers its cache leaves no patch to make in its output:
+        // the next link is full. Room for patches would only be written.
+        if strategy.defers_first() {
+            parsed.elf.linking.incremental = false;
+        }
         let cache_handles = strategy.handles(cache_handles);
         if bald_driver_reports::reports_reading_inputs(&parsed) {
             bald_input_cache_state::veto_null(cache_handles.recorder());

@@ -259,6 +259,12 @@ impl<'link> Strategy<'link> {
         strategy
     }
 
+    /// Whether this link took the cold route a first link takes (see
+    /// [`speculative_cold`]): its output's next link is a full one that
+    /// prepares the cache, so nothing will patch this output.
+    pub fn defers_first(&self) -> bool {
+        self.first
+    }
     pub fn handles(&self, original: CacheHandles<'link>) -> CacheHandles<'link> {
         if self.first {
             // The inputs, for the null proof a link unchanged since takes,

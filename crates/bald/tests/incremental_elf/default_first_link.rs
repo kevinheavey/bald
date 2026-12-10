@@ -43,6 +43,10 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     let first = link(&t, "out", &[], 42);
     assert!(first.contains("cache preparation deferred (first link)"), "{first}");
     assert!(!cache(&t, "out"));
+    // Nothing will patch that output, so it leaves no room: it is what a
+    // link without the incremental layout writes.
+    link(&t, "plain", &["--no-incremental"], 42);
+    assert_eq!(std::fs::read(t.path("out")).unwrap(), std::fs::read(t.path("plain")).unwrap());
     let second = link(&t, "out", &[], 42);
     assert!(!second.contains("deferred"), "{second}");
     assert!(cache(&t, "out"), "the output's next link prepares the cache");
