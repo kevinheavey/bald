@@ -58,8 +58,15 @@ pub fn number(value: &str) -> Result<u64> {
 
 /// `major[.minor]`.
 pub fn version_pair(value: &str) -> Result<(u16, u16)> {
-    let (major, minor) = value.split_once('.').unwrap_or((value, "0"));
-    Ok((version_component(major)?, version_component(if minor.is_empty() { "0" } else { minor })?))
+    let (major, minor) = version_parts(value)?;
+    Ok((major, minor.unwrap_or(0)))
+}
+
+fn version_parts(value: &str) -> Result<(u16, Option<u16>)> {
+    let Some((major, minor)) = value.split_once('.') else {
+        return Ok((version_component(value)?, None));
+    };
+    Ok((version_component(major)?, Some(version_component(if minor.is_empty() { "0" } else { minor })?)))
 }
 
 /// A decimal u32 narrowed to the version field, as LLVM's PE readers do.

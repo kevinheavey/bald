@@ -71,9 +71,9 @@ fn subsystem(text: &str, lld: bool) -> Result<(Subsystem, Option<u16>, Option<u1
         None => (text, None),
     };
     if lld {
-        let value = version.filter(|v| !v.is_empty()).map(super::version_pair).transpose()?;
+        let value = version.filter(|v| !v.is_empty()).map(super::version_parts).transpose()?;
         let (name, _) = super::subsystem(name)?;
-        return Ok((name.unwrap_or(Subsystem(0)), value.map(|v| v.0), value.map(|v| v.1), false));
+        return Ok((name.unwrap_or(Subsystem(0)), value.map(|v| v.0), value.and_then(|v| v.1), false));
     }
     let canonical = match name {
         "native" | "windows" | "console" | "posix" | "wince" | "xbox" => Subsystem::named(name).unwrap(),
@@ -113,7 +113,7 @@ pub fn set_subsystem(
         diagnostics.warn(format_args!("bad version number in -subsystem option"));
     }
     pe.subsystem = Some(name);
-    if lld && major.is_none() {
+    if lld && !pe.mingw_version_components {
         pe.subsystem_version = (6, 0);
     }
     if let Some(major) = major {
@@ -133,28 +133,27 @@ pub fn set_version(pe: &mut bald_args_pe::PeArgs, option: &str, value: &str, lld
     if lld && matches!(option, "--major-image-version" | "--minor-image-version") {
         return Ok(());
     }
-    let field = match option {
-        "--major-os-version" => &mut pe.os_version.0,
-        "--minor-os-version" => &mut pe.os_version.1,
-        "--major-image-version" => &mut pe.image_version.0,
-        "--minor-image-version" => &mut pe.image_version.1,
-        "--major-subsystem-version" => &mut pe.subsystem_version.0,
-        "--minor-subsystem-version" => &mut pe.subsystem_version.1,
-        _ => unreachable!("version option checked by parser"),
-    };
-    *field = version_component(value, option, lld)?;
-    if lld {
-        match option {
-            "--major-subsystem-version" => {
-                pe.mingw_subsystem_version.0 = pe.subsystem_version.0;
-                pe.mingw_numeric_subsystem = true;
-            }
-            "--minor-subsystem-version" => {
-                pe.mingw_subsystem_version.1 = pe.subsystem_version.1;
-                pe.mingw_numeric_subsystem = true;
-            }
-            _ => {}
+    let value = version_component(value, option, lld)?;
+    if lld && !pe.mingw_version_components {
+        // The first numeric switch activates the component history, even if
+        // it sets an OS field. Later forwarded COFF options can replace it.
+        pe.subsystem_version = pe.mingw_subsystem_version;
+        pe.mingw_version_components = true;
+    }
+    match option {
+        "--major-os-version" => pe.os_version.0 = value,
+        "--minor-os-version" => pe.os_version.1 = value,
+        "--major-image-version" => pe.image_version.0 = value,
+        "--minor-image-version" => pe.image_version.1 = value,
+        "--major-subsystem-version" => {
+            pe.subsystem_version.0 = value;
+            pe.mingw_subsystem_version.0 = value;
         }
+        "--minor-subsystem-version" => {
+            pe.subsystem_version.1 = value;
+            pe.mingw_subsystem_version.1 = value;
+        }
+        _ => unreachable!("version option checked by parser"),
     }
     Ok(())
 }
