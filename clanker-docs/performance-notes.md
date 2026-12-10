@@ -475,6 +475,12 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   from its name and length instead, Chrome linked in 5.72 s against 5.49 (8
   rounds). Worked out beside COMDAT, GC and ICF planning, it faults inputs in
   on spare threads ahead of the phases that read them.
+  Touching every object's non-debug sections first, before that hash, only
+  moved faults between phases (gc-targets -45 ms, icf-refine -115 ms,
+  icf-base +60-140 ms; Chrome 5.55 s against 5.50, 10 rounds): the process
+  faults at one rate, and Chrome faults about 25 GB of input, nearly all of
+  it debug information the PDB must read. Phase fault counts are the whole
+  process's: icf-base's 1.1 million are mostly that hash's, not ICF's.
 - **Not adopted.** PDB writers 12 and 16 instead of 8 (Chrome 6.00 and 5.91 s
   against 5.92, noise). Resuming lld-link's selection queue after its first
   stage in a default-library round: Chrome's new CRT libraries are requested
