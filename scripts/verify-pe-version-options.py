@@ -1,14 +1,12 @@
 """Read subsystem, OS and image versions from PE32 and PE32+ links."""
 
 import argparse
-import os
 from pathlib import Path
 import shutil
 import struct
-import subprocess
 import tempfile
 
-from reference_lld import EXE, reference_lld
+from pe_cli_headers import drivers, entry_object, inventory_operands, link, optional_header
 
 
 def histories(coff, mingw):
@@ -43,91 +41,41 @@ def histories(coff, mingw):
 
 
 def inventory_cases(grammar):
-    tables = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data"
-    families = {"os-version", "image-version", "subsystem"}
-    if grammar != "coff":
-        families.add("subsystem-version")
-    rows = (tables / f"{grammar}-option-effects.txt").read_text().splitlines()
-    seen = set()
-    for line in rows:
-        fields = line.split()
-        if not fields or fields[0] not in families:
-            continue
-        family = fields[0]
-        seen.add(family)
-        if grammar == "coff":
-            value = "windows,7.9" if family == "subsystem" else "12.3"
-            for spelling in fields[1:]:
-                for prefix in ("/", "-", "/?", "-?"):
-                    yield "/subsystem:console", prefix + spelling.removeprefix("/").upper() + value
-        elif grammar == "gnu-pe":
-            value = "windows:7.9" if family == "subsystem" else "12"
-            for spelling in fields[1:]:
-                if not spelling.endswith("="):
-                    raise ValueError(("expected a required GNU PE operand", spelling))
-                # BFD reads -major-* and -minor-* as joined -m emulations.
-                for prefix in (("--",) if spelling.startswith("m") else ("-", "--")):
-                    yield "--subsystem=console", prefix + spelling + value
-                    yield "--subsystem=console", prefix + spelling[:-1], value
-        else:
-            value = "windows:7.9" if family == "subsystem" else "12"
-            role = fields[1]
-            for spelling in fields[2:]:
-                if role == "joined" and spelling.endswith("="):
-                    yield "--subsystem=console", spelling + value
-                elif role == "separate":
-                    yield "--subsystem=console", spelling, value
-                else:
-                    raise ValueError(("unexpected MinGW version operand role", role, spelling))
-    if seen != families:
-        raise ValueError(("missing PE version families", grammar, sorted(families - seen)))
+    if grammar == "coff":
+        base = "/subsystem:console"
+        values = {"os-version": "12.3", "image-version": "12.3", "subsystem": "windows,7.9"}
+    else:
+        base = "--subsystem=console"
+        values = {"os-version": "12", "image-version": "12", "subsystem": "windows:7.9", "subsystem-version": "12"}
+    for words in inventory_operands(grammar, values):
+        yield base, *words
 
 
 def header(command, flags, obj, work, bits, coff):
-    image = work / "output.exe"
-    image.unlink(missing_ok=True)
-    base = (["/entry:entry", "/nodefaultlib", "/safeseh:no", "/out:output.exe"] if coff else
-            ["-m", "i386pe" if bits == 32 else "i386pep", "-e", "_entry" if bits == 32 else "entry", "-o", "output.exe"])
-    result = subprocess.run([*command, *base, *flags, obj], cwd=work, capture_output=True, text=True, timeout=15)
+    result, image = link(command, flags, obj, work, bits, coff)
     if result.returncode:
         raise ValueError((command, flags, result.returncode, result.stderr))
-    data = image.read_bytes()
-    pe, = struct.unpack_from("<I", data, 0x3c)
-    optional = pe + 24
-    magic, = struct.unpack_from("<H", data, optional)
-    if data[pe:pe + 4] != b"PE\0\0" or magic != (0x10b if bits == 32 else 0x20b):
-        raise ValueError((command, flags, "wrong PE header or width"))
-    return (*struct.unpack_from("<6H", data, optional + 40), *struct.unpack_from("<H", data, optional + 68))
+    data = optional_header(image, bits)
+    return (*struct.unpack_from("<6H", data, 40), *struct.unpack_from("<H", data, 68))
 
 
 def survey(bald, gnu, work):
     count = 0
     inventory_count = 0
     failures = []
-    for bits, target in [(32, "i686-windows-msvc"), (64, "x86_64-windows-msvc")]:
-        obj = work / f"entry{bits}.obj"
-        subprocess.run(["clang", "--target=" + target, "-x", "c", "-c", "-", "-o", obj], check=True,
-                       input="int entry(void) { return 0; }", text=True)
-        drivers = (("coff", "lld-link", reference_lld("lld-link")), ("mingw", "ld.lld", reference_lld("ld.lld")),
-                   ("gnu-pe", "x86_64-w64-mingw32-ld.bfd", gnu))
-        for grammar, name, reference in drivers:
+    for bits in (32, 64):
+        obj = entry_object(work, bits)
+        for grammar, reference, candidates in drivers(bald, gnu, work):
             coff = grammar == "coff"
-            alias = work / (name + EXE)
-            if not alias.exists():
-                if os.name == "nt":
-                    shutil.copy2(bald, alias)
-                else:
-                    alias.symlink_to(bald)
-            alternate = [bald, "-flavor", "ld.lld"] if name == "ld.lld" else [bald]
             for cases, inventory in ((histories(coff, grammar == "mingw"), False), (inventory_cases(grammar), True)):
                 for flags in cases:
-                    expected = header([reference], flags, obj, work, bits, coff)
-                    for command in ([alias, "--no-fork"], [*alternate, "--no-fork"]):
+                    expected = header(reference, flags, obj, work, bits, coff)
+                    for command in candidates:
                         got = header(command, flags, obj, work, bits, coff)
                         count += 1
                         inventory_count += int(inventory)
                         if got != expected:
-                            failures.append((bits, name, command, flags, got, expected))
+                            failures.append((bits, grammar, command, flags, got, expected))
     if failures:
         first = failures[0]
         raise ValueError(f"{len(failures)} of {count} differed (OS, image, subsystem versions and subsystem ID). "

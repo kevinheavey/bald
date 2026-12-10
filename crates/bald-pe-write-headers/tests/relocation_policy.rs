@@ -141,3 +141,43 @@ fn check_versions(pe32: bool, gnu: bool) {
     assert_eq!(word(68), fields[6]);
     kani::cover!(matches!(fields, [12, 0, 0, 0, 8, 9, 3]));
 }
+
+#[kani::proof]
+#[kani::stub(bald_error::categorize, unexpected_error)]
+#[kani::stub(std::fmt::format, unexpected_format)]
+#[kani::stub(std::backtrace::Backtrace::capture, std::backtrace::Backtrace::disabled)]
+#[kani::unwind(6)]
+fn stack_and_heap_sizes_reach_the_four_width_specific_header_fields() {
+    match (kani::any(), kani::any()) {
+        (false, false) => check_sizes(false, false),
+        (false, true) => check_sizes(false, true),
+        (true, false) => check_sizes(true, false),
+        (true, true) => check_sizes(true, true),
+    }
+}
+
+fn check_sizes(pe32: bool, gnu: bool) {
+    let fields: [u64; 4] = if pe32 { kani::any::<[u32; 4]>().map(u64::from) } else { kani::any() };
+    let mut opts = ManuallyDrop::new(PeOptions::default());
+    opts.machine = if pe32 { 0x14c } else { 0x8664 };
+    opts.gnu_ld = gnu;
+    opts.image_base = 0x400000;
+    [opts.stack_reserve, opts.stack_commit, opts.heap_reserve, opts.heap_commit] = fields;
+    let mut image = [0; 512];
+    assert!(ManuallyDrop::new(write_headers(&mut image, &empty_inputs(&opts, false))).is_ok());
+    let pe = u32::from_le_bytes(image[0x3c..0x40].try_into().unwrap()) as usize;
+    let optional = pe + 24;
+    assert_eq!(u16::from_le_bytes(image[optional..optional + 2].try_into().unwrap()), if pe32 { 0x10b } else { 0x20b });
+    for (i, expected) in fields.into_iter().enumerate() {
+        let actual = if pe32 {
+            let start = optional + 72 + i * 4;
+            u64::from(u32::from_le_bytes(image[start..start + 4].try_into().unwrap()))
+        } else {
+            let start = optional + 72 + i * 8;
+            u64::from_le_bytes(image[start..start + 8].try_into().unwrap())
+        };
+        assert_eq!(actual, expected);
+    }
+    kani::cover!(pe32 && fields[0] == 0 && fields[1] > fields[0]);
+    kani::cover!(!pe32 && fields[3] > u64::from(u32::MAX));
+}
