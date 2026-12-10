@@ -787,7 +787,7 @@ fn mmap_opened_hinted<'link>(
         use std::io::Read;
         let len = known_len.or_else(|| file.metadata().ok().and_then(|meta| usize::try_from(meta.len()).ok()));
         if let Some(len) = len.filter(|len| (8 * 1024 * 1024..=512 * 1024 * 1024).contains(len))
-            && !bald_input_io::is_archive_file(file)?
+            && !bald_input_io::is_mapped_file(file)?
         {
             let bytes = if len >= 2 * READ_CHUNK {
                 read_in_chunks(context.chroot.as_deref(), path, len)

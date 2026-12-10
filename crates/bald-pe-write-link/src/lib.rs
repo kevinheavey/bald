@@ -664,11 +664,13 @@ fn link_output<'a>(
         (section.file_off + def.rva - section.rva) as usize
     });
     let pseudo_state = if record { pseudo_relocs.snapshot(&prepared, pseudo_owned)? } else { None };
-    let (patches, states, crcs) =
-        (std::mem::take(&mut pdb.patches), std::mem::take(&mut pdb.states), std::mem::take(&mut pdb.crcs));
+    let (patches, crcs) = (std::mem::take(&mut pdb.patches), std::mem::take(&mut pdb.crcs));
+    // The PDB's module states and use counts are the next patch's alone:
+    // worked out with the rest of its state.
+    let tables = pdb.incremental.take();
     let (recorded, pending_record): (Recorded, Option<PendingRecord<'a>>) = if defer {
-        let uses = pdb.uses.take();
         let pending = move |opts: &PeOptions, imports: &[ShortImport], file: &[u8]| {
+            let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
             let inputs = record_inputs(
                 objects,
                 imports,
@@ -686,10 +688,12 @@ fn link_output<'a>(
                 (file, protected, pseudo_state),
                 pdb,
             );
-            Recorded { incremental, uses: state.as_ref().and(uses), state }
+            let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
+            Recorded { incremental, uses, state }
         };
         (Recorded::default(), Some(Box::new(pending)))
     } else {
+        let states = tables.as_ref().map_or_else(Vec::new, metadata::PdbRecord::states);
         let (incremental, state) = snapshot(
             recorded,
             (objects, imports, opts),
@@ -698,7 +702,8 @@ fn link_output<'a>(
             (&file, protected, pseudo_state),
             (&patches, &states, &crcs),
         );
-        (Recorded { incremental, uses: state.as_ref().and(pdb.uses.take()), state }, None)
+        let uses = state.as_ref().and(tables.as_ref()).map(metadata::PdbRecord::uses);
+        (Recorded { incremental, uses, state }, None)
     };
     phase("pe-incremental-record");
     Ok(LinkOutput {

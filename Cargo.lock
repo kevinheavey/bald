@@ -15181,6 +15181,7 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
+ "bald-rayon",
  "rustc-hash",
 ]
 

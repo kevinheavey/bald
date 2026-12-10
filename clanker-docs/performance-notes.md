@@ -605,6 +605,27 @@ PDBs' stream buffers to ordinary pages (2.84 s against 2.77 s, 7 rounds)
 nor turning large pages off for the whole link measured better beyond the
 incremental arm's noise (2.76-3.24 s across rounds): kept as they are.
 
+That attribution was wrong: the input cache costs nothing (a cache-on link
+without `/INCREMENTAL`: 2.35 s against 2.37 s), and the incremental link's
+worker uses only 2.6 CPU-s more before it releases the build. Its threads
+waited. Before linking, the input cache read every compiler PDB (1.9 GB)
+into memory to note its content, which the type merge then read from its
+file again: 400,000 page faults on the critical path, counted in
+`pe-comdat-info`. Like archives, compiler PDBs are now mapped
+(`bald_input_io::is_mapped_file`); the cache digests them after the
+release, and drops a digest whose file changed meanwhile. Then, of what
+only the next patch needs, the PDB's module type states and use-count
+tables are worked out after the release (`bald_pe_pdb::Incremental`), the
+data-CRC positions are gathered in parallel, and the reserve's passes over
+every placement run in parallel. Warm `/INCREMENTAL` full links, medians
+of 7: 2.48 s against 2.37 s without `/INCREMENTAL`, from 2.76 s. What
+remains is the incremental layout itself (interior code references while
+relocating, slot sizes while sorting, a larger PDB), the compiler-PDB maps
+stream, and the members' selection facts (24 ms, first links only: later
+links rewrite only changed archives' records). Deferring those facts would
+keep the extraction cache's shared objects alive past the point the link
+takes them over whole.
+
 A patch then took 0.25-0.44 s. A module's type-server record changes as
 its compiler PDB grows, which read the whole TPI (450 MB, 41 ms) on every
 patch; the changed compiler PDBs are now checked first, and the TPI is read

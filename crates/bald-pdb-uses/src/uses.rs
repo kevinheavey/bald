@@ -34,7 +34,7 @@ pub type FileWrites = (Vec<(u64, Vec<u8>)>, u64);
 
 /// Each TPI record's count of type-map entries naming it, over `maps`.
 pub fn count_types(maps: &[Map], len: usize) -> Vec<u16> {
-    let counts: Vec<AtomicU32> = (0..len).map(|_| AtomicU32::new(0)).collect();
+    let counts: Vec<AtomicU32> = (0..len).into_par_iter().map(|_| AtomicU32::new(0)).collect();
     // Modules naming one compiler PDB share its map, of up to millions of
     // entries: count each map once, for all the modules that have it.
     let mut shared: FxHashMap<*const bald_codeview_types::Index, (usize, u32)> = FxHashMap::default();

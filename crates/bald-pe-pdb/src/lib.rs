@@ -75,14 +75,12 @@ pub struct BuildOptions<'a> {
 }
 
 /// What a PDB write reports beyond the file itself.
-pub struct Written {
-    /// Incremental-relink state per module.
-    pub incremental: Vec<Vec<u8>>,
+pub struct Written<'a> {
+    /// For an incremental link, what patches need of the PDB.
+    pub incremental: Option<Incremental<'a>>,
     /// Per module, the byte length of the global-reference list that ends its
     /// stream after the C13 lines.
     pub reference_bytes: Vec<usize>,
-    /// For an incremental link, its use-count tables (`bald_pdb_uses`).
-    pub uses: Option<[Vec<u8>; 2]>,
     /// lld-link's LNK4099 warnings: modules linked without their debug
     /// information, whose compiler PDB could not be used.
     pub warnings: Vec<bald_pe_warning::Warning>,
@@ -115,11 +113,42 @@ fn build_pdb(guid: [u8; 16], machine: u16, modules: &mut [Module<'_>]) -> Result
 /// Write with optional types prepared from exactly these immutable modules.
 /// Each module's stream inputs are released as its stream is built (see
 /// `Module::release_stream_inputs`); write a PDB from a set of modules once.
+/// What an incremental link records of its PDB for patches: each module's
+/// type state and the use-count tables (`bald_pdb_uses`). Neither is in the
+/// PDB, so they are worked out when asked: after the build is released, for
+/// a link that is (`PeOptions::defer_incremental_record`).
+pub struct Incremental<'a> {
+    modules: Vec<bald_pdb_incremental_state::state::Recorded<'a>>,
+    maps: Vec<bald_codeview_types::Map>,
+    servers: Vec<Option<std::sync::Arc<bald_codeview_types::ServerFacts>>>,
+    lens: [usize; 2],
+    guid: [u8; 16],
+    module_refs: Vec<Vec<u32>>,
+    names_ascii: bool,
+}
+
+impl Incremental<'_> {
+    /// Each module's state, empty for those patches do not change.
+    pub fn states(&self) -> Vec<Vec<u8>> {
+        let maps =
+            bald_pdb_incremental_state::state::Maps { maps: &self.maps, servers: &self.servers, lens: self.lens };
+        bald_pdb_incremental_state::state::record_modules(&self.modules, maps)
+    }
+
+    /// The use-count tables: what re-placing patches retire by, for every
+    /// incremental link, even one that records no module's type map
+    /// (precompiled types, or no object recorded in detail).
+    pub fn uses(&self) -> [Vec<u8>; 2] {
+        let types = bald_pdb_uses::uses::count_types(&self.maps, self.lens[0]);
+        bald_pdb_uses::uses::encode(self.guid, &types, &self.module_refs, self.names_ascii)
+    }
+}
+
 #[expect(clippy::too_many_arguments)]
-pub fn write_pdb_with_prepared_types_timed(
+pub fn write_pdb_with_prepared_types_timed<'a>(
     guid: [u8; 16],
     machine: u16,
-    modules: &mut [Module<'_>],
+    modules: &mut [Module<'a>],
     image: &[u8],
     contributions: &[Contribution],
     options: BuildOptions<'_>,
@@ -127,7 +156,7 @@ pub fn write_pdb_with_prepared_types_timed(
     phase: &mut dyn FnMut(&str),
     writer: &mut OutputWriter<'_>,
     stripped_writer: Option<&mut OutputWriter<'_>>,
-) -> Result<Written> {
+) -> Result<Written<'a>> {
     // Thirteen fixed/index/hash streams; 0xffff is the invalid stream-index sentinel.
     if modules.len() + 2 * options.imports.len() > usize::from(u16::MAX) - 13 {
         bail!("too many COFF modules for a PDB DBI stream");
@@ -160,9 +189,10 @@ pub fn write_pdb_with_prepared_types_timed(
         warnings.push(bald_pe_warning::Warning::MissingDebug { module: module.name.to_string(), why: why.to_string() });
         module.drop_debug_info();
     }
-    let incremental = options
-        .incremental_inputs
-        .map_or_else(Vec::new, |inputs| bald_pdb_incremental_state::state::record(modules, &merged, inputs));
+    // What module states record of modules goes as their streams are built.
+    let recorded =
+        options.incremental_inputs.map(|inputs| bald_pdb_incremental_state::state::recorded_modules(modules, inputs));
+    let lens = [merged.types.len(), merged.ids.len()];
     // The type maps of compiler PDBs, which their modules' states share:
     // every one, as a patch may first edit any module naming one.
     let server_maps =
@@ -413,15 +443,6 @@ pub fn write_pdb_with_prepared_types_timed(
         Vec::new()
     };
     drop(order);
-    // What re-placing patches retire by: use counts, for every incremental
-    // link, even one that records no module's type map (precompiled types,
-    // or no object recorded in detail): patches can still re-place them.
-    let uses = options.incremental_inputs.is_some().then(|| {
-        let end = u32::from_le_bytes([streams[2][12], streams[2][13], streams[2][14], streams[2][15]]);
-        let types = bald_pdb_uses::uses::count_types(&merged.maps, (end - 0x1000) as usize);
-        bald_pdb_uses::uses::encode(guid, &types, &indexes.module_refs, indexes.names_ascii)
-    });
-    phase("pe-pdb-uses");
     let mut named = injected::add_keyed(options.injected_sources, &name_ids, &mut streams)?;
     for (name, content) in options.named_streams {
         anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");
@@ -460,9 +481,25 @@ pub fn write_pdb_with_prepared_types_timed(
     }
     release(streams);
     phase("pe-pdb-free-streams");
-    release((merged.maps, name_ids));
+    let (maps, servers) = (merged.maps, merged.servers);
+    let incremental = match recorded {
+        Some(modules) => Some(Incremental {
+            modules,
+            maps,
+            servers,
+            lens,
+            guid,
+            module_refs: indexes.module_refs,
+            names_ascii: indexes.names_ascii,
+        }),
+        None => {
+            release(maps);
+            None
+        }
+    };
+    release(name_ids);
     phase("pe-pdb-free-maps");
-    Ok(Written { incremental, reference_bytes, uses, warnings, crc_positions })
+    Ok(Written { incremental, reference_bytes, warnings, crc_positions })
 }
 
 /// Free what the PDB no longer needs. A command-line link exits soon after,

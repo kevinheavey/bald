@@ -29,20 +29,33 @@ pub fn reserve(
     slotted: &FxHashSet<String>,
     scales: &[(Vec<u8>, u32)],
 ) {
-    let mut hot = vec![0u64; prepared.outsecs.len()];
-    for (object, placements) in objects.iter().zip(&prepared.placements) {
-        if !slotted.contains(&object.name) {
-            continue;
-        }
-        for (section, placement) in placements.iter().enumerate() {
-            if !placement.dropped
-                && !placement.folded
-                && object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA == 0
-            {
-                hot[placement.out.index()] += bald_pe_write_plan::incremental_slot(object, section);
-            }
-        }
-    }
+    // Over every placement of a large link's millions: in parallel.
+    use rayon::prelude::*;
+    let outputs = prepared.outsecs.len();
+    let hot = (objects.par_iter().zip(&prepared.placements))
+        .filter(|(object, _)| slotted.contains(&object.name))
+        .fold(
+            || vec![0u64; outputs],
+            |mut hot, (object, placements)| {
+                for (section, placement) in placements.iter().enumerate() {
+                    if !placement.dropped
+                        && !placement.folded
+                        && object.sections[section].characteristics & bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA
+                            == 0
+                    {
+                        hot[placement.out.index()] += bald_pe_write_plan::incremental_slot(object, section);
+                    }
+                }
+                hot
+            },
+        )
+        .reduce(
+            || vec![0u64; outputs],
+            |mut sum, part| {
+                sum.iter_mut().zip(part).for_each(|(sum, part)| *sum += part);
+                sum
+            },
+        );
     prepared.reserves = vec![(0, 0); prepared.outsecs.len()];
     let common_output = prepared.common_out.map(|id| prepared.canonical(id).index());
     for (index, outsec) in prepared.outsecs.iter_mut().enumerate() {
@@ -65,13 +78,13 @@ pub fn reserve(
             let shift = (start + len - prefix).next_multiple_of(alignment);
             outsec.size += shift;
             outsec.initialized_size = Some(start + len);
-            for placements in &mut prepared.placements {
+            prepared.placements.par_iter_mut().for_each(|placements| {
                 for placement in placements {
                     if !placement.dropped && placement.out.index() == index && placement.off >= prefix {
                         placement.off += shift;
                     }
                 }
-            }
+            });
             if common_output == Some(index) {
                 for offset in prepared.common_place.values_mut() {
                     if *offset >= prefix {
