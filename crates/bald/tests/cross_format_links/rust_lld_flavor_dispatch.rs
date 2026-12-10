@@ -60,3 +60,16 @@ fn rust_lld_flavors_link_like_their_driver_names() {
     let late = run(&t, &t.bald("rust-lld"), &[], false, &["entry.o", "-flavor", "gnu", "-o", "late"]);
     assert!(!late.status.success());
 }
+
+#[test]
+fn input_selected_foreign_backends_preserve_the_previous_output_on_failure() {
+    let Some(t) = AsmLinks::ready(&["clang"], false) else { return };
+    for (target, error) in [("x86_64-windows-msvc", "missing.obj"), ("x86_64-apple-macos", "-platform_version")] {
+        let object = t.obj_for("f", target, &[], ".text\n.globl _start\n_start: ret\n");
+        t.write("out", "previous output");
+        let result = run(&t, &t.bald("bald"), &[], false, &["missing.obj", &object, "-o", "out"]);
+        assert_eq!(result.status.code(), Some(1));
+        assert!(String::from_utf8_lossy(&result.stderr).contains(error));
+        assert_eq!(std::fs::read(t.path("out")).unwrap(), b"previous output");
+    }
+}

@@ -106,12 +106,10 @@ fn run(
     });
     let input_remap = parsed.elf.optimization.input_remap();
     let detected = route::detect(&parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none());
+    let foreign_object = matches!(detected.0, Detection::Recognized(InputFormat::Coff | InputFormat::Macho));
     // The automatic frontend's ELF defaults apply only to ELF. MinGW gets
     // LLVM's PE rules when the caller selected the ld.lld driver.
-    if !llvm_elf_driver
-        && (matches!(target, Some(InputFormat::Coff | InputFormat::Macho))
-            || matches!(detected.0, Detection::Recognized(InputFormat::Coff | InputFormat::Macho)))
-    {
+    if !llvm_elf_driver && (matches!(target, Some(InputFormat::Coff | InputFormat::Macho)) || foreign_object) {
         parsed.elf.linking.ld_lld = false;
     }
     if target.is_none() && matches!(detected.0, Detection::Recognized(InputFormat::Wasm)) {
@@ -211,8 +209,10 @@ fn run(
     }
     let cache_paths = bald_cache_path_policy::native(&parsed, &cache_mode)
         .map_err(|error| CliFailure::categorized(ErrorKind::InvalidInvocation, error, 1))?;
+    // Selecting a foreign backend from its object header does not select GNU ld's
+    // stale-output cleanup policy.
     let mut failure_cleanup = bald_cache_path_policy::FailedOutput::new(
-        (!lld && redirect.is_none()).then_some(named_output.as_path()),
+        (!lld && !(target.is_none() && foreign_object) && redirect.is_none()).then_some(named_output.as_path()),
         &cache_mode,
     );
     let hash_arguments = !matches!(cache_mode, bald_env::CacheMode::Disabled);
