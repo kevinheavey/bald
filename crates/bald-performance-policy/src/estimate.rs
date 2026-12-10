@@ -53,7 +53,7 @@ impl EstimatePolicy {
     }
 
     #[inline]
-    pub fn small_dynamic_max_direct_bytes(self) -> u64 {
+    pub const fn small_dynamic_max_direct_bytes(self) -> u64 {
         self.small_dynamic_max_direct_bytes
     }
 

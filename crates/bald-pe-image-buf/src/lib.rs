@@ -71,15 +71,15 @@ impl ImageBuf {
         }
     }
 
-    /// Grow with `value` bytes, or shrink, to `new_len`.
-    pub fn resize(&mut self, new_len: usize, value: u8) {
+    /// Grow with `VALUE` bytes, or shrink, to `new_len`.
+    pub fn resize<const VALUE: u8>(&mut self, new_len: usize) {
         let old = self.len();
         if new_len <= old {
             self.truncate(new_len);
             return;
         }
         self.grow_to(new_len);
-        self[old..new_len].fill(value);
+        self[old..new_len].fill(VALUE);
     }
 
     pub fn extend_from_slice(&mut self, bytes: &[u8]) {
@@ -181,7 +181,7 @@ mod tests {
             buf[2] = 7;
             buf.extend_from_slice(b"abc");
             buf.truncate(9);
-            buf.resize(12, 5);
+            buf.resize::<5>(12);
             buf.extend_from_slice(&[1; 60]);
         }
         assert!(!mapped.is_mapped(), "growing past the room moves to the heap");
@@ -194,7 +194,7 @@ mod tests {
         let file = std::fs::OpenOptions::new().read(true).write(true).truncate(true).open(&dir).unwrap();
         within = ImageBuf::mapped(file, 4, 16);
         let mut within = within.unwrap();
-        within.resize(10, 9);
+        within.resize::<9>(10);
         assert!(within.is_mapped());
         assert_eq!(&within[..], &[0, 0, 0, 0, 9, 9, 9, 9, 9, 9]);
         assert!(within.publish_to(None).unwrap());

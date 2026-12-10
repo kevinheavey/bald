@@ -46,9 +46,9 @@ fn source_binding_and_format_changes_miss_and_successful_hits_survive_publicatio
     assert!(next.probe(key(b"elf", b"jump", 42)).is_none());
     assert!(next.probe(key(b"pe", b"call", 42)).is_none());
     let mut wrong = [0u8; 2];
-    assert!(!next.reuse(a, &mut wrong, true));
+    assert!(!next.reuse::<true>(a, &mut wrong));
     let mut output = [0u8; 9];
-    assert!(next.reuse(a, &mut output, true));
+    assert!(next.reuse::<true>(a, &mut output));
     assert_eq!(&output, b"relocated");
     assert_eq!(next.relocated.load(Ordering::Relaxed), 1);
     next.save();
@@ -149,7 +149,7 @@ fn enclosing_plan_hit_preserves_nested_plans_for_a_later_geometry_edit() {
     first.record([2; 16], b"child");
     first.save();
     let second = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
-    assert!(second.reuse([1; 16], &mut [0; 6], false));
+    assert!(second.reuse::<false>([1; 16], &mut [0; 6]));
     second.save();
     assert_eq!(second.retained.load(Ordering::Relaxed), 107);
     let entries = Store::open(&path, [7; 16]).unwrap();

@@ -56,7 +56,7 @@ impl<'a> Parser<'a> {
             tagging: false,
             is_conversion: false,
             unresolved_spelling,
-            budget: bald_stack_work::Budget::new(MAX_DEPTH),
+            budget: bald_stack_work::Budget::new::<MAX_DEPTH>(),
             hooks,
         }
     }

@@ -210,12 +210,11 @@ fn expand(context: &InputContext<'_>, base: &Path, pattern: &Path, budget: &mut 
 /// input-reader sentinel forces a fresh link instead of proving a lossy alias.
 pub(super) fn note_native(context: &InputContext<'_>, path: &Path) {
     if path.to_str().is_none() && context.cache_recorder().is_enabled() {
-        bald_input_cache_state::note_input(
+        bald_input_cache_state::note_input::<false>(
             context.cache_recorder(),
             "\0non-UTF8 ld.so.conf path",
             &[],
             bald_input_name::NoteTime { mtime_ns: 0, stamp: 0 },
-            false,
         );
     }
 }

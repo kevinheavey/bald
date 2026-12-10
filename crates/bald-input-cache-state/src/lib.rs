@@ -504,15 +504,14 @@ impl<'link> CacheSession<'link> {
     }
 }
 
-pub fn note_input<'link>(
+pub fn note_input<'link, const RACY: bool>(
     cache: CacheRecorder<'link>,
     path: &str,
     data: &'link [u8],
     time: bald_input_name::NoteTime,
-    racy: bool,
 ) {
     let source = Bytes::Unproven(data);
-    note_input_with_size(cache, path, source, data.len() as u64, time, racy, None);
+    note_input_with_size(cache, path, source, data.len() as u64, time, RACY, None);
 }
 
 /// The ledger describes the source file even when its normalized image grows.

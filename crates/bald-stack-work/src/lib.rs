@@ -7,8 +7,8 @@ pub struct Budget {
     exhausted: bool,
 }
 impl Budget {
-    pub fn new(limit: u32) -> Self {
-        Self { depth: 0, limit, exhausted: false }
+    pub fn new<const LIMIT: u32>() -> Self {
+        Self { depth: 0, limit: LIMIT, exhausted: false }
     }
     pub fn enter(&mut self) -> bool {
         self.depth += 1;
@@ -22,8 +22,8 @@ impl Budget {
     pub fn leave(&mut self) {
         self.depth -= 1;
     }
-    pub fn enlarge(&mut self, limit: u32) {
-        self.limit = limit;
+    pub fn enlarge<const LIMIT: u32>(&mut self) {
+        self.limit = LIMIT;
     }
     pub fn exhausted(&self) -> bool {
         self.exhausted

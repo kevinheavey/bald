@@ -273,12 +273,12 @@ impl Session {
         }
         self.keep(key, Payload::Shared(bytes));
     }
-    pub fn reuse(&self, key: [u8; 16], destination: &mut [u8], relocated: bool) -> bool {
+    pub fn reuse<const RELOCATED: bool>(&self, key: [u8; 16], destination: &mut [u8]) -> bool {
         let Some(bytes) = self.probe(key).filter(|v| v.len() == destination.len()) else {
             return false;
         };
         destination.copy_from_slice(&bytes);
-        self.accept(key, bytes, relocated);
+        self.accept(key, bytes, RELOCATED);
         true
     }
     #[cfg(test)]

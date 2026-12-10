@@ -1,4 +1,4 @@
-use bald_output_io::{OutputMode, OutputTransaction, write_fresh_file};
+use bald_output_io::{OutputTransaction, write_fresh_file};
 
 #[test]
 fn fresh_image_preserves_live_input_mapping_and_rollback() {
@@ -14,7 +14,7 @@ fn fresh_image_preserves_live_input_mapping_and_rollback() {
     let mapping = unsafe { memmap2::Mmap::map(&input) }.unwrap();
     let transaction = OutputTransaction::default();
     let image = vec![42; 32768];
-    write_fresh_file(&path, &image, &transaction, OutputMode::Regular).unwrap();
+    write_fresh_file::<false>(&path, &image, &transaction).unwrap();
     assert_eq!(&*mapping, original);
     // Until published, the path still names the previous file.
     assert_eq!(std::fs::read(&path).unwrap(), original);

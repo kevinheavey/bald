@@ -144,8 +144,9 @@ pub fn rechain(
                 return Err("chain start lies outside its page".into());
             }
             loop {
-                let bytes = overlay.read_original(file + offset, 8).ok_or("a fixup lies outside the file")?;
-                let value = u64::from_le_bytes(bytes.try_into().unwrap_or_default());
+                let mut bytes = [0; 8];
+                overlay.read_original(file + offset, &mut bytes).ok_or("a fixup lies outside the file")?;
+                let value = u64::from_le_bytes(bytes);
                 if !freed_contains(page_address + offset) {
                     entries.insert(offset, value & !next_mask);
                 }

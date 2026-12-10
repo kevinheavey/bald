@@ -34,17 +34,16 @@ fn body_edits_do_not_allocate_or_decode_unrelated_source_payloads() {
     *bytes.last_mut().unwrap() ^= 1;
     let view = View::parse(&bytes).unwrap();
     assert!(view.sites(3).is_none());
-    let update = prepare(
+    let update = prepare::<false>(
         view,
         &BTreeMap::from([(0, rows[&0].clone())]),
-        false,
         |_| panic!("body edit allocated table space"),
         |_| panic!("body edit read IAT bindings"),
     )
     .unwrap();
     assert!(matches!(update, Update::Unchanged));
     assert!(matches!(
-        prepare(view, &BTreeMap::from([(0, vec![])]), false, |_| None, |_| Some(0x4000)),
+        prepare::<false>(view, &BTreeMap::from([(0, vec![])]), |_| None, |_| Some(0x4000)),
         Err(Miss::Ledger)
     ));
 }
@@ -54,10 +53,9 @@ fn retiring_replacing_and_adding_owners_preserves_runtime_source_order() {
     let bytes = ledger(table(2, 9), 127, &rows);
     let replacements = BTreeMap::from([(0, vec![]), (1, vec![site(4, 0x1040, 64), site(4, 0x1040, 64)])]);
     let plan = into_plan(
-        prepare(
+        prepare::<false>(
             View::parse(&bytes).unwrap(),
             &replacements,
-            false,
             |_| panic!("existing capacity is sufficient"),
             |key| {
                 assert_eq!(key, 71);
@@ -80,10 +78,9 @@ fn growing_and_shrinking_update_live_bounds_and_retire_only_written_bytes() {
     let replacements = BTreeMap::from([(0, vec![site(1, 0x1018, 64), site(2, 0x1020, 32)])]);
     let allocated = Table { output: 4, rva: 0x6000, used: 2, capacity: 7 };
     let plan = into_plan(
-        prepare(
+        prepare::<false>(
             View::parse(&bytes).unwrap(),
             &replacements,
-            false,
             |used| {
                 assert_eq!(used, 2);
                 Some(allocated)
@@ -99,10 +96,9 @@ fn growing_and_shrinking_update_live_bounds_and_retire_only_written_bytes() {
     assert_eq!(bindings[&symbol_key(b"__rt_psrelocs_end")], Resolved::Defined { rva: 0x6024, out: 4 });
     assert_eq!(bindings[&symbol_key(b"__rt_psrelocs_size")], Resolved::Absolute(36));
     let cleared = into_plan(
-        prepare(
+        prepare::<false>(
             View::parse(&plan.ledger).unwrap(),
             &BTreeMap::from([(0, vec![])]),
-            false,
             |_| panic!("empty table can reuse its header"),
             |_| None,
         )
@@ -118,7 +114,7 @@ fn growing_and_shrinking_update_live_bounds_and_retire_only_written_bytes() {
 fn changed_iat_locations_rewrite_runtime_words_without_new_source_rows() {
     let bytes = ledger(table(1, 5), 15, &BTreeMap::from([(0, vec![site(1, 0x1018, 64)])]));
     let plan =
-        into_plan(prepare(View::parse(&bytes).unwrap(), &BTreeMap::new(), true, |_| None, |_| Some(0x8000)).unwrap());
+        into_plan(prepare::<true>(View::parse(&bytes).unwrap(), &BTreeMap::new(), |_| None, |_| Some(0x8000)).unwrap());
     assert_eq!(plan.ledger, bytes);
     assert_eq!(plan.bindings::<false>().len(), 4);
     assert_eq!(Le::get_at::<u32>(&plan.bytes, 12), 0x8000);
@@ -129,15 +125,15 @@ fn invalid_capacity_overlap_import_and_source_owner_decline_before_publication()
     let bytes = ledger(table(1, 1), 127, &BTreeMap::from([(0, vec![site(1, 0x1018, 64)])]));
     let view = View::parse(&bytes).unwrap();
     let replacements = BTreeMap::from([(0, vec![site(1, 0x1018, 64), site(2, 0x1020, 32)])]);
-    assert!(matches!(prepare(view, &replacements, false, |_| None, |_| Some(7)), Err(Miss::Capacity)));
-    assert!(matches!(prepare(view, &replacements, false, |_| Some(table(1, 4)), |_| Some(7)), Err(Miss::Allocation)));
+    assert!(matches!(prepare::<false>(view, &replacements, |_| None, |_| Some(7)), Err(Miss::Capacity)));
+    assert!(matches!(prepare::<false>(view, &replacements, |_| Some(table(1, 4)), |_| Some(7)), Err(Miss::Allocation)));
     assert!(matches!(
-        prepare(view, &replacements, false, |_| Some(Table { rva: 0x3010, ..table(2, 2) }), |_| Some(7)),
+        prepare::<false>(view, &replacements, |_| Some(Table { rva: 0x3010, ..table(2, 2) }), |_| Some(7)),
         Err(Miss::Allocation)
     ));
-    assert!(matches!(prepare(view, &BTreeMap::new(), true, |_| None, |_| None), Err(Miss::Import)));
+    assert!(matches!(prepare::<true>(view, &BTreeMap::new(), |_| None, |_| None), Err(Miss::Import)));
     assert!(matches!(
-        prepare(view, &BTreeMap::from([(u32::MAX, vec![])]), false, |_| None, |_| None),
+        prepare::<false>(view, &BTreeMap::from([(u32::MAX, vec![])]), |_| None, |_| None),
         Err(Miss::Ledger)
     ));
 }

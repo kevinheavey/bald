@@ -445,7 +445,12 @@ pub fn write_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mo
 /// Write independently of any previous inode, which may still back an input
 /// mapping. Required when image output overlaps readers in PDB generation.
 /// The transaction restores the predecessor if either parallel job fails.
-pub fn write_fresh_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mode: OutputMode) -> Result<()> {
+pub fn write_fresh_file<const EXECUTABLE: bool>(
+    path: &Path,
+    bytes: &[u8],
+    transaction: &OutputTransaction,
+) -> Result<()> {
+    let mode = if EXECUTABLE { OutputMode::Executable } else { OutputMode::Regular };
     write_file_mode::<false>(path, bytes, transaction, mode)
 }
 
@@ -594,11 +599,10 @@ pub fn adopt_prepared_artifact(
 }
 
 /// Stage a copy-on-write clone of an opened, verified artifact where supported.
-pub fn clone_artifact(
+pub fn clone_artifact<const EXECUTABLE: bool>(
     path: &Path,
     source: &std::fs::File,
     transaction: &OutputTransaction,
-    mode: OutputMode,
 ) -> Result<Option<std::fs::File>> {
     #[cfg(target_os = "macos")]
     {
@@ -607,13 +611,13 @@ pub fn clone_artifact(
             return Ok(None);
         };
         transaction.staging.clear_leftovers(path, &working);
-        bald_output_clone::copy(source, &working, mode == OutputMode::Executable)?
+        bald_output_clone::copy(source, &working, EXECUTABLE)?
             .map(|ready| adopt_prepared_artifact(path, ready, transaction))
             .transpose()
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (path, source, transaction, mode);
+        let _ = (path, source, transaction);
         Ok(None)
     }
 }
@@ -669,7 +673,7 @@ pub fn stage_prepared_signed_patch(
             Some(pending) => {
                 pending.finish()?.map(|ready| adopt_prepared_artifact(path, ready, transaction)).transpose()?
             }
-            None => clone_artifact(path, file, transaction, OutputMode::Executable)?,
+            None => clone_artifact::<true>(path, file, transaction)?,
         };
         if let Some(cloned) = cloned {
             return Ok(Some(cloned));

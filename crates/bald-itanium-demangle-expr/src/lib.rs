@@ -65,7 +65,7 @@ fn parse_with(
     };
     let mut p = Parser::new(name, unresolved_spelling, hooks);
     if deep {
-        p.budget.enlarge(2048);
+        p.budget.enlarge::<2048>();
     }
     p.llvm = llvm;
     let root = root(&mut p);

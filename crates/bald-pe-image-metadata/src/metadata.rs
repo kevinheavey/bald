@@ -171,7 +171,7 @@ pub fn exception_directory(
         key.finish()
     });
     if let Some((session, key)) = reuse.zip(key)
-        && session.reuse(key, records, false)
+        && session.reuse::<false>(key, records)
     {
         return Ok([section.rva, size]);
     }

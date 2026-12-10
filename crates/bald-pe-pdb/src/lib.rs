@@ -89,12 +89,12 @@ pub struct Written<'a> {
     pub crc_positions: Vec<[usize; 2]>,
 }
 
-/// Build a PDB in memory with default options.
-fn build_pdb(guid: [u8; 16], machine: u16, modules: &mut [Module<'_>]) -> Result<Vec<u8>> {
+/// Build an x86-64 PDB fixture in memory with default options.
+fn build_pdb(guid: [u8; 16], modules: &mut [Module<'_>]) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     write_pdb_with_prepared_types_timed(
         guid,
-        machine,
+        0x8664,
         modules,
         &[],
         &[],
@@ -596,7 +596,7 @@ pub fn fuzz_decoders(data: &[u8]) {
     exercise_msf(data);
 
     static MINIMAL: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    let mut mutated = MINIMAL.get_or_init(|| build_pdb([0x5a; 16], 0x8664, &mut []).expect("empty PDB")).clone();
+    let mut mutated = MINIMAL.get_or_init(|| build_pdb([0x5a; 16], &mut []).expect("empty PDB")).clone();
     for mutation in data.as_chunks::<3>().0 {
         let offset = usize::from(u16::from_le_bytes([mutation[0], mutation[1]])) % mutated.len();
         mutated[offset] ^= mutation[2];
@@ -662,10 +662,7 @@ mod tests {
             )?;
             Ok::<_, anyhow::Error>(bytes)
         };
-        assert_eq!(
-            write(&mut make(), BuildOptions::default()).unwrap(),
-            build_pdb([0x5a; 16], 0x8664, &mut make()).unwrap(),
-        );
+        assert_eq!(write(&mut make(), BuildOptions::default()).unwrap(), build_pdb([0x5a; 16], &mut make()).unwrap(),);
         // The remaining writes fail before any module stream is built.
         let mut modules = make();
         assert!(write(&mut modules[..1], BuildOptions::default()).is_err());
@@ -723,7 +720,7 @@ mod tests {
 
     #[test]
     fn empty_pdb_is_a_block_aligned_msf_file() {
-        let pdb = build_pdb([0x5a; 16], 0x8664, &mut []).expect("empty PDB");
+        let pdb = build_pdb([0x5a; 16], &mut []).expect("empty PDB");
         assert!(pdb.starts_with(b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0"));
         assert!(pdb.len().is_multiple_of(BLOCK));
         assert_eq!(Le::get_at::<u32>(&pdb, 32), u32::try_from(BLOCK).unwrap());
@@ -739,7 +736,7 @@ mod tests {
         };
         // lld-link's S_PUB32 holds the name's first 65265 bytes: a record of
         // 0xFF00 bytes, its length field 0xFEFE.
-        let pdb = build_pdb([0; 16], 0x8664, &mut [module]).unwrap();
+        let pdb = build_pdb([0; 16], &mut [module]).unwrap();
         let record = [0xfe, 0xfe, 0x0e, 0x11, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0];
         let at = pdb.windows(14).position(|w| w == record).unwrap();
         assert!(pdb[at + 14..at + 14 + 65265].iter().all(|&b| b == b'x'));
@@ -755,7 +752,7 @@ mod tests {
             sources: vec!["source.c".to_string()],
             ..Module::default()
         };
-        let error = build_pdb([0; 16], 0x8664, &mut [module]).unwrap_err();
+        let error = build_pdb([0; 16], &mut [module]).unwrap_err();
         assert!(format!("{error:#}").contains("bad checksum-name patch"), "{error}");
     }
 
@@ -768,7 +765,7 @@ mod tests {
             sources: vec!["source.c".to_string()],
             ..Module::default()
         };
-        let error = build_pdb([0; 16], 0x8664, &mut [module]).unwrap_err();
+        let error = build_pdb([0; 16], &mut [module]).unwrap_err();
         assert!(format!("{error:#}").contains("bad checksum-name patch"), "{error}");
     }
 }

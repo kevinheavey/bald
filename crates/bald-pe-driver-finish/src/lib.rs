@@ -533,9 +533,7 @@ pub fn finish<'link>(
     // patch's state is recorded.
     const MAX_PARALLEL_IMAGE_BYTES: usize = 256 * 1024 * 1024;
     let overlap_image = request.can_overlap_output_writes(opts.incremental_record, rayon::current_num_threads());
-    let write_image = |image: &[u8]| {
-        bald_output_io::write_fresh_file(output, image, output_transaction, bald_output_io::OutputMode::Executable)
-    };
+    let write_image = |image: &[u8]| bald_output_io::write_fresh_file::<true>(output, image, output_transaction);
     // Keep the tracked file even if mapping succeeds. A linker script can discard
     // the mapped layout and produce the final image on the heap on its next pass.
     let mapped_output = bald_pe_image_buf::mapping_pays()

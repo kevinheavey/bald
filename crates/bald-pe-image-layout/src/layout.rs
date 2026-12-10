@@ -329,7 +329,7 @@ pub fn append_base_relocations(
     prepared.order.push(OutputSectionId::from_usize_unchecked(prepared.outsecs.len() - 1));
     section_numbers
         .push(u16::try_from(prepared.order.len()).map_err(|e| int_context(e, "too many PE output sections"))?);
-    file.resize(output_size.max(file.len()), 0);
+    file.resize::<0>(output_size.max(file.len()));
     let end = output_offset.checked_add(bytes.len()).context("PE relocation output range overflows usize")?;
     file.get_mut(output_offset..end).context("PE relocation output range exceeds the image")?.copy_from_slice(&bytes);
     Ok(RelocLayout { directory: [rva, size], image_end })

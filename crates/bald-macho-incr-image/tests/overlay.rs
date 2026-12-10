@@ -47,5 +47,7 @@ fn borrowed_relocated_pages_copy_on_repair_and_compare_with_the_predecessor() {
     assert!(!overlay.changed().any(|(index, _)| index == 5));
     assert_eq!(overlay.changed().count(), 299);
     assert_eq!(replacement, vec![29; original.len()]);
-    assert_eq!(overlay.read_original(0, original.len()).unwrap(), original);
+    let mut read_back = vec![0; original.len()];
+    overlay.read_original(0, &mut read_back).unwrap();
+    assert_eq!(read_back, original);
 }

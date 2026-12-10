@@ -429,11 +429,10 @@ fn compact_preparation_workers(workers: usize, len: usize, reused: bool) -> usiz
         return workers;
     }
     let topology = bald_pool_topology::TopologySnapshot::current();
-    compact_worker_budget(
+    compact_worker_budget::<false>(
         workers,
         foreground,
         len,
-        reused,
         topology.logical_cpus(),
         topology.logical_per_core(),
         topology.performance_cores(),
@@ -441,16 +440,15 @@ fn compact_preparation_workers(workers: usize, len: usize, reused: bool) -> usiz
 }
 
 #[cfg(all(target_os = "linux", any(test, target_arch = "x86_64")))]
-fn compact_worker_budget(
+fn compact_worker_budget<const REUSED: bool>(
     workers: usize,
     foreground: usize,
     len: usize,
-    reused: bool,
     cpus: usize,
     siblings: usize,
     performance: Option<usize>,
 ) -> usize {
-    if !reused
+    if !REUSED
         && len <= 256 << 20
         && cpus == 8
         && siblings == 1
@@ -516,18 +514,18 @@ mod tests {
     fn background_budget_preserves_host_and_workload_boundaries() {
         for foreground in [1usize, 2, 4, 6, 8, 16] {
             for workers in [1usize, 2, 4, 8, 16, 32] {
-                let budget = |len, reused, cpus, siblings, performance| {
-                    super::compact_worker_budget(workers, foreground, len, reused, cpus, siblings, performance)
+                let budget = |len, cpus, siblings, performance| {
+                    super::compact_worker_budget::<false>(workers, foreground, len, cpus, siblings, performance)
                 };
                 let expected = if foreground + workers > 8 { workers.min(2) } else { workers };
-                assert_eq!(budget(256 << 20, false, 8, 1, None), expected);
-                assert_eq!(budget((256 << 20) + 1, false, 8, 1, None), workers);
-                assert_eq!(budget(64 << 20, true, 8, 1, None), workers);
+                assert_eq!(budget(256 << 20, 8, 1, None), expected);
+                assert_eq!(budget((256 << 20) + 1, 8, 1, None), workers);
+                assert_eq!(super::compact_worker_budget::<true>(workers, foreground, 64 << 20, 8, 1, None), workers);
                 for cpus in [1, 2, 4, 7, 9, 16, 24, 32, 48, 96] {
-                    assert_eq!(budget(64 << 20, false, cpus, 1, None), workers);
+                    assert_eq!(budget(64 << 20, cpus, 1, None), workers);
                 }
-                assert_eq!(budget(64 << 20, false, 8, 2, None), workers);
-                assert_eq!(budget(64 << 20, false, 8, 1, Some(8)), workers);
+                assert_eq!(budget(64 << 20, 8, 2, None), workers);
+                assert_eq!(budget(64 << 20, 8, 1, Some(8)), workers);
             }
         }
     }

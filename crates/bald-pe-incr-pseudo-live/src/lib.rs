@@ -140,10 +140,9 @@ fn prepare_present(
         // Resolve only the imports in the regenerated runtime table. The
         // planner's unchanged path performs neither this walk nor allocation.
         let shared = std::cell::RefCell::new(&mut *state);
-        let update = bald_pe_incr_pseudo_patch::prepare(
+        let update = bald_pe_incr_pseudo_patch::prepare::<false>(
             view,
             &replacements,
-            false,
             |used| bald_pe_incr_pseudo_patch::allocation::allocate(&mut shared.borrow_mut().outputs, view.table, used),
             |key| match shared.borrow().resolve_key(key)? {
                 Resolved::Address(rva) | Resolved::Defined { rva, .. } => u32::try_from(rva).ok(),

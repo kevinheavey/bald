@@ -109,13 +109,7 @@ impl Proof {
         }
         for (path, bytes) in self.maps.iter().filter(|(path, _)| self.restore.contains(path)) {
             if let Some(source) = bytes.source()
-                && bald_output_io::clone_artifact(
-                    path,
-                    source,
-                    request.output_transaction,
-                    bald_output_io::OutputMode::Regular,
-                )?
-                .is_some()
+                && bald_output_io::clone_artifact::<false>(path, source, request.output_transaction)?.is_some()
             {
                 continue;
             }
