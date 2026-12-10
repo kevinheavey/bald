@@ -94,7 +94,7 @@ pub fn write_exports(
             key.bytes(name.as_slice());
             key.word(*rva);
         }
-        session.generate(bald_relink_reuse::PlanPhase::ExportMetadata, key.finish(), || {
+        session.generate_export_metadata(key.finish(), || {
             export::write(plan, section.rva + prepared.edata_offset, &rvas)
         })?
     } else {

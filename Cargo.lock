@@ -9841,7 +9841,6 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-types",
  "bald-rayon",
- "bald-relink-reuse",
  "rustc-hash",
 ]
 
@@ -9853,7 +9852,6 @@ dependencies = [
  "bald-macho-atoms",
  "bald-macho-icf-types",
  "bald-macho-input",
- "bald-relink-reuse",
 ]
 
 [[package]]

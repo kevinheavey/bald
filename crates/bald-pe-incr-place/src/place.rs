@@ -48,10 +48,9 @@ pub struct Layout {
     pub gone_names: Vec<u128>,
 }
 
-/// The output section a new section joins: the one named like it, `$`
-/// suffix removed.
-pub fn output_named(state: &State, name: &[u8]) -> Option<u32> {
-    bald_pe_incr_model::output_named(&state.outputs, &state.merges, name)
+/// The output section that receives `.pdata`, including an explicit merge.
+pub fn pdata_output(state: &State) -> Option<u32> {
+    bald_pe_incr_model::output_named(&state.outputs, &state.merges, b".pdata")
 }
 
 /// A weak alias of the object's for a name another object's archive member

@@ -452,7 +452,10 @@ fn matches_remapped(record: &Record<'_>, references: &[Reference], map: &Map, ex
         .all(|(i, &byte)| byte == 0xf0 + (size - record.bytes.len() - i) as u8))
 }
 
-fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnMut(&str)) -> Result<Option<Merged>> {
+fn grouped<const FORCE_COLLISION: bool>(
+    parsed: &[Parsed<'_, '_>],
+    phase: &mut dyn FnMut(&str),
+) -> Result<Option<Merged>> {
     let mut starts = Vec::with_capacity(parsed.len());
     let mut total = 0usize;
     for source in parsed {
@@ -470,7 +473,7 @@ fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnM
         for (rank, &index) in source.order.iter().enumerate() {
             let index = index as usize;
             let entry = Entry {
-                hash: if force_collision {
+                hash: if FORCE_COLLISION {
                     u64::from(source.records[index].space == Space::Id)
                 } else {
                     source.hashes[index]
@@ -781,7 +784,7 @@ pub fn merge_with_servers(
     };
     let parsed = buffers.parsed(&sources);
     phase("pe-pdb-types-parse");
-    let Some(mut merged) = grouped(&parsed, false, phase)? else {
+    let Some(mut merged) = grouped::<false>(&parsed, phase)? else {
         return Ok(None);
     };
     if !facts.is_empty() {
@@ -853,7 +856,7 @@ mod tests {
         let buffers = Buffers::parse(&sources).unwrap().unwrap();
         let parsed = buffers.parsed(&sources);
         assert_eq!(parsed[0].hashes, parsed[1].hashes);
-        let merged = grouped(&parsed, false, &mut |_| {}).unwrap().unwrap();
+        let merged = grouped::<false>(&parsed, &mut |_| {}).unwrap().unwrap();
         assert_eq!(merged.types.len(), 1);
     }
 
@@ -864,6 +867,6 @@ mod tests {
         bytes.extend_from_slice(&[10, 0, 2, 16, 0x75, 0, 0, 0, 12, 0, 1, 0]);
         let sources = [Source { name: "collision.obj", input: Input::Embedded(&bytes) }];
         let buffers = Buffers::parse(&sources).unwrap().unwrap();
-        assert!(grouped(&buffers.parsed(&sources), true, &mut |_| {}).unwrap().is_none());
+        assert!(grouped::<true>(&buffers.parsed(&sources), &mut |_| {}).unwrap().is_none());
     }
 }

@@ -130,14 +130,12 @@ fn generated_metadata_skips_the_builder_and_never_retains_errors() {
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("reuse");
     let first = session(path.clone(), Store::default());
-    let bytes = first.generate(crate::PlanPhase::ExportMetadata, [1; 16], || Ok::<_, ()>(b"encoded".to_vec())).unwrap();
+    let bytes = first.generate_export_metadata([1; 16], || Ok::<_, ()>(b"encoded".to_vec())).unwrap();
     assert_eq!(&*bytes, b"encoded");
-    assert!(first.generate(crate::PlanPhase::ExportMetadata, [2; 16], || Err::<Vec<u8>, _>("failed")).is_err());
+    assert!(first.generate_export_metadata([2; 16], || Err::<Vec<u8>, _>("failed")).is_err());
     first.save();
     let second = session(path.clone(), Store::open(&path, [7; 16]).unwrap());
-    let bytes = second
-        .generate::<()>(crate::PlanPhase::ExportMetadata, [1; 16], || panic!("a hit must skip generation"))
-        .unwrap();
+    let bytes = second.generate_export_metadata::<()>([1; 16], || panic!("a hit must skip generation")).unwrap();
     assert_eq!(&*bytes, b"encoded");
     assert!(second.probe([2; 16]).is_none());
 }

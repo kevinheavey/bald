@@ -183,9 +183,9 @@ impl<'data> SymtabBuilder<'data> {
         }
     }
 
-    fn push_symbol(&mut self, name: &[u8], n_type: u8, n_sect: u8, n_value: u64) -> Result<()> {
-        let n_strx = intern(&mut self.strtab, &mut self.interned, name)?;
-        self.nlists.push(Nlist64 { n_strx, n_type, n_sect, n_desc: 0, n_value });
+    fn push_ast(&mut self, path: &[u8]) -> Result<()> {
+        let n_strx = intern(&mut self.strtab, &mut self.interned, path)?;
+        self.nlists.push(Nlist64 { n_strx, n_type: bald_macho_types::N_AST, n_sect: 0, n_desc: 0, n_value: 0 });
         Ok(())
     }
 
@@ -211,7 +211,7 @@ impl<'data> SymtabBuilder<'data> {
 
     fn write_debug_map(&mut self, input: &View<'_, 'data>, events: Vec<Vec<Event<'data>>>) -> Result<()> {
         for path in input.ast_paths {
-            self.push_symbol(path.as_bytes(), bald_macho_types::N_AST, 0, 0)?;
+            self.push_ast(path.as_bytes())?;
         }
         self.emit(input.names, events)
     }
@@ -227,7 +227,7 @@ impl<'data> SymtabBuilder<'data> {
         gathered: &std::sync::mpsc::Receiver<()>,
     ) -> Result<std::result::Result<(), usize>> {
         for path in input.ast_paths {
-            self.push_symbol(path.as_bytes(), bald_macho_types::N_AST, 0, 0)?;
+            self.push_ast(path.as_bytes())?;
         }
         let names = input.names;
         // Each input symbol yields about one debug-map entry.
@@ -537,10 +537,10 @@ mod tests {
         let second = names.intern_unchecked(b"_second");
         let empty = names.intern_unchecked(b"");
         let mut builder = SymtabBuilder::new();
-        builder.push_symbol(b"_first", N_SECT, 1, 0).unwrap();
+        builder.push_ast(b"_first").unwrap();
         let first_cached = builder.intern_named(&names, first).unwrap();
         let second_cached = builder.intern_named(&names, second).unwrap();
-        builder.push_symbol(b"_second", N_SECT, 1, 0).unwrap();
+        builder.push_ast(b"_second").unwrap();
         let empty_cached = builder.intern_named(&names, empty).unwrap();
         let offsets = [builder.nlists[0].n_strx, first_cached, second_cached, builder.nlists[1].n_strx, empty_cached];
         assert_eq!(offsets, [1, 1, 8, 8, 0]);

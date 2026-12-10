@@ -39,7 +39,7 @@ impl std::error::Error for Malformed {}
 /// Record count of a CREL table, validated against its size.
 pub fn count(bytes: &[u8]) -> Result<usize> {
     let mut pos = 0;
-    let header = leb(bytes, &mut pos, false)?;
+    let header = leb::<false>(bytes, &mut pos)?;
     let count = usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
     // Every record consumes at least one byte. Check before allocating.
     if count > bytes.len() - pos {
@@ -54,7 +54,7 @@ pub fn count(bytes: &[u8]) -> Result<usize> {
 /// return the largest symbol index seen.
 pub fn decode_into(bytes: &[u8], out: &mut [MaybeUninit<Rela>]) -> Result<u32> {
     let mut pos = 0;
-    let header = leb(bytes, &mut pos, false)?;
+    let header = leb::<false>(bytes, &mut pos)?;
     let count = usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
     if count != out.len() {
         return Err(Malformed::CountChanged.into());
@@ -66,7 +66,7 @@ pub fn decode_into(bytes: &[u8], out: &mut [MaybeUninit<Rela>]) -> Result<u32> {
 /// with `decode_into`; it never authorizes accepting a partially checked table.
 pub fn try_decode_compact_into(bytes: &[u8], out: &mut [MaybeUninit<CompactRela>]) -> Result<Option<u32>> {
     let mut pos = 0;
-    let header = leb(bytes, &mut pos, false)?;
+    let header = leb::<false>(bytes, &mut pos)?;
     let count = usize::try_from(header >> 3).map_err(|e| int_context(e, "CREL count exceeds address space"))?;
     if count != out.len() {
         return Err(Malformed::CountChanged.into());
@@ -100,18 +100,18 @@ fn decode_records<T>(
         pos += 1;
         let mut delta = u64::from(first & 0x7f) >> flags;
         if first & 0x80 != 0 {
-            delta |= leb(bytes, &mut pos, false)?.wrapping_shl(7 - flags);
+            delta |= leb::<false>(bytes, &mut pos)?.wrapping_shl(7 - flags);
         }
         offset = offset.wrapping_add(delta);
         if first & 1 != 0 {
-            symbol = symbol.wrapping_add(leb(bytes, &mut pos, true)? as u32);
+            symbol = symbol.wrapping_add(leb::<true>(bytes, &mut pos)? as u32);
             max_symbol = max_symbol.max(symbol);
         }
         if first & 2 != 0 {
-            kind = kind.wrapping_add(leb(bytes, &mut pos, true)? as u32);
+            kind = kind.wrapping_add(leb::<true>(bytes, &mut pos)? as u32);
         }
         if addends && first & 4 != 0 {
-            addend = addend.wrapping_add(leb(bytes, &mut pos, true)?);
+            addend = addend.wrapping_add(leb::<true>(bytes, &mut pos)?);
         }
         slot.write(convert(Rela {
             r_offset: offset.wrapping_shl(scale),
@@ -128,7 +128,7 @@ fn decode_records<T>(
 /// Whether the table's records carry explicit addends (RELA rather than
 /// REL semantics).
 pub fn has_addends(bytes: &[u8]) -> Result<bool> {
-    Ok(leb(bytes, &mut 0, false)? & 4 != 0)
+    Ok(leb::<false>(bytes, &mut 0)? & 4 != 0)
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Vec<Rela>> {
@@ -140,7 +140,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Rela>> {
 
 /// Read one LEB128 value at `pos`, advancing it. Most deltas fit one byte.
 #[inline(always)]
-fn leb(bytes: &[u8], pos: &mut usize, signed: bool) -> Result<u64, Malformed> {
+fn leb<const SIGNED: bool>(bytes: &[u8], pos: &mut usize) -> Result<u64, Malformed> {
     let mut value = 0u64;
     let mut shift = 0u32;
     loop {
@@ -149,12 +149,12 @@ fn leb(bytes: &[u8], pos: &mut usize, signed: bool) -> Result<u64, Malformed> {
         };
         *pos += 1;
         let payload = byte & 0x7f;
-        if shift == 63 && if signed { payload != 0 && payload != 0x7f } else { payload > 1 } {
+        if shift == 63 && if SIGNED { payload != 0 && payload != 0x7f } else { payload > 1 } {
             return Err(Malformed::LebOverflow);
         }
         value |= u64::from(payload) << shift;
         if byte & 0x80 == 0 {
-            if signed && byte & 0x40 != 0 && shift < 63 {
+            if SIGNED && byte & 0x40 != 0 && shift < 63 {
                 value |= u64::MAX << (shift + 7);
             }
             return Ok(value);

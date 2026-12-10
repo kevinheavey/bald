@@ -144,12 +144,12 @@ fn u32_field(value: u64, field: &str) -> DiagnosticResult<u32> {
     u32::try_from(value).map_err(|_| invariant(format!("PE {field} value {value:#x} exceeds u32")))
 }
 
-fn checked_align_up(value: u64, alignment: u64, field: &str) -> DiagnosticResult<u64> {
+fn align_section(value: u64, alignment: u64) -> DiagnosticResult<u64> {
     if alignment == 0 {
-        return Err(invariant(format!("PE {field} alignment must be nonzero")));
+        return Err(invariant("PE section alignment must be nonzero"));
     }
     bald_arithmetic::checked_align_up(value, alignment)
-        .ok_or_else(|| invariant(format!("PE {field} value {value:#x} overflows while aligning")))
+        .ok_or_else(|| invariant(format!("PE section value {value:#x} overflows while aligning")))
 }
 
 fn encoded_directory(directory: [u64; 2], name: &str) -> DiagnosticResult<[u32; 2]> {
@@ -255,7 +255,7 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
                 outsecs.len()
             ))
         })?;
-        let aligned_size = checked_align_up(os.raw_size(), file_align, "section")?;
+        let aligned_size = align_section(os.raw_size(), file_align)?;
         // LLD's getSizeOfInitializedData sums the raw size of every section
         // flagged CNT_INITIALIZED_DATA (code sections included, flagless ones
         // not); SizeOfCode is the `.text` section's raw size.
@@ -294,7 +294,7 @@ fn write_headers_inner(file: &mut [u8], inputs: &HeaderInputs<'_>) -> Diagnostic
             Some(&mut size_init)
         };
         let aggregate_size = if os.chars & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0 {
-            checked_align_up(os.size, file_align, "section")?
+            align_section(os.size, file_align)?
         } else {
             aligned_size
         };

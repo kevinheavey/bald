@@ -40,14 +40,13 @@ pub fn format(archive: &str, member: &str, offset: u64, port: Port) -> String {
     }
 }
 
-/// Wasm keeps its unique names in the extraction/replay tables; only the
-/// compiler boundary translates them into the port's externally visible IDs.
-pub fn encoded_name(name: &str, port: Port) -> Cow<'_, str> {
+/// Translate a unique archive name into LLVM's `member at offset` spelling.
+pub fn encoded_llvm_name(name: &str) -> Cow<'_, str> {
     let (prefix, suffix) = crate::display_name_parts(name);
     if !suffix.is_empty()
         && let Some((archive, member, offset)) = parts(name, prefix.len() - 1)
     {
-        return Cow::Owned(format(archive, member, offset, port));
+        return Cow::Owned(format(archive, member, offset, Port::Elf));
     }
     Cow::Borrowed(name)
 }

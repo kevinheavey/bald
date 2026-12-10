@@ -4,21 +4,15 @@ use bald_macho_types::N_WEAK_REF;
 use rustc_hash::FxHashSet;
 
 /// Collect names in one symbol pass; only weak declarations need a second list.
-pub fn references(
+pub fn references<const SORT: bool>(
     object: &MachoObject,
     mut name: impl FnMut(usize) -> Option<String>,
-    sort: bool,
-    live_symbols: Option<&FxHashSet<usize>>,
 ) -> (Vec<String>, Vec<String>) {
     let strong_names = std::cell::OnceCell::new();
     let mut refs = Vec::new();
     let mut weak_refs = Vec::new();
     for (index, symbol) in object.symbols.iter().enumerate() {
-        if symbol.is_stab()
-            || !symbol.is_ext()
-            || symbol.is_defined_sect()
-            || live_symbols.is_some_and(|used| !used.contains(&index))
-        {
+        if symbol.is_stab() || !symbol.is_ext() || symbol.is_defined_sect() {
             continue;
         }
         if let Some(name) = name(index) {
@@ -40,7 +34,7 @@ pub fn references(
             refs.push(name);
         }
     }
-    if sort {
+    if SORT {
         refs.sort_unstable();
         refs.dedup();
     }

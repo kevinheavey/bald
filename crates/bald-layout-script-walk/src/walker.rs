@@ -289,7 +289,7 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
                 {
                     return Ok(());
                 }
-                if !assignment.is_dot() && assignment.name.strip_leading(b'_') == b"end" {
+                if !assignment.is_dot() && assignment.name.strip_leading_underscores() == b"end" {
                     self.dot_sections.found_end = true;
                 }
                 let result = self

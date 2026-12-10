@@ -281,7 +281,7 @@ impl<'a> Table<'a> {
         Some(Self { owners, blocks, duplicates, data, owner_data, owner_count, count })
     }
     pub fn owner(&self, owner: u32) -> Option<Rows<'a>> {
-        let at = search(self.owners, OWNER, self.owner_count, owner)?;
+        let at = search::<OWNER>(self.owners, self.owner_count, owner)?;
         if at == self.owner_count || read_u32_le(self.owners, at * OWNER)? != owner {
             return Some(Rows::empty());
         }
@@ -343,7 +343,7 @@ impl<'a> Table<'a> {
                 result.push(0);
                 continue;
             }
-            let at = search(self.duplicates, 8, self.duplicates.len() / 8, rva)?;
+            let at = search::<8>(self.duplicates, self.duplicates.len() / 8, rva)?;
             let count = if at < self.duplicates.len() / 8 && read_u32_le(self.duplicates, at * 8)? == rva {
                 let count = read_u32_le(self.duplicates, at * 8 + 4)?;
                 if count <= 1 {
@@ -358,11 +358,11 @@ impl<'a> Table<'a> {
         Some(result)
     }
 }
-fn search(bytes: &[u8], width: usize, count: usize, key: u32) -> Option<usize> {
+fn search<const WIDTH: usize>(bytes: &[u8], count: usize, key: u32) -> Option<usize> {
     let (mut low, mut high) = (0, count);
     while low < high {
         let mid = low + (high - low) / 2;
-        if read_u32_le(bytes, mid.checked_mul(width)?)? < key {
+        if read_u32_le(bytes, mid.checked_mul(WIDTH)?)? < key {
             low = mid + 1;
         } else {
             high = mid;

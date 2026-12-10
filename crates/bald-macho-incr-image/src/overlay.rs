@@ -59,9 +59,9 @@ impl<'f, 'i> Overlay<'f, 'i> {
         self.file
     }
 
-    /// Let writes reach `limit`: the link-edit data, once it is rebuilt.
-    pub fn set_limit(&mut self, limit: u64) {
-        self.limit = limit;
+    /// Allow writes into the link-edit region after its layout is rebuilt.
+    pub fn allow_linkedit_writes(&mut self) {
+        self.limit = u64::MAX;
     }
 
     /// Page `index` as the patch leaves it, read from the file if it is

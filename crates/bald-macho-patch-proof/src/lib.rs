@@ -34,17 +34,15 @@ pub struct Plan<'input> {
     pub renamed: (NamePairs, NamePairs),
 }
 
-/// Retain member digests when a later general incremental patch may need
-/// to identify unchanged members without using plain output coordinates.
+/// Prove a patch that uses the old output coordinates directly.
 pub fn prove<'link>(
     context: &InputContext<'link>,
     cache_path: &Path,
     output: &Path,
     changes: &ForeignChanges,
-    retain_member_hashes: bool,
     early: Option<&EarlyBody<'_>>,
 ) -> Result<Plan<'link>, String> {
-    prove_or_return(context, cache_path, output, changes, retain_member_hashes, early).map_err(|(reason, _)| reason)
+    prove_or_return(context, cache_path, output, changes, false, early).map_err(|(reason, _)| reason)
 }
 
 /// As [`prove`], and a refusal returns the snapshot as it was decoded,

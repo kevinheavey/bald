@@ -212,13 +212,13 @@ impl Session {
     pub fn take_state_items(&self) -> Option<Vec<StateItem>> {
         self.state_items.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
-    /// Retain a generated metadata payload; a hit skips its encoder entirely.
-    pub fn generate<E>(
+    /// Retain generated export metadata; a hit skips its encoder entirely.
+    pub fn generate_export_metadata<E>(
         &self,
-        phase: PlanPhase,
         key: [u8; 16],
         build: impl FnOnce() -> Result<Vec<u8>, E>,
     ) -> Result<Arc<[u8]>, E> {
+        let phase = PlanPhase::ExportMetadata;
         if let Some(bytes) = self.probe_plan(phase, key) {
             self.accept_plan(phase, key, bytes.clone());
             return Ok(bytes);
@@ -374,10 +374,10 @@ impl Session {
             self.retained.store(size, Ordering::Relaxed);
         }
     }
-    pub fn report_phase(&self, phase: &str) {
+    pub fn report_archive_closure(&self) {
         if self.warm {
             report_line(format_args!(
-                "bald: incremental {phase}: reused {} groups, rebuilt {} groups",
+                "bald: incremental archive-closure: reused {} groups, rebuilt {} groups",
                 self.hits.load(Ordering::Relaxed),
                 self.lookups.load(Ordering::Relaxed).saturating_sub(self.hits.load(Ordering::Relaxed))
             ));

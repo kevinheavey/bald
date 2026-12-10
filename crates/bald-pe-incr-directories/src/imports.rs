@@ -17,15 +17,15 @@ use bald_relink_reason::{Cause, Decline};
 const DIRECTORY_IMPORT: usize = 1;
 const DIRECTORY_IAT: usize = 12;
 
-/// Room at the end of output section `name`'s reserve: (output, offset).
-fn take(state: &mut State, name: &[u8], len: u64, align: u64) -> Result<(usize, u64), Decline> {
+/// Eight-byte-aligned room in an output section's reserve: (output, offset).
+fn take(state: &mut State, name: &[u8], len: u64) -> Result<(usize, u64), Decline> {
     let out = state
         .outputs
         .iter()
         .position(|o| o.name == name && o.reserve.1 != 0)
         .ok_or_else(|| format!("{} has no reserve for new imports", String::from_utf8_lossy(name)))?;
     let o = &mut state.outputs[out];
-    let at = o.cursor.next_multiple_of(align);
+    let at = o.cursor.next_multiple_of(8);
     if at + len > o.reserve.1 {
         let detail = format!("the reserve of {} is full", String::from_utf8_lossy(name));
         return Err(Decline { cause: Cause::ReserveFull(name.to_vec()), ..Decline::proof(detail) });
@@ -198,7 +198,7 @@ pub fn bind(
         let output = &mut state.outputs[output];
         updated = bald_pe_incr_sections::backing::ensure(output, headers, number, output.reserve.1, true, image)
             .map_err(|error| error.to_string())?;
-        let (out, at) = take(state, storage, len, 8)?;
+        let (out, at) = take(state, storage, len)?;
         let o = &state.outputs[out];
         let (base, file) = (o.rva + at, o.file_off + at);
         let mut directory =
@@ -222,7 +222,7 @@ pub fn bind(
             return Err("an import has no address slot".into());
         };
         let len = if state.arm64() { 12 } else { 8 };
-        let (out, at) = take(state, b".text", len, 8)?;
+        let (out, at) = take(state, b".text", len)?;
         let o = &state.outputs[out];
         let rva = o.rva + at;
         let mut jump = vec![0xcc; len as usize];

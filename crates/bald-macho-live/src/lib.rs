@@ -10,14 +10,7 @@ use bald_ragged_table::RaggedTable;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub fn compute(objects: &[MachoObject], root_candidates: &[&[u8]], keep_all_globals: bool) -> LiveSections {
     let (names, object_names) = index_names(objects);
-    compute_with_edges(
-        objects,
-        root_candidates,
-        keep_all_globals,
-        (&names, &object_names),
-        unwind_edges(objects),
-        false,
-    )
+    compute_with_edges(objects, root_candidates, keep_all_globals, (&names, &object_names), unwind_edges(objects))
 }
 
 /// The unwind-table edges liveness adds to relocations: each function keeps
@@ -49,7 +42,6 @@ pub fn compute_with_edges(
     keep_all_globals: bool,
     (names, object_names): (&NameTable, &ObjectNames),
     edges: UnwindEdges,
-    record_parents: bool,
 ) -> LiveSections {
     compute_rooted(
         objects,
@@ -57,7 +49,7 @@ pub fn compute_with_edges(
         roots::Globals { all: keep_all_globals, exported: None },
         (names, object_names),
         edges,
-        record_parents,
+        false,
         &[],
     )
 }

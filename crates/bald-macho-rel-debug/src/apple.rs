@@ -23,7 +23,7 @@ fn word(out: &mut Vec<u8>, value: u32) {
 
 pub(super) fn merge(objects: &[MachoObject<'_>], place: &MachoPlacements, out: &mut [OutSect]) -> Result<()> {
     for (output_index, output) in out.iter_mut().enumerate() {
-        if !output.in_segment(bald_macho_types::Segment::Dwarf) || !output.sectname.starts_with("__apple_") {
+        if !output.is_dwarf() || !output.sectname.starts_with("__apple_") {
             continue;
         }
         let mut names: Names = BTreeMap::new();

@@ -27,8 +27,8 @@ pub enum WordSize {
 pub fn encode(addrs: &mut [u64], word: WordSize) -> Vec<u64> {
     // Specialized per size, so slot arithmetic is a shift, not a division.
     match word {
-        WordSize::Four => encode_words(addrs, 4),
-        WordSize::Eight => encode_words(addrs, 8),
+        WordSize::Four => encode_words::<4>(addrs),
+        WordSize::Eight => encode_words::<8>(addrs),
     }
 }
 
@@ -80,8 +80,8 @@ pub fn encode_auth(addrs: &mut [u64]) -> Vec<u64> {
 }
 
 #[inline(always)]
-fn encode_words(addrs: &mut [u64], word: u64) -> Vec<u64> {
-    let bits = word * 8 - 1;
+fn encode_words<const WORD: u64>(addrs: &mut [u64]) -> Vec<u64> {
+    let bits = WORD * 8 - 1;
     addrs.sort_unstable();
     let mut out: Vec<u64> = Vec::new();
     let mut i = 0usize;
@@ -95,18 +95,18 @@ fn encode_words(addrs: &mut [u64], word: u64) -> Vec<u64> {
         while addrs.get(i) == Some(&base) {
             i += 1;
         }
-        let Some(mut cursor) = base.checked_add(word) else { continue };
+        let Some(mut cursor) = base.checked_add(WORD) else { continue };
         loop {
             let mut bitmap: u64 = 0;
-            let window_end = cursor.saturating_add(bits * word);
+            let window_end = cursor.saturating_add(bits * WORD);
             while i < addrs.len() && addrs[i] < window_end {
                 let a = addrs[i];
                 // A direct address may have a different word residue. It
                 // starts the next run; bitmap slots retain the base residue.
-                if !a.wrapping_sub(cursor).is_multiple_of(word) {
+                if !a.wrapping_sub(cursor).is_multiple_of(WORD) {
                     break;
                 }
-                let bit = (a - cursor) / word;
+                let bit = (a - cursor) / WORD;
                 bitmap |= 1u64 << bit;
                 i += 1;
             }

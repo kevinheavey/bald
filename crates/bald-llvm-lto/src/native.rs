@@ -129,12 +129,11 @@ impl<'session, 'input> NativeLink<'session, 'input> {
         error.is::<adapter::NoMatchingHelper>()
     }
 
-    /// The helper preserves native COMDAT choices until object-format linking.
+    /// The COFF helper preserves native COMDAT choices until object-format linking.
     pub fn compile_selected<'a>(
         &mut self,
         helper: &Path,
         native_symbols: NativeSymbols<'_>,
-        pic: bool,
         select: &'a mut Select<'a>,
     ) -> Result<Vec<Vec<u8>>> {
         self.session.compile_native(
@@ -142,7 +141,7 @@ impl<'session, 'input> NativeLink<'session, 'input> {
             (&self.modules, &self.names, &self.adapter),
             native_symbols,
             self.options,
-            pic,
+            false,
             Some(select),
         )
     }

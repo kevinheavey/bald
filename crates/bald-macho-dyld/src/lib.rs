@@ -270,9 +270,7 @@ pub fn encode_exports_reusing(exports: Vec<Export<'_>>, reuse: Option<&bald_reli
         }
     }
     session
-        .generate(bald_relink_reuse::PlanPhase::ExportMetadata, key.finish(), || {
-            Ok::<_, std::convert::Infallible>(encode_exports(exports))
-        })
+        .generate_export_metadata(key.finish(), || Ok::<_, std::convert::Infallible>(encode_exports(exports)))
         .unwrap()
         .to_vec()
 }

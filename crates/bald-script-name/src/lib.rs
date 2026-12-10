@@ -8,8 +8,8 @@ impl Name {
     pub fn into_bytes(self) -> Vec<u8> {
         self.0
     }
-    pub fn strip_leading(&self, byte: u8) -> &[u8] {
-        let start = self.0.iter().position(|&b| b != byte).unwrap_or(self.0.len());
+    pub fn strip_leading_underscores(&self) -> &[u8] {
+        let start = self.0.iter().position(|&b| b != b'_').unwrap_or(self.0.len());
         &self.0[start..]
     }
     pub fn is_empty(&self) -> bool {

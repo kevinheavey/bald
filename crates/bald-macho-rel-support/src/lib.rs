@@ -33,15 +33,14 @@ pub struct OutSect {
 }
 
 impl OutSect {
-    /// Whether the section is in `segment`, by its segment name.
+    /// Whether the output section belongs to `__DWARF`.
     #[inline]
-    pub fn in_segment(&self, segment: bald_macho_types::Segment) -> bool {
-        segment.is(&self.segname)
+    pub fn is_dwarf(&self) -> bool {
+        bald_macho_types::Segment::Dwarf.is(&self.segname)
     }
-    /// Whether the section is a `kind` one, by its name.
     #[inline]
-    pub fn is_section(&self, kind: bald_macho_types::SectionKind) -> bool {
-        kind.is(&self.sectname)
+    pub fn is_eh_frame(&self) -> bool {
+        bald_macho_types::SectionKind::EhFrame.is(&self.sectname)
     }
 }
 

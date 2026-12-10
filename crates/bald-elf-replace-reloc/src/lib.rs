@@ -102,8 +102,8 @@ fn tpoff32(value: i64) -> Result<u32, String> {
 }
 
 /// Rewrite `bytes[at - before..]` to `with`, if it held `was` there.
-fn rewrite(section: &mut [u8], at: usize, before: usize, was: &[u8], with: &[u8]) -> Result<(), String> {
-    let start = at.checked_sub(before).ok_or("a TLS access is outside its section")?;
+fn rewrite(section: &mut [u8], at: usize, was: &[u8], with: &[u8]) -> Result<(), String> {
+    let start = at.checked_sub(was.len()).ok_or("a TLS access is outside its section")?;
     let field = section.get_mut(start..start + with.len()).ok_or("a TLS access is outside its section")?;
     if !field.starts_with(was) {
         return Err("a thread-local access has an unknown code sequence".into());
@@ -367,7 +367,7 @@ pub fn apply(
             if !gd {
                 return Err("a thread-local access has an unknown code sequence".into());
             }
-            rewrite(section, at, 4, &[0x66, 0x48, 0x8d, 0x3d], &local_exec)?;
+            rewrite(section, at, &[0x66, 0x48, 0x8d, 0x3d], &local_exec)?;
             Ok(None)
         }
         R_X86_64_TLSLD => {
@@ -376,7 +376,7 @@ pub fn apply(
             }
             // mov %fs:0,%rax, padded to the lea and call it replaces.
             let local_exec = [0x66, 0x66, 0x66, 0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0];
-            rewrite(section, at, 3, &[0x48, 0x8d, 0x3d], &local_exec)?;
+            rewrite(section, at, &[0x48, 0x8d, 0x3d], &local_exec)?;
             Ok(None)
         }
         other => Err(format!("relocation type {other} is not re-placed")),

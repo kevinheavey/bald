@@ -228,7 +228,7 @@ fn add_gdb_index_in_place(
         }
     };
     let sources = index_sources(&image)?;
-    let mapped = debug_split::maps_address(&image, 0)?;
+    let mapped = debug_split::maps_zero_address(&image)?;
     let built = build_gdb_index(
         diagnostics,
         (&sources, mapped, format.endian),
@@ -427,7 +427,7 @@ pub fn post_process_debug(
     if add_gdb_index
         && let Some(index) = build_gdb_index(
             diagnostics,
-            (&index_sources(&image)?, debug_split::maps_address(&image, 0)?, Format::parse(&image)?.endian),
+            (&index_sources(&image)?, debug_split::maps_zero_address(&image)?, Format::parse(&image)?.endian),
             input_pubs,
             &|_| {},
             reuse,

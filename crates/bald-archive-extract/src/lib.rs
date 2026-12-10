@@ -113,15 +113,15 @@ where
 const DEFINED: u8 = 1;
 const REFERENCED: u8 = 2;
 
-fn mark(state: &mut Vec<u8>, id: usize, bit: u8) -> Result<bool> {
+fn mark<const BIT: u8>(state: &mut Vec<u8>, id: usize) -> Result<bool> {
     if id >= state.len() {
         let end = id.checked_add(1).context("archive symbol ID overflow")?;
         state.try_reserve(end - state.len())?;
         state.resize(end, 0);
     }
     let previous = state[id];
-    state[id] |= bit;
-    Ok(previous & bit == 0)
+    state[id] |= BIT;
+    Ok(previous & BIT == 0)
 }
 
 /// Reachability bits retained for fallback-alias resolution after extraction.
@@ -144,14 +144,14 @@ impl IdState {
     /// archive claims that its full restart would treat as eager definitions.
     pub fn add_definitions(&mut self, defined: impl IntoIterator<Item = usize>) -> Result<()> {
         for id in defined {
-            mark(&mut self.bits, id, DEFINED)?;
+            mark::<DEFINED>(&mut self.bits, id)?;
         }
         Ok(())
     }
 
     /// Record a reference and report whether it is newly visited.
     pub fn reference(&mut self, id: usize) -> Result<bool> {
-        mark(&mut self.bits, id, REFERENCED)
+        mark::<REFERENCED>(&mut self.bits, id)
     }
 
     /// Clear live symbols after generated objects are retired. Archive member
@@ -304,7 +304,7 @@ where
     let mut state = previous.bits;
     let mut unresolved_claims = Vec::new();
     for id in defined {
-        mark(&mut state, id, DEFINED)?;
+        mark::<DEFINED>(&mut state, id)?;
     }
     // In reference order a name is queued only while nothing defines it, and
     // `head` is the next to pull; the stack pops from the end instead.
@@ -312,7 +312,7 @@ where
     let mut queue = Vec::new();
     let mut head = 0;
     for (root, pending) in roots {
-        if mark(&mut state, root, REFERENCED)? && (pending || wanted(&state, root)) {
+        if mark::<REFERENCED>(&mut state, root)? && (pending || wanted(&state, root)) {
             queue.push(root);
         }
     }
@@ -342,16 +342,16 @@ where
         let frontier = Frontier { queue: &queue[head..], state: &state, event: 0, pass: 0 };
         let symbols = load(member, &name, &frontier)?;
         for &id in symbols.defined() {
-            mark(&mut state, id, DEFINED)?;
+            mark::<DEFINED>(&mut state, id)?;
         }
         for &id in symbols.additional_defined() {
-            mark(&mut state, id, DEFINED)?;
+            mark::<DEFINED>(&mut state, id)?;
         }
         if state[name] & DEFINED == 0 {
             unresolved_claims.push(name);
         }
         for &id in symbols.undefined() {
-            if mark(&mut state, id, REFERENCED)? && wanted(&state, id) {
+            if mark::<REFERENCED>(&mut state, id)? && wanted(&state, id) {
                 queue.push(id);
             }
         }

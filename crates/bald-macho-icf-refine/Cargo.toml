@@ -9,7 +9,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-relink-reuse.workspace = true
 bald-icf-partition.workspace = true
 bald-macho-atoms.workspace = true
 bald-macho-icf-types.workspace = true

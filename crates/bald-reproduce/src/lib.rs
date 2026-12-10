@@ -19,20 +19,6 @@ struct Base<'a> {
 /// often a symbolic link (`libfoo.so` to `libfoo.so.1`), and the replay
 /// searches for that name.
 fn stored_path(path: &Path, base: &Base<'_>) -> String {
-    stored(path, base, false)
-}
-
-/// `stored_path` for a search directory, whose own symbolic links are
-/// resolved as those of the files found in it are.
-fn stored_dir(path: &Path, base: &Base<'_>) -> String {
-    let stored = stored(path, base, true);
-    if bald_chroot::resolve(base._chroot, &base.cwd.join(path)).is_dir() {
-        base.dirs.borrow_mut().insert(stored.clone());
-    }
-    stored
-}
-
-fn stored(path: &Path, base: &Base<'_>, _directory: bool) -> String {
     let candidate = if path.is_absolute() { path.to_owned() } else { base.cwd.join(path) };
     // Linker scripts retain lexical absolute paths, including symlinked parents.
     let absolute = candidate;
@@ -64,6 +50,15 @@ fn stored(path: &Path, base: &Base<'_>, _directory: bool) -> String {
     let bytes = normalized_bytes.as_slice();
     let start = bytes.iter().take_while(|&&b| b == b'/').count();
     bald_input_file_name::encode(&bytes[start..]).into_owned()
+}
+
+/// Record the tar member path for a search directory if it exists.
+fn stored_dir(path: &Path, base: &Base<'_>) -> String {
+    let stored = stored_path(path, base);
+    if bald_chroot::resolve(base._chroot, &base.cwd.join(path)).is_dir() {
+        base.dirs.borrow_mut().insert(stored.clone());
+    }
+    stored
 }
 
 fn stored_library_dir(value: &str, base: &Base<'_>) -> String {

@@ -127,7 +127,6 @@ pub fn check(bald: &Path) {
                     visible: &["group".into(), "tag".into()],
                     ..Default::default()
                 },
-                false,
                 &mut select,
             );
             assert_eq!(objects.is_ok(), winner.is_some(), "case {case}: {objects:?}");

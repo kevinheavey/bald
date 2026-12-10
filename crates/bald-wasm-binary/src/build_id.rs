@@ -118,12 +118,12 @@ impl BuildId {
                     0xa1, 0xfa, 0x48, 0x2d, 0x0e, 0x22, 0x03, 0x8d, 0x33, 0x8b, 0x52, 0x1c, 0xd6, 0xd2, 0x12, 0xb2,
                 ]);
                 sha.update(hash);
-                uuid(sha.finalize()[..16].to_vec(), 5)
+                uuid::<5>(sha.finalize()[..16].to_vec())
             }
             Self::Uuid => {
                 let mut bytes = vec![0; 16];
                 getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("build ID entropy source: {e}"))?;
-                uuid(bytes, 4)
+                uuid::<4>(bytes)
             }
         };
         let offset = output.len() - bytes.len();
@@ -131,8 +131,8 @@ impl BuildId {
         Ok(())
     }
 }
-fn uuid(mut bytes: Vec<u8>, version: u8) -> Vec<u8> {
-    bytes[6] = (version << 4) | (bytes[6] & 0x0f);
+fn uuid<const VERSION: u8>(mut bytes: Vec<u8>) -> Vec<u8> {
+    bytes[6] = (VERSION << 4) | (bytes[6] & 0x0f);
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     bytes
 }

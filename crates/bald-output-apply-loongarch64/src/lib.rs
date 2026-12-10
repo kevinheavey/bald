@@ -24,7 +24,7 @@ use bald_elf_loongarch::{
     R_LARCH_TLS_LD_HI20, R_LARCH_TLS_LD_PC_HI20, R_LARCH_TLS_LD_PCADD_HI20, R_LARCH_TLS_LD_PCREL20_S2,
     R_LARCH_TLS_LE_ADD_R, R_LARCH_TLS_LE_HI20, R_LARCH_TLS_LE_HI20_R, R_LARCH_TLS_LE_LO12, R_LARCH_TLS_LE_LO12_R,
     R_LARCH_TLS_LE64_HI12, R_LARCH_TLS_LE64_LO20, d5k16, d10k16, hi20, higher20, highest12, is_jirl, j20, k12, k16, rd,
-    rtype_name, with_rj,
+    rtype_name, with_tp_source,
 };
 use bald_elf_types::{STT_GNU_IFUNC, STT_SECTION, STT_TLS};
 use bald_got_types::{GotEntry, GotTarget};
@@ -118,14 +118,16 @@ fn extended(relas: &Relocations<'_>, next: usize, kind: u32, sym: u32) -> bool {
     rest.iter().take_while(|r| r.r_offset <= at).any(|r| r.r_offset == at && ours(r))
 }
 
-/// Whether the instruction after `relas[next - 1]`'s carries a `kind`
-/// relocation against the same symbol.
+/// Whether the next instruction carries the 64-bit TLS descriptor relocation
+/// against the same symbol.
 #[cold]
-fn followed_by(relas: &Relocations<'_>, next: usize, kind: u32) -> bool {
+fn followed_by_tls_desc64(relas: &Relocations<'_>, next: usize) -> bool {
     let low = &relas.at(next - 1);
     let at = low.r_offset + 4;
     let rest = relas.get_range(next..).unwrap_or_default();
-    rest.iter().take_while(|r| r.r_offset <= at).any(|r| r.r_offset == at && r.rtype() == kind && r.sym() == low.sym())
+    rest.iter()
+        .take_while(|r| r.r_offset <= at)
+        .any(|r| r.r_offset == at && r.rtype() == R_LARCH_TLS_DESC64_PC_LO20 && r.sym() == low.sym())
 }
 
 /// Whether a `pcalau12i` pair at `p` (its relocation just before
@@ -699,7 +701,7 @@ pub fn apply_section<'link>(
                 if desc() == TlsDescForm::Descriptor && !removed {
                     let g = slot(sym, GotEntry::TlsDesc)?.wrapping_add_signed(a);
                     let d = g.wrapping_sub(p) as i64;
-                    if followed_by(relas, i, R_LARCH_TLS_DESC64_PC_LO20) {
+                    if followed_by_tls_desc64(relas, i) {
                         // The extreme code model's `li.d` of the low part,
                         // which `lu32i.d`/`lu52i.d` extend: no `pcaddi`.
                         patch32(dst, off, |w| k12(w, g));
@@ -806,7 +808,7 @@ pub fn apply_section<'link>(
                 let v = sa.wrapping_sub(tp);
                 patch32(dst, off, |w| {
                     let w = k12(w, v);
-                    if fits::<12>(v as i64) { with_rj(w, 2) } else { w }
+                    if fits::<12>(v as i64) { with_tp_source(w) } else { w }
                 });
             }
             // A discarded variable's tombstone is written as is.

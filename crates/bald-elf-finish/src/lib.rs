@@ -489,7 +489,6 @@ pub fn finish_link_expanded<'link>(
                 deletions: &deletions,
             },
             &discarded,
-            None,
         )?;
         let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch)?;
         let script = args.elf.script.script_sections.as_deref();

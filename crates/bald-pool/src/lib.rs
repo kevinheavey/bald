@@ -414,17 +414,16 @@ fn reused_medium_single_workers(bytes: u64, inputs: usize, output: &std::path::P
 /// Explicit controls and unpriced or fresh outputs retain their existing route.
 pub fn full_input_single_workers_for_output(
     environment: bald_env::WorkerConfig,
-    requested: Option<usize>,
     bytes: Option<u64>,
     inputs: usize,
     output: &std::path::Path,
 ) -> Option<usize> {
-    if allows_automatic_route(environment, requested)
+    if allows_automatic_route(environment, None)
         && let Some(workers) = bytes.and_then(|bytes| reused_medium_single_workers(bytes, inputs, output))
     {
         return Some(workers);
     }
-    let original = full_input_single_workers(environment, requested, bytes, inputs)?;
+    let original = full_input_single_workers(environment, None, bytes, inputs)?;
     #[cfg(all(target_os = "linux", target_arch = "aarch64", target_endian = "little"))]
     if let Some(workers) = bald_performance_policy::pool::arm_fresh_single_workers(bytes?, inputs, original)
         && !output.try_exists().unwrap_or(true)

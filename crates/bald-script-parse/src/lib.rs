@@ -36,7 +36,7 @@ pub fn parse_linking_bytes_for(
     linker_version: bool,
     lld: bool,
 ) -> bald_error_core::Result<Script> {
-    parse_linking_bytes_with_pages(text, load, linker_version, lld, (None, None), 0x1000)
+    parse_linking_bytes_with_pages(text, load, linker_version, lld, (None, None))
 }
 
 pub fn parse_linking_bytes_with_pages(
@@ -45,29 +45,8 @@ pub fn parse_linking_bytes_with_pages(
     linker_version: bool,
     lld: bool,
     pages: (Option<u64>, Option<u64>),
-    default_max_page_size: u64,
 ) -> bald_error_core::Result<Script> {
-    parse_linking_bytes_with_memory(text, load, linker_version, lld, pages, default_max_page_size, None)
-}
-
-fn parse_linking_bytes_with_memory(
-    text: &[u8],
-    load: Option<&IncludeLoader<'_>>,
-    linker_version: bool,
-    lld: bool,
-    pages: (Option<u64>, Option<u64>),
-    default_max_page_size: u64,
-    memory: Option<&bald_script_types::memory::Memory>,
-) -> bald_error_core::Result<Script> {
-    parse_linking_bytes_with_context(
-        text,
-        load,
-        linker_version,
-        lld,
-        pages,
-        default_max_page_size,
-        Context { memory, ..Default::default() },
-    )
+    parse_linking_bytes_with_context(text, load, linker_version, lld, pages, 0x1000, Context::default())
 }
 
 /// Explicit scripts share a class namespace across the whole command line.

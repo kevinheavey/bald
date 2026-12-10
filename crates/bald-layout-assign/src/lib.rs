@@ -9,7 +9,7 @@ use bald_layout_assign_link_order::prepare;
 use bald_layout_assign_locals::{FileSymbolContext, build_file_symbols};
 use bald_layout_assign_records::order;
 use bald_layout_assign_records::{
-    alias_records, bulk_copy_records, filter_global_records, localize_export_records, symtab_local, symtab_record,
+    alias_records, bulk_copy_records, filter_global_records, gnu_symtab_record, localize_export_records, symtab_local,
     symtab_record_unless, symtab_visibility,
 };
 use bald_layout_assign_relocs::{EmitRelocInputs, EmitRelocOutput, build as build_emit_relocs};
@@ -718,7 +718,7 @@ pub fn assign_addresses<'link>(
                             &global_order,
                             false,
                             |record| local_record(&record.symbol, record.name),
-                            |r, local| (symtab_record(visibility(r.symbol, local), r.name, local, false), None),
+                            |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
                         ),
                     }
                 }};

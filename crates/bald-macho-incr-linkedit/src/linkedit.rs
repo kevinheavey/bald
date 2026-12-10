@@ -123,7 +123,7 @@ pub fn rebuild(
     let base = image.base();
     let symtab = image.symtab;
     let string_end = u64::from(symtab.stroff) + u64::from(symtab.strsize);
-    overlay.set_limit(u64::MAX);
+    overlay.allow_linkedit_writes();
     let old_ranges = &mini.old_ranges;
     let freed = bald_macho_incr_image::ranges::Ranges::new(old_ranges);
     let in_old = |address: u64| freed.contains(address);

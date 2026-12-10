@@ -71,9 +71,9 @@ const FILE_LIMIT: u32 = 1 << FILE_BITS;
 
 /// Exact signed payload or a full-value pool fallback; never truncate.
 #[inline]
-fn signed_payload(value: u64, bits: u32) -> Option<u64> {
-    let limit = 1i64 << (bits - 1);
-    (-limit..limit).contains(&(value as i64)).then_some(value & ((1u64 << bits) - 1))
+fn signed_payload<const BITS: u32>(value: u64) -> Option<u64> {
+    let limit = 1i64 << (BITS - 1);
+    (-limit..limit).contains(&(value as i64)).then_some(value & ((1u64 << BITS) - 1))
 }
 
 #[inline]
@@ -92,7 +92,7 @@ impl CompactTarget {
         let (head, value) = match target {
             Target::Cand(id, offset) => ((id.index() as u64) << 4, offset),
             Target::Absolute(value, addend) => {
-                let Some(addend) = signed_payload(addend, 60) else {
+                let Some(addend) = signed_payload::<60>(addend) else {
                     return context.store(target);
                 };
                 ((addend << 4) | 1, value)
@@ -105,13 +105,13 @@ impl CompactTarget {
                 (head, offset)
             }
             Target::Merge(namespace, offset, extra) => {
-                let (Ok(namespace), Some(extra)) = (u32::try_from(namespace), signed_payload(extra, 28)) else {
+                let (Ok(namespace), Some(extra)) = (u32::try_from(namespace), signed_payload::<28>(extra)) else {
                     return context.store(target);
                 };
                 (4 | (u64::from(namespace) << 4) | (extra << 36), offset)
             }
             Target::UnmappedMerge(id, offset, extra) => {
-                let (Some(ordinal), Some(extra)) = (context.ordinal(id), signed_payload(extra, 28)) else {
+                let (Some(ordinal), Some(extra)) = (context.ordinal(id), signed_payload::<28>(extra)) else {
                     return context.store(target);
                 };
                 (5 | (u64::from(ordinal) << 4) | (extra << 36), offset)

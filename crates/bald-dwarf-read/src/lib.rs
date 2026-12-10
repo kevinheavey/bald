@@ -60,10 +60,10 @@ impl<'a> Reader<'a> {
         if offset_size == 8 { self.u64() } else { Ok(u64::from(self.u32()?)) }
     }
     pub fn uleb(&mut self) -> Result<u64> {
-        self.bytes.read_uleb128().map_err(|error| leb_error(error, LebEncoding::Unsigned))
+        self.bytes.read_uleb128().map_err(leb_error::<false>)
     }
     pub fn sleb(&mut self) -> Result<i64> {
-        self.bytes.read_sleb128().map_err(|error| leb_error(error, LebEncoding::Signed))
+        self.bytes.read_sleb128().map_err(leb_error::<true>)
     }
     pub fn cstr(&mut self) -> Result<&'a [u8]> {
         let remaining = self.bytes.remaining();
@@ -78,16 +78,8 @@ pub fn short() -> anyhow::Error {
     anyhow::anyhow!("malformed DWARF: section ends inside a record")
 }
 
-enum LebEncoding {
-    Signed,
-    Unsigned,
-}
-
-fn leb_error(error: Leb128Error, encoding: LebEncoding) -> anyhow::Error {
-    let (kind, max) = match encoding {
-        LebEncoding::Signed => ("signed", "i64"),
-        LebEncoding::Unsigned => ("unsigned", "u64"),
-    };
+fn leb_error<const SIGNED: bool>(error: Leb128Error) -> anyhow::Error {
+    let (kind, max) = const { if SIGNED { ("signed", "i64") } else { ("unsigned", "u64") } };
     match error {
         Leb128Error::Truncated => short(),
         Leb128Error::Overflow => anyhow::anyhow!("malformed DWARF: {kind} LEB128 exceeds {max}"),

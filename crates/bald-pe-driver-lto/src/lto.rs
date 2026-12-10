@@ -683,7 +683,6 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                     interposable: &self.wrap.visible,
                     linker_redefined: !self.wrap.visible.is_empty(),
                 },
-                false,
                 &mut select,
             )?
         };

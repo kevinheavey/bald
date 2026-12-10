@@ -447,7 +447,6 @@ fn run(
         let sized_threads = parsed.common.threads.or_else(|| {
             pool::full_input_single_workers_for_output(
                 worker_environment,
-                None,
                 full_input_bytes,
                 parsed.common.inputs.len(),
                 &parsed.common.output,
