@@ -351,6 +351,18 @@ searched for by name in every link (e28fa3d587).
 `resolve_mid_exclusions`' tail runs on ~8 of 16 shards for ~20 ms; finer
 sharding was measured before (32/64 shards: noise or slower).
 
+## Input copies against mappings, again (i9, 2026-12-10)
+
+On Chrome release (no ICF, fragmented memory, ~670 MB of free 2 MiB
+blocks) 24.6% of the link's busy CPU samples are in page-fault handling;
+the largest share, ~10% of all busy CPU, is `pread` copying inputs below the
+read cutoff into fresh arena pages (only 29% of fault time is zeroing).
+Mapping instead, 6 alternating rounds: every input mapped (cutoff 0) 720 ms
+against 706; every input mapped with `MAP_POPULATE` 884; populate above
+16 KiB or 64 KiB 827 and 751. Populating synchronously under the mapping
+lock costs far more than the copy's faults. The copy stays; expand already
+matches Wild's input opening (~150 ms) on this host.
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.
