@@ -1,6 +1,20 @@
 use bald_version_script::{DynamicList, ExportVersion, VersionScript};
 
 #[test]
+fn lld_version_script_requires_quotes_around_special_symbol_bytes() {
+    for pattern in ["a@*", "café", "a:b*", "a[@]*", "a[:]"] {
+        let script = format!("V {{ global: {pattern}; local: *; }};");
+        assert!(VersionScript::parse_with(&script, true).is_err(), "{script}");
+        let quoted = format!("V {{ global: \"{pattern}\"; local: *; }};");
+        assert!(VersionScript::parse_with(&quoted, true).is_ok(), "{quoted}");
+    }
+    for pattern in ["ns::name", r"a/b\c~d=e+f", "1ab$cd.e", "a[!b-z]*", "a[::]"] {
+        let script = format!("V {{ global: {pattern}; local: *; }};");
+        assert!(VersionScript::parse_with(&script, true).is_ok(), "{script}");
+    }
+}
+
+#[test]
 fn unquoted_exact_escapes_and_attached_comments_follow_frontend() {
     for (pattern, gnu_name, lld_name) in [
         (r"f\oo", "foo", r"f\oo"),
