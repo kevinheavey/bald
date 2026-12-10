@@ -27,7 +27,13 @@ pub fn handle(
     program_is_lld_link: bool,
 ) -> Result<bool> {
     let slash = arg.starts_with('/');
-    if !slash && !(arg.starts_with('-') && !arg.starts_with("--") && program_is_lld_link) {
+    // The colon form is unambiguous once a slash option has selected COFF.
+    let dash = arg.starts_with('-')
+        && !arg.starts_with("--")
+        && (program_is_lld_link
+            || state.pe.lld_link
+                && arg.get(.."-errorlimit:".len()).is_some_and(|key| key.eq_ignore_ascii_case("-errorlimit:")));
+    if !slash && !dash {
         return Ok(false);
     }
     let (key, value) = arg[1..].split_once(':').map_or((&arg[1..], None), |(k, v)| (k, Some(v)));

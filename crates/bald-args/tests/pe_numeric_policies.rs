@@ -186,17 +186,42 @@ fn help_with_a_selected_pe_driver_bypasses_size_value_validation() {
 fn coff_relocation_conflicts_precede_the_winning_size_error() {
     let conflict = "/FIXED must not be specified with /DYNAMICBASE";
     let flags = ["/HEAP:bad-heap", "/FIXED", "/STACK:bad-stack", "/DYNAMICBASE"];
-    assert_eq!(parse("lld-link", &flags).unwrap_err().to_string(), format!("{conflict}\ninvalid number: bad-stack"));
+    assert_eq!(
+        parse("lld-link", &flags).map(|_| ()).unwrap_err().to_string(),
+        format!("{conflict}\ninvalid number: bad-stack")
+    );
     let mut command = flags.to_vec();
     command.extend(["/STACK:1", "/ERRORLIMIT:1"]);
     assert_eq!(
-        parse("lld-link", &command).unwrap_err().to_string(),
+        parse("lld-link", &command).map(|_| ()).unwrap_err().to_string(),
         format!("{conflict}\ntoo many errors emitted, stopping now (use /errorlimit:0 to see all errors)")
     );
+    for last in ["-ERRORLIMIT:1", "-?ErrorLimit:1", "/?errorlimit:1", "/errorlimit:1"] {
+        assert!(
+            parse("bald", &["/FIXED", "/DYNAMICBASE", "/STACK:bad", "/ERRORLIMIT:0", last])
+                .map(|_| ())
+                .unwrap_err()
+                .to_string()
+                .ends_with("(use /errorlimit:0 to see all errors)")
+        );
+    }
+    assert!(
+        parse(
+            "ld.lld",
+            &["-m", "i386pep", "--Xlink=/fixed", "--Xlink=/dynamicbase", "--stack=bad", "--Xlink=/errorlimit:1"]
+        )
+        .map(|_| ())
+        .unwrap_err()
+        .to_string()
+        .ends_with("(use --error-limit=0 to see all errors)")
+    );
     command.push("/ERRORLIMIT:0");
-    assert_eq!(parse("lld-link", &command).unwrap_err().to_string(), format!("{conflict}\ninvalid number: bad-heap"));
+    assert_eq!(
+        parse("lld-link", &command).map(|_| ()).unwrap_err().to_string(),
+        format!("{conflict}\ninvalid number: bad-heap")
+    );
     command.push("/HEAP:1");
-    assert_eq!(parse("lld-link", &command).unwrap_err().to_string(), conflict);
+    assert_eq!(parse("lld-link", &command).map(|_| ()).unwrap_err().to_string(), conflict);
 }
 
 #[test]
