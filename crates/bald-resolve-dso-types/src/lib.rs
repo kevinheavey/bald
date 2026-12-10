@@ -77,7 +77,7 @@ fn incompatible_types(native: u16, mut shared: impl Iterator<Item = u8>) -> bool
     shared.any(|kind| kind != STT_NOTYPE && kind != concrete)
 }
 fn kind(files: &[FileRef<'_>], resolution: &Resolution<'_>, id: GlobalId) -> Option<u8> {
-    let global = &resolution.globals[id.index()];
+    let global = resolution.globals.get(id);
     match global.def() {
         Definition::Section(r) => Some(files[r.file.index()].symbols[r.sym.index()].sym_type()),
         Definition::Common { .. } => {
@@ -152,7 +152,7 @@ fn allocate_shared_commons(resolution: &mut Resolution<'_>, dsos: &[SharedObject
     for (index, dso) in dsos.iter().enumerate().filter(|(_, dso)| dso.has_common_definitions()) {
         for (&name, symbol) in dso.defs.iter().filter(|(_, symbol)| symbol.is_common()) {
             let Some(id) = resolution.lookup_idx(name) else { continue };
-            let global = &mut resolution.globals[id.index()];
+            let mut global = resolution.globals.get_mut(id);
             if matches!(global.def(), Definition::Dynamic { source, .. } if source.dso().is_some_and(|source| source.index() == index))
             {
                 global.set_def(Definition::Common {
@@ -170,7 +170,7 @@ fn allocate_shared_commons(resolution: &mut Resolution<'_>, dsos: &[SharedObject
     }
     if allocated {
         let (globals, references) = (&resolution.globals, &mut resolution.strong_dynamic_references);
-        references.retain(|id| !matches!(globals[id.index()].def(), Definition::Common { .. }));
+        references.retain(|id| !matches!(globals.get(*id).def(), Definition::Common { .. }));
     }
 }
 
@@ -229,7 +229,7 @@ fn apply(
             }),
             |id| {
                 matches!(
-                    resolution.globals[id.index()].def(),
+                    resolution.globals.get(id).def(),
                     Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
                 )
             },
@@ -259,7 +259,7 @@ fn apply(
                 cache[offset + ordinal]
             };
             let native_tls_collision = global.is_some_and(|id| {
-                let global = &resolution.globals[id.index()];
+                let global = resolution.globals.get(id);
                 matches!(global.def(), Definition::Section(_))
                     && (shared && global.tls() & bald_resolve_types::TLS_REFERENCE != 0
                         || kind(files, resolution, id)
@@ -388,7 +388,7 @@ fn apply(
     for mut candidate in candidates {
         candidate.events.sort_by_key(|event| (event.0, event.1));
         let final_native = candidate.global.and_then(|id| {
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.get(id);
             let at = match global.def() {
                 Definition::Section(reference) => position(
                     file_positions.get(reference.file.index()).copied().unwrap_or(reference.file.index()),
@@ -422,7 +422,7 @@ fn apply(
                         && let Some((id, kind, before)) = final_native
                         && before > at
                     {
-                        let global = &resolution.globals[id.index()];
+                        let global = resolution.globals.get(id);
                         let late_common = matches!(global.def(), Definition::Common { .. })
                             && matches!(incoming.sym_type, STT_FUNC | STT_GNU_IFUNC)
                             && global.strong_reference().is_none()
@@ -570,7 +570,7 @@ pub fn apply_common_provides(result: &mut Resolution<'_>, script_symbols: &[(&[u
         let Some(id) = result.lookup_idx(name) else {
             continue;
         };
-        if !matches!(result.globals[id.index()].def(), Definition::Dynamic { .. }) {
+        if !matches!(result.globals.get(id).def(), Definition::Dynamic { .. }) {
             continue;
         }
         let displaced = commons.get_or_init(|| {
@@ -587,7 +587,7 @@ pub fn apply_common_provides(result: &mut Resolution<'_>, script_symbols: &[(&[u
                 .collect::<FxHashSet<_>>()
         });
         if displaced.contains(&id) {
-            let global = &mut result.globals[id.index()];
+            let mut global = result.globals.get_mut(id);
             result.original_script_defs.entry(id).or_insert(global.def());
             global.set_def(Definition::LinkerDefined);
             global.set_rank(RANK_STRONG);

@@ -10,7 +10,7 @@ use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectF
 use bald_layout_merge_types::{FragMap, OutputSection};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
 use bald_parallel_write::{UninitVec, prefetch_ahead};
-use bald_resolve_types::{Definition, Global, Resolution};
+use bald_resolve_types::{Definition, GlobalMut, GlobalTable, GlobalView, Resolution};
 
 /// Only these records consult relocation liveness during GC-only filtering.
 /// Imports already in .dynsym are listed independently of this bitmap.
@@ -125,7 +125,7 @@ pub fn relocation_globals(
 
 #[inline]
 pub fn collect_global_records<'link, T, F, P>(
-    (globals, values): (&mut [Global<'link>], &mut [bald_input_types::SymbolValue]),
+    (globals, values): (&mut GlobalTable<'link>, &mut [bald_input_types::SymbolValue]),
     swept: &[u64],
     symbols_per_task: usize,
     resolve: F,
@@ -133,8 +133,8 @@ pub fn collect_global_records<'link, T, F, P>(
 ) -> Result<Vec<Option<T>>>
 where
     T: Send,
-    F: Fn(usize, (&mut Global<'link>, &mut bald_input_types::SymbolValue)) -> Result<Option<T>> + Sync,
-    P: Fn(&Global<'link>, PrefetchStage) + Sync,
+    F: Fn(usize, (GlobalMut<'_, 'link>, &mut bald_input_types::SymbolValue)) -> Result<Option<T>> + Sync,
+    P: Fn(GlobalView<'_, 'link>, PrefetchStage) + Sync,
 {
     const FARTHEST: usize = 24;
     const FAR: usize = 16;
@@ -148,13 +148,13 @@ where
     // a section definition whose value stays zero and which has no record:
     // neither its record nor its definition is read.
     let swept = |index: usize| swept.get(index / 64).is_some_and(|word| word & (1 << (index % 64)) != 0);
-    let prefetch = |index: usize, global: &Global<'link>, stage| {
+    let prefetch = |index: usize, global: GlobalView<'_, 'link>, stage| {
         if !swept(index) {
             prefetch(global, stage);
         }
     };
     let chunks = globals.par_chunks_mut(run).zip(values.par_chunks_mut(run));
-    chunks.enumerate().for_each(|(chunk_index, (chunk, values))| {
+    chunks.enumerate().for_each(|(chunk_index, (mut chunk, values))| {
         let base = chunk_index * run;
         if ahead_on {
             for (index, global) in chunk.iter().enumerate().take(FARTHEST) {
@@ -167,15 +167,16 @@ where
                 prefetch(base + index, global, PrefetchStage::Placement);
             }
         }
-        for index in 0..chunk.len() {
+        debug_assert_eq!(chunk.len(), values.len());
+        for (index, value) in values.iter_mut().enumerate() {
             if ahead_on {
-                if let Some(ahead) = chunk.get(index + FARTHEST) {
+                if let Some(ahead) = chunk.try_at(index + FARTHEST) {
                     prefetch(base + index + FARTHEST, ahead, PrefetchStage::Object);
                 }
-                if let Some(ahead) = chunk.get(index + FAR) {
+                if let Some(ahead) = chunk.try_at(index + FAR) {
                     prefetch(base + index + FAR, ahead, PrefetchStage::Symbol);
                 }
-                if let Some(ahead) = chunk.get(index + NEAR) {
+                if let Some(ahead) = chunk.try_at(index + NEAR) {
                     prefetch(base + index + NEAR, ahead, PrefetchStage::Placement);
                 }
             }
@@ -185,7 +186,7 @@ where
                 unsafe { out.write(base + index, None) };
                 continue;
             }
-            let record = match resolve(base + index, (&mut chunk[index], &mut values[index])) {
+            let record = match resolve(base + index, (chunk.at_mut(index), value)) {
                 Ok(record) => record,
                 Err(e) => {
                     *err.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(e);

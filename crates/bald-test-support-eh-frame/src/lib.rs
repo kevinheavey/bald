@@ -113,7 +113,7 @@ impl Fixture {
         let resolution = Resolution {
             lld_symbol_ranks: Vec::new(),
             name_hash_keys: storage.name_hash().keys(),
-            globals: vec![],
+            globals: Default::default(),
             values: Default::default(),
             file_globals: vec![],
             shards: bald_resolve_types::NameIndex::new(Vec::new(), None),

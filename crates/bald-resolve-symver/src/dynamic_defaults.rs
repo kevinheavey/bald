@@ -3,13 +3,13 @@ use super::Aliases;
 use bald_dynamic::SharedObject;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Global, GlobalValues, NameIndex, StrongReference, intern_alias};
+use bald_resolve_types::{Definition, GlobalTable, GlobalValues, NameIndex, StrongReference, intern_alias};
 use rustc_hash::FxHashSet;
 
 #[derive(Default)]
 pub struct Pending(pub(super) Vec<(GlobalId, GlobalId)>);
 pub struct BoundInputs<'a, 'link> {
-    pub globals: (&'a mut [Global<'link>], &'a mut GlobalValues),
+    pub globals: (&'a mut GlobalTable<'link>, &'a mut GlobalValues),
     pub file_globals: &'a mut [&'link mut [GlobalId]],
     pub files: &'a [FileRef<'link>],
     pub dsos: &'a [SharedObject<'link>],
@@ -36,7 +36,7 @@ impl Pending {
         let mut aliases = Aliases::default();
         for (source, target) in self.0 {
             let (Definition::Dynamic { source: versioned, .. }, Definition::Dynamic { source: plain, .. }) =
-                (globals[source.index()].def(), globals[target.index()].def())
+                (globals.get(source).def(), globals.get(target).def())
             else {
                 continue;
             };
@@ -49,29 +49,29 @@ impl Pending {
             }
             let dso = &dsos[dso.index()];
             let (Some(plain), Some(versioned)) =
-                (dso.definition(globals[target.index()].name()), dso.definition(globals[source.index()].name()))
+                (dso.definition(globals.get(target).name()), dso.definition(globals.get(source).name()))
             else {
                 continue;
             };
             if plain.version.is_none() || !std::ptr::eq(*plain, *versioned) {
                 continue;
             }
-            if let Some(reference) = globals[source.index()].strong_ref() {
-                let first = globals[target.index()].strong_ref();
+            if let Some(reference) = globals.get(source).strong_ref() {
+                let first = globals.get(target).strong_ref();
                 let merged = match (first, reference) {
                     (Some(StrongReference::File(a)), StrongReference::File(b)) => Some(StrongReference::File(a.min(b))),
                     (_, StrongReference::File(_)) | (None, _) => Some(reference),
                     (present, _) => present,
                 };
-                globals[target.index()].set_strong_ref(merged);
-                if let Definition::Dynamic { source: from, sym_type, size, .. } = globals[target.index()].def() {
-                    globals[target.index()].set_def(Definition::Dynamic { source: from, sym_type, size, weak: false });
+                globals.get_mut(target).set_strong_ref(merged);
+                if let Definition::Dynamic { source: from, sym_type, size, .. } = globals.get(target).def() {
+                    globals.get_mut(target).set_def(Definition::Dynamic { source: from, sym_type, size, weak: false });
                 }
             }
-            globals[source.index()].set_strong_ref(None);
+            globals.get_mut(source).set_strong_ref(None);
             aliases.insert(source, target, globals, files);
-            globals[source.index()].set_version_alias(true);
-            intern_alias(shards, name_hash_keys, globals[source.index()].name(), target);
+            globals.get_mut(source).set_version_alias(true);
+            intern_alias(shards, name_hash_keys, globals.get(source).name(), target);
         }
         if aliases.targets.is_empty() {
             return;

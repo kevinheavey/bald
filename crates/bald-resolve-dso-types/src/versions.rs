@@ -22,7 +22,7 @@ pub(super) fn filter(
             let Some(id) = resolution.dso_name_globals[current] else {
                 continue;
             };
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.get(id);
             let Definition::Section(reference) = global.def() else {
                 continue;
             };

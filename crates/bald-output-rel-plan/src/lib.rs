@@ -381,10 +381,10 @@ fn plan_for<'link, const LLD: bool>(
                 // Defined inputs need no name decoding for this retention rule.
                 if symbol.is_undef()
                     || matches!(
-                        resolution.globals[index].def(),
+                        resolution.globals.at(index).def(),
                         Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. }
-                    ) && (resolution.globals[index].name() != obj.sym_name(symbol)
-                        || resolution.globals[index].lost_copy() != bald_resolve_types::LostCopy::None)
+                    ) && (resolution.globals.at(index).name() != obj.sym_name(symbol)
+                        || resolution.globals.at(index).lost_copy() != bald_resolve_types::LostCopy::None)
                 {
                     object_references[index] = true;
                 }
@@ -411,7 +411,7 @@ fn plan_for<'link, const LLD: bool>(
     )]
     for position in 0..count {
         let index = if LLD { input_order[position] } else { position };
-        let g = &resolution.globals[index];
+        let g = resolution.globals.at(index);
         let filtered = retained.get(index) == Some(&false);
         if !LLD
             && g.lost_copy() == bald_resolve_types::LostCopy::Strong
@@ -986,12 +986,12 @@ fn discarded_global(
     global: GlobalId,
     (file, holder): (&str, &[u8]),
 ) -> Result<()> {
-    let Definition::Section(r) = resolution.globals[global.index()].def() else { return Ok(()) };
+    let Definition::Section(r) = resolution.globals.get(global).def() else { return Ok(()) };
     let Some(section) = files[r.file.index()].sym_real_section(r.sym.index()) else { return Ok(()) };
     if bin.placements[r.file.index()].get(section.index()).is_some_and(|p| p.out_sec == DROPPED) {
         bail!(
             "{file}: symbol `{}` referenced in section `{}` is defined in a discarded section",
-            String::from_utf8_lossy(resolution.globals[global.index()].name()),
+            String::from_utf8_lossy(resolution.globals.get(global).name()),
             String::from_utf8_lossy(holder)
         );
     }

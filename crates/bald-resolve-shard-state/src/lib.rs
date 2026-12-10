@@ -3,7 +3,7 @@ pub mod undefined;
 use bald_input_name::NameHashKeys;
 use bald_input_types::{FileId, FileRef, GlobalId};
 use bald_resolve_occ::{FileOccurrences, OccName, WrappedOccurrence};
-use bald_resolve_types::{Global, NameIndex, PositionalHistory, Shard};
+use bald_resolve_types::{Global, GlobalTable, NameIndex, PositionalHistory, Shard};
 use rustc_hash::FxHashMap;
 /// Per-shard phase-2 output, held between `resolve_mid` and
 /// `resolve_finish`. Its globals sit in the link's one table already, and
@@ -82,7 +82,7 @@ const _: [(); 4] = [(); std::mem::size_of::<ShardGlobalId>()];
 /// Concatenated shards awaiting synthetic definitions and undefined binding.
 pub struct MergedResolution<'link> {
     pub name_hash_keys: &'link NameHashKeys,
-    pub globals: Vec<Global<'link>>,
+    pub globals: GlobalTable<'link>,
     pub file_globals: Vec<&'link mut [GlobalId]>,
     pub shards: NameIndex<'link>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,

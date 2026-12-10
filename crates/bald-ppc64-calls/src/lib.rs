@@ -107,7 +107,10 @@ impl<'a, 'link> Calls<'a, 'link> {
                     };
                     global = target;
                 }
-                let Some((r, def)) = self.resolution.globals[global.index()]
+                let Some((r, def)) = self
+                    .resolution
+                    .globals
+                    .get(global)
                     .def()
                     .section()
                     .and_then(|r| Some((r, *files.get(r.file.index())?)))
@@ -215,7 +218,7 @@ impl<'a, 'link> Calls<'a, 'link> {
             (_, true)
                 if self
                     .global(file, obj, sym)
-                    .is_some_and(|g| matches!(self.resolution.globals[g.index()].def(), Definition::WeakUndef)) =>
+                    .is_some_and(|g| matches!(self.resolution.globals.get(g).def(), Definition::WeakUndef)) =>
             {
                 0
             }
@@ -244,7 +247,7 @@ impl<'a, 'link> Calls<'a, 'link> {
                 || global
                     && self
                         .global(file, obj, sym)
-                        .is_some_and(|g| matches!(self.resolution.globals[g.index()].def(), Definition::WeakUndef))
+                        .is_some_and(|g| matches!(self.resolution.globals.get(g).def(), Definition::WeakUndef))
             {
                 0
             } else if global {

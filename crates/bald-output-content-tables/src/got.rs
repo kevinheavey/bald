@@ -99,7 +99,7 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
     let target_value = |target: GotTarget| -> Result<u64> {
         Ok(match target {
             GotTarget::Global(index) => {
-                let global = &resolution.globals[index.index()];
+                let global = resolution.globals.get(index);
                 // A deferred-undefined slot target (`call *___tls_get_addr@GOT`
                 // kept with no definition) has no address to store.
                 let Some(value) = global.value(resolution.values.get(index)) else {
@@ -119,7 +119,7 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
     };
     let weak_undefined = |target: GotTarget| -> bool {
         matches!(target, GotTarget::Global(index)
-            if matches!(resolution.globals[index.index()].def(), Definition::WeakUndef))
+            if matches!(resolution.globals.get(index).def(), Definition::WeakUndef))
     };
     let dtp_value = |target| -> Result<u64> {
         Ok(if weak_undefined(target) { 0 } else { target_value(target)?.wrapping_sub(tls_base) }
@@ -204,7 +204,7 @@ pub fn write(output: &mut [u8], resolution: &Resolution, layout: GotLayout<'_, '
                 tags.symbols(),
                 |target, origin| {
                     let GotTarget::Global(global) = target else { return false };
-                    selected_origin_matches(resolution.globals[global.index()].def(), origin)
+                    selected_origin_matches(resolution.globals.get(global).def(), origin)
                 },
             )?
         };

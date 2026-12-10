@@ -7,6 +7,7 @@ use bald_input_types::FileRef;
 use bald_output_policy::memory::{CompactPrepopulateRoute, ModerateGcProbe, PRODUCTION as MEMORY_POLICY};
 use bald_output_prepopulate::LayoutPrepopulate;
 use bald_pool_policy::PRODUCTION as POOL_POLICY;
+use bald_resolve_types::GlobalTable;
 use rayon::prelude::*;
 
 /// Short, fully priced direct-file links can defer initial-arena advice
@@ -515,7 +516,7 @@ pub fn symbol_tail_lower_bound(
     keeps_symbols: bool,
     files: &[FileRef],
     discarded: &[Option<Vec<bool>>],
-    globals: &[bald_resolve_types::Global<'_>],
+    globals: &GlobalTable<'_>,
 ) -> usize {
     if !keeps_symbols {
         return 0;

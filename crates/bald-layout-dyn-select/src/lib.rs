@@ -65,8 +65,8 @@ impl ImportFlags {
         let mut flags: FxHashMap<_, _> = candidates
             .iter()
             .map(|&id| {
-                let forced = resolution.globals[id.index()].strong_reference()
-                    == Some(bald_resolve_types::StrongReference::Forced);
+                let forced =
+                    resolution.globals.get(id).strong_reference() == Some(bald_resolve_types::StrongReference::Forced);
                 (id, RefFlags(if forced { 0 } else { RefFlags::DIRECT }))
             })
             .collect();
@@ -205,7 +205,7 @@ pub fn settled_without_selection(
 ) -> bool {
     options.unresolved.undef_action == bald_args_elf::UndefAction::Fail
         && candidates.iter().all(|id| {
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.get(*id);
             let bald_resolve_types::Definition::Dynamic { source, sym_type, size, weak } = global.def() else {
                 return false;
             };

@@ -49,7 +49,7 @@ pub fn configure_init_fini(
 
     let defined_symbol = |name: &str| {
         let id = resolution.lookup_idx(name.as_bytes())?;
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.get(id);
         // Script assignments and --defsym aliases receive their addresses
         // during layout. Their ranked definitions already have stable IDs.
         (match global.def() {

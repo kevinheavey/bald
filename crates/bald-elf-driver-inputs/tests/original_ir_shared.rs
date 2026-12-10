@@ -27,14 +27,14 @@ fn original_ir_definitions_only_answer_unversioned_shared_uses() {
                 (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),
                 None,
             );
-            r.globals.clear();
+            r.globals.truncate(0);
             let current = present.then(|| intern_extra(&mut r.shards, &mut r.globals, hashes.keys(), b"cb"));
             for lld in [false, true] {
                 for strong in [false, true] {
                     for gc in [false, true] {
                         for name in ["", "cb", "cb@V1", "other"] {
                             if let Some(id) = current {
-                                r.globals[id.index()].set_strong_ref(strong.then_some(StrongReference::Forced));
+                                r.globals.get_mut(id).set_strong_ref(strong.then_some(StrongReference::Forced));
                             }
                             let names = if name.is_empty() { vec![] } else { vec![name.as_bytes().to_vec()] };
                             let answer = bald_elf_driver_inputs::check_shlib_undefined(

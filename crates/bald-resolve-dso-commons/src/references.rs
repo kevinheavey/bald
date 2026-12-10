@@ -110,7 +110,7 @@ pub fn after_gc(
         if copy_alignment == 0 {
             continue;
         }
-        let symbol = &resolution.globals[global.index()];
+        let symbol = resolution.globals.get(global);
         let Definition::Dynamic { source, size, .. } = symbol.def() else {
             continue;
         };
@@ -132,7 +132,7 @@ pub fn after_gc(
         if needs_copy(&mut cache, files, resolution, global, discarded, |id| candidates.contains(&id))? {
             continue;
         }
-        let symbol = &mut resolution.globals[global.index()];
+        let mut symbol = resolution.globals.get_mut(global);
         symbol.set_def(Definition::Common { size, align: 1u64 << (copy_alignment - 1) });
         symbol.set_rank(RANK_COMMON);
         restored.insert(global);

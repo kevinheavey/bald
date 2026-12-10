@@ -16,7 +16,7 @@ pub fn finalize_global_flags(
         && !info.shared
     {
         for &gidx in info.plt_map.keys() {
-            if matches!(resolution.globals[gidx.index()].def(), Definition::Dynamic { .. }) {
+            if matches!(resolution.globals.get(gidx).def(), Definition::Dynamic { .. }) {
                 global_flags[gidx.index()] |= GF_BASE_REL;
             }
         }
@@ -28,7 +28,7 @@ pub fn finalize_global_flags(
     // address. Keep the scan's locally bound, base-relative classification.
     if dynamic.is_some() {
         for gidx in preemptible.iter() {
-            let global = &resolution.globals[gidx.index()];
+            let global = resolution.globals.get(gidx);
             let protected_object = global.visibility() == 3
                 && global.def().section().is_some_and(|r| {
                     let file = &_files[r.file.index()];

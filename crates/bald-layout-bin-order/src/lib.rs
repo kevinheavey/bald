@@ -210,7 +210,7 @@ pub fn collect_call_graph(
         let sym_ref = if sym >= obj.first_global {
             let slot = sym - obj.first_global;
             let gidx = *resolution.file_globals.get(file)?.get(slot)?;
-            resolution.globals.get(gidx.index())?.def().section()?
+            resolution.globals.try_get(gidx)?.def().section()?
         } else {
             InputSymbolId::from_usize_unchecked(file, sym)
         };
@@ -393,7 +393,7 @@ pub fn sort_commons(
         wanted.iter().enumerate().rev().map(|(index, name)| (name.as_slice(), index)).collect();
     commons.sort_by_key(|&(id, _, _)| {
         (
-            rank.get(resolution.globals[id.index()].name()).copied().unwrap_or(usize::MAX),
+            rank.get(resolution.globals.get(id).name()).copied().unwrap_or(usize::MAX),
             order.get(&id).copied().unwrap_or(usize::MAX),
         )
     });

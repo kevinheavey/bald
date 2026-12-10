@@ -85,7 +85,7 @@ pub fn add_common_symbols(
         .into_iter()
         .filter_map(|name| {
             let id = resolution.lookup_idx(name)?;
-            matches!(resolution.globals[id.index()].def(), Definition::Common { .. }).then_some((name, id))
+            matches!(resolution.globals.get(id).def(), Definition::Common { .. }).then_some((name, id))
         })
         .collect();
     if referenced.is_empty() {

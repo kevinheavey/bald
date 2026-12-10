@@ -11,7 +11,7 @@ pub fn empty_resolution<'a>(keys: &'a NameHashKeys, globals: Vec<Global<'a>>) ->
         lazy_definitions: Vec::new(),
         lazy_default_versions: Vec::new(),
         name_hash_keys: keys,
-        globals,
+        globals: bald_resolve_types::GlobalTable::from_vec(globals),
         values: Default::default(),
         file_globals: Vec::new(),
         shards: bald_resolve_types::NameIndex::new(Vec::new(), None),

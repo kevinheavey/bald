@@ -1628,7 +1628,7 @@ dependencies = [
 
 [[package]]
 name = "bald-dso-selection-policy"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -1776,7 +1776,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-policy"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2421,6 +2421,7 @@ dependencies = [
  "bald-resolve-shards",
  "bald-resolve-symbol-db",
  "bald-resolve-types",
+ "bald-resolve-wrap-metadata",
  "bald-script-gc-roots",
  "bald-script-name",
  "bald-script-rejected",
@@ -2770,7 +2771,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-memory"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-arena-stock",
@@ -4057,7 +4058,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-section-edits"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -5309,6 +5310,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-resolve-wrap-metadata",
  "bald-script-targets",
  "bald-script-text",
  "bald-script-types",
@@ -5874,7 +5876,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -6161,7 +6163,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-symbols"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -6196,7 +6198,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-assign-values"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -7152,7 +7154,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-scan"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -7347,7 +7349,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-gnu-got-exports"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-dynamic",
  "bald-elf-types",
@@ -12888,7 +12890,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-rel-metadata"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -16868,7 +16870,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reloc"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-memtag",
@@ -17282,7 +17284,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-bind-undefined"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-binary-read",
@@ -17329,7 +17331,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-defsym"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -17475,7 +17477,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-demand"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-dso-definitions",
  "bald-dynamic",
@@ -17487,6 +17489,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
  "bald-resolve-types",
+ "bald-resolve-wrap-metadata",
  "bald-script-name",
  "rustc-hash",
 ]
@@ -18013,7 +18016,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-shard-state"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-elf-types",
@@ -18027,7 +18030,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-shards"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -18058,7 +18061,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-symbol-db"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-storage",
@@ -18074,7 +18077,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-symver"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-byte-search",
@@ -18092,7 +18095,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-tls"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-dynamic",
@@ -18104,12 +18107,13 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
  "bald-input-name",
  "bald-input-types",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-names",
  "bytemuck",
@@ -18118,7 +18122,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-wrap-metadata"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-name",
@@ -18131,7 +18135,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-wrappers"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-input-name",
  "bald-input-storage",
@@ -19418,7 +19422,7 @@ dependencies = [
 
 [[package]]
 name = "bald-undefined-references"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-eh-frame-live",
  "bald-eh-frame-policy",
@@ -19547,7 +19551,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-byte-search",
  "bald-demangle",
@@ -21042,10 +21046,11 @@ dependencies = [
 
 [[package]]
 name = "bald-wrap-rename"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-resolve-types",
+ "bald-resolve-wrap-metadata",
  "rustc-hash",
 ]
 

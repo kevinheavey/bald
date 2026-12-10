@@ -23,7 +23,7 @@ pub fn retain(
             object.symbols[symbol].sym_type() == bald_elf_types::STT_TLS
         } else {
             let global = resolution.file_globals[file][symbol - object.first_global];
-            let resolved = &resolution.globals[global.index()];
+            let resolved = resolution.globals.get(global);
             // Resolution marks every global with an STT_TLS definition; the
             // rest (nearly every absolute word) need neither scattered read.
             resolved.tls() & bald_resolve_types::TLS_REFERENCE != 0

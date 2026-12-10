@@ -161,7 +161,7 @@ pub fn write_symbols<'link>(
         validate_name_offset(name_off, dynamic.dynstr.len())?;
         let g = resolution
             .globals
-            .get(gidx.index())
+            .try_get(gidx)
             .internal_context("internal error: dynamic symbol references missing global")?;
         let assigned = resolution.values.get(gidx);
         // LLD copies an alias's export metadata after choosing the native
@@ -187,7 +187,7 @@ pub fn write_symbols<'link>(
             !dynamic.iplt.slots.contains_key(&GotTarget::global(owner))
                 || exports_ifunc_resolver(
                     &layout,
-                    resolution.globals[owner.index()].visibility(),
+                    resolution.globals.get(owner).visibility(),
                     dynamic.iplt.canonical.contains(&GotTarget::global(owner)),
                 )
         });
@@ -385,7 +385,7 @@ pub fn write_symbols<'link>(
                         kind
                     } else if let Some(target) = resolution.aliased_layout_target(g.name())
                     {
-                        match resolution.globals[target.index()].def() {
+                        match resolution.globals.get(target).def() {
                             Definition::Dynamic { sym_type, .. } => sym_type,
                             Definition::Section(_) | Definition::Common { .. } | Definition::LinkerDefined | Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef | Definition::DiscardedCommon { .. } => STT_OBJECT,
                         }

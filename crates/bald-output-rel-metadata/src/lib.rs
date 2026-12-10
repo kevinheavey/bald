@@ -1,4 +1,5 @@
 use bald_error::implementation::integer_context as integer;
+use bald_resolve_types::GlobalView;
 mod record_span;
 pub mod registers;
 pub mod script;
@@ -366,7 +367,7 @@ impl SymbolSection {
 }
 
 pub fn common_symbol(
-    g: &bald_resolve_types::Global<'_>,
+    g: GlobalView<'_, '_>,
     bin: &Bin<'_>,
     shndx: &[u32],
     offset: Option<u64>,
@@ -399,7 +400,7 @@ pub fn common_symbol(
 
 /// `-Ur` encapsulates this component's own identifier sections.
 pub fn constructor_symbol(
-    global: &bald_resolve_types::Global<'_>,
+    global: GlobalView<'_, '_>,
     bin: &Bin<'_>,
     indices: &[u32],
     visibility: u8,

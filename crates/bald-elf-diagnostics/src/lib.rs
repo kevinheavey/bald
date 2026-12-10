@@ -275,7 +275,7 @@ fn check_tls_symbols(
         .any(|(symbol, _)| is_tls(symbol));
     let dynamic_tls = dynamic.is_some_and(|info| {
         info.metadata.dynsyms.iter().any(|&index| {
-            if let bald_resolve_types::Definition::Section(origin) = resolution.globals[index.index()].def() {
+            if let bald_resolve_types::Definition::Section(origin) = resolution.globals.get(index).def() {
                 is_tls(&files[origin.file.index()].symbols[origin.sym.index()])
             } else {
                 false

@@ -151,7 +151,7 @@ impl Section<'_, '_> {
         if let Some(dynamic) = self.layout.dynamic.as_ref()
             && let Some(g) = self.global(sym)
         {
-            let global = &self.resolution.globals[g.index()];
+            let global = self.resolution.globals.get(g);
             let routed = dynamic.shared && dynamic.preemptible.contains(&g)
                 || value == 0
                     && (global.is_unbound_weak(self.resolution.values.get(g))

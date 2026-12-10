@@ -209,8 +209,7 @@ impl RelocScan for Aarch64<'_> {
             595..=598 => {
                 let weak = s.interposable().is_none()
                     && s.gidx().is_some_and(|id| {
-                        s.cx.common.resolution.globals[id.index()]
-                            .is_undefined_weak(s.cx.common.resolution.values.get(id))
+                        s.cx.common.resolution.globals.get(id).is_undefined_weak(s.cx.common.resolution.values.get(id))
                     });
                 if !weak {
                     out.slot(GotEntry::AuthTlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
@@ -282,11 +281,11 @@ impl RelocScan for Aarch64<'_> {
                     )
                     && s.gidx().is_some_and(|g| {
                         matches!(
-                            s.cx.common.resolution.globals[g.index()].def(),
+                            s.cx.common.resolution.globals.get(g).def(),
                             bald_resolve_types::Definition::LinkerDefined
                         ) || !self.lld
                             && matches!(
-                                s.cx.common.resolution.globals[g.index()].def(),
+                                s.cx.common.resolution.globals.get(g).def(),
                                 bald_resolve_types::Definition::Absolute { .. }
                             )
                     });
@@ -309,7 +308,7 @@ impl RelocScan for Aarch64<'_> {
                         || !(target_is_absolute(s.cx.obj, s.cx.common.resolution, s.flags(), s.gidx(), s.si())
                             || s.gidx().is_some_and(|g| {
                                 matches!(
-                                    s.cx.common.resolution.globals[g.index()].def(),
+                                    s.cx.common.resolution.globals.get(g).def(),
                                     bald_resolve_types::Definition::Absolute { .. }
                                         | bald_resolve_types::Definition::LinkerDefined
                                 )
@@ -343,7 +342,7 @@ impl RelocScan for Aarch64<'_> {
                             && s.gidx().is_some_and(|g| {
                                 let resolution = s.cx.common.resolution;
                                 matches!(
-                                    resolution.globals[g.index()].def(),
+                                    resolution.globals.get(g).def(),
                                     bald_resolve_types::Definition::Section(_)
                                         | bald_resolve_types::Definition::Common { .. }
                                 ) && (!s.cx.has_ifuncs || !resolution.defined_ifunc(self.files, g))
@@ -671,7 +670,7 @@ fn tls_descriptor(s: &Site<'_>, out: &mut Demands, lld: bool, initial_exec: Opti
     } else if !lld
         && s.interposable().is_some()
         && s.gidx().is_some_and(|id| {
-            s.cx.common.resolution.globals[id.index()].is_undefined_weak(s.cx.common.resolution.values.get(id))
+            s.cx.common.resolution.globals.get(id).is_undefined_weak(s.cx.common.resolution.values.get(id))
         })
     {
         out.slot(GotEntry::TlsDesc(s.got_target()), s.interposable(), ImportKind::Tls);
@@ -684,7 +683,7 @@ fn tls_descriptor(s: &Site<'_>, out: &mut Demands, lld: bool, initial_exec: Opti
 fn mixed_ie(s: &Site<'_>, targets: Option<&FxHashSet<GotTarget>>) -> bool {
     targets.is_some_and(|targets| targets.contains(&s.got_target()))
         && !s.gidx().is_some_and(|id| {
-            s.cx.common.resolution.globals[id.index()].is_undefined_weak(s.cx.common.resolution.values.get(id))
+            s.cx.common.resolution.globals.get(id).is_undefined_weak(s.cx.common.resolution.values.get(id))
         })
 }
 
@@ -693,7 +692,7 @@ fn mixed_ie(s: &Site<'_>, targets: Option<&FxHashSet<GotTarget>>) -> bool {
 #[cold]
 fn conditional_branch_target(s: &Site<'_>) -> Result<()> {
     let Some(id) = s.gidx() else { return Ok(()) };
-    let global = &s.cx.common.resolution.globals[id.index()];
+    let global = s.cx.common.resolution.globals.get(id);
     let undefined = match global.def() {
         bald_resolve_types::Definition::WeakUndef | bald_resolve_types::Definition::DeferredUndef => true,
         bald_resolve_types::Definition::Dynamic { source, .. } => source.dso().is_none(),

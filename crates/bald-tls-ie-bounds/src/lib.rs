@@ -52,7 +52,7 @@ pub fn prepare(
             } else {
                 let global = resolution.file_globals[fi][si - file.first_global];
                 if !local(global)
-                    || !matches!(resolution.globals[global.index()].def(), Definition::Section(r) if r == input)
+                    || !matches!(resolution.globals.get(global).def(), Definition::Section(r) if r == input)
                 {
                     continue;
                 }

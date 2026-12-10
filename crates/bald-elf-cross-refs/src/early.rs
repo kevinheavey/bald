@@ -205,7 +205,7 @@ impl Source<'_, '_> {
             return None;
         }
         let id = self.resolution.lookup_idx(name)?;
-        let symbol = &self.resolution.globals[id.index()];
+        let symbol = self.resolution.globals.get(id);
         Some(match symbol.def() {
             Definition::Absolute { value, .. } => (value, None),
             Definition::Section(reference) => {

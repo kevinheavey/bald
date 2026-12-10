@@ -43,7 +43,7 @@ pub fn needed(dsos: &[SharedObject], dependencies: &[SharedObject], state: &Reso
                 && state
                     .start_stop_defined
                     .iter()
-                    .any(|id| dso.definition(state.globals[id.index()].name()).is_some_and(|sym| sym.version.is_some()))
+                    .any(|id| dso.definition(state.globals.get(*id).name()).is_some_and(|sym| sym.version.is_some()))
         })
 }
 
@@ -63,7 +63,7 @@ pub fn reset(state: &mut Resolution<'_>) {
         return;
     };
     for original in previous.originals {
-        let global = &mut state.globals[original.global.index()];
+        let mut global = state.globals.get_mut(original.global);
         global.set_def(original.definition);
         global.set_rank(original.rank);
         state.values.set(original.global, original.value);
@@ -83,9 +83,10 @@ pub fn reset(state: &mut Resolution<'_>) {
     }
     while state.globals.len() > previous.base_globals {
         let id = state.globals.len() as u32 - 1;
-        let global = state.globals.pop().expect("appended node global");
-        let confirm = name_confirm(state.name_hash_keys, global.name());
-        state.shards.remove_mapped(shard_of_hash(name_hash(global.name())), confirm, id);
+        let name = state.globals.at(id as usize).name();
+        state.globals.truncate(id as usize);
+        let confirm = name_confirm(state.name_hash_keys, name);
+        state.shards.remove_mapped(shard_of_hash(name_hash(name)), confirm, id);
     }
     state.values.clear_from(previous.base_globals);
 }
@@ -118,7 +119,7 @@ fn append<'link>(
             let name = arena.aligned_copy(&version);
             let id = intern_extra(&mut state.shards, &mut state.globals, state.name_hash_keys, name);
             if id.index() < base_globals {
-                let global = &state.globals[id.index()];
+                let global = state.globals.get(id);
                 originals.push(NodeOriginal {
                     global: id,
                     definition: global.def(),
@@ -127,14 +128,14 @@ fn append<'link>(
                     script_symbol: state.script_symbol(id).copied(),
                 });
             }
-            let global = &mut state.globals[id.index()];
+            let mut global = state.globals.get_mut(id);
             let mut borrowed = JustSymbol::version_node();
             if global.rank() < RANK_STRONG
                 && let Definition::Section(reference) = global.def()
             {
                 borrowed.size = files[reference.file.index()].symbols[reference.sym.index()].st_size;
             }
-            if let Some(error) = bind_just_symbol((global, id, &mut state.values), &borrowed, files, true) {
+            if let Some(error) = bind_just_symbol((global.reborrow(), id, &mut state.values), &borrowed, files, true) {
                 return Err(message(error.replace("a --just-symbols file", "an inherited version node")));
             }
             if let Definition::Section(reference) = global.def() {

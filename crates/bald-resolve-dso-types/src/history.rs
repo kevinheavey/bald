@@ -19,7 +19,7 @@ pub(super) fn collect(
                 PositionalHistory::Demand { .. } => return None,
             };
             matches!(
-                resolution.globals[global.index()].def(),
+                resolution.globals.get(global).def(),
                 Definition::Section(_) | Definition::Common { .. } | Definition::Absolute { .. }
             )
             .then_some((global, 0))

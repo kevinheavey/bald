@@ -5,8 +5,8 @@ use bald_resolve_section_names as section_names;
 use bald_resolve_section_names::alloc_output_names;
 use bald_resolve_shard_state::UndefinedClassification;
 use bald_resolve_types::{
-    Definition, DynamicSource, Global, RANK_UNDEF, StrongReference, phys_start_stop_target, start_stop_spells,
-    start_stop_suffix, start_stop_target, startof_sizeof_target, tls_mismatch,
+    Definition, DynamicSource, GlobalTable, RANK_UNDEF, StrongReference, start_stop_suffix, start_stop_target,
+    tls_mismatch,
 };
 use rustc_hash::FxHashSet;
 #[derive(Clone, Copy)]
@@ -31,7 +31,7 @@ pub struct Inputs<'a, 'link> {
 /// Bind names left undefined after object resolution to DSOs, synthetic
 /// linker definitions, deferred TLS, or the diagnostics pass.
 pub fn classify<'link, const HEADER_START: bool>(
-    globals: &mut [Global<'link>],
+    globals: &mut GlobalTable<'link>,
     candidates: &[GlobalId],
     inputs: Inputs<'_, 'link>,
 ) -> UndefinedClassification<'link> {
@@ -86,9 +86,9 @@ pub fn classify<'link, const HEADER_START: bool>(
     let undefined: Vec<usize> = candidates
         .iter()
         .map(|global| global.index())
-        .filter(|&index| globals[index].rank() == RANK_UNDEF && !globals[index].version_alias())
+        .filter(|&index| globals.at(index).rank() == RANK_UNDEF && !globals.at(index).version_alias())
         .inspect(|&index| {
-            let name = globals[index].name();
+            let name = globals.at(index).name();
             let physical = inputs.phys_start_stop.then(|| phys_start_stop_target(name)).flatten();
             for section in [start_stop_target(name), physical, startof_sizeof_target(name)].into_iter().flatten() {
                 marker_names.push(section);
@@ -120,7 +120,7 @@ pub fn classify<'link, const HEADER_START: bool>(
         arch,
         lld: inputs.symbols.ld_lld,
         standard: inputs.standard_symbols,
-        tls: undefined.iter().any(|&i| globals[i].name() == b"_TLS_MODULE_BASE_")
+        tls: undefined.iter().any(|&i| globals.at(i).name() == b"_TLS_MODULE_BASE_")
             && inputs.files.iter().any(|f| f.sections.iter().any(|s| s.sh_flags & bald_elf_types::SHF_TLS != 0)),
     };
     if !inputs.symbols.ld_lld {
@@ -129,7 +129,7 @@ pub fn classify<'link, const HEADER_START: bool>(
     let provider = |name: &&'link [u8]| {
         (inputs.dsos.iter().enumerate()).find_map(|(index, dso)| dso.definition(name).map(|symbol| (index, *symbol)))
     };
-    let names: Vec<&'link [u8]> = undefined.iter().map(|&index| globals[index].name()).collect();
+    let names: Vec<&'link [u8]> = undefined.iter().map(|&index| globals.at(index).name()).collect();
     // A probe walks the libraries in order, so its cost is names times
     // libraries: Blender's 3k names in 41 libraries repay a parallel pass,
     // a small link's few dozen in a handful do not.
@@ -142,7 +142,7 @@ pub fn classify<'link, const HEADER_START: bool>(
         names.iter().map(provider).collect()
     };
     for (index, found) in undefined.into_iter().zip(providers) {
-        let global = &mut globals[index];
+        let mut global = globals.at_mut(index);
         if inputs.symbols.ld_lld
             && global.lost_copy() == bald_resolve_types::LostCopy::Weak
             && !matches!(global.strong_ref(), Some(StrongReference::Forced | StrongReference::Expression))
@@ -319,7 +319,7 @@ pub fn classify<'link, const HEADER_START: bool>(
 /// Only unmatched lost strong definitions need this scan. Batch their uses
 /// so an ODR violation with many missing members remains linear in input size.
 fn reference_lost_strong<'link>(
-    globals: &mut [Global<'link>],
+    globals: &mut GlobalTable<'link>,
     undefined: &[usize],
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
@@ -329,9 +329,9 @@ fn reference_lost_strong<'link>(
         .iter()
         .copied()
         .filter(|&i| {
-            globals[i].lost_copy() == bald_resolve_types::LostCopy::Strong && globals[i].strong_ref().is_none()
+            globals.at(i).lost_copy() == bald_resolve_types::LostCopy::Strong && globals.at(i).strong_ref().is_none()
         })
-        .map(|i| (globals[i].name(), i))
+        .map(|i| (globals.at(i).name(), i))
         .collect();
     if wanted.is_empty() {
         return;
@@ -360,13 +360,38 @@ fn reference_lost_strong<'link>(
             };
             for rela in relas {
                 if let Some(&global) = symbols.get(&(rela.sym() as usize))
-                    && globals[global].strong_ref().is_none()
+                    && globals.at(global).strong_ref().is_none()
                 {
-                    globals[global].set_strong_ref(Some(StrongReference::File(
+                    globals.at_mut(global).set_strong_ref(Some(StrongReference::File(
                         bald_input_types::FileId::from_usize_unchecked(file),
                     )));
                 }
             }
         }
     }
+}
+
+/// `__phys_start_SECNAME` / `__phys_stop_SECNAME`: under
+/// `--physical-image-base`, the bounds of that section's load image.
+fn phys_start_stop_target(name: &[u8]) -> Option<&[u8]> {
+    let sec = name.strip_prefix(b"__phys_start_").or_else(|| name.strip_prefix(b"__phys_stop_"))?;
+    bald_elf_types::is_c_identifier(sec).then_some(sec)
+}
+
+/// `.startof.SECNAME` / `.sizeof.SECNAME` (GNU ld's `lang_init_startof_sizeof`):
+/// the address and size of the output section of any name, defined hidden.
+fn startof_sizeof_target(name: &[u8]) -> Option<&[u8]> {
+    let sec = name.strip_prefix(b".startof.").or_else(|| name.strip_prefix(b".sizeof."))?;
+    (!sec.is_empty()).then_some(sec)
+}
+
+/// Does mold's `--start-stop` spell `section` as `suffix`? It drops one
+/// leading dot and writes every byte that is not ASCII alphanumeric as `_`.
+fn start_stop_spells(section: &[u8], suffix: &[u8]) -> bool {
+    let section = section.strip_prefix(b".").unwrap_or(section);
+    section.len() == suffix.len()
+        && section
+            .iter()
+            .zip(suffix)
+            .all(|(&byte, &spelled)| spelled == if byte.is_ascii_alphanumeric() { byte } else { b'_' })
 }

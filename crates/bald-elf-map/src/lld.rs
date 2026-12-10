@@ -139,7 +139,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     if let Some(script) = layout.script {
         for assign in script.symbol_assignments() {
             let Some(id) = resolution.lookup_idx(assign.name.as_bytes()) else { continue };
-            let (global, value) = (&resolution.globals[id.index()], resolution.values.get(id).resolved_value());
+            let (global, value) = (resolution.globals.get(id), resolution.values.get(id).resolved_value());
             prefix(&mut out, width, value, value, 0, 1);
             out.extend_from_slice(b"                ");
             out.extend_from_slice(&symbol_name::<true>(global.name(), demangle));

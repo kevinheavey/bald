@@ -9,7 +9,7 @@ use bald_gc_unwind::{
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId, SymbolId};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_types::{Definition, GcParents, Resolution};
+use bald_resolve_types::{Definition, GcParents, GlobalView, Resolution};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 /// Mark state carried across the staged (resolve-overlapped) gc:
@@ -176,14 +176,14 @@ impl<'link> TargetCache<'link> {
 /// rejected symbol's original.
 #[derive(Clone, Copy)]
 enum DefAt<'d, 'link> {
-    Global(&'d bald_resolve_types::Global<'link>),
+    Global(GlobalView<'d, 'link>),
     Original(&'d Definition),
 }
 impl DefAt<'_, '_> {
     #[inline]
     fn prefetch(self) {
         match self {
-            Self::Global(global) => prefetch_read(global),
+            Self::Global(global) => global.prefetch(),
             Self::Original(def) => prefetch_read(def),
         }
     }
@@ -596,7 +596,7 @@ fn collect_resolved<'link, const CONDITIONAL: bool>(
                 let obj = &files[file.index()];
                 let global = symbol.index().checked_sub(obj.first_global)?;
                 let global_index = *resolution.file_globals.get(file.index())?.get(global)?;
-                let global = resolution.globals.get(global_index.index())?;
+                let global = resolution.globals.try_get(global_index)?;
                 let def = if CONDITIONAL && matches!(global.def(), Definition::LinkerDefined) {
                     resolution
                         .rejected_symbols
@@ -804,7 +804,9 @@ fn recorded_dead_globals(resolution: &Resolution<'_>, sections: &[u32], pre: &Gc
     let mut dead = vec![0u64; sections.len().div_ceil(64)];
     dead.par_iter_mut().enumerate().for_each(|(word, bits)| {
         let at = word * 64..((word + 1) * 64).min(sections.len());
-        for (offset, (&section, global)) in sections[at.clone()].iter().zip(&resolution.globals[at]).enumerate() {
+        for (offset, (&section, global)) in
+            sections[at.clone()].iter().zip(resolution.globals.iter_range(at)).enumerate()
+        {
             let (Some(index), Definition::Section(r)) = (section.checked_sub(1), &global.def()) else { continue };
             let index = index as usize;
             let collectable =

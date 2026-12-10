@@ -43,7 +43,7 @@ fn demote_plain_defaults(
         .iter()
         .filter(|(_, (_, default))| *default)
         .filter_map(|(&id, (version, _))| {
-            let base = split_symver(resolution.globals[id.index()].name()).0;
+            let base = split_symver(resolution.globals.get(id).name()).0;
             let plain =
                 resolution.lookup_idx(base).filter(|&plain| plain != id && !explicit_ver.contains_key(&plain))?;
             let node = script.nodes[export_node.get(plain.index())?].name()?;

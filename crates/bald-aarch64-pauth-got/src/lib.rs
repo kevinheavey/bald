@@ -27,7 +27,7 @@ fn binding(target: GotTarget, resolution: &Resolution<'_>, files: &[FileRef<'_>]
         }
         GotTarget::Global(global) => {
             let bound = flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0;
-            let (undefined, absolute, kind) = match resolution.globals[global.index()].def() {
+            let (undefined, absolute, kind) = match resolution.globals.get(global).def() {
                 Definition::Section(input) => {
                     let symbol = &files[input.file.index()].symbols[input.sym.index()];
                     (symbol.is_undef(), symbol.is_abs(), symbol.sym_type())
@@ -35,7 +35,7 @@ fn binding(target: GotTarget, resolution: &Resolution<'_>, files: &[FileRef<'_>]
                 Definition::Dynamic { sym_type, .. } => (false, false, sym_type),
                 Definition::Absolute { sym_type, .. } => (false, true, sym_type),
                 Definition::WeakUndef | Definition::DeferredUndef => {
-                    (true, false, resolution.globals[global.index()].unresolved_type())
+                    (true, false, resolution.globals.get(global).unresolved_type())
                 }
                 Definition::LinkerDefined => (
                     false,
@@ -164,7 +164,7 @@ impl DynamicGot<'_, '_> {
         let value = || bald_reloc::got_target_value(target, resolution, self.values);
         let origin = match target {
             GotTarget::Local(file, sym) => Some(InputSymbolId::new(file, sym)),
-            GotTarget::Global(global) => resolution.globals[global.index()].def().section(),
+            GotTarget::Global(global) => resolution.globals.get(global).def().section(),
         };
         let resolver = if let Some(origin) = origin {
             bald_pauth_data::ifunc_resolver(self.files, origin, self.outsecs, self.placements, self.deletions)?

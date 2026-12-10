@@ -1,7 +1,7 @@
 pub mod dynamic;
 pub mod headers;
 use bald_elf_types::Arch;
-use bald_resolve_types::{STANDARD_LINKER_SYMBOLS, is_other_iplt_bound};
+use bald_resolve_types::STANDARD_LINKER_SYMBOLS;
 
 #[derive(Clone, Copy)]
 pub struct Policy {
@@ -228,4 +228,16 @@ pub fn gnu_export_bound(name: &[u8]) -> bool {
             | b"__SDATA_BEGIN__"
             | b"__BSS_END__"
     )
+}
+
+/// Is `name` the IRELATIVE table's bound in the spelling of the other
+/// record form? GNU ld and lld define `__rela_iplt_*` where the records
+/// are RELA and `__rel_iplt_*` where they are REL, and leave the other
+/// undefined, so a weak reference to it reads 0.
+fn is_other_iplt_bound(name: &[u8], rela: bool) -> bool {
+    if rela {
+        matches!(name, b"__rel_iplt_start" | b"__rel_iplt_end")
+    } else {
+        matches!(name, b"__rela_iplt_start" | b"__rela_iplt_end")
+    }
 }

@@ -12,14 +12,14 @@ pub fn exported_spelling(files: &[FileRef], resolution: &Resolution, gidx: Globa
     if resolution.is_defsym_alias(gidx) {
         return gidx;
     }
-    if let Definition::Section(r) = resolution.globals[gidx.index()].def()
-        && (resolution.globals[gidx.index()].version_alias() || files[r.file.index()].versioned_globals)
+    if let Definition::Section(r) = resolution.globals.get(gidx).def()
+        && (resolution.globals.get(gidx).version_alias() || files[r.file.index()].versioned_globals)
         && let Some(&canonical) = (r.sym.index())
             .checked_sub(files[r.file.index()].first_global)
             .and_then(|index| resolution.file_globals[r.file.index()].get(index))
-        && matches!(resolution.globals[canonical.index()].def(), Definition::Section(other) if other == r)
-        && resolution.globals[canonical.index()].name().split(|&b| b == b'@').next()
-            == resolution.globals[gidx.index()].name().split(|&b| b == b'@').next()
+        && matches!(resolution.globals.get(canonical).def(), Definition::Section(other) if other == r)
+        && resolution.globals.get(canonical).name().split(|&b| b == b'@').next()
+            == resolution.globals.get(gidx).name().split(|&b| b == b'@').next()
     {
         return canonical;
     }
@@ -46,7 +46,7 @@ pub fn lookup_export(
         if !dsos.iter().any(|dso| dso.definition(name).is_some()) {
             return None;
         }
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.get(id);
         let matches = match super::split_symver(global.name()).1 {
             Some((bound, true)) => bound == version,
             None => matches!(script.classify(base), Some(bald_version_script::ExportVersion::Node(node))
@@ -87,7 +87,7 @@ pub fn finish(
             .iter()
             .copied()
             .filter(|id| {
-                let global = &resolution.globals[id.index()];
+                let global = resolution.globals.get(*id);
                 matches!(global.def(), Definition::LinkerDefined)
                     && global.strong_reference().is_none()
                     && provides.contains(global.name())
@@ -119,7 +119,7 @@ pub fn finish(
             if versions.contains_key(&id) {
                 continue;
             }
-            let name = resolution.globals[id.index()].name();
+            let name = resolution.globals.get(id).name();
             if let Some(version) = dsos.iter().find_map(|dso| dso.definition(name)).and_then(|sym| sym.version) {
                 versions.insert(id, (version.to_vec(), true));
             }

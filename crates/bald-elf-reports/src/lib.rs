@@ -355,7 +355,7 @@ pub fn write_symbol_counts(
     use std::io::Write as _;
     let mut won_by_file = vec![0usize; files.len()];
     let mut won_by_dso = vec![0usize; dsos.len()];
-    for global in &resolution.globals {
+    for global in resolution.globals.iter() {
         match global.def() {
             Definition::Section(r) => {
                 if let Some(slot) = won_by_file.get_mut(r.file.index()) {

@@ -436,20 +436,19 @@ impl VersionScript {
         self.nodes.iter().any(|n| n.name.is_some())
     }
     /// Classify a name, memoizing this table's answers only when `remember`.
-    pub fn classify_global<T, const REMEMBER: bool>(
+    /// `table` is the global table's identity, its address and length.
+    pub fn classify_global<const REMEMBER: bool>(
         &self,
-        globals: &[T],
+        (key, len): (usize, usize),
         index: usize,
         name: &[u8],
     ) -> Option<ExportVersion> {
         // Amortize a shared searcher's construction only across large tables.
-        let classify = || self.classify_with(name, globals.len() >= 4096, MatchPolicy::Default);
-        let key = globals.as_ptr() as usize;
+        let classify = || self.classify_with(name, len >= 4096, MatchPolicy::Default);
         // SAFETY: AtomicU32 has u32's size, alignment and bit validity.
-        let zeroed =
-            || (key, unsafe { std::mem::transmute::<Box<[u32]>, Box<[AtomicU32]>>(vec![0; globals.len()].into()) });
+        let zeroed = || (key, unsafe { std::mem::transmute::<Box<[u32]>, Box<[AtomicU32]>>(vec![0; len].into()) });
         let memo = REMEMBER.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
-        let Some(slot) = memo.filter(|m| m.0 == key && m.1.len() == globals.len()).and_then(|m| m.1.get(index)) else {
+        let Some(slot) = memo.filter(|m| m.0 == key && m.1.len() == len).and_then(|m| m.1.get(index)) else {
             return classify();
         };
         let version = match slot.load(std::sync::atomic::Ordering::Relaxed) {
@@ -936,7 +935,7 @@ mod tests {
         let script = crate::VersionScript::parse(&format!("{{ global: {patterns} local: *; }};")).unwrap();
         let expected = script.classify(b"anchor_7");
         assert!(expected.is_some());
-        let classify = |count| script.classify_global::<_, false>(&vec![(); count], 0, b"anchor_7");
+        let classify = |count| script.classify_global::<false>((1, count), 0, b"anchor_7");
         for count in [8, 4095] {
             assert_eq!(classify(count), expected);
             assert!(!script.nodes[0].filters[0].has_shared_searcher());

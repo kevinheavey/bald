@@ -20,7 +20,7 @@ pub fn bind<'link>(
     let Some(index) = lookup_gidx(&resolution.shards, resolution.name_hash_keys, b"_DYNAMIC") else {
         return Ok(());
     };
-    let global = &resolution.globals[index.index()];
+    let global = resolution.globals.get(index);
     if global.rank() != RANK_UNDEF || global.strong_ref().is_none() || !matches!(global.def(), Definition::WeakUndef) {
         return Ok(());
     }
@@ -52,7 +52,7 @@ pub fn bind<'link>(
                     symbol != 0 && file.symbols[symbol].is_undef()
                 };
                 if !null {
-                    resolution.globals[index.index()].set_def(Definition::LinkerDefined);
+                    resolution.globals.get_mut(index).set_def(Definition::LinkerDefined);
                     return Ok(());
                 }
             }
@@ -63,5 +63,5 @@ pub fn bind<'link>(
 
 fn is_null(resolution: &Resolution<'_>, dynamic: GlobalId, target: GlobalId) -> bool {
     target != dynamic
-        && matches!(resolution.globals[target.index()].def(), Definition::WeakUndef | Definition::DeferredUndef)
+        && matches!(resolution.globals.get(target).def(), Definition::WeakUndef | Definition::DeferredUndef)
 }

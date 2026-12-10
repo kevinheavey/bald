@@ -16,7 +16,8 @@ use bald_layout_types::CopyRelocation;
 use bald_parallel_write::prefetch_read;
 use bald_resolve_defsym::check_undefined_alias_target;
 use bald_resolve_types::{
-    Definition, Global, LostCopy, Resolution, StrongReference, TLS_COMMON, start_stop_section_name,
+    Definition, GlobalMut, GlobalTable, GlobalView, LostCopy, Resolution, StrongReference, TLS_COMMON,
+    start_stop_section_name,
 };
 use bald_script_env::SectionRef;
 use bald_script_expr::eval::SymbolSection;
@@ -144,7 +145,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
             let Some(index) = resolution.lookup_idx(target) else {
                 continue;
             };
-            let global = &resolution.globals[index.index()];
+            let global = resolution.globals.get(index);
             check_undefined_alias_target(self.files, resolution, index, self.lld)?;
             let sym_type = match global.def() {
                 Definition::LinkerDefined => continue,
@@ -153,8 +154,9 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 Definition::Section(r) => self.files[r.file.index()].symbols[r.sym.index()].sym_type(),
                 Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef => STT_NOTYPE,
             };
-            let (mut copy, mut copy_value) = (*global, resolution.values.get(index));
-            self.resolve_general(index.index(), (&mut copy, &mut copy_value))?;
+            let (mut copy, mut copy_value) =
+                (GlobalTable::from_vec(vec![global.to_global()]), resolution.values.get(index));
+            self.resolve_general(index.index(), (copy.at_mut(0), &mut copy_value))?;
             let dynamic = self.layout.synthetic.dyn_info.as_ref();
             if !self.lld
                 && matches!(global.def(), Definition::Dynamic { .. })
@@ -365,7 +367,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     pub fn layout(&self) -> &'a PreparedLayout<'link> {
         self.layout
     }
-    fn unused_discarded_copy(&self, index: usize, global: &Global<'_>) -> bool {
+    fn unused_discarded_copy(&self, index: usize, global: GlobalView<'_, '_>) -> bool {
         let ordinary = matches!(global.strong_ref(), None | Some(StrongReference::File(_)));
         (self.gc_sections || !self.lld && global.lost_copy() == LostCopy::Strong)
             && (ordinary || self.gc_sections && self.lld)
@@ -434,7 +436,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
         }
     }
     #[inline(always)]
-    pub fn prefetch(&self, global: &Global<'link>, stage: PrefetchStage) {
+    pub fn prefetch(&self, global: GlobalView<'_, 'link>, stage: PrefetchStage) {
         let Definition::Section(reference) = global.def() else {
             return;
         };
@@ -466,7 +468,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     pub fn resolve_general(
         &self,
         global_index: usize,
-        (global, assigned): (&mut Global<'link>, &mut SymbolValue),
+        (mut global, assigned): (GlobalMut<'_, 'link>, &mut SymbolValue),
     ) -> Result<Option<GlobalOut<'link>>> {
         let outsecs = &self.layout.sections.outsecs;
         let placements = &self.layout.sections.placements;
@@ -648,7 +650,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                                 && (global.tls() != 0 || global.lost_copy() != LostCopy::None))
                         && !self.prep.emit_relocs
                         && self.relocation_needed.get(global_index) != Some(&true))
-                    || self.unused_discarded_copy(global_index, global)
+                    || self.unused_discarded_copy(global_index, global.view())
                 {
                     return Ok(None);
                 }
@@ -678,7 +680,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 // Relaxation consumed every reference (a survivor fails the
                 // link), so nothing names it (GNU ld PR 4317), unless kept
                 // relocations or `-u` do.
-                if self.unused_discarded_copy(global_index, global)
+                if self.unused_discarded_copy(global_index, global.view())
                     || !self.prep.emit_relocs && global.strong_ref() != Some(StrongReference::Forced)
                 {
                     return Ok(None);
@@ -697,7 +699,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                 })
             }
             Definition::Dynamic { sym_type, size, mut weak, source } => {
-                if source.dso().is_none() && self.unused_discarded_copy(global_index, global) {
+                if source.dso().is_none() && self.unused_discarded_copy(global_index, global.view()) {
                     *assigned = SymbolValue::ZERO;
                     return Ok(None);
                 }
@@ -947,7 +949,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
     pub fn resolve_fast<const RELAXED: bool>(
         &self,
         global_index: usize,
-        (global, assigned): (&mut Global<'link>, &mut SymbolValue),
+        (global, assigned): (GlobalMut<'_, 'link>, &mut SymbolValue),
     ) -> Result<Option<FastGlobalOut<'link>>> {
         if let Definition::Section(reference) = global.def() {
             let object = &self.files[reference.file.index()];

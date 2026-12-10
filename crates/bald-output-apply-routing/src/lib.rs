@@ -72,7 +72,7 @@ pub fn weak_call_plt(
     }
     let index = sym_idx.checked_sub(obj.first_global)?;
     let global = *resolution.file_globals[job.section.file().index()].get(index)?;
-    let resolved = &resolution.globals[global.index()];
+    let resolved = resolution.globals.get(global);
     if !resolved.is_undefined_weak(resolution.values.get(global))
         && !matches!(resolved.def(), bald_resolve_types::Definition::Dynamic { .. })
     {
@@ -88,7 +88,7 @@ pub fn undefined_weak(
     sym_idx: usize,
 ) -> Option<GlobalId> {
     let global = resolution.file_globals[job.section.file().index()][sym_idx.checked_sub(obj.first_global)?];
-    let global_ref = &resolution.globals[global.index()];
+    let global_ref = resolution.globals.get(global);
     global_ref.is_unbound_weak(resolution.values.get(global)).then_some(global)
 }
 #[cold]
@@ -347,9 +347,7 @@ pub fn forced_import_field(
         && symbol
             .checked_sub(obj.first_global)
             .and_then(|index| resolution.file_globals[job.section.file().index()].get(index))
-            .is_some_and(|g| {
-                matches!(resolution.globals[g.index()].def(), bald_resolve_types::Definition::Dynamic { .. })
-            })
+            .is_some_and(|g| matches!(resolution.globals.get(*g).def(), bald_resolve_types::Definition::Dynamic { .. }))
 }
 
 #[cfg(test)]

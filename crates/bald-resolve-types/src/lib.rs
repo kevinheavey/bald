@@ -3,6 +3,7 @@
 use bald_elf_types::{STB_GLOBAL, STB_WEAK, STT_NOTYPE};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{DsoId, FileId, GlobalId, InputSymbolId, SymbolValue};
+use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator};
 use rustc_hash::FxHashMap;
 pub const NSHARDS: usize = bald_input_types::NAME_SHARDS;
 pub type ShardEntry = bald_resolve_names::ShardEntry;
@@ -532,6 +533,176 @@ pub enum ProvideActivation<'link> {
     Overrides(Box<FxHashMap<&'link [u8], bool>>),
 }
 
+/// Every global of a link, indexed by `GlobalId`.
+#[derive(Default)]
+pub struct GlobalTable<'link>(Vec<Global<'link>>);
+/// One global, read-only.
+#[derive(Clone, Copy)]
+pub struct GlobalView<'a, 'link>(&'a Global<'link>);
+/// One global, writable.
+pub struct GlobalMut<'a, 'link>(&'a mut Global<'link>);
+/// A run of consecutive globals for one parallel writer (`GlobalTable::par_chunks_mut`).
+pub struct GlobalChunkMut<'a, 'link>(&'a mut [Global<'link>]);
+
+macro_rules! delegate {
+    ($($name:ident($($arg:ident: $ty:ty),*) $(-> $ret:ty)?;)*) => {$(
+        #[inline] pub fn $name(&self, $($arg: $ty),*) $(-> $ret)? { self.0.$name($($arg),*) }
+    )*};
+}
+macro_rules! delegate_mut {
+    ($($name:ident($($arg:ident: $ty:ty),*);)*) => {$(
+        #[inline] pub fn $name(&mut self, $($arg: $ty),*) { self.0.$name($($arg),*) }
+    )*};
+}
+macro_rules! getters {
+    () => {
+        delegate! {
+            value(value: SymbolValue) -> Option<u64>; name() -> &'link [u8]; strong_ref() -> Option<StrongReference>;
+            is_undefined_weak(value: SymbolValue) -> bool; is_unbound_weak(value: SymbolValue) -> bool;
+            strong_reference() -> Option<StrongReference>; unresolved_binding() -> u8; unresolved_type() -> u8;
+            archive_visibility() -> Option<u8>; common_type(lld: bool) -> u8; def() -> Definition; rank() -> u8;
+            undef_type() -> u8; visibility() -> u8; tls() -> u8; lost_copy() -> LostCopy; version_alias() -> bool;
+            variant_cc() -> bool; unique() -> UniqueState; defined_info(st_info: u8) -> u8;
+        }
+        #[inline]
+        pub fn to_global(&self) -> Global<'link> {
+            *self.0
+        }
+    };
+}
+
+impl<'link> GlobalView<'_, 'link> {
+    getters!();
+    /// A hint to fetch this global, for walks that read it a few steps later.
+    #[inline(always)]
+    pub fn prefetch(self) {
+        bald_parallel_write::prefetch_read(self.0);
+    }
+}
+
+impl<'link> GlobalMut<'_, 'link> {
+    getters!();
+    delegate_mut! {
+        set_name(name: &'link [u8]); set_strong_ref(reference: Option<StrongReference>); set_unresolved_type(kind: u8);
+        hide_archive(); set_def(value: Definition); set_rank(value: u8); set_undef_type(value: u8);
+        set_visibility(value: u8); set_tls(value: u8); set_lost_copy(value: LostCopy); set_version_alias(value: bool);
+        set_variant_cc(value: bool); set_unique(value: UniqueState); or_tls(bits: u8);
+    }
+    /// Replace the whole record.
+    #[inline]
+    pub fn set(&mut self, global: Global<'link>) {
+        *self.0 = global;
+    }
+    /// A shorter-lived handle on the same global, for a callee that takes one by value.
+    #[inline]
+    pub fn reborrow(&mut self) -> GlobalMut<'_, 'link> {
+        GlobalMut(self.0)
+    }
+    #[inline]
+    pub fn view(&self) -> GlobalView<'_, 'link> {
+        GlobalView(self.0)
+    }
+}
+
+impl<'link> GlobalChunkMut<'_, 'link> {
+    delegate! { len() -> usize; is_empty() -> bool; }
+    /// The chunk's `index`th global.
+    #[inline]
+    pub fn at_mut(&mut self, index: usize) -> GlobalMut<'_, 'link> {
+        GlobalMut(&mut self.0[index])
+    }
+    /// The chunk's `index`th global, or `None` past its end.
+    #[inline]
+    pub fn try_at(&self, index: usize) -> Option<GlobalView<'_, 'link>> {
+        self.0.get(index).map(GlobalView)
+    }
+    #[inline]
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = GlobalView<'_, 'link>> {
+        self.0.iter().map(GlobalView)
+    }
+}
+
+impl<'link> GlobalTable<'link> {
+    #[inline]
+    pub fn new() -> Self {
+        Self(Vec::new())
+    }
+    #[inline]
+    pub fn from_vec(globals: Vec<Global<'link>>) -> Self {
+        Self(globals)
+    }
+    #[inline]
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self(Vec::with_capacity(capacity))
+    }
+    delegate! { len() -> usize; is_empty() -> bool; capacity() -> usize; }
+    delegate_mut! { reserve(additional: usize); truncate(len: usize); }
+    /// Address and length: this table's identity, for memos keyed by it.
+    #[inline]
+    pub fn identity(&self) -> (usize, usize) {
+        (self.0.as_ptr() as usize, self.0.len())
+    }
+    /// Move the globals to a fresh allocation of the same capacity.
+    #[inline]
+    pub fn refresh(&mut self) {
+        let mut fresh = Vec::with_capacity(self.0.capacity());
+        fresh.append(&mut self.0);
+        self.0 = fresh;
+    }
+    #[inline]
+    pub fn push(&mut self, global: Global<'link>) -> GlobalId {
+        let id = GlobalId::from_u32(self.0.len() as u32);
+        self.0.push(global);
+        id
+    }
+    #[inline]
+    pub fn get(&self, id: GlobalId) -> GlobalView<'_, 'link> {
+        GlobalView(&self.0[id.index()])
+    }
+    /// `get`, or `None` past the end.
+    #[inline]
+    pub fn try_get(&self, id: GlobalId) -> Option<GlobalView<'_, 'link>> {
+        self.0.get(id.index()).map(GlobalView)
+    }
+    #[inline]
+    pub fn at(&self, index: usize) -> GlobalView<'_, 'link> {
+        GlobalView(&self.0[index])
+    }
+    #[inline]
+    pub fn get_mut(&mut self, id: GlobalId) -> GlobalMut<'_, 'link> {
+        GlobalMut(&mut self.0[id.index()])
+    }
+    #[inline]
+    pub fn at_mut(&mut self, index: usize) -> GlobalMut<'_, 'link> {
+        GlobalMut(&mut self.0[index])
+    }
+    #[inline]
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = GlobalView<'_, 'link>> + DoubleEndedIterator + Clone {
+        self.0.iter().map(GlobalView)
+    }
+    #[inline]
+    pub fn iter_range(&self, range: std::ops::Range<usize>) -> impl ExactSizeIterator<Item = GlobalView<'_, 'link>> {
+        self.0[range].iter().map(GlobalView)
+    }
+    #[inline]
+    pub fn iter_mut(&mut self) -> impl ExactSizeIterator<Item = GlobalMut<'_, 'link>> + DoubleEndedIterator {
+        self.0.iter_mut().map(GlobalMut)
+    }
+    #[inline]
+    pub fn par_iter(&self) -> impl IndexedParallelIterator<Item = GlobalView<'_, 'link>> {
+        self.0.par_iter().map(GlobalView)
+    }
+    #[inline]
+    pub fn par_iter_mut(&mut self) -> impl IndexedParallelIterator<Item = GlobalMut<'_, 'link>> {
+        self.0.par_iter_mut().map(GlobalMut)
+    }
+    /// Consecutive runs of `size` globals (the last may be shorter), the `n`th starting at global `n * size`.
+    #[inline]
+    pub fn par_chunks_mut(&mut self, size: usize) -> impl IndexedParallelIterator<Item = GlobalChunkMut<'_, 'link>> {
+        rayon::slice::ParallelSliceMut::par_chunks_mut(&mut *self.0, size).map(GlobalChunkMut)
+    }
+}
+
 pub struct Resolution<'link> {
     /// LLD parse-time global insertion ranks, independent of reference rewriting.
     pub lld_symbol_ranks: Vec<usize>,
@@ -541,7 +712,7 @@ pub struct Resolution<'link> {
     pub lazy_default_versions: Vec<&'link [u8]>,
     /// Key material shared with parse-time metadata and this link's cache.
     pub name_hash_keys: &'link NameHashKeys,
-    pub globals: Vec<Global<'link>>,
+    pub globals: GlobalTable<'link>,
     /// Each global's address, filled in after layout.
     pub values: GlobalValues,
     /// For each file, maps (symbol index - first_global) to a global index.
@@ -655,11 +826,11 @@ impl<'link> Resolution<'link> {
             }
             ProvideActivation::Resolved => {}
         }
-        self.lookup(name).is_some_and(|g| matches!(g.def, Definition::LinkerDefined))
+        self.lookup(name).is_some_and(|g| matches!(g.def(), Definition::LinkerDefined))
     }
 
-    pub fn lookup(&self, name: &[u8]) -> Option<&Global<'link>> {
-        lookup_gidx(&self.shards, self.name_hash_keys, name).map(|i| &self.globals[i.index()])
+    pub fn lookup(&self, name: &[u8]) -> Option<GlobalView<'_, 'link>> {
+        lookup_gidx(&self.shards, self.name_hash_keys, name).map(|i| self.globals.get(i))
     }
 
     /// The output section a `__start_`/`__stop_` suffix bounds: the suffix
@@ -698,7 +869,7 @@ impl<'link> Resolution<'link> {
     }
 
     pub fn defined_ifunc(&self, files: &[bald_input_types::FileRef<'_>], global: GlobalId) -> bool {
-        self.globals[global.index()].def.section().is_some_and(|origin| {
+        self.globals.get(global).def().section().is_some_and(|origin| {
             files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
         })
     }
@@ -706,7 +877,7 @@ impl<'link> Resolution<'link> {
     /// The COMMON a chain of `--defsym` aliases starting at `name` ends at.
     pub fn aliased_common(&self, name: &'link [u8]) -> Option<GlobalId> {
         let index = self.aliased_layout_target(name)?;
-        matches!(self.globals[index.index()].def, Definition::Common { .. } | Definition::DiscardedCommon { .. })
+        matches!(self.globals.get(index).def(), Definition::Common { .. } | Definition::DiscardedCommon { .. })
             .then_some(index)
     }
 
@@ -715,7 +886,7 @@ impl<'link> Resolution<'link> {
         for _ in 0..self.linker_aliases.len() {
             let &(_, target) = self.linker_aliases.iter().find(|(alias, _)| *alias == name)?;
             let index = self.lookup_idx(target)?;
-            match self.globals[index.index()].def {
+            match self.globals.get(index).def() {
                 Definition::Common { .. } | Definition::DiscardedCommon { .. } | Definition::Dynamic { .. } => {
                     return Some(index);
                 }
@@ -762,7 +933,7 @@ pub fn lookup_gidx(shards: &NameIndex<'_>, keys: &NameHashKeys, name: &[u8]) -> 
 /// Intern a linker-injected name (--defsym, -u, alias) into the sharded table, appending a placeholder undefined global if it is new. Used only for the handful of command-line-driven names, after the parallel phase.
 pub fn intern_extra<'link>(
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    globals: &mut GlobalTable<'link>,
     keys: &NameHashKeys,
     name: &'link [u8],
 ) -> GlobalId {
@@ -793,46 +964,9 @@ pub fn start_stop_target(name: &[u8]) -> Option<&[u8]> {
     bald_elf_types::is_c_identifier(sec).then_some(sec)
 }
 
-/// `__phys_start_SECNAME` / `__phys_stop_SECNAME`: under
-/// `--physical-image-base`, the bounds of that section's load image.
-pub fn phys_start_stop_target(name: &[u8]) -> Option<&[u8]> {
-    let sec = name.strip_prefix(b"__phys_start_").or_else(|| name.strip_prefix(b"__phys_stop_"))?;
-    bald_elf_types::is_c_identifier(sec).then_some(sec)
-}
-
-/// `.startof.SECNAME` / `.sizeof.SECNAME` (GNU ld's `lang_init_startof_sizeof`):
-/// the address and size of the output section of any name, defined hidden.
-pub fn startof_sizeof_target(name: &[u8]) -> Option<&[u8]> {
-    let sec = name.strip_prefix(b".startof.").or_else(|| name.strip_prefix(b".sizeof."))?;
-    (!sec.is_empty()).then_some(sec)
-}
-
 /// The part of a `__start_`/`__stop_` name after the prefix, whatever it is.
 pub fn start_stop_suffix(name: &[u8]) -> Option<&[u8]> {
     name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_")).filter(|suffix| !suffix.is_empty())
-}
-
-/// Does mold's `--start-stop` spell `section` as `suffix`? It drops one
-/// leading dot and writes every byte that is not ASCII alphanumeric as `_`.
-pub fn start_stop_spells(section: &[u8], suffix: &[u8]) -> bool {
-    let section = section.strip_prefix(b".").unwrap_or(section);
-    section.len() == suffix.len()
-        && section
-            .iter()
-            .zip(suffix)
-            .all(|(&byte, &spelled)| spelled == if byte.is_ascii_alphanumeric() { byte } else { b'_' })
-}
-
-/// Is `name` the IRELATIVE table's bound in the spelling of the other
-/// record form? GNU ld and lld define `__rela_iplt_*` where the records
-/// are RELA and `__rel_iplt_*` where they are REL, and leave the other
-/// undefined, so a weak reference to it reads 0.
-pub fn is_other_iplt_bound(name: &[u8], rela: bool) -> bool {
-    if rela {
-        matches!(name, b"__rel_iplt_start" | b"__rel_iplt_end")
-    } else {
-        matches!(name, b"__rela_iplt_start" | b"__rela_iplt_end")
-    }
 }
 
 /// The default-visibility names the linker defines at the image's standard
@@ -841,118 +975,6 @@ pub fn is_other_iplt_bound(name: &[u8], rela: bool) -> bool {
 /// executable defines its own and exports it, as both linkers do.
 pub const STANDARD_LINKER_SYMBOLS: [&[u8]; 8] =
     [b"__bss_start", b"end", b"_end", b"etext", b"_etext", b"__etext", b"edata", b"_edata"];
-
-/// Exact wrap mappings with a conservative name-length rejection filter.
-pub struct WrapRenames<'link> {
-    names: FxHashMap<&'link [u8], &'link [u8]>,
-    lengths: u64,
-    max_len: usize,
-}
-
-impl<'link> WrapRenames<'link> {
-    pub fn new(names: FxHashMap<&'link [u8], &'link [u8]>) -> Self {
-        let (lengths, max_len) = names
-            .keys()
-            .fold((0u64, 0usize), |(bits, max), name| (bits | (1 << (name.len() % 64)), max.max(name.len())));
-        Self { names, lengths, max_len }
-    }
-    pub fn iter(&self) -> impl Iterator<Item = (&&'link [u8], &&'link [u8])> {
-        self.names.iter()
-    }
-
-    #[inline]
-    pub fn get(&self, name: &[u8]) -> Option<&&'link [u8]> {
-        if name.len() > self.max_len || self.lengths & (1 << (name.len() % 64)) == 0 {
-            return None;
-        }
-        self.lookup(name)
-    }
-
-    /// Out of line, so the length filter above inlines into hot name loops
-    /// and the hash lookup does not.
-    #[inline(never)]
-    fn lookup(&self, name: &[u8]) -> Option<&&'link [u8]> {
-        self.names.get(name)
-    }
-
-    pub fn remove(&mut self, name: &[u8]) {
-        // Stale length bits only admit extra exact lookups.
-        self.names.remove(name);
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
-    }
-}
-
-/// ld.lld's --wrap also sends a file's references through its own defined
-/// `foo` to `__wrap_foo` (GNU ld renames only undefined references, as
-/// phase 1 did), while `__real_foo` still names `foo`. Only a wrapper that
-/// something defines takes them over.
-pub fn redirect_wrapped_definitions(
-    files: &[bald_input_types::FileRef<'_>],
-    resolution: &mut Resolution<'_>,
-    wrap: &[String],
-) {
-    use rayon::prelude::{IntoParallelRefMutIterator, ParallelIterator};
-    let renames: FxHashMap<GlobalId, GlobalId> = (wrap.iter())
-        .filter_map(|name| {
-            let real = resolution.lookup_idx(name.as_bytes())?;
-            let wrapper = resolution.lookup_idx(format!("__wrap_{name}").as_bytes())?;
-            (real != wrapper).then_some((real, wrapper))
-        })
-        .collect();
-    if renames.is_empty() {
-        return;
-    }
-    let mut slots: Vec<_> = (files.iter())
-        .zip(resolution.file_globals.iter_mut())
-        .map(|(file, slots)| (&file.symbols[file.first_global.min(file.symbols.len())..], &mut **slots))
-        .collect();
-    slots.par_iter_mut().for_each(|(symbols, slots)| {
-        for (symbol, slot) in symbols.iter().zip(slots.iter_mut()) {
-            if !symbol.is_undef()
-                && let Some(&wrapper) = renames.get(slot)
-            {
-                *slot = wrapper;
-            }
-        }
-    });
-}
-
-/// The slots for `Resolution::debug_unwraps`: each reference spelled `foo`
-/// that resolves to `__wrap_foo`, where a wrapper replaced it. References
-/// spelled `__wrap_foo` or `__real_foo` keep their resolution.
-pub fn debug_unwraps(
-    files: &[bald_input_types::FileRef<'_>],
-    resolution: &Resolution<'_>,
-    wrap: &[String],
-) -> Vec<DebugUnwrap> {
-    use rayon::prelude::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
-    let wrappers: Vec<(GlobalId, &[u8], Option<GlobalId>)> = (wrap.iter())
-        .filter_map(|name| {
-            let wrapper = resolution.lookup_idx(format!("__wrap_{name}").as_bytes())?;
-            let real = resolution.lookup_idx(name.as_bytes());
-            (real != Some(wrapper)).then_some((wrapper, name.as_bytes(), real))
-        })
-        .collect();
-    if wrappers.is_empty() {
-        return Vec::new();
-    }
-    (files.par_iter())
-        .zip(resolution.file_globals.par_iter())
-        .enumerate()
-        .flat_map_iter(|(file, (object, slots))| {
-            let symbols = &object.symbols[object.first_global.min(object.symbols.len())..];
-            let wrappers = &wrappers;
-            (symbols.iter().zip(slots.iter()).enumerate()).filter_map(move |(offset, (symbol, slot))| {
-                let &(_, _, real) =
-                    wrappers.iter().find(|(wrapper, name, _)| wrapper == slot && object.sym_name(symbol) == *name)?;
-                Some(DebugUnwrap { file: file as u32, offset: offset as u32, real })
-            })
-        })
-        .collect()
-}
 
 /// What first marked each section a garbage collection kept: a chain of
 /// them from a section ends at a root, and is one reason it is live.

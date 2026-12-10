@@ -25,13 +25,13 @@ pub fn grow(
     let mut interrupted: FxHashMap<GlobalId, Vec<(usize, usize, Event)>> = FxHashMap::default();
     for history in &resolution.positional_history {
         if let PositionalHistory::WeakDefinition { global, .. } = *history
-            && matches!(resolution.globals[global.index()].def(), Definition::Common { .. })
+            && matches!(resolution.globals.get(global).def(), Definition::Common { .. })
         {
             interrupted.entry(global).or_default();
         }
     }
     let mut bound = Vec::new();
-    for (index, global) in resolution.globals.iter_mut().enumerate() {
+    for (index, mut global) in resolution.globals.iter_mut().enumerate() {
         let name = global.name();
         let Definition::Common { mut size, mut align } = global.def() else {
             continue;
@@ -116,9 +116,9 @@ pub fn grow(
             };
         }
         if let State::Common(size) = state
-            && let Definition::Common { align, .. } = resolution.globals[id.index()].def()
+            && let Definition::Common { align, .. } = resolution.globals.get(id).def()
         {
-            resolution.globals[id.index()].set_def(Definition::Common { size, align });
+            resolution.globals.get_mut(id).set_def(Definition::Common { size, align });
         }
     }
 }

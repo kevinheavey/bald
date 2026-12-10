@@ -37,7 +37,7 @@ pub(super) fn record(input: &OwnerInputs<'_, '_>, resolution: &Resolution<'_>, o
     owners.tls_common =
         input.tls_common.map(|section| CrossRefTarget::Output(section.get())).or_else(|| logical(input, true, None));
     for &(id, _) in input.commons {
-        let symbol = &resolution.globals[id.index()];
+        let symbol = resolution.globals.get(id);
         if !matches!(symbol.def(), Definition::Common { .. }) {
             continue;
         }
@@ -54,7 +54,7 @@ pub(super) fn record(input: &OwnerInputs<'_, '_>, resolution: &Resolution<'_>, o
         && input.script.is_some_and(bald_layout_common_storage::selected)
     {
         for (id, original) in bald_layout_common_storage::owners(input.files, resolution) {
-            let symbol = &resolution.globals[id.index()];
+            let symbol = resolution.globals.get(id);
             let tls = symbol.tls() & bald_resolve_types::TLS_COMMON != 0;
             let target = logical(input, tls, input.files.get(original.file.index()));
             match target {
@@ -88,7 +88,7 @@ pub(super) fn imports(
     let metadata = &dynamic.metadata;
     let globals = (metadata.copies.iter().map(|copy| copy.global)).chain(metadata.plt_syms.iter().copied());
     for global in globals {
-        if let Definition::Dynamic { weak, .. } = resolution.globals[global.index()].def()
+        if let Definition::Dynamic { weak, .. } = resolution.globals.get(global).def()
             && let Some((output, _)) = dynamic.link_storage(global, weak, section)
         {
             owners.symbols.entry(global).or_insert(output.get());

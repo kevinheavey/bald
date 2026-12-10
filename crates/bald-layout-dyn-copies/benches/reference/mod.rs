@@ -45,7 +45,7 @@ pub fn allocate(
             .ok_or_else(|| bald_error::internal("internal error: COPY relocation source DSO is out of range"))?;
         let global = resolution
             .globals
-            .get(global_index.index())
+            .try_get(global_index)
             .ok_or_else(|| bald_error::internal("internal error: COPY relocation global is out of range"))?;
         let (source_value, alignment) =
             source.defs.get(global.name()).map_or((0, 1), |symbol| (symbol.value, source.copy_alignment(symbol)));

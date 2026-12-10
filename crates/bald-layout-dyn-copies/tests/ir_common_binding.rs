@@ -84,7 +84,7 @@ fn ir_common_copy_export_binding_preserves_alias_geometry() {
                             (lld, true),
                         )
                         .unwrap();
-                        resolution.globals[0].set_undef_type(if marked { IR_COMMON_PROVIDER } else { 0 });
+                        resolution.globals.at_mut(0).set_undef_type(if marked { IR_COMMON_PROVIDER } else { 0 });
                         bald_layout_dyn_copies::allocate(
                             (&mut new_copies, &mut new_aliases),
                             &displaced,

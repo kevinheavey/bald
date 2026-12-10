@@ -255,7 +255,7 @@ pub fn produce<'link>(
         .collect();
     Some(ResolveMid {
         name_hash_keys: storage.name_hash().keys(),
-        globals,
+        globals: bald_resolve_types::GlobalTable::from_vec(globals),
         shard_out,
         file_globals: file_globals.into_iter().map(bytemuck::cast_slice_mut).collect(),
         errors: Vec::new(),

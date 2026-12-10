@@ -22,7 +22,7 @@ pub fn tls_bytes(common_offsets: &[(GlobalId, u64)], resolution: &Resolution<'_>
     common_offsets
         .iter()
         .filter_map(|(id, off)| {
-            let g = &resolution.globals[id.index()];
+            let g = resolution.globals.get(*id);
             match g.def() {
                 Definition::Common { size, .. } if g.tls() & bald_resolve_types::TLS_COMMON != 0 => Some(off + size),
                 Definition::Section(_)
@@ -101,7 +101,7 @@ pub fn check_alignments(files: &[FileRef], resolution: &Resolution, commons: &[&
     let Some(&(id, _, align)) = commons.iter().flat_map(|list| list.iter()).find(|c| c.2 > MAX_COMMON_ALIGN) else {
         return Ok(());
     };
-    Err(alignment_error(files, &owners(files, resolution), id, resolution.globals[id.index()].name(), align))
+    Err(alignment_error(files, &owners(files, resolution), id, resolution.globals.get(id).name(), align))
 }
 
 #[cold]
@@ -135,7 +135,7 @@ pub fn owners(files: &[FileRef], resolution: &Resolution) -> FxHashMap<GlobalId,
             for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
                 let symbol = &file.symbols[file.first_global + local];
                 if symbol.st_shndx != SHN_COMMON
-                    || !matches!(resolution.globals[id.index()].def(), Definition::Common { .. })
+                    || !matches!(resolution.globals.get(id).def(), Definition::Common { .. })
                 {
                     continue;
                 }
@@ -195,11 +195,11 @@ fn materialize<'link>(
         return Ok(Vec::new());
     }
     for &(id, definition) in &originals {
-        resolution.globals[id.index()].set_def(definition);
+        resolution.globals.get_mut(id).set_def(definition);
     }
     let result = materialize_owned(storage, script, files, resolution, discarded, sort);
     for (id, _) in originals {
-        let global = &mut resolution.globals[id.index()];
+        let mut global = resolution.globals.get_mut(id);
         let original = global.def();
         global.set_def(Definition::LinkerDefined);
         resolution.original_script_defs.insert(id, original);
@@ -237,7 +237,7 @@ fn materialize_owned<'link>(
         ids.sort_by_key(|id| owners[id].sym.index());
         match sort {
             SortCommon::None => {}
-            SortCommon::Ascending => ids.sort_by_key(|id| match resolution.globals[id.index()].def() {
+            SortCommon::Ascending => ids.sort_by_key(|id| match resolution.globals.get(*id).def() {
                 Definition::Common { align, .. } => align,
                 Definition::Section(_)
                 | Definition::LinkerDefined
@@ -248,7 +248,7 @@ fn materialize_owned<'link>(
                 | Definition::DiscardedCommon { .. } => unreachable!(),
             }),
             SortCommon::Descending => ids.sort_by_key(|id| {
-                std::cmp::Reverse(match resolution.globals[id.index()].def() {
+                std::cmp::Reverse(match resolution.globals.get(*id).def() {
                     Definition::Common { align, .. } => align,
                     Definition::Section(_)
                     | Definition::LinkerDefined
@@ -262,7 +262,7 @@ fn materialize_owned<'link>(
         }
         let block_align = ids
             .iter()
-            .map(|id| match resolution.globals[id.index()].def() {
+            .map(|id| match resolution.globals.get(*id).def() {
                 Definition::Common { align, .. } => align,
                 Definition::Section(_)
                 | Definition::LinkerDefined
@@ -283,7 +283,7 @@ fn materialize_owned<'link>(
         let mut strtab = vec![0];
         let mut block_size = 0u64;
         for id in &ids {
-            let global = &mut resolution.globals[id.index()];
+            let mut global = resolution.globals.get_mut(*id);
             let Definition::Common { size, align } = global.def() else { unreachable!() };
             let align = align.max(1);
             if align > MAX_COMMON_ALIGN {
@@ -560,7 +560,7 @@ pub fn allocate_ordered(
     }
     let mut chunks = Vec::new();
     for (ci, &(global, size, align)) in commons.iter().enumerate() {
-        let rank = ranks.get(resolution.globals[global.index()].name()).copied().unwrap_or(usize::MAX);
+        let rank = ranks.get(resolution.globals.get(global).name()).copied().unwrap_or(usize::MAX);
         chunks.push((rank, 0, ci as u64, None, Some(global), size, align));
     }
     for (fi, table) in placements.iter().enumerate() {

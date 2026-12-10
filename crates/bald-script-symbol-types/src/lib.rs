@@ -98,11 +98,11 @@ fn script_symbols_observed(
         let Some(global) = resolution.lookup_idx(name) else {
             continue;
         };
-        if !matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined) {
+        if !matches!(resolution.globals.get(global).def(), Definition::LinkerDefined) {
             continue;
         }
         if name == b"_DYNAMIC" {
-            resolution.globals[global.index()].set_visibility(2);
+            resolution.globals.get_mut(global).set_visibility(2);
         }
         let section = if ld_lld {
             match lld_base(expr, name, resolution, files) {
@@ -115,7 +115,7 @@ fn script_symbols_observed(
         };
         let (sym_type, visibility, thumb) = types[index];
         if !ld_lld && last[name] == index {
-            let symbol = &mut resolution.globals[global.index()];
+            let mut symbol = resolution.globals.get_mut(global);
             symbol.set_visibility(bald_resolve_types::merge_visibility(symbol.visibility(), visibility));
         }
         if last[name] == index
@@ -154,14 +154,14 @@ fn script_symbols_observed(
     if !resolution.linker_aliases.is_empty() && !symbols.is_empty() {
         let scripted: rustc_hash::FxHashSet<_> = script.symbols().into_iter().map(|(name, ..)| name).collect();
         let mut inherited: FxHashMap<_, _> =
-            symbols.iter().map(|symbol| (resolution.globals[symbol.global.index()].name(), *symbol)).collect();
+            symbols.iter().map(|symbol| (resolution.globals.get(symbol.global).name(), *symbol)).collect();
         for &(alias, target) in &resolution.linker_aliases {
             if scripted.contains(alias) {
                 continue;
             }
             if let Some(mut symbol) = inherited.get(target).copied()
                 && let Some(global) = resolution.lookup_idx(alias)
-                && matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined)
+                && matches!(resolution.globals.get(global).def(), Definition::LinkerDefined)
             {
                 symbol.global = global;
                 inherited.insert(alias, symbol);
@@ -421,7 +421,7 @@ fn lld_base(expr: &Expr, assigned: &[u8], resolution: &Resolution<'_>, files: &[
             let Some(global) = resolution.lookup_idx(name) else {
                 return Base::Unknown;
             };
-            match resolution.globals[global.index()].def() {
+            match resolution.globals.get(global).def() {
                 Definition::Section(r) if files[r.file.index()].symbols[r.sym.index()].is_abs() => Base::Absolute,
                 Definition::Section(_) => Base::Relative(global),
                 Definition::Absolute { .. } => Base::Absolute,

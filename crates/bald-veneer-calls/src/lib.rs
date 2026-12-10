@@ -158,7 +158,7 @@ impl<'view, 'link> SharedPlt<'view, 'link> {
         // Few globals have PLT entries: ask the small map before reading the
         // (cold, scattered) global for every branch.
         let entry = self.dynamic.plt_addr(outsecs, global)?;
-        if !matches!(self.resolution.globals[global.index()].def(), Definition::Dynamic { .. })
+        if !matches!(self.resolution.globals.get(global).def(), Definition::Dynamic { .. })
             && !(self.shared && self.dynamic.metadata.preemptible.contains(&global))
         {
             return None;
@@ -185,7 +185,7 @@ impl<'view, 'link> WeakPlt<'view, 'link> {
     #[cold]
     fn entry(&self, outsecs: &[OutputSection], file: usize, symbol: usize) -> Option<u64> {
         let global = *self.resolution.file_globals.get(file)?.get(symbol)?;
-        if !self.resolution.globals.get(global.index())?.is_unbound_weak(self.resolution.values.get(global)) {
+        if !self.resolution.globals.try_get(global)?.is_unbound_weak(self.resolution.values.get(global)) {
             return None;
         }
         self.layout.dynamic.info.as_ref()?.plt_addr(outsecs, global)
@@ -339,7 +339,7 @@ pub fn file_calls(
                         && sym >= obj.first_global
                         && layout.resolution.is_some_and(|resolution| {
                             let id = resolution.file_globals[file_idx][sym - obj.first_global];
-                            let (g, value) = (&resolution.globals[id.index()], resolution.values.get(id));
+                            let (g, value) = (resolution.globals.get(id), resolution.values.get(id));
                             g.is_undefined_weak(value) && !g.is_unbound_weak(value)
                         })
                     {
@@ -390,7 +390,7 @@ pub fn file_calls(
                         && sym >= obj.first_global
                         && layout.resolution.is_some_and(|resolution| {
                             let global = resolution.file_globals[file_idx][sym - obj.first_global];
-                            resolution.globals[global.index()].is_unbound_weak(resolution.values.get(global))
+                            resolution.globals.get(global).is_unbound_weak(resolution.values.get(global))
                         });
                     let mut arm = arm;
                     if !arm.shared
@@ -446,7 +446,7 @@ fn symbol_value(layout: VeneerLayout<'_, '_>, obj: &FileRef, file_idx: usize, sy
                 Some(bald_layout_local_value::value(locals, file_idx, obj, sym))
             } else {
                 let id = resolution.file_globals[file_idx][sym - obj.first_global];
-                let (global, value) = (&resolution.globals[id.index()], resolution.values.get(id));
+                let (global, value) = (resolution.globals.get(id), resolution.values.get(id));
                 let deferred = value.resolved_value() == 0 && matches!(global.def(), Definition::DeferredUndef);
                 (!deferred).then(|| value.resolved_value())
             })
@@ -509,7 +509,7 @@ fn aarch64_target_raw(
         && sym >= obj.first_global
         && layout.resolution.is_some_and(|resolution| {
             let id = resolution.file_globals[file_idx][sym - obj.first_global];
-            let (global, value) = (&resolution.globals[id.index()], resolution.values.get(id));
+            let (global, value) = (resolution.globals.get(id), resolution.values.get(id));
             global.is_unbound_weak(value) || (layout.lld && global.is_undefined_weak(value))
         })
     {

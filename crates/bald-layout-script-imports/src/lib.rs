@@ -32,7 +32,7 @@ pub fn add(
     let metadata = &dynamic.metadata;
     let storage = |name: &[u8]| {
         let global = resolution.lookup_idx(name)?;
-        let Definition::Dynamic { weak, source, .. } = resolution.globals[global.index()].def() else {
+        let Definition::Dynamic { weak, source, .. } = resolution.globals.get(global).def() else {
             return None;
         };
         dynamic

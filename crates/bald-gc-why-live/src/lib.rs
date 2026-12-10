@@ -46,7 +46,7 @@ pub fn why_live(
     let target_of = |fi: usize, obj: &FileRef, sym: usize| -> Option<InputSectionId> {
         let r = if sym >= obj.first_global {
             let gidx = *resolution.file_globals.get(fi)?.get(sym - obj.first_global)?;
-            resolution.globals.get(gidx.index())?.def().section()?
+            resolution.globals.try_get(gidx)?.def().section()?
         } else {
             InputSymbolId::from_usize_unchecked(fi, sym)
         };

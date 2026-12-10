@@ -8,8 +8,8 @@ use bald_input_name::NameHashKeys;
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
 use bald_resolve_types::{
-    Definition, Global, GlobalValues, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx, merge_visibility,
-    start_stop_target,
+    Definition, GlobalMut, GlobalTable, GlobalValues, NameIndex, RANK_STRONG, RANK_UNDEF, intern_extra, lookup_gidx,
+    merge_visibility, start_stop_target,
 };
 use rustc_hash::FxHashMap;
 
@@ -61,7 +61,7 @@ pub struct DefaultBounds(Vec<GlobalId>);
 
 pub fn default_bounds<'link>(
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    globals: &mut GlobalTable<'link>,
     keys: &NameHashKeys,
     machine: u16,
 ) -> DefaultBounds {
@@ -76,8 +76,8 @@ pub fn default_bounds<'link>(
             .into_iter()
             .map(|name| {
                 let id = intern_extra(shards, globals, keys, name);
-                globals[id.index()].set_def(Definition::LinkerDefined);
-                globals[id.index()].set_rank(RANK_STRONG);
+                globals.get_mut(id).set_def(Definition::LinkerDefined);
+                globals.get_mut(id).set_rank(RANK_STRONG);
                 id
             })
             .collect(),
@@ -87,11 +87,11 @@ pub fn default_bounds<'link>(
 impl DefaultBounds {
     /// Evaluate earlier aliases first, preserving their observations of an
     /// explicit definition, then install the default's final bound value.
-    pub fn restore(self, globals: &mut [Global<'_>], aliases: &mut LinkerAliases<'_>) {
-        aliases.retain(|(name, _)| !self.0.iter().any(|id| globals[id.index()].name() == *name));
+    pub fn restore(self, globals: &mut GlobalTable<'_>, aliases: &mut LinkerAliases<'_>) {
+        aliases.retain(|(name, _)| !self.0.iter().any(|id| globals.get(*id).name() == *name));
         for id in self.0 {
-            globals[id.index()].set_def(Definition::LinkerDefined);
-            globals[id.index()].set_rank(RANK_STRONG);
+            globals.get_mut(id).set_def(Definition::LinkerDefined);
+            globals.get_mut(id).set_rank(RANK_STRONG);
         }
     }
 }
@@ -161,7 +161,7 @@ pub fn resolve_defsym_aliases<'link>(
     name_hash_keys: &NameHashKeys,
     DefsymAliases { aliases, relocatable, allocate_common, inherit_visibility }: DefsymAliases<'_>,
     shards: &mut NameIndex<'_>,
-    (globals, values): (&mut Vec<Global<'link>>, &mut GlobalValues),
+    (globals, values): (&mut GlobalTable<'link>, &mut GlobalValues),
     start_stop_defined: &mut Vec<GlobalId>,
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
 ) -> (LinkerAliases<'link>, Vec<GlobalId>) {
@@ -182,7 +182,7 @@ pub fn resolve_defsym_aliases<'link>(
             for index in pending {
                 let (alias, target) = &aliases[index];
                 let found = lookup_gidx(shards, name_hash_keys, target.as_bytes()).map(|target| {
-                    let global = &globals[target.index()];
+                    let global = globals.get(target);
                     (global.def(), values.get(target), global.rank(), global.visibility())
                 });
                 let Some((mut definition, mut value, mut rank, visibility)) = found else {
@@ -224,7 +224,7 @@ pub fn resolve_defsym_aliases<'link>(
                 if made || common || imported {
                     linker_aliases.push((name, arena.aligned_copy(target.as_bytes())));
                 }
-                let global = &mut globals[index.index()];
+                let mut global = globals.get_mut(index);
                 let mut def = if common || imported { Definition::LinkerDefined } else { definition };
                 // An alias inherits type and address, not the source's extent. Keep dynsym and symtab consistent.
                 if let Definition::Absolute { value, sym_type, .. } = def {
@@ -262,7 +262,7 @@ pub fn resolve_defsym_aliases<'link>(
 /// file's `SHN_ABS` symbol) beside a strong one is a multiple definition,
 /// unless that one is absolute with the same value. Returns the error.
 pub fn bind_just_symbol(
-    (global, id, values): (&mut Global<'_>, GlobalId, &mut GlobalValues),
+    (mut global, id, values): (GlobalMut<'_, '_>, GlobalId, &mut GlobalValues),
     borrowed: &JustSymbol,
     files: &[bald_input_types::FileRef<'_>],
     gnu: bool,
@@ -298,14 +298,14 @@ pub fn bind_just_symbol(
 fn force_names<'link>(
     arena: &mut bald_input_storage::LinkArena<'_, 'link>,
     shards: &mut NameIndex<'_>,
-    globals: &mut Vec<Global<'link>>,
+    globals: &mut GlobalTable<'link>,
     keys: &NameHashKeys,
     names: &[bald_script_name::Name],
 ) {
     for name in names {
         let name = arena.aligned_copy(name.as_bytes());
         let index = intern_extra(shards, globals, keys, name);
-        let global = &mut globals[index.index()];
+        let mut global = globals.get_mut(index);
         if global.strong_ref().is_none() || global.rank() == RANK_UNDEF {
             global.set_strong_ref(Some(bald_resolve_types::StrongReference::Forced));
         }
@@ -317,7 +317,7 @@ fn version_nodes<'link>(
     arena: &mut bald_input_storage::LinkArena<'_, 'link>,
     keys: &NameHashKeys,
     shards: &mut NameIndex<'_>,
-    (globals, values): (&mut Vec<Global<'link>>, &mut GlobalValues),
+    (globals, values): (&mut GlobalTable<'link>, &mut GlobalValues),
     nodes: &[bald_version_script::VersionNode],
     (files, duplicate_warnings): (&[bald_input_types::FileRef<'link>], Option<&bald_args_diagnostics::Diagnostics>),
     errors: &mut Vec<bald_args_diagnostics::ResolveError>,
@@ -326,9 +326,9 @@ fn version_nodes<'link>(
         let Some(name) = &node.name else { continue };
         let name = arena.aligned_copy(name.as_slice());
         let index = intern_extra(shards, globals, keys, name);
-        let global = &mut globals[index.index()];
         let borrowed = JustSymbol::version_node();
-        if let Some(error) = bind_just_symbol((global, index, values), &borrowed, files, true) {
+        let mut global = globals.get_mut(index);
+        if let Some(error) = bind_just_symbol((global.reborrow(), index, values), &borrowed, files, true) {
             bald_args_diagnostics::report_duplicate(
                 duplicate_warnings,
                 errors,
@@ -350,7 +350,7 @@ pub fn check_undefined_alias_target(
     id: GlobalId,
     lld: bool,
 ) -> anyhow::Result<()> {
-    let global = &resolution.globals[id.index()];
+    let global = resolution.globals.get(id);
     if !matches!(global.def(), Definition::WeakUndef) {
         return Ok(());
     }

@@ -1,6 +1,7 @@
 //! Live and discarded relocation references used by undefined-symbol diagnostics.
 use bald_elf_types::{SHF_ALLOC, SHF_EXCLUDE};
 use bald_input_types::{FileRef, GlobalId};
+use bald_resolve_types::GlobalTable;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -9,7 +10,7 @@ pub mod lines;
 pub struct Inputs<'a, 'link> {
     pub files: &'a [FileRef<'link>],
     pub file_globals: &'a [&'link mut [GlobalId]],
-    pub globals: &'a [bald_resolve_types::Global<'link>],
+    pub globals: &'a GlobalTable<'link>,
     pub discarded: &'a [Option<Vec<bool>>],
     pub candidate: &'a [u8],
     pub script: Option<&'a bald_script_sections::Sections>,

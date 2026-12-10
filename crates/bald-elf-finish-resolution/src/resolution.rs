@@ -231,7 +231,7 @@ pub fn run<'link>(
                 if *visibility != 0
                     && let Some(id) = result.lookup_idx(name)
                 {
-                    let global = &mut result.globals[id.index()];
+                    let mut global = result.globals.get_mut(id);
                     global.set_visibility(resolve_types::merge_visibility(global.visibility(), *visibility));
                 }
             }
@@ -268,10 +268,10 @@ pub fn run<'link>(
         }
         bald_resolve_dso_types::apply_common_provides(&mut result, &script_symbols, resolve.symbols.ld_lld);
         if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
-            resolve_types::redirect_wrapped_definitions(files, &mut result, resolve.wrap);
+            bald_resolve_wrap_metadata::redirect_wrapped_definitions(files, &mut result, resolve.wrap);
         }
         if !resolve.wrap.is_empty() && !resolve.relocatable {
-            result.debug_unwraps = resolve_types::debug_unwraps(files, &result, resolve.wrap);
+            result.debug_unwraps = bald_resolve_wrap_metadata::debug_unwraps(files, &result, resolve.wrap);
         }
         if late_constraints {
             bald_script_rejected::install_potential(rejected, &mut result);
@@ -589,7 +589,7 @@ pub fn run<'link>(
             .into_iter()
             .flatten()
             .filter(|(id, _)| {
-                matches!(resolution.globals[id.index()].def(), bald_resolve_types::Definition::DiscardedCommon { .. })
+                matches!(resolution.globals.get(*id).def(), bald_resolve_types::Definition::DiscardedCommon { .. })
             })
             .map(|(_, owner)| (owner.file.index(), owner.sym.index()))
             .collect();

@@ -3,7 +3,7 @@ mod lld;
 use bald_input_types as input;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::{Definition, GlobalView, Resolution};
 
 #[derive(Clone, Copy)]
 pub struct MapLayout<'a, 'link> {
@@ -34,7 +34,7 @@ pub fn render_map(
 fn symtab_value(
     files: &[input::FileRef],
     layout: MapLayout<'_, '_>,
-    (global, assigned): (&bald_resolve_types::Global<'_>, input::SymbolValue),
+    (global, assigned): (GlobalView<'_, '_>, input::SymbolValue),
 ) -> u64 {
     if let Definition::Section(origin) = global.def()
         && let Some(sym) = files[origin.file.index()].symbols.get(origin.sym.index())
@@ -161,7 +161,7 @@ fn symbol_name<'n, const LLD: bool>(name: &'n [u8], demangle: bool) -> std::borr
 fn canonical_ifunc(
     files: &[input::FileRef],
     layout: MapLayout<'_, '_>,
-    (global, assigned): (&bald_resolve_types::Global<'_>, input::SymbolValue),
+    (global, assigned): (GlobalView<'_, '_>, input::SymbolValue),
 ) -> bool {
     let Definition::Section(origin) = global.def() else { return false };
     files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC

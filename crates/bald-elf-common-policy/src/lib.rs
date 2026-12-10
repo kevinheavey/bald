@@ -18,7 +18,7 @@ pub fn default_bounds(script: Option<&Sections>, resolution: &mut Resolution<'_>
     }
     for name in [b"_end".as_slice(), b"_edata", b"__bss_start"] {
         if let Some(index) = resolution.lookup_idx(name) {
-            resolution.globals[index.index()].set_def(Definition::LinkerDefined);
+            resolution.globals.get_mut(index).set_def(Definition::LinkerDefined);
         }
     }
 }
@@ -61,8 +61,7 @@ pub fn hide_excluded(
         .iter()
         .filter_map(|(name, excluded)| {
             let id = resolution.lookup_idx(name)?;
-            (lld && matches!(resolution.globals[id.index()].def(), Definition::Common { .. }))
-                .then_some((id, *excluded))
+            (lld && matches!(resolution.globals.get(id).def(), Definition::Common { .. })).then_some((id, *excluded))
         })
         .collect();
     let common_owners = (lld && resolution.has_common).then(|| {
@@ -96,7 +95,7 @@ pub fn hide_excluded(
                 continue;
             }
             if symbol.st_shndx != SHN_UNDEF {
-                let global = &mut resolution.globals[id.index()];
+                let mut global = resolution.globals.get_mut(id);
                 // Wrapping redirects a definition's file mapping to the
                 // wrapper. Archive exclusion still belongs to its own name.
                 if lld && global.name() != file.global_name(file.first_global + local) {
@@ -141,14 +140,14 @@ pub fn hide_excluded(
     for name in lto_symbols {
         if let Some(id) = resolution.lookup_idx(name) {
             if lld
-                && (matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined)
+                && (matches!(resolution.globals.get(id).def(), Definition::LinkerDefined)
                     || resolution.is_defsym_alias(id))
             {
                 continue;
             }
             // A claimed GNU name can be the lookup alias of its emitted @@ definition.
             // Follow the exact selected symbol record, never another matching basename.
-            let canonical = match resolution.globals[id.index()].def() {
+            let canonical = match resolution.globals.get(id).def() {
                 Definition::Section(def) if !resolution.is_defsym_alias(id) => def
                     .sym
                     .index()
@@ -156,9 +155,9 @@ pub fn hide_excluded(
                     .and_then(|local| resolution.file_globals[def.file.index()].get(local))
                     .copied()
                     .filter(|&other| other != id
-                            && matches!(resolution.globals[other.index()].def(), Definition::Section(selected) if selected == def)
-                            && resolution.globals[other.index()].name().split(|&b| b == b'@').next()
-                                == resolution.globals[id.index()].name().split(|&b| b == b'@').next()),
+                            && matches!(resolution.globals.get(other).def(), Definition::Section(selected) if selected == def)
+                            && resolution.globals.get(other).name().split(|&b| b == b'@').next()
+                                == resolution.globals.get(id).name().split(|&b| b == b'@').next()),
                 Definition::Section(_)
                 | Definition::Common { .. }
                 | Definition::LinkerDefined
@@ -172,7 +171,7 @@ pub fn hide_excluded(
                 if original.contains_key(&id) {
                     continue;
                 }
-                let global = &mut resolution.globals[id.index()];
+                let mut global = resolution.globals.get_mut(id);
                 // Only these visibilities change. The new HIDDEN state also
                 // proves that a duplicate visit needs no second saved value.
                 if lld && matches!(global.visibility(), 0 | 3) {
@@ -186,7 +185,7 @@ pub fn hide_excluded(
         if !excluded {
             continue;
         }
-        let global = &mut resolution.globals[id.index()];
+        let mut global = resolution.globals.get_mut(id);
         if matches!(global.visibility(), 0 | 3) {
             resolution.excluded_visibility.get_or_insert_with(Default::default).push((id, global.visibility()));
         }
@@ -222,13 +221,13 @@ pub fn collect(
     };
     let mut live = vec![false; if roots.lld { resolution.globals.len() } else { files.len() }];
     for (&id, owner) in &owners {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.get(id);
         let file = files[owner.file.index()];
         let exported = (roots.keep_exported
             || roots.dynamic_list.is_some_and(|list| list.matches(global.name(), true)))
             && matches!(global.visibility(), 0 | 3)
             && roots.version_script.is_none_or(|script| {
-                script.classify_global::<_, true>(&resolution.globals, id.index(), global.name()).is_some()
+                script.classify_global::<true>(resolution.globals.identity(), id.index(), global.name()).is_some()
             });
         let kept = roots.script.is_some_and(|script| {
             let source = file.origin.source(file.name);
@@ -253,7 +252,7 @@ pub fn collect(
     }
     for &id in resolution.dso_name_globals.iter().flatten() {
         if let Some(owner) = owners.get(&id)
-            && matches!(resolution.globals[id.index()].visibility(), 0 | 3)
+            && matches!(resolution.globals.get(id).visibility(), 0 | 3)
         {
             live[slot(id, owner)] = true;
         }
@@ -297,7 +296,7 @@ pub fn collect(
         }
     }
     for (id, _) in owners.iter().filter(|(id, owner)| !live[slot(**id, owner)]) {
-        let global = &mut resolution.globals[id.index()];
+        let mut global = resolution.globals.get_mut(*id);
         if let Definition::Common { size, .. } = global.def() {
             global.set_def(Definition::DiscardedCommon { size });
         }

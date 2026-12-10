@@ -63,7 +63,7 @@ impl<'a, 'link> Calls<'a, 'link> {
             return Some(value);
         }
         let global = self.resolution.file_globals[file][sym - obj.first_global];
-        let definition = &self.resolution.globals[global.index()];
+        let definition = self.resolution.globals.get(global);
         let weak = definition.is_unbound_weak(self.resolution.values.get(global));
         // Noncanonical imports have value zero. Their call destination still
         // comes from the PLT, in executables as well as shared libraries.

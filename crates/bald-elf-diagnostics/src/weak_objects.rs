@@ -12,7 +12,7 @@ pub(crate) fn candidates(resolution: &Resolution<'_>, elf: &ElfArgs) -> Vec<Glob
         .copied()
         .chain((resolution.undefined_tail..resolution.globals.len()).map(GlobalId::from_usize_unchecked))
         .filter(|id| {
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.get(*id);
             global.strong_reference().is_none()
                 && !elf.linking.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name())
                 && matches!(global.def(), Definition::WeakUndef | Definition::Dynamic { weak: true, .. })
@@ -29,7 +29,7 @@ pub(crate) fn check(
     candidates: &[GlobalId],
 ) -> anyhow::Result<()> {
     for &id in candidates {
-        let name = resolution.globals[id.index()].name();
+        let name = resolution.globals.get(id).name();
         if kept.iter().any(|dso| dso.defs.contains_key(name))
             || !kept.iter().any(|dso| {
                 dso.refs.iter().any(|reference| reference.name == name && reference.kind == DsoRefKind::Strong)
@@ -61,7 +61,7 @@ pub(crate) fn check_imports(
     (imports, strong_ir, layout): (&[GlobalId], &[bald_script_name::Name], MapLayout<'_, '_>),
 ) -> anyhow::Result<()> {
     for &id in imports {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.get(id);
         let (source, required) = match global.def() {
             Definition::Dynamic { source, weak, .. } => (source, !weak || global.strong_reference().is_some()),
             Definition::WeakUndef | Definition::DeferredUndef => {
@@ -138,7 +138,7 @@ pub fn no_copy_relocations(
         return Ok(());
     };
     let names: Vec<String> = (info.metadata.copies.iter())
-        .map(|copy| format!("`{}`", diagnostics.symbol(resolution.globals[copy.global.index()].name())))
+        .map(|copy| format!("`{}`", diagnostics.symbol(resolution.globals.get(copy.global).name())))
         .collect();
     anyhow::bail!("-z nocopyreloc: {} would need a COPY relocation; recompile with -fPIC", names.join(", "))
 }

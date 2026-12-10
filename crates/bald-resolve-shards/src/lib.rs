@@ -11,8 +11,9 @@ use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
 use bald_resolve_shard_state::undefined::{Declaration, UndefinedTypes};
 use bald_resolve_shard_state::{LOCAL_MASK, ShardGlobalId, ShardOut, UnrebasedPositionalHistory};
 use bald_resolve_types::{
-    Definition, Global, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard, ShardEntry, StrongReference,
-    TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility, name_confirm, name_hash, shard_of_hash,
+    Definition, Global, GlobalTable, GlobalView, NSHARDS, RANK_COMMON, RANK_STRONG, RANK_UNDEF, RANK_WEAK, Shard,
+    ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE, UniqueState, merge_visibility, name_confirm,
+    name_hash, shard_of_hash,
 };
 use bald_wrap_rename::build_wrap_rename_mode;
 use rayon::prelude::*;
@@ -335,7 +336,7 @@ fn record_displaced(history: &mut Vec<UnrebasedPositionalHistory>, g: &Global<'_
 pub struct ResolveMid<'link> {
     pub name_hash_keys: &'link NameHashKeys,
     /// Every global, in its final place; capacity is left for later names.
-    pub globals: Vec<Global<'link>>,
+    pub globals: GlobalTable<'link>,
     pub shard_out: Vec<ShardOut<'link>>,
     pub file_globals: Vec<&'link mut [GlobalId]>,
     pub errors: Vec<bald_args_diagnostics::ResolveError>,
@@ -351,8 +352,8 @@ pub struct ResolveMid<'link> {
 impl<'link> ResolveMid<'link> {
     /// The phase-2 global of `symbols[first_global + local_idx]` of `file`.
     #[inline]
-    pub fn peek_global(&self, file: usize, local_idx: usize) -> &Global<'link> {
-        &self.globals[self.file_globals[file][local_idx].index()]
+    pub fn peek_global(&self, file: usize, local_idx: usize) -> GlobalView<'_, 'link> {
+        self.globals.get(self.file_globals[file][local_idx])
     }
     /// The global `peek_global` reads.
     #[inline]
@@ -367,17 +368,17 @@ impl<'link> ResolveMid<'link> {
     }
 
     /// The complete phase-2 global named `name`, before script overrides.
-    pub fn lookup_global(&self, name: &[u8]) -> Option<&Global<'_>> {
+    pub fn lookup_global(&self, name: &[u8]) -> Option<GlobalView<'_, 'link>> {
         let hash = name_hash(name);
         let confirm = name_confirm(self.name_hash_keys, name);
         if let Some(keyed) = &self.keyed
             && let Some(global) = keyed.find(hash, confirm, name.len())
         {
-            return Some(&self.globals[global as usize]);
+            return Some(self.globals.at(global as usize));
         }
         let shard = &self.shard_out[shard_of_hash(hash)];
         let entry = shard.map.find(confirm, |entry| entry.matches(confirm, name.len()))?;
-        Some(&self.globals[entry.global_index() as usize])
+        Some(self.globals.at(entry.global_index() as usize))
     }
 }
 
@@ -903,7 +904,15 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let keyed = keyed
         .zip(bald_resolve_name_keys::table(storage))
         .map(|(_, table)| bald_resolve_names::KeyedNames::new(table, word_bases.clone(), word_bits.clone()));
-    ResolveMid { name_hash_keys, globals, shard_out, file_globals, errors: Vec::new(), keyed, def_sections }
+    ResolveMid {
+        name_hash_keys,
+        globals: GlobalTable::from_vec(globals),
+        shard_out,
+        file_globals,
+        errors: Vec::new(),
+        keyed,
+        def_sections,
+    }
 }
 
 /// A second definition of an absolute symbol with the same value is not a

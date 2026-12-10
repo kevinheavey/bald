@@ -129,7 +129,7 @@ pub fn collect(
                     resolution.script_symbol(id).and_then(|symbol| symbol.alias)
                 })
                 .take(resolution.script_symbols.len() + 1)
-                .find_map(|id| resolution.globals[id.index()].def().section())
+                .find_map(|id| resolution.globals.get(id).def().section())
             {
                 let object = &files[reference.file.index()];
                 let symbol = &object.symbols[reference.sym.index()];
@@ -348,7 +348,7 @@ pub fn collect(
             .iter()
             .copied()
             .filter(|id| {
-                let global = &resolution.globals[id.index()];
+                let global = resolution.globals.get(*id);
                 !global.version_alias()
                     && global.visibility() == 0
                     && matches!(
@@ -365,7 +365,7 @@ pub fn collect(
     if scan_options.prepare.gc_sections && !scan_options.prepare.lld_exports {
         let mut seen: rustc_hash::FxHashSet<_> = naked_dynamic_imports.iter().copied().collect();
         naked_dynamic_imports.extend(resolution.strong_dynamic_references.iter().copied().filter(|id| {
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.get(*id);
             global.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
                 && matches!(global.def(), Definition::Dynamic { source, .. } if source.dso().is_some())
                 && !import_flags.contains_key(id)
@@ -374,14 +374,14 @@ pub fn collect(
     }
     if !resolution.defsym_aliases.is_empty() {
         naked_dynamic_imports.retain(|id| {
-            matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. } | Definition::WeakUndef)
+            matches!(resolution.globals.get(*id).def(), Definition::Dynamic { .. } | Definition::WeakUndef)
         });
     }
     let x86 = matches!(scan_options.arch, bald_elf_types::Arch::X86_64 | bald_elf_types::Arch::X86);
     if x86 && !scan_options.prepare.lld_exports && scan_options.prepare.dynamic_undefined_weak == Some(true) {
         for id in relaxed_imports {
             if global_flags[id.index()] & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
-                && resolution.globals[id.index()].strong_reference().is_none()
+                && resolution.globals.get(id).strong_reference().is_none()
                 && !import_flags.contains_key(&id)
             {
                 let flags = RefFlags(RefFlags::ABS_REF);

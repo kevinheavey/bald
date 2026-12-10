@@ -213,7 +213,7 @@ fn missing_raw_metadata_script_types_and_start_stop_keep_their_binding() {
     });
     assert!(!policy(false, &excluded).preemptible_export::<true>(&[], &scripted, id));
     assert!(!policy(true, &excluded).preemptible_export::<true>(&[], &scripted, id));
-    scripted.globals[0].set_visibility(0);
+    scripted.globals.at_mut(0).set_visibility(0);
     scripted.start_stop_defined.push(id);
     assert!(!policy(false, &excluded).preemptible_export::<true>(&[], &scripted, id));
     assert!(policy(true, &excluded).preemptible_export::<true>(&[], &scripted, id));

@@ -229,7 +229,7 @@ pub fn apply_section<'link, const BE: bool>(
                 .checked_sub(obj.first_global)
                 .and_then(|i| resolution.file_globals[job.section.file().index()].get(i))
                 .is_some_and(|id| {
-                    matches!(resolution.globals[id.index()].def(),
+                    matches!(resolution.globals.get(*id).def(),
                     bald_resolve_types::Definition::Section(origin)
                     if layout.files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC)
                 });
@@ -252,7 +252,7 @@ pub fn apply_section<'link, const BE: bool>(
                 || layout
                     .dynamic
                     .as_ref()
-                    .is_some_and(|d| resolution.globals[g.index()].visibility() == 0 && d.preemptible.contains(&g))
+                    .is_some_and(|d| resolution.globals.get(g).visibility() == 0 && d.preemptible.contains(&g))
             {
                 if let Some(address) = layout.dynamic.as_ref().and_then(|d| d.plt_addr(layout.outsecs, g)) {
                     return Ok(address as i64);

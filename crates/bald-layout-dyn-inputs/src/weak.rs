@@ -40,7 +40,7 @@ pub fn localize(
 ) {
     for (&id, metadata) in &selection.effective_dynamic {
         if metadata.source.dso().is_none()
-            && matches!(resolution.globals[id.index()].def(), Definition::Dynamic { weak: true, .. })
+            && matches!(resolution.globals.get(id).def(), Definition::Dynamic { weak: true, .. })
         {
             flags[id.index()] = GF_UNDEFINED_WEAK;
         }
@@ -54,9 +54,9 @@ pub fn settle(resolution: &mut Resolution<'_>, flags: &[u8]) {
         resolution.undefined.iter().map(|id| id.index()).chain(resolution.undefined_tail..resolution.globals.len())
     {
         if flags[index] == GF_UNDEFINED_WEAK
-            && matches!(resolution.globals[index].def(), Definition::Dynamic { weak: true, .. })
+            && matches!(resolution.globals.at(index).def(), Definition::Dynamic { weak: true, .. })
         {
-            resolution.globals[index].set_def(Definition::WeakUndef);
+            resolution.globals.at_mut(index).set_def(Definition::WeakUndef);
         }
     }
 }
@@ -84,7 +84,7 @@ pub fn settle_dropped<'link>(
         .chain((resolution.undefined_tail..resolution.globals.len()).map(GlobalId::from_usize_unchecked))
         .filter(|id| {
             matches!(
-                resolution.globals[id.index()].def(),
+                resolution.globals.get(*id).def(),
                 Definition::Dynamic { weak, .. } if weak || waive_regular
             )
         })
@@ -114,7 +114,7 @@ pub fn settle_dropped<'link>(
     )?;
     for id in candidates {
         if selected.effective_dynamic.get(&id).is_some_and(|metadata| metadata.source.dso().is_none()) {
-            let global = &mut resolution.globals[id.index()];
+            let mut global = resolution.globals.get_mut(id);
             let weak = matches!(global.def(), Definition::Dynamic { weak: true, .. });
             if (!weak || options.lld || options.unresolved.shared || dynamic_weak == Some(true))
                 && global.name().contains(&b'@')

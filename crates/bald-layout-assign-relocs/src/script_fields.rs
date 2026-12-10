@@ -70,7 +70,7 @@ pub fn validate(
                 else {
                     continue;
                 };
-                let definition = &resolution.globals[global.index()];
+                let definition = resolution.globals.get(global);
                 if !matches!(definition.def(), Definition::LinkerDefined) {
                     continue;
                 }

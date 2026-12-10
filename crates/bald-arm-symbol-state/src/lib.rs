@@ -27,7 +27,7 @@ pub fn place_policy(
     if let Some(symbol) = resolution.script_symbol(global) {
         return non_function(symbol.sym_type).then_some(lld);
     }
-    match resolution.globals[global.index()].def() {
+    match resolution.globals.get(global).def() {
         bald_resolve_types::Definition::Section(id) => {
             non_function(files[id.file.index()].symbols[id.sym.index()].sym_type()).then_some(true)
         }
@@ -68,7 +68,7 @@ pub fn mapped_thumb(
         Some(global) => {
             let resolution = resolution?;
             let global = resolution.file_globals[file_idx][global];
-            let bald_resolve_types::Definition::Section(id) = resolution.globals[global.index()].def() else {
+            let bald_resolve_types::Definition::Section(id) = resolution.globals.get(global).def() else {
                 return None;
             };
             (&files[id.file.index()], id.sym.index())

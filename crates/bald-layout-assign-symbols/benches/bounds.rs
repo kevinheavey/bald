@@ -7,7 +7,7 @@ use bald_layout_assign_symbols::prep::{GlobalPrep, GlobalPrepRequest, prepare_gl
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_script_types::SectionNames;
 use bald_layout_types::{IpltSlotId, TlsInfo};
-use bald_resolve_types::{Definition, Global, GlobalValues, TLS_COMMON};
+use bald_resolve_types::{Definition, Global, GlobalTable, GlobalValues, TLS_COMMON};
 use bald_test_support_output_section::section;
 use bald_test_support_resolution::empty_resolution;
 use std::{hint::black_box, time::Instant};
@@ -15,7 +15,7 @@ use std::{hint::black_box, time::Instant};
 #[global_allocator]
 static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
 
-fn capture(p: &GlobalPrep, (globals, assigned): (&[Global<'_>], &GlobalValues)) -> String {
+fn capture(p: &GlobalPrep, (globals, assigned): (&GlobalTable<'_>, &GlobalValues)) -> String {
     let values = [
         p.image_end,
         p.file_backed_end,

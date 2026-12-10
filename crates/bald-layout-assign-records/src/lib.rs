@@ -71,7 +71,7 @@ fn script_symbol_records(
             continue;
         };
         let resolver = (symbol.sym_type == STT_GNU_IFUNC)
-            .then(|| context.script_ifunc_resolver(resolution.globals[symbol.global.index()].name()))
+            .then(|| context.script_ifunc_resolver(resolution.globals.get(symbol.global).name()))
             .flatten();
         if let Some(value) = resolver {
             record.st_value = value;
@@ -107,7 +107,7 @@ fn script_symbol_records(
             ScriptSection::RelativeTo(global) => {
                 // The evaluated record already names the TLS output. Its base's
                 // numeric value is a TLS offset, outside the VMA interval index.
-                if resolution.globals[global.index()].tls() != 0 {
+                if resolution.globals.get(global).tls() != 0 {
                     continue;
                 }
                 if let Some(section) = relative_section {
@@ -137,7 +137,7 @@ pub fn bulk_copy_records(
     };
     let outsecs = &context.layout().sections.outsecs;
     for copy in copies.iter().rev() {
-        let Definition::Dynamic { size, .. } = resolution.globals[copy.global.index()].def() else {
+        let Definition::Dynamic { size, .. } = resolution.globals.get(copy.global).def() else {
             continue;
         };
         if dynamic.plt_addr(outsecs, copy.global).is_some() {
@@ -207,10 +207,10 @@ fn localize_script_records(
         name,
     ) {
         Some(class) => {
-            debug_assert_eq!(class, script.classify_global::<_, false>(globals, index, name));
+            debug_assert_eq!(class, script.classify_global::<false>(globals.identity(), index, name));
             class
         }
-        None => script.classify_global::<_, false>(globals, index, name),
+        None => script.classify_global::<false>(globals.identity(), index, name),
     };
     let localize = |index: usize, symbol: &mut Sym, name: &[u8]| {
         // Compaction already makes every hidden or internal record local
@@ -223,7 +223,7 @@ fn localize_script_records(
                 .inherited_version_nodes
                 .as_ref()
                 .is_some_and(|nodes| nodes.nodes.binary_search(&GlobalId::from_usize_unchecked(index)).is_ok())
-            && !matches!(globals[index].def(), Definition::Absolute { version_name: true, .. })
+            && !matches!(globals.at(index).def(), Definition::Absolute { version_name: true, .. })
             && classify(index, name).is_none()
         {
             symbol.st_info = (STB_LOCAL << 4) | (symbol.st_info & 0xf);
@@ -443,7 +443,7 @@ pub fn finish_records<'link>(
         && let Some(dynamic) = &context.layout().synthetic.dyn_info
     {
         for (&id, &(kind, size)) in &dynamic.metadata.dynsym_undef_overrides {
-            if matches!(resolution.globals[id.index()].def(), Definition::Section(_))
+            if matches!(resolution.globals.get(id).def(), Definition::Section(_))
                 && let Some(record) = record_mut(records, id.index())
             {
                 record.st_info = (record.st_info & 0xf0) | kind as u8;

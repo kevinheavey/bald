@@ -1191,7 +1191,7 @@ dependencies = [
 
 [[package]]
 name = "bald-eh-frame-policy"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -2148,6 +2148,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-types",
+ "bald-resolve-wrap-metadata",
  "bald-script-targets",
  "bald-script-text",
  "bald-script-types",
@@ -3224,6 +3225,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-name-routes"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+]
+
+[[package]]
 name = "bald-name-table"
 version = "1.1.0"
 dependencies = [
@@ -3859,15 +3867,29 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
  "bald-input-name",
  "bald-input-types",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-names",
  "bytemuck",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-resolve-wrap-metadata"
+version = "3.0.0"
+dependencies = [
+ "bald-elf-types",
+ "bald-input-name",
+ "bald-input-types",
+ "bald-name-routes",
+ "bald-rayon",
+ "bald-resolve-types",
  "rustc-hash",
 ]
 
@@ -4618,7 +4640,7 @@ dependencies = [
 
 [[package]]
 name = "bald-version-script"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-byte-search",
  "bald-demangle",
@@ -6044,10 +6066,11 @@ dependencies = [
 
 [[package]]
 name = "bald-wrap-rename"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-input-storage",
  "bald-resolve-types",
+ "bald-resolve-wrap-metadata",
  "rustc-hash",
 ]
 

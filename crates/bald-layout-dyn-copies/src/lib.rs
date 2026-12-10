@@ -64,7 +64,7 @@ pub fn allocate(
             if displaced.contains(&copy.global) {
                 continue;
             }
-            let global = &resolution.globals[copy.global.index()];
+            let global = resolution.globals.get(copy.global);
             if let Some(metadata) = dynamic_metadata(copy.global, resolution, effective)
                 && let Some(dso) = metadata.source.dso()
                 && let Some(symbol) = dsos[dso.index()].defs.get(global.name())
@@ -81,7 +81,7 @@ pub fn allocate(
             let global = copies[index].global;
             if let Some(metadata) = dynamic_metadata(global, resolution, effective)
                 && let Some(dso) = metadata.source.dso()
-                && let Some(symbol) = dsos[dso.index()].defs.get(resolution.globals[global.index()].name())
+                && let Some(symbol) = dsos[dso.index()].defs.get(resolution.globals.get(global).name())
             {
                 strong.entry((dso, symbol.value)).or_insert(index);
             }
@@ -107,7 +107,7 @@ pub fn allocate(
             .ok_or_else(|| bald_error::internal("internal error: COPY relocation source DSO is out of range"))?;
         let global = resolution
             .globals
-            .get(global_index.index())
+            .try_get(global_index)
             .ok_or_else(|| bald_error::internal("internal error: COPY relocation global is out of range"))?;
         let symbol = source.definition(global.name());
         if symbol.is_some_and(|symbol| symbol.is_absolute()) {
@@ -203,7 +203,7 @@ pub fn allocate(
         // COPY symbol keeps its prevailing IR COMMON's original strong binding.
         if copy.weak
             && !lld
-            && resolution.globals[copy.global.index()].undef_type() & bald_resolve_types::IR_COMMON_PROVIDER != 0
+            && resolution.globals.get(copy.global).undef_type() & bald_resolve_types::IR_COMMON_PROVIDER != 0
         {
             copy.weak = false;
         }

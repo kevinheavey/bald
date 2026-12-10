@@ -11,7 +11,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_types::{SHF_TLS, SHN_ABS, STT_NOTYPE, STT_TLS};
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::{Definition, Global, TLS_PLAIN_REFERENCE, TLS_REFERENCE, tls_mismatch};
+use bald_resolve_types::{Definition, GlobalTable, TLS_PLAIN_REFERENCE, TLS_REFERENCE, tls_mismatch};
 
 /// The other side of a confirmed mismatch, filled from the symbol scan.
 struct Mismatch {
@@ -29,7 +29,7 @@ struct Mismatch {
 /// type really disagrees with a reference's.
 pub fn diagnose_tls_mismatches(
     (files, dsos): (&[FileRef<'_>], &[SharedObject<'_>]),
-    globals: &[Global<'_>],
+    globals: &GlobalTable<'_>,
     file_globals: &[&mut [GlobalId]],
     candidates: &[GlobalId],
     (lld, plugin_definitions): (bool, &[Vec<u8>]),
@@ -38,7 +38,7 @@ pub fn diagnose_tls_mismatches(
 ) {
     let mut pending: FxHashMap<u32, Mismatch> = FxHashMap::default();
     for &id in candidates {
-        let global = &globals[id.index()];
+        let global = globals.get(id);
         let unprovided = match global.def() {
             Definition::WeakUndef | Definition::DeferredUndef => true,
             // LLD's `-r` imports an unresolved name with no library behind it.
@@ -127,7 +127,7 @@ pub fn diagnose_tls_mismatches(
         return;
     }
     if !lld && !plugin_definitions.is_empty() {
-        let queried: FxHashMap<&[u8], u32> = pending.keys().map(|&id| (globals[id as usize].name(), id)).collect();
+        let queried: FxHashMap<&[u8], u32> = pending.keys().map(|&id| (globals.at(id as usize).name(), id)).collect();
         for name in plugin_definitions {
             if let Some(&id) = queried.get(name.as_slice()) {
                 pending.get_mut(&id).unwrap().plugin_defined = true;
@@ -168,7 +168,7 @@ pub fn diagnose_tls_mismatches(
                 && symbol.sym_type() == STT_NOTYPE
                 && (mismatch.plugin_defined
                     || file.symbol_features.lto_generated()
-                        && matches!(globals[id.index()].def(), Definition::Section(definition)
+                        && matches!(globals.get(*id).def(), Definition::Section(definition)
                             if file_index < definition.file.index()
                                 && files[definition.file.index()].symbol_features.lto_generated())
                         && unused_reference(file, first + offset, &mut used))
@@ -195,7 +195,7 @@ pub fn diagnose_tls_mismatches(
     ids.sort_unstable();
     for id in ids {
         let mismatch = &pending[&id];
-        let global = &globals[id as usize];
+        let global = globals.at(id as usize);
         if let Some((tls, plain)) = mismatch.references_only {
             if let (Some(tls), Some(plain)) = (tls, plain) {
                 errors.push(bald_args_diagnostics::ResolveError::new(

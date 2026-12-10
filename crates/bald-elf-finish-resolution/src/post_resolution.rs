@@ -65,7 +65,7 @@ pub fn apply(diagnostics: &Diagnostics, request: PostResolutionRequest<'_, '_>) 
         discarded,
     } = request;
     if options.no_define_common {
-        for global in &mut resolution.globals {
+        for mut global in resolution.globals.iter_mut() {
             if matches!(global.def(), resolve::Definition::Common { .. }) {
                 global.set_def(resolve::Definition::Dynamic {
                     source: resolve::DynamicSource::UNRESOLVED,
@@ -239,10 +239,10 @@ fn exported_sections(
         return bald_gc_start_stop::exports::exported_section_roots(files, resolution, options.version_script);
     }
     let section_of = |id: bald_input_types::GlobalId| {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.get(id);
         if !matches!(global.visibility(), 0 | 3)
             || options.version_script.is_some_and(|script| {
-                script.classify_global::<_, false>(&resolution.globals, id.index(), global.name()).is_none()
+                script.classify_global::<false>(resolution.globals.identity(), id.index(), global.name()).is_none()
             })
         {
             return None;

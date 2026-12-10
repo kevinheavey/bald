@@ -208,7 +208,7 @@ pub(super) fn target_names<'link>(
         let base = layout.sections.outsecs[plt.code].addr + plt.header_size;
         for (index, global) in dynamic.metadata.plt_syms.iter().enumerate() {
             let address = base + index as u64 * plt.entry_size;
-            let spelling = resolution.globals[global.index()].name();
+            let spelling = resolution.globals.get(*global).name();
             if let Some(name) = targets.get_mut(&address) {
                 name.get_or_insert(spelling);
             }

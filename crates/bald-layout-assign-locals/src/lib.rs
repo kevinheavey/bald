@@ -561,7 +561,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         && !matches!(object.symbols[local_capacity].sym_type(), STT_TLS | STT_SECTION)
     {
         let id = context.resolution.file_globals[file_index][0];
-        let global = &context.resolution.globals[id.index()];
+        let global = context.resolution.globals.get(id);
         let value = context.resolution.values.get(id);
         // Nonzero ordinary globals take none of the merge/TLS/discard flags.
         if global.value(value).is_some_and(|value| value != 0) {
@@ -782,7 +782,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
         if ahead_on
             && let Some(&id) = file_globals.get(offset)
             && !dead.get(id.index() / 64).is_some_and(|word| word & (1 << (id.index() % 64)) != 0)
-            && let Some(global) = context.resolution.globals.get(id.index())
+            && let Some(global) = context.resolution.globals.try_get(id)
         {
             prefetch_read(&global.def());
             if let Some(value) = context.resolution.values.as_slice().get(id.index()) {
@@ -872,7 +872,7 @@ pub fn global_slot<const WIDE: bool>(
     let (value, discarded, import_flags) = if swept {
         (bald_input_types::SymbolValue::ZERO, true, 0)
     } else {
-        let global = &context.resolution.globals[global_index.index()];
+        let global = context.resolution.globals.get(global_index);
         let value = context.resolution.values.get(global_index);
         // A surviving definition at address zero is not a discarded target.
         let discarded =

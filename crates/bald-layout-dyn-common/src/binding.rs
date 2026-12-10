@@ -88,7 +88,7 @@ impl<'a> BindingPolicy<'a> {
         // Ordinary LLD exports interpose without consulting their input type.
         // Protected visibility still binds locally, including COMMON/script symbols.
         if self.lld && self.bsymbolic == Bsymbolic::Off && !self.dynamic_list_symbolic {
-            return resolution.globals[id.index()].visibility() != 3;
+            return resolution.globals.get(id).visibility() != 3;
         }
         self.preemptible_export_general::<HAS_PLT>(files, resolution, id)
     }
@@ -99,7 +99,7 @@ impl<'a> BindingPolicy<'a> {
         resolution: &Resolution<'_>,
         id: GlobalId,
     ) -> bool {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.get(id);
         // Protection applies to COMMON too, before storage is assigned.
         if !self.lld && matches!(global.def(), Definition::LinkerDefined) && resolution.start_stop_defined.contains(&id)
         {
@@ -198,7 +198,7 @@ impl<'a> BindingPolicy<'a> {
         if !self.may_preempt() {
             return false;
         }
-        let global = &resolution.globals[id];
+        let global = resolution.globals.at(id);
         if global.visibility() != 0
             || !self.preemptible_export::<true>(files, resolution, GlobalId::from_usize_unchecked(id))
         {
@@ -217,8 +217,8 @@ impl<'a> BindingPolicy<'a> {
                 return false;
             }
         }
-        !self
-            .version_script
-            .is_some_and(|script| script.classify_global::<_, false>(&resolution.globals, id, global.name()).is_none())
+        !self.version_script.is_some_and(|script| {
+            script.classify_global::<false>(resolution.globals.identity(), id, global.name()).is_none()
+        })
     }
 }

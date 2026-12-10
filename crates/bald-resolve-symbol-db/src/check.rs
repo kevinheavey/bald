@@ -102,7 +102,7 @@ pub fn verify(
         &db,
         files,
         |file, row| {
-            let global = &mid.globals[mid.file_globals[file].get(row)?.index()];
+            let global = mid.globals.get(*mid.file_globals[file].get(row)?);
             Some(Chosen { def: global.def(), rank: global.rank() })
         },
         20,

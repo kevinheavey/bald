@@ -2,7 +2,8 @@ use super::*;
 use bald_input_storage::ArenaAlloc;
 use bald_resolve_shard_state::ShardOut;
 use bald_resolve_types::{
-    NSHARDS, PositionalHistory, RANK_COMMON, Shard, ShardEntry, name_confirm, name_hash, shard_of_hash,
+    Global, GlobalTable, NSHARDS, PositionalHistory, RANK_COMMON, Shard, ShardEntry, name_confirm, name_hash,
+    shard_of_hash,
 };
 
 fn merged_snapshot(workers: usize) -> Vec<String> {
@@ -61,7 +62,7 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
         let merged = merge_mid(
             ResolveMid {
                 name_hash_keys: keys,
-                globals,
+                globals: GlobalTable::from_vec(globals),
                 shard_out,
                 file_globals,
                 errors: vec![ResolveError::other("initial".to_string())],
@@ -77,12 +78,12 @@ fn merged_snapshot(workers: usize) -> Vec<String> {
         assert!(merged.file_globals[2].is_empty());
         for (index, name) in names.iter().enumerate() {
             let global = merged.file_globals[0][index];
-            assert_eq!(merged.globals[global.index()].name(), name.as_bytes());
+            assert_eq!(merged.globals.get(global).name(), name.as_bytes());
             assert_eq!(lookup_gidx(&merged.shards, keys, name.as_bytes()), Some(global));
             assert_eq!(merged.file_globals[1][names.len() - 1 - index], global);
         }
         assert_eq!(merged.undefined.len(), 32);
-        assert!(merged.undefined.iter().all(|global| merged.globals[global.index()].rank() == RANK_UNDEF));
+        assert!(merged.undefined.iter().all(|global| merged.globals.get(*global).rank() == RANK_UNDEF));
         assert_eq!(merged.tls_candidates.len(), names.len());
         let mut snapshot: Vec<String> = merged.errors.into_iter().map(|error| error.message).collect();
         for (shard, map) in merged.shards.maps.iter().enumerate() {
@@ -113,9 +114,9 @@ fn shared_real_alias_mentions_cannot_inherit_literal_option_force() {
         (0..NSHARDS).map(|_| Shard::new_in(ArenaAlloc::new(&storage))).collect(),
         None,
     );
-    let mut globals = Vec::new();
+    let mut globals = GlobalTable::new();
     let foo = bald_resolve_types::intern_extra(&mut shards, &mut globals, keys, b"foo");
-    globals[foo.index()].set_strong_ref(Some(bald_resolve_types::StrongReference::Forced));
+    globals.get_mut(foo).set_strong_ref(Some(bald_resolve_types::StrongReference::Forced));
     bald_resolve_wrap_metadata::transfer(
         &[],
         [(b"__real_foo".as_slice(), false)].into_iter(),
@@ -125,5 +126,5 @@ fn shared_real_alias_mentions_cannot_inherit_literal_option_force() {
         keys,
         &mut globals,
     );
-    assert!(globals[foo.index()].strong_ref().is_none());
+    assert!(globals.get(foo).strong_ref().is_none());
 }

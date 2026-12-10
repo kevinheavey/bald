@@ -18,7 +18,7 @@ pub fn bind(resolution: &mut Resolution<'_>, dsos: &[SharedObject<'_>], files: &
         return false;
     }
     let mut deferred = false;
-    for (index, global) in resolution.globals.iter_mut().enumerate() {
+    for (index, mut global) in resolution.globals.iter_mut().enumerate() {
         if !matches!(global.def(), Definition::Common { .. }) {
             continue;
         }

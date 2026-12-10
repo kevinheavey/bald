@@ -77,7 +77,7 @@ pub fn owners(
     for (file_index, file) in files.iter().enumerate() {
         for (local, &id) in resolution.file_globals[file_index].iter().enumerate() {
             let symbol = &file.symbols[file.first_global + local];
-            if !matches!(resolution.globals[id.index()].def(), Definition::Common { .. }) {
+            if !matches!(resolution.globals.get(id).def(), Definition::Common { .. }) {
                 continue;
             }
             let event = if symbol.is_common() {
@@ -103,7 +103,7 @@ pub fn owners(
     }
     for (&id, rows) in &mut events {
         for (index, dso) in dsos.iter().enumerate() {
-            if let Some(symbol) = dso.definition(resolution.globals[id.index()].name()) {
+            if let Some(symbol) = dso.definition(resolution.globals.get(id).name()) {
                 rows.push((dso_positions[index], Event::Shared(symbol.size)));
             }
         }

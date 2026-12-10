@@ -18,7 +18,7 @@ pub fn check(
     exports.retain(|&id| {
         let before_libraries = index < *library_exports;
         index += 1;
-        let g = &resolution.globals[id.index()];
+        let g = resolution.globals.get(id);
         let Definition::Section(r) = g.def() else {
             return true;
         };

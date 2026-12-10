@@ -18,7 +18,7 @@ use bald_layout_types::{CopyRelocation, DynamicMetadata, DynsymMap, GlobalSet, P
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_RELAXABLE, GF_UNDEFINED_WEAK, target_of,
 };
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::{Definition, GlobalTable, GlobalView, Resolution};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
@@ -59,7 +59,7 @@ pub fn build_global_flags(
     let globals = &resolution.globals;
     // A global swept into a dropped section is no live relocation's target: its symbol is not read.
     let swept = |g: usize| resolution.gc_dead_globals.get(g / 64).is_some_and(|word| word >> (g % 64) & 1 != 0);
-    let classify = |(g, glob): (usize, &bald_resolve_types::Global)| {
+    let classify = |(g, glob): (usize, GlobalView)| {
         if ahead_on && !swept(g + 12) {
             prefetch_definition(files, &resolution.globals, g);
         }
@@ -127,10 +127,10 @@ pub fn build_global_flags(
     }
 }
 #[inline(always)]
-fn prefetch_definition(files: &[FileRef], globals: &[bald_resolve_types::Global], g: usize) {
+fn prefetch_definition(files: &[FileRef], globals: &GlobalTable, g: usize) {
     let definition = |ahead: usize| {
         globals
-            .get(g + ahead)?
+            .try_get(GlobalId::from_usize_unchecked(g + ahead))?
             .def()
             .section()
             .and_then(|reference| Some((files.get(reference.file.index())?, reference)))
@@ -156,7 +156,7 @@ pub fn base_relative_global(
 ) -> bool {
     // A preemptible export's address is chosen by the loader (it may be
     // interposed): a symbolic dynamic relocation binds it, never RELATIVE.
-    let global = &resolution.globals[gidx.index()];
+    let global = resolution.globals.get(gidx);
     let protected_object = global.visibility() == 3
         && global.def().section().is_some_and(|r| {
             let file = &files[r.file.index()];
@@ -168,7 +168,7 @@ pub fn base_relative_global(
     if !protected_object && dynamic.is_some_and(|d| d.preemptible.contains(&gidx)) {
         return false;
     }
-    match resolution.globals[gidx.index()].def() {
+    match resolution.globals.get(gidx).def() {
         Definition::Section(r) => !files[r.file.index()].symbols[r.sym.index()].is_abs(),
         Definition::LinkerDefined => {
             !absolute_assigned(resolution, gidx.index())
@@ -333,7 +333,7 @@ pub fn ifunc_got_resolver(
 /// lives in a DSO, or it is a preemptible export of this shared library?
 #[inline]
 fn is_interposable(resolution: &Resolution, preemptible: &GlobalSet, gidx: GlobalId) -> bool {
-    matches!(resolution.globals[gidx.index()].def(), Definition::Dynamic { .. }) || preemptible.contains(&gidx)
+    matches!(resolution.globals.get(gidx).def(), Definition::Dynamic { .. }) || preemptible.contains(&gidx)
 }
 /// The global a relocation target names if references to it must stay
 /// loader-mediated (PLT / GLOB_DAT / symbolic reloc).
@@ -378,7 +378,7 @@ pub fn symbolic_word_gidx(
                 && obj.e_machine == bald_elf_types::EM_PPC64
                 && obj.e_flags & 3 == 2)
         || weak_words
-            && matches!(resolution.globals[gidx.index()].def(), Definition::WeakUndef)
+            && matches!(resolution.globals.get(gidx).def(), Definition::WeakUndef)
             && global_flags[gidx.index()] & GF_INTERPOSABLE != 0
             && (obj.sections[section].sh_flags & SHF_WRITE != 0 || global_flags[gidx.index()] & GF_NOTEXT_WORD != 0))
         .then_some(gidx)
@@ -418,7 +418,7 @@ pub fn symbol_size(
     if resolution.is_defsym_alias(gidx) {
         return 0;
     }
-    match resolution.globals[gidx.index()].def() {
+    match resolution.globals.get(gidx).def() {
         Definition::Section(id) => section_size(files[id.file.index()], id),
         Definition::Common { size, .. } => size,
         Definition::Dynamic { source, size, .. } => {

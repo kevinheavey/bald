@@ -269,7 +269,7 @@ fn referenced_heads(
 }
 
 fn global_offset(layout: EndbrLayout<'_, '_>, global: bald_input_types::GlobalId) -> Option<usize> {
-    let Definition::Section(target) = layout.resolution.globals[global.index()].def() else {
+    let Definition::Section(target) = layout.resolution.globals.get(global).def() else {
         return None;
     };
     let file = target.file.index();
@@ -429,7 +429,7 @@ fn binding(
         if !unique.get(global.index()).copied().unwrap_or(false) {
             return None;
         }
-        let resolved = &layout.resolution.globals[global.index()];
+        let resolved = layout.resolution.globals.get(global);
         let Definition::Section(target) = resolved.def() else {
             return None;
         };

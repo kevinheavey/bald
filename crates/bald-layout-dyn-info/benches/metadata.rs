@@ -125,7 +125,7 @@ fn run() {
     let mut ordinary = Vec::new();
     let mut canonical = Vec::new();
     for &id in &order {
-        if matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined) {
+        if matches!(resolution.globals.get(id).def(), Definition::LinkerDefined) {
             continue;
         }
         if shape == "canonical" || shape == "mixed" && id.index() % 2 == 0 {
@@ -147,7 +147,7 @@ fn run() {
         assert_eq!(output.dynsym_map.index(id).index(), index + 1);
         assert_eq!(
             output.canonical_plts.contains(&id),
-            !matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined)
+            !matches!(resolution.globals.get(id).def(), Definition::LinkerDefined)
                 && (shape == "canonical" || shape == "mixed" && id.index() % 2 == 0)
         );
     }

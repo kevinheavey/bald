@@ -45,7 +45,7 @@ pub(super) fn symbols<'link>(
         let prefix = if pic { b"00008000.got2.plt_pic32.".as_slice() } else { b"00000000.plt_call32." };
         let (kind, size) = if layout.target.lld { (STT_FUNC, plt.entry_size) } else { (bald_elf_types::STT_NOTYPE, 0) };
         for (i, id) in dynamic.metadata.plt_syms.iter().enumerate() {
-            let name = resolution.globals[id.index()].name();
+            let name = resolution.globals.get(*id).name();
             push(plt.code.index(), base + i as u64 * plt.entry_size, size, prefix, name, kind);
         }
     }
@@ -54,7 +54,7 @@ pub(super) fn symbols<'link>(
         let count = layout.synthetic.iplt.keys.len() as u64;
         for (i, key) in layout.synthetic.iplt.keys.iter().enumerate() {
             let name = match *key {
-                GotTarget::Global(id) => resolution.globals[id.index()].name(),
+                GotTarget::Global(id) => resolution.globals.get(id).name(),
                 GotTarget::Local(file, sym) => files[file.index()].sym_name(&files[file.index()].symbols[sym.index()]),
             };
             let prefix = if layout.target.lld { b"__plt_".as_slice() } else { b"00000000.plt_call." };

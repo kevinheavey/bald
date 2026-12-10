@@ -187,11 +187,11 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         .iter()
         .map(|key| -> Result<u64> {
             let origin = match *key {
-                GotTarget::Global(gidx) => match resolution.globals[gidx.index()].def() {
+                GotTarget::Global(gidx) => match resolution.globals.get(gidx).def() {
                     Definition::Section(origin) => origin,
                     Definition::LinkerDefined => {
                         return script_syms
-                            .get(resolution.globals[gidx.index()].name())
+                            .get(resolution.globals.get(gidx).name())
                             .copied()
                             .context("script IFUNC without an evaluated resolver");
                     }
@@ -220,12 +220,12 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     let defined = resolution
         .lookup_idx(entry)
         .filter(|&id| {
-            let g = &resolution.globals[id.index()];
+            let g = resolution.globals.get(id);
             !(matches!(g.def(), Definition::WeakUndef)
                 && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
                 || matches!(g.def(), Definition::Dynamic { source, .. } if source.dso().is_none()))
         })
-        .and_then(|id| resolution.globals[id.index()].value(resolution.values.get(id)));
+        .and_then(|id| resolution.globals.get(id).value(resolution.values.get(id)));
     let entry_addr = match defined {
         Some(addr) if thumb_entry => addr | 1,
         Some(addr) => addr,
@@ -311,7 +311,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
             && !iplt.slots.is_empty()
             && dyn_info.as_ref().is_some_and(|info| {
                 info.metadata.dynsyms.iter().any(|&id| {
-                    resolution.globals[id.index()].def().section().is_some_and(|input| {
+                    resolution.globals.get(id).def().section().is_some_and(|input| {
                         let sym = &files[input.file.index()].symbols[input.sym.index()];
                         sym.binding() == STB_GNU_UNIQUE
                             || sym.sym_type() == STT_GNU_IFUNC
@@ -327,7 +327,7 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     let ppc64_toc = if arch.is_ppc64() {
         resolution
             .lookup_idx(b".TOC.")
-            .and_then(|id| resolution.globals[id.index()].value(resolution.values.get(id)))
+            .and_then(|id| resolution.globals.get(id).value(resolution.values.get(id)))
             .unwrap_or_else(|| {
                 let toc = outsecs.iter().find(|s| s.name.as_ref() == b".toc" && s.size != 0).map(|s| s.addr);
                 bald_elf_ppc64::toc_pointer(got_addr, toc, opts.lld)

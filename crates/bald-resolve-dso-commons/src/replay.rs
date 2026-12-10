@@ -160,7 +160,7 @@ pub fn bind(
             .collect();
     for mut candidate in candidates {
         candidate.events.sort_by_key(|&(at, within, _)| (at, within));
-        let name = resolution.globals[candidate.global.index()].name();
+        let name = resolution.globals.get(candidate.global).name();
         let preferred = original.get(name).copied();
         let (mut preferred_weak, mut preferred_dso) = (None, None);
         let mut state = Binding::Empty;
@@ -168,7 +168,7 @@ pub fn bind(
         let mut bound_common = false;
         // Native visibility takes effect at its declaration, not retroactively
         // from the final merged symbol. Retain undated archive exclusions.
-        let mut local = !candidate.positioned_local && resolution.globals[candidate.global.index()].visibility() != 0;
+        let mut local = !candidate.positioned_local && resolution.globals.get(candidate.global).visibility() != 0;
         let mut initialized_provider = None;
         let mut common_size = 0;
         let mut common_align = 1;
@@ -417,7 +417,7 @@ pub fn bind(
         {
             state = Binding::Dynamic { source, binding: source };
         }
-        let global = &mut resolution.globals[candidate.global.index()];
+        let mut global = resolution.globals.get_mut(candidate.global);
         match state {
             Binding::Common { size, align, .. } => {
                 global.set_def(Definition::Common { size, align });
@@ -449,7 +449,7 @@ pub fn bind(
         }
     }
     resolution.strong_dynamic_references.retain(|id| {
-        !by_global.contains_key(id) || matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. })
+        !by_global.contains_key(id) || matches!(resolution.globals.get(*id).def(), Definition::Dynamic { .. })
     });
     Ok(())
 }

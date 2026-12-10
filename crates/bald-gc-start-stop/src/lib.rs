@@ -65,7 +65,7 @@ pub fn dynamic_globals(
             let Some(id) = cached else {
                 continue;
             };
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.get(id);
             if !matches!(global.def(), Definition::LinkerDefined) {
                 continue;
             }
@@ -120,7 +120,7 @@ fn defined_markers<'a, const INCLUDE_RENAMED: bool>(
     let mut names: Vec<&[u8]> = Vec::new();
     let mut markers: Vec<(GlobalId, u32)> = Vec::new();
     for &gi in &resolution.start_stop_defined {
-        let global = &resolution.globals[gi.index()];
+        let global = resolution.globals.get(gi);
         if !matches!(global.def(), Definition::LinkerDefined) || resolution.is_defsym_alias(gi) {
             continue;
         }
@@ -198,7 +198,7 @@ fn restore_markers(
     }
     for (gi, name) in markers {
         if !live[name as usize] {
-            let global = &mut resolution.globals[gi.index()];
+            let mut global = resolution.globals.get_mut(gi);
             global.set_def(Definition::WeakUndef);
             global.set_rank(bald_resolve_types::RANK_UNDEF);
             if !resolution.undefined.contains(&gi) {
@@ -236,7 +236,7 @@ pub fn unbracket_script(
     unresolved: Unresolved,
 ) {
     let (mut markers, names) = defined_markers::<true>(resolution);
-    markers.retain(|(id, _)| resolution.globals[id.index()].strong_ref().is_none());
+    markers.retain(|(id, _)| resolution.globals.get(*id).strong_ref().is_none());
     if markers.is_empty() {
         return;
     }
@@ -296,14 +296,13 @@ impl<'a> StartStop<'a> {
                     continue;
                 };
                 if !matches!(
-                    resolution.globals[global.index()].def(),
+                    resolution.globals.get(global).def(),
                     Definition::LinkerDefined | Definition::Absolute { .. } | Definition::Section(_)
                 ) || markers.iter().any(|&(known, _)| known == global)
                 {
                     continue;
                 }
-                let Some(suffix) = bald_resolve_types::start_stop_target(resolution.globals[global.index()].name())
-                else {
+                let Some(suffix) = bald_resolve_types::start_stop_target(resolution.globals.get(global).name()) else {
                     continue;
                 };
                 let index = names.iter().position(|known| *known == suffix).unwrap_or_else(|| {
@@ -348,10 +347,10 @@ impl<'a> StartStop<'a> {
     ) -> bool {
         let mut rooted = vec![false; self.targets.len()];
         for &(id, name) in &self.markers {
-            let global = &resolution.globals[id.index()];
+            let global = resolution.globals.get(id);
             if matches!(global.visibility(), 0 | 3)
                 && script.is_none_or(|script| {
-                    script.classify_global::<_, true>(&resolution.globals, id.index(), global.name()).is_some()
+                    script.classify_global::<true>(resolution.globals.identity(), id.index(), global.name()).is_some()
                 })
             {
                 rooted[name as usize] = true;
@@ -553,7 +552,7 @@ fn selected_file<'a>(
 pub fn unbind_unprovided_markers(resolution: &mut Resolution<'_>, dsos: &[bald_dynamic::SharedObject<'_>]) {
     let mut changed = false;
     for &id in &resolution.start_stop_defined {
-        let global = &mut resolution.globals[id.index()];
+        let mut global = resolution.globals.get_mut(id);
         if matches!(global.def(), Definition::Dynamic { source, .. } if source == DynamicSource::UNRESOLVED)
             && !dsos.iter().any(|dso| dso.defs.contains_key(global.name()))
         {
@@ -568,6 +567,6 @@ pub fn unbind_unprovided_markers(resolution: &mut Resolution<'_>, dsos: &[bald_d
     if changed {
         resolution
             .strong_dynamic_references
-            .retain(|id| matches!(resolution.globals[id.index()].def(), Definition::Dynamic { .. }));
+            .retain(|id| matches!(resolution.globals.get(*id).def(), Definition::Dynamic { .. }));
     }
 }

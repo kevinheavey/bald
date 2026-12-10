@@ -31,7 +31,7 @@ pub fn dynamic_metadata(
     effective: &FxHashMap<GlobalId, EffectiveDynamic>,
 ) -> Option<EffectiveDynamic> {
     effective.get(&global_index).copied().or_else(|| {
-        let global = &resolution.globals[global_index.index()];
+        let global = resolution.globals.get(global_index);
         match global.def() {
             Definition::Dynamic { source, sym_type, size, .. } => Some(EffectiveDynamic { source, sym_type, size }),
             Definition::WeakUndef | Definition::DeferredUndef => Some(EffectiveDynamic {
@@ -54,10 +54,10 @@ pub fn undef_overrides(
 ) -> FxHashMap<GlobalId, (u16, u64)> {
     let mut overrides = FxHashMap::default();
     for (&global_index, metadata) in effective {
-        let original = match resolution.globals[global_index.index()].def() {
+        let original = match resolution.globals.get(global_index).def() {
             Definition::Dynamic { sym_type, size, .. } => (sym_type, size),
             Definition::WeakUndef | Definition::DeferredUndef => {
-                (resolution.globals[global_index.index()].unresolved_type(), 0)
+                (resolution.globals.get(global_index).unresolved_type(), 0)
             }
             Definition::Section(_)
             | Definition::Common { .. }
@@ -83,7 +83,7 @@ pub fn gnu_export_overrides(
     overrides: &mut FxHashMap<GlobalId, (u16, u64)>,
 ) {
     for &id in exports {
-        let global = &resolution.globals[id.index()];
+        let global = resolution.globals.get(id);
         let bald_resolve_types::Definition::Section(origin) = global.def() else { continue };
         let file = &files[origin.file.index()];
         let symbol = &file.symbols[origin.sym.index()];
@@ -134,8 +134,7 @@ pub fn gnu_common_overrides(
         return;
     }
     for &id in exports {
-        let (Some(&common), Definition::Section(origin)) = (sizes.get(&id), resolution.globals[id.index()].def())
-        else {
+        let (Some(&common), Definition::Section(origin)) = (sizes.get(&id), resolution.globals.get(id).def()) else {
             continue;
         };
         let symbol = &files[origin.file.index()].symbols[origin.sym.index()];
@@ -162,7 +161,7 @@ pub fn ppc64_local_entries(
     for &id in globals {
         let Some(metadata) = dynamic_metadata(id, resolution, effective) else { continue };
         let Some(provider) = metadata.source.dso().and_then(|dso| dsos.get(dso.index())) else { continue };
-        let Some(symbol) = provider.definition(resolution.globals[id.index()].name()) else { continue };
+        let Some(symbol) = provider.definition(resolution.globals.get(id).name()) else { continue };
         let other = symbol.other & 0xe0;
         if other != 0 {
             let entry = overrides.entry(id).or_insert((u16::from(metadata.sym_type), metadata.size));

@@ -41,11 +41,11 @@ pub fn retain_actual(script: &Sections, resolution: &mut Resolution<'_>) {
                     if matches!(original.original, Some(Definition::Common { .. }))
                         && let Some(id) = resolution.lookup_idx(name)
                         && matches!(
-                            resolution.globals[id.index()].def(),
+                            resolution.globals.get(id).def(),
                             Definition::Common { .. } | Definition::DiscardedCommon { .. }
                         )
                     {
-                        original.original = Some(resolution.globals[id.index()].def());
+                        original.original = Some(resolution.globals.get(id).def());
                     }
                     original
                 })
@@ -53,7 +53,7 @@ pub fn retain_actual(script: &Sections, resolution: &mut Resolution<'_>) {
         },
     );
     for id in resolution.rejected_symbols.keys() {
-        let global = &mut resolution.globals[id.index()];
+        let mut global = resolution.globals.get_mut(*id);
         if matches!(global.def(), Definition::Common { .. } | Definition::DiscardedCommon { .. }) {
             global.set_def(Definition::LinkerDefined);
             global.set_rank(RANK_STRONG);
@@ -109,7 +109,7 @@ fn capture_where(
 pub fn install(names: Vec<(Vec<u8>, RejectedSymbol)>, resolution: &mut Resolution<'_>) {
     for (name, original) in names {
         if let Some(id) = resolution.lookup_idx(&name)
-            && matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined)
+            && matches!(resolution.globals.get(id).def(), Definition::LinkerDefined)
         {
             resolution.rejected_symbols.insert(id, original);
         }
@@ -120,7 +120,7 @@ pub fn install(names: Vec<(Vec<u8>, RejectedSymbol)>, resolution: &mut Resolutio
 pub fn install_potential(names: Vec<(Vec<u8>, RejectedSymbol)>, resolution: &mut Resolution<'_>) {
     for (name, mut original) in names {
         if let Some(id) = resolution.lookup_idx(&name)
-            && matches!(resolution.globals[id.index()].def(), Definition::LinkerDefined)
+            && matches!(resolution.globals.get(id).def(), Definition::LinkerDefined)
         {
             if let Some(&definition) = resolution.original_script_defs.get(&id) {
                 original.original = Some(definition);
@@ -137,7 +137,7 @@ pub fn install_potential(names: Vec<(Vec<u8>, RejectedSymbol)>, resolution: &mut
 pub fn prepare_common(resolution: &mut Resolution<'_>) {
     for (&id, original) in &*resolution.rejected_symbols {
         if let Some(definition @ Definition::Common { .. }) = original.original {
-            resolution.globals[id.index()].set_def(definition);
+            resolution.globals.get_mut(id).set_def(definition);
             resolution.has_common = true;
         }
     }
@@ -146,7 +146,7 @@ pub fn prepare_common(resolution: &mut Resolution<'_>) {
 /// LLD drops a rejected late body's assignments as well as its section list.
 pub fn restore_late(resolution: &mut Resolution<'_>, dsos: &[bald_dynamic::SharedObject<'_>], shared: bool) {
     for (&id, original) in &*resolution.rejected_symbols {
-        let global = &mut resolution.globals[id.index()];
+        let mut global = resolution.globals.get_mut(id);
         global.set_def(original.original.unwrap_or(Definition::WeakUndef));
         global.set_rank(original.original_rank);
         global.set_visibility(original.original_visibility);

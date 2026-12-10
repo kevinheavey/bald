@@ -25,7 +25,7 @@ fn probes_cache_final_values_and_leave_unseeded_cycles_unknown() {
         ("constant", Expr::Num(42)),
     ] {
         let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name.as_bytes());
-        resolution.globals[id.index()].set_def(Definition::LinkerDefined);
+        resolution.globals.get_mut(id).set_def(Definition::LinkerDefined);
         script.edit_commands(|commands| {
             commands.push(Command::Assign(Assign {
                 expr,
@@ -65,7 +65,7 @@ fn location_symbols_are_addresses_inside_sections() {
         .iter()
         .map(|name| {
             let id = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, name.as_bytes());
-            resolution.globals[id.index()].set_def(Definition::LinkerDefined);
+            resolution.globals.get_mut(id).set_def(Definition::LinkerDefined);
             id
         })
         .collect();

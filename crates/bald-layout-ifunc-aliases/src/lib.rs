@@ -19,7 +19,7 @@ pub fn canonicalize(
         let mut canonical_globals = 0;
         for &target in &iplt.canonical {
             if let bald_got_types::GotTarget::Global(id) = target
-                && let Definition::Section(origin) = resolution.globals[id.index()].def()
+                && let Definition::Section(origin) = resolution.globals.get(id).def()
             {
                 global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
                 canonical_globals += 1;
@@ -111,7 +111,7 @@ fn definition_slots(
     let mut definitions = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
     for &target in &iplt.canonical {
         if let bald_got_types::GotTarget::Global(id) = target
-            && let Definition::Section(origin) = resolution.globals[id.index()].def()
+            && let Definition::Section(origin) = resolution.globals.get(id).def()
             && (!lld || owns_definition(files, resolution, id, origin))
         {
             definitions.insert(origin, iplt.slots[&target]);

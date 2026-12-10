@@ -11,7 +11,7 @@ pub fn lld_type(
     file_positions: &[usize],
     dso_positions: &[usize],
 ) -> u8 {
-    let symbol = &resolution.globals[global.index()];
+    let symbol = resolution.globals.get(global);
     // LLD keeps an offered definition's type even if --as-needed drops its DSO.
     if let Definition::Dynamic { sym_type, .. } = symbol.def() {
         return sym_type;

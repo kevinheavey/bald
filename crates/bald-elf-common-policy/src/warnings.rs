@@ -50,7 +50,7 @@ pub fn warn_common(
             rustc_hash::FxHashSet::default()
         };
         for run in commons.chunk_by(|a, b| a == b) {
-            let global = &resolution.globals[run[0].index()];
+            let global = resolution.globals.get(run[0]);
             let name = diagnostics.symbol(global.name());
             let dynamic = (!lld)
                 .then(|| dsos.iter().find_map(|dso| dso.definition(global.name()).map(|sym| (*sym, dso))))
@@ -74,7 +74,7 @@ pub fn warn_common(
                 if !symbol.is_common() {
                     continue;
                 }
-                let global = &resolution.globals[id.index()];
+                let global = resolution.globals.get(id);
                 let name = diagnostics.symbol(global.name());
                 let definition = if let Definition::Section(def) = global.def() {
                     let owner = files[def.file.index()];

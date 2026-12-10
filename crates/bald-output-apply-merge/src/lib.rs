@@ -1,4 +1,5 @@
 use anyhow::Result;
+use bald_resolve_types::GlobalTable;
 
 use bald_input_types::{ObjectFile, SectionId, SymbolValue};
 use bald_layout_merge_types::{FragMap, OutputSection};
@@ -8,7 +9,7 @@ use bald_output_apply_types::{Job, RelocationLayout};
 
 #[derive(Clone, Copy)]
 pub struct GlobalSections<'a> {
-    globals: &'a [bald_resolve_types::Global<'a>],
+    globals: &'a GlobalTable<'a>,
     files: &'a [&'a mut [bald_input_types::GlobalId]],
 }
 
@@ -355,7 +356,7 @@ fn global_section_value(
     addend: i64,
 ) -> Result<u64> {
     let global = resolution.files[job.section.file().index()][sym - obj.first_global];
-    let bald_resolve_types::Definition::Section(reference) = resolution.globals[global.index()].def() else {
+    let bald_resolve_types::Definition::Section(reference) = resolution.globals.get(global).def() else {
         anyhow::bail!("merge section symbol has no selected definition");
     };
     let target = layout.files[reference.file.index()];

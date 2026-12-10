@@ -369,7 +369,7 @@ pub fn record_attributes(
 ) {
     use rayon::prelude::*;
     let aliases = bald_dso_aliases::StrongAliases::default();
-    flags.par_iter_mut().zip(&resolution.globals).for_each(|(flag, global)| {
+    flags.par_iter_mut().zip(resolution.globals.par_iter()).for_each(|(flag, global)| {
         if let Definition::Section(r) = global.def() {
             *flag |= files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
         } else if gnu_nopie
@@ -390,7 +390,7 @@ pub fn record_attributes(
     for symbol in &resolution.script_symbols {
         if gnu_aliases
             && let Some(target) = symbol.alias
-            && let Definition::Section(r) = resolution.globals[target.index()].def()
+            && let Definition::Section(r) = resolution.globals.get(target).def()
         {
             flags[symbol.global.index()] |=
                 files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
@@ -676,7 +676,7 @@ impl<A: Abi> RelocScan for Ppc64<'_, A> {
                 };
                 if let Some(g) = dso {
                     let function = matches!(
-                        s.cx.common.resolution.globals[g.index()].def(),
+                        s.cx.common.resolution.globals.get(g).def(),
                         Definition::Dynamic { sym_type: STT_FUNC | STT_GNU_IFUNC, .. }
                     );
                     if shared || (function && (A::V1 || !matches!(rtype, R_PPC64_REL32 | R_PPC64_REL64))) {

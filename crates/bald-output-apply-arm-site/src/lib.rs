@@ -67,8 +67,8 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
             if layout.shared
                 || (!layout.lld
                     && global.is_some_and(|id| {
-                        !matches!(resolution.globals[id.index()].def(), Definition::Dynamic { source, .. } if source.dso().is_some())
-                            && resolution.globals[id.index()].is_undefined_weak(resolution.values.get(id))
+                        !matches!(resolution.globals.get(id).def(), Definition::Dynamic { source, .. } if source.dso().is_some())
+                            && resolution.globals.get(id).is_undefined_weak(resolution.values.get(id))
                             && layout.got.get(&GotEntry::TlsDesc(GotTarget::Global(id))).is_some()
                     })) =>
         {
@@ -130,7 +130,7 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
         && s == 0
         && layout.lld
         && global.is_some_and(|id| {
-            let (g, value) = (&resolution.globals[id.index()], resolution.values.get(id));
+            let (g, value) = (resolution.globals.get(id), resolution.values.get(id));
             g.is_undefined_weak(value) && !g.is_unbound_weak(value)
         })
     {
@@ -147,8 +147,7 @@ pub fn apply_arm<const BE: bool>(dst: &mut [u8], input: ApplyInput<'_, '_>) -> R
         s = *layout.iplt_resolvers.get(slot.index()).ok_or_else(|| err_ctx("IFUNC word has no resolver"))? as i64;
     }
     let undef_weak = s == 0
-        && global
-            .is_some_and(|global| resolution.globals[global.index()].is_unbound_weak(resolution.values.get(global)));
+        && global.is_some_and(|global| resolution.globals.get(global).is_unbound_weak(resolution.values.get(global)));
     if layout.lld && undef_weak {
         s = bald_output_apply_arm::undefined_relative_weak(rtype, place).unwrap_or(s);
     }

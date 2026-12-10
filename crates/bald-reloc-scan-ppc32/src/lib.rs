@@ -81,7 +81,7 @@ fn add_ifunc_plt_demands(
             continue;
         };
         let global = resolution.file_globals[file.index()][index];
-        let symbol = &resolution.globals[global.index()];
+        let symbol = resolution.globals.get(global);
         if matches!(symbol.def(), bald_resolve_types::Definition::Dynamic { source, .. }
             if source.dso().and_then(|id| dsos.get(id.index()))
                 .filter(|dso| dso.has_ifunc_definitions)

@@ -201,7 +201,7 @@ pub fn discarded_alias_values(
         return;
     }
     for &index in &resolution.defsym_aliases {
-        let global = &mut resolution.globals[index.index()];
+        let mut global = resolution.globals.get_mut(index);
         if let Definition::Section(reference) = global.def()
             && let Some(section) = files[reference.file.index()].sym_real_section(reference.sym.index())
             && discarded[reference.file.index()].as_ref().is_some_and(|bits| bits[section.index()])

@@ -41,7 +41,7 @@ impl Binding<'_, '_> {
         let symbol = &obj.symbols[target.sym.index()];
         let definition = if target.sym.index() >= obj.first_global {
             let global = self.resolution.file_globals[target.file.index()][target.sym.index() - obj.first_global];
-            let entry = &self.resolution.globals[global.index()];
+            let entry = self.resolution.globals.get(global);
             if matches!(entry.def(), Definition::Dynamic { .. })
                 || self.preemptible.contains(&global)
                 || matches!(entry.def(), Definition::WeakUndef)

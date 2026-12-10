@@ -73,8 +73,8 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         }
         _ => None,
     };
-    let definition = global.map(|global| resolution.globals[global.index()].def());
-    let undef_weak = global.is_some_and(|g| resolution.globals[g.index()].is_unbound_weak(resolution.values.get(g)));
+    let definition = global.map(|global| resolution.globals.get(global).def());
+    let undef_weak = global.is_some_and(|g| resolution.globals.get(g).is_unbound_weak(resolution.values.get(g)));
     // Keep the weak address's addend when replacing PC-relative instructions
     // with load-bias-independent constants, including locally bound DSO uses.
     if !layout.lld
@@ -145,7 +145,7 @@ pub fn apply_site(dst: &mut [u8], site: Site<'_, '_>, err: &dyn Fn(&str) -> anyh
         && !layout.shared
         && obj.sections[job.section.section().index()].sh_flags & bald_elf_types::SHF_WRITE != 0
         && global.is_some_and(|id| {
-            matches!(resolution.globals[id.index()].def(),
+            matches!(resolution.globals.get(id).def(),
             Definition::Dynamic { source, .. } if source.dso().is_some())
                 && !bald_reloc_scan::dynamic_pc32(resolution, id)
         });

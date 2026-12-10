@@ -71,7 +71,7 @@ pub fn check_after<'link>(
                     // Where the target lives: a global's definition, or the
                     // local symbol's own section.
                     let target_section = match global {
-                        Some(global) => match resolution.globals[global.index()].def().section() {
+                        Some(global) => match resolution.globals.get(global).def().section() {
                             Some(reference) => files[reference.file.index()]
                                 .sym_real_section(reference.sym.index())
                                 .and_then(|section| placements[reference.file.index()].get(section.index()))
@@ -126,7 +126,7 @@ pub fn target_section<'a>(
     mut global: GlobalId,
 ) -> Option<TargetSection<'a>> {
     for _ in 0..=resolution.linker_aliases.len() {
-        let symbol = &resolution.globals[global.index()];
+        let symbol = resolution.globals.get(global);
         if let Definition::Section(reference) = symbol.def() {
             return files[reference.file.index()]
                 .sym_real_section(reference.sym.index())
@@ -206,7 +206,7 @@ pub fn record<'link>(resolution: &mut Resolution<'link>, input: OwnerInputs<'_, 
             let Some(global) = resolution.lookup_idx(name) else {
                 continue;
             };
-            if !matches!(resolution.globals[global.index()].def(), Definition::LinkerDefined) {
+            if !matches!(resolution.globals.get(global).def(), Definition::LinkerDefined) {
                 continue;
             }
             let reference =
