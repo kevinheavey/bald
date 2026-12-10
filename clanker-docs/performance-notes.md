@@ -297,6 +297,22 @@ Wild's symbol load ~135 ms; the write (231-245 against ~157 ms that day)
 partly compaction and reclaim for large output folios, with Bald holding
 5.3 GB RSS against Wild's 4.1 GB (989k faults against 389k).
 
+## Unprepared fresh outputs still reserve early (i9, 2026-12-10)
+
+A fresh output left unprepared (the large-folio limit above, or the hybrid
+host's sub-GiB route in `bald_elf_memory::start_layout_prepopulate`) had its
+whole `fallocate` in `map_output`, serially between layout and the write:
+15-32 ms for Chrome release's 703 MB with the disk 82% full (ext4 mballoc
+scanning free-space groups). Wild overlaps its file creation too. Such an
+output now has its estimate allocated on a thread during input processing
+(`bald_output_prepopulate::reserve_fresh`, held by the link's
+`bald_output_reservation::Reservation` until `open_staged` takes it); the
+open's own `fallocate` then only extends past the estimate (512 MiB for
+Chrome: 3-4 ms). 6-8 alternating rounds: Chrome release -14 ms min (with
+ICF -5 min, -21 median), ClickHouse release -14 min / -36 median, Godot
+debug -29, Blender and PyTorch release -3..-6; TensorFlow, Firefox,
+libmergedlo level.
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.

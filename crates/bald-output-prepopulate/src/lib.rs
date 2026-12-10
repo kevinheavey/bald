@@ -195,10 +195,16 @@ impl LayoutPrepopulate {
         };
         // Writers fault a moderate fresh output in large folios faster than
         // preparation fills it page by page (see the crate's limit).
+        // Its blocks are still allocated here, beside input processing.
         if !reused
             && len <= bald_large_folio_output::UNPREPARED_MAX_BYTES
             && bald_large_folio_output::large_folios(&file)
         {
+            #[cfg(target_os = "linux")]
+            // As `bald_output_policy`'s late allocation: smaller outputs skip it.
+            if reserve && len >= 128 << 20 && hold_reservation(staging, &working, file, len) {
+                return Ok(None);
+            }
             cleanup();
             return Ok(None);
         }
@@ -346,6 +352,52 @@ impl LayoutPrepopulate {
             return Ok(Some((file, map, self.reused)));
         }
         bail!("output prepopulate thread was already joined")
+    }
+}
+
+/// Where a fresh output at `path` will not be prepared: allocate its
+/// estimated `len` bytes on a thread of their own, for the output's open to
+/// take (see `bald_output_reservation`), instead of serially at that open.
+pub fn reserve_fresh(staging: &Staging, path: &Path, len: usize) {
+    #[cfg(target_os = "linux")]
+    {
+        if bald_execution::embedded() || staging.prefers_fresh_sparse() || std::fs::symlink_metadata(path).is_ok() {
+            return;
+        }
+        let Some(working) = staging.working_path(path) else {
+            return;
+        };
+        staging.clear_leftovers(path, &working);
+        let Ok(change) = bald_output_stage::cleanup::WorkingFileGuard::new() else {
+            return;
+        };
+        let Ok(file) = OpenOptions::new().read(true).write(true).create_new(true).mode(0o777).open(&working) else {
+            return;
+        };
+        staging.stage(path, &working);
+        drop(change);
+        let identity = file.metadata().ok().and_then(|md| bald_output_stage::file_identity(&file, &md));
+        if !prepopulate_supported_on_file_system(&file) || !hold_reservation(staging, &working, file, len) {
+            abandon(staging, path, &working, false, identity);
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (staging, path, len);
+}
+
+/// Allocate `file`'s first `len` bytes on a new thread and hold it for the
+/// output's open; false (`file` closed) if no thread could start.
+#[cfg(target_os = "linux")]
+fn hold_reservation(staging: &Staging, working: &Path, file: std::fs::File, len: usize) -> bool {
+    let len = libc::off_t::try_from(len).unwrap_or(0);
+    // SAFETY: a plain allocation request on an owned file descriptor.
+    let allocate = move || (unsafe { libc::fallocate(file.as_raw_fd(), 0, 0, len) } == 0).then_some(file);
+    match std::thread::Builder::new().name("bald-reserve".into()).spawn(allocate) {
+        Ok(handle) => {
+            staging.reservation().hold(working, handle);
+            true
+        }
+        Err(_) => false,
     }
 }
 

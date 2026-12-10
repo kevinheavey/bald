@@ -944,7 +944,11 @@ fn open_staged(
     reuse: bool,
 ) -> Result<Option<(std::fs::File, bool)>> {
     transaction.ensure_path_untracked(path)?;
-    transaction.staging.clear_leftovers(path, &working);
+    // A reserved fresh file is this link's own, staged at `working`.
+    let reserved = transaction.staging.reservation().take(&working);
+    if reserved.is_none() {
+        transaction.staging.clear_leftovers(path, &working);
+    }
     let existing = std::fs::symlink_metadata(path).ok();
     if existing.as_ref().is_some_and(std::fs::Metadata::is_dir) {
         let text = format!("cannot open output file {}: Is a directory", path.display());
@@ -969,7 +973,7 @@ fn open_staged(
     options.read(true).write(true).create(true).truncate(true);
     #[cfg(unix)]
     options.mode(if mode == OutputMode::Executable { 0o777 } else { 0o666 });
-    let Ok(file) = options.open(&working) else {
+    let Some(file) = reserved.or_else(|| options.open(&working).ok()) else {
         return Ok(None);
     };
     transaction.staging.stage(path, &working);

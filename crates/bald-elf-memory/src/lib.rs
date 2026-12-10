@@ -144,6 +144,9 @@ pub fn start_layout_prepopulate(
         && bald_pool_topology::linux_hybrid_host()
         && std::fs::symlink_metadata(output).is_err()
     {
+        if bald_output_policy::output::PRODUCTION.late_fallocate(false, false, (mib as u64) << 20) {
+            bald_output_prepopulate::reserve_fresh(output_transaction.staging(), output, mib << 20);
+        }
         return Ok(None);
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]

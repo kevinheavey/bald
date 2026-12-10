@@ -12977,6 +12977,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-reservation"
+version = "1.0.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "bald-output-retain"
 version = "1.0.0"
 dependencies = [
@@ -13033,6 +13040,7 @@ dependencies = [
  "bald-execution",
  "bald-input-name",
  "bald-output-rename",
+ "bald-output-reservation",
  "libc",
  "tempfile",
  "windows-sys",
