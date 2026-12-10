@@ -357,6 +357,13 @@ fn msvc_type_server_edits_patch() {
         assert!(log.contains("patch-link"), "{n}: {log}");
         check(n);
     }
+    // A body edit adds no types: the patch leaves the TPI unread.
+    compile("second", second(3).replace("increment=e.a;", "increment=e.a+1;"));
+    let log = link_log(&mut linker);
+    assert!(log.contains("patch-link") && !log.contains("pe-patch-tpi-gather"), "{log}");
+    assert_eq!(Command::new(&image).status().unwrap().code(), Some(45));
+    pdbutil(&["dump", "-all"], &pdb);
+    assert!(pdbutil(&["dump", "-symbols"], &pdb).contains("(Extra3), register"));
     fs::remove_file(&compiler_pdb).unwrap();
     compile("first", first().into());
     compile("second", second(4));

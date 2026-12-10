@@ -106,6 +106,13 @@ def sites(text: str) -> list[tuple[int, int]]:
     return sorted(set(found))
 
 
+# MSVC deprecates `getenv` (C4996), which builds that treat warnings as
+# errors (O3DE) refuse: the inserted lines silence it.
+MSVC = '#if defined(_MSC_VER) && !defined(__clang__)\n'
+UNSAFE = f'{MSVC}#pragma warning(push)\n#pragma warning(disable: 4996)\n#endif\n'
+SAFE = f'\n{MSVC}#pragma warning(pop)\n#endif'
+
+
 def edit(text: str, kind: str, step: int, rng: random.Random) -> str:
     """bench-incremental-windows.py's edits, at either brace style's functions."""
     lines = text.split('\n')
@@ -117,10 +124,10 @@ def edit(text: str, kind: str, step: int, rng: random.Random) -> str:
     elif kind == 'body':
         lines.insert(at, f'  {{ volatile int {tag.lower()} = {step}; (void){tag.lower()}; }}')
     elif kind == 'print':
-        lines.insert(at, f'  if (::getenv("{tag}")) ::fputs("{tag}\\n", stderr);')
+        lines.insert(at, f'{UNSAFE}  if (::getenv("{tag}")) ::fputs("{tag}\\n", stderr);{SAFE}')
         lines.insert(0, '#include <cstdio>\n#include <cstdlib>')
     elif kind == 'call':
-        lines.insert(at, f'  if (::getenv("{tag}")) ::abort();')
+        lines.insert(at, f'{UNSAFE}  if (::getenv("{tag}")) ::abort();{SAFE}')
     else:
         lines.insert(at, f'  {{ volatile int r = baldReplayHelper{step}({step}); (void)r; }}')
         lines.insert(header, f'static int baldReplayHelper{step}(int x) {{ return x * {step} + 1; }}')

@@ -13271,6 +13271,7 @@ dependencies = [
  "bald-pdb-globals",
  "bald-pdb-incremental-edits",
  "bald-pdb-incremental-linker",
+ "bald-pdb-incremental-servers",
  "bald-pdb-incremental-state",
  "bald-pdb-index",
  "bald-pdb-model",
@@ -13278,7 +13279,6 @@ dependencies = [
  "bald-pdb-sections",
  "bald-pdb-symbols",
  "bald-pdb-type-index",
- "bald-pdb-type-server",
  "bald-pdb-uses",
  "bald-rayon",
  "rustc-hash",
@@ -13317,6 +13317,20 @@ dependencies = [
  "bald-pdb-msf",
  "bald-pdb-msf-write",
  "bald-pdb-sections",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pdb-incremental-servers"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-codeview-incremental",
+ "bald-codeview-types",
+ "bald-pdb-incremental-state",
+ "bald-pdb-msf",
+ "bald-pdb-type-server",
+ "bald-pdb-uses",
  "rustc-hash",
 ]
 

@@ -1,7 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 pub mod reindex;
-pub mod servers;
 use bald_error::implementation::integer_context as int_context;
+use bald_pdb_incremental_servers as servers;
 use reindex::Reindex;
 
 use crate::{
@@ -114,9 +114,13 @@ fn prepare_checked(
         })
         .collect::<Result<Vec<_>>>()?;
     phase("pe-patch-type-state");
-    let types_changed = changes.iter().zip(&states).any(|(c, s)| !same_types(s.types, c.input.types))
-        || states.iter().any(|s| s.server.is_some())
-        || !changed_servers.is_empty();
+    // A module's compiler-PDB reference changes as the PDB grows; only new
+    // records there change the TPI (`servers::load`).
+    let inputs: Vec<&[u8]> = changes.iter().map(|c| c.input.types).collect();
+    let loaded = servers::load((&reader, &stream(1)?), &inputs, &states, &changed_servers)?;
+    let types_changed = changes.iter().zip(&states).any(|(c, s)| {
+        s.server.is_none() && !servers::names_server(c.input.types) && !same_types(s.types, c.input.types)
+    }) || loaded.as_ref().is_some_and(|loaded| loaded.types_grow);
     let mut hash_streams = [0; 2];
     // Each type stream's hash stream, read once: its block offsets index the
     // records in parallel, and appended records keep its old hashes.
@@ -171,11 +175,10 @@ fn prepare_checked(
         replacing || (changed_servers.is_empty() && states.iter().all(|s| s.server.is_none())),
         "modules whose types are in a compiler PDB are patched by re-placing"
     );
-    let inputs: Vec<&[u8]> = changes.iter().map(|c| c.input.types).collect();
-    let grown = servers::grow((&reader, &info), &inputs, &mut states, &changed_servers, &mut types, uses.as_mut())?;
+    let grown = servers::grow(loaded, &inputs, &mut states, &mut types, uses.as_mut())?;
     if [types[0].len(), types[1].len()] != before {
         appended = true;
-        changed_spaces = [true; 2];
+        changed_spaces = [types_changed, true];
     }
     phase("pe-patch-type-servers");
     let mut retired = rustc_hash::FxHashSet::default();
@@ -233,7 +236,7 @@ fn prepare_checked(
             retired_lines = retire_source_lines(&mut types[1], hashes, &old_ids, appended)?;
         }
         phase("pe-patch-type-append");
-        changed_spaces = [true; 2];
+        changed_spaces = [types_changed, true];
         appended = true;
     } else if graphs.iter().flatten().any(Result::is_err)
         || graphs.iter().zip(&states).any(|(g, s)| g.is_some() && s.history.is_some())

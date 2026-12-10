@@ -857,6 +857,7 @@ bald-pdb-incremental = { path = "crates/bald-pdb-incremental", version = "4.0.0"
 bald-pdb-incremental-edits = { path = "crates/bald-pdb-incremental-edits", version = "1.0.0" }
 bald-pdb-incremental-linker = { path = "crates/bald-pdb-incremental-linker", version = "1.0.0" }
 bald-pdb-incremental-state = { path = "crates/bald-pdb-incremental-state", version = "2.0.1" }
+bald-pdb-incremental-servers = { path = "crates/bald-pdb-incremental-servers", version = "1.0.0" }
 bald-pdb-index = { path = "crates/bald-pdb-index", version = "2.0.0" }
 bald-pdb-linker = { path = "crates/bald-pdb-linker", version = "1.0.0" }
 bald-pdb-model = { path = "crates/bald-pdb-model", version = "1.3.0" }

@@ -600,7 +600,18 @@ map is now counted once, weighted by its modules (2.84 s). What remains is
 spread thin (CPU stacks, `scripts/windows-cpu-stacks.md`): recording the
 state (~1.0 CPU-s), input fingerprints (0.65), archive digests (0.35) and a
 dozen smaller records, and large-page allocation landing beside
-`comdat_info`, which then runs on half the CPUs.
+`comdat_info`, which then runs on half the CPUs. Neither moving the compiler
+PDBs' stream buffers to ordinary pages (2.84 s against 2.77 s, 7 rounds)
+nor turning large pages off for the whole link measured better beyond the
+incremental arm's noise (2.76-3.24 s across rounds): kept as they are.
+
+A patch then took 0.25-0.44 s. A module's type-server record changes as
+its compiler PDB grows, which read the whole TPI (450 MB, 41 ms) on every
+patch; the changed compiler PDBs are now checked first, and the TPI is read
+only when one gained TPI records, as a new type adds (a body edit adds only
+IPI records). Body and comment edits: 0.30-0.38 s -> 0.25 s. The replay's
+`print` edits failed to compile in O3DE, whose warnings are errors (`getenv`
+is deprecated, C4996): the harness silences that warning around its line.
 
 Godot 4.4 (SCons, clang-cl, static CRT): every edit kind patches,
 0.12-0.26 s against ~0.75 s full links, and the patched editor passes the
