@@ -86,21 +86,20 @@ fn expected_definitions((lazy, defaults): (&[&[u8]], &[&[u8]]), expected: &Expec
     for name in expected.keys() {
         lengths[name.len()] = true;
     }
-    let note = |name: &[u8], kind: LazyDefinition| {
-        // Lengths reject nearly every candidate before it is hashed.
+    // Lengths reject nearly every candidate before its bytes are read.
+    let note = |name: &[u8], kind: &dyn Fn() -> LazyDefinition| {
         if lengths.get(name.len()) == Some(&true)
             && let Some(slot) = expected.get(name)
         {
-            slot.fetch_max(kind as u8, Ordering::Relaxed);
+            slot.fetch_max(kind() as u8, Ordering::Relaxed);
         }
     };
     lazy.par_iter().with_min_len(1024).for_each(|&candidate| {
-        let kind = if candidate.contains(&b'@') { LazyDefinition::Versioned } else { LazyDefinition::Plain };
-        note(candidate, kind);
+        note(candidate, &|| if candidate.contains(&b'@') { LazyDefinition::Versioned } else { LazyDefinition::Plain });
     });
     defaults.par_iter().with_min_len(1024).for_each(|&candidate| {
         if let Some(base) = default_version_base(candidate) {
-            note(base, LazyDefinition::Versioned);
+            note(base, &|| LazyDefinition::Versioned);
         }
     });
 }
