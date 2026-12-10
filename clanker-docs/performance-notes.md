@@ -697,6 +697,13 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   against 5.92, noise). Writing the type streams (35% of Chrome's PDB) early
   would compete with the PDB prefault, which already faults at the process's
   limit from the type merge to the write.
+- **Small serial pieces, measured 2026-12-10.** Resolving PDB object names
+  in parallel and reading each member header once per load: Chrome 5.586 ->
+  5.513 s (10 rounds; pe-comdat-info ~104 -> ~78 ms), apps unchanged. Not
+  adopted: ICF folds written in parallel in placement (pe-section-layout
+  188 -> 185 ms, Chrome 5.535 -> 5.575 s, noise; the serial loop is not
+  where layout's time goes), and classifying `next_pe_default_library`'s
+  inputs into one flat array (54 -> 45 ms over the whole link).
 - **A default-library round resumes the selection walk.** lld-link mode
   replays its selection queue whenever a round adds libraries. Chrome's
   second round exists for `libvcruntime` and `libucrt`, which `libcmt`'s
