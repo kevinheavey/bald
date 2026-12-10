@@ -52,10 +52,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/pinned-ubuntu
-      - name: Install LLVM build prerequisites
-        run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y clang llvm llvm-dev
+        with:
+          packages: clang llvm llvm-dev
       - name: Build the debug linker
         run: cargo build --locked -p bald
       - name: Archive the debug linker
@@ -96,10 +94,11 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
-      - uses: ./.github/actions/pinned-ubuntu
       - name: Select grid toolchains and architectures
+        id: grid
         env:
           GRID_SHARD: ${{ matrix.shard }}
+          BUILD_LOCALLY: ${{ inputs.shard != 'all' }}
         run: |
           case "$GRID_SHARD" in
             x86) arches=x86_64,i386; triples='x86-64-linux-gnu i686-linux-gnu' ;;
@@ -114,17 +113,11 @@ jobs:
           esac
           echo "GRID_ARCHES=$arches" >> "$GITHUB_ENV"
           echo "RELOC_GRID_TRIPLES=$triples" >> "$GITHUB_ENV"
-      - name: Install grid toolchains
-        env:
-          GRID_SHARD: ${{ matrix.shard }}
-          BUILD_LOCALLY: ${{ inputs.shard != 'all' }}
-        run: |
           packages=(clang llvm)
           if [[ "$BUILD_LOCALLY" == true ]]; then
             packages+=(llvm-dev)
           fi
           if [[ "$GRID_SHARD" == x86 ]]; then
-            sudo dpkg --add-architecture i386
             packages+=(libc6-dev:i386)
           else
             packages+=(qemu-user-static)
@@ -133,8 +126,11 @@ jobs:
             arm) packages+=(gcc-aarch64-linux-gnu) ;;
             riscv) packages+=(gcc-riscv64-linux-gnu) ;;
           esac
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install --no-install-recommends -y "${packages[@]}"
+          echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          i386: ${{ matrix.shard == 'x86' }}
+          packages: ${{ steps.grid.outputs.packages }}
       - name: Build the debug linker
         if: inputs.shard != 'all'
         run: cargo build --locked -p bald
@@ -163,6 +159,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: reloc-grid-${{ matrix.shard }}
-          path: |
-            ${{ runner.temp }}/reloc-grid/results/report.txt
-            ${{ runner.temp }}/reloc-grid/results/*.jsonl
+          # Pass one directory so the runner translates the whole path into the container.
+          path: ${{ runner.temp }}/reloc-grid/results/
+          if-no-files-found: error
