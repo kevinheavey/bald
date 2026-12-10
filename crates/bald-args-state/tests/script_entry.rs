@@ -64,16 +64,19 @@ fn an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_
     state.take_script_entry();
     let from_script = !cli && (lld || replaces);
     assert_eq!(state.common.entry.from_script(), from_script);
-    assert_eq!(
-        state.common.entry.text(),
-        if cli {
-            "cli"
-        } else if from_script {
-            "file"
-        } else {
-            "_start"
-        }
-    );
+    let expected: &[u8] = if cli {
+        b"cli"
+    } else if from_script {
+        b"file"
+    } else {
+        b"_start"
+    };
+    let actual = state.common.entry.as_bytes();
+    assert_eq!(actual.len(), expected.len());
+    let index = usize::from(kani::any::<u8>());
+    if index < expected.len() {
+        assert_eq!(actual[index], expected[index]);
+    }
     kani::cover!(!cli && !lld && !replaces);
     kani::cover!(!cli && !lld && replaces);
     kani::cover!(!cli && lld && !replaces);
