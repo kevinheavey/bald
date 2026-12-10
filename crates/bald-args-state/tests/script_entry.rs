@@ -47,6 +47,42 @@ fn explicit_elf_entry_overrides_script_entry_and_script_defaults() {
 }
 
 #[kani::proof]
+#[kani::unwind(8)]
+fn an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it() {
+    let mut state = ManuallyDrop::new(ParseState::default());
+    let (lld, replaces, cli): (bool, bool, bool) = kani::any();
+    state.set_lld(lld, Vec::new());
+    state.script.search_dirs.1 = replaces;
+    state.script.script_entry = Some("file".into());
+    state.script.script_sections.get_or_insert_with(Default::default).inserts.push(bald_script_decls::Insert {
+        after: kani::any(),
+        section: ".text".into(),
+        start: 0,
+        end: 1,
+    });
+    if cli {
+        state.common.entry = "cli".into();
+        state.common.entry_explicit = true;
+    }
+    state.take_script_entry();
+    let from_script = !cli && (lld || replaces);
+    assert_eq!(state.common.entry_from_script, from_script);
+    assert_eq!(
+        state.common.entry.as_str(),
+        if cli {
+            "cli"
+        } else if from_script {
+            "file"
+        } else {
+            "_start"
+        }
+    );
+    kani::cover!(!cli && !lld && !replaces);
+    kani::cover!(!cli && !lld && replaces);
+    kani::cover!(!cli && lld && !replaces);
+}
+
+#[kani::proof]
 #[kani::unwind(5)]
 fn elf_script_entry_preserves_symbol_bytes() {
     let mut state = ManuallyDrop::new(ParseState::default());

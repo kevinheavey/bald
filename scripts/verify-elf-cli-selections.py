@@ -2,6 +2,7 @@
 import argparse
 from itertools import product
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -42,22 +43,25 @@ def outcome(work, driver, options):
     return "ok", descriptor
 
 
+ENTRY_SYMBOLS = ("_start", "start", "from_script", "early", "late")
+
+
+def selected_entry(image):
+    elf = Elf(image.read_bytes())
+    table = next(section for section in elf.sections if section["name"] == ".symtab")
+    entries = {sym["value"]: sym["name"] for sym in elf.symbols(table) if sym["name"] in ENTRY_SYMBOLS}
+    require(elf.type == 2 and len(entries) == len(ENTRY_SYMBOLS), (image, entries))
+    return entries.get(elf.entry)
+
+
 def script_entry_survey(work, driver, reference, lld):
-    names = ("_start", "start", "from_script", "early", "late")
-    code = ".text\n.space 16\n" + "".join(f".globl {name}\n{name}: ret\n" for name in names)
-    obj = work / "entries.o"
-    obj.write_bytes(assemble(work, code + '.section .note.GNU-stack,"",@progbits\n'))
     image = work / "selected-entry"
 
     def selected(command, flags):
         image.unlink(missing_ok=True)
-        result = subprocess.run([*command, *flags, obj, "-o", image], cwd=work, capture_output=True, timeout=10)
+        result = subprocess.run([*command, *flags, "entry.o", "-o", image], cwd=work, capture_output=True, timeout=10)
         require(result.returncode == 0 and not result.stderr and not result.stdout, (command, flags, result.stderr))
-        elf = Elf(image.read_bytes())
-        table = next(section for section in elf.sections if section["name"] == ".symtab")
-        entries = {sym["value"]: sym["name"] for sym in elf.symbols(table) if sym["name"] in names}
-        require(elf.type == 2 and len(entries) == len(names), (command, flags, entries))
-        return entries.get(elf.entry)
+        return selected_entry(image)
 
     checked = 0
     for script_entry, layout in product((False, True), repeat=2):
@@ -79,40 +83,131 @@ def script_entry_survey(work, driver, reference, lld):
     return checked
 
 
+def default_script_survey(work, drivers, lld):
+    image = work / "default-entry"
+    for prefix, symbol in (("first", "early"), ("last", "late"), ("explicit", "from_script")):
+        (work / (prefix + ".ld")).write_text(f"ENTRY({symbol})\n")
+        (work / (prefix + ".bad")).write_text("not_a_script_command : {\n")
+    (work / "augment.ld").write_text("ENTRY(late) SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;\n")
+
+    def check(command, flags, expected):
+        image.unlink(missing_ok=True)
+        result = subprocess.run([*command, *flags, "entry.o", "-o", image], cwd=work, capture_output=True,
+                                text=True, timeout=10)
+        if expected in ("version", "help"):
+            ok = (result.returncode == 0 and result.stdout.strip() and not result.stderr and not image.exists()
+                  and ("usage:" in result.stdout.lower()) == (expected == "help"))
+        elif expected == "missing anchor":
+            ok = (result.returncode == 1 and not result.stdout and not image.exists()
+                  and result.stderr.rstrip().endswith(".text not found for insert"))
+        elif isinstance(expected, str):
+            ok = (result.returncode == 0 and not result.stdout and not result.stderr and image.is_file()
+                  and selected_entry(image) == expected)
+        else:
+            # Each backend adds its own category and location. Compare the offending files in order.
+            files = re.findall(r"(?:first|last)\.(?:missing|bad)\b", result.stderr)
+            ok = result.returncode == 1 and not result.stdout and not image.exists() and files == expected
+        require(ok, (command, flags, expected, result.returncode, result.stdout[:120], result.stderr))
+
+    cases = []
+    default = (lambda name: ["-dT", name], lambda name: ["--default-script=" + name],
+               lambda name: ["--default-script", name])
+    for first, last, position in product(("ld", "bad", "missing"), ("ld", "bad", "missing"),
+                                         ("none", "before", "between", "after")):
+        left, right = "first." + first, "last." + last
+        i = len(cases)
+        groups = [default[i % 3](left), default[(i + 1) % 3](right)]
+        if position != "none":
+            groups.insert(("before", "between", "after").index(position), ["--script=explicit.ld"])
+        missing = ([left] if lld and first == "missing" else []) + (
+            [right] if last == "missing" and (lld or position == "none") else [])
+        expected = missing or ("from_script" if position != "none" else [right] if last == "bad" else "late")
+        cases.append(([word for group in groups for word in group], expected))
+
+    for arg in ("-T", "-dT"):
+        for extra in ([], ["-e", "early"]):
+            cases.append(([arg, "augment.ld", *extra], "early" if extra else "late" if lld else "_start"))
+    (work / "replace.ld").write_text("ENTRY(early) SECTIONS { . = 0x401000; .text : { *(.text) } }\n")
+    for other, (insert_flag, other_flag), insert_first in product(
+            ("first.ld", "replace.ld"), (("-T", "-T"), ("-T", "-dT"), ("-dT", "-T")), (True, False)):
+        insert, plain = [insert_flag, "augment.ld"], [other_flag, other]
+        flags = insert + plain if insert_first else plain + insert
+        if insert_flag == "-dT":
+            expected = "early"
+        elif lld:
+            expected = "late" if other_flag == "-dT" or insert_first else "early"
+        elif other == "first.ld" or (other_flag == "-T" and not insert_first):
+            expected = "missing anchor"
+        else:
+            expected = "early"
+        cases.append((flags, expected))
+    late = work / "late-dir"
+    late.mkdir(exist_ok=True)
+    (late / "located.ld").write_text("ENTRY(early)\n")
+    cases.extend([(["-dT", "located.ld", "-dT", "last.ld", "-Llate-dir"], "late"),
+                  (["-dT", "first.missing", "-dT", "last.missing", "--version"], "version"),
+                  (["-dT", "first.missing", "-dT", "last.missing", "--help"], "help")])
+    for flags, expected in cases:
+        for command in drivers:
+            check(command, flags, expected)
+    return len(cases)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", type=Path, help="run the native comparisons with this bald-elf binary")
+    parser.add_argument("--linker", type=Path, help="run the native comparisons with this universal bald binary")
     args = parser.parse_args()
     if args.linker:
         linker = args.linker.resolve(strict=True)
     else:
         verify_policy_harnesses(("explicit_elf_entry_overrides_script_entry_and_script_defaults",
-                                 "elf_script_entry_preserves_symbol_bytes"),
+                                 "elf_script_entry_preserves_symbol_bytes",
+                                 "an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it"),
                                 ("explicit && has_script_entry && replaces_sections",
                                  "!explicit && !has_script_entry && replaces_sections && !lld",
-                                 "state.common.entry_native.is_some()"), extra_args=("-Z", "stubbing"))
+                                 "state.common.entry_native.is_some()", "!cli && !lld && !replaces"), extra_args=("-Z", "stubbing"))
+        verify_policy_harnesses(("superseded_default_scripts_are_checked_by_lld_and_only_the_winner_is_interpreted",
+                                 "directive_only_replacements_require_resolution_of_retained_gnu_insert_anchors",
+                                 "a_named_gnu_insertion_uses_anchors_from_the_selected_layout"),
+                                ("lld && absent && result.is_err()", "!lld && explicit && !replaces && result.is_ok()",
+                                 "replacement resolves retained anchors", "insertions follow the active layout"),
+                                package="bald-args-script-command", extra_args=("-Z", "stubbing", "-Z", "restrict-vtable"))
         verify_policy_harnesses(
             ("build_id_replacement", "build_id_hex_replacement", "build_id_uuid_replacement"),
             ("UUID descriptor selected", "entropy failure reported"), package="bald-args-build-id",
             extra_args=("-Z", "stubbing"))
         verify_policy_harnesses(("thread_selection_and_thinlto_override",),
                                 ("explicit ThinLTO jobs override the spelling",), package="bald-args-spelling")
-        linker = build_linker()
+        linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:
         work = Path(directory)
-        (work / "entry.o").write_bytes(assemble(work, '.text\n.globl _start\n_start: ret\n.section .note.GNU-stack,"",@progbits\n'))
+        code = ".text\n.space 16\n" + "".join(f".globl {name}\n{name}: ret\n" for name in ENTRY_SYMBOLS)
+        (work / "entry.o").write_bytes(assemble(work, code + '.section .note.GNU-stack,"",@progbits\n'))
 
         def bald(name):
             path = work / name
             path.symlink_to(linker)
             return [path, "--no-fork", "--no-incremental", "--threads=1"]
 
-        entries = 0
+        automatic = bald("bald")
+        # The standalone ELF binary can pass every ELF case, even when invoked as "bald".
+        subprocess.run(["clang", "--target=wasm32", "-x", "c", "-c", "-", "-o", "probe.o"], cwd=work,
+                       input=b"int probe(void) { return 1; }", check=True)
+        subprocess.run([*automatic, "-r", "probe.o", "-o", "probe.out"], cwd=work, check=True)
+        require((work / "probe.out").read_bytes()[:8] == b"\0asm\x01\0\0\0", "expected automatic Wasm dispatch")
+        entries = defaults = auto_scripts = 0
         for name in ["ld.bfd", "ld.lld"]:
             ref = reference_lld(name) if name == "ld.lld" else shutil.which(name)
             require(ref, f"{name} must be on PATH")
             driver = bald(name)
             entries += script_entry_survey(work, driver, ref, name == "ld.lld")
+            drivers = [[ref], driver]
+            if name == "ld.lld":
+                drivers.append(automatic)
+            count = default_script_survey(work, drivers, name == "ld.lld")
+            defaults += count
+            if name == "ld.lld":
+                auto_scripts = count
             options = ("--build-id=bad", "--build-id=0x12345678", "--build-id=none", "--build-id")
             cases = list(product(options, repeat=2))
             if name == "ld.lld":
@@ -126,7 +221,8 @@ def main():
         native = bald("bald-elf")
         for disable in ("--no-build-id", "--build-id=none"):
             require(outcome(work, native, ("--build-id=bad", disable)) == ("ok", None), disable)
-    print(f"Verified {entries} paired entry selections, 37 paired build-ID or job selections and two native regressions.")
+    print(f"Verified {entries} paired entry selections, {defaults} paired script selections, "
+          f"{auto_scripts} automatic script selections, 37 paired build-ID or job selections and two native regressions.")
 
 
 if __name__ == "__main__":

@@ -36,5 +36,8 @@ bald-version-script.workspace = true
 
 bald-balanced-order-types.workspace = true
 
+[dev-dependencies]
+bald-script-decls.workspace = true
+
 [lints]
 workspace = true

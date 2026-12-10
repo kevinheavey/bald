@@ -86,14 +86,14 @@ def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target
                 f"Kani did not establish reachability for {cover}")
 
 
-def build_linker():
+def build_linker(package="bald-elf"):
     root = Path(__file__).resolve().parents[1]
-    build = subprocess.run(["cargo", "build", "--locked", "--no-default-features", "-p", "bald-elf",
+    build = subprocess.run(["cargo", "build", "--locked", "--no-default-features", "-p", package,
                             "--message-format=json-render-diagnostics"], cwd=root, stdout=subprocess.PIPE,
                            text=True, check=True)
     for line in build.stdout.splitlines():
         artifact = json.loads(line)
-        if (artifact["reason"] == "compiler-artifact" and artifact["target"]["name"] == "bald-elf"
+        if (artifact["reason"] == "compiler-artifact" and artifact["target"]["name"] == package
                 and artifact.get("executable")):
             return Path(artifact["executable"])
-    raise RuntimeError("Cargo did not report a bald-elf executable")
+    raise RuntimeError(f"Cargo did not report a {package} executable")

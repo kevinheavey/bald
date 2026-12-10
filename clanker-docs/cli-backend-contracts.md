@@ -726,3 +726,31 @@ The entry-state proof above selects explicit entry, script `ENTRY`, replacement 
 ```sh
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 ```
+
+### Default scripts and augmenting scripts in ELF
+
+Reference links against production parent `0b98fd12a5` exposed two differences. With `-dT missing.ld -dT valid.ld`, Bald’s LLD personality linked successfully. Pinned ld.lld reported the missing first file, even though it ignored malformed *contents* in a readable first file. GNU ld.bfd 2.44 discarded the earlier default in both cases. The second difference involved a single `ENTRY(late) SECTIONS { .extra : { *(.extra) } } INSERT AFTER .text;` script. Bald’s GNU driver chose `late`. GNU’s built-in entry won in the reference ELF header. An explicit CLI entry won on both drivers.
+
+The default-script harness runs the production collection and finalization code. Its history has two defaults and an optional explicit script between them. It varies the driver, presence of the earlier file, whether the explicit script replaced the layout, and an optional help or version request. The winner is readable. Stubs for checking readability and interpreting a script record the path and operation in order. The proof checks the result, the complete trace and a second finalization with no pending scripts. The default-script proof failed on the parent both for accepting the missing file and for skipping its readability check. The entry harness supplies one named insertion, an explicit script entry, optional replacement of the built-in layout and an optional CLI entry. It checks the resolved name and its source. The diagnostic aggregation stub asserts that the bounded history has just one error. The unwind bounds are four and eight respectively.
+
+The executable survey adds 55 paired invocations per driver. The universal binary also runs the LLD cases with an x86-64 ELF input. A separate Wasm object with the same driver name and neutral relocatable-link flags checks that the selected executable supports automatic dispatch. Two default files independently exist, contain invalid commands or are missing. A readable explicit script can precede, separate or follow them. The checks compare exit status, output presence and the ordered names in diagnostics. Successful links match `e_entry` against five distinct symbols. Controls use a late search directory, help and version requests and an augmenting script with and without a CLI entry. This evidence covers x86-64, three default-script spellings and the tested explicit-script forms.
+
+The mixed-script cases exposed a third discrepancy. When an explicit insertion after `.text` was combined with a directive-only replacement, Bald accepted an orphan `.text` as an anchor. GNU reported `.text not found for insert`. The production command adapter now schedules retained named insertions for resolution as soon as a script replaces the built-in layout. Two transition harnesses use an unwind bound of three. Each calls the production command adapter with one more insertion or directive-only replacement, from each combination of a previous replacement and zero or one prior named insertion. They compare the number, order, names and directions of retained anchors and the flag that schedules resolution. The prior insertion direction and inspected name byte are symbolic. The fixture has no CLI symbol definitions or output commands. Stubs check those preconditions at the symbol-order and section-index boundaries. Removing the scheduling assignment reproduced the missing-resolution failure on the transition from one named insertion to a directive-only replacement. Twelve paired invocations per driver exercise order and script type. The success cases check the entry symbol, and the rejection cases check the actual anchor name. General layout semantics, nested includes, and the ordering of independently malformed explicit and default scripts remain open.
+
+On x86-64 Linux, three alternating Callgrind pairs compared production commit `860f2d63d4` with its parent `0b98fd12a5`. The parser executable used a release build and ran 100 parses per process. The whole-link executable used the stripped development build, one thread and one small ELF object. Each pair ran on the same CPU. The repeated LLD default now reads an additional file. These are median guest instruction counts, including process startup. Bare-metal latency was not measured.
+
+| Arguments | Parser change | Whole-link change |
+| --- | ---: | ---: |
+| Ordinary LLD | +0.142% | +0.129% |
+| Ordinary GNU | +0.065% | +0.117% |
+| LLD single default | −0.468% | +0.134% |
+| GNU two defaults | −0.392% | +0.129% |
+| LLD two defaults | +3.084% | +0.152% |
+| LLD explicit layout | −0.478% | +0.123% |
+
+```sh
+cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-script-command --harness superseded_default_scripts_are_checked_by_lld_and_only_the_winner_is_interpreted
+cargo kani --tests -Z stubbing -Z restrict-vtable -p bald-args-script-command --harness directive_only_replacements_require_resolution_of_retained_gnu_insert_anchors --harness a_named_gnu_insertion_uses_anchors_from_the_selected_layout
+cargo kani --tests -Z stubbing -p bald-args-state --harness an_augmenting_script_preserves_the_gnu_builtin_entry_when_no_script_replaces_it
+python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
+```

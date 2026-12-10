@@ -17,5 +17,9 @@ bald-args-state.workspace = true
 bald-args-script.workspace = true
 bald-args-defsym-order.workspace = true
 
+[dev-dependencies]
+bald-script-decls.workspace = true
+bald-args-elf.workspace = true
+
 [lints]
 workspace = true

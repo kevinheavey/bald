@@ -774,10 +774,12 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-order",
+ "bald-args-elf",
  "bald-args-script",
  "bald-args-state",
  "bald-error",
  "bald-error-core",
+ "bald-script-decls",
  "bald-script-sections",
 ]
 
@@ -837,6 +839,7 @@ dependencies = [
  "bald-layout-control",
  "bald-native-argv",
  "bald-script-clause-policy",
+ "bald-script-decls",
  "bald-script-name",
  "bald-script-sections",
  "bald-script-text",
