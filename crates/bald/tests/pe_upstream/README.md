@@ -17,68 +17,29 @@ Run the checked-in Rust ports with `cargo test --profile ci-test --locked -p bal
 
 ## GNU binutils
 
-Source revision [binutils-2_44, `ld/testsuite/ld-pe`](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/tree/binutils-2_44/ld/testsuite/ld-pe). The generic DejaGnu harness supports `--target`, and the checked-in [nightly targets](../../../../scripts/nightly.sh) are Linux targets. The tables below cover the PE-specific drivers.
+The Rust tests use the original [binutils 2.44 fixtures](https://github.com/RTEMS/sourceware-mirror-binutils-gdb/tree/815d9a14cbbb3b81843f7566222c87fb22e7255d/ld/testsuite/ld-pe) and link them with Bald. Run the suite with Clang and LLVM's COFF tools.
 
-### pe.exp
+```sh
+cargo test --profile ci-test --locked -p bald --test pe_upstream -- --nocapture
+```
 
-| Case | Existing Bald coverage and remaining assertions |
+The orphan, non-C common, weak reference pointer, CFI, and `dlltool` cases also use the corresponding i686 or x86-64 MinGW binutils programs. Direct DLL cases inspect import tables on every host. The loader checks use native Windows or Wine for x64 and native Windows for PE32. Symlink variants need host symlink support.
+
+| Upstream driver | Rust coverage |
 | --- | --- |
-| `.secrel32`, `.secidx`, `.secrel32 w/ relocs`, `.secidx w/ relocs` | **Ported for MinGW targets.** The draft Rust relocation case in `binutils.rs` checks index and byte offset, with and without a base relocation, on i386, x64, and ARM64. The Cygwin x86/x64 `--disable-auto-import` variants and ARM WinCE branches are open. |
-| `Empty export table`, `TLS directory entry` | **Partial.** x64 semantic ports exist. The PE32 tables and original target-specific TLS header values remain open. ARM WinCE requires a supported linker target. |
-| `pe-aarch64` | **Open.** The default-layout immediate, branch and return disassembly fixture is absent. |
-| `aarch64` | **Partial.** The existing port checks `SECTION`, `SECREL` and `ADDR64`. The 0x1000-image-base matrix remains open. It covers `ADDR32`, `ADDR64`, `ADDR32NB`, branch and call `BRANCH26`, `BRANCH19`, `BRANCH14`, `PAGEBASE_REL21`, `REL21`, scaled `PAGEOFFSET_12L` from 8 through 128 bits, and `PAGEOFFSET_12A`, with signed addends. [Related ARM64 tests](../pe/arm64.rs) |
-| `image_size` | **Partial.** The Rust fixture checks aligned PE image bounds. The upstream script and data layout are open. |
-| `export_dynamic_warning` | **Ported.** The Rust fixture checks the warning, cancellation, and the export table when using `--export-all-symbols`. |
-| `longsecn` | **Partial.** [GNU name tests](../pe/mingw_gnu.rs) exercise final-image defaults. The original mix of long, short, and grouped input sections and its header dump are open. |
-| `longsecn-1`, `longsecn-2` | **Partial.** Explicit final-image disable/enable has a Rust port. The original multi-section, code/data/grouped-name matrix is open. |
-| `longsecn-3`, `longsecn-4`, `longsecn-5` | **Blocked.** Relocatable output with default, disabled, and enabled long names, respectively. Bald's [PE frontend](../../../bald-pe-frontend/src/lib.rs) rejects `-r`. |
-| `orphan`, `orphan_nu` | **Partial.** The port checks broad orphan placement. The exact two `.foo` placements around `.rdata`, mixed flags and sizes, and the `--no-leading-underscore` variant remain open. The COFF input audit covers ordering by kind. [Audited checkout](https://github.com/kevinheavey/bald/blob/cfe214f6bd51b48c5c889ac08d084250a01af695/crates/bald/tests/audit34_coffin.rs) |
-| `reloc` | **Partial.** Other Rust tests check base relocation presence and targets. The original relocation blocks, counts, padding, and loader type encodings across GNU targets are open. |
-| `weakdef-1` | **Ported.** A PE32 weak definition stays live under GC and the instruction resolves to the selected data. |
-| `pr19803` | **Partial.** The x64 startup entry is kept under GC without an export. The original decorated startup names and target-specific symbol-table positions remain open. |
-| `PR 19803: not exporting swept symbols` | **Partial.** The port checks the live entry and dead section. The upstream xfail uses the linked DLL/import output and its specific negative symbol check. |
-| `pr26659-weak-undef-sym` | **Partial.** [GNU weak external coverage](../pe/mingw_gnu.rs) checks a guarded call to an undefined weak function. The exact two independent `.refptr` slots and disassembly of both guarded call sites remain open. |
-| `cfi`, `cfi32` | **Ported for MinGW x64 and i386.** One CIE/FDE survives a duplicate COMDAT. The original unwind register sequences and Cygwin i386 run remain open. |
-| `non-C aligned common` | **Partial.** C commons are checked by the aligned-common port. The hand-assembled non-C symbol and exact symbol-table alignment are open. |
-| `exclude-symbols-embedded-i386`, `exclude-symbols-embedded-x86_64` | **Open as upstream cases.** The two embedded `.drectve` fixtures and their precise export sets are absent. [Export exclusions](../pe/exports.rs) exercise related flags. |
-| `exclude-symbols-def-i386`, `exclude-symbols-def-x86_64` | **Partial.** The x64 `.def` exclusion and explicit ordinal case is ported. PE32 and the full upstream export lists remain open. |
-| `symbols-ordinals-hints-exports-ld`, `symbols-ordinals-hints-imports-ld` | **Partial.** The x64 named hints and `NONAME` ordinal round trip is ported. The original table snapshots, i386, and additional eligible targets remain open. |
-| `symbols-ordinals-hints-exports-dlltool` | **Open.** Build the export object with `dlltool -e` and check the resulting DLL name-pointer table. |
-| `symbols-ordinals-hints-imports-dlltool` | **Partial.** A `dlltool -l` x64 import archive is exercised. Other architecture variants and the original complete table dump remain open. |
+| `pe.exp` section relocations | [`layout.rs`](layout.rs) checks the original `.secrel32` and `.secidx` fields across sections and objects on i386, x64, and ARM64, with base relocations enabled and disabled. The Cygwin `--disable-auto-import` flag is covered on the same x86 COFF inputs. ARM64 uses the default relocation setting and explicit enable. |
+| `pe.exp` headers and layout | [`layout.rs`](layout.rs) covers empty exports, PE32 and PE32+ TLS headers, both AArch64 instruction fixtures, the `image_size` script, final-image and relocatable long section names, the mixed-flag orphans, and base relocation blocks. |
+| `pe.exp` symbols | [`symbols.rs`](symbols.rs) covers the export-dynamic diagnostic, weak definitions under GC, PR 19803 startup and swept symbols, PR 26659's independent reference pointer slots, both CFI register sequences, and the decorated non-C commons. |
+| `pe.exp` export and import tables | [`symbols.rs`](symbols.rs) checks the i386 and x64 embedded and definition-file exclusions. It checks the name order, ordinals and hints from Bald-generated and `dlltool`-generated export and import data. |
+| `pe-compile.exp` | [`compile.rs`](compile.rs) covers all four version-script output definition lists, the empty SECREL base file, and all four aligned-common C inputs. |
+| `pe-run.exp`, `pe-run2.exp`, `pe-run2-def.exp` | [`direct_dll.rs`](direct_dll.rs) links and checks direct `.dll`, direct `.sl`, and both archive-named symlinks. The decorated cases keep the upstream stdcall/fastcall value checks, and the `.def` provider also tests `-l`. |
+| `pdb.exp` | [`pdb.rs`](pdb.rs) ports all ten cases. It reads MSF streams directly for PE/RSDS identity, the info and DBI headers, publics, modules and section contributions, names, source files, TPI/IPI, module and global symbols, and inlinee records. |
 
-### pe-compile.exp
+The ignored tests can be selected with `--ignored`. Their annotations describe the remaining GNU compatibility differences.
 
-| Case | Existing Bald coverage and remaining assertions |
-| --- | --- |
-| `vers-script-1` | **Open.** Anonymous `global: *` and complete `--output-def` export list. |
-| `vers-script-2` | **Open.** Anonymous `local: *` and empty `--output-def` export list. |
-| `vers-script-3` | **Partial.** [GNU option tests](../pe/mingw_gnu.rs) check wildcard-based locality. The original anonymous mixed patterns and full definition-file listing remain open. |
-| `vers-script-4` | **Partial.** A single named node is covered. The ordered two-node export/hide case and complete definition-file listing remain open. |
-| `basefile-secrel` | **Partial.** [Base-file tests](../pe/core_runtime.rs) check positive addresses. The assertion that a `.secrel32` field leaves a zero-byte base file is open. |
-| `aligned common 1` through `aligned common 4` | **Partial.** The Rust port covers four alignments from Clang. The four original compiler-specific common fixtures and exact `nm` output across target variants remain open. |
-
-### Direct DLL drivers
-
-| Driver | Existing Bald coverage and remaining assertions |
-| --- | --- |
-| `pe-run.exp` | **Ported for x64.** The direct `.dll` and `.sl` links and both archive-named symlinks have import-table and runtime checks. Windows hosts use a copy for the archive-named case. Native symlink runs and original compiler/target variants remain open. |
-| `pe-run2.exp` | **Partial.** [DLL input tests](../pe/dll_inputs.rs) and [runtime tests](../pe/core_runtime.rs) cover i386 fastcall/stdcall decoration, `--kill-at`, and fixups. The decorated `.dll` and `.sl` direct and symlink links, each followed by a loader run, remain open as a matrix. |
-| `pe-run2-def.exp` | **Partial.** Existing i386 `.def` decoration and library-search tests cover related behavior. The upstream `.def` provider matrix needs the `-l` import-library case, direct `.dll` and `.sl`, both symlinks, and its four runtime checks. |
-
-### pdb.exp
-
-| Case | Remaining assertions |
-| --- | --- |
-| `test1` / `pdb1` | **Partial.** Current fixture checks the PE RSDS GUID and age against the PDB and reads public symbols. Original CodeView filename, exact info stream and named-stream fields, TPI/IPI headers, DBI substreams, section stream, and public hash/address-map bytes remain open. |
-| `test2` / `pdb2` | **Partial.** Current fixture checks the selected archive member and a live section contribution. Original module record values, names/order for loose and archived objects, and exact section contribution substream remain open. |
-| `test3` / `pdb-strings` | **Open.** Merge two object string tables and verify deduplication and complete `/names` stream contents. |
-| `test4` / `pdb3` | **Open.** Exact DBI source-file substream and both modules' C13 file/checksum/line data after GC. |
-| `test5` / `pdb-types1` | **Open.** TPI type index range, merged records, bucket/hash sizing, hash values, and index-offset skip list. |
-| `test6` / `pdb-types2` | **Open.** IPI type index range, remapping, merged records, bucket/hash sizing, hash values, and skip list. |
-| `test7` / `pdb-types3` | **Open.** Further IPI remapping, record deduplication, hash list, and skip list. |
-| `test8` / `pdb-syms1` | **Open.** Exact GSI, shared symbol record stream and both module symbol streams. |
-| `test9` / `pdb-syms2` | **Partial.** [Existing PDB tests](../pe/options_debug.rs) and [LLD option tests](../pe/lld_link_options.rs) cover related module records. The GNU fixture's module symbols and synthetic linker `S_OBJNAME`, `S_COMPILE3`, and `S_ENVBLOCK` checks remain open. |
-| `test10` / `pdb-inlineelines1` | **Open.** C13 inlinee line records in the second module after type, file and checksum remapping. |
+- ARM WinCE, ARM64 `--disable-reloc-section`, and the three relocatable long-name variants require unsupported link modes.
+- The exact `image_size` assertion expects `0x4000`. Bald's synthetic empty `.idata` extends the image to `0x5000`. The orphan snapshots expect two `.foo` output sections, which Bald coalesces. The enabled tests verify the original input bytes and their placement.
+- Seven exact PDB checks cover GNU's public and global indexes, module symbols, section contributions, the unreferenced `/names` entries, DBI source and C13 data, and TPI/IPI encodings. The enabled tests check the decoded records where Bald emits an equivalent representation.
 
 ## Zig
 

@@ -302,7 +302,11 @@ fn orphan_layout(exact_gnu_layout: bool) {
             let names = section_names(&dump);
             if exact_gnu_layout {
                 let first = names.iter().position(|&n| n == ".foo").unwrap();
-                assert_eq!(&names[first..first + 4], [".foo", ".rdata", ".foo", ".idata"], "{dump}");
+                assert_eq!(
+                    names.get(first..first + 4),
+                    Some([".foo", ".rdata", ".foo", ".idata"].as_slice()),
+                    "{dump}"
+                );
                 for section in dump.split("Section {").filter(|block| block.contains("Name: .foo ")) {
                     assert!(section.contains("VirtualSize: 0x20"), "{section}");
                 }
