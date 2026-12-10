@@ -243,7 +243,7 @@ pub unsafe fn outside_realloc(ptr: *mut u8, layout: Layout, new_size: usize) -> 
     {
         let new_layout = unsafe { Layout::from_size_align_unchecked(new_size, layout.align()) };
         if virtual_layout(layout) || virtual_layout(new_layout) {
-            let next = unsafe { outside_alloc(new_layout, false) };
+            let next = unsafe { outside_alloc::<false>(new_layout) };
             if !next.is_null() {
                 unsafe {
                     std::ptr::copy_nonoverlapping(ptr, next, layout.size().min(new_size));
