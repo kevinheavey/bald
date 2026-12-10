@@ -50,7 +50,7 @@ pub struct Options {
     pub record_patch: bool,
     /// `--incremental`: pad function bodies so a later patch can grow them.
     pub incremental: bool,
-    pub time_trace: Option<PathBuf>,
+    pub time_trace: bald_args_common::side_output::SideOutput,
     pub map: Option<PathBuf>,
     pub print_map: bool,
     pub trace_symbols: HashSet<String>,
@@ -132,15 +132,7 @@ impl Options {
 
     /// Resolve a requested trace lazily; default names retain the output's extension.
     pub fn time_trace_file(&self) -> Option<Cow<'_, std::path::Path>> {
-        self.time_trace.as_deref().map(|path| {
-            if path.as_os_str().is_empty() {
-                let mut name = self.output.as_os_str().to_owned();
-                name.push(".time-trace.json");
-                Cow::Owned(PathBuf::from(name))
-            } else {
-                Cow::Borrowed(path)
-            }
-        })
+        self.time_trace.path(&self.output, ".time-trace.json")
     }
 
     pub fn write_report(&self, path: &std::path::Path, bytes: &[u8]) -> anyhow::Result<()> {
@@ -328,7 +320,7 @@ impl Default for Options {
             relink_ignored_args: Vec::new(),
             record_patch: false,
             incremental: false,
-            time_trace: None,
+            time_trace: Default::default(),
             map: None,
             print_map: false,
             trace_symbols: Default::default(),

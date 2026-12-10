@@ -11,7 +11,7 @@ type CachePaths = bald_cache_path_policy::CachePaths;
 pub fn has_files(opts: &Options) -> bool {
     opts.map.is_some()
         || opts.why_extract.is_some()
-        || opts.time_trace.is_some()
+        || opts.time_trace.enabled()
         || opts.reproduce.is_some()
         || opts.dependency_file.is_some()
         || opts.lto_object.is_some()
