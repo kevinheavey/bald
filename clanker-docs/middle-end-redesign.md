@@ -1827,3 +1827,25 @@ with bulk summaries and prefetching (extract +2.5: summary updates and the settl
 +4.4: two key-order passes over ~64-byte entries and a cold read of each chosen definition),
 Zed +16. The fold reads each row's symbol in file order and touches a 16-byte cell; any design
 that decides per name from per-row data pays a cold read per name instead.
+
+## Coordinated rewrite (2026-12-10, user's choice after the cache-efficiency round)
+
+Target (stage-gc x16, keyed path): resolve 15.5 ms -> ~7 ms; everything else already beats Wild
+by ~8 ms. The four cuts are built together and judged only combined (each alone moved its cost or
+lost; see above). Outputs: equal to main's up to symbol order (`scripts/elf-same.py`); suite
+clean under `BALD_INTERNAL_DB_MID=1`; real links (Zed, rustc-driver, mold, bevy) must not lose.
+
+1. Pre-resolve stretch 3.1 -> ~1 ms: member extraction order without cloning each object
+   (`/root/scratch/extraction-cell.patch`), COMDAT selection and the GC precompute fused per
+   file (one walk of each file's groups and sections), link options built during extraction.
+2. GC target preparation ~3 -> ~0.5 ms: targets per referenced row read from the keyed
+   resolver's per-row ids and `def_sections` (plain names' sections, recorded) in the same
+   per-file pass that writes the ids; no separate `gc_early` fill.
+3. Per-name cells and fold 4.4 -> ~1 ms: definitions chosen in selection's map entries for
+   archive names (stage C2 summaries), the chosen definitions' checks done per file in row
+   order (not per key), cells only for flagged names.
+4. Records 2 -> ~0.5 ms: plain names need no record write at all (the compact tier's
+   definition column written by the per-file pass of cut 2); records only for flagged names.
+
+Order: 2 and 4 share the per-file pass; 3 feeds it; 1 is independent. Measure after each lands
+on the branch, but decide only on the combination.
