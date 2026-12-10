@@ -88,8 +88,11 @@ pub fn parse_options<'arg>(
             empty_input = true;
         }
         // lld-link's help switches, in any case and with either prefix.
-        if driver == Driver::Coff
-            && matches!(arg.to_ascii_lowercase().as_str(), "/?" | "-?" | "/help" | "-help" | "--help")
+        if (driver == Driver::Coff || driver == Driver::Native && pe_flags.coff_options_only(&state))
+            && (matches!(arg, "/?" | "-?")
+                || arg.eq_ignore_ascii_case("/help")
+                || arg.eq_ignore_ascii_case("-help")
+                || arg.eq_ignore_ascii_case("--help"))
         {
             return Ok(ControlFlow::Break(PrintRequest::Help));
         }
@@ -338,6 +341,7 @@ pub fn parse_options<'arg>(
             (arg, source),
             argv,
             bald_args_parse_b::State {
+                pe_size_errors: &mut state.pe_size_errors,
                 gnu_pe_i386,
                 input: &mut state.input,
                 input_stack: &mut state.input_stack,

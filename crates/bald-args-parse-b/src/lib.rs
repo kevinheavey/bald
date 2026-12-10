@@ -25,6 +25,7 @@ pub struct State<'state, 'arg> {
     pub optimization: &'state mut OptimizationState,
     pub gnu_pe_i386: Option<bool>,
     pub pe: &'state mut PeArgs,
+    pub pe_size_errors: &'state mut bald_args_state::pe_sizes::SizeErrors,
 }
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -73,7 +74,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         return Ok(ParseAction::Handled);
     }
     let lld = state.common.mode.lld() || state.pe.lld_link;
-    Ok(if pe::handle((arg, spelling), argv, lld, state.gnu_pe_i386, &mut *state.pe)? {
+    Ok(if pe::handle((arg, spelling), argv, lld, state.gnu_pe_i386, &mut *state.pe, state.pe_size_errors)? {
         ParseAction::Handled
     } else {
         ParseAction::Unrecognized

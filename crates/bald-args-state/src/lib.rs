@@ -6,6 +6,8 @@ use bald_args_pe::PeArgs;
 use bald_call_graph_types::NamedCallGraphEdge;
 use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
+pub mod pe_sizes;
+
 pub enum ParseAction {
     Unrecognized,
     Handled,
@@ -31,6 +33,7 @@ pub struct ParseState<'arg> {
     pub macho: MachoArgs,
     pub script: ScriptState,
     pub pe: PeArgs,
+    pub pe_size_errors: pe_sizes::SizeErrors,
     pub optimization: OptimizationState,
     pub input_stack: Vec<SavedInputState>,
 }

@@ -116,14 +116,10 @@ pub fn handle(
             state.common.image_base = Some(bald_args_pe_values::numbers(required()?, false)?.0);
         }
         "stack" | "heap" => {
-            let (reserve, commit) = bald_args_pe_values::size_pair(required()?)?;
-            let (reserve_field, commit_field) = if key.eq_ignore_ascii_case("stack") {
-                (&mut state.pe.stack_reserve, &mut state.pe.stack_commit)
-            } else {
-                (&mut state.pe.heap_reserve, &mut state.pe.heap_commit)
-            };
-            *reserve_field = reserve;
-            *commit_field = commit.unwrap_or(0x1000);
+            use bald_args_state::pe_sizes::SizeField;
+            let field = if key.eq_ignore_ascii_case("stack") { SizeField::Stack } else { SizeField::Heap };
+            let value = value.ok_or_else(|| msg(format!("{arg} requires a value")))?;
+            state.pe_size_errors.set_llvm(&mut state.pe, field, bald_args_pe_values::size_pair(value));
         }
         "timestamp" | "rad_time_stamp" => {
             state.pe.timestamp = u32::try_from(number(required()?)?)?;
