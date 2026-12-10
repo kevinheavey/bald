@@ -9,8 +9,8 @@ reason given. A handled report can also carry a won't-fix note for one part
 of it.
 
 A report's status comes from its own tests (named for it, or documented as
-it); a test that only mentions a report in passing does not count. The list
-was built from the test sources on 2026-12-09. Other linkers' own test suites,
+it); a test that only mentions a report in passing does not count. The initial
+list was built from the test sources on 2026-12-09. Other linkers' own test suites,
 which run against Bald separately (`scripts/expectations/`), are not listed
 here.
 
@@ -20,8 +20,9 @@ here.
 | GNU gold | 382 | 4 |
 | LLD | 245 | 1 |
 | mold | 32 | 0 |
+| RAD Linker | 1 | 0 |
 | Wild | 101 | 0 |
-| Total | 1625 | 5 |
+| Total | 1626 | 5 |
 
 ## GNU ld
 
@@ -1585,6 +1586,12 @@ Source: github.com/rui314/mold issues.
 - [mold #1792](https://github.com/rui314/mold/issues/1792): `--defsym sym=-1` failed with "undefined symbol: -1" (as did `+1` and `0-1`): only an unsigned number counted as a value. Test: [`elf_shared::mold_1792_defsym_accepts_signed_values`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1796](https://github.com/rui314/mold/issues/1796): `--retain-symbols-file` naming a function that `--gc-sections` collected made Mold panic while writing `.symtab`. Test: [`elf_shared::mold_1796_retain_symbols_file_names_a_collected_function`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1797](https://github.com/rui314/mold/issues/1797): `.rela.plt` named `.got.plt` in its sh_info but lacked SHF_INFO_LINK (flags `A` where GNU ld and LLD write `AI`). Test: [`elf_shared::mold_1797_rela_plt_has_the_info_link_flag`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
+
+## RAD Linker
+
+### Handled (1)
+
+- With `/INFERASANLIBS`, RAD Linker inferred architecture-suffixed SDK libraries even when the link supplied an unsuffixed Clang ASan runtime and thunk. Loading both thunks caused duplicate registration symbols. Bald honors the supplied libraries, finds a missing companion in the same runtime family, and loads the selected thunk whole to preserve its registration members. [RAD #941](https://github.com/EpicGames/raddebugger/pull/941) · [`pe_rad::imports::infer_asan_respects_requested_libraries`](../crates/bald/tests/pe/rad/imports.rs)
 
 ## Wild
 

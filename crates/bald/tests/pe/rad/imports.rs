@@ -612,6 +612,7 @@ fn infer_asan_command_line_no() {
 
 #[test]
 fn infer_asan_respects_requested_libraries() {
+    // Regression for https://github.com/EpicGames/raddebugger/pull/941
     for (crt, flavor) in [("msvcrt", "dynamic"), ("libcmt", "static")] {
         for suffix in ["", "-x86_64"] {
             let t = P::new();
