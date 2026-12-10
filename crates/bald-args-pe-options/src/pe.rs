@@ -3,12 +3,15 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_pe_values::{boolean, number, version_pair};
 use bald_args_state::ParseState;
 use bald_error::implementation::message as msg;
-pub fn handle(
-    arg: &str,
-    state: &mut ParseState<'_>,
-    diagnostics: &Diagnostics,
-    program_is_lld_link: bool,
-) -> Result<bool> {
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum Syntax {
+    #[default]
+    Native,
+    MsLink,
+    LldLink,
+}
+
+pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, syntax: Syntax) -> Result<bool> {
     if matches!(arg, "--rsp-quoting=windows" | "--rsp-quoting=posix") {
         return Ok(true);
     }
@@ -18,7 +21,7 @@ pub fn handle(
     let (key, value) = arg[1..].split_once(':').map_or((&arg[1..], None), |(k, v)| (k, Some(v)));
     if arg.starts_with('-')
         && value.is_none()
-        && !program_is_lld_link
+        && syntax == Syntax::Native
         && matches!(
             key.to_ascii_lowercase().as_str(),
             "call-graph-ordering-file"
@@ -55,7 +58,7 @@ pub fn handle(
     match key.to_ascii_lowercase().as_str() {
         // Only a first `/lib` selects librarian mode, which the argument
         // loader refuses; lld-link warns about and ignores any later one.
-        "lib" if program_is_lld_link && value.is_none() => {
+        "lib" if syntax != Syntax::Native && value.is_none() => {
             diagnostics.warn(format_args!("ignoring /lib since it's not the first argument"));
         }
         "out" => {
@@ -64,8 +67,9 @@ pub fn handle(
             state.common.output_explicit = !state.common.output.as_os_str().is_empty();
         }
         "entry" => {
-            state.common.entry.set_explicit(required()?);
-            state.pe.entry_after_no_entry = state.pe.no_entry;
+            let name = if syntax == Syntax::LldLink && value == Some("") { "" } else { required()? };
+            state.pe_entry.coff_name(name);
+            state.common.entry.set_explicit(name);
         }
         "dll" => {
             no_value()?;
@@ -218,8 +222,7 @@ pub fn handle(
         }
         "noentry" => {
             no_value()?;
-            state.pe.no_entry = true;
-            state.pe.entry_after_no_entry = false;
+            state.pe_entry.omit();
         }
         "demangle" => {
             state.pe.demangle = match value.map(str::to_ascii_lowercase).as_deref() {

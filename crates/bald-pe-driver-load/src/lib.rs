@@ -91,7 +91,7 @@ pub fn load<'link>(
             bail!("PE side-output paths must be distinct");
         }
     }
-    if pe_args.no_entry && !dll {
+    if pe_args.entry.omitted() && !dll {
         bail!("/noentry must be specified with /dll");
     }
     let wdm = pe_args.driver_wdm && pe_args.lld_link;
@@ -109,7 +109,7 @@ pub fn load<'link>(
     let mut requested_entry = requested_entry.to_owned();
     let mut directive_entries = rustc_hash::FxHashSet::default();
     let mut settings;
-    let mut entry = if pe_args.no_entry {
+    let mut entry = if pe_args.entry.omitted() {
         String::new()
     } else if defaulted_entry {
         default_entry.to_string()
@@ -266,6 +266,7 @@ pub fn load<'link>(
     }
     input_context.note_dependency_inputs(paths.iter().map(|path| path.as_path()));
     let staged = load_unique_inputs(&paths, |path| mmap_input(input_context, path))?;
+    pe_args.entry.validate_name().map_err(anyhow::Error::msg)?;
     let mut datas = staged.data;
     if !definition_inputs.is_empty() {
         for (path, data) in paths.iter().zip(&mut datas) {
@@ -365,10 +366,10 @@ pub fn load<'link>(
         });
     let gnu_underscore = gnu && pe_args.leading_underscore == Some(true);
     let prefix = i386 || gnu_underscore;
-    if gnu_underscore && !i386 && defaulted_entry && !pe_args.no_entry {
+    if gnu_underscore && !i386 && defaulted_entry && !pe_args.entry.omitted() {
         entry.insert(0, '_');
     }
-    if i386 && !pe_args.no_entry {
+    if i386 && !pe_args.entry.omitted() {
         entry = i386_entry(&entry, defaulted_entry, dll, msvc_entries, pe_args.lld_link, request.ld_lld);
     }
     let mut scan_groups = Default::default();
@@ -466,7 +467,7 @@ pub fn load<'link>(
         &mut warnings,
     )?;
     let mut command_directives = pe_args.directives.clone();
-    if pe_args.lld_link && pe_args.no_entry && request.entry_explicit {
+    if pe_args.lld_link && pe_args.entry.omitted() && request.entry_explicit {
         let root = if i386 {
             i386_entry(request.entry, false, dll, msvc_entries, true, false)
         } else {
@@ -664,7 +665,7 @@ pub fn load<'link>(
         } else {
             directives::ImageSettings::default()
         };
-        if !pe_args.no_entry
+        if !pe_args.entry.omitted()
             && (defaulted_entry || directive_entries.contains(&requested_entry))
             && let Some(name) = settings.entry.clone()
             && directive_entries.insert(name.clone())
@@ -682,7 +683,7 @@ pub fn load<'link>(
         let lld_link_inference = msvc_entries && subsystem.is_none();
         if !i386 && objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386) {
             i386 = true;
-            if !pe_args.no_entry {
+            if !pe_args.entry.omitted() {
                 entry = i386_entry(&entry, defaulted_entry, dll, msvc_entries, pe_args.lld_link, request.ld_lld);
                 continue;
             }
@@ -715,7 +716,7 @@ pub fn load<'link>(
             // lld-link looks for an undefined entry's mangled spelling once
             // its queue has drained and read every library it requested.
             if (pe_args.lld_link || request.ld_lld)
-                && !pe_args.no_entry
+                && !pe_args.entry.omitted()
                 && (!defaulted_entry || dll)
                 && let Some(mangled) = mangled_entry(&entry, i386, &extraction_cache)
             {

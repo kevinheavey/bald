@@ -409,7 +409,7 @@ pub fn finish<'link>(
         gnu_debug_directory: !pe_args.lld_link || pe_args.lld_mingw,
         debug_record: (ld_lld && (!strip_all && !strip_debug || pe_args.pdb.is_some() || gnu_build_id.is_some()))
             || (pe_args.lld_link && pe_args.debug_directory),
-        require_entry: (pe_args.lld_link || ld_lld) && !pe_args.no_entry,
+        require_entry: (pe_args.lld_link || ld_lld) && !pe_args.entry.omitted(),
         call_graph_profile_sort: pe_args.call_graph_profile_sort,
         call_graph_order: pe_args.call_graph_order.clone(),
         call_graph_order_file: pe_args.call_graph_order_file,
