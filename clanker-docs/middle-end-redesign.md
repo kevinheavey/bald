@@ -1878,3 +1878,20 @@ Ruled out on this host:
 So the remaining resolve cuts (1, 3, 4) are bounded at ~6 ms together; closing the rest needs
 section work moved off the front end, which the lazy-GC measurement above shows costs Zed
 unless the per-section walk itself is fused with layout (Wild's model).
+
+### Phase-for-phase against Wild (2026-12-10, stage-gc x16)
+
+Wild's `--time` (12 or 16 threads alike, ~61 ms): open 5.6, read symbols 9.3, populate symbol
+map 4.9, resolve symbols 6.8, section resolution 15.1, layout 11.0 (GC traversal 2.9, symbol
+addresses 5.4), write 3.0. Bald (`--stats`, keyed path, ~76 ms): startup 1.7 + expand 13.6
+(= Wild's open + read symbols), extract 26.8 (selection ~8 = Wild's map + resolve 11.7; parse
+and GC precompute ~19 vs Wild's section resolution 15.1), then a resolve phase of 16.5 ms that
+Wild has no counterpart for, gc 1.2 + layout 12.6 (Wild 11.0), write 3.4. Inside resolve:
+~3.6 ms before resolution (member reorder, COMDAT, GC precompute, options), 11.4 ms resolve arm
+(keyed resolution ~7.5 with layout's classify prepass ~3 sharing the cores), gc_early 1.1.
+
+So the gap is the resolve phase itself: selection already decides every archive name's
+definer, and resolution then folds every row again, numbers globals by compacting keys, and
+writes records. Landed meanwhile: one-pass selection parses members four per task, fetching the
+next member's headers (main e7e79b02d7; stage-select x16 -1.6 ms, Zed -13 ms). Measured and
+dropped: the same look-ahead in the archive member scan (expand unchanged), 16 workers.
