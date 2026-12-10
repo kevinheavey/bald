@@ -1,7 +1,9 @@
 """Shared setup and ELF image checks for the static x86-64 verification families."""
 
 import json
+import os
 from pathlib import Path
+import re
 import subprocess
 
 from elf_facts import Elf
@@ -70,20 +72,35 @@ def static_image(path, layout):
     return elf, text, data
 
 
-def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target="--tests", extra_args=()):
+def verify_policy_harnesses(harnesses, covers, package="bald-args-state", target="--tests", extra_args=(),
+                            cbmc_args=(), env=None):
     args = ["cargo", "kani", *extra_args, target, "-p", package]
     for harness in harnesses:
         args.extend(("--harness", harness))
+    if cbmc_args:
+        args.extend(("-Z", "unstable-options", "--cbmc-args", *cbmc_args))
     proof = subprocess.run(args, cwd=Path(__file__).resolve().parents[1], stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True)
+                           stderr=subprocess.STDOUT, text=True, env=env)
     print(proof.stdout, end="", flush=True)
     proof.check_returncode()
     # Kani 0.68 can print a success summary from a partial CBMC result after resource exhaustion.
-    require("out of memory" not in proof.stdout.lower()
-            and f"{len(harnesses)} successfully verified harnesses" in proof.stdout, "incomplete Kani verification")
+    summary = re.search(r"Complete - (\d+) successfully verified harnesses, 0 failures, (\d+) total", proof.stdout)
+    require("out of memory" not in proof.stdout.lower() and summary and int(summary[1]) > 0
+            and summary[1] == summary[2] and (not harnesses or int(summary[1]) == len(harnesses)),
+            "incomplete Kani verification")
     for cover in covers:
         require(any(cover in check and "Status: SATISFIED" in check for check in proof.stdout.split("\nCheck ")),
                 f"Kani did not establish reachability for {cover}")
+
+
+def verify_loader_string_harnesses(env=None):
+    # Compile each independent test binary in turn to bound peak compiler memory.
+    env = dict(os.environ if env is None else env, CARGO_BUILD_JOBS="1")
+    covers = ("GNU duplicate names", "GNU distinct names", "LLD duplicate names", "LLD distinct names")
+    verify_policy_harnesses((), covers,
+                            package="bald-layout-dyn-strings", env=env,
+                            extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
+                            cbmc_args=("--arrays-uf-always", "--object-bits", "10"))
 
 
 def build_linker(package="bald-elf"):

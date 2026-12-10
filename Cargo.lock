@@ -7235,6 +7235,7 @@ name = "bald-layout-dyn-strings"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-state",
  "bald-binary-read",
  "bald-dynamic",
  "bald-elf-hash",

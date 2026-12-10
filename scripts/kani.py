@@ -20,6 +20,8 @@ import sys
 import time
 from pathlib import Path
 
+from static_elf_verification import verify_loader_string_harnesses
+
 KANI_VERSION = "0.68.0"
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -119,6 +121,13 @@ def main() -> int:
         command = ["cargo", "kani", "--tests", "-Z", "stubbing", "-p", crate]
         if crate == "bald-elf-stack-policy":
             rc = verify_stack_policy(command, env)
+        elif crate == "bald-layout-dyn-strings":
+            try:
+                verify_loader_string_harnesses(env)
+                rc = 0
+            except (ValueError, subprocess.CalledProcessError) as error:
+                print(error, file=sys.stderr)
+                rc = 1
         else:
             rc = subprocess.run(command, cwd=ROOT, env=env).returncode
         results.append((crate, rc, time.monotonic() - start))

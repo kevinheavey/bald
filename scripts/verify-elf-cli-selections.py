@@ -10,7 +10,7 @@ import tempfile
 
 from elf_facts import Elf
 from reference_lld import reference_lld
-from static_elf_verification import assemble, build_linker, require, verify_policy_harnesses
+from static_elf_verification import assemble, build_linker, require, verify_loader_string_harnesses, verify_policy_harnesses
 
 
 def outcome(work, driver, options):
@@ -236,6 +236,15 @@ def filtee_survey(work, reference, bald, automatic, lld):
     for inputs in ((), ("absent.o",)):
         check(both, (["no input files"] if not inputs else "missing input") if lld else [filter_msg], inputs)
         cases += 1
+    if not lld:
+        for modes in product(("-r", "-pie", "-shared", "-no-pie"), repeat=3):
+            for earlier, later in zip(modes, modes[1:]):
+                if "-r" in (earlier, later) and ({"-pie", "-shared"} & {earlier, later}):
+                    conflict = earlier if later == "-r" else later
+                    message = f"-r and {conflict} may not be used together"
+                    check([modes[0], "-F", "x", modes[1], "-f", "y", modes[2]], [message])
+                    cases += 1
+                    break
     for request in ("help", "version"):
         check([*both, "--" + request], request)
         cases += 1
@@ -274,6 +283,10 @@ def main():
                                 ("explicit ThinLTO jobs override the spelling",), package="bald-args-spelling")
         verify_policy_harnesses(("non_shared_filtee_diagnostics_follow_driver_order_and_limit",),
                                 ("filter && aux && !shared && lld && limit == 1",), package="bald-elf-error-policy")
+        verify_policy_harnesses(("gnu_relocatable_conflicts_identify_the_active_mode_and_preserve_state",),
+                                ("a superseded shared request precedes the conflict", "the active shared request conflicts"),
+                                package="bald-args-output-mode")
+        verify_loader_string_harnesses()
         linker = build_linker("bald")
     with tempfile.TemporaryDirectory(prefix="bald-selections-") as directory:
         work = Path(directory)
