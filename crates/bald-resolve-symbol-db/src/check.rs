@@ -127,9 +127,11 @@ pub fn verify(
         }
     }
     eprintln!(
-        "bald: symbol db: built in {took:?}, {} global rows, {} names, {checked} named rows checked, {} with alternatives",
+        "bald: symbol db: built in {took:?}, {} global rows, {} names, {checked} named rows checked, {} with alternatives, {} undefined, {} flagged",
         db.canonical.len(),
         mid.globals.len(),
-        db.alternatives
+        db.alternatives,
+        db.undefined_names,
+        db.flagged.iter().map(|bits| bits.count_ones() as usize).sum::<usize>()
     );
 }

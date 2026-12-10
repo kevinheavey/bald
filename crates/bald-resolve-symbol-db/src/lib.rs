@@ -34,6 +34,8 @@ pub struct SymbolDb {
     pub canonical: Vec<u32>,
     /// Bits set at the canonical rows of names no input defines.
     pub undefined: Vec<u64>,
+    /// Bits set at the canonical rows of names the plain path cannot take.
+    pub flagged: Vec<u64>,
     /// Names defined more than once.
     pub alternatives: usize,
     /// Names no input defines: their canonical row is their first row.
@@ -162,7 +164,51 @@ pub fn build(files: &[FileRef<'_>], discarded: &[Option<Vec<bool>>], policy: Pol
         });
     }
     let (undefined_names, undefined) = name_undefined(files, &bases, &mut canonical);
-    SymbolDb { bases, canonical, undefined, alternatives, undefined_names }
+    let flagged = flag_names(files, discarded, policy, &bases, &canonical, &undefined, &maps);
+    SymbolDb { bases, canonical, undefined, flagged, alternatives, undefined_names }
+}
+
+/// Bits at the canonical rows of names that need today's ordered walk: names
+/// with several definitions or none, and names with any row whose facts the
+/// walk merges in order (TLS, variant calling convention, UNIQUE, COMMON,
+/// a definition dropped with its section).
+fn flag_names(
+    files: &[FileRef<'_>],
+    discarded: &[Option<Vec<bool>>],
+    policy: Policy,
+    bases: &[u32],
+    canonical: &[u32],
+    undefined: &[u64],
+    maps: &[(hashbrown::HashTable<Entry>, usize)],
+) -> Vec<u64> {
+    let flagged: Vec<std::sync::atomic::AtomicU64> =
+        undefined.iter().map(|&bits| std::sync::atomic::AtomicU64::new(bits)).collect();
+    let flag = |id: u32| {
+        flagged[id as usize / 64].fetch_or(1 << (id % 64), std::sync::atomic::Ordering::Relaxed);
+    };
+    maps.par_iter().for_each(|(table, lists)| {
+        if *lists != 0 {
+            table.iter().filter(|entry| entry.3 != SINGLE).for_each(|entry| flag(entry.2));
+        }
+    });
+    files.par_iter().enumerate().for_each(|(index, file)| {
+        let mask = discarded.get(index).and_then(Option::as_deref);
+        let excludes = !policy.relocatable && file.section_features.has_excluded(policy.lld_duplicates);
+        let variant = matches!(file.e_machine, bald_elf_types::EM_AARCH64 | bald_elf_types::EM_RISCV);
+        let first = file.first_global.min(file.symbols.len());
+        for (row, (symbol, m)) in file.symbols[first..].iter().zip(file.gsym_meta_all()).enumerate() {
+            let id = canonical[bases[index] as usize + row];
+            let special = symbol.sym_type() == bald_elf_types::STT_TLS
+                || (variant && symbol.st_other & 0x80 != 0)
+                || symbol.binding() == bald_elf_types::STB_GNU_UNIQUE
+                || symbol.is_common()
+                || (!symbol.is_undef() && dropped(*file, first + row, mask, excludes));
+            if special && m.len != 0 && id != NONE {
+                flag(id);
+            }
+        }
+    });
+    flagged.into_iter().map(std::sync::atomic::AtomicU64::into_inner).collect()
 }
 
 /// Names no input defines (or whose every definition was dropped) stand at
