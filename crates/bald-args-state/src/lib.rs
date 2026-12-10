@@ -6,6 +6,14 @@ use bald_args_pe::PeArgs;
 use bald_call_graph_types::NamedCallGraphEdge;
 use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
+
+/// GCC's wrapper is an ignored plugin argument in ld.lld mode, including
+/// when a MinGW GCC driver supplies the native Windows executable name.
+pub fn is_gcc_lto_wrapper(option: &str) -> bool {
+    option.ends_with("lto-wrapper")
+        || option.rsplit(['/', '\\']).next().is_some_and(|name| name.eq_ignore_ascii_case("lto-wrapper.exe"))
+}
+
 pub enum ParseAction {
     Unrecognized,
     Handled,
@@ -299,7 +307,7 @@ impl ElfLinkState {
     }
     pub fn push_plugin_option(&mut self, option: String, lld: bool) {
         if lld
-            && (option.ends_with("lto-wrapper")
+            && (is_gcc_lto_wrapper(&option)
                 || option.starts_with("-fresolution=")
                 || option.starts_with("-pass-through="))
         {
