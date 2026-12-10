@@ -1,7 +1,8 @@
 //! Attempts that keep being refused are spaced out.
 //!
 //! After three costly refusals in a row (50 ms, or a sixteenth of the last
-//! link in full if that is less), the next
+//! link in full if that is less, counting a sixth of that link for what a
+//! refused link keeps for nothing), the next
 //! four links are not tried; refused again, the next eight, and so on to 64.
 //! A patch that is made starts the count again, unless it took longer than
 //! the last full link: then it counts as a refusal. An attempt that took
@@ -244,7 +245,13 @@ impl Record {
         if let Some(link) = link().as_mut() {
             link.1 = took;
         }
-        if took >= self.costly() || eager() {
+        // The link refused is made in full and keeps all a patch needs, for
+        // nothing: about a sixth of it ([`Record::rests`]), which counts with
+        // the attempt. firedancer-dev's re-places were refused in 2 ms, and
+        // never counted, while each link kept 10 ms (and 33 ms of CPU) more
+        // than one without the incremental layout: not one rested.
+        let kept = Duration::from_millis(self.full.into()) / 6;
+        if took.saturating_add(kept) >= self.costly() || eager() {
             // One that took twice what the link in full does is as good as
             // three: the next links are not kept waiting to learn it again.
             let worked = working(took);
@@ -591,15 +598,27 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cache = dir.path().join("out.bald-cache");
         let of = || Record::at(Some(&cache));
-        of().linked(Duration::from_millis(120));
-        // A sixteenth of it is what such a link cannot spare.
+        // A sixteenth of a 24 ms link is less than 5 ms, which is what such
+        // a link cannot spare; the refused link keeps a sixth of it, 4 ms,
+        // for nothing, so a refusal in 1 ms costs it that much.
+        of().linked(Duration::from_millis(24));
         for _ in 0..3 {
-            of().refused(Duration::from_millis(7));
+            of().refused(Duration::from_micros(900));
         }
         assert!(of().skips().is_none());
         for _ in 0..3 {
             assert!(of().skips().is_none());
-            of().refused(Duration::from_millis(8));
+            of().refused(Duration::from_millis(1));
+        }
+        assert_eq!(of().skips(), Some((3, 3)));
+        // After a 120 ms link, what it keeps is cost enough: a refusal
+        // however quick counts.
+        let cache = dir.path().join("long.bald-cache");
+        let of = || Record::at(Some(&cache));
+        of().linked(Duration::from_millis(120));
+        for _ in 0..3 {
+            assert!(of().skips().is_none());
+            of().refused(Duration::from_micros(1));
         }
         assert_eq!(of().skips(), Some((3, 3)));
     }
