@@ -1911,3 +1911,21 @@ summary) 2.7, per-row pass 1.2 (from 4.4 before the summary), unkeyed 0.4, repla
 - Parallel merge of the per-file GC precompute pieces (`precompute_pipelined`): neutral.
 Before resolution: COMDAT and the GC merge 1.36 ms at under half the cores' cycles, link options
 0.64 ms.
+
+### Cut 3, Wild's first-definition design (2026-12-10): no gain, dropped
+
+Wild settles a name with no alternative definitions when it builds the symbol db (the first
+definition, input order) and re-resolves only names with alternatives after loading and COMDAT
+(`resolve_alternative_symbol_definitions`, 0.01 ms on stage-gc x16). The Bald equivalent built:
+selection publishes a byte per key (one loaded member alone defines the name, once, and no object;
+plus the visibilities its references carry, folded into the map entry the reference lookup
+already holds), and the keyed fold skips those names' reference rows in plain members. Outputs
+byte-identical; stage-gc x16 +2.6 ms, stage-select x16 0, dead-4000 0. Cause: stage-gc x16's
+members have no undefined globals at all (64 definitions each, references are section-local), so
+every fold row is a definition, which both designs pay; the per-row byte lookup only added work.
+A first version that seeded cells from selection's recorded definition rows was worse (+6.7 ms:
+a scattered store per definition row in selection, a scattered cold symbol read per name in the
+resolver, where the fold reads symbols in file order).
+
+So on these shapes the keyed fold is per-definition work at about Wild's cost; the remaining gap
+is not in resolution's per-name passes.
