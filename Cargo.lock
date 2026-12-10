@@ -523,6 +523,7 @@ dependencies = [
  "bald-driver-options",
  "bald-env",
  "bald-layout-control",
+ "bald-native-argv",
  "bald-pool-policy",
 ]
 
@@ -533,6 +534,7 @@ dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
  "bald-args-brackets",
+ "bald-args-build-elf",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
@@ -586,6 +588,7 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
+ "bald-args-elf",
  "bald-args-macho",
  "bald-args-output-mode",
  "bald-args-spelling",
@@ -777,10 +780,12 @@ version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-order",
+ "bald-args-elf",
  "bald-args-script",
  "bald-args-state",
  "bald-error",
  "bald-error-core",
+ "bald-script-decls",
  "bald-script-sections",
 ]
 
@@ -840,6 +845,7 @@ dependencies = [
  "bald-layout-control",
  "bald-native-argv",
  "bald-script-clause-policy",
+ "bald-script-decls",
  "bald-script-name",
  "bald-script-sections",
  "bald-script-text",
@@ -859,6 +865,7 @@ dependencies = [
  "bald-args-elf",
  "bald-args-macho",
  "bald-args-pe",
+ "bald-args-pe-gnu",
 ]
 
 [[package]]
@@ -4114,7 +4121,10 @@ version = "1.0.0"
 name = "bald-elf-stack-policy"
 version = "1.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-elf-types",
+ "bald-input-relocations",
+ "bald-input-storage",
  "bald-input-types",
 ]
 
@@ -7236,6 +7246,7 @@ name = "bald-layout-dyn-strings"
 version = "2.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-state",
  "bald-binary-read",
  "bald-dynamic",
  "bald-elf-hash",
@@ -20750,6 +20761,7 @@ dependencies = [
  "bald-wasm-options",
  "bald-wasm-parse",
  "bald-wasm-resolution",
+ "bald-wasm-unresolved",
  "bald-wasm-values",
  "bald-wasm-variants",
  "hashbrown 0.15.5",

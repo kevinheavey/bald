@@ -107,7 +107,7 @@ fn run(
     };
     let target = frontend.or(if parsed.macho.ld64_syntax {
         Some(InputFormat::Macho)
-    } else if parsed.pe.lld_link || parsed.gnu_pe {
+    } else if parsed.pe.lld_link || parsed.driver.is_pe() {
         Some(InputFormat::Coff)
     } else {
         named_gnu_driver.then_some(InputFormat::Elf)

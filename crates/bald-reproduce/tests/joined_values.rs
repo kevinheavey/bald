@@ -30,7 +30,10 @@ fn response_mode(dir: &Path, read: &[&str], argv: &[&str], elf: bool, pe: bool) 
         &transaction,
         None,
         elf,
-        if pe { bald_reproduce::ResponseSyntax::Coff } else { bald_reproduce::ResponseSyntax::Linker(None) },
+        bald_reproduce::ResponseSyntax::Linker {
+            driver: if pe { bald_driver_options::Driver::Coff } else { bald_driver_options::Driver::Native },
+            coff_output: pe,
+        },
         &[],
         |file, error| panic!("{}: {error}", file.display()),
     );
@@ -196,5 +199,15 @@ fn framework_rewriting_preserves_elf_filters_and_coff_fixed_options() {
     let elf = response_for(&dir, &["filter.so"], &["-F", "filter.so", "-Ffilter.so", "--filter=filter.so"], true);
     assert_eq!(elf, ["--chroot", ".", "-F", "filter.so", "-Ffilter.so", "--filter=filter.so"]);
     assert_eq!(response_mode(&dir, &[], &["/out:out", "-FIXED"], false, true), ["/out:out", "-FIXED"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn replay_does_not_dispatch_an_owned_word_as_an_option() {
+    let dir = std::env::temp_dir().join(format!("bald-repro-owned-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let argv = ["-o", "-L", "-e", "_start", "--undefined", "--reproduce=not-a-report", "-soname", "-filelist"];
+    let replay = response_for(&dir, &[], &argv, true);
+    assert_eq!(replay[2..], argv);
     std::fs::remove_dir_all(dir).unwrap();
 }

@@ -264,11 +264,7 @@ fn write_reproduction(
         output_transaction,
         args.common.chroot.as_deref(),
         elf,
-        if args.pe.lld_link {
-            bald_reproduce::ResponseSyntax::Coff
-        } else {
-            bald_reproduce::ResponseSyntax::Linker(command.program)
-        },
+        bald_reproduce::ResponseSyntax::Linker { driver: args.driver.grammar(), coff_output: args.pe.lld_link },
         &binary_inputs,
         |file, error| {
             diagnostics.warn(format_args!("--reproduce: cannot read {}: {error}", file.display()));
