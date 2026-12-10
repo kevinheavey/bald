@@ -60,7 +60,7 @@ macro_rules! from_str_int_impl {
 
             pub const fn from_ascii_bytes_radix_impl(
                 src: &[u8], radix: u32) -> Result<$int_ty, ParseIntError> {
-                use self::IntErrorKind::*;
+                use self::IntErrorKind::{Empty, InvalidDigit, NegOverflow, PosOverflow};
                 use self::ParseIntError as PIE;
 
                 if 2 > radix || radix > 36 {}
