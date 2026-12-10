@@ -89,3 +89,23 @@ fn derived_trace_and_debug_names_use_the_last_request_and_final_image() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn explicit_and_derived_trace_names_are_rebased_once() {
+    for (flag, expected) in [
+        ("--time-trace=/traces/t.json", "/root/traces/t.json"),
+        ("--time-trace", "/root/images/image.time-trace.json"),
+        ("--time-trace=local.json", "local.json"),
+    ] {
+        let ControlFlow::Continue(args) = parse_with_diagnostics_and_program(
+            &Diagnostics::default(),
+            [flag, "-o", "/images/image", "in.o", "--chroot", "/root"].into_iter(),
+            Some(OsStr::new("ld.lld")),
+        )
+        .unwrap() else {
+            panic!("unexpected print request")
+        };
+        assert_eq!(args.common.time_trace.as_deref(), Some(Path::new(expected)));
+    }
+}
