@@ -403,6 +403,12 @@ pub fn parse_options<'arg>(
         bald_args_parse_c::optimization::oformat(lld, name)?;
     }
     bald_args_script_command::finish_default(&mut state)?;
+    // MinGW prints its own help or version before it runs the translated COFF command.
+    if driver == Driver::Mingw
+        && let Some(request) = state.common.deferred_print.take()
+    {
+        return Ok(ControlFlow::Break(request));
+    }
     pe_lld::finish_xlink(mingw_xlink, &mut state, diagnostics, &mut pe_flags)?;
     if pe_gnu && syntax {
         state.pe.include_glob.append(&mut state.elf_dynamic.undefined_glob);
