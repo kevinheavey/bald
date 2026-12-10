@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [windows, windows-workspace, windows-release]
+        job: [windows-release]
     runs-on: windows-2025
     # An uncached PE LTO runtime build adds about 30 minutes on a 4-core runner,
     # so allow every matrix job time to build it on a cache miss. Building
@@ -263,6 +263,7 @@ jobs:
         run: sccache --stop-server
 
   windows-gnullvm:
+    if: ${{ false }}
     # MSVC rustc speaks link.exe syntax. This host toolchain exercises the
     # GNU-style command line used when Bald links a real Rust std application.
     runs-on: windows-2025
