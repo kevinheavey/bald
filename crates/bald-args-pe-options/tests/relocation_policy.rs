@@ -19,7 +19,7 @@ fn coff_relocation_switches_preserve_independent_requests_until_finalization() {
                 let mut state = ParseState::default();
                 state.pe.fixed = fixed;
                 state.pe.dynamic_base = dynamic;
-                assert!(pe::handle(word, &mut state, &diagnostics, true).unwrap());
+                assert!(pe::handle(word, &mut state, &diagnostics, pe::Syntax::LldLink).unwrap());
                 assert_eq!((state.pe.fixed, state.pe.dynamic_base), (expected_fixed, expected_dynamic));
                 let flags = slash::Flags::for_program(Some("lld-link".as_ref()));
                 let result = slash::finish(&mut state, flags);
@@ -47,10 +47,10 @@ fn coff_fixed_and_dynamicbase_replace_only_their_own_option() {
     let enable: bool = kani::any();
     let diag = Diagnostics::default();
     let result = match (set_fixed, enable) {
-        (true, true) => pe::handle("/FIXED", &mut state, &diag, true),
-        (true, false) => pe::handle("/fixed:no", &mut state, &diag, true),
-        (false, true) => pe::handle("/DYNAMICBASE", &mut state, &diag, true),
-        (false, false) => pe::handle("/dynamicbase:no", &mut state, &diag, true),
+        (true, true) => pe::handle("/FIXED", &mut state, &diag, pe::Syntax::LldLink),
+        (true, false) => pe::handle("/fixed:no", &mut state, &diag, pe::Syntax::LldLink),
+        (false, true) => pe::handle("/DYNAMICBASE", &mut state, &diag, pe::Syntax::LldLink),
+        (false, false) => pe::handle("/dynamicbase:no", &mut state, &diag, pe::Syntax::LldLink),
     };
     assert!(matches!(result, Ok(true)));
     assert_eq!(state.pe.fixed, if set_fixed { enable } else { fixed });

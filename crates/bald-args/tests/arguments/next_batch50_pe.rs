@@ -63,10 +63,10 @@ fn mingw_strip_and_empty_entry_policies_are_independent_of_order() {
     }
     assert!(parse("x86_64-w64-mingw32-ld", &["-S", "-s"]).common.strip_all);
     let args = parse("ld.lld", &["-m", "i386pep", "-shared", "--entry="]);
-    assert!(args.pe.no_entry);
+    assert!(args.pe.entry.omitted());
     assert!(args.common.entry.text().is_empty());
     let args = parse("ld.lld", &["-m", "i386pep", "--entry=", "-e", "mainCRTStartup"]);
-    assert!(!args.pe.no_entry);
+    assert!(!args.pe.entry.omitted());
     assert_eq!(args.common.entry.text(), "mainCRTStartup");
 }
 
@@ -112,4 +112,14 @@ fn automatic_driver_accepts_known_coff_question_prefixes_and_preserves_literal_p
             assert!(matches!(&input.kind, bald_args_common::InputKind::File(path) if path.as_ref() == expected));
         }
     }
+}
+
+#[test]
+fn lld_link_validates_only_the_winning_entry_even_when_the_dll_omits_it() {
+    let args = parse("lld-link", &["/dll", "/entry:", "/noentry", "-EnTrY:winner"]);
+    assert!(args.pe.entry.omitted());
+    assert_eq!(args.common.entry.as_bytes(), b"winner");
+    let args = parse("lld-link", &["/dll", "/entry:winner", "/entry:", "/noentry"]);
+    assert!(args.pe.entry.omitted());
+    assert_eq!(args.pe.entry.validate_name(), Err("missing entry point symbol name"));
 }

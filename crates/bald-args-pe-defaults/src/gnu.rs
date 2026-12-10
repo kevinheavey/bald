@@ -23,7 +23,7 @@ pub fn option<'a>(state: &mut ParseState<'a>, arg: &str, mut next: impl FnMut() 
             .strip_prefix("--entry=")
             .or_else(|| next())
             .ok_or_else(|| message(format!("{arg}: missing argument")))?;
-        state.pe.no_entry = entry.is_empty();
+        state.pe_entry.mingw_name(entry);
         state.common.entry.set_explicit(entry);
         return Ok(true);
     }

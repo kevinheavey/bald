@@ -23,14 +23,14 @@ pub fn check_address_step<const EVENT: u8>() {
     let diag = Diagnostics::default();
     let mut pending = std::mem::ManuallyDrop::new(bald_args_pe_options::lld::Pending::default());
     let result = match EVENT {
-        0 => pe::handle("/largeaddressaware", &mut state, &diag, true),
-        1 => pe::handle("/largeaddressaware:no", &mut state, &diag, true),
+        0 => pe::handle("/largeaddressaware", &mut state, &diag, pe::Syntax::LldLink),
+        1 => pe::handle("/largeaddressaware:no", &mut state, &diag, pe::Syntax::LldLink),
         2 => bald_args_pe_options::lld::handle("/highentropyva", &mut state, &diag, &mut pending, true),
         3 => bald_args_pe_options::lld::handle("/highentropyva:no", &mut state, &diag, &mut pending, true),
-        4 => pe::handle("/nxcompat", &mut state, &diag, true),
-        5 => pe::handle("/nxcompat:no", &mut state, &diag, true),
-        6 => pe::handle("/dll", &mut state, &diag, true),
-        _ => pe::handle("/base:0x22000000", &mut state, &diag, true),
+        4 => pe::handle("/nxcompat", &mut state, &diag, pe::Syntax::LldLink),
+        5 => pe::handle("/nxcompat:no", &mut state, &diag, pe::Syntax::LldLink),
+        6 => pe::handle("/dll", &mut state, &diag, pe::Syntax::LldLink),
+        _ => pe::handle("/base:0x22000000", &mut state, &diag, pe::Syntax::LldLink),
     };
     assert!(matches!(*std::mem::ManuallyDrop::new(result), Ok(true)));
     assert_eq!(state.pe.large_address_aware, if EVENT < 2 { Some(EVENT == 0) } else { large });

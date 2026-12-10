@@ -751,6 +751,7 @@ fn finish_parse<'arg>(
         mut optimization,
         input_stack: _,
         pe_size_errors: _,
+        pe_entry: _,
         coff_limit_error: _,
     } = state;
     optimization.opt_level = Some(macho.optimize);

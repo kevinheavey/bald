@@ -33,6 +33,7 @@ pub struct ParseState<'arg> {
     pub macho: MachoArgs,
     pub script: ScriptState,
     pub pe: PeArgs,
+    pub pe_entry: bald_args_pe::entry::Request,
     pub pe_size_errors: pe_sizes::SizeErrors,
     pub coff_limit_error: Option<Box<str>>,
     pub optimization: OptimizationState,

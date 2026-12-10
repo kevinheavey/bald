@@ -9,8 +9,7 @@ use std::path::PathBuf;
 /// What the slash options have seen so far.
 #[derive(Default)]
 pub struct Flags {
-    program_is_lld_link: bool,
-    program_is_ms_link: bool,
+    program: pe::Syntax,
     native_subsystem: bool,
     explicit_os_version: bool,
     explicit_ref: bool,
@@ -27,11 +26,15 @@ impl Flags {
 
     /// Decide executable-name defaults from the original, already-loaded argv[0].
     pub fn for_program(program: Option<&std::ffi::OsStr>) -> Self {
-        let program_is_lld_link =
-            bald_args_spelling::program::flavor(program) == Some(bald_args_spelling::program::Flavor::Coff);
-        let program_is_ms_link =
-            bald_args_spelling::program::name(program).is_some_and(|name| name.eq_ignore_ascii_case("link"));
-        Self { program_is_lld_link, program_is_ms_link, ..Self::default() }
+        let program = if bald_args_spelling::program::flavor(program) != Some(bald_args_spelling::program::Flavor::Coff)
+        {
+            pe::Syntax::Native
+        } else if bald_args_spelling::program::name(program).is_some_and(|name| name.eq_ignore_ascii_case("link")) {
+            pe::Syntax::MsLink
+        } else {
+            pe::Syntax::LldLink
+        };
+        Self { program, ..Self::default() }
     }
     /// Note the GNU spellings that also decide lld-link's late defaults.
     pub fn gnu_option(&mut self, arg: &str) {
@@ -82,12 +85,13 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
     }
     // After `-lldmingw`, as lld's MinGW driver writes the rest of its
     // lld-link command line, a dash also starts an lld-link option.
-    let lld_link = flags.program_is_lld_link || state.pe.lld_link && state.pe.lld_mingw;
+    let syntax = if state.pe.lld_link && state.pe.lld_mingw { pe::Syntax::LldLink } else { flags.program };
+    let lld_link = syntax != pe::Syntax::Native;
     if lld_link && arg.eq_ignore_ascii_case("-add-stdcall-alias") {
         diagnostics.warn(format_args!("ignoring unknown argument '{arg}'"));
         return Ok(true);
     }
-    let taken = if pe::handle(arg, state, diagnostics, lld_link)? {
+    let taken = if pe::handle(arg, state, diagnostics, syntax)? {
         let key = arg[1..].split(':').next().unwrap_or("");
         flags.native_subsystem |= key.eq_ignore_ascii_case("subsystem");
         flags.explicit_os_version |= key.eq_ignore_ascii_case("osversion");
@@ -95,7 +99,7 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
     } else {
         lld::handle(arg, state, diagnostics, &mut flags.pending, lld_link)?
             || other(arg, state, flags)?
-            || bald_args_pe_mingw::handle(arg, state, flags.program_is_lld_link)?
+            || bald_args_pe_mingw::handle(arg, state, flags.program != pe::Syntax::Native)?
     };
     if taken && arg.starts_with('/') {
         state.pe.lld_link = true;
@@ -175,10 +179,9 @@ pub fn check_input(arg: &str) -> Result<()> {
 /// (MinGW) drivers never pass `/options`; a command line mixing the two keeps
 /// the GNU defaults.
 pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
-    state.pe.lld_link = flags.program_is_lld_link || flags.coff_options_only(state);
-    state.pe.native_msvc =
-        state.pe.lld_link && (!flags.program_is_lld_link || flags.program_is_ms_link) && !state.pe.lld_mingw;
-    state.pe.no_entry &= !(state.pe.native_msvc && state.pe.entry_after_no_entry);
+    state.pe.lld_link = flags.program != pe::Syntax::Native || flags.coff_options_only(state);
+    state.pe.native_msvc = state.pe.lld_link && flags.program != pe::Syntax::LldLink && !state.pe.lld_mingw;
+    state.pe.entry = state.pe_entry.resolve(state.pe.native_msvc);
     if state.pe.lld_link {
         bald_args_pe_defaults::apply(state);
         if !state.pe.manifest_explicit && !state.pe.manifest_dependencies.is_empty() {
