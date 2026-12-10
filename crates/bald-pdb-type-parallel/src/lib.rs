@@ -5,6 +5,7 @@
 //! the scalar merger deduplicates them. Postorder ranks
 //! preserve the scalar merger's first-encounter ordering, including forward edges.
 
+mod giant;
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{
@@ -360,7 +361,6 @@ fn outcome<T>(source: &Source<'_>, result: Result<Option<T>>) -> Result<Option<T
 /// ends; exact sizes leave no growth slack, and parsing grows only per-worker
 /// scratch vectors reused across sources, so no grown-out copies are left in
 /// the size-class magazines, which would retain them for the rest of the link.
-/// Each stream is read once: counting it first cost a second full read.
 struct SourceBuffers<'a> {
     records: Box<[Record<'a>]>,
     references: Box<[Reference]>,
@@ -376,7 +376,18 @@ struct Scratch<'a> {
 }
 
 /// Parse and fingerprint one source, or `None` for precompiled types.
-fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result<Option<SourceBuffers<'a>>> {
+fn parse_source<'a>(
+    source: &'a Source<'a>,
+    scratch: &mut Scratch<'a>,
+    split: bool,
+) -> Result<Option<SourceBuffers<'a>>> {
+    if split
+        && let Input::Embedded(bytes) = source.input
+        && bytes.len() >= giant::MIN_BYTES
+        && let Some((records, references)) = giant::parse(bytes)?
+    {
+        return source_buffers(source, records, references).map(Some);
+    }
     scratch.records.clear();
     scratch.references.clear();
     // A type server states its record count: parse straight into an exactly
@@ -397,11 +408,19 @@ fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result
     let records: Box<[Record<'a>]> =
         if known.is_some() { exact.into_boxed_slice() } else { scratch.records.drain(..).collect() };
     let references: Box<[Reference]> = scratch.references.as_slice().into();
+    source_buffers(source, records, references).map(Some)
+}
+
+fn source_buffers<'a>(
+    source: &Source<'_>,
+    records: Box<[Record<'a>]>,
+    references: Box<[Reference]>,
+) -> Result<SourceBuffers<'a>> {
     let mut order = vec![0u32; records.len()].into_boxed_slice();
     let mut hashes = vec![0u64; records.len()].into_boxed_slice();
     let view = View { records: &records, references: &references, id_start: id_start(source) };
     fingerprint(&view, &mut order, &mut hashes)?;
-    Ok(Some(SourceBuffers { records, references, order, hashes }))
+    Ok(SourceBuffers { records, references, order, hashes })
 }
 
 /// Every source's buffers, in source order.
@@ -413,9 +432,16 @@ impl<'a> Buffers<'a> {
     /// Parse and fingerprint every source, or `None` if one is unusable.
     /// Errors take precedence over unusable inputs, in source order.
     fn parse(sources: &'a [Source<'a>]) -> Result<Option<Self>> {
+        let workers = rayon::current_num_threads();
+        let split = workers > 1
+            && sources
+                .iter()
+                .filter(|source| matches!(source.input, Input::Embedded(bytes) if bytes.len() >= giant::MIN_BYTES))
+                .nth(workers - 1)
+                .is_none();
         let outcomes: Vec<Result<Option<SourceBuffers<'a>>>> = sources
             .par_iter()
-            .map_init(Scratch::default, |scratch, source| outcome(source, parse_source(source, scratch)))
+            .map_init(Scratch::default, |scratch, source| outcome(source, parse_source(source, scratch, split)))
             .collect();
         let outcomes: Vec<Option<SourceBuffers<'a>>> = outcomes.into_iter().collect::<Result<_>>()?;
         let Some(sources) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
