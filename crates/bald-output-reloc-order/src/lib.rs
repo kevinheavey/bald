@@ -65,6 +65,10 @@ fn records<const N: usize, const WIDTH: usize, const BIG: bool>(bytes: &mut [u8]
     };
     let (records, remainder) = bytes.as_chunks_mut::<N>();
     debug_assert!(remainder.is_empty());
+    if !(order.lld && order.combine) {
+        // The key is the category alone: a stable partition into four.
+        return partition(records, |record| key(record).0);
+    }
     if !records.is_sorted_by_key(&key) {
         // Each key reads the symbol table: compute it once per record, and
         // sort in parallel. The index breaks ties, so the order is stable,
@@ -78,9 +82,84 @@ fn records<const N: usize, const WIDTH: usize, const BIG: bool>(bytes: &mut [u8]
     }
 }
 
+/// Stably reorder `records` by `category` (below four), in parallel: each
+/// chunk's records go to its own range of each category's run.
+fn partition<const N: usize>(records: &mut [[u8; N]], category: impl Fn(&[u8; N]) -> u32 + Sync) {
+    use rayon::prelude::*;
+    const CHUNK: usize = 1 << 14;
+    let categories: Vec<u8> = records.par_iter().with_min_len(CHUNK).map(|record| category(record) as u8).collect();
+    if categories.par_windows(2).all(|pair| pair[0] <= pair[1]) {
+        return;
+    }
+    let counts: Vec<[usize; 4]> = (categories.par_chunks(CHUNK))
+        .map(|chunk| {
+            let mut counts = [0; 4];
+            for &category in chunk {
+                counts[usize::from(category)] += 1;
+            }
+            counts
+        })
+        .collect();
+    // Each chunk's first slot in each category's run.
+    let mut next = [0usize; 4];
+    let mut total = 0;
+    for category in 0..4 {
+        next[category] = total;
+        total += counts.iter().map(|counts| counts[category]).sum::<usize>();
+    }
+    let starts: Vec<[usize; 4]> = counts
+        .iter()
+        .map(|counts| {
+            let start = next;
+            for (next, count) in next.iter_mut().zip(counts) {
+                *next += count;
+            }
+            start
+        })
+        .collect();
+    let mut sorted = bald_parallel_write::UninitVec::<[u8; N]>::new(records.len());
+    let writer = sorted.writer();
+    (records.par_chunks(CHUNK).zip(categories.par_chunks(CHUNK)).zip(&starts)).for_each(
+        |((records, categories), &start)| {
+            let mut next = start;
+            for (record, &category) in records.iter().zip(categories) {
+                let slot = &mut next[usize::from(category)];
+                // SAFETY: the chunks' ranges of each category's run are
+                // disjoint and together cover every index once.
+                unsafe { writer.write(*slot, *record) };
+                *slot += 1;
+            }
+        },
+    );
+    // SAFETY: every record was written to exactly one slot.
+    let sorted = unsafe { sorted.assume_init() };
+    records.par_chunks_mut(CHUNK).zip(sorted.par_chunks(CHUNK)).for_each(|(out, sorted)| out.copy_from_slice(sorted));
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Order, records};
+
+    #[test]
+    fn partition_is_a_stable_sort_by_category() {
+        // Records of 8 bytes: a category, then the original index.
+        let count = 100_000u32;
+        let mut records: Vec<[u8; 8]> = (0..count)
+            .map(|index| {
+                let category = (index.wrapping_mul(2_654_435_761) >> 30) % 4;
+                let mut record = [0; 8];
+                record[..4].copy_from_slice(&category.to_le_bytes());
+                record[4..].copy_from_slice(&index.to_le_bytes());
+                record
+            })
+            .collect();
+        let mut expected = records.clone();
+        expected.sort_by_key(|record| record[0]);
+        super::partition(&mut records, |record| u32::from(record[0]));
+        assert_eq!(records, expected);
+        super::partition(&mut records, |record| u32::from(record[0]));
+        assert_eq!(records, expected);
+    }
 
     #[test]
     fn elf64_rel_decoder_retains_both_byte_orders() {

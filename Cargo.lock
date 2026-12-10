@@ -12976,6 +12976,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-arch-dynamic",
  "bald-elf-types",
+ "bald-parallel-write",
  "bald-rayon",
 ]
 
