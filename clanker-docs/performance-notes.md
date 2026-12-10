@@ -354,9 +354,14 @@ busy CPUs (from ~150). What the rest is:
   queued member was scheduled for parsing before the drain, so the
   parsers are simply ahead; only a faster drain shortens it.
 - Resolution's last name shards, 5 ms at ~2 CPUs (see the 64-shard
-  note): each shard's walk is ordered per name, and its errors, positional
-  history and TLS tracking are per walk, so splitting a shard by name is
-  a redesign rather than a tuning change.
+  note). Splitting each shard into three walks over disjoint ranges of
+  its globals (errors and displaced history merged back by occurrence
+  position; output byte-identical on all 21 suite workloads) was 15 ms
+  slower: a walk that skips an occurrence still reads it, and for a keyed
+  name decodes its key through `word_bases`/`word_bits`, about 80% of the
+  cost of resolving it (2.6x the CPU at three walks, lookahead prefetch
+  off or on). Only a pass that buckets each shard's occurrences per walk
+  avoids that, costing tens of MB of fresh memory for a ~6 ms ceiling.
 - lld-order `.rela.dyn` (Chrome links in lld mode) sorts (category,
   symbol, offset): partitioning by category, then a stable sort per run,
   was slower (its relative run is not presorted, and the merge sort moves
