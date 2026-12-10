@@ -62,6 +62,7 @@ pub fn version_pair(value: &str) -> Result<(u16, u16)> {
     Ok((major, minor.unwrap_or(0)))
 }
 
+#[inline]
 fn version_parts(value: &str) -> Result<(u16, Option<u16>)> {
     let Some((major, minor)) = value.split_once('.') else {
         return Ok((version_component(value)?, None));
