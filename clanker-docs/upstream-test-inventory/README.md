@@ -11,7 +11,7 @@ Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald
 | Zig Linux ELF | Named case family | 13 | 13 Rust adaptations. The upstream Linux matrix also includes freestanding and musl configurations. |
 | mold v3.0.0 | Shell case | 646 | Existing upstream runner. 446 cases have at least one checked-in passing configuration across its architecture and linker-mode matrix. |
 | Newer mold ELF | Added shell case versus v3.0.0 | 21 | 11 adaptations, 4 partial adaptations, 5 cases with existing Rust overlap, and 1 ignored gap. One of the partial adaptations also has an ignored exact reproduction. |
-| glibc ELF | Make test target or generated DSO scenario | 556 | 218 adapted targets, 7 partial mappings, 1 existing overlap, and 330 unmapped. Several targets map to the same Rust test. |
+| glibc ELF | Make test target or generated DSO scenario | 556 | 281 adapted targets, 12 partial mappings, 1 existing overlap, and 262 unmapped. Several targets map to the same Rust test. |
 | GCC C LTO | DejaGnu source family | 224 | 5 adapted families, 11 compile-only families, and 208 unmapped. |
 | LLVMgold | lit test file | 91 | 88 adaptations, 1 partial adaptation, and 2 ignored gaps. The partial adaptation also includes an ignored check. |
 | binutils `ld-plugin/lto.exp` | Declared driver entry or standalone check | 261 | 178 adaptations, 82 preparation entries exercised in Rust, and 1 partial adaptation with an ignored diagnostic assertion. |
@@ -29,7 +29,7 @@ Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald
 Run the [LLVMgold Rust ports](../../crates/bald/tests/elf_llvmgold/README.md) with `cargo test -p bald --test elf_llvmgold -- --nocapture`. Run the [binutils LTO Rust ports](../../crates/bald/tests/elf_binutils_lto/README.md) with `cargo test --locked -p bald --test elf_binutils_lto` on x86-64 Linux.
 
 Run the x86-64 GNU/Linux glibc ports with
-`cargo test --locked -p bald --test elf_glibc_upstream --test elf_glibc_init_fini --test elf_glibc_ordering --test elf_glibc_ifunc --test elf_glibc_hash --test elf_glibc_programs --test elf_glibc_tls --test elf_glibc_dlopen`.
+`cargo test --locked -p bald --test elf_glibc_upstream --test elf_glibc_init_fini --test elf_glibc_ordering --test elf_glibc_ifunc --test elf_glibc_hash --test elf_glibc_programs --test elf_glibc_tls --test elf_glibc_dlopen --test elf_glibc_audit --test elf_glibc_rtld --test elf_glibc_symbols --test elf_glibc_metadata --test elf_glibc_lifetimes`.
 The [DSO ordering fixtures](../../crates/bald/tests/elf_glibc_ordering/README.md) also include the opt-in extended graph.
 
 ## Upstream snapshots and enumeration
