@@ -688,3 +688,249 @@ int main(void) {
     );
     assert_eq!(result, "joined\n");
 }
+
+#[test]
+fn circleload1() {
+    let mut t = TestDir::new();
+    for bad in [false, true] {
+        let prefix = if bad { "bad" } else { "good" };
+        let leaf = dso(
+            &mut t,
+            &format!("{prefix}3.so"),
+            "int first(void), second(void); int third(void) {return 3;} int back(void) {return first()+second();}",
+            &[],
+        );
+        let middle = if bad {
+            "int third(void); void absent(void); int second(void) {absent(); return third();}"
+        } else {
+            "int third(void); int second(void) {return third();}"
+        };
+        let middle = dso(&mut t, &format!("{prefix}2.so"), middle, &[&leaf]);
+        dso(&mut t, &format!("{prefix}1.so"), "int second(void); int first(void) {return second();}", &[&middle]);
+    }
+    let output = drive(
+        &mut t,
+        r#"
+static int loaded(const char *name) {
+    void *handle = dlopen(name, RTLD_NOLOAD | RTLD_LAZY);
+    if (!handle) return 0;
+    close_checked(handle);
+    return 1;
+}
+int main(void) {
+    for (int flags = RTLD_LAZY; flags <= RTLD_NOW; ++flags) {
+        void *good = open_checked("good1.so", flags);
+        int (*value)(void) = get(good, "first");
+        int (*back)(void) = get(good, "back");
+        if (value() != 3 || back() != 6 || !loaded("good2.so") || !loaded("good3.so")) return 1;
+        close_checked(good);
+        if (loaded("good1.so") || loaded("good2.so") || loaded("good3.so")) return 2;
+        void *bad = dlopen("bad1.so", flags);
+        if (flags == RTLD_NOW) {
+            const char *error = dlerror();
+            if (bad || !error || !strstr(error, "undefined symbol: absent")) return 3;
+        } else {
+            if (!bad || !loaded("bad2.so") || !loaded("bad3.so")) return 4;
+            close_checked(bad);
+        }
+        if (loaded("bad1.so") || loaded("bad2.so") || loaded("bad3.so")) return 5;
+    }
+    puts("scope released");
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output, "scope released\n");
+}
+
+fn link_nodelete(t: &mut TestDir, file: &str, source: &str) -> PathBuf {
+    let object = t.obj(&format!("{file}.c"), source, &["-fPIC"]);
+    link(t, file, &[&object], &["-shared", &format!("-Wl,-z,nodelete,-soname,{file}")])
+}
+
+#[test]
+fn nodelete2() {
+    let mut t = TestDir::new();
+    let pinned = link_nodelete(
+        &mut t,
+        "pinned.so",
+        "#include <stdio.h>\nvoid value(void); static __attribute__((destructor)) void end(void) {value(); puts(\"pinned\");}",
+    );
+    let provider = dso(&mut t, "provider.so", "#include <stdio.h>\nvoid value(void) {puts(\"provider\");}", &[]);
+    dso(&mut t, "top.so", "int top;", &[&provider, &pinned]);
+    let result = drive(
+        &mut t,
+        r#"
+int main(void) {
+    void *handle = open_checked("top.so", RTLD_NOW);
+    close_checked(handle);
+    puts("top closed");
+    close_checked(open_checked("pinned.so", RTLD_NOW | RTLD_NOLOAD));
+    return 0;
+}
+"#,
+    );
+    assert_eq!(result, "top closed\nprovider\npinned\n");
+}
+
+#[test]
+fn tst_nodelete() {
+    let mut t = TestDir::new();
+    let source = "int undefined(void); int invoke(void) {return undefined();}";
+    dso(&mut t, "explicit.so", source, &[]);
+    link_nodelete(&mut t, "flagged.so", source);
+    let unique = t.obj(
+        "binding.s",
+        r#"
+.data
+.globl unique_slot
+.type unique_slot,@gnu_unique_object
+unique_slot: .long 42
+.size unique_slot,.-unique_slot
+.section .note.GNU-stack,"",@progbits
+"#,
+        &[],
+    );
+    let code = t.obj(
+        "unique.c",
+        "extern int unique_slot; int undefined(void); int invoke(void) {return unique_slot + undefined();}",
+        &["-fPIC"],
+    );
+    link(&t, "unique.so", &[&unique, &code], &["-shared", "-Wl,-soname,unique.so"]);
+    let output = drive(
+        &mut t,
+        r#"
+int main(void) {
+    const char *names[] = {"explicit.so", "flagged.so", "unique.so"};
+    for (int i = 0; i < 3; ++i) {
+        if (dlopen(names[i], RTLD_NOW | (i == 0 ? RTLD_NODELETE : 0))) return 1;
+        const char *error = dlerror();
+        if (!error || !strstr(error, "undefined symbol: undefined")) return 2;
+        if (dlopen(names[i], RTLD_NOLOAD | RTLD_LAZY)) return 3;
+    }
+    puts("rolled back");
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output, "rolled back\n");
+}
+
+#[test]
+fn tst_nodelete2() {
+    let mut t = TestDir::new();
+    link_nodelete(&mut t, "failed.so", "int missing(void); int call(void) {return missing();}");
+    let output = drive(
+        &mut t,
+        r#"
+int main(void) {
+    void *thread = open_checked("libpthread.so.0", RTLD_LAZY);
+    if (dlopen("failed.so", RTLD_NOW)) return 1;
+    const char *error = dlerror();
+    if (!error || !strstr(error, "undefined symbol: missing")) return 2;
+    close_checked(thread);
+    puts("closed");
+    return 0;
+}
+"#,
+    );
+    assert_eq!(output, "closed\n");
+}
+
+#[test]
+fn tst_nodelete_dlclose() {
+    let mut t = TestDir::new();
+    let main_dso = dso(
+        &mut t,
+        "primary.so",
+        r#"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+static void *plugin;
+int reference(void) {return 42;}
+int start(void) {
+    plugin = dlopen("$ORIGIN/plugin.so", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
+    if (!plugin) return 1;
+    int (*call)(void) = dlsym(plugin, "call");
+    return !call || call() != 42;
+}
+__attribute__((destructor)) static void end(void) {
+    puts("primary destructor");
+    if (!plugin || dlclose(plugin)) abort();
+}
+"#,
+        &[],
+    );
+    dso(
+        &mut t,
+        "plugin.so",
+        r#"
+#include <stdio.h>
+int reference(void);
+int call(void) {return reference();}
+__attribute__((destructor)) static void end(void) {puts("plugin destructor");}
+"#,
+        &[&main_dso],
+    );
+    let object = t.obj(
+        "main.c",
+        "#include <stdio.h>\nint start(void); int main(void) {if(start()) return 1; puts(\"started\"); return 0;}",
+        &["-fPIE"],
+    );
+    let exe = link(&t, "nodelete-dlclose", &[&object, &main_dso], &["-pie", "-ldl"]);
+    let out = output_ok(&mut Command::new(exe), "close a NODELETE plugin after its destructor runs");
+    assert_eq!(out.stdout, b"started\nplugin destructor\nprimary destructor\n");
+}
+
+fn failed_nodelete_group(unrelated: bool) {
+    let mut t = TestDir::new();
+    let missing = dso(&mut t, "missing.so", "int required;", &[]);
+    let pinned = link_nodelete(&mut t, "pinned.so", "int pinned_value(void) {return 42;}");
+    let valid = dso(&mut t, "valid.so", "int pinned_value(void); int call(void) {return pinned_value();}", &[&pinned]);
+    dso(&mut t, "unrelated.so", "int unrelated;", &[]);
+    dso(&mut t, "broken.so", "int unused;", &[&valid, &missing]);
+    std::fs::remove_file(missing).unwrap();
+    let result = drive(
+        &mut t,
+        &format!(
+            "#define UNRELATED {}\n{}",
+            u8::from(unrelated),
+            r#"
+int main(void) {
+    if (dlsym(RTLD_DEFAULT, "pinned_value")) return 1;
+    if (dlopen("broken.so", RTLD_LAZY)) return 2;
+    const char *error = dlerror();
+    if (!error || !strstr(error, "missing.so")) return 3;
+    if (UNRELATED) {
+        close_checked(open_checked("unrelated.so", RTLD_NOW));
+    } else {
+        void *valid = open_checked("valid.so", RTLD_NOW);
+        int (*call)(void) = get(valid, "call");
+        if (call() != 42) return 4;
+        close_checked(valid);
+        close_checked(open_checked("pinned.so", RTLD_LAZY | RTLD_NOLOAD));
+        if (dlsym(RTLD_DEFAULT, "pinned_value")) return 5;
+        void *global = open_checked("pinned.so", RTLD_NOW | RTLD_GLOBAL);
+        int (*pinned)(void) = get(RTLD_DEFAULT, "pinned_value");
+        if (pinned() != 42) return 6;
+        close_checked(global);
+    }
+    puts("rollback complete");
+    return 0;
+}
+"#
+        ),
+    );
+    assert_eq!(result, "rollback complete\n");
+}
+
+#[test]
+fn tst_dlopenfail() {
+    failed_nodelete_group(false);
+}
+
+#[test]
+fn tst_dlopenfail_2() {
+    failed_nodelete_group(true);
+}
