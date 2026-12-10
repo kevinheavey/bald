@@ -701,3 +701,94 @@ fn bti_pads_survive_a_linker_script() {
         }
     }
 }
+
+/// mold's arch-aarch64-note-property also checks that the merged note is
+/// exposed to the loader via PT_GNU_PROPERTY.
+#[test]
+fn mold_property_note_intersection_and_segment() {
+    if !tools() {
+        eprintln!("skipping: tools unavailable");
+        return;
+    }
+    let t = A::new();
+    let start = object(&t, "start.s", Some(BTI | PAC), ".text\n.globl _start\n_start: bti c; ret\n");
+    let standard = object(&t, "standard.s", Some(BTI | PAC), ".text\nstandard: bti c; ret\n");
+    let bti = object(&t, "bti.s", Some(BTI), ".text\nbti_only: bti c; ret\n");
+    let plain = object(&t, "plain-property.s", None, ".text\nplain: ret\n");
+    let cases: [(&[&Path], u32); 3] =
+        [(&[&start, &standard], BTI | PAC), (&[&start, &standard, &bti], BTI), (&[&start, &standard, &bti, &plain], 0)];
+    for (inputs, expected) in cases {
+        let exe = t.path("properties");
+        bald_ok(&exe, &["-static"], inputs);
+        assert_eq!(features(&exe), expected);
+        let segments = readelf_stdout(&["-Wl"], &exe);
+        assert_eq!(segments.contains("GNU_PROPERTY"), expected != 0, "{segments}");
+    }
+    let combined = t.path("combined.o");
+    bald_ok(&combined, &["-r"], &[&start, &standard]);
+    assert_eq!(features(&combined), BTI | PAC);
+}
+
+/// mold's arch-aarch64-thunk-landing-pad links a far caller after folding
+/// two BTI targets. Both calls must reach a pad paired with the kept body.
+#[test]
+fn mold_far_bti_landing_pad_follows_icf_representative() {
+    if !tools() {
+        eprintln!("skipping: tools unavailable");
+        return;
+    }
+    let t = A::new();
+    let object = object(
+        &t,
+        "fold.s",
+        Some(BTI),
+        r#"
+.section .low,"ax"
+.globl _start
+.type _start,%function
+_start:
+    bti c
+    bl first
+    mov w19, w0
+    bl second
+    add w0, w0, w19
+    mov x8, #93
+    svc #0
+.section .text.first,"ax"
+.type first,%function
+first:
+    mov w0, #21
+    ret
+.section .text.second,"ax"
+.type second,%function
+second:
+    mov w0, #21
+    ret
+"#,
+    );
+    let exe = t.path("folded");
+    bald_ok(
+        &exe,
+        &[
+            "-static",
+            "-e",
+            "_start",
+            "--icf=all",
+            "--section-start=.low=0x10000000",
+            "--section-start=.text=0x20000000",
+        ],
+        &[&object],
+    );
+    assert_eq!(features(&exe), BTI);
+    let start = sym_addr(&exe, "_start");
+    let first = sym_addr(&exe, "first");
+    for site in [start + 4, start + 12] {
+        let pad = veneer_target(&exe, branch_target(&exe, site));
+        assert_eq!(words_at(&exe, pad, 1), [BTI_C]);
+        assert_eq!(branch_target(&exe, pad + 4), first);
+    }
+    if let Some(qemu) = ["qemu-aarch64-static", "qemu-aarch64"].into_iter().find(|qemu| available(qemu)) {
+        let status = Command::new(qemu).args(["-cpu", "max"]).arg(&exe).status().unwrap();
+        assert_eq!(status.code(), Some(42), "{status:?}");
+    }
+}
