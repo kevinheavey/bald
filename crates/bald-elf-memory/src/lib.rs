@@ -237,7 +237,7 @@ fn start_scheduled_preparation(
     (foreground, deferred): (usize, bool),
 ) -> Result<Option<LayoutPrepopulate>> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let workers = smt_preparation_workers(workers, foreground, span.0);
+    let workers = MEMORY_POLICY.smt_prepopulate_workers(workers, foreground, span.0, full_smt_helper_host);
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let _ = foreground;
     let start = if deferred { LayoutPrepopulate::start_deferred } else { LayoutPrepopulate::start };
@@ -245,33 +245,23 @@ fn start_scheduled_preparation(
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn smt_preparation_workers(workers: usize, foreground: usize, bytes: usize) -> usize {
-    if workers <= 4 || foreground != 16 || bytes < 512 << 20 {
-        return workers;
-    }
+fn full_smt_helper_host() -> bool {
     let topology = bald_pool_topology::TopologySnapshot::current();
     let host = (topology.logical_cpus(), topology.logical_per_core(), topology.performance_cores());
-    let full = host == (32, 2, None)
-        && !bald_pool_topology::linux_hybrid_host()
-        && bald_pool_topology::affinity_topology() == Some((32, 16));
-    MEMORY_POLICY.smt_prepopulate_workers(workers, foreground, bytes, host, full)
+    bald_output_policy::memory::is_smt_helper_host(host, || {
+        !bald_pool_topology::linux_hybrid_host() && bald_pool_topology::affinity_topology() == Some((32, 16))
+    })
 }
 
 /// A 16-worker link on a full 32-thread SMT host leaves a sibling idle per
 /// core; let helpers there take the arena's page faults off the workers.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn start_arena_stock(inputs: usize, foreground: usize) {
-    if foreground != 16 || inputs < 8192 {
-        return;
+    let (threads, bytes) = MEMORY_POLICY.smt_arena_stock(inputs, foreground, full_smt_helper_host);
+    if threads != 0 {
+        // Its helpers fault pages beside the workers: an explicit --threads bounds them.
+        bald_arena_stock::stock(bald_execution::helpers(threads), bytes.div_ceil(bald_arena_stock::SIZE));
     }
-    let topology = bald_pool_topology::TopologySnapshot::current();
-    let host = (topology.logical_cpus(), topology.logical_per_core(), topology.performance_cores());
-    let full = host == (32, 2, None)
-        && !bald_pool_topology::linux_hybrid_host()
-        && bald_pool_topology::affinity_topology() == Some((32, 16));
-    let (threads, bytes) = MEMORY_POLICY.smt_arena_stock(inputs, foreground, host, full);
-    // Its helpers fault pages beside the workers: an explicit --threads bounds them.
-    bald_arena_stock::stock(bald_execution::helpers(threads), bytes.div_ceil(bald_arena_stock::SIZE));
 }
 
 fn defer_output_until_inputs(foreground: usize) -> bool {

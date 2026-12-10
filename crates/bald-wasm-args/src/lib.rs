@@ -527,7 +527,7 @@ fn parse_with(
     let interfaces = output.interfaces(memory_names, table, threading);
     let limits = memory.as_ref().map(Requests::resolve).transpose();
     let (partitions, threads) = match &workers {
-        Some(requests) => (requests.partition_count(), requests.linker_workers(bald_env::MAX_THREADS)),
+        Some(requests) => (requests.partition_count(), requests.linker_workers::<{ bald_env::MAX_THREADS }>()),
         None => (Ok(Default::default()), Ok(None)),
     };
     let build_id_error = build_id.apply_to(&mut opts.build_id).err();

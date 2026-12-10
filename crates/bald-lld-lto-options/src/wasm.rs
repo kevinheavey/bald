@@ -67,14 +67,22 @@ impl<'a> BackendErrors<'a> {
 
 impl<'a> Requests<'a> {
     #[inline]
-    pub fn linker_workers(&self, limit: usize) -> Result<Option<usize>, ThreadError<'a>> {
+    pub fn linker_workers<const LIMIT: usize>(&self) -> Result<Option<usize>, ThreadError<'a>> {
+        self.parse_linker_workers(|workers| workers > LIMIT)
+    }
+
+    #[inline]
+    fn parse_linker_workers(
+        &self,
+        exceeds_limit: impl FnOnce(usize) -> bool,
+    ) -> Result<Option<usize>, ThreadError<'a>> {
         let Some(value) = self.threads else { return Ok(None) };
         let workers = llvm_unsigned(value, 0)
             .and_then(|n| u32::try_from(n).ok())
             .and_then(NonZeroU32::new)
             .ok_or(ThreadError::Invalid(value))?;
         let workers = workers.get() as usize;
-        if workers > limit {
+        if exceeds_limit(workers) {
             return Err(ThreadError::AboveLimit(value));
         }
         Ok(Some(workers))

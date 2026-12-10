@@ -97,9 +97,8 @@ impl<T: Copy + Send + Sync> Slots<T> {
 #[derive(Clone, Copy)]
 pub struct NameOrdinal(NonZeroUsize);
 impl NameOrdinal {
-    pub fn new(index: usize, multi: bool, dup: bool) -> Option<Self> {
-        let value = index.checked_add(1)?.checked_mul(4)?;
-        NonZeroUsize::new(value | usize::from(multi) | (usize::from(dup) << 1)).map(Self)
+    pub fn new(index: usize) -> Option<Self> {
+        NonZeroUsize::new(index.checked_add(1)?.checked_mul(4)?).map(Self)
     }
     /// Add monotone provider flags without changing the stored ordinal.
     #[inline]
@@ -130,17 +129,19 @@ mod tests {
     #[test]
     fn flags_do_not_change_identity_and_overflow_is_checked() {
         for index in [0, 1, 255, usize::MAX / 4 - 1] {
+            let ordinal = NameOrdinal::new(index).unwrap();
+            assert!(!ordinal.multi() && !ordinal.dup());
             for multi in [false, true] {
                 for dup in [false, true] {
-                    let ordinal = NameOrdinal::new(index, multi, dup).unwrap();
+                    let ordinal = ordinal.with_flags(multi, dup);
                     assert_eq!(ordinal.index(), index);
                     assert_eq!(ordinal.key(), index + 1);
                     assert_eq!((ordinal.multi(), ordinal.dup()), (multi, dup));
                 }
             }
         }
-        assert!(NameOrdinal::new(usize::MAX / 4, false, false).is_none());
-        assert!(NameOrdinal::new(usize::MAX, false, false).is_none());
+        assert!(NameOrdinal::new(usize::MAX / 4).is_none());
+        assert!(NameOrdinal::new(usize::MAX).is_none());
     }
     #[test]
     fn disjoint_build_growth_and_reset_preserve_state_associations() {

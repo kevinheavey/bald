@@ -264,7 +264,7 @@ fn set_threads(common: &mut CommonState, value: &str) -> Result<()> {
     } else {
         Grammar::BaseZero
     };
-    common.threads = Threads::parse(value, grammar, bald_pool_policy::MAX_THREADS).ok_or_else(|| {
+    common.threads = Threads::parse::<{ bald_pool_policy::MAX_THREADS }>(value, grammar).ok_or_else(|| {
         anyhow::anyhow!("--threads: expected a count in 1..={}, got {value}", bald_pool_policy::MAX_THREADS)
     })?;
     Ok(())

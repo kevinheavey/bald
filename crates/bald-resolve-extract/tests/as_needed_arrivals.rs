@@ -1,7 +1,7 @@
 use bald_dynamic::SharedObject;
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym, LtoUnit, RawInput};
-use bald_resolve_extract::select_raw_recorded;
+use bald_resolve_extract::select_raw_with_options;
 use bald_resolve_extract_types::Roots;
 use bald_resolve_types::{name_confirm, name_hash};
 use bald_test_support_elf_images::shared_image;
@@ -60,7 +60,9 @@ fn needed_dso_answers_later_reference_without_backward_archive_member() {
     for record in [false, true] {
         let mut why = Vec::new();
         let selection =
-            select_raw_recorded(&storage, &raw, Roots::default(), record.then_some(&mut why)).unwrap().unwrap();
+            select_raw_with_options(&storage, &raw, Roots::default(), record.then_some(&mut why), None, None)
+                .unwrap()
+                .unwrap();
         assert!(!selection.live[2], "unexpected member: record={record}, load_at={:?}", selection.load_at);
     }
 }

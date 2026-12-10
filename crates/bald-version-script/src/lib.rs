@@ -207,7 +207,7 @@ enum MatchPolicy {
 
 impl VersionScript {
     pub fn parse(text: &str) -> bald_error_core::Result<VersionScript> {
-        Self::parse_with(text, false)
+        Self::parse_bytes_with(text.as_bytes(), false)
     }
     /// Parse for GNU ld or ld.lld's more permissive scope rules.
     pub fn parse_with(text: &str, lld: bool) -> bald_error_core::Result<VersionScript> {

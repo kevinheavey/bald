@@ -3,7 +3,7 @@ use anyhow::Result;
 use bald_dynamic_library::library::DynamicLibrary;
 use bald_input_load::{InputContext, mmap_input};
 use bald_input_types::{GsymMeta, LazyKind, LazySym, RawInput};
-use bald_resolve_extract::select_raw_recorded_with_catalog;
+use bald_resolve_extract::select_raw_with_options;
 use bald_resolve_extract_demand::DemandCatalog;
 use bald_resolve_extract_types::Roots;
 use bald_resolve_extract_types::Selection;
@@ -144,14 +144,8 @@ pub fn select<'link>(
     let roots = Roots { skip_backward: roots.skip_backward || !roots.ld_lld, ..roots };
     let mut why = Vec::new();
     let mut catalog = None;
-    let Some(mut selection) = select_raw_recorded_with_catalog(
-        context.storage(),
-        raw,
-        roots,
-        record.then_some(&mut why),
-        &mut catalog,
-        globs,
-    )?
+    let Some(mut selection) =
+        select_raw_with_options(context.storage(), raw, roots, record.then_some(&mut why), Some(&mut catalog), globs)?
     else {
         return Ok(None);
     };
@@ -230,12 +224,12 @@ pub fn select<'link>(
                 })
                 .collect();
             let mut previous_why = std::mem::take(&mut why);
-            let mut next = select_raw_recorded_with_catalog(
+            let mut next = select_raw_with_options(
                 context.storage(),
                 &inputs,
                 roots,
                 record.then_some(&mut why),
-                &mut catalog,
+                Some(&mut catalog),
                 globs,
             )?
             .unwrap();
@@ -314,12 +308,12 @@ pub fn select<'link>(
     libcalls.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     if !libcalls.is_empty() {
         why.clear();
-        selection = select_raw_recorded_with_catalog(
+        selection = select_raw_with_options(
             context.storage(),
             raw,
             Roots { lto: bald_resolve_extract_types::LtoObjects { libcalls: &libcalls, ..roots.lto }, ..roots },
             record.then_some(&mut why),
-            &mut catalog,
+            Some(&mut catalog),
             globs,
         )?
         .unwrap();

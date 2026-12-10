@@ -581,7 +581,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
                             vacant.insert(LazyEntry {
                                 confirm,
                                 name_len: len,
-                                ordinal: NameOrdinal::new(start + used, false, false)
+                                ordinal: NameOrdinal::new(start + used)
                                     .expect("archive-name ordinal fits allocated slots"),
                             });
                             used += 1;
@@ -735,8 +735,6 @@ fn add_default_version_aliases<'link, T: ExtractionInput<'link>>(
                         name_len: alias.len() as u32,
                         ordinal: NameOrdinal::new(
                             slots.push(ProviderMetadata { any_member: member, real_member: real.then_some(member) }),
-                            false,
-                            false,
                         )
                         .expect("archive-name ordinal fits allocated slots"),
                     });
