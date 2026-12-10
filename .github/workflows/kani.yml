@@ -45,4 +45,4 @@ jobs:
           cargo kani setup
           cargo kani --version
       - name: Verify every harness
-        run: uv run --managed-python --script scripts/kani.py
+        run: uv run --managed-python --script scripts/kani.py --parallel
