@@ -115,10 +115,10 @@ fn testcase() {
     if cfg!(legacy_wine) {
         // Wine's legacy native formatter rejects %lZ. The %Z and %hZ
         // legacy string cases still exercise the selected CRT.
-        let mut bytes = [0xff; 20];
+        let mut bytes = [0xff; 22];
         let count =
             unsafe { narrow(bytes.as_mut_ptr(), bytes.len(), c"%Z\n%hZ\n".as_ptr(), &raw const as0, &raw const as0) };
-        check(count == 18 && bytes == *b"TEST\0XYZA\nTEST\0XYZA\n\0\xff");
+        check(count == 20 && bytes == *b"TEST\0XYZA\nTEST\0XYZA\n\0\xff");
         return;
     }
     let mut abuf = [0xff; 70];
