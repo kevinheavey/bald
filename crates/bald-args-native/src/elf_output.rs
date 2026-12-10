@@ -6,7 +6,11 @@ const FILTER: &str = "-F may not be used without -shared";
 const AUXILIARY: &str = "-f may not be used without -shared";
 const LIMIT: &str = "too many errors emitted, stopping now (use --error-limit=0 to see all errors)";
 
-pub fn report(state: &ParseState<'_>, mut emit: impl FnMut(&'static str)) {
+pub fn report(state: &ParseState<'_>, linking: bool, mut emit: impl FnMut(&'static str)) {
+    if linking && !super::has_link_inputs(state) {
+        emit("no input files");
+        return;
+    }
     let mode = state.common.mode;
     let (shared, partial, pie) = (mode.shared(), mode.relocatable(), mode.pie());
     let limit = state.diagnostics.error_limit;
@@ -32,17 +36,26 @@ pub fn report(state: &ParseState<'_>, mut emit: impl FnMut(&'static str)) {
     }
 }
 
+pub fn finish_options(state: &mut ParseState<'_>, gnu_pe: bool, linking: bool) -> anyhow::Result<()> {
+    state.finish_options().map_err(|why| error(state, gnu_pe, linking, why))
+}
+
 pub fn resolve(state: &ParseState<'_>, gnu_pe: bool) -> anyhow::Result<bald_args_elf::OutputKind> {
-    state.common.mode.resolve(state.macho.uses_macho_options()).map_err(|why| error(state, gnu_pe, why))
+    state.common.mode.resolve(state.macho.uses_macho_options()).map_err(|why| error(state, gnu_pe, false, why))
 }
 
 #[cold]
-pub fn error(state: &ParseState<'_>, gnu_pe: bool, original: &'static str) -> anyhow::Error {
-    if !state.common.mode.lld() || gnu_pe || state.pe.lld_link || state.macho.uses_macho_options() {
+fn error(state: &ParseState<'_>, gnu_pe: bool, linking: bool, original: &'static str) -> anyhow::Error {
+    if !state.common.mode.lld()
+        || gnu_pe
+        || state.pe.lld_link
+        || state.pe.forces_coff_input()
+        || state.macho.uses_macho_options()
+    {
         return anyhow::Error::msg(original);
     }
     let mut text = String::new();
-    report(state, |message| {
+    report(state, linking, |message| {
         if !text.is_empty() {
             text.push('\n');
         }
