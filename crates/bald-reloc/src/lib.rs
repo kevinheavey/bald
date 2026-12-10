@@ -57,8 +57,10 @@ pub fn build_global_flags(
 ) -> Vec<u8> {
     let ahead_on = bald_parallel_write::prefetch_ahead();
     let globals = &resolution.globals;
+    // A global swept into a dropped section is no live relocation's target: its symbol is not read.
+    let swept = |g: usize| resolution.gc_dead_globals.get(g / 64).is_some_and(|word| word >> (g % 64) & 1 != 0);
     let classify = |(g, glob): (usize, &bald_resolve_types::Global)| {
-        if ahead_on {
+        if ahead_on && !swept(g + 12) {
             prefetch_definition(files, &resolution.globals, g);
         }
         let preempt = preemptible.contains(&GlobalId::from_usize_unchecked(g));
@@ -71,11 +73,11 @@ pub fn build_global_flags(
             }
             Definition::Dynamic { .. } => f |= GF_DYNAMIC,
             Definition::Section(r) => {
-                let s = &files[r.file.index()].symbols[r.sym.index()];
-                if !s.is_abs() {
+                let s = (!swept(g)).then(|| &files[r.file.index()].symbols[r.sym.index()]);
+                if !s.is_some_and(|s| s.is_abs()) {
                     f |= GF_BASE_REL;
                 }
-                if s.sym_type() == STT_GNU_IFUNC && (!preempt || glob.visibility() == 3) {
+                if s.is_some_and(|s| s.sym_type() == STT_GNU_IFUNC) && (!preempt || glob.visibility() == 3) {
                     f |= GF_IFUNC;
                 }
                 if !preempt || glob.visibility() == 3 {
