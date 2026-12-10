@@ -527,7 +527,7 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
         for (object, symbols) in objects.iter().zip(&summaries).skip(export_scanned) {
             if symbols.exports {
                 for target in
-                    object.export_directives::<false>().filter_map(bald_pe_symbol_plan::coff_local_export_target)
+                    object.export_directives_in::<false>().filter_map(bald_pe_symbol_plan::coff_local_export_target)
                 {
                     export_roots.push((names.intern(target), Cow::Owned(target.to_vec())));
                 }
