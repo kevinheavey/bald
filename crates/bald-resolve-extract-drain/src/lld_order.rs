@@ -51,12 +51,17 @@ where
     let names = |entry: EntryRef<'table>| bound.may_hold(std::ptr::from_ref(entry.state(lazy)) as usize);
     let names = (!regular_bindings.is_empty()).then_some(&names as &(dyn Fn(EntryRef<'table>) -> bool + Sync));
     let build = || bald_resolve_extract_walks::Walks::build(lazy, end, members, names);
-    let walks = crate::on_drain_pool(crate::drain_pool(), build);
+    // On the link pool: its parsers have run out of work until the drain
+    // extracts more, while the drain pool's 8 workers took Chrome release's
+    // split 7 ms.
+    let walks = build();
     // A repeat of a pending plain reference decides nothing (see `Repeats`),
     // unless a report reads its cause or a DSO's reference binds its name.
     let mut repeats = Repeats::new(chosen.lld_omit_member_causes, lazy.name_key_bound());
+    // The filter spares the hash lookup for nearly every name, which it misses.
     let binds = |bindings: &Bindings, name: bald_resolve_lazy_table::EntryRef<'table>| {
-        bindings.contains_key(&(std::ptr::from_ref(name.state(lazy)) as usize))
+        let key = std::ptr::from_ref(name.state(lazy)) as usize;
+        bound.may_hold(key) && bindings.contains_key(&key)
     };
     let mut read = Vec::with_capacity(queue.len() - *head);
     for (position, entry) in queue.iter_mut().enumerate().skip(*head) {
@@ -90,6 +95,7 @@ where
         for (position, entry) in queue.iter().enumerate() {
             let key = std::ptr::from_ref(entry.entry.state(lazy)) as usize;
             if let Some(&(_, WhyReferrer::File(file))) = causes.get(position)
+                && bound.may_hold(key)
                 && regular_bindings.contains_key(&key)
                 && reference_order.get(file.index(), entry.entry.state(lazy)) == 0
             {
@@ -168,7 +174,8 @@ where
             {
                 continue;
             }
-            if !dso && let Some(binding) = regular_bindings.get_mut(&(std::ptr::from_ref(entry.state(lazy)) as usize)) {
+            let key = std::ptr::from_ref(entry.state(lazy)) as usize;
+            if !dso && let Some(binding) = bound.may_hold(key).then(|| regular_bindings.get_mut(&key)).flatten() {
                 *binding = Binding::RegularStrong;
             }
         }
