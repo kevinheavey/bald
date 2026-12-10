@@ -74,19 +74,40 @@ pub fn resolve_with_synthetics<'a>(
             bald_pe_symbol_events::events(index, object, prepared, &options.command_absolute_values, collect_aliases)
         })
         .collect();
-    let groups: Vec<Vec<_>> = pending
-        .par_iter()
-        .map(|(_, events)| {
-            events
-                .iter()
-                .filter_map(|event| {
-                    if let Definition::Input(name, definition, _) = event { Some((*name, *definition)) } else { None }
+    // With the link's name table, the definitions are indexed by name ID.
+    let mut definitions = match prepared.names {
+        Some(table) => {
+            let groups: Vec<Vec<_>> = (pending.par_iter().enumerate())
+                .map(|(object_index, (_, events))| {
+                    let ids = objects[object_index].name_ids(table.table());
+                    let id = |symbol: usize| ids.and_then(|ids| ids.get(symbol)).copied().filter(|&id| id != u32::MAX);
+                    (events.iter())
+                        .filter_map(|event| {
+                            let Definition::Input(name, definition, symbol) = event else { return None };
+                            Some((*name, id(*symbol), *definition))
+                        })
+                        .collect()
                 })
-                .collect()
-        })
-        .collect();
-    let mut definitions = NameMap::from_groups(&groups, |_, _| {});
-    drop(groups);
+                .collect();
+            NameMap::from_groups_with_ids(&groups, table, |_, _| {})
+        }
+        None => {
+            let groups: Vec<Vec<_>> = (pending.par_iter())
+                .map(|(_, events)| {
+                    (events.iter())
+                        .filter_map(|event| {
+                            if let Definition::Input(name, definition, _) = event {
+                                Some((*name, *definition))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            NameMap::from_groups(&groups, |_, _| {})
+        }
+    };
     // Each name's first input definition, as `definitions` holds it, by name
     // ID where every input definition's symbol has one: found without
     // hashing each name again.

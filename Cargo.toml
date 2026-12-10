@@ -989,7 +989,7 @@ bald-pe-lto-policy = { path = "crates/bald-pe-lto-policy", version = "3.0.0" }
 bald-pe-lto-selection = { path = "crates/bald-pe-lto-selection", version = "1.0.0" }
 bald-pe-lto-support = { path = "crates/bald-pe-lto-support", version = "1.0.0" }
 bald-pe-map = { path = "crates/bald-pe-map", version = "1.0.0" }
-bald-pe-names = { path = "crates/bald-pe-names", version = "1.0.0" }
+bald-pe-names = { path = "crates/bald-pe-names", version = "1.1.0" }
 bald-pe-option-files = { path = "crates/bald-pe-option-files", version = "4.0.0" }
 bald-pe-option-warnings = { path = "crates/bald-pe-option-warnings", version = "1.0.0" }
 bald-pe-pdb = { path = "crates/bald-pe-pdb", version = "2.0.0" }

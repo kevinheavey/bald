@@ -72,6 +72,14 @@ impl<'a> ArchiveNames<'a> {
     pub fn symbol_count(&self) -> usize {
         self.count
     }
+    /// Each ID's name hash (`bald_name_table::hash_slice`), by ID.
+    pub fn hashes(&self) -> Vec<u64> {
+        let mut hashes = vec![0; self.count];
+        for entry in self.shards.iter().flat_map(|shard| shard.iter()) {
+            hashes[entry.id] = entry.hash;
+        }
+        hashes
+    }
     /// This table's identity among the link's tables: objects record their
     /// symbols' IDs under it (`CoffObject::name_ids`).
     pub fn table(&self) -> u64 {

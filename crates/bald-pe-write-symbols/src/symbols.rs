@@ -37,6 +37,7 @@ pub fn plan<'a>(
     imports: &[ShortImport],
     stdcall: bald_pe_write_types::StdcallExports,
     (prefer_nonzero_weak, mingw_driver, leading_underscore, gnu_ld, msvc_weak, strict_msvc_absolutes): Flags,
+    names: bald_coff::Names<'a>,
 ) -> Result<SymbolPlan<'a>> {
     let bald_pe_symbol_declarations::Definitions {
         mut defined,
@@ -52,6 +53,7 @@ pub fn plan<'a>(
         !stdcall.msvc || stdcall.mingw,
         mingw_driver,
         leading_underscore,
+        names,
     );
     if let Some(script) = script {
         for command in script.commands() {

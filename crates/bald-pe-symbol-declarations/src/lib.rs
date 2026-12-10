@@ -27,11 +27,14 @@ pub fn collect<'a>(
     weak_lists: bool,
     mingw_driver: bool,
     leading_underscore: bool,
+    names: bald_coff::Names<'a>,
 ) -> Definitions<'a> {
     let scanned: Vec<_> = objects
         .par_iter()
         .enumerate()
         .map(|(oi, object)| {
+            let ids = names.and_then(|names| object.name_ids(names.table()));
+            let id = |index: usize| ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
             let mut defined = Vec::with_capacity(object.defined_external_count());
             let mut kinds = SymbolKinds::default();
             let mut ctor = false;
@@ -46,7 +49,7 @@ pub fn collect<'a>(
             let mut header_refs = object
                 .directive_values(bald_coff_directive_option::DirectiveOption::Include)
                 .fold(0, |bits, name| bits | header(name));
-            for symbol in &object.symbols {
+            for (index, symbol) in object.symbols.iter().enumerate() {
                 if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
                     if symbol.storage_class != bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                         continue;
@@ -62,7 +65,7 @@ pub fn collect<'a>(
                         && !placements[oi][section].dropped
                         && (!placements[oi][section].local_only || !replaced(oi, section, object.symbol_name(symbol)))
                     {
-                        defined.push((object.symbol_name(symbol), ()));
+                        defined.push((object.symbol_name(symbol), id(index), ()));
                     }
                 } else if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {
                     absolutes.push(object.symbol_name(symbol));
@@ -98,5 +101,14 @@ pub fn collect<'a>(
             group
         })
         .collect();
-    Definitions { defined: NameMap::from_groups(&groups, |_, _| {}), ctor, dtor, absolutes, header_refs, kinds }
+    // With the link's name table, the names are indexed by ID.
+    let defined = match names {
+        Some(names) => NameMap::from_groups_with_ids(&groups, names, |_, _| {}),
+        None => {
+            let groups: Vec<Vec<_>> =
+                groups.iter().map(|group| group.iter().map(|&(n, _, v)| (n, v)).collect()).collect();
+            NameMap::from_groups(&groups, |_, _| {})
+        }
+    };
+    Definitions { defined, ctor, dtor, absolutes, header_refs, kinds }
 }

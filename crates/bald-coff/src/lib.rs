@@ -756,6 +756,11 @@ pub trait SymbolNames: Send + Sync {
     /// How many IDs it has given: each is less.
     fn count(&self) -> usize;
     fn lookup(&self, name: &[u8]) -> Option<usize>;
+    /// `id`'s name's `bald_name_table::hash_slice`, where the table keeps it.
+    fn hash(&self, id: usize) -> Option<u64> {
+        let _ = id;
+        None
+    }
 }
 impl std::fmt::Debug for dyn SymbolNames + '_ {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

@@ -220,13 +220,21 @@ fn unresolved<'a>(
         let undefined: Vec<Vec<&[u8]>> = objects
             .par_iter()
             .map(|object| {
-                (object.symbols.iter())
-                    .filter(|symbol| {
+                // A definition found by name ID resolves the name.
+                let ids = symbols.definitions.id_table().and_then(|table| object.name_ids(table));
+                let defined = |index: usize, name: &[u8]| {
+                    let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+                    id.is_some_and(|id| symbols.definitions.get_at(Some(id as usize), name).is_some())
+                };
+                (object.symbols.iter().enumerate())
+                    .filter(|(_, symbol)| {
                         symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                             && symbol.section_number == 0
                             && symbol.value == 0
                     })
-                    .map(|symbol| object.symbol_name(symbol))
+                    .map(|(index, symbol)| (index, object.symbol_name(symbol)))
+                    .filter(|&(index, name)| !defined(index, name))
+                    .map(|(_, name)| name)
                     .filter(|name| {
                         !collected_names.contains(name)
                             && resolve_name(name, &context, || None).is_err()

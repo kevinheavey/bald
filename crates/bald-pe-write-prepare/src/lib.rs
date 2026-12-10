@@ -291,6 +291,7 @@ pub fn prepare_timed<'a>(
             opts.msvc_weak,
             opts.strict_msvc_absolutes,
         ),
+        opts.names,
     )?;
     if let Some(warn) = opts.duplicate_weak {
         sections.warnings.extend(symbols::check_duplicate_weak(

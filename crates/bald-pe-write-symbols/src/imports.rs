@@ -179,12 +179,21 @@ fn select_relocation_imports(
         .enumerate()
         .map(|(object_index, object)| {
             // Keep each name's first use; most relocations repeat an import.
+            // A name defined, found by its ID, needs none.
+            let ids = defined.id_table().and_then(|table| object.name_ids(table));
+            let known = |index: usize, name: &[u8]| {
+                let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+                id.is_some_and(|id| defined.get_at(Some(id as usize), name).is_some())
+            };
             let mut names = Vec::new();
             let mut seen = FxHashSet::default();
             if !gc {
-                for symbol in &object.symbols {
+                for (index, symbol) in object.symbols.iter().enumerate() {
                     let name = object.symbol_name(symbol);
-                    if symbol.section_number == IMAGE_SYM_UNDEFINED && seen.insert(name) && !defined.contains_key(name)
+                    if symbol.section_number == IMAGE_SYM_UNDEFINED
+                        && !known(index, name)
+                        && seen.insert(name)
+                        && !defined.contains_key(name)
                     {
                         names.push(name);
                     }
@@ -213,7 +222,7 @@ fn select_relocation_imports(
                     visited[relocation.symbol.index()] = true;
                     if symbol.section_number == IMAGE_SYM_UNDEFINED {
                         let name = object.symbol_name(symbol);
-                        if seen.insert(name) && !defined.contains_key(name) {
+                        if !known(relocation.symbol.index(), name) && seen.insert(name) && !defined.contains_key(name) {
                             names.push(name);
                         }
                     }
