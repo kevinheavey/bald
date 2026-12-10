@@ -24,12 +24,25 @@ fn link(t: &TestDir, file: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
 }
 
 fn module(t: &mut TestDir, file: &str, source: &str, inputs: &[&Path], flags: &[&str]) -> PathBuf {
+    module_cc(t, file, source, inputs, flags, &[])
+}
+
+fn module_cc(
+    t: &mut TestDir,
+    file: &str,
+    source: &str,
+    inputs: &[&Path],
+    flags: &[&str],
+    compile_flags: &[&str],
+) -> PathBuf {
     let source = source.replace(
         "#define _GNU_SOURCE
 ",
         "",
     );
-    let object = t.obj(&format!("{file}.c"), &source, &["-D_GNU_SOURCE", "-fPIC", "-fno-stack-protector"]);
+    let options: Vec<_> =
+        ["-D_GNU_SOURCE", "-fPIC", "-fno-stack-protector"].into_iter().chain(compile_flags.iter().copied()).collect();
+    let object = t.obj(&format!("{file}.c"), &source, &options);
     let mut objects = vec![object.as_path()];
     objects.extend_from_slice(inputs);
     let soname = format!("-Wl,-soname,{file}");
@@ -686,4 +699,313 @@ unsigned int la_objclose(uintptr_t *cookie) {{
         }
         assert!(counts.0 >= 3 && counts.1 >= 3, "{log}");
     }
+}
+
+const BINDING_AUDITOR: &str = r#"
+#include <link.h>
+#include <stdio.h>
+#include <string.h>
+unsigned int la_version(unsigned int v) {return v;}
+unsigned int la_objopen(struct link_map *map, Lmid_t id, uintptr_t *cookie) {
+    return LA_FLG_BINDFROM | LA_FLG_BINDTO;
+}
+uintptr_t la_symbind64(Elf64_Sym *symbol, unsigned int index, uintptr_t *from, uintptr_t *to,
+                       unsigned int *flags, const char *name) {
+    if (!strncmp(name, "audit_target", 12)) {
+        unsigned int no_plt = LA_SYMB_NOPLTENTER | LA_SYMB_NOPLTEXIT;
+        dprintf(2, "%s %u\n", name, ((*flags & no_plt) == no_plt));
+    }
+    return symbol->st_value;
+}
+"#;
+
+#[test]
+fn tst_audit19a() {
+    let mut t = TestDir::new();
+    let audit =
+        module(&mut t, "audit.so", "#include <link.h>\nunsigned int la_version(unsigned int v) {return v;}", &[], &[]);
+    module(&mut t, "loaded.so", "int value(void) {return 42;}", &[], &[]);
+    let main = program(
+        &mut t,
+        r#"
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <link.h>
+#include <stdio.h>
+#include <string.h>
+int main(void) {
+    void *h = dlopen("loaded.so", RTLD_NOW);
+    struct link_map *map = NULL;
+    if (!h || dlinfo(h, RTLD_DI_LINKMAP, &map) != 0 || !map || !strstr(map->l_name, "loaded.so")) return 1;
+    int (*value)(void) = dlsym(h, "value");
+    if (!value || value() != 42) return 2;
+    puts("loaded");
+    return dlclose(h);
+}
+"#,
+        &[],
+        &[],
+    );
+    let out = run(&t, &main, Some(&audit), false);
+    assert_eq!(out.stdout, b"loaded\n");
+    assert!(out.stderr.is_empty());
+}
+
+#[test]
+fn tst_audit19b() {
+    let mut t = TestDir::new();
+    let audit = module(&mut t, "audit.so", BINDING_AUDITOR, &[], &[]);
+    let library = module(&mut t, "target.so", "int audit_target(void) {return 10;}", &[], &[]);
+    let exe = program(
+        &mut t,
+        "int audit_target(void); int main(void) {return audit_target() != 10;}",
+        &[&library],
+        &["-Wl,-z,now"],
+    );
+    let out = run(&t, &exe, Some(&audit), true);
+    assert_eq!(out.stderr, b"audit_target 1\n");
+}
+
+fn audit_binding_flags(now: bool) {
+    let mut t = TestDir::new();
+    let audit = module(&mut t, "audit.so", BINDING_AUDITOR, &[], &[]);
+    let leaf_now = module(&mut t, "leaf-now.so", "int audit_target_leaf_now(void) {return 17;}", &[], &[]);
+    let leaf_lazy = module(&mut t, "leaf-lazy.so", "int audit_target_leaf_lazy(void) {return 25;}", &[], &[]);
+    let first = module(
+        &mut t,
+        "now.so",
+        "int audit_target_leaf_now(void); int audit_target_now(void) {return audit_target_leaf_now();}",
+        &[&leaf_now],
+        &["-Wl,-z,now"],
+    );
+    let second = module(
+        &mut t,
+        "lazy.so",
+        "int audit_target_leaf_lazy(void); int audit_target_lazy(void) {return audit_target_leaf_lazy();}",
+        &[&leaf_lazy],
+        &["-Wl,-z,lazy"],
+    );
+    let exe = program(
+        &mut t,
+        r#"
+int audit_target_now(void), audit_target_lazy(void);
+int main(void) {
+    int first = audit_target_now(), second = audit_target_lazy();
+    return first != 17 || second != 25;
+}
+"#,
+        &[&first, &second],
+        &[if now { "-Wl,-z,now" } else { "-Wl,-z,lazy" }],
+    );
+    for forced in [false, true] {
+        let out = run(&t, &exe, Some(&audit), forced);
+        let log = String::from_utf8(out.stderr).unwrap();
+        let observed: std::collections::BTreeMap<_, _> = log
+            .lines()
+            .map(|line| line.split_once(' ').unwrap_or_else(|| panic!("unexpected audit output: {line}")))
+            .collect();
+        assert_eq!(
+            observed,
+            [
+                ("audit_target_now", if now || forced { "1" } else { "0" }),
+                ("audit_target_lazy", if now || forced { "1" } else { "0" }),
+                ("audit_target_leaf_now", "1"),
+                ("audit_target_leaf_lazy", if forced { "1" } else { "0" }),
+            ]
+            .into_iter()
+            .collect(),
+            "{log}"
+        );
+    }
+}
+
+#[test]
+fn tst_audit25a() {
+    audit_binding_flags(false);
+}
+
+#[test]
+fn tst_audit25b() {
+    audit_binding_flags(true);
+}
+
+#[test]
+fn tst_audit28() {
+    let mut t = TestDir::new();
+    let audit = module(
+        &mut t,
+        "audit.so",
+        r#"
+#include <dlfcn.h>
+#include <link.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+static void check(int test) {if (!test) _exit(1);}
+unsigned int la_version(unsigned int version) {
+    void *math = dlopen("libm.so.6", RTLD_NOW | RTLD_LOCAL);
+    check(math != NULL && dlsym(math, "sincos") != NULL);
+    check(dlsym(math, "SINCOS") == NULL);
+    const char *error = dlerror();
+    check(error && strstr(error, "undefined symbol: SINCOS"));
+    check(dlclose(math) == 0 && dlerror() == NULL);
+    void *self = dlopen("libc.so.6", RTLD_NOW | RTLD_NOLOAD);
+    check(self != NULL);
+    void *symbol = dlsym(self, "_exit");
+    check(symbol != NULL && symbol == dlvsym(self, "_exit", "GLIBC_2.2.5"));
+    struct link_map *map = NULL;
+    check(dlinfo(self, RTLD_DI_LINKMAP, &map) == 0 && (void *)map == self);
+    Dl_info info;
+    struct link_map *actual = NULL;
+    check(dladdr1(symbol, &info, (void **)&actual, RTLD_DL_LINKMAP) != 0 && actual == map);
+    check(info.dli_saddr == symbol && strstr(info.dli_fname, "libc.so.6"));
+    struct dl_find_object containing;
+    check(_dl_find_object(symbol, &containing) == 0 && containing.dlfo_link_map == map);
+    void *separate = dlmopen(LM_ID_NEWLM, "libc.so.6", RTLD_NOW);
+    check(separate != NULL && separate != self);
+    check(dlsym(separate, "_exit") != symbol);
+    check(dlclose(separate) == 0 && dlclose(self) == 0);
+    dprintf(2, "audit namespace\n");
+    return version;
+}
+char *la_objsearch(const char *name, uintptr_t *cookie, unsigned int flag) {
+    return (char *)(strcmp(name, "mapped to libc") == 0 ? "libc.so.6" : name);
+}
+"#,
+        &[],
+        &[],
+    );
+    let exe = program(
+        &mut t,
+        r#"
+#include <dlfcn.h>
+int main(void) {
+    void *mapped = dlopen("mapped to libc", RTLD_NOW);
+    void *libc = dlopen("libc.so.6", RTLD_NOW | RTLD_NOLOAD);
+    return !mapped || mapped != libc || dlclose(libc) || dlclose(mapped);
+}
+"#,
+        &[],
+        &[],
+    );
+    assert_eq!(run(&t, &exe, Some(&audit), false).stderr, b"audit namespace\n");
+}
+
+#[test]
+fn tst_audit2() {
+    let mut t = TestDir::new();
+    module(&mut t, "alloc.so", "int value(void) {return 42;}", &[], &[]);
+    let exe = program(
+        &mut t,
+        r#"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+extern void *__libc_calloc(size_t, size_t);
+static __thread unsigned int template[] = {0xabcdef72, 0xd8675309};
+static __thread unsigned int calls;
+void *calloc(size_t n, size_t size) {
+    if (calls++ == 0) {
+        if (template[0] != 0xabcdef72 || template[1] != 0xd8675309) abort();
+        template[0] = 0xd8675309;
+        template[1] = 0xabcdef72;
+    }
+    return __libc_calloc(n, size);
+}
+int main(void) {
+    void *h = dlopen("$ORIGIN/alloc.so", RTLD_LAZY);
+    if (!h || dlclose(h)) return 1;
+    if (!calls || template[0] != 0xd8675309 || template[1] != 0xabcdef72) return 2;
+    puts("TLS ready");
+    return 0;
+}
+"#,
+        &[],
+        &["-rdynamic"],
+    );
+    assert_eq!(run(&t, &exe, None, false).stdout, b"TLS ready\n");
+}
+
+fn descriptor_audit(startup: bool) {
+    let mut t = TestDir::new();
+    let audit = module(&mut t, "audit.so", LOG_NAMES, &[], &[]);
+    let leaf = module_cc(
+        &mut t,
+        "tls-dep.so",
+        "__thread int global2; void set_second(int v) {global2 = v;}",
+        &[],
+        &[],
+        &["-mtls-dialect=gnu2"],
+    );
+    let root = module_cc(
+        &mut t,
+        "tls-root.so",
+        r#"
+extern __thread int global2;
+__thread int global1;
+static __thread int local1, local2;
+void set_second(int);
+int tls_test(void) {
+    if (global1 || global2 || local1 || local2) return 1;
+    ++global1;
+    ++global2;
+    ++local1;
+    ++local2;
+    set_second(10);
+    return global1 != 1 || global2 != 10 || local1 != 1 || local2 != 1;
+}
+"#,
+        &[&leaf],
+        &[],
+        &["-mtls-dialect=gnu2"],
+    );
+    let relocations = readelf_stdout(&["-Wr"], &root);
+    assert!(relocations.contains("R_X86_64_TLSDESC"), "{relocations}");
+    let deps = if startup { &[root.as_path()][..] } else { &[][..] };
+    let main = program(
+        &mut t,
+        &format!(
+            "#define STARTUP {}\n{}",
+            u8::from(startup),
+            r#"
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdio.h>
+#if STARTUP
+int tls_test(void);
+#endif
+static int (*verify)(void);
+static void *worker(void *ok) {return verify() ? NULL : ok;}
+int main(void) {
+    void *h = NULL;
+#if STARTUP
+    verify = tls_test;
+#else
+    h = dlopen("tls-root.so", RTLD_NOW);
+    if (!h) return 1;
+    verify = dlsym(h, "tls_test");
+    if (!verify) return 2;
+#endif
+    pthread_t thread;
+    int ok;
+    void *result;
+    if (pthread_create(&thread, NULL, worker, &ok) || pthread_join(thread, &result)) return 3;
+    if (result != &ok || (h && dlclose(h))) return 4;
+    puts("TLS checked");
+    return 0;
+}
+"#
+        ),
+        deps,
+        &["-pthread"],
+    );
+    let out = run(&t, &main, Some(&audit), false);
+    assert_eq!(out.stdout, b"TLS checked\n");
+    let log = String::from_utf8(out.stderr).unwrap();
+    assert!(log.contains("open tls-root.so") && log.contains("open tls-dep.so"), "{log}");
+}
+
+#[test]
+fn tst_audit_tlsdesc() {
+    descriptor_audit(true);
 }
