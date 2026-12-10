@@ -65,8 +65,10 @@ fn check<'o>(
     unsupported: &mut dyn FnMut(Vec<u8>, &'o String),
 ) -> Result<()> {
     if gnu && !bald_coff_types::SyntheticObject::from_options(&object.name) {
-        // Every `.drectve` section's options, as parsed with the object.
-        let sources = object.directive_sources();
+        // Every `.drectve` section's options, as parsed with the object:
+        // those GNU acts on, then those extraction set aside (one of the two
+        // holds every unsupported option).
+        let sources = object.directive_sources().chain(object.non_gnu_directives());
         for source in sources.filter(|source| !source.name().is_empty() && !source.gnu_supported()) {
             // GNU ld quotes the option up to the next one, trailing
             // blanks included; the section's NUL padding ends it.

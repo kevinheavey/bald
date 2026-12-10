@@ -45,6 +45,8 @@ pub struct CoffObject<'a> {
     name_ids: std::sync::OnceLock<(u64, Box<[u32]>)>,
     /// `marker_references`, once asked.
     markers: std::sync::OnceLock<bool>,
+    /// Directives `retain_gnu_directives` set aside, kept for GNU's warnings.
+    non_gnu_directives: Vec<Directive<'a>>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
 use raw_sections::RawSectionsCache;
@@ -117,6 +119,7 @@ impl<'a> CoffObject<'a> {
                 relocations: Vec::new(),
                 name_ids: Default::default(),
                 markers: Default::default(),
+                non_gnu_directives: Vec::new(),
             })
         };
         replayed().with_kind(ErrorKind::InvalidInput)
@@ -360,6 +363,7 @@ impl<'a> CoffObject<'a> {
             relocations,
             name_ids: Default::default(),
             markers: Default::default(),
+            non_gnu_directives: Vec::new(),
         })
     }
     /// Resolve inline or string-table names, borrowed from sym or mapped input.

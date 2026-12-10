@@ -1,4 +1,8 @@
-impl super::CoffObject<'_> {
+impl<'a> super::CoffObject<'a> {
+    /// The directives `retain_gnu_directives` set aside, in order.
+    pub fn non_gnu_directives(&self) -> &[super::Directive<'a>] {
+        &self.non_gnu_directives
+    }
     pub fn has_non_gnu_directives(&self) -> bool {
         self.directives.iter().any(|source| !source.gnu_supported())
     }
@@ -8,7 +12,8 @@ impl super::CoffObject<'_> {
         if bald_coff_types::SyntheticObject::from_options(&self.name) {
             return;
         }
-        self.directives.retain(|source| source.gnu_supported());
+        let (kept, set_aside) = std::mem::take(&mut self.directives).into_iter().partition(|d| d.gnu_supported());
+        (self.directives, self.non_gnu_directives) = (kept, set_aside);
         self.directive_start = 0;
         self.directive_options = super::DirectiveOption::mask_of(self.directives.iter().map(|d| d.name()));
     }
