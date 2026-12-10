@@ -8,8 +8,9 @@ fn entry(status: u8) -> String {
     format!(".text\n.globl _start\n_start: mov ${status},%edi; mov $60,%eax; syscall\n")
 }
 
-/// A link that keeps its relink cache unasked (the incremental layout and
-/// the cache both defaults) prepares none on its output's first link: a
+/// A link that keeps its relink cache unasked (the cache its default, the
+/// incremental layout on by default or turned off) prepares none on its
+/// output's first link: a
 /// build from scratch links most outputs once. The next link of it prepares
 /// the cache, and the one after patches, unless the build moved the output
 /// away after its last link, which leaves nothing to patch. Asked for, a
@@ -73,6 +74,12 @@ fn a_first_link_defers_an_unasked_cache_to_the_output_s_next_link() {
     assert!(big.status.success() && big_err.contains("deferred (first link)"), "{big_err}");
     assert!(!cache(&t, "big"));
     std::fs::remove_file(t.path("big.o")).unwrap();
+    // Turning the layout off asks for no cache: a first link defers it too,
+    // and the output's next link prepares it for a fast relink.
+    let off = link(&t, "off", &["--no-incremental"], 43);
+    assert!(off.contains("cache preparation deferred (first link)") && !cache(&t, "off"), "{off}");
+    let off_again = link(&t, "off", &["--no-incremental"], 43);
+    assert!(!off_again.contains("deferred") && cache(&t, "off"), "{off_again}");
     // Asked for, by option or variable, a cache is prepared at once.
     let asked = link(&t, "asked", &["--incremental"], 43);
     assert!(!asked.contains("deferred") && cache(&t, "asked"), "{asked}");

@@ -429,8 +429,11 @@ impl<'link> Strategy<'link> {
     }
 }
 
-/// Why a link that keeps a relink cache unasked (the incremental layout and
-/// the cache both its defaults) defers its preparation as a cold link does,
+/// Why a link that keeps a relink cache unasked (the cache its default, and
+/// the incremental layout on by default or turned off: `--no-incremental`'s
+/// first links prepared caches nothing used, and took a clean Firedancer
+/// build 14% longer than the default's) defers its preparation as a cold
+/// link does,
 /// recording only the inputs it read for a null proof, if it does. A cache
 /// pays only through a later link that finds this link's output where it
 /// left it, to patch in place:
@@ -452,10 +455,9 @@ impl<'link> Strategy<'link> {
 fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat) -> Option<&'static str> {
     let unasked = cfg!(unix)
         && format == InputFormat::Elf
-        && args.elf.linking.incremental
+        && args.elf.linking.incremental != args.elf.linking.incremental_requested
         && !args.common.relocatable
         && args.common.chroot.is_none()
-        && !args.elf.linking.incremental_requested
         && matches!(bald_env::cache(args.common.cache.as_deref(), false), bald_env::CacheMode::Default);
     if !unasked {
         return None;
