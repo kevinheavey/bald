@@ -851,7 +851,6 @@ pub fn write_relr(
 
 /// Authentication records are outside the ordinary RELACOUNT prefix.
 #[cold]
-#[expect(clippy::too_many_arguments, reason = "cold authentication phase uses the shared relocation view")]
 fn write_auth_data<'link, const IFUNCS: bool>(
     out: &mut [u8],
     files: &[FileRef<'link>],
