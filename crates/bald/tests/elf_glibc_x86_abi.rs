@@ -82,12 +82,13 @@ fn tst_quad2pie() {
     quad(true, false, 0x7fff_0000);
 }
 
-fn vector_arguments(bytes: usize, cc_flag: &str) {
+fn vector_arguments(bytes: usize, cc_flag: &str, auditors: usize, rewrite: bool) {
     let mut t = TestDir::new();
     let preamble = format!("typedef int Vec __attribute__((vector_size({bytes})));\n");
     let arguments: Vec<_> = (0..8).map(|i| format!("Vec v{i}")).collect();
     let arguments = arguments.join(", ");
     let lanes = bytes / 4;
+    let adjustment = usize::from(rewrite) * auditors;
     let implementation = format!(
         r#"{preamble}
 #include <stdlib.h>
@@ -96,7 +97,7 @@ Vec lanes({arguments}) {{
     Vec result;
     for (int n = 0; n < {lanes}; ++n) {{
         for (int i = 0; i < 8; ++i)
-            if (args[i][n] != (i + 1) * 100 + n) abort();
+            if (args[i][n] != (i + 1) * 100 + n + {adjustment}) abort();
         result[n] = 0x12349876 + n;
     }}
     return result;
@@ -112,7 +113,7 @@ int main(void) {{
         for (int n = 0; n < {lanes}; ++n) args[i][n] = (i + 1) * 100 + n;
     Vec result = lanes(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
     for (int n = 0; n < {lanes}; ++n)
-        if (result[n] != 0x12349876 + n) return 1;
+        if (result[n] != 0x12349876 + n + {adjustment}) return 1;
     return 0;
 }}
 "#
@@ -123,21 +124,29 @@ int main(void) {{
     let exe = link(&t, "vectors", &[&main, &library], &["-pie", "-Wl,-z,lazy,-rpath,$ORIGIN"]);
     let relocations = readelf_stdout(&["-Wr"], &exe);
     assert!(relocations.lines().any(|line| line.contains("R_X86_64_JUMP_SLOT") && line.contains("lanes")));
-    output_ok(
-        Command::new(exe).env_remove("LD_BIND_NOW").env_remove("LD_AUDIT").env_remove("LD_PRELOAD"),
-        "run lazy vector PLT call",
-    );
+    let modules = (0..auditors).map(|index| vector_auditor(&mut t, bytes, cc_flag, rewrite, index)).collect::<Vec<_>>();
+    let mut command = Command::new(exe);
+    command.env_remove("LD_BIND_NOW").env_remove("LD_AUDIT").env_remove("LD_PRELOAD");
+    if !modules.is_empty() {
+        command.env("LD_AUDIT", std::env::join_paths(modules).unwrap());
+    }
+    let output = output_ok(&mut command, "run lazy vector PLT call");
+    let trace = String::from_utf8(output.stderr).unwrap();
+    for index in 0..auditors {
+        assert_eq!(trace.matches(&format!("enter {index}\n")).count(), 1, "{trace}");
+        assert_eq!(trace.matches(&format!("exit {index}\n")).count(), 1, "{trace}");
+    }
 }
 
 #[test]
 fn tst_sse() {
-    vector_arguments(16, "-msse2");
+    vector_arguments(16, "-msse2", 0, false);
 }
 
 #[test]
 fn tst_avx() {
     if std::is_x86_feature_detected!("avx") {
-        vector_arguments(32, "-mavx");
+        vector_arguments(32, "-mavx", 0, false);
     } else {
         eprintln!("skipping AVX vector call: AVX unavailable");
     }
@@ -146,8 +155,127 @@ fn tst_avx() {
 #[test]
 fn tst_avx512() {
     if std::is_x86_feature_detected!("avx512f") {
-        vector_arguments(64, "-mavx512f");
+        vector_arguments(64, "-mavx512f", 0, false);
     } else {
         eprintln!("skipping AVX-512 vector call: AVX-512F unavailable");
+    }
+}
+
+fn vector_auditor(t: &mut TestDir, bytes: usize, cc_flag: &str, rewrite: bool, index: usize) -> PathBuf {
+    let source = format!(
+        "#define WIDTH {bytes}\n#define REWRITE {}\n#define INDEX {index}\n{}",
+        u8::from(rewrite),
+        r#"
+#define _GNU_SOURCE
+#include <link.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+unsigned int la_version(unsigned int version) {return version;}
+unsigned int la_objopen(struct link_map *map, Lmid_t id, uintptr_t *cookie) {
+    return LA_FLG_BINDFROM | LA_FLG_BINDTO;
+}
+static void clobber(void) {
+#if WIDTH == 64
+    asm volatile ("vpxord %%zmm0,%%zmm0,%%zmm0\n\tvpxord %%zmm1,%%zmm1,%%zmm1" ::: "zmm0", "zmm1");
+#elif WIDTH == 32
+    asm volatile ("vxorps %%ymm0,%%ymm0,%%ymm0\n\tvxorps %%ymm1,%%ymm1,%%ymm1" ::: "ymm0", "ymm1");
+#else
+    asm volatile ("pxor %%xmm0,%%xmm0\n\tpxor %%xmm1,%%xmm1" ::: "xmm0", "xmm1");
+#endif
+}
+Elf64_Addr la_x86_64_gnu_pltenter(Elf64_Sym *symbol, unsigned int n, uintptr_t *from,
+    uintptr_t *to, La_x86_64_regs *regs, unsigned int *flags, const char *name, long *frame) {
+    if (strcmp(name, "lanes")) return symbol->st_value;
+    for (int i = 0; i < 8; ++i) {
+        int values[WIDTH / sizeof(int)];
+#if WIDTH == 16
+        memcpy(values, &regs->lr_xmm[i], WIDTH);
+#else
+        memcpy(values, &regs->lr_vector[i], WIDTH);
+#endif
+        for (int lane = 0; lane < sizeof values / sizeof *values; ++lane) {
+            if (values[lane] != (i + 1) * 100 + lane + REWRITE * INDEX) abort();
+            values[lane] += REWRITE;
+        }
+        if (REWRITE) {
+#if WIDTH > 16
+            memcpy(&regs->lr_vector[i], values, WIDTH);
+#else
+            memcpy(&regs->lr_xmm[i], values, 16);
+#endif
+        }
+    }
+    dprintf(2, "enter %d\n", INDEX);
+    *frame = 0;
+    clobber();
+    return symbol->st_value;
+}
+unsigned int la_x86_64_gnu_pltexit(Elf64_Sym *symbol, unsigned int n, uintptr_t *from,
+    uintptr_t *to, const La_x86_64_regs *input, La_x86_64_retval *out, const char *name) {
+    if (strcmp(name, "lanes")) return 0;
+    int values[WIDTH / sizeof(int)];
+#if WIDTH == 16
+    memcpy(values, &out->lrv_xmm0, WIDTH);
+#else
+    memcpy(values, &out->lrv_vector0, WIDTH);
+#endif
+    for (int lane = 0; lane < sizeof values / sizeof *values; ++lane) {
+        if (values[lane] < 0x12349876 + lane || values[lane] > 0x12349876 + lane + 2) abort();
+        values[lane] += REWRITE;
+    }
+    if (REWRITE) {
+#if WIDTH > 16
+        memcpy(&out->lrv_vector0, values, WIDTH);
+#else
+        memcpy(&out->lrv_xmm0, values, 16);
+#endif
+    }
+    dprintf(2, "exit %d\n", INDEX);
+    clobber();
+    return 0;
+}
+"#
+    );
+    let object = t.obj(&format!("audit{index}.c"), &source, &["-O2", "-fPIC", cc_flag]);
+    link(t, &format!("audit{index}.so"), &[&object], &["-shared"])
+}
+
+#[test]
+fn tst_audit3() {
+    vector_arguments(16, "-msse2", 1, false);
+}
+
+#[test]
+fn tst_audit4() {
+    if std::is_x86_feature_detected!("avx") {
+        vector_arguments(32, "-mavx", 1, false);
+    }
+}
+
+#[test]
+fn tst_audit5() {
+    vector_arguments(16, "-msse2", 1, true);
+}
+
+#[test]
+fn tst_audit6() {
+    if std::is_x86_feature_detected!("avx") {
+        vector_arguments(32, "-mavx", 2, true);
+    }
+}
+
+#[test]
+fn tst_audit7() {
+    if std::is_x86_feature_detected!("avx") {
+        vector_arguments(32, "-mavx", 1, true);
+    }
+}
+
+#[test]
+fn tst_audit10() {
+    if std::is_x86_feature_detected!("avx512f") {
+        vector_arguments(64, "-mavx512f", 1, false);
     }
 }

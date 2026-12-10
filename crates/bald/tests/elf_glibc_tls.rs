@@ -761,3 +761,129 @@ fn tst_dlopen_tlsmodid() {
 fn tst_dlopen_tlsmodid_pie() {
     reject_tls_executable(true);
 }
+
+fn preserve_tls(dlopen: bool, audit: bool) {
+    let mut t = TestDir::new();
+    let state = shared(
+        &mut t,
+        "state.so",
+        r#"
+#include <dlfcn.h>
+
+static __thread int state = 1;
+static int initialized;
+
+__attribute__((constructor)) static void setup(void) {++initialized;}
+__attribute__((noinline)) static int get_state(void) {return state;}
+
+int verify_reopen(void) {
+    if (initialized != 1 || get_state() != 1) return 1;
+    const int *address = &state;
+    state = 2;
+    void *handle = dlopen("$ORIGIN/state.so", RTLD_NOW);
+    if (!handle || initialized != 1 || get_state() != 2 || address != &state) return 2;
+    if (dlclose(handle) || get_state() != 2) return 3;
+    return 0;
+}
+"#,
+        &[],
+    );
+    let mut main = r#"
+#include <ctype.h>
+#include <dlfcn.h>
+#include <stdio.h>
+int main(void) {
+    void *group = dlopen("$ORIGIN/state.so", RTLD_NOW);
+    if (!group) {fputs(dlerror(), stderr); return 1;}
+    int (*verify)(void) = dlsym(group, "verify_reopen");
+    if (!verify || verify() || dlclose(group)) return 2;
+    return isupper('@') != 0;
+}
+"#;
+    let mut inputs = Vec::new();
+    if !dlopen {
+        main = r#"
+#include <ctype.h>
+int verify_reopen(void);
+int main(void) {return verify_reopen() || isupper('@') != 0;}
+"#;
+        inputs.push(state.as_path());
+    }
+    let object = t.obj("main.c", main, &["-fPIC", "-fno-builtin"]);
+    inputs.insert(0, &object);
+    let exe = link(&t, "reinit", &inputs, &["-pie", "-Wl,--no-as-needed,-rpath,$ORIGIN", "-ldl"]);
+    let mut cmd = Command::new(exe);
+    cmd.env_remove("LD_LIBRARY_PATH").env_remove("LD_AUDIT");
+    if audit {
+        let module = shared(
+            &mut t,
+            "auditor.so",
+            r#"
+#define _GNU_SOURCE
+#include <link.h>
+#include <stdio.h>
+#include <string.h>
+unsigned int la_version(unsigned int v) {return v;}
+unsigned int la_objopen(struct link_map *map, Lmid_t id, uintptr_t *cookie) {
+    if (strstr(map->l_name, "state.so")) dprintf(2, "state opened\n");
+    return 0;
+}
+"#,
+            &[],
+        );
+        cmd.env("LD_AUDIT", module);
+    }
+    let output = output_ok(&mut cmd, "preserve existing TLS state across a nested dlopen");
+    assert_eq!(output.stderr, if audit { &b"state opened\n"[..] } else { b"" });
+}
+
+#[test]
+fn tst_dlopen_tlsreinit1() {
+    preserve_tls(true, false);
+}
+
+#[test]
+fn tst_dlopen_tlsreinit2() {
+    preserve_tls(false, false);
+}
+
+#[test]
+fn tst_dlopen_tlsreinit3() {
+    preserve_tls(true, true);
+}
+
+#[test]
+fn tst_dlopen_tlsreinit4() {
+    preserve_tls(false, true);
+}
+
+#[test]
+fn tst_tls_surplus() {
+    let mut t = TestDir::new();
+    let library = t.obj(
+        "surplus.c",
+        r#"
+__thread volatile unsigned char reserve[1664] __attribute__((tls_model("initial-exec")));
+int probe(void) {return ++reserve[0] + ++reserve[1663];}
+"#,
+        &["-fPIC"],
+    );
+    link(&t, "surplus.so", &[&library], &["-shared", "-nostdlib", "-Wl,-soname,surplus.so"]);
+    let source = t.obj(
+        "main.c",
+        r#"
+#include <dlfcn.h>
+#include <stdio.h>
+int main(void) {
+    void *handle = dlopen("$ORIGIN/surplus.so", RTLD_NOW);
+    if (!handle) {fputs(dlerror(), stderr); return 1;}
+    int (*probe)(void) = dlsym(handle, "probe");
+    if (!probe || probe() != 2) return 2;
+    return dlclose(handle);
+}
+"#,
+        &["-fPIE"],
+    );
+    let exe = link(&t, "surplus", &[&source], &["-pie", "-ldl"]);
+    output_ok(Command::new(exe).env_remove("GLIBC_TUNABLES"), "allocate at least 1664 bytes of surplus static TLS");
+}

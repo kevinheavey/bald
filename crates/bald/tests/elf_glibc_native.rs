@@ -397,3 +397,276 @@ fn tst_rseq_tls_range_static() {
 fn tst_rseq_tls_range_4096_static() {
     rseq_ranges(4096, true);
 }
+
+#[test]
+fn tst_dst_static() {
+    if !glibc_static_available() {
+        eprintln!("skipping static dynamic string tokens: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let exe = app(&mut t, "int main(void) {return 0;}", &[], &["-static", "-no-pie"]);
+    output_ok(Command::new(exe).env("LD_LIBRARY_PATH", "$ORIGIN"), "start static ELF with an ORIGIN search token");
+}
+
+#[test]
+fn tst_create_format1() {
+    if !glibc_static_available() {
+        eprintln!("skipping static loader exception formatting: static glibc development files unavailable");
+        return;
+    }
+    let mut t = TestDir::new();
+    let source = r#"
+#include <stdio.h>
+#include <string.h>
+struct dl_exception {
+    const char *objname;
+    const char *errstring;
+    char *message_buffer;
+};
+void _dl_exception_create_format(struct dl_exception *, const char *, const char *, ...);
+void _dl_exception_free(struct dl_exception *);
+#define RECORD(format, value) do {     _dl_exception_create_format(&ex, name, format, value);     printf("%s|%s\n", ex.objname, ex.errstring);     _dl_exception_free(&ex); } while (0)
+int main(int argc, char **argv) {
+    struct dl_exception ex;
+    if (argc > 1) {
+        _dl_exception_create_format(&ex, NULL, "%p", NULL);
+        return 1;
+    }
+    for (int i = 0; i < 2; ++i) {
+        const char *name = i ? "object" : NULL;
+        RECORD("%s", "detail");
+        RECORD("%s%%-test", "detail");
+        RECORD("%x", 123u);
+        RECORD("%lx-test", ~2ul);
+        RECORD("%zx", ~(size_t)1);
+    }
+    return 0;
+}
+"#;
+    let exe = app(&mut t, source, &[], &["-static", "-no-pie"]);
+    let sample = ["detail", "detail%-test", "0000007b", "fffffffffffffffd-test", "fffffffffffffffe"];
+    let mut expected = String::new();
+    for name in ["", "object"] {
+        for message in sample {
+            writeln!(expected, "{name}|{message}").unwrap();
+        }
+    }
+    assert_eq!(run(&exe), expected);
+    let out = Command::new(exe).arg("invalid").output().unwrap();
+    assert_eq!(out.status.code(), Some(127));
+    assert_eq!(out.stderr, b"Fatal error: invalid format in exception string\n");
+}
+
+fn no_malloc(mode: Option<&str>) {
+    let mut t = TestDir::new();
+    let extra = mode.map(|_| {
+        shared(
+            &mut t,
+            "extra.so",
+            r#"
+#define _GNU_SOURCE
+#include <link.h>
+#include <unistd.h>
+unsigned int la_version(unsigned int version) {
+    write(2, "audit ready\n", 12);
+    return version;
+}
+__attribute__((constructor)) static void setup(void) {
+    write(2, "module ready\n", 13);
+}
+"#,
+        )
+    });
+    let exe = app(
+        &mut t,
+        r#"
+#include <stdlib.h>
+#include <unistd.h>
+static __attribute__((noreturn)) void unexpected(void) {
+    static const char message[] = "allocator called during startup\n";
+    write(2, message, sizeof message - 1);
+    _exit(1);
+}
+void *malloc(size_t size) {unexpected();}
+void *calloc(size_t items, size_t size) {unexpected();}
+void *realloc(void *ptr, size_t size) {unexpected();}
+void free(void *ptr) {unexpected();}
+int main(void) {return 0;}
+"#,
+        &[],
+        &["-rdynamic"],
+    );
+    let mut command = Command::new(exe);
+    command.env_clear();
+    if let Some((key, path)) = mode.zip(extra) {
+        command.env(key, path);
+    }
+    let output = output_ok(&mut command, "start a program whose allocator rejects calls");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(stderr.contains("audit ready\n"), mode == Some("LD_AUDIT"), "{stderr}");
+    assert_eq!(stderr.contains("module ready\n"), mode.is_some(), "{stderr}");
+}
+
+#[test]
+fn tst_rtld_no_malloc() {
+    no_malloc(None);
+}
+
+#[test]
+fn tst_rtld_no_malloc_audit() {
+    no_malloc(Some("LD_AUDIT"));
+}
+
+#[test]
+fn tst_rtld_no_malloc_preload() {
+    no_malloc(Some("LD_PRELOAD"));
+}
+
+#[test]
+fn tst_relsort1() {
+    let mut t = TestDir::new();
+    let bottom_obj = t.obj(
+        "floor.c",
+        "#include <math.h>\nint cmp(double value) {return floor(value) != 0.0;}",
+        &["-fPIC", "-fno-builtin-floor"],
+    );
+    let bottom = link(&t, "floor.so", &[&bottom_obj], &["-shared", "-Wl,-soname,floor.so", "-lm"]);
+    let top = shared(&mut t, "top.so", "int cmp(double); int call_floor(void) {return cmp(1.2) && !cmp(0.2);}");
+    let exe = app(
+        &mut t,
+        "int call_floor(void); int main(void) {return !call_floor();}",
+        &[&top, &bottom],
+        &["-Wl,-z,now,-rpath,$ORIGIN", "-lm"],
+    );
+    assert!(run(&exe).is_empty());
+}
+
+fn invalid_dlopen(t: &mut TestDir) -> PathBuf {
+    let object = t.obj(
+        "relocatable.c",
+        "/* C source of ordinary length, intentionally passed to dlopen as a negative test. */
+int test(void) {return 42;}",
+        &["-fPIC"],
+    );
+    assert_eq!(object, t.path("relocatable.o"));
+    app(
+        t,
+        r#"
+#include <dlfcn.h>
+#include <stdio.h>
+#include <string.h>
+static int rejected(const char *path, const char *expected) {
+    if (dlopen(path, RTLD_LAZY)) return 0;
+    const char *error = dlerror();
+    if (!error || !strstr(error, expected)) {fprintf(stderr, "%s\n", error ? error : "dlerror is empty"); return 0;}
+    return 1;
+}
+int main(void) {
+    if (!rejected("$ORIGIN/relocatable.o", "only ET_DYN and ET_EXEC")) return 1;
+    for (int i = 0; i < 5; ++i) {
+        if (!rejected("./relocatable.c", "invalid ELF header")) return 2;
+        if (!rejected("$ORIGIN/relocatable.o", "only ET_DYN and ET_EXEC")) return 3;
+    }
+    puts("10 rejected");
+    return 0;
+}
+"#,
+        &[],
+        &["-ldl"],
+    )
+}
+
+#[test]
+fn tst_leaks1() {
+    let mut t = TestDir::new();
+    let exe = invalid_dlopen(&mut t);
+    let out = output_ok(Command::new(exe).current_dir(t.dir.path()), "repeat rejected dlopen calls");
+    assert_eq!(out.stdout, b"10 rejected\n");
+}
+
+fn valgrind() -> Option<Command> {
+    match Command::new("valgrind").arg("--version").output() {
+        Ok(out) if out.status.success() => {
+            let mut command = Command::new("valgrind");
+            let probe = command.args(["--quiet", "/bin/true"]).output().unwrap();
+            if !probe.status.success() {
+                let error = String::from_utf8_lossy(&probe.stderr);
+                if error.contains("A must-be-redirected function") {
+                    eprintln!("skipping glibc memory check: valgrind requires matching glibc debug symbols");
+                    return None;
+                }
+                panic!("valgrind startup failed: {error}");
+            }
+            let mut command = Command::new("valgrind");
+            command.args(["--quiet", "--error-exitcode=31", "--leak-check=full", "--errors-for-leak-kinds=definite"]);
+            Some(command)
+        }
+        _ => {
+            eprintln!("skipping glibc memory check: valgrind unavailable");
+            None
+        }
+    }
+}
+
+#[test]
+fn tst_leaks1_mem() {
+    let Some(mut command) = valgrind() else { return };
+    let mut t = TestDir::new();
+    let exe = invalid_dlopen(&mut t);
+    let output = output_ok(command.current_dir(t.dir.path()).arg(exe), "check rejected dlopen calls under Memcheck");
+    assert_eq!(output.stdout, b"10 rejected\n");
+}
+
+fn locale_fixture(t: &mut TestDir) -> PathBuf {
+    app(
+        t,
+        r#"
+#include <errno.h>
+#include <libintl.h>
+#include <locale.h>
+#include <stdio.h>
+#include <stdlib.h>
+int main(int argc, char **argv) {
+    if (argc != 2 || !setlocale(LC_ALL, "")) return 1;
+    if (!bindtextdomain("translit", "") || !textdomain("translit")) return 2;
+    char *path = realpath(argv[0], NULL);
+    if (!path) return 3;
+    printf("bin: %s\nld.so: %s\n", path, argv[1]);
+    free(path);
+    return 0;
+}
+"#,
+        &[],
+        &[],
+    )
+}
+
+fn interpreter(exe: &Path) -> PathBuf {
+    let headers = readelf_stdout(&["-Wl"], exe);
+    let path = headers
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("[Requesting program interpreter: ")?.strip_suffix(']'));
+    PathBuf::from(path.unwrap_or_else(|| panic!("no PT_INTERP: {headers}")))
+}
+
+#[test]
+fn valgrind_test() {
+    let mut t = TestDir::new();
+    let exe = locale_fixture(&mut t);
+    let loader = interpreter(&exe);
+    let out = output_ok(Command::new(&exe).env("LC_ALL", "C").arg(&loader), "run locale and gettext smoke fixture");
+    let expected = format!("bin: {}\nld.so: {}\n", exe.display(), loader.display());
+    assert_eq!(out.stdout, expected.as_bytes());
+}
+
+#[test]
+fn tst_valgrind_smoke() {
+    let Some(mut command) = valgrind() else { return };
+    let mut t = TestDir::new();
+    let exe = locale_fixture(&mut t);
+    let loader = interpreter(&exe);
+    let out = output_ok(command.env("LC_ALL", "C").arg(&loader).args([&exe, &loader]), "run loader in Memcheck");
+    let expected = format!("bin: {}\nld.so: {}\n", exe.display(), loader.display());
+    assert_eq!(out.stdout, expected.as_bytes());
+}
