@@ -686,7 +686,13 @@ fn a_selection_change_replays_unchanged_members_recorded_facts() {
         return;
     }
     let t = P::new();
-    let peer = t.cc("peer.c", "int other(void);int peer(void){return 39;}");
+    // A replayed member's directives come from where its record says its
+    // directive section is; check mode compares them with a full parse.
+    let peer = t.cc(
+        "peer.c",
+        "#pragma comment(linker, \"/alternatename:peer_fallback=peer\")
+int other(void);int peer(void){return 39;}",
+    );
     let other = t.cc("other.c", "__declspec(selectany) int shared = 1;int other(void){return shared;}");
     let unused = t.cc("unused.c", "int unused(void){return 1;}");
     let archive = t.llvm_ar("peer.lib", &[&peer, &other, &unused]);

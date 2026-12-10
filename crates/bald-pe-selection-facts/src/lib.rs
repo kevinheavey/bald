@@ -18,7 +18,10 @@ use std::path::{Path, PathBuf};
 
 pub mod replay;
 
-const MAGIC: &[u8; 8] = b"BPESEL02";
+const MAGIC: &[u8; 8] = b"BPESEL03";
+/// A member's directive section index: it has none, or several.
+const NO_DIRECTIVES: u32 = u32::MAX;
+const SEVERAL_DIRECTIVES: u32 = u32::MAX - 1;
 /// An entry names a defined symbol.
 const DEFINED: u32 = 1;
 /// An entry's offset is into the member's inline bytes, not the member.
@@ -189,7 +192,8 @@ fn encode(identity: [u64; 3], slot: usize, members: &[(u64, &CoffObject<'_>)], h
     out
 }
 
-/// One member: offset, machine, flags, directive range, then its plan's
+/// One member: offset, machine, flags, directive section (index, offset,
+/// size), then its plan's
 /// entries, its weak aliases' entries and its inline name bytes. None if a
 /// size does not fit the format; the member is then left out. Archives its
 /// hints name join `table`.
@@ -205,15 +209,27 @@ fn member(
         .map(|&index| object.symbol_name_at(bald_coff_types::SymbolId::from_usize_unchecked(index)))
         .collect();
     let ids = hints.ids((slot, offset), &plan, weak.len());
-    let drectve = (object.sections.iter().enumerate())
-        .find(|&(index, _)| object.section_name_at(index) == b".drectve")
-        .map_or((0, 0), |(_, section)| (section.pointer_to_raw_data, section.size_of_raw_data));
+    // Where the directive section's bytes are, as a parse reads them, so a
+    // replay need not read the section headers to find it.
+    let mut drectves = (object.sections.iter().enumerate())
+        .filter(|&(index, _)| object.section_name_at(index) == b".drectve")
+        .map(|(index, section)| {
+            let bytes = object.section_data(section);
+            let at = if bytes.is_empty() { 0 } else { bytes.as_ptr() as usize - object.data.as_ptr() as usize };
+            Some((u32::try_from(index).ok()?, u32::try_from(at).ok()?, u32::try_from(bytes.len()).ok()?))
+        });
+    let drectve = match (drectves.next(), drectves.next()) {
+        (None, _) => (NO_DIRECTIVES, 0, 0),
+        (Some(Some(one)), None) if one.0 < SEVERAL_DIRECTIVES => one,
+        _ => (SEVERAL_DIRECTIVES, 0, 0),
+    };
     let flags = if plan.alternate_names { ALTERNATE_NAMES } else { 0 } | if plan.exports { EXPORTS } else { 0 };
     out.extend_from_slice(&offset.to_le_bytes());
     out.extend_from_slice(&object.header.machine.to_le_bytes());
     out.push(flags);
     out.extend_from_slice(&drectve.0.to_le_bytes());
     out.extend_from_slice(&drectve.1.to_le_bytes());
+    out.extend_from_slice(&drectve.2.to_le_bytes());
     out.extend_from_slice(&u32::try_from(plan.names.len()).ok()?.to_le_bytes());
     out.extend_from_slice(&u32::try_from(weak.len()).ok()?.to_le_bytes());
     let base = object.data.as_ptr() as usize;
