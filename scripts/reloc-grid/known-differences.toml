@@ -539,6 +539,19 @@ reason = "LLD writes a link-time value with no record for a DTPREL64 word naming
 ref = "clanker-docs/compatibility.md#ppc64le-elf (DTPREL64 naming another module's thread-local); GNU mode writes the record (Y30-14); ff79dcc5d:CORRECTNESS-BACKLOG.md Y33-2"
 
 [[rule]]
+id = "REF-gnu-sparc64-narrow-ifunc-shape"
+class = "reference-bug"
+kind = "shape"
+arch = "sparc64"
+type = ["32", "UA32"]
+out = ["pie", "shared"]
+sym = ["if_l", "if_o", "if_s"]
+bald_sig = "ok"
+shape_diff = '^\+BASE32@(text|data) -IRELATIVE@\1$'
+reason = "Bald stores the low word of the canonical .iplt stub address. GNU ld emits a pointer-sized IRELATIVE relocation at the 32-bit field."
+ref = "clanker-docs/compatibility.md (SPARC V9 IFUNC stubs)"
+
+[[rule]]
 id = "REF-gnu-output-broken"
 class = "reference-bug"
 kind = ["run", "shape"]
@@ -2876,32 +2889,6 @@ bald_sig = "ok"
 shape_diff = '^\+BASE32@(text|data) -SYM:S@\1$'
 reason = "The DSO binds its own protected definition. The load bias plus the definition's link-time address equals the value of GNU ld's symbolic relocation."
 ref = "ELF gABI (STV_PROTECTED)"
-
-[[rule]]
-id = "REF-gnu-sparc64-narrow-ifunc-run"
-class = "reference-bug"
-arch = "sparc64"
-type = ["32", "UA32"]
-out = ["pie", "shared"]
-sym = ["if_l", "if_o", "if_s"]
-ref_sig = "SIG11"
-gnu = "SIG11"
-bald_sig = "ok"
-reason = "GNU ld emits a pointer-sized IRELATIVE at the four-byte field. Reading that field yields the high half of the pointer on big-endian SPARC. Bald's word points to its callable .iplt stub."
-ref = "GNU ld 2.44 elfxx-sparc.c; scripts/reloc-grid/cells_sparc64.py (field_cell)"
-
-[[rule]]
-id = "DOC-sparc64-narrow-ifunc-stub"
-class = "documented"
-kind = "shape"
-arch = "sparc64"
-type = ["32", "UA32"]
-out = ["pie", "shared"]
-sym = ["if_l", "if_o", "if_s"]
-bald_sig = "ok"
-shape_diff = '^\+BASE32@(text|data) -IRELATIVE@\1$'
-reason = "Bald stores the low word of the canonical .iplt stub address. GNU ld emits a pointer-sized IRELATIVE relocation at the 32-bit field."
-ref = "clanker-docs/compatibility.md (SPARC V9 IFUNC stubs)"
 
 [[rule]]
 id = "EQ-sparc64-protected-local"
