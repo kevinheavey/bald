@@ -260,7 +260,7 @@ fn repeated_def_stack_and_heap_sizes_match_references() {
         return;
     }
     let f = Fixture::new();
-    let lists: [(&str, &[&str]); 7] = [
+    let lists: [(&str, &[&str]); 9] = [
         ("full-short", &["131072,32768", "262144"]),
         ("three", &["131072,32768", "262144", "524288"]),
         ("short-full", &["131072", "262144,16384"]),
@@ -268,6 +268,8 @@ fn repeated_def_stack_and_heap_sizes_match_references() {
         ("short", &["262144"]),
         ("zero", &["131072,32768", "262144,0"]),
         ("zero-short", &["131072,32768", "262144,0", "524288"]),
+        ("zero-reserve", &["131072,32768", "0,8192"]),
+        ("both-zero", &["0,0"]),
     ];
     for mode in modes() {
         for keyword in ["STACKSIZE", "HEAPSIZE"] {
