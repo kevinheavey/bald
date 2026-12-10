@@ -43,6 +43,8 @@ pub struct CoffObject<'a> {
     /// Each symbol's name ID in a link's name table, which `set_name_ids`
     /// names: `u32::MAX` where the table has none.
     name_ids: std::sync::OnceLock<(u64, Box<[u32]>)>,
+    /// `marker_references`, once asked.
+    markers: std::sync::OnceLock<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
 use raw_sections::RawSectionsCache;
@@ -114,6 +116,7 @@ impl<'a> CoffObject<'a> {
                 raw_directives,
                 relocations: Vec::new(),
                 name_ids: Default::default(),
+                markers: Default::default(),
             })
         };
         replayed().with_kind(ErrorKind::InvalidInput)
@@ -356,6 +359,7 @@ impl<'a> CoffObject<'a> {
             raw_directives,
             relocations,
             name_ids: Default::default(),
+            markers: Default::default(),
         })
     }
     /// Resolve inline or string-table names, borrowed from sym or mapped input.
@@ -367,6 +371,18 @@ impl<'a> CoffObject<'a> {
             symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                 && (long || symbol.long_name_offset().is_none())
                 && self.symbol_name(symbol).contains(&byte)
+        })
+    }
+    /// Whether a symbol with no section is named `etext`, `_etext`, or
+    /// starts `__start_`/`__stop_` (or `___start_`/`___stop_`): the GNU
+    /// markers a link may define. Remembered, as symbol names never change.
+    pub fn marker_references(&self) -> bool {
+        *self.markers.get_or_init(|| {
+            self.symbols.iter().filter(|symbol| symbol.section_number == 0).any(|symbol| {
+                let name = self.symbol_name(symbol);
+                let name = name.strip_prefix(b"_").filter(|rest| rest.starts_with(b"__")).unwrap_or(name);
+                matches!(name, b"etext" | b"_etext") || name.starts_with(b"__start_") || name.starts_with(b"__stop_")
+            })
         })
     }
     /// Record each symbol's ID in name table `table`, once.
