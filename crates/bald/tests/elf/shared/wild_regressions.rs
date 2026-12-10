@@ -71,6 +71,52 @@ fn wild_3176_gnu_entry_from_a_dependency() {
     }
 }
 
+/// Wild #3182: a GNU x86-64 dynamic link needs the reserved GOT words even
+/// when its only GOT reference is to data and it has no PLT calls.
+#[test]
+fn wild_3182_x86_64_data_got_reserves_loader_words() {
+    use bald_test_support_base::elf_tools::read_at_va;
+    use bald_test_support_elf::elf_script::section_table;
+
+    if !elf_x86_64_host() {
+        return;
+    }
+    let t = TestDir::new();
+    let data = compile_with(&t, "gcc", &["-fPIC"], "data.c", "int imported_data = 42;");
+    let dep = t.path("libdata.so");
+    let gnu = bald_bfd_executable();
+    checked(Command::new(&gnu).args(["-shared", "-soname", "libdata.so"]).arg(data).arg("-o").arg(&dep));
+    assert!(section_table(&dep).iter().all(|(name, ..)| name != ".got.plt"));
+
+    let user = compile_with(
+        &t,
+        "gcc",
+        &["-fPIC"],
+        "user.c",
+        "extern int imported_data; int read_data(void) { return imported_data; }",
+    );
+    for (linker, reserved) in [(gnu, true), (personality_linker(&t, true), false)] {
+        let out = t.path("libuser.so");
+        checked(Command::new(linker).arg("-shared").arg(&user).arg(&dep).arg("-o").arg(&out));
+        let sections = section_table(&out);
+        let section = |name| sections.iter().find(|(section, ..)| section == name);
+        assert_eq!(section(".got").unwrap().2, 8);
+        assert!(section(".plt").is_none());
+        assert!(section(".rela.plt").is_none());
+        assert!(!readelf_ok(&["-dW"], &out).contains("(PLTGOT)"));
+        assert!(readelf_ok(&["-rW"], &out).contains("R_X86_64_GLOB_DAT"));
+        if reserved {
+            let (_, address, size) = section(".got.plt").expect("reserved loader words");
+            assert_eq!(*size, 24);
+            let mut expected = [0; 24];
+            expected[..8].copy_from_slice(&section(".dynamic").unwrap().1.to_le_bytes());
+            assert_eq!(read_at_va(&out, *address, expected.len()), expected);
+        } else {
+            assert!(section(".got.plt").is_none());
+        }
+    }
+}
+
 /// Wild #3148: compiler-generated .ctf and .BTF sections were dropped.
 #[test]
 fn wild_3148_ctf_and_btf_sections_are_kept() {
