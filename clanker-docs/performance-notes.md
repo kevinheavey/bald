@@ -724,6 +724,25 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   188 -> 185 ms, Chrome 5.535 -> 5.575 s, noise; the serial loop is not
   where layout's time goes), and classifying `next_pe_default_library`'s
   inputs into one flat array (54 -> 45 ms over the whole link).
+- **Without large pages, the cost is the kernel's, not the TLB's.** Clang
+  links in 0.76 s without large pages against 0.56 (Godot 0.90 against
+  0.69). Its process tree took 12.5 kernel CPU-s against 7.0 and the same
+  user time (12.2 against 11.8), for 1.07 million more faults (1.89 million
+  against 0.82): about 5 µs a fault, though one thread faults fresh memory
+  at 14 GiB/s (0.27 µs a page) and 48 at 88 GiB/s on their own. In the
+  link, fault handling took 10.2 kernel CPU-s against 4.5: working-set
+  inserts (`MiAddWorkingSetEntries`) 3.6 against 1.6, page-table locks
+  (`MiFastLockLeafPageTable` under `MiResolvePageTablePage`) 1.2 against
+  0.2, and the input mappings' own faults slowed with them. Only 2.7 CPU-s
+  are the fresh pages' own faults, 1.1 of them in Rayon collects. Dependent
+  random reads over 4 GiB were 32% slower on 4 KiB pages on one thread,
+  14% on 24, but the link's user time barely moved. Not adopted: starting
+  the region on a 2 MiB boundary so that chunks own their page tables
+  (0-2%, noise); `VirtualLock` to fault ranges in (3.8 GiB/s, one lock for
+  every thread); `PrefetchVirtualMemory` (does not fault fresh memory in); a
+  working-set minimum of 8 GiB (Clang 4.6%, Godot 2.5% faster; 1 GiB did
+  nothing, and on a desktop 8 GiB would push other programs out). What
+  remains is touching fewer fresh pages: Clang's link holds 4.8 GiB.
 - **A default-library round resumes the selection walk.** lld-link mode
   replays its selection queue whenever a round adds libraries. Chrome's
   second round exists for `libvcruntime` and `libucrt`, which `libcmt`'s
