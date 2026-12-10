@@ -182,10 +182,7 @@ echo
 
 start_release_section "benchmark and routing harness checks"
 uv run --managed-python --script scripts/test-publish-crate.py || exit 1
-uv run --managed-python --script scripts/test-upstream-testsuites.py || exit 1
-uv run --managed-python --script scripts/test-ld64-cross.py || exit 1
 uv run --managed-python --script scripts/test-bench-captured-apps.py || exit 1
-uv run --managed-python --script scripts/test-elf-exports.py || exit 1
 uv run --managed-python --script scripts/test-elf-verify.py || exit 1
 uv run --managed-python --script scripts/test-macho-pe-verify.py || exit 1
 uv run --managed-python --script scripts/test-large-cpp-corpus.py || exit 1

@@ -15,9 +15,13 @@ mod benchmark;
 #[cfg(unix)]
 mod cli_audit;
 #[cfg(unix)]
+mod elf_exports;
+#[cfg(unix)]
 mod gold;
 #[cfg(unix)]
 mod guards;
+#[cfg(unix)]
+mod ld64_cross;
 #[cfg(unix)]
 mod pgo;
 #[cfg(unix)]
@@ -32,6 +36,8 @@ mod routing;
 mod run_with;
 #[cfg(target_os = "linux")]
 mod subreaper;
+#[cfg(unix)]
+mod upstream_suites;
 #[cfg(unix)]
 mod wasm_partial;
 #[cfg(unix)]
@@ -73,10 +79,14 @@ fn successful(command: &mut Command) -> Output {
 }
 
 fn evaluate(code: &str, input: Value) -> Value {
+    evaluate_with(&mut python(), code, input)
+}
+
+fn evaluate_with(command: &mut Command, code: &str, input: Value) -> Value {
     let program = format!(
         "import json, sys\nfrom script_support import load_script\ndata = json.loads(sys.argv[1])\n{code}\nprint(json.dumps(result))"
     );
-    let output = successful(python().args(["-c", &program, &input.to_string()]));
+    let output = successful(command.args(["-c", &program, &input.to_string()]));
     serde_json::from_slice(&output.stdout).unwrap_or_else(|error| {
         panic!("{error}: invalid JSON from Python: {}", String::from_utf8_lossy(&output.stdout))
     })
