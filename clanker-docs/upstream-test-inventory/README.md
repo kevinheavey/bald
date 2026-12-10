@@ -11,7 +11,7 @@ Bald coverage was reviewed at [`a31f997928`](https://github.com/kevinheavey/bald
 | Zig Linux ELF | Named case family | 13 | 13 Rust adaptations. The upstream Linux matrix also includes freestanding and musl configurations. |
 | mold v3.0.0 | Shell case | 646 | Existing upstream runner. 446 cases have at least one checked-in passing configuration across its architecture and linker-mode matrix. |
 | Newer mold ELF | Added shell case versus v3.0.0 | 21 | 11 adaptations, 4 partial adaptations, 5 cases with existing Rust overlap, and 1 ignored gap. One of the partial adaptations also has an ignored exact reproduction. |
-| glibc ELF | Make test target or generated DSO scenario | 556 | 311 adapted targets, 21 partial mappings, 1 existing overlap, and 223 unmapped. Several targets map to the same Rust test. |
+| glibc ELF | Make test target or generated DSO scenario | 556 | 328 adapted targets, 30 partial mappings, 1 existing overlap, and 197 unmapped. Several targets map to the same Rust test. |
 | GCC C LTO | DejaGnu source family | 224 | 213 adapted families and 11 compile-only families with Rust tests. |
 | LLVMgold | lit test file | 91 | 88 adaptations, 1 partial adaptation, and 2 ignored gaps. The partial adaptation also includes an ignored check. |
 | binutils `ld-plugin/lto.exp` | Declared driver entry or standalone check | 261 | 178 adaptations, 82 preparation entries exercised in Rust, and 1 partial adaptation with an ignored diagnostic assertion. |
