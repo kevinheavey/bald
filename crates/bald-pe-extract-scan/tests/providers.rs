@@ -15,8 +15,8 @@ fn references_choose_forward_provider_and_group_rescans() {
                 CachedArchive {
                     members: Default::default(),
                     lazy_object: false,
-                    index: vec![(b"answer".as_slice(), 42)],
-                    index_ids: vec![id],
+                    index: vec![(b"answer".as_slice(), 42)].into(),
+                    index_ids: vec![id].into(),
                     sorted_index: false,
                 },
             )
@@ -103,8 +103,8 @@ fn a_repeated_archive_joins_only_its_later_group_occurrence() {
     let archive = || CachedArchive {
         members: Default::default(),
         lazy_object: false,
-        index: vec![(b"f".as_slice(), 42)],
-        index_ids: vec![id],
+        index: vec![(b"f".as_slice(), 42)].into(),
+        index_ids: vec![id].into(),
         sorted_index: false,
     };
     let archives = [(0, archive()), (2, archive())].into_iter().collect();

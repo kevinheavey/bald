@@ -907,7 +907,7 @@ bald-pe-extract-member = { path = "crates/bald-pe-extract-member", version = "1.
 bald-pe-extract-runtime = { path = "crates/bald-pe-extract-runtime", version = "1.0.0" }
 bald-pe-extract-resume = { path = "crates/bald-pe-extract-resume", version = "1.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "1.0.0" }
-bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "12.0.0" }
+bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "13.0.0" }
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "2.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "6.0.0" }

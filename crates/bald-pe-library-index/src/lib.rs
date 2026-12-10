@@ -26,7 +26,7 @@ pub fn library_index(
     lookup: impl Fn(&[u8]) -> Option<usize>,
 ) -> LibraryIndex {
     let index = &archive.index;
-    let ids = (archive.index_ids.len() == index.len()).then_some(archive.index_ids.as_slice());
+    let ids = (archive.index_ids.len() == index.len()).then_some(&archive.index_ids[..]);
     let by_name = archive.sorted_index;
     let mut library = LibraryIndex {
         entries: Vec::with_capacity(index.len()),

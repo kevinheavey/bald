@@ -61,9 +61,10 @@ pub struct CachedArchive<'a> {
     pub lazy_object: bool,
     /// The symbol index in first-linker-member order, and whether a sorted
     /// second linker member orders lld-link's walk by name instead.
-    pub index: Vec<(&'a [u8], u64)>,
+    /// A repeated library shares its first occurrence's.
+    pub index: std::sync::Arc<Vec<(&'a [u8], u64)>>,
     /// Each `index` entry's interned name.
-    pub index_ids: Vec<usize>,
+    pub index_ids: std::sync::Arc<Vec<usize>>,
     pub sorted_index: bool,
 }
 

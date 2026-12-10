@@ -4,7 +4,13 @@ use bald_pe_library_index::{LibraryIndex, library_index};
 use std::sync::Arc;
 
 fn archive(index: Vec<(&'static [u8], u64)>, index_ids: Vec<usize>, sorted_index: bool) -> CachedArchive<'static> {
-    CachedArchive { index, index_ids, members: Default::default(), lazy_object: false, sorted_index }
+    CachedArchive {
+        index: index.into(),
+        index_ids: index_ids.into(),
+        members: Default::default(),
+        lazy_object: false,
+        sorted_index,
+    }
 }
 
 fn parsed(defined: Vec<usize>, undefined: Vec<usize>) -> Arc<Parsed> {

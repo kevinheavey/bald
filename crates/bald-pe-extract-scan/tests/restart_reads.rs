@@ -29,8 +29,8 @@ fn a_restart_times_an_earlier_pass_member_at_its_archive() {
     let archives = [(
         2,
         bald_pe_extract_types::CachedArchive {
-            index: vec![(b"value".as_slice(), 10)],
-            index_ids: vec![value],
+            index: vec![(b"value".as_slice(), 10)].into(),
+            index_ids: vec![value].into(),
             members: Default::default(),
             lazy_object: false,
             sorted_index: false,

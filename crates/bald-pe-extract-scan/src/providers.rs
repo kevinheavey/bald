@@ -86,7 +86,7 @@ impl Providers {
             ordered.iter().flat_map(|(_, archive)| archive.index_ids.iter().map(|&id| id + 1)).max().unwrap_or(0);
         let (mut last, mut starts, mut accepted) = (vec![usize::MAX; size], vec![0usize; size + 1], Vec::new());
         for (&slot, archive) in ordered {
-            for (&(_, offset), &id) in archive.index.iter().zip(&archive.index_ids) {
+            for (&(_, offset), &id) in archive.index.iter().zip(archive.index_ids.iter()) {
                 if last[id] == slot || fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
                     continue;
                 }
