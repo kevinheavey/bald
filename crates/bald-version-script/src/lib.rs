@@ -167,11 +167,21 @@ pub struct VersionScript {
 }
 /// Shared classifications: 0 unknown, 1 hidden, 2 base, 3 + node.
 #[derive(Debug, Default)]
-struct GlobalMemo(std::sync::OnceLock<(usize, Box<[AtomicU32]>)>);
+struct GlobalMemo(std::sync::OnceLock<(usize, MemoSlots)>);
 use std::sync::atomic::AtomicU32;
-impl Clone for GlobalMemo {
-    fn clone(&self) -> Self {
-        Self::default() // entries describe one link's table
+/// One code per global on fresh anonymous pages, zero without a one-thread
+/// fill that blocked the first parallel classification (2 ms, Chrome).
+#[derive(Debug)]
+struct MemoSlots(Option<memmap2::MmapMut>);
+impl MemoSlots {
+    fn new(len: usize) -> Self {
+        Self(len.checked_mul(4).filter(|&bytes| bytes != 0).and_then(|bytes| memmap2::MmapMut::map_anon(bytes).ok()))
+    }
+    fn slots(&self) -> &[AtomicU32] {
+        let Some(map) = &self.0 else { return &[] };
+        // SAFETY: a page-aligned zeroed mapping living as long as `self`;
+        // AtomicU32 has u32's layout, and all access goes through atomics.
+        unsafe { std::slice::from_raw_parts(map.as_ptr().cast::<AtomicU32>(), map.len() / 4) }
     }
 }
 /// An export's node or base version; hidden symbols classify as None.
@@ -445,11 +455,10 @@ impl VersionScript {
         // Amortize a shared searcher's construction only across large tables.
         let classify = || self.classify_with(name, globals.len() >= 4096, MatchPolicy::Default);
         let key = globals.as_ptr() as usize;
-        // SAFETY: AtomicU32 has u32's size, alignment and bit validity.
-        let zeroed =
-            || (key, unsafe { std::mem::transmute::<Box<[u32]>, Box<[AtomicU32]>>(vec![0; globals.len()].into()) });
+        let zeroed = || (key, MemoSlots::new(globals.len()));
         let memo = REMEMBER.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
-        let Some(slot) = memo.filter(|m| m.0 == key && m.1.len() == globals.len()).and_then(|m| m.1.get(index)) else {
+        let memo = memo.filter(|m| m.0 == key && m.1.slots().len() == globals.len());
+        let Some(slot) = memo.and_then(|m| m.1.slots().get(index)) else {
             return classify();
         };
         let version = match slot.load(std::sync::atomic::Ordering::Relaxed) {

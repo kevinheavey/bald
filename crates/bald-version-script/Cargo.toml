@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+memmap2.workspace = true
 bald-script-bytes.workspace = true
 bald-error-core.workspace = true
 bald-version-wildcards.workspace = true

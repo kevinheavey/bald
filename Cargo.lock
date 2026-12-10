@@ -19550,6 +19550,7 @@ dependencies = [
  "bald-version-script-scope",
  "bald-version-wildcards",
  "bstr",
+ "memmap2",
  "rustc-hash",
  "tempfile",
 ]
