@@ -498,3 +498,7 @@ path = "tests/pe_upstream/mingw/main.rs"
 [[test]]
 name = "pe_rust_run_make"
 path = "tests/pe_upstream/rust_run_make/main.rs"
+
+[[test]]
+name = "pe_lld_upstream"
+path = "tests/pe_upstream/lld/main.rs"

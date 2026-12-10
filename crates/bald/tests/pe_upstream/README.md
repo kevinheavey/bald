@@ -114,9 +114,17 @@ The Rust target includes all 18 cases originally marked Open and the two cases t
 
 Sources [COFF](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/lld/test/COFF), [MinGW](https://github.com/llvm/llvm-project/tree/llvmorg-23.1.1/lld/test/MinGW), and [lit configuration](https://github.com/llvm/llvm-project/blob/llvmorg-23.1.1/lld/test/lit.cfg.py). The [register](llvm-lld.tsv) lists 562 COFF tests and three MinGW tests with their feature directives. Auxiliary `Inputs` files are excluded as lit excludes them.
 
-Bald already has the [lit harness](../../../../scripts/difftest-lld-lit.py) for these suites. The default invocation selects ELF. A COFF/MinGW run requires those suite names. Differential mode applies upstream assertions to LLD and captures the parallel Bald invocation for exit status, diagnostics, and artifact presence. The report's output facts are ELF-specific. Strict mode applies upstream assertions to Bald. There is no checked-in case-by-case COFF/MinGW strict baseline or PE pass gate. A cited historical investigation is evidence of an audit, independent of a current pass result or an individual Rust port.
+The [`pe_lld_upstream` Cargo target](lld/main.rs) has a Rust test for each of the 565 paths in the register. The ports run Bald via its `lld-link` and `ld.lld` personalities. The [pinned fixtures](lld/fixtures) retain the original assembly, IR, YAML, binary inputs and FileCheck expectations. Rust executes the command sequences, including dependent link steps, in a separate temporary directory per case. The Cargo target runs directly from the checked-in fixtures.
 
-Current harness gaps include PE artifact comparisons for PDBs, import libraries and output-dependent link steps, SDK/host feature selection, and unsupported linker targets such as ARM64EC and ARM64X. The register records explicit target references and the DIA, manifest and Windows features on affected files. `COFF/driver-windows.test` requires native Windows. Target markers on a multi-architecture test can affect one branch of that file.
+Put the LLVM 23 tools and GNU-compatible utilities (`echo`, `sed`, `tar`, etc.) on `PATH`. For LTO cases, install Bald's matching LLVM 23 helper beside the test binary or set `BALD_LTO_ADAPTER` to its path. A few upstream fixtures use Python 3 for data generation or as a distributed ThinLTO worker.
+
+```sh
+BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald --test pe_lld_upstream
+```
+
+The [Linux baseline](lld/baseline.tsv), measured with LLVM 23.1.8 tools, records 227 passing cases, nine host or SDK gates, and 329 ignored cases with upstream assertions that fail against Bald. Ignored cases keep the upstream checks and can be run by name with `--include-ignored`. Set `BALD_PE_LLD_FEATURES` to the comma-separated capabilities of the linker under test when exercising `diasdk`, `libxml2`, or `manifest_tool` variants. The native Windows driver case is gated on Windows.
+
+For a reference run, set `BALD_PE_LLD_REFERENCE` to the directory containing LLVM's `lld-link` and `ld.lld`, then use `-- --include-ignored`. LLVM builds linked with libxml2 should also set `BALD_PE_LLD_FEATURES=libxml2,manifest_tool`. The [port generator](../../../../scripts/port-pe-lld-tests.py) uses the shell parser from the pinned LLVM checkout to regenerate the Rust source. Lit is needed only for regeneration and the separate [differential harness](../../../../scripts/difftest-lld-lit.py).
 
 ## RAD Linker
 
