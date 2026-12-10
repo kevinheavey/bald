@@ -124,6 +124,16 @@ in load (52 ms); Bald parses extracted members inside extract. Input reading
 plus member selection and parsing: Bald expand + parse + extract ~281 ms
 against Wild's open + load ~203 ms. The front-end gap is there.
 
+Speculative member parsing (Wild parses every member while opening inputs;
+patch `~/bald-patches/speculative-member-parse.patch`, i9): Chrome loads
+23,821 of its 26,042 archive members (91%; 2,010 of 2,011 archives are
+thin). Parsing every lazy member from the start of selection, instead of
+when the drain schedules it: outputs identical, extract 152-158 ms against
+126-132, link 730 against 706 median (12 rounds). The early parses compete
+with selection's setup stages for memory bandwidth (they only looked half
+idle), and the drain already schedules its root references' members when it
+starts. Not adopted.
+
 Open question before stage 2 (the hot/cold split of `Global`, ~840 sites):
 what the walk's 200 cycles per occurrence are. Next: measure the walk alone
 (single thread, P-core, `perf stat` branch and TLB counters, first-touch
