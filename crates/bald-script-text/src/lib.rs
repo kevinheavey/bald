@@ -114,10 +114,9 @@ pub fn sysroot_input_path(
     }
     if input.is_absolute()
         && let Some(root) = root
+        && *inside.get_or_init(|| script_is_in_sysroot(root, chroot, script, lld))
     {
-        if *inside.get_or_init(|| script_is_in_sysroot(root, chroot, script, lld)) {
-            return root.join(input.strip_prefix("/").unwrap_or(input));
-        }
+        return root.join(input.strip_prefix("/").unwrap_or(input));
     }
     input.to_path_buf()
 }
