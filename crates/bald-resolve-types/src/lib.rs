@@ -236,7 +236,7 @@ pub enum PositionalHistory {
     },
 }
 
-const _: () = assert!(std::mem::size_of::<PositionalHistory>() == 12);
+const _: () = core::assert!(std::mem::size_of::<PositionalHistory>() == 12);
 
 impl<'link> Global<'link> {
     #[inline]

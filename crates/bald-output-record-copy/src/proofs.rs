@@ -46,6 +46,7 @@ fn consecutive_runs_reserve_exactly_their_record_bytes() {
 }
 
 // Only the distinction between one worker and multiple workers affects reservation.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn worker_count() -> usize {
     if kani::any() { 1 } else { 4 }
 }
@@ -57,6 +58,7 @@ impl RecordCopy<'_, '_> {
     }
 }
 
+#[allow(dead_code, reason = "called through kani::stub")]
 fn unexpected_batch_dispatch<'out, 'src, T: Into<RecordCopy<'out, 'src>> + Send>(_: Vec<T>, _: bool, _: bool) {
     unreachable!("batch dispatch must be unreachable in this harness");
 }

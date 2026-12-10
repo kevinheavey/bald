@@ -580,7 +580,7 @@ fn apply_validated_write(map: &mut [u8], write: &ValidatedWrite) {
     map[write.output().as_range()].copy_from_slice(write.bytes());
 }
 
-const _: () = assert!(DIGEST_LEN == bald_layout_types::BUILD_ID_LEN);
+const _: () = core::assert!(DIGEST_LEN == bald_layout_types::BUILD_ID_LEN);
 
 /// A full link's build-ID hash state, kept when a later step rewrites the
 /// ELF header and tail (in-place `--gdb-index`). Rehashing only what that

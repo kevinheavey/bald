@@ -54,7 +54,7 @@ pub enum ObjSym {
     DefinedOnly,
 }
 #[cfg(target_pointer_width = "64")]
-const _: () = assert!(std::mem::size_of::<ObjSym>() == 32);
+const _: () = core::assert!(std::mem::size_of::<ObjSym>() == 32);
 impl ObjSym {
     pub fn value(&self, outsecs: &[OutputSection]) -> Option<u64> {
         Some(match *self {

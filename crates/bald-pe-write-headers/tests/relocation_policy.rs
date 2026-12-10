@@ -6,10 +6,12 @@ use std::mem::ManuallyDrop;
 
 // Valid headers on this path require no formatted error. If formatting is
 // reached, fail the proof immediately rather than exploring the formatter.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
     panic!("formatted a diagnostic while encoding valid headers")
 }
 
+#[allow(dead_code, reason = "called through kani::stub")]
 fn unexpected_error<T>(_: bald_error_core::ErrorKind, error: T) -> bald_error_core::Error {
     std::mem::forget(error);
     panic!("writer rejected valid header inputs")

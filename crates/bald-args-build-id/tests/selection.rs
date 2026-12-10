@@ -80,6 +80,7 @@ fn build_id_hex_replacement() {
     }
 }
 
+#[allow(dead_code, reason = "called through kani::stub")]
 fn entropy(bytes: &mut [u8]) -> Result<(), getrandom::Error> {
     if kani::any() {
         bytes.copy_from_slice(&kani::any::<[u8; 16]>());

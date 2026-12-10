@@ -27,6 +27,7 @@ impl Rela {
 // Prove the single-field independence result separately. At the planner
 // call site check its preconditions, so a second field or a wrapped endpoint
 // cannot silently pass through the substitute.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn singleton_independent<I: Iterator<Item = (u64, u64)> + Clone>(mut ranges: I) -> bool {
     if let Some((start, width)) = ranges.next() {
         assert!(start.checked_add(width).is_some());
@@ -99,8 +100,12 @@ fn scalar_transplant_requires_matching_target_and_reports_route_change() {
         assert_eq!((u64::from(t.old_offset), u64::from(t.new_offset)), (old.offset, new.offset));
         assert_eq!(t.reloc.width(), width);
         match t.reloc {
-            PatchReloc::Pc(_) => assert!(matches!(old.kind, R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_PC64)),
-            PatchReloc::Abs(_) => assert!(matches!(old.kind, R_X86_64_32 | R_X86_64_32S | R_X86_64_64)),
+            PatchReloc::Pc(_) => {
+                assert!(matches!(old.kind, R_X86_64_PC32 | R_X86_64_PLT32 | R_X86_64_PC64));
+            }
+            PatchReloc::Abs(_) => {
+                assert!(matches!(old.kind, R_X86_64_32 | R_X86_64_32S | R_X86_64_64));
+            }
             PatchReloc::Fixed(_) | PatchReloc::Branch26(_) => unreachable!(),
         }
     }

@@ -15,6 +15,7 @@ fn treatment(index: u8) -> UndefinedTreatment {
 }
 
 // Valid namespace and treatment switches never construct a formatted diagnostic.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
     panic!("unexpected formatting")
 }
