@@ -59,10 +59,7 @@ pub struct Options {
     pub output_kind: OutputKind,
     pub emit_relocs: bool,
     pub symbolic: bool,
-    pub wrap: BTreeSet<String>,
-    /// The `--wrap` names in command-line order, without repeats: wasm-ld
-    /// adds their symbols, so extracts archive members, in this order.
-    pub wrap_order: Vec<String>,
+    pub wrap: bald_wasm_names::wrapping::WrapNames,
     pub check_features: bool,
     pub features: Option<BTreeSet<String>>,
     pub extra_features: BTreeSet<String>,
@@ -117,6 +114,16 @@ pub struct Options {
     pub threads: Option<usize>,
 }
 impl Options {
+    #[inline]
+    pub fn with_resolved_wraps(&self, wraps: &bald_wasm_names::wrapping::ResolvedWraps) -> Cow<'_, Self> {
+        if self.wrap.names() == wraps.names() {
+            return Cow::Borrowed(self);
+        }
+        let mut effective = self.clone();
+        effective.wrap.replace_with_resolved(wraps);
+        Cow::Owned(effective)
+    }
+
     /// Width passed to LLVM, with zero selecting the backend default strategy.
     pub fn lto_workers(&self, pool_width: usize) -> usize {
         self.lto_threads
@@ -331,7 +338,6 @@ impl Default for Options {
             emit_relocs: false,
             symbolic: false,
             wrap: Default::default(),
-            wrap_order: Vec::new(),
             check_features: true,
             features: None,
             extra_features: Default::default(),

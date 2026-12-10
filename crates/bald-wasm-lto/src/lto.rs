@@ -584,11 +584,7 @@ impl<'a> Lto<'a> {
                         // Export policy belongs to definitions, whose hidden
                         // visibility must survive public IR declarations.
                         || (defined && (opts.export_dynamic || (opts.shared() && kind == 0x300)) && public)
-                        || opts.wrap.iter().any(|wrapped| {
-                            name == wrapped
-                                || name == format!("__real_{wrapped}")
-                                || name == format!("__wrap_{wrapped}")
-                        });
+                        || opts.wrap.visible_to_lto(name);
                     let bits = u8::from(prevailing)
                         | (u8::from(visible) << 1)
                         | (u8::from(prevailing && (!opts.pic() || opts.symbolic)) << 2)
