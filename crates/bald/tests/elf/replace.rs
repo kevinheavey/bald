@@ -5982,3 +5982,58 @@ fn a_new_definition_only_collected_code_of_a_re_placed_object_names_is_patched()
     assert!(!log.contains("was unresolved in unchanged code"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
 }
+
+/// A thread-local block's zero-filled tail (`.tbss`) takes no addresses:
+/// the data after it shares them. An edited object's data there keeps its
+/// place, so what reads it is not laid out again. (Firedancer's 700 KB of
+/// `.tbss` reached into `.data`, and every edit of a tile moved the tile's
+/// descriptor and so the whole tile table.)
+#[test]
+fn data_that_shares_tbss_addresses_keeps_its_place() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj(
+        "main.c",
+        "#include <stdio.h>\nextern int table[4]; int value(int x);\n\
+         int main(void) { printf(\"%d %d\\n\", table[2], value(3)); return 0; }\n",
+        FLAGS,
+    );
+    let lib = |k: i32| {
+        format!(
+            "__thread char block[1 << 20]; int table[4] = {{1, 2, 3, 4}};\n\
+             int value(int x) {{ block[x] = (char)x; return x * {k} + block[x] + table[0]; }}\n"
+        )
+    };
+    t.obj("lib.c", &lib(5), FLAGS);
+    let inputs = [main, t.path("lib.o")];
+    let table = |t: &TestDir| {
+        let symbols = bald_test_support_base::elf_tools::readelf_stdout(&["--syms", "-W"], &t.path("out"));
+        symbols
+            .lines()
+            .find(|line| line.ends_with(" table"))
+            .map(|line| line.split_whitespace().nth(1).unwrap().to_owned())
+    };
+    let (_, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "full", "{log}");
+    let before = table(&t).expect("table");
+    // The layout says the table shares the block's addresses.
+    let (start, size) = {
+        let header = bald_test_support_base::elf_tools::readelf_stdout(&["-lW"], &t.path("out"));
+        let tls = header.lines().find(|line| line.trim_start().starts_with("TLS")).expect("TLS").to_owned();
+        let fields: Vec<&str> = tls.split_whitespace().collect();
+        (
+            u64::from_str_radix(fields[2].trim_start_matches("0x"), 16).unwrap(),
+            u64::from_str_radix(fields[5].trim_start_matches("0x"), 16).unwrap(),
+        )
+    };
+    let at = u64::from_str_radix(&before, 16).unwrap();
+    assert!(start < at && at < start + size, "table at {at:#x} is not among .tbss's {start:#x}+{size:#x}");
+    for k in [6, 7] {
+        t.obj("lib.c", &lib(k), FLAGS);
+        let (_, log) = link(&t, &inputs, false);
+        assert_runs_like_fresh(&t, &inputs, &log, "replace");
+        assert_eq!(table(&t).as_deref(), Some(before.as_str()), "the table moved: {log}");
+    }
+}
