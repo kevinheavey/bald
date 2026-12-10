@@ -523,6 +523,47 @@ def short_version_inputs_survey(work, elf_drivers, wasm_drivers):
     return count
 
 
+def output_format_survey(work, drivers, lld):
+    marker = bytes.fromhex("b8 13 57 24 68 c3")
+    obj = work / "writer.o"
+    obj.write_bytes(assemble(work, ".globl _start\n_start: .byte " + ",".join(map(str, marker))
+                             + '\n.section .note.GNU-stack,"",@progbits\n'))
+    names = ("elf64-x86-64", "binary")
+    for position, name in product(("a", "b"), names):
+        (work / f"{position}-{name}.ld").write_text(f"OUTPUT_FORMAT({name})\n")
+    output = work / "writer-image"
+    count = 0
+    # Exercise both argument forms in the winning position, including when
+    # they supersede an invalid name. A new LLD spelling must join the survey.
+    inventory = Path(__file__).resolve().parents[1] / "crates/bald-driver-options/tests/data/elf-option-effects.txt"
+    forms = {tuple(line.split()[1:]) for line in inventory.read_text().splitlines()
+             if line.startswith("output-format ")}
+    require(forms == {("joined", "--oformat="), ("separate", "--oformat")}, forms)
+    for first, second in product(names, repeat=2):
+        scripts = ["-T", f"a-{first}.ld", "-T", f"b-{second}.ld"]
+        cases = [(scripts, first == "binary")]
+        for old, winner in product((*names, "overwritten-invalid"), names):
+            raw = winner == "binary" or lld and first == "binary"
+            for cli in ([f"--oformat={old}", "--oformat", winner], ["--oformat", old, f"--oformat={winner}"]):
+                cases.extend(((scripts + cli, raw), (cli + scripts, raw)))
+        for flags, raw in cases:
+            for driver in drivers:
+                output.unlink(missing_ok=True)
+                result = subprocess.run([*driver, *flags, obj, "-o", output], cwd=work,
+                                        capture_output=True, timeout=10)
+                require(result.returncode == 0 and not result.stderr and not result.stdout,
+                        (driver, flags, result.stderr))
+                data = output.read_bytes()
+                if raw:
+                    require(data == marker, (driver, flags, "raw output did not match .text", data[:32]))
+                else:
+                    elf = Elf(data)
+                    code = [elf.body(section) for section in elf.sections if section["name"] == ".text"]
+                    require(elf.type == 2 and code == [marker], (driver, flags, elf.type, code))
+                count += 1
+    return count
+
+
 def lld_input_errors_survey(work, drivers):
     output = work / "rejected-inputs"
     prior = b"preserve the previous output"
@@ -592,6 +633,13 @@ def main():
                                 ("all inputs succeed", "the final real error exactly fills the budget",
                                  "two ordered failures are followed by a truncation notice"),
                                 package="bald-args-diagnostics", extra_args=("-Z", "stubbing"))
+        verify_policy_harnesses(("first_script_format_and_final_cli_format_select_the_elf_writer",),
+                                ("script binary survives an explicit ELF format in LLD",
+                                 "an explicit ELF format overrides script binary in GNU",
+                                 "a later binary directive cannot replace an earlier ELF directive"),
+                                package="bald-args-state",
+                                extra_args=("-Z", "stubbing", "-Z", "restrict-vtable", "--solver", "minisat"),
+                                cbmc_args=("--arrays-uf-always", "--object-bits", "12"))
         verify_output_conflict_harnesses()
         verify_loader_string_harnesses()
         linker = build_linker("bald")
@@ -611,7 +659,7 @@ def main():
                        input=b"int probe(void) { return 1; }", check=True)
         subprocess.run([*automatic, "-r", "probe.o", "-o", "probe.out"], cwd=work, check=True)
         require((work / "probe.out").read_bytes()[:8] == b"\0asm\x01\0\0\0", "expected automatic Wasm dispatch")
-        entries = defaults = auto_scripts = filtees = auto_filtees = 0
+        entries = defaults = auto_scripts = filtees = auto_filtees = writers = 0
         for name in ["ld.bfd", "ld.lld"]:
             ref = reference_lld(name) if name == "ld.lld" else shutil.which(name)
             require(ref, f"{name} must be on PATH")
@@ -620,6 +668,7 @@ def main():
             drivers = [[ref], driver]
             if name == "ld.lld":
                 drivers.append(automatic)
+            writers += output_format_survey(work, drivers, name == "ld.lld")
             count = default_script_survey(work, drivers, name == "ld.lld")
             defaults += count
             if name == "ld.lld":
@@ -647,7 +696,7 @@ def main():
         native = bald("bald-elf")
         for disable in ("--no-build-id", "--build-id=none"):
             require(outcome(work, native, ("--build-id=bad", disable)) == ("ok", None), disable)
-    print(f"Verified {entries} paired entry selections, {defaults} paired script selections, "
+    print(f"Verified {writers} output format selections, {entries} paired entry selections, {defaults} paired script selections, "
           f"{auto_scripts} automatic script selections, {filtees} paired filtee selections, "
           f"{auto_filtees} automatic filtee selections, {information} information invocations, {modes} output-mode cases "
           f"on each of three drivers, {banners} version handoffs, {version_inputs} version/input selections, {failures} input failure invocations, 37 paired build-ID or job selections and two native regressions.")

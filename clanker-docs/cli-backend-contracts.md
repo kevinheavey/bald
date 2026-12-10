@@ -887,3 +887,21 @@ cargo kani --tests -Z stubbing -Z restrict-vtable --solver minisat -p bald-input
 python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
 python3 scripts/verify-cli-auto-handoff.py --linker target/debug/bald
 ```
+
+### ELF writer selection and input-diagnostic precedence
+
+The writer checks cover GNU ELF, named ELF LLD and automatic ELF. A Kani harness calls the production `ParseState::finish_output_format` with two explicit script directives. Each names binary or ELF output. The final CLI state is independently absent, ELF or binary. The first script directive supplies the script target. GNU uses an explicit CLI request in preference to that directive. LLD keeps script-selected binary output even when the CLI names an ELF format. Both drivers honor an explicit binary request. The harness also checks the remaining native script target. The unwind bound is nine. The harness models UTF-8 validation for the two exact ASCII names and disables diagnostic backtrace capture. Its scope starts after parsing the directive and the CLI operand and ends before writing sections.
+
+All three coverage probes passed. Reversing the production traversal of format events made Kani reject the resulting writer or retained native target. Restoring the original traversal gives the verified production source.
+
+The executable survey supplies the complete arguments. It uses two separately named scripts, all four ordered script-format pairs, and both joined and separate winning CLI spellings. An invalid earlier operand may be superseded. The command-line options can come before or after the scripts. The check reads the output file and requires either the exact six assembled bytes, or an ELF executable containing those bytes in its sole text section. The 500 invocations use system GNU ld, pinned LLVM 23.1.5 ld.lld, both named Bald drivers and the automatic driver for LLD. Three-name script formats, different endiannesses, dynamic images and relocatable raw output are outside this proof.
+
+The input-precedence survey is an open conformance check. It exercises 14 histories with `-r -pie` on either side of their inputs and error limits of zero, one and two. The independent expectations require each ordered diagnostic, exit code, empty stdout and preservation of a previous output. Malformed positional scripts and missing files, libraries and symbol-only operands precede the mode conflict. A duplicate strong definition follows it. An invalid winning `--oformat` can contribute a diagnostic *alongside* a missing-file error, and both consume the same error budget. The first two lines below exercise the passing writer survey and reference contract. The third compares the open behavior on both Bald drivers.
+
+```sh
+python3 scripts/verify-elf-cli-selections.py --linker target/debug/bald
+python3 scripts/verify-elf-input-precedence.py
+python3 scripts/verify-elf-input-precedence.py --linker target/debug/bald
+```
+
+At production commit `f7501e1026` pinned LLD passes 84/84 cases. Named Bald and automatic Bald each pass 18/84. The 66 failing invocations per driver include variations of the same precedence defects. Replaying only the first file error cannot satisfy the shared error budget or the ordering of a missing `--just-symbols` operand relative to other missing files. Another case exposes a separate loss of information: with a valid object and `--oformat=binary -r -pie`, Bald suppresses the PIE request before resolving the conflict and reports a raw-relocatable format error. The ordinary and repeated-script writer checks above use valid executable modes.
