@@ -50,6 +50,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+      - name: Select the grid archive components
+        run: |
+          sed -i 's/^Components:.*/Components: main universe/' /etc/apt/sources.list.d/ubuntu.sources
       - uses: ./.github/actions/pinned-ubuntu
         with:
           i386: true
