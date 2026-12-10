@@ -158,13 +158,13 @@ impl<'a> ArchiveNames<'a> {
                 for &position in routed() {
                     let at = position as usize;
                     let (hash, name) = (hashes[at], &names[at]);
-                    let id = match bald_name_table::find(table, &(), hash, name) {
-                        Some(id) => id,
-                        None => {
+                    // One probe finds the name or the slot it goes in.
+                    let id = match table.entry(hash, |e| *e.name == **name, |e| e.hash) {
+                        hashbrown::hash_table::Entry::Occupied(entry) => entry.get().id,
+                        hashbrown::hash_table::Entry::Vacant(slot) => {
                             first[at].store(true, Ordering::Relaxed);
                             let id = PENDING | at;
-                            let name = name.clone();
-                            table.insert_unique(hash, ArchiveName { hash, name, id }, |e| e.hash);
+                            slot.insert(ArchiveName { hash, name: name.clone(), id });
                             id
                         }
                     };
@@ -199,19 +199,13 @@ impl<'a> ArchiveNames<'a> {
         let ids = (0..names.len()).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>();
         self.shards.par_iter_mut().zip(resolved).for_each(|(table, resolved)| {
             for (position, id) in resolved {
-                let at = position as usize;
-                let id = if id & PENDING != 0 {
-                    let final_id = new_ids[id & !PENDING];
-                    if id & !PENDING == at {
-                        let entry =
-                            table.find_mut(hashes[at], |e| e.id == id).expect("a pending name stays in its shard");
-                        entry.id = final_id;
-                    }
-                    final_id
-                } else {
-                    id
-                };
-                ids[at].store(id, Ordering::Relaxed);
+                let id = if id & PENDING != 0 { new_ids[id & !PENDING] } else { id };
+                ids[position as usize].store(id, Ordering::Relaxed);
+            }
+            // The names this batch inserted take their final IDs: one pass
+            // over the shard in memory order, not a probe for each.
+            for entry in table.iter_mut().filter(|e| e.id & PENDING != 0) {
+                entry.id = new_ids[entry.id & !PENDING];
             }
         });
         // New `__imp_` names, in ID order: first occurrences in batch order.
