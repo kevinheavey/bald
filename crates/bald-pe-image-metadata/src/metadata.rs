@@ -249,7 +249,7 @@ pub fn pdb(
     section_numbers: &[u16],
     image: &[u8],
     phase: &mut dyn FnMut(&str),
-    writer: Option<(&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>)>,
+    writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
     prepared_types: Option<pdb::PreparedTypes<'_>>,
     data_crcs: Option<&bald_pe_write_prepare::data_crcs::DataCrcs>,
 ) -> Result<PdbOutput> {
@@ -432,7 +432,7 @@ pub fn pdb(
         groups: !options.gnu_symbols,
     });
     phase("pe-pdb-synthetic");
-    let (writer, size_hint) = writer.map_or((None, None), |(writer, hint)| (Some(writer), Some(hint)));
+    let size_hint = writer.as_ref().map(|writers| writers.size_hint);
     let build_options = pdb::BuildOptions {
         size_hint,
         publics: &linker_publics,
@@ -459,21 +459,25 @@ pub fn pdb(
         populate(&mut bytes)
     };
     let buffered = writer.is_none();
-    let writer: &mut bald_pdb_model::OutputWriter<'_> = match writer {
-        Some(writer) => writer,
-        None => &mut into_bytes,
+    let write = |full: &mut bald_pdb_model::OutputWriter<'_>,
+                 stripped: Option<&mut bald_pdb_model::OutputWriter<'_>>| {
+        pdb::write_pdb_with_prepared_types_timed(
+            debug.guid,
+            options.machine,
+            &mut modules,
+            image,
+            &contributions,
+            build_options,
+            prepared_types,
+            phase,
+            full,
+            stripped,
+        )
     };
-    let written = pdb::write_pdb_with_prepared_types_timed(
-        debug.guid,
-        options.machine,
-        &mut modules,
-        image,
-        &contributions,
-        build_options,
-        prepared_types,
-        phase,
-        writer,
-    )?;
+    let written = match writer {
+        Some(writers) => write(writers.full, writers.stripped),
+        None => write(&mut into_bytes, None),
+    }?;
     let output = buffered.then_some(bytes);
     // Patches and states remain indexed by input object, including omitted views.
     let mut patches = vec![Vec::new(); objects.len()];

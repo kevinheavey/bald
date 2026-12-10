@@ -27,10 +27,11 @@ pub struct DbiModule<'a> {
     pub ec_name: u32,
 }
 
+#[derive(Clone, Copy)]
 pub struct DbiExtra<'a> {
     pub global_index: u16,
-    pub section_contributions: Vec<u8>,
-    pub section_map: Vec<u8>,
+    pub section_contributions: &'a [u8],
+    pub section_map: &'a [u8],
     /// The PDB path the linker module names in the EC table.
     pub linker_pdb: Option<&'a str>,
     /// The New FPO and FPO streams, for an image with x86 frame data.
@@ -39,6 +40,15 @@ pub struct DbiExtra<'a> {
 }
 
 pub fn dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
+    write_dbi::<false>(machine, modules, extra)
+}
+
+/// Keep module names and contributions while omitting their private streams.
+pub fn stripped_dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
+    write_dbi::<true>(machine, modules, extra)
+}
+
+fn write_dbi<const STRIPPED: bool>(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Result<Vec<u8>> {
     let mut out = vec![0u8; 64];
     for module in modules {
         let start = out.len();
@@ -46,16 +56,20 @@ pub fn dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>)
         if let Some(first) = &module.first {
             out[start + 4..start + 32].copy_from_slice(first);
         }
-        Le::put_at::<u16>(&mut out, start + 34, module.stream.unwrap_or(u16::MAX));
-        Le::put_at::<u32>(&mut out, start + 36, module.symbols_size);
-        Le::put_at::<u32>(&mut out, start + 44, module.c13_size);
-        Le::put_at::<u16>(
-            &mut out,
-            start + 48,
-            u16::try_from(module.sources.len())
-                .map_err(|e| int_context(e, "too many source files in one PDB module"))?,
-        );
-        Le::put_at::<u32>(&mut out, start + 60, module.ec_name);
+        if STRIPPED {
+            Le::put_at::<u16>(&mut out, start + 34, u16::MAX);
+        } else {
+            Le::put_at::<u16>(&mut out, start + 34, module.stream.unwrap_or(u16::MAX));
+            Le::put_at::<u32>(&mut out, start + 36, module.symbols_size);
+            Le::put_at::<u32>(&mut out, start + 44, module.c13_size);
+            Le::put_at::<u16>(
+                &mut out,
+                start + 48,
+                u16::try_from(module.sources.len())
+                    .map_err(|e| int_context(e, "too many source files in one PDB module"))?,
+            );
+            Le::put_at::<u32>(&mut out, start + 60, module.ec_name);
+        }
         out.extend_from_slice(&bald_input_file_name::restore(module.module_name.as_bytes()));
         out.push(0);
         out.extend_from_slice(&bald_input_file_name::restore(module.obj_name.as_bytes()));
@@ -63,7 +77,13 @@ pub fn dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>)
         pad4(&mut out);
     }
 
-    let file_info = build_file_info(modules)?;
+    let file_info = if STRIPPED {
+        let mut info = file_info_header(modules.len())?;
+        info.resize(4 + 4 * modules.len(), 0);
+        info
+    } else {
+        build_file_info(modules)?
+    };
     let modules_size = out.len() - 64;
     Le::put_at::<u32>(&mut out, 0, u32::MAX); // version signature
     Le::put_at::<u32>(&mut out, 4, 19_990_903); // V70 DBI
@@ -98,10 +118,13 @@ pub fn dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>)
         52,
         u32::try_from(ec_names.len()).map_err(|e| int_context(e, "PDB EC name table is too large"))?,
     );
+    if STRIPPED {
+        Le::put_at::<u16>(&mut out, 56, 2); // DBI IsStripped
+    }
     Le::put_at::<u16>(&mut out, 58, machine);
     out.reserve(extra.section_contributions.len() + extra.section_map.len() + file_info.len() + ec_names.len() + 22);
-    out.extend_from_slice(&extra.section_contributions);
-    out.extend_from_slice(&extra.section_map);
+    out.extend_from_slice(extra.section_contributions);
+    out.extend_from_slice(extra.section_map);
     out.extend_from_slice(&file_info);
     out.extend_from_slice(&ec_names);
     for i in 0..11 {
@@ -162,19 +185,24 @@ fn string_end(bytes: &[u8], at: usize) -> Result<usize> {
     Ok(at + nul + 1)
 }
 
+fn file_info_header(module_count: usize) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    push16(&mut out, u16::try_from(module_count).map_err(|e| int_context(e, "PDB module count exceeds u16"))?);
+    // NumSourceFiles is a legacy, saturated count of unique names. Readers
+    // derive the actual offset-array length from the per-module file counts.
+    push16(&mut out, 0);
+    for index in 0..module_count {
+        push16(&mut out, u16::try_from(index).map_err(|e| int_context(e, "PDB module index exceeds u16"))?);
+    }
+    Ok(out)
+}
+
 #[inline(never)]
 fn build_file_info(modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
     let total = modules.iter().try_fold(0usize, |total, module| {
         total.checked_add(module.sources.len()).context("PDB source-file count overflows usize")
     })?;
-    let mut out = Vec::new();
-    push16(&mut out, u16::try_from(modules.len()).map_err(|e| int_context(e, "PDB module count exceeds u16"))?);
-    // NumSourceFiles is a legacy, saturated count of unique names. Readers
-    // derive the actual offset-array length from the per-module file counts.
-    push16(&mut out, 0);
-    for index in 0..modules.len() {
-        push16(&mut out, u16::try_from(index).map_err(|e| int_context(e, "PDB module index exceeds u16"))?);
-    }
+    let mut out = file_info_header(modules.len())?;
     for module in modules {
         push16(
             &mut out,

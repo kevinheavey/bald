@@ -1,6 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_index::index;
+mod stripped;
 use bald_pdb_model::{
     Contribution, Module, ModuleStream, OutputWriter, TypeSource, hash_string_v1, info_stream, injected, names, push32,
 };
@@ -106,6 +107,7 @@ fn build_pdb(guid: [u8; 16], machine: u16, modules: &mut [Module<'_>]) -> Result
             output.resize(size, 0);
             populate(&mut output)
         },
+        None,
     )?;
     Ok(output)
 }
@@ -124,6 +126,7 @@ pub fn write_pdb_with_prepared_types_timed(
     prepared: Option<PreparedTypes<'_>>,
     phase: &mut dyn FnMut(&str),
     writer: &mut OutputWriter<'_>,
+    stripped_writer: Option<&mut OutputWriter<'_>>,
 ) -> Result<Written> {
     // Thirteen fixed/index/hash streams; 0xffff is the invalid stream-index sentinel.
     if modules.len() + 2 * options.imports.len() > usize::from(u16::MAX) - 13 {
@@ -390,19 +393,20 @@ pub fn write_pdb_with_prepared_types_timed(
             }
         })
         .collect();
-    streams[3] = bald_pdb_dbi::dbi_stream(
-        machine,
-        &dbi_modules,
-        &bald_pdb_dbi::DbiExtra {
-            global_index,
-            section_contributions,
-            section_map,
-            linker_pdb: options.linker.map(|environment| environment.pdb),
-            new_fpo,
-            old_fpo: old_fpo_index,
-        },
-    )?;
+    let dbi_extra = bald_pdb_dbi::DbiExtra {
+        global_index,
+        section_contributions: &section_contributions,
+        section_map: &section_map,
+        linker_pdb: options.linker.map(|environment| environment.pdb),
+        new_fpo,
+        old_fpo: old_fpo_index,
+    };
+    streams[3] = bald_pdb_dbi::dbi_stream(machine, &dbi_modules, &dbi_extra)?;
+    let stripped_dbi =
+        stripped_writer.is_some().then(|| stripped::dbi(machine, &dbi_modules, dbi_extra)).transpose()?;
     drop(dbi_modules);
+    drop(section_contributions);
+    drop(section_map);
     let crc_positions = if options.incremental_inputs.is_some() {
         bald_pdb_dbi::crc_positions(&streams[3], &order, contributions)?
     } else {
@@ -432,8 +436,28 @@ pub fn write_pdb_with_prepared_types_timed(
     }
     streams[1] = info_stream(guid, &named)?;
     phase("pe-pdb-streams");
-    bald_pdb_msf_write::write::write_msf(&streams, options.page_size.map(|size| size as usize), writer)?;
+    let page_size = options.page_size.map(|size| size as usize);
+    bald_pdb_msf_write::write::write_msf(&streams, page_size, writer)?;
     phase("pe-pdb-msf");
+    if let (Some(writer), Some(dbi)) = (stripped_writer, stripped_dbi) {
+        let global = usize::from(global_index);
+        stripped::write(
+            guid,
+            modules,
+            &dbi,
+            stripped::PublicStreams {
+                records: &streams[global + 2][..indexes.public_record_bytes],
+                index: &streams[global + 1],
+                sections: &streams[global + 3],
+                new_fpo: new_fpo.map(|i| streams[usize::from(i)].as_slice()),
+                old_fpo: old_fpo_index.map(|i| streams[usize::from(i)].as_slice()),
+            },
+            &name_ids,
+            page_size,
+            writer,
+        )?;
+        phase("pe-pdb-stripped-msf");
+    }
     release(streams);
     phase("pe-pdb-free-streams");
     release((merged.maps, name_ids));
@@ -593,6 +617,7 @@ mod tests {
                     bytes.resize(size, 0);
                     populate(&mut bytes)
                 },
+                None,
             )?;
             Ok::<_, anyhow::Error>(bytes)
         };

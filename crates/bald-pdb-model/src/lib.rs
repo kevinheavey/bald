@@ -194,6 +194,12 @@ pub type OutputWriter<'a> = dyn FnMut(usize, &mut dyn FnMut(&mut [u8]) -> Result
 /// an output can prepare that much before the writer runs.
 pub type SizeHint<'a> = dyn Fn(usize) + Sync + 'a;
 
+pub struct OutputWriters<'a, 'writer> {
+    pub size_hint: &'a SizeHint<'writer>,
+    pub full: &'a mut OutputWriter<'writer>,
+    pub stripped: Option<&'a mut OutputWriter<'writer>>,
+}
+
 pub fn info_stream(guid: [u8; 16], named: &[(String, u32)]) -> Result<Vec<u8>> {
     injected::info_stream(guid, named)
 }

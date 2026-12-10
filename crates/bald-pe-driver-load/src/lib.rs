@@ -83,14 +83,8 @@ pub fn load<'link>(
         println!("{listing}");
     }
     let mut warnings = Vec::new();
-    let side_outputs = request.side_outputs();
-    for (i, side) in side_outputs.iter().enumerate() {
-        if side.as_path() == output {
-            bail!("PE side-output path must differ from the image output path");
-        }
-        if side_outputs[..i].contains(side) {
-            bail!("PE side-output paths must be distinct");
-        }
+    if let Some(message) = request.side_output_conflict() {
+        bail!("{message}");
     }
     if pe_args.no_entry && !dll {
         bail!("/noentry must be specified with /dll");

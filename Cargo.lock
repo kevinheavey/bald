@@ -13835,6 +13835,7 @@ dependencies = [
  "bald-input-probe",
  "bald-output-early-map",
  "bald-output-io",
+ "bald-pdb-model",
  "bald-pe-auto-export",
  "bald-pe-auto-import-aliases",
  "bald-pe-command-symbols",

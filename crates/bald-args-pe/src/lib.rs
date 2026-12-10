@@ -147,6 +147,7 @@ pub struct PeArgs {
     pub section_alignment: u32,
     /// `--pdb FILE`: emit a PE CodeView record and the matching PDB file.
     pub pdb: Option<PathBuf>,
+    pub pdb_stripped: Option<PathBuf>,
     /// GNU ld's `--base-file FILE`: the base relocations' RVAs, as 64-bit
     /// little-endian words, for dlltool.
     pub base_file: Option<PathBuf>,
@@ -437,6 +438,7 @@ impl Default for PeArgs {
             file_alignment: 0x200,
             section_alignment: 0x1000,
             pdb: None,
+            pdb_stripped: None,
             base_file: None,
             lld_map: None,
             map: None,

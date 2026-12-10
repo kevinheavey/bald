@@ -1,0 +1,197 @@
+use std::fs;
+use std::time::Duration;
+
+use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_pe::pe::{P, output_with_timeout, pe_section, pe_section_bytes, run_err};
+
+use super::coff::{ADDR64, CODE, DATA, Section, Symbol, X64, console, entry, link_image, write};
+use super::image::section_header;
+use super::inputs::reference;
+
+const NO_LIBRARY: u32 = 1;
+const SEARCH_LIBRARY: u32 = 2;
+const ALIAS: u32 = 3;
+const ANTI_DEPENDENCY: u32 = 4;
+const ADDR32: u16 = 2;
+
+#[test]
+fn weak_search_precedence() {
+    // Covers the upstream weak_{lib,nolib,alias,antidep}_vs_weak_* cases.
+    // Bald follows lld-link's handling of conflicting weak fallbacks.
+    let cases = [
+        (NO_LIBRARY, NO_LIBRARY, None),
+        (NO_LIBRARY, SEARCH_LIBRARY, None),
+        (NO_LIBRARY, ALIAS, None),
+        (NO_LIBRARY, ANTI_DEPENDENCY, Some(0x111)),
+        (SEARCH_LIBRARY, NO_LIBRARY, None),
+        (SEARCH_LIBRARY, SEARCH_LIBRARY, None),
+        (SEARCH_LIBRARY, ALIAS, None),
+        (SEARCH_LIBRARY, ANTI_DEPENDENCY, Some(0x111)),
+        (ALIAS, NO_LIBRARY, None),
+        (ALIAS, SEARCH_LIBRARY, None),
+        (ALIAS, ALIAS, None),
+        (ALIAS, ANTI_DEPENDENCY, Some(0x111)),
+        (ANTI_DEPENDENCY, NO_LIBRARY, Some(0x222)),
+        (ANTI_DEPENDENCY, SEARCH_LIBRARY, Some(0x222)),
+        (ANTI_DEPENDENCY, ALIAS, Some(0x222)),
+        (ANTI_DEPENDENCY, ANTI_DEPENDENCY, Some(0x111)),
+    ];
+    let t = P::new();
+    let main = write(
+        &t,
+        "root.obj",
+        X64,
+        &[Section::new(".text", b"\x48\xc7\xc0\0\0\0\0\xc3", CODE).with_relocations(&[(3, 1, ADDR32)])],
+        &[Symbol::external("entry", 1, 0), Symbol::external("w", 0, 0)],
+    );
+    for (first, second, value) in cases {
+        for storage in [Symbol::external, Symbol::local] {
+            let a = write(&t, "a.obj", X64, &[], &[storage("q", -1, 0x111), Symbol::weak("w", 0, first)]);
+            let b = write(&t, "b.obj", X64, &[], &[storage("e", -1, 0x222), Symbol::weak("w", 0, second)]);
+            if let Some(value) = value {
+                let path = link_image(&t, "resolved.exe", &[], &[&main, &a, &b]);
+                assert_eq!(
+                    Le::get_at::<u32>(&pe_section_bytes(&path, b".text"), 3),
+                    value,
+                    "weak kinds {first}, {second}"
+                );
+            } else {
+                let error = run_err(console(&t, "conflict.exe").args([&main, &a, &b]));
+                assert!(error.contains("weak") || error.contains("duplicate"), "{first}, {second}: {error}");
+            }
+        }
+    }
+}
+
+#[test]
+fn abs_vs_weak() {
+    let t = P::new();
+    let absolute = write(&t, "abs.obj", X64, &[], &[Symbol::external("foo", -1, 0x123)]);
+    let weak = write(
+        &t,
+        "weak.obj",
+        X64,
+        &[
+            Section::new(".mydata", b"mydata", CODE),
+            Section::new(".text", b"\x48\xb8\0\0\0\0\0\0\0\0\xc3", CODE).with_relocations(&[(2, 1, ADDR64)]),
+        ],
+        &[Symbol::external("mydata", 1, 0), Symbol::weak("foo", 0, NO_LIBRARY), Symbol::external("entry", 2, 0)],
+    );
+    for [first, second] in [[&absolute, &weak], [&weak, &absolute]] {
+        let path = link_image(&t, "absolute.exe", &[], &[first, second]);
+        assert_eq!(pe_section_bytes(&path, b".text"), b"\x48\xb8\x23\x01\0\0\0\0\0\0\xc3");
+    }
+}
+
+#[test]
+fn abs_vs_abs() {
+    let t = P::new();
+    let a = write(&t, "a.obj", X64, &[], &[Symbol::external("foo", -1, u32::from(b'a'))]);
+    let b = write(&t, "b.obj", X64, &[], &[Symbol::external("foo", -1, u32::from(b'b'))]);
+    let error = run_err(console(&t, "bad.exe").args([a, b, entry(&t)]));
+    assert!(error.contains("foo"), "{error}");
+}
+
+#[test]
+#[ignore = "Bald currently lets the absolute symbol override the section definition"]
+fn abs_vs_regular() {
+    let t = P::new();
+    let absolute = write(&t, "abs.obj", X64, &[], &[Symbol::external("foo", -1, 1)]);
+    let regular =
+        write(&t, "regular.obj", X64, &[Section::new(".data", b"foo", DATA)], &[Symbol::external("foo", 1, 0)]);
+    let root = reference(&t, "foo");
+    for [first, second] in [[&absolute, &regular], [&regular, &absolute]] {
+        let error = run_err(console(&t, "bad.exe").args([first, second, &root]));
+        assert!(error.contains("foo"), "{error}");
+    }
+}
+
+#[test]
+fn weak_vs_common() {
+    let t = P::new();
+    let weak = write(
+        &t,
+        "weak.obj",
+        X64,
+        &[Section::new(".a", b"a", DATA)],
+        &[Symbol::local("_a", 1, 0), Symbol::weak("w", 0, SEARCH_LIBRARY)],
+    );
+    let common = write(&t, "common.obj", X64, &[], &[Symbol::external("w", 0, 2)]);
+    let root = reference(&t, "w");
+    for [first, second] in [[&weak, &common], [&common, &weak]] {
+        let path = link_image(&t, "common.exe", &[], &[first, second, &root]);
+        // Bald puts common storage in the virtual tail of .data.
+        let address = Le::get_at::<u32>(&pe_section_bytes(&path, b".text"), 3);
+        let image = fs::read(&path).unwrap();
+        let header = section_header(&image, b".data");
+        assert_eq!(Le::get_at::<u32>(header, 12), address);
+        assert_eq!(Le::get_at::<u32>(header, 16), 0);
+        assert!(Le::get_at::<u32>(header, 8) >= 2);
+    }
+}
+
+#[test]
+fn undef_weak_search_alias() {
+    let t = P::new();
+    let weak = write(&t, "weak.obj", X64, &[], &[Symbol::external("ptr", 0, 0), Symbol::weak("foo", 0, ALIAS)]);
+    let ptr = write(&t, "ptr.obj", X64, &[], &[Symbol::external("entry", 0, 0), Symbol::weak("ptr", 0, ALIAS)]);
+    let path = link_image(&t, "alias.exe", &[], &[&weak, &reference(&t, "foo"), &ptr]);
+    let (rva, code) = pe_section(&path, b".text");
+    assert_eq!(u64::from(Le::get_at::<u32>(&code, 3)), rva);
+}
+
+#[test]
+fn weak_cycle() {
+    let t = P::new();
+    let a = write(&t, "ab.obj", X64, &[], &[Symbol::external("B", 0, 0), Symbol::weak("A", 0, ALIAS)]);
+    let b = write(&t, "ba.obj", X64, &[], &[Symbol::external("A", 0, 0), Symbol::weak("B", 0, ALIAS)]);
+    let (output, timed_out) =
+        output_with_timeout(console(&t, "cycle.exe").args([entry(&t), a, b]), Duration::from_secs(3));
+    assert!(!timed_out, "linker hung on a weak alias cycle");
+    assert!(output.status.code().is_some(), "{output:?}");
+}
+
+#[test]
+fn weak_tag() {
+    let t = P::new();
+    let weak = write(
+        &t,
+        "weak.obj",
+        X64,
+        &[Section::new(".data", &[0; 4], DATA).with_relocations(&[(0, 3, ADDR32)])],
+        &[
+            Symbol::local("abs", -1, 0x1234_5678),
+            Symbol::weak("strong_first", 0, ALIAS),
+            Symbol::weak("strong_second", 1, ALIAS),
+        ],
+    );
+    let path = link_image(&t, "tags.exe", &[], &[&weak, &entry(&t)]);
+    assert_eq!(pe_section_bytes(&path, b".data"), 0x1234_5678u32.to_le_bytes());
+}
+
+#[test]
+fn alt_name() {
+    use super::coff::{archive, directive, object};
+
+    let t = P::new();
+    let main = reference(&t, "foo");
+    let fallback =
+        write(&t, "target.obj", X64, &[Section::new(".target", b"pad!TEST", DATA)], &[Symbol::external("test", 1, 4)]);
+    let primary_obj = object(X64, &[Section::new(".primary", b"pad!REAL", DATA)], &[Symbol::external("foo", 1, 4)]);
+    let primary = archive(&t, "primary.lib", &[("primary.obj", &primary_obj, &["foo"])], true);
+    let alias = directive(&t, "alias.obj", "/alternatename:foo=test");
+    let weak =
+        write(&t, "alias-chain.obj", X64, &[], &[Symbol::external("test", 0, 0), Symbol::weak("altsym", 0, ALIAS)]);
+    let from_command = link_image(&t, "command.exe", &["/alternatename:foo=test"], &[&main, &fallback]);
+    let from_directive = link_image(&t, "directive.exe", &[], &[&main, &fallback, &alias]);
+    let from_weak = link_image(&t, "chain.exe", &["/alternatename:foo=altsym"], &[&main, &fallback, &weak]);
+    for path in [from_command, from_directive, from_weak] {
+        let (target, bytes) = pe_section(&path, b".target");
+        assert_eq!(&bytes[4..8], b"TEST");
+        assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&path, b".text"), 3)), target + 4);
+    }
+    let winner = link_image(&t, "primary.exe", &[], &[&main, &fallback, &alias, &primary]);
+    let (target, bytes) = pe_section(&winner, b".primary");
+    assert_eq!(&bytes[4..8], b"REAL");
+    assert_eq!(u64::from(Le::get_at::<u32>(&pe_section_bytes(&winner, b".text"), 3)), target + 4);
+}

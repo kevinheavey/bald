@@ -1450,10 +1450,10 @@ fn unknown_and_unsupported_options_fail_by_name() {
             .output()
             .unwrap(),
     );
-    // Options lld-link itself ignores are accepted, with lld-link's warning.
-    let output = link("/pdbstripped:x.pdb");
-    assert_ok(&output);
-    assert!(stderr(&output).contains("ignoring /pdbstripped"));
+    // /PDBSTRIPPED has no effect when the link does not generate a PDB.
+    let stripped = t.path("stripped.pdb");
+    assert_ok(&link(&format!("/pdbstripped:{}", stripped.display())));
+    assert!(!stripped.exists());
     assert_ok(&link("/debugtype:cv,fixup"));
 }
 

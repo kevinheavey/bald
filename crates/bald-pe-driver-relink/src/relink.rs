@@ -148,6 +148,14 @@ fn attempt(
     // still reads the derived facts it needs, so veto only on falling back.
     let performance =
         matches!(&verdict, FastVerdict::Full(miss) if miss.kind() == bald_relink_reason::Kind::Performance);
+    // A changed image or full PDB must regenerate its stripped companion.
+    // Exact null links still reuse both through the side-output proof.
+    if request.options.pdb_stripped.is_some() && (patchable || matches!(verdict, FastVerdict::Patch(_))) {
+        if performance {
+            bald_input_cache_state::veto_replan(context.cache_read());
+        }
+        return None;
+    }
     if patchable {
         if !request.section_starts.is_empty() {
             if performance {

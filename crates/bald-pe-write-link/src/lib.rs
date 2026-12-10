@@ -43,7 +43,7 @@ pub fn link_with_pdb_output_timed<'a>(
     (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
-    pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
+    pdb: bald_pdb_model::OutputWriters<'_, '_>,
 ) -> Result<LinkOutput<'a>> {
     link_output(objects, (imports, names), opts, Some(timer), Some(pdb), (None, None), 12, 0)
 }
@@ -86,7 +86,7 @@ pub fn link_with_outputs_timed<'a>(
     (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     timer: &mut bald_timing::Timer,
-    pdb: (&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>),
+    pdb: bald_pdb_model::OutputWriters<'_, '_>,
     image_writer: &ImageWriter<'_>,
     max_image_bytes: usize,
 ) -> Result<LinkOutput<'a>> {
@@ -107,7 +107,7 @@ fn link_output<'a>(
     (imports, names): (&[ShortImport], bald_coff::Names<'a>),
     opts: &'a PeOptions,
     mut timer: Option<&mut bald_timing::Timer>,
-    pdb_writer: Option<(&mut bald_pdb_model::OutputWriter<'_>, &bald_pdb_model::SizeHint<'_>)>,
+    pdb_writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
     (image_writer, image_target): (Option<(&ImageWriter<'_>, usize)>, Option<&ImageTarget<'_>>),
     reloc_size: u64,
     attempt: usize,

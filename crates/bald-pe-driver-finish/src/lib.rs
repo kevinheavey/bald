@@ -283,8 +283,10 @@ pub fn finish<'link>(
     }
     // What patches record of the archives is worked out alongside the link,
     // which receives it when it records its state.
-    let (archive_sender, archive_receiver) =
-        (incremental && input_context.cache_read().is_enabled()).then(std::sync::mpsc::channel).unzip();
+    // The stripped companion is regenerated on a changed link. Exact null
+    // links use the separate output proof and need no patch records.
+    let record_patches = input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none();
+    let (archive_sender, archive_receiver) = (incremental && record_patches).then(std::sync::mpsc::channel).unzip();
     // A patch would leave the checksum, hashed timestamp, function order and
     // hot-patch padding stale: these links are always full.
     let incremental = incremental
@@ -305,7 +307,7 @@ pub fn finish<'link>(
         runtime_relocator_known,
         auto_import_symbols: auto_import_names,
         incremental,
-        incremental_record: input_context.cache_read().is_enabled(),
+        incremental_record: record_patches,
         incremental_generation: input_context.cache_recorder().next_generation(),
         // Loose objects, and the archive members recent patches found
         // changed, get growth slots and patch records.
@@ -525,24 +527,11 @@ pub fn finish<'link>(
     {
         warnings.push(format!("/order: missing symbol: {name} [LNK4037]").into());
     }
-    // Conventional suffixes guarantee distinct final path components even on
-    // case-insensitive Windows filesystems and through aliased parent paths.
-    // Unusual names and alternate data streams retain serialized output.
-    let conventional = |path: &std::path::Path, extensions: &[&str]| {
-        path.file_name().is_some_and(|name| !name.to_string_lossy().contains(':'))
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| extensions.iter().any(|allowed| e.eq_ignore_ascii_case(allowed)))
-    };
     // Very large images regressed with overlapped writes, so they keep the
     // late-write path. Without a PDB, the image is written while the next
     // patch's state is recorded.
     const MAX_PARALLEL_IMAGE_BYTES: usize = 256 * 1024 * 1024;
-    let overlap_image = cfg!(any(windows, target_os = "linux"))
-        && rayon::current_num_threads() > 1
-        && conventional(output, &["exe", "dll"])
-        && (pe_args.pdb.as_ref()).map_or(opts.incremental_record, |path| conventional(path, &["pdb"]));
+    let overlap_image = request.can_overlap_output_writes(opts.incremental_record, rayon::current_num_threads());
     let write_image = |image: &[u8]| {
         bald_output_io::write_fresh_file(output, image, output_transaction, bald_output_io::OutputMode::Executable)
     };
@@ -644,18 +633,29 @@ pub fn finish<'link>(
             let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
             let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(size, populate);
             let hint = |lower| pdb.hint(lower);
+            let mut write_stripped = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
+                let path = pe_args.pdb_stripped.as_ref().expect("stripped PDB output was requested");
+                bald_output_io::write_pdb_artifact(path, size, output_transaction, populate)
+                    .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
+            };
+            let stripped: &mut bald_pdb_model::OutputWriter<'_> = &mut write_stripped;
+            let writers = bald_pdb_model::OutputWriters {
+                size_hint: &hint,
+                full: &mut write_pdb,
+                stripped: pe_args.pdb_stripped.is_some().then_some(stripped),
+            };
             let linked = if overlap_image {
                 link_with_outputs_timed(
                     objects,
                     (&imports, names),
                     opts,
                     timer,
-                    (&mut write_pdb, &hint),
+                    writers,
                     &write_image,
                     MAX_PARALLEL_IMAGE_BYTES,
                 )?
             } else {
-                link_with_pdb_output_timed(objects, (&imports, names), opts, timer, (&mut write_pdb, &hint))?
+                link_with_pdb_output_timed(objects, (&imports, names), opts, timer, writers)?
             };
             if stats {
                 eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);

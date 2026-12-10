@@ -639,6 +639,13 @@ or ICF.
 
 ### PDB
 
+When `/DEBUG` generates a PDB, `/PDBSTRIPPED:filename` also writes a
+public PDB with the same GUID and age. It retains public symbols, section
+information, the object list and contributions, and x86 FPO records. Private
+symbols, types, line records, embedded sources and custom named streams
+are omitted. An unchanged link can reuse both files. A changed link rebuilds
+the companion together with the full PDB.
+
 A missing type-server PDB gives LNK4099 and drops that object's debug info.
 Application-level debugger parity is not yet validated (see [Windows
 validation](../scripts/windows-perf.md)).

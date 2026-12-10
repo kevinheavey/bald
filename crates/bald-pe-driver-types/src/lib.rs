@@ -112,13 +112,73 @@ impl<'view> LinkRequest<'view, '_> {
     /// The PDB, import library, .def and manifest outputs written beside
     /// the image.
     pub fn side_outputs(&self) -> Vec<std::path::PathBuf> {
-        [&self.options.pdb, &self.options.out_implib, &self.options.output_def, &self.options.base_file]
-            .into_iter()
-            .flatten()
-            .cloned()
-            .chain(manifest_path(self.options, self.output_name))
-            .chain(self.map_files().into_iter().map(std::path::Path::to_path_buf))
-            .collect()
+        [
+            &self.options.pdb,
+            &self.options.pdb_stripped,
+            &self.options.out_implib,
+            &self.options.output_def,
+            &self.options.base_file,
+        ]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .chain(manifest_path(self.options, self.output_name))
+        .chain(self.map_files().into_iter().map(std::path::Path::to_path_buf))
+        .collect()
+    }
+
+    pub fn can_overlap_output_writes(&self, record_patches: bool, threads: usize) -> bool {
+        // Conventional suffixes guarantee distinct final path components even on
+        // case-insensitive Windows filesystems and through aliased parent paths.
+        // Unusual names and alternate data streams retain serialized output.
+        let conventional = |path: &std::path::Path, extensions: &[&str]| {
+            path.file_name().is_some_and(|name| !name.to_string_lossy().contains(':'))
+                && path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| extensions.iter().any(|allowed| e.eq_ignore_ascii_case(allowed)))
+        };
+        cfg!(any(windows, target_os = "linux"))
+            && threads > 1
+            && conventional(self.output, &["exe", "dll"])
+            && self.options.pdb.as_ref().map_or(record_patches, |path| conventional(path, &["pdb"]))
+            && self.options.pdb_stripped.as_ref().is_none_or(|path| conventional(path, &["pdb"]))
+    }
+
+    pub fn side_output_conflict(&self) -> Option<&'static str> {
+        let side_outputs = self.side_outputs();
+        for (i, side) in side_outputs.iter().enumerate() {
+            if side.as_path() == self.output {
+                return Some("PE side-output path must differ from the image output path");
+            }
+            if side_outputs[..i].contains(side) {
+                return Some("PE side-output paths must be distinct");
+            }
+        }
+        if self.stripped_destination_collides(&side_outputs) {
+            return Some("stripped PDB path must be distinct from the image and other side-output paths");
+        }
+        None
+    }
+
+    /// Reject alternate spellings of the stripped PDB's destination before
+    /// either PDB can be staged, including case aliases on Windows.
+    fn stripped_destination_collides(&self, sides: &[std::path::PathBuf]) -> bool {
+        use std::path::{Path, PathBuf};
+
+        fn key(path: &Path) -> Option<PathBuf> {
+            let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or_else(|| Path::new("."));
+            Some(std::fs::canonicalize(parent).ok()?.join(path.file_name()?))
+        }
+
+        let Some(stripped) = self.options.pdb_stripped.as_deref() else { return false };
+        let equal = |a: &std::ffi::OsStr, b: &std::ffi::OsStr| {
+            if cfg!(windows) { a.eq_ignore_ascii_case(b) } else { a == b }
+        };
+        std::iter::once(self.output)
+            .chain(sides.iter().map(PathBuf::as_path).filter(|&path| path != stripped))
+            .filter(|path| path.file_name().zip(stripped.file_name()).is_some_and(|(a, b)| equal(a, b)))
+            .any(|path| key(path).zip(key(stripped)).is_some_and(|(a, b)| equal(a.as_os_str(), b.as_os_str())))
     }
 
     /// Cache a possible dependency-derived manifest even when no directive is

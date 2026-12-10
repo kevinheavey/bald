@@ -78,7 +78,6 @@ LLD_OUTCOMES = {
     "pdb_c13_without_symbols": (
         "mod->range_off[PDB_DbiCompUnitRange_Symbols] == mod->range_off[PDB_DbiCompUnitRange_Symbols + 1]",
         [0], "", None),
-    "pdb_header_matches_file_size": ("pdb.size >= sizeof(MSF_Header70)", [0], "ignoring /pdbstripped flag", None),
     # Both place .idata in .rdata; RAD expects it in .data.
     "section_sort": ("str8_match(data, expected_data, 0)", [0], "", EXIT),
     "cyclic_type": ("g_last_exit_code == 0", [1], "unknown option /rad_ignore", IMAGE),
@@ -96,7 +95,6 @@ LLD_OUTCOMES = {
     "icf_llvm_addrsig": ("g_last_exit_code == 1", [0], "", None),
     "icf_readonly_non_vftable_data_policy": ("vaddrs[2] == vaddrs[3]", [0], "", IMAGE),
     "long_section_name": ("debug_info", [0], "", IMAGE),
-    "pdbstripped": ("mods->count > 0", [0], "ignoring /pdbstripped flag", None),
     "simple_link_test": ("text_section->foff == file_align", [0], "", IMAGE),
     # RAD reports the weak search-library alias as unresolved. lld-link links
     # it and truncates the ADDR32NB of the absolute alias; Bald rejects that.
@@ -131,7 +129,7 @@ def check_case(work, name, reference, bald, pe_checks, lld=None):
         exits = [link["returncode"] for link in links]
         if exits != expected:
             raise ValueError(f"expected both link orders with exits {expected}, got {exits}")
-    if bald["status"] == "PASS" and not (mixed or stale):
+    if bald["status"] == "PASS" and not (mixed or stale or name in {"empty_section", "pdbstripped"}):
         return
     case = work / "bald" / name
     exits = [item["returncode"] for item in json.loads((case / "links.json").read_text())]
@@ -155,6 +153,32 @@ def check_case(work, name, reference, bald, pe_checks, lld=None):
         )
         if not pdb.exists():
             raise ValueError("stale PCH consumer produced no PDB")
+    elif name == "empty_section":
+        from rad_pe_compatibility import PE
+
+        # A reference to a zero-sized definition keeps the first section's RVA.
+        assertion, codes, diagnostic = "g_last_exit_code != 0", [0], ""
+        sections = PE.pe_sections(pdb.with_suffix(".exe"))
+        text_rva, _, text = sections[".text"]
+        if ".test" in sections or struct.unpack_from("<I", text, 3)[0] != text_rva:
+            raise ValueError("empty section reference did not resolve to the first section")
+    elif name == "pdbstripped":
+        # Microsoft documents a public-only PDB. RAD also retains static
+        # procedure stubs, so its assertion expects a private module stream.
+        assertion, codes, diagnostic = "sym_data_size > 0", [0], ""
+        stripped = pdb.with_name("a.stripped.pdb")
+        public = subprocess.check_output(
+            ["llvm-pdbutil", "dump", "-summary", "-publics", "-types", "-ids", str(stripped)], text=True)
+        full = subprocess.check_output(["llvm-pdbutil", "dump", "-summary", str(pdb)], text=True)
+
+        def identity(dump):
+            return [line.strip() for line in dump.splitlines() if line.lstrip().startswith(("Age:", "GUID:"))]
+
+        if (len(identity(full)) != 2 or identity(public) != identity(full)
+                or "Is stripped: true" not in public or public.count("Showing 0 records") != 2
+                or not all(name in public for name in ("global_func", "global_var"))
+                or "local_proc" in public or "static_var" in public):
+            raise ValueError("stripped PDB does not match the full PDB's identity and public-symbol contract")
     elif name == "common_block":
         assertion, codes, diagnostic = "comm_sect->vsize == 0x13", [0], ""
     elif name in PE_CHECKS:
@@ -172,7 +196,8 @@ def check_case(work, name, reference, bald, pe_checks, lld=None):
         assertion, codes, diagnostic = "g_last_exit_code == 0", [1], "merging CodeView types: truncated CodeView u16"
     else:
         raise ValueError(f"Bald {bald['status']}, linker exits {exits}, {errors or ['see torture.log']}")
-    if errors != [assertion] or exits != codes or diagnostic not in log:
+    expected_errors = [] if name in {"empty_section", "pdbstripped"} and bald["status"] == "PASS" else [assertion]
+    if errors != expected_errors or exits != codes or diagnostic not in log:
         raise ValueError(f"expected {assertion!r}, exits {codes}, diagnostic {diagnostic!r}; got {errors}, exits {exits}")
 
 

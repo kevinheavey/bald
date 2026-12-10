@@ -225,10 +225,7 @@ pub fn handle(
                 }
             }
         }
-        "pdbstripped" => {
-            required()?;
-            diagnostics.warn(format_args!("ignoring /pdbstripped flag, it is not yet supported"));
-        }
+        "pdbstripped" => state.pe.pdb_stripped = Some(required()?.into()),
         "nodbgdirmerge" => {
             no_value()?;
             pe.no_dbg_dir_merge = true;

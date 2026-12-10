@@ -20,6 +20,7 @@ pub struct Entry<'a> {
 }
 pub struct Streams {
     pub records: Vec<u8>,
+    pub public_record_bytes: usize,
     pub globals: Vec<u8>,
     pub publics: Vec<u8>,
     /// Per module, the global-record offsets of its file-scope S_UDT and
@@ -529,7 +530,14 @@ pub fn build(
     phase("pe-pdb-address-index");
     let (globals, globals_ascii) = hash_stream_ascii(&globals)?;
     phase("pe-pdb-global-index");
-    Ok(Streams { records, globals, publics: psi, module_refs, names_ascii: publics_ascii && globals_ascii })
+    Ok(Streams {
+        records,
+        public_record_bytes: public_size,
+        globals,
+        publics: psi,
+        module_refs,
+        names_ascii: publics_ascii && globals_ascii,
+    })
 }
 
 /// The global-reference list for a rebuilt module, proving that its file-scope

@@ -51,8 +51,8 @@ fn main() {
         .collect();
     let extra = DbiExtra {
         global_index: 4,
-        section_contributions: vec![0x3c; 128],
-        section_map: vec![0x5a; 128],
+        section_contributions: &[0x3c; 128],
+        section_map: &[0x5a; 128],
         linker_pdb: None,
         new_fpo: Some(17),
         old_fpo: Some(18),

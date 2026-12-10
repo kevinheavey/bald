@@ -81,8 +81,8 @@ fn expected(machine: u16, modules: &[DbiModule<'_>], extra: &DbiExtra<'_>) -> Ve
         put16(&mut output, at, value);
     }
     output.extend(module_bytes);
-    output.extend_from_slice(&extra.section_contributions);
-    output.extend_from_slice(&extra.section_map);
+    output.extend_from_slice(extra.section_contributions);
+    output.extend_from_slice(extra.section_map);
     output.extend(files);
     output.extend(ec);
     for index in 0..11 {
@@ -130,8 +130,8 @@ fn full_dbi_stream_preserves_module_alignment_headers_and_substreams() {
                 .collect();
             let extra = DbiExtra {
                 global_index: 4,
-                section_contributions: vec![0x3c; 28],
-                section_map: if padding % 2 == 0 { vec![] } else { vec![0x5a; 24] },
+                section_contributions: &[0x3c; 28],
+                section_map: if padding % 2 == 0 { &[] } else { &[0x5a; 24] },
                 linker_pdb: if padding % 2 == 0 { None } else { Some("目录/out.pdb") },
                 new_fpo: Some(17),
                 old_fpo: None,
@@ -179,8 +179,8 @@ fn source_names_preserve_first_offsets_and_saturate_the_unique_count() {
         .collect();
     let extra = DbiExtra {
         global_index: 4,
-        section_contributions: vec![],
-        section_map: vec![],
+        section_contributions: &[],
+        section_map: &[],
         linker_pdb: None,
         new_fpo: None,
         old_fpo: None,
