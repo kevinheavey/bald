@@ -8,6 +8,7 @@ instruction.
 """
 
 import cellkit as K
+import elfshape
 from cellkit import ABS_VALUE, DATA_S, FUNC_S, MISC, NARROW_T, TLS, TLS_LOCAL, expr, kind_of
 
 ARCH = "aarch64"
@@ -86,6 +87,37 @@ def field_addends(t, sym):
     return K.field_addends(width, rk, sym, 8)
 
 
+def check_run_value(cell, linker, value, path):
+    """Check the reachable-null rule for fixed-address executables (GNU PR 22589)."""
+    if (linker not in ("bald_ld", "bald_lld") or cell["sym"] != "wu"
+            or cell["out"] not in ("static", "nopie") or cell.get("opt", "none") != "none"):
+        return value
+    form = cell.get("form")
+    if cell["rtype"] in ("PREL16", "PREL32", "PREL64"):
+        bits = FIELD[cell["rtype"]][0] * 8
+        place = elfshape.symbol_address(path, "site")
+    elif form in ("adr", "adrp_add", "adrp_nc_add"):
+        bits = 21
+        place = elfshape.symbol_address(path, "wu0")
+    else:
+        return value
+
+    if place is not None:
+        # The probe subtracts the addend and the place. A reachable null
+        # therefore reads as -P, and a reference falling back to P reads as 0.
+        target = cell["addend"]
+        if form in ("adrp_add", "adrp_nc_add"):
+            place &= ~0xfff
+            distance = (target >> 12) - (place >> 12)
+        else:
+            distance = target - place
+        limit = 1 << (bits - 1)
+        reachable = bits == 64 or -limit <= distance < limit
+        if int(value, 16) == ((-place & MASK64) if reachable else 0):
+            return "0000000000000000"
+    return f"BAD_WEAK_PREL:{linker}:{value}"
+
+
 def field_cell(t, sym, a, place):
     width, signed, rk = FIELD[t]
     body = ["    adrp x19, site", "    add x19, x19, :lo12:site", "    " + LOAD[(width, signed)]]
@@ -102,8 +134,8 @@ def field_cell(t, sym, a, place):
         body.append("    add x0, x0, x19")
         fin, expected = finisher(sym)
         if sym == "wu":
-            # GNU ld and LLD resolve a relative word to an undefined weak
-            # symbol to the place itself (clanker-docs/compatibility.md, AArch64)
+            # Measure relative to the place. check_run_value validates the
+            # reachable-null exception for fixed-address bald executables.
             fin, expected = "    sub x0, x0, x19\n", 0
     elif rk == "gotpcrel":
         body.append("    add x0, x0, x19")
@@ -352,8 +384,7 @@ def insn_cell(name, sym, a):
         code += mov64("x2", a) + "    sub x0, x0, x2\n"
     fin, expected = finisher(sym)
     if sym == "wu" and name in ("adrp_add", "adrp_nc_add", "adr"):
-        # GNU ld and LLD point adrp at its own page and adr at itself for an
-        # undefined weak symbol (clanker-docs/compatibility.md, AArch64)
+        # Measure ADR from its own address and ADRP from its page base.
         page = "    and x1, x1, #~0xfff\n" if name.startswith("adrp") else ""
         code = "wu0:\n" + code
         fin, expected = "    adr x1, wu0\n" + page + "    sub x0, x0, x1\n", 0

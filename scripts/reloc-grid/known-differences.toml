@@ -893,14 +893,32 @@ reason = "A PIE whose loader may bind an undefined weak symbol refuses PC-relati
 ref = "clanker-docs/compatibility.md#aarch64-elf (Undefined weak symbols)"
 
 [[rule]]
-id = "VER-le-in-dso-gnu-policy"
-class = "version"
-arch = "aarch64"
-type = "le_ldst128"
+id = "DOC-aarch64-le-in-dso"
+class = "documented"
+arch = ["aarch64", "aarch64_be"]
+type = ["le_add", "le_lo12", "le_movw_g2", "le_movw_g1", "le_movw_g0", "le_ldst64", "le_ldst8"]
 out = "shared"
 personality = "ld"
-reason = "GNU mode accepts local-exec TLS in a DSO as GNU ld does for its other LE forms; the LLD-only oracle of this form expects LLD's refusal"
-ref = "cells_aarch64.py LLD_ONLY"
+ref_sig = ["ok", "linked"]
+lld = "ref"
+bald_sig = "ref"
+bald_msg = 'R_AARCH64_TLSLE_.* cannot be used in a shared library'
+reason = "GNU ld accepts local-exec TLS in this DSO; its final static TLS offset is only known when loaded. Bald diagnoses the unsafe access."
+ref = "clanker-docs/compatibility.md (TLS models)"
+
+[[rule]]
+id = "REF-aarch64-section-got-addend"
+class = "reference-bug"
+arch = ["aarch64", "aarch64_be"]
+type = ["adrp_got", "adrp_got_norelax"]
+sym = "loc_f"
+addend = 0
+personality = "lld"
+ref_sig = "ref"
+lld_msg = 'improper alignment for relocation R_AARCH64_LD64_GOT_LO12_NC: .* is not aligned to 8 bytes'
+bald_sig = ["ok", "linked"]
+reason = "GNU as expresses the local function as .text plus its offset. The AArch64 ABI allocates a GOT slot for that address. LLD adds the offset to the slot address and diagnoses misalignment."
+ref = "crates/bald/tests/elf/shared/gnu_ld_bugzilla/b18.rs (GNU PR 17166)"
 
 [[rule]]
 id = "EQ-plt-shape-misc"
@@ -2834,6 +2852,58 @@ reason = "An executable's PC-relative word naming an import uses the copy or can
 ref = "clanker-docs/compatibility.md (an executable's PC-relative reference to a library symbol takes a copy or canonical PLT entry)"
 
 [[rule]]
+id = "EQ-sparc64-local-load-bias-word"
+class = "equivalent"
+kind = "shape"
+arch = "sparc64"
+type = ["32", "UA32"]
+out = ["pie", "shared"]
+sym = ["loc_d", "loc_f", "hs_d", "go_d", "go_f", "gs_d", "gs_f", "po_d", "site"]
+bald_sig = "ok"
+shape_diff = '^\+BASE32@(text|data) -SYM@\1$'
+reason = "The narrow absolute word binds locally. Bald records the image-relative offset against its hidden zero-valued load-bias symbol; GNU ld uses an unnamed symbol."
+ref = "crates/bald/tests/gold_bugzilla_11/cross.rs (GNU PR 20441)"
+
+[[rule]]
+id = "EQ-sparc64-protected-load-bias-word"
+class = "equivalent"
+kind = "shape"
+arch = "sparc64"
+type = ["32", "UA32"]
+out = "shared"
+sym = "po_d"
+bald_sig = "ok"
+shape_diff = '^\+BASE32@(text|data) -SYM:S@\1$'
+reason = "The DSO binds its own protected definition. The load bias plus the definition's link-time address equals the value of GNU ld's symbolic relocation."
+ref = "ELF gABI (STV_PROTECTED)"
+
+[[rule]]
+id = "REF-gnu-sparc64-narrow-ifunc-run"
+class = "reference-bug"
+arch = "sparc64"
+type = ["32", "UA32"]
+out = ["pie", "shared"]
+sym = ["if_l", "if_o", "if_s"]
+ref_sig = "SIG11"
+gnu = "SIG11"
+bald_sig = "ok"
+reason = "GNU ld emits a pointer-sized IRELATIVE at the four-byte field. Reading that field yields the high half of the pointer on big-endian SPARC. Bald's word points to its callable .iplt stub."
+ref = "GNU ld 2.44 elfxx-sparc.c; scripts/reloc-grid/cells_sparc64.py (field_cell)"
+
+[[rule]]
+id = "DOC-sparc64-narrow-ifunc-stub"
+class = "documented"
+kind = "shape"
+arch = "sparc64"
+type = ["32", "UA32"]
+out = ["pie", "shared"]
+sym = ["if_l", "if_o", "if_s"]
+bald_sig = "ok"
+shape_diff = '^\+BASE32@(text|data) -IRELATIVE@\1$'
+reason = "Bald stores the low word of the canonical .iplt stub address. GNU ld emits a pointer-sized IRELATIVE relocation at the 32-bit field."
+ref = "clanker-docs/compatibility.md (SPARC V9 IFUNC stubs)"
+
+[[rule]]
 id = "EQ-sparc64-protected-local"
 class = "equivalent"
 kind = "shape"
@@ -2849,7 +2919,7 @@ id = "DOC-sparc64-pie-undef-weak-word"
 class = "documented"
 kind = "shape"
 arch = "sparc64"
-type = ["64", "UA64"]
+type = ["32", "UA32", "64", "UA64"]
 sym = "wu"
 out = "pie"
 shape_diff = '^\+SYM:S@text$'

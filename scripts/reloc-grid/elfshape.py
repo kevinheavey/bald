@@ -6,7 +6,8 @@ link produced, independent of addresses and counts:
 
   KIND[:SYM]@WHERE   one per distinct dynamic relocation kind
       KIND   RELATIVE, IRELATIVE, COPY, GLOB_DAT, JUMP_SLOT, TPOFF, DTPMOD,
-             DTPOFF, TLSDESC, SIZE, or SYM (any other symbolic type)
+             DTPOFF, TLSDESC, SIZE, BASE32 (a SPARC load-bias word),
+             or SYM (any other symbolic type)
       SYM    S for the cell's target, the name for other symbols, absent for
              symbol-less records
       WHERE  got (a section named *got*: .got, .got.plt, .igot, or a
@@ -37,6 +38,8 @@ SHT_RELA, SHT_REL, SHT_DYNSYM, SHT_RELR = 4, 9, 11, 19
 SHT_HASH, SHT_DYNAMIC, SHT_GNU_HASH = 5, 6, 0x6FFFFFF6
 SHT_GNU_VERDEF, SHT_GNU_VERSYM = 0x6FFFFFFD, 0x6FFFFFFF
 SHF_WRITE, SHF_ALLOC = 1, 2
+EM_SPARCV9 = 43
+R_SPARC_32, R_SPARC_UA32 = 3, 23
 
 
 class _Elf:
@@ -223,6 +226,15 @@ def shape(path, target, dyn_types, extra=frozenset()):
                 name = table[si][0] if 0 < si < len(table) else ""
                 if name in IGNORED_SYMBOLS:
                     continue
+                if (name == ".bald.load_bias" and f.is64 and f.u("H", 18)[0] == EM_SPARCV9
+                        and typ in (R_SPARC_32, R_SPARC_UA32)):
+                    # R_SPARC_32/UA32 against a hidden, section-defined zero
+                    # adds exactly the load bias. Keep malformed anchors visible.
+                    info_byte, visibility = f.u("BB", secs[s["link"]]["off"] + si * 24 + 4)
+                    _, section, value = table[si]
+                    if (info_byte == 0x10 and visibility == 2  # STB_GLOBAL/STT_NOTYPE, STV_HIDDEN
+                            and 0 < section < len(secs) and value == 0):
+                        kind, name = "BASE32", ""
                 tag = "" if not name else ":S" if name == target else ":" + name
                 tokens.add(f"{kind}{tag}@{_where(secs, off)}")
         elif s["type"] == SHT_RELR:
