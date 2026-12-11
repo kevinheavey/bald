@@ -55,7 +55,7 @@ fn failed_cgroup_entry_is_reaped_and_reported() {
         r#"
 root = Path(data)
 try:
-    bench.blocked_linker(["/bin/true"], root, dict(os.environ), root / "missing")
+    bench.blocked_linker(["/usr/bin/true"], root, dict(os.environ), root / "missing")
     result = None
 except bench.LauncherError as error:
     result = error.exit_code

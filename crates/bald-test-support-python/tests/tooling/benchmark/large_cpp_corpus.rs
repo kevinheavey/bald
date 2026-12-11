@@ -200,7 +200,7 @@ fn reused_output_validation_detects_stale_bytes() {
         )
     };
     assert_eq!(check(json!([restore]))["poisoned_reuse"], "passed");
-    assert_error(&check(json!(["/bin/true"])), "RuntimeError", "stale bytes");
+    assert_error(&check(json!(["/usr/bin/true"])), "RuntimeError", "stale bytes");
 }
 
 #[test]
