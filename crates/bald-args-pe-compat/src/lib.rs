@@ -99,6 +99,60 @@ fn jobs(text: &str, option: &str) -> Result<Option<usize>> {
     })
 }
 
+/// Return true for plugin operands consumed by MinGW before forwarding ordinary LLVM options.
+pub fn ignore_mingw_plugin_option(option: &str) -> Result<bool> {
+    // MinGW accepts this GNU plugin operand without enabling COFF indexing.
+    if option == "thinlto-index-only" || option.starts_with("thinlto-index-only=") {
+        return Ok(true);
+    }
+    let known = option.starts_with('-')
+        || bald_args_state::is_gcc_lto_wrapper(option)
+        || matches!(option, "emit-asm" | "emit-llvm" | "disable-verify" | "save-temps" | "thinlto")
+        || ["O", "mcpu=", "jobs=", "cache-dir=", "cache-policy=", "lto-partitions=", "lto-wrapper="]
+            .iter()
+            .any(|prefix| option.starts_with(prefix));
+    if !known {
+        anyhow::bail!("unknown plugin option '{option}'");
+    }
+    Ok(false)
+}
+
+/// Apply one MinGW linker option's expansion before it joins the GNU plugin arguments.
+/// A raw plugin option of the same name does not request COFF index artifacts.
+pub fn mingw_lto_linker_options(options: &[String], tuning: &mut bald_llvm_lto_types::Tuning) -> Result<()> {
+    for option in options {
+        let joined = option.split_once('=');
+        let (key, value) = joined.unwrap_or((option, ""));
+        match key {
+            "thinlto-index-only" | "thinlto-emit-imports-files" | "thinlto-object-suffix-replace" => {
+                lto_option(key, joined.map(|(_, path)| path), tuning)?;
+            }
+            "thinlto-prefix-replace" => {
+                // LLVMgold gets two fields and a separate native-prefix control.
+                // The COFF adapter takes the original two- or three-field operand.
+                let fields = match options.last().and_then(|last| bald_lto_control::Control::parse(last)) {
+                    Some(bald_lto_control::Control::NativePrefix(fields)) => fields,
+                    _ => value,
+                };
+                lto_option(key, Some(fields), tuning)?;
+            }
+            "sample-profile" | "cs-profile-path" => {
+                let profile = tuning.profiles.get_or_insert_with(Default::default);
+                if key == "sample-profile" {
+                    profile.sample = Some(value.into());
+                } else {
+                    profile.cs_profile = Some(value.into());
+                }
+            }
+            "cs-profile-generate" => {
+                tuning.profiles.get_or_insert_with(Default::default).generate_cs = true;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// In a GNU-style link, ld.lld's LTO options, which reach Bald as the
 /// LLVMgold `-plugin-opt=` spellings (`--thinlto-cache-dir=DIR` is
 /// `cache-dir=DIR`), and which a PE link takes as ld.lld's MinGW driver
@@ -306,12 +360,12 @@ pub fn unsupported(name: &str) -> bool {
 }
 
 /// Distributed ThinLTO controls already implemented by the shared helper.
-pub fn lto_option(name: &str, value: Option<&str>, pe: &mut PeArgs) -> Result<bool> {
+pub fn lto_option(name: &str, value: Option<&str>, tuning: &mut bald_llvm_lto_types::Tuning) -> Result<bool> {
     match name {
         "lto-sample-profile" | "lto-cs-profile-file" => {
             let value =
                 value.filter(|value| !value.is_empty()).ok_or_else(|| msg(format!("/{name} requires a value")))?;
-            let profile = pe.lto_tuning.profiles.get_or_insert_with(Default::default);
+            let profile = tuning.profiles.get_or_insert_with(Default::default);
             if name == "lto-sample-profile" {
                 profile.sample = Some(value.into());
             } else {
@@ -320,21 +374,20 @@ pub fn lto_option(name: &str, value: Option<&str>, pe: &mut PeArgs) -> Result<bo
         }
         "lto-cs-profile-generate" => {
             ensure!(value.is_none(), "unexpected value for /{name}");
-            pe.lto_tuning.profiles.get_or_insert_with(Default::default).generate_cs = true;
+            tuning.profiles.get_or_insert_with(Default::default).generate_cs = true;
         }
         "lto-obj-path" => {
             let value =
                 value.filter(|value| !value.is_empty()).ok_or_else(|| msg(format!("/{name} requires a value")))?;
-            pe.lto_tuning.thin_lto.get_or_insert_with(Default::default).native_object = Some(value.into());
+            tuning.thin_lto.get_or_insert_with(Default::default).native_object = Some(value.into());
         }
         "thinlto-index-only" => {
-            let thin = pe.lto_tuning.thin_lto.get_or_insert_with(Default::default);
-            thin.index_only = true;
-            thin.linked_objects = value.filter(|value| !value.is_empty()).map(Into::into);
+            let thin = tuning.thin_lto.get_or_insert_with(Default::default);
+            thin.index_only.request(value.map(std::path::Path::new));
         }
         "thinlto-emit-imports-files" => {
             ensure!(value.is_none(), "unexpected value for /{name}");
-            pe.lto_tuning.thin_lto.get_or_insert_with(Default::default).emit_imports = true;
+            tuning.thin_lto.get_or_insert_with(Default::default).emit_imports = true;
         }
         "thinlto-prefix-replace" | "thinlto-object-suffix-replace" => {
             let value =
@@ -345,7 +398,7 @@ pub fn lto_option(name: &str, value: Option<&str>, pe: &mut PeArgs) -> Result<bo
                 "/{name} expects old;new{}",
                 if name == "thinlto-prefix-replace" { "[;native]" } else { "" }
             );
-            let thin = pe.lto_tuning.thin_lto.get_or_insert_with(Default::default);
+            let thin = tuning.thin_lto.get_or_insert_with(Default::default);
             if name == "thinlto-prefix-replace" {
                 thin.prefix_replace = Some(value.into());
             } else {

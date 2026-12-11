@@ -69,7 +69,7 @@ impl Drop for ThinOutputs {
 }
 
 pub fn requested(options: &bald_llvm_lto_adapter::adapter::Options) -> bool {
-    options.index_only || options.emit_indexes
+    options.index_only.enabled() || options.emit_indexes
 }
 
 pub fn report_paths<'a>(opts: &'a Options, trace: Option<&'a Path>) -> [Option<&'a Path>; 6] {
@@ -120,13 +120,13 @@ pub fn check_thin_outputs(opts: &Options, modules: &[Cow<'_, str>], skipped: &[S
     {
         let mut mapped = Cow::Borrowed(name);
         if !skipped
-            && adapter.index_only
+            && adapter.index_only.enabled()
             && let Some((old, new)) = suffix
             && let Some(path) = bald_llvm_lto_types::replace_module_suffix(&mapped, old, new)
         {
             mapped = Cow::Owned(path);
         }
-        if (adapter.index_only || skipped)
+        if (adapter.index_only.enabled() || skipped)
             && !old_prefix.is_empty()
             && let Some(tail) = mapped.strip_prefix(old_prefix)
         {
@@ -143,7 +143,7 @@ pub fn check_thin_outputs(opts: &Options, modules: &[Cow<'_, str>], skipped: &[S
             paths.push(PathBuf::from(format!("{mapped}.imports")));
         }
     }
-    paths.extend(adapter.linked_objects.iter().filter(|path| !path.as_os_str().is_empty()).cloned());
+    paths.extend(adapter.index_only.list().map(Path::to_owned));
 
     let trace = opts.time_trace_file();
     let mut claimed = report_paths(opts, trace.as_deref())

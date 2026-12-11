@@ -1257,3 +1257,25 @@ python3 scripts/verify-wasm-diagnostic-color.py --linker target/debug/bald
 cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness wasm_color_operand_spelling_and_terminal
 cargo kani --tests -Z stubbing -p bald-args-diagnostics --harness unix_terminal_name_language
 ```
+
+## ThinLTO index mode and the linked-module list
+
+Wasm, COFF and Mach-O pass one index mode to the LLVM adapter. It represents an ordinary link, index-only with no list, or index-only with a nonempty list path. A bare index-only switch enables indexing and retains the last joined filename. A joined empty operand clears the filename while keeping indexing enabled. On Wasm, a three-field prefix replacement requires a nonempty list. The COFF LTO option handler takes only the link's LTO tuning state.
+
+On parent `42982f356f`, all three Bald personalities could discard the list after a bare switch. Wasm also accepted an explicitly empty filename with a three-field prefix replacement. Running pinned LLVM 23.1.5 exposed the differences. Replaying the COFF option-handler property on the actual parent independently failed the filename assertion after the second switch. The two-linker comparison and the Kani counterexample exercise different boundaries.
+
+The shared Kani proof checks the update from each possible prior mode with any two Unix paths through four bytes, comparing filename bytes directly. An explicit empty operand and a bare switch are separate symbolic inputs. The invariant is inductive for histories of such operands. A mutation that ignored an empty operand on a previously enabled mode failed the list assertion. A separate 64-combination COFF proof checks the adapter's mode, module list, imports flag, native-object path and independent duplicate-definition flag, including absent tuning. It uses fixed names for the two output paths. Raw argv decoding and LLVM's C++ index writer are exercised by the link survey.
+
+For an ordinary ELF process, Kani checks that a request naming a list followed by either a bare enable or an explicitly empty list is delegated to LLVMgold. The producer must remove its own emit-index control between the two switches and preserve both user operands in order. Both covers were reachable and all 2,848 checks passed. The isolated-process query is fixed to false. Actual ELF index generation runs in the artifact survey.
+
+MinGW previously emitted an executable when asked to stop after indexing. Its ld.lld frontend now applies a linker option's typed COFF settings before appending the lowered strings to the GNU plugin arguments. This preserves the distinction from a raw plugin option, which pinned MinGW accepts and ignores. It also preserves the complete old, new and native directory fields when LLVMgold's spelling splits them across two records. ELF uses its own LLVMgold handoff.
+
+The survey uses ten argument histories with imports enabled or omitted. Wasm varies the three-field prefix. COFF and MinGW vary prefix and object-suffix remapping, and MinGW also appends an optional raw plugin operand, bare or naming a different list, with either dash spelling. The 200 histories divide into 40 Wasm, 40 COFF, 20 Mach-O, 20 ELF and 80 MinGW. All 600 links passed on pinned LLD, named Bald and universal Bald. A Wasm native object accompanies the ThinLTO module for automatic selection because the universal linker treats raw bitcode as format-neutral. COFF uses a Windows x86-64 module and Mach-O an arm64 module. Each history checks the status and diagnostics, real LLVM summary block, imports file, selected list bytes, preservation of the superseded list, and publication or preservation of the image.
+
+On this x86-64 host the sizes of `ThinLto`, LLVM adapter `Options` and Wasm `Options` stayed at 104, 256 and 1,440 bytes. Three alternating, CPU-pinned Callgrind pairs used the standalone Wasm release linker with ThinLTO enabled, one thread and incremental linking disabled. Both binaries ran from the same path. The one-object, 32-object and one-bitcode-index workloads produced byte-identical artifacts. Median guest instructions changed by +0.6613%, +0.3216% and +0.0054%. On a separate one-object symbol profile, 4,298 of the 4,428 additional instructions were under Rust startup's `pthread_getattr_np`. The inclusive cost of `bald_wasm::main` increased by 108 instructions. These measurements cover this Cloud host and these fixtures. Bare-metal elapsed time remains open.
+
+```sh
+python3 scripts/kani.py bald-llvm-lto-types bald-args-pe-compat bald-pe-lto-support bald-lto-index
+cargo build --locked -p bald --bin bald
+python3 scripts/verify-thin-index-selection.py --linker target/debug/bald
+```

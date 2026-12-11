@@ -88,7 +88,7 @@ impl Session {
         let compiler = self.helper(helper)?;
         // Index files are written beside the inputs they are named after.
         // So are emitted assembly files.
-        let indexes = adapter_options.index_only
+        let indexes = adapter_options.index_only.enabled()
             || adapter_options.emit_indexes
             || adapter_options.emit_imports
             || adapter_options.emit_asm

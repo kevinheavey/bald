@@ -69,8 +69,9 @@ pub fn link(
     }
     let mut planned_opts = opts.clone();
     let adapter = &planned_opts.lto_adapter;
-    let wants =
-        opts.incremental && opts.lto_cache.is_none() && !(adapter.index_only || adapter.emit_llvm || adapter.emit_asm);
+    let wants = opts.incremental
+        && opts.lto_cache.is_none()
+        && !(adapter.index_only.enabled() || adapter.emit_llvm || adapter.emit_asm);
     if let Some(chosen) = bald_lto_cache_dir::beside(wants, cache.commit().cache_path()) {
         planned_opts.lto_cache = Some(chosen);
         planned_opts.lto_adapter.cache_policy.get_or_insert_with(|| bald_lto_cache_dir::POLICY.to_owned());

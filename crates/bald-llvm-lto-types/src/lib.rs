@@ -1,3 +1,5 @@
+pub mod index_only;
+
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -64,9 +66,8 @@ pub struct Tuning {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ThinLto {
-    pub index_only: bool,
+    pub index_only: index_only::IndexOnly,
     pub emit_imports: bool,
-    pub linked_objects: Option<PathBuf>,
     pub prefix_replace: Option<String>,
     pub suffix_replace: Option<String>,
     pub native_object: Option<PathBuf>,

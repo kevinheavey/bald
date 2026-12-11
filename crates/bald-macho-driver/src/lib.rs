@@ -192,7 +192,7 @@ fn link_inner(
     let static_output = static_executable && !shared && !macho_args.bundle;
     // LLD's LTO options are checked whether or not an input is bitcode.
     let lto = bald_macho_driver_lto::settings::settings(macho_args)?.adapter;
-    let (index_only, emit_llvm) = (lto.index_only, lto.emit_llvm);
+    let (index_only, emit_llvm) = (lto.index_only.enabled(), lto.emit_llvm);
     bald_macho_driver_load::enable_copy_hashes(
         input_context,
         !relocatable && !incremental && icf == IcfArg::None && !index_only && !emit_llvm,

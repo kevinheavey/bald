@@ -336,8 +336,7 @@ fn parse_with(
                 "--thinlto-emit-index-files" => opts.lto_adapter.emit_indexes = true,
                 "--thinlto-emit-imports-files" => opts.lto_adapter.emit_imports = true,
                 "--thinlto-index-only" => {
-                    opts.lto_adapter.index_only = true;
-                    opts.lto_adapter.linked_objects = inline.map(Into::into);
+                    opts.lto_adapter.index_only.request(inline.map(std::path::Path::new));
                 }
                 "--thinlto-prefix-replace" => {
                     let s = value()?;
@@ -592,13 +591,13 @@ fn parse_with(
     });
     ensure!(
         !(opts.lto_adapter.emit_indexes
-            && !opts.lto_adapter.index_only
+            && !opts.lto_adapter.index_only.enabled()
             && (opts.lto_adapter.prefix_replace.is_some() || opts.lto_adapter.suffix_replace.is_some())),
         "ThinLTO path replacement requires --thinlto-index-only"
     );
     ensure!(
         !(opts.lto_adapter.prefix_replace.as_ref().is_some_and(|s| s.split(';').count() == 3)
-            && opts.lto_adapter.linked_objects.is_none()),
+            && opts.lto_adapter.index_only.list().is_none()),
         "ThinLTO native prefix requires --thinlto-index-only=FILE"
     );
     opts.allow_multiple_definition |= allow_muldefs;
@@ -621,7 +620,8 @@ fn parse_with(
     link.shared_memory = interfaces.threading == output::Threading::SharedMemory;
     link.global_base = opts.global_base.is_some_and(|base| base != 0);
     link.table_base = explicit_table_base && opts.table_base != 0;
-    link.missing_output = (!explicit_output || opts.output.as_os_str().is_empty()) && !opts.lto_adapter.index_only;
+    link.missing_output =
+        (!explicit_output || opts.output.as_os_str().is_empty()) && !opts.lto_adapter.index_only.enabled();
     let backend = workers.map(|requests| requests.backend(partitions)).transpose();
     let validated = match (link.validate(output, interfaces.table), backend) {
         (Ok(validated), Ok(backend)) => {

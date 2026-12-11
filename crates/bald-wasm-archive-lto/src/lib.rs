@@ -287,7 +287,7 @@ pub fn compile(round: Round<'_, '_, '_>) -> Result<Action> {
     // Rebuild from authoritative native/IR state after the first LTO;
     // never retain speculative roots or pre-codegen references here.
 
-    if opts.lto_adapter.index_only {
+    if opts.lto_adapter.index_only.enabled() {
         return Ok(Action::IndexOnly);
     }
     for (index, bytes) in generated.into_iter().enumerate() {

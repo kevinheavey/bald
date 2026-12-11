@@ -169,5 +169,5 @@ fn relocatable_compression_collects_link_errors_after_version() {
     }
     assert!(parse(&[&base[..], &["--version"]].concat(), false).unwrap().is_none());
     let opts = options(&["--thinlto-index-only", "in.o"]);
-    assert!(opts.lto_adapter.index_only);
+    assert!(opts.lto_adapter.index_only.enabled());
 }

@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-lto-control.workspace = true
 bald-args-spelling.workspace = true
+bald-args-pe-compat.workspace = true
 anyhow.workspace = true
 bald-args-state.workspace = true
 bald-args-values.workspace = true

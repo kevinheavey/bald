@@ -33,7 +33,7 @@ pub fn run_lto<'link>(
     }
     Session::require_support()?;
     let mut settings = settings::settings(request.options)?;
-    let index_only = settings.adapter.index_only;
+    let index_only = settings.adapter.index_only.enabled();
     // An incremental link naming no ThinLTO cache keeps one beside its relink cache.
     let wants_cache = request.incremental && request.options.lto_cache.is_none() && !settings.adapter.emit_llvm;
     let chosen_cache = bald_lto_cache_dir::beside(wants_cache && !index_only, input_context.cache_read().cache_path());

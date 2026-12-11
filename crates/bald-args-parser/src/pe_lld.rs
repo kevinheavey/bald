@@ -133,15 +133,7 @@ pub fn handle(arg: &str, original: &str, build_id: &mut BuildId) -> Result<bool>
         bail!("unknown argument: {original}");
     }
     if let Some(option) = arg.strip_prefix("--plugin-opt=").or_else(|| arg.strip_prefix("-plugin-opt=")) {
-        let known = option.starts_with('-')
-            || bald_args_state::is_gcc_lto_wrapper(option)
-            || matches!(option, "emit-asm" | "emit-llvm" | "disable-verify" | "save-temps" | "thinlto")
-            || ["O", "mcpu=", "jobs=", "cache-dir=", "cache-policy=", "lto-partitions=", "lto-wrapper="]
-                .iter()
-                .any(|prefix| option.starts_with(prefix));
-        if !known {
-            bail!("unknown plugin option '{option}'");
-        }
+        return bald_args_pe_compat::ignore_mingw_plugin_option(option);
     }
     Ok(false)
 }

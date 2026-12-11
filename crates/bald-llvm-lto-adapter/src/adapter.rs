@@ -104,10 +104,9 @@ pub struct Options {
     pub cache_policy: Option<String>,
     pub emit_indexes: bool,
     pub emit_imports: bool,
-    pub index_only: bool,
+    pub index_only: bald_llvm_lto_types::index_only::IndexOnly,
     pub profiles: Option<Box<bald_llvm_lto_types::Profiles>>,
     pub native_object: Option<PathBuf>,
-    pub linked_objects: Option<PathBuf>,
     pub prefix_replace: Option<String>,
     pub suffix_replace: Option<String>,
     pub debug_pass_manager: bool,
@@ -331,8 +330,8 @@ fn compile_request<'a>(
     select: Option<&'a mut Select<'a>>,
 ) -> Result<Vec<Vec<u8>>> {
     // The cache holds objects, which these modes do not produce.
-    let emits = request.options.emit_llvm || request.options.emit_asm || request.options.index_only;
-    if request.options.index_only
+    let emits = request.options.emit_llvm || request.options.emit_asm || request.options.index_only.enabled();
+    if request.options.index_only.enabled()
         && let Some(root) = request.cache
     {
         std::fs::create_dir_all(root).with_context(|| format!("creating ThinLTO cache {}", root.display()))?;
@@ -346,7 +345,7 @@ fn compile_request<'a>(
     let mut modules = vec![];
     for module in request.modules {
         let mut identifier = Cow::Borrowed(module.identifier);
-        if let Some(replacement) = opts.suffix_replace.as_ref().filter(|_| opts.index_only) {
+        if let Some(replacement) = opts.suffix_replace.as_ref().filter(|_| opts.index_only.enabled()) {
             let (old, new) = replacement.split_once(';').context("invalid ThinLTO suffix replacement")?;
             if let Some(replaced) = bald_llvm_lto_types::replace_module_suffix(&identifier, old, new) {
                 identifier = Cow::Owned(replaced);
@@ -366,8 +365,8 @@ fn compile_request<'a>(
         (request.llvm_args.iter().any(|a| a == "-no-pgo-warn-mismatch"), request_data::NO_PGO_WARN_MISMATCH),
         (request.cache.is_some() && opts.profiles.is_some(), request_data::CACHE_PROFILE_NAMESPACE),
         (opts.debug_pass_manager, request_data::DEBUG_PASS_MANAGER),
-        (opts.index_only, request_data::INDEX_ONLY),
-        (opts.emit_indexes || opts.index_only, request_data::EMIT_INDEXES),
+        (opts.index_only.enabled(), request_data::INDEX_ONLY),
+        (opts.emit_indexes || opts.index_only.enabled(), request_data::EMIT_INDEXES),
         (opts.emit_imports, request_data::EMIT_IMPORTS),
         (opts.emit_llvm, request_data::EMIT_LLVM),
         (opts.emit_asm, request_data::EMIT_ASM),
@@ -393,7 +392,7 @@ fn compile_request<'a>(
         partitions: bald_execution::limit(opts.partitions.unwrap_or(1)).try_into()?,
         strings: [
             optional_path(opts.save_temps.then_some(request.output))?,
-            optional_path(opts.linked_objects.as_deref())?,
+            optional_path(opts.index_only.list())?,
             optional_path(request.cache)?,
             opts.cache_policy.as_deref().unwrap_or(""),
             prefixes[0],
@@ -413,7 +412,7 @@ fn compile_request<'a>(
     };
     let payload = request_data::encode(&config, &modules)?;
     let objects = compiler.run_selected(&payload, request.modules, select)?;
-    ensure!(opts.index_only || !objects.is_empty(), "LLVM helper produced no objects");
+    ensure!(opts.index_only.enabled() || !objects.is_empty(), "LLVM helper produced no objects");
     Ok(objects)
 }
 

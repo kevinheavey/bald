@@ -26,7 +26,7 @@ fn caching(opts: &Options) -> Option<bald_env::CacheMode> {
         bald_env::CacheMode::Default => opts.incremental,
         bald_env::CacheMode::Path(_) => true,
     };
-    (wanted && !opts.lto_adapter.index_only).then_some(mode)
+    (wanted && !opts.lto_adapter.index_only.enabled()).then_some(mode)
 }
 
 /// The session that keys this link's cache by its command line and the

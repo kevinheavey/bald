@@ -38,7 +38,11 @@ fn cache_objects(cache: &Path) -> Vec<(std::path::PathBuf, std::time::SystemTime
     if cache.is_dir() {
         for namespace in fs::read_dir(cache).unwrap() {
             let namespace = namespace.unwrap().path();
-            assert!(namespace.is_dir());
+            if namespace.file_name() == Some(OsStr::new("llvmcache.timestamp")) {
+                assert!(namespace.is_file());
+                continue;
+            }
+            assert!(namespace.is_dir(), "unexpected cache entry {}", namespace.display());
             assert!(file_name_starts_with(&namespace, "bald-"));
             for entry in fs::read_dir(namespace).unwrap() {
                 let path = entry.unwrap().path();
@@ -159,14 +163,15 @@ fn resolution_fields_match_liblto_reader() {
                         bytes: &bytes,
                         resolutions: Resolutions::Ordered(vec![7; metadata.symbols.len()]),
                     }];
-                    let options =
-                        Options { index_only: true, linked_objects: Some(list.clone()), ..Default::default() };
+                    let mut options = Options::default();
+                    options.index_only.request(Some(&list));
                     let index_run = |options: &Options| {
                         adapter::compile(&compiler, request(options, &index_modules, &output, 2, None))
                     };
                     assert!(index_run(&options).unwrap().is_empty());
                     assert_eq!(fs::read(&list).unwrap(), format!("{identifier}\n").as_bytes());
-                    let invalid = Options { linked_objects: Some(directory.path().to_owned()), ..options };
+                    let mut invalid = options;
+                    invalid.index_only.request(Some(directory.path()));
                     assert!(index_run(&invalid).is_err());
                 }
                 let request = encode(&modules);

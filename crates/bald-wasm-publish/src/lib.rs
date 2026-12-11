@@ -14,7 +14,7 @@ pub fn publish(
     if opts.fatal_warnings && diagnostics.warnings() != 0 {
         return Err(bald_error::fatal_warnings().into());
     }
-    if opts.lto_adapter.index_only {
+    if opts.lto_adapter.index_only.enabled() {
         return opts.saved_lto.as_ref().map_or(Ok(()), |saved| saved.publish(None, check));
     }
     if let Some(build_id) = &opts.build_id {

@@ -14,6 +14,7 @@ bald-lto-abi.workspace = true
 bald-error.workspace = true
 anyhow.workspace = true
 bald-lld-lto-options.workspace = true
+bald-llvm-lto-types.workspace = true
 bald-args-common.workspace = true
 bald-args-pe.workspace = true
 bald-args-state.workspace = true

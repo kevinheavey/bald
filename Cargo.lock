@@ -442,6 +442,7 @@ name = "bald-args-lto"
 version = "8.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-pe-compat",
  "bald-args-spelling",
  "bald-args-state",
  "bald-args-values",
@@ -657,6 +658,7 @@ dependencies = [
  "bald-args-state",
  "bald-error",
  "bald-lld-lto-options",
+ "bald-llvm-lto-types",
  "bald-lto-abi",
  "bald-lto-control",
 ]
