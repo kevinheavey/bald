@@ -22,7 +22,7 @@ The result contains a shared parent and two conflicting child dictionaries.
 
 The GNU wire-version-1 fixtures are encoded from the public historical
 `ctf_header_v2_t` (40 bytes, including `cth_varoff`) and 16-bit type layouts.
-`scripts/test-native-ctf-graphs.py:legacy_payload` reproduces the recursive
+`legacy_payload` in `scripts/native_ctf_graphs.py` reproduces the recursive
 integer/pointer/structure/enum/array graph. GNU libctf independently accepts
 `gnu-wire1-le.ctf`; `gnu-wire1-label-variable.ctf` adds a `full` label through
 type 5 and a `legacy_variable` record referencing type 3. They are encoded

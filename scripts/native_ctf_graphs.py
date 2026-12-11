@@ -1,32 +1,16 @@
-#!/usr/bin/env python3
-"""Independent CTF constructor/link differentials against GNU's public API.
+"""GNU libctf constructors and source-closure oracle for the Rust CTF tests."""
 
-Unlike the compiler corpus this creates CTF types directly, including hidden
-roots, unknown types and storage/bit encodings uncommon in GCC output. Production
-Bald still runs with libctf loads denied. Run from the repository root:
-  python3 scripts/test-native-ctf-graphs.py --bald target/release/bald --seeds 128
-Only Python's standard library and installed GNU tools/libctf are used.
-"""
-import argparse
 import copy
 from collections import Counter
 import ctypes as C
-import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
 import random
-import shutil
-import signal
 import struct
-import sys
-import tempfile
 import zlib
 
-spec = importlib.util.spec_from_file_location("native_ctf_oracle", Path(__file__).with_name("test-native-ctf.py"))
-base = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(base)
+import native_ctf_oracle as base
 
 
 class Api:
@@ -612,203 +596,83 @@ def legacy_payload(version, endian):
     return preamble + struct.pack(endian + "I" * len(offsets), *offsets) + types + strings
 
 
-def legacy_cases(api, oracle, work, driver, env):
-    passed = []
-    for version in (1, 3):
-        for endian in ("<", ">"):
-            label = f"legacy-wire{version}-{'le' if endian == '<' else 'be'}"
-            directory = work / label
-            directory.mkdir(exist_ok=True)
-            raw, obj = directory / "input.ctf", directory / "input.o"
-            raw.write_bytes(legacy_payload(version, endian))
-            # Decode by GNU before native sees the specimen, preventing a shared
-            # native reader/writer misconception from making a vacuous test.
-            reference_input = raw
-            comparison = "gnu-exact"
-            if version == 1 and endian == ">":
-                # GNU 2.44 aborts while upgrading byte-swapped wire1 types.
-                # Probe in an isolated process and retain that limitation. The
-                # equivalent LE graph remains an independent full reference.
-                probe = base.run([sys.executable, __file__, "--probe-gnu-graph", raw], check=False)
-                if probe.returncode:
-                    assert probe.returncode == -signal.SIGABRT and "upgrade_types_v1" in probe.stderr, (
-                        f"unexpected GNU wire1 probe failure: {probe.returncode}: {probe.stderr}"
-                    )
-                    (directory / "gnu-reader-failure.json").write_text(json.dumps({
-                        "returncode": probe.returncode, "stderr": probe.stderr[:2048],
-                        "reference": "equivalent public-layout little-endian wire1 graph",
-                    }, indent=2) + "\n")
-                    reference_input = work / "legacy-wire1-le" / "input.ctf"
-                    comparison = "gnu-exact-LE-equivalent-for-BE-wire1-after-GNU-reader-failure"
-            decoded = oracle.graph(reference_input)
-            assert {json.loads(shape)[0] for shape, _ in decoded["nodes"]} == ({1, 3, 4, 6, 8} if version == 1 else {1, 3, 4, 5, 6, 8})
-            base.run(["objcopy", "--add-section", f".ctf={raw}", work / "empty.o", obj])
-            reference, native = directory / "reference.ctf", directory / "native.o"
-            api.link_files([reference_input, reference_input], reference)
-            base.run([driver, "--no-fork", "--threads=1", "-r", obj, obj, "-o", native], env=env)
-            base.compare(oracle, reference, native, directory / "merge")
-            passed.append({"seed": label, "stage": "merge", "comparison": comparison})
-    return passed
+def prove_with_gnu_loss(api, oracle, inputs, reference, native, prefix, allow_proof):
+    try:
+        base.compare(oracle, reference, native, prefix)
+        return "gnu-exact"
+    except AssertionError as difference:
+        if not allow_proof:
+            raise
+        try:
+            source_closure_proof(api, oracle, inputs, reference, prefix.with_name(prefix.name + "-gnu-negative"))
+        except AssertionError as loss:
+            prefix.with_suffix(".gnu-loss.json").write_text(json.dumps({
+                "difference": str(difference), "source_invariant_failure": str(loss),
+            }, indent=2) + "\n")
+        else:
+            raise AssertionError("unexpected GNU difference: its source closure is intact") from difference
+        source_closure_proof(api, oracle, inputs, native, prefix)
+        return "exact-source-closure-after-proven-gnu-loss"
 
 
-def duplicate_cu_case(api, oracle, work, driver, env):
-    directory = work / "duplicate-cu-conflicts"
-    directory.mkdir(exist_ok=True)
-    raws, objects = [], []
-    for unit in range(3):
-        raw = directory / f"unit-{unit}.ctf"
-        raw.write_bytes(dictionary(api, 1, unit, 1, duplicate_cu=True))
-        obj = raw.with_suffix(".o")
-        base.run(["objcopy", "--add-section", f".ctf={raw}", work / "empty.o", obj])
-        raws.append(raw)
-        objects.append(obj)
-    reference, native = directory / "reference.ctf", directory / "native.o"
-    api.link_files(raws, reference)
-    base.run([driver, "--no-fork", "--threads=1", "-r", *objects, "-o", native], env=env)
-    # Every private child retains the same original CU metadata but receives a
-    # unique archive member identity, and its bindings must stay in that scope.
-    source_closure_proof(api, oracle, raws, native, directory / "proof")
-    scopes = oracle.graph(native)["scopes"]
-    children = [scope for scope in scopes if scope["parent"] is not None]
+def check_duplicate_cu(api, oracle, inputs, reference, native, directory):
+    source_closure_proof(api, oracle, inputs, native, directory / "proof")
+    children = [scope for scope in oracle.graph(native)["scopes"] if scope["parent"] is not None]
     assert len(children) == 3 and len({scope["name"] for scope in children}) == 3
     assert {scope["cuname"] for scope in children} == {"same-cu.c"}
     try:
         base.compare(oracle, reference, native, directory / "gnu-comparison")
-        comparison = "gnu-exact"
+        return "gnu-exact"
     except AssertionError as difference:
         try:
-            source_closure_proof(api, oracle, raws, reference, directory / "gnu-source-proof")
+            source_closure_proof(api, oracle, inputs, reference, directory / "gnu-source-proof")
         except AssertionError as loss:
-            (directory / "gnu-loss.json").write_text(json.dumps({"difference": str(difference), "source_invariant_failure": str(loss)}, indent=2) + "\n")
+            (directory / "gnu-loss.json").write_text(json.dumps({
+                "difference": str(difference), "source_invariant_failure": str(loss),
+            }, indent=2) + "\n")
         else:
             raise AssertionError("unexpected duplicate-CU GNU difference with intact source graph") from difference
-        comparison = "exact-source-closure-after-proven-gnu-loss"
-    return {"seed": "duplicate-CU-conflicts", "stage": "merge", "comparison": comparison}
+        return "exact-source-closure-after-proven-gnu-loss"
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bald", required=True, type=Path)
-    parser.add_argument("--work", type=Path)
-    parser.add_argument("--seeds", type=int, default=128)
-    parser.add_argument("--start-seed", type=int, default=0)
-    parser.add_argument("--stop-on-failure", action="store_true")
-    args = parser.parse_args()
-    for tool in ("gcc", "objcopy"):
-        if not shutil.which(tool):
-            raise base.Unavailable(f"missing constructor oracle tool: {tool}")
-    work = args.work.resolve() if args.work else Path(tempfile.mkdtemp(prefix="bald-ctf-graphs-"))
-    work.mkdir(parents=True, exist_ok=True)
-    bald = args.bald.resolve()
-    # Keep a single immutable executable throughout the campaign even if the
-    # caller rebuilds the original Cargo target concurrently.
-    snapshot = work / "ld.bfd"
-    shutil.copy2(bald, snapshot)
-    base.run(["gcc", "-c", "-x", "assembler", "/dev/null", "-o", work / "empty.o"])
-    shim = base.denial_shim(work, "gcc")
-    # GNU links merge CTF; ELF links default to LLD's behaviour, which keeps it as is.
-    env = dict(os.environ, BALD_CACHE="0", LD_PRELOAD=str(shim))
-    api, oracle = Api(), base.Oracle()
-    require_nonroot_linking(api, oracle, work)
-    passed, failures = [], []
-    source_guards_checked = False
-    for seed in range(args.start_seed, args.start_seed + args.seeds):
-        case_dir = work / f"seed-{seed:05}"
-        case_dir.mkdir(exist_ok=True)
-        mode = seed % 8
-        raws, objects = [], []
-        unit_count = 3 if mode == 3 else 2 + seed % 2
-        for unit in range(unit_count):
-            raw = case_dir / f"input-{unit}.ctf"
-            payload = bytearray(dictionary(api, seed, unit, mode))
-            if seed % 5 == 0 and unit % 2 == 0:
-                payload[3] |= 1
-                payload = payload[:52] + zlib.compress(payload[52:])
-            raw.write_bytes(payload)
-            obj = raw.with_suffix(".o")
-            base.run(["objcopy", "--add-section", f".ctf={raw}", work / "empty.o", obj])
-            raws.append(raw)
-            objects.append(obj)
-        reference, native = case_dir / "reference.ctf", case_dir / "native.o"
-        stages = [("merge", raws, objects)]
-        for stage, gnu_inputs, native_inputs in stages:
-            prefix = case_dir / stage
-            try:
-                api.link_files(gnu_inputs, reference)
-                native.unlink(missing_ok=True)
-                base.run([snapshot, "--no-fork", "--threads=1", "-r", *native_inputs, "-o", native], env=env)
-                try:
-                    base.compare(oracle, reference, native, prefix)
-                    comparison = "gnu-exact"
-                except AssertionError as difference:
-                    # Known GNU behavior is demonstrated, never silently
-                    # ignored: source closure must fail on the GNU output and
-                    # pass in full on native output, with all evidence retained.
-                    if mode not in (1, 3, 5, 7):
-                        raise
-                    proof_inputs = raws + ([raws[0]] if stage == "relink-new" else [])
-                    try:
-                        source_closure_proof(api, oracle, proof_inputs, reference, prefix.with_name(stage + "-gnu-negative"))
-                    except AssertionError as gnu_loss:
-                        prefix.with_suffix(".gnu-loss.json").write_text(json.dumps({"difference": str(difference), "source_invariant_failure": str(gnu_loss)}, indent=2) + "\n")
-                    else:
-                        raise AssertionError("unexpected GNU difference: its source closure is intact") from difference
-                    source_closure_proof(api, oracle, proof_inputs, native, prefix)
-                    comparison = "exact-source-closure-after-proven-gnu-loss"
-                # Keep the source and mutation checks even when no
-                # GNU-difference fallback was needed.
-                if mode == 1 and stage == "merge" and not source_guards_checked:
-                    source_closure_proof(api, oracle, raws, native, prefix)
-                    check_source_controls(api, oracle, raws, native, prefix)
-                    source_guards_checked = True
-                passed.append({"seed": seed, "stage": stage, "comparison": comparison})
-                # Re-link independently serialized archives, reversed input
-                # ordering, and a merged archive combined with another CU.
-                if stage == "merge":
-                    previous_reference, previous_native = case_dir / "first.ctf", case_dir / "first.o"
-                    shutil.copy2(reference, previous_reference)
-                    shutil.copy2(native, previous_native)
-                    stages.extend([
-                        ("relink", [previous_reference], [previous_native]),
-                        ("reversed", list(reversed(raws)), list(reversed(objects))),
-                        ("relink-new", [previous_reference, raws[0]], [previous_native, objects[0]]),
-                    ])
-            except (AssertionError, OSError) as error:
-                failure = {"seed": seed, "mode": mode, "stage": stage, "error": str(error), "directory": str(case_dir)}
-                failures.append(failure)
-                print(f"FAIL {seed}:{stage}: {error}", flush=True)
-                if args.stop_on_failure:
-                    break
-        if failures and args.stop_on_failure:
-            break
-        if seed % 16 == 0:
-            print(f"checked seed {seed}; {len(passed)} passes; {len(failures)} failures", flush=True)
-    if not failures:
-        try:
-            passed.append(duplicate_cu_case(api, oracle, work, snapshot, env))
-            passed.extend(legacy_cases(api, oracle, work, snapshot, env))
-        except (AssertionError, OSError) as error:
-            failures.append({"seed": "duplicate-CU-conflicts", "error": str(error)})
-    report = {
-        "bald": str(bald), "snapshot": str(snapshot),
-        "binary_sha256": hashlib.file_digest(snapshot.open("rb"), "sha256").hexdigest(),
-        "gnu_library": base.gnu_libctf(), "seeds": args.seeds, "start_seed": args.start_seed,
-        "passed": passed, "failures": failures,
-        "source_mutation_guards_checked": source_guards_checked,
-        "generator": "GNU public ctf_create/add_*/write_mem APIs, independent GNU ctf_link flags0x10 reference; native ELF linking with libctf dlopen/dlmopen denied",
-        "work": str(work),
-    }
-    (work / "results.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(f"{len(passed)} checks passed; {len(failures)} failed; artifacts {work}", flush=True)
-    return int(bool(failures))
+def request(operation, data):
+    if operation == "legacy":
+        version, endian, path = data
+        Path(path).write_bytes(legacy_payload(version, endian))
+        return None
+    api = Api()
+    if operation == "dictionary":
+        seed, unit, mode, duplicate_cu, compress, path = data
+        payload = bytearray(dictionary(api, seed, unit, mode, duplicate_cu=duplicate_cu))
+        if compress:
+            payload[3] |= 1
+            payload = payload[:52] + zlib.compress(payload[52:])
+        Path(path).write_bytes(payload)
+        return None
+    if operation == "link":
+        inputs, output = data
+        api.link_files(list(map(Path, inputs)), Path(output))
+        return None
+    oracle = base.Oracle()
+    if operation == "library":
+        require_nonroot_linking(api, oracle, Path(data))
+        return base.gnu_libctf()
+    if operation == "legacy-kinds":
+        return sorted({json.loads(shape)[0] for shape, _ in oracle.graph(Path(data))["nodes"]})
+    if operation == "compare":
+        inputs, reference, native, prefix, allow_proof = data
+        return prove_with_gnu_loss(api, oracle, list(map(Path, inputs)), Path(reference), Path(native), Path(prefix), allow_proof)
+    if operation == "source-guards":
+        inputs, native, prefix = data
+        inputs, native, prefix = list(map(Path, inputs)), Path(native), Path(prefix)
+        source_closure_proof(api, oracle, inputs, native, prefix)
+        check_source_controls(api, oracle, inputs, native, prefix)
+        return None
+    if operation == "duplicate-cu":
+        inputs, reference, native, directory = data
+        return check_duplicate_cu(api, oracle, list(map(Path, inputs)), Path(reference), Path(native), Path(directory))
+    raise ValueError(f"unknown graph oracle operation: {operation}")
 
 
 if __name__ == "__main__":
-    try:
-        if len(sys.argv) == 3 and sys.argv[1] == "--probe-gnu-graph":
-            print(json.dumps(base.Oracle().graph(sys.argv[2])))
-            sys.exit(0)
-        sys.exit(main())
-    except base.Unavailable as error:
-        print(f"SKIP: {error}", file=sys.stderr)
-        sys.exit(77)
+    base.receipt(request)

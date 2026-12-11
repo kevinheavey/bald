@@ -40,6 +40,7 @@ Each script's `--help` (or docstring) has its options.
 | Check linkers installed by Cargo | `BALD_TEST_INSTALLED_LINKERS=/path/to/bin cargo test --locked -p bald-test-support-drivers --test installed_linkers -- --ignored` | Links from a temporary directory. Set `BALD_TEST_INSTALLED_LTO=llvm` for LLVM LTO, or `disabled` for builds without LTO. The default runs GCC LTO. |
 | Check standalone format binaries | `BALD_TEST_RELEASE_DIR=target/release cargo test --locked -p bald-test-support-python --test standalone_formats -- --ignored` | Build all five binaries first. Requires Clang and tar. Run `cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored` for package dependency isolation. |
 | Check ELF version bytes against GNU and LLD | `cargo test --locked -p bald-test-support-python --test elf_version_bytes byte_version_references -- --ignored` | See [ELF version bytes](#elf-version-bytes) for candidate and retained-link checks. |
+| Compare native CTF links with GNU | `cargo test --locked -p bald --test elf_debug_unwind native_ctf_ -- --nocapture` | See [Native CTF differential tests](#native-ctf-differential-tests) for toolchain and artifact options. |
 | Survey CLI contracts across drivers | `uv run --script scripts/difftest-cli.py target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
 | Build a reference linker | `scripts/build-reference-linker.sh wild\|mold` | Plain release build, so neither side uses PGO. |
 | Gate performance | `scripts/perf-gate.sh CONTROL_BINARY` | |
@@ -125,6 +126,27 @@ Set `BALD_TEST_VERSION_FAMILY` to `version`, `grammar`, `strings`, or
 selects a different LLD driver. The repair test stops after the first
 difference by default. With `BALD_TEST_VERSION_KEEP_GOING=1` it records the
 whole matrix and returns a failing status if any row differs.
+
+## Native CTF differential tests
+
+The Linux tests link GCC-generated CTF and graphs constructed through GNU
+libctf, then check their types and bindings against the GNU oracle. They use
+GNU binutils 2.44 and Python 3, with `BALD_REFERENCE_GNU_LD` and
+`BALD_REFERENCE_LIBCTF` available for alternate installations.
+
+```sh
+BALD_TEST_CTF_WORK=/tmp/bald-ctf BALD_TEST_CTF_GRAPH_SEEDS=128 \
+  cargo test --locked -p bald --test elf_debug_unwind native_ctf_ -- --nocapture
+```
+
+The Cargo test uses 16 graph seeds by default. Set
+`BALD_TEST_CTF_GRAPH_START_SEED` to select the first seed and
+`BALD_TEST_CTF_GRAPH_KEEP_GOING=1` to collect findings across the matrix.
+Set `BALD_TEST_LINKER` to test an existing Bald binary.
+`BALD_TEST_CTF_ORACLE_SELF_TEST=1` checks the compiler-generated oracle
+against GNU links. The ignored `prepare_native_ctf_benchmark_inputs` test
+generates the 20- and 100-object benchmark inputs under
+`$BALD_TEST_CTF_WORK/bench`.
 
 ## Incremental fallback matrix
 

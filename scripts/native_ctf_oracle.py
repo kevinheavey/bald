@@ -1,48 +1,18 @@
-#!/usr/bin/env python3
-"""GNU differential tests for native CTF. Only this test oracle loads libctf.
+"""Independent GNU libctf reader and exact semantic oracle for the Rust CTF tests."""
 
-uv run --script scripts/test-native-ctf.py --bald target/release/bald --work /tmp/ctf
---prepare-only --bench-dir DIR generates real GCC 20/100-object performance inputs.
-No Python packages or libctf development headers are needed. Exit 77 means tools
-are unavailable. Artifacts and complete commands are retained in --work.
-The reference is GNU libctf 2.44: BALD_REFERENCE_LIBCTF names it, else the
-system libctf is used (Ubuntu 24.04's 2.42 links non-root-visible types as
-root-visible; scripts/build-gnu-ld.sh builds 2.44).
-
-The native linker intentionally retains valid metadata from selected CTF inputs,
-including bindings GNU omits from final outputs. Types and roots must match
-GNU exactly. Native multiplicity may be lower when it deduplicates GNU copies,
-but must never add equivalent copies. GNU bindings must all survive; additional bindings must
-match an independent GNU -r --ctf-variables merge of the explicitly selected
-original object inputs. Only exact variable duplicates of object/function
-bindings are normalized away. A variable-only fixture checks real preservation.
-"""
-
-import argparse
 from collections import Counter, defaultdict, deque
 import ctypes as C
 import ctypes.util
 import json
 import os
 from pathlib import Path
-import shutil
 import struct
-import subprocess
 import sys
-import tempfile
 import zlib
 
 
 class Unavailable(Exception):
     pass
-
-
-def run(argv, *, env=None, check=True, timeout=60):
-    argv = [str(arg) for arg in argv]
-    result = subprocess.run(argv, capture_output=True, text=True, env=env, timeout=timeout)
-    if check and result.returncode:
-        raise AssertionError(f"{argv!r}\nexit {result.returncode}\n{result.stdout}{result.stderr}")
-    return result
 
 
 class Encoding(C.Structure):
@@ -426,88 +396,6 @@ def joint_facts(graphs):
     return facts
 
 
-SOURCES = {
-    "all": r"""
-typedef const volatile unsigned long cv_ulong;
-enum shade { RED = -7, GREEN = 3, BLUE = 99 };
-union number { long integer; double floating; char bytes[8]; };
-struct beta;
-struct alpha { struct beta *peer; struct alpha *next; int value; };
-struct beta { struct alpha *peer; union number value; };
-typedef int (*callback)(const char *restrict, unsigned, ...);
-struct packet { unsigned a:3; signed b:9; unsigned :2; unsigned c:18;
-    cv_ulong *qual; enum shade shade; union number values[3]; callback call;
-    struct alpha graph; float real; long double wide; _Bool flag; };
-struct packet packet;
-struct beta beta;
-int variadic(const char *restrict format, unsigned count, ...) { return count; }
-int (*function_pointer)(const char *restrict, unsigned, ...) = variadic;
-int entry(void) { return packet.a + beta.value.integer; }
-""",
-    "shared_a": r"""
-struct shared { int first; long second; struct shared *next; };
-struct shared shared_a;
-int shared_one(struct shared *s) { return s->first; }
-""",
-    "shared_b": r"""
-struct shared { int first; long second; struct shared *next; };
-struct shared shared_b;
-int shared_two(struct shared *s) { return s->second; }
-""",
-    "conflict_a": r"""
-struct clash { int a; }; enum collision { SAME = -1, ONLY_A = 17 };
-struct clash clash_a; enum collision enum_a;
-static int local_value;
-static int local_function(int value) { return value + local_value; }
-int conflict_one(void) { return local_function(clash_a.a); }
-""",
-    "conflict_b": r"""
-struct clash { long b; double extra; }; enum collision { SAME = 9, ONLY_B = 42 };
-struct clash clash_b; enum collision enum_b;
-static double local_value;
-static double local_function(double value) { return value + local_value; }
-double conflict_two(void) { return local_function(clash_b.extra); }
-""",
-    "forward": "struct completed; struct completed *opaque; int forward_fn(void) { return opaque != 0; }\n",
-    "complete": "struct completed { long payload; struct completed *next; }; struct completed complete;\n",
-    "dead": "struct discarded { int dead; }; struct discarded dead; int unused(void) { return dead.dead; }\n",
-    "start": "extern int entry(void); void _start(void) { volatile int result = entry(); (void)result; for (;;) {} }\n",
-    "enum_edges": r"""
-enum tiny { TINY_ZERO = 0, TINY_MAX = 127 };
-enum negative { NEGATIVE_MIN = -128, NEGATIVE_ZERO = 0 };
-enum medium { MEDIUM_MAX = 65535 };
-enum large { LARGE_MIN = -2147483647 - 1, LARGE_MAX = 2147483647 };
-enum unsigned_large { UNSIGNED_MAX = 0xffffffffU };
-enum __attribute__((packed)) packed { PACKED_A = 1, PACKED_B = 2 };
-struct enum_edges { enum tiny tiny; enum negative negative; enum medium medium;
- enum large large; enum unsigned_large unsigned_large; enum packed packed; };
-struct enum_edges enum_edges;
-""",
-    "storage_edges": r"""
-struct wide_bits { unsigned long long full:64; unsigned tail:1;
- signed long long signed_bits:63; unsigned long long last:1; __int128 wide; };
-struct huge { char prefix[8200]; unsigned last:3; long value; };
-union huge_union { char large[9000]; long double wide; };
-struct wide_bits wide_bits; struct huge huge; union huge_union huge_union;
-struct flexible { unsigned count; char bytes[]; }; struct flexible flexible;
-struct empty { }; struct empty empty;
-struct anonymous { union { int signed_value; unsigned raw; };
- struct { char x; long y; } inner; }; struct anonymous anonymous;
-struct zero_width { unsigned first:1; unsigned :0; unsigned second:1; };
-struct zero_width zero_width;
-_Complex float complex_float; _Complex double complex_double;
-_Complex long double complex_long_double; unsigned __int128 unsigned_wide;
-""",
-}
-
-
-def compile_sources(work, cc):
-    for name, source in SOURCES.items():
-        path = work / f"{name}.c"
-        path.write_text(source)
-        run([cc, "-gctf", "-O0", "-fPIC", "-fno-common", "-ffunction-sections", "-fdata-sections", "-c", path, "-o", work / f"{name}.o"])
-
-
 def normalize_redundant_variables(facts):
     # Variable sections overlap symbol tables. A variable is redundant only
     # when BOTH its name and complete graph signature match a symbol binding.
@@ -556,311 +444,46 @@ def compare(oracle, reference, candidate, output, source_proof=None):
         raise AssertionError(f"CTF semantic difference for {output.name}:\n{json.dumps(differences, indent=2)}")
 
 
-def compressed_fixture(work, objcopy):
-    raw = work / "uncompressed.ctf"
-    run([objcopy, "--dump-section", f".ctf={raw}", work / "all.o"])
-    data = bytearray(raw.read_bytes())
+def compress_payload(raw):
+    data = bytearray(Path(raw).read_bytes())
     endian = "<" if data[:2] == b"\xf2\xdf" else ">"
     version = data[2]
     if version != 4:
         raise Unavailable(f"GCC CTF version {version} unsupported in compression fixture")
-    # v4 uses a 52-byte header; CTF_F_COMPRESS applies to its payload.
-    if data[3] & 1:
-        payload = zlib.decompress(data[52:])
-    else:
-        payload = data[52:]
+    payload = zlib.decompress(data[52:]) if data[3] & 1 else data[52:]
     assert struct.unpack_from(endian + "I", data, 48)[0] > 0
     data[3] |= 1
-    raw.write_bytes(data[:52] + zlib.compress(payload))
-    run([objcopy, "--update-section", f".ctf={raw}", work / "all.o", work / "compressed.o"])
+    Path(raw).write_bytes(data[:52] + zlib.compress(payload))
 
 
-def variable_only_fixture(work, objcopy):
-    """Add a genuine variable record whose name has no ELF symbol counterpart."""
-    raw = work / "variable-only.ctf"
-    run([objcopy, "--dump-section", f".ctf={raw}", work / "all.o"])
-    data = bytearray(raw.read_bytes())
-    endian = "<" if data[:2] == b"\xf2\xdf" else ">"
-    assert data[2] == 4 and not data[3] & 1
-    varoff, typeoff, stroff, strlen = struct.unpack_from(endian + "IIII", data, 36)
-    assert typeoff - varoff >= 8 and len(data) == 52 + stroff + strlen
-    struct.pack_into(endian + "I", data, 52 + varoff, strlen)
-    name = b"ctf_only_variable\0"
-    data += name
-    struct.pack_into(endian + "I", data, 48, strlen + len(name))
-    raw.write_bytes(data)
-    run([objcopy, "--update-section", f".ctf={raw}", work / "all.o", work / "variable_only.o"])
-
-
-def check_retention_guard(args, work, oracle):
-    """Prove extra-binding allowance cannot admit unselected input metadata."""
-    source, obj = work / "unselected.c", work / "unselected.o"
-    source.write_text("int unselected_variable;\n")
-    run([args.cc, "-gctf", "-c", source, "-o", obj])
-    expected, polluted = work / "all-kinds.gnu.o", work / "oracle-polluted.o"
-    run([args.reference, "-r", work / "all.o", obj, "-o", polluted])
+def receipt(handler):
+    """Keep missing tools distinct from semantic differences."""
     try:
-        compare(oracle, expected, polluted, work / "oracle-unselected", source_proof=expected)
-    except AssertionError as error:
-        assert "unproven native bindings" in str(error), str(error)
-        assert "unselected_variable" in str(error), str(error)
+        result = handler(sys.argv[1], json.load(sys.stdin))
+    except Unavailable as error:
+        print(json.dumps({"unavailable": str(error)}))
+    except (AssertionError, OSError) as error:
+        print(json.dumps({"error": str(error)}))
     else:
-        raise AssertionError("source-proof guard admitted an unselected variable")
-    print("PASS retention proof rejects metadata from unselected input", flush=True)
+        print(json.dumps({"value": result}))
 
 
-def denial_shim(work, cc):
-    path = work / "deny-libctf.c"
-    path.write_bytes(Path(__file__).with_name("fixtures").joinpath("native-ctf/deny-libctf.c").read_bytes())
-    shared = work / "deny-libctf.so"
-    run([cc, "-shared", "-fPIC", path, "-ldl", "-o", shared])
-    return shared
-
-
-def check_oracle_mutations(work, oracle, cc):
-    """Prove that comparing GNU with itself cannot make the suite vacuous."""
-    original = SOURCES["all"]
-    expected = oracle.facts(work / "all.o")
-    descriptions = [json.loads(shape) for shape in expected["descriptions"]]
-    assert {shape[0] for shape in descriptions} == {1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13}
-    assert {3, 9, 18}.issubset({shape[5] for shape in descriptions if shape[0] == 1})
-    assert any(shape[0] == 5 and shape[-1] == 1 for shape in descriptions), "missing variadic function fixture"
-    assert any(binding[1] == "packet" for binding in expected["bindings"])
-    mutations = {
-        "member-offset": original.replace("int value;", "long padding; int value;"),
-        "enum-value": original.replace("GREEN = 3", "GREEN = 4"),
-        "array-bound": original.replace("values[3]", "values[4]"),
-        "bitfield-width": original.replace("unsigned a:3", "unsigned a:4"),
-        "function-argument": original.replace("unsigned count", "unsigned long count").replace("unsigned,", "unsigned long,"),
-        "qualifier": original.replace("const volatile unsigned long", "volatile unsigned long"),
-    }
-    for name, source in mutations.items():
-        path = work / f"oracle-{name}.c"
-        path.write_text(source)
-        obj = path.with_suffix(".o")
-        run([cc, "-gctf", "-O0", "-c", path, "-o", obj])
-        actual = oracle.facts(obj)
-        assert actual != expected, f"oracle missed intentional {name} mutation"
-    print(f"PASS oracle detects {len(mutations)} semantic mutations", flush=True)
-
-
-def candidate_driver(args):
-    if args.bald == args.reference:
-        return [args.bald]
-    return [args.bald, "-flavor", "ld.bfd"]
-
-
-def malformed_cases(args, work, native_env):
-    raw = work / "valid-for-mutation.ctf"
-    run([args.objcopy, "--dump-section", f".ctf={raw}", work / "all.o"])
-    valid = raw.read_bytes()
-    mutations = {f"truncate-{size}": valid[:size] for size in (1, 2, 3, 4, 12, 35, 51, 52, len(valid) - 1)}
-    bad = bytearray(valid)
-    bad[2] = 255
-    mutations["unknown-version"] = bytes(bad)
-    bad = bytearray(valid)
-    bad[36:40] = b"\xff\xff\xff\xff"  # variable-section offset exceeds file size
-    mutations["invalid-offset"] = bytes(bad)
-    bad = bytearray(valid)
-    bad[3] |= 1
-    mutations["invalid-zlib"] = bytes(bad[:52]) + b"not a zlib stream"
-    failures = []
-    for name, data in mutations.items():
-        raw.write_bytes(data)
-        obj, output = work / f"malformed-{name}.o", work / f"malformed-{name}.out.o"
-        run([args.objcopy, "--update-section", f".ctf={raw}", work / "all.o", obj])
-        try:
-            result = run([*candidate_driver(args), "-r", obj, "-o", output], env=native_env, check=False, timeout=5)
-            assert result.returncode > 0, f"malformed CTF must reject without signal: exit {result.returncode}"
-            assert "panicked at" not in result.stderr, result.stderr
-            assert "attempted to dlopen" not in result.stderr, result.stderr
-        except (AssertionError, subprocess.TimeoutExpired) as error:
-            failures.append({"name": f"malformed-{name}", "error": str(error)})
-    if not failures:
-        print(f"PASS safely rejects {len(mutations)} malformed/truncated CTF sections", flush=True)
-    return failures
-
-
-def prepare_bench(directory, cc):
-    directory.mkdir(parents=True, exist_ok=True)
-    objects = {True: [], False: []}
-    for index in range(100):
-        # Real GCC types with shared recursive graphs and unique leaf structs.
-        source = directory / f"unit-{index:03}.c"
-        source.write_text(f"""
-struct common {{ long value; struct common *next; }};
-enum state {{ READY = 3, BUSY = 17, DONE = 99 }};
-struct unit_{index} {{ struct common common; double data[16]; enum state state; }};
-struct unit_{index} global_{index};
-long function_{index}(struct common *node, long n) {{
-  return node ? node->value + n + global_{index}.state : n;
-}}
-""")
-        for ctf in (True, False):
-            obj = directory / (f"unit-{index:03}" + ("-ctf.o" if ctf else "-plain.o"))
-            run([cc, "-gctf" if ctf else "-g0", "-O2", "-fPIC", "-c", source, "-o", obj])
-            objects[ctf].append(str(obj))
-    manifest = {"compiler": run([cc, "--version"]).stdout.splitlines()[0], "cases": []}
-    for count in (20, 100):
-        for ctf in (True, False):
-            name = f"gcc-{count}-{'ctf' if ctf else 'plain'}"
-            arguments = ["-r", *objects[ctf][:count], "-o", str(directory / f"{name}.out.o")]
-            (directory / f"{name}.rsp").write_text("\n".join(arguments) + "\n")
-            manifest["cases"].append({"name": name, "args": arguments, "input_bytes": sum(Path(obj).stat().st_size for obj in objects[ctf][:count])})
-    (directory / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
-
-
-def suite(args, work, oracle):
-    probe = run([args.cc, "-gctf", "-c", "-x", "c", "/dev/null", "-o", work / "probe.o"], check=False)
-    if probe.returncode:
-        raise Unavailable(f"GCC -gctf is unavailable: {probe.stderr}")
-    compile_sources(work, args.cc)
-    run([args.cc, "-gctf", "-fshort-enums", "-c", work / "enum_edges.c", "-o", work / "short_enums.o"])
-    check_oracle_mutations(work, oracle, args.cc)
-    compressed_fixture(work, args.objcopy)
-    variable_only_fixture(work, args.objcopy)
-    variable_facts = oracle.facts(work / "variable_only.o")
-    assert any(category == "variables" and name == "ctf_only_variable" for category, name, _ in variable_facts["bindings"])
-    assert not any(category != "variables" and name == "ctf_only_variable" for category, name, _ in variable_facts["bindings"])
-    shim = denial_shim(work, args.cc)
-    # GNU links merge CTF; ELF links default to LLD's behaviour, which keeps it as is.
-    native_env = {**os.environ, "BALD_CACHE": "0", "LD_PRELOAD": str(shim)}
-    guard_probe = run([sys.executable, "-c", "import ctypes; ctypes.CDLL('libctf.so.0')"], env=native_env, check=False)
-    assert guard_probe.returncode == 98, "test libctf loading guard did not intercept dlopen"
-    # Denying dlopen alone would miss an ELF DT_NEEDED dependency.
-    dependencies = run(["readelf", "-d", args.bald]).stdout
-    if args.oracle_self_test:
-        native_env.pop("LD_PRELOAD")
-        args.bald = args.reference
-    else:
-        assert "libctf" not in dependencies, "native linker has a direct libctf dependency"
-    commands, passed, failed = [], [], []
-
-    def case(name, arguments, native_arguments=None, selected_inputs=None, reference_linker=None):
-        reference, candidate = work / f"{name}.gnu.o", work / f"{name}.native.o"
-        # Reusing --work after a failed link must never relink a stale output.
-        reference.unlink(missing_ok=True)
-        candidate.unlink(missing_ok=True)
-        command = [reference_linker or args.reference, *arguments, "-o", reference]
-        commands.append(command)
-        run(command)
-        source_proof = None
-        if selected_inputs is not None:
-            # Explicit selected-object lists exclude unextracted archive members.
-            # A GNU relocatable merge supplies exact linked graph signatures,
-            # including forward completion and normalized function names.
-            source_proof = work / f"{name}.source-proof.o"
-            command = [reference_linker or args.reference, "--ctf-variables", "-r", *selected_inputs, "-o", source_proof]
-            commands.append(command)
-            run(command)
-        command = [*candidate_driver(args), *(native_arguments or arguments), "-o", candidate]
-        commands.append(command)
-        try:
-            run(command, env=native_env)
-            compare(oracle, reference, candidate, work / name, source_proof)
-            passed.append(name)
-            print(f"PASS {name}", flush=True)
-        except (AssertionError, subprocess.TimeoutExpired) as error:
-            failed.append({"name": name, "error": str(error)})
-            print(f"FAIL {name}: {error}", flush=True)
-        return reference, candidate
-
-    obj = lambda name: str(work / f"{name}.o")
-    groups = ["all", "shared_a", "shared_b", "conflict_a", "conflict_b", "forward", "complete"]
-    case("all-kinds", ["-r", obj("all")])
-    check_retention_guard(args, work, oracle)
-    variable_native_args = None if args.oracle_self_test else ["-r", obj("variable_only")]
-    case("variable-only", ["--ctf-variables", "-r", obj("variable_only")], variable_native_args)
-    case("enum-storage", ["-r", obj("enum_edges")])
-    case("short-enums", ["-r", obj("short_enums")])
-    case("large-storage", ["-r", obj("storage_edges")])
-    case("dedup", ["-r", obj("shared_a"), obj("shared_b")])
-    case("conflicts", ["-r", obj("conflict_a"), obj("conflict_b")])
-    case("forward-only", ["-r", obj("forward")])
-    case("forward-complete", ["-r", obj("forward"), obj("complete")])
-    case("complete-forward", ["-r", obj("complete"), obj("forward")])
-    case("conflicts-reversed", ["-r", obj("conflict_b"), obj("conflict_a")])
-    reference, candidate = case("combined", ["-r", *map(obj, groups)])
-    if candidate.exists():
-        ref_relink, native_relink = case("relink", ["-r", str(reference)], ["-r", str(candidate)])
-        if native_relink.exists():
-            case("relink-twice", ["-r", str(ref_relink)], ["-r", str(native_relink)])
-        case("relink-new-input", ["-r", str(reference), obj("dead")], ["-r", str(candidate), obj("dead")])
-    case("compressed", ["-r", obj("compressed"), obj("shared_b")])
-    case("executable", ["-e", "_start", obj("start"), *map(obj, groups)], selected_inputs=[obj("start"), *map(obj, groups)])
-    case("shared", ["-shared", *map(obj, groups)], selected_inputs=list(map(obj, groups)))
-    case("gc", ["--gc-sections", "-e", "_start", obj("start"), obj("all"), obj("dead")], selected_inputs=[obj("start"), obj("all"), obj("dead")])
-    archive = work / "types.a"
-    run([args.ar, "rcs", archive, obj("all"), obj("dead")])
-    case("archive-extraction", ["-e", "_start", obj("start"), str(archive)], selected_inputs=[obj("start"), obj("all")])
-    case("archive-relocatable", ["-r", "-u", "entry", str(archive)])
-    case("archive-whole", ["-r", "--whole-archive", str(archive), "--no-whole-archive", obj("shared_a")])
-    # GCC -m32 needs no multilib runtime for compiling or relocatable links.
-    probe = run([args.cc, "-m32", "-gctf", "-c", work / "all.c", "-o", work / "ilp32.o"], check=False)
-    if probe.returncode == 0:
-        case("ilp32", ["-m", "elf_i386", "-r", obj("ilp32")])
-    else:
-        print("SKIP ilp32: GCC -m32 unavailable", flush=True)
-    for compiler, emulation in (("s390x-linux-gnu-gcc", "elf64_s390"), ("powerpc-linux-gnu-gcc", "elf32ppc"), ("powerpc64-linux-gnu-gcc", "elf64ppc")):
-        if not shutil.which(compiler):
-            print(f"SKIP {emulation}: {compiler} unavailable", flush=True)
-            continue
-        cross = work / f"{emulation}.o"
-        probe = run([compiler, "-gctf", "-c", work / "all.c", "-o", cross], check=False)
-        if probe.returncode:
-            print(f"SKIP {emulation}: compiler does not support -gctf", flush=True)
-            continue
-        # The host GNU linker need not implement a cross target's emulation.
-        # Use the matching compiler toolchain's linker for that oracle case.
-        reference_linker = shutil.which(compiler[:-3] + "ld")
-        if not reference_linker:
-            print(f"SKIP {emulation}: matching GNU cross linker unavailable", flush=True)
-            continue
-        case(emulation, ["-m", emulation, "-r", str(cross)], reference_linker=reference_linker)
-    if not args.oracle_self_test:
-        malformed_failures = malformed_cases(args, work, native_env)
-        failed.extend(malformed_failures)
-        if not malformed_failures:
-            passed.append("malformed-and-truncated")
-    (work / "commands.json").write_text(json.dumps(commands, indent=2, default=str) + "\n")
-    report = {"passed": passed, "failed": failed, "reference": args.reference, "bald": args.bald}
-    (work / "results.json").write_text(json.dumps(report, indent=2) + "\n")
-    return not failed
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bald", default="target/release/bald")
-    parser.add_argument("--reference", default=os.environ.get("BALD_REFERENCE_GNU_LD", shutil.which("ld.bfd") or "ld"))
-    parser.add_argument("--cc", default="gcc")
-    parser.add_argument("--objcopy", default="objcopy")
-    parser.add_argument("--ar", default="ar")
-    parser.add_argument("--work", type=Path)
-    parser.add_argument("--bench-dir", type=Path)
-    parser.add_argument("--prepare-only", action="store_true")
-    parser.add_argument("--oracle-self-test", action="store_true", help="validate the oracle and corpus using independent GNU links")
-    args = parser.parse_args()
-    if args.oracle_self_test:
-        args.bald = args.reference
-    for tool in (args.cc, args.reference, args.objcopy, args.ar):
-        if not shutil.which(tool):
-            raise Unavailable(f"missing tool: {tool}")
-    if args.bench_dir:
-        prepare_bench(args.bench_dir.resolve(), args.cc)
-    if args.prepare_only:
-        return 0
-    args.bald = str(Path(args.bald).resolve())
-    if not Path(args.bald).is_file():
-        raise Unavailable(f"missing Bald binary: {args.bald}")
-    work = args.work.resolve() if args.work else Path(tempfile.mkdtemp(prefix="bald-native-ctf-"))
-    work.mkdir(parents=True, exist_ok=True)
-    print(f"CTF artifacts: {work}", flush=True)
-    return 0 if suite(args, work, Oracle()) else 1
+def request(operation, data):
+    if operation == "library":
+        Oracle()
+        return gnu_libctf()
+    if operation == "compress":
+        compress_payload(data)
+        return None
+    oracle = Oracle()
+    if operation == "facts":
+        return oracle.facts(Path(data))
+    if operation == "compare":
+        ref, native, report, proof = data
+        compare(oracle, Path(ref), Path(native), Path(report), Path(proof) if proof is not None else None)
+        return None
+    raise ValueError(f"unknown oracle operation: {operation}")
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except Unavailable as error:
-        print(f"SKIP: {error}", file=sys.stderr)
-        sys.exit(77)
+    receipt(request)
