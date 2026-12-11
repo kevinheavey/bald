@@ -596,7 +596,11 @@ fn parse_with(
         "ThinLTO path replacement requires --thinlto-index-only"
     );
     ensure!(
-        !(opts.lto_adapter.prefix_replace.as_ref().is_some_and(|s| s.split(';').count() == 3)
+        !(opts
+            .lto_adapter
+            .prefix_replace
+            .as_deref()
+            .is_some_and(|prefix| bald_lto_control::native::needs_module_list(prefix.as_bytes()))
             && opts.lto_adapter.index_only.list().is_none()),
         "ThinLTO native prefix requires --thinlto-index-only=FILE"
     );

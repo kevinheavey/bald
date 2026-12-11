@@ -2,6 +2,8 @@
 //! from the command line to the plugin's loader and to ThinLTO workers, in
 //! the spellings below; every reader parses them here, so a spelling lives
 //! in one place and no control reaches LLVMgold by a missed filter.
+pub mod native;
+
 use std::fmt;
 
 /// One of Bald's controls among the plugin options.
@@ -13,7 +15,7 @@ pub enum Control<'a> {
     EmitLlvm,
     /// `--thinlto-emit-index-files`.
     EmitIndexFiles,
-    /// The native-object prefix of a three-field `--thinlto-prefix-replace`.
+    /// The complete `old;new;native` operand, accompanying LLVMgold's two-field replacement.
     NativePrefix(&'a str),
     /// `--lto=full|thin`.
     UnifiedLto(LtoMode),

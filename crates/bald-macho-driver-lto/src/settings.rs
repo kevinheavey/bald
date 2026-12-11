@@ -2,7 +2,7 @@
 //! Each is taken in the gold-plugin spelling `bald-lld-lto-options` gives
 //! it; one Mach-O LTO cannot honor is refused, not dropped.
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use bald_args_macho::MachoArgs;
 use bald_llvm_lto_adapter::adapter::Options;
 
@@ -39,13 +39,13 @@ pub fn settings(args: &MachoArgs) -> Result<LtoSettings> {
     settings.adapter.codegen_level = args.lto_cgo;
     let mut policies = Vec::new();
     for (given, options) in &args.lld_lto {
-        for option in options {
-            let joined = option.split_once('=');
-            let (key, value) = joined.unwrap_or((option, ""));
+        for option in bald_lto_control::native::options(options.iter().map(String::as_str)) {
+            let key = option.name;
+            let value = option.value.unwrap_or("");
             let adapter = &mut settings.adapter;
             match key {
                 "thinlto-index-only" => {
-                    adapter.index_only.request(joined.map(|(_, path)| std::path::Path::new(path)));
+                    adapter.index_only.request(option.value.map(std::path::Path::new));
                 }
                 "thinlto-emit-imports-files" => adapter.emit_imports = true,
                 "thinlto-prefix-replace" => adapter.prefix_replace = Some(value.to_owned()),
@@ -56,7 +56,7 @@ pub fn settings(args: &MachoArgs) -> Result<LtoSettings> {
                 "save-temps" => adapter.save_temps = true,
                 "-mcpu" => {
                     settings.backend.retain(|arg| !arg.starts_with("-mcpu="));
-                    settings.backend.push(option.clone());
+                    settings.backend.push(option.spelling.to_owned());
                 }
                 "lto-partitions" => adapter.partitions = value.parse().ok(),
                 "cache-policy" => policies.push(value),
@@ -65,11 +65,20 @@ pub fn settings(args: &MachoArgs) -> Result<LtoSettings> {
                 }
                 "jobs" => settings.threads = value.parse().ok().filter(|&jobs| jobs > 0),
                 // LLVM's own options, which the plugin passes to LLVM.
-                _ if key.starts_with('-') => settings.backend.push(option.clone()),
+                _ if key.starts_with('-') => settings.backend.push(option.spelling.to_owned()),
                 _ => bail!("{given} is not supported for Mach-O LTO by bald: {}", unsupported(key)),
             }
         }
     }
+    ensure!(
+        settings.adapter.index_only.list().is_some()
+            || !settings
+                .adapter
+                .prefix_replace
+                .as_deref()
+                .is_some_and(|prefix| bald_lto_control::native::needs_module_list(prefix.as_bytes())),
+        "ThinLTO native prefix requires --thinlto-index-only=FILE"
+    );
     if !policies.is_empty() {
         settings.adapter.cache_policy = Some(policies.join(":"));
     }

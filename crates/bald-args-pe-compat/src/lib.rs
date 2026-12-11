@@ -120,23 +120,17 @@ pub fn ignore_mingw_plugin_option(option: &str) -> Result<bool> {
 /// Apply one MinGW linker option's expansion before it joins the GNU plugin arguments.
 /// A raw plugin option of the same name does not request COFF index artifacts.
 pub fn mingw_lto_linker_options(options: &[String], tuning: &mut bald_llvm_lto_types::Tuning) -> Result<()> {
-    for option in options {
-        let joined = option.split_once('=');
-        let (key, value) = joined.unwrap_or((option, ""));
+    for option in bald_lto_control::native::options(options.iter().map(String::as_str)) {
+        let key = option.name;
         match key {
-            "thinlto-index-only" | "thinlto-emit-imports-files" | "thinlto-object-suffix-replace" => {
-                lto_option(key, joined.map(|(_, path)| path), tuning)?;
-            }
-            "thinlto-prefix-replace" => {
-                // LLVMgold gets two fields and a separate native-prefix control.
-                // The COFF adapter takes the original two- or three-field operand.
-                let fields = match options.last().and_then(|last| bald_lto_control::Control::parse(last)) {
-                    Some(bald_lto_control::Control::NativePrefix(fields)) => fields,
-                    _ => value,
-                };
-                lto_option(key, Some(fields), tuning)?;
+            "thinlto-index-only"
+            | "thinlto-emit-imports-files"
+            | "thinlto-object-suffix-replace"
+            | "thinlto-prefix-replace" => {
+                lto_option(key, option.value, tuning)?;
             }
             "sample-profile" | "cs-profile-path" => {
+                let value = option.value.unwrap_or("");
                 let profile = tuning.profiles.get_or_insert_with(Default::default);
                 if key == "sample-profile" {
                     profile.sample = Some(value.into());

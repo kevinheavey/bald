@@ -12,6 +12,7 @@ def index_selection(work, linker, dialect):
     name = "ld.lld" if dialect == "mingw" else dialect
     wasm = name == "wasm-ld"
     coff = name == "lld-link"
+    macho = name == "ld64.lld"
     module = "unit.obj" if coff or dialect == "mingw" else "unit.o"
     target, output, magic = {
         "ld.lld": ("x86_64-linux-gnu", "image.elf", b"\x7fELF"),
@@ -42,8 +43,10 @@ def index_selection(work, linker, dialect):
     # neither enable indexing nor redirect a list requested by a linker option.
     raw_options = (False, True) if dialect == "mingw" else (False,)
     remaps = (False, True) if dialect in ("mingw", "lld-link") else (False,)
-    for args, imports, prefix, raw, remap in product(histories, (False, True), (False, True) if wasm else (False,),
-                                                     raw_options, remaps):
+    # The last replacement owns all three fields. Exercise both override
+    # directions and distinguish an empty native directory from a nonempty one.
+    prefixes = [(), ("",), (";",), (";native/",), (";native/", ""), ("", ";native/")] if wasm or macho else [()]
+    for args, imports, prefix, raw, remap in product(histories, (False, True), prefixes, raw_options, remaps):
         names = [value for value in args if value is not None]
         winner = names[-1] if names else ""
         if not coff:
@@ -56,8 +59,8 @@ def index_selection(work, linker, dialect):
             flags.extend(["-o", output])
             index = "--thinlto-index-only"
             flags.extend(index if value is None else index + "=" + value for value in args)
-            if prefix:
-                flags.append("--thinlto-prefix-replace=old/;new/;native/")
+            base = "src/;indexes/" if macho else "old/;new/"
+            flags.extend("--thinlto-prefix-replace=" + base + tail for tail in prefix)
             if imports:
                 flags.append("--thinlto-emit-imports-files")
         else:
@@ -67,23 +70,29 @@ def index_selection(work, linker, dialect):
             if imports:
                 flags.append("/thinlto-emit-imports-files")
 
+        if macho and prefix:
+            flags.append("--thinlto-object-suffix-replace=.o;.native")
         if remap:
             if coff:
                 flags.extend(["/thinlto-prefix-replace:src/;indexes/;native/",
                               "/thinlto-object-suffix-replace:.obj;.native"])
             else:
                 flags.extend(["--thinlto-prefix-replace=src/;indexes/;native/",
-                              "--thinlto-object-suffix-replace=.obj;.native"])
+                              "--thinlto-object-suffix-replace=" + Path(module).suffix + ";.native"])
         if raw:
             spelling = "-plugin-opt=" if remap else "--plugin-opt="
-            operand = "thinlto-index-only=Raw.list" if imports else "thinlto-index-only"
+            operand = "thinlto-index-only"
+            if imports:
+                operand += "=Raw.list"
+            elif len(args) % 2 == 0:
+                operand += "="
             flags.append(spelling + operand)
         lists = (first, second, "Raw.list") if dialect == "mingw" else (first, second)
         for driver in (ref, named, automatic):
             with tempfile.TemporaryDirectory(dir=work) as directory:
                 cwd = Path(directory)
                 files = inputs
-                if remap:
+                if remap or (macho and prefix):
                     (cwd / "src").mkdir()
                     files = ["src/" + module]
                 for source, path in zip(inputs, files, strict=True):
@@ -91,8 +100,10 @@ def index_selection(work, linker, dialect):
                 sentinel = b"previous output\n"
                 for path in (output, *lists):
                     (cwd / path).write_bytes(sentinel)
-                result = subprocess.run([driver, *flags, *files], cwd=cwd, capture_output=True, timeout=30)
-                failure = prefix and not winner
+                command = [driver] if driver == ref else [driver, "--no-fork"]
+                result = subprocess.run([*command, *flags, *files], cwd=cwd, capture_output=True, timeout=30)
+                native_dir = bool(prefix and prefix[-1] == ";native/")
+                failure = native_dir and not winner
                 context = (driver, flags, result.returncode, result.stderr)
                 if result.returncode != int(failure) or result.stdout:
                     raise ValueError(context)
@@ -105,7 +116,10 @@ def index_selection(work, linker, dialect):
                 elif result.stderr:
                     raise ValueError(context)
                 for path in lists:
-                    listed = "native/unit.native" if remap else module
+                    if macho and prefix:
+                        listed = ("native/" if native_dir else "indexes/") + "unit.native"
+                    else:
+                        listed = "native/unit.native" if remap else module
                     contents = (listed + "\n").encode() if not failure and winner == path else sentinel
                     if (cwd / path).read_bytes() != contents:
                         raise ValueError((*context, path, (cwd / path).read_bytes(), contents))
@@ -115,9 +129,11 @@ def index_selection(work, linker, dialect):
                         raise ValueError((*context, "replaced the image"))
                 elif not image.startswith(magic):
                     raise ValueError((*context, "missing linked image"))
-                stem = "indexes/unit.native" if remap else module
+                stem = "indexes/unit.native" if remap or (macho and prefix) else module
                 summary = cwd / (stem + ".thinlto.bc")
-                indexing = bool(args) and not failure
+                # ld64.lld publishes summaries and imports on the way to this
+                # diagnostic. Bald validates the prefix before starting LLVM.
+                indexing = bool(args) and (not failure or (macho and driver == ref))
                 summaries = set(cwd.rglob("*.thinlto.bc"))
                 if summaries != ({summary} if indexing else set()):
                     raise ValueError((*context, summaries, summary))
