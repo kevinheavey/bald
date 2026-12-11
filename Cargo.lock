@@ -9449,6 +9449,7 @@ dependencies = [
  "bald-macho-driver-lto",
  "bald-macho-finish-emit",
  "bald-macho-incr",
+ "bald-macho-incr-churn",
  "bald-macho-incr-imports",
  "bald-macho-incr-linkedit",
  "bald-macho-incr-place",
@@ -9937,7 +9938,7 @@ dependencies = [
 name = "bald-macho-incr"
 version = "1.0.0"
 dependencies = [
- "bald-fast-relink-commit",
+ "bald-elf-replace-churn",
  "bald-fast-relink-plan",
  "bald-input-cache-io",
  "bald-input-cache-state",
@@ -9946,6 +9947,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-incr-body",
  "bald-macho-incr-changed",
+ "bald-macho-incr-churn",
  "bald-macho-incr-clear",
  "bald-macho-incr-data",
  "bald-macho-incr-exports",
@@ -10011,6 +10013,7 @@ name = "bald-macho-incr-changed"
 version = "1.0.0"
 dependencies = [
  "bald-ar",
+ "bald-binary-read",
  "bald-fast-relink-plan",
  "bald-id",
  "bald-input-archive",
@@ -10020,8 +10023,23 @@ dependencies = [
  "bald-macho-incr-state",
  "bald-macho-input",
  "bald-macho-patch-snapshot",
+ "bald-macho-read",
+ "bald-macho-types",
  "bald-rayon",
  "bald-rustc-unit-name",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-macho-incr-churn"
+version = "1.0.0"
+dependencies = [
+ "bald-args-common",
+ "bald-elf-replace-churn",
+ "bald-fast-relink-plan",
+ "bald-input-cache-state",
+ "bald-macho-incr-changed",
+ "bald-macho-patch-snapshot",
  "rustc-hash",
 ]
 

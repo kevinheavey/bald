@@ -13,6 +13,7 @@ bald-id.workspace = true
 bald-macho-driver-ld64.workspace = true
 rayon.workspace = true
 bald-ar.workspace = true
+bald-binary-read.workspace = true
 bald-fast-relink-plan.workspace = true
 bald-input-archive.workspace = true
 bald-input-fingerprint.workspace = true
@@ -20,6 +21,8 @@ bald-input-load.workspace = true
 bald-macho-incr-state.workspace = true
 bald-macho-input.workspace = true
 bald-macho-patch-snapshot.workspace = true
+bald-macho-read.workspace = true
+bald-macho-types.workspace = true
 bald-rustc-unit-name.workspace = true
 rustc-hash.workspace = true
 

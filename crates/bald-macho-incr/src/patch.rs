@@ -8,7 +8,7 @@ use bald_macho_incr_linkedit::linkedit::SymbolOptions;
 use bald_macho_incr_place::place::Split;
 use bald_macho_incr_slots::{LocalSlot, LocalSource, NewSlots};
 use bald_macho_incr_state::StateView;
-use bald_macho_patch_snapshot::{MemberKind, MemberRecord, ObjectRecord, Snapshot};
+use bald_macho_patch_snapshot::{MemberKind, Snapshot};
 use bald_output_io::OutputTransaction;
 use std::path::Path;
 
@@ -103,17 +103,19 @@ pub fn patch(
     #[cfg_attr(not(unix), expect(unused_mut))]
     let mut declined: Option<Box<Snapshot>> = None;
     #[cfg(unix)]
-    if let Some(result) = bald_macho_patch::incremental::patch(
-        &bald_macho_patch::patch::PatchRequest {
-            context: request.context,
-            cache: request.cache,
-            output: request.output,
-            transaction: request.transaction,
-        },
-        changes,
-        &state,
-        &mut declined,
-    ) {
+    if changes.churn.is_none()
+        && let Some(result) = bald_macho_patch::incremental::patch(
+            &bald_macho_patch::patch::PatchRequest {
+                context: request.context,
+                cache: request.cache,
+                output: request.output,
+                transaction: request.transaction,
+            },
+            changes,
+            &state,
+            &mut declined,
+        )
+    {
         phase("patch-plain");
         return result.map_err(Into::into);
     }
@@ -165,9 +167,9 @@ pub fn patch(
         .filter(|section| code(section.flags))
         .map(|section| section.cursor)
         .sum();
-    let changed_placed: u64 = (changed.iter())
-        .filter(|object| object.index < state.object_count())
-        .flat_map(|object| state.atoms(object.index))
+    let changed_placed: u64 = (changed.iter().map(|object| object.index).chain(removed.iter().copied()))
+        .filter(|&index| index < state.object_count())
+        .flat_map(|index| state.atoms(index))
         .filter(|atom| code(atom.section_attrs))
         .map(|atom| atom.slot.max(atom.size))
         .sum();
@@ -752,7 +754,7 @@ pub fn patch(
     }
     request.transaction.publish().map_err(|error| format!("the output cannot be published: {error}"))?;
     bald_input_cache_io::touch_modified(request.output).map_err(|_| "the output cannot be touched")?;
-    bald_fast_relink_commit::commit_foreign(request.cache, changes, &dirty);
+    bald_elf_replace_churn::commit_changes_with_state(request.cache, changes, &dirty, None);
 
     // The state and snapshot the next patch reads, written after the link.
     let new_uuid: [u8; 16] = OutputImage::read_at(file, image.uuid_field as u64, 16)
@@ -765,7 +767,7 @@ pub fn patch(
             object.structure = None;
         }
     }
-    update_snapshot(&mut snapshot, changes, &archives, &renamed);
+    bald_macho_incr_churn::update_snapshot(&mut snapshot, changes, &archives, &renamed);
     snapshot.uuid = new_uuid;
     // The next state is built after the link: it copies every name.
     let (retained_output, retained_cache) = (request.output.to_owned(), cache_path.to_owned());
@@ -838,53 +840,4 @@ pub fn read_tables_ahead(output: &std::path::Path) {
     let linkedit = image.segment("__LINKEDIT").map(|segment| (segment.fileoff, segment.filesize));
     let ranges: Vec<_> = tables.chain(linkedit).filter(|&(at, len)| at != 0 && len != 0).collect();
     bald_macho_incr_image::image::read_ahead(&file, &ranges);
-}
-
-/// The same-size snapshot's file paths and member hashes, which find the
-/// next patch's changed members, follow the inputs.
-fn update_snapshot(
-    snapshot: &mut Snapshot,
-    changes: &ForeignChanges,
-    archives: &[(String, Vec<bald_macho_incr_changed::ArchiveMember>)],
-    renamed: &[(String, String)],
-) {
-    let previous: rustc_hash::FxHashMap<_, _> = renamed.iter().map(|(old, new)| (new.as_str(), old.as_str())).collect();
-    for changed in &changes.files {
-        let original = previous.get(changed.path.as_str()).copied().unwrap_or(&changed.path);
-        let Some(file) = snapshot.files.iter_mut().find(|file| file.path == original) else {
-            continue;
-        };
-        if let Some((_, members)) = archives.iter().find(|(path, _)| *path == file.path) {
-            // Members now, each keeping what was recorded of the member it
-            // was; a new one is linked, and no same-size patch's to take.
-            let mut was: Vec<Option<MemberRecord>> = std::mem::take(&mut file.members).into_iter().map(Some).collect();
-            file.members = (members.iter())
-                .map(|member| {
-                    let previous =
-                        member.recorded.and_then(|index| was.get_mut(index)?.take()).map(|recorded| recorded.kind);
-                    let kind = match member.unlinked {
-                        Some(symbols) => MemberKind::Unlinked { symbols },
-                        None => previous.unwrap_or_else(|| {
-                            MemberKind::Linked(ObjectRecord { structure: None, sections: Vec::new() })
-                        }),
-                    };
-                    MemberRecord {
-                        name: member.name.clone(),
-                        content: member.content,
-                        loading: member.loading,
-                        providers: member.providers.clone(),
-                        kind,
-                    }
-                })
-                .collect();
-        } else if let Some(member) = file.members.first_mut() {
-            member.content = changed.content_hash;
-        }
-    }
-    let current: rustc_hash::FxHashMap<_, _> = renamed.iter().map(|(old, new)| (old.as_str(), new)).collect();
-    for file in &mut snapshot.files {
-        if let Some(new) = current.get(file.path.as_str()) {
-            file.path.clone_from(new);
-        }
-    }
 }

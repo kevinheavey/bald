@@ -221,7 +221,10 @@ fn link_inner(
         if incremental {
             bald_macho_incr::patch::read_tables_ahead(output);
         }
+        // Read before this link's record of its arguments replaces it.
+        let previous = incremental.then(|| bald_macho_incr_churn::exchange(input_context.cache_read()));
         let verdict = cached_foreign_relink(input_context.cache_read(), inputs, !incremental);
+        let verdict = bald_macho_incr_churn::churned(input_context.cache_read(), previous, verdict, inputs, stats);
         // A renamed input the debug map names needs its new path there, as
         // rustc renames its objects every build: a patch with no changed
         // bytes rewrites the debug map.

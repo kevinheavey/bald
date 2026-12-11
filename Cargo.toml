@@ -664,6 +664,7 @@ bald-macho-incr-body = { path = "crates/bald-macho-incr-body", version = "1.0.0"
 bald-macho-incr-chain-imports = { path = "crates/bald-macho-incr-chain-imports", version = "1.0.0" }
 bald-macho-incr-chain-pages = { path = "crates/bald-macho-incr-chain-pages", version = "1.0.0" }
 bald-macho-incr-changed = { path = "crates/bald-macho-incr-changed", version = "1.0.0" }
+bald-macho-incr-churn = { path = "crates/bald-macho-incr-churn", version = "1.0.0" }
 bald-macho-incr-clear = { path = "crates/bald-macho-incr-clear", version = "1.0.0" }
 bald-macho-incr-data = { path = "crates/bald-macho-incr-data", version = "1.0.0" }
 bald-macho-incr-exports = { path = "crates/bald-macho-incr-exports", version = "1.0.0" }

@@ -17,6 +17,9 @@ pub struct PatchRequest<'a, 'link, 'cache> {
 /// Patch the output for `changes` and commit the cache, or say why the
 /// link must run in full. Nothing is written unless every change is proven.
 pub fn patch(request: &PatchRequest<'_, '_, '_>, changes: &ForeignChanges) -> Result<(), String> {
+    if changes.churn.is_some() {
+        return Err("codegen units came and went, which only an incremental image's patch follows".into());
+    }
     let cache_path = request.cache.cache_path().ok_or("no relink cache")?;
     #[cfg(target_os = "macos")]
     {

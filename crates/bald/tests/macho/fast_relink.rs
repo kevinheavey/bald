@@ -1094,6 +1094,84 @@ fn incremental_renamed_units_patch_in_place_then_grow() {
     }
 }
 
+/// Where the call instructions in the first 64 words of `caller` land,
+/// through any jumps a patch left at a moved function's old address.
+fn call_targets(image: &[u8], caller: &str) -> Vec<u64> {
+    use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
+    let at = symbol_table(image).into_iter().find(|s| s.name == caller).unwrap().n_value;
+    let at_pc = |pc: u64| read_at_vmaddr(image, pc, 4).map(|b| Le::get_at::<u32>(&b, 0));
+    let target = |pc: u64, word: u32| pc.wrapping_add_signed(i64::from(((word << 6) as i32) >> 4));
+    (at..at + 256)
+        .step_by(4)
+        .filter_map(|pc| Some((pc, at_pc(pc)?)))
+        .filter(|&(_, word)| word & 0xfc00_0000 == 0x9400_0000)
+        .map(|(pc, word)| {
+            let mut to = target(pc, word);
+            while let Some(jump) = at_pc(to).filter(|word| word & 0xfc00_0000 == 0x1400_0000) {
+                to = target(to, jump);
+            }
+            to
+        })
+        .collect()
+}
+
+/// rustc repartitions a crate as an edit changes it, and names each new
+/// codegen unit anew: one replacing another is no rename. Under
+/// `--incremental` the patch removes the units that are gone and adds the
+/// new ones as objects, and the debug map, the callers and the next patch
+/// follow.
+#[test]
+fn incremental_patches_codegen_units_coming_and_going() {
+    use bald_test_support_macho::image::{read_at_vmaddr, symbol_table};
+    let Some(p) = Project::new() else { return };
+    let main = p.object("main.c", MAIN);
+    let scale_o = rustc_unit(&p, "app.4m1jvk3lf2rs0q5wr6g2i8b3m.1teze70.rcgu.o", "scale.c", &scale(1));
+    let unit = |name: &str, by: u32| rustc_unit(&p, name, "offset.c", &offset(by));
+    // As rustc orders a link: its objects, then the libraries.
+    let link = |unit: &Path| {
+        let out = p.t.path("inc/app");
+        std::fs::create_dir_all(p.t.path("inc")).unwrap();
+        let result = bald_test_support_macho::macho::link_command()
+            .args(["--incremental", "--no-fork", "--stats", "-arch", "arm64", "-syslibroot"])
+            .arg(&p.sdk.path)
+            .arg("-o")
+            .arg(&out)
+            .args([&main, &scale_o, unit])
+            .arg("-lSystem")
+            .env("BALD_CACHE", p.t.path("inc-cache"))
+            .output()
+            .unwrap();
+        assert_success(&result, "bald --incremental");
+        (out, String::from_utf8_lossy(&result.stderr).into_owned())
+    };
+    let first = unit("app.0a9xa7ue0u1vb0hk2ewdh8nmo.1teze70.rcgu.o", 2);
+    let (_, stats) = link(&first);
+    assert!(!patched(&stats), "{stats}");
+    let steps =
+        [("app.5cwoz1o2xxv4hrw9rplt8c444.1hfc9za.rcgu.o", 5), ("app.0a9xa7ue0u1vb0hk2ewdh8nmo.2zqpd0e.rcgu.o", 7)];
+    for (name, by) in steps {
+        p.settle();
+        let now = unit(name, by);
+        let (out, stats) = link(&now);
+        assert!(patched(&stats), "{name}:\n{stats}");
+        let map = nm_with(&["-a"], &out);
+        let units = map.lines().filter(|line| line.contains(" OSO ") && line.ends_with(".rcgu.o")).count();
+        assert!(map.contains(name) && units == 2, "{map}");
+        let (scratch, _) = p.link("scratch", &[&main, &scale_o, &now], false);
+        let (image, scratch) = (std::fs::read(&out).unwrap(), std::fs::read(scratch).unwrap());
+        let body = |image: &[u8]| {
+            let at = symbol_table(image).into_iter().find(|s| s.name == "_offset").unwrap().n_value;
+            (at, read_at_vmaddr(image, at, 8).unwrap())
+        };
+        let ((offset_at, patched_body), (_, scratch_body)) = (body(&image), body(&scratch));
+        assert_eq!(patched_body, scratch_body, "{name}");
+        assert!(call_targets(&image, "_main").contains(&offset_at), "{name}: _main does not call _offset");
+        if can_execute_macho() {
+            assert_eq!(String::from_utf8_lossy(&run(&out).stdout), format!("{}\n", 124 - by));
+        }
+    }
+}
+
 /// Without incremental compilation rustc numbers a crate's codegen units,
 /// `crate-extra.crate.hash-cgu.N.rcgu.o`. Each matches only itself, so an
 /// edit to one patches it alone, past a sibling the link left out.

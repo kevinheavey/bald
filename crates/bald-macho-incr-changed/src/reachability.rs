@@ -35,8 +35,10 @@ pub fn retained(
     {
         return None;
     }
-    let indices: FxHashMap<_, _> = (0..state.object_count()).map(|index| (state.object_name(index), index)).collect();
-    if indices.len() != state.object_count() {
+    // A gone object has no name, and holds nothing.
+    let named = (0..state.object_count()).filter(|&index| !state.object_name(index).is_empty());
+    let indices: FxHashMap<_, _> = named.clone().map(|index| (state.object_name(index), index)).collect();
+    if indices.len() != named.count() {
         return None;
     }
     let current: FxHashMap<_, _> = renamed.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect();
@@ -109,7 +111,9 @@ pub fn retained(
     }
     // Unknown loading modes (force_load, ObjC) need no special assumptions:
     // this proof succeeds only if all old members load even as lazy members.
-    reached.into_iter().all(|reached| reached).then_some(())
+    (reached.into_iter().enumerate())
+        .all(|(index, reached)| reached || state.object_name(index).is_empty())
+        .then_some(())
 }
 
 struct Graph<'a> {
