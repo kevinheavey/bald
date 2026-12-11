@@ -144,9 +144,10 @@ fn dlltool_import_ordinals_and_hints() {
         let ld = bald_test_support_pe::pe::mingw_tool(target.triple.split('-').next().unwrap(), "ld");
         if bald_test_support_pe::pe::has(&ld) {
             let reference = t.path("dlltool-client-gnu.dll");
-            run(Command::new(&ld).args(["-m", target.emulation, "--shared", "-e", "0", "-o"]).arg(&reference).args([
-                &consumer, &library,
-            ]));
+            run(Command::new(&ld)
+                .args(["-m", target.emulation, "--shared", "-e", "0", "-o"])
+                .arg(&reference)
+                .args([&consumer, &library]));
             assert_eq!(imported(&client), imported(&reference), "hints differ from GNU ld's");
         } else {
             ordinal_imports(&client);

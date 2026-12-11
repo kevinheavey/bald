@@ -25,11 +25,8 @@ fn pe_library_preserves_the_full_joined_suffix() {
 fn pe_library_form_determines_ownership_of_the_next_word() {
     let next = if kani::any() { Some("-m") } else { Some("--") };
     let bare: bool = kani::any();
-    let count = if bare {
-        operand_count(Driver::GnuPe, "-l", next)
-    } else {
-        operand_count(Driver::GnuPe, "-lfoo", next)
-    };
+    let count =
+        if bare { operand_count(Driver::GnuPe, "-l", next) } else { operand_count(Driver::GnuPe, "-lfoo", next) };
     assert_eq!(count, usize::from(bare));
     kani::cover!(bare && next == Some("--"));
     kani::cover!(!bare && next == Some("-m"));
