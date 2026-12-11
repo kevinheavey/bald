@@ -1,4 +1,5 @@
 pub mod input;
+pub mod pe;
 
 use bald_input_cache_patch::PatchPlan;
 

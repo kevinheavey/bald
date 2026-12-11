@@ -60,7 +60,7 @@ fn placing<'a>(
             0 => {
                 let Some(ci) = (s.index as usize).checked_sub(object.imports.len()) else { continue };
                 if let (Some(slot), Some(&Some(body))) = (bodies.get_mut(ci), functions.get(&(s.name, s.local()))) {
-                    *slot = Some(body);
+                    *slot = Some(crate::Placement::Retained(crate::BodyIndex(body)));
                 }
             }
             1 => {

@@ -31,6 +31,48 @@ pub struct Request<'a> {
 /// An entry's flags and value.
 type Terminal = (u64, u64);
 
+#[derive(Clone, Copy)]
+enum ExportBinding {
+    Absent,
+    Strong,
+    Weak,
+}
+
+impl ExportBinding {
+    fn of(entry: Option<Terminal>) -> Self {
+        match entry {
+            None => Self::Absent,
+            Some((flags, _)) if flags & WEAK_DEFINITION != 0 => Self::Weak,
+            Some(_) => Self::Strong,
+        }
+    }
+
+    fn check(
+        self,
+        next: Self,
+        name: &[u8],
+        weak_defines: bool,
+        local_got: impl FnOnce() -> bool,
+    ) -> Result<(), String> {
+        match (self, next) {
+            (Self::Weak, Self::Absent) => Err(format!("{} loses its weak export", String::from_utf8_lossy(name))),
+            (Self::Absent | Self::Strong | Self::Weak, Self::Weak) if !weak_defines => {
+                Err(format!("{} becomes the image's first weak export", String::from_utf8_lossy(name)))
+            }
+            // Direct callers of a formerly strong definition lack dyld bindings.
+            (Self::Absent | Self::Strong, Self::Weak) => {
+                Err("a new weak export needs fresh dyld coalescing bindings".into())
+            }
+            (Self::Weak, Self::Strong) if local_got() => {
+                Err("a former weak export needs fresh dyld coalescing bindings".into())
+            }
+            (Self::Weak, Self::Weak | Self::Strong) | (Self::Absent | Self::Strong, Self::Absent | Self::Strong) => {
+                Ok(())
+            }
+        }
+    }
+}
+
 /// The new trie, or `None` when every entry the patch could touch is
 /// already as the full link would write it.
 pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
@@ -79,31 +121,10 @@ pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
     for &name in &touched {
         let old = lookup(request.trie, name).ok_or("the export trie cannot be read")?;
         let new = wanted.get(name).copied();
-        match (old, new) {
-            // A weak copy elsewhere may now be the one to export; this
-            // patch does not know where it is.
-            (Some((flags, _)), None) if flags & WEAK_DEFINITION != 0 => {
-                return Err(format!("{} loses its weak export", String::from_utf8_lossy(name)));
-            }
-            (_, Some((flags, _))) if flags & WEAK_DEFINITION != 0 && !request.weak_defines => {
-                return Err(format!("{} becomes the image's first weak export", String::from_utf8_lossy(name)));
-            }
-            // Unchanged callers may still call directly or use a local GOT
-            // slot. Only an existing weak export already has dyld bindings.
-            (_, Some((flags, _)))
-                if flags & WEAK_DEFINITION != 0 && !old.is_some_and(|(f, _)| f & WEAK_DEFINITION != 0) =>
-            {
-                return Err("a new weak export needs fresh dyld coalescing bindings".into());
-            }
-            (Some((old_flags, _)), Some((new_flags, _)))
-                if old_flags & WEAK_DEFINITION != 0
-                    && new_flags & WEAK_DEFINITION == 0
-                    && request.state.local_got().any(|(used, _)| used.as_bytes() == name) =>
-            {
-                return Err("a former weak export needs fresh dyld coalescing bindings".into());
-            }
-            _ => same &= old == new,
-        }
+        ExportBinding::of(old).check(ExportBinding::of(new), name, request.weak_defines, || {
+            request.state.local_got().any(|(used, _)| used.as_bytes() == name)
+        })?;
+        same &= old == new;
     }
     if same {
         return Ok(None);
@@ -268,3 +289,15 @@ fn decode(trie: &[u8]) -> Option<Vec<(Vec<u8>, Terminal)>> {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn coalescing_transitions() {
+    use ExportBinding::{Absent, Strong, Weak};
+    for (old, allowed) in [(Absent, [true, true, false]), (Strong, [true, true, false]), (Weak, [false, true, true])] {
+        for (new, ok) in [Absent, Strong, Weak].into_iter().zip(allowed) {
+            assert_eq!(old.check(new, b"x", true, || false).is_ok(), ok);
+        }
+        assert!(old.check(Weak, b"x", false, || unreachable!()).is_err());
+    }
+    assert!(Weak.check(Strong, b"x", true, || true).is_err());
+}

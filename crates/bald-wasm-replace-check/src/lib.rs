@@ -1,6 +1,7 @@
 //! What a re-placing WebAssembly patch must find unchanged to keep every
 //! other input where it is: what the link makes of the replaced inputs
 //! beyond their symbols' places, and the bindings other inputs have.
+pub mod indices;
 use bald_wasm_object::object::Object;
 use bald_wasm_replace_state::State;
 use hashbrown::{HashMap, HashSet};
@@ -361,7 +362,7 @@ pub fn decode(field: &[u8], kind: u8) -> Option<i64> {
 /// chunks' `bodies` and data segments' addresses (`segments`).
 pub fn placed(
     object: &Object<'_>,
-    bodies: &[Option<u32>],
+    bodies: &[Option<indices::Placement>],
     segments: &[Option<u64>],
 ) -> (Vec<bald_wasm_replace_state::Function>, Vec<bald_wasm_replace_state::Data>) {
     use bald_wasm_replace_state::{Data, Function};
@@ -369,7 +370,7 @@ pub fn placed(
     let functions = defined(0)
         .filter_map(|s| {
             let body = bodies.get((s.index as usize).checked_sub(object.imports.len())?).copied().flatten()?;
-            Some(Function { name: s.name.to_owned(), local: s.local(), weak: s.weak(), body })
+            Some(Function { name: s.name.to_owned(), local: s.local(), weak: s.weak(), body: body.index().0 })
         })
         .collect();
     let data = defined(1)

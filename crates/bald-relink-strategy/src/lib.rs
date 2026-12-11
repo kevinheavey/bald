@@ -6,13 +6,14 @@ use bald_input_cache_format::recorded::RecordedCommand;
 use bald_input_cache_notes::DecodedCacheNotes;
 use bald_input_cache_state::{CacheCommit, CacheHandles};
 use bald_input_format::InputFormat;
-use bald_input_name::MetadataIdentity;
 use bald_relink_cost::{Cost, ENCODED_LEN, History, work};
+use previous::{AuthoritativeOutput, PreviousOutput};
 use std::io::Read;
 use std::path::PathBuf;
 use std::time::Instant;
 pub mod continuation;
 mod inputs;
+mod previous;
 #[cfg(test)]
 mod tests;
 
@@ -474,46 +475,37 @@ fn speculative_cold(cache: CacheCommit<'_>, args: &Args<'_>, format: InputFormat
     if !unasked {
         return None;
     }
-    match previous_output_kept(cache)? {
-        None => Some("first link"),
-        Some(false)
+    match previous_output(cache)? {
+        PreviousOutput::FirstLink => Some("first link"),
+        PreviousOutput::MovedOrChanged
             if !bald_output_retain::driven_by_rustc(bald_fast_relink_probe::direct_input_paths(
                 &args.common.inputs,
             )) =>
         {
             Some("its last output was moved or changed")
         }
-        Some(_) => None,
+        PreviousOutput::MovedOrChanged | PreviousOutput::Unchanged => None,
     }
 }
 
 /// Whether the output is as its last link left it: by the identity its cache
-/// recorded, or a cold link's [`first_mark`]. `Some(None)` for its first link.
+/// recorded, or a cold link's [`first_mark`]. `None` if routing is unavailable.
 /// An output a build renamed after linking (`<name>.tmp` to `<name>`) counts
 /// as kept while the renamed file is unchanged and small enough to copy
 /// back: the patch restores a copy of it (`bald_output_renamed`).
-fn previous_output_kept(cache: CacheCommit<'_>) -> Option<Option<bool>> {
+fn previous_output(cache: CacheCommit<'_>) -> Option<PreviousOutput> {
     let output = cache.output_path()?;
     let current = bald_input_cache_io::stat_path(output)
         .map(|(_, identity)| identity)
         .or_else(|| bald_output_renamed::previous_identity(output));
     // A cold link disowns the cache it found: the mark it left is newer.
-    if let Some(loaded) = cache
-        .read()
-        .loaded()
-        .filter(|loaded| loaded.recorded_command() != RecordedCommand::Unrecorded)
-        .map(|loaded| loaded.output().identity())
-        .filter(|id| id.size != u64::MAX)
-    {
-        return Some(Some(current == Some(loaded)));
+    if let Some(output) = cache.read().loaded().and_then(AuthoritativeOutput::recorded) {
+        return Some(output.compare(current));
     }
     let Ok(mark) = std::fs::read(first_mark(cache.cache_path()?)) else {
-        return Some(None);
+        return Some(PreviousOutput::FirstLink);
     };
-    let word = |at: usize| mark.get(at..at + 8).and_then(|bytes| Some(u64::from_le_bytes(bytes.try_into().ok()?)));
-    let left =
-        (|| Some(MetadataIdentity { size: word(0)?, mtime_ns: word(8)?, inode: word(16)?, device: word(24)? }))();
-    Some(Some(left.is_some() && left == current))
+    Some(AuthoritativeOutput::cold_mark(&mark).map_or(PreviousOutput::MovedOrChanged, |left| left.compare(current)))
 }
 
 /// The mark a cold link leaves beside its cache: the identity of the output
