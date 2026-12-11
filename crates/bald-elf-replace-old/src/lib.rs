@@ -234,7 +234,7 @@ pub fn from_cache(
             old.ranges.push((address, size, section.flags & SHF_EXECINSTR != 0));
         }
     }
-    if unchanged.is_none() && image.owns_indirect_resolver(&old.ranges) {
+    if unchanged.is_none() && bald_par::temp_root(|par| image.owns_indirect_resolver(par, &old.ranges)) {
         return Err("an old indirect function needs a full link".into());
     }
     // The full link's symbol table, which the slots index.
@@ -659,7 +659,7 @@ pub fn changed_objects<'a, 'l>(
         }
         let mut found = Vec::new();
         let mut pending = Vec::new();
-        let imports = image.import_names();
+        let imports = bald_par::temp_root(|par| image.import_names(par));
         // The ledger, in key order, is searched (a map of 74,000 took 5 ms); what this link remembered stands over it.
         let remembered: FxHashMap<&str, u64> = remembered.iter().map(|(key, hash)| (key.as_str(), *hash)).collect();
         let ledger = state.map_or(&[][..], |s| s.unchanged.as_slice());

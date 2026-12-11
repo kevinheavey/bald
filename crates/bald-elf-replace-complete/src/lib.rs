@@ -48,8 +48,8 @@ fn missing<'a>(
     dropped.dedup();
     let names: FxHashSet<_> =
         reach.references.keys().copied().filter(|name| !defined.contains(name) && !asked.contains(*name)).collect();
-    let globals = image.globals(&names);
-    let imports = image.imports(&names);
+    let globals = bald_par::temp_root(|par| image.globals(par, &names));
+    let imports = bald_par::temp_root(|par| image.imports(par, &names));
     let mut needed: Vec<_> = names
         .into_iter()
         .filter_map(|name| {
@@ -253,7 +253,7 @@ pub fn complete<'a>(
             let exported = if unexports {
                 FxHashSet::default()
             } else {
-                image.exports(&dropped.iter().map(Vec::as_slice).collect())
+                bald_par::temp_root(|par| image.exports(par, &dropped.iter().map(Vec::as_slice).collect()))
             };
             if let Some(name) = exported.iter().next() {
                 return Err(format!("the image exports {}, which goes", lossy(name)));
@@ -384,7 +384,10 @@ pub fn transitions<'s>(
     let bounds_unused = shelf.state.map(|s| s.bounds_unused);
     let removable = shelf.state.map_or(&[][..], |s| &s.imports);
     let old_names = changed.iter().flat_map(|c| c.old.globals.keys().map(Vec::as_slice)).collect();
-    if image.globals(&old_names).values().any(|s| s.is_some_and(|s| s.kind() == bald_elf_types::STT_GNU_IFUNC)) {
+    if bald_par::temp_root(|par| image.globals(par, &old_names))
+        .values()
+        .any(|s| s.is_some_and(|s| s.kind() == bald_elf_types::STT_GNU_IFUNC))
+    {
         return Err("an old indirect function needs a full link".into());
     }
     let mut new = FxHashSet::default();
@@ -422,8 +425,11 @@ pub fn transitions<'s>(
     named.extend(undefined.iter().cloned());
     let unimported = bald_elf_replace_imports::prove(image, changed, shelf, tables, &named, removable)?;
     weak::copies_still_read(image, changed, &|key, name| previously_named(shelf, key, name))?;
-    let known =
-        if new.is_empty() { FxHashMap::default() } else { image.globals(&new.iter().map(Vec::as_slice).collect()) };
+    let known = if new.is_empty() {
+        FxHashMap::default()
+    } else {
+        bald_par::temp_root(|par| image.globals(par, &new.iter().map(Vec::as_slice).collect()))
+    };
     // Nor is one an object this patch lays out again or drops defined: rustc
     // moved it to another codegen unit, and a hidden name is local to the
     // image's symbol table, which an LLD link writes.
@@ -455,11 +461,11 @@ pub fn transitions<'s>(
     ]
     .into_iter()
     .collect();
-    let bounds = image.globals(&bounds);
+    let bounds = bald_par::temp_root(|par| image.globals(par, &bounds));
     // Unchanged code bound a name the changed objects newly define to a
     // shared library, or left it undefined; any other use of it is in code
     // the full link dropped.
-    let imported = image.imports(&new.iter().map(Vec::as_slice).collect());
+    let imported = bald_par::temp_root(|par| image.imports(par, &new.iter().map(Vec::as_slice).collect()));
     if let Some(name) = imported.keys().next() {
         return Err(format!("{} is bound in unchanged code", lossy(name)));
     }
@@ -487,7 +493,7 @@ pub fn transitions<'s>(
     if !new.is_empty()
         && let Some(table) = image.symtab
     {
-        for &symbol in image.symbols().ok_or("the image symbols are unreadable")? {
+        for &symbol in bald_par::temp_root(|par| image.symbols(par)).ok_or("the image symbols are unreadable")? {
             if symbol.shndx == u32::from(SHN_UNDEF)
                 && let Some(name) = image.elf.symbol_name(table, symbol)
                 && new.contains(name)
@@ -499,10 +505,10 @@ pub fn transitions<'s>(
         }
     }
     // A name the image defines needs no import.
-    let defined = image.globals(&undefined.iter().map(Vec::as_slice).collect());
-    let copied = image.copied_imports(&undefined.iter().map(Vec::as_slice).collect())?;
+    let defined = bald_par::temp_root(|par| image.globals(par, &undefined.iter().map(Vec::as_slice).collect()));
+    let copied = bald_par::temp_root(|par| image.copied_imports(par, &undefined.iter().map(Vec::as_slice).collect()))?;
     undefined.retain(|name| !defined.contains_key(name) || copied.contains_key(name) || wanted.contains(name));
-    let imports = image.imports(&undefined.iter().map(Vec::as_slice).collect());
+    let imports = bald_par::temp_root(|par| image.imports(par, &undefined.iter().map(Vec::as_slice).collect()));
     let mut queried = undefined;
     queried.extend(visible.iter().cloned());
     if queried.is_empty() {

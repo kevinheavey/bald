@@ -42,7 +42,7 @@ pub fn unnamed(
     let mut names: FxHashSet<Vec<u8>> =
         whole().flat_map(defined).filter(|name| !exported.contains(name) && !required.contains(name)).collect();
     let named = shelf.named(&names, &whole().map(|c| c.key.clone()).collect());
-    let exports = image.exports(&names.iter().map(Vec::as_slice).collect());
+    let exports = bald_par::temp_root(|par| image.exports(par, &names.iter().map(Vec::as_slice).collect()));
     names.retain(|name| !named.contains(name) && !exports.contains(name.as_slice()));
     names
 }
@@ -86,7 +86,9 @@ fn named(
         held.chain(bound.iter().copied()).filter(|name| keys.contains(&key(name))).collect();
     // A large image has a million names to hash: only for a name the
     // changed objects hold no longer.
-    if let (Some(table), Some(symbols)) = (image.symtab.filter(|_| names.len() < keys.len()), image.symbols()) {
+    if let (Some(table), Some(symbols)) =
+        (image.symtab.filter(|_| names.len() < keys.len()), bald_par::temp_root(|par| image.symbols(par)))
+    {
         let defined = par.iter(symbols).filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF));
         let of_image = defined.filter_map(|symbol| image.elf.symbol_name(table, *symbol));
         names.extend(of_image.filter(|name| keys.contains(&key(name))).collect::<Vec<_>>());
@@ -163,7 +165,10 @@ pub fn settle(
     // A shared library binds its own exports as it does imports; a binding
     // in a changed object's own slots goes with them.
     let own = crate::owned(changed);
-    let bound: FxHashSet<&[u8]> = image.import_names().into_iter().chain(image.bound_exports(&own)).collect();
+    let bound: FxHashSet<&[u8]> = bald_par::temp_root(|par| image.import_names(par))
+        .into_iter()
+        .chain(bald_par::temp_root(|par| image.bound_exports(par, &own)))
+        .collect();
     let unsure: FxHashSet<Vec<u8>> = (bound.iter().copied())
         .filter(|name| !gone.iter().any(|gone| gone == name))
         .filter(|name| !either(&|name| used.contains(name), name) && either(&lost_use, name))
@@ -188,7 +193,8 @@ pub fn settle(
     // A changed object's own such definition keeps its address, and so its section, unless unpinned.
     let mut own_defined: FxHashSet<_> = defined.extract_if(|n| changed.iter().any(|c| defines(&c, n))).collect();
     let both: FxHashSet<&[u8]> = defined.iter().chain(&own_defined).map(Vec::as_slice).collect();
-    let (exported, held_by_image) = (image.exports(&both), image.globals(&both));
+    let (exported, held_by_image) =
+        (bald_par::temp_root(|par| image.exports(par, &both)), bald_par::temp_root(|par| image.globals(par, &both)));
     defined.retain(|name| held_by_image.contains_key(name) && !exported.contains(name));
     own_defined.retain(|name| held_by_image.contains_key(name) && !exported.contains(name));
     // What tells each object in the full link's records.

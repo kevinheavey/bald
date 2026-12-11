@@ -66,21 +66,13 @@ impl<'a> Image<'a> {
     }
 
     /// The names of the shared-library variables the image holds copies of.
-    pub fn copied_names(&self) -> Result<Vec<&'a [u8]>, String> {
-        Ok(bald_par::temp_root(|par| self.copy_definitions(par))?.iter().map(|definition| definition.name).collect())
+    pub fn copied_names(&self, par: &bald_par::Par) -> Result<Vec<&'a [u8]>, String> {
+        Ok(self.copy_definitions(par)?.iter().map(|definition| definition.name).collect())
     }
 
     /// These definitions still import DSO data: retain version and last-use
     /// checks even though their relocation targets are executable addresses.
-    pub fn copied_imports(&self, names: &FxHashSet<&[u8]>) -> Result<FxHashMap<Vec<u8>, Import>, String> {
-        bald_par::temp_root(|par| self.copied_imports_in(par, names))
-    }
-
-    pub(super) fn copied_imports_in(
-        &self,
-        par: &Par,
-        names: &FxHashSet<&[u8]>,
-    ) -> Result<FxHashMap<Vec<u8>, Import>, String> {
+    pub fn copied_imports(&self, par: &Par, names: &FxHashSet<&[u8]>) -> Result<FxHashMap<Vec<u8>, Import>, String> {
         let mut found = FxHashMap::default();
         for d in self.copy_definitions(par)? {
             if names.contains(d.name) {

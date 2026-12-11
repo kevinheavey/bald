@@ -151,9 +151,9 @@ pub fn compress_sections<'link>(
                 // Fixed shard boundaries and a fixed level keep the stream, and so
                 // the whole link, byte-identical across runs and thread counts.
                 let stream = if scheme == bald_args_elf::DebugCompress::Zstd {
-                    compression.zstd(&scratch)
+                    bald_par::temp_root(|par| compression.zstd(par, &scratch))
                 } else {
-                    compression.zlib(&scratch, bald_debug_compress::ZLIB_LEVEL)
+                    bald_par::temp_root(|par| compression.zlib(par, &scratch, bald_debug_compress::ZLIB_LEVEL))
                 };
                 let chdr = Chdr {
                     ch_type,

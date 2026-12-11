@@ -227,7 +227,7 @@ pub fn plan(
     let names = bald_elf_replace_copies::names_of(objects.iter().map(|(object, _)| *object));
     // Multiple providers require a full link: the image does not record the winner.
     let mut image_globals = FxHashMap::default();
-    for (name, symbol) in image.globals(&names) {
+    for (name, symbol) in bald_par::temp_root(|par| image.globals(par, &names)) {
         let symbol = symbol.ok_or_else(|| format!("{} has several definitions", String::from_utf8_lossy(&name)))?;
         image_globals.insert(name, symbol);
     }
@@ -236,7 +236,7 @@ pub fn plan(
         bald_elf_replace_object::identity::visibility(object, &image_globals, &owned)?;
     }
     image_globals.retain(|name, _| !options.unused.contains(name));
-    let mut imports = image.imports(&names);
+    let mut imports = bald_par::temp_root(|par| image.imports(par, &names));
     imports.extend(options.imports.iter().cloned());
     let owned = Spans::new((objects.iter()).flat_map(|(_, old)| &old.ranges).map(|&(start, size, _)| (start, size)));
     let in_old = |address: u64| owned.contains(address);
@@ -361,10 +361,13 @@ pub fn plan(
         if !pinned.get(name).is_some_and(|p| p.weak && !p.shared) || !defines[*original].contains(name.as_slice()) {
             return Err("the original weak function is no longer independently placed".into());
         }
-        *original = bald_elf_replace_copies::strong_owner(
-            name,
-            objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
-        )?;
+        *original = bald_par::temp_root(|par| {
+            bald_elf_replace_copies::strong_owner(
+                par,
+                name,
+                objects.iter().map(|(object, old)| (*object, old.present.is_none() && old.folded.is_empty())),
+            )
+        })?;
         if !defines[*original].contains(name.as_slice()) {
             return Err("the strong function would be discarded".into());
         }
@@ -464,7 +467,7 @@ pub fn plan(
         }
     }
     if let Some(added) = &options.shared {
-        plan.preemptible = image.preemptible(&names);
+        plan.preemptible = bald_par::temp_root(|par| image.preemptible(par, &names));
         plan.preemptible.extend(added.iter().cloned());
     }
     (plan.globals, plan.imports) = (image_globals, imports);
@@ -609,7 +612,11 @@ fn definitions_of<'o>(
                 }
                 // Input order selects weak copies; COMDAT copies share one definition.
                 let grouped = (object.groups.iter()).any(|group| group.comdat && group.members.contains(&section));
-                let identical = || bald_elf_replace_copies::identical(object, section, symbol, other, output);
+                let identical = || {
+                    bald_par::temp_root(|par| {
+                        bald_elf_replace_copies::identical(par, object, section, symbol, other, output)
+                    })
+                };
                 // A definition the image holds as a local does not show its strength.
                 if matches!(other.binding(), STB_WEAK | bald_elf_types::STB_LOCAL) && !grouped && !identical() {
                     return Err(format!(

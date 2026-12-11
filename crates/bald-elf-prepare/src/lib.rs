@@ -109,7 +109,7 @@ pub fn prepare_link_expanded<'link>(
             input_types::RawInput::Object(_) | input_types::RawInput::Member(_) => {}
         }
     }
-    let mut needed = bald_elf_needed::load(input_context, args, &line)?;
+    let mut needed = bald_par::temp_root(|par| bald_elf_needed::load(par, input_context, args, &line))?;
     drop(line);
     if !needed.line.is_empty() {
         bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
@@ -282,7 +282,7 @@ pub fn prepare_link_expanded<'link>(
                             | input_types::RawInput::Member(_) => None,
                         })
                         .collect();
-                    needed = bald_elf_needed::load(input_context, args, &line)?;
+                    needed = bald_par::temp_root(|par| bald_elf_needed::load(par, input_context, args, &line))?;
                     drop(line);
                     if !needed.line.is_empty() {
                         bald_elf_extraction_dependencies::annotate(&mut raw, &needed);
@@ -725,7 +725,7 @@ fn copy_needed<'link>(
             }
         }
     }
-    let copied = bald_elf_needed::copied(input_context, args, &line, &kept)?;
+    let copied = bald_par::temp_root(|par| bald_elf_needed::copied(par, input_context, args, &line, &kept))?;
     drop(line);
     raw.extend((copied.into_iter()).map(|library| input_types::RawInput::Dso(Box::new(library))));
     Ok(raw)

@@ -184,8 +184,8 @@ impl<'a> Image<'a> {
             looked: bald_par::Mutex::default(),
         })
     }
-    pub fn symbols(&self) -> Option<&[Symbol]> {
-        bald_par::temp_root(|par| self.symbols_in(par))
+    pub fn symbols(&self, par: &bald_par::Par) -> Option<&[Symbol]> {
+        self.symbols_in(par)
     }
     /// `symbols`. The table is read outside the cell, on every core: two
     /// asking at once may both read it, and one is kept.
@@ -196,67 +196,65 @@ impl<'a> Image<'a> {
     /// was global in its object. A hidden global is local in the output, but
     /// keeps its visibility. A name several objects define (weak copies)
     /// maps to `None`: the table does not say which one references bind to.
-    pub fn globals(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Option<Symbol>> {
-        bald_par::temp_root(|par| {
-            let mut found = FxHashMap::default();
-            if names.is_empty() {
-                return found;
-            }
-            let table = self.symtab.and_then(|table| self.elf.sections.get(table));
-            let strings = table.and_then(|table| self.elf.bytes(usize::try_from(table.link).ok()?));
-            let (Some(symbols), Some(strings)) = (self.symbols_in(par), strings) else {
-                return found;
-            };
-            // A large image has a million symbols and few are asked for: each
-            // is told from all of them by the first bytes of its name. Mangled
-            // names share those by the thousand: one that does is measured.
-            // (Not held while the table is read, on every core: one of them may ask too.)
-            let fresh: Vec<&[u8]> = self.looked.with(|looked| {
-                names.iter().copied().filter(|name| !name.contains(&0) && !looked.contains_key(*name)).collect()
+    pub fn globals(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Option<Symbol>> {
+        let mut found = FxHashMap::default();
+        if names.is_empty() {
+            return found;
+        }
+        let table = self.symtab.and_then(|table| self.elf.sections.get(table));
+        let strings = table.and_then(|table| self.elf.bytes(usize::try_from(table.link).ok()?));
+        let (Some(symbols), Some(strings)) = (self.symbols_in(par), strings) else {
+            return found;
+        };
+        // A large image has a million symbols and few are asked for: each
+        // is told from all of them by the first bytes of its name. Mangled
+        // names share those by the thousand: one that does is measured.
+        // (Not held while the table is read, on every core: one of them may ask too.)
+        let fresh: Vec<&[u8]> = self.looked.with(|looked| {
+            names.iter().copied().filter(|name| !name.contains(&0) && !looked.contains_key(*name)).collect()
+        });
+        let named = fresh.clone();
+        let (long, short): (Vec<&[u8]>, Vec<&[u8]>) = named.into_iter().partition(|name| name.len() >= 8);
+        let mut headed: FxHashMap<&[u8], FxHashSet<&[u8]>> = FxHashMap::default();
+        // And of those, most are of no length that is asked for: a name's
+        // end is found a word at a time, and it is hashed only then.
+        let mut lengths = [false; 1024];
+        long.iter().for_each(|name| lengths[name.len().min(1023)] = true);
+        long.into_iter().for_each(|name| _ = headed.entry(&name[..8]).or_default().insert(name));
+        let hit = |symbol: &Symbol| {
+            let rest = strings.get(symbol.name as usize..).filter(|_| eligible(symbol))?;
+            let is = |name: &&&[u8]| rest.get(name.len()) == Some(&0) && rest.starts_with(name);
+            let long = rest.get(..8).and_then(|head| headed.get(head));
+            let long = long.and_then(|named| {
+                let name = &rest[..memchr::memchr(0, rest)?];
+                lengths[name.len().min(1023)].then(|| named.get(name).copied()).flatten()
             });
-            let named = fresh.clone();
-            let (long, short): (Vec<&[u8]>, Vec<&[u8]>) = named.into_iter().partition(|name| name.len() >= 8);
-            let mut headed: FxHashMap<&[u8], FxHashSet<&[u8]>> = FxHashMap::default();
-            // And of those, most are of no length that is asked for: a name's
-            // end is found a word at a time, and it is hashed only then.
-            let mut lengths = [false; 1024];
-            long.iter().for_each(|name| lengths[name.len().min(1023)] = true);
-            long.into_iter().for_each(|name| _ = headed.entry(&name[..8]).or_default().insert(name));
-            let hit = |symbol: &Symbol| {
-                let rest = strings.get(symbol.name as usize..).filter(|_| eligible(symbol))?;
-                let is = |name: &&&[u8]| rest.get(name.len()) == Some(&0) && rest.starts_with(name);
-                let long = rest.get(..8).and_then(|head| headed.get(head));
-                let long = long.and_then(|named| {
-                    let name = &rest[..memchr::memchr(0, rest)?];
-                    lengths[name.len().min(1023)].then(|| named.get(name).copied()).flatten()
-                });
-                long.or_else(|| short.iter().find(is).copied()).map(|name| (name, self.addressed(*symbol)))
-            };
-            let hits: Vec<(&[u8], Symbol)> = if fresh.is_empty() {
-                Vec::new()
-            } else if symbols.len() < 1 << 16 {
-                symbols.iter().filter_map(hit).collect()
-            } else {
-                par.iter(symbols).filter_map(hit).collect()
-            };
-            let mut said: FxHashMap<&[u8], Option<Symbol>> = FxHashMap::default();
-            for (name, symbol) in hits {
-                said.entry(name).and_modify(|seen| *seen = None).or_insert(Some(symbol));
+            long.or_else(|| short.iter().find(is).copied()).map(|name| (name, self.addressed(*symbol)))
+        };
+        let hits: Vec<(&[u8], Symbol)> = if fresh.is_empty() {
+            Vec::new()
+        } else if symbols.len() < 1 << 16 {
+            symbols.iter().filter_map(hit).collect()
+        } else {
+            par.iter(symbols).filter_map(hit).collect()
+        };
+        let mut said: FxHashMap<&[u8], Option<Symbol>> = FxHashMap::default();
+        for (name, symbol) in hits {
+            said.entry(name).and_modify(|seen| *seen = None).or_insert(Some(symbol));
+        }
+        self.looked.with(|looked| {
+            looked.extend(fresh.iter().map(|name| (name.to_vec(), said.get(name).copied())));
+            found.extend(names.iter().filter_map(|name| Some((name.to_vec(), (*looked.get(*name)?)?))));
+        });
+        self.add_copied_globals(par, names, &mut found);
+        self.add_folded(names, &mut found);
+        self.add_localized(par, names, &mut found);
+        for (name, symbol) in found.iter_mut().filter(|_| !self.pinned.is_empty()) {
+            if let (Some(symbol), Some(&address)) = (symbol.as_mut(), self.pinned.get(name)) {
+                symbol.value = address;
             }
-            self.looked.with(|looked| {
-                looked.extend(fresh.iter().map(|name| (name.to_vec(), said.get(name).copied())));
-                found.extend(names.iter().filter_map(|name| Some((name.to_vec(), (*looked.get(*name)?)?))));
-            });
-            self.add_copied_globals(par, names, &mut found);
-            self.add_folded(names, &mut found);
-            self.add_localized(par, names, &mut found);
-            for (name, symbol) in found.iter_mut().filter(|_| !self.pinned.is_empty()) {
-                if let (Some(symbol), Some(&address)) = (symbol.as_mut(), self.pinned.get(name)) {
-                    symbol.value = address;
-                }
-            }
-            found
-        })
+        }
+        found
     }
     /// A previous `globals` query's proof of regular-global provenance for a local name.
     /// `None` leaves unqueried names conservative; false excludes a regular-global origin.
@@ -343,10 +341,8 @@ impl<'a> Image<'a> {
     }
 
     /// Every symbol `globals` answers from, with its name.
-    pub fn named_globals(&self) -> &[(&'a [u8], Symbol)] {
-        bald_par::temp_root(|par| {
-            self.named.get_or_init(par, |par| self.name_globals(par)).as_deref().unwrap_or_default()
-        })
+    pub fn named_globals(&self, par: &bald_par::Par) -> &[(&'a [u8], Symbol)] {
+        self.named.get_or_init(par, |par| self.name_globals(par)).as_deref().unwrap_or_default()
     }
 
     fn name_globals(&self, par: &Par) -> Option<Named<'a>> {
@@ -368,14 +364,14 @@ impl<'a> Image<'a> {
 
     /// The address of each of `names` that names one thread-local symbol of
     /// `.symtab`, local or global.
-    pub fn thread_locals(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, u64> {
+    pub fn thread_locals(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, u64> {
         if names.is_empty() {
             return FxHashMap::default();
         }
         let (Some(table), Some(tls)) = (self.symtab, self.tls) else {
             return FxHashMap::default();
         };
-        let symbols = self.symbols().unwrap_or_default();
+        let symbols = self.symbols(par).unwrap_or_default();
         let strings = (self.elf.sections.get(table))
             .and_then(|s| self.elf.bytes(usize::try_from(s.link).ok()?))
             .unwrap_or_default();
@@ -391,8 +387,8 @@ impl<'a> Image<'a> {
         (found.into_iter()).filter_map(|(name, at)| Some((name, at?))).collect()
     }
 
-    pub fn import_names(&self) -> FxHashSet<&'a [u8]> {
-        bald_par::temp_root(|par| self.import_names_in(par))
+    pub fn import_names(&self, par: &bald_par::Par) -> FxHashSet<&'a [u8]> {
+        self.import_names_in(par)
     }
 
     fn import_names_in(&self, par: &Par) -> FxHashSet<&'a [u8]> {
@@ -410,17 +406,17 @@ impl<'a> Image<'a> {
     /// The names of the definitions `.dynsym` exports that a dynamic
     /// relocation binds: a shared library's own references to them. A
     /// relocation at an address `gone` takes does not count.
-    pub fn bound_exports(&self, gone: &dyn Fn(u64) -> bool) -> Vec<&'a [u8]> {
+    pub fn bound_exports(&self, par: &bald_par::Par, gone: &dyn Fn(u64) -> bool) -> Vec<&'a [u8]> {
         let Some(table) = self.dynsym else {
             return Vec::new();
         };
-        let symbols = bald_par::temp_root(|par| self.elf.symbols(par, table)).unwrap_or_default();
+        let symbols = self.elf.symbols(par, table).unwrap_or_default();
         // Each once, by its place in the table: the bindings are tens of
         // thousands.
         let mut seen = vec![false; symbols.len()];
         let mut first = |sym: u32| seen.get_mut(sym as usize).is_some_and(|seen| !std::mem::replace(seen, true));
         let defined = |sym: u32| symbols.get(sym as usize).filter(|s| sym != 0 && s.shndx != u32::from(SHN_UNDEF));
-        (self.dynamic_relocations().iter())
+        (self.dynamic_relocations(par).iter())
             .filter(|rela| rela.sym != 0 && !gone(rela.offset) && first(rela.sym))
             .filter_map(|rela| self.elf.symbol_name(table, *defined(rela.sym)?))
             .collect()
@@ -435,16 +431,16 @@ impl<'a> Image<'a> {
         bald_elf_replace_elf::hashed(self.elf.bytes(self.elf.find(b".gnu.hash")?)?, symbols, names, name)
     }
 
-    pub fn imports(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
-        bald_par::temp_root(|par| self.bound::<false>(par, names))
+    pub fn imports(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
+        self.bound::<false>(par, names)
     }
 
     /// The names among `names` that a shared library defines and exports
     /// at default visibility: whatever is loaded before it may define them
     /// instead, so its own references to them go through the slots and
     /// procedure linkage entries the loader binds, as those to imports do.
-    pub fn preemptible(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
-        bald_par::temp_root(|par| self.bound::<true>(par, names))
+    pub fn preemptible(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
+        self.bound::<true>(par, names)
     }
 
     fn bound<const DEFINED: bool>(&self, par: &Par, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
@@ -555,7 +551,7 @@ impl<'a> Image<'a> {
                 import.plt_got = None;
             }
         }
-        found.extend(self.copied_imports_in(par, names).unwrap_or_default());
+        found.extend(self.copied_imports(par, names).unwrap_or_default());
         found
     }
 
@@ -625,14 +621,14 @@ impl<'a> Image<'a> {
     }
 
     /// The names among `names` that `.dynsym` defines: the image exports them.
-    pub fn exports(&self, names: &FxHashSet<&[u8]>) -> FxHashSet<Vec<u8>> {
+    pub fn exports(&self, par: &bald_par::Par, names: &FxHashSet<&[u8]>) -> FxHashSet<Vec<u8>> {
         if names.is_empty() {
             return FxHashSet::default();
         }
         let Some(table) = self.dynsym else {
             return FxHashSet::default();
         };
-        (bald_par::temp_root(|par| self.elf.symbols(par, table)).unwrap_or_default().into_iter())
+        (self.elf.symbols(par, table).unwrap_or_default().into_iter())
             .filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF))
             .filter_map(|symbol| self.elf.symbol_name(table, symbol))
             .filter(|name| names.contains(name))
@@ -645,8 +641,8 @@ impl<'a> Image<'a> {
     /// of anything but a plain address: a position-independent image has a
     /// million records that only add the load address to a word of data,
     /// which no patch asks about here (`rela_dyn` reads them all).
-    pub fn dynamic_relocations(&self) -> &[Rela] {
-        bald_par::temp_root(|par| self.dynamic_relocations_in(par))
+    pub fn dynamic_relocations(&self, par: &bald_par::Par) -> &[Rela] {
+        self.dynamic_relocations_in(par)
     }
 
     fn dynamic_relocations_in(&self, par: &Par) -> &[Rela] {
@@ -688,8 +684,8 @@ impl<'a> Image<'a> {
 
     /// Canonical IFUNC symbols become FUNC/PLT addresses. The loader's
     /// resolver addends retain the ownership of their actual executable code.
-    pub fn owns_indirect_resolver(&self, ranges: &[(u64, u64, bool)]) -> bool {
-        self.dynamic_relocations();
+    pub fn owns_indirect_resolver(&self, par: &bald_par::Par, ranges: &[(u64, u64, bool)]) -> bool {
+        self.dynamic_relocations(par);
         let addresses = self.indirect.get().map_or(&[][..], Vec::as_slice);
         ranges.iter().any(|&(start, size, executable)| {
             if !executable || size == 0 {

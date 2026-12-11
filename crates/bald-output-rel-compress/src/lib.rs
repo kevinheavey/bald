@@ -162,9 +162,9 @@ fn compress_impl(
                 };
                 let data = contents(section)?;
                 let stream = if ch_type == bald_elf_types::ELFCOMPRESS_ZSTD {
-                    compression.zstd(data)
+                    bald_par::temp_root(|par| compression.zstd(par, data))
                 } else {
-                    compression.zlib(data, bald_debug_compress::ZLIB_LEVEL)
+                    bald_par::temp_root(|par| compression.zlib(par, data, bald_debug_compress::ZLIB_LEVEL))
                 };
                 // Elf64_Chdr: type, reserved, size, alignment; Elf32_Chdr has
                 // no reserved word.

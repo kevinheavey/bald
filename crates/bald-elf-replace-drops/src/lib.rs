@@ -124,7 +124,7 @@ pub fn harmless(
                 let outside = global.filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF));
                 uses.extend(outside.and_then(|symbol| elf.symbol_name(table, *symbol)).map(<[u8]>::to_vec));
             }
-            let held = image.globals(&uses.iter().map(Vec::as_slice).collect());
+            let held = bald_par::temp_root(|par| image.globals(par, &uses.iter().map(Vec::as_slice).collect()));
             uses.retain(|used| bound.contains(used.as_slice()) || held.contains_key(used));
             let defines =
                 |symbol: &&Symbol| symbol.binding() != STB_LOCAL && sections.contains(&(symbol.shndx as usize));

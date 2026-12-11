@@ -131,7 +131,7 @@ pub fn resolve(
                 bald_elf_replace_elf::string(strings, symbol.name).filter(|_| protected).map(identity)
             };
             let kinds = machine.kinds();
-            let bound = (image.dynamic_relocations().iter())
+            let bound = (bald_par::temp_root(|par| image.dynamic_relocations(par)).iter())
                 .filter(|rela| [kinds.symbolic, kinds.glob_dat].contains(&rela.kind));
             let given: FxHashSet<(u32, u64, u64)> = bound.filter_map(given).collect();
             loader_given = !given.is_empty();
@@ -415,7 +415,9 @@ pub fn resolve(
             if turned.iter().any(|(source, _)| !called.contains_key(source)) {
                 let wanted: FxHashSet<(u32, u64, u64)> = turned.iter().map(|&(source, _)| source).collect();
                 let table = image.symtab.ok_or("the image has no symbol table")?;
-                for symbol in image.symbols().ok_or("the image's symbols are malformed")? {
+                for symbol in
+                    bald_par::temp_root(|par| image.symbols(par)).ok_or("the image's symbols are malformed")?
+                {
                     let name = image.elf.symbol_name(table, *symbol).unwrap_or_default();
                     if symbol.in_section() && wanted.contains(&identity(name)) {
                         named.entry(identity(name)).or_insert_with(|| name.to_vec());
@@ -470,7 +472,10 @@ fn exported_thread_locals(
             }
         }
     }
-    for rela in image.dynamic_relocations().iter().filter(|r| r.kind == machine.kinds().thread_offset) {
+    for rela in bald_par::temp_root(|par| image.dynamic_relocations(par))
+        .iter()
+        .filter(|r| r.kind == machine.kinds().thread_offset)
+    {
         if let Some(entry) = by_index.get(&rela.sym).and_then(|name| found.get_mut(name)) {
             entry.1 = Some(rela.offset);
         }
@@ -488,7 +493,7 @@ fn slots_held(par: &bald_par::Par, image: &Image<'_>, room: u64) -> Vec<(u64, u6
     };
     let end = if room == 0 { table.addr + table.size } else { room.min(table.addr + table.size) };
     let within = |at: u64| table.addr <= at && at < end;
-    let relocated = image.dynamic_relocations().iter().filter(|rela| within(rela.offset));
+    let relocated = bald_par::temp_root(|par| image.dynamic_relocations(par)).iter().filter(|rela| within(rela.offset));
     if image.elf.header.kind == bald_elf_types::ET_DYN {
         let relative = image.machine.unwrap_or(bald_elf_replace_arch::Machine::X86_64).kinds().relative;
         // Those a link packs are in a table of their own, with each value in its slot.

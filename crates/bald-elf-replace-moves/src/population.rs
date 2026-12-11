@@ -192,7 +192,7 @@ fn analyze<'a>(
         return Ok(None);
     }
 
-    let old = image.globals(&definitions.keys().copied().collect());
+    let old = bald_par::temp_root(|par| image.globals(par, &definitions.keys().copied().collect()));
     let mut fixed = FxHashSet::default();
     for (file, section, name) in shadowed {
         if !masks[file][section] {

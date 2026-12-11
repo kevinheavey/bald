@@ -224,7 +224,7 @@ pub fn slots<'a>(image: &Image<'a>, linked: &dyn Fn(u64) -> bool) -> Slots<'a> {
     let kinds = [module, second.unwrap_or(module), thread_offset];
     // (One a patch made for a variable of the library's own is the image's
     // too, as no other slot of a patch is: see [`Refills`].)
-    let told: Vec<&Rela> = (image.dynamic_relocations().iter())
+    let told: Vec<&Rela> = (bald_par::temp_root(|par| image.dynamic_relocations(par)).iter())
         .filter(|rela| kinds.contains(&rela.kind) && (linked(rela.offset) || rela.sym == 0))
         .collect();
     let at: FxHashMap<u64, &Rela> = told.iter().map(|rela| (rela.offset, *rela)).collect();
@@ -397,7 +397,8 @@ pub fn place(
             .map(|(k, _)| (k, object.symbol_name(k)))
             .filter(|(_, name)| !name.is_empty())
             .collect();
-        let found = image.thread_locals(&symbols.iter().map(|&(_, name)| name).collect());
+        let found =
+            bald_par::temp_root(|par| image.thread_locals(par, &symbols.iter().map(|&(_, name)| name).collect()));
         for (k, name) in symbols {
             if let Some(&at) = found.get(name) {
                 bases.push(at.wrapping_sub(object.symbols[k].value));

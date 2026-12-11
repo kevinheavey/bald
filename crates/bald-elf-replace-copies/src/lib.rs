@@ -24,7 +24,14 @@ pub fn names_of<'a: 'o, 'o>(objects: impl Iterator<Item = &'o Object<'a>>) -> Fx
 /// image's `other` that input order cannot tell apart, as rustc gives each
 /// codegen unit: the same nonempty bytes, with no relocations, at an
 /// address this copy's section alignment allows.
-pub fn identical(object: &Object<'_>, section: usize, symbol: &Symbol, other: &Symbol, output: &Elf<'_>) -> bool {
+pub fn identical(
+    par: &bald_par::Par,
+    object: &Object<'_>,
+    section: usize,
+    symbol: &Symbol,
+    other: &Symbol,
+    output: &Elf<'_>,
+) -> bool {
     let mine = object.elf.bytes(section).and_then(|bytes| span(bytes, symbol.value, symbol.size));
     let theirs = output.offset_of(other.value).and_then(|at| span(output.data, at, other.size));
     let align = object.elf.sections.get(section).map_or(1, |section| section.align.max(1));
@@ -33,7 +40,7 @@ pub fn identical(object: &Object<'_>, section: usize, symbol: &Symbol, other: &S
         && other.value.wrapping_sub(symbol.value).is_multiple_of(align)
         && mine.is_some()
         && mine == theirs
-        && bald_par::temp_root(|par| object.relocations_of(par, section)).is_empty()
+        && object.relocations_of(par, section).is_empty()
 }
 
 /// A new strong function collides with the image's default-visibility weak function.
@@ -61,6 +68,7 @@ fn regular_function(object: &Object<'_>, s: Symbol) -> bool {
 /// All matching definitions must be ordinary, fully adopted functions.
 /// A second strong definition is a collision regardless of input order.
 pub fn strong_owner<'a: 'o, 'o>(
+    par: &bald_par::Par,
     name: &[u8],
     objects: impl Iterator<Item = (&'o Object<'a>, bool)>,
 ) -> Result<usize, String> {
@@ -74,8 +82,7 @@ pub fn strong_owner<'a: 'o, 'o>(
                 return Err("a competing symbol cannot be placed in full with default visibility".into());
             }
             for &table in object.relocations.iter().flatten() {
-                let relas = bald_par::temp_root(|par| object.elf.relas(par, table))
-                    .ok_or("cannot read references to the promoted function")?;
+                let relas = object.elf.relas(par, table).ok_or("cannot read references to the promoted function")?;
                 if relas.iter().any(|r| {
                     r.sym as usize == i
                         && !matches!(
