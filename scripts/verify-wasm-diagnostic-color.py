@@ -8,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 
+from reference_lld import EXE, reference_lld_dir
+
 
 def terminal_stderr(command, work, env):
     master, slave = os.openpty()
@@ -93,12 +95,18 @@ def compare(linker, reference, work):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--linker", required=True, type=Path, help="path to bald-wasm")
-    parser.add_argument("--reference", default="wasm-ld")
+    parser.add_argument("--linker", required=True, type=Path, help="path to bald or bald-wasm")
+    parser.add_argument("--reference", help="override the pinned wasm-ld")
     args = parser.parse_args()
-    reference = shutil.which(args.reference)
+    reference = shutil.which(args.reference) if args.reference else reference_lld_dir() / ("wasm-ld" + EXE)
     if reference is None:
         parser.error(f"cannot find reference linker {args.reference}")
     with tempfile.TemporaryDirectory() as directory:
-        count = compare(args.linker.resolve(strict=True), Path(reference).absolute(), Path(directory))
+        work = Path(directory)
+        named = work / ("wasm-ld" + EXE)
+        if os.name == "nt":
+            shutil.copy2(args.linker, named)
+        else:
+            named.symlink_to(args.linker.resolve(strict=True))
+        count = compare(named, Path(reference).absolute(), work)
     print(f"Verified {count} WebAssembly diagnostic color command lines on both linkers.")
