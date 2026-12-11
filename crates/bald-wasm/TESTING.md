@@ -218,14 +218,16 @@ The test checks the pinned pulldown-cmark CLI in Node and Wasmtime.
 On Linux:
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-malformed.py \
-  --linker target/release/bald-wasm --linker target/release/bald \
-  --reference /tmp/wasm-ld --directory /tmp/wasm-malformed
+BALD_TEST_WASM_LINKERS="$PWD/target/release/bald-wasm:$PWD/target/release/bald" \
+  BALD_TEST_WASM_INVALID_DIR=/tmp/wasm-malformed \
+  cargo test --locked -p bald-test-support-python --test wasm_invalid_inputs -- --ignored --nocapture
 ```
 
 Each failed link must emit a diagnostic and preserve existing output.
 Partial output can leave relocation values unresolved, so overflow is checked
-again at the final link. Reference outcomes do not affect the verdict.
+again at the final link. The pinned LLD reference is the default. Set
+`BALD_TEST_WASM_REFERENCE` to use another wasm-ld binary. Reference outcomes
+are recorded separately in `results.json`.
 
 ## Wine
 
