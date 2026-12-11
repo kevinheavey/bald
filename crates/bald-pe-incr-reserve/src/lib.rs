@@ -11,12 +11,13 @@ const RESERVED: [&[u8]; 7] = [b".text", b".rdata", b".data", b".xdata", b".pdata
 /// Room for moved and new contributions, beyond what the hot objects
 /// already occupy: as much again, plus a fixed amount for new ones, plus
 /// room for other objects' first edits to move contributions there whole
-/// (they have no growth slots): a thirty-second of `.text`, an eighth of
-/// the smaller sections (unwind data moves with any changed code), from
-/// 256 KiB to 16 MiB, times the section's scale where patches ran out of
-/// room before.
+/// (they have no growth slots): a sixteenth of `.text` (Blender's first
+/// commit after a full link moved a thirty-second's worth and 512 bytes
+/// more), an eighth of the smaller sections (unwind data moves with any
+/// changed code), from 256 KiB to 16 MiB, times the section's scale where
+/// patches ran out of room before.
 fn reserve_for(name: &[u8], hot: u64, section: u64, scale: u64) -> u64 {
-    let share = if name == b".text" { section / 32 } else { section / 8 };
+    let share = if name == b".text" { section / 16 } else { section / 8 };
     (hot + (64 << 10) + share.clamp(256 << 10, 16 << 20) * scale).next_multiple_of(4096)
 }
 
