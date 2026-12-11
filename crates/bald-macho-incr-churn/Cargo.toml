@@ -1,0 +1,21 @@
+[package]
+name = "bald-macho-incr-churn"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-args-common.workspace = true
+bald-elf-replace-churn.workspace = true
+bald-fast-relink-plan.workspace = true
+bald-input-cache-state.workspace = true
+bald-macho-incr-changed.workspace = true
+bald-macho-patch-snapshot.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

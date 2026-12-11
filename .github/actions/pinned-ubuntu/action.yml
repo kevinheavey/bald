@@ -7,6 +7,9 @@ inputs:
   i386:
     description: Also install i386 packages (Wine's 32-bit side, gcc -m32)
     default: 'false'
+  rust:
+    description: Install rustup and the repository's pinned Rust toolchain
+    default: 'true'
   packages:
     description: Further packages to install from the snapshot
     default: ''
@@ -114,6 +117,7 @@ runs:
         rm -f "$RUNNER_TEMP/apt-archives/lock"
         git config --global --add safe.directory '*'
     - name: Install rustup
+      if: inputs.rust == 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -144,6 +148,7 @@ runs:
     # Scripts also run cargo outside the checkout, where rust-toolchain.toml
     # does not reach: make its toolchain the default, not today's stable.
     - name: Default to the pinned Rust toolchain
+      if: inputs.rust == 'true'
       shell: bash
       run: |
         set -euo pipefail

@@ -69,7 +69,8 @@ pub fn complete_link(
     }
     // What a link in full took, for the patch that would stand in for it
     // next time to be measured against.
-    if elf && args.elf.linking.incremental {
+    // (Only a link that looked for a patch began to be measured.)
+    if args.elf.linking.incremental {
         bald_elf_replace_spaced::linked(cache_commit.cache_path());
     }
     if let Some(fd) = done_fd {

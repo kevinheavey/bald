@@ -16,7 +16,7 @@ pub fn check(
     inputs: crate::reachability::Inputs<'_, '_>,
     required: &[&str],
 ) -> Result<(), String> {
-    let result = unchanged(state, changed, parsed, removed);
+    let result = unchanged(state, changed, parsed, removed, inputs.2.churn.is_some());
     if result.is_err()
         // A new weak definition could make the old winning-copy proof stale.
         && !parsed.iter().any(|object| object.symbols.iter().any(|s| s.is_ext() && s.is_weak_def()))
@@ -33,6 +33,7 @@ fn unchanged(
     changed: &[Changed],
     parsed: &[MachoObject<'_>],
     removed: &[usize],
+    churn: bool,
 ) -> Result<(), String> {
     // Recorded archive objects use archive(member) names. A loose path with
     // that shape is conservatively replanned too; renames retain the shape.
@@ -50,13 +51,46 @@ fn unchanged(
             definer < state.object_count() && definer != object && member(definer) && !removed.contains(&definer)
         })
     };
+    // As rustc moves items between codegen units, the demands of the units
+    // it rewrote or dropped may move to others: one may go only if a loose
+    // object still makes it (an archive member's demand might be a cycle's).
+    let mut lost: FxHashSet<usize> = FxHashSet::default();
+    if churn {
+        let dropped = (changed.iter().map(|changed| changed.index).filter(|&index| index < state.object_count()))
+            .chain(removed.iter().copied())
+            .flat_map(|object| state.refs(object).filter(move |&global| archive_demand(object, global)));
+        lost.extend(dropped);
+        let made: FxHashSet<&[u8]> = (changed.iter().zip(parsed))
+            .filter(|(changed, _)| changed.index >= state.object_count() || !member(changed.index))
+            .flat_map(|(_, object)| {
+                (object.symbols.iter())
+                    .filter(|symbol| !symbol.is_stab() && symbol.is_ext() && symbol.is_undef())
+                    .map(|symbol| object.sym_name(symbol))
+            })
+            .collect();
+        lost.retain(|&global| !made.contains(state.global_at(global).name.as_bytes()));
+        let replaced: FxHashSet<usize> =
+            changed.iter().map(|changed| changed.index).chain(removed.iter().copied()).collect();
+        for object in (0..state.object_count()).filter(|&index| !member(index) && !replaced.contains(&index)) {
+            if lost.is_empty() {
+                break;
+            }
+            for global in state.refs(object) {
+                lost.remove(&global);
+            }
+        }
+        if !lost.is_empty() {
+            return Err("an archive demand disappeared; selection must be replanned".into());
+        }
+    }
     for (changed, object) in changed.iter().zip(parsed) {
         if changed.index >= state.object_count() {
             continue;
         }
+        // Under churn, demands were proved in aggregate above.
         let mut demands: FxHashSet<_> = state
             .refs(changed.index)
-            .filter(|&global| archive_demand(changed.index, global))
+            .filter(|&global| !churn && archive_demand(changed.index, global))
             .map(|global| state.global_at(global).name.as_bytes())
             .collect();
         let mut definitions: FxHashSet<_> = if member(changed.index) {
@@ -86,7 +120,7 @@ fn unchanged(
             return Err("a linked archive member dropped a definition; selection must be replanned".into());
         }
     }
-    if removed.iter().any(|&object| state.refs(object).any(|global| archive_demand(object, global))) {
+    if !churn && removed.iter().any(|&object| state.refs(object).any(|global| archive_demand(object, global))) {
         return Err("a removed object demanded an archive member; selection must be replanned".into());
     }
     Ok(())

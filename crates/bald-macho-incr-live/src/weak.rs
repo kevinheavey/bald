@@ -133,6 +133,11 @@ pub fn choose_weak<'state>(
     };
     for (name, mut copies) in copies {
         copies.sort_by_key(|&(object, symbol)| (old[object], symbol));
+        // An added object's state index is past every recorded one, not its
+        // place in link order, which decides between copies.
+        if copies.len() > 1 && copies.iter().any(|&(object, _)| old[object] >= state.object_count()) {
+            return Err("an added object and another hold copies of a weak name".into());
+        }
         let atom = |(object, symbol): (usize, usize)| (object, objects[object].sym_sect[symbol].index());
         let rest = outside(name);
         let visible =

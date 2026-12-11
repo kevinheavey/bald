@@ -12,6 +12,8 @@ use serde_json::Value;
 mod artifacts;
 #[cfg(unix)]
 mod benchmark;
+#[cfg(unix)]
+mod binary_verifiers;
 mod chromium_comparison;
 #[cfg(unix)]
 mod cli_audit;

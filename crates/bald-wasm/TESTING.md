@@ -118,19 +118,22 @@ only for the test host's library versions.
 
 ## Applications
 
-`scripts/test-wasm-applications.py` downloads checksum-pinned zlib 1.3.2, Lua
+The Rust application matrix downloads checksum-pinned zlib 1.3.2, Lua
 5.5.1 and nlohmann/json 3.12.0, builds each once per mode, and compares runtime
 results through bald (both entry points, direct and partial) and the SDK
 linker:
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-applications.py --sdk /path/to/emsdk \
-  --linker /path/to/package/bin/bald-wasm --linker /path/to/package/bin/bald \
-  --directory /tmp/wasm-applications
+BALD_TEST_EMSDK=/path/to/emsdk \
+  BALD_TEST_WASM_LINKERS=/path/to/package/bin/bald-wasm:/path/to/package/bin/bald \
+  BALD_WASM_APPLICATIONS_DIRECTORY=/tmp/wasm-applications \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance pinned_application_matrix -- --ignored
 ```
 
-Filters: `--case zlib|lua|json`, `--mode native|debug|unoptimized|full|thin`,
-`--width 32|64`. Full/ThinLTO needs a package whose backend matches the SDK.
+Set `BALD_WASM_APPLICATIONS_CASES`, `BALD_WASM_APPLICATIONS_MODES`, or
+`BALD_WASM_APPLICATIONS_WIDTHS` to a comma-separated selection. The defaults
+are `zlib,lua,json`, `native,debug,unoptimized,full,thin`, and `32,64`.
+FullLTO and ThinLTO need a package whose backend matches the SDK.
 
 ### WASI SDK 33 and Lua
 
@@ -141,26 +144,30 @@ uv run --managed-python --script scripts/package-wasm-toolchain.py \
   --llvm-config /tmp/llvm-wasi33/install/bin/llvm-config \
   --llvm-license /tmp/llvm-wasi33/install/LLVM-NOTICES \
   --clang /path/to/wasi-sdk-33/bin/clang --output /tmp/bald-wasi33
-uv run --managed-python --script scripts/test-wasm-applications.py --sdk /path/to/emsdk \
-  --wasi-sdk /path/to/wasi-sdk-33 --wasi-only --case lua \
-  --mode native --mode unoptimized --mode full --mode thin \
-  --wasi-lto-backend /tmp/bald-wasi33/lib/bald/wasm-lto \
-  --linker /tmp/bald-wasi33/bin/bald-wasm --linker /tmp/bald-wasi33/bin/bald \
-  --wasmtime /path/to/wasmtime --directory /tmp/lua-wasi
+BALD_TEST_EMSDK=/path/to/emsdk BALD_TEST_WASI_SDK=/path/to/wasi-sdk-33 \
+  BALD_WASM_APPLICATIONS_WASI_ONLY=1 BALD_WASM_APPLICATIONS_CASES=lua \
+  BALD_WASM_APPLICATIONS_MODES=native,unoptimized,full,thin \
+  BALD_TEST_WASM_BACKEND=/tmp/bald-wasi33/lib/bald/wasm-lto \
+  BALD_TEST_WASM_LINKERS=/tmp/bald-wasi33/bin/bald-wasm:/tmp/bald-wasi33/bin/bald \
+  BALD_TEST_WASMTIME=/path/to/wasmtime BALD_WASM_APPLICATIONS_DIRECTORY=/tmp/lua-wasi \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance pinned_application_matrix -- --ignored
 ```
 
-`--sdk` supplies Node; compilation and the reference linker come from
-`--wasi-sdk`. Lua's `setjmp`/`longjmp` uses Wasm exceptions and `libsetjmp`.
+The suite uses the Node executable selected by `NODE` or found on `PATH`.
+Compilation and reference links use the WASI SDK when `BALD_TEST_WASI_SDK` is set.
+Lua's `setjmp`/`longjmp` uses Wasm exceptions and `libsetjmp`.
 LTO links pass
 `-Wl,-mllvm,-wasm-enable-sjlj,-mllvm,-wasm-use-legacy-eh=false,-mllvm,-exception-model=wasm`
 to both bald and LLD; without the explicit exception model, full-LTO coroutines
 fail at runtime with both linkers. Wasmtime exception support is enabled
 explicitly.
 
-On Linux, `--lua-tests` runs upstream Lua 5.5.1 `all.lua` with `_port=true`
-and `_soft=true`.
+On Linux, add `BALD_WASM_APPLICATIONS_LUA_TESTS=1` to the WASI-only Lua command
+to run upstream Lua 5.5.1 `all.lua` with `_port=true` and `_soft=true`.
 
-`--wasi-only --width 64` is rejected: WASI SDK 33 has no wasm64 sysroot.
+WASI SDK 33 supports only width 32. For zlib with system LLVM 18 and WASI,
+set `BALD_TEST_WASI_SYSROOT` and `BALD_TEST_WASI_RESOURCE_DIR`. Set
+`BALD_TEST_WASM_REFERENCE` to select its reference `wasm-ld`.
 
 ## Generated resolution cases
 

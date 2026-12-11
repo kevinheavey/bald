@@ -5,8 +5,9 @@
 # ///
 """Measure verified application outputs as raw, gzip-9, and Brotli-11 bytes.
 
-Requires the Python Brotli package. Run test-wasm-applications.py first; this
-reader checks its completed manifest and file hashes before measuring anything.
+Requires the Python Brotli package. Run the Rust pinned_application_matrix
+test first. This reader checks the completed manifest and file hashes before
+measuring any outputs.
 It does not relink, strip metadata, or alter the measured modules.
 """
 import argparse

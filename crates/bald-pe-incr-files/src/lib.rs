@@ -355,6 +355,23 @@ fn average(old: u64, sample: u64) -> u64 {
 }
 
 /// A full incremental link of this output took `micros`.
+/// The checksum field of the PE image at `output`, if it can be read.
+pub fn checksum(output: &std::path::Path) -> Option<[u8; 4]> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(output).ok()?;
+    let mut header = [0u8; 512];
+    let count = file.read(&mut header).ok()?;
+    let pe = u32::from_le_bytes(header.get(60..64)?.try_into().ok()?) as usize;
+    let at = pe.checked_add(88)?;
+    if at.checked_add(4)? <= count {
+        return header[at..at + 4].try_into().ok();
+    }
+    file.seek(SeekFrom::Start(at as u64)).ok()?;
+    let mut bytes = [0u8; 4];
+    file.read_exact(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 pub fn note_full_link(cache: bald_input_cache_state::CacheRead<'_>, micros: u64) {
     Costs { full: micros, ..Costs::read(cache) }.save(cache);
 }

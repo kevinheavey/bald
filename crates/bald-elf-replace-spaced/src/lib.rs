@@ -18,6 +18,9 @@
 //! A patch's time is measured less what the whole machine spent stalled on
 //! I/O or memory meanwhile: a patch that waited on a flushing disk is no
 //! loss.
+//!
+//! Mach-O and MinGW PE patches are spaced and rest the same way, by the
+//! same record ([`attempt`]).
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -425,6 +428,39 @@ pub fn rested(cache: Option<&Path>) {
 fn rested_at(cache: &Path) {
     RESTING.store(false, std::sync::atomic::Ordering::Relaxed);
     Record::at(Some(cache)).skips();
+}
+
+/// A patch attempt of a format with no re-placing patch of its own (Mach-O,
+/// MinGW PE), spaced and rested as ELF's are: a Rust release edit rewrites
+/// most codegen units, and every Mach-O patch of one declines; every MinGW
+/// edit with `--gc-sections` declines but for the narrow patch. Each such
+/// link paid the attempt and the incremental image's room for nothing.
+pub struct Attempt<'a> {
+    cache: Option<&'a Path>,
+    began: Instant,
+}
+
+/// The attempt at a patch of the output beside `cache`, or why this link
+/// is one not to try ([`Record::skips`]).
+pub fn attempt(cache: Option<&Path>) -> Result<Attempt<'_>, String> {
+    let began = begin();
+    match Record::of(cache).skips() {
+        Some((refused, left)) => {
+            Err(format!("its last {refused} attempts were refused: {left} more links before the next"))
+        }
+        None => Ok(Attempt { cache, began }),
+    }
+}
+
+impl Attempt<'_> {
+    /// The attempt patched the output, or was refused.
+    pub fn ended(self, patched: bool) {
+        let record = Record::of(self.cache);
+        match patched {
+            true => record.placed(self.began.elapsed()),
+            false => record.refused(self.began.elapsed()),
+        }
+    }
 }
 
 /// A link that may be patched begins: it is measured from here.

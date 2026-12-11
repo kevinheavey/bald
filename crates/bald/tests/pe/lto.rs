@@ -702,8 +702,14 @@ fn lld_link_lto_tuning_options_take_effect() {
         c.args([&thin, &other]).arg(format!("/lldltocache:{}", cache.display())).args(policy).env("BALD_CACHE", "0");
         run(&mut c);
         let mut files = 0;
+        // Pruning leaves LLVM's `llvmcache.timestamp` in the root beside the
+        // namespaces.
         for namespace in fs::read_dir(&cache).unwrap() {
-            files += fs::read_dir(namespace.unwrap().path())
+            let namespace = namespace.unwrap().path();
+            if !namespace.is_dir() {
+                continue;
+            }
+            files += fs::read_dir(namespace)
                 .unwrap()
                 .filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().starts_with("llvmcache-"))
                 .count();

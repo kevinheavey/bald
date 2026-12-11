@@ -106,10 +106,10 @@ impl Staging {
     /// Before writing `path` at `working`, a name from `working_path`: put
     /// back a previous output that an earlier holder of the name, killed
     /// outright, had moved aside, if its place is empty, and remove that
-    /// holder's working file. No live link in this process holds the name,
-    /// but this link's own reservation of it (see `reservation`) is released:
-    /// a reserved file left open while its name was replaced would take the
-    /// output's writes and never be published.
+    /// holder's working file. No live link in this process holds the name;
+    /// this link's own reservation of it, if any, is released with it, for a
+    /// caller about to replace the working file (a fresh one takes the
+    /// reservation instead: `take_reserved`).
     pub fn clear_leftovers(&self, path: &Path, working: &Path) {
         self.reservation().release(working);
         crate::clear_leftovers_of(path, working);
@@ -172,6 +172,18 @@ impl Staging {
     /// A fresh working file allocated ahead of the output's open.
     pub fn reservation(&self) -> &bald_output_reservation::Reservation {
         &self.0.reservation
+    }
+
+    /// This link's reserved fresh file at `working`, once allocated, while it
+    /// is still the file at that name. The one way a reservation is used: a
+    /// fresh preparation or open takes it rather than clearing the name and
+    /// creating another, which left the reserved file to take the output's
+    /// writes, unlinked and never published.
+    pub fn take_reserved(&self, working: &Path) -> Option<std::fs::File> {
+        let file = self.0.reservation.take(working)?;
+        let ours = file.metadata().ok().and_then(|metadata| crate::file_identity(&file, &metadata));
+        let named = std::fs::symlink_metadata(working).ok().and_then(|metadata| crate::file_identity(&file, &metadata));
+        (ours.is_some() && named == ours).then_some(file)
     }
 
     /// Whether the opened existing output `file` may be overwritten in place.

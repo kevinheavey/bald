@@ -31,6 +31,9 @@ struct Macho {
     dialect: Dialect,
     /// The real SDK, when `xcrun` has one.
     sdk: Option<String>,
+    /// Objects named as rustc's codegen units, which may come and go
+    /// between links of one command line.
+    units: bool,
 }
 
 impl Format for Macho {
@@ -40,6 +43,10 @@ impl Format for Macho {
 
     fn dialect(&self) -> &Dialect {
         &self.dialect
+    }
+
+    fn object_suffix(&self) -> &'static str {
+        if self.units { "rcgu.o" } else { "o" }
     }
 
     fn setup(&self, dir: &Path) -> Result<(), String> {
@@ -93,12 +100,16 @@ impl Format for Macho {
         }
         let sdk = self.sdk.clone().unwrap_or_else(|| spec.aux.join("sdk").display().to_string());
         command
-            .args(["--no-fork", "--stats", "-arch", "arm64", "-syslibroot", &sdk, "-lSystem"])
+            .args(["--no-fork", "--stats", "-arch", "arm64", "-syslibroot", &sdk])
+            // rustc names its libraries after its objects, which a codegen
+            // unit's coming or going needs.
+            .args((!self.units).then_some("-lSystem"))
             .args(spec.flags(FLAGS).iter().flat_map(|f| f.split(' ')));
         if spec.config.order.is_some() {
             command.arg("-order_file").arg(spec.aux.join("order.txt"));
         }
         command.arg("-o").arg(out.join("prog")).arg(spec.hub).args(spec.objects).args(spec.archive);
+        command.args(self.units.then_some("-lSystem"));
         let mut run = LinkRun::default();
         run.run(&mut command);
         run.outputs.push("prog".into());
@@ -609,6 +620,7 @@ fn macho() -> Option<Macho> {
             elf: false,
         },
         sdk: sdk_path(),
+        units: false,
     })
 }
 
@@ -616,6 +628,16 @@ fn macho() -> Option<Macho> {
 fn macho_relinks_match_scratch_links() {
     if let Some(macho) = macho() {
         fuzz(&macho, 3, 12);
+    }
+}
+
+/// Each new version of a unit is an object of another name, as rustc's
+/// codegen units are when it repartitions a crate: `--incremental` patches
+/// remove the old objects and add the new ones.
+#[test]
+fn macho_codegen_unit_relinks_match_scratch_links() {
+    if let Some(macho) = macho() {
+        fuzz(&Macho { units: true, ..macho }, 3, 12);
     }
 }
 
@@ -695,6 +717,29 @@ fn macho_scenarios_match_scratch_links() {
     if let Some(macho) = macho() {
         for seed in [401, 402] {
             eprintln!("{:?}", scenario(&macho, seed, SCENARIO));
+        }
+    }
+}
+
+const UNIT_SCENARIO: &[Edit] = &[
+    Edit::LinkFlag(0),
+    Edit::BodyConstant(0, 0),
+    Edit::BodyResize(1, 0),
+    Edit::AddUnit,
+    Edit::AddFunc(0),
+    Edit::RemoveUnit(1),
+    Edit::Rewire(0, 0),
+    Edit::Revert(0),
+    Edit::BodyConstant(0, 0),
+];
+
+/// Codegen units that come and go under `--incremental`, as rustc's do.
+#[test]
+fn macho_codegen_unit_scenarios_match_scratch_links() {
+    if let Some(macho) = macho() {
+        let macho = Macho { units: true, ..macho };
+        for seed in [411, 412] {
+            eprintln!("{:?}", scenario(&macho, seed, UNIT_SCENARIO));
         }
     }
 }

@@ -541,7 +541,11 @@ fn link_output<'a>(
         Some(rva) => rva,
         None if opts.dll && opts.gnu_dll_only => layout::fallback_entry(&prepared, opts, &mut warnings)?,
         None if opts.dll && !opts.require_entry => layout::numeric_entry(opts).unwrap_or(0),
-        None if opts.force_unresolved && opts.entry_fallback.is_none() => 0,
+        // An entry `/force:unresolved` leaves undefined is address 0, as
+        // lld-link writes it: the RVA of 0, wrapping in 32 bits.
+        None if opts.force_unresolved && opts.entry_fallback.is_none() => {
+            opts.image_base.wrapping_neg() & u64::from(u32::MAX)
+        }
         None if opts.dll => return Err(bald_error::resolution(format!("undefined symbol: {}", opts.entry))),
         None => layout::fallback_entry(&prepared, opts, &mut warnings)?,
     };

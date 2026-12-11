@@ -786,8 +786,37 @@ reading anything when codegen units were added or removed; what is left is
 the fast-relink probe (~3.5 ms, which null relinks need), reading the
 changed inputs and the incremental full link's replanning records. Making
 Rust MinGW edits patchable needs a re-placing patch that proves the GNU GC
-live set; Mach-O codegen-unit churn needs the probe and the patch to accept
-added and removed loose objects, as the PE patch does (`churn_args_hash`).
+live set.
+
+Mach-O codegen-unit churn (2026-12-11, same harness, 10 interleaved
+single-round pairs, medians, ms; "before" is `3259c8e134`): an incremental
+link keeps its argument hashes' record (`bald_elf_replace_churn::exchange`),
+and a relink whose command line differs only in rustc's codegen units goes
+to the incremental patch, which removes the units that are gone and adds the
+new ones (`bald-macho-incr-churn`). Dev added function 57.0 -> 28.0 and
+revert 55.8 -> 26.6 (paired ratios 0.465, 0.476; `--no-incremental` 45-46),
+both patched; other steps within noise. Release added-function edits still
+decline on the placed-code share.
+
+Spaced and resting attempts (2026-12-11): this harness replays each round
+from a fresh cache, so history-driven policy never shows in it. Replaying
+the edit steps six times in a row on one cache per arm (36 edits, 3 rounds,
+interleaved), Mach-O and MinGW patches now use the ELF re-placing patch's
+spacing record (`bald_elf_replace_spaced::attempt`): after three costly
+refusals the next links are not tried, from five they rest (linked without
+the incremental layout, as `--no-incremental`), retrying with back-off.
+Sum of medians per six-edit cycle, ms, cycles 1-6:
+
+| Workload | Bald default before | after | `--no-incremental` |
+|---|---|---|---|
+| Mach-O release | 164 167 164 162 164 162 | 163 160 162 144 129 129 | 128-131 |
+| MinGW dev | 375 423 430 428 430 431 | 378 421 412 385 382 393 | 372-396 |
+
+Resting starts at the 20th-22nd edit; each retry (every 17, 33, then 65
+links) pays one attempt and, for MinGW, one incremental link that records
+its patch state from scratch (~120 ms). Mach-O dev keeps patching (no
+change); its revert declines every 12th edit with `__TEXT,__const has no
+room left` (65 ms), the reserves a run of patches drained.
 
 The relink fuzzers double as a latency screen:
 `BALD_RELINK_FUZZ_TIMING=FILE` records each step's cached and cache-disabled

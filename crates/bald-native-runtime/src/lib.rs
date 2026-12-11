@@ -363,6 +363,11 @@ fn run(
         return Err(error.into());
     }
     let elf_input = input_format == InputFormat::Elf;
+    // A Mach-O or PE link that rests is counted off here, where ELF's
+    // re-placing patch counts its own.
+    if matches!(input_format, InputFormat::Macho | InputFormat::Coff) {
+        bald_elf_replace_spaced::rested(cache_file.as_deref());
+    }
     // A long input list can hide large objects beyond the sampled size prefix.
     // Restore the arena before pool startup even when that sample looks small.
     if one_shot

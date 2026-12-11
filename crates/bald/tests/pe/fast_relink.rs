@@ -3910,3 +3910,68 @@ fn cyclic_type_graphs_patch_like_acyclic_ones() {
         }
     }
 }
+
+/// MinGW patches that keep being refused are spaced out as ELF's are: after
+/// three in a row (every one counts here), the next links rest, writing the
+/// image a `--no-incremental` link does, and the last of them keeps the
+/// incremental layout for the next attempt.
+#[test]
+fn refused_gnu_patches_are_spaced_and_resting_links_write_the_plain_layout() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let object = |step: u32| {
+        let call = if step % 2 == 1 { "call gc_unused" } else { "" };
+        t.assemble(
+            "gc",
+            "x86_64-w64-windows-gnu",
+            &format!(
+                ".text\n.globl _start\n_start: {call}\nmov ${step}, %eax\nret\n\
+                 .section .text$unused,\"xr\"\n.globl gc_unused\ngc_unused: ret\n",
+            ),
+        )
+    };
+    let input = object(0);
+    let link = |mode: &str, cached: bool| {
+        let image = t.path(if cached { "gc.exe" } else { "scratch.exe" });
+        let output = Command::new(bald_executable())
+            .args(["--no-fork", "-m", "i386pep", "-e", "_start", "--gc-sections", mode, "--stats", "-o"])
+            .arg(&image)
+            .arg(&input)
+            .env("BALD_CACHE", if cached { t.path("cache").into_os_string() } else { "0".into() })
+            .env("BALD_INTERNAL_REPLACE_SPACING", "eager")
+            .output()
+            .unwrap();
+        assert_ok(&output);
+        stderr(&output)
+    };
+    let matches_fresh = |mode: &str| {
+        link(mode, false);
+        read(&t, "gc.exe") == read(&t, "scratch.exe")
+    };
+    link("--incremental", true);
+    // Each edit changes what is live: no patch takes it.
+    for step in 1..4 {
+        object(step);
+        let log = link("--incremental", true);
+        assert!(log.contains("incremental patch declined") && !log.contains("skipped"), "{log}");
+        assert!(matches_fresh("--incremental"));
+    }
+    for (step, left) in (4..7).zip([3, 2, 1]) {
+        object(step);
+        let log = link("--incremental", true);
+        let unit = if left == 1 { "link" } else { "links" };
+        assert!(log.contains(&format!("incremental link resting: {left} more {unit}")), "{log}");
+        assert!(!log.contains("pe-relink-probe"), "{log}");
+        assert!(!matches_fresh("--incremental") && matches_fresh("--no-incremental"));
+    }
+    object(7);
+    let log = link("--incremental", true);
+    assert!(!log.contains("resting") && !log.contains("incremental patch declined"), "{log}");
+    assert!(matches_fresh("--incremental"));
+    object(8);
+    let log = link("--incremental", true);
+    assert!(log.contains("incremental patch declined") && !log.contains("skipped"), "{log}");
+    assert!(matches_fresh("--incremental"));
+}

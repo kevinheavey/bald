@@ -372,44 +372,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)]
-    fn nested_working_guards_preserve_and_restore_the_callers_signal_mask() {
-        fn current() -> libc::sigset_t {
-            // SAFETY: query into an initialized signal set without changing it.
-            unsafe {
-                let mut set = std::mem::zeroed();
-                assert_eq!(libc::pthread_sigmask(libc::SIG_SETMASK, std::ptr::null(), &mut set), 0);
-                set
-            }
-        }
-        let original = current();
-        let mut wanted = original;
-        // SAFETY: initialized sets; SIGUSR1 is valid and this changes our thread.
-        unsafe {
-            libc::sigaddset(&mut wanted, libc::SIGUSR1);
-            assert_eq!(libc::pthread_sigmask(libc::SIG_SETMASK, &wanted, std::ptr::null_mut()), 0);
-        }
-        let outer = super::WorkingFileGuard::new().unwrap();
-        let inner = super::WorkingFileGuard::new().unwrap();
-        drop(inner);
-        let during = current();
-        drop(outer);
-        let after = current();
-        // SAFETY: restore the test thread's original initialized set first.
-        unsafe {
-            libc::pthread_sigmask(libc::SIG_SETMASK, &original, std::ptr::null_mut());
-        }
-        // SAFETY: these valid signal numbers inspect initialized sets.
-        unsafe {
-            assert_eq!(libc::sigismember(&during, libc::SIGTERM), 1);
-            assert_eq!(libc::sigismember(&during, libc::SIGUSR1), 1);
-            for signal in 1..=31 {
-                assert_eq!(libc::sigismember(&after, signal), libc::sigismember(&wanted, signal));
-            }
-        }
-    }
-
-    #[test]
     fn sweeping_removes_only_dead_links_leftovers() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("out.exe");

@@ -22,8 +22,9 @@ pub fn next_state(
     for &(object, _, atom) in &mini.placed {
         placed[object].push(atom);
     }
-    // The recorded objects, then those the patch adds; one an archive lost
-    // keeps its place, holding nothing.
+    // The recorded objects, then those the patch adds; one that is gone
+    // keeps its place, holding nothing and named nothing, which no input
+    // that takes its name again can be mistaken for.
     let gone: rustc_hash::FxHashSet<usize> = mini.removed.iter().copied().collect();
     let added = (changed.iter()).filter(|object| object.index >= state.object_count()).count();
     let objects = (0..state.object_count() + added)
@@ -43,7 +44,7 @@ pub fn next_state(
             }
             None if gone.contains(&index) => ObjectState {
                 commons: 0,
-                name: state.object_name(index).to_owned(),
+                name: String::new(),
                 atoms: Vec::new(),
                 refs: Vec::new(),
                 selector_refs: Default::default(),

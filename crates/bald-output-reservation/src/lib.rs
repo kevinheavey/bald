@@ -5,7 +5,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
-type Allocation = JoinHandle<Option<std::fs::File>>;
+/// A reserved file's allocation: running on its thread, or done and handed back.
+enum Allocation {
+    Running(JoinHandle<Option<std::fs::File>>),
+    Done(std::fs::File),
+}
+
+impl Allocation {
+    /// The reserved file once its allocation is done; none if it failed.
+    fn finish(self) -> Option<std::fs::File> {
+        match self {
+            Self::Running(thread) => thread.join().ok().flatten(),
+            Self::Done(file) => Some(file),
+        }
+    }
+}
 
 struct Held {
     working: PathBuf,
@@ -21,7 +35,17 @@ pub struct Reservation(Mutex<Option<Held>>);
 impl Reservation {
     /// Hold `working`, a staged fresh working file whose first `len` bytes
     /// `allocation` is allocating; it hands the file back if that succeeded.
-    pub fn hold(&self, working: &Path, len: u64, allocation: Allocation) {
+    pub fn hold(&self, working: &Path, len: u64, allocation: JoinHandle<Option<std::fs::File>>) {
+        self.keep(working, len, Allocation::Running(allocation));
+    }
+
+    /// Hold `working` again: a reserved file taken back by a preparation that
+    /// then left the output unprepared, its first `len` bytes allocated.
+    pub fn hold_done(&self, working: &Path, len: u64, file: std::fs::File) {
+        self.keep(working, len, Allocation::Done(file));
+    }
+
+    fn keep(&self, working: &Path, len: u64, allocation: Allocation) {
         let previous = self.lock().replace(Held { working: working.to_owned(), len, allocation });
         discard(previous);
     }
@@ -44,12 +68,12 @@ impl Reservation {
         let earlier = Arc::new(Mutex::new(Some(allocation)));
         let take = Arc::clone(&earlier);
         let extend = move || {
-            let file = take.lock().ok()?.take()?.join().ok().flatten()?;
+            let file = take.lock().ok()?.take()?.finish()?;
             allocate(&file, len);
             Some(file)
         };
         let (len, allocation) = match std::thread::Builder::new().name("bald-reserve".into()).spawn(extend) {
-            Ok(allocation) => (len, allocation),
+            Ok(allocation) => (len, Allocation::Running(allocation)),
             Err(_) => {
                 let kept = earlier.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
                 (requested, kept.expect("an unstarted thread leaves its allocation"))
@@ -69,7 +93,7 @@ impl Reservation {
     /// if there is none or the allocation failed.
     pub fn take(&self, working: &Path) -> Option<std::fs::File> {
         let held = self.lock().take_if(|held| held.working == working)?;
-        held.allocation.join().ok().flatten()
+        held.allocation.finish()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Held>> {
@@ -137,7 +161,7 @@ fn discard(held: Option<Held>) {
     let Some(Held { working, allocation, .. }) = held else {
         return;
     };
-    let Ok(Some(file)) = allocation.join() else {
+    let Some(file) = allocation.finish() else {
         return;
     };
     #[cfg(unix)]

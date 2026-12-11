@@ -6,6 +6,7 @@ use bald_macho_patch_snapshot::providers::Providers;
 use bald_macho_patch_snapshot::record::{member_name, selection_symbols};
 use bald_macho_patch_snapshot::{MemberKind, Snapshot};
 
+mod churn;
 mod reachability;
 pub mod selection;
 
@@ -177,8 +178,7 @@ pub fn changed_objects(
 ) -> Result<Changes, String> {
     let index_of =
         |name: &str| -> Option<usize> { (0..state.object_count()).find(|&index| state.object_name(index) == name) };
-    let mut objects = Vec::new();
-    let mut removed = Vec::new();
+    let (mut removed, mut objects) = churn::units(state, snapshot, changes, &index_of)?;
     let mut candidates = Vec::new();
     let mut archives = Vec::new();
     let mut unlinked_defines = rustc_hash::FxHashSet::default();
@@ -193,7 +193,9 @@ pub fn changed_objects(
             snapshot.files.iter().filter(|f| f.archive).map(|f| f.path.as_str()).collect();
         if (0..state.object_count()).any(|index| {
             let name = state.object_name(index);
-            !paths.contains(name)
+            // A gone object has no name.
+            !name.is_empty()
+                && !paths.contains(name)
                 && !(name.ends_with(')') && name.rmatch_indices('(').any(|(at, _)| archives.contains(&name[..at])))
         }) {
             return Err("a renamed object's source position was not recorded".into());
@@ -220,6 +222,9 @@ pub fn changed_objects(
         }
     }
     for changed in &changes.files {
+        if changes.churn.as_ref().is_some_and(|churn| churn.added.contains(&changed.path)) {
+            continue;
+        }
         let data: &'static [u8] = changed.data;
         // rustc deletes the object it writes for each link (symbols.o) as
         // soon as the link returns, before the snapshot is taken: a loose

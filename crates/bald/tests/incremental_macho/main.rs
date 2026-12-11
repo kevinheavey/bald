@@ -26,6 +26,7 @@ mod self_addresses;
 mod signature_page_reuse;
 mod slot_forms;
 mod small_byte_edits;
+mod spaced_attempts;
 mod tbd_stub_cache;
 mod unloaded_input_selection;
 mod unplaced_input_safety;

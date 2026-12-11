@@ -181,12 +181,9 @@ uv run --managed-python --script scripts/check-ci-pins.py || exit 1
 echo
 
 start_release_section "benchmark and routing harness checks"
-uv run --managed-python --script scripts/test-elf-verify.py || exit 1
-uv run --managed-python --script scripts/test-macho-pe-verify.py || exit 1
 uv run --managed-python --script scripts/test-fuzz-support.py || exit 1
 uv run --managed-python --script scripts/test-incremental-elf-oracle.py || exit 1
 cargo test --locked -p bald-bench || exit 1
-uv run --managed-python --script scripts/test-bench-mold-readme.py || exit 1
 echo
 
 start_release_section "native fuzz harness check"

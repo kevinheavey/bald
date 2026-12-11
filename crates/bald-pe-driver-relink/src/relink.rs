@@ -1,4 +1,3 @@
-use bald_binary_read::endian::{ByteOrder, Le};
 use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict};
 use bald_input_cache_io::stat_path;
 use bald_input_cache_state::{CacheCommit, veto_null};
@@ -96,26 +95,13 @@ fn attempt(
     };
     let verdict = bald_fast_relink_probe::cached_fast_relink(context.cache_read(), request.inputs);
     timer.phase("pe-relink-probe");
-    if !request.options.lld_link && !request.ld_lld {
-        use std::io::Read;
-        let mut header = [0u8; 512];
-        let count = std::fs::File::open(request.output).ok()?.read(&mut header).ok()?;
-        let pe = Le::read::<u32>(&header, 60)? as usize;
-        let at = pe.checked_add(88)?;
-        let checksum: [u8; 4] = if at.checked_add(4)? <= count {
-            header[at..at + 4].try_into().ok()?
-        } else {
-            use std::io::{Seek, SeekFrom};
-            let mut file = std::fs::File::open(request.output).ok()?;
-            file.seek(SeekFrom::Start(at as u64)).ok()?;
-            let mut bytes = [0u8; 4];
-            file.read_exact(&mut bytes).ok()?;
-            bytes
-        };
-        if checksum == [0; 4] {
-            return None;
-        }
+    if !request.options.lld_link && !request.ld_lld && bald_pe_incr_files::checksum(request.output)? == [0; 4] {
+        return None;
     }
+    // A MinGW patch that keeps being refused is not tried for a while, nor
+    // its incremental layout kept while it rests (`bald_elf_replace_spaced`).
+    let spaced = (!request.options.lld_link && matches!(verdict, FastVerdict::Full(_)))
+        .then(|| bald_elf_replace_spaced::attempt(cache.cache_path()));
     // A changed command line may differ only in rustc's codegen units, which
     // the patch can add and remove. A link map or base file describes the full
     // link's layout, which a patch would move; a null or in-place relink keeps
@@ -168,11 +154,20 @@ fn attempt(
             return None;
         }
         let first = selected.is_none();
+        let spaced = match spaced {
+            Some(Err(why)) => return stats.then(|| eprintln!("bald: incremental patch skipped: {why}")).and(None),
+            spaced => spaced.and_then(Result::ok),
+        };
         match patch(context, cache, request, timer, stats, &warned, selected) {
-            Ok(result) => return Some(result),
+            Ok(result) => {
+                spaced.into_iter().for_each(|spaced| spaced.ended(result.is_ok()));
+                return Some(result);
+            }
             Err(miss) => {
                 *retry_selection = miss.kind == bald_relink_reason::Kind::Proof
                     && miss.causes().iter().any(|cause| cause.selection_may_change());
+                // (A retry with the archives' selection ends the attempt.)
+                spaced.filter(|_| !(first && *retry_selection)).into_iter().for_each(|spaced| spaced.ended(false));
                 // A retry with the archives' selection patches again.
                 if (performance || miss.kind == bald_relink_reason::Kind::Performance) && !(first && *retry_selection) {
                     bald_input_cache_state::veto_replan(context.cache_read());
