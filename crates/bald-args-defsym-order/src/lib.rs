@@ -171,11 +171,20 @@ pub fn append_assignments(sections: &mut Option<Sections>, assigns: Vec<Assign>)
         return false;
     }
     let synthetic = sections.is_none();
-    let sections = sections.get_or_insert_with(|| {
-        // An INSERT anchored to no section: the built-in layout, untouched.
-        let insert = bald_script_decls::Insert { start: 0, after: true, section: Default::default(), end: 0 };
-        Sections::from_parsed(Vec::new(), Vec::new(), vec![insert], vec![], vec![], vec![])
-    });
+    append_to(sections.get_or_insert_with(assignment_layout), assigns);
+    synthetic
+}
+
+/// An INSERT anchored to no section leaves the built-in layout untouched.
+pub fn assignment_layout() -> Sections {
+    let insert = bald_script_decls::Insert { start: 0, after: true, section: Default::default(), end: 0 };
+    Sections::from_parsed(Vec::new(), Vec::new(), vec![insert], vec![], vec![], vec![])
+}
+
+pub fn append_to(sections: &mut Sections, assigns: Vec<Assign>) {
+    if assigns.is_empty() {
+        return;
+    }
     let ids = sections.commands().iter().flat_map(|command| match command {
         Command::Assign(assign) => vec![assign.id.get()],
         Command::Output(output) => (output.body.iter())
@@ -201,7 +210,6 @@ pub fn append_assignments(sections: &mut Option<Sections>, assigns: Vec<Assign>)
     {
         insert.end = new_len;
     }
-    synthetic
 }
 
 /// Preserve native names when implicit -r assignments become constant definitions.

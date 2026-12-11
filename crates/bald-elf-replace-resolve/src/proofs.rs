@@ -29,8 +29,16 @@ fn symbol_bindings_reach_the_serialized_pointer() {
         room: 1,
     }));
     let globals = Table(in_image.then_some(Symbol { value: old_address, shndx: 1, info: 0x11, ..Symbol::default() }));
-    let imports = Table(None);
-    let names = Bindings { changed: &pins, globals: &globals, imports: &imports, preemptible: &imports };
+    struct NoImports;
+    impl super::slots::ImportNames for NoImports {
+        fn get(&self, _: &[u8]) -> Option<super::slots::LinkedImport<'_>> {
+            None
+        }
+        fn preemptible(&self, _: &[u8]) -> Option<super::slots::LinkedImport<'_>> {
+            None
+        }
+    }
+    let names = Bindings { changed: &pins, globals: &globals, imports: &NoImports };
     let other_name: bool = kani::any();
     let mut targets = [None; 3];
     for (index, binding) in [(1, STB_LOCAL), (2, STB_WEAK)] {
