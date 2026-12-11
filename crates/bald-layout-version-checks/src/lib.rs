@@ -1,7 +1,8 @@
 use bald_input_types::FileRef;
-use bald_par::{Once, Par, RaceOnce, Seq};
+use bald_par::{Once, Par, ParIteratorExt, RaceOnce};
 use bald_resolve_types::{Definition, Resolution};
 use bstr::{BStr, ByteSlice};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 fn label(name: Option<&BStr>) -> &BStr {
     name.unwrap_or_else(|| b"<global>".as_bstr())
 }
@@ -105,8 +106,8 @@ fn expected_definitions((lazy, defaults): (&[&[u8]], &[&[u8]]), expected: &Expec
         }
     };
     if let Some(par) = par {
-        par.for_each(lazy, 1024, |_, candidate| lazy_one(candidate));
-        par.for_each(defaults, 1024, |_, candidate| default_one(candidate));
+        par.iter(lazy).with_min_len(1024).for_each(lazy_one);
+        par.iter(defaults).with_min_len(1024).for_each(default_one);
     } else {
         lazy.iter().for_each(lazy_one);
         defaults.iter().for_each(default_one);
@@ -263,8 +264,8 @@ pub fn check(
     // work but never wait (only code after the loop reads it today).
     let pair = (&resolution.lazy_definitions[..], &resolution.lazy_default_versions[..]);
     let answers = Once::new();
-    let answer = |seq: &mut Seq, name: &[u8]| {
-        answers.get_or_init(seq, |_| expected_definitions(pair, &expected, None));
+    let answer = |name: &[u8]| {
+        answers.get_or_init(|| expected_definitions(pair, &expected, None));
         expected.get(name).map_or(LazyDefinition::Absent, |slot| {
             LazyDefinition::from_code(slot.load(std::sync::atomic::Ordering::Relaxed))
         })
@@ -276,14 +277,17 @@ pub fn check(
         // Sorted by hash, not by bytes: integer comparisons sort millions of
         // names cheaply, and a lookup compares bytes only on a hash match.
         // An indexed collect writes in place; the few versioned bases join after.
-        let mut names: Vec<(u64, &[u8])> = par.map(&resolution.lazy_definitions, 1, |_, &name| (hash(name), name));
-        names.extend(par.filter_map(&resolution.lazy_definitions, 1, |_, &name| {
-            default_version_base(name).map(|base| (hash(base), name))
-        }));
+        let mut names: Vec<(u64, &[u8])> =
+            par.iter(&resolution.lazy_definitions).map(|&name| (hash(name), name)).collect();
+        let bases: Vec<(u64, &[u8])> = par
+            .iter(&resolution.lazy_definitions)
+            .filter_map(|&name| default_version_base(name).map(|base| (hash(base), name)))
+            .collect();
+        names.extend(bases);
         par.sort_unstable_by_key(&mut names, |&(hash, _)| hash);
         names
     };
-    let lazy_definition = |par: &mut Par, name: &[u8]| {
+    let lazy_definition = |par: &Par, name: &[u8]| {
         if script.lld
             && resolution
                 .lookup(name)
@@ -292,13 +296,13 @@ pub fn check(
             return LazyDefinition::Absent;
         }
         if expected.contains_key(name) {
-            return answer(par.seq(), name);
+            return answer(name);
         }
         use std::hash::BuildHasher as _;
         let index: &Vec<(u64, &[u8])> = lazy.get_or_init(par, |par| build_index(par));
         lazy_definition(index, name, rustc_hash::FxBuildHasher.hash_one(name))
     };
-    let has = |par: &mut Par, name: &[u8]| {
+    let has = |par: &Par, name: &[u8]| {
         resolution.lookup(name).is_some_and(|g| defined(g.def))
             || ((script.lld || strict) && lazy_definition(par, name) != LazyDefinition::Absent)
     };
@@ -315,7 +319,7 @@ pub fn check(
         let target = &resolution.globals[canonical.index()];
         target.name() != name && target.name().contains(&b'@') && matches!(target.def, Definition::Section(_))
     };
-    let plain = |par: &mut Par, name: &[u8]| {
+    let plain = |par: &Par, name: &[u8]| {
         resolution.lookup_idx(name).is_some_and(|id| defined(resolution.globals[id.index()].def) && !explicit(id, name))
             || ((script.lld || strict) && lazy_definition(par, name) == LazyDefinition::Plain)
     };
@@ -357,36 +361,39 @@ pub fn check(
         }
     }
     let verdicts: Vec<Verdict> = Par::enter(|par| {
-        par.map(&exact, 256, |par, &(name, version, assigned)| {
-            let live = resolution.lookup_idx(name);
-            if script.lld
-                && (live.is_some_and(|id| explicit(id, name))
-                    || (live.is_none_or(|id| !defined(resolution.globals[id.index()].def))
-                        || !assigned
-                        || version.is_none())
-                        && versioned_possible
-                        && lazy_definition(par, name) == LazyDefinition::Versioned)
-            {
-                return Verdict::Defined;
-            }
-            if script.lld && version.is_none() && plain(par, name) && script.classify(name).is_none() {
-                return Verdict::Anonymous;
-            }
-            if script.lld && !assigned && plain(par, name) {
-                return Verdict::Reassigned;
-            }
-            let versioned = |par: &mut Par, separator: &[u8]| {
-                version.is_some_and(|version| has(par, &[name, separator, version.as_ref()].concat()))
-            };
-            if strict
-                && !(assigned && (if script.lld { has(par, name) } else { plain(par, name) }))
-                && !versioned(par, b"@")
-                && !versioned(par, b"@@")
-            {
-                return Verdict::Missing;
-            }
-            Verdict::Defined
-        })
+        par.iter(&exact)
+            .with_min_len(256)
+            .map_par(|par, &(name, version, assigned)| {
+                let live = resolution.lookup_idx(name);
+                if script.lld
+                    && (live.is_some_and(|id| explicit(id, name))
+                        || (live.is_none_or(|id| !defined(resolution.globals[id.index()].def))
+                            || !assigned
+                            || version.is_none())
+                            && versioned_possible
+                            && lazy_definition(par, name) == LazyDefinition::Versioned)
+                {
+                    return Verdict::Defined;
+                }
+                if script.lld && version.is_none() && plain(par, name) && script.classify(name).is_none() {
+                    return Verdict::Anonymous;
+                }
+                if script.lld && !assigned && plain(par, name) {
+                    return Verdict::Reassigned;
+                }
+                let versioned = |par: &Par, separator: &[u8]| {
+                    version.is_some_and(|version| has(par, &[name, separator, version.as_ref()].concat()))
+                };
+                if strict
+                    && !(assigned && (if script.lld { has(par, name) } else { plain(par, name) }))
+                    && !versioned(par, b"@")
+                    && !versioned(par, b"@@")
+                {
+                    return Verdict::Missing;
+                }
+                Verdict::Defined
+            })
+            .collect()
     });
     for (&(name, version, _), verdict) in exact.iter().zip(verdicts) {
         match verdict {

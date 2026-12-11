@@ -271,7 +271,7 @@ impl<'link> Source<'link> {
             self.filled.get_or_init(par, |par| {
                 let symbols = &self.list().symbols;
                 if symbols.len() >= 4096 {
-                    par.for_each_chunk(symbols, 1024, |_, chunk| {
+                    par.chunks(symbols, 1024).for_each(|chunk| {
                         for &index in chunk {
                             self.record(index as usize);
                         }
@@ -507,7 +507,7 @@ impl<'link> Definitions<'link> {
                 self.confirms.get_or_init(par, |par| {
                     let hash = |name: &&[u8]| bald_input_name::name_confirm(keys, name);
                     let hashes = match self.key_slice() {
-                        Some(names) if names.len() >= 1024 => par.map(names, 256, |_, name| hash(name)).into(),
+                        Some(names) if names.len() >= 1024 => par.iter(names).with_min_len(256).map(hash).collect(),
                         Some(names) => names.iter().map(hash).collect(),
                         None => self.keys().map(hash).collect(),
                     };

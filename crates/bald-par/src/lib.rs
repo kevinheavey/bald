@@ -2,155 +2,382 @@
 //!
 //! A Rayon worker that waits inside `join` runs other queued jobs. If it
 //! waits while holding something other threads block on (an initializing
-//! `OnceLock`, a `Mutex` guard), a job that blocks on the same thing never
-//! returns, and neither does the worker: the link hangs at 0% CPU
+//! `OnceLock`, a `Mutex`), a job that blocks on the same thing never returns,
+//! and neither does the worker: the link hangs at 0% CPU
 //! (`bald-dso-definitions` did, linking against libstdc++).
 //!
-//! Two capabilities rule that out:
+//! So parallel work needs a [`Par`], and blocking forbids one:
 //!
-//! - [`Par`] permits parallel work. Its methods hand each task a fresh
-//!   `&mut Par` as an argument; `Par` is neither `Send` nor `Sync`, so no
-//!   closure that runs elsewhere can capture one.
-//! - [`Seq`] permits blocking: [`Once::get_or_init`] and [`Mutex::lock`]
-//!   take `&mut Seq`. A `Par` lends its `Seq` with [`Par::seq`], which
-//!   borrows the `Par` mutably: while a cell initializes or a guard lives,
-//!   the borrow checker refuses any use of that `Par`. An initializer gets
-//!   only a `Seq`, so it cannot start parallel work.
+//! - Every parallel operation is a method of `Par` ([`Par::iter`],
+//!   [`Par::join`], [`Par::scope`], ...). Code that reaches one, at any
+//!   depth, takes `par: &Par`.
+//! - `Par` is neither `Send` nor `Sync`, and neither is `&Par`. The closures
+//!   Rayon runs on other workers must be `Send`, so none captures a `Par`;
+//!   one that needs nested parallel work gets a fresh one as an argument
+//!   ([`ParIteratorExt::map_par`], the `join` and `scope` closures).
+//! - What others block on takes only `Send` closures: [`Once`] and [`Lazy`]
+//!   initializers, [`Mutex::with`]. None can capture a `Par`, so none can
+//!   start parallel work.
+//! - The workspace's clippy configuration bans the ways around this: Rayon's
+//!   own entry points and the `std::sync` locks. A root `Par`
+//!   ([`Par::enter`], [`Par::install`]) is banned too except where a link,
+//!   a pool or a test starts, each marked where it is allowed.
 //!
-//! Every way to reach a fresh `Par` or `Seq` (a root, a task, an
-//! initializer) runs a `Send` closure, which cannot capture a `Par`: a scope
-//! reaches at most one `Par`, and while it blocks, that one is borrowed.
+//! A root inside a blocking section, and any parallel work that reaches one
+//! some other way, still fails at run time: blocking sections here open a
+//! `rayon::BlockingSection`, in which Rayon's `join`, `scope` and `install`
+//! panic before queuing anything.
 //!
 //! A cell whose readers never wait, [`RaceOnce`], may be built in parallel:
 //! overlapping callers each build it and the first stored value wins.
 //!
-//! Two gaps remain, closed at run time. [`Par::enter`] makes a root `Par`
-//! anywhere, and code that calls Rayon directly needs no `Par` at all; the
-//! blocking sections these types open make both panic, deterministically,
-//! when they start parallel work inside one (`rayon::BlockingSection`).
-//!
 //! ```compile_fail
 //! # use bald_par::{Once, Par};
 //! // The shape that hung: a parallel fill inside a once-cell initializer.
-//! fn fill(cell: &Once<Vec<u32>>, par: &mut Par, items: &[u32]) -> usize {
-//!     cell.get_or_init(par.seq(), |_| par.map(items, 1, |_, &x| x * 2)).len()
+//! fn fill(cell: &Once<Vec<u32>>, par: &Par, items: &[u32]) -> usize {
+//!     use rayon::prelude::*;
+//!     cell.get_or_init(|| par.iter(items).map(|x| x * 2).collect()).len()
 //! }
 //! ```
 //!
 //! ```compile_fail
 //! # use bald_par::{Mutex, Par};
-//! // A guard held across parallel work.
-//! fn sum(lock: &Mutex<u32>, par: &mut Par, items: &[u32]) {
-//!     let mut total = lock.lock(par.seq());
-//!     *total += par.map(items, 1, |_, &x| x).iter().sum::<u32>();
+//! // A lock held across parallel work.
+//! fn sum(lock: &Mutex<u32>, par: &Par, items: &[u32]) {
+//!     use rayon::prelude::*;
+//!     lock.with(|total| *total += par.iter(items).sum::<u32>());
 //! }
 //! ```
+#![allow(clippy::disallowed_methods, clippy::disallowed_types, reason = "this crate is the one way in")]
 
-use rayon::prelude::*;
+use rayon::iter::{
+    IntoParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelBridge, ParallelExtend,
+    ParallelIterator,
+};
+use rayon::slice::{ParallelSlice, ParallelSliceMut};
 use std::marker::PhantomData;
 
-/// Permission to start parallel work. Zero-sized; not `Send` or `Sync`.
+/// Permission to start parallel work. Zero-sized; neither it nor a
+/// reference to it is `Send` or `Sync`.
 pub struct Par {
-    seq: Seq,
-}
-
-/// Permission to block on a [`Once`] or a [`Mutex`]. Zero-sized; not `Send`
-/// or `Sync`. Holding one says nothing about parallel work: that needs a
-/// [`Par`].
-pub struct Seq {
     _thread: PhantomData<*const ()>,
 }
 
 impl Par {
     #[inline]
     fn new() -> Self {
-        Par { seq: Seq::new() }
+        Par { _thread: PhantomData }
     }
 
-    /// Run `f` with a root `Par`. Panics inside a blocking section, where
-    /// parallel work could hang the link; anywhere else, starting a root is
-    /// as safe as calling Rayon. `f` is `Send` so that it cannot capture
-    /// another `Par`: one scope never reaches two.
+    /// Run `f` with a root `Par`: where a link, a pool or a test starts.
+    /// Banned elsewhere by the workspace's clippy configuration. Panics in a
+    /// blocking section.
     #[track_caller]
-    pub fn enter<R>(f: impl FnOnce(&mut Par) -> R + Send) -> R {
-        assert!(
-            !rayon::in_blocking_section(),
-            "Par::enter inside a once-cell initializer or a held lock: parallel work there can hang the link"
-        );
-        f(&mut Par::new())
-    }
-
-    /// This `Par`'s permission to block. The `Par` stays borrowed for as long
-    /// as the `Seq` is in use: no parallel work while a cell initializes or
-    /// a guard lives.
     #[inline]
-    pub fn seq(&mut self) -> &mut Seq {
-        &mut self.seq
+    pub fn enter<R>(f: impl FnOnce(&Par) -> R + Send) -> R {
+        check_not_blocking();
+        f(&Par::new())
     }
 
-    /// `a` and `b`, potentially in parallel, as `rayon::join`.
+    /// `f` on `pool`, with a root `Par` there (`ThreadPool::install`).
+    #[track_caller]
+    #[inline]
+    pub fn install<R: Send>(pool: &rayon::ThreadPool, f: impl FnOnce(&Par) -> R + Send) -> R {
+        check_not_blocking();
+        pool.install(|| f(&Par::new()))
+    }
+
+    /// `f` on every worker of `pool` (`ThreadPool::broadcast`).
+    #[track_caller]
+    #[inline]
+    pub fn broadcast<R: Send>(
+        pool: &rayon::ThreadPool,
+        f: impl Fn(&Par, rayon::BroadcastContext<'_>) -> R + Sync,
+    ) -> Vec<R> {
+        check_not_blocking();
+        pool.broadcast(|context| f(&Par::new(), context))
+    }
+
+    /// `f` later, on some worker of `pool` (`ThreadPool::spawn`).
+    #[track_caller]
+    #[inline]
+    pub fn spawn_on(pool: &rayon::ThreadPool, f: impl FnOnce(&Par) + Send + 'static) {
+        pool.spawn(move || f(&Par::new()));
+    }
+
+    // Parallel iterators. Their closures run on other workers: they must be
+    // `Send`/`Sync`, so they cannot capture this `Par`; those that need one
+    // take it from `ParIteratorExt`.
+
+    /// `x.par_iter()`.
+    #[inline]
+    pub fn iter<'data, T: IntoParallelRefIterator<'data> + ?Sized>(&self, x: &'data T) -> T::Iter {
+        x.par_iter()
+    }
+
+    /// `x.par_iter_mut()`.
+    #[inline]
+    pub fn iter_mut<'data, T: IntoParallelRefMutIterator<'data> + ?Sized>(&self, x: &'data mut T) -> T::Iter {
+        x.par_iter_mut()
+    }
+
+    /// `x.into_par_iter()`.
+    #[inline]
+    pub fn into_iter<T: IntoParallelIterator>(&self, x: T) -> T::Iter {
+        x.into_par_iter()
+    }
+
+    /// `iter.par_bridge()`.
+    #[inline]
+    pub fn bridge<I>(&self, iter: I) -> rayon::iter::IterBridge<I>
+    where
+        I: Iterator + Send,
+        I::Item: Send,
+    {
+        iter.par_bridge()
+    }
+
+    /// `collection.par_extend(items)`.
+    #[inline]
+    pub fn extend<T: Send, C: ParallelExtend<T>, I: IntoParallelIterator<Item = T>>(
+        &self,
+        collection: &mut C,
+        items: I,
+    ) {
+        collection.par_extend(items);
+    }
+
+    /// `x.par_chunks(size)`.
+    #[inline]
+    pub fn chunks<'data, T: Sync>(&self, x: &'data [T], size: usize) -> rayon::slice::Chunks<'data, T> {
+        x.par_chunks(size)
+    }
+
+    /// `x.par_chunks_exact(size)`.
+    #[inline]
+    pub fn chunks_exact<'data, T: Sync>(&self, x: &'data [T], size: usize) -> rayon::slice::ChunksExact<'data, T> {
+        x.par_chunks_exact(size)
+    }
+
+    /// `x.par_chunks_mut(size)`.
+    #[inline]
+    pub fn chunks_mut<'data, T: Send>(&self, x: &'data mut [T], size: usize) -> rayon::slice::ChunksMut<'data, T> {
+        x.par_chunks_mut(size)
+    }
+
+    /// `x.par_chunks_exact_mut(size)`.
+    #[inline]
+    pub fn chunks_exact_mut<'data, T: Send>(
+        &self,
+        x: &'data mut [T],
+        size: usize,
+    ) -> rayon::slice::ChunksExactMut<'data, T> {
+        x.par_chunks_exact_mut(size)
+    }
+
+    /// `x.par_chunk_by_mut(pred)`.
+    #[inline]
+    pub fn chunk_by_mut<'data, T: Send, F: Fn(&T, &T) -> bool + Send + Sync>(
+        &self,
+        x: &'data mut [T],
+        pred: F,
+    ) -> rayon::slice::ChunkByMut<'data, T, F> {
+        x.par_chunk_by_mut(pred)
+    }
+
+    /// `x.par_windows(size)`.
+    #[inline]
+    pub fn windows<'data, T: Sync>(&self, x: &'data [T], size: usize) -> rayon::slice::Windows<'data, T> {
+        x.par_windows(size)
+    }
+
+    // Sorts.
+
+    #[inline]
+    pub fn sort<T: Ord + Send>(&self, x: &mut [T]) {
+        x.par_sort();
+    }
+
+    #[inline]
+    pub fn sort_by<T: Send>(&self, x: &mut [T], compare: impl Fn(&T, &T) -> std::cmp::Ordering + Sync) {
+        x.par_sort_by(compare);
+    }
+
+    #[inline]
+    pub fn sort_by_key<T: Send, K: Ord>(&self, x: &mut [T], key: impl Fn(&T) -> K + Sync) {
+        x.par_sort_by_key(key);
+    }
+
+    #[inline]
+    pub fn sort_by_cached_key<T: Send, K: Ord + Send>(&self, x: &mut [T], key: impl Fn(&T) -> K + Sync) {
+        x.par_sort_by_cached_key(key);
+    }
+
+    #[inline]
+    pub fn sort_unstable<T: Ord + Send>(&self, x: &mut [T]) {
+        x.par_sort_unstable();
+    }
+
+    #[inline]
+    pub fn sort_unstable_by<T: Send>(&self, x: &mut [T], compare: impl Fn(&T, &T) -> std::cmp::Ordering + Sync) {
+        x.par_sort_unstable_by(compare);
+    }
+
+    #[inline]
+    pub fn sort_unstable_by_key<T: Send, K: Ord>(&self, x: &mut [T], key: impl Fn(&T) -> K + Sync) {
+        x.par_sort_unstable_by_key(key);
+    }
+
+    // Fork and join.
+
+    /// `a` and `b`, potentially in parallel (`rayon::join`).
     #[inline]
     pub fn join<A: Send, B: Send>(
         &self,
-        a: impl FnOnce(&mut Par) -> A + Send,
-        b: impl FnOnce(&mut Par) -> B + Send,
+        a: impl FnOnce(&Par) -> A + Send,
+        b: impl FnOnce(&Par) -> B + Send,
     ) -> (A, B) {
-        rayon::join(|| a(&mut Par::new()), || b(&mut Par::new()))
+        rayon::join(|| a(&Par::new()), || b(&Par::new()))
     }
 
-    /// `f` of each item, in order, in tasks of at least `min_len` items.
+    /// `rayon::join_context`.
     #[inline]
-    pub fn map<T: Sync, U: Send>(&self, items: &[T], min_len: usize, f: impl Fn(&mut Par, &T) -> U + Sync) -> Vec<U> {
-        items.par_iter().with_min_len(min_len).map(|item| f(&mut Par::new(), item)).collect()
-    }
-
-    /// The `Some` results of `f`, in item order.
-    #[inline]
-    pub fn filter_map<T: Sync, U: Send>(
+    pub fn join_context<A: Send, B: Send>(
         &self,
-        items: &[T],
-        min_len: usize,
-        f: impl Fn(&mut Par, &T) -> Option<U> + Sync,
-    ) -> Vec<U> {
-        items.par_iter().with_min_len(min_len).filter_map(|item| f(&mut Par::new(), item)).collect()
+        a: impl FnOnce(&Par, rayon::FnContext) -> A + Send,
+        b: impl FnOnce(&Par, rayon::FnContext) -> B + Send,
+    ) -> (A, B) {
+        rayon::join_context(|context| a(&Par::new(), context), |context| b(&Par::new(), context))
     }
 
-    /// `f` of each item, in tasks of at least `min_len` items.
+    /// `rayon::scope`: `f` spawns tasks into the scope, which ends when all
+    /// have.
     #[inline]
-    pub fn for_each<T: Sync>(&self, items: &[T], min_len: usize, f: impl Fn(&mut Par, &T) + Sync) {
-        items.par_iter().with_min_len(min_len).for_each(|item| f(&mut Par::new(), item));
+    pub fn scope<'scope, R: Send>(&self, f: impl FnOnce(&Par, &Scope<'scope>) -> R + Send) -> R {
+        rayon::scope(|scope| f(&Par::new(), Scope::wrap(scope)))
     }
 
-    /// `f` of each `size`-item chunk.
+    /// `rayon::in_place_scope`: as `scope`, with `f` on this thread.
     #[inline]
-    pub fn for_each_chunk<T: Sync>(&self, items: &[T], size: usize, f: impl Fn(&mut Par, &[T]) + Sync) {
-        items.par_chunks(size).for_each(|chunk| f(&mut Par::new(), chunk));
+    pub fn in_place_scope<'scope, R>(&self, f: impl FnOnce(&Par, &Scope<'scope>) -> R) -> R {
+        rayon::in_place_scope(|scope| f(self, Scope::wrap(scope)))
     }
 
-    /// `items` sorted by `key`, not stably.
+    /// `rayon::scope_fifo`.
     #[inline]
-    pub fn sort_unstable_by_key<T: Send, K: Ord>(&self, items: &mut [T], key: impl Fn(&T) -> K + Sync) {
-        items.par_sort_unstable_by_key(key);
+    pub fn scope_fifo<'scope, R: Send>(&self, f: impl FnOnce(&Par, &ScopeFifo<'scope>) -> R + Send) -> R {
+        rayon::scope_fifo(|scope| f(&Par::new(), ScopeFifo::wrap(scope)))
+    }
+
+    /// `rayon::in_place_scope_fifo`.
+    #[inline]
+    pub fn in_place_scope_fifo<'scope, R>(&self, f: impl FnOnce(&Par, &ScopeFifo<'scope>) -> R) -> R {
+        rayon::in_place_scope_fifo(|scope| f(self, ScopeFifo::wrap(scope)))
+    }
+
+    /// `rayon::spawn`: `f` some time later, on some worker.
+    #[inline]
+    pub fn spawn(&self, f: impl FnOnce(&Par) + Send + 'static) {
+        rayon::spawn(move || f(&Par::new()));
+    }
+
+    /// `pool.install(f)` from inside parallel work: `f` on another pool.
+    #[inline]
+    pub fn install_in<R: Send>(&self, pool: &rayon::ThreadPool, f: impl FnOnce(&Par) -> R + Send) -> R {
+        pool.install(|| f(&Par::new()))
     }
 }
 
-impl Seq {
-    #[inline]
-    fn new() -> Self {
-        Seq { _thread: PhantomData }
+/// A `rayon::Scope` whose tasks get a `Par`.
+#[repr(transparent)]
+pub struct Scope<'scope>(rayon::Scope<'scope>);
+
+impl<'scope> Scope<'scope> {
+    fn wrap<'a>(scope: &'a rayon::Scope<'scope>) -> &'a Self {
+        // SAFETY: `Scope` is a transparent wrapper.
+        unsafe { &*std::ptr::from_ref(scope).cast::<Self>() }
     }
 
-    /// Run `f` with a `Seq`. Always allowed: a `Seq` only permits blocking,
-    /// and blocking without parallel work cannot wait on its own thread.
-    /// `f` is `Send` so that it cannot capture a `Par` to use while it
-    /// blocks.
+    /// Run `f` within the scope, some time before it ends.
     #[inline]
-    pub fn enter<R>(f: impl FnOnce(&mut Seq) -> R + Send) -> R {
-        f(&mut Seq::new())
+    pub fn spawn(&self, f: impl FnOnce(&Par, &Scope<'scope>) + Send + 'scope) {
+        self.0.spawn(move |scope| f(&Par::new(), Scope::wrap(scope)));
     }
 }
 
-/// A `OnceLock` whose initializer cannot start parallel work.
+/// A `rayon::ScopeFifo` whose tasks get a `Par`.
+#[repr(transparent)]
+pub struct ScopeFifo<'scope>(rayon::ScopeFifo<'scope>);
+
+impl<'scope> ScopeFifo<'scope> {
+    fn wrap<'a>(scope: &'a rayon::ScopeFifo<'scope>) -> &'a Self {
+        // SAFETY: `ScopeFifo` is a transparent wrapper.
+        unsafe { &*std::ptr::from_ref(scope).cast::<Self>() }
+    }
+
+    #[inline]
+    pub fn spawn_fifo(&self, f: impl FnOnce(&Par, &ScopeFifo<'scope>) + Send + 'scope) {
+        self.0.spawn_fifo(move |scope| f(&Par::new(), ScopeFifo::wrap(scope)));
+    }
+}
+
+/// Parallel-iterator adapters whose closures get a `Par`, for those that
+/// start parallel work of their own.
+pub trait ParIteratorExt: ParallelIterator {
+    #[inline]
+    fn map_par<R: Send>(self, f: impl Fn(&Par, Self::Item) -> R + Sync + Send) -> impl ParallelIterator<Item = R> {
+        self.map(move |item| f(&Par::new(), item))
+    }
+
+    #[inline]
+    fn filter_map_par<R: Send>(
+        self,
+        f: impl Fn(&Par, Self::Item) -> Option<R> + Sync + Send,
+    ) -> impl ParallelIterator<Item = R> {
+        self.filter_map(move |item| f(&Par::new(), item))
+    }
+
+    #[inline]
+    fn flat_map_iter_par<U: IntoIterator<Item: Send>>(
+        self,
+        f: impl Fn(&Par, Self::Item) -> U + Sync + Send,
+    ) -> impl ParallelIterator<Item = U::Item> {
+        self.flat_map_iter(move |item| f(&Par::new(), item))
+    }
+
+    #[inline]
+    fn for_each_par(self, f: impl Fn(&Par, Self::Item) + Sync + Send) {
+        self.for_each(move |item| f(&Par::new(), item));
+    }
+
+    #[inline]
+    fn try_for_each_par<E: Send>(self, f: impl Fn(&Par, Self::Item) -> Result<(), E> + Sync + Send) -> Result<(), E> {
+        self.try_for_each(move |item| f(&Par::new(), item))
+    }
+
+    #[inline]
+    fn for_each_init_par<T>(
+        self,
+        init: impl Fn() -> T + Sync + Send,
+        f: impl Fn(&Par, &mut T, Self::Item) + Sync + Send,
+    ) {
+        self.for_each_init(init, move |state, item| f(&Par::new(), state, item));
+    }
+}
+
+impl<I: ParallelIterator> ParIteratorExt for I {}
+
+#[track_caller]
+#[inline]
+fn check_not_blocking() {
+    assert!(
+        !rayon::in_blocking_section(),
+        "a root Par inside a once-cell initializer or a held lock: parallel work there can hang the link"
+    );
+}
+
+/// A `OnceLock` whose initializer cannot start parallel work: it must be
+/// `Send`, so it cannot capture a `Par`.
 pub struct Once<T>(std::sync::OnceLock<T>);
 
 impl<T> Once<T> {
@@ -163,26 +390,51 @@ impl<T> Once<T> {
         self.0.get()
     }
 
-    /// Store `value` if the cell is empty; otherwise hand it back. Waits
-    /// only while another caller stores, never while one builds: build a
-    /// value in parallel outside the cell, then `set` it.
+    #[inline]
+    pub fn get_mut(&mut self) -> Option<&mut T> {
+        self.0.get_mut()
+    }
+
+    #[inline]
+    pub fn take(&mut self) -> Option<T> {
+        self.0.take()
+    }
+
+    #[inline]
+    pub fn into_inner(self) -> Option<T> {
+        self.0.into_inner()
+    }
+
+    /// Store `value` if the cell is empty; otherwise hand it back. To build a
+    /// value in parallel, build it outside the cell, then `set` it.
     #[inline]
     pub fn set(&self, value: T) -> Result<(), T> {
         self.0.set(value)
     }
 
-    /// The value, built by `init` on first use. Other callers wait while it
-    /// is built; `init` gets only a `Seq`, and is `Send` so it cannot capture
-    /// a `Par`: it builds on this thread.
+    /// The value, built by `init` on first use, on this thread; other
+    /// callers wait while it is built.
     #[inline]
-    pub fn get_or_init(&self, seq: &mut Seq, init: impl FnOnce(&mut Seq) -> T + Send) -> &T {
+    pub fn get_or_init(&self, init: impl FnOnce() -> T + Send) -> &T {
         if let Some(value) = self.0.get() {
             return value;
         }
         self.0.get_or_init(|| {
             let _section = rayon::BlockingSection::enter();
-            init(seq)
+            init()
         })
+    }
+}
+
+impl<T> Default for Once<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> From<T> for Once<T> {
+    fn from(value: T) -> Self {
+        Once(std::sync::OnceLock::from(value))
     }
 }
 
@@ -193,11 +445,19 @@ impl<T: Clone> Clone for Once<T> {
     }
 }
 
-impl<T> Default for Once<T> {
-    fn default() -> Self {
-        Self::new()
+impl<T: std::fmt::Debug> std::fmt::Debug for Once<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
     }
 }
+
+impl<T: PartialEq> PartialEq for Once<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl<T: Eq> Eq for Once<T> {}
 
 /// A once-cell whose readers never wait, so it may be built in parallel.
 /// Overlapping first callers each build it; the first value stored wins,
@@ -215,9 +475,14 @@ impl<T> RaceOnce<T> {
         self.0.get()
     }
 
+    #[inline]
+    pub fn set(&self, value: T) -> Result<(), T> {
+        self.0.set(value)
+    }
+
     /// The value, built by `init` (possibly in parallel) if none is stored.
     #[inline]
-    pub fn get_or_init(&self, par: &mut Par, init: impl FnOnce(&mut Par) -> T) -> &T {
+    pub fn get_or_init(&self, par: &Par, init: impl FnOnce(&Par) -> T) -> &T {
         if let Some(value) = self.0.get() {
             return value;
         }
@@ -228,6 +493,12 @@ impl<T> RaceOnce<T> {
     }
 }
 
+impl<T> Default for RaceOnce<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// A copy of the cell: its value if it has one, else empty.
 impl<T: Clone> Clone for RaceOnce<T> {
     fn clone(&self) -> Self {
@@ -235,58 +506,129 @@ impl<T: Clone> Clone for RaceOnce<T> {
     }
 }
 
-impl<T> Default for RaceOnce<T> {
-    fn default() -> Self {
-        Self::new()
+impl<T: std::fmt::Debug> std::fmt::Debug for RaceOnce<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
     }
 }
 
-/// A `Mutex` whose guard keeps parallel work from starting while it lives.
-pub struct Mutex<T>(std::sync::Mutex<T>);
+/// A `LazyLock`: the value, built by `F` on first use, on that thread.
+/// `F` is `Send`, so it cannot capture a `Par` (and a `static`'s is a
+/// function with nothing to capture).
+pub struct Lazy<T, F = fn() -> T> {
+    cell: Once<T>,
+    init: std::sync::Mutex<Option<F>>,
+}
+
+impl<T, F: FnOnce() -> T + Send> Lazy<T, F> {
+    pub const fn new(init: F) -> Self {
+        Lazy { cell: Once::new(), init: std::sync::Mutex::new(Some(init)) }
+    }
+
+    /// The value, built on first use.
+    #[inline]
+    pub fn force(this: &Self) -> &T {
+        // `F: Send` already keeps a `Par` out of the initializer.
+        this.cell.0.get_or_init(|| {
+            let _section = rayon::BlockingSection::enter();
+            let init = this.init.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+            init.expect("Lazy instance has previously been poisoned")()
+        })
+    }
+}
+
+impl<T, F: FnOnce() -> T + Send> std::ops::Deref for Lazy<T, F> {
+    type Target = T;
+    #[inline]
+    fn deref(&self) -> &T {
+        Lazy::force(self)
+    }
+}
+
+/// A `Mutex` reached only through [`Mutex::with`], whose closure cannot start
+/// parallel work: it must be `Send`, so it cannot capture a `Par`. A
+/// poisoned lock is taken over as it is.
+#[derive(Default)]
+pub struct Mutex<T: ?Sized>(std::sync::Mutex<T>);
 
 impl<T> Mutex<T> {
     pub const fn new(value: T) -> Self {
         Mutex(std::sync::Mutex::new(value))
     }
 
-    /// The value, locked. `seq` (and the `Par` it came from) stays borrowed
-    /// until the guard drops; a poisoned lock is taken over as it is.
     #[inline]
-    pub fn lock<'a>(&'a self, seq: &'a mut Seq) -> Guard<'a, T> {
-        let section = rayon::BlockingSection::enter();
-        let inner = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        Guard { inner, seq, _section: section }
+    pub fn into_inner(self) -> T {
+        self.0.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
-/// A [`Mutex`]'s lock, with the `Seq` it borrowed for nested blocking.
-pub struct Guard<'a, T> {
-    inner: std::sync::MutexGuard<'a, T>,
-    seq: &'a mut Seq,
-    _section: rayon::BlockingSection,
-}
-
-impl<T> Guard<'_, T> {
-    /// Permission to block again while this guard lives (another lock or
-    /// cell): ordering those is the caller's business, as with any locks.
+impl<T: ?Sized> Mutex<T> {
+    /// `f` of the value, locked.
     #[inline]
-    pub fn seq(&mut self) -> &mut Seq {
-        self.seq
+    pub fn with<R>(&self, f: impl FnOnce(&mut T) -> R + Send) -> R {
+        let _section = rayon::BlockingSection::enter();
+        let mut guard = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&mut guard)
+    }
+
+    /// `f` of the value if it is not locked now, else `None`.
+    #[inline]
+    pub fn try_with<R>(&self, f: impl FnOnce(&mut T) -> R + Send) -> Option<R> {
+        let _section = rayon::BlockingSection::enter();
+        let mut guard = match self.0.try_lock() {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(std::sync::TryLockError::WouldBlock) => return None,
+        };
+        Some(f(&mut guard))
+    }
+
+    /// The value, unlocked: `&mut self` proves no one else holds it.
+    #[inline]
+    pub fn get_mut(&mut self) -> &mut T {
+        self.0.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
-impl<T> std::ops::Deref for Guard<'_, T> {
-    type Target = T;
-    #[inline]
-    fn deref(&self) -> &T {
-        &self.inner
+impl<T: ?Sized + std::fmt::Debug> std::fmt::Debug for Mutex<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
     }
 }
 
-impl<T> std::ops::DerefMut for Guard<'_, T> {
+/// A `Condvar` for a [`Mutex`].
+#[derive(Default, Debug)]
+pub struct Condvar(std::sync::Condvar);
+
+impl Condvar {
+    pub const fn new() -> Self {
+        Condvar(std::sync::Condvar::new())
+    }
+
     #[inline]
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.inner
+    pub fn notify_one(&self) {
+        self.0.notify_one();
+    }
+
+    #[inline]
+    pub fn notify_all(&self) {
+        self.0.notify_all();
+    }
+
+    /// Lock `mutex`, wait while `condition` holds, then `f` of the value,
+    /// still locked.
+    #[inline]
+    pub fn wait_while<T, R>(
+        &self,
+        mutex: &Mutex<T>,
+        mut condition: impl FnMut(&mut T) -> bool + Send,
+        f: impl FnOnce(&mut T) -> R + Send,
+    ) -> R {
+        let _section = rayon::BlockingSection::enter();
+        let guard = mutex.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut guard =
+            self.0.wait_while(guard, |value| condition(value)).unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(&mut guard)
     }
 }
 

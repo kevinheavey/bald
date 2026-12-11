@@ -11,15 +11,25 @@ fn a_cell_builds_once_and_its_initializer_may_block_again() {
     let (outer, inner) = (Once::new(), Once::new());
     let builds = AtomicUsize::new(0);
     Par::enter(|par| {
-        let values = par.map(&[1, 2, 3, 4], 1, |par, &x| {
-            *outer.get_or_init(par.seq(), |seq| {
-                builds.fetch_add(1, Ordering::Relaxed);
-                *inner.get_or_init(seq, |_| 10) + 1
-            }) + x
-        });
+        let values: Vec<u32> = par
+            .iter(&[1u32, 2, 3, 4][..])
+            .map(|&x| {
+                *outer.get_or_init(|| {
+                    builds.fetch_add(1, Ordering::Relaxed);
+                    *inner.get_or_init(|| 10) + 1
+                }) + x
+            })
+            .collect();
         assert_eq!(values, [12, 13, 14, 15]);
     });
     assert_eq!(builds.into_inner(), 1);
+}
+
+#[test]
+fn nested_parallel_work_gets_its_par_from_the_adapter() {
+    let rows: Vec<Vec<u64>> = (0..64).map(|row| (0..1000).map(|x| x * row).collect()).collect();
+    let sums: Vec<u64> = Par::enter(|par| par.iter(&rows).map_par(|par, row| par.iter(row).sum()).collect());
+    assert_eq!(sums[2], 999_000);
 }
 
 #[test]
@@ -27,20 +37,27 @@ fn a_race_cell_builds_in_parallel_and_keeps_one_value() {
     let cell = RaceOnce::new();
     let items: Vec<u64> = (0..100_000).collect();
     Par::enter(|par| {
-        let sums = par.map(&[(); 64], 1, |par, _| {
-            *cell.get_or_init(par, |par| par.map(&items, 1024, |_, &x| x).iter().sum::<u64>())
-        });
+        let sums: Vec<u64> = par
+            .into_iter(0..64)
+            .map_par(|par, _| *cell.get_or_init(par, |par| par.iter(&items).sum::<u64>()))
+            .collect();
         assert!(sums.iter().all(|&sum| sum == 4_999_950_000));
     });
+}
+
+#[test]
+fn a_static_lazy_builds_once() {
+    static TABLE: Lazy<Vec<u32>> = Lazy::new(|| (0..10).collect());
+    assert_eq!(Par::enter(|par| par.into_iter(0..100usize).map(|i| TABLE[i % 10]).sum::<u32>()), 450);
 }
 
 #[test]
 fn a_root_par_inside_an_initializer_panics() {
     let cell = Once::<u32>::new();
     let message = panics(|| {
-        Seq::enter(|seq| _ = cell.get_or_init(seq, |_| Par::enter(|par| par.map(&[1u32], 1, |_, &x| x)[0])));
+        _ = cell.get_or_init(|| Par::enter(|par| par.iter(&[1u32][..]).sum()));
     });
-    assert!(message.contains("Par::enter inside"), "{message}");
+    assert!(message.contains("a root Par inside"), "{message}");
 }
 
 #[test]
@@ -50,37 +67,32 @@ fn direct_rayon_work_inside_an_initializer_panics_before_it_starts() {
     // worker happens to steal at the wrong moment.
     let cell = Once::<u64>::new();
     let message = panics(|| {
-        Seq::enter(|seq| {
-            // rayon-in-once: the test of the run-time check for exactly this.
-            _ = cell.get_or_init(seq, |_| (0..1_000_000u64).into_par_iter().sum());
-        });
+        // rayon-in-once: the test of the run-time check for exactly this.
+        _ = cell.get_or_init(|| rayon::join(|| 1, || 2).0);
     });
     assert!(message.contains("parallel work started inside a blocking section"), "{message}");
     // The section closed with the panic: parallel work runs again.
-    assert_eq!((0..1000u64).into_par_iter().sum::<u64>(), 499_500);
+    assert_eq!(Par::enter(|par| par.into_iter(0..1000u64).sum::<u64>()), 499_500);
     assert!(cell.get().is_none());
 }
 
 #[test]
-fn direct_rayon_work_under_a_guard_panics() {
+fn direct_rayon_work_under_a_lock_panics() {
     let lock = Mutex::new(0u64);
-    let message = panics(|| {
-        Seq::enter(|seq| {
-            let mut total = lock.lock(seq);
-            *total = (0..1_000_000u64).into_par_iter().sum();
-        });
-    });
+    let message = panics(|| lock.with(|total| *total = rayon::join(|| 1, || 2).1));
     assert!(message.contains("parallel work started inside a blocking section"), "{message}");
+    // The lock was taken over after the panic.
+    assert_eq!(lock.with(|total| *total), 0);
 }
 
 #[test]
-fn a_guard_allows_parallel_work_again_once_dropped() {
-    let lock = Mutex::new(Vec::new());
-    Par::enter(|par| {
-        for round in 0..3u32 {
-            let doubled = par.map(&[1u32, 2, 3], 1, |_, &x| x * 2 + round);
-            lock.lock(par.seq()).extend(doubled);
-        }
+fn a_condvar_waits_for_its_condition() {
+    let (ready, signal) = (Mutex::new(false), Condvar::new());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            ready.with(|ready| *ready = true);
+            signal.notify_all();
+        });
+        assert!(signal.wait_while(&ready, |ready| !*ready, |ready| *ready));
     });
-    assert_eq!(lock.lock(&mut Seq::new()).len(), 9);
 }
