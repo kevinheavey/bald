@@ -714,6 +714,7 @@ single object_path_lto
 single order_file
 single oso_prefix
 single out-implib
+single output
 single output-def
 single pagezero_size
 single pdb

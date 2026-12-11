@@ -288,6 +288,9 @@ pub fn handle_z_with_warning(kw: &str, z: &mut ZOptions, lld: bool, mut ignored:
         s if lld && s.starts_with("zicfiss-report") => {
             z.flags.cet.zicfiss_report = feature_report(s, &s["zicfiss-report".len()..], false)?;
         }
+        s if lld && s.starts_with("zicfilp-func-sig-report") => {
+            z.flags.cet.zicfilp_func_sig_report = feature_report(s, &s["zicfilp-func-sig-report".len()..], false)?;
+        }
         s if lld && s.starts_with("zicfilp-unlabeled-report") => {
             z.flags.cet.zicfilp_report = feature_report(s, &s["zicfilp-unlabeled-report".len()..], false)?;
         }

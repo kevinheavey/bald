@@ -33,6 +33,12 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
     Ok(true)
 }
 
+pub fn gold_or_mold(program: Option<&std::ffi::OsStr>) -> bool {
+    bald_args_spelling::program::name(program).is_some_and(|name| {
+        matches!(name, "ld.gold" | "ld.mold") || name.ends_with("-ld.gold") || name.ends_with("-ld.mold")
+    })
+}
+
 /// A script STARTUP can supply the first input before it has been prepended.
 pub fn has_link_inputs(state: &ParseState<'_>) -> bool {
     !state.input.inputs.is_empty()
