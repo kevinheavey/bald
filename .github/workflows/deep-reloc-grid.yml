@@ -197,7 +197,7 @@ jobs:
             sparc-*) flags+=("--filter=^sparc64-${GRID_SHARD#sparc-}-") ;;
             powerpc-le-*) flags+=("--filter=-${GRID_SHARD##*-}-[^-]+$") ;;
           esac
-          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" "${flags[@]}"
+          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" --overlap-slow "${flags[@]}"
       - name: Preserve grid report
         if: always()
         uses: actions/upload-artifact@v7
@@ -215,7 +215,7 @@ jobs:
           RELOC_GRID_BINUTILS: ${{ runner.temp }}/reloc-grid/binutils-2.44
         run: |
           # RV32 uses RV64 observations for triage in the combined report.
-          scripts/reloc-grid/run.sh --arch riscv32
+          scripts/reloc-grid/run.sh --arch riscv32 --overlap-slow
       - uses: actions/upload-artifact@v7
         if: ${{ always() && steps.grid.outputs.run_rv32 == 'true' }}
         with:
