@@ -1,5 +1,3 @@
-use std::sync::OnceLock;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     X64,
@@ -23,7 +21,7 @@ pub struct LandingPads {
     /// Output coordinates; false means the source no longer contains a full pad.
     pub sites: Vec<(u64, bool)>,
     pub kind: Kind,
-    pub observed: OnceLock<Vec<[u8; 4]>>,
+    pub observed: bald_par::Once<Vec<[u8; 4]>>,
 }
 impl LandingPads {
     /// Observe every group before any group transforms its overlapping aliases.

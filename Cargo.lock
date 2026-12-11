@@ -1407,6 +1407,9 @@ version = "1.0.0"
 [[package]]
 name = "bald-code-rewrite"
 version = "1.0.0"
+dependencies = [
+ "bald-par",
+]
 
 [[package]]
 name = "bald-codeview-incremental"
@@ -2701,6 +2704,7 @@ dependencies = [
  "bald-input-types",
  "bald-output-apply-util",
  "bald-output-patch",
+ "bald-par",
  "bald-relink-reuse",
  "bald-relink-state-map",
  "memmap2",
@@ -12972,6 +12976,7 @@ dependencies = [
  "bald-output-patch-windows",
  "bald-output-patch-write",
  "bald-output-spare",
+ "bald-par",
  "bald-range-index",
  "bald-rayon",
  "bald-sha256",
@@ -12999,6 +13004,7 @@ dependencies = [
  "bald-input-patch-spans",
  "bald-input-types",
  "bald-layout-types",
+ "bald-par",
  "bald-test-support-base",
 ]
 
