@@ -9427,6 +9427,7 @@ dependencies = [
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-macho",
+ "bald-elf-replace-spaced",
  "bald-env",
  "bald-error",
  "bald-error-core",
@@ -14101,8 +14102,8 @@ name = "bald-pe-driver-relink"
 version = "1.0.0"
 dependencies = [
  "bald-args-common",
- "bald-binary-read",
  "bald-cache-generation",
+ "bald-elf-replace-spaced",
  "bald-env",
  "bald-error",
  "bald-error-core",
