@@ -59,9 +59,21 @@ fn discard_partial_output(path: &std::path::Path, child: libc::pid_t) {
 #[cfg(unix)]
 static INTERRUPTED: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
+/// Whether this process has threads besides the calling one, as the
+/// kernel's task information tells on macOS.
+#[cfg(target_vendor = "apple")]
+fn other_threads() -> bool {
+    // SAFETY: an all-zero proc_taskinfo is a valid value of the plain C struct.
+    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_taskinfo>() as libc::c_int;
+    // SAFETY: the buffer is a proc_taskinfo of the size passed.
+    let read = unsafe { libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTASKINFO, 0, (&raw mut info).cast(), size) };
+    read == size && info.pti_threadnum > 1
+}
+
 /// Whether this process has threads besides the calling one, as Linux's
 /// `/proc/self/stat` tells (a system without it is taken to have none).
-#[cfg(unix)]
+#[cfg(all(unix, not(target_vendor = "apple")))]
 fn other_threads() -> bool {
     use std::io::Read as _;
     let mut buffer = [0u8; 1024];
@@ -74,7 +86,7 @@ fn other_threads() -> bool {
 /// The thread count of a `/proc/<pid>/stat` line: its 20th field. The
 /// command name, in parentheses, may hold spaces and parentheses itself,
 /// so the fields are counted from its last `)`.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_vendor = "apple")))]
 fn threads_in(stat: &[u8]) -> Option<u32> {
     let fields = &stat[stat.iter().rposition(|&byte| byte == b')')? + 1..];
     let threads = fields.split(|&byte| byte == b' ').filter(|field| !field.is_empty()).nth(17)?;
@@ -310,6 +322,7 @@ pub fn notify_parent(handle: i32) -> std::io::Result<()> {
 #[cfg(all(test, unix))]
 mod tests {
     // A forking link's own test is `tests/fork.rs`: a test harness has threads.
+    #[cfg(not(target_vendor = "apple"))]
     #[test]
     fn the_thread_count_is_read_past_any_parenthesis_in_the_command_name() {
         let line = |name: &str, threads: u32| {
