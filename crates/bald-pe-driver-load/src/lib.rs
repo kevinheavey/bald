@@ -302,7 +302,8 @@ pub fn load<'link>(
         .map(|_| bald_pe_driver_types::response_inputs(&paths, &datas, modes.iter().map(|mode| mode.whole)));
     for ((path, data), mode) in paths.into_iter().zip(datas).zip(modes) {
         if pe_args.lld_link && data.starts_with(b"Microsoft C/C++ MSF 7.00") {
-            if let Ok(guid) = bald_pdb_type_server::type_server::Server::read_guid(data) {
+            if let Ok(guid) = bald_par::temp_root(|par| bald_pdb_type_server::type_server::Server::read_guid(par, data))
+            {
                 type_server_inputs.push((guid, path));
             }
         } else if coff::is_resource(data) {

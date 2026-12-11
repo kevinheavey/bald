@@ -111,12 +111,12 @@ mod tests {
     fn rejects_truncated_msf_and_bad_stream_indices_without_panics() {
         let bytes = fixture();
         for end in [0, 31, 32, 55, 56, 4095, bytes.len() - 1] {
-            assert!(Server::read(&bytes[..end]).is_err(), "length {end}");
+            assert!(bald_test_support_par::par(|par| Server::read(par, &bytes[..end])).is_err(), "length {end}");
         }
         for (at, value) in [(32, 0), (40, u32::MAX), (44, u32::MAX), (52, u32::MAX), (3 * 4096, u32::MAX)] {
             let mut bad = bytes.clone();
             Le::put_at::<u32>(&mut bad, at, value);
-            assert!(Server::read(&bad).is_err(), "offset {at}");
+            assert!(bald_test_support_par::par(|par| Server::read(par, &bad)).is_err(), "offset {at}");
         }
         let dep = dependency("compiler.pdb", 3);
         for end in 8..dep.len() - 1 {
@@ -145,9 +145,9 @@ mod tests {
         Le::put_at::<u32>(&mut names, 8, strings.len() as u32);
         names.extend_from_slice(strings);
         streams.push(names);
-        let server = Server::read(
-            &bald_test_support_par::par(|par| bald_pdb_msf_write::write::build_msf(par, &streams)).unwrap(),
-        )
+        let server = bald_test_support_par::par(|par| {
+            Server::read(par, &bald_pdb_msf_write::write::build_msf(par, &streams).unwrap())
+        })
         .unwrap();
         assert_eq!(u16_at(&server.ids[0], 2).unwrap(), 0x1606);
         assert_eq!(u32_at(&server.ids[0], 8).unwrap(), FIRST + 1);

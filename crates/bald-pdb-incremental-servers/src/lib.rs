@@ -49,22 +49,23 @@ pub fn load(
     {
         return Ok(None);
     }
-    let index = named_stream(info, servers::STREAM.as_bytes())?.context("the PDB has no compiler PDB maps")?;
-    let stream =
-        bald_par::temp_root(|par| reader.stream(par, index))?.context("the PDB's compiler PDB maps are missing")?;
-    let directory = servers::parse(&stream).context("the PDB's compiler PDB maps are unreadable")?;
-    let mut loaded = Vec::new();
-    let mut types_grow = false;
-    for &(path, bytes) in changed {
-        let at = (directory.entries.iter().position(|entry| entry.path == path))
-            .with_context(|| format!("{path} changed, and no recorded module's types are in it"))?;
-        let entry = &directory.entries[at];
-        let (server, prefix) = ServerStreams::read_prefix(bytes, entry.counts)?;
-        ensure!(server.guid == entry.guid && prefix == Some(entry.digest), "{path} was rewritten, not appended to");
-        types_grow |= server.facts.counts[0] != entry.counts[0];
-        loaded.push((at, server));
-    }
-    Ok(Some(Loaded { index, stream, directory, servers: loaded, types_grow }))
+    bald_par::temp_root(|par| {
+        let index = named_stream(info, servers::STREAM.as_bytes())?.context("the PDB has no compiler PDB maps")?;
+        let stream = reader.stream(par, index)?.context("the PDB's compiler PDB maps are missing")?;
+        let directory = servers::parse(&stream).context("the PDB's compiler PDB maps are unreadable")?;
+        let mut loaded = Vec::new();
+        let mut types_grow = false;
+        for &(path, bytes) in changed {
+            let at = (directory.entries.iter().position(|entry| entry.path == path))
+                .with_context(|| format!("{path} changed, and no recorded module's types are in it"))?;
+            let entry = &directory.entries[at];
+            let (server, prefix) = ServerStreams::read_prefix(par, bytes, entry.counts)?;
+            ensure!(server.guid == entry.guid && prefix == Some(entry.digest), "{path} was rewritten, not appended to");
+            types_grow |= server.facts.counts[0] != entry.counts[0];
+            loaded.push((at, server));
+        }
+        Ok(Some(Loaded { index, stream, directory, servers: loaded, types_grow }))
+    })
 }
 
 /// Give each compiler-PDB module of `inputs` (`states`) its map, grown by

@@ -368,7 +368,7 @@ fn prepare_checked(
     let mut objects = bald_pdb_incremental_linker::object_modules(&dbi)?;
     let known = objects.len();
     let added: Vec<&Change<'_>> = changes.iter().filter(|c| c.module >= known).collect();
-    let thunks = bald_pdb_incremental_linker::modules::existing_thunks(&reader, &mut dbi, &edits, &mut streams)?;
+    let thunks = bald_pdb_incremental_linker::modules::existing_thunks(par, &reader, &mut dbi, &edits, &mut streams)?;
     if replacing {
         let strings = changes.iter().flat_map(|c| {
             c.input.sources.iter().chain(c.input.symbol_names.iter().map(|(_, _, name)| name)).map(String::as_str)
@@ -674,6 +674,7 @@ fn prepare_checked(
             .chain(edits.removed.iter().map(|c| (c.section, c.offset, c.size, 0)))
             .collect();
         bald_pdb_incremental_linker::modules::refresh(
+            par,
             &reader,
             &mut dbi,
             &mut streams,

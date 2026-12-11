@@ -79,6 +79,7 @@ fn set_first(dbi: &mut [u8], at: usize, module: usize, thunks: &[ImportThunk], c
 /// Append the new thunks of DLLs the PDB has modules for to them; the
 /// others are left to `Thunks`.
 pub fn existing_thunks(
+    par: &bald_par::Par,
     reader: &bald_pdb_msf::msf::Reader<'_>,
     dbi: &mut [u8],
     edits: &LinkerEdits,
@@ -139,7 +140,7 @@ pub fn existing_thunks(
         let stream_index = usize::from(u16_at(dbi, at + 34)?);
         let old = match streams.remove(&stream_index) {
             Some(old) => old,
-            None => bald_par::temp_root(|par| reader.stream(par, stream_index))?.context("missing import module")?,
+            None => reader.stream(par, stream_index)?.context("missing import module")?,
         };
         let Some(dll) = bald_pdb_linker::ModuleKind::import_dll_ignoring_case(&names[index].0) else {
             anyhow::bail!("an import thunk's module is not an import module");
@@ -186,6 +187,7 @@ pub fn contributions(sc: &[u8], old: usize, edits: &LinkerEdits, dbi: &[u8]) -> 
 
 /// Bring the linker module's sections and groups up to date.
 pub fn refresh(
+    par: &bald_par::Par,
     reader: &bald_pdb_msf::msf::Reader<'_>,
     dbi: &mut [u8],
     streams: &mut BTreeMap<usize, Vec<u8>>,
@@ -200,7 +202,7 @@ pub fn refresh(
     let index = usize::from(u16_at(dbi, at + 34)?);
     let old = match streams.get(&index) {
         Some(old) => old.clone(),
-        None => bald_par::temp_root(|par| reader.stream(par, index))?.context("missing linker module")?,
+        None => reader.stream(par, index)?.context("missing linker module")?,
     };
     let size = u32_at(dbi, at + 36)? as usize;
     if let Some((new, size)) = crate::linker_stream(&old, size, sections, sizes, groups)? {
