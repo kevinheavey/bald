@@ -96,3 +96,16 @@ fn a_condvar_waits_for_its_condition() {
         assert!(signal.wait_while(&ready, |ready| !*ready, |ready| *ready));
     });
 }
+
+#[test]
+fn map_par_keeps_an_indexed_iterator_indexed() {
+    use rayon::iter::IndexedParallelIterator;
+    let rows: Vec<Vec<u32>> = vec![vec![1, 2], vec![3], vec![]];
+    let mut sums = vec![0u32; rows.len()];
+    Par::enter(|par| {
+        par.iter(&rows).map_par(|par, row| par.iter(row).sum::<u32>()).collect_into_vec(&mut sums);
+        let pairs: Vec<(usize, u32)> = par.iter(&rows).map_par(|_, row| row.len() as u32).enumerate().collect();
+        assert_eq!(pairs, [(0, 2), (1, 1), (2, 0)]);
+    });
+    assert_eq!(sums, [3, 3, 0]);
+}
