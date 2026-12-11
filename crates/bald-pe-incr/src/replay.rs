@@ -21,8 +21,7 @@ pub struct Output<'a, 'c> {
     pub file: Option<&'a std::fs::File>,
     /// The output's chunk hashes, made once: an attempt that declines hands
     /// them to a retry that reads the same output.
-    #[expect(clippy::disallowed_types, reason = "Phase A: unconverted: a public field bald-pe-driver-relink sets")]
-    pub chunks: std::sync::Arc<std::sync::OnceLock<Vec<u128>>>,
+    pub chunks: std::sync::Arc<bald_par::Once<Vec<u128>>>,
     pub(crate) cache: bald_input_cache_state::CacheRead<'c>,
     /// The changed objects' bytes past which a full link is faster.
     pub budget: Option<u64>,
