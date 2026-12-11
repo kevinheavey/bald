@@ -70,7 +70,7 @@ the `bald_par::ParIteratorExt` adapters, which pass it a fresh one:
 |---|---|
 | `std::sync::OnceLock<T>` | `bald_par::Once<T>` (same `new`, `get`, `set`, `get_or_init`, `get_mut`, `take`, `into_inner`, `wait`, `From`, `Default`, `Clone`, `Debug`) |
 | `std::sync::LazyLock<T>` | `bald_par::Lazy<T>` (`Lazy::new(..)`, deref, `Lazy::force`) |
-| `std::sync::Once` / `call_once` | `bald_par::Once<()>` / `get_or_init(\|\| ..)` |
+| `std::sync::Once` / `call_once` | `bald_par::OnceFlag` / `call_once(\|\| ..)` (it poisons like `std::sync::Once`; `Once<()>` does not) |
 | `std::sync::Mutex<T>` | `bald_par::Mutex<T>`: `m.with(\|value\| ..)` returns the closure's result; `try_with`, `get_mut`, `into_inner`; poisoning is taken over, so drop `.unwrap()` / `unwrap_or_else(PoisonError::into_inner)` |
 | `Condvar::wait_while(guard, cond)` | `bald_par::Condvar::wait_while(&mutex, cond, \|value\| ..)` |
 

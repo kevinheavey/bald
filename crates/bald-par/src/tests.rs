@@ -139,3 +139,23 @@ fn yielding_inside_a_lock_panics() {
     });
     assert!(message.contains("parallel work started inside a blocking section"), "{message}");
 }
+
+#[test]
+fn a_flag_runs_once_blocks_parallel_work_and_stays_poisoned() {
+    let flag = OnceFlag::new();
+    let message = panics(|| flag.call_once(|| Par::enter(|par| par.iter(&[1u32][..]).for_each(|_| {}))));
+    assert!(message.contains("a root Par inside"), "{message}");
+    assert!(!flag.is_completed());
+    let runs = AtomicUsize::new(0);
+    let retry = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        flag.call_once(|| _ = runs.fetch_add(1, Ordering::Relaxed));
+    }));
+    assert!(retry.is_err());
+    assert_eq!(runs.load(Ordering::Relaxed), 0);
+
+    let fresh = OnceFlag::new();
+    fresh.call_once(|| _ = runs.fetch_add(1, Ordering::Relaxed));
+    fresh.call_once(|| _ = runs.fetch_add(1, Ordering::Relaxed));
+    assert!(fresh.is_completed());
+    assert_eq!(runs.load(Ordering::Relaxed), 1);
+}
