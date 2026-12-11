@@ -7,8 +7,8 @@
 use anyhow::{Context, Result};
 use bald_elf_abi::Rela;
 use bald_input_storage::LinkStorage;
+use bald_par::Once;
 use bald_reloc_records::{CompactRela, Relocations};
-use std::sync::OnceLock;
 /// A non-allocated section's CREL or profile REL table, size-checked at parse.
 #[derive(Clone)]
 pub struct LazyRelocations<'link> {
@@ -22,14 +22,14 @@ pub struct LazyRelocations<'link> {
     count: usize,
     // An arena-owned view's address, without a lifetime: ObjectFile remains
     // covariant in 'link.
-    decoded: OnceLock<usize>,
+    decoded: Once<usize>,
 }
 impl<'link> LazyRelocations<'link> {
     pub(crate) fn new(target: u32, bytes: &'link [u8], count: usize) -> Self {
-        Self { target, profile_symbols: 0, bytes, wire: None, count, decoded: OnceLock::new() }
+        Self { target, profile_symbols: 0, bytes, wire: None, count, decoded: Once::new() }
     }
     pub(crate) fn profile(target: u32, bytes: &'link [u8], symbols: u32) -> Self {
-        Self { target, profile_symbols: symbols, bytes, wire: None, count: bytes.len() / 16, decoded: OnceLock::new() }
+        Self { target, profile_symbols: symbols, bytes, wire: None, count: bytes.len() / 16, decoded: Once::new() }
     }
     pub(crate) fn wire(
         target: u32,
@@ -37,7 +37,7 @@ impl<'link> LazyRelocations<'link> {
         count: usize,
         wire: (bald_reloc_wire::Wire, u16, &'link [u8]),
     ) -> Self {
-        Self { target, profile_symbols: 0, bytes, wire: Some(wire), count, decoded: OnceLock::new() }
+        Self { target, profile_symbols: 0, bytes, wire: Some(wire), count, decoded: Once::new() }
     }
     pub fn count(&self) -> usize {
         self.count
@@ -57,7 +57,8 @@ impl<'link> LazyRelocations<'link> {
         };
         let decoded: &'link Relocations<'link> = storage.with_arena(|arena| &arena.copy_slice(&[rows])[0]);
         // Concurrent first users may produce equivalent copies.
-        self.decoded.get_or_init(|| std::ptr::from_ref(decoded) as usize);
+        let address = std::ptr::from_ref(decoded) as usize;
+        self.decoded.get_or_init(move || address);
         Ok(self.kept().unwrap_or(decoded))
     }
     fn kept(&self) -> Option<&'link Relocations<'link>> {

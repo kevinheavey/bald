@@ -14,7 +14,7 @@ use bald_input_relocations::lazy::LazyRelocations;
 use bald_input_types::SectionNameLength;
 use bald_section_class::SectionClass;
 use bald_section_class::features::NameFlags;
-use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
 /// Objects with at least this many sections are classified in chunks.
 const PARALLEL_SECTIONS: usize = 8192;
@@ -67,11 +67,12 @@ pub fn classify(inputs: Inputs<'_>, classes: &mut [SectionClass], hints: &mut [u
     let mut hint_chunks = hints.chunks_mut(per);
     let jobs: Vec<_> =
         classes.chunks_mut(per).map(|classes| (classes, hint_chunks.next().unwrap_or(&mut []))).collect();
-    let parts: Vec<Result<Summary>> = jobs
-        .into_par_iter()
-        .enumerate()
-        .map(|(chunk, (classes, hints))| classify_range(inputs, chunk * per, classes, hints))
-        .collect();
+    let parts: Vec<Result<Summary>> = bald_par::temp_root(|par| {
+        par.into_iter(jobs)
+            .enumerate()
+            .map(|(chunk, (classes, hints))| classify_range(inputs, chunk * per, classes, hints))
+            .collect()
+    });
     let mut summary = Summary::default();
     for part in parts {
         let part = part?;

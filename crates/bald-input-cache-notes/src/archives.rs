@@ -1,6 +1,6 @@
 //! Opt-in archive occurrence identity for linker reports, independent of paths.
+use bald_par::Mutex;
 use rustc_hash::FxHashSet;
-use std::sync::Mutex;
 
 type SourceKey = (usize, usize);
 
@@ -18,16 +18,16 @@ impl Archives {
     /// identify that opening even when a path or member basename is repeated.
     pub fn record<'a>(&self, name: &str, position: usize, names: impl Iterator<Item = &'a str>) {
         let members = names.map(|name| (name.as_ptr() as usize, name.len())).collect();
-        self.0.lock().unwrap_or_else(|error| error.into_inner()).push(Occurrence {
-            name: name.to_owned(),
-            position,
-            members,
-        });
+        let occurrence = Occurrence { name: name.to_owned(), position, members };
+        self.0.with(|archives| archives.push(occurrence));
     }
 
     pub fn counts(&self, selected: impl Iterator<Item = SourceKey>) -> Vec<(String, usize, usize)> {
         let selected: FxHashSet<_> = selected.collect();
-        let archives = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        self.0.with(|archives| Self::counts_of(archives, &selected))
+    }
+
+    fn counts_of(archives: &[Occurrence], selected: &FxHashSet<SourceKey>) -> Vec<(String, usize, usize)> {
         let mut order: Vec<_> = (0..archives.len()).collect();
         // Top-level expansion is parallel; expansion within an input script is
         // sequential, so insertion order breaks ties within a command position.

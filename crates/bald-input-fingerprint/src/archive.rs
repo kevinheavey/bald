@@ -8,8 +8,9 @@
 //! between them, and the members' are kept for who asks next.
 
 use crate::probe_hash;
+use bald_par::Mutex;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 /// The least archive hashed so: a smaller one's hash is its bytes'.
 pub const LEAST: usize = 4 << 20;
@@ -92,9 +93,10 @@ pub(crate) fn hash(bytes: &[u8]) -> Option<u128> {
 /// Remember proved members for this exact view; no input bytes are read.
 pub fn note(bytes: &[u8], hash: u64, members: Arc<[Member]>) {
     let key = (bytes.as_ptr() as usize, bytes.len());
-    let mut noted = NOTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    noted.retain(|(at, ..)| *at != key);
-    noted.push((key, hash, members));
+    NOTED.with(|noted| {
+        noted.retain(|(at, ..)| *at != key);
+        noted.push((key, hash, members));
+    });
 }
 
 /// The members of the archive `bytes`, which [`probe_hash`] gave `hash`,
@@ -102,8 +104,9 @@ pub fn note(bytes: &[u8], hash: u64, members: Arc<[Member]>) {
 /// hashed to something else: a hash that is theirs is of these members.
 pub fn members(bytes: &[u8], hash: u64) -> Option<Arc<[Member]>> {
     let key = (bytes.as_ptr() as usize, bytes.len());
-    let noted = NOTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    noted.iter().find(|(at, of, _)| *at == key && *of == hash).map(|(.., members)| Arc::clone(members))
+    NOTED.with(|noted| {
+        noted.iter().find(|(at, of, _)| *at == key && *of == hash).map(|(.., members)| Arc::clone(members))
+    })
 }
 
 #[test]

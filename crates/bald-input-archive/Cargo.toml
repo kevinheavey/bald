@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-input-cache-state.workspace = true
 rustc-hash.workspace = true
@@ -25,6 +26,9 @@ memchr.workspace = true
 bald-input-load.workspace = true
 bald-performance-policy.workspace = true
 bald-input-storage.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

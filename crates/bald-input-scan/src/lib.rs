@@ -432,8 +432,8 @@ fn scan_member_impl<'link, const PREFER_LTO_SYMBOLS: bool>(
     // find those offsets in one sequential pass and read no other name.
     let special_names: Option<Vec<usize>> = (shstr.len() >= 4096).then(|| {
         // Built once: a searcher per member cost more than its search.
-        static FINDERS: std::sync::LazyLock<[memchr::memmem::Finder<'static>; 2]> =
-            std::sync::LazyLock::new(|| [memchr::memmem::Finder::new(b".gnu"), memchr::memmem::Finder::new(b".llvm")]);
+        static FINDERS: bald_par::Lazy<[memchr::memmem::Finder<'static>; 2]> =
+            bald_par::Lazy::new(|| [memchr::memmem::Finder::new(b".gnu"), memchr::memmem::Finder::new(b".llvm")]);
         let [gnu, llvm] = &*FINDERS;
         let mut at: Vec<usize> = gnu.find_iter(shstr).chain(llvm.find_iter(shstr)).collect();
         at.sort_unstable();

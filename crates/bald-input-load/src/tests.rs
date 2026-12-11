@@ -36,9 +36,13 @@ fn direct_dependency_order_uses_the_loaders_remap_position() {
 fn no_mappings_skip_the_shard_locks() {
     let storage = LinkStorage::new();
     let context = context(&storage, false);
-    let guards = context.mapped_inputs.iter().map(|shard| shard.lock().unwrap()).collect::<Vec<_>>();
-    assert_eq!(context.input_page_chunks(), (Vec::new(), 0));
-    drop(guards);
+    fn holding(shards: &[Mutex<Vec<&Mmap>>], f: &(dyn Fn() + Sync)) {
+        match shards.split_first() {
+            Some((shard, rest)) => shard.with(|_| holding(rest, f)),
+            None => f(),
+        }
+    }
+    holding(&context.mapped_inputs, &|| assert_eq!(context.input_page_chunks(), (Vec::new(), 0)));
 }
 #[test]
 fn forced_small_and_parallel_mappings_publish_presence_before_return() {

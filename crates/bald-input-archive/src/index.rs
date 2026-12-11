@@ -1,7 +1,6 @@
 //! GNU offsets are decoded first; native cached rows can certify names later.
 use rustc_hash::FxHashMap;
 use std::ops::Range;
-use std::sync::OnceLock;
 type Members<'a> = FxHashMap<usize, Vec<&'a [u8]>>;
 pub struct Index<'a> {
     data: &'a [u8],
@@ -9,7 +8,9 @@ pub struct Index<'a> {
     wide: bool,
     runs: Vec<(usize, Range<usize>)>,
     monotonic: bool,
-    names: OnceLock<Option<Members<'a>>>,
+    /// Built in parallel for a large table, so overlapping first readers
+    /// may each build it rather than wait inside a worker.
+    names: bald_par::RaceOnce<Option<Members<'a>>>,
 }
 impl<'a> Index<'a> {
     /// Public callers retain eager malformed-name rejection.
@@ -46,7 +47,7 @@ impl<'a> Index<'a> {
             slot = super::index_offsets::end::<WIDTH>(offsets, first);
             runs.push((offset, first..slot));
         }
-        Some(Self { data, bytes, wide: WIDTH == 8, runs, monotonic, names: OnceLock::new() })
+        Some(Self { data, bytes, wide: WIDTH == 8, runs, monotonic, names: bald_par::RaceOnce::new() })
     }
     pub fn groups(&self) -> Option<&[(usize, Range<usize>)]> {
         self.monotonic.then_some(&self.runs)
@@ -61,16 +62,22 @@ impl<'a> Index<'a> {
         self.table().is_none_or(|members| !members.contains_key(&offset))
     }
     fn table(&self) -> Option<&Members<'a>> {
-        self.names
-            .get_or_init(|| {
-                let (names, _) = super::insertion::gnu(self.data, self.wide)?;
-                let mut members: Members<'a> = FxHashMap::default();
-                for (offset, rows) in &self.runs {
-                    members.entry(*offset).or_default().extend_from_slice(&names[rows.clone()]);
-                }
-                Some(members)
-            })
-            .as_ref()
+        if let Some(members) = self.names.get() {
+            return members.as_ref();
+        }
+        // Phase B: the public readers take the caller's `Par`.
+        bald_par::temp_root(|par| {
+            self.names
+                .get_or_init(par, |par| {
+                    let (names, _) = super::insertion::gnu_in(par, self.data, self.wide)?;
+                    let mut members: Members<'a> = FxHashMap::default();
+                    for (offset, rows) in &self.runs {
+                        members.entry(*offset).or_default().extend_from_slice(&names[rows.clone()]);
+                    }
+                    Some(members)
+                })
+                .as_ref()
+        })
     }
     pub fn validate(&self) -> Option<()> {
         self.table().map(|_| ())

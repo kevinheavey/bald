@@ -1,11 +1,9 @@
 //! Active implicit-script identities, separate from reusable scripts or siblings.
 #![forbid(unsafe_code)]
 use anyhow::{Context, Result, ensure};
+use bald_par::Mutex;
 use rustc_hash::FxHashSet;
-use std::{
-    path::{Path, PathBuf},
-    sync::Mutex,
-};
+use std::path::{Path, PathBuf};
 
 #[derive(Default)]
 pub struct Active(Mutex<FxHashSet<PathBuf>>);
@@ -13,7 +11,8 @@ pub struct Active(Mutex<FxHashSet<PathBuf>>);
 impl Active {
     pub fn enter(&self, path: &Path) -> Result<Guard<'_>> {
         let path = path.canonicalize().with_context(|| format!("opening script {}", path.display()))?;
-        ensure!(self.0.lock().unwrap().insert(path.clone()), "implicit linker script cycle at {}", path.display());
+        let inserted = self.0.with(|active| active.insert(path.clone()));
+        ensure!(inserted, "implicit linker script cycle at {}", path.display());
         Ok(Guard { active: self, path })
     }
 }
@@ -24,7 +23,7 @@ pub struct Guard<'a> {
 }
 impl Drop for Guard<'_> {
     fn drop(&mut self) {
-        self.active.0.lock().unwrap().remove(&self.path);
+        self.active.0.with(|active| active.remove(&self.path));
     }
 }
 
