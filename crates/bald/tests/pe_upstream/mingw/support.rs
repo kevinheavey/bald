@@ -48,7 +48,7 @@ impl Tools {
 pub struct Fixture {
     pub dir: P,
     tools: &'static Tools,
-    wine_prefix: Arc<P>,
+    wine_prefix: Arc<WinePrefix>,
 }
 
 impl Fixture {
@@ -193,7 +193,7 @@ impl Fixture {
             return None;
         }
         let (out, timed_out) = output_with_timeout(
-            command.current_dir(self.dir.dir.path()).env("WINEPREFIX", self.wine_prefix.dir.path()).args(args),
+            command.current_dir(self.dir.dir.path()).env("WINEPREFIX", &self.wine_prefix.path).args(args),
             Duration::from_secs(90),
         );
         assert!(!timed_out, "{} timed out: {}", image.display(), stderr(&out));
@@ -210,7 +210,7 @@ impl Fixture {
             let image = self.dir.path("probe_pe32.exe");
             let Some(mut command) = pe_command(&image) else { return false };
             let (out, timed_out) = output_with_timeout(
-                command.current_dir(self.dir.dir.path()).env("WINEPREFIX", self.wine_prefix.dir.path()),
+                command.current_dir(self.dir.dir.path()).env("WINEPREFIX", &self.wine_prefix.path),
                 Duration::from_secs(30),
             );
             !timed_out && out.status.success()
@@ -225,15 +225,42 @@ impl Fixture {
     }
 }
 
-/// Use one isolated prefix per test process. Each fixture runs from its own
-/// directory so the loader only finds that fixture's DLLs.
-fn wine_prefix() -> Arc<P> {
-    static PREFIX: Mutex<Weak<P>> = Mutex::new(Weak::new());
+/// A Wine prefix: this process's own, or one a nextest slot keeps.
+pub struct WinePrefix {
+    path: PathBuf,
+    _owned: Option<P>,
+    _lock: Option<std::fs::File>,
+}
+
+/// Booting a prefix takes seconds and writes 1.3 GB of DLLs. Under nextest
+/// (one process per test) each slot of the `wine` test group keeps one prefix
+/// in Cargo's target temporary directory, and later tests and runs reuse it:
+/// one test at a time holds a slot's lock, so as under `cargo test` no two
+/// fixtures share a directory. A slot another run holds falls back to a
+/// prefix of this process's own. Each fixture runs from its own directory so
+/// the loader only finds that fixture's DLLs.
+fn wine_prefix() -> Arc<WinePrefix> {
+    static PREFIX: Mutex<Weak<WinePrefix>> = Mutex::new(Weak::new());
     let mut prefix = PREFIX.lock().unwrap();
     if let Some(current) = prefix.upgrade() {
         return current;
     }
-    let current = Arc::new(P::new());
+    let current = Arc::new(nextest_slot_prefix().unwrap_or_else(|| {
+        let owned = P::new();
+        WinePrefix { path: owned.dir.path().to_path_buf(), _owned: Some(owned), _lock: None }
+    }));
     *prefix = Arc::downgrade(&current);
     current
+}
+
+fn nextest_slot_prefix() -> Option<WinePrefix> {
+    std::env::var_os("NEXTEST_RUN_ID")?;
+    let slot = std::env::var("NEXTEST_TEST_GROUP_SLOT").ok().filter(|slot| slot != "none")?;
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bald-wine");
+    std::fs::create_dir_all(&root).ok()?;
+    let lock = std::fs::File::create(root.join(format!("slot-{slot}.lock"))).ok()?;
+    lock.try_lock().ok()?;
+    let path = root.join(format!("slot-{slot}"));
+    std::fs::create_dir_all(&path).ok()?;
+    Some(WinePrefix { path, _owned: None, _lock: Some(lock) })
 }

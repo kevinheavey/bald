@@ -29,6 +29,7 @@ Each script's `--help` (or docstring) has its options.
 | --- | --- | --- |
 | Check a library release | `uv run --script scripts/publish-crate.py CRATE` | See [below](#publishing-a-crate). |
 | Validate a change | `scripts/test-all.sh` | `--full` adds differential, fuzz, soak, self-host and corpus runs. |
+| Run the `bald` package's tests fast | `cargo nextest run --release -p bald` | About 2.5 min on 96 CPUs, against over an hour for `cargo test`: nextest runs every test of every binary in one pool. `.config/nextest.toml` bounds Wine tests to 12 at a time (each slot keeps a Wine prefix in `target/tmp/bald-wine`, about 1.2 GB a slot), serializes the scale tests and retries the few that expect a patch on a loaded machine. |
 | Find copied code | `uv run --script scripts/check-duplicates.py` | First run `npm ci --prefix scripts --ignore-scripts --no-audit --no-fund`. Matches are review candidates: test oracles deliberately reimplement behaviour, and sharing code with production would weaken them. Compare `findings.json`, not the native reports (they hold timestamps and absolute paths). |
 | Find fixed and correlated parameters | `dejasu` | Run from the Bald workspace root. See [Fixed parameter audit](#fixed-parameter-audit). |
 | Prepare a Linux cloud agent | `scripts/setup.sh` | Steps run concurrently so the cloud environment cache (which needs setup to finish in about five minutes) applies. `BALD_SETUP_BENCH=1` also builds the reference linkers and benchmark workloads. |

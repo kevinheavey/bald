@@ -1,0 +1,48 @@
+# cargo nextest configuration: `cargo nextest run --release -p bald`.
+#
+# Nextest runs every test of every binary in one pool, each test in its own
+# process. That is about 25x faster than `cargo test` here, but three kinds of
+# test need care.
+
+[test-groups]
+# These run PE programs under Wine. Booting dozens of prefixes at once starves
+# them all and their 90 s run timeouts fire; the MinGW CRT tests also keep one
+# prefix per slot in target/tmp/bald-wine (see pe_upstream/mingw/support.rs).
+wine = { max-threads = 12 }
+# The tests in `boundary_and_scale` time links and write large inputs one at a
+# time (they held an in-process lock under `cargo test`).
+serial = { max-threads = 1 }
+
+[profile.default]
+fail-fast = false
+slow-timeout = { period = "60s" }
+
+[[profile.default.overrides]]
+filter = 'binary(=elf_options_output) & test(/^boundary_and_scale::/)'
+test-group = 'serial'
+
+[[profile.default.overrides]]
+filter = 'binary(=pe_mingw_crt) | binary(=pe_core_runtime) | binary(=pe_mingw_gnu) | binary(=pe_i386) | binary(=pe_runtime)'
+test-group = 'wine'
+priority = 50
+
+# Long tests start first so they do not finish last.
+[[profile.default.overrides]]
+filter = 'binary(=incremental_pe) | binary(=pe_replace_refusals) | binary(=elf_linker_script_semantics) | binary(=elf_lto_links) | binary(=elf_file_selectors) | binary(=elf_relocation_fields) | test(/relink_fuzz|scenarios/)'
+priority = 40
+
+# These expect a patch. On a fully loaded machine a link can start before the
+# previous one's forked child has recorded its patch state, and then links in
+# full instead.
+[[profile.default.overrides]]
+filter = 'binary(=incremental_pe) | binary(=pe_fast_relink) | binary(=pe_replace_refusals) | (binary(=pe_coff_links) & test(/import_debug_coordinates/)) | (binary(=pe_options_debug) & test(/incremental_growth/))'
+retries = 2
+
+# GNU ld 2.44's own PDB, the reference, occasionally differs between two
+# identical links on a loaded machine.
+[[profile.default.overrides]]
+filter = 'binary(=elf_options_output) & test(=reproducible_outputs::gnu_pe_pdb_does_not_record_the_gcc_resolution_temp_file)'
+retries = 2
+
+[profile.default.junit]
+path = "junit.xml"
