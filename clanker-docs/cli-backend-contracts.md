@@ -1187,3 +1187,22 @@ cargo kani --tests -Z stubbing -p bald-args-common --harness trace_and_debug_req
 cargo kani --tests -Z stubbing -p bald-args-parse-a --harness the_trace_file_operand_owns_an_option_looking_word_and_preserves_the_debug_request
 python3 scripts/verify-cli-side-outputs.py --linker target/release/bald --mold mold
 ```
+
+## PE data auto-import
+
+At `f766c2b356`, Bald linked a MinGW refptr to DLL data with `/auto-import:no /lldmingw`. Reversing the options produced an undefined-symbol error. LLVM 23.1.5 reported an undefined symbol in both orders. Source inspection identified the discrepancy. Linking the same object and import library confirmed it, including the provider and symbol recorded in the old Bald executable.
+
+The parser now represents the request with `Option<bool>`. An explicit switch replaces the prior request. Selecting MinGW mode fills an unset request and preserves either explicit choice. GNU archive discovery can still find a needed import on demand. The writer and incremental-link checks share the predicate for eager imports.
+
+Kani exercised the production COFF handler from every prior request, with an optional explicit enable or disable, MinGW mode selection on either side, and either value of the independent runtime relocation flag. It checked the winning request, the backend's eager-enable decision, the dialect flag and preservation of the relocation flag. Both cover goals were reachable. Restoring the unconditional enable in a disposable build failed the winning-request assertion. The raw GNU long-option path has executable survey coverage. A separate Kani run through that parser has no confirmed result.
+
+The x86-64 survey linked a reference that requires data auto-import and a control that explicitly names the import address table slot. Each successful image had to import `datum` from `provider.dll`. Each expected failure had to report an undefined or unresolved symbol naming `datum` and leave no image. The histories included up to three switches, an interleaved input and forwarded MinGW options on both sides of a direct option. All 217 links passed, including 79 reference links with LLD 23.1.5 and GNU ld 2.44. The native argument suite passed 343 tests.
+
+On x86-64, `PeArgs` stayed at 1,368 bytes and the resolved `Args` at 5,320 bytes, both with eight-byte alignment. Optimized builds with and without the fix used the same source path and compiler, with default features and release LTO disabled. Across 12 fixtures, output images were byte-identical. Three alternating Callgrind pairs per fixture gave −0.0016% instructions for ordinary COFF, +0.0014% for explicitly disabled imports, +0.0033% for explicitly enabled imports, and +0.0024% for the MinGW COFF default.
+
+The first 256-object response-file comparison gave +0.3631% median instructions. Twelve more pairs gave +0.2143% comparing medians and +0.0670% comparing means. Baseline runs ranged from 2,247,320 to 2,259,693 instructions and fixed runs from 2,246,836 to 2,260,316. A three-pair 64-object probe gave +0.7591%. Two runs of the same symbolized fixed binary differed by 11,140 instructions, mostly in Rayon idle waiting, work search and deque stealing. Six single-threaded pairs on the 256-object input gave +0.0256%. These measurements leave large-link wall time open.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-args-pe-mingw --harness coff_auto_import_keeps_the_last_explicit_request_in_either_mingw_order
+python3 scripts/verify-pe-auto-import.py --linker target/release/bald --gnu-ld ld.bfd
+```
