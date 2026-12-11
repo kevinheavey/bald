@@ -9,7 +9,7 @@ use bald_got_types::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, SymbolValue};
 use bald_layout_assign_state::{PreparedLayout, PreparedSymbols};
 use bald_layout_assign_symbols::prep::{GlobalPrep, missing_section};
-use bald_layout_assign_symbols::{PrefetchStage, discarded_special, section_sym_value};
+use bald_layout_assign_symbols::{PrefetchStage, section_sym_value};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, symbol_section};
 use bald_layout_symbol_range::array_lookup_name;
 use bald_layout_types::CopyRelocation;
@@ -480,11 +480,7 @@ impl<'a, 'link> GlobalResolveContext<'a, 'link> {
                     placements[reference.file.index()].get(index.index()).map(|placement| (index, placement))
                 });
                 self.prep.note_merge_section(symbol, placed.map(|(_, p)| p));
-                if placed.is_some_and(|(_, placement)| {
-                    placement.out_sec == DROPPED
-                        || (placement.out_sec.output_section().is_none()
-                            && discarded_special(placement, merge, symbol.st_value))
-                }) {
+                if placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED) {
                     *assigned = SymbolValue::ZERO;
                     return Ok(None);
                 }

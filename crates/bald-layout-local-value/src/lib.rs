@@ -5,10 +5,9 @@
 //! every input, it asks for these alone.
 //! This is the value `bald_layout_assign_locals` assigns to a local of a file
 //! without IFUNCs when no section has relaxation deletions.
-use bald_elf_types::STT_SECTION;
 use bald_input_types::{FileId, InputSectionId, InputSymbolId, ObjectFile};
 use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
-use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
+use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, Placement};
 use bald_layout_script_types::EhFrames;
 
 /// The layout tables a local's value reads.
@@ -36,12 +35,8 @@ pub fn value(layout: LocalLayout<'_, '_>, file_index: usize, object: &ObjectFile
     let placed = object
         .sym_real_section(index)
         .and_then(|section| layout.placements[file_index].get(section.index()).map(|placement| (section, placement)));
-    let discarded_merge = symbol.sym_type() != STT_SECTION
-        && placed.is_some_and(|(_, placement)| {
-            placement.out_sec == MERGE_SEC && layout.merge[placement.merge_map().index()].is_discarded(symbol.st_value)
-        });
-    let dropped = discarded_merge
-        || placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC);
+    let dropped =
+        placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC);
     let mut value = 0;
     if !undefined
         && let Some((section, placement)) = placed

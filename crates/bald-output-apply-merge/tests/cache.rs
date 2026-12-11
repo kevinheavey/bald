@@ -29,7 +29,6 @@ fn exercise<const PREPARED: bool>(base: u64, shift: u32) {
     let obj = parse_object(&storage, "cache.o", &bytes).unwrap();
     obj.symbols = &symbols;
     let fragments = [(0, 10), (8, 30), (0, 80), (8, 90)].map(|(input, output)| MergeFrag {
-        discarded: false,
         in_off: input,
         out_off: output + shift,
         len: 8,

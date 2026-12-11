@@ -23,7 +23,7 @@ pub fn merge_sections(
         let object = files[file];
         if object.sections[section].sh_flags & bald_elf_types::SHF_ALLOC != 0
             && !discarded[file].as_deref().is_some_and(|mask| mask[section])
-            && map.fragments().iter().all(|fragment| fragment.discarded)
+            && map.fragments().is_empty()
         {
             writeln!(
                 writer,

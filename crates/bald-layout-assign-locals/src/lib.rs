@@ -294,15 +294,10 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
         object.sym_real_section(index).and_then(|section_index| {
             placements[file_index].get(section_index.index()).map(|placement| (section_index, placement))
         });
-    let discarded_merge = symbol_type != STT_SECTION
-        && placed.is_some_and(|(_, placement)| {
-            placement.out_sec == MERGE_SEC && merge[placement.merge_map().index()].is_discarded(symbol.st_value)
-        });
     let flags =
         (u8::from(symbol_type == STT_SECTION && placed.is_some_and(|(_, placement)| placement.out_sec == MERGE_SEC))
             * MERGE)
-            | (u8::from(discarded_merge || placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED))
-                * DISCARDED)
+            | (u8::from(placed.is_some_and(|(_, placement)| placement.out_sec == DROPPED)) * DISCARDED)
             | (u8::from(symbol_type == STT_TLS && !undefined) * TLS);
     // A label in a rebuilt `.eh_frame` (crtend's `__FRAME_END__`) keeps its
     // place there, as GNU ld and lld list it; one in a dropped record goes.
@@ -311,10 +306,9 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
             let id = InputSectionId::new(FileId::from_usize_unchecked(file_index), section);
             context.layout.eh_frame_label(id, symbol.st_value)
         });
-    let dropped = discarded_merge
-        || placed.is_some_and(|(_, placement)| {
-            placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC && eh_label.is_none()
-        });
+    let dropped = placed.is_some_and(|(_, placement)| {
+        placement.out_sec == DROPPED || placement.out_sec == EH_FRAME_SEC && eh_label.is_none()
+    });
     if let Some(address) = eh_label {
         *value_slot = SymbolValue::resolved(address);
     }
@@ -943,10 +937,5 @@ fn discarded_global(
     object
         .sym_real_section(symbol)
         .and_then(|section| context.layout.sections.placements[file].get(section.index()))
-        .is_some_and(|placement| {
-            placement.out_sec == DROPPED
-                || (placement.out_sec == MERGE_SEC
-                    && context.layout.sections.merge[placement.merge_map().index()]
-                        .is_discarded(object.symbols[symbol].st_value))
-        })
+        .is_some_and(|placement| placement.out_sec == DROPPED)
 }
