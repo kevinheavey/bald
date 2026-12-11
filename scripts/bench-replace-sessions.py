@@ -210,7 +210,8 @@ class Workload:
 
 
 class BaldWasm(Workload):
-    match = r"^bald_wasm-"
+    # Cargo's build-dir layout links `bald_wasm` (no hash); deps/ used `bald_wasm-<hash>`.
+    match = r"^bald_wasm(-|$)"
     lang = "rust"
 
     def __init__(self, a, work):
@@ -308,7 +309,7 @@ fn deeper(total: u64) -> ! {
 
 class RustSmall(Workload):
     lang = "rust"
-    match = r"^smallprog-"
+    match = r"^smallprog(-|$)"
 
     def __init__(self, a, work):
         self.root = os.path.join(work, "smallprog")
@@ -462,8 +463,12 @@ def main():
 
 
 def summarize(log):
-    with open(log) as source:
-        rows = [json.loads(l) for l in source]
+    rows = []
+    if os.path.exists(log):
+        with open(log) as source:
+            rows = [json.loads(l) for l in source]
+    if not rows:
+        raise RuntimeError(f"no link matched the workload's output name, so {log} has no rows")
     if any(not r["cold_ok"] or r.get("smoke_same") is False or r.get("smoke_crashed") for r in rows):
         raise RuntimeError("session contains failed cold links or invalid outputs; see " + log)
     print(f"{'step':16} {'route':8} {'relink':>8} {'cold':>8} {'ratio':>6} {'tried':>7} {'size MB':>8} same  why")
