@@ -1,7 +1,7 @@
 use bald_input_cache_state::CacheRecorder;
 use bald_input_name::NoteTime;
 use bald_input_storage::LinkStorage;
-use rayon::prelude::{IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::prelude::ParallelIterator as _;
 use rustc_hash::{FxHashMap, FxHashSet};
 #[cfg(test)]
 mod tests;
@@ -15,7 +15,7 @@ pub struct Identity<'a> {
 
 pub(super) struct Sources<'a> {
     data: FxHashMap<(usize, usize), Identity<'a>>,
-    paths: std::sync::OnceLock<Box<Paths<'a>>>,
+    paths: bald_par::Once<Box<Paths<'a>>>,
 }
 struct Paths<'a> {
     sources: FxHashMap<&'a str, Option<Identity<'a>>>,
@@ -79,15 +79,20 @@ impl<'a> Sources<'a> {
 
 /// `loose` asks for them where no archive is thin: an object the link
 /// loaded when asked for (`--start-lib`) is told the same way.
-pub(super) fn sources<'a>(cache: CacheRecorder<'a>, storage: &'a LinkStorage, loose: bool) -> Sources<'a> {
+pub(super) fn sources<'a>(
+    par: &bald_par::Par,
+    cache: CacheRecorder<'a>,
+    storage: &'a LinkStorage,
+    loose: bool,
+) -> Sources<'a> {
     let data = cache.read().with_recorded_inputs(|notes| {
         if !loose && !notes.iter().any(|note| note.data.starts_with(bald_ar::THIN_MAGIC)) {
             return FxHashMap::default();
         }
         // Each path is copied into the link's storage on a worker; the
         // table is then filled at its final size.
-        let identities: Vec<_> = notes
-            .par_iter()
+        let identities: Vec<_> = par
+            .iter(notes)
             .filter(|note| note.data.starts_with(b"\x7fELF"))
             .map(|note| {
                 let path = storage.retain(note.path.clone()).as_str();
@@ -108,7 +113,7 @@ pub(super) fn sources<'a>(cache: CacheRecorder<'a>, storage: &'a LinkStorage, lo
         data.extend(identities);
         data
     });
-    Sources { data, paths: std::sync::OnceLock::new() }
+    Sources { data, paths: bald_par::Once::new() }
 }
 
 /// Thin members have external bodies. Only ordered names affect expansion;

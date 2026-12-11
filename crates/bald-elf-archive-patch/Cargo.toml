@@ -29,6 +29,7 @@ bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

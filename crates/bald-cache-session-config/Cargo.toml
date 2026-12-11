@@ -14,6 +14,7 @@ bald-relink-lazy-layout.workspace = true
 bald-cache-metadata-types.workspace = true
 bald-input-cache-format.workspace = true
 bald-input-name.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

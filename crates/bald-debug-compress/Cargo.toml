@@ -17,6 +17,7 @@ memchr.workspace = true
 miniz_oxide.workspace = true
 rayon.workspace = true
 ruzstd.workspace = true
+bald-par.workspace = true
 
 [[bench]]
 name = "streams"
@@ -29,3 +30,4 @@ workspace = true
 bald-env = { path = "../bald-env" }
 bald-input-storage = { path = "../bald-input-storage" }
 tempfile.workspace = true
+bald-test-support-par.workspace = true

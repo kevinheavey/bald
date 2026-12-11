@@ -23,7 +23,7 @@ fn every_level_round_trips_at_block_and_shard_edges_on_any_thread_count() {
             for random in [false, true] {
                 let data = data(len, random);
                 for (level, header) in [(0, [0x78, 0x01]), (1, [0x78, 0x01]), (6, [0x78, 0x9c]), (9, [0x78, 0xda])] {
-                    let stream = pool.install(|| zlib(&data, level));
+                    let stream = bald_test_support_par::install(&pool, |_| zlib(&data, level));
                     assert_eq!(stream[..2], header, "level {level}");
                     if level == 0 {
                         // Stored blocks only add framing.
@@ -32,7 +32,7 @@ fn every_level_round_trips_at_block_and_shard_edges_on_any_thread_count() {
                     let decoded = miniz_oxide::inflate::decompress_to_vec_zlib(&stream).unwrap();
                     assert!(decoded == data, "zlib: workers={workers}, len={len}, random={random}, level={level}");
                 }
-                let stream = pool.install(|| zstd(&data));
+                let stream = bald_test_support_par::install(&pool, |_| zstd(&data));
                 let (mut source, mut decoded) = (&stream[..], Vec::new());
                 while !source.is_empty() {
                     let mut frame = ruzstd::decoding::StreamingDecoder::new(&mut source).unwrap();

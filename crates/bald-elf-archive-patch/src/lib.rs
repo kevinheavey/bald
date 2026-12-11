@@ -13,9 +13,7 @@ use bald_input_fingerprint::probe_hash;
 use bald_input_name::NoteTime;
 use bald_input_note::Note;
 use bald_input_patch_bytes::InputBytes;
-use rayon::prelude::{
-    IndexedParallelIterator as _, IntoParallelRefIterator as _, IntoParallelRefMutIterator as _, ParallelIterator as _,
-};
+use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::FxHashSet;
 use std::sync::Arc;
 
@@ -64,17 +62,18 @@ fn told_apart(name: &str, count: u32) -> &'static str {
 /// `text` for as long as the process lives: the names and paths of members
 /// told apart are few, and each is kept once.
 fn kept(text: String) -> &'static str {
-    static KEPT: std::sync::Mutex<Option<FxHashSet<&'static str>>> = std::sync::Mutex::new(None);
-    let mut kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let kept = kept.get_or_insert_with(FxHashSet::default);
-    match kept.get(text.as_str()) {
-        Some(&text) => text,
-        None => {
-            let text: &'static str = text.leak();
-            kept.insert(text);
-            text
+    static KEPT: bald_par::Mutex<Option<FxHashSet<&'static str>>> = bald_par::Mutex::new(None);
+    KEPT.with(|kept| {
+        let kept = kept.get_or_insert_with(FxHashSet::default);
+        match kept.get(text.as_str()) {
+            Some(&text) => text,
+            None => {
+                let text: &'static str = text.leak();
+                kept.insert(text);
+                text
+            }
         }
-    }
+    })
 }
 
 /// Give each record of a member whose name an earlier member of its
@@ -455,7 +454,7 @@ pub fn record_members<'a>(
     files: &mut [bald_input_types::FileRef<'a>],
 ) {
     if cache.is_enabled() {
-        record_enabled_members(storage, cache, files);
+        bald_par::temp_root(|par| record_enabled_members(par, storage, cache, files));
     }
 }
 
@@ -464,6 +463,7 @@ pub fn record_members<'a>(
 // registered under one lock: one at a time they held up the whole link.
 #[inline(never)]
 fn record_enabled_members<'a>(
+    par: &bald_par::Par,
     storage: &'a bald_input_storage::LinkStorage,
     cache: bald_input_cache_state::CacheRecorder<'a>,
     files: &mut [bald_input_types::FileRef<'a>],
@@ -480,11 +480,11 @@ fn record_enabled_members<'a>(
     if members.is_empty() {
         return;
     }
-    let sources = thin::sources(cache, storage, members.iter().any(|file| loose(file)));
+    let sources = thin::sources(par, cache, storage, members.iter().any(|file| loose(file)));
     // One that is no input file of its own (a generated object) has none.
     members.retain(|file| !loose(file) || sources.get(file, cache, storage).is_some());
-    let records: Vec<Record<'a>> = members
-        .par_iter()
+    let records: Vec<Record<'a>> = par
+        .iter(&members)
         .map(|file| {
             let identity = sources.get(file, cache, storage);
             Record {
@@ -514,7 +514,7 @@ fn record_enabled_members<'a>(
     let Some(first) = bald_input_cache_state::push_records(cache, records) else {
         return;
     };
-    members.par_iter_mut().enumerate().for_each(|(at, file)| {
+    par.iter_mut(&mut members).enumerate().for_each(|(at, file)| {
         let cache_record = bald_input_types::CacheRecordId::from_index(first + at);
         // SAFETY: metadata teardown drops owned containers without reading borrowed input.
         **file = unsafe { storage.retain_borrowed(bald_input_types::ObjectFile { cache_record, ..(***file).clone() }) };

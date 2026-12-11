@@ -392,12 +392,14 @@ pub fn finish_link_expanded<'link>(
         replayed = rank_plan.map(|plan| plan.replay(false));
         apply_post_resolution()
     } else {
-        rayon::scope(|scope| {
-            if let Some(plan) = rank_plan {
-                let replayed = &mut replayed;
-                scope.spawn(move |_| *replayed = Some(plan.replay(parallel_replay)));
-            }
-            apply_post_resolution()
+        bald_par::temp_root(|par| {
+            par.scope(|_, scope| {
+                if let Some(plan) = rank_plan {
+                    let replayed = &mut replayed;
+                    scope.spawn(move |_, _| *replayed = Some(plan.replay(parallel_replay)));
+                }
+                apply_post_resolution()
+            })
         })
     }?;
     if let Some(replayed) = replayed {
@@ -900,9 +902,9 @@ pub fn finish_link_expanded<'link>(
     let write_workers = write_workers.or(link_write_workers);
     let (written, input_pubs) = if let Some(workers) = write_workers {
         let pool = LinkLifetime::new(memory::build_route_pool(workers, arch.is_riscv())?, storage.is_one_shot());
-        rayon::join(|| pool.value().install(write), collect_pubs)
+        bald_par::temp_root(|par| par.join(|par| par.install_in(pool.value(), |_| write()), |_| collect_pubs()))
     } else {
-        rayon::join(write, collect_pubs)
+        bald_par::temp_root(|par| par.join(|_| write(), |_| collect_pubs()))
     };
     let (pending_unmap, input_pubs) = (written?, input_pubs?);
     let staged = output_transaction.resolve(&args.common.output);

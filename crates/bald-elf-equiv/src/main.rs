@@ -2,6 +2,7 @@
 //! differences between two linked ELF files; exit 1 when they differ.
 use anyhow::{Context, Result};
 
+#[expect(clippy::disallowed_methods, reason = "a root: the tool's main")]
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut paths = Vec::new();
@@ -19,7 +20,9 @@ fn main() -> Result<()> {
     let [left, right] = paths.as_slice() else {
         anyhow::bail!("usage: bald-elf-equiv LEFT RIGHT [--limit N]");
     };
-    let (l, r) = rayon::join(|| bald_elf_equiv::model::model_file(left), || bald_elf_equiv::model::model_file(right));
+    let (l, r) = bald_par::Par::enter(|par| {
+        par.join(|_| bald_elf_equiv::model::model_file(left), |_| bald_elf_equiv::model::model_file(right))
+    });
     let (l, r) = (l?, r?);
     for note in l.notes.iter().chain(&r.notes) {
         eprintln!("note: {note}");

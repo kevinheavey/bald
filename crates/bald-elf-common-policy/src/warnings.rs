@@ -18,20 +18,23 @@ pub fn warn_common(
     }
     let mut messages = Vec::new();
     if requested {
-        let mut commons: Vec<GlobalId> = files
-            .par_iter()
-            .enumerate()
-            .flat_map_iter(|(file, object)| {
-                let globals = &resolution.file_globals[file];
-                object.symbols[object.first_global.min(object.symbols.len())..]
-                    .iter()
-                    .zip(globals.iter())
-                    .filter(|(symbol, _)| symbol.is_common())
-                    .map(|(_, &global)| global)
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        commons.par_sort_unstable();
+        let commons: Vec<GlobalId> = bald_par::temp_root(|par| {
+            let mut commons: Vec<GlobalId> = par
+                .iter(files)
+                .enumerate()
+                .flat_map_iter(|(file, object)| {
+                    let globals = &resolution.file_globals[file];
+                    object.symbols[object.first_global.min(object.symbols.len())..]
+                        .iter()
+                        .zip(globals.iter())
+                        .filter(|(symbol, _)| symbol.is_common())
+                        .map(|(_, &global)| global)
+                        .collect::<Vec<_>>()
+                })
+                .collect();
+            par.sort_unstable(&mut commons);
+            commons
+        });
         let weak_definitions: rustc_hash::FxHashSet<GlobalId> = if lld {
             files
                 .iter()

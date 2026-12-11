@@ -90,7 +90,9 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         std::thread::spawn(move || {
             for input in declared {
                 let plain = entry_unknown(&input);
-                entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(input).or_insert(plain);
+                entries.with(|entries| {
+                    entries.entry(input).or_insert(plain);
+                });
             }
         });
     }
@@ -103,7 +105,7 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
     // the ledger only grows between them, by fewer paths than it holds
     // (Chromium's 24k, for each of three outputs).
     let fixed: Inputs = declared.into_iter().chain(cached).collect();
-    let known = std::sync::Mutex::new((None, Inputs::default()));
+    let known = bald_par::Mutex::new((None, Inputs::default()));
     OutputTransaction::default().with_artifact_check(Box::new(move |path, publishing| {
         if publishing && has_image && path == output {
             // Native personality rules govern the image's own input aliasing.
@@ -112,17 +114,21 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         let stdout = path.as_os_str() == "-";
         let destination = if stdout { Path::new("/dev/stdout") } else { path };
         let Ok(identity) = bald_output_stage::followed_identity(destination) else { return Ok(()) };
-        let mut known = known.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let (cursor, inputs) = &mut *known;
-        let (restart, recorded) = ledger.paths_since(cursor);
+        // Taken out of the lock while the inputs are checked in parallel: a
+        // check that overlaps this one finds none and restarts from `fixed`.
+        let (mut cursor, mut inputs) = known.with(std::mem::take);
+        let (restart, recorded) = ledger.paths_since(&mut cursor);
         if restart {
             inputs.clone_from(&fixed);
         }
         inputs.extend(recorded.iter().map(|input| bald_chroot::resolve(root.as_deref(), input).into_owned()));
-        if let Some(input) = conflicting_input(destination, identity, inputs, &entries) {
-            return Err(bald_special_output::artifact_overwrites_input(path, input));
-        }
-        Ok(())
+        let checked =
+            bald_par::temp_root(|par| match conflicting_input(par, destination, identity, &inputs, &entries) {
+                Some(input) => Err(bald_special_output::artifact_overwrites_input(path, input)),
+                None => Ok(()),
+            });
+        known.with(move |known| *known = (cursor, inputs));
+        checked
     }))
 }
 
@@ -130,6 +136,7 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
 type Inputs = rustc_hash::FxHashSet<PathBuf>;
 
 fn conflicting_input<'a>(
+    par: &bald_par::Par,
     destination: &Path,
     identity: bald_output_stage::FileIdentity,
     inputs: &'a Inputs,
@@ -141,7 +148,7 @@ fn conflicting_input<'a>(
     if inputs.len() >= 32
         && let Some(name) = single_link_name(destination)
     {
-        return find_in_directories(inputs, name.as_encoded_bytes(), aliases, entries);
+        return find_in_directories(par, inputs, name.as_encoded_bytes(), aliases, entries);
     }
     inputs.iter().map(PathBuf::as_path).find(aliases)
 }
@@ -177,7 +184,7 @@ fn single_link_name(_: &Path) -> Option<std::ffi::OsString> {
 /// inputs one to a directory (a captured CPython link's 255) were each
 /// opened again for every output.
 /// Whether each input path read was a link, directory or unknown entry.
-type Entries = std::sync::Mutex<rustc_hash::FxHashMap<PathBuf, bool>>;
+type Entries = bald_par::Mutex<rustc_hash::FxHashMap<PathBuf, bool>>;
 
 #[cfg(windows)]
 fn may_alias(input: &Path, target_name: &[u8], entries: &Entries) -> bool {
@@ -189,11 +196,11 @@ fn may_alias(input: &Path, target_name: &[u8], entries: &Entries) -> bool {
     {
         return true;
     }
-    if let Some(&unknown) = entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(input) {
+    if let Some(unknown) = entries.with(|entries| entries.get(input).copied()) {
         return unknown;
     }
     let unknown = entry_unknown(input);
-    entries.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(input.to_path_buf(), unknown);
+    entries.with(|entries| entries.insert(input.to_path_buf(), unknown));
     unknown
 }
 
@@ -216,6 +223,7 @@ fn ascii_name(path: &Path) -> Option<std::ffi::OsString> {
 }
 
 fn find_in_directories<'a>(
+    par: &bald_par::Par,
     inputs: &'a Inputs,
     target_name: &[u8],
     aliases: impl Fn(&&Path) -> bool + Sync,
@@ -255,7 +263,7 @@ fn find_in_directories<'a>(
     if directories.len() < 64 {
         return directories.into_iter().find_map(check);
     }
-    directories.into_iter().collect::<Vec<_>>().into_par_iter().find_map_any(check)
+    par.into_iter(directories.into_iter().collect::<Vec<_>>()).find_map_any(check)
 }
 
 #[cfg(all(test, windows))]

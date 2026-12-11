@@ -60,13 +60,17 @@ fn concurrent_walks_of_one_library_finish() {
                     let walked = std::sync::atomic::AtomicUsize::new(0);
                     std::thread::scope(|scope| {
                         scope.spawn(|| {
-                            pool.in_place_scope(|inner| {
-                                for _ in 0..48 {
-                                    inner.spawn(|_| _ = walked.fetch_add(walk(), std::sync::atomic::Ordering::Relaxed));
-                                }
+                            bald_test_support_par::install(&pool, |par| {
+                                par.in_place_scope(|_, inner| {
+                                    for _ in 0..48 {
+                                        inner.spawn(|_, _| {
+                                            _ = walked.fetch_add(walk(), std::sync::atomic::Ordering::Relaxed)
+                                        });
+                                    }
+                                })
                             });
                         });
-                        let count = pool.install(walk);
+                        let count = bald_test_support_par::install(&pool, |_| walk());
                         assert!(count > 8192, "{}: {count}", path.display());
                     });
                     assert!(walked.into_inner() > 0);

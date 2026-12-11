@@ -3,7 +3,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::LazySym;
 use bald_relink_reuse::{Key, Session};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract};
-use rayon::prelude::{IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::prelude::ParallelIterator as _;
 use std::sync::Arc;
 mod record;
 pub type Proofs<'a> = (Option<&'a [u32]>, Option<&'a [bald_script_name::Name]>, Option<&'a [(Vec<u8>, usize)]>);
@@ -53,7 +53,7 @@ impl Plan {
         }
         // Each unit's facts hash on its own worker: one serial pass over
         // every archive symbol cost more than half the extraction it skips.
-        let units: Vec<[u8; 16]> = units.par_iter().map(unit_key).collect::<Option<_>>()?;
+        let units: Vec<[u8; 16]> = bald_par::temp_root(|par| par.iter(units).map(unit_key).collect::<Option<_>>())?;
         key.word(units.len() as u64);
         for unit in &units {
             key.bytes(unit);

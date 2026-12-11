@@ -21,6 +21,7 @@ bald-input-types.workspace = true
 bald-resolve-types.workspace = true
 bald-symbol-pattern.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [dev-dependencies]
 bald-input-storage = { path = "../bald-input-storage" }

@@ -84,7 +84,7 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
     )
     .map_err(bald_error::invalid_invocation)?;
     if args.elf.linking.ld_lld && !merge_strings_checked {
-        validate_merge_strings(files)?;
+        bald_par::temp_root(|par| validate_merge_strings(par, files))?;
     }
     // Explicit symbol order overrides profiles, but the two ordering files are mutually exclusive in LLD.
     let symbol_order = &args.elf.layout.symbol_order;
@@ -720,11 +720,11 @@ pub fn output_rpath(args: &LinkArgs<'_, '_>) -> Option<String> {
 }
 
 /// LLD validates merge-string terminators even if deduplication declines them.
-fn validate_merge_strings(files: &[FileRef<'_>]) -> Result<()> {
+fn validate_merge_strings(par: &bald_par::Par, files: &[FileRef<'_>]) -> Result<()> {
     use rayon::prelude::*;
     // Inputs are checked in parallel; the first failing input in order
     // reports, as a serial walk would.
-    let checked: Vec<Result<()>> = files.par_iter().map(|file| validate_file_merge_strings(file)).collect();
+    let checked: Vec<Result<()>> = par.iter(files).map(|file| validate_file_merge_strings(file)).collect();
     checked.into_iter().collect()
 }
 

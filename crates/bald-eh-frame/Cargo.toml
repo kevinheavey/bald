@@ -30,9 +30,11 @@ rustc-hash.workspace = true
 bald-elf-abi.workspace = true
 bald-input-types.workspace = true
 bald-layout-script-types.workspace = true
+bald-par.workspace = true
 
 [dev-dependencies]
 bald-test-support-eh-frame = { path = "../bald-test-support-eh-frame" }
+bald-test-support-par.workspace = true
 
 [[bench]]
 name = "cie_owners"

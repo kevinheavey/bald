@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-execution.workspace = true
 anyhow = { workspace = true }
+bald-par.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_LibraryLoader", "Win32_Foundation"] }

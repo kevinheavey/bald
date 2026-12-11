@@ -60,6 +60,7 @@ rustc-hash.workspace = true
 
 bald-script-rejected.workspace = true
 bald-script-symbol-types.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true
