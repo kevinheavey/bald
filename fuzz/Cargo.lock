@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-spaced"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-env",
  "bald-input-cache-io",
@@ -2603,7 +2603,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-bin-names"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-pauth",
@@ -4460,7 +4460,7 @@ dependencies = [
 
 [[package]]
 name = "bald-section-hints"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
