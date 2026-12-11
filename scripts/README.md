@@ -704,6 +704,59 @@ PREFIX`) before compiling; GNU ld embeds its prefix, so another prefix,
 `BALD_NO_FETCH=1` or a host without uv builds as before. `sources-any`'s `binutils-2.44` holds the upstream release
 and the build script.
 
+### LLVM MultiSource
+
+`bench-llvm-multisource.py` uses LLVM's `llvm-test-suite` at
+`llvmorg-23.1.1`. Prepare once with CMake 3.21 or later, Ninja and native
+Clang. LLD captures each final executable link, including its startup objects
+and resolved libraries. Replay uses the captured arguments and compiled
+objects directly. It runs the upstream lit recipes and output checks with both
+linkers.
+
+Fetch the corpus from the
+[`captures-linux-x64` release](https://github.com/kevinheavey/bald-artifacts/releases/tag/captures-linux-x64).
+The Linux x86-64 bundle contains SQLite, MiniSat, and TSVC. It includes
+compiled workload objects, runtime fixtures and upstream notices. Replay
+checks the host toolchain inputs against the recorded hashes. This capture
+uses Debian 13.6 with glibc `2.41-12+deb13u4` and GCC runtime and development
+libraries `14.2.0-19`.
+
+```sh
+uv run --script scripts/artifacts.py fetch llvm-multisource --platform linux-x64 \
+    --root /tmp/llvm-multisource
+
+uv run --with lit --with psutil --script scripts/bench-llvm-multisource.py run \
+    --corpus /tmp/llvm-multisource --work /tmp/multisource-result \
+    --bald target/release/bald --runs 3
+```
+
+Add `--from /path/to/manifest.json` to `artifacts.py fetch` to unpack a
+local bundle. Keep its `.tar.zst` alongside the manifest.
+
+Omit `--runs` for runtime validation alone. Timing uses paired, order-balanced
+direct links with fresh outputs, Bald's cache disabled and matched thread
+limits (`--threads`, default 1). The report retains every selected workload,
+both lit outcomes and raw link timing samples. Three rounds are a diagnostic.
+Pass repeatable `--test` target paths or quoted globs to narrow a run.
+`--reference` selects an alternate LLD binary.
+
+To capture the full configured suite or use a different host toolchain:
+
+```sh
+git clone --depth 1 --branch llvmorg-23.1.1 \
+    https://github.com/llvm/llvm-test-suite.git /tmp/llvm-test-suite
+uv run --script scripts/bench-llvm-multisource.py prepare \
+    --source /tmp/llvm-test-suite --build /tmp/multisource-build \
+    --corpus /tmp/multisource-local
+```
+
+Use `--test 'MultiSource/Applications/*'` to prepare a subset, or
+`--release-set` to prepare the published selection and its license notices.
+For publication, pack that selection with `artifacts.py pack-tree` using
+`--kind captures --platform linux-x64` and the first 16 hex digits of
+`sha256sum CORPUS/corpus.json` as the key. Then use `artifacts.py publish` to
+upload it and pin its manifest.
+
 ## WebAssembly
 
 [The backend guide](../crates/bald-wasm/README.md) describes scope, and

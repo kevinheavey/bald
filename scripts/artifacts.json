@@ -42,6 +42,10 @@
    "manifest": "firedancer-5c3ba15b4242228c.json",
    "sha256": "5b4ef795eccdbf8d4df9fec61d7d97907407b556159873239af088618f88ae98"
   },
+  "llvm-multisource": {
+   "manifest": "llvm-multisource-884ac352f803d82d.json",
+   "sha256": "22febc7ecbe039f8d49d375e3ead0d301346d72875be9ba37bc53517b3d3f270"
+  },
   "mold-debug": {
    "manifest": "mold-debug-b4ec9bcb1c00360c.json",
    "sha256": "e67c6944a2c17bee4276dd3c02ef15e47173bfaa2a1e14998454f65c6325d986"
