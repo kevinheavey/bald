@@ -853,7 +853,7 @@ pub fn finish_link_expanded<'link>(
         &layout.sections.merge_writes,
         layout_prepopulate.as_ref().is_some_and(bald_output_prepopulate::LayoutPrepopulate::streaming_supported),
     );
-    let retained_build_id = std::sync::OnceLock::new();
+    let retained_build_id = bald_par::Once::new();
     let executable = !args.elf.output_kind.is_shared() || layout.synthetic.interp_phdr.is_some();
     let write = || {
         bald_elf_replan::write(
