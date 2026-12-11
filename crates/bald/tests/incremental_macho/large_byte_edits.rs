@@ -96,9 +96,11 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
         assert!(log.contains("patch-link:") && !log.contains("patch-plain:"), "{log}");
         let bytes = bald_test_support_incremental::read_output(t.path("out")).unwrap();
         assert!(symbol_table(&bytes).iter().any(|symbol| symbol.name == "_added"));
+        // The placer left the payload where it was, and its coordinates
+        // with it: a same-size edit to it is still a plain patch.
         let input = stage(5, true);
         let log = link(false, &input);
-        assert!(!log.contains("patch-plain:"), "{log}");
+        assert!(log.contains("patch-plain:"), "{log}");
         link(true, &input);
         let payload = |name| {
             let bytes = std::fs::read(t.path(name)).unwrap();
@@ -116,12 +118,9 @@ fn plain_edits_then_general_placement_keep_state_and_coordinates_current() {
         let input = stage(6, true);
         link(false, &input);
         assert!(!t.path("cache.macho-incremental").exists(), "corrupt state was refreshed");
-        let patched = bald_test_support_incremental::read_output(t.path("out")).unwrap();
+        // The placer's layout is not a cold link's: compare what was patched.
         link(true, &input);
-        assert!(
-            patched == bald_test_support_incremental::read_output(t.path("fresh/out")).unwrap(),
-            "plain output differs from cold"
-        );
+        assert!(payload("out") == payload("fresh/out"), "payload differs from cold");
         let log = link(false, &stage(7, true));
         assert!(!log.contains("patch-plain:"), "{log}");
     }
