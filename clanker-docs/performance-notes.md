@@ -899,25 +899,34 @@ their CodeView types, one module after another.
 Leaving out of the selection dependencies the definitions of names
 nothing refers to undefined nor roots ("inert": no reference fetches a
 member for them, so their definitions select nothing) removed the retry
-from the first patch after a full link, but was reverted (715458e9f0):
-the full link left such a name out of an object's row, while a patch
-counted it in once an earlier patch had laid out another object holding a
-copy, as `State::referenced` does not tell a COMDAT copy from an
+from the first patch after a full link, but was first reverted
+(715458e9f0): the full link left such a name out of an object's row, while
+a patch counted it in once an earlier patch had laid out another object
+holding a copy, as `State::referenced` does not tell a COMDAT copy from an
 undefined reference. Over the first 14 commits nine patches retried with
-it, five without. Recording that difference for patched objects would let
-it stand.
+it, five without. Patches now record their objects' undefined references
+apart (`State::undefined`), and a name stays inert until one refers to it.
 
 Cold-object gaps (541edd2614) briefly cost four of these commits their
 patch: a new section took a gap holding a pinned definition's old address,
 where that definition's jump must go when it moves ("has no room for a
 jump"). Such gaps are no longer offered (311782d17a).
 
-The first patch after each full link still retries selection: llvm-lib's
-archive map names one member per symbol, the last that defines it, so an
-edit that instantiates an inline function another member holds moves that
-name's entry, and the unchanged member's index digest changes. Whether that
-moves selection depends on undefined references the state does not keep
-apart from COMDAT copies; the retry decides it (~0.35 s).
+llvm-lib's archive map names one member per symbol, the last that
+defines it, so an edit that instantiates an inline function another member
+holds moves that name's entry, and the unchanged member's index digest
+changes: commit 113 moved two `std::` helpers' entries for
+`TemplateArgumentLoc` from `SemaExprMember` to `SemaTemplateInstantiate`,
+and the patch retried selection (~0.4 s). Member digests are now sums of
+per-name shares, so a patch works out which names an unchanged linked
+member gained or lost to the changed members (`bald-pe-incr-expand`'s
+`moves`), checks the sum against the recorded digest, and accepts the move
+when every such name is inert; a patch that also pulls in a member still
+refuses. Commit 113 then patches in 1.6 s without retrying, against 1.75 s
+for its full link: 0.52 s placing ten objects on one thread, 0.21 s
+appending their types, 0.19 s rebuilding cold objects' details.
+With both, none of the first 14 commits retries selection (five did):
+their patches take 5.39 s against 7.32 s, the slowest 0.55 s against 0.95 s.
 
 ## PE commit series (Godot 4.4, Ryzen 7700X, 2026-12-11)
 

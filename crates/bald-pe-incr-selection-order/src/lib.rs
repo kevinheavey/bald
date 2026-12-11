@@ -56,18 +56,22 @@ pub fn record(
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
     only_user: &(dyn Fn(&[u8], u32) -> bool + Sync),
+    inert: &(dyn Fn(&[u8]) -> bool + Sync),
 ) -> Option<Box<Order>> {
     if inputs.archives.is_empty() {
         return None;
     }
-    record_present(inputs, states, names, only_user)
+    record_present(inputs, states, names, (only_user, inert))
 }
+/// Whether a name is an object's alone (`only_user`), or selects nothing
+/// (`inert`): its definitions are then no selection dependency.
+type Privacy<'a> = (&'a (dyn Fn(&[u8], u32) -> bool + Sync), &'a (dyn Fn(&[u8]) -> bool + Sync));
 #[inline(never)]
 fn record_present(
     inputs: &Inputs<'_, '_>,
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
-    only_user: &(dyn Fn(&[u8], u32) -> bool + Sync),
+    (only_user, inert): Privacy<'_>,
 ) -> Option<Box<Order>> {
     if inputs.options.gc_sections
         || inputs.options.icf.enabled()
@@ -113,10 +117,13 @@ fn record_present(
             // A definition only its object knows: it owns the name and is
             // its only user (a COMDAT's definers use it too).
             // Not with auto-import, whose ledger roots names as patches add them.
+            // Or one nothing refers to undefined nor roots (`inert`): its
+            // definitions, this object's copy among them, select nothing.
             let private = |name: &[u8]| {
                 !inputs.options.auto_import
-                    && recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
-                    && only_user(name, oi as u32)
+                    && (inert(name)
+                        || recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
+                            && only_user(name, oi as u32))
             };
             let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
             let settled = |key: u128| {
@@ -475,6 +482,10 @@ fn work_out_skipping(
         if state.pseudo.is_some() {
             return false;
         }
+        // Copies other objects hold do not make it select anything.
+        if inert(state, key) {
+            return true;
+        }
         // Other objects that refer to it now: patches' references, and the
         // full link's users (`State::referencers`) not laid out again since.
         let patched = |user: u32| state.referenced.binary_search(&(PATCHED, user)).is_ok();
@@ -502,6 +513,17 @@ fn work_out_skipping(
             .is_some_and(|users| users.iter().all(|&user| user as usize == oi || patched(user)))
     };
     namespace::dependencies_without(object, &imported, &private, skip)
+}
+/// Whether no reference may fetch a member for the name: the full link
+/// found nothing referring to it undefined nor rooting it (`State::any_comdats`'
+/// second plane), nor does an object a patch laid out since. The patch's new
+/// references change their objects' dependencies, or fetch nothing
+/// (`without_additions`).
+pub fn inert(state: &State<'_>, key: u128) -> bool {
+    let words = state.names.len().div_ceil(64);
+    state.any_comdats.len() == 2 * words
+        && state.names.search(key).is_ok_and(|at| state.any_comdats[words + at / 64] >> (at % 64) & 1 == 1)
+        && state.undefined.get(state.undefined.partition_point(|r| r.0 < key)).is_none_or(|r| r.0 != key)
 }
 /// Validate only dirty namespaces. Shared Pending preserves COMMON source facts.
 #[inline(always)]

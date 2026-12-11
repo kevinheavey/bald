@@ -20,7 +20,7 @@ pub fn refer(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Resu
             if (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
                 || bald_pe_incr_refs::policy::refers(object, symbol)
             {
-                refs.push((name_key(object.symbol_name(symbol)), owner));
+                refs.push((name_key(object.symbol_name(symbol)), owner, symbol.section_number == 0));
             }
         }
     }
@@ -53,7 +53,7 @@ fn refer_present(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> 
             }
             let key = name_key(object.symbol_name(symbol));
             if refers {
-                refs.push((key, owner));
+                refs.push((key, owner, symbol.section_number == 0));
             }
             if let Some(v) = view
                 && (v.aliases().get(key).is_some() || v.provider_name(key).is_some())

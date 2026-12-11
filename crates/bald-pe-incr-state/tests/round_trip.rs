@@ -103,6 +103,7 @@ fn fixture() -> State<'static> {
         used: vec![0b10],
         any_comdats: vec![0b1],
         referenced: vec![(5, 1)],
+        undefined: vec![(5, 1)],
         referencers: vec![(1, 0)],
         referencer_objects: vec![3],
         in_patch: Default::default(),

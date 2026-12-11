@@ -124,7 +124,7 @@ fn once<'d, D: AsRef<[u8]>>(
     }
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
     bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
-    let (mut found, archives, gone, selection_proven) =
+    let (mut found, archives, gone, selection_proven, moved) =
         expand::changed_objects(&state, changed, source.selected.as_ref(), &source.proved)?;
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;
@@ -293,7 +293,12 @@ fn once<'d, D: AsRef<[u8]>>(
         if let Some(reason) = pull::shadowed(&state, &archives, &new_references) {
             return Err(Miss::proof(reason, cold));
         }
+        let linked = state.objects.len();
         pull::pull_all(&mut state, &archives, &mut objects, &given_up, &inputs)?;
+        // A pulled member's reference to a moved name may fetch its new definer.
+        if !moved.is_empty() && state.objects.len() > linked {
+            return Err(Miss::proof("a member a patch pulls in may select by a moved index entry".into(), cold));
+        }
         phase("pe-replace-pull");
     }
     if let Some(reason) =
