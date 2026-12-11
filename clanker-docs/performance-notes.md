@@ -939,6 +939,21 @@ the remaining full links:
   export, forced symbol or local import pointer names.
 
 Series 7 (before that last change): 13.8 s against 34.3 s, 30 patched.
+Series 8: 11.5 s against 28.7 s, 32 patched, every patched editor passing
+the fixture. The six full links: the policy (three commits of 71-72
+objects), an archive reselection, and two mbedtls members whose
+directives or fixed bindings changed.
+
+Blender 4.5 (Release, 20 commits from `67807e18`): 7.2 s against 27.2 s,
+18 patched (0.16-0.20 s against 1.3 s full links). A version bump changes
+the `.res` input, which no patch handled ("not an object or archive of the
+last link"; Godot's bump too). A full link that built its resources from
+`.res` files alone (no resource object, no embedded manifest) now records
+them (`<cache>.pe-resources`); a patch builds the resources again and lays
+the `<resources>` object out as a changed object's, its `.rsrc` sections
+with a quarter more room (`cold_slot_of`) and sharing their freed gap
+(`bald-pe-incr-gaps`). Blender's bump then fails on a version-string
+literal another object still names.
 
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
