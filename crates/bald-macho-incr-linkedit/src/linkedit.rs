@@ -47,10 +47,12 @@ pub struct Tail {
 }
 
 /// What a debug map spells an object as: `N_OSO` by its absolute path.
-fn resolved(name: &str, prefix: Option<&str>) -> Vec<u8> {
-    let mut name = bald_macho_debug::OsoPathResolver::default()
-        .resolve(name)
-        .unwrap_or_else(|_| bald_input_file_name::restore(name.as_bytes()).into_owned());
+/// One resolver serves a link: it reads the current directory once, where
+/// one per name read it for each renamed object (two per codegen unit of a
+/// dev build, which rustc renames every session).
+fn resolved(resolver: &mut bald_macho_debug::OsoPathResolver, name: &str, prefix: Option<&str>) -> Vec<u8> {
+    let mut name =
+        resolver.resolve(name).unwrap_or_else(|_| bald_input_file_name::restore(name.as_bytes()).into_owned());
     bald_macho_debug::strip_oso_prefix(&mut name, prefix);
     name
 }
@@ -153,34 +155,51 @@ pub fn rebuild(
             n_value: u64::from_le_bytes(bytes[8..].try_into().unwrap_or_default()),
         })
         .collect();
-    let used = match u32::try_from(state.strings_used) {
-        Ok(used) if used != 0 && used <= symtab.strsize => used,
-        _ => {
-            let last = symbols.iter().map(|symbol| symbol.n_strx).max().unwrap_or(0);
-            let at = u64::from(symtab.stroff) + u64::from(last);
-            let name = read_string(file, map, at, string_end).ok_or("the string table cannot be read")?;
-            (last + name.len() as u32 + 1).min(symtab.strsize)
-        }
-    };
-    let dysymtab = image.dysymtab;
-    let (nlocal, ndef) = (dysymtab.nlocal as usize, dysymtab.ndef as usize);
     // A map serves names directly; else read the old string table once.
     let old_strings = match map {
         Some(_) => Vec::new(),
         None => OutputImage::read_at(file, u64::from(symtab.stroff), symtab.strsize as usize)
             .ok_or("the string table cannot be read")?,
     };
+    // The old string table as the image has it, before the patch writes:
+    // what a name is read from without a read of the file for each.
+    let old_table = match map {
+        Some(map) => usize::try_from(string_end).ok().and_then(|end| map.get(symtab.stroff as usize..end)),
+        None => Some(old_strings.as_slice()),
+    };
+    let old_string = |strx: u32| -> Option<Vec<u8>> {
+        match old_table {
+            Some(table) => {
+                let bytes = table.get(strx as usize..)?;
+                Some(bytes[..bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len())].to_vec())
+            }
+            None => read_string(file, map, u64::from(symtab.stroff) + u64::from(strx), string_end),
+        }
+    };
+    let used = match u32::try_from(state.strings_used) {
+        Ok(used) if used != 0 && used <= symtab.strsize => used,
+        _ => {
+            let last = symbols.iter().map(|symbol| symbol.n_strx).max().unwrap_or(0);
+            let name = old_string(last).ok_or("the string table cannot be read")?;
+            (last + name.len() as u32 + 1).min(symtab.strsize)
+        }
+    };
+    let dysymtab = image.dysymtab;
+    let (nlocal, ndef) = (dysymtab.nlocal as usize, dysymtab.ndef as usize);
     let string = |overlay: &mut Overlay<'_, '_>, strx: u32| -> Option<Vec<u8>> {
         let old = (u64::from(symtab.stroff), old_strings.as_slice());
         string_at(file, overlay, old, string_end, u64::from(symtab.stroff) + u64::from(strx))
     };
 
+    let mut resolver = bald_macho_debug::OsoPathResolver::default();
     let dropped: FxHashSet<Vec<u8>> = (mini.old.iter().chain(&mini.removed))
         .filter(|&&index| index < state.object_count())
-        .map(|&index| resolved(state.object_name(index), options.oso_prefix))
+        .map(|&index| resolved(&mut resolver, state.object_name(index), options.oso_prefix))
         .collect();
     let paths: FxHashMap<Vec<u8>, Vec<u8>> = (renamed.iter())
-        .map(|(old, new)| (resolved(old, options.oso_prefix), resolved(new, options.oso_prefix)))
+        .map(|(old, new)| {
+            (resolved(&mut resolver, old, options.oso_prefix), resolved(&mut resolver, new, options.oso_prefix))
+        })
         .collect();
     let raw_names: FxHashMap<Vec<u8>, Vec<u8>> = renamed
         .iter()
@@ -198,8 +217,7 @@ pub fn rebuild(
     let oso_paths: FxHashMap<usize, Vec<u8>> = {
         (oso.par_iter())
             .map(|&index| {
-                let at = u64::from(symtab.stroff) + u64::from(symbols[index].n_strx);
-                let path = read_string(file, map, at, string_end).ok_or("a debug-map path cannot be read")?;
+                let path = old_string(symbols[index].n_strx).ok_or("a debug-map path cannot be read")?;
                 Ok((index, path))
             })
             .collect::<Result<_, String>>()?
