@@ -370,11 +370,12 @@ fn prepare_checked(
     }
     let index_of = |module: usize| objects.get(module).copied().context("no such PDB module");
     let names = bald_pdb_incremental_edits::edits::name_ids(&name_stream)?;
-    let mut updates = Vec::new();
-    for (change, state) in changes.iter().zip(&states) {
-        let built = crate::build_module_stream(&change.input, &names, &state.map, &types[1])?;
-        updates.push((change, built));
-    }
+    // Each changed module's stream, in parallel: a commit that changed a
+    // header rebuilds dozens.
+    use rayon::prelude::*;
+    let mut updates = (changes.par_iter().zip(&states))
+        .map(|(change, state)| Ok((change, crate::build_module_stream(&change.input, &names, &state.map, &types[1])?)))
+        .collect::<Result<Vec<_>>>()?;
     let module_end = 64usize.checked_add(u32_at(&dbi, 24)? as usize).context("DBI overflow")?;
     let contribution_end = module_end.checked_add(u32_at(&dbi, 28)? as usize).context("DBI overflow")?;
     let records_stream = u16_at(&dbi, 20)? as usize;
@@ -400,22 +401,27 @@ fn prepare_checked(
     // Each change's module, its DBI record, stream and old bytes, and then
     // its procedures' new offsets, patched in one pass over the global
     // records for every module (hundreds of MiB, once per patch).
-    let mut prior = Vec::with_capacity(updates.len());
-    for (change, _) in &updates {
-        let module = index_of(change.module)?;
-        let at = bald_pdb_incremental_edits::edits::module_record(&dbi, module)?;
-        ensure!(at + 64 <= module_end, "wrong DBI module");
-        let module_stream = usize::from(u16_at(&dbi, at + 34)?);
-        let old = match streams.get(&module_stream) {
-            Some(data) => std::borrow::Cow::Borrowed(data.as_slice()),
-            None => std::borrow::Cow::Owned(stream(module_stream)?),
-        };
-        prior.push((module, at, module_stream, u32_at(&dbi, at + 36)?, old));
-    }
+    let prior = (updates.par_iter())
+        .map(|(change, _)| {
+            let module = index_of(change.module)?;
+            let at = bald_pdb_incremental_edits::edits::module_record(&dbi, module)?;
+            ensure!(at + 64 <= module_end, "wrong DBI module");
+            let module_stream = usize::from(u16_at(&dbi, at + 34)?);
+            let old = match streams.get(&module_stream) {
+                Some(data) => std::borrow::Cow::Borrowed(data.as_slice()),
+                None => std::borrow::Cow::Owned(stream(module_stream)?),
+            };
+            Ok((module, at, module_stream, u32_at(&dbi, at + 36)?, old))
+        })
+        .collect::<Result<Vec<_>>>()?;
     let mut jobs = Vec::new();
     let mut job_of = Vec::with_capacity(updates.len());
-    for ((_, built), (module, _, _, old_size, old)) in updates.iter().zip(&prior) {
-        let patches = crate::index::procedure_patches(old, *old_size, &built.bytes, built.symbols_size);
+    let patches: Vec<_> = (updates.par_iter().zip(&prior))
+        .map(|((_, built), (_, _, _, old_size, old))| {
+            crate::index::procedure_patches(old, *old_size, &built.bytes, built.symbols_size)
+        })
+        .collect();
+    for (patches, (module, ..)) in patches.into_iter().zip(&prior) {
         job_of.push(match patches {
             Ok(patches) if !jobs.iter().any(|(m, _)| m == module) => {
                 jobs.push((*module, patches));
