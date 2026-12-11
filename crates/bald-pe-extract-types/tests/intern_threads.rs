@@ -15,7 +15,7 @@ fn one_worker_interns_as_the_batch_path_does() {
         .collect();
     let run = |threads: usize| {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             let mut table = ArchiveNames::default();
             for i in 0..300 {
                 table.intern(format!("seed{i}").as_bytes());

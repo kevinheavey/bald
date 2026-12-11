@@ -56,21 +56,22 @@ pub fn prepare<'a>(
     let candidates: Vec<Option<usize>> = (*indexed_inputs..datas.len())
         .map(|i| Some(*first_of.entry((&paths[i], datas[i].len())).or_insert(i)).filter(|&first| first != i))
         .collect();
-    let (indexed, repeats): (Vec<_>, Vec<_>) = datas[*indexed_inputs..]
-        .par_iter()
-        .zip(&candidates)
-        .map(|(&data, &candidate)| {
-            if !coff_archive::is_archive(data) {
-                return (None, None);
-            }
-            // A repeated path is usually mapped once: the same bytes, without
-            // comparing megabytes of them.
-            match candidate.filter(|&first| std::ptr::eq(datas[first], data) || datas[first] == data) {
-                Some(first) => (None, Some(first)),
-                None => (Some(index_archive(data, *rewrite_member)), None),
-            }
-        })
-        .unzip();
+    let (indexed, repeats): (Vec<_>, Vec<_>) = bald_par::temp_root(|par| {
+        par.iter(&datas[*indexed_inputs..])
+            .zip(&candidates)
+            .map(|(&data, &candidate)| {
+                if !coff_archive::is_archive(data) {
+                    return (None, None);
+                }
+                // A repeated path is usually mapped once: the same bytes, without
+                // comparing megabytes of them.
+                match candidate.filter(|&first| std::ptr::eq(datas[first], data) || datas[first] == data) {
+                    Some(first) => (None, Some(first)),
+                    None => (Some(index_archive(data, *rewrite_member)), None),
+                }
+            })
+            .unzip()
+    });
     // A repeat shares its first occurrence's index, not a copy of it.
     let mut parsed: Vec<(usize, Shared<'a>, bool)> = Vec::new();
     // Each parsed archive's position in `parsed`, and the repeat's source.
@@ -192,23 +193,25 @@ pub fn prepare<'a>(
     }
     // Indexed parallel collection preserves command-line order, which keeps
     // first-definition and section-layout semantics deterministic.
-    let mut objects: Vec<ParsedCoff> = par_collect_ok(object_slots.par_iter().map(|&i| {
-        if let Some(object) = cached_objects.get(&(i, u64::MAX)) {
-            return Ok(object.clone());
-        }
-        // rustc's per-link symbols object keeps one name (and PDB module).
-        let name = bald_input_file_name::of_path(&paths[i]).into_owned();
-        let name = bald_input_name::stable_input_name(&name).into_owned();
-        coff::CoffObject::parse(name, datas[i])
-            .map(|mut object| {
-                object.origin = object
-                    .origin
-                    .with_rank(i as u32)
-                    .with_archive_name_len(cache.archive_origins.get(&paths[i]).copied().unwrap_or(0));
-                Arc::new(object)
-            })
-            .map_err(bald_error_core::Error::into_anyhow)
-    }))?;
+    let mut objects: Vec<ParsedCoff> = bald_par::temp_root(|par| {
+        par_collect_ok(par.iter(object_slots).map(|&i| {
+            if let Some(object) = cached_objects.get(&(i, u64::MAX)) {
+                return Ok(object.clone());
+            }
+            // rustc's per-link symbols object keeps one name (and PDB module).
+            let name = bald_input_file_name::of_path(&paths[i]).into_owned();
+            let name = bald_input_name::stable_input_name(&name).into_owned();
+            coff::CoffObject::parse(name, datas[i])
+                .map(|mut object| {
+                    object.origin = object
+                        .origin
+                        .with_rank(i as u32)
+                        .with_archive_name_len(cache.archive_origins.get(&paths[i]).copied().unwrap_or(0));
+                    Arc::new(object)
+                })
+                .map_err(bald_error_core::Error::into_anyhow)
+        }))
+    })?;
     if let Some(aliases) = lto.wrapped_aliases() {
         for (&slot, object) in object_slots.iter().zip(&mut objects) {
             if aliases.restore(object) {

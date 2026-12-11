@@ -13,7 +13,7 @@ type Parsed<'a> = (Box<[Record<'a>]>, Box<[Reference]>);
 
 /// Return to the scalar parser for unusual framing or a PCH end record, so
 /// those streams retain the existing error and PCH-fallback order.
-pub(super) fn parse(bytes: &[u8]) -> Result<Option<Parsed<'_>>> {
+pub(super) fn parse<'a>(par: &bald_par::Par, bytes: &'a [u8]) -> Result<Option<Parsed<'a>>> {
     if u32_at(bytes, 0)? != 4 {
         return Ok(None);
     }
@@ -34,9 +34,9 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Option<Parsed<'_>>> {
     }
     boundaries.push(offset);
     let mut records = Box::<[Record<'_>]>::new_uninit_slice(count);
-    let chunks: Vec<Vec<Reference>> = records
-        .par_chunks_mut(RECORDS)
-        .zip(boundaries.par_windows(2))
+    let chunks: Vec<Vec<Reference>> = par
+        .chunks_mut(&mut records, RECORDS)
+        .zip(par.windows(&boundaries, 2))
         .map(|(out, range)| {
             let mut references = Vec::new();
             for (slot, input) in out.iter_mut().zip(record_iter(&bytes[range[0]..range[1]])) {
@@ -68,13 +68,13 @@ fn split_records_preserve_reference_offsets_and_fallbacks() {
     for value in 0x74..0x7d {
         stream.extend_from_slice(&[10, 0, 2, 16, value, 0, 0, 0, 12, 0, 1, 0]);
     }
-    let (records, refs) = parse(&stream).unwrap().unwrap();
+    let (records, refs) = bald_test_support_par::par(|par| parse(par, &stream)).unwrap().unwrap();
     for (slot, record) in records.iter().enumerate() {
         assert_eq!(record.refs_start as usize, slot);
         assert_eq!(record.references(&refs)[0].at, 4);
     }
     stream.extend_from_slice(&[6, 0, 0x14, 0, 0, 0, 0, 0]);
-    assert!(parse(&stream).unwrap().is_none());
+    assert!(bald_test_support_par::par(|par| parse(par, &stream)).unwrap().is_none());
     stream.truncate(stream.len() - 1);
-    assert!(parse(&stream).unwrap().is_none());
+    assert!(bald_test_support_par::par(|par| parse(par, &stream)).unwrap().is_none());
 }

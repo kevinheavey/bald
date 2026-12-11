@@ -1,11 +1,21 @@
 pub mod import_only;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+use bald_par::{Par, ParIteratorExt};
 use bald_pe_write_plan::{SUBSYSTEM_CONSOLE, SUBSYSTEM_GUI};
-use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::ParallelIterator as _;
 /// lld-link's findMangle() of an undefined entry, among the symbols defined
 /// eagerly or by a library's index: on i386 the first stdcall, fastcall,
 /// vectorcall or C++ function of its name, elsewhere the C++ one.
 pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::ExtractionCache<'_>) -> Option<String> {
+    bald_par::temp_root(|par| mangled_entry_in(par, entry, i386, cache))
+}
+
+fn mangled_entry_in(
+    par: &Par,
+    entry: &str,
+    i386: bool,
+    cache: &bald_pe_extract_types::ExtractionCache<'_>,
+) -> Option<String> {
     let eager = cache.object_slots.iter().flat_map(|&slot| {
         let object = &cache.objects[&(slot, u64::MAX)];
         object
@@ -20,7 +30,7 @@ pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::Ext
     // The archive index answers at once; the command line's objects, read in
     // parallel, otherwise (each extraction round asks again).
     let defined_eagerly = || {
-        cache.object_slots.par_iter().any(|&slot| {
+        par.iter(&cache.object_slots).any(|&slot| {
             let object = &cache.objects[&(slot, u64::MAX)];
             object.symbols.iter().enumerate().any(|(index, symbol)| {
                 let strong = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number != 0;
@@ -53,7 +63,7 @@ pub fn mangled_entry(entry: &str, i386: bool, cache: &bald_pe_extract_types::Ext
         (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number > 0)
             || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
     };
-    let found = cache.object_slots.par_iter().find_map_first(|&slot| {
+    let found = par.iter(&cache.object_slots).find_map_first(|&slot| {
         let object = &cache.objects[&(slot, u64::MAX)];
         object.symbols.iter().filter(defined).map(|symbol| object.symbol_name(symbol)).find(|&name| mangled(name))
     });
@@ -219,6 +229,15 @@ pub fn main_definitions(
     cache: &mut bald_pe_extract_types::ExtractionCache<'_>,
     i386: bool,
 ) -> [bool; 4] {
+    bald_par::temp_root(|par| main_definitions_in(par, eager, cache, i386))
+}
+
+fn main_definitions_in(
+    par: &Par,
+    eager: &mut Option<[bool; 4]>,
+    cache: &mut bald_pe_extract_types::ExtractionCache<'_>,
+    i386: bool,
+) -> [bool; 4] {
     const PLAIN: [&[u8]; 4] = [b"main", b"wmain", b"WinMain", b"wWinMain"];
     // i386's cdecl and stdcall spellings.
     const I386: [&[u8]; 4] = [b"_main", b"_wmain", b"_WinMain@16", b"_wWinMain@16"];
@@ -249,7 +268,7 @@ pub fn main_definitions(
     let or = |a: [bool; 4], b: [bool; 4]| std::array::from_fn(|i| a[i] | b[i]);
     // Proving the absent entries absent reads every symbol: in parallel.
     let eager = eager.get_or_insert_with(|| {
-        (cache.object_slots.par_iter())
+        par.iter(&cache.object_slots)
             .map(|&slot| {
                 let object = &cache.objects[&(slot, u64::MAX)];
                 let mut found = [false; 4];
@@ -270,10 +289,12 @@ pub fn main_definitions(
         // second scan of every name was a third of the time between rounds).
         let new: Vec<usize> =
             cache.archives.keys().copied().filter(|slot| !cache.entry_archives.contains_key(slot)).collect();
-        let scanned: Vec<(usize, [bool; 4])> = (new.par_iter())
-            .map(|&slot| {
+        let scanned: Vec<(usize, [bool; 4])> = par
+            .iter(&new)
+            .map_par(|par, &slot| {
                 let index = &cache.archives[&slot].index;
-                let found = (index.par_iter())
+                let found = par
+                    .iter(index.as_slice())
                     .fold(
                         || [false; 4],
                         |mut found, &(name, _)| {

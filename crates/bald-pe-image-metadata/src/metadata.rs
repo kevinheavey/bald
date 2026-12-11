@@ -175,21 +175,23 @@ pub fn exception_directory(
     {
         return Ok([section.rva, size]);
     }
-    if prepared.arm64 {
-        sort_exception_records::<8>(records);
-    } else {
-        sort_exception_records::<12>(records);
-    }
+    bald_par::temp_root(|par| {
+        if prepared.arm64 {
+            sort_exception_records::<8>(par, records);
+        } else {
+            sort_exception_records::<12>(par, records);
+        }
+    });
     if let Some((session, key)) = reuse.zip(key) {
         session.record(key, records);
     }
     Ok([section.rva, size])
 }
 
-fn sort_exception_records<const N: usize>(bytes: &mut [u8]) {
+fn sort_exception_records<const N: usize>(par: &bald_par::Par, bytes: &mut [u8]) {
     let (records, remainder) = bytes.as_chunks_mut::<N>();
     debug_assert!(remainder.is_empty());
-    records.par_sort_by_key(|record| Le::get_at::<u32>(record, 0));
+    par.sort_by_key(records, |record| Le::get_at::<u32>(record, 0));
 }
 
 pub fn import_directories(prepared: &Prepared<'_>, addresses: &ImportAddresses) -> [u64; 4] {
@@ -218,11 +220,12 @@ pub fn type_sources<'a>(
     objects: &'a [CoffObject<'a>],
     omit_lto_summaries: bool,
 ) -> Result<Vec<bald_pdb_model::TypeSource<'a>>> {
-    objects
-        .par_iter()
-        .filter(|object| !(omit_lto_summaries && object.lto_summary))
-        .map(|object| Ok(bald_pdb_model::TypeSource { name: &object.name, types: object.codeview_types()? }))
-        .collect()
+    bald_par::temp_root(|par| {
+        par.iter(objects)
+            .filter(|object| !(omit_lto_summaries && object.lto_summary))
+            .map(|object| Ok(bald_pdb_model::TypeSource { name: &object.name, types: object.codeview_types()? }))
+            .collect()
+    })
 }
 
 pub struct PdbOutput<'a> {
@@ -269,6 +272,39 @@ impl PdbRecord<'_> {
 
 #[expect(clippy::too_many_arguments)]
 pub fn pdb<'a>(
+    objects: &'a [CoffObject<'a>],
+    options: &bald_pe_write_plan::PeOptions,
+    prepared: &Prepared<'a>,
+    symbols: &Symbols<'_>,
+    imports: (&ImportAddresses, &[ShortImport]),
+    section_numbers: &[u16],
+    image: &[u8],
+    phase: &mut dyn FnMut(&str),
+    writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
+    prepared_types: Option<pdb::PreparedTypes<'_>>,
+    data_crcs: Option<&bald_pe_write_prepare::data_crcs::DataCrcs>,
+) -> Result<PdbOutput<'a>> {
+    bald_par::temp_root(|par| {
+        pdb_in(
+            par,
+            objects,
+            options,
+            prepared,
+            symbols,
+            imports,
+            section_numbers,
+            image,
+            phase,
+            writer,
+            prepared_types,
+            data_crcs,
+        )
+    })
+}
+
+#[expect(clippy::too_many_arguments)]
+fn pdb_in<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     options: &bald_pe_write_plan::PeOptions,
     prepared: &Prepared<'a>,
@@ -339,7 +375,7 @@ pub fn pdb<'a>(
         None => std::env::current_dir().ok().map(|cwd| (bald_input_file_name::of_path(&cwd).into_owned(), true)),
     };
     if let Some((base, keep_absolute)) = &base {
-        modules.par_iter_mut().for_each_init(FxHashMap::<String, String>::default, |resolved, module| {
+        par.iter_mut(&mut modules).for_each_init(FxHashMap::<String, String>::default, |resolved, module| {
             let mut absolute = |name: &mut String| {
                 if *keep_absolute && bald_pe_write_types::is_absolute_pdb_path(name) {
                     return;
@@ -395,8 +431,8 @@ pub fn pdb<'a>(
         let placement = &prepared.placements[object][index];
         !placement.dropped && !placement.folded && section_numbers[placement.out.index()] != 0
     };
-    let grouped: Vec<Result<Vec<bald_pdb_model::Contribution>>> = pdb_objects
-        .par_iter()
+    let grouped: Vec<Result<Vec<bald_pdb_model::Contribution>>> = par
+        .iter(&pdb_objects)
         .enumerate()
         .map(|(module, &object_index)| {
             let object = &objects[object_index];
@@ -531,7 +567,9 @@ pub fn pdb<'a>(
     let mut crcs = vec![Vec::new(); objects.len()];
     if !written.crc_positions.is_empty() {
         ensure!(written.crc_positions.len() == contributions.len(), "PDB contributions out of step");
-        let found: Vec<Vec<(usize, u32, [usize; 2])>> = (pdb_objects.par_iter().zip(&starts))
+        let found: Vec<Vec<(usize, u32, [usize; 2])>> = par
+            .iter(&pdb_objects)
+            .zip(&starts)
             .map(|(&object, &start)| {
                 let mut at = start;
                 let sections = 0..objects[object].sections.len();
@@ -548,7 +586,7 @@ pub fn pdb<'a>(
         }
     }
     // Millions of small allocations: free them on every worker.
-    modules.into_par_iter().for_each(drop);
+    par.into_iter(modules).for_each(drop);
     drop(contributions);
     phase("pe-pdb-free-inputs");
     let incremental =
@@ -723,8 +761,11 @@ pub fn tls(
         return Ok(([0, 0], Vec::new()));
     };
     let directory = tls_directory(objects, prepared, definition, size)?;
-    let alignments =
-        if prepared.gnu_ld { Vec::new() } else { set_tls_alignment(file, objects, prepared, definition, i386, record) };
+    let alignments = if prepared.gnu_ld {
+        Vec::new()
+    } else {
+        bald_par::temp_root(|par| set_tls_alignment(par, file, objects, prepared, definition, i386, record))
+    };
     Ok((directory, alignments))
 }
 
@@ -762,6 +803,7 @@ fn tls_directory(
 
 /// The TLS directory's Characteristics carry the largest input TLS alignment.
 fn set_tls_alignment(
+    par: &bald_par::Par,
     file: &mut [u8],
     objects: &[CoffObject<'_>],
     prepared: &Prepared<'_>,
@@ -773,7 +815,9 @@ fn set_tls_alignment(
     let Some(_) = prepared.out_index.get(b".tls".as_slice()) else {
         return providers;
     };
-    let alignments: Vec<_> = (prepared.placements.par_iter().zip(objects))
+    let alignments: Vec<_> = par
+        .iter(&prepared.placements)
+        .zip(objects)
         .map(|(placements, object)| {
             placements
                 .iter()
@@ -888,11 +932,8 @@ mod tests {
                 .collect();
             let mut expected = records.clone();
             expected.sort_by_key(|record| Le::get_at::<u32>(record, 0));
-            rayon::ThreadPoolBuilder::new()
-                .num_threads(4)
-                .build()
-                .unwrap()
-                .install(|| sort_exception_records::<N>(records.as_flattened_mut()));
+            let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+            bald_test_support_par::install(&pool, |par| sort_exception_records::<N>(par, records.as_flattened_mut()));
             assert_eq!(records, expected);
         }
         check::<8>();

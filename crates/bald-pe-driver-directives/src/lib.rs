@@ -26,14 +26,15 @@ pub fn validate(
         // (serially, 20 ms of Chromium's link): the first object's error
         // wins, and each unsupported option names its first object.
         use rayon::prelude::*;
-        let found: Vec<Result<Unsupported<'_>>> = objects
-            .par_iter()
-            .map(|object| {
-                let mut found = Vec::new();
-                check(object, gnu, native_msvc, diagnostics, &mut |lower, name| found.push((lower, name)))?;
-                Ok(found)
-            })
-            .collect();
+        let found: Vec<Result<Unsupported<'_>>> = bald_par::temp_root(|par| {
+            par.iter(objects)
+                .map(|object| {
+                    let mut found = Vec::new();
+                    check(object, gnu, native_msvc, diagnostics, &mut |lower, name| found.push((lower, name)))?;
+                    Ok(found)
+                })
+                .collect()
+        });
         for found in found {
             for (lower, name) in found? {
                 unsupported.entry(lower).or_insert(name);

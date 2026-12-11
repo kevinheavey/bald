@@ -208,28 +208,30 @@ pub fn write_msf(
                     first = end;
                 }
             };
-            if cfg!(windows) {
-                // Bound mapped-page fault concurrency on Windows. More writers
-                // can spend substantially more CPU time contending in the
-                // kernel; a 9950X (32 threads) copies Debug clang's 1.1 GB PDB
-                // fastest with 8, and a 7700X (16) O3DE's 1.2 GB one with 8,
-                // not 4. Writers take contiguous grains, eight per writer, as
-                // they finish rather than one equal byte share each: a share
-                // whose pages fault slowly (in Chromium's 6.8 GB PDB) left two
-                // writers copying alone for half the write. Grains, not single
-                // jobs, keep each writer's faults in its own page tables:
-                // interleaved 1 MiB jobs slowed Clang's write by half.
-                let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
-                let grains = balanced_batches(jobs.iter().map(|(stream, _)| stream.len()), writers * 8);
-                let next = std::sync::atomic::AtomicUsize::new(0);
-                (0..writers).into_par_iter().for_each(|_| {
-                    while let Some(grain) = grains.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
-                        jobs[grain.clone()].iter().for_each(write);
-                    }
-                });
-            } else {
-                jobs.par_iter().for_each(write);
-            }
+            bald_par::temp_root(|par| {
+                if cfg!(windows) {
+                    // Bound mapped-page fault concurrency on Windows. More writers
+                    // can spend substantially more CPU time contending in the
+                    // kernel; a 9950X (32 threads) copies Debug clang's 1.1 GB PDB
+                    // fastest with 8, and a 7700X (16) O3DE's 1.2 GB one with 8,
+                    // not 4. Writers take contiguous grains, eight per writer, as
+                    // they finish rather than one equal byte share each: a share
+                    // whose pages fault slowly (in Chromium's 6.8 GB PDB) left two
+                    // writers copying alone for half the write. Grains, not single
+                    // jobs, keep each writer's faults in its own page tables:
+                    // interleaved 1 MiB jobs slowed Clang's write by half.
+                    let writers = (rayon::current_num_threads() / 2).clamp(4, 8);
+                    let grains = balanced_batches(jobs.iter().map(|(stream, _)| stream.len()), writers * 8);
+                    let next = std::sync::atomic::AtomicUsize::new(0);
+                    par.into_iter(0..writers).for_each(|_| {
+                        while let Some(grain) = grains.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                            jobs[grain.clone()].iter().for_each(write);
+                        }
+                    });
+                } else {
+                    par.iter(&jobs).for_each(write);
+                }
+            });
         } else {
             for (stream, blocks) in streams.iter().zip(&stream_blocks) {
                 let stream = stream.as_ref();

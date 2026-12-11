@@ -34,7 +34,11 @@ pub type FileWrites = (Vec<(u64, Vec<u8>)>, u64);
 
 /// Each TPI record's count of type-map entries naming it, over `maps`.
 pub fn count_types(maps: &[Map], len: usize) -> Vec<u16> {
-    let counts: Vec<AtomicU32> = (0..len).into_par_iter().map(|_| AtomicU32::new(0)).collect();
+    bald_par::temp_root(|par| count_types_in(par, maps, len))
+}
+
+fn count_types_in(par: &bald_par::Par, maps: &[Map], len: usize) -> Vec<u16> {
+    let counts: Vec<AtomicU32> = par.into_iter(0..len).map(|_| AtomicU32::new(0)).collect();
     // Modules naming one compiler PDB share its map, of up to millions of
     // entries: count each map once, for all the modules that have it.
     let mut shared: FxHashMap<*const bald_codeview_types::Index, (usize, u32)> = FxHashMap::default();
@@ -44,7 +48,7 @@ pub fn count_types(maps: &[Map], len: usize) -> Vec<u16> {
     }
     // Empty maps share a dangling pointer, and count nothing.
     let distinct: Vec<(usize, u32)> = shared.into_values().collect();
-    distinct.par_iter().for_each(|&(at, modules)| {
+    par.iter(&distinct).for_each(|&(at, modules)| {
         let modules = modules.min(u32::from(SATURATED));
         for index in maps[at].records.iter() {
             if index.space == Space::Type
@@ -58,7 +62,7 @@ pub fn count_types(maps: &[Map], len: usize) -> Vec<u16> {
             }
         }
     });
-    counts.into_par_iter().map(|count| count.into_inner().min(u32::from(SATURATED)) as u16).collect()
+    par.into_iter(counts).map(|count| count.into_inner().min(u32::from(SATURATED)) as u16).collect()
 }
 
 fn header(magic: &[u8; 8], guid: &[u8; 16], len: usize) -> Vec<u8> {
@@ -79,7 +83,7 @@ fn header_with_capacity(magic: &[u8; 8], guid: &[u8; 16], len: usize, capacity: 
 pub fn encode(guid: [u8; 16], types: &[u16], references: &[Vec<u32>], names_ascii: bool) -> [Vec<u8>; 2] {
     let mut offsets: Vec<u32> = references.iter().flatten().copied().collect();
     // Debug links reference millions of globals.
-    offsets.par_sort_unstable();
+    bald_par::temp_root(|par| par.sort_unstable(&mut offsets));
     // Count distinct offsets for an exact allocation, even when many modules
     // share globals. Serialize runs without a second table of counted pairs.
     let globals = if offsets.first() == offsets.last() {

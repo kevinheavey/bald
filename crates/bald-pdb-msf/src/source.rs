@@ -3,19 +3,19 @@
 //! unmapping a 1 GiB PDB a patch read so cost tens of milliseconds, for
 //! every page. The hashes of the pages read stand in for them when
 //! `write_back` compares what it writes with the file.
+use bald_par::Once;
 use std::fs::File;
-use std::sync::OnceLock;
 
 pub(crate) struct Source<'a> {
     reads: bald_parallel_reads::ParallelReads<'a>,
     /// Each page's hash, once a positional read has seen all of it.
-    hashes: Box<[OnceLock<u128>]>,
+    hashes: Box<[Once<u128>]>,
 }
 
 impl<'a> Source<'a> {
     pub(crate) fn new(file: &'a File, pages: usize) -> Self {
         let reads = bald_parallel_reads::ParallelReads::new(file);
-        Self { reads, hashes: (0..pages).map(|_| OnceLock::new()).collect() }
+        Self { reads, hashes: (0..pages).map(|_| Once::new()).collect() }
     }
 
     /// Fill `out` from `at`.

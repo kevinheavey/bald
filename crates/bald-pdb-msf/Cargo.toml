@@ -17,7 +17,11 @@ bald-pdb-msf-write.workspace = true
 anyhow.workspace = true
 bald-parallel-reads.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 twox-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [[bench]]
 name = "gather"

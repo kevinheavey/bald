@@ -12,7 +12,8 @@
 //! which no two concurrent links share. A computation that panics leaves its
 //! entry gone: the caller then works the identity out itself.
 
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use bald_par::{Condvar, Mutex};
+use std::sync::Arc;
 
 /// A link's GUID and the per-object digests it mixes.
 pub type Identity = ([u8; 16], Vec<[u8; 16]>);
@@ -38,48 +39,53 @@ pub struct Ticket(Arc<Entry>);
 /// and length) is being worked out.
 pub fn register(key: (usize, usize)) -> Ticket {
     let entry = Arc::new(Entry { key, state: Mutex::new(State::Pending), changed: Condvar::new() });
-    ENTRIES.lock().unwrap_or_else(PoisonError::into_inner).push(entry.clone());
+    let registered = entry.clone();
+    ENTRIES.with(|entries| entries.push(registered));
     Ticket(entry)
 }
 
 impl Ticket {
     /// Publish the identity, or `None` when working it out failed.
     pub fn fulfil(&self, identity: Option<Identity>) {
-        *self.0.state.lock().unwrap_or_else(PoisonError::into_inner) = identity.map_or(State::Gone, State::Ready);
+        let identity = identity.map_or(State::Gone, State::Ready);
+        self.0.state.with(|state| *state = identity);
         self.0.changed.notify_all();
     }
 }
 
 impl Drop for Ticket {
     fn drop(&mut self) {
-        ENTRIES.lock().unwrap_or_else(PoisonError::into_inner).retain(|entry| !Arc::ptr_eq(entry, &self.0));
-        let mut state = self.0.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if matches!(*state, State::Pending) {
-            *state = State::Gone;
-            self.0.changed.notify_all();
-        }
+        let entry = &self.0;
+        ENTRIES.with(|entries| entries.retain(|registered| !Arc::ptr_eq(registered, entry)));
+        entry.state.with(|state| {
+            if matches!(*state, State::Pending) {
+                *state = State::Gone;
+                entry.changed.notify_all();
+            }
+        });
     }
 }
 
 /// The identity registered for the objects at `key`, once worked out; `None`
 /// when none is registered or working it out failed.
 pub fn take(key: (usize, usize)) -> Option<Identity> {
-    let entry =
-        ENTRIES.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|entry| entry.key == key).cloned()?;
-    let mut state = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
-    loop {
-        match std::mem::replace(&mut *state, State::Gone) {
-            State::Pending => {
-                *state = State::Pending;
+    let entry = ENTRIES.with(|entries| entries.iter().find(|entry| entry.key == key).cloned())?;
+    entry.changed.wait_while(
+        &entry.state,
+        |state| {
+            let pending = matches!(state, State::Pending);
+            if pending {
                 // Its below-normal workers would otherwise wait out a busy
                 // machine's normal-priority work.
                 bald_execution::raise_lowered_threads();
-                state = entry.changed.wait(state).unwrap_or_else(PoisonError::into_inner);
             }
-            State::Ready(identity) => return Some(identity),
-            State::Gone => return None,
-        }
-    }
+            pending
+        },
+        |state| match std::mem::replace(state, State::Gone) {
+            State::Ready(identity) => Some(identity),
+            State::Pending | State::Gone => None,
+        },
+    )
 }
 
 #[cfg(test)]
