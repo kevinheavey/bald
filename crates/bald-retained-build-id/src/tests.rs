@@ -48,7 +48,7 @@ fn complete_proof_reuses_a_pinned_snapshot_with_a_chunk_crossing_descriptor() {
     // Creating the Cargo peer changes source ctime, so capture its current identity.
     let id = expected(&out, id.digest().unwrap().build_id_at().unwrap() as usize, id.digest().unwrap().bytes());
     let peer_before = cookie(&std::fs::metadata(&peer).unwrap());
-    assert!(refresh(&out, &kept, id));
+    assert!(bald_test_support_par::par(|par| refresh(par, &out, &kept, id)));
     let after = std::fs::metadata(&kept).unwrap();
     assert_eq!(before.ino(), after.ino());
     assert_eq!(before.ino(), pinned.metadata().unwrap().ino());
@@ -67,7 +67,7 @@ fn a_different_emission_digest_rejects_without_metadata_writes() {
     let before = cookie(&std::fs::metadata(&kept).unwrap());
     let stamp = std::fs::read(side(&kept, ".stamp")).unwrap();
     let wrong = id.with_digest(Some(OutputDigest::new(id.digest().unwrap().build_id_at(), [0; 20])));
-    assert!(!refresh(&out, &kept, wrong));
+    assert!(!bald_test_support_par::par(|par| refresh(par, &out, &kept, wrong)));
     assert_eq!(cookie(&std::fs::metadata(&kept).unwrap()), before);
     assert_eq!(std::fs::read(side(&kept, ".stamp")).unwrap(), stamp);
     assert_eq!(read::<36>(&side(&kept, ".digest")), record(id));
@@ -80,7 +80,7 @@ fn forged_positive_hint_and_unchanged_id_do_not_certify_changed_payload() {
     edit(&kept, MIN_SIZE / 2, b"x");
     restamp(&kept);
     std::fs::write(side(&kept, ".digest"), record(id).unwrap()).unwrap();
-    assert!(!refresh(&out, &kept, id));
+    assert!(!bald_test_support_par::par(|par| refresh(par, &out, &kept, id)));
     assert!(!side(&kept, ".stamp").exists());
 }
 #[test]
@@ -92,7 +92,7 @@ fn the_descriptor_itself_is_checked_on_both_sides_of_a_digest_chunk() {
         let at = digest.build_id_at().unwrap() + delta;
         edit(&kept, at, &[digest.bytes()[delta as usize] ^ 1]);
         restamp(&kept);
-        assert!(!refresh(&dir.path().join("out"), &kept, id));
+        assert!(!bald_test_support_par::par(|par| refresh(par, &dir.path().join("out"), &kept, id)));
     }
 }
 #[test]
@@ -105,7 +105,10 @@ fn posthash_edit_restored_mtime_truncation_and_path_replacement_cannot_be_sealed
         snapshot.set_permissions(source.metadata().unwrap().permissions()).unwrap();
         snapshot.set_modified(source.metadata().unwrap().modified().unwrap()).unwrap();
         let stable = cookie(&snapshot.metadata().unwrap());
-        assert_eq!(hash(&snapshot, MIN_SIZE, id.digest().unwrap()), Some(id.digest().unwrap().bytes()));
+        assert_eq!(
+            bald_test_support_par::par(|par| hash(par, &snapshot, MIN_SIZE, id.digest().unwrap())),
+            Some(id.digest().unwrap().bytes())
+        );
         let mtime = snapshot.metadata().unwrap().modified().unwrap();
         match action {
             0 => {
@@ -149,6 +152,6 @@ fn changed_source_truncated_hint_and_shared_or_symlinked_snapshot_decline() {
         } else {
             id
         };
-        assert!(!refresh(&out, &kept, checked));
+        assert!(!bald_test_support_par::par(|par| refresh(par, &out, &kept, checked)));
     }
 }

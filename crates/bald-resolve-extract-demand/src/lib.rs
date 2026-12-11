@@ -2,7 +2,7 @@
 use bald_dynamic::{DsoRef, DsoRefKind, SharedObject};
 use bald_input_name::NameHashKeys;
 use bald_input_types::{GsymMeta, LazySym, ObjectFile};
-use bald_par::Par;
+use bald_par::{Par, ParIteratorExt};
 use bald_resolve_demand_preparation as preparation;
 use bald_resolve_demand_state::candidates::{Candidates, Referrers};
 use bald_resolve_demand_state::catalog::Names;
@@ -782,7 +782,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
         let files = self.files;
         let candidates: Vec<Option<Candidates<'link>>> = {
             (par.iter(&asked).zip(&dsos).zip(&boundaries))
-                .map(|((&library, dso), &boundary)| {
+                .map_par(|par, ((&library, dso), &boundary)| {
                     let position = scan.position(library)?;
                     let slots = &scan.slots[position];
                     let focus = scan.focus.as_ref().map(|focus| &focus[position][..]);
@@ -793,6 +793,7 @@ impl<'a, 'link: 'a, T: ExtractionInput<'link>> Demand<'a, T> {
                         .filter(|policy| library >= policy.inputs.start)
                         .map_or(original, |policy| original.max(policy.boundary));
                     Some(Candidates::of(
+                        par,
                         &scan.seen,
                         (&referrers, &self.shared),
                         |name| scan.interest.names.find(name_confirm(keys, name), name.len()),

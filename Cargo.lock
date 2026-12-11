@@ -18278,6 +18278,7 @@ dependencies = [
  "bald-rayon",
  "bald-response",
  "bald-response-bytes",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -18551,6 +18552,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-resolve-extract-globs",
  "bald-resolve-extract-queue",
  "bald-resolve-extract-seed-inputs",
@@ -18572,6 +18574,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-script-name",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -18791,6 +18794,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-script-name",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

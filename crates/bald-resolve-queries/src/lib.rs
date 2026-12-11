@@ -46,6 +46,7 @@ impl NameQueries {
         self.commons.iter().any(|&word| word != 0)
     }
     pub fn collect_if_worthwhile<'link, T, R>(
+        par: &bald_par::Par,
         keys: &NameHashKeys,
         files: &[T],
         roots: &[bald_script_name::Name],
@@ -66,9 +67,15 @@ impl NameQueries {
             .fold(0usize, usize::saturating_add);
         bald_performance_policy::extraction::PRODUCTION
             .prune_lazy_definitions(definitions, symbols)
-            .then(|| Self::collect(keys, files, roots, rename))
+            .then(|| Self::collect(par, keys, files, roots, rename))
     }
-    pub fn collect<'link, T, R>(keys: &NameHashKeys, files: &[T], roots: &[bald_script_name::Name], rename: &R) -> Self
+    pub fn collect<'link, T, R>(
+        par: &bald_par::Par,
+        keys: &NameHashKeys,
+        files: &[T],
+        roots: &[bald_script_name::Name],
+        rename: &R,
+    ) -> Self
     where
         T: ExtractionInput<'link>,
         R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
@@ -76,23 +83,22 @@ impl NameQueries {
         // Bound fold allocations by pool width; every potential member counts,
         // whether or not the eventual ordered walk selects it.
         let chunk = (files.len() / (rayon::current_num_threads() * 4).max(1)).max(1);
-        let mut result = bald_par::temp_root(|par| {
-            par.iter(files)
-                .with_min_len(chunk)
-                .fold(Self::new, |mut q, file| {
-                    q.input(keys, file, rename);
-                    q
-                })
-                .reduce(Self::new, |mut a, b| {
-                    for (left, right) in a.words.iter_mut().zip(b.words) {
-                        *left |= right;
-                    }
-                    for (left, right) in a.commons.iter_mut().zip(b.commons) {
-                        *left |= right;
-                    }
-                    a
-                })
-        });
+        let mut result = par
+            .iter(files)
+            .with_min_len(chunk)
+            .fold(Self::new, |mut q, file| {
+                q.input(keys, file, rename);
+                q
+            })
+            .reduce(Self::new, |mut a, b| {
+                for (left, right) in a.words.iter_mut().zip(b.words) {
+                    *left |= right;
+                }
+                for (left, right) in a.commons.iter_mut().zip(b.commons) {
+                    *left |= right;
+                }
+                a
+            });
         for name in roots {
             result.name(keys, name.as_bytes());
         }

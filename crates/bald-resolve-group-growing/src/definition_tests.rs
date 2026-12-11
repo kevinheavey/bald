@@ -52,7 +52,7 @@ fn raised_lazy_states_replace_flags_except_for_common_queries_across_replay() {
             keys,
             &files,
             &[(metadata.as_slice(), 16_385)],
-            Some(|| Some(NameQueries::collect(keys, &files, &[], &|_| None))),
+            Some(|| Some(bald_test_support_par::par(|par| NameQueries::collect(par, keys, &files, &[], &|_| None)))),
             false,
         );
         assert!(lazy.filters_definitions());

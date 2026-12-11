@@ -58,7 +58,7 @@ where
         bound.may_hold(key) && bindings.contains_key(&key)
     };
     let omit_member_causes = chosen.lld_omit_member_causes;
-    let mut setup = || {
+    let mut setup = |par: &bald_par::Par| {
         // A repeat of a pending plain reference decides nothing (see `Repeats`),
         // unless a report reads its cause or a DSO's reference binds its name.
         let mut repeats = Repeats::new(omit_member_causes, lazy.name_key_bound());
@@ -82,7 +82,7 @@ where
                 read.push((at, position));
             }
         }
-        bald_resolve_extract_waiting::initial::sort(&mut read, end.saturating_add(1));
+        bald_resolve_extract_waiting::initial::sort(par, &mut read, end.saturating_add(1));
         let waiting = Waiting::new(end);
         *head = queue.len();
         let mut eager_strong = rustc_hash::FxHashMap::<usize, usize>::default();
@@ -100,7 +100,7 @@ where
         }
         (repeats, read, waiting, eager_strong)
     };
-    let ((mut repeats, read, mut waiting, eager_strong), walks) = par.join(|_| setup(), |_| build());
+    let ((mut repeats, read, mut waiting, eager_strong), walks) = par.join(|par| setup(par), |_| build());
     let mut next_read = 0;
     let mut now = 0;
     let mut defined = 0;

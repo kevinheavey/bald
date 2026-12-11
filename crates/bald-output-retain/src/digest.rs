@@ -11,7 +11,7 @@ pub fn retain_recorded(context: &bald_input_load::InputContext<'_>, output: &Pat
     {
         let refresh = || {
             let (expected, kept) = (expected.with_digest(Some(digest)), super::path_beside(cache));
-            if !bald_retained_build_id::refresh(output, &kept, expected) {
+            if !bald_par::temp_root(|par| bald_retained_build_id::refresh(par, output, &kept, expected)) {
                 bald_retained_build_id::invalidate(&kept);
                 super::keep::<false>(output, &kept, seal, &[]);
                 bald_retained_build_id::remember(output, &kept, expected);

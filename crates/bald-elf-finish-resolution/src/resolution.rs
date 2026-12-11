@@ -267,12 +267,14 @@ pub fn run<'link>(
             )?;
         }
         bald_resolve_dso_types::apply_common_provides(&mut result, &script_symbols, resolve.symbols.ld_lld);
-        if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
-            resolve_types::redirect_wrapped_definitions(files, &mut result, resolve.wrap);
-        }
-        if !resolve.wrap.is_empty() && !resolve.relocatable {
-            result.debug_unwraps = resolve_types::debug_unwraps(files, &result, resolve.wrap);
-        }
+        bald_par::temp_root(|par| {
+            if resolve.symbols.ld_lld && !resolve.wrap.is_empty() {
+                resolve_types::redirect_wrapped_definitions(par, files, &mut result, resolve.wrap);
+            }
+            if !resolve.wrap.is_empty() && !resolve.relocatable {
+                result.debug_unwraps = resolve_types::debug_unwraps(par, files, &result, resolve.wrap);
+            }
+        });
         if late_constraints {
             bald_script_rejected::install_potential(rejected, &mut result);
         } else {
