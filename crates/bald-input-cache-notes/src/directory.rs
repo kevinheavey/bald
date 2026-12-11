@@ -1,5 +1,6 @@
 //! Directory dependencies have listing digests, never ordinary file bytes.
-use bald_input_name::{NoteTime, note_time};
+use bald_input_generation_note::path_note;
+use bald_input_name::NoteTime;
 use std::ffi::OsString;
 use std::hash::Hasher;
 use std::path::Path;
@@ -21,6 +22,8 @@ pub struct Listing {
 #[cold]
 pub fn read(path: &Path) -> std::io::Result<Listing> {
     let before = std::fs::metadata(path)?;
+    // Each note right after its stat: a write generation is read with it.
+    let before_time = path_note(path, &before);
     let mut names = std::fs::read_dir(path)?
         .map(|entry| entry.map(|entry| entry.file_name()))
         .collect::<std::io::Result<Vec<_>>>()?;
@@ -32,8 +35,8 @@ pub fn read(path: &Path) -> std::io::Result<Listing> {
         digest.write(&(bytes.len() as u64).to_le_bytes());
         digest.write(bytes);
     }
-    let time = note_time(&after);
-    let hash = if before.is_dir() && after.is_dir() && note_time(&before) == time && before.len() == after.len() {
+    let time = path_note(path, &after);
+    let hash = if before.is_dir() && after.is_dir() && before_time == time && before.len() == after.len() {
         digest.finish().max(1)
     } else {
         0

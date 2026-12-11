@@ -1670,3 +1670,109 @@ fn command_line_exports_follow_added_and_removed_definitions() {
         }
     }
 }
+
+/// Relink `t` into `out.wasm` expecting `want`, and check that `run()`
+/// returns what it does in a scratch link of the same inputs.
+#[track_caller]
+fn runs_as_scratch(t: &Relink, want: Verdict) {
+    let log = t.link("out.wasm", &[]);
+    assert_eq!(verdict(&log), want, "{}", String::from_utf8_lossy(&log.stderr));
+    assert_eq!(verdict(&t.link("scratch/out.wasm", &[])), Verdict::Full);
+    if let Some(ran) = run(&t.path("scratch/out.wasm")) {
+        assert_eq!(run(&t.path("out.wasm")).as_deref(), Some(ran.as_str()));
+    }
+}
+
+/// A re-place binds names as the link does: an edited unit's weak
+/// definitions lose to another unit's strong ones, and a definition it adds
+/// for a name an unchanged unit left undefined (here weak) links in full.
+#[test]
+fn re_places_bind_weak_and_new_definitions_as_the_link_does() {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental"]);
+    let strong = "int w(void) { return 100; }\nint cfg = 1000;\nint bw(void);\n\
+                  __attribute__((weak)) int hook(void);\n\
+                  __attribute__((export_name(\"run\"))) int run(void) { return bw() + (hook ? hook() : 7); }\n";
+    let weak = |k: i32, extra: &str| {
+        format!(
+            "__attribute__((weak)) int w(void) {{ return 1; }}\n__attribute__((weak)) int cfg = 2;\n\
+             int bw(void) {{ return w() + cfg + {k}; }}\n{extra}"
+        )
+    };
+    let units = |t: &mut Relink, k: i32, extra: &str| {
+        t.inputs = vec![t.compile("a.rcgu.c", strong, &["-O1"]).to_string_lossy().into_owned()];
+        t.inputs.push(t.compile("b.rcgu.c", &weak(k, extra), &["-O1"]).to_string_lossy().into_owned());
+    };
+    units(&mut t, 1, "");
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    // A new function: the object's symbols change, so the image is re-placed.
+    units(&mut t, 2, "int spare(int x) { return x * 3; }\n");
+    runs_as_scratch(&t, Verdict::Replace);
+    units(&mut t, 2, "int spare(int x) { return x * 3; }\nint hook(void) { return 40000; }\n");
+    runs_as_scratch(&t, Verdict::Full);
+}
+
+/// With `--export-dynamic` an edit that adds or drops a visible definition
+/// changes the exports, which a re-place leaves alone: it links in full.
+#[test]
+fn export_dynamic_re_places_only_edits_that_keep_the_exports() {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental", "--export-dynamic"]);
+    let a = "int b(void);\n__attribute__((export_name(\"run\"))) int run(void) { return b(); }\n";
+    let units = |t: &mut Relink, b: &str| {
+        t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
+        t.inputs.push(t.compile("b.rcgu.c", b, &["-O1"]).to_string_lossy().into_owned());
+    };
+    let shown = "__attribute__((visibility(\"default\")))";
+    units(&mut t, &format!("{shown} int b(void) {{ return 1; }}\n"));
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    // A new hidden function: the object's symbols change, the exports do not.
+    units(
+        &mut t,
+        &format!(
+            "{shown} int b(void) {{ return 2; }}\nstatic int spare(int x) {{ return x; }}\nint (*volatile keep)(int) = spare;\n"
+        ),
+    );
+    runs_as_scratch(&t, Verdict::Replace);
+    units(&mut t, &format!("{shown} int b(void) {{ return 3; }}\n{shown} int added(void) {{ return 4; }}\n"));
+    runs_as_scratch(&t, Verdict::Full);
+    units(&mut t, &format!("{shown} int b(void) {{ return 3; }}\n"));
+    runs_as_scratch(&t, Verdict::Full);
+}
+
+/// Data in a section `__start_` and `__stop_` bound keeps its place across
+/// a re-place; an edit that adds some, which would fall outside the
+/// bounds, links in full.
+#[test]
+fn re_places_keep_data_inside_its_section_bounds() {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&["--incremental"]);
+    let a = "extern int __start_mysec[], __stop_mysec[];\n\
+             __attribute__((used, section(\"mysec\"))) static int ea = 1;\nint b(void);\n\
+             __attribute__((export_name(\"run\"))) int run(void) {\n\
+             int s = 0; for (int *p = __start_mysec; p < __stop_mysec; p++) s += *p; return s * 10 + b(); }\n";
+    let units = |t: &mut Relink, b: &str| {
+        t.inputs = vec![t.compile("a.rcgu.c", a, &["-O1"]).to_string_lossy().into_owned()];
+        t.inputs.push(t.compile("b.rcgu.c", b, &["-O1"]).to_string_lossy().into_owned());
+    };
+    let b = |values: &[i32], k: i32| {
+        let data: String = (values.iter().enumerate())
+            .map(|(i, v)| format!("__attribute__((used, section(\"mysec\"))) static int e{i} = {v};\n"))
+            .collect();
+        // Each edit adds a function: the object's symbols change.
+        let spares: String = (0..k).map(|i| format!("int spare{i}(int x) {{ return x + {i}; }}\n")).collect();
+        format!("{data}{spares}int b(void) {{ return {k}; }}\n")
+    };
+    units(&mut t, &b(&[10], 1));
+    assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
+    units(&mut t, &b(&[20], 2));
+    runs_as_scratch(&t, Verdict::Replace);
+    units(&mut t, &b(&[20, 300], 3));
+    runs_as_scratch(&t, Verdict::Full);
+}

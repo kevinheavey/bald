@@ -153,7 +153,7 @@ pub fn apply(
             let paired = machine.paired(address, &mut relocations.iter().map(resolve), &context)?;
             for rela in &relocations {
                 let (fields, target) = resolve(rela)?;
-                if image.ibt && !(executable && branch(machine, &bytes, fields)) {
+                if image.ibt && !(executable && bald_elf_replace_pads::branch(machine, &bytes, fields)) {
                     taken.push(target.address);
                 }
                 let applied = machine.apply(&mut bytes, address, executable, fields, &target, &context, &paired)?;
@@ -217,69 +217,14 @@ pub fn apply(
     for &(at, to) in &plan.thunks {
         put(writes, at, &machine.thunk(image.ibt, at, to)?)?;
     }
-    for at in pads(image, machine, taken, &written) {
-        put(writes, at, &kind(machine).pad())?;
+    for at in bald_elf_replace_pads::pads(image, machine, taken, &written) {
+        put(writes, at, &bald_elf_replace_pads::kind(machine).pad())?;
     }
     for span in spans {
         let offset = span.area.offset + (span.start - span.area.vaddr);
         writes.put(offset, span.bytes);
     }
     Ok(Applied { dynamic: dynamics, unfolded })
-}
-
-/// A direct branch, which needs no landing pad where it goes.
-fn branch(machine: Machine, bytes: &[u8], (kind, offset, _): (u32, u64, i64)) -> bool {
-    let at = usize::try_from(offset).unwrap_or(usize::MAX);
-    match machine {
-        Machine::X86_64 => {
-            let before = |back: usize| at.checked_sub(back).and_then(|at| bytes.get(at)).copied();
-            kind == bald_elf_types::R_X86_64_PLT32
-                || kind == bald_elf_types::R_X86_64_PC32
-                    && (matches!(before(1), Some(0xe8 | 0xe9))
-                        || before(2) == Some(0x0f) && before(1).is_some_and(|op| op & 0xf0 == 0x80))
-        }
-        Machine::Aarch64 => matches!(
-            kind,
-            bald_elf_types::R_AARCH64_CALL26
-                | bald_elf_types::R_AARCH64_JUMP26
-                | bald_elf_types::R_AARCH64_CONDBR19
-                | bald_elf_types::R_AARCH64_TSTBR14
-        ),
-        Machine::Riscv64 => true,
-    }
-}
-
-fn kind(machine: Machine) -> bald_code_rewrite::Kind {
-    if machine == Machine::Aarch64 { bald_code_rewrite::Kind::Arm64 } else { bald_code_rewrite::Kind::X64 }
-}
-
-/// A link that rewrites landing pads (`-z rewrite-endbr`) leaves a no-op
-/// where a function's address was not taken. Code a patch lays out may
-/// take it now: the function's pad, where the image has the no-op in its
-/// place, is written again. Both run as no-ops, so a function that began
-/// with that no-op of its own loses nothing.
-fn pads(image: &Image<'_>, machine: Machine, mut taken: Vec<u64>, written: &[(u64, u64)]) -> Vec<u64> {
-    if taken.is_empty() || machine == Machine::Riscv64 {
-        return Vec::new();
-    }
-    taken.sort_unstable();
-    taken.dedup();
-    let nop = kind(machine).nop();
-    let code = |at: u64| {
-        image.elf.segments.iter().any(|s| {
-            s.kind == bald_elf_types::PT_LOAD
-                && s.flags & bald_elf_types::PF_X != 0
-                && s.vaddr <= at
-                && at.saturating_add(4) <= s.vaddr.saturating_add(s.filesz)
-        })
-    };
-    let holds_nop = |at: u64| {
-        let offset = image.elf.offset_of(at);
-        offset.and_then(|offset| bald_elf_replace_elf::span(image.elf.data, offset, 4)) == Some(&nop[..])
-    };
-    // (Code the patch lays out is its objects' own, pads and all.)
-    let laid = |at: u64| written.iter().any(|&(start, size)| start <= at && at - start < size.max(1));
-    taken.into_iter().filter(|&at| !laid(at) && code(at) && holds_nop(at)).collect()
 }
 
 /// The state record of changed object `k` as the plan placed it.

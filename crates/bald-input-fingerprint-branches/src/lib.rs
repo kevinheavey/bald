@@ -2,6 +2,15 @@
 use bald_elf_abi::Rela;
 use bald_elf_types::{Arch, R_AARCH64_JUMP26, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, SHF_WRITE};
 
+/// Fold `bytes` into fingerprint `h`.
+/// XXH3 keeps the ordered structural and relocation-window proofs
+/// sensitive to paired high-bit edits. Multiply/xor word mixing let those
+/// edits cancel exactly, even though the whole-file content hash differed.
+#[inline]
+pub fn mix_bytes(h: u64, bytes: &[u8]) -> u64 {
+    (h.rotate_left(27) ^ twox_hash::XxHash3_64::oneshot(bytes)).wrapping_mul(0x0000_0100_0000_01B3)
+}
+
 /// Each jump is told by where it is, its type and addend, and its target:
 /// a named symbol by its name and binding, for another object's symbol
 /// can take a jump's symbol index from the one it had (`return g(x)`
@@ -27,7 +36,7 @@ pub fn extend(
             _ => false,
         };
         if jump {
-            hash = super::mix_bytes(
+            hash = mix_bytes(
                 hash,
                 bytemuck::cast_slice(&[
                     section as u64,
@@ -44,14 +53,14 @@ pub fn extend(
 
 fn target_identity(hash: u64, (symtab, strings): (&[u8], &[u8]), index: usize) -> u64 {
     let Some(entry) = index.checked_mul(24).and_then(|at| symtab.get(at..at.checked_add(24)?)) else {
-        return super::mix_bytes(hash, &[0xff]);
+        return mix_bytes(hash, &[0xff]);
     };
     let name = u32::from_le_bytes(entry[0..4].try_into().unwrap()) as usize;
     let name = strings.get(name..).map_or(&[][..], |tail| tail.split(|&byte| byte == 0).next().unwrap_or(tail));
-    let hash = super::mix_bytes(super::mix_bytes(hash, name), &entry[4..5]);
+    let hash = mix_bytes(mix_bytes(hash, name), &entry[4..5]);
     if entry[4] >> 4 == bald_elf_types::STB_LOCAL {
         // Section index and value.
-        super::mix_bytes(super::mix_bytes(hash, &entry[6..8]), &entry[8..16])
+        mix_bytes(mix_bytes(hash, &entry[6..8]), &entry[8..16])
     } else {
         hash
     }

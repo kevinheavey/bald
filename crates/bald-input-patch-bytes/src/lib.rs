@@ -48,7 +48,7 @@ impl InputBytes {
         let file = std::fs::File::open(path).ok()?;
         let (metadata, before) = bald_input_cache_io::stat_file_with_metadata(&file)?;
         let generation = bald_input_probe_digests::Generation::opened(&metadata);
-        let raw_time = bald_input_name::note_time(&metadata);
+        let (raw_time, before_racy) = bald_input_generation_note::file_note_racy(&file, &metadata);
         if before.size > limit || observed.is_some_and(|observed| observed != before) {
             return None;
         }
@@ -56,13 +56,14 @@ impl InputBytes {
         // change to the file is a change to the link's inputs.
         let map = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         let (metadata, after) = bald_input_cache_io::stat_file_with_metadata(&file)?;
-        if map.len() as u64 != before.size || after != before || bald_input_name::note_time(&metadata) != raw_time {
+        let (after_time, after_racy) = bald_input_generation_note::file_note_racy(&file, &metadata);
+        if map.len() as u64 != before.size || after != before || after_time != raw_time {
             return None;
         }
         // A raw timestamp can guard borrowed reads even when the cache stamp
         // is zeroed for recency. Coarse clocks cannot certify this interval.
         let changed_ns = if cfg!(unix) { bald_input_name::change_time_ns(&metadata) } else { raw_time.mtime_ns };
-        let recent = bald_input_name::changed_recently(&metadata);
+        let recent = before_racy || after_racy;
         let time = bald_input_name::NoteTime { stamp: if recent { 0 } else { raw_time.stamp }, ..raw_time };
         let read_time = (!recent
             || bald_input_name::timestamp_tick(std::time::Duration::from_nanos(changed_ns)).is_zero())

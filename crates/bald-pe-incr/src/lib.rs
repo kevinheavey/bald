@@ -3,8 +3,8 @@
 //! base relocations and exception table are rebuilt around them.
 pub mod replay;
 use bald_pe_incr_emit as emit;
+use bald_pe_incr_permissions as policy;
 use bald_pe_incr_weak_state::native as weak;
-mod policy;
 mod unwinds;
 use bald_pe_incr_cold as cold;
 use bald_pe_incr_directories::{guid, imports};
@@ -251,7 +251,7 @@ fn once<'d, D: AsRef<[u8]>>(
     let (mut given_up, mut comdats) = pull::given_up(&state, &objects);
     let (cold_comdats, cold_plain) = pull::split_comdats(&state, cold_given_up);
     comdats.extend(cold_comdats);
-    if let Err(reason) = pull::provide::stand_ins(&mut state, &objects, &comdats, pdb.is_some()) {
+    if let Err(reason) = pull::provide::stand_ins(&mut state, output, &objects, &comdats, pdb.is_some()) {
         return Err(Miss::proof(reason, cold));
     }
     given_up.extend(cold_plain.into_iter().map(|pin| (pin.key, pin)));

@@ -13,10 +13,15 @@ use crate::defined_keys;
 /// Check the image's stand-in copies (`State::stand_ins`) against the
 /// changed objects, and record the ones `given_up` (`crate::given_up`'s
 /// COMDATs) adds.
+/// A copy that comes to stand for an object's it did not stand for before
+/// must be that object's copy, byte for byte once relocated: a COMDAT's
+/// copies can differ (one inlines what its own object defined), and a full
+/// link lays out the provider's.
 /// With a `pdb`, a copy standing for another object's must have no debug
 /// records: the PDB keeps them in its owner's module.
 pub fn stand_ins(
     state: &mut State,
+    output: &[u8],
     objects: &[(usize, CoffObject<'_>)],
     given_up: &[Pinned],
     pdb: bool,
@@ -62,6 +67,14 @@ pub fn stand_ins(
     }
     kept.sort_unstable();
     kept.dedup_by_key(|entry| entry.0);
+    for &(key, provider) in &kept {
+        if state.stand_ins.binary_search(&(key, provider)).is_err()
+            && find(state, &[provider as usize], |object| bald_pe_incr_same_copy::same_copy(state, output, object, key))
+                .is_none()
+        {
+            return Err("a COMDAT copy the image keeps differs from the copy of the object it would stand for".into());
+        }
+    }
     state.stand_ins = kept;
     if pdb && !state.stand_ins.is_empty() && !literals_only(state) {
         return Err("a shared COMDAT changed debug ownership; rebuild its PDB in full".into());

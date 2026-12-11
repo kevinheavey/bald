@@ -61,6 +61,7 @@ mod memory_regions_raw_noload_and_script_got;
 mod nobits_tls_relro_overlay_layouts;
 mod nonalloc_nobits_location_counter;
 mod output_attributes_and_script_loads;
+mod output_headers;
 mod overlay_memory_orphans;
 mod pic_narrow_script_constants;
 mod plt_sec_and_fde_sweep;

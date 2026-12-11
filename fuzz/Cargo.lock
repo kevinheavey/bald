@@ -922,7 +922,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -932,6 +932,7 @@ dependencies = [
  "bald-env",
  "bald-error-core",
  "bald-input-cache-io",
+ "bald-input-generation-note",
  "bald-input-io",
  "bald-input-name",
  "bald-input-snapshots",
@@ -1326,6 +1327,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-elf32",
  "bald-input-fingerprint",
+ "bald-input-generation-note",
  "bald-input-name",
  "bald-input-note",
  "bald-input-patch-bytes",
@@ -1570,7 +1572,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf64-view"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -1633,6 +1635,7 @@ dependencies = [
  "bald-input-cache-patch",
  "bald-input-cache-state",
  "bald-input-file-name",
+ "bald-input-generation-note",
  "bald-input-name",
  "bald-input-patch-bytes",
  "bald-output-retain",
@@ -1673,6 +1676,7 @@ dependencies = [
  "bald-input-cache-io",
  "bald-input-cache-patch",
  "bald-input-fingerprint",
+ "bald-input-generation-note",
  "bald-input-name",
  "bald-input-patch-bytes",
  "bald-input-probe-digests",
@@ -1929,6 +1933,7 @@ version = "4.0.0"
 dependencies = [
  "bald-cache-metadata-types",
  "bald-input-cache-format",
+ "bald-input-generation-note",
  "bald-input-name",
  "bald-output-digest",
  "bald-output-stat",
@@ -1956,6 +1961,7 @@ version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-env",
+ "bald-input-generation-note",
  "bald-input-name",
  "rustc-hash",
 ]
@@ -2155,10 +2161,22 @@ dependencies = [
  "bald-elf-crel",
  "bald-elf-types",
  "bald-elf64-view",
+ "bald-input-fingerprint-branches",
  "bald-input-patch-spans",
  "bald-input-types",
  "bald-input-window-proof",
  "bald-reloc-wire",
+ "bytemuck",
+ "twox-hash",
+]
+
+[[package]]
+name = "bald-input-fingerprint-branches"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-abi",
+ "bald-elf-types",
+ "bald-elf64-view",
  "bytemuck",
  "twox-hash",
 ]
@@ -2183,6 +2201,14 @@ dependencies = [
  "bald-macho-fat",
  "bald-macho-read",
  "bald-performance-policy",
+]
+
+[[package]]
+name = "bald-input-generation-note"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "libc",
 ]
 
 [[package]]
@@ -2226,6 +2252,7 @@ dependencies = [
  "bald-input-cache-notes",
  "bald-input-cache-state",
  "bald-input-fingerprint",
+ "bald-input-generation-note",
  "bald-input-io",
  "bald-input-name",
  "bald-input-note",
@@ -2327,6 +2354,7 @@ name = "bald-input-patch-bytes"
 version = "1.0.0"
 dependencies = [
  "bald-input-cache-io",
+ "bald-input-generation-note",
  "bald-input-name",
  "bald-input-probe-digests",
  "memmap2",
@@ -2481,6 +2509,7 @@ name = "bald-input-shared-digests"
 version = "2.0.0"
 dependencies = [
  "bald-env",
+ "bald-input-generation-note",
  "bald-input-name",
  "bald-input-probe-digests",
  "libc",
@@ -2489,10 +2518,11 @@ dependencies = [
 
 [[package]]
 name = "bald-input-snapshots"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-input-cache-notes",
  "bald-input-fingerprint",
+ "bald-input-generation-note",
  "bald-input-name",
  "bald-input-note",
  "bald-input-storage",
@@ -3340,7 +3370,7 @@ dependencies = [
 
 [[package]]
 name = "bald-native-argv"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "bald-env",
  "bald-input-file-name",
@@ -4732,6 +4762,7 @@ dependencies = [
  "bald-input-cache-notes",
  "bald-input-cache-state",
  "bald-input-fingerprint",
+ "bald-input-generation-note",
  "bald-input-load",
  "bald-input-name",
  "bald-input-note",
@@ -5879,6 +5910,7 @@ dependencies = [
  "bald-wasm-patch",
  "bald-wasm-replace-check",
  "bald-wasm-replace-image",
+ "bald-wasm-replace-old",
  "bald-wasm-replace-state",
  "bald-wasm-room",
  "hashbrown 0.15.5",
@@ -5886,7 +5918,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-check"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-replace-state",
@@ -5904,6 +5936,15 @@ dependencies = [
  "bald-wasm-types",
  "hashbrown 0.15.5",
  "memchr",
+]
+
+[[package]]
+name = "bald-wasm-replace-old"
+version = "1.0.0"
+dependencies = [
+ "bald-wasm-replace-image",
+ "bald-wasm-replace-state",
+ "hashbrown 0.15.5",
 ]
 
 [[package]]

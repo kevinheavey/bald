@@ -55,7 +55,8 @@ pub fn plan<'a>(
     }
     let named: Vec<&str> = opts.exports.iter().chain(&opts.export_if_defined).map(String::as_str).collect();
     let objects: Vec<_> = placings.iter().map(|p| &p.object).collect();
-    bald_wasm_replace_check::bindings(state, replaced, &objects, (opts.export_all, &named))?;
+    let dynamic = opts.export_dynamic.then_some(&image.export_names);
+    bald_wasm_replace_check::bindings(state, replaced, &objects, (opts.export_all, &named, dynamic))?;
     let owned: HashSet<u32> = old.owned.values().copied().chain(old.locals.values().flatten().copied()).collect();
     // Data that keeps its address, to take its new bytes there.
     let mut kept: Vec<Vec<bool>> = placings.iter().map(|p| vec![false; p.segments.len()]).collect();
@@ -85,8 +86,17 @@ pub fn plan<'a>(
                         placing.bodies[ci] = Some(slot);
                     }
                 }
-                1 if !s.local() => {
-                    if let Some(&address) = old.owned_data.get(s.name) {
+                1 => {
+                    // Local data keeps its place only in a segment the link
+                    // bounds, where moving it would leave its bounds.
+                    let bounded =
+                        || object.data_names.get(s.index as usize).is_some_and(|n| bald_wasm_replace_check::bounded(n));
+                    let address = match s.local() {
+                        false => old.owned_data.get(s.name).copied(),
+                        true if bounded() => old.local_data.get(s.name).copied().flatten(),
+                        true => None,
+                    };
+                    if let Some(address) = address {
                         // Unchanged inputs may hold this address: its datum
                         // stays there or the patch is declined.
                         let di = s.index as usize;
@@ -139,7 +149,8 @@ pub fn plan<'a>(
                 };
                 let symbol = placing.object.symbols.get(r.index());
                 match (r.kind, symbol) {
-                    (3..=5, Some(s)) if !s.undefined() && s.kind == 1 => {
+                    // A global weak definition's field holds the link's binding.
+                    (3..=5, Some(s)) if !s.undefined() && s.kind == 1 && (s.local() || !s.weak()) => {
                         let base = (value as u64).wrapping_sub(r.addend as u64).wrapping_sub(s.offset) & 0xffff_ffff;
                         let di = s.index as usize;
                         let segment = &mut placing.segments[di];
@@ -155,7 +166,7 @@ pub fn plan<'a>(
                             None => same = false,
                         }
                     }
-                    (0, Some(s)) if !s.undefined() => {
+                    (0, Some(s)) if !s.undefined() && (s.local() || !s.weak()) => {
                         let Some(ci2) = (s.index as usize).checked_sub(placing.object.imports.len()) else { continue };
                         let body = (value as u64)
                             .checked_sub(u64::from(image.import_count))
@@ -221,6 +232,15 @@ pub fn plan<'a>(
             }
         }
     }
+    // Data `__start_` and `__stop_` bound stays where it was, or it would
+    // fall outside its section's bounds.
+    for (oi, placing) in placings.iter().enumerate() {
+        let names = &placing.object.data_names;
+        let moved = |di: usize| placing.want.1[di] && !kept.get(oi).is_some_and(|kept| kept[di]);
+        if let Some(name) = (0..names.len()).find(|&di| moved(di) && bald_wasm_replace_check::bounded(names[di])) {
+            return Err(format!("data in `{}`, which the link bounds, moves", names[name]));
+        }
+    }
     // New functions follow the last body.
     let mut next = image.bodies.len() as u32;
     let mut appended: Vec<(usize, usize)> = Vec::new();
@@ -251,12 +271,12 @@ pub fn plan<'a>(
                 0 => {
                     let ci = (s.index as usize).checked_sub(object.imports.len());
                     if let Some(body) = ci.and_then(|ci| placing.bodies.get(ci).copied().flatten()) {
-                        resolver.functions.insert(s.name.to_owned(), body);
+                        crate::bind(&mut resolver.functions, s.name, body, !s.weak());
                     }
                 }
                 1 => {
                     if let Some(base) = placing.segments.get(s.index as usize).copied().flatten() {
-                        resolver.data.insert(s.name.to_owned(), base + s.offset);
+                        crate::bind(&mut resolver.data, s.name, base + s.offset, !s.weak());
                     }
                 }
                 _ => {}
