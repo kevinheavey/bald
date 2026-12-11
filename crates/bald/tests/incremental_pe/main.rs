@@ -3,6 +3,7 @@
 mod absolute_import;
 mod associations;
 mod auto_import;
+mod build_tool_times;
 mod comdat_selection_safety;
 mod common_archives;
 mod common_import;
