@@ -1,0 +1,115 @@
+//! gold and mold spellings that Bald under `ld.gold` and `ld.mold` reads
+//! differently from gold 1.16 and mold 2.30, found in a fourth audit. The
+//! automatic ELF driver promises to accept "GNU, gold, mold and LLVM
+//! options" (clanker-docs/compatibility.md). These are regression tests for
+//! open bugs: each fails until its bug is fixed.
+
+use bald_args::parse_with_diagnostics_and_program;
+use bald_args_diagnostics::Diagnostics;
+use bald_args_types::Args;
+use std::ffi::OsStr;
+use std::ops::ControlFlow;
+use std::path::Path;
+
+fn parsed<'a>(program: &str, argv: &[&'a str]) -> Args<'a> {
+    let diagnostics = Diagnostics::default();
+    match parse_with_diagnostics_and_program(&diagnostics, argv.iter().copied(), Some(OsStr::new(program))) {
+        Ok(ControlFlow::Continue(args)) => args,
+        Ok(ControlFlow::Break(text)) => panic!("{program} {argv:?}: unexpected print: {text}"),
+        Err(error) => panic!("{program} {argv:?}: {error:#}"),
+    }
+}
+
+/// gold's `-d` and gold's and mold's `-dc`, `-dp`, `--dc`, `--dp` allocate
+/// common symbols (compatibility.md: "mold spellings ... `--dc`, `--dp`
+/// work"). Bald refused them as "unknown argument", and ignored `-d`.
+#[test]
+fn gold_and_mold_define_common_spellings() {
+    for program in ["ld.gold", "ld.mold"] {
+        for spelling in ["-dc", "-dp", "--dc", "--dp"] {
+            assert!(parsed(program, &["a.o", spelling]).elf.linking.force_common, "{program} {spelling}");
+        }
+    }
+    assert!(parsed("ld.gold", &["-r", "-d", "a.o"]).elf.linking.force_common);
+}
+
+/// gold's `-z nodump`/`loadfltr` and mold's `-z nodump`/
+/// `execstack-if-needed` take effect, as under `ld.bfd`. Bald warned
+/// "unknown -z value" and dropped them; without `execstack-if-needed` an
+/// object that needs an executable stack then failed to link.
+#[test]
+fn gold_and_mold_z_keywords() {
+    for (program, keyword) in [("ld.gold", "nodump"), ("ld.gold", "loadfltr"), ("ld.mold", "nodump")] {
+        let expected = parsed("ld.bfd", &["-shared", "a.o", "-z", keyword]).elf.linking.z_flags.dt_flags_1;
+        assert_ne!(expected, 0, "{keyword}");
+        let actual = parsed(program, &["-shared", "a.o", "-z", keyword]).elf.linking.z_flags.dt_flags_1;
+        assert_eq!(actual, expected, "{program} -z {keyword}");
+    }
+    let args = parsed("ld.mold", &["a.o", "-z", "execstack-if-needed"]);
+    assert!(args.elf.linking.z_flags.execstack_if_needed);
+}
+
+/// A joined `-fNAME` is an auxiliary filter in gold and mold, as in GNU ld;
+/// Bald refused it as "unknown flag".
+#[test]
+fn gold_and_mold_joined_auxiliary_filter() {
+    for program in ["ld.gold", "ld.mold"] {
+        let args = parsed(program, &["-shared", "a.o", "-flibaux.so"]);
+        assert_eq!(args.elf.dynamic.auxiliary, ["libaux.so"], "{program}");
+    }
+}
+
+/// gold's `-Trodata-segment ADDR` places the read-only segment; Bald read it
+/// as `-T` naming a linker script "rodata-segment".
+#[test]
+fn gold_trodata_segment_is_not_a_script() {
+    for argv in [
+        &["a.o", "--rosegment", "-Trodata-segment", "0x800000"][..],
+        &["a.o", "--rosegment", "-Trodata-segment=0x800000"],
+    ] {
+        parsed("ld.gold", argv);
+    }
+}
+
+/// gold and mold take one-dash long options: `-output=oo` writes `oo`.
+/// Bald read it as `-o utput=oo` and wrote a file named `utput=oo`.
+#[test]
+fn gold_and_mold_one_dash_output() {
+    for program in ["ld.gold", "ld.mold"] {
+        assert_eq!(parsed(program, &["a.o", "-output=oo"]).common.output, Path::new("oo"), "{program}");
+    }
+}
+
+/// gold documents `--icf [none,all,safe]` with a separate value; Bald
+/// refused `--icf all` as "unknown argument: --icf" (`--icf=all` worked).
+#[test]
+fn gold_icf_takes_a_separate_value() {
+    let separate = parsed("ld.gold", &["a.o", "--icf", "all"]);
+    let joined = parsed("ld.gold", &["a.o", "--icf=all"]);
+    assert_eq!(format!("{:?}", separate.common.icf), format!("{:?}", joined.common.icf));
+}
+
+/// mold takes `--spare-program-headers N` with a separate value; Bald
+/// handled only `--spare-program-headers=N`.
+#[test]
+fn mold_spare_program_headers_takes_a_separate_value() {
+    assert_eq!(parsed("ld.mold", &["a.o", "--spare-program-headers", "3"]).elf.layout.spare_program_headers, Some(3));
+}
+
+/// GNU ld's bare-metal `armelf`/`armelfb`, like `aarch64elf`, define
+/// `_stack` and place `.stack` at 0x80000 and write no `PT_GNU_RELRO`; for
+/// all of them GNU ignores `-z relro` ("-z relro ignored"). Bald applied
+/// the defaults to `aarch64elf` only, and there honoured `-z relro`.
+#[test]
+fn gnu_bare_metal_arm_defaults() {
+    for emulation in ["armelf", "armelfb", "aarch64elf"] {
+        for extra in [&[][..], &["-z", "relro"]] {
+            let mut argv = vec!["-m", emulation, "a.o"];
+            argv.extend_from_slice(extra);
+            let args = parsed("ld.bfd", &argv);
+            assert!(!args.elf.layout.relro, "{argv:?}");
+            assert!(args.elf.layout.section_start.contains(&(".stack".into(), 0x80000)), "{argv:?}");
+            assert!(args.elf.dynamic.defsyms.contains(&("_stack".into(), 0x80000)), "{argv:?}");
+        }
+    }
+}
