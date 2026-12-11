@@ -58,11 +58,11 @@ pub enum ScriptSearch {
 
 impl ScriptSearch {
     /// Collect the lookahead on the first explicit command script, then reuse it.
-    pub fn for_explicit_script<'a>(
+    pub fn for_explicit_script(
         self,
-        cache: &'a std::cell::OnceCell<Vec<std::path::PathBuf>>,
+        cache: &std::cell::OnceCell<Vec<std::path::PathBuf>>,
         collect: impl FnOnce() -> Vec<std::path::PathBuf>,
-    ) -> &'a [std::path::PathBuf] {
+    ) -> &[std::path::PathBuf] {
         match self {
             Self::AtExplicitScript => cache.get_or_init(collect),
             Self::BeforeParsing | Self::ParsedDirectories => &[],
@@ -96,7 +96,7 @@ impl ParserDriver {
             Driver::GnuPe => Self::GnuPe(match emulation {
                 Emulation::I386Pe => GnuPeTable::I386,
                 Emulation::I386Pep => GnuPeTable::Amd64,
-                _ => GnuPeTable::Unspecified,
+                Emulation::Other | Emulation::Pe => GnuPeTable::Unspecified,
             }),
             // A flavor-bearing alias can also end in -ld.bfd.
             Driver::Elf => Self::Elf { bfd_semantics: program.is_some_and(bald_args_spelling::names_ld_bfd) },
@@ -146,7 +146,14 @@ impl ParserDriver {
         match self {
             Self::GnuPe(GnuPeTable::I386) => Some(true),
             Self::GnuPe(GnuPeTable::Amd64) => Some(false),
-            _ => None,
+            Self::Native
+            | Self::Gnu
+            | Self::Ld
+            | Self::GnuPe(GnuPeTable::Unspecified)
+            | Self::Elf { .. }
+            | Self::Macho { .. }
+            | Self::Coff { .. }
+            | Self::Mingw => None,
         }
     }
 }

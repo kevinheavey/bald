@@ -461,7 +461,9 @@ pub fn build(inputs: LinkOptionsInputs<'_>) -> Result<Options<'_>> {
         && (args.elf.layout.execstack != Some(true) || args.elf.linking.z_flags.nognustack)
         && let Some(first) = files.iter().position(|file| file.section_features.stack_note() == Some(true))
     {
-        report_executable_stacks(&files[first..], diagnostics, args.elf.linking.noinhibit_exec)?;
+        let stacks = files[first..].iter().filter(|file| file.section_features.stack_note() == Some(true));
+        let names = stacks.map(|file| file.name.to_string());
+        bald_elf_error_policy::report_executable_stacks(names, diagnostics, args.elf.linking.noinhibit_exec)?;
     }
     // GNU partial links reduce input notes even with explicit stack flags.
     let mut gnu_stack = (!args.elf.linking.ld_lld && (relocatable || args.elf.layout.execstack.is_none())).then(|| {
@@ -707,26 +709,6 @@ fn machine_mismatch(kind: &str, name: &str, machine: u16, elf32: bool, big_endia
         if elf32 { "ELFCLASS32" } else { "ELFCLASS64" },
         if big_endian { ", big-endian" } else { "" },
     )
-}
-
-#[cold]
-fn report_executable_stacks(files: &[FileRef<'_>], diagnostics: &Diagnostics, keep_output: bool) -> Result<()> {
-    if keep_output && diagnostics.silenced() {
-        return Ok(());
-    }
-    let messages = files
-        .iter()
-        .filter(|file| file.section_features.stack_note() == Some(true))
-        .map(|file| format!("{}: requires an executable stack, but -z execstack is not specified", file.name))
-        .collect();
-    if !keep_output {
-        anyhow::bail!("{}", diagnostics.apply_error_limit(messages).join("\n"));
-    }
-    let messages = if diagnostics.warnings_are_errors() { diagnostics.apply_error_limit(messages) } else { messages };
-    for message in messages {
-        diagnostics.warn(format_args!("{message}"));
-    }
-    Ok(())
 }
 
 /// Join `-rpath` values, falling back to GNU `LD_RUN_PATH`.

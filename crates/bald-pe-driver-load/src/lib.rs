@@ -713,8 +713,7 @@ pub fn load<'link>(
             (&mut paths, &mut datas, &mut extraction_cache.archive_origins, &mut fallbacks.requesters),
             |path| mmap_input(input_context, path),
         )? {
-            // lld-link looks for an undefined entry's mangled spelling once
-            // its queue has drained and read every library it requested.
+            // lld-link looks for an undefined entry's mangled spelling once every requested library is read.
             if (pe_args.lld_link || request.ld_lld)
                 && !pe_args.entry.omitted()
                 && (!defaulted_entry || dll)

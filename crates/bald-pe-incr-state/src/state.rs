@@ -810,8 +810,7 @@ impl<'proof> State<'proof> {
         }
         let dependent_load_flags = match c.num()? {
             0 => None,
-            // A snapshot that recorded an explicit zero may have cleared the object field
-            // or retained a spurious load-config warning. Rebuild it from the inputs.
+            // An explicitly recorded zero is stale (see NonZeroU16): rebuild from the inputs.
             flags => Some(std::num::NonZeroU16::new(u16::try_from(flags - 1).ok()?)?),
         };
         let exports_all = c.num()? != 0;

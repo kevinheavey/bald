@@ -53,7 +53,7 @@ impl DefinitionSize {
     pub fn image(self) -> Option<(u64, Option<u64>)> {
         match self {
             Self::InheritedCommit(reserve, commit) => Some((reserve, Some(commit))),
-            other => other.declared(),
+            other @ (Self::Absent | Self::Reserve(_) | Self::WithCommit(..)) => other.declared(),
         }
     }
 
@@ -63,10 +63,10 @@ impl DefinitionSize {
             Self::Reserve(r) => {
                 *self = match *self {
                     Self::WithCommit(_, c) | Self::InheritedCommit(_, c) => Self::InheritedCommit(r, c),
-                    _ => next,
+                    Self::Absent | Self::Reserve(_) => next,
                 };
             }
-            _ => *self = next,
+            Self::WithCommit(..) | Self::InheritedCommit(..) => *self = next,
         }
     }
 }

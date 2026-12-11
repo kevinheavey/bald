@@ -279,7 +279,7 @@ pub fn emit(
             let original = symbol
                 .name
                 .strip_prefix("__wrap_")
-                .filter(|name| opts.wrap.contains(*name))
+                .filter(|name| opts.wrap.contains(name))
                 .and_then(|name| resolution.canonical.get(format!("__real_{name}").as_str()).copied())
                 .filter(|&r| r.0 == oi && objects[r.0].symbols[r.1].index == symbol.index);
             let target = original.unwrap_or_else(|| resolve((oi, si)));

@@ -3584,7 +3584,7 @@ fn lld_roots_absolute_inputs_in_symlinked_sysroot_scripts() {
         );
     }
 
-    let outside = write_file(&t, "outside.ld", &format!("INCLUDE {}\n", script.display()));
+    let outside = write_file(&t, "outside.ld", format!("INCLUDE {}\n", script.display()));
     output_ok(
         Command::new(&lld).arg(&outside).arg("--sysroot").arg(&root).arg("-o").arg(&output),
         "included sysroot script",

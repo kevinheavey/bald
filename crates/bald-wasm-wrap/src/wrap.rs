@@ -55,7 +55,7 @@ pub fn is_missing_wrapper(object: &Object) -> bool {
 }
 
 pub fn output_name<'a>(opts: &Options, name: &'a str) -> &'a str {
-    name.strip_prefix("__real_").filter(|n| opts.wrap.contains(*n)).unwrap_or(name)
+    name.strip_prefix("__real_").filter(|n| opts.wrap.contains(n)).unwrap_or(name)
 }
 /// Preserve explicit import fields while undoing internal wrap aliases.
 pub fn import_spelling<'a>(

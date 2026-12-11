@@ -60,7 +60,7 @@ pub fn input_format(state: &ParseState<'_>) -> Option<InputFormat> {
     );
     match detected {
         Detection::Recognized(format) => Some(format),
-        _ => None,
+        Detection::Unknown { .. } | Detection::Unreadable(_) | Detection::AmbiguousBitcode { .. } => None,
     }
 }
 

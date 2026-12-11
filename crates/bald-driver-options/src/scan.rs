@@ -493,11 +493,9 @@ pub fn selected_driver(origin: ProgramDriver, args: &[&str], pe: bool) -> Driver
 
 /// CPU switches skipped by binutils 2.44's get_emulation before option parsing.
 pub fn gnu_cpu_hint(word: &str) -> bool {
-    if matches!(word, "-m486" | "-mips1" | "-mips2" | "-mips3" | "-mips4" | "-mips5") {
-        return true;
-    }
     let revision = word.strip_prefix("-mips32").or_else(|| word.strip_prefix("-mips64"));
-    matches!(revision, Some("" | "r2" | "r3" | "r5" | "r6"))
+    matches!(word, "-m486" | "-mips1" | "-mips2" | "-mips3" | "-mips4" | "-mips5")
+        || matches!(revision, Some("" | "r2" | "r3" | "r5" | "r6"))
 }
 
 /// A visible emulation switch. Its operand borrows the original command line.

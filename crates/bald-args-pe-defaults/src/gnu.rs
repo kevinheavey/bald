@@ -19,10 +19,11 @@ pub fn option<'a>(state: &mut ParseState<'a>, arg: &str, mut next: impl FnMut() 
         return Ok(true);
     }
     if state.common.mode.lld() && (arg == "-e" || arg == "--entry" || arg.starts_with("--entry=")) {
-        let entry = arg
-            .strip_prefix("--entry=")
-            .or_else(|| next())
-            .ok_or_else(|| message(format!("{arg}: missing argument")))?;
+        let entry = match arg.strip_prefix("--entry=") {
+            Some(entry) => Some(entry),
+            None => next(),
+        }
+        .ok_or_else(|| message(format!("{arg}: missing argument")))?;
         state.pe_entry.mingw_name(entry);
         state.common.entry.set_explicit(entry);
         return Ok(true);

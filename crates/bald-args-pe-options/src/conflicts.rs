@@ -21,12 +21,10 @@ impl Conflict {
             (Self::Ordering, Ok(())) => Report::Single(anyhow::Error::msg(ORDERING)),
             (Self::Ordering, Err(error)) => Report::Single(error),
             (Self::Relocation, Err(_)) if limit == 1 => {
-                let hint = if mingw {
-                    "too many errors emitted, stopping now (use --error-limit=0 to see all errors)"
-                } else {
-                    "too many errors emitted, stopping now (use /errorlimit:0 to see all errors)"
-                };
-                Report::RelocationThen(anyhow::Error::msg(hint))
+                let option = if mingw { "--error-limit=0" } else { "/errorlimit:0" };
+                Report::RelocationThen(anyhow::anyhow!(
+                    "too many errors emitted, stopping now (use {option} to see all errors)"
+                ))
             }
             (Self::Relocation, Err(error)) => Report::RelocationThen(error),
         }

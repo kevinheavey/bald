@@ -194,7 +194,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             let mut other_banner = None;
             let banner = pending.unwrap_or(&mut other_banner);
             if let ControlFlow::Break(version) = short_version(&state, elf_banner, version, linking.then_some(banner)) {
-                if let Some(probe) = probe_wasm.as_deref_mut() {
+                if let Some(probe) = probe_wasm {
                     *probe = elf_banner && driver == Driver::Native;
                 }
                 return Ok(ControlFlow::Break(version));

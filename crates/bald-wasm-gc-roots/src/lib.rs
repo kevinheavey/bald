@@ -303,7 +303,7 @@ pub fn prepare<'ctx, 'a>(input: LiveInputs<'ctx, 'a>) -> Result<(Prepared<'ctx, 
     // now finds, too, and an --export of the name exports the wrapper.
     let mut wrapped_entry = None;
     let mut entry_exported = false;
-    if let Some(entry) = opts.entry.as_deref().filter(|entry| opts.wrap.contains(*entry))
+    if let Some(entry) = opts.entry.as_deref().filter(|entry| opts.wrap.contains(entry))
         && roots.iter().any(|n| n == entry)
         && let Some(&r) = defs.get(entry_name(entry).as_str())
     {
