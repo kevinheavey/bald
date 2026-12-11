@@ -72,12 +72,15 @@ impl CachePaths {
     ) -> Result<(std::fs::File, Option<std::fs::Metadata>)> {
         #[cfg(unix)]
         {
-            use std::os::unix::fs::OpenOptionsExt as _;
-            match std::fs::OpenOptions::new()
-                .read(true)
-                .custom_flags(libc::O_NOFOLLOW | if NONBLOCKING { libc::O_NONBLOCK } else { 0 })
-                .open(path)
-            {
+            let flags = libc::O_NOFOLLOW | if NONBLOCKING { libc::O_NONBLOCK } else { 0 };
+            #[cfg(target_os = "linux")]
+            let opened = bald_input_io::dir_open::open(path, flags);
+            #[cfg(not(target_os = "linux"))]
+            let opened = {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                std::fs::OpenOptions::new().read(true).custom_flags(flags).open(path)
+            };
+            match opened {
                 Ok(file) => return Ok((file, None)),
                 Err(error) if error.raw_os_error() == Some(libc::ELOOP) => {}
                 Err(error) => return Err(error.into()),

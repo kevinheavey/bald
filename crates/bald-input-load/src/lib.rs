@@ -80,6 +80,7 @@ impl<'a> InputContext<'a> {
         verbose: bool,
         remap: Option<Remap<'a>>,
     ) -> Self {
+        bald_input_io::new_link();
         Self {
             opened: Default::default(),
             lld: false,
@@ -615,7 +616,7 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
     let (file, guarded_meta) = match &context.cache_paths {
         Some(paths) => paths.open_input(&context.resolve(path))?,
         None => (
-            File::open(context.resolve(path))
+            bald_input_io::open_input(&context.resolve(path))
                 .map_err(|error| io_msg(error, format!("cannot open {}", path.display())))?,
             None,
         ),
@@ -682,7 +683,7 @@ fn remapped<'a>(context: &InputContext<'_>, path: &'a Path, position: usize) -> 
 /// Unrecorded tool-selection peek; input loading reports any error suppressed here.
 pub fn peek_input<R>(context: &InputContext<'_>, path: &Path, look: impl FnOnce(&[u8]) -> R) -> Option<R> {
     let remapped = context.remap.as_ref().and_then(|remap| remap(path, 0));
-    let file = File::open(context.resolve(remapped.as_deref().unwrap_or(path))).ok()?;
+    let file = bald_input_io::open_input(&context.resolve(remapped.as_deref().unwrap_or(path))).ok()?;
     // SAFETY: as for inputs, the mapping is only read, and dropped here.
     let map = unsafe { Mmap::map(&file) }.ok()?;
     Some(look(&map))
@@ -700,15 +701,14 @@ pub fn mmap_input_at<'link>(context: &InputContext<'link>, path: &Path, position
         return mmap_input_meta_mode(context, path, false, true, position).map(|(data, _)| data);
     }
     let path = &*remapped(context, path, position);
-    let file =
-        File::open(context.resolve(path)).map_err(|error| io_msg(error, format!("cannot open {}", path.display())))?;
-    mmap_opened(context, path, &file)
+    let open = bald_input_io::open_input(&context.resolve(path));
+    mmap_opened(context, path, &open.map_err(|error| io_msg(error, format!("cannot open {}", path.display())))?)
 }
 /// Open `path` ahead of an in-order `mmap_input_file`, when `mmap_input`
 /// would only open it: no remap, cache or output tracking. `None` defers
 /// to `mmap_input`, which also reports any open error.
 pub fn open_input_early(context: &InputContext<'_>, path: &Path) -> Option<File> {
-    only_opens(context).then(|| File::open(context.resolve(path)).ok()).flatten()
+    only_opens(context).then(|| bald_input_io::open_input(&context.resolve(path)).ok()).flatten()
 }
 /// No remap, cache or output tracking: `mmap_input` would only open a file.
 pub fn only_opens(context: &InputContext<'_>) -> bool {

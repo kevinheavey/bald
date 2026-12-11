@@ -1,3 +1,24 @@
+#[cfg(target_os = "linux")]
+pub mod dir_open;
+
+/// Open an input for reading: on Linux from its directory, as the input
+/// before it was (see [`dir_open`]).
+pub fn open_input(path: &std::path::Path) -> std::io::Result<File> {
+    #[cfg(target_os = "linux")]
+    {
+        dir_open::open(path, 0)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        File::open(path)
+    }
+}
+
+/// A new link begins: forget the directories earlier links opened inputs from.
+pub fn new_link() {
+    #[cfg(target_os = "linux")]
+    dir_open::new_link();
+}
 pub mod locks;
 use std::fs::File;
 #[cfg(windows)]
