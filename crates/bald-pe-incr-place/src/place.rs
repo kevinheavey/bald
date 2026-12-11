@@ -490,7 +490,7 @@ pub fn place(
     let mut reused = rustc_hash::FxHashSet::default();
     let mut sections = Vec::new();
     let mut cursors: Vec<u64> = state.outputs.iter().map(|o| o.cursor).collect();
-    let mut gaps = bald_pe_incr_gaps::Gaps::new(&detail.sections);
+    let mut gaps = bald_pe_incr_gaps::Gaps::new(&detail.sections, &detail.pinned, &state.outputs);
     for si in 0..object.sections.len() {
         if keep[si] != Some(true) {
             continue;
