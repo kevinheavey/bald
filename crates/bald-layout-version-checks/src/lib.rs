@@ -1,4 +1,5 @@
 use bald_input_types::FileRef;
+use bald_par::{Once, Par, RaceOnce, Seq};
 use bald_resolve_types::{Definition, Resolution};
 use bstr::{BStr, ByteSlice};
 fn label(name: Option<&BStr>) -> &BStr {
@@ -79,10 +80,8 @@ use expected::Expected;
 /// for aliases. Versioned wins over Plain, so the order of the scan does not
 /// matter.
 ///
-/// On every core when `parallel`, which a caller inside a parallel region
-/// must not ask for while holding a lock others wait on (see `check`).
-fn expected_definitions((lazy, defaults): (&[&[u8]], &[&[u8]]), expected: &Expected<'_>, parallel: bool) {
-    use rayon::prelude::*;
+/// On every core when given a `Par`; a once-cell initializer has none.
+fn expected_definitions((lazy, defaults): (&[&[u8]], &[&[u8]]), expected: &Expected<'_>, par: Option<&Par>) {
     use std::sync::atomic::Ordering;
     let longest = expected.keys().map(|name| name.len()).max().unwrap_or(0);
     let mut lengths = vec![false; longest + 1];
@@ -105,9 +104,9 @@ fn expected_definitions((lazy, defaults): (&[&[u8]], &[&[u8]]), expected: &Expec
             note(base, &|| LazyDefinition::Versioned);
         }
     };
-    if parallel {
-        lazy.par_iter().with_min_len(1024).for_each(lazy_one);
-        defaults.par_iter().with_min_len(1024).for_each(default_one);
+    if let Some(par) = par {
+        par.for_each(lazy, 1024, |_, candidate| lazy_one(candidate));
+        par.for_each(defaults, 1024, |_, candidate| default_one(candidate));
     } else {
         lazy.iter().for_each(lazy_one);
         defaults.iter().for_each(default_one);
@@ -254,58 +253,37 @@ pub fn check(
     } else {
         Expected::default()
     };
-    // The two tables below are built on first use, under a OnceLock, and
-    // may be first used inside the parallel verdict loop. Built there in
-    // parallel they could hang the link: a worker waiting for its share of
-    // the build runs other queued verdicts, and one that reads the same
-    // table waits on the lock that worker holds. So while that loop runs
-    // (`in_loop`) they are built on one thread, and the setup before it
-    // builds `answers`, which the loop reads, on every core.
-    let in_loop = std::sync::atomic::AtomicBool::new(false);
-    let parallel = || !in_loop.load(std::sync::atomic::Ordering::Relaxed);
-    let answers = std::sync::OnceLock::new();
-    let answer = |name: &[u8]| {
-        answers.get_or_init(|| {
-            let lazy = (&resolution.lazy_definitions[..], &resolution.lazy_default_versions[..]);
-            expected_definitions(lazy, &expected, parallel())
-        });
+    // The verdict loop below reads two tables built on first use. Built in
+    // parallel under a lock, either could hang the link (a worker waiting
+    // for its share runs a queued verdict that waits on that lock), so the
+    // types keep them apart: `answers` blocks, and its initializer gets only
+    // a `Seq`, so it builds on one thread; the setup before the loop builds
+    // it on every core outside the cell. The index is a race cell, built on
+    // every core by whoever first needs it: overlapping builds duplicate
+    // work but never wait (only code after the loop reads it today).
+    let pair = (&resolution.lazy_definitions[..], &resolution.lazy_default_versions[..]);
+    let answers = Once::new();
+    let answer = |seq: &mut Seq, name: &[u8]| {
+        answers.get_or_init(seq, |_| expected_definitions(pair, &expected, None));
         expected.get(name).map_or(LazyDefinition::Absent, |slot| {
             LazyDefinition::from_code(slot.load(std::sync::atomic::Ordering::Relaxed))
         })
     };
-    // Few other names are ever looked up, so the lazy definitions (and their
-    // unversioned bases) are only indexed when one is (see `answers`).
-    let lazy = std::sync::OnceLock::new();
-    let build_index = |parallel: bool| {
-        use rayon::prelude::*;
+    let lazy = RaceOnce::new();
+    let build_index = |par: &Par| {
         use std::hash::BuildHasher as _;
         let hash = |name: &[u8]| rustc_hash::FxBuildHasher.hash_one(name);
         // Sorted by hash, not by bytes: integer comparisons sort millions of
         // names cheaply, and a lookup compares bytes only on a hash match.
-        let mut names: Vec<(u64, &[u8])>;
-        if parallel {
-            // An indexed collect writes in place; the few versioned bases join after.
-            names = resolution.lazy_definitions.par_iter().map(|&name| (hash(name), name)).collect();
-            let bases: Vec<(u64, &[u8])> = resolution
-                .lazy_definitions
-                .par_iter()
-                .filter_map(|&name| default_version_base(name).map(|b| (hash(b), name)))
-                .collect();
-            names.extend(bases);
-            names.par_sort_unstable_by_key(|&(hash, _)| hash);
-        } else {
-            names = resolution.lazy_definitions.iter().map(|&name| (hash(name), name)).collect();
-            names.extend(
-                resolution
-                    .lazy_definitions
-                    .iter()
-                    .filter_map(|&name| default_version_base(name).map(|b| (hash(b), name))),
-            );
-            names.sort_unstable_by_key(|&(hash, _)| hash);
-        }
+        // An indexed collect writes in place; the few versioned bases join after.
+        let mut names: Vec<(u64, &[u8])> = par.map(&resolution.lazy_definitions, 1, |_, &name| (hash(name), name));
+        names.extend(par.filter_map(&resolution.lazy_definitions, 1, |_, &name| {
+            default_version_base(name).map(|base| (hash(base), name))
+        }));
+        par.sort_unstable_by_key(&mut names, |&(hash, _)| hash);
         names
     };
-    let lazy_definition = |name: &[u8]| {
+    let lazy_definition = |par: &mut Par, name: &[u8]| {
         if script.lld
             && resolution
                 .lookup(name)
@@ -314,15 +292,15 @@ pub fn check(
             return LazyDefinition::Absent;
         }
         if expected.contains_key(name) {
-            return answer(name);
+            return answer(par.seq(), name);
         }
         use std::hash::BuildHasher as _;
-        let index: &Vec<(u64, &[u8])> = lazy.get_or_init(|| build_index(parallel()));
+        let index: &Vec<(u64, &[u8])> = lazy.get_or_init(par, |par| build_index(par));
         lazy_definition(index, name, rustc_hash::FxBuildHasher.hash_one(name))
     };
-    let has = |name: &[u8]| {
+    let has = |par: &mut Par, name: &[u8]| {
         resolution.lookup(name).is_some_and(|g| defined(g.def))
-            || ((script.lld || strict) && lazy_definition(name) != LazyDefinition::Absent)
+            || ((script.lld || strict) && lazy_definition(par, name) != LazyDefinition::Absent)
     };
     // A plain reference can have its own global ID. Its winning versioned
     // spelling, including hidden definitions, owns the version-script policy.
@@ -337,9 +315,9 @@ pub fn check(
         let target = &resolution.globals[canonical.index()];
         target.name() != name && target.name().contains(&b'@') && matches!(target.def, Definition::Section(_))
     };
-    let plain = |name: &[u8]| {
+    let plain = |par: &mut Par, name: &[u8]| {
         resolution.lookup_idx(name).is_some_and(|id| defined(resolution.globals[id.index()].def) && !explicit(id, name))
-            || ((script.lld || strict) && lazy_definition(name) == LazyDefinition::Plain)
+            || ((script.lld || strict) && lazy_definition(par, name) == LazyDefinition::Plain)
     };
     if !strict && !script.lld {
         return Ok(());
@@ -373,49 +351,43 @@ pub fn check(
                     .lookup_idx(name)
                     .is_none_or(|id| !defined(resolution.globals[id.index()].def) || explicit(id, name))
             });
-        if needed {
-            answer(b"");
+        if needed && answers.get().is_none() {
+            Par::enter(|par| expected_definitions(pair, &expected, Some(par)));
+            let _ = answers.set(());
         }
     }
-    in_loop.store(true, std::sync::atomic::Ordering::Relaxed);
-    let verdicts: Vec<Verdict> = {
-        use rayon::prelude::*;
-        exact
-            .par_iter()
-            .with_min_len(256)
-            .map(|&(name, version, assigned)| {
-                let live = resolution.lookup_idx(name);
-                if script.lld
-                    && (live.is_some_and(|id| explicit(id, name))
-                        || (live.is_none_or(|id| !defined(resolution.globals[id.index()].def))
-                            || !assigned
-                            || version.is_none())
-                            && versioned_possible
-                            && lazy_definition(name) == LazyDefinition::Versioned)
-                {
-                    return Verdict::Defined;
-                }
-                if script.lld && version.is_none() && plain(name) && script.classify(name).is_none() {
-                    return Verdict::Anonymous;
-                }
-                if script.lld && !assigned && plain(name) {
-                    return Verdict::Reassigned;
-                }
-                let versioned = |separator: &[u8]| {
-                    version.is_some_and(|version| has(&[name, separator, version.as_ref()].concat()))
-                };
-                if strict
-                    && !(assigned && (if script.lld { has(name) } else { plain(name) }))
-                    && !versioned(b"@")
-                    && !versioned(b"@@")
-                {
-                    return Verdict::Missing;
-                }
-                Verdict::Defined
-            })
-            .collect()
-    };
-    in_loop.store(false, std::sync::atomic::Ordering::Relaxed);
+    let verdicts: Vec<Verdict> = Par::enter(|par| {
+        par.map(&exact, 256, |par, &(name, version, assigned)| {
+            let live = resolution.lookup_idx(name);
+            if script.lld
+                && (live.is_some_and(|id| explicit(id, name))
+                    || (live.is_none_or(|id| !defined(resolution.globals[id.index()].def))
+                        || !assigned
+                        || version.is_none())
+                        && versioned_possible
+                        && lazy_definition(par, name) == LazyDefinition::Versioned)
+            {
+                return Verdict::Defined;
+            }
+            if script.lld && version.is_none() && plain(par, name) && script.classify(name).is_none() {
+                return Verdict::Anonymous;
+            }
+            if script.lld && !assigned && plain(par, name) {
+                return Verdict::Reassigned;
+            }
+            let versioned = |par: &mut Par, separator: &[u8]| {
+                version.is_some_and(|version| has(par, &[name, separator, version.as_ref()].concat()))
+            };
+            if strict
+                && !(assigned && (if script.lld { has(par, name) } else { plain(par, name) }))
+                && !versioned(par, b"@")
+                && !versioned(par, b"@@")
+            {
+                return Verdict::Missing;
+            }
+            Verdict::Defined
+        })
+    });
     for (&(name, version, _), verdict) in exact.iter().zip(verdicts) {
         match verdict {
             Verdict::Defined => {}
@@ -584,7 +556,7 @@ pub fn check(
                 if let Some(global) = script.exact_global_node(name)
                     && node.name().is_some()
                     && script.exact_local_node(name) == Some(index)
-                    && plain(name)
+                    && Par::enter(|par| plain(par, name))
                     && let Some(diagnostics) = diagnostics
                 {
                     let version = label(script.nodes[global].name());
@@ -599,6 +571,7 @@ pub fn check(
                         String::from_utf8_lossy(name)
                     ));
                 }
+                let has = |name: &[u8]| Par::enter(|par| has(par, name));
                 if strict && !has(name) && !versioned_local(script, node, name, &has) {
                     report_missing(name, Some(b"local".as_bstr()))?;
                 }

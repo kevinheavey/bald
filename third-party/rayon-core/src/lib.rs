@@ -91,6 +91,7 @@ pub use self::broadcast::{broadcast, spawn_broadcast, BroadcastContext};
 pub use self::gate::WorkerGate;
 pub use self::join::{join, join_context};
 pub use self::registry::ThreadBuilder;
+pub use self::registry::{in_blocking_section, BlockingSection};
 pub use self::scope::{in_place_scope, scope, Scope};
 pub use self::scope::{in_place_scope_fifo, scope_fifo, ScopeFifo};
 pub use self::spawn::{spawn, spawn_fifo};

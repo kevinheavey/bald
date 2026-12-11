@@ -17,11 +17,10 @@ use bald_elf_abi::{Shdr, Sym};
 use bald_elf_types::{STB_WEAK, STT_COMMON, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, VER_NDX_GLOBAL, VERSYM_HIDDEN};
 use bald_input_storage::LinkStorage;
 use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
-use rayon::slice::ParallelSlice;
 use rustc_hash::FxHashMap;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy)]
@@ -243,7 +242,7 @@ struct Source<'link> {
     /// Whether the library is exact (see the crate docs).
     exact: OnceLock<bool>,
     /// Set once every record a walk can yield has been filled.
-    filled: AtomicBool,
+    filled: bald_par::RaceOnce<()>,
     /// The key list, its lifetime erased as for `Definitions::map`.
     list: OnceLock<KeyList<'static>>,
 }
@@ -262,24 +261,24 @@ impl<'link> Source<'link> {
     /// Fill every record the key list names before a full walk, in parallel:
     /// a walk then reads them instead of filling each one serially.
     ///
-    /// Not under a `OnceLock`: while a worker waits for its share of the
-    /// fill, Rayon may hand it another walk of the same library, which would
-    /// wait on the lock that worker holds, forever. Walks that overlap fill
-    /// together instead; `record` writes each record once and waits only
-    /// for a write already under way, which never waits on anything.
+    /// A race cell, which never waits: walks that overlap fill together, and
+    /// `record` writes each record once.
     fn fill(&self) {
-        if self.filled.load(Ordering::Acquire) {
+        if self.filled.get().is_some() {
             return;
         }
-        let symbols = &self.list().symbols;
-        if symbols.len() >= 4096 {
-            symbols.par_chunks(1024).for_each(|chunk| {
-                for &index in chunk {
-                    self.record(index as usize);
+        bald_par::Par::enter(|par| {
+            self.filled.get_or_init(par, |par| {
+                let symbols = &self.list().symbols;
+                if symbols.len() >= 4096 {
+                    par.for_each_chunk(symbols, 1024, |_, chunk| {
+                        for &index in chunk {
+                            self.record(index as usize);
+                        }
+                    });
                 }
             });
-        }
-        self.filled.store(true, Ordering::Release);
+        });
     }
 
     fn record(&self, index: usize) -> &&'link DsoSym<'link> {
@@ -362,7 +361,7 @@ pub struct Definitions<'link> {
     edited: bool,
     /// Each key's link-keyed confirmation hash, in [`Definitions::keys`]
     /// order; an edit drops it.
-    confirms: OnceLock<Confirms>,
+    confirms: bald_par::RaceOnce<Confirms>,
 }
 
 /// Confirmation hashes and the link keys (address and first words) they use.
@@ -435,7 +434,7 @@ impl<'link> Definitions<'link> {
     pub fn eager(map: Map<'link>) -> Self {
         // SAFETY: only the lifetime changes; see `cell`.
         let map = unsafe { std::mem::transmute::<Map<'link>, Map<'static>>(map) };
-        Definitions { map: OnceLock::from(map), source: None, edited: false, confirms: OnceLock::new() }
+        Definitions { map: OnceLock::from(map), source: None, edited: false, confirms: bald_par::RaceOnce::new() }
     }
 
     /// Definitions answered from `lookup`, with `records` (one per dynsym entry,
@@ -470,10 +469,15 @@ impl<'link> Definitions<'link> {
             storage,
             any,
             exact: OnceLock::new(),
-            filled: AtomicBool::new(false),
+            filled: bald_par::RaceOnce::new(),
             list: OnceLock::from(list),
         };
-        Definitions { map: OnceLock::new(), source: Some(Arc::new(source)), edited: false, confirms: OnceLock::new() }
+        Definitions {
+            map: OnceLock::new(),
+            source: Some(Arc::new(source)),
+            edited: false,
+            confirms: bald_par::RaceOnce::new(),
+        }
     }
 
     /// The map cell at this value's lifetime. Sound because 'link can only
@@ -495,20 +499,22 @@ impl<'link> Definitions<'link> {
     /// that hash every definition. None while another link's keys hold it.
     #[track_caller]
     pub fn confirms(&self, keys: &bald_input_name::NameHashKeys) -> Option<&[u64]> {
-        // Hashed outside the OnceLock, as `Source::fill` fills: a worker
-        // waiting there for its share of the hashing could be handed another
-        // task asking for these confirms, which would wait on it forever.
-        // Overlapping askers hash the same keys and keep the first answer.
-        if self.confirms.get().is_none() {
-            let hash = |name: &&[u8]| bald_input_name::name_confirm(keys, name);
-            let hashes = match self.key_slice() {
-                Some(names) if names.len() >= 1024 => names.par_iter().with_min_len(256).map(hash).collect(),
-                Some(names) => names.iter().map(hash).collect(),
-                None => self.keys().map(hash).collect(),
-            };
-            let _ = self.confirms.set(Confirms { keys: keys_identity(keys), hashes });
-        }
-        let cached = self.confirms.get().expect("set above");
+        // A race cell: overlapping askers hash the same keys and keep the
+        // first answer.
+        let cached = match self.confirms.get() {
+            Some(cached) => cached,
+            None => bald_par::Par::enter(|par| {
+                self.confirms.get_or_init(par, |par| {
+                    let hash = |name: &&[u8]| bald_input_name::name_confirm(keys, name);
+                    let hashes = match self.key_slice() {
+                        Some(names) if names.len() >= 1024 => par.map(names, 256, |_, name| hash(name)).into(),
+                        Some(names) => names.iter().map(hash).collect(),
+                        None => self.keys().map(hash).collect(),
+                    };
+                    Confirms { keys: keys_identity(keys), hashes }
+                })
+            }),
+        };
         (cached.keys == keys_identity(keys)).then_some(&cached.hashes[..])
     }
 
@@ -541,7 +547,7 @@ impl<'link> Definitions<'link> {
     pub fn map_mut(&mut self) -> &mut Map<'link> {
         self.map();
         self.edited = true;
-        self.confirms = OnceLock::new();
+        self.confirms = bald_par::RaceOnce::new();
         self.cell_mut().get_mut().expect("built above")
     }
 
