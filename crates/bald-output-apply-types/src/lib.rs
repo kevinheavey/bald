@@ -237,11 +237,7 @@ impl<'a> UnappliedPlaces<'a> {
 }
 
 /// `bald_layout_types`'s public `debug_twins` cell, which this layout borrows.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: bald_layout_types::SectionLayout::debug_twins is a public std::sync::OnceLock"
-)]
-type DebugTwins<'link> = std::sync::OnceLock<bald_comdat_twins::index::TwinIndex<'link>>;
+type DebugTwins<'link> = bald_par::Once<bald_comdat_twins::index::TwinIndex<'link>>;
 
 /// Final-layout facts shared by relocation application.
 ///
