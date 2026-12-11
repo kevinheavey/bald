@@ -44,18 +44,19 @@ pub fn add_lsda_edges(objects: &[MachoObject], edges: &mut RaggedTable<Vec<AtomI
 pub fn add_edges(objects: &[MachoObject], edges: &mut RaggedTable<Vec<AtomId>>) -> NamedEdges {
     use rayon::prelude::*;
     let rows: Vec<&mut [Vec<AtomId>]> = edges.iter_mut().collect();
-    let mut rows: Vec<Option<NamedRow>> = rows
-        .into_par_iter()
-        .zip(objects)
-        .enumerate()
-        .map(|(object_index, (row, object))| {
-            let object_id = ObjectId::from_usize_unchecked(object_index);
-            let mut named = None;
-            add_compact_unwind_edges(object, object_id, row);
-            add_eh_frame_edges(object, object_id, row, &mut named);
-            named
-        })
-        .collect();
+    let mut rows: Vec<Option<NamedRow>> = bald_par::temp_root(|par| {
+        par.into_iter(rows)
+            .zip(objects)
+            .enumerate()
+            .map(|(object_index, (row, object))| {
+                let object_id = ObjectId::from_usize_unchecked(object_index);
+                let mut named = None;
+                add_compact_unwind_edges(object, object_id, row);
+                add_eh_frame_edges(object, object_id, row, &mut named);
+                named
+            })
+            .collect()
+    });
     if rows.iter().all(Option::is_none) {
         rows.clear();
     }

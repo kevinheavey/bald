@@ -399,16 +399,17 @@ pub fn apply_optimization_hints_arm64(
     use rayon::prelude::*;
     let view = bald_parallel_write::SharedMut::new(out);
     let view = &view;
-    objects
-        .par_iter()
-        .enumerate()
-        .map(|(oi, object)| {
-            // SAFETY: each object's hints write only instructions inside its
-            // own placed code atoms, which no other object's atoms overlap.
-            let out = unsafe { view.as_mut_slice() };
-            apply_object(out, out_secs, placements, rebased_slots, oi, object)
-        })
-        .sum()
+    bald_par::temp_root(|par| {
+        par.iter(objects)
+            .enumerate()
+            .map(|(oi, object)| {
+                // SAFETY: each object's hints write only instructions inside its
+                // own placed code atoms, which no other object's atoms overlap.
+                let out = unsafe { view.as_mut_slice() };
+                apply_object(out, out_secs, placements, rebased_slots, oi, object)
+            })
+            .sum()
+    })
 }
 
 fn apply_object(

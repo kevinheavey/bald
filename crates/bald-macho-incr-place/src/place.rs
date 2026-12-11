@@ -386,13 +386,15 @@ pub fn prepare(
     }
     let (symbols_by_atom, keys): (Vec<Vec<Vec<usize>>>, Vec<Vec<u64>>) = {
         use rayon::prelude::*;
-        (objects.par_iter())
-            .map(|object| {
-                let symbols = atom_symbols(object);
-                let keys = atom_keys(object, &symbols);
-                (symbols, keys)
-            })
-            .unzip()
+        bald_par::temp_root(|par| {
+            (par.iter(&objects))
+                .map(|object| {
+                    let symbols = atom_symbols(object);
+                    let keys = atom_keys(object, &symbols);
+                    (symbols, keys)
+                })
+                .unzip()
+        })
     };
     let mut live = live_atoms(
         &objects,

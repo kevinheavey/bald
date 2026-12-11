@@ -15,6 +15,7 @@ bald-symbol-pattern.workspace = true
 bald-relink-reason.workspace = true
 bald-macho-incr-refs.workspace = true
 bald-macho-incr-changed.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 bald-macho-types.workspace = true
 bald-macho-atoms.workspace = true

@@ -506,8 +506,8 @@ mod tests {
         }
     }
 
-    static HEADER: std::sync::LazyLock<bald_macho_core::HeaderOptions> =
-        std::sync::LazyLock::new(bald_macho_core::HeaderOptions::default);
+    static HEADER: bald_par::Lazy<bald_macho_core::HeaderOptions> =
+        bald_par::Lazy::new(bald_macho_core::HeaderOptions::default);
 
     fn request<'a>(out_secs: &'a mut [OutSec], headerpad: Option<u64>) -> LayoutRequest<'a> {
         LayoutRequest {

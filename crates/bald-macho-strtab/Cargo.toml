@@ -13,6 +13,7 @@ bald-error.workspace = true
 anyhow.workspace = true
 bald-name-table.workspace = true
 bald-parallel-write.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 hashbrown.workspace = true
 

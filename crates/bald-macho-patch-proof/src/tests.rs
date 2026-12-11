@@ -94,25 +94,26 @@ fn private_body_writes_overlap_hashing_and_leave_only_uuid_and_signature_repairs
         let mut overlay = Pages::new(&source, &image, true);
         overlay.write_input(page, &input).unwrap();
         overlay.write(2 * page + 7, &[3; 13]).unwrap();
-        let private = std::sync::Mutex::new(original.clone());
+        let private = bald_par::Mutex::new(original.clone());
         let early = |_: &std::fs::File, writes: &[(usize, &[u8])]| {
             if !accepted {
                 return false;
             }
             assert!(!reserve, "large untouched zero reserves keep the existing writer");
-            let mut bytes = private.lock().unwrap();
-            assert!(writes.iter().map(|(_, b)| b.len()).sum::<usize>() >= 2 << 20);
-            for &(at, data) in writes {
-                assert!(at >= page && at + data.len() <= limit);
-                bytes[at..at + data.len()].copy_from_slice(data);
-            }
+            private.with(|bytes| {
+                assert!(writes.iter().map(|(_, b)| b.len()).sum::<usize>() >= 2 << 20);
+                for &(at, data) in writes {
+                    assert!(at >= page && at + data.len() <= limit);
+                    bytes[at..at + data.len()].copy_from_slice(data);
+                }
+            });
             true
         };
         let mut cached = Vec::new();
         let signed = overlay.sign(&image, Some(&early), &mut cached).unwrap();
         assert!(signed.unsigned_hashes.is_none() && cached.is_empty());
         assert_eq!(signed.prewritten, (accepted && !reserve).then_some((0, page)));
-        let mut actual = private.into_inner().unwrap();
+        let mut actual = private.into_inner();
         for (at, bytes) in signed.writes {
             if signed.prewritten.is_none_or(|(start, end)| at >= limit || (at < end && at + bytes.len() > start)) {
                 actual[at..at + bytes.len()].copy_from_slice(&bytes);

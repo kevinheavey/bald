@@ -82,7 +82,7 @@ fn main() {
     };
     let objects = [fixture(count, case)];
     let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
-    pool.install(|| {
+    bald_test_support_par::install(&pool, |_| {
         let mut elapsed = Duration::ZERO;
         let mut fingerprint = 0u64;
         let mut total = 0;

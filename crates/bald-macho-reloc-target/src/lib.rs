@@ -6,9 +6,10 @@ use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_names::{NameId, ObjectNames, diagnostic_symbol};
 use bald_macho_types::RelocationInfo;
+use bald_par::Once;
 use rustc_hash::FxHashMap;
-use std::sync::{Arc, OnceLock};
-type AddressRanges = Arc<Vec<OnceLock<Vec<(u64, u64, usize)>>>>;
+use std::sync::Arc;
+type AddressRanges = Arc<Vec<Once<Vec<(u64, u64, usize)>>>>;
 
 pub fn final_addr(out_secs: &[OutSec], placements: &MachoPlacements, objects: &[MachoObject], def: Def) -> u64 {
     match def {
@@ -46,7 +47,7 @@ pub struct SectionIndex<'a> {
 
 impl<'a> SectionIndex<'a> {
     pub fn new(objects: &'a [MachoObject<'a>]) -> Self {
-        Self { objects, ranges: std::sync::Arc::new(objects.iter().map(|_| std::sync::OnceLock::new()).collect()) }
+        Self { objects, ranges: std::sync::Arc::new(objects.iter().map(|_| Once::new()).collect()) }
     }
 
     pub fn addr_in_input_section(
@@ -68,8 +69,9 @@ impl<'a> SectionIndex<'a> {
         value: u64,
         input: Option<InputSectionId>,
     ) -> Option<u64> {
-        let ranges = self.ranges.get(oi.index())?.get_or_init(|| {
-            let object = &self.objects[oi.index()];
+        let cell = self.ranges.get(oi.index())?;
+        let object = &self.objects[oi.index()];
+        let ranges = cell.get_or_init(|| {
             let mut ranges: Vec<_> = (object.sections.iter().enumerate())
                 .filter(|(_, sec)| sec.size > 0)
                 .map(|(si, sec)| (sec.addr, sec.addr.saturating_add(sec.size), si))

@@ -35,6 +35,7 @@ bald-macho-names.workspace = true
 bald-macho-sign.workspace = true
 bald-macho-write.workspace = true
 memchr.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 
 [lints]

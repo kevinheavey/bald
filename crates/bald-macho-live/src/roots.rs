@@ -17,6 +17,7 @@ pub struct Globals<'a> {
 }
 
 pub(crate) fn collect(
+    par: &bald_par::Par,
     objects: &[MachoObject],
     candidates: &[&[u8]],
     globals: Globals<'_>,
@@ -26,8 +27,8 @@ pub(crate) fn collect(
 ) -> (Vec<AtomId>, Vec<bald_macho_names::NameId>, bool) {
     use rayon::prelude::*;
     // Each object's roots depend on it alone; keep object order.
-    let per_object: Vec<(Vec<AtomId>, Vec<bald_macho_names::NameId>, bool)> = objects
-        .par_iter()
+    let per_object: Vec<(Vec<AtomId>, Vec<bald_macho_names::NameId>, bool)> = par
+        .iter(objects)
         .enumerate()
         .map(|(object_index, object)| {
             let mut roots = Vec::new();

@@ -24,6 +24,7 @@ enum Provider {
 pub type Inputs<'a, 'link> = (&'a InputContext<'link>, &'a Snapshot, &'a ForeignChanges, &'a [(String, String)]);
 
 pub fn retained(
+    par: &bald_par::Par,
     state: &StateView<'_>,
     (context, snapshot, changes, renamed): Inputs<'_, '_>,
     required: &[&str],
@@ -53,7 +54,7 @@ pub fn retained(
         snapshot.files.iter().map(|file| current.get(file.path.as_str()).copied().unwrap_or(&file.path)).collect();
     let changed = |path: &str| changes.files.iter().find(|file| file.path == path).map(|file| file.data);
     // Unnoted inputs map in parallel; others keep the loader's order.
-    let early: Vec<_> = (paths.par_iter())
+    let early: Vec<_> = (par.iter(&paths))
         .map(|&path| {
             changed(path).map_or_else(|| bald_input_load::map_unnoted(context, Path::new(path)), |d| Some(Ok(d)))
         })
@@ -77,7 +78,7 @@ pub fn retained(
         }
     }
     // Unusual layouts/autolink need a full replan, never a guessed edge.
-    let symbols: Vec<_> = (units.par_iter())
+    let symbols: Vec<_> = (par.iter(&units))
         .map(|&(name, data, ..)| bald_macho_input::archive::scan_archive_symbols(name, data).ok().flatten())
         .collect();
     graph.providers.reserve(symbols.iter().flatten().map(|symbols| symbols.defined.len()).sum());

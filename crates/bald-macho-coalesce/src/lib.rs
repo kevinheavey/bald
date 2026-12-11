@@ -5,7 +5,8 @@ use bald_macho_input::MachoObject;
 use bald_macho_live_state::LiveSections;
 use bald_macho_names::{NameTable, ObjectNames};
 use bald_macho_types::pairs::paired_relocations;
-use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, ParallelIterator};
+use bald_par::{Par, ParIteratorExt};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
 /// Each external name's definition as resolution will choose it, with
 /// whether it is weak: the first strong one, else the first weak one.
@@ -46,7 +47,6 @@ pub fn coalesce_with_aliases(
     object_names: &ObjectNames,
     aliases: &[(String, String)],
 ) -> Option<LiveSections> {
-    use rayon::prelude::*;
     // Only an external weak definition can lose an atom here. Ordinary
     // objects need neither the global winner table nor per-atom liveness.
     if !objects.iter().any(|object| {
@@ -76,9 +76,11 @@ pub fn coalesce_with_aliases(
             break;
         }
     }
-    let rows: Vec<Vec<bool>> = (objects.par_iter().enumerate())
-        .map(|(object_index, object)| coalesced_row(object, object_index, &definitions, object_names))
-        .collect();
+    let rows: Vec<Vec<bool>> = bald_par::temp_root(|par| {
+        (par.iter(objects).enumerate())
+            .map(|(object_index, object)| coalesced_row(object, object_index, &definitions, object_names))
+            .collect()
+    });
     rows.iter().any(|row| row.contains(&false)).then(|| LiveSections::from_rows(&rows))
 }
 
@@ -250,12 +252,21 @@ fn swift_version_name(version: u32) -> String {
 
 /// Losing weak atoms share the selected atom's placement, including local labels.
 pub fn weak_folds(objects: &[MachoObject], names: &NameTable, object_names: &ObjectNames) -> Vec<(AtomId, AtomId)> {
+    bald_par::temp_root(|par| weak_folds_in(par, objects, names, object_names))
+}
+
+fn weak_folds_in(
+    par: &Par,
+    objects: &[MachoObject],
+    names: &NameTable,
+    object_names: &ObjectNames,
+) -> Vec<(AtomId, AtomId)> {
     // Only local references can keep a losing body independently of its name.
     // Ordinary weak-only objects need no placement map or second winner table.
     // Each object's row only reads that object, so the rows build in parallel.
-    let needed: Vec<Vec<bool>> = objects
-        .par_iter()
-        .map(|object| {
+    let needed: Vec<Vec<bool>> = par
+        .iter(objects)
+        .map_par(|par, object| {
             let mut weak = vec![false; object.sections.len()];
             for (si, symbol) in object.symbols.iter().enumerate() {
                 if symbol.is_ext() && symbol.is_weak_def() && symbol.is_defined_sect() && !symbol.is_stab() {
@@ -288,7 +299,7 @@ pub fn weak_folds(objects: &[MachoObject], names: &NameTable, object_names: &Obj
                 .collect();
             // One object can hold most of a link's relocations: scan its
             // sections in parallel, for the few weak atoms they reach.
-            let reached: Vec<usize> = (object.sections.par_iter())
+            let reached: Vec<usize> = (par.iter(&object.sections))
                 .filter(|section| {
                     !section.in_segment(bald_macho_types::Segment::Dwarf)
                         && !(section.is_section(bald_macho_types::SectionKind::EhFrame)
@@ -320,7 +331,7 @@ pub fn weak_folds(objects: &[MachoObject], names: &NameTable, object_names: &Obj
     let definitions = chosen_definitions(objects, object_names, names.len());
     // Only an object with a needed atom contributes folds: each such object's
     // folds come from its own symbols, so they collect in parallel.
-    let mut folds: Vec<(AtomId, AtomId)> = (objects.par_iter().enumerate())
+    let mut folds: Vec<(AtomId, AtomId)> = (par.iter(objects).enumerate())
         .filter(|&(oi, _)| needed[oi].contains(&true))
         .flat_map_iter(|(oi, object)| {
             let mut folds = Vec::new();

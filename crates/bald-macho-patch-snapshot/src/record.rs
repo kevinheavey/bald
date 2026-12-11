@@ -6,6 +6,7 @@ use bald_macho_atoms::Folds;
 use bald_macho_core::MachoPlacements;
 use bald_macho_ids::AtomId;
 use bald_macho_input::MachoObject;
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -117,22 +118,24 @@ pub fn record(
             kind,
         }
     };
-    let files = (files.par_iter())
-        .map(|file| match &file.members {
-            None => FileRecord {
-                path: file.path.clone(),
-                archive: false,
-                members: vec![member(&file.path, String::new(), file.data, false)],
-            },
-            Some(members) => FileRecord {
-                path: file.path.clone(),
-                archive: true,
-                members: (members.par_iter())
-                    .map(|&(name, data)| member(name, member_name(&file.path, name), data, true))
-                    .collect(),
-            },
-        })
-        .collect();
+    let files = bald_par::temp_root(|par| {
+        (par.iter(files))
+            .map_par(|par, file| match &file.members {
+                None => FileRecord {
+                    path: file.path.clone(),
+                    archive: false,
+                    members: vec![member(&file.path, String::new(), file.data, false)],
+                },
+                Some(members) => FileRecord {
+                    path: file.path.clone(),
+                    archive: true,
+                    members: (par.iter(members))
+                        .map(|&(name, data)| member(name, member_name(&file.path, name), data, true))
+                        .collect(),
+                },
+            })
+            .collect()
+    });
     let unsigned_hashes = std::mem::take(&mut linked.unsigned_hashes);
     Snapshot { uuid, generation, unsigned_hashes, direct_files, files, debug_map: Default::default() }
 }

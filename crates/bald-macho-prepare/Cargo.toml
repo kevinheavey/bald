@@ -22,6 +22,7 @@ bald-macho-live-state.workspace = true
 bald-macho-symbol-plan.workspace = true
 bald-macho-why-live.workspace = true
 bald-macho-dylib-plan.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 bald-macho-eh-prune.workspace = true
 bald-macho-literal-fold.workspace = true

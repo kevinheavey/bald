@@ -16,10 +16,12 @@ bald-macho-types.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-unwind.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-macho-section-name.workspace = true
 
 [lints]

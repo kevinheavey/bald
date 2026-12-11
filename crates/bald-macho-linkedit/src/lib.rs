@@ -219,7 +219,7 @@ impl LinkeditLayout {
         let mut pieces = self.pieces(payload);
         pieces.sort_by_key(|&(offset, _)| offset);
         image.reserve(file_end.saturating_sub(image.len()));
-        if append_parallel(image, base, &pieces, file_end)? {
+        if bald_par::temp_root(|par| append_parallel(par, image, base, &pieces, file_end))? {
             return Ok(());
         }
         for (offset, bytes) in pieces {
@@ -254,7 +254,13 @@ impl LinkeditLayout {
 /// image and one another: the link-edit data is new memory, and first
 /// touching 120 MB of it from one thread took 8 ms of a debug link. Returns
 /// false, having written nothing, when the layout is not that simple.
-fn append_parallel(image: &mut Vec<u8>, file_base: usize, pieces: &[(usize, &[u8])], file_end: usize) -> Result<bool> {
+fn append_parallel(
+    par: &bald_par::Par,
+    image: &mut Vec<u8>,
+    file_base: usize,
+    pieces: &[(usize, &[u8])],
+    file_end: usize,
+) -> Result<bool> {
     use rayon::prelude::*;
     use std::mem::MaybeUninit;
     const CHUNK: usize = 1 << 20;
@@ -291,7 +297,7 @@ fn append_parallel(image: &mut Vec<u8>, file_base: usize, pieces: &[(usize, &[u8
     let shared = bald_parallel_write::SharedMut::new(spare);
     // Four writers: more faulting in these new pages contend in the kernel.
     let group = jobs.len().div_ceil(4).max(1);
-    jobs.par_chunks(group).flat_map_iter(|jobs| jobs.iter()).for_each(|&(start, source, len)| {
+    par.chunks(&jobs, group).flat_map_iter(|jobs| jobs.iter()).for_each(|&(start, source, len)| {
         // SAFETY: the jobs tile `0..length` of the reserved spare capacity
         // exactly: pieces are sorted, do not overlap (checked above), and
         // gaps and the tail are zero-filled, so each byte is written once.
@@ -325,12 +331,11 @@ pub fn gather(pieces: &[(usize, &[u8])], range: std::ops::Range<usize>) -> Vec<u
 /// The code-signing page hashes of `range` of the file `gather` describes;
 /// `range` starts on a page, and its last page may be short.
 #[cfg(any(unix, test))]
-fn page_hashes(pieces: &[(usize, &[u8])], range: std::ops::Range<usize>) -> Vec<[u8; 32]> {
+fn page_hashes(par: &bald_par::Par, pieces: &[(usize, &[u8])], range: std::ops::Range<usize>) -> Vec<[u8; 32]> {
     use rayon::prelude::*;
     let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
     let pages = range.len().div_ceil(page);
-    (0..pages)
-        .into_par_iter()
+    par.into_iter(0..pages)
         .with_min_len(16)
         .map(|index| {
             let start = range.start + index * page;
@@ -400,28 +405,30 @@ pub fn write_and_hash(
     hash: std::ops::Range<usize>,
 ) -> std::io::Result<Vec<[u8; 32]>> {
     use std::os::unix::fs::FileExt as _;
-    let (written, hashes) = rayon::join(
-        || -> std::io::Result<()> {
-            let mut at = write.start;
-            for &(offset, piece) in pieces {
-                let start = offset.max(write.start);
-                let end = (offset + piece.len()).min(write.end);
-                if start >= end {
-                    continue;
+    let (written, hashes) = bald_par::temp_root(|par| {
+        par.join(
+            |_| -> std::io::Result<()> {
+                let mut at = write.start;
+                for &(offset, piece) in pieces {
+                    let start = offset.max(write.start);
+                    let end = (offset + piece.len()).min(write.end);
+                    if start >= end {
+                        continue;
+                    }
+                    if at < start {
+                        file.write_all_at(&gather(&[], at..start), at as u64)?;
+                    }
+                    file.write_all_at(&piece[start - offset..end - offset], start as u64)?;
+                    at = end;
                 }
-                if at < start {
-                    file.write_all_at(&gather(&[], at..start), at as u64)?;
+                if at < write.end {
+                    file.write_all_at(&gather(&[], at..write.end), at as u64)?;
                 }
-                file.write_all_at(&piece[start - offset..end - offset], start as u64)?;
-                at = end;
-            }
-            if at < write.end {
-                file.write_all_at(&gather(&[], at..write.end), at as u64)?;
-            }
-            Ok(())
-        },
-        || page_hashes(pieces, hash),
-    );
+                Ok(())
+            },
+            |par| page_hashes(par, pieces, hash),
+        )
+    });
     written.map(|()| hashes)
 }
 
@@ -496,7 +503,7 @@ mod tests {
         let end = 2 * page + 116 + b.len() + 9;
         let file = gather(&pieces, page..end);
         let expected: Vec<[u8; 32]> = file.chunks(page).map(bald_sha256::sha256).collect();
-        assert_eq!(page_hashes(&pieces, page..end), expected);
+        assert_eq!(bald_test_support_par::par(|par| page_hashes(par, &pieces, page..end)), expected);
     }
 
     #[test]
