@@ -101,13 +101,26 @@ impl<'link> TwinIndex<'link> {
         })
     }
 
+    /// The symbols defined in COMDAT group member `section`, sorted. Only
+    /// group members are asked about, so symbols elsewhere (the bulk of an
+    /// object's local labels, which LoongArch keeps for relaxation and for
+    /// its debug line tables) are not collected.
     fn names(&self, file: usize, section: usize) -> &[(&'link [u8], u8, u8)] {
         let map = self.symbol_names[file].get_or_init(|| {
             let object = self.files[file];
+            let mut member = vec![false; object.sections.len()];
+            for group in object.comdat_groups {
+                for &section in group.members {
+                    if let Some(flag) = member.get_mut(section.index()) {
+                        *flag = true;
+                    }
+                }
+            }
             let mut map: SymbolNames<'link> = FxHashMap::default();
             for (index, symbol) in object.symbols.iter().enumerate() {
                 if symbol.sym_type() != bald_elf_types::STT_SECTION
                     && let Some(section) = object.sym_real_section(index)
+                    && member[section.index()]
                 {
                     map.entry(section.index()).or_default().push((
                         object.sym_name(symbol),
