@@ -731,17 +731,16 @@ pub fn write_auxiliary(
 
 type ExidxOffsets = Vec<(u64, Option<u64>)>;
 
-#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: takes a public std Mutex, over serial work")]
 pub fn write_auxiliary_remapped(
     out: &mut [u8],
     arch: Arch,
     outsecs: &[OutputSection],
     emit_relocs: &[OutputRelocationSection],
     script_writes: &[ScriptWrite],
-    offsets: Option<&std::sync::Mutex<ExidxOffsets>>,
+    offsets: Option<&bald_par::Mutex<ExidxOffsets>>,
     stubs: Option<VeneerLayout<'_>>,
 ) -> anyhow::Result<()> {
-    let offsets = offsets.filter(|_| arch.is_arm()).map(|m| m.lock().unwrap());
+    let offsets = offsets.filter(|_| arch.is_arm()).map(|m| m.with(|offsets| offsets.clone()));
     for relocations in emit_relocs {
         let section = &outsecs[relocations.section];
         let start = section.offset.get() as usize;
