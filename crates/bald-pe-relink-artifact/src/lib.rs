@@ -51,12 +51,22 @@ impl Proof {
         }
         let sides = SideOutputs::read(&requested)?;
         let old = read_bounded::<{ 1 << 20 }>(&proof_path(cache)?)?;
-        // A build tool setting its outputs' times (Siso sets every output's
-        // when one is unchanged, as a patch leaves an import library) moves
-        // their change times alone. A small artifact the replay payload keeps
-        // must still hold its bytes; the PDB, too large to keep, is trusted
-        // on its file, size and modification time.
-        let drifted = (old != sides.proof()).then(|| sides.change_time_drift(&old)).flatten();
+        // A build tool may set a step's outputs' times (Siso gives every
+        // output one new time when one came out unchanged, as a patch leaves
+        // an import library and a null link every output). That moves their
+        // change times, and after a null link their modification times, the
+        // image's included; a PDB dated as the image was is then the same
+        // file, its image's digest proven by the re-placing patch an image
+        // whose times moved must take. A small artifact the replay payload
+        // keeps must still hold its bytes; the PDB, too large to keep, is
+        // trusted on its file, size and times.
+        let dated = cache.loaded().and_then(|loaded| {
+            let image = bald_output_stat::stat_output(request.output)?.identity;
+            ((image.inode, image.device, image.size) == (loaded.out_ino, loaded.out_dev, loaded.out_size)
+                && image.mtime_ns != loaded.out_mtime_ns)
+                .then_some(image.mtime_ns)
+        });
+        let drifted = (old != sides.proof()).then(|| sides.time_drift(&old, dated)).flatten();
         let intact = old == sides.proof() || drifted.is_some();
         if intact && sides.all_missing() {
             return Some(Self {

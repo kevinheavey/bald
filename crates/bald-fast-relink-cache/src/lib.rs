@@ -396,14 +396,13 @@ fn output_is_current(loaded: &Loaded<'_>, output: &std::path::Path, cache: Optio
         .is_some_and(|stat| stat.metadata.is_file() && is_loaded_output(loaded, &stat, false, cache))
 }
 
-/// Whether the output is the recorded file, of the recorded size and
-/// modification time, and only its change time moved.
+/// Whether the output is the recorded file, of the recorded size, with
+/// moved times: perhaps a build tool set them (Siso, after a null link, gives
+/// the step's outputs one new time). Only an image digest proves its bytes.
 fn output_times_moved(loaded: &Loaded<'_>, output: &std::path::Path) -> bool {
     bald_output_stat::stat_output(output).is_some_and(|stat| {
         let id = stat.identity;
-        stat.metadata.is_file()
-            && (id.inode, id.device, id.size, id.mtime_ns)
-                == (loaded.out_ino, loaded.out_dev, loaded.out_size, loaded.out_mtime_ns)
+        stat.metadata.is_file() && (id.inode, id.device, id.size) == (loaded.out_ino, loaded.out_dev, loaded.out_size)
     })
 }
 

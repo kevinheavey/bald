@@ -16,6 +16,7 @@ bald-input-cache-io.workspace = true
 bald-input-cache-state.workspace = true
 bald-input-load.workspace = true
 bald-output-side.workspace = true
+bald-output-stat.workspace = true
 bald-output-io.workspace = true
 bald-pe-driver-types.workspace = true
 bald-relink-artifact.workspace = true
@@ -30,5 +31,4 @@ bald-env = { path = "../bald-env" }
 bald-input-cache-format = { path = "../bald-input-cache-format" }
 bald-input-name = { path = "../bald-input-name" }
 bald-input-storage = { path = "../bald-input-storage" }
-bald-output-stat.workspace = true
 tempfile.workspace = true

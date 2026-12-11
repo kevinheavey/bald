@@ -24,10 +24,10 @@ pub enum FastRelinkMiss {
     NullOnly,
     ManifestMissing,
     OutputChanged,
-    /// The existing output's change time moved, nothing else of its
-    /// identity: a build tool set its times (Siso sets every output's).
-    /// Only a proof of its contents (a re-placing patch's image digest) may
-    /// reuse it.
+    /// The existing output is the recorded file, of the recorded size, and
+    /// its times moved: perhaps a build tool set them (Siso gives a step's
+    /// outputs one new time when one came out unchanged). Only a proof of
+    /// its contents (a re-placing patch's image digest) may reuse it.
     OutputTimesChanged,
     ManifestRejected,
     InputProofFailed,
@@ -118,7 +118,7 @@ impl std::fmt::Display for FastRelinkMiss {
             Self::NullOnly => "the previous link ran LTO, so only an unchanged relink can reuse it",
             Self::ManifestMissing => "the cache has no input manifest",
             Self::OutputChanged => "the existing output changed outside the linker",
-            Self::OutputTimesChanged => "only the existing output's change time moved (a build tool set its times)",
+            Self::OutputTimesChanged => "the existing output's times moved (a build tool may have set them)",
             Self::ManifestRejected => "the cached input manifest is invalid or incompatible",
             Self::InputProofFailed => "an input could not be proven unchanged or stable",
             Self::OrderingInputsChanged => "changed input bytes affect section ordering",
