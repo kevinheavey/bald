@@ -1,13 +1,11 @@
 use std::fs;
-use std::process::Command;
 
 use serde_json::json;
 
-use super::super::successful;
 use super::evaluate;
 
 #[test]
-#[ignore = "requires the validation Python toolchain and a thin-archive archiver"]
+#[ignore = "requires the validation Python toolchain"]
 fn discovers_link_inputs_and_rewrites_saved_build_paths() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
@@ -17,7 +15,23 @@ fn discovers_link_inputs_and_rewrites_saved_build_paths() {
         fs::write(root.join("build/obj").join(name), b"\x7fELF").unwrap();
     }
     fs::write(root.join("app.map"), "{ global: *; };\n").unwrap();
-    successful(Command::new("ar").current_dir(root).args(["rcT", "build/lib/libthin.a", "build/obj/member.o"]));
+    // A GNU thin archive of build/obj/member.o, byte for byte as `ar rcT`
+    // writes it (BSD ar, as on macOS, writes no thin archives): a long-name
+    // table naming the member by its path from the archive's directory, and
+    // the member's header, whose bytes stay in that file.
+    let names = "../obj/member.o/\n\n";
+    let archive = format!(
+        "!<thin>\n{:<48}{:<10}`\n{names}{:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+        "//",
+        names.len(),
+        "/0",
+        0,
+        0,
+        0,
+        644,
+        4
+    );
+    fs::write(root.join("build/lib/libthin.a"), archive).unwrap();
     let arguments = [
         "-pie",
         "-dynamic-linker",
