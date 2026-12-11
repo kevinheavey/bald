@@ -101,3 +101,25 @@ fn clearing_leftovers_releases_this_links_reservation_of_the_name() {
     assert!(staging.reservation().take(&working).is_none(), "the reservation outlived its working file");
     assert!(!working.exists(), "the released reservation's file was left behind");
 }
+
+/// A fresh preparation or open takes the link's reserved file rather than
+/// creating another at its name, but only while the file is still there.
+#[test]
+fn a_reserved_working_file_is_taken_only_while_it_holds_the_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("out");
+    let staging = Staging::default();
+    let working = staging.working_path(&path).unwrap();
+    let file = std::fs::File::create(&working).unwrap();
+    staging.reservation().hold(&working, 4096, std::thread::spawn(move || Some(file)));
+    let taken = staging.take_reserved(&working).expect("the reserved file at its name");
+    // Handed back unprepared, it is taken again.
+    staging.reservation().hold_done(&working, 4096, taken);
+    assert!(staging.take_reserved(&working).is_some());
+    // Once the name holds another file, the reserved one is not used.
+    let file = std::fs::File::create(&working).unwrap();
+    staging.reservation().hold(&working, 4096, std::thread::spawn(move || Some(file)));
+    std::fs::remove_file(&working).unwrap();
+    std::fs::write(&working, b"another").unwrap();
+    assert!(staging.take_reserved(&working).is_none());
+}

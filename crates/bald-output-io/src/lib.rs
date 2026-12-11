@@ -948,12 +948,7 @@ fn open_staged(
 ) -> Result<Option<(std::fs::File, bool)>> {
     transaction.ensure_path_untracked(path)?;
     // A reserved fresh file is this link's own, staged at `working`.
-    // Used only while it is still the file at `working`.
-    let reserved = transaction.staging.reservation().take(&working).filter(|file| {
-        let identity = |metadata: std::fs::Metadata| bald_output_stage::file_identity(file, &metadata);
-        let ours = file.metadata().ok().and_then(identity);
-        ours.is_some() && std::fs::symlink_metadata(&working).ok().and_then(identity) == ours
-    });
+    let reserved = transaction.staging.take_reserved(&working);
     if reserved.is_none() {
         transaction.staging.clear_leftovers(path, &working);
     }

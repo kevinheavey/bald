@@ -117,6 +117,18 @@ impl LayoutPrepopulate {
         let Some(working) = staging.working_path(path) else {
             return Ok(None);
         };
+        // A fresh output this link reserved early (`reserve_fresh`) is
+        // prepared in place, its blocks already allocated.
+        if let Some(file) = staging.take_reserved(&working) {
+            // One the writers fault unprepared (see `prepare`) goes back to
+            // the reservation, its allocation kept for the output's open.
+            if len <= bald_large_folio_output::UNPREPARED_MAX_BYTES && bald_large_folio_output::large_folios(&file) {
+                let allocated = file.metadata().map_or(0, |metadata| metadata.len());
+                staging.reservation().hold_done(&working, allocated, file);
+                return Ok(None);
+            }
+            return Self::prepare(staging, path, working, file, false, (len, limit), workers, mode, allow_tmpfs);
+        }
         staging.clear_leftovers(path, &working);
         let (file, reused) = match std::fs::symlink_metadata(path) {
             Ok(metadata) if metadata.is_dir() => return Ok(None),

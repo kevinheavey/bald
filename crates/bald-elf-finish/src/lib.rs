@@ -669,16 +669,6 @@ pub fn finish_link_expanded<'link>(
     } else {
         0
     };
-    // A fresh output reserved from the command line (`reserve_fresh`) grows
-    // toward its image once its live bytes are known: images ran 1.04-1.44x
-    // this bound, and allocating an undershoot's rest at the output's open
-    // costs ten times what cutting an overshoot costs beside the writes.
-    let reservation = output_transaction.staging().reservation();
-    if reservation.requested().is_some() {
-        let live = early_live_file_bytes.or(price_sparse.then_some(live_file_bytes));
-        let live = live.unwrap_or_else(|| memory::live_file_section_bytes(&files, &discarded));
-        reservation.grow(memory::unmerged_image_lower_bound(&files, live, full_symtab) as u64 * 4 / 3);
-    }
     let sparse_mib = price_sparse
         .then(|| PRODUCTION.late_sparse_prepopulate_mib(files.len(), total_file_bytes, live_file_bytes))
         .flatten();
@@ -696,6 +686,17 @@ pub fn finish_link_expanded<'link>(
         }
     }
     drop(early_sparse_prepopulate);
+    // A fresh output reserved from the command line (`reserve_fresh`) and not
+    // taken by a preparation above grows toward its image now that its live
+    // bytes are known: images ran 1.04-1.44x this bound, and allocating an
+    // undershoot's rest at the output's open costs ten times what cutting an
+    // overshoot costs beside the writes.
+    let reservation = output_transaction.staging().reservation();
+    if reservation.requested().is_some() {
+        let live = early_live_file_bytes.or(price_sparse.then_some(live_file_bytes));
+        let live = live.unwrap_or_else(|| memory::live_file_section_bytes(&files, &discarded));
+        reservation.grow(memory::unmerged_image_lower_bound(&files, live, full_symtab) as u64 * 4 / 3);
+    }
     // Under the image bound's conditions nothing shrinks the image after layout sizes it.
     let keeps = !args.common.strip_all && !args.common.discard_locals;
     let symbol_tail = || memory::symbol_tail_lower_bound(keeps, &files, &discarded, &resolution.globals);
