@@ -281,6 +281,17 @@ impl Par {
         rayon::broadcast(|context| f(&Par::new(), context))
     }
 
+    /// `pool.in_place_scope_fifo(f)`: a FIFO scope on `pool`, with `f` on
+    /// this thread.
+    #[inline]
+    pub fn in_place_scope_fifo_in<'scope, R>(
+        &self,
+        pool: &rayon::ThreadPool,
+        f: impl FnOnce(&Par, &ScopeFifo<'scope>) -> R,
+    ) -> R {
+        pool.in_place_scope_fifo(|scope| f(self, ScopeFifo::wrap(scope)))
+    }
+
     /// `rayon::spawn`: `f` some time later, on some worker.
     #[inline]
     pub fn spawn(&self, f: impl FnOnce(&Par) + Send + 'static) {
