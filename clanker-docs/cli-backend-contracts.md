@@ -307,7 +307,7 @@ python3 scripts/verify-pe-extended-characteristics.py --linker target/release/ba
 
 ## PE base relocations and image protection
 
-The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. A further family covers Bald's IFC extensions. Its parser test checks the literal `/ifcdebugrecords:no`, both switch orders and the joined `/ifcmap:` path. The COFF drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.
+The GNU PE emulation inventory covers 71 names and the number of following operands they own. The LLVM MinGW inventory groups 311 spellings into 86 families, including four spellings of two Bald-specific aliases. The COFF effect inventory assigns all 900 rows of the pinned lld-link table to 117 families. Three additional families cover IFC debug records, CLR compatibility switches and Windows metadata. The IFC parser test checks the literal `/ifcdebugrecords:no`, both switch orders and the joined `/ifcmap:` path. The COFF drift test reconstructs exact spellings and operand forms, including literal colon values, joined arguments, the four slash-option prefixes and the double-dash options. It separately checks the names of Bald's extra slash handlers. An inventory entry records where a spelling belongs. Semantic evidence for this group follows below.
 
 Kani checks the GNU PE handler's initial defaults and one transition from **every** previous combination of relocation, dynamic-base, high-entropy and NX settings. Switching off relocations must clear dynamic base and high entropy. Switching high entropy back on must restore both prerequisites. NX must survive either change. This step composes for any finite history of the eleven spellings in the harness. Removing the relocation update from the real high-entropy handler in a disposable build made Kani fail the relocation assertion.
 
@@ -380,7 +380,7 @@ Each spelling below belongs to a named option family. The drift tests compare th
 | LLVM ELF | 657 spellings | 72 | Exact dash prefixes, joined variants including literal plugin suboptions, and operand form |
 | GNU ELF | 228 long names | 63 | GNU dash rules and required, optional or absent arguments |
 | Mach-O | 387 spellings | 85 | Exact names and operand forms, including options that own two, three or four following words |
-| LLVM COFF | 900 pinned spellings and 6 Bald extension forms | 118 | Slash and dash variants, colon values, and separate Bald extensions |
+| LLVM COFF | 900 pinned spellings and 12 Bald extension forms | 120 | Slash and dash variants, colon values, and separate Bald extensions |
 | LLVM MinGW | 311 spellings | 86 | Exact names, including Bald aliases, and operand forms |
 | GNU PE emulation | 71 names | 40 | Option names and whether a following operand is required |
 | Wasm | 218 named spellings | 89 | One primary effect for each spelling in the independent token-role inventory |
@@ -1214,4 +1214,20 @@ An x86-64 COFF link places an input and an invalid UTF-8 IFC map between opposit
 
 ```sh
 cargo test --locked --no-default-features -p bald --test pe_rad -- ifc_
+```
+
+## Compatibility options on native COFF images
+
+The CLR compatibility handler accepts joined values for `/clrthreadattribute`, `/clrimagetype` and `/clrsupportlasterror`. A colon with an empty value counts as joined. `/clrunmanagedcodecheck` also accepts the bare spelling. The Windows metadata switch accepts `/winmd:no` in any ASCII letter case. These are six extension forms across five keys. Cargo tests compare their reviewed forms with the production handler.
+
+The native image survey links the same x86-64 object with each of six accepted and six rejected spellings, on either side of the input. It runs both named COFF and automatic dispatch with warnings promoted to errors. All 50 invocations met the oracle, including one baseline per driver. Each accepted option produced exactly the baseline executable bytes and no side file. Each rejected slash option named the unknown key and left no output. For comparison, pinned LLD 23.1.5 linked the baseline and diagnosed `/CLRTHREADATTRIBUTE:STA`, `/clrunmanagedcodecheck`, `/winmd:no` and `/winmd:yes` as missing files. These extensions implement Microsoft compatibility on native images.
+
+Three Kani harnesses exercise the production fallback handler on canonical lowercase keys. One checks every valid UTF-8 value up to four bytes, plus absence, for Windows metadata. Two others cover 24 distinct keys, each with an absent value, an empty joined value and a representative nonempty joined value. They check bare-only, joined-only and dual-form rules separately. All six cover goals were reached. Changing the handler in a disposable build to accept every joined Windows metadata value failed the Kani acceptance assertion and the inventory-form test. The three solver runs took 17, 14 and 27 seconds respectively on the Cloud host.
+
+The twenty pinned compatibility keys account for 22 accepted forms. A separate link survey puts each form before and after the object using Bald's named COFF driver, automatic selection and pinned LLD. A successful command must leave exactly one output file, byte-identical to that driver's own baseline. This covers a native x86-64 executable without debug data or exports. These 135 invocations include 45 pinned LLD invocations. The complete survey passed 625 producer cases and 260 consumer links. Other values, input kinds and effects of other options in the same inventory families remain open.
+
+```sh
+cargo test --locked -p bald-args-pe-compat --test compatibility_forms
+python3 scripts/kani.py bald-args-pe-compat
+python3 scripts/verify-pe-output-names.py --linker target/release/bald
 ```

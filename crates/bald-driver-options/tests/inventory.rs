@@ -112,6 +112,19 @@ fn target_table_and_coff_handler_names_have_ownership_rules() {
             }
         }
     }
+    // lld::handle also delegates link.exe compatibility names to ignored().
+    let compatibility = include_str!("../../bald-args-pe-compat/src/lib.rs");
+    let body = compatibility.split_once("pub fn ignored(").unwrap().1.split_once("\n}").unwrap().0;
+    for line in body.lines().map(str::trim) {
+        let name = line.trim_start_matches("| ").strip_prefix('"').and_then(|s| s.strip_suffix('"')).or_else(|| {
+            line.split_once("if name == \"").and_then(|(_, rest)| rest.split_once('"')).map(|(name, _)| name)
+        });
+        if let Some(name) = name
+            && !catalog.contains(name)
+        {
+            extensions.insert(name);
+        }
+    }
     let reviewed: BTreeSet<_> = rows(include_str!("data/coff-option-effects.txt"))
         .flat_map(|(_, forms)| forms.split_whitespace())
         .filter_map(|form| form.strip_prefix("+/"))

@@ -79,6 +79,42 @@ def check_case(driver, reference, work, args, image, library, module, dll, repor
             check_consumer(reference, dest / os.fsdecode(library), module, work)
 
 
+def check_native_compatibility(driver, obj, work, accepted, rejected=(), bald=True):
+    with tempfile.TemporaryDirectory(dir=work) as directory:
+        dest = Path(directory)
+        image = dest / "native.exe"
+        command = [driver, *(["--no-fork"] if bald else []), "/wx", "/timestamp:0", "/entry:entry", "/subsystem:console",
+                   "/nodefaultlib", "/out:native.exe"]
+        run([*command, obj], dest)
+        baseline = image.read_bytes()
+        for flag in (*accepted, *rejected):
+            for words in ((flag, obj), (obj, flag)):
+                image.unlink(missing_ok=True)
+                result = subprocess.run([*command, *words], cwd=dest, capture_output=True, text=True, timeout=25)
+                if flag in accepted:
+                    if result.returncode or set(dest.iterdir()) != {image} or image.read_bytes() != baseline:
+                        raise ValueError((driver, words, result.returncode, result.stderr))
+                elif (result.returncode <= 0 or any(dest.iterdir())
+                      or "unknown option " + flag.split(":")[0] not in result.stderr.lower()):
+                    raise ValueError((driver, words, result.returncode, result.stderr))
+    return 1 + 2 * (len(accepted) + len(rejected))
+
+
+def managed_metadata_options(driver, obj, work):
+    accepted = ["/CLRTHREADATTRIBUTE:STA", "/clrimagetype:", "/clrsupportlasterror:SYSTEMDLL",
+                "/clrunmanagedcodecheck", "/clrunmanagedcodecheck:NO", "/WINMD:nO"]
+    rejected = ["/clrthreadattribute", "/clrimagetype", "/clrsupportlasterror", "/winmd", "/winmd:", "/winmd:yes"]
+    return check_native_compatibility(driver, obj, work, accepted, rejected)
+
+
+def lld_compatibility_options(driver, obj, work, bald):
+    accepted = ["/ignoreidl", "/throwingnew", "/editandcontinue", "/fastfail", "/kernel", "/pdbcompress",
+                "/emitpogophaseinfo", "/nocoffgrpinfo", "/noexp", "/novcfeature", "/errorreport:prompt",
+                "/idlout:a.idl", "/ilk:a.ilk", "/ltcgout:a.obj", "/maxilksize:1048576", "/tlbid:1",
+                "/tlbout:a.tlb", "/guardsym:entry", "/ltcg", "/ltcg:status", "/assemblydebug", "/assemblydebug:disable"]
+    return check_native_compatibility(driver, obj, work, accepted, bald=bald)
+
+
 def survey(linker, work):
     reference = reference_lld("lld-link")
     named = work / "lld-link"
@@ -101,7 +137,10 @@ def survey(linker, work):
                  ((b"/implib:old.lib", b"/implib:"), "default"),
                  ((b"/noimplib", b"/implib:old.lib"), "none"),
                  ((b"/implib:old.lib", b"/noimplib"), "none")]
-    producers = consumers = 0
+    producers = sum(managed_metadata_options(driver, work / ".obj", work) for driver in (named, linker))
+    producers += sum(lld_compatibility_options(driver, work / ".obj", work, bald=driver != reference)
+                     for driver in (reference, named, linker))
+    consumers = 0
     failures = []
     for (obj, declaration, out), dll, (switches, policy), response in product(
             layouts, (False, True), histories, (False, True)):
