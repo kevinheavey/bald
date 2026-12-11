@@ -982,3 +982,32 @@ incremental default places it (18 ms), since the earlier placed patch
 cleared the plain coordinates. A dev patch spends 6-9 ms loading its state
 (`patch-load`) and 5.3 ms rewriting the link-edit tables on about one CPU
 (`patch-linkedit`); placing and relocating take under 1 ms.
+
+2026-12-12, the same Mac at `92e5602b00`, after the APFS generation stamps
+(`a226b77519`), plain patches after placed ones (`db1e2145e2`) and the
+Linux session's patch speedups (`5b56b2d9b1`..`ebe68c1edf`); same tools,
+medians of 5 rounds, ms (publish job paused):
+
+| Workload, step | Bald default | `--incremental` | `--no-incremental` | `ld64.lld` | Apple `ld` |
+|---|---:|---:|---:|---:|---:|
+| release, clean link | 26.2 | 17.5 | 17.1 | 49.4 | 35.2 |
+| release, rebuild without changes | 5.4 | 5.4 | 5.2 | 48.4 | 33.9 |
+| release, edits (declined: placed-code share) | 19.0-19.2 | 19.1-19.3 | 16.5-16.7 | 48.6-49.0 | 33.6-34.4 |
+| dev, clean link | 32.1 | 32.2 | 33.1 | 85.7 | 56.6 |
+| dev, rebuild without changes | 9.4 | 8.8 | 8.6 | 86.0 | 55.9 |
+| dev, message (placed) | 13.9 | 13.6 | 29.8 | 84.8 | 55.2 |
+| dev, same-size constant (plain) | 9.7 | 9.4 | 7.6 | 83.9 | 55.9 |
+| dev, longer body (placed) | 15.2 | 15.2 | 29.9 | 86.6 | 54.7 |
+| dev, added function (placed) | 19.1 | 20.0 | 29.5 | 85.6 | 56.0 |
+| dev, revert (placed) | 16.7 | 16.4 | 28.7 | 84.8 | 56.4 |
+
+Dev edits now relink 1.5-2.1x faster than a full link, and 4-6x faster
+than Apple `ld`; the same-size constant takes the plain patch again. Its
+phases (`--stats`, medians of 10): `patch-load` 7.2 ms on one CPU,
+`patch-link` 1.2, `patch-linkedit` 1.0, `patch-tables` 0.7, `patch-place`
+0.4, `patch-sign` 0.2 (function and revert: 1.3-2.0 ms each for place,
+tables, linkedit and link). Most of `patch-load` is proving the inputs
+twice: the relink probe (`foreign_relink_within`) and the codegen-unit
+churn path (`foreign_relink_manifest`) each run `prove_inputs`, which
+stats and reads the write generation of all ~260 inputs. Release edits
+still decline, 2.4 ms (14%) slower than `--no-incremental`.

@@ -101,7 +101,10 @@ impl<'a, 'link> FileSymbolContext<'a, 'link, '_> {
 
 /// Whether `.symtab` leaves out an assembler temporary placed so: GNU ld's
 /// default keeps those outside SHF_MERGE sections, except on RISC-V and
-/// LoongArch, whose relaxation labels its backends never keep.
+/// LoongArch, whose relaxation labels its backends never keep, and neither
+/// do mold or Wild: Bald leaves those out in every mode. ld.lld keeps them,
+/// which on a CMake LoongArch link was 520k of 532k locals, half the
+/// output, and labels like `L0^A` that profilers then name code after.
 /// LLD drops them in SHF_MERGE inputs even when `-O0` disables merging.
 #[cold]
 fn drops_temporary(
@@ -114,13 +117,19 @@ fn drops_temporary(
         Temporaries::None => true,
         Temporaries::All => false,
         Temporaries::OutsideMerge => {
-            !lld && relaxing_machine(object.e_machine)
+            relaxing_machine(object.e_machine)
                 || placed.is_some_and(|(section, placement)| {
                     placement.out_sec == MERGE_SEC
                         || lld && object.sections[section.index()].sh_flags & bald_elf_types::SHF_MERGE != 0
                 })
         }
     }
+}
+
+/// Whether LLD's narrower temporary names (`.L` only) apply: not on the
+/// relaxing machines, where every assembler temporary goes.
+fn lld_labels(context: &FileSymbolContext<'_, '_, '_>, object: FileRef<'_>) -> bool {
+    context.prep.lld && !relaxing_machine(object.e_machine)
 }
 
 /// The machines whose links delete instruction bytes and lay out again
@@ -406,7 +415,7 @@ fn visit_local<'a, 'link, const CURSOR: bool, const IFUNCS: bool, const WIDE: bo
     };
     let name_tail = object.sym_name_tail(symbol);
     if name_tail.first().copied().unwrap_or(0) == 0
-        || assembler_local(name_tail, context.prep.lld)
+        || assembler_local(name_tail, lld_labels(context, object))
             && !anchors.contains(&index)
             && drops_temporary(context.temporaries, context.prep.lld, object, placed)
     {
@@ -735,7 +744,7 @@ fn build_object_symbols_inner<'a, 'link, const CURSOR: bool, const IFUNCS: bool,
                     .filter(|symbol| {
                         let name = object.sym_name_tail(symbol);
                         name.first().copied().unwrap_or(0) != 0
-                            && (!assembler_local(name, context.prep.lld)
+                            && (!assembler_local(name, lld_labels(context, object))
                                 || !drops_temporary(
                                     if context.prep.emit_relocs && object.e_machine == bald_elf_types::EM_RISCV {
                                         Temporaries::All
