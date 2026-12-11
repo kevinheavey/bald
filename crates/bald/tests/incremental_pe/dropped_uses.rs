@@ -135,6 +135,9 @@ fn members_renaming_a_shared_literal_still_patch() {
     members("revision_two");
     let log = link_incremental(&t, &inputs);
     assert!(log.contains("patch-link"), "{log}");
+    // Nothing refers to the literal undefined: its copies select no member,
+    // so the first patch needs no second look at the archives.
+    assert!(!log.contains("selection dependencies changed"), "{log}");
     members("revision_three");
     let log = link_incremental(&t, &inputs);
     assert!(log.contains("patch-link"), "{log}");
