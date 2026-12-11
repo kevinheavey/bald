@@ -31,16 +31,13 @@ pub fn dropped(
     // The names patched objects referred to: those the full link recorded
     // few referrers for (one pass, as the patch's objects are few), and
     // those patches recorded since.
-    let mut candidates = Vec::new();
-    for (at, &object) in state.referencer_objects.iter().enumerate() {
-        if patched(object) {
-            let entry = state.referencers.partition_point(|r| r.1 as usize <= at) - 1;
-            if candidates.last() != Some(&entry) {
-                candidates.push(entry);
-            }
-        }
-    }
+    // The full link's whole table, scanned in parallel, in order.
     use rayon::prelude::*;
+    let mut candidates: Vec<usize> = (state.referencer_objects.par_iter().enumerate())
+        .filter(|&(_, &object)| patched(object))
+        .map(|(at, _)| state.referencers.partition_point(|r| r.1 as usize <= at) - 1)
+        .collect();
+    candidates.dedup();
     let now: FxHashSet<u128> = (objects.par_iter())
         .flat_map(|(_, object)| {
             (object.symbols.par_iter())

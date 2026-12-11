@@ -77,24 +77,21 @@ fn alias_over_member<'o>(state: &State, oi: usize, object: &'o CoffObject<'_>) -
 
 /// A name of `State::chain_names` the object now refers to or defines other
 /// than as before: lld-link may now apply, or no longer apply, an alias to it.
-fn chain_change(state: &State, oi: usize, object: &CoffObject<'_>) -> Option<String> {
+fn chain_change(state: &State, oi: usize, object: &CoffObject<'_>, keys: &[u128]) -> Option<String> {
     if state.chain_names.is_empty() {
         return None;
     }
-    let key = bald_pe_incr_state::state::name_key;
     let old = |k: u128| {
         (state.chain_names)
             .binary_search_by(|&(n, o, _)| (n, o).cmp(&(k, oi as u32)))
             .map_or(0, |i| state.chain_names[i].2)
     };
     let mut now: FxHashMap<u128, (&[u8], u8)> = FxHashMap::default();
-    for symbol in &object.symbols {
-        let name = object.symbol_name(symbol);
-        let k = key(name);
+    for (symbol, &k) in object.symbols.iter().zip(keys) {
         if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && (state.chain_names).binary_search_by(|&(n, o, _)| (n, o).cmp(&(k, u32::MAX))).is_ok()
         {
-            now.entry(k).or_insert((name, 0)).1 |= if symbol.section_number > 0 { 2 } else { 1 };
+            now.entry(k).or_insert((object.symbol_name(symbol), 0)).1 |= if symbol.section_number > 0 { 2 } else { 1 };
         }
     }
     if let Some((_, &(name, _))) = now.iter().find(|&(&k, &(_, bits))| old(k) != bits) {
@@ -254,7 +251,7 @@ pub fn place(
     let pinned: FxHashMap<u128, &Pinned> =
         detail.pinned.iter().filter(|p| !unused(p.key)).map(|p| (p.key, p)).collect();
     let own: rustc_hash::FxHashSet<u128> = detail.pinned.iter().map(|p| p.key).collect();
-    if let Some(name) = chain_change(state, oi, object) {
+    if let Some(name) = chain_change(state, oi, object, &symbol_keys) {
         return Err(format!(
             "{} changes whether {name}, which an /ALTERNATENAME names, is referenced or defined",
             object.name,

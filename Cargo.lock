@@ -15251,6 +15251,7 @@ dependencies = [
  "bald-pe-incr-roots",
  "bald-pe-incr-source-state",
  "bald-pe-incr-state",
+ "bald-rayon",
  "bald-relink-reason",
 ]
 
@@ -15547,6 +15548,7 @@ dependencies = [
  "bald-pe-incr-symbol-policy",
  "bald-pe-incr-synthetic",
  "bald-pe-write-plan",
+ "bald-rayon",
  "rustc-hash",
 ]
 

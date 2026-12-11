@@ -245,7 +245,17 @@ pub fn comdat_selection_digest(
     dropped: impl Fn(usize) -> bool + Sync,
     resolved: impl Fn(&[u8]) -> bool + Sync,
 ) -> u64 {
-    match contents_comdats_digest(object, roles) {
+    with_contents(object, roles, (dropped, resolved), contents_comdats_digest(object, roles))
+}
+
+/// `comdat_selection_digest`, given `contents_comdats_digest`'s answer.
+fn with_contents(
+    object: &CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    (dropped, resolved): (impl Fn(usize) -> bool + Sync, impl Fn(&[u8]) -> bool + Sync),
+    contents: u64,
+) -> u64 {
+    match contents {
         0 => discarded_comdats_digest(object, roles, dropped, resolved),
         contents => {
             let mut bytes = discarded_comdats_digest(object, roles, dropped, resolved).to_le_bytes().to_vec();
@@ -262,33 +272,37 @@ pub fn comdat_digests(
     roles: &[Option<bald_pe_comdat::Comdat<'_>>],
     dropped: impl Fn(usize) -> bool + Sync,
 ) -> (u64, u64) {
-    (comdat_selection_digest(object, roles, dropped, |_| true), contents_comdats_digest(object, roles))
+    let contents = contents_comdats_digest(object, roles);
+    (with_contents(object, roles, (dropped, |_: &[u8]| true), contents), contents)
 }
 
 /// The object's COMDATs a full link selects by their contents: each one's
 /// selection, key, size and bytes; 0 if it has none.
-pub fn contents_comdats_digest(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<'_>>]) -> u64 {
-    let mut chosen: Vec<_> = roles
-        .iter()
-        .enumerate()
-        .filter_map(|(si, role)| match role {
-            Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
-                if !matches!(
-                    *selection,
-                    bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
-                ) =>
-            {
-                let header = object.sections.get(si)?;
-                let contents = twox_hash::XxHash3_128::oneshot(object.section_data(header));
-                Some((*key, *selection, header.size_of_raw_data, contents))
-            }
-            _ => None,
-        })
-        .collect();
+pub fn contents_comdats_digest<'r>(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<'r>>]) -> u64 {
+    use rayon::prelude::*;
+    let chosen = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
+        Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
+            if !matches!(
+                *selection,
+                bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
+            ) =>
+        {
+            let header = object.sections.get(si)?;
+            let contents = twox_hash::XxHash3_128::oneshot(object.section_data(header));
+            Some((*key, *selection, header.size_of_raw_data, contents))
+        }
+        _ => None,
+    };
+    // Each copy's bytes are hashed, in parallel in a large object.
+    let mut chosen: Vec<_> = if roles.len() < 1024 {
+        roles.iter().enumerate().filter_map(chosen).collect()
+    } else {
+        roles.par_iter().enumerate().filter_map(chosen).collect()
+    };
     if chosen.is_empty() {
         return 0;
     }
-    chosen.sort_unstable();
+    chosen.par_sort_unstable();
     let mut bytes = Vec::new();
     for (key, selection, size, contents) in chosen {
         bytes.push(selection);

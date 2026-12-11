@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rayon.workspace = true
 bald-pe-incr-absolute.workspace = true
 bald-pe-incr-source-state.workspace = true
 bald-input-cache-state.workspace = true
