@@ -6231,6 +6231,7 @@ dependencies = [
  "bald-aarch64-memtag",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-args-elf-formats",
  "bald-arm-attributes",
  "bald-dynamic",
  "bald-elf-abi",

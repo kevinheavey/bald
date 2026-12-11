@@ -157,3 +157,35 @@ fn lld_gdb_index_without_pubnames_links_under_fatal_warnings() {
     let out = w.run(&w.ld_path(Linker::Bald), &[&args[..], &["bald.so"]].concat());
     assert!(out.status.success(), "bald refuses the link LLD 23 accepts:\n{}", String::from_utf8_lossy(&out.stderr));
 }
+
+/// lld loads a `.deplibs` name `foo` by searching `-L` for `libfoo.so` or
+/// `libfoo.a`, and skips it only when that search finds a file already
+/// loaded. Bald skipped it whenever any command-line file was named
+/// `libfoo.*`, wherever it lived and whatever it held, so here the call
+/// to `foo_sym` (only in `L2/libfoo.so`) was left undefined.
+#[test]
+fn dependent_libraries_are_not_skipped_for_unrelated_files_of_the_same_name() {
+    let Some(w) = Work::new(&["llvm-mc", "llvm-ar"]) else {
+        return;
+    };
+    for dir in ["L2", "L3"] {
+        std::fs::create_dir_all(w.path(dir)).unwrap();
+    }
+    w.asm("f.o", ".globl foo_sym\n.type foo_sym,@function\nfoo_sym: ret\n");
+    w.ld_ok(Linker::Reference, &["-shared", "-soname", "B", "-o", "L2/libfoo.so", "f.o"]);
+    w.asm("other.o", ".globl other_sym\nother_sym: ret\n");
+    w.ok("llvm-ar", &["rc", "L3/libfoo.a", "other.o"]);
+    w.asm("libfoo.helpers.o", ".globl helper_sym\nhelper_sym: ret\n");
+    w.asm(
+        "d.o",
+        ".section .deplibs,\"MS\",@llvm_dependent_libraries,1\n.asciz \"foo\"\n\
+         .text\n.globl _start\n_start: call foo_sym@PLT\n",
+    );
+    for unrelated in ["L3/libfoo.a", "libfoo.helpers.o"] {
+        for linker in [Linker::Reference, Linker::Bald] {
+            w.ld_ok(linker, &["d.o", unrelated, "-LL2", "-o", "out"]);
+            let dynamic = w.readelf(&["-d"], "out");
+            assert!(dynamic.contains("[B]"), "{linker:?} with {unrelated}: {dynamic}");
+        }
+    }
+}
