@@ -54,9 +54,12 @@ impl<'c> Transaction<'c> {
         }
         // Match the established ELF batch policy while retaining the final
         // output-identity commit marker and notes checksum ordering below.
-        if cfg!(target_os = "macos")
-            && plan.cache.rename.is_none()
-            && bald_performance_policy::fast_relink::PRODUCTION.mapped_commit(plan.files.len())
+        // A Rust build renames every codegen unit's object, which repairs
+        // each one's times and rewrites its path: hundreds of fields, one
+        // `pwrite` each, 2.4 ms of a 25 ms ripgrep re-place.
+        let renamed = plan.cache.rename.as_ref().map_or(0, |rename| rename.writes.len());
+        if bald_performance_policy::fast_relink::PRODUCTION
+            .mapped_commit(plan.files.len() + plan.cache.repairs.len() + renamed)
         {
             self.map();
         }
