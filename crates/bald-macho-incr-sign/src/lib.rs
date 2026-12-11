@@ -128,11 +128,7 @@ pub fn sign(
             })
             .collect::<Result<Vec<_>, String>>()
     };
-    let fresh = if fresh.len() as u64 * PAGE >= 1 << 20 {
-        bald_execution::threads::scope(|scope| scope.spawn(hash_pages).join().expect("page hashing panicked"))
-    } else {
-        hash_pages()
-    }?;
+    let fresh = hash_pages()?;
     for (index, hash) in fresh {
         hashes[index] = hash;
     }
