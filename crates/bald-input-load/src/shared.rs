@@ -3,8 +3,6 @@ use super::{InputContext, map_large};
 use anyhow::Result;
 use bald_error::implementation::io_context_message as io_msg;
 #[cfg(target_os = "linux")]
-use bald_input_io::locks::LockIgnoringPoison;
-#[cfg(target_os = "linux")]
 use bald_input_snapshots::mapping;
 use std::fs::{File, Metadata};
 use std::path::Path;
@@ -36,15 +34,15 @@ pub(super) fn map<'link, const MINIMUM_SHARED_LEN: u64>(
         // Wait only for openings of the same generation; failures leave a retry.
         let key = mapping::key(meta);
         let slot = context.shared_mappings[mapping::index(&key)].with(|shard| shard.entry(key).or_default().clone());
-        // `mapping::Shared` is bald-input-snapshots' `std::sync::Mutex`; mapping
-        // under it starts no parallel work.
-        let mut mapped = slot.lock_ignoring_poison();
-        if let Some(bytes) = *mapped {
-            return Ok(bytes);
-        }
-        let bytes = map_large(context, path, file, known_len)?;
-        *mapped = Some(bytes);
-        return Ok(bytes);
+        // Mapping under the slot's lock starts no parallel work.
+        return slot.with(|mapped| {
+            if let Some(bytes) = *mapped {
+                return Ok(bytes);
+            }
+            let bytes = map_large(context, path, file, known_len)?;
+            *mapped = Some(bytes);
+            Ok(bytes)
+        });
     }
     map_large(context, path, file, known_len)
 }
