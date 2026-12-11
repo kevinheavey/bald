@@ -37,7 +37,7 @@ env:
 
 jobs:
   build-linker:
-    if: contains(fromJSON('["all","arm","powerpc","sparc"]'), inputs.shard)
+    if: contains(fromJSON('["all","arm","powerpc","riscv","sparc"]'), inputs.shard)
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container:
@@ -86,8 +86,9 @@ jobs:
       matrix:
         shard: >-
           ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86-64","x86-32","arm-32","arm-64","arm-be","riscv-64","powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data","loongarch","s390x","sparc-insn","sparc-field","m68k-sh4"]' ||
+              '["x86-64","x86-32","arm-32","arm-64","arm-be","riscv-64","riscv-32","powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data","loongarch","s390x","sparc-insn","sparc-field","m68k-sh4"]' ||
               inputs.shard == 'sparc' && '["sparc-insn","sparc-field"]' ||
+              inputs.shard == 'riscv' && '["riscv-64","riscv-32"]' ||
               inputs.shard == 'arm' && '["arm-32","arm-64","arm-be"]' ||
               inputs.shard == 'powerpc' && '["powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data"]' ||
               format('[{0}]', toJSON(inputs.shard))) }}
@@ -111,7 +112,6 @@ jobs:
         id: grid
         env:
           GRID_SHARD: ${{ matrix.shard }}
-          FULL_GRID: ${{ inputs.shard == 'all' }}
           BUILD_LOCALLY: ${{ needs.build-linker.result == 'skipped' }}
         run: |
           case "$GRID_SHARD" in
@@ -121,7 +121,7 @@ jobs:
             arm-32) arches=arm; triples='arm-linux-gnueabihf' ;;
             arm-64) arches=aarch64; triples='aarch64-linux-gnu' ;;
             arm-be) arches=aarch64_be,armeb; triples='aarch64-linux-gnu arm-linux-gnueabihf' ;;
-            riscv) arches=riscv64,riscv32; triples='riscv64-linux-gnu' ;;
+            riscv-32) arches=riscv32; triples='riscv64-linux-gnu' ;;
             riscv-64) arches=riscv64; triples='riscv64-linux-gnu' ;;
             powerpc-32) arches=ppc32; triples='powerpc-linux-gnu' ;;
             powerpc-64-be) arches=ppc64; triples='powerpc64-linux-gnu' ;;
@@ -133,12 +133,6 @@ jobs:
             *) exit 1 ;;
           esac
           packages=(clang llvm)
-          if [[ "$FULL_GRID/$GRID_SHARD" == true/m68k-sh4 ]]; then
-            triples+=' riscv64-linux-gnu'
-            # RV32 uses clang and the same GNU assembler supplied on the RV64 worker.
-            packages+=(binutils-riscv64-linux-gnu)
-            echo "run_rv32=true" >> "$GITHUB_OUTPUT"
-          fi
           echo "GRID_ARCHES=$arches" >> "$GITHUB_ENV"
           echo "RELOC_GRID_TRIPLES=$triples" >> "$GITHUB_ENV"
           if [[ "$BUILD_LOCALLY" == true ]]; then
@@ -154,7 +148,9 @@ jobs:
           fi
           case "$GRID_SHARD" in
             arm-64|arm-be) packages+=(gcc-aarch64-linux-gnu) ;;
-            riscv|riscv-64) packages+=(gcc-riscv64-linux-gnu) ;;
+            riscv-64) packages+=(gcc-riscv64-linux-gnu) ;;
+            # RV32 uses clang with the Ubuntu RISC-V assembler.
+            riscv-32) packages+=(binutils-riscv64-linux-gnu) ;;
           esac
           echo "packages=${packages[*]}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/pinned-ubuntu
@@ -176,7 +172,6 @@ jobs:
           tar -xf "$RUNNER_TEMP/reloc-grid-bald.tar.zst" -C target/debug
           echo "RELOC_GRID_LLD=$PWD/target/debug/$GRID_RUST_LLD" >> "$GITHUB_ENV"
       - name: Fetch GNU binutils 2.44 and cross sysroots
-        id: fetch
         env:
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: scripts/reloc-grid/fetch-binutils.sh
@@ -185,10 +180,10 @@ jobs:
           GRID_SHARD: ${{ matrix.shard }}
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
         run: |
-          # The big-endian cases borrow triage from their little-endian twins.
+          # The big-endian cases and RV32 borrow triage from their twins.
           # Gate them in the family report once both sets of results exist.
           flags=(--fail-on-untriaged)
-          if [[ "$GRID_SHARD" == *-be ]]; then flags=(); fi
+          if [[ "$GRID_SHARD" == *-be || "$GRID_SHARD" == riscv-32 ]]; then flags=(); fi
           case "$GRID_SHARD" in
             # Instruction cases include the long-running SPARC branches. Run
             # them alongside the larger set of field cases on the other worker.
@@ -201,26 +196,10 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: reloc-grid-${{ matrix.shard }}
-          retention-days: ${{ (startsWith(matrix.shard, 'x86-') || startsWith(matrix.shard, 'sparc-') || startsWith(matrix.shard, 'arm-') || startsWith(matrix.shard, 'powerpc-') || endsWith(matrix.shard, '-64')) && 1 || 0 }}
+          retention-days: ${{ (startsWith(matrix.shard, 'x86-') || startsWith(matrix.shard, 'sparc-') || startsWith(matrix.shard, 'arm-') || startsWith(matrix.shard, 'powerpc-') || startsWith(matrix.shard, 'riscv-')) && 1 || 0 }}
           # Pass one directory so the runner translates the whole path into the container.
           path: ${{ runner.temp }}/reloc-grid/results/
           if-no-files-found: error
-
-      - name: Run the riscv32 grid
-        if: ${{ !cancelled() && steps.grid.outputs.run_rv32 == 'true' && steps.fetch.outcome == 'success' }}
-        env:
-          RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid-riscv32
-          RELOC_GRID_BINUTILS: ${{ runner.temp }}/reloc-grid/binutils-2.44
-        run: |
-          # RV32 uses RV64 observations for triage in the combined report.
-          scripts/reloc-grid/run.sh --arch riscv32
-      - uses: actions/upload-artifact@v7
-        if: ${{ always() && steps.grid.outputs.run_rv32 == 'true' }}
-        with:
-          name: reloc-grid-riscv-32
-          path: ${{ runner.temp }}/reloc-grid-riscv32/results/
-          if-no-files-found: error
-          retention-days: 1
 
   family-report:
     name: Relocation report (${{ matrix.family }})
