@@ -372,24 +372,46 @@ fn prepare_checked(
     }
     phase("pe-patch-module-symbols");
     let mut module_streams = Vec::with_capacity(updates.len());
-    for (change, built) in &mut updates {
+    // Each change's module, its DBI record, stream and old bytes, and then
+    // its procedures' new offsets, patched in one pass over the global
+    // records for every module (hundreds of MiB, once per patch).
+    let mut prior = Vec::with_capacity(updates.len());
+    for (change, _) in &updates {
         let module = index_of(change.module)?;
         let at = bald_pdb_incremental_edits::edits::module_record(&dbi, module)?;
         ensure!(at + 64 <= module_end, "wrong DBI module");
         let module_stream = usize::from(u16_at(&dbi, at + 34)?);
-        module_streams.push(module_stream);
-        let old_size = u32_at(&dbi, at + 36)?;
+        let old = match streams.get(&module_stream) {
+            Some(data) => std::borrow::Cow::Borrowed(data.as_slice()),
+            None => std::borrow::Cow::Owned(stream(module_stream)?),
+        };
+        prior.push((module, at, module_stream, u32_at(&dbi, at + 36)?, old));
+    }
+    let mut jobs = Vec::new();
+    let mut job_of = Vec::with_capacity(updates.len());
+    for ((_, built), (module, _, _, old_size, old)) in updates.iter().zip(&prior) {
+        let patches = crate::index::procedure_patches(old, *old_size, &built.bytes, built.symbols_size);
+        job_of.push(match patches {
+            Ok(patches) if !jobs.iter().any(|(m, _)| m == module) => {
+                jobs.push((*module, patches));
+                Ok(jobs.len() - 1)
+            }
+            Ok(_) => Err(anyhow::anyhow!("two changes of one PDB module")),
+            Err(error) => Err(error),
+        });
+    }
+    let good = crate::index::patch_procedure_references(&mut global, &jobs)?;
+    for (index, (change, built)) in updates.iter_mut().enumerate() {
+        let (module, at, module_stream, old_size, old_module) = &prior[index];
+        let (module, at, old_size, old_module) = (*module, *at, *old_size, old_module.as_ref());
+        module_streams.push(*module_stream);
         let old_lines_end =
             (old_size as usize).checked_add(u32_at(&dbi, at + 44)? as usize).context("module size overflow")?;
-        let previous;
-        let old_module = if let Some(data) = streams.get(&module_stream) {
-            data.as_slice()
-        } else {
-            previous = stream(module_stream)?;
-            &previous
+        let patched = match &job_of[index] {
+            Ok(job) if good[*job] => Ok(()),
+            Ok(_) => Err(anyhow::anyhow!("missing or ambiguous procedure reference")),
+            Err(error) => Err(anyhow::anyhow!("{error:#}")),
         };
-        let patched =
-            crate::index::patch_procedures(old_module, old_size, &built.bytes, built.symbols_size, module, &mut global);
         match patched {
             Ok(()) => global_rewritten = true,
             Err(_) if change.contributions.is_some() => {
