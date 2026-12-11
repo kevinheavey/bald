@@ -52,6 +52,9 @@ APPS = {
         'source': 'o3de',
         'build': 'o3de-build',
         'target': 'bin/profile/MultiplayerSample.GameLauncher.exe',
+        # A commit that changes CMake files reconfigures, which reads the
+        # manifest and package cache scripts/prepare-windows-o3de.py made.
+        'environment': {'USERPROFILE': 'o3de-home', 'HOME': 'o3de-home', 'LY_3RDPARTY_PATH': 'o3de-packages'},
         'sources': [
             'Code/Legacy/CrySystem/System.cpp', 'Code/Framework/AzCore/AzCore/Component/ComponentApplication.cpp',
             'Code/Framework/AzFramework/AzFramework/Application/Application.cpp',
@@ -197,6 +200,7 @@ def main():
     prepare = replay.common_prepare()
     env = prepare.capture_environment(root, args.app, args.llvm, python)
     env['PATH'] = str(python.parent) + os.pathsep + env['PATH']
+    env.update({name: str(root / value) for name, value in app.get('environment', {}).items()})
     lib = manifest.get('lib_environment') or env.get('LIB', '')
     if not isinstance(lib, str):
         lib = ';'.join(lib)
@@ -237,6 +241,8 @@ def main():
 
     if not rebuild():
         print('the build tree does not rebuild cleanly; see', log, flush=True)
+        if commits:
+            git('checkout', '-q', '--detach', started_at)
         return 1
     rng = random.Random(args.seed)
     try:
