@@ -3,12 +3,7 @@ use bald_pe_names::names::NameMap;
 use bald_pe_write_plan::Def;
 use rayon::prelude::*;
 
-/// `collect` takes the caller's lock, and its signature names it.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: `collect`, a public function, takes a `std::sync::Mutex`; no parallel work runs under it"
-)]
-type Mutex<T> = std::sync::Mutex<T>;
+use bald_par::Mutex;
 
 type Row<'a> = (&'a [u8], Def);
 pub struct Batch<'r, 'a> {
@@ -35,7 +30,8 @@ impl Clone for Batch<'_, '_> {
 impl Drop for Batch<'_, '_> {
     fn drop(&mut self) {
         if !self.pending.is_empty() {
-            self.store.lock().unwrap().extend(std::mem::take(&mut self.pending));
+            let pending = std::mem::take(&mut self.pending);
+            self.store.with(|store| store.extend(pending));
         }
     }
 }
@@ -92,7 +88,7 @@ mod tests {
                 pairs.sort_unstable();
                 assert_eq!(pairs.len(), count);
                 let mut roots: Vec<_> =
-                    observed.into_inner().unwrap().into_iter().map(|(name, def)| (name.to_vec(), def.rva)).collect();
+                    observed.into_inner().into_iter().map(|(name, def)| (name.to_vec(), def.rva)).collect();
                 roots.sort_unstable();
                 assert_eq!(
                     roots,
@@ -131,7 +127,7 @@ mod tests {
                 }
             });
             drop(initial);
-            let mut actual = rows.into_inner().unwrap();
+            let mut actual = rows.into_inner();
             actual.sort_unstable_by(|left, right| left.0.cmp(right.0));
             let mut expected: Vec<_> = names.iter().map(|name| name.as_bytes()).collect();
             expected.sort_unstable();

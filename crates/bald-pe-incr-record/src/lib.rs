@@ -335,7 +335,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                     || inputs.definitions.contains_key([b"__imp_".as_slice(), name].concat().as_slice())
             },
         },
-        &observed.into_inner().unwrap(),
+        &observed.into_inner(),
     );
     if weak.is_none()
         && let Some(order) = bald_pe_incr_selection_order::record(
@@ -445,15 +445,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         rest_capacity: 0,
     }
 }
-/// Which names something other than their definer uses: any object's
-/// undefined or weak reference, the entry point, exports, forced symbols
-/// and aliases. Bit `i` is `names[i]`.
-/// `bald_pe_incr_root_record::observations::collect` takes this lock.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: `observations::collect`, a public function, takes a `std::sync::Mutex`"
-)]
-type ObservedLock<T> = std::sync::Mutex<T>;
+type ObservedLock<T> = bald_par::Mutex<T>;
 
 fn fx(name: &[u8]) -> u64 {
     use std::hash::BuildHasher;
