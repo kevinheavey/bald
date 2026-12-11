@@ -23,6 +23,7 @@ mod elf_exports;
 mod gold;
 #[cfg(unix)]
 mod guards;
+mod incremental_oracle;
 #[cfg(unix)]
 mod ld64_cross;
 #[cfg(unix)]
@@ -40,6 +41,7 @@ mod run_with;
 mod subreaper;
 #[cfg(unix)]
 mod upstream_suites;
+mod validation_helpers;
 #[cfg(unix)]
 mod wasm_partial;
 #[cfg(unix)]
