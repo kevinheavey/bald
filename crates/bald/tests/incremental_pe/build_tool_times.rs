@@ -1,7 +1,8 @@
-//! A build tool may set the times of a link's outputs after it (Siso does,
-//! for every output of a step one of which the link left as it was). That
-//! moves the image's change time alone; a patch still applies, its image
-//! digest proving the bytes. An image whose bytes changed does not patch.
+//! A build tool may set the times of a link's outputs after it (Siso gives
+//! every output of a step one new time when the step left one's bytes as
+//! they were: a patch leaves an import library, a null link every output).
+//! A patch still applies, its image digest proving the bytes. An image whose
+//! bytes changed does not patch.
 use bald_test_support_base::bald_executable;
 use bald_test_support_pe::pe::export_rva as export;
 use bald_test_support_pe::pe::{P, assert_ok, read_at_rva, stderr, tools};
@@ -11,11 +12,16 @@ use std::process::{Command, Output};
 const TARGET: &str = "x86_64-pc-windows-msvc";
 
 fn link(t: &P, inputs: &[&Path]) -> Output {
+    link_with(t, inputs, &[])
+}
+
+fn link_with(t: &P, inputs: &[&Path], extra: &[String]) -> Output {
     Command::new(bald_executable())
         .args(["--no-fork", "--stats", "/incremental", "/nodefaultlib", "/entry:entry", "/subsystem:console"])
         .arg("/export:f")
         .arg(format!("/out:{}", t.path("app.exe").display()))
         .args(inputs)
+        .args(extra)
         .env_remove("BALD_INTERNAL_TEST_PE_REPLACE")
         .env("BALD_CACHE", t.path("cache").into_os_string())
         .output()
@@ -74,5 +80,56 @@ fn outputs_whose_times_a_build_tool_set_still_patch() {
     let output = link(&t, &inputs);
     assert_ok(&output);
     assert!(!stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+    assert_eq!(f_value(&t), 3);
+}
+
+/// Siso, after a step: when the step left an output's bytes as they were,
+/// every output gets one new time.
+fn date_like_siso(before: &[u8], outputs: &[std::path::PathBuf]) {
+    if std::fs::read(&outputs[0]).unwrap() == before {
+        let now = std::time::SystemTime::now();
+        for path in outputs {
+            std::fs::OpenOptions::new().write(true).open(path).unwrap().set_modified(now).unwrap();
+        }
+    }
+}
+
+#[test]
+fn outputs_a_build_tool_dated_after_a_null_link_still_patch() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let entry = t.cc_flags(TARGET, "entry.s", ".text\n.globl entry\nentry: call f; ret\n", &[]);
+    let f = |value: u32| t.cc_flags(TARGET, "f.s", &format!(".text\n.globl f\nf: mov ${value},%eax; ret\n"), &[]);
+    f(1);
+    let inputs = [&entry as &Path, &t.path("f.obj")];
+    let outputs = [t.path("app.exe"), t.path("app.pdb")];
+    let pdb = ["/debug".to_string(), format!("/pdb:{}", outputs[1].display())];
+    let step = || {
+        let before = std::fs::read(&outputs[0]).unwrap_or_default();
+        let output = link_with(&t, &inputs, &pdb);
+        assert_ok(&output);
+        date_like_siso(&before, &outputs);
+        stderr(&output)
+    };
+    step();
+    let log = step();
+    assert!(log.contains("null-link:"), "{log}");
+    f(2);
+    let log = step();
+    assert!(log.contains("pe-replace:") || log.contains("patch-link:"), "{log}");
+    assert_eq!(f_value(&t), 2);
+
+    // Bytes rewritten, then both outputs dated alike: no longer the image
+    // the patch state describes, so the link is full, and right.
+    let mut bytes = std::fs::read(&outputs[0]).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0x5a;
+    std::fs::write(&outputs[0], &bytes).unwrap();
+    date_like_siso(&bytes, &outputs);
+    f(3);
+    let log = step();
+    assert!(!log.contains("pe-replace:") && !log.contains("patch-link:"), "{log}");
     assert_eq!(f_value(&t), 3);
 }
