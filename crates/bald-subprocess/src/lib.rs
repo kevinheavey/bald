@@ -59,6 +59,27 @@ fn discard_partial_output(path: &std::path::Path, child: libc::pid_t) {
 #[cfg(unix)]
 static INTERRUPTED: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 
+/// Whether this process has threads besides the calling one, as Linux's
+/// `/proc/self/stat` tells (a system without it is taken to have none).
+#[cfg(unix)]
+fn other_threads() -> bool {
+    use std::io::Read as _;
+    let mut buffer = [0u8; 1024];
+    let Ok(read) = std::fs::File::open("/proc/self/stat").and_then(|mut file| file.read(&mut buffer)) else {
+        return false;
+    };
+    threads_in(&buffer[..read]).is_some_and(|threads| threads > 1)
+}
+
+/// The thread count of a `/proc/<pid>/stat` line: its 20th field. The
+/// command name, in parentheses, may hold spaces and parentheses itself,
+/// so the fields are counted from its last `)`.
+fn threads_in(stat: &[u8]) -> Option<u32> {
+    let fields = &stat[stat.iter().rposition(|&byte| byte == b')')? + 1..];
+    let threads = fields.split(|&byte| byte == b' ').filter(|field| !field.is_empty()).nth(17)?;
+    std::str::from_utf8(threads).ok()?.parse().ok()
+}
+
 #[cfg(unix)]
 extern "C" fn on_interrupt(signal: libc::c_int) {
     INTERRUPTED.store(signal, std::sync::atomic::Ordering::Relaxed);
@@ -85,6 +106,12 @@ pub fn fork_early_exit(output: &std::path::Path) -> Option<i32> {
 #[cfg(unix)]
 pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std::fs::File>) -> Option<i32> {
     use std::os::fd::AsRawFd as _;
+    // The child has only the forking thread: a lock another one held (a
+    // thread pool starting, an allocator) would stay held there, and the
+    // link would wait on it for ever. Such a process links in place.
+    if other_threads() {
+        return None;
+    }
     unsafe {
         let mut fds = [0i32; 2];
         if libc::pipe(fds.as_mut_ptr()) != 0 {
@@ -281,33 +308,24 @@ pub fn notify_parent(handle: i32) -> std::io::Result<()> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::os::unix::process::CommandExt as _;
-
-    const CHILD: &str = "BALD_TEST_FORK_EARLY_EXIT_CHILD";
-
-    // A build tool that ignores SIGCHLD passes that disposition on through
-    // exec, and the kernel then reaps the link process itself: the waiting
-    // parent cannot read its exit status. A failed link must not exit 0.
+    // A forking link's own test is `tests/fork.rs`: a test harness has threads.
     #[test]
-    fn failed_link_fails_when_sigchld_is_ignored() {
-        if std::env::var_os(CHILD).is_some() {
-            if super::fork_early_exit(std::path::Path::new("/nonexistent/out")).is_some() {
-                // SAFETY: the forked link process fails without notifying.
-                unsafe { libc::_exit(3) };
-            }
-            return;
-        }
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command
-            .args(["--exact", "tests::failed_link_fails_when_sigchld_is_ignored", "--test-threads=1"])
-            .env(CHILD, "1");
-        // SAFETY: signal is async-signal-safe.
-        unsafe {
-            command.pre_exec(|| {
-                libc::signal(libc::SIGCHLD, libc::SIG_IGN);
-                Ok(())
-            });
-        }
-        assert_eq!(command.status().unwrap().code(), Some(3));
+    fn the_thread_count_is_read_past_any_parenthesis_in_the_command_name() {
+        let line = |name: &str, threads: u32| {
+            format!("4242 ({name}) S 1 4242 4242 0 -1 4194560 100 0 0 0 1 2 0 0 20 0 {threads} 0 77 1000 200\n")
+        };
+        assert_eq!(super::threads_in(line("bald", 1).as_bytes()), Some(1));
+        assert_eq!(super::threads_in(line("a) b (c) 9 9", 33).as_bytes()), Some(33));
+        assert_eq!(super::threads_in(b"4242 (bald) S 1"), None);
+        assert_eq!(super::threads_in(b"no name"), None);
+    }
+
+    #[test]
+    fn another_thread_is_seen() {
+        let (stop, wait) = std::sync::mpsc::channel::<()>();
+        let other = std::thread::spawn(move || wait.recv());
+        assert!(super::other_threads());
+        drop(stop);
+        let _ = other.join();
     }
 }

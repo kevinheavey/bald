@@ -134,6 +134,17 @@ pub struct Archive<'a> {
 
 impl<'a> Archive<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Archive<'a>> {
+        Self::parse_walking::<true>(data)
+    }
+
+    /// [`Self::parse`] on this thread alone: for a link that has not forked
+    /// yet, which must start no thread pool (its threads' locks, held at the
+    /// fork, would stay held in the child).
+    pub fn parse_serial(data: &'a [u8]) -> Result<Archive<'a>> {
+        Self::parse_walking::<false>(data)
+    }
+
+    fn parse_walking<const CHUNKED: bool>(data: &'a [u8]) -> Result<Archive<'a>> {
         if !is_archive(data) {
             bail!("not an archive");
         }
@@ -148,7 +159,7 @@ impl<'a> Archive<'a> {
             .expect("a serial walk reads linker members");
         let Walked { mut members, mut names, next, at_eof } = prefix;
         if !at_eof && next < data.len() {
-            let rest = match (!thin).then(|| walk_in_chunks(data, next, long_names, &linker)).flatten() {
+            let rest = match (CHUNKED && !thin).then(|| walk_in_chunks(data, next, long_names, &linker)).flatten() {
                 Some(rest) => rest,
                 None => walk::<false>(data, next, data.len(), thin, &mut long_names, &mut linker)?
                     .expect("a serial walk reads linker members"),
@@ -295,8 +306,14 @@ fn walk_in_chunks<'a>(
 ) -> Option<Walked<'a>> {
     use rayon::prelude::*;
     let Linker::Read { index, .. } = linker else { return None };
+    // Told before asking rayon of its width: asking starts the global pool,
+    // which a small archive read before the link forks must not (its
+    // threads' locks, held at the fork, stay held in the child).
+    if data.len() < CHUNKED_WALK_BYTES {
+        return None;
+    }
     let chunks = (rayon::current_num_threads() * 2).min((data.len() - start) / (512 << 10));
-    if data.len() < CHUNKED_WALK_BYTES || chunks < 2 {
+    if chunks < 2 {
         return None;
     }
     // The first index offset in each equal byte range starts a chunk.
