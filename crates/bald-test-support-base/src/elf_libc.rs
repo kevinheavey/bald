@@ -109,55 +109,6 @@ pub fn bald_as_ld(t: &TestDir) -> PathBuf {
     dir
 }
 
-/// Build libdl_probe.so plus a program competing for the same two symbols.
-/// The exit status reports which definition each of the library's own
-/// references reached: 11 both interposed, 33 both bound locally, 13 data
-/// interposed only, 31 function interposed only.
-pub fn dynamic_list_probe(t: &TestDir, library_flags: &[&str]) -> Option<i32> {
-    let libsrc = t.path("dlprobe.c");
-    std::fs::write(
-        &libsrc,
-        "int data_sym = 3;\n\
-         int func_sym(void) { return 3; }\n\
-         int probe_data(void) { return data_sym; }\n\
-         int probe_func(void) { return func_sym(); }\n",
-    )
-    .unwrap();
-    let so = t.path("libdl_probe.so");
-    let bdir = bald_as_ld(t);
-    output_ok(
-        Command::new("gcc")
-            .arg(format!("-B{}", bdir.display()))
-            .args(["-shared", "-fpic", "-O1", "-o"])
-            .arg(&so)
-            .arg(&libsrc)
-            .args(library_flags.iter().map(|f| format!("-Wl,{f}"))),
-        "gcc -shared",
-    );
-
-    let mainsrc = t.path("dlmain.c");
-    std::fs::write(
-        &mainsrc,
-        "int data_sym = 1;\n\
-         int func_sym(void) { return 1; }\n\
-         extern int probe_data(void);\n\
-         extern int probe_func(void);\n\
-         int main(void) { return probe_data() * 10 + probe_func(); }\n",
-    )
-    .unwrap();
-    let exe = t.path("dlmain.out");
-    let dir = t.dir.path().to_str().unwrap().to_string();
-    output_ok(
-        Command::new("gcc").args(["-O1", "-Wl,--export-dynamic", "-o"]).arg(&exe).arg(&mainsrc).args([
-            "-L",
-            &dir,
-            "-ldl_probe",
-        ]),
-        "gcc",
-    );
-    Command::new(&exe).env("LD_LIBRARY_PATH", &dir).output().unwrap().status.code()
-}
-
 pub fn ctor_dtor_program() -> &'static str {
     r#"
 #include <stdio.h>
