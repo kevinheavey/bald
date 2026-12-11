@@ -23,7 +23,7 @@ use rustc_hash::FxHashMap;
 pub struct Plan<'a> {
     /// Each run of bytes, by its place in the file.
     writes: Vec<(usize, &'a [u8])>,
-    /// The sections they are in: what of the file changes.
+    /// What of the file changes: those runs.
     dirty: Vec<std::ops::Range<usize>>,
     /// The objects' new hashes, by their places in the state.
     hashes: Vec<(usize, u64)>,
@@ -115,10 +115,16 @@ pub fn plan<'a>(
             };
             let ends = windows.iter().map(|&(start, _)| start).chain([bytes.len()]);
             let starts = std::iter::once(0).chain(windows.iter().map(|&(_, end)| end));
+            // Only the runs whose bytes differ are written: each megabyte the
+            // patch touches is digested again for the build ID, and an edit
+            // of a constant leaves most of an object's sections as they are.
             for (start, end) in starts.zip(ends).filter(|(start, end)| start < end) {
-                writes.push((offset + start, bytes.get(start..end)?));
+                let run = bytes.get(start..end)?;
+                if image.elf.data.get(offset + start..offset + end)? != run {
+                    writes.push((offset + start, run));
+                    dirty.push(offset + start..offset + end);
+                }
             }
-            dirty.push(offset..offset + bytes.len());
         }
         hashes.push((at, input.hash));
     }
