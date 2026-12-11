@@ -510,3 +510,50 @@ fn an_earlier_identical_copy_calling_its_own_object_patches() {
     };
     assert_eq!(code(false)[5..], code(true)[5..]);
 }
+
+/// A COMDAT one patch added stays known as ANY: a later patch giving
+/// another object a copy of it, as a version bump's string and then an
+/// edit that prints it do, discards that copy for the first.
+#[test]
+fn a_copy_of_a_comdat_an_earlier_patch_added_patches() {
+    if !tools() {
+        return;
+    }
+    for &triple in TARGETS {
+        let target = Target(triple);
+        let t = P::new();
+        let entry = target.object(
+            &t,
+            "entry.s",
+            &(target.function("entry", 0, None) + ".section .rdata,\"dr\"\n.space 4096\n"),
+        );
+        let literal = |object: &str| {
+            format!(
+                ".section .rdata$v,\"dr\",discard,{v}\n.globl {v}\n{v}: .long 7\n.data\n.globl {p}\n{p}: {w} {v}\n",
+                v = target.name("version"),
+                p = target.name(&format!("{object}_pointer")),
+                w = target.word()
+            )
+        };
+        let object = |name: &str, with: bool| {
+            target.object(
+                &t,
+                &format!("{name}.s"),
+                &(target.function(&format!("{name}_body"), 1, None)
+                    + &if with { literal(name) } else { String::new() }),
+            )
+        };
+        let first = object("first", false);
+        let second = object("second", false);
+        let inputs = [&entry as &Path, &first, &second];
+        assert_ok(&link(&t, &inputs, false, "first_body"));
+        object("first", true);
+        let output = link(&t, &inputs, false, "first_body");
+        assert_ok(&output);
+        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+        object("second", true);
+        let output = link(&t, &inputs, false, "first_body");
+        assert_ok(&output);
+        assert!(stderr(&output).contains("pe-replace:"), "{}", stderr(&output));
+    }
+}

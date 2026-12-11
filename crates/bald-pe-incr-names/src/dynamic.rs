@@ -30,6 +30,15 @@ impl Binding {
     pub fn is_weak(&self) -> bool {
         self.tag & 16 != 0
     }
+    /// This definition, marked as a COMDAT leader a patch kept, selected
+    /// as ANY: a later patch's copy of it is alike to keep or discard.
+    pub fn with_any_comdat(self) -> Self {
+        if self.tag & 15 == 0 { Self { tag: self.tag | 32, ..self } } else { self }
+    }
+    #[inline]
+    pub fn is_any_comdat(&self) -> bool {
+        self.tag & 32 != 0
+    }
     #[inline]
     pub fn resolved(&self) -> Resolved {
         match self.tag & 15 {
@@ -63,7 +72,8 @@ fn read_binding(row: &[u8; 32]) -> Option<Binding> {
     let value = u64::from_le_bytes(row[24..].try_into().unwrap());
     let kind = tag & 15;
     if kind > 3
-        || tag & 0xe0 != 0
+        || tag & 0xc0 != 0
+        || (kind != 0 && tag & 32 != 0)
         || (kind != 0 && tag >> 8 != 0)
         || (kind == 0 && tag >> 8 > u64::from(u32::MAX))
         || (kind == 3 && tag & 16 != 0)

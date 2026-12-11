@@ -172,7 +172,11 @@ fn discards_hold(
         let k = leader_keys[si];
         let kept_any = match any_comdat(state, k) {
             Some(any) => any,
-            None => state.patch_comdats.get(&k) == Some(&IMAGE_COMDAT_SELECT_ANY),
+            // A name a patch added: kept as ANY by this patch or an earlier one.
+            None => {
+                state.patch_comdats.get(&k) == Some(&IMAGE_COMDAT_SELECT_ANY)
+                    || state.added.get(k).is_some_and(|binding| binding.is_any_comdat())
+            }
         };
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve_key(k) else { return false };
         let owner = if added(k) { state.owner_of(rva) } else { full_owner(rva).or_else(|| state.owner_of(rva)) };

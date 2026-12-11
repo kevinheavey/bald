@@ -18,7 +18,16 @@ pub fn define(state: &mut State, key: u128, value: Resolved, changed: &mut Vec<u
 
 /// `define` of each of `values` in turn.
 pub fn define_all(state: &mut State, values: Vec<(u128, Resolved)>, changed: &mut Vec<u128>) {
-    values.into_iter().for_each(|(key, value)| define(state, key, value, changed));
+    for (key, value) in values {
+        define(state, key, value, changed);
+        // A COMDAT this patch kept as ANY (`State::patch_comdats`) stays
+        // marked so, for the patches after it.
+        if state.patch_comdats.get(&key) == Some(&bald_coff_types::IMAGE_COMDAT_SELECT_ANY)
+            && let Some(binding) = state.added.get(key).copied()
+        {
+            state.added.insert(binding.with_any_comdat());
+        }
+    }
 }
 
 #[expect(clippy::wildcard_enum_match_arm)]
