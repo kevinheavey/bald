@@ -122,21 +122,18 @@ pub fn patch<D: AsRef<[u8]>>(
         let Some(inputs) = miss.replay.take() else {
             return Err(miss);
         };
-        let mut added = false;
-        for input in inputs {
-            if !forced.insert(input.name.clone()) {
-                continue;
-            }
-            let bytes = sources.load(&input, changed, resolve).map_err(Miss::from)?;
-            expanded.insert(input.name, Cow::Owned(bytes));
-            added = true;
-        }
+        let inputs: Vec<_> = inputs.into_iter().filter(|input| forced.insert(input.name.clone())).collect();
         // Each retry adds a new recorded owner; a repeated request cannot
         // spin or silently ignore an unproved root.
-        if !added {
+        if inputs.is_empty() {
             return Err(miss);
         }
-        bald_pe_incr_budget::replay(source.cache, expanded.len()).map_err(Miss::from)?;
+        // Before reading them: 750 users took 1.2 s to read from archives.
+        bald_pe_incr_budget::replay(source.cache, expanded.len() + inputs.len()).map_err(Miss::from)?;
+        for input in inputs {
+            let bytes = sources.load(&input, changed, resolve).map_err(Miss::from)?;
+            expanded.insert(input.name, Cow::Owned(bytes));
+        }
         phase("pe-replay-users");
         match crate::once(encoded, &expanded, &forced, removed, &source, pdb, phase) {
             Ok(patch) => return Ok(patch),

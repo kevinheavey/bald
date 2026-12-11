@@ -165,7 +165,8 @@ pub fn borrowed_inputs_unchanged(context: &bald_input_load::InputContext<'_>, ch
 }
 
 fn input_unchanged(path: &Path, size: usize, time: Option<bald_input_name::NoteTime>) -> bool {
-    std::fs::metadata(path).is_ok_and(|md| md.len() == size as u64 && time == Some(bald_input_name::note_time(&md)))
+    std::fs::metadata(path)
+        .is_ok_and(|md| md.len() == size as u64 && time == Some(bald_input_generation_note::path_note(path, &md)))
 }
 
 #[cfg(test)]
@@ -178,14 +179,14 @@ mod tests {
         let mut input = tempfile::NamedTempFile::new().unwrap();
         input.write_all(&[1; 37]).unwrap();
         let metadata = input.as_file().metadata().unwrap();
-        let observed = Some(bald_input_name::note_time(&metadata));
+        let observed = Some(bald_input_generation_note::file_note(input.as_file(), &metadata));
         assert!(input_unchanged(input.path(), 37, observed));
         assert!(!input_unchanged(input.path(), 37, None));
         assert!(!input_unchanged(input.path(), 36, observed));
         let later = metadata.modified().unwrap() + std::time::Duration::from_secs(1);
         input.as_file().set_times(std::fs::FileTimes::new().set_modified(later)).unwrap();
         assert!(!input_unchanged(input.path(), 37, observed));
-        let latest = Some(bald_input_name::note_time(&input.as_file().metadata().unwrap()));
+        let latest = Some(bald_input_generation_note::file_note(input.as_file(), &input.as_file().metadata().unwrap()));
         input.as_file().set_len(38).unwrap();
         assert!(!input_unchanged(input.path(), 37, latest));
     }

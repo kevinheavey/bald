@@ -16,7 +16,6 @@ rayon.workspace = true
 bald-elf-types.workspace = true
 bald-elf-replace-folds.workspace = true
 bald-elf-replace-kept.workspace = true
-bald-elf-replace-routes.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-arch.workspace = true
 memchr.workspace = true

@@ -762,16 +762,9 @@ pub fn update_output_size(
     if size == 0 && !script.lld && !script.phdrs().is_empty() {
         phdr_empty_input(plan, output, made, script);
     }
-    if (!script.lld
-        || !matches!(
-            output.sh_type,
-            bald_elf_types::SHT_REL
-                | bald_elf_types::SHT_RELA
-                | bald_elf_types::SHT_RELR
-                | 0x6000_0001
-                | 0x6000_0002
-                | bald_elf_types::SHT_ANDROID_RELR
-        ))
+    // LLD's INFO, COPY and OVERLAY change allocation only. Keep the
+    // merged input type through every replay of the script.
+    if !script.lld
         && output.flags & SHF_ALLOC == 0
         && output_description(script, output).is_some_and(|description| description.nonalloc)
         && plan.items.iter().any(|item| item.input_like() && !item.assignment_only_or_absent(made))

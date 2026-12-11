@@ -168,7 +168,7 @@ fn teardown_hashes_the_rooted_source_instead_of_its_host_shadow() {
     std::fs::create_dir_all(actual.parent().unwrap()).unwrap();
     let contents = b"rooted input";
     std::fs::write(&actual, contents).unwrap();
-    let time = bald_input_name::note_time(&std::fs::metadata(&actual).unwrap());
+    let time = bald_input_generation_note::path_note(&actual, &std::fs::metadata(&actual).unwrap());
     let storage = LinkStorage::new();
     let output = links.0.join("out");
     let mode = CacheMode::Path(links.0.join("cache/out.bald-cache"));
@@ -236,7 +236,7 @@ fn racy_mapped_inputs_keep_the_digest_of_the_foreground_read() {
     // SAFETY: the file remains the same size and mapped through persistence.
     let mapped = Box::leak(Box::new(unsafe { memmap2::Mmap::map(&file).unwrap() }));
     links.link(|handles| {
-        let time = bald_input_name::note_time(&file.metadata().unwrap());
+        let time = bald_input_generation_note::file_note(&file, &file.metadata().unwrap());
         note_input::<true>(handles.recorder(), path.to_str().unwrap(), &*mapped, time);
         let mut writer = &file;
         writer.seek(SeekFrom::Start(0)).unwrap();
@@ -282,7 +282,7 @@ fn immutable_reads_keep_original_hashes_and_mutable_reads_reject_later_generatio
                     input.to_str().unwrap(),
                     source,
                     32,
-                    bald_input_name::note_time(&metadata),
+                    bald_input_generation_note::path_note(&input, &metadata),
                     racy,
                     None,
                 );
@@ -347,7 +347,7 @@ fn private_reads_do_not_inherit_a_digest_from_before_the_read() {
     let private = vec![9; original.len()];
     std::fs::write(&input, &original).unwrap();
     let metadata = std::fs::metadata(&input).unwrap();
-    let time = bald_input_name::note_time(&metadata);
+    let time = bald_input_generation_note::path_note(&input, &metadata);
     for (generation, bytes) in [&original, &private].into_iter().enumerate() {
         if generation == 1 {
             std::fs::write(&input, bytes).unwrap();
@@ -449,7 +449,12 @@ fn declined_compact_proof_publishes_a_complete_primary_binding_once() {
     assert_eq!(handles.commit().cache_path(), Some(primary.as_path()));
     assert_eq!(args_identity(handles.commit().read()), Some(arguments));
     let metadata = std::fs::metadata(&input).unwrap();
-    note_input::<true>(handles.recorder(), input.to_str().unwrap(), b"input", bald_input_name::note_time(&metadata));
+    note_input::<true>(
+        handles.recorder(),
+        input.to_str().unwrap(),
+        b"input",
+        bald_input_generation_note::path_note(&input, &metadata),
+    );
     persist_best_effort(finish_recording(handles.commit(), Vec::new()).unwrap(), true);
     assert_eq!(std::fs::read(&compact).unwrap(), b"leave this prospective record alone");
     let storage = LinkStorage::new();

@@ -113,7 +113,7 @@ fn prefilter(
         if let Some(policy) = paths {
             policy.check_opened(Path::new(note.path), None, Some(&metadata)).ok()?;
         }
-        let time = bald_input_name::note_time(&metadata);
+        let time = bald_input_generation_note::path_note(Path::new(note.path), &metadata);
         if !metadata.is_file() || metadata.len() != note.size {
             return None;
         }

@@ -180,3 +180,30 @@ fn lld_244738_riscv_call_to_absolute_address() {
         .collect();
     assert_eq!(targets, [0x1000, 0x1000], "{code}");
 }
+
+/// GCC 14 on LoongArch puts some COMDAT functions' call-site tables in the
+/// ungrouped `.gcc_except_table`, as `R_LARCH_{ADD,SUB}_ULEB128` label
+/// differences into the function. When another object's copy wins, ld.lld
+/// reports "relocation refers to a symbol in a discarded section"; GNU ld
+/// and mold write zero into the dead records, and so does Bald in every
+/// mode (CMake's LoongArch links need it). The same reference from data a
+/// program reads stays an error.
+#[test]
+fn loongarch_except_table_label_differences_into_a_losing_comdat_copy() {
+    let Some(c) = Case::new(&["llvm-mc"]) else { return };
+    let comdat = ".section .text.f,\"axG\",@progbits,f,comdat\n.globl f\n.type f,@function\n\
+                  f:\n.Lb:\n  nop\n.Le:\n  ret\n";
+    let table = ".section .gcc_except_table,\"a\",@progbits\n.Lx:\n  .byte 0\n\
+                 .reloc .Lx, R_LARCH_ADD_ULEB128, .Le\n.reloc .Lx, R_LARCH_SUB_ULEB128, .Lb\n";
+    let start = ".text\n.globl _start\n_start:\n  bl f\n";
+    let Some(winner) = c.mc("loongarch64", "a.s", &format!("{start}{comdat}"), &[]) else { return };
+    let Some(loser) = c.mc("loongarch64", "b.s", &format!("{comdat}{table}"), &[]) else { return };
+    let out = c.link_ok("out", &[], &[&winner, &loser]);
+    assert_eq!(crate::support::section_bytes(&out, ".gcc_except_table"), [0]);
+    let data = ".section .data.ref,\"aw\",@progbits\n.Ly:\n  .byte 0\n\
+                .reloc .Ly, R_LARCH_ADD_ULEB128, .Le\n.reloc .Ly, R_LARCH_SUB_ULEB128, .Lb\n";
+    let Some(reader) = c.mc("loongarch64", "c.s", &format!("{comdat}{data}"), &[]) else { return };
+    let result = c.link(&["-o", "bad"], &[&winner, &reader]);
+    assert!(!result.status.success(), "a data reference into a discarded copy linked");
+    assert!(stderr(&result).contains("discarded section"), "{}", stderr(&result));
+}

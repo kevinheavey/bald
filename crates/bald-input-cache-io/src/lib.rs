@@ -1,6 +1,7 @@
+use bald_input_generation_note::{file_note_racy, path_note};
 #[cfg(windows)]
 use bald_input_name::file_identity;
-use bald_input_name::{MetadataIdentity, NoteTime, changed_recently, metadata_identity, note_time};
+use bald_input_name::{MetadataIdentity, NoteTime, metadata_identity};
 use bald_output_stat::OutputStat;
 
 pub mod namespace;
@@ -149,8 +150,8 @@ pub fn open_loaded_cache(path: &std::path::Path, loaded: MetadataIdentity) -> Op
 /// leave the times as read, and the next link must prove the content.
 fn stat_file_timed(file: &std::fs::File) -> Option<(MetadataIdentity, NoteTime)> {
     let (metadata, identity) = stat_file_with_metadata(file)?;
-    let time = note_time(&metadata);
-    let stamp = if changed_recently(&metadata) { 0 } else { time.stamp };
+    let (time, racy) = file_note_racy(file, &metadata);
+    let stamp = if racy { 0 } else { time.stamp };
     Some((identity, NoteTime { stamp, ..time }))
 }
 
@@ -387,8 +388,8 @@ pub fn vanished(path: impl AsRef<std::path::Path>) -> bool {
 
 /// Read a size-checked identity for the bytes an input cache consumed.
 pub fn time_now(path: impl AsRef<std::path::Path>, size: u64) -> Option<NoteTime> {
-    let metadata = std::fs::metadata(path).ok()?;
-    (metadata.len() == size).then(|| note_time(&metadata))
+    let metadata = std::fs::metadata(path.as_ref()).ok()?;
+    (metadata.len() == size).then(|| path_note(path.as_ref(), &metadata))
 }
 
 #[cfg(test)]
@@ -455,10 +456,11 @@ mod stable_read_tests {
         let name = path.to_str().unwrap();
         let before = stat_file(&std::fs::File::open(&path).unwrap()).unwrap();
         let (_, racy) = open_stable_patch_candidate(name, before).unwrap();
-        assert_eq!(racy.stamp, 0, "a just-written file is racy");
+        // A write generation (macOS) moves at every write: nothing is racy there.
+        assert!(racy.stamp == 0 || cfg!(target_os = "macos"), "a just-written file is racy");
         std::thread::sleep(std::time::Duration::from_millis(60));
         let (file, settled) = open_stable_patch_candidate(name, before).unwrap();
-        assert_eq!(settled, super::note_time(&file.metadata().unwrap()));
+        assert_eq!(settled, bald_input_generation_note::file_note(&file, &file.metadata().unwrap()));
         let _ = std::fs::remove_file(path);
     }
 
@@ -543,10 +545,11 @@ mod stable_read_tests {
         std::fs::write(&path, b"new").unwrap();
         let file = std::fs::File::open(&path).unwrap();
         let (_, racy) = super::stat_file_timed(&file).unwrap();
-        assert_eq!(racy.stamp, 0, "a just-written file is racy");
+        // A write generation (macOS) moves at every write: nothing is racy there.
+        assert!(racy.stamp == 0 || cfg!(target_os = "macos"), "a just-written file is racy");
         std::thread::sleep(std::time::Duration::from_millis(60));
         let (_, settled) = super::stat_file_timed(&file).unwrap();
-        assert_eq!(settled, super::note_time(&file.metadata().unwrap()));
+        assert_eq!(settled, bald_input_generation_note::file_note(&file, &file.metadata().unwrap()));
         assert_eq!(settled.mtime_ns, racy.mtime_ns);
         let _ = std::fs::remove_file(path);
     }

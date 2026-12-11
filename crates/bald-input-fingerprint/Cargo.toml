@@ -15,6 +15,7 @@ bald-input-patch-spans.workspace = true
 bald-input-window-proof.workspace = true
 bald-elf-types.workspace = true
 bald-elf-abi.workspace = true
+bald-input-fingerprint-branches.workspace = true
 bytemuck.workspace = true
 bald-elf-crel.workspace = true
 bald-binary-read.workspace = true

@@ -8,7 +8,7 @@ use bald_fast_relink_plan::ForeignChanges;
 use bald_input_cache_state::CacheRead;
 /// A broad edit cannot use re-placement without these output tables. Check
 /// before mapping and hashing all changed inputs in the foreign proof.
-pub(super) fn image_supported(cache: CacheRead<'_>) -> Result<(), String> {
+pub fn image_supported(cache: CacheRead<'_>) -> Result<(), String> {
     let file =
         cache.output_path().and_then(|path| std::fs::File::open(path).ok()).ok_or("the output cannot be opened")?;
     // SAFETY: a read-only view of the output checked by the in-place proof.
@@ -16,7 +16,7 @@ pub(super) fn image_supported(cache: CacheRead<'_>) -> Result<(), String> {
     let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "the output cannot be mapped")?;
     supports(&Image::parse(&map)?)
 }
-pub(super) fn supports(image: &Image<'_>) -> Result<(), String> {
+pub fn supports(image: &Image<'_>) -> Result<(), String> {
     if image.symtab.is_none() {
         return Err("the image has no symbol table".into());
     }
@@ -27,12 +27,7 @@ pub(super) fn supports(image: &Image<'_>) -> Result<(), String> {
     }
     Ok(())
 }
-pub(super) fn check(
-    image: &Image<'_>,
-    state: Option<&State>,
-    changes: &ForeignChanges,
-    gc: bool,
-) -> Result<(), String> {
+pub fn check(image: &Image<'_>, state: Option<&State>, changes: &ForeignChanges, gc: bool) -> Result<(), String> {
     // Said before any input is read: on a large image that reading is
     // most of a full link.
     bald_elf_replace::collectable(image, gc)?;

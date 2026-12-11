@@ -47,10 +47,12 @@ pub struct Tail {
 }
 
 /// What a debug map spells an object as: `N_OSO` by its absolute path.
-fn resolved(name: &str, prefix: Option<&str>) -> Vec<u8> {
-    let mut name = bald_macho_debug::OsoPathResolver::default()
-        .resolve(name)
-        .unwrap_or_else(|_| bald_input_file_name::restore(name.as_bytes()).into_owned());
+/// One resolver serves a link: it reads the current directory once, where
+/// one per name read it for each renamed object (two per codegen unit of a
+/// dev build, which rustc renames every session).
+fn resolved(resolver: &mut bald_macho_debug::OsoPathResolver, name: &str, prefix: Option<&str>) -> Vec<u8> {
+    let mut name =
+        resolver.resolve(name).unwrap_or_else(|_| bald_input_file_name::restore(name.as_bytes()).into_owned());
     bald_macho_debug::strip_oso_prefix(&mut name, prefix);
     name
 }
@@ -192,34 +194,51 @@ fn rebuild_in(
             n_value: u64::from_le_bytes(bytes[8..].try_into().unwrap_or_default()),
         })
         .collect();
-    let used = match u32::try_from(state.strings_used) {
-        Ok(used) if used != 0 && used <= symtab.strsize => used,
-        _ => {
-            let last = symbols.iter().map(|symbol| symbol.n_strx).max().unwrap_or(0);
-            let at = u64::from(symtab.stroff) + u64::from(last);
-            let name = read_string(file, map, at, string_end).ok_or("the string table cannot be read")?;
-            (last + name.len() as u32 + 1).min(symtab.strsize)
-        }
-    };
-    let dysymtab = image.dysymtab;
-    let (nlocal, ndef) = (dysymtab.nlocal as usize, dysymtab.ndef as usize);
     // A map serves names directly; else read the old string table once.
     let old_strings = match map {
         Some(_) => Vec::new(),
         None => OutputImage::read_at(file, u64::from(symtab.stroff), symtab.strsize as usize)
             .ok_or("the string table cannot be read")?,
     };
+    // The old string table as the image has it, before the patch writes:
+    // what a name is read from without a read of the file for each.
+    let old_table = match map {
+        Some(map) => usize::try_from(string_end).ok().and_then(|end| map.get(symtab.stroff as usize..end)),
+        None => Some(old_strings.as_slice()),
+    };
+    let old_string = |strx: u32| -> Option<Vec<u8>> {
+        match old_table {
+            Some(table) => {
+                let bytes = table.get(strx as usize..)?;
+                Some(bytes[..bytes.iter().position(|&byte| byte == 0).unwrap_or(bytes.len())].to_vec())
+            }
+            None => read_string(file, map, u64::from(symtab.stroff) + u64::from(strx), string_end),
+        }
+    };
+    let used = match u32::try_from(state.strings_used) {
+        Ok(used) if used != 0 && used <= symtab.strsize => used,
+        _ => {
+            let last = symbols.iter().map(|symbol| symbol.n_strx).max().unwrap_or(0);
+            let name = old_string(last).ok_or("the string table cannot be read")?;
+            (last + name.len() as u32 + 1).min(symtab.strsize)
+        }
+    };
+    let dysymtab = image.dysymtab;
+    let (nlocal, ndef) = (dysymtab.nlocal as usize, dysymtab.ndef as usize);
     let string = |overlay: &mut Overlay<'_, '_>, strx: u32| -> Option<Vec<u8>> {
         let old = (u64::from(symtab.stroff), old_strings.as_slice());
         string_at(file, overlay, old, string_end, u64::from(symtab.stroff) + u64::from(strx))
     };
 
+    let mut resolver = bald_macho_debug::OsoPathResolver::default();
     let dropped: FxHashSet<Vec<u8>> = (mini.old.iter().chain(&mini.removed))
         .filter(|&&index| index < state.object_count())
-        .map(|&index| resolved(state.object_name(index), options.oso_prefix))
+        .map(|&index| resolved(&mut resolver, state.object_name(index), options.oso_prefix))
         .collect();
     let paths: FxHashMap<Vec<u8>, Vec<u8>> = (renamed.iter())
-        .map(|(old, new)| (resolved(old, options.oso_prefix), resolved(new, options.oso_prefix)))
+        .map(|(old, new)| {
+            (resolved(&mut resolver, old, options.oso_prefix), resolved(&mut resolver, new, options.oso_prefix))
+        })
         .collect();
     let raw_names: FxHashMap<Vec<u8>, Vec<u8>> = renamed
         .iter()
@@ -237,8 +256,7 @@ fn rebuild_in(
     let oso_paths: FxHashMap<usize, Vec<u8>> = {
         (par.iter(&oso))
             .map(|&index| {
-                let at = u64::from(symtab.stroff) + u64::from(symbols[index].n_strx);
-                let path = read_string(file, map, at, string_end).ok_or("a debug-map path cannot be read")?;
+                let path = old_string(symbols[index].n_strx).ok_or("a debug-map path cannot be read")?;
                 Ok((index, path))
             })
             .collect::<Result<_, String>>()?
@@ -271,11 +289,15 @@ fn rebuild_in(
     let mut offsets: FxHashMap<Vec<u8>, u32> = FxHashMap::default();
     let mut locals = Vec::with_capacity(nlocal);
     let mut dropping = false;
+    // Where the changed objects' entries were (see `Hole`).
+    let (mut maps_hole, mut locals_hole) = (Hole::default(), Hole::default());
     for index in 0..nlocal {
         let symbol = symbols[index];
         if symbol.n_type == N_SO && symbol.n_strx == 0 {
             // A group's closing N_SO, whose name is empty.
-            if !std::mem::take(&mut dropping) {
+            if std::mem::take(&mut dropping) {
+                maps_hole.note(locals.len());
+            } else {
                 locals.push(symbol);
             }
             continue;
@@ -297,14 +319,17 @@ fn rebuild_in(
         if !dropping && !(symbol.n_type & N_STAB == 0 && stale(&symbol, overlay)?) {
             locals.push(symbol);
         } else {
+            if dropping { &mut maps_hole } else { &mut locals_hole }.note(locals.len());
             offsets.entry(string(overlay, symbol.n_strx).ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
         }
     }
     let mut defined = Vec::with_capacity(ndef);
+    let mut defined_hole = Hole::default();
     for symbol in &symbols[nlocal..nlocal + ndef] {
         if !stale(symbol, overlay)? {
             defined.push(*symbol);
         } else {
+            defined_hole.note(defined.len());
             offsets.entry(string(overlay, symbol.n_strx).ok_or("a name cannot be read")?).or_insert(symbol.n_strx);
         }
     }
@@ -366,7 +391,7 @@ fn rebuild_in(
             offset
         })
     };
-    let (mut new_maps, mut new_locals) = (Vec::new(), Vec::new());
+    let (mut new_maps, mut new_locals, mut new_defined) = (Vec::new(), Vec::new(), Vec::new());
     // An alias of a changed object's name is defined where that name is.
     let mut alias_targets: FxHashMap<Vec<u8>, Nlist64> = FxHashMap::default();
     let built: Vec<bald_macho_write::ObjectSymbols> = {
@@ -396,7 +421,7 @@ fn rebuild_in(
             (name, symbol)
         }));
         for (target, entries) in
-            [(&mut new_maps, built.debug_map), (&mut new_locals, built.locals), (&mut defined, built.defined)]
+            [(&mut new_maps, built.debug_map), (&mut new_locals, built.locals), (&mut new_defined, built.defined)]
         {
             for (name, mut symbol) in entries {
                 if symbol.n_type & bald_macho_types::N_TYPE == bald_macho_types::N_SECT {
@@ -441,7 +466,7 @@ fn rebuild_in(
         if symbol.n_type & bald_macho_types::N_EXT == 0 {
             new_locals.push(symbol);
         } else {
-            defined.push(symbol);
+            new_defined.push(symbol);
         }
     }
     let mut undefined_index: FxHashMap<Vec<u8>, u32> = FxHashMap::default();
@@ -517,8 +542,18 @@ fn rebuild_in(
             n_value: 0,
         });
     }
-    locals.extend(new_maps);
-    locals.extend(new_locals);
+    // The later place first, so that the earlier one stays valid; at one
+    // place the debug map goes first.
+    let (maps_at, locals_at) = (maps_hole.place(&new_maps, locals.len()), locals_hole.place(&new_locals, locals.len()));
+    if locals_at >= maps_at {
+        locals.splice(locals_at..locals_at, new_locals);
+        locals.splice(maps_at..maps_at, new_maps);
+    } else {
+        locals.splice(maps_at..maps_at, new_maps);
+        locals.splice(locals_at..locals_at, new_locals);
+    }
+    let defined_at = defined_hole.place(&new_defined, defined.len());
+    defined.splice(defined_at..defined_at, new_defined);
     let new_nlocal = locals.len() as u32;
     let new_ndef = defined.len() as u32;
     let all: Vec<&Nlist64> = locals.iter().chain(&defined).chain(&undefined).collect();
@@ -701,6 +736,40 @@ fn rebuild_in(
         (used as usize, &appended, new_exports.is_none()),
         [new_nlocal, new_ndef, undefined.len() as u32],
     )
+}
+
+/// Where a run of the changed objects' symbols was dropped from a part of
+/// the table, by its place among the entries kept. Their replacements fill
+/// it when they are as many and it was one run, so the entries after it
+/// keep their places, and the pages they fill need neither new hashes nor
+/// writes: placed at the end instead, they moved every entry after the
+/// first change (311 of the 532 pages a ripgrep dev patch changed). Any
+/// other edit appends them, where an object a patch moved before already
+/// is.
+#[derive(Default)]
+struct Hole {
+    at: Option<usize>,
+    count: usize,
+    run: bool,
+}
+
+impl Hole {
+    /// One more entry dropped, `kept` entries in.
+    fn note(&mut self, kept: usize) {
+        match self.at {
+            None => (self.at, self.run) = (Some(kept), true),
+            Some(at) => self.run &= at == kept,
+        }
+        self.count += 1;
+    }
+
+    /// Where `new` goes in a part that keeps `len` entries.
+    fn place<T>(&self, new: &[T], len: usize) -> usize {
+        match self.at {
+            Some(at) if self.run && self.count == new.len() => at,
+            _ => len,
+        }
+    }
 }
 
 /// The image's export trie: its file offset and size.

@@ -37,6 +37,7 @@ bytemuck.workspace = true
 memmap2.workspace = true
 
 [dev-dependencies]
+bald-input-generation-note.workspace = true
 tempfile.workspace = true
 bald-cache-session-config = { path = "../bald-cache-session-config" }
 bald-fast-relink-plan = { path = "../bald-fast-relink-plan" }

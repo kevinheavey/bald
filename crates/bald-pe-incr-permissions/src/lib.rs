@@ -1,3 +1,5 @@
+//! Whether a re-placing PE patch's changed section permissions leave the
+//! output sections' characteristics and routing as they are.
 use bald_coff::CoffObject;
 use bald_pe_incr_model::permission_routing_changed;
 use bald_pe_incr_place::place::{Layout, pdata_output};
