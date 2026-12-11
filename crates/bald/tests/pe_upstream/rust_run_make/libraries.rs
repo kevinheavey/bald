@@ -187,6 +187,12 @@ fn staticlib_dylib_linkage() {
             command.arg(format!("-Clink-arg={}", obj.display()));
             command.arg(format!("-Clink-arg={lib}"));
             command.args(native.split_ascii_whitespace().map(|arg| format!("-Clink-arg={arg}")));
+            // The staticlib's unwind tables name the C++ frame handler, which
+            // upstream's cl.exe-linked consumer gets from its C runtime. With
+            // std a dylib, native-static-libs lists no runtime, and this
+            // consumer links none: name the library that defines it, as
+            // lld-link needs too.
+            command.arg("-Clink-arg=vcruntime.lib");
             run(&mut command);
         } else {
             let std_lib = case.std_import_lib();
