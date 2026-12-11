@@ -3174,6 +3174,7 @@ name = "bald-elf-replace"
 version = "1.0.0"
 dependencies = [
  "bald-elf-replace-arch",
+ "bald-elf-replace-copies",
  "bald-elf-replace-debug",
  "bald-elf-replace-dynsym",
  "bald-elf-replace-elf",
@@ -15178,6 +15179,7 @@ dependencies = [
  "bald-binary-read",
  "bald-coff-types",
  "bald-input-name",
+ "bald-pe-incr-budget",
  "bald-pe-incr-dependencies",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
