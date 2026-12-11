@@ -307,8 +307,82 @@ fn append_c13_records<'s>(
     if debug.get(..4) != Some(&4u32.to_le_bytes()) {
         return Ok(());
     }
+    if debug.len() < PARALLEL_C13_BYTES || rayon::current_num_threads() < 2 {
+        return append_c13_range(debug, 4..debug.len(), strings, module, section, sources);
+    }
+    // One large section (SQLite's amalgamation: 2.4 MB, 3,000 subsections)
+    // was one worker's job. Its subsections convert in runs, each into a
+    // module of its own, merged in order; a malformed subsection header is
+    // reported after any error a run before it finds, as one pass would.
+    let mut starts = Vec::new();
     let mut at = 4;
+    let mut malformed = None;
     while at < debug.len() {
+        match c13_subsection_at(debug, at) {
+            Ok((_, _, next)) => {
+                starts.push(at);
+                at = next;
+            }
+            Err(error) => {
+                malformed = Some(error);
+                break;
+            }
+        }
+    }
+    let end = at.min(debug.len());
+    let runs = (rayon::current_num_threads() * 4).min(end / C13_RUN_BYTES).max(1);
+    let target = end.div_ceil(runs);
+    let mut bounds = vec![4];
+    for &start in &starts {
+        if start - bounds[bounds.len() - 1] >= target {
+            bounds.push(start);
+        }
+    }
+    bounds.push(end);
+    let parts = bounds
+        .par_windows(2)
+        .map(|run| {
+            let mut part = Module::default();
+            let mut sources = rustc_hash::FxHashSet::default();
+            append_c13_range(debug, run[0]..run[1], strings, &mut part, section, &mut sources)?;
+            Ok(part)
+        })
+        .collect::<Vec<Result<Module<'_>>>>();
+    for part in parts {
+        let part = part?;
+        let (chunks, c13) = (module.codeview_symbols.len(), module.c13.len());
+        module.codeview_symbols.extend(part.codeview_symbols);
+        module.symbol_names.extend(part.symbol_names.into_iter().map(|(chunk, at, name)| (chunk + chunks, at, name)));
+        module.c13.extend_from_slice(&part.c13);
+        module.c13_patches.extend(part.c13_patches.into_iter().map(|patch| C13Patch { c13: patch.c13 + c13, ..patch }));
+        module.inlinee_indices.extend(part.inlinee_indices.into_iter().map(|at| at + c13));
+        module.checksum_names.extend(part.checksum_names.into_iter().map(|(at, name)| (at + c13, name)));
+        module.frame_data.extend(part.frame_data);
+        for source in part.sources {
+            if sources.insert(std::borrow::Cow::Owned(source.clone())) {
+                module.sources.push(source);
+            }
+        }
+    }
+    malformed.map_or(Ok(()), Err)
+}
+
+/// Below this many bytes a `.debug$S` section converts on one worker.
+const PARALLEL_C13_BYTES: usize = 256 << 10;
+/// The least bytes of subsections a parallel run is given.
+const C13_RUN_BYTES: usize = 32 << 10;
+
+/// `append_c13_records` of the subsections starting in `range`.
+fn append_c13_range<'s>(
+    debug: &[u8],
+    range: Range<usize>,
+    strings: &'s [u8],
+    module: &mut Module<'_>,
+    section: Option<usize>,
+    sources: &mut rustc_hash::FxHashSet<std::borrow::Cow<'s, str>>,
+) -> Result<()> {
+    let mut at = range.start;
+    while at < range.end {
         let (kind, data, next) = c13_subsection_at(debug, at)?;
         let input = at + 8;
         at = next;
@@ -563,6 +637,98 @@ mod tests {
 
     fn empty_module() -> Module<'static> {
         Module { name: "object.o".to_string(), ..Module::default() }
+    }
+
+    /// A section of many subsections (symbols naming strings, lines,
+    /// checksums repeating sources, inlinee lines, frame data) converts in
+    /// parallel runs to what one pass makes.
+    #[test]
+    fn parallel_runs_match_one_pass() {
+        let mut strings = vec![0u8];
+        let names: Vec<usize> = ["a.c", "b.h", "c.h"]
+            .iter()
+            .map(|name| {
+                let at = strings.len();
+                strings.extend_from_slice(name.as_bytes());
+                strings.push(0);
+                at
+            })
+            .collect();
+        let mut debug = Vec::from(4u32.to_le_bytes());
+        let subsection = |debug: &mut Vec<u8>, kind: u32, data: &[u8]| {
+            debug.extend_from_slice(&kind.to_le_bytes());
+            debug.extend_from_slice(&u32::try_from(data.len()).unwrap().to_le_bytes());
+            debug.extend_from_slice(data);
+            while debug.len() % 4 != 0 {
+                debug.push(0);
+            }
+        };
+        let mut index = 0usize;
+        while debug.len() < 2 * PARALLEL_C13_BYTES {
+            let mut symbols = Vec::new();
+            for _ in 0..1 + index % 3 {
+                symbols.extend_from_slice(&14u16.to_le_bytes());
+                symbols.extend_from_slice(&0x1153u16.to_le_bytes()); // S_FILESTATIC
+                symbols.extend_from_slice(&0x74u32.to_le_bytes());
+                symbols.extend_from_slice(&u32::try_from(names[index % 3]).unwrap().to_le_bytes());
+                symbols.extend_from_slice(&[0, 0, b'x', 0]);
+            }
+            subsection(&mut debug, 0xf1, &symbols);
+            let mut lines = vec![0u8; 12];
+            lines.extend_from_slice(&0u32.to_le_bytes());
+            lines.extend_from_slice(&1u32.to_le_bytes());
+            lines.extend_from_slice(&20u32.to_le_bytes());
+            lines.extend_from_slice(&[7; 8]);
+            subsection(&mut debug, 0xf2, &lines);
+            if index % 5 == 0 {
+                let mut checksums = Vec::new();
+                for name in [names[index % 3], names[(index + 1) % 3], 0] {
+                    checksums.extend_from_slice(&u32::try_from(name).unwrap().to_le_bytes());
+                    checksums.extend_from_slice(&[0, 0, 0, 0]);
+                }
+                subsection(&mut debug, 0xf4, &checksums);
+                let mut inlinees = 0u32.to_le_bytes().to_vec();
+                inlinees.extend_from_slice(&[1; 24]);
+                subsection(&mut debug, 0xf6, &inlinees);
+            }
+            if index % 7 == 0 {
+                subsection(&mut debug, 0xf5, &[3; 36]);
+            }
+            index += 1;
+        }
+        let strings = &strings[..];
+        let one_pass = |section| {
+            let mut module = empty_module();
+            append_c13_range(&debug, 4..debug.len(), strings, &mut module, section, &mut Default::default()).unwrap();
+            module
+        };
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        for section in [None, Some(3)] {
+            let serial = one_pass(section);
+            let mut parallel = empty_module();
+            pool.install(|| append_c13_records(&debug, strings, &mut parallel, section, &mut Default::default()))
+                .unwrap();
+            assert_eq!(parallel.codeview_symbols, serial.codeview_symbols);
+            assert_eq!(parallel.symbol_names, serial.symbol_names);
+            assert_eq!(parallel.c13, serial.c13);
+            assert_eq!(parallel.inlinee_indices, serial.inlinee_indices);
+            assert_eq!(parallel.checksum_names, serial.checksum_names);
+            assert_eq!(parallel.frame_data, serial.frame_data);
+            assert_eq!(parallel.sources, serial.sources);
+            let patch = |p: &C13Patch| (p.section, p.input, p.c13, p.len);
+            assert_eq!(
+                parallel.c13_patches.iter().map(patch).collect::<Vec<_>>(),
+                serial.c13_patches.iter().map(patch).collect::<Vec<_>>()
+            );
+            assert_eq!(serial.c13_patches.is_empty(), section.is_none());
+        }
+        // A truncated last header fails after the runs before it, as in one pass.
+        let mut truncated = debug.clone();
+        truncated.extend_from_slice(&0xf1u32.to_le_bytes());
+        let error = pool
+            .install(|| append_c13_records(&truncated, strings, &mut empty_module(), None, &mut Default::default()))
+            .unwrap_err();
+        assert!(error.to_string().contains("truncated CodeView debug subsection header"), "{error}");
     }
 
     #[test]
