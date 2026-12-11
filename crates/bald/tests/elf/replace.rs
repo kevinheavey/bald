@@ -3136,6 +3136,32 @@ fn a_newly_used_name_binds_to_the_definition_a_link_chooses() {
     assert_loads_like(&t.path("out"), &t.path("fresh"));
 }
 
+/// Planning a larger TLS block restarts the patch with every object that
+/// reads it. The attempt must not count as a previous refusal of itself.
+#[test]
+fn a_template_retry_does_not_consume_its_own_backoff() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = t.obj("main.c", MAIN, FLAGS);
+    let lib = |n| {
+        format!(
+            "__thread int data[{n}] = {{7}}; int value(int x) {{ return data[x % {n}]; }}\n\
+         const char *greet(void) {{ return \"hi\"; }}\n"
+        )
+    };
+    let inputs = [main, t.obj("lib.c", &lib(1), FLAGS)];
+    link(&t, &inputs, false);
+    t.obj("lib.c", &lib(3), FLAGS);
+    let mut command = driver(&t, "cc");
+    command.args(LINK).arg("-o").arg(t.path("out")).args(&inputs);
+    command.env("BALD_CACHE", t.path("cache")).env_remove("BALD_INTERNAL_REPLACE_SPACING");
+    let out = command.output().unwrap();
+    assert_success(&out);
+    assert_runs_like_fresh(&t, &inputs, &String::from_utf8_lossy(&out.stderr), "replace");
+}
+
 #[test]
 fn a_thread_locals_alignment_is_the_blocks() {
     if !elf_x86_64_host() {
