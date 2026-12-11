@@ -1003,6 +1003,15 @@ by 3 s, not 31. bald's patch hit four problems:
   links one) now declines as a performance decline and links in full:
   1.15 s in all. LLVM commit 113 (10 objects) still patches, in 1.13 s.
 
+Afterwards, through SCons, three edits each (link, then rebuild):
+
+| editor link | `node.h` edit | `node.cpp` edit (one unity object) |
+| --- | --- | --- |
+| link.exe, incremental | 6.8 s, 33.1 s | 1.5 s, 12.1 s |
+| link.exe `/INCREMENTAL:NO` | 4.0 s, 30.3 s | 4.0 s, 14.6 s |
+| bald full link | 0.86 s, 27.2 s | 0.85 s, 11.4 s |
+| bald `/INCREMENTAL` | 1.1 s, 27.3 s | 0.36 s, 11.0 s |
+
 ## PE commit series (Godot 4.4, Ryzen 7700X, 2026-12-11)
 
 Single edits say little about whether `/INCREMENTAL` pays: a developer's
