@@ -2,7 +2,7 @@
 use bald_code_rewrite::{Kind, LandingPads};
 use bald_input_cache_patch::PatchPlan;
 use bald_output_io::{OutputMode, OutputTransaction};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 #[test]
 fn output_executor_observes_every_alias_before_rewriting_any_alias() {
@@ -26,7 +26,7 @@ fn output_executor_observes_every_alias_before_rewriting_any_alias() {
         image[0x200..0x204].copy_from_slice(&kind.pad());
         std::fs::write(&path, image).unwrap();
         let groups: Vec<_> = (0..2)
-            .map(|_| Arc::new(LandingPads { sites: vec![(0x200, true)], kind, observed: OnceLock::new() }))
+            .map(|_| Arc::new(LandingPads { sites: vec![(0x200, true)], kind, observed: bald_par::Once::new() }))
             .collect();
         let plan = PatchPlan {
             lld: false,

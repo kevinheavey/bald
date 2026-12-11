@@ -246,7 +246,7 @@ pub fn prepare(
         let observation = if sites.is_empty() {
             None
         } else {
-            let rewrite = Arc::new(LandingPads { sites, kind, observed: std::sync::OnceLock::new() });
+            let rewrite = Arc::new(LandingPads { sites, kind, observed: bald_par::Once::new() });
             plan.output.code_rewrites.push(rewrite.clone());
             Some(Observation { rewrite, targets })
         };

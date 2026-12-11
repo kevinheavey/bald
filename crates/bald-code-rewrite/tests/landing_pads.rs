@@ -1,5 +1,4 @@
 use bald_code_rewrite::{Kind, LandingPads};
-use std::sync::OnceLock;
 
 #[test]
 fn observations_preserve_raw_bytes_and_short_sources_keep_their_bytes() {
@@ -7,7 +6,7 @@ fn observations_preserve_raw_bytes_and_short_sources_keep_their_bytes() {
     let nop = [0x0f, 0x1f, 0x40, 0];
     let mut image = [pad, pad, [0x90; 4]].concat();
     let rewrite =
-        LandingPads { sites: vec![(0, true), (4, false), (8, true)], kind: Kind::X64, observed: OnceLock::new() };
+        LandingPads { sites: vec![(0, true), (4, false), (8, true)], kind: Kind::X64, observed: bald_par::Once::new() };
     rewrite.apply(&mut image).unwrap();
     assert_eq!(image, [nop, pad, [0x90; 4]].concat());
     assert_eq!(rewrite.observed.get().unwrap(), &[pad, pad, [0x90; 4]]);
@@ -16,8 +15,8 @@ fn observations_preserve_raw_bytes_and_short_sources_keep_their_bytes() {
 
 #[test]
 fn overlapping_groups_observe_the_same_unmodified_instruction() {
-    let parent = LandingPads { sites: vec![(0, true)], kind: Kind::X64, observed: OnceLock::new() };
-    let alias = LandingPads { sites: vec![(1, true)], kind: Kind::X64, observed: OnceLock::new() };
+    let parent = LandingPads { sites: vec![(0, true)], kind: Kind::X64, observed: bald_par::Once::new() };
+    let alias = LandingPads { sites: vec![(1, true)], kind: Kind::X64, observed: bald_par::Once::new() };
     let mut image = [0xf3, 0x0f, 0x1e, 0xfa, 0xc3];
     parent.observe(&image).unwrap();
     alias.observe(&image).unwrap();

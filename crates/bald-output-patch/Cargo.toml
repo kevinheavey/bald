@@ -37,6 +37,7 @@ bald-output-digest.workspace = true
 bald-sha256.workspace = true
 
 [dev-dependencies]
+bald-par.workspace = true
 bald-input-patch-relocs = { path = "../bald-input-patch-relocs" }
 bald-test-support-base = { path = "../bald-test-support-base" }
 bald-input-patch-spans = { path = "../bald-input-patch-spans" }
