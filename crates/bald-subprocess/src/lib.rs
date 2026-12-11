@@ -123,6 +123,8 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
                 action.sa_sigaction = on_interrupt as *const () as libc::sighandler_t;
                 libc::sigaction(signal, &action, std::ptr::null_mut());
             }
+            #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+            release::release_file_pages();
             let mut buf = [0u8; 1];
             loop {
                 let n = libc::read(fds[0], buf.as_mut_ptr().cast(), 1);
@@ -193,6 +195,8 @@ pub fn fork_early_exit_closing(output: &std::path::Path, child_only: Option<&std
     }
 }
 
+#[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+mod release;
 #[cfg(windows)]
 mod windows;
 
