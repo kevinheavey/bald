@@ -60,7 +60,7 @@ pub fn eval<const LLD: bool>(op: BinOp, x: u64, y: u64) -> Result<u64, bald_erro
         BinOp::Sub => x.wrapping_sub(y),
         BinOp::Mul => x.wrapping_mul(y),
         BinOp::Div | BinOp::Mod if y == 0 => {
-            return Err(bald_error::Diagnostic::from_cause(DivisionByZero));
+            return Err(bald_error::Diagnostic::invalid_input_cause(DivisionByZero));
         }
         BinOp::Div if LLD => x / y,
         BinOp::Mod if LLD => x % y,

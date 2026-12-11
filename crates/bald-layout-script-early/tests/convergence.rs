@@ -7,7 +7,7 @@ use std::cell::{Cell, RefCell};
 
 fn arithmetic_error() -> bald_error_core::Error {
     let kind = bald_error_core::ErrorKind::InvalidInput;
-    bald_error::categorize(kind, bald_error::Diagnostic::from_cause(bald_script_operators::DivisionByZero))
+    bald_error::categorize(kind, bald_error::Diagnostic::invalid_input_cause(bald_script_operators::DivisionByZero))
 }
 
 #[test]
