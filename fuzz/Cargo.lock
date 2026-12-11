@@ -311,6 +311,7 @@ name = "bald-args-lto"
 version = "8.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-pe-compat",
  "bald-args-spelling",
  "bald-args-state",
  "bald-args-values",
@@ -504,7 +505,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-call-graph-types",
  "bald-llvm-lto-types",
@@ -514,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-compat"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -522,6 +523,7 @@ dependencies = [
  "bald-args-state",
  "bald-error",
  "bald-lld-lto-options",
+ "bald-llvm-lto-types",
  "bald-lto-abi",
  "bald-lto-control",
 ]
@@ -748,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-values"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -974,7 +976,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-archive"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -2852,7 +2854,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-adapter"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -2935,7 +2937,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-execution",
  "bald-lto-control",
@@ -3039,7 +3041,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-control"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-lto-profile"
@@ -4848,6 +4850,7 @@ dependencies = [
  "bald-error",
  "bald-input-selection",
  "bald-lld-lto-options",
+ "bald-lto-control",
  "bald-native-argv",
  "bald-wasm-binary",
  "bald-wasm-memory-policy",

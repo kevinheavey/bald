@@ -79,8 +79,8 @@ bald-args-parse-b = { path = "crates/bald-args-parse-b", version = "6.0.0" }
 bald-args-parse-c = { path = "crates/bald-args-parse-c", version = "6.0.0" }
 bald-args-parse-macho = { path = "crates/bald-args-parse-macho", version = "7.0.0" }
 bald-args-parser = { path = "crates/bald-args-parser", version = "1.0.0" }
-bald-args-pe = { path = "crates/bald-args-pe", version = "5.0.0" }
-bald-args-pe-compat = { path = "crates/bald-args-pe-compat", version = "8.0.0" }
+bald-args-pe = { path = "crates/bald-args-pe", version = "6.0.0" }
+bald-args-pe-compat = { path = "crates/bald-args-pe-compat", version = "9.0.0" }
 bald-args-pe-defaults = { path = "crates/bald-args-pe-defaults", version = "8.0.0" }
 bald-args-pe-gnu = { path = "crates/bald-args-pe-gnu", version = "5.0.0" }
 bald-args-pe-conflicts = { path = "crates/bald-args-pe-conflicts", version = "2.0.0" }
@@ -97,7 +97,7 @@ bald-args-state = { path = "crates/bald-args-state", version = "8.0.0" }
 bald-args-unresolved = { path = "crates/bald-args-unresolved", version = "4.0.0" }
 bald-args-targets = { path = "crates/bald-args-targets", version = "1.0.0" }
 bald-args-types = { path = "crates/bald-args-types", version = "7.0.0" }
-bald-args-values = { path = "crates/bald-args-values", version = "8.0.0" }
+bald-args-values = { path = "crates/bald-args-values", version = "8.1.0" }
 bald-arithmetic = { path = "crates/bald-arithmetic", version = "1.1.0" }
 bald-arm-a8 = { path = "crates/bald-arm-a8", version = "1.0.0" }
 bald-arm-attributes = { path = "crates/bald-arm-attributes", version = "2.0.0" }
@@ -584,13 +584,13 @@ bald-llvm-irsymtab = { path = "crates/bald-llvm-irsymtab", version = "1.0.0" }
 bald-llvm-locate = { path = "crates/bald-llvm-locate", version = "1.0.0" }
 bald-llvm-lto = { path = "crates/bald-llvm-lto", version = "2.0.0" }
 bald-llvm-lto-adapter-sources = { path = "crates/bald-llvm-lto-adapter-sources", version = "1.0.0" }
-bald-llvm-lto-adapter = { path = "crates/bald-llvm-lto-adapter", version = "1.0.0" }
+bald-llvm-lto-adapter = { path = "crates/bald-llvm-lto-adapter", version = "2.0.0" }
 bald-llvm-lto-bridge = { path = "crates/bald-llvm-lto-bridge", version = "1.0.0" }
 bald-llvm-lto-capi = { path = "crates/bald-llvm-lto-capi", version = "1.0.0" }
 bald-llvm-lto-core = { path = "crates/bald-llvm-lto-core", version = "1.0.0" }
 bald-llvm-lto-output = { path = "crates/bald-llvm-lto-output", version = "1.0.0" }
 bald-llvm-lto-policy = { path = "crates/bald-llvm-lto-policy", version = "1.0.0" }
-bald-llvm-lto-types = { path = "crates/bald-llvm-lto-types", version = "1.0.0" }
+bald-llvm-lto-types = { path = "crates/bald-llvm-lto-types", version = "2.0.0" }
 bald-llvm-wasm-metadata = { path = "crates/bald-llvm-wasm-metadata", version = "1.0.0" }
 bald-llvm-yaml = { path = "crates/bald-llvm-yaml", version = "1.0.0" }
 bald-llvm-yaml-scanner = { path = "crates/bald-llvm-yaml-scanner", version = "1.0.0" }
@@ -604,7 +604,7 @@ bald-lto-built = { path = "crates/bald-lto-built", version = "1.0.0" }
 bald-lto-cache-dir = { path = "crates/bald-lto-cache-dir", version = "1.0.0" }
 bald-lto-comdat = { path = "crates/bald-lto-comdat", version = "1.0.0" }
 bald-lto-common-order = { path = "crates/bald-lto-common-order", version = "1.0.0" }
-bald-lto-control = { path = "crates/bald-lto-control", version = "1.0.0" }
+bald-lto-control = { path = "crates/bald-lto-control", version = "1.1.0" }
 bald-lto-plugin-messages = { path = "crates/bald-lto-plugin-messages", version = "1.0.0" }
 bald-lto-extraction-history = { path = "crates/bald-lto-extraction-history", version = "1.0.0" }
 bald-lto-index = { path = "crates/bald-lto-index", version = "1.0.0" }

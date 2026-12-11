@@ -21,7 +21,10 @@ def index_selection(work, linker, dialect):
         "lld-link": ("x86_64-pc-windows-msvc", "image.exe", b"MZ"),
         "ld64.lld": ("arm64-apple-macos11", "image.dylib", b"\xcf\xfa\xed\xfe"),
     }[dialect]
-    subprocess.run(["clang", "--target=" + target, "-flto=thin", "-x", "c", "-c", "-o", work / module, "-"],
+    # A generic CPU keeps an older clang's Apple CPU features, which the
+    # pinned LLD's code generator may not recognise, out of its stderr.
+    cpu = ["-mcpu=generic"] if macho else []
+    subprocess.run(["clang", "--target=" + target, *cpu, "-flto=thin", "-x", "c", "-c", "-o", work / module, "-"],
                    input=b"void root(void) {}\n", check=True)
     inputs = [module]
     if wasm:

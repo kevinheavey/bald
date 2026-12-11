@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-call-graph-types",
  "bald-llvm-lto-types",
@@ -650,7 +650,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-compat"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -891,7 +891,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-values"
-version = "8.0.0"
+version = "8.1.0"
 dependencies = [
  "anyhow",
  "bald-args-defsym-lex",
@@ -8834,7 +8834,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-adapter"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -8921,7 +8921,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-execution",
  "bald-lto-control",
@@ -9095,7 +9095,7 @@ dependencies = [
 
 [[package]]
 name = "bald-lto-control"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-lto-extraction-history"
