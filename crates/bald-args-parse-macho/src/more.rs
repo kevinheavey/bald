@@ -1,4 +1,6 @@
+use crate::operands::required_operands;
 use anyhow::{Result, bail};
+use bald_driver_options::macho_arity as arity;
 
 use crate::State;
 use bald_args_macho::option_policy::{already, ignored, unsupported};
@@ -96,18 +98,18 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             macho.dyld_env.push(entry);
         }
         "-rename_section" => {
-            let names = [value(name)?, value(name)?, value(name)?, value(name)?];
-            macho.section_renames.push(names);
+            let names = required_operands::<{ arity::RENAME_SECTION }>(argv, name)?;
+            macho.section_renames.push(names.map(str::to_owned));
         }
         "-rename_segment" => {
-            let from = value(name)?;
-            macho.segment_renames.push((from, value(name)?));
+            let [from, to] = required_operands::<{ arity::RENAME_SEGMENT }>(argv, name)?;
+            macho.segment_renames.push((from.to_owned(), to.to_owned()));
         }
         // Obsolete: ld64 orders the named section by the file's symbols,
         // which is what -order_file does for every section.
         "-sectorder" => {
-            let (_, _, file) = (value(name)?, value(name)?, value(name)?);
-            let names = crate::read_symbol_list(state.common, name, &file, 17)?;
+            let [_, _, file] = required_operands::<{ arity::SECTORDER }>(argv, name)?;
+            let names = crate::read_symbol_list(state.common, name, file, 17)?;
             (macho.order_file.get_or_insert_default()).extend(names);
         }
         "-allowable_client" => macho.allowable_clients.push(value(name)?),

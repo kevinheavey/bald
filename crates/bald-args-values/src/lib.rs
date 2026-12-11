@@ -13,7 +13,11 @@ use std::path::{Path, PathBuf};
 /// Consume the next option value, retaining the flag in missing-value errors.
 #[inline]
 pub fn required_value<'arg>(argv: &mut impl Iterator<Item = &'arg str>, flag: &str) -> Result<&'arg str> {
-    argv.next().ok_or_else(|| msg(format!("{flag} requires an argument")))
+    argv.next().ok_or_else(|| missing_operand(flag))
+}
+#[cold]
+pub fn missing_operand(flag: &str) -> anyhow::Error {
+    msg(format!("{flag} requires an argument"))
 }
 /// Validate the threshold for both the separate and joined GNU small-data options.
 #[inline]

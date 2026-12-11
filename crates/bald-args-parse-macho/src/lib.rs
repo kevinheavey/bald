@@ -5,12 +5,15 @@
 use bald_error::implementation::{anyhow_context as context_error_literal, anyhow_context_message as context_error};
 pub mod dylib_versions;
 mod more;
+mod operands;
 
 use anyhow::{Result, bail};
 use bald_args_macho::{MachoArgs, UndefinedTreatment};
 use bald_args_state::{CommonState, ElfLinkState};
 use bald_args_values::{fnv1a, parse_deployment_version, parse_macho_platform, parse_prot};
+use bald_driver_options::macho_arity as arity;
 use bald_error::implementation::io_context_message as io_msg;
+use operands::required_operands;
 use std::path::PathBuf;
 
 pub struct State<'state> {
@@ -185,9 +188,7 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         // alignment, hexadecimal with or without 0x, as ld64 and ld64.lld
         // read it (`1000` is 4096).
         "-sectalign" => {
-            let seg = next(arg)?.to_string();
-            let sect = next(arg)?.to_string();
-            let v = next(arg)?;
+            let [seg, sect, v] = required_operands::<{ arity::SECTALIGN }>(argv, arg)?;
             let n = hex_size(arg, v)?;
             if n > u64::from(u32::MAX) {
                 bail!("-sectalign {seg},{sect}: alignment {v} exceeds 32 bits");
@@ -195,14 +196,13 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
             if n == 0 || !n.is_power_of_two() {
                 bail!("-sectalign {seg},{sect}: alignment {v} is not a power of two");
             }
-            state.macho.sectalign.push((seg, sect, n.trailing_zeros()));
+            state.macho.sectalign.push((seg.to_owned(), sect.to_owned(), n.trailing_zeros()));
         }
         // -alias <symbol> <alias>: a second external name for the same
         // address.
         "-alias" => {
-            let real = next(arg)?.to_string();
-            let as_ = next(arg)?.to_string();
-            state.macho.aliases.push((real, as_));
+            let [real, alias] = required_operands::<{ arity::ALIAS }>(argv, arg)?;
+            state.macho.aliases.push((real.to_owned(), alias.to_owned()));
         }
         // The same pairs from a file, one `<symbol> <alias>` per line.
         "-alias_list" => {
@@ -357,9 +357,8 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(arg: &str, argv: &mut I, mut 
         "-umbrella" => state.macho.umbrella = Some(next(arg)?.to_string()),
         "-search_dylibs_first" => state.macho.search_dylibs_first = true,
         "-add_empty_section" => {
-            let segment = next(arg)?.to_string();
-            let section = next(arg)?.to_string();
-            state.macho.empty_sections.push((segment, section));
+            let [segment, section] = required_operands::<{ arity::ADD_EMPTY_SECTION }>(argv, arg)?;
+            state.macho.empty_sections.push((segment.to_owned(), section.to_owned()));
         }
         "-oso_prefix" => state.macho.oso_prefix = Some(next(arg)?.to_string()),
         "-no_uuid" => state.macho.no_uuid = true,

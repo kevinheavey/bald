@@ -10,7 +10,7 @@ struct Branch {
     operands: u8,
 }
 
-fn table(groups: &[(&str, bool)]) -> String {
+fn table(groups: &[(&str, bool)], mut fixed: impl FnMut(&str, u8)) -> String {
     let mut trie = vec![Branch::default()];
     for (flavor, &(driver, coff)) in groups.iter().enumerate() {
         let source = std::fs::read_to_string(format!("src/{driver}.txt")).unwrap();
@@ -36,6 +36,9 @@ fn table(groups: &[(&str, bool)]) -> String {
                 0 | 2 => 0,
                 _ => panic!("unclassified ownership kind {kind} for {name}"),
             };
+            if operands >= 2 {
+                fixed(name, operands);
+            }
             trie[index].operands = trie[index].operands.max(operands);
             let separator = if coff && !name.starts_with("--") { ':' } else { '=' };
             if matches!(kind, 2 | 3) && (!name.ends_with(['=', ':']) || name.ends_with(separator)) {
@@ -78,16 +81,25 @@ fn table(groups: &[(&str, bool)]) -> String {
 
 fn main() {
     let mut output = String::new();
+    let mut macho_arity = String::new();
     for driver in ["elf", "macho", "coff", "mingw"] {
         println!("cargo:rerun-if-changed=src/{driver}.txt");
         output.push_str(&format!(
             "const {}:&[Node]={};\n",
             driver.to_ascii_uppercase(),
-            table(&[(driver, driver == "coff")])
+            table(&[(driver, driver == "coff")], |name, operands| {
+                if driver == "macho" {
+                    let ident = name.trim_start_matches('-').to_ascii_uppercase();
+                    macho_arity.push_str(&format!("pub const {ident}:usize={operands};\n"));
+                }
+            })
         ));
     }
     println!("cargo:rerun-if-changed=src/native.txt");
-    output.push_str(&format!("const GNU:&[Node]={};\n", table(&[("elf", false), ("macho", false), ("mingw", false)])));
+    output.push_str(&format!(
+        "const GNU:&[Node]={};\n",
+        table(&[("elf", false), ("macho", false), ("mingw", false)], |_, _| {})
+    ));
     // Keep the existing driver indexes unchanged. Native-only operands need
     // one small string blob and integer offsets, without pointer relocations.
     let mut native = BTreeMap::<String, bool>::new();
@@ -124,6 +136,7 @@ fn main() {
 const PE_OPTIONS:&[(u16,u8,bool)]=&{ranges:?};
 "
     ));
-    let path = PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("schema.rs");
-    std::fs::write(path, output).unwrap();
+    let out = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join("schema.rs"), output).unwrap();
+    std::fs::write(out.join("macho_arity.rs"), format!("pub mod macho_arity {{\n{macho_arity}}}\n")).unwrap();
 }

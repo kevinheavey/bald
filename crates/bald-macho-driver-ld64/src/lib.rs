@@ -80,6 +80,23 @@ pub fn validate_namespace(args: &MachoArgs, shared: bool) -> Result<()> {
     Ok(())
 }
 
+mod renames;
+
+pub fn validate_renames(args: &MachoArgs, diagnostics: &Diagnostics) -> Result<()> {
+    use bald_args_diagnostics::input_errors::{self, Terminal};
+    if args.section_renames.is_empty() && args.segment_renames.is_empty() {
+        return Ok(());
+    }
+    let errors = renames::invalid_names(args).map(Err::<(), _>);
+    match input_errors::finish(errors, diagnostics.error_limit(), |name| {
+        diagnostics.input_error(format_args!("invalid name for segment or section: {name}"));
+    }) {
+        None => Ok(()),
+        Some(Terminal::Error(name)) => bail!("invalid name for segment or section: {name}"),
+        Some(Terminal::LimitAfter(_)) => bail!(input_errors::LIMIT_REACHED),
+    }
+}
+
 /// Report option warnings on full links; retained links replay their diagnostics.
 pub fn warn_ignored_options(diagnostics: &Diagnostics, args: &MachoArgs, shared: bool) {
     if args.dead_strippable_dylib && (!shared || args.bundle) {

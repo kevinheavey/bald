@@ -92,6 +92,46 @@ def compare(bald, gnu, work):
     return count
 
 
+def check_alignments(bald, gnu, work):
+    count = 0
+    for bits in (32, 64):
+        obj = entry_object(work, bits)
+        for grammar, reference, candidates in drivers(bald, gnu, work):
+            coff = grammar == "coff"
+            base = ["/subsystem:console"] if coff else []
+            families = ("file-alignment", "section-alignment")
+
+            def words(family, value):
+                return list(inventory_operands(grammar, {family: str(value)}))
+
+            file_flag = words(families[0], 1024)[0]
+            section_flag = words(families[1], 8192)[0]
+            histories = [((), None)]
+            for i, family in enumerate(families):
+                for operand in words(family, 2048):
+                    first = (file_flag, section_flag)[i]
+                    other = (section_flag, file_flag)[i]
+                    expected = (2048, 8192) if i == 0 else (1024, 2048)
+                    histories.append(((*first, *other, *operand), expected))
+                    histories.append(((*operand, *other, *first), (1024, 8192)))
+            for file, section in ((16, 4096), (512, 16), (8192, 4096), (4096, 4096)):
+                histories.append(((*words(families[0], file)[0], *words(families[1], section)[0]), (file, section)))
+            for flags, expected in histories:
+                baseline = None
+                for command in [reference, *candidates]:
+                    result, image = link(command, [*base, *flags], obj, work, bits, coff)
+                    if result.returncode or not image.exists():
+                        raise ValueError((grammar, bits, command, flags, result.stderr))
+                    actual_section, actual_file = struct.unpack_from("<II", optional_header(image, bits), 32)
+                    actual = (actual_file, actual_section)
+                    if baseline is None:
+                        baseline = actual
+                    if actual != baseline or (expected is not None and actual != expected):
+                        raise ValueError((grammar, bits, command, flags, actual, baseline, expected))
+                count += len(candidates)
+    return count
+
+
 def check_widths(bald, gnu, work):
     count = 0
     for bits in (32, 64):
@@ -329,6 +369,7 @@ if __name__ == "__main__":
         work = Path(directory)
         bald = args.bald.resolve(strict=True)
         print(f"Verified {compare(bald, gnu, work)} PE size precedence comparisons.")
+        print(f"Verified {check_alignments(bald, gnu, work)} PE file and section alignment comparisons.")
         print(f"Verified {check_widths(bald, gnu, work)} PE size-width cases.")
         print(f"Verified {check_invalid_operands(bald, gnu, work)} PE malformed-size cases.")
         print(f"Verified {check_size_conflicts(bald, gnu, work)} combined PE diagnostic cases.")

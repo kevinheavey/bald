@@ -1289,3 +1289,29 @@ python3 scripts/kani.py bald-llvm-lto-types bald-args-pe-compat bald-pe-lto-supp
 cargo build --locked -p bald --bin bald
 python3 scripts/verify-thin-index-selection.py --linker target/debug/bald
 ```
+
+## Fixed Mach-O operand groups
+
+The build script derives each fixed arity from the same pinned Mach-O grammar row as the ownership scanner. Six semantic handlers destructure the resulting borrowed array or store it in a fixed-size backend record. This puts a drift check at the consumer. Changing the kind of `-rename_section` from four operands to three in an isolated build produced Rust error E0308 at the real section-rename collection. The reader allocates no strings. In particular `-sectorder` can discard its first two words and read the file using the borrowed third word.
+
+Kani runs the production group reader twice on a bounded iterator. The first group has width two, three or four, the second has width four, and zero through nine words are available. It checks success, truncation, cursor position and the identity of every returned word, including empty and switch-looking operands. The harness models the public iterator operation with an eight-bit position. The executable survey exercises the real argument iterator and checks missing operands at every position of all six handlers. Options such as `-platform_version` still validate fields as they consume them, so diagnostic priority for these options needs a separate contract.
+
+On a real arm64 link, the previous Bald accepted `-rename_segment 'X!Y' __OTHER` and published an image. Pinned ld64.lld rejected the name. Bald now checks every rename before entering the layout or incremental replay path. The byte proof compares all 256 byte values against the pinned set. An exhaustive Rust test enumerates all 64 validity combinations of one four-name section mapping and one two-name segment mapping and checks the full ordered diagnostic stream. A mutation that exchanged the treatment of dollar and hyphen failed the byte proof. The backend applies the configured error limit, including its truncation notice, to the ordered stream.
+
+The link survey covers every non-NUL ASCII byte, three other Unicode scalars, all six name positions, repeated renames, help, truncation and both named and inferred Mach-O entry points. It reads the alias symbol, empty-section name, alignment exponent and bytes in the winning section. Bald implements the obsolete `-sectorder` file and pinned LLD ignores it. Both honor `-order_file`. The survey checks each behavior explicitly.
+
+```sh
+cargo kani --tests -Z stubbing -p bald-args-parse-macho --harness compound_options_claim_exactly_their_operands_across_adjacent_groups
+cargo kani --tests -Z stubbing -p bald-macho-driver-ld64 --harness rename_bytes_match_the_ld64_punctuation_set
+cargo test -p bald-macho-driver-ld64 --test rename_names
+python3 scripts/verify-macho-compound-operands.py --linker target/debug/bald
+python3 scripts/verify-repro-operand-ownership.py --linker target/debug/bald
+```
+
+Three interleaved Callgrind pairs on this Cloud host compared the standalone release Mach-O linker with commit `07af459e69`. Both binaries used the same path, one CPU and one linker thread, with cache, incremental linking and forking disabled. The one-object control used 0.23% fewer median guest instructions. A link with 48 `-sectorder` requests used 1.48% fewer. A link with 48 four-name `-rename_section` requests used 2.04% more. All images matched byte for byte within each workload. These are instruction counts with Rust cross-crate LTO disabled. Bare-metal elapsed time remains unmeasured.
+
+## PE file and section alignment at the writer
+
+The alignment survey exercises PE32 and PE32+ with named and universal Bald, pinned LLD for COFF and MinGW, and GNU BFD for GNU PE. It reads the two independent optional-header fields after repeated switches in either order, across the inventoried spellings. The 252 comparisons include file alignment greater than section alignment, equal alignments and sub-page section alignment.
+
+An open CLI precedence bug occurs before the writer. With an x86-64 entry object, pinned MinGW LLD accepts `--file-alignment=3 --file-alignment=512` and writes file alignment 512. Bald rejects the earlier 3. Pinned lld-link also accepts `/filealign:bad /filealign:512`, while Bald reports the superseded malformed number. Resolving the winning operand before validation needs a separate parser change. GNU BFD also accepts some winning non-power-of-two inputs which Bald rejects. The writer's independent power-of-two rule describes Bald.
