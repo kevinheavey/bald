@@ -187,8 +187,18 @@ impl Elf {
     }
 }
 
+// One test per ELF class: each links hundreds of cases against GNU ld.
 #[test]
-fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes() {
+fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes_elf64() {
+    file_exclusions_use_source_identity_for_sections_commons_and_generated_notes(false);
+}
+
+#[test]
+fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes_elf32() {
+    file_exclusions_use_source_identity_for_sections_commons_and_generated_notes(true);
+}
+
+fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes(elf32: bool) {
     if !x86_64_host() {
         return;
     }
@@ -197,7 +207,7 @@ fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes(
     };
     let mut t = TestDir::new();
     let mut cases = 0;
-    for (elf32, mode, shape) in input_cases() {
+    for (_, mode, shape) in input_cases().filter(|case| case.0 == elf32) {
         let f = Fixture::new(&mut t, elf32, shape, mode.starts_with("thin"));
         let selectors = [
             "fake.o".into(),
@@ -238,11 +248,21 @@ fn file_exclusions_use_source_identity_for_sections_commons_and_generated_notes(
         }
     }
 
-    assert_eq!(cases, 2160);
+    assert_eq!(cases, 1080);
+}
+
+// One test per ELF class: each links hundreds of cases against GNU ld.
+#[test]
+fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints_elf64() {
+    archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints(false);
 }
 
 #[test]
-fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints() {
+fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints_elf32() {
+    archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints(true);
+}
+
+fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints(elf32: bool) {
     if !x86_64_host() {
         return;
     }
@@ -251,7 +271,7 @@ fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints() {
     };
     let mut t = TestDir::new();
     let mut cases = 0;
-    for (elf32, mode, shape) in input_cases() {
+    for (_, mode, shape) in input_cases().filter(|case| case.0 == elf32) {
         let f = Fixture::new(&mut t, elf32, shape, mode.starts_with("thin"));
         for selector in [
             format!("*{}:*{}", f.archive, f.member),
@@ -288,7 +308,7 @@ fn archive_qualified_selectors_apply_to_keep_discard_noload_and_constraints() {
         }
     }
 
-    assert_eq!(cases, 960);
+    assert_eq!(cases, 480);
 }
 
 #[test]
