@@ -29,8 +29,8 @@ fn main() {
     let cus: FxHashMap<_, _> = (0..127).map(|i| (i, i as u32)).collect();
     let types = FxHashMap::default();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-    bald_test_support_par::install(&pool, |_| {
-        let result = collect(units.as_slice(), &cus, &types).unwrap();
+    bald_test_support_par::install(&pool, |par| {
+        let result = collect(par, units.as_slice(), &cus, &types).unwrap();
         let mut fingerprint = 0u64;
         for (name, values) in result {
             for byte in name.iter().copied().chain(values.as_slice().iter().flat_map(|v| v.to_le_bytes())) {
@@ -38,11 +38,11 @@ fn main() {
             }
         }
         for _ in 0..3 {
-            black_box(collect(units.as_slice(), &cus, &types).unwrap());
+            black_box(collect(par, units.as_slice(), &cus, &types).unwrap());
         }
         let start = Instant::now();
         for _ in 0..iterations {
-            black_box(collect(black_box(units.as_slice()), &cus, &types).unwrap());
+            black_box(collect(par, black_box(units.as_slice()), &cus, &types).unwrap());
         }
         println!("case={case} iterations={iterations} fingerprint={fingerprint} ns={}", start.elapsed().as_nanos());
     });

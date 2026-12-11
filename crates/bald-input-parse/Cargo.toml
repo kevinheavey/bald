@@ -16,6 +16,7 @@ bald-input-origin.workspace = true
 bald-memory-advice.workspace = true
 bald-performance-policy.workspace = true
 bald-byte-search.workspace = true
+bald-par.workspace = true
 bald-parallel-write.workspace = true
 bald-section-class.workspace = true
 bald-input-relocations.workspace = true

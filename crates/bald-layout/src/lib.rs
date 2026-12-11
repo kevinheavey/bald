@@ -680,7 +680,7 @@ fn prepare_base<'link>(
         let kept = kept.with(|kept| kept.clone());
         kept.map(|bin| {
             let mut copy = bin.duplicate(storage);
-            copy.merge_writes = bin.merge_writes.par_clone();
+            copy.merge_writes = bald_par::temp_root(|par| bin.merge_writes.par_clone(par));
             copy
         })
     };
@@ -798,7 +798,7 @@ fn prepare_base<'link>(
             || bin.outsecs.alloc_size() >= 7 << 28)
     {
         let mut copy = bin.duplicate(storage);
-        copy.merge_writes = bin.merge_writes.par_clone();
+        copy.merge_writes = bald_par::temp_root(|par| bin.merge_writes.par_clone(par));
         let copy = std::sync::Arc::new(copy);
         kept.with(|kept| *kept = Some(copy));
     }

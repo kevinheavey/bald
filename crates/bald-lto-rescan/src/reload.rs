@@ -9,7 +9,7 @@ use bald_lto_resolution::{ClaimedFile, NativeSymbols, Winner, lookup_name};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub fn record_shared<'a>(native: &mut NativeSymbols<'a>, dso: &SharedObject<'a>) {
-    native.dynamic.extend(dso.defs.iter().map(|(&name, symbol)| {
+    native.dynamic.extend(bald_par::temp_root(|par| dso.defs.iter(par)).map(|(&name, symbol)| {
         if !native.lld && dso.displaces_common(symbol) {
             native.dynamic_commons.insert(name);
         }

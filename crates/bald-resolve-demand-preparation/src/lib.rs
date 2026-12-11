@@ -83,7 +83,7 @@ pub fn hashes(keys: &NameHashKeys, libraries: &[&SharedObject<'_>]) -> Vec<Vec<(
     bald_par::temp_root(|par| {
         par.iter(libraries)
             .map_par(|par, dso| {
-                if let Some(confirms) = dso.defs.confirms(keys) {
+                if let Some(confirms) = dso.defs.confirms(par, keys) {
                     return dso.defs.keys().zip(confirms).map(|(name, &confirm)| (confirm, name.len())).collect();
                 }
                 let names: Vec<_> = dso.defs.keys().copied().collect();

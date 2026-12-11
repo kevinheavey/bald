@@ -55,7 +55,7 @@ pub fn references<'link: 'names, 'names>(
         let demanded = if reads.len() <= dso.defs.len() {
             reads.iter().any(|(&name, &read)| read < at && undefined.contains(name) && dso.definition(name).is_some())
         } else {
-            dso.defs.iter().any(|(&name, symbol)| {
+            bald_par::temp_root(|par| dso.defs.iter(par)).any(|(&name, symbol)| {
                 reads.get(name).is_some_and(|&read| read < at && undefined.contains(name))
                     || symbol
                         .version

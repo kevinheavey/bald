@@ -18,7 +18,7 @@ pub fn collect(
         let mut found = Vec::with_capacity(capacity);
         let mut regular = false;
         for library in dsos.iter().chain(needed) {
-            let confirms = library.defs.confirms(keys);
+            let confirms = bald_par::temp_root(|par| library.defs.confirms(par, keys));
             for (at, &name) in library.defs.keys().enumerate() {
                 let confirm = confirms.map(|hashes| hashes[at]);
                 let id = defaults

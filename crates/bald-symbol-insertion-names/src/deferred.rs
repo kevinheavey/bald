@@ -223,7 +223,7 @@ fn source_names<'a>(
             let dso = dsos.get(name.as_str())?;
             let mut symbols: Vec<_> = dso
                 .defs
-                .iter()
+                .iter(par)
                 .map(|(&name, symbol)| (dso.definition_index(symbol), name, Insertion::Defined))
                 .chain(
                     dso.refs

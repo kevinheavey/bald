@@ -163,7 +163,7 @@ pub fn collect_nonpositional_common<'link>(
         }
     }
     for dso in dsos {
-        for (name, symbol) in &dso.defs {
+        for (name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
             if !dso.common_checked
                 && dso.displaces_common(symbol)
                 && resolution

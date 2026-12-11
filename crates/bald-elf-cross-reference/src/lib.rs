@@ -61,7 +61,7 @@ pub fn render(
     }
     for dso in dsos {
         let file = bald_input_file_name::decode(&dso.name);
-        for (&name, &symbol) in &dso.defs {
+        for (&name, &symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
             let version_node =
                 !lld && symbol.is_absolute() && symbol.version == Some(name) && symbol.value == 0 && symbol.size == 0;
             if !table.contains_key(name) && !version_node {

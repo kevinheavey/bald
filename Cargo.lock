@@ -2182,6 +2182,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-file-name",
  "bald-input-types",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -5174,6 +5175,7 @@ dependencies = [
  "bald-input-storage",
  "bald-par",
  "bald-reloc-wire",
+ "bald-test-support-par",
  "bytemuck",
  "rustc-hash",
 ]
@@ -5479,6 +5481,7 @@ dependencies = [
  "bald-input-storage",
  "bald-par",
  "bald-reloc-wire",
+ "bald-test-support-par",
  "bytemuck",
  "memmap2",
  "rustc-hash",
@@ -5799,6 +5802,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-memory-advice",
+ "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-reloc-records",
@@ -5934,6 +5938,7 @@ dependencies = [
  "bald-reloc-records",
  "bald-reloc-wire",
  "bald-section-class",
+ "bald-test-support-par",
  "bytemuck",
 ]
 
@@ -7598,6 +7603,7 @@ dependencies = [
  "bald-layout-dyn-common",
  "bald-layout-dyn-scan",
  "bald-layout-placement",
+ "bald-par",
  "bald-resolve-types",
  "rustc-hash",
 ]
@@ -8115,6 +8121,7 @@ dependencies = [
  "bald-layout-bin-types",
  "bald-layout-dyn",
  "bald-layout-types",
+ "bald-par",
 ]
 
 [[package]]
@@ -9510,6 +9517,7 @@ dependencies = [
  "bald-input-types",
  "bald-lto-abi",
  "bald-lto-resolution",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -9571,6 +9579,7 @@ dependencies = [
  "bald-lto-abi",
  "bald-lto-comdat",
  "bald-lto-resolution",
+ "bald-par",
  "bald-resolve-extract-demand",
  "bald-resolve-extract-types",
  "rustc-hash",
@@ -13008,6 +13017,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -18502,6 +18512,7 @@ version = "2.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-input-types",
+ "bald-par",
  "bald-resolve-extract-types",
  "bald-script-name",
  "bald-symbol-pattern",
@@ -18928,6 +18939,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-bin-names",
  "bald-lto-abi",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-bind-undefined",
  "bald-resolve-defsym",

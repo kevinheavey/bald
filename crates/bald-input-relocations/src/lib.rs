@@ -7,6 +7,7 @@ use bald_elf_abi::{Rela, Shdr};
 use bald_elf_types::{SHF_ALLOC, SHT_CREL, SHT_LLVM_CALL_GRAPH_PROFILE, SHT_NOBITS, SHT_REL, SHT_RELA, SHT_SYMTAB};
 use bald_error::implementation::message as msg;
 use bald_input_storage::LinkStorage;
+use bald_par::Par;
 use bald_reloc_records::Relocations;
 use lazy::LazyRelocations;
 use rayon::iter::IndexedParallelIterator;
@@ -100,6 +101,7 @@ fn is_relocation_table(sh_type: u32) -> bool {
 /// `relocation_tables` counts REL, RELA and CREL headers in the caller's
 /// validated section scan, including empty and deferred tables.
 pub fn parse<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
@@ -107,9 +109,11 @@ pub fn parse<'link>(
     (symbol_count, symbol_table): (usize, Option<&Shdr>),
     relocation_tables: usize,
 ) -> Result<Parsed<'link>> {
-    parse_impl::<false>(storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
+    parse_impl::<false>(par, storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
 }
+#[expect(clippy::too_many_arguments, reason = "the caller's `Par` joins the parser's inputs")]
 pub fn parse_with_mode<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
@@ -119,12 +123,13 @@ pub fn parse_with_mode<'link>(
     lld: bool,
 ) -> Result<Parsed<'link>> {
     if lld {
-        parse_impl::<true>(storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
+        parse_impl::<true>(par, storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
     } else {
-        parse_impl::<false>(storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
+        parse_impl::<false>(par, storage, name, data, sections, (symbol_count, symbol_table), relocation_tables)
     }
 }
 fn parse_impl<'link, const LLD: bool>(
+    par: &Par,
     storage: &'link LinkStorage,
     name: &str,
     data: &'link [u8],
@@ -338,8 +343,7 @@ fn parse_impl<'link, const LLD: bool>(
         check_allocated(name, nsyms, table, checked, size, maxima(table))
     };
     let first_bad = if total >= 1 << 16 && rayon::current_num_threads() > 1 {
-        // Phase B: `parse` and `parse_with_mode` take the caller's `Par`.
-        bald_par::temp_root(|par| par.iter(&deferred).with_min_len(64).position_first(|table| check(table).is_err()))
+        par.iter(&deferred).with_min_len(64).position_first(|table| check(table).is_err())
     } else {
         deferred.iter().position(|table| check(table).is_err())
     };

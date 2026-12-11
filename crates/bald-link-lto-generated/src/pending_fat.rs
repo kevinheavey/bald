@@ -170,7 +170,7 @@ fn weak_pending_demand(files: &[RawInput<'_>], pending: &[Pending<'_>], native: 
             if wanted.iter().any(|(&name, &at)| at < index && dso.definition(name).is_some()) {
                 return true;
             }
-        } else if dso.defs.iter().any(|(&name, symbol)| {
+        } else if bald_par::temp_root(|par| dso.defs.iter(par)).any(|(&name, symbol)| {
             wanted.get(name).is_some_and(|&at| at < index)
                 || symbol.version.is_some_and(|version| defaults.get(&(name, version)).is_some_and(|&at| at < index))
         }) {

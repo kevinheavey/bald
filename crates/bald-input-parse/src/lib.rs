@@ -649,15 +649,18 @@ fn object_parse_impl<'link>(
     }?;
     reject_slim_lto(storage, name, symbols, scan.has_lto, options.allow_slim_lto)?;
     let bald_input_relocations::Parsed { relas, alloc_rela_count, lazy: lazy_relas, allocated_ordered } =
-        bald_input_relocations::parse_with_mode(
-            storage,
-            name,
-            headers.data,
-            headers.sections,
-            (symbols.symbols.len(), scan.symtab.map(|(_, table)| table)),
-            scan.relocation_tables,
-            options.lld,
-        )?;
+        bald_par::temp_root(|par| {
+            bald_input_relocations::parse_with_mode(
+                par,
+                storage,
+                name,
+                headers.data,
+                headers.sections,
+                (symbols.symbols.len(), scan.symtab.map(|(_, table)| table)),
+                scan.relocation_tables,
+                options.lld,
+            )
+        })?;
     scan.section_features.note_ordered_relocations(allocated_ordered);
     let decompressed = if scan.has_rewrites {
         bald_input_decompress::sections::parse(

@@ -40,7 +40,9 @@ fn hashed_lookups_match_the_eager_map() {
         ordered += usize::from(dso.defs.in_symbol_order());
         // A walk yields the map's keys and records, each once, without building it.
         let walked: Vec<(&[u8], *const bald_dso_definitions::DsoSym<'_>)> =
-            dso.defs.iter().map(|(&key, &symbol)| (key, std::ptr::from_ref(symbol))).collect();
+            bald_test_support_par::par(|par| dso.defs.iter(par))
+                .map(|(&key, &symbol)| (key, std::ptr::from_ref(symbol)))
+                .collect();
         assert_eq!(walked.len(), dso.defs.len(), "{name}");
         let map = dso.defs.map();
         assert_eq!(walked.len(), map.len(), "{name}");

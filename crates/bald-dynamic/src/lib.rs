@@ -194,7 +194,7 @@ pub fn export_candidates<'link>(
 ) -> Vec<(&'link [u8], Option<u64>)> {
     let mut names = Vec::with_capacity((dsos.iter().chain(needed)).map(|dso| dso.defs.len() + dso.refs.len()).sum());
     for dso in dsos.iter().chain(needed) {
-        let confirms = dso.defs.confirms(keys);
+        let confirms = bald_par::temp_root(|par| dso.defs.confirms(par, keys));
         names.extend(dso.defs.keys().enumerate().map(|(at, &name)| (name, confirms.map(|hashes| hashes[at]))));
         let refs = dso.refs.iter().filter(|reference| reference.kind != DsoRefKind::Needed);
         names.extend(refs.map(|reference| (reference.name, None)));
@@ -532,7 +532,9 @@ impl<'link> SharedObject<'link> {
                         arena.copy_slice(&ranges)
                     });
                     let hashed = lookup.hashed();
-                    defs = Definitions::lazy(storage, lookup, entries, sections, relro, any, keys);
+                    defs = bald_par::temp_root(|par| {
+                        Definitions::lazy(par, storage, lookup, entries, sections, relro, any, keys)
+                    });
                     // Without a covering table, and where a variant-PCS flag
                     // must be read off the map's own records, build it now.
                     if !hashed || variant {

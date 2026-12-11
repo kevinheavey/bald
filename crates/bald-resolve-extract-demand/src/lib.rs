@@ -104,7 +104,7 @@ impl Interest {
                 .collect()
         } else {
             dsos.iter()
-                .map(|dso| match dso.defs.confirms(keys) {
+                .map(|dso| match bald_par::temp_root(|par| dso.defs.confirms(par, keys)) {
                     Some(confirms) => dso
                         .defs
                         .keys()

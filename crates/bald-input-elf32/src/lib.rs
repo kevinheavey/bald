@@ -59,7 +59,7 @@ pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &'link [u
     if data.get(4) == Some(&ELFCLASS32) {
         widen::<false>(storage, name, data)
     } else if data.get(5) == Some(&ELFDATA2MSB) {
-        bald_input_be64::transcode(storage, name, data)
+        bald_par::temp_root(|par| bald_input_be64::transcode(par, storage, name, data))
     } else {
         bald_input_ppc64_opd::normalize_native(storage, name, data)
     }
@@ -71,7 +71,7 @@ pub fn transcode_summary<'link>(storage: &'link LinkStorage, name: &str, data: &
     if data.get(4) == Some(&ELFCLASS32) {
         widen::<true>(storage, name, data)
     } else if data.get(5) == Some(&ELFDATA2MSB) {
-        bald_input_be64::summary(storage, name, data)
+        bald_par::temp_root(|par| bald_input_be64::summary(par, storage, name, data))
     } else {
         bald_input_ppc64_opd::normalize_native(storage, name, data)
     }
@@ -712,7 +712,7 @@ mod tests {
             let image = if class32 {
                 widen::<false>(&storage, "be.o", &data).unwrap()
             } else {
-                bald_input_be64::transcode(&storage, "be.o", &data).unwrap()
+                bald_test_support_par::par(|par| bald_input_be64::transcode(par, &storage, "be.o", &data)).unwrap()
             };
             let ehdr: Ehdr = bytemuck::pod_read_unaligned(&image[..64]);
             assert_eq!(ehdr.e_ident[5], ELFDATA2LSB);

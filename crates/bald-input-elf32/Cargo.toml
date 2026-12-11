@@ -26,6 +26,9 @@ bald-input-be64.workspace = true
 bald-input-decompress.workspace = true
 bald-input-storage.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 memmap2.workspace = true
 tempfile.workspace = true

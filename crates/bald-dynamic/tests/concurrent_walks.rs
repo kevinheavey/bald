@@ -53,7 +53,7 @@ fn concurrent_walks_of_one_library_finish() {
                     let data: &[u8] = storage.retain(std::fs::read(path).unwrap());
                     let name = path.display().to_string();
                     let dso = SharedObject::parse_with_policy(&storage, name, b"", data, false, true).unwrap();
-                    let walk = || dso.defs.iter().count();
+                    let walk = |par: &bald_par::Par| dso.defs.iter(par).count();
                     // One walk fills on every worker while more walks of the
                     // same library keep arriving in the pool's queue: a
                     // worker waiting for its share of the fill takes one.
@@ -63,14 +63,14 @@ fn concurrent_walks_of_one_library_finish() {
                             bald_test_support_par::install(&pool, |par| {
                                 par.in_place_scope(|_, inner| {
                                     for _ in 0..48 {
-                                        inner.spawn(|_, _| {
-                                            _ = walked.fetch_add(walk(), std::sync::atomic::Ordering::Relaxed)
+                                        inner.spawn(|par, _| {
+                                            _ = walked.fetch_add(walk(par), std::sync::atomic::Ordering::Relaxed)
                                         });
                                     }
                                 })
                             });
                         });
-                        let count = bald_test_support_par::install(&pool, |_| walk());
+                        let count = bald_test_support_par::install(&pool, walk);
                         assert!(count > 8192, "{}: {count}", path.display());
                     });
                     assert!(walked.into_inner() > 0);

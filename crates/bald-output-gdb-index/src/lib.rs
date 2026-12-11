@@ -166,7 +166,7 @@ impl Index<'_> {
                         }
                     })
                 },
-                |_| table::write(&plan, &symbols, table_out, pool_out),
+                |par| table::write(par, &plan, &symbols, table_out, pool_out),
             );
             // Long CU vectors live on the heap; freeing a few million of them on
             // the returning thread took 5 ms of libmergedlo debug's serial tail.
@@ -275,6 +275,7 @@ fn prepare_in<'a>(
                 pubs
             };
             let mut symbols = bald_output_gdb_symbols::collect(
+                par,
                 &bald_output_gdb_pub_reuse::ReusingUnits {
                     encoded: bald_output_gdb_symbols::units::EncodedUnits { units: &pubs, endian: sections.endian },
                     reuse,
@@ -285,7 +286,7 @@ fn prepare_in<'a>(
             // Names and slots are now fixed; the CU vectors still shrink.
             let names: usize = par.iter(&symbols).map(|(name, _)| name.len() + 1).sum();
             size_hint(names + table::table_size(symbols.len())? * 8);
-            let plan = table::plan(&mut symbols)?;
+            let plan = table::plan(par, &mut symbols)?;
             anyhow::Ok((symbols, plan))
         },
     );
@@ -350,11 +351,14 @@ mod tests {
     fn decode_pubs(section: &[u8]) -> Result<()> {
         let units = read_pubs(section, Endian::Little)?;
         let none = rustc_hash::FxHashMap::default();
-        bald_output_gdb_symbols::collect(
-            &bald_output_gdb_symbols::units::EncodedUnits { units: &units, endian: Endian::Little },
-            &none,
-            &none,
-        )
+        bald_test_support_par::par(|par| {
+            bald_output_gdb_symbols::collect(
+                par,
+                &bald_output_gdb_symbols::units::EncodedUnits { units: &units, endian: Endian::Little },
+                &none,
+                &none,
+            )
+        })
         .map(drop)
     }
 

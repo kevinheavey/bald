@@ -23,5 +23,8 @@ bald-error.workspace = true
 bald-input-ppc64-opd.workspace = true
 bald-input-storage.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

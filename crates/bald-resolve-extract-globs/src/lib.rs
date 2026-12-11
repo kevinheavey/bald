@@ -176,9 +176,7 @@ pub fn expand_inputs_at_read<'link, T: bald_resolve_extract_types::ExtractionInp
                 }
             }
             ExtractionView::Dso(dso) => {
-                let mut names: Vec<_> = dso
-                    .defs
-                    .iter()
+                let mut names: Vec<_> = bald_par::temp_root(|par| dso.defs.iter(par))
                     .map(|(&name, sym)| (dso.definition_index(sym), name))
                     .chain(dso.refs.iter().map(|reference| (reference.symbol_index, reference.name)))
                     .collect();

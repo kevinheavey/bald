@@ -325,16 +325,14 @@ pub struct MergeWritePlan<'link> {
 
 impl<'link> MergeWritePlan<'link> {
     /// `clone`, copying each group's writes on the pool.
-    pub fn par_clone(&self) -> Self {
+    pub fn par_clone(&self, par: &bald_par::Par) -> Self {
         use rayon::prelude::*;
-        bald_par::temp_root(|par| {
-            let groups = self.groups.iter().map(|group| MergeWriteGroup {
-                outsec: group.outsec,
-                writes: par.iter(&group.writes).copied().collect(),
-                contiguous: group.contiguous,
-            });
-            Self { groups: groups.collect() }
-        })
+        let groups = self.groups.iter().map(|group| MergeWriteGroup {
+            outsec: group.outsec,
+            writes: par.iter(&group.writes).copied().collect(),
+            contiguous: group.contiguous,
+        });
+        Self { groups: groups.collect() }
     }
 
     #[inline]

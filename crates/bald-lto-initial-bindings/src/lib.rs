@@ -154,7 +154,7 @@ fn preserve_bindings<'link>(
                 }
             }
         } else {
-            for (&name, symbol) in &dso.defs {
+            for (&name, symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
                 if references.contains(name) {
                     bound.entry(name).or_insert(symbol.version);
                 }
