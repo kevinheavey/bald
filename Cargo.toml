@@ -1390,6 +1390,8 @@ warnings = "deny"
 [workspace.lints.clippy]
 # Only the public link crates may re-export; scripts/check-pub-use.py enforces it.
 pub_use = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
 wildcard_imports = "forbid"
 enum_glob_use = "forbid"
 wildcard_enum_match_arm = "deny"

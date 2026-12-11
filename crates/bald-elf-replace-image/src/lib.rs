@@ -260,7 +260,7 @@ impl<'a> Image<'a> {
     /// A previous `globals` query's proof of regular-global provenance for a local name.
     /// `None` leaves unqueried names conservative; false excludes a regular-global origin.
     pub fn localized_provenance(&self, name: &[u8]) -> Option<bool> {
-        bald_par::Seq::enter(|seq| self.asked.lock(seq).get(name).map(Option::is_some))
+        self.asked.with(|asked| asked.get(name).map(Option::is_some))
     }
     /// The globals of sections the link folded, which its `.symtab` leaves
     /// out: each is where the section its own was folded into is.
@@ -302,8 +302,7 @@ impl<'a> Image<'a> {
         // same answers.
         // A name the image imports is no definition of its own.
         let imported = made(&self.imported, || self.import_names());
-        let fresh: Vec<&[u8]> = bald_par::Seq::enter(|seq| {
-            let asked = self.asked.lock(seq);
+        let fresh: Vec<&[u8]> = self.asked.with(|asked| {
             (names.iter().copied())
                 .filter(|name| !found.contains_key(*name) && !asked.contains_key(*name) && !imported.contains(name))
                 .collect()
@@ -326,8 +325,7 @@ impl<'a> Image<'a> {
                 }
             }
         }
-        bald_par::Seq::enter(|seq| {
-            let mut asked = self.asked.lock(seq);
+        self.asked.with(|asked| {
             // In order: a name's placeholder, then its definitions, the last winning.
             for (name, symbol) in answers {
                 match symbol {
