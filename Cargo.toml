@@ -337,7 +337,7 @@ bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "2.0.0" }
 bald-wasm-publish = { path = "crates/bald-wasm-publish", version = "1.0.0" }
 bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "2.0.0" }
-bald-fast-relink-commit = { path = "crates/bald-fast-relink-commit", version = "2.0.0" }
+bald-fast-relink-commit = { path = "crates/bald-fast-relink-commit", version = "2.1.0" }
 bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version = "2.0.0" }
 bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "2.0.0" }
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "1.0.0" }

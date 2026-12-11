@@ -700,7 +700,9 @@ int other(void);int peer(void){return 39;}int peer2(void){return 0;}",
     // reference to `peer2`, which it defines, would load it sooner, so the
     // patch works out the selection again.
     let compile = |body: &str| {
-        let src = format!("#pragma comment(linker, \"/include:peer\")\nint peer(void);int peer2(void);int other(void);{body}");
+        let src = format!(
+            "#pragma comment(linker, \"/include:peer\")\nint peer(void);int peer2(void);int other(void);{body}"
+        );
         t.cc_flags(X64, "entry(member).c", &src, &["-g", "-gcodeview"])
     };
     let object = compile("int entry(void){return peer()+3;}");

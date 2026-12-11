@@ -410,9 +410,10 @@ fn pdb8(strict: bool) {
     // also writes an undefined external `.data` for it, which every linker
     // (LLD and GNU ld included) then reports as undefined.
     let probe = X64.assemble(&t, "pdb-syms1b.s");
-    if readobj(&["--symbols"], &probe).split("Symbol {").any(|symbol| {
-        symbol.contains("Name: .data\n") && symbol.contains("Section: IMAGE_SYM_UNDEFINED")
-    }) {
+    if readobj(&["--symbols"], &probe)
+        .split("Symbol {")
+        .any(|symbol| symbol.contains("Name: .data\n") && symbol.contains("Section: IMAGE_SYM_UNDEFINED"))
+    {
         eprintln!("skipping: this assembler leaves `.secrel32 .data` an undefined `.data`; a newer llvm-mc is needed");
         return;
     }
