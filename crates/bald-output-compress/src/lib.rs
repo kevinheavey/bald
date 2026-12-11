@@ -151,7 +151,7 @@ pub fn compress_sections<'link>(
             let stream = if scheme == bald_args_elf::DebugCompress::Zstd {
                 compression.zstd(&scratch)
             } else {
-                compression.zlib(&scratch, bald_debug_compress::zlib_level(layout.relocation.lld))
+                compression.zlib(&scratch, bald_debug_compress::ZLIB_LEVEL)
             };
             let chdr = Chdr {
                 ch_type,
