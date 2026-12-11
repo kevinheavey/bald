@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_model::scope::{Nesting, ScopeEdge, scope_edge};
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 fn references<const AT: usize>(bytes: &mut [u8], map: &Map, count: usize, space: Space) -> Result<()> {
@@ -162,75 +163,189 @@ pub fn append_keyed<K: std::borrow::Borrow<str> + Eq + std::hash::Hash>(
     map: &Map,
     ids: &types::Records,
 ) -> Result<()> {
-    // A large module contains millions of small symbols. Reuse remapping
-    // storage rather than allocating and freeing a buffer for each record.
-    let mut bytes = Vec::new();
-    let mut patches: Vec<_> = module.symbol_names.iter().collect();
-    patches.sort_by_key(|(chunk, at, _)| (*chunk, *at));
-    let mut patches = patches.into_iter().peekable();
-    let own_name = has_object_name(module);
-    for (chunk_index, chunk) in module.codeview_symbols.iter().enumerate() {
-        let mut scopes: Vec<(usize, Nesting)> = Vec::new();
-        let mut input_at = 0;
-        for record in types::record_iter(chunk) {
-            let record = record?;
-            let original_kind = u16_at(record, 2)?;
-            // Without its own leading object name the module has one the
-            // writer supplied: drop any other.
-            if original_kind == 0x1101 && !own_name {
-                input_at += record.len();
-                continue;
-            }
-            bytes.clear();
-            bytes.extend_from_slice(record);
-            remap(&mut bytes, map, ids)?;
-            while patches.peek().is_some_and(|(chunk, at, _)| (*chunk, *at) < (chunk_index, input_at)) {
-                patches.next();
-            }
-            while patches.peek().is_some_and(|(chunk, at, _)| *chunk == chunk_index && *at < input_at + record.len()) {
-                let (_, offset, name) = patches.next().unwrap();
-                let field = offset - input_at;
-                u32_at(&bytes, field)?;
-                let value =
-                    if name.is_empty() { 0 } else { *names.get(name.as_str()).context("missing PDB symbol string")? };
-                Le::put_at::<u32>(&mut bytes, field, value);
-            }
-            let kind = u16_at(&bytes, 2)?;
-            let global_only = matches!(kind, 0x110d | 0x1113) || scopes.is_empty() && matches!(kind, 0x1107 | 0x1108);
-            let here = out.len();
-            match scope_edge(kind) {
-                Some(ScopeEdge::Opens(nesting)) => {
-                    u32_at(&bytes, 8)?;
-                    Le::put_at::<u32>(&mut bytes, 4, u32::try_from(scopes.last().map_or(0, |&(at, _)| at))?);
-                    Le::put_at::<u32>(&mut bytes, 8, 0);
-                    if matches!(kind, 0x1102 | 0x110f | 0x1110 | 0x1155) {
-                        u32_at(&bytes, 12)?;
-                        Le::put_at::<u32>(&mut bytes, 12, 0);
-                    }
-                    scopes.push((here, nesting));
-                }
-                Some(ScopeEdge::Closes(nesting)) => {
-                    let (start, opener) = scopes.pop().context("unbalanced CodeView symbol scope end")?;
-                    ensure!(nesting == opener, "mismatched CodeView symbol scope end");
-                    Le::put_at::<u32>(out, start + 8, u32::try_from(here)?);
-                }
-                None => {}
-            }
-            while !bytes.len().is_multiple_of(4) {
-                bytes.push(0);
-            }
-            let size = u16::try_from(bytes.len() - 2).map_err(|e| int_context(e, "PDB symbol record is too large"))?;
-            Le::put_at::<u16>(&mut bytes, 0, size);
-            if global_only {
-                globals.extend_from_slice(&bytes);
-            } else {
-                out.extend_from_slice(&bytes);
-            }
-            input_at += record.len();
+    // Each name's string ID, looked up here so the conversion below needs
+    // no access to `names`; a missing one fails only where it is used.
+    let mut patches: Vec<Patch> = module
+        .symbol_names
+        .iter()
+        .map(|(chunk, at, name)| {
+            let id = if name.is_empty() { Some(0) } else { names.get(name.as_str()).copied() };
+            (*chunk, *at, id)
+        })
+        .collect();
+    patches.sort_by_key(|&(chunk, at, _)| (chunk, at));
+    let context = Converter { map, ids, own_name: has_object_name(module) };
+    let chunks = &module.codeview_symbols;
+    let bytes = chunks.iter().map(Vec::len).fold(0usize, usize::saturating_add);
+    if bytes < PARALLEL_BYTES || rayon::current_num_threads() < 2 {
+        return context.append(out, globals, None, 0, chunks, &patches);
+    }
+    // One large object's symbols (SQLite's amalgamation: 2 MB in 1,547
+    // subsections) were a single worker's job while the others had finished.
+    // Scopes never cross a subsection, so runs of them convert on their own;
+    // their scope offsets are then rebased to where each run lands.
+    let runs = rayon::current_num_threads().saturating_mul(4).min(bytes / RUN_BYTES).max(1);
+    let target = bytes.div_ceil(runs);
+    let mut bounds = vec![0];
+    let mut filled = 0usize;
+    for (index, chunk) in chunks.iter().enumerate() {
+        filled = filled.saturating_add(chunk.len());
+        if filled >= target && index + 1 < chunks.len() {
+            bounds.push(index + 1);
+            filled = 0;
         }
-        ensure!(scopes.is_empty(), "unclosed CodeView symbol scope");
+    }
+    bounds.push(chunks.len());
+    let pieces = bounds
+        .par_windows(2)
+        .map(|run| {
+            let (first, last) = (run[0], run[1]);
+            let from = patches.partition_point(|&(chunk, _, _)| chunk < first);
+            let to = patches.partition_point(|&(chunk, _, _)| chunk < last);
+            let mut piece = Piece::default();
+            context.append(
+                &mut piece.out,
+                &mut piece.globals,
+                Some(&mut piece.openers),
+                first,
+                &chunks[first..last],
+                &patches[from..to],
+            )?;
+            Ok(piece)
+        })
+        .collect::<Vec<Result<Piece>>>();
+    let (out_bytes, global_bytes) = pieces.iter().flatten().fold((0usize, 0usize), |(o, g), piece| {
+        (o.saturating_add(piece.out.len()), g.saturating_add(piece.globals.len()))
+    });
+    out.reserve(out_bytes);
+    globals.reserve(global_bytes);
+    for piece in pieces {
+        let piece = piece?;
+        let base = out.len();
+        out.extend_from_slice(&piece.out);
+        let shift = u32::try_from(base)?;
+        for (at, nested) in piece.openers {
+            // The parent (of a nested scope) and the end are offsets in the run.
+            for field in if nested { &[4, 8][..] } else { &[8][..] } {
+                let at = base + at + field;
+                let value = u32_at(out, at)?.checked_add(shift).context("PDB module symbols are too large")?;
+                Le::put_at::<u32>(out, at, value);
+            }
+        }
+        globals.extend_from_slice(&piece.globals);
     }
     Ok(())
+}
+
+/// Below this many symbol bytes a module converts on one worker.
+const PARALLEL_BYTES: usize = 256 << 10;
+/// The least symbol bytes a parallel run is given.
+const RUN_BYTES: usize = 32 << 10;
+
+/// One run of subsections converted apart: its records, its global-only
+/// records, and each scope opener's offset with whether it has a parent.
+#[derive(Default)]
+struct Piece {
+    out: Vec<u8>,
+    globals: Vec<u8>,
+    openers: Vec<(usize, bool)>,
+}
+
+/// A name patch: subsection, offset in it, and the name's string ID.
+type Patch = (usize, usize, Option<u32>);
+
+struct Converter<'a> {
+    map: &'a Map,
+    ids: &'a types::Records,
+    own_name: bool,
+}
+
+impl Converter<'_> {
+    /// Convert `chunks`, the module's subsections from `first` on, with
+    /// `patches`, the name patches of those subsections in order.
+    fn append(
+        &self,
+        out: &mut Vec<u8>,
+        globals: &mut Vec<u8>,
+        mut openers: Option<&mut Vec<(usize, bool)>>,
+        first: usize,
+        chunks: &[Vec<u8>],
+        patches: &[Patch],
+    ) -> Result<()> {
+        // A large module contains millions of small symbols. Reuse remapping
+        // storage rather than allocating and freeing a buffer for each record.
+        let mut bytes = Vec::new();
+        let mut patches = patches.iter().peekable();
+        for (chunk_index, chunk) in (first..).zip(chunks) {
+            let mut scopes: Vec<(usize, Nesting)> = Vec::new();
+            let mut input_at = 0;
+            for record in types::record_iter(chunk) {
+                let record = record?;
+                let original_kind = u16_at(record, 2)?;
+                // Without its own leading object name the module has one the
+                // writer supplied: drop any other.
+                if original_kind == 0x1101 && !self.own_name {
+                    input_at += record.len();
+                    continue;
+                }
+                bytes.clear();
+                bytes.extend_from_slice(record);
+                remap(&mut bytes, self.map, self.ids)?;
+                while patches.peek().is_some_and(|&&(chunk, at, _)| (chunk, at) < (chunk_index, input_at)) {
+                    patches.next();
+                }
+                while patches
+                    .peek()
+                    .is_some_and(|&&(chunk, at, _)| chunk == chunk_index && at < input_at + record.len())
+                {
+                    let &(_, offset, id) = patches.next().unwrap();
+                    let field = offset - input_at;
+                    u32_at(&bytes, field)?;
+                    let value = id.context("missing PDB symbol string")?;
+                    Le::put_at::<u32>(&mut bytes, field, value);
+                }
+                let kind = u16_at(&bytes, 2)?;
+                let global_only =
+                    matches!(kind, 0x110d | 0x1113) || scopes.is_empty() && matches!(kind, 0x1107 | 0x1108);
+                let here = out.len();
+                match scope_edge(kind) {
+                    Some(ScopeEdge::Opens(nesting)) => {
+                        u32_at(&bytes, 8)?;
+                        Le::put_at::<u32>(&mut bytes, 4, u32::try_from(scopes.last().map_or(0, |&(at, _)| at))?);
+                        Le::put_at::<u32>(&mut bytes, 8, 0);
+                        if matches!(kind, 0x1102 | 0x110f | 0x1110 | 0x1155) {
+                            u32_at(&bytes, 12)?;
+                            Le::put_at::<u32>(&mut bytes, 12, 0);
+                        }
+                        if let Some(openers) = openers.as_deref_mut() {
+                            openers.push((here, !scopes.is_empty()));
+                        }
+                        scopes.push((here, nesting));
+                    }
+                    Some(ScopeEdge::Closes(nesting)) => {
+                        let (start, opener) = scopes.pop().context("unbalanced CodeView symbol scope end")?;
+                        ensure!(nesting == opener, "mismatched CodeView symbol scope end");
+                        Le::put_at::<u32>(out, start + 8, u32::try_from(here)?);
+                    }
+                    None => {}
+                }
+                while !bytes.len().is_multiple_of(4) {
+                    bytes.push(0);
+                }
+                let size =
+                    u16::try_from(bytes.len() - 2).map_err(|e| int_context(e, "PDB symbol record is too large"))?;
+                Le::put_at::<u16>(&mut bytes, 0, size);
+                if global_only {
+                    globals.extend_from_slice(&bytes);
+                } else {
+                    out.extend_from_slice(&bytes);
+                }
+                input_at += record.len();
+            }
+            ensure!(scopes.is_empty(), "unclosed CodeView symbol scope");
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -243,6 +358,54 @@ mod tests {
         Le::put_at::<u16>(&mut bytes, 0, (size - 2) as u16);
         Le::put_at::<u16>(&mut bytes, 2, kind);
         bytes
+    }
+
+    /// A module of many subsections, each a procedure with a nested block,
+    /// a global-only constant and a name patch, converts in parallel runs
+    /// to what one serial pass makes.
+    #[test]
+    fn parallel_runs_match_one_serial_pass() {
+        let mut module = Module::default();
+        let mut names = FxHashMap::default();
+        names.insert("first", 11u32);
+        names.insert("second", 22u32);
+        while module.codeview_symbols.iter().map(Vec::len).sum::<usize>() < 2 * PARALLEL_BYTES {
+            let index = module.codeview_symbols.len();
+            let mut chunk = Vec::new();
+            for _ in 0..1 + index % 3 {
+                let mut proc = record(0x1110, 44);
+                Le::put_at::<u32>(&mut proc, 4, 0xdead);
+                Le::put_at::<u32>(&mut proc, 12, 0xbeef);
+                Le::put_at::<u32>(&mut proc, 28, 0x74);
+                let at = chunk.len() + 32;
+                module.symbol_names.push((index, at, ["first", "second", ""][index % 3].to_owned()));
+                chunk.extend_from_slice(&proc);
+                chunk.extend_from_slice(&record(0x1103, 22 + index % 4));
+                chunk.extend_from_slice(&record(0x0006, 4));
+                chunk.extend_from_slice(&record(0x0006, 4));
+            }
+            chunk.extend_from_slice(&record(0x1107, 12 + index % 2));
+            module.codeview_symbols.push(chunk);
+        }
+        let map = Map::default();
+        let ids = types::Records::default();
+        let mut serial = (vec![4, 0, 0, 0], Vec::new());
+        let patches: Vec<Patch> = module
+            .symbol_names
+            .iter()
+            .map(|(chunk, at, name)| {
+                (*chunk, *at, if name.is_empty() { Some(0) } else { names.get(name.as_str()).copied() })
+            })
+            .collect();
+        Converter { map: &map, ids: &ids, own_name: false }
+            .append(&mut serial.0, &mut serial.1, None, 0, &module.codeview_symbols, &patches)
+            .unwrap();
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let mut parallel = (vec![4, 0, 0, 0], Vec::new());
+        pool.install(|| append_keyed(&mut parallel.0, &mut parallel.1, &module, &names, &map, &ids)).unwrap();
+        assert_eq!(parallel, serial);
+        // Every block's parent is its procedure; every end follows its opener.
+        assert!(u32_at(&serial.0, 4 + 8).unwrap() > 4);
     }
 
     #[test]

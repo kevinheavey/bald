@@ -16,6 +16,7 @@ bald-codeview-types.workspace = true
 bald-pdb-model.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
+rayon.workspace = true
 
 [dev-dependencies]
 

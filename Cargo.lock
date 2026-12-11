@@ -13504,6 +13504,7 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-pdb-model",
+ "bald-rayon",
  "rustc-hash",
 ]
 
