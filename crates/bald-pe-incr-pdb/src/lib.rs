@@ -271,15 +271,18 @@ pub fn update(
     };
     let sections =
         sections.map(|headers| bald_pdb_incremental_edits::sections::Sections { headers, names: &section_names });
-    let update = bald_pdb_incremental::incremental::prepare(
-        (pdb, pdb_input.file),
-        guid,
-        &changes,
-        sections,
-        pdb_input.page_size,
-        replacing,
-        phase,
-    )
+    let update = bald_par::temp_root(|par| {
+        bald_pdb_incremental::incremental::prepare(
+            par,
+            (pdb, pdb_input.file),
+            guid,
+            &changes,
+            sections,
+            pdb_input.page_size,
+            replacing,
+            phase,
+        )
+    })
     .map_err(|e| format!("the PDB update is outside the recorded proof: {e}"))?;
     // Changed type graphs only append records, so no other module's type
     // proof moves.

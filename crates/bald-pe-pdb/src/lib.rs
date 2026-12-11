@@ -34,21 +34,21 @@ pub struct PreparedTypes<'a> {
 
 #[cfg(test)]
 fn prepare_types<'a>(
+    par: &bald_par::Par,
     sources: &[TypeSource<'a>],
     type_server_dir: Option<&std::path::Path>,
 ) -> Result<PreparedTypes<'a>> {
-    prepare_types_with_servers(sources, type_server_dir, &[], None)
+    prepare_types_with_servers(par, sources, type_server_dir, &[], None)
 }
 pub fn prepare_types_with_servers<'a>(
+    par: &bald_par::Par,
     sources: &[TypeSource<'a>],
     type_server_dir: Option<&std::path::Path>,
     inputs: &[([u8; 16], std::path::PathBuf)],
     ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
 ) -> Result<PreparedTypes<'a>> {
     Ok(PreparedTypes {
-        merged: bald_par::temp_root(|par| {
-            types::merge_sources_with_ifc_timed(par, sources, type_server_dir, inputs, ifcs, &mut |_| {})
-        })?,
+        merged: types::merge_sources_with_ifc_timed(par, sources, type_server_dir, inputs, ifcs, &mut |_| {})?,
         ifcs,
         type_server_inputs: inputs.to_vec(),
         sources: sources.to_vec(),
@@ -97,9 +97,10 @@ pub struct Written<'a> {
 }
 
 /// Build an x86-64 PDB fixture in memory with default options.
-fn build_pdb(guid: [u8; 16], modules: &mut [Module<'_>]) -> Result<Vec<u8>> {
+fn build_pdb(par: &bald_par::Par, guid: [u8; 16], modules: &mut [Module<'_>]) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     write_pdb_with_prepared_types_timed(
+        par,
         guid,
         0x8664,
         modules,
@@ -136,55 +137,23 @@ pub struct Incremental<'a> {
 
 impl Incremental<'_> {
     /// Each module's state, empty for those patches do not change.
-    pub fn states(&self) -> Vec<Vec<u8>> {
+    pub fn states(&self, par: &bald_par::Par) -> Vec<Vec<u8>> {
         let maps =
             bald_pdb_incremental_state::state::Maps { maps: &self.maps, servers: &self.servers, lens: self.lens };
-        bald_par::temp_root(|par| bald_pdb_incremental_state::state::record_modules(par, &self.modules, maps))
+        bald_pdb_incremental_state::state::record_modules(par, &self.modules, maps)
     }
 
     /// The use-count tables: what re-placing patches retire by, for every
     /// incremental link, even one that records no module's type map
     /// (precompiled types, or no object recorded in detail).
-    pub fn uses(&self) -> [Vec<u8>; 2] {
-        bald_par::temp_root(|par| {
-            let types = bald_pdb_uses::uses::count_types(par, &self.maps, self.lens[0]);
-            bald_pdb_uses::uses::encode(par, self.guid, &types, &self.module_refs, self.names_ascii)
-        })
+    pub fn uses(&self, par: &bald_par::Par) -> [Vec<u8>; 2] {
+        let types = bald_pdb_uses::uses::count_types(par, &self.maps, self.lens[0]);
+        bald_pdb_uses::uses::encode(par, self.guid, &types, &self.module_refs, self.names_ascii)
     }
 }
 
 #[expect(clippy::too_many_arguments)]
 pub fn write_pdb_with_prepared_types_timed<'a>(
-    guid: [u8; 16],
-    machine: u16,
-    modules: &mut [Module<'a>],
-    image: &[u8],
-    contributions: &[Contribution],
-    options: BuildOptions<'_>,
-    prepared: Option<PreparedTypes<'_>>,
-    phase: &mut dyn FnMut(&str),
-    writer: &mut OutputWriter<'_>,
-    stripped_writer: Option<&mut OutputWriter<'_>>,
-) -> Result<Written<'a>> {
-    bald_par::temp_root(|par| {
-        write_pdb_in(
-            par,
-            guid,
-            machine,
-            modules,
-            image,
-            contributions,
-            options,
-            prepared,
-            phase,
-            writer,
-            stripped_writer,
-        )
-    })
-}
-
-#[expect(clippy::too_many_arguments)]
-fn write_pdb_in<'a>(
     par: &bald_par::Par,
     guid: [u8; 16],
     machine: u16,
@@ -623,23 +592,21 @@ pub fn type_server_search_paths(
 
 /// Parser entry point used by the coverage-guided fuzz workspace.
 #[doc(hidden)]
-pub fn fuzz_decoders(data: &[u8]) {
+pub fn fuzz_decoders(par: &bald_par::Par, data: &[u8]) {
     bald_codeview_types::fuzz_decoders(data);
     let _ = type_server::Dependency::parse(data);
 
     let module = Module { name: "fuzz.obj".to_owned(), codeview_symbols: vec![data.to_vec()], ..Module::default() };
-    bald_par::temp_root(|par| {
-        let _ = symbols::append(
-            par,
-            &mut Vec::new(),
-            &mut Vec::new(),
-            &module,
-            &FxHashMap::<&str, u32>::default(),
-            &bald_codeview_types::Map::default(),
-            &bald_codeview_types::Records::default(),
-        );
-        exercise_msf(par, data);
-    });
+    let _ = symbols::append(
+        par,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        &module,
+        &FxHashMap::<&str, u32>::default(),
+        &bald_codeview_types::Map::default(),
+        &bald_codeview_types::Records::default(),
+    );
+    exercise_msf(par, data);
 
     fn exercise_msf(par: &bald_par::Par, bytes: &[u8]) {
         let Ok(reader) = msf::Reader::new(bytes) else {
@@ -658,14 +625,14 @@ pub fn fuzz_decoders(data: &[u8]) {
     // build the same bytes; the first stored wins.
     static MINIMAL: bald_par::Once<Vec<u8>> = bald_par::Once::new();
     if MINIMAL.get().is_none() {
-        let _ = MINIMAL.set(build_pdb([0x5a; 16], &mut []).expect("empty PDB"));
+        let _ = MINIMAL.set(build_pdb(par, [0x5a; 16], &mut []).expect("empty PDB"));
     }
     let mut mutated = MINIMAL.wait().clone();
     for mutation in data.as_chunks::<3>().0 {
         let offset = usize::from(u16::from_le_bytes([mutation[0], mutation[1]])) % mutated.len();
         mutated[offset] ^= mutation[2];
     }
-    bald_par::temp_root(|par| exercise_msf(par, &mutated));
+    exercise_msf(par, &mutated);
 }
 
 /// Checked, nonaliasing mapping used only for fixed-size PDB patches.
@@ -691,145 +658,164 @@ mod tests {
 
     #[test]
     fn prepared_types_preserve_pdb_bytes_and_reject_different_inputs() {
-        // Two modules share a pointer type, exercising the per-module index maps.
-        let types = [4, 0, 0, 0, 10, 0, 2, 16, 0x74, 0, 0, 0, 12, 0, 1, 0];
-        // Writing releases each module's symbols, so each write gets its own.
-        let make = || -> Vec<_> {
-            ["first.obj", "second.obj"]
-                .into_iter()
-                .map(|name| Module {
-                    name: name.to_owned(),
-                    types: &types,
-                    codeview_symbols: vec![vec![10, 0, 8, 17, 0, 16, 0, 0, b'T', 0, 0, 0]],
-                    ..Module::default()
-                })
-                .collect()
-        };
-        let sources =
-            [TypeSource { name: "first.obj", types: &types }, TypeSource { name: "second.obj", types: &types }];
-        let write = |modules: &mut [Module<'_>], options: BuildOptions<'_>| {
-            let mut bytes = Vec::new();
-            write_pdb_with_prepared_types_timed(
-                [0x5a; 16],
-                0x8664,
-                modules,
-                &[],
-                &[],
-                options,
-                Some(prepare_types(&sources, None)?),
-                &mut |_| {},
-                &mut |size, populate| {
-                    bytes.resize(size, 0);
-                    populate(&mut bytes)
-                },
-                None,
-            )?;
-            Ok::<_, anyhow::Error>(bytes)
-        };
-        assert_eq!(write(&mut make(), BuildOptions::default()).unwrap(), build_pdb([0x5a; 16], &mut make()).unwrap(),);
-        // The remaining writes fail before any module stream is built.
-        let mut modules = make();
-        assert!(write(&mut modules[..1], BuildOptions::default()).is_err());
-        modules.swap(0, 1);
-        assert!(write(&mut modules, BuildOptions::default()).is_err());
-        modules.swap(0, 1);
-        let other_storage = types.to_vec();
-        modules[0].types = &other_storage;
-        assert!(write(&mut modules, BuildOptions::default()).is_err());
-        modules[0].types = &types;
-        assert!(
-            write(
-                &mut modules,
-                BuildOptions { type_server_dir: Some(std::path::Path::new("different")), ..BuildOptions::default() }
-            )
-            .is_err()
-        );
+        bald_test_support_par::par(|par| {
+            // Two modules share a pointer type, exercising the per-module index maps.
+            let types = [4, 0, 0, 0, 10, 0, 2, 16, 0x74, 0, 0, 0, 12, 0, 1, 0];
+            // Writing releases each module's symbols, so each write gets its own.
+            let make = || -> Vec<_> {
+                ["first.obj", "second.obj"]
+                    .into_iter()
+                    .map(|name| Module {
+                        name: name.to_owned(),
+                        types: &types,
+                        codeview_symbols: vec![vec![10, 0, 8, 17, 0, 16, 0, 0, b'T', 0, 0, 0]],
+                        ..Module::default()
+                    })
+                    .collect()
+            };
+            let sources =
+                [TypeSource { name: "first.obj", types: &types }, TypeSource { name: "second.obj", types: &types }];
+            let write = |modules: &mut [Module<'_>], options: BuildOptions<'_>| {
+                let mut bytes = Vec::new();
+                write_pdb_with_prepared_types_timed(
+                    par,
+                    [0x5a; 16],
+                    0x8664,
+                    modules,
+                    &[],
+                    &[],
+                    options,
+                    Some(prepare_types(par, &sources, None)?),
+                    &mut |_| {},
+                    &mut |size, populate| {
+                        bytes.resize(size, 0);
+                        populate(&mut bytes)
+                    },
+                    None,
+                )?;
+                Ok::<_, anyhow::Error>(bytes)
+            };
+            assert_eq!(
+                write(&mut make(), BuildOptions::default()).unwrap(),
+                build_pdb(par, [0x5a; 16], &mut make()).unwrap(),
+            );
+            // The remaining writes fail before any module stream is built.
+            let mut modules = make();
+            assert!(write(&mut modules[..1], BuildOptions::default()).is_err());
+            modules.swap(0, 1);
+            assert!(write(&mut modules, BuildOptions::default()).is_err());
+            modules.swap(0, 1);
+            let other_storage = types.to_vec();
+            modules[0].types = &other_storage;
+            assert!(write(&mut modules, BuildOptions::default()).is_err());
+            modules[0].types = &types;
+            assert!(
+                write(
+                    &mut modules,
+                    BuildOptions {
+                        type_server_dir: Some(std::path::Path::new("different")),
+                        ..BuildOptions::default()
+                    }
+                )
+                .is_err()
+            );
+        })
     }
 
     #[test]
     fn large_msf_preserves_streams_and_free_page_maps() {
-        // Cross both the first reserved FPM interval (16 MiB) and the
-        // capacity of one FPM page (128 MiB). Every payload page is distinct.
-        let mut stream = vec![0xa5; 129 * 1024 * 1024 + 17];
-        for (i, page) in stream.chunks_mut(BLOCK).enumerate() {
-            Le::put_at(page, 0, i as u32);
-        }
-        let pdb = bald_test_support_par::par(|par| build_msf(par, &[stream.clone()])).unwrap();
-        let read = |at| Le::get_at::<u32>(&pdb, at) as usize;
-        let count = read(40);
-        let directory_size = read(44);
-        let mut directory = Vec::new();
-        for i in 0..directory_size.div_ceil(BLOCK) {
-            let block = read(read(52) * BLOCK + i * 4);
-            assert!(!matches!(block % BLOCK, 1 | 2));
-            directory.extend_from_slice(&pdb[block * BLOCK..(block + 1) * BLOCK]);
-        }
-        let dir = |at| Le::get_at::<u32>(&directory, at) as usize;
-        assert_eq!(dir(0), 1);
-        assert_eq!(dir(4), stream.len());
-        for (i, expected) in stream.chunks(BLOCK).enumerate() {
-            let block = dir(8 + 4 * i);
-            assert!(!matches!(block % BLOCK, 1 | 2));
-            assert_eq!(&pdb[block * BLOCK..block * BLOCK + expected.len()], expected);
-        }
-        // Read each FPM as a discontiguous bit stream, like an MSF reader.
-        for slot in [1, 2] {
-            for bit in 0..count.next_multiple_of(BLOCK * 8) {
-                let page = slot + (bit / (BLOCK * 8)) * BLOCK;
-                let value = pdb[page * BLOCK + (bit % (BLOCK * 8)) / 8] & (1 << (bit % 8));
-                assert_eq!(value == 0, bit < count, "allocation bit {bit}");
+        bald_test_support_par::par(|par| {
+            // Cross both the first reserved FPM interval (16 MiB) and the
+            // capacity of one FPM page (128 MiB). Every payload page is distinct.
+            let mut stream = vec![0xa5; 129 * 1024 * 1024 + 17];
+            for (i, page) in stream.chunks_mut(BLOCK).enumerate() {
+                Le::put_at(page, 0, i as u32);
             }
-        }
+            let pdb = build_msf(par, &[stream.clone()]).unwrap();
+            let read = |at| Le::get_at::<u32>(&pdb, at) as usize;
+            let count = read(40);
+            let directory_size = read(44);
+            let mut directory = Vec::new();
+            for i in 0..directory_size.div_ceil(BLOCK) {
+                let block = read(read(52) * BLOCK + i * 4);
+                assert!(!matches!(block % BLOCK, 1 | 2));
+                directory.extend_from_slice(&pdb[block * BLOCK..(block + 1) * BLOCK]);
+            }
+            let dir = |at| Le::get_at::<u32>(&directory, at) as usize;
+            assert_eq!(dir(0), 1);
+            assert_eq!(dir(4), stream.len());
+            for (i, expected) in stream.chunks(BLOCK).enumerate() {
+                let block = dir(8 + 4 * i);
+                assert!(!matches!(block % BLOCK, 1 | 2));
+                assert_eq!(&pdb[block * BLOCK..block * BLOCK + expected.len()], expected);
+            }
+            // Read each FPM as a discontiguous bit stream, like an MSF reader.
+            for slot in [1, 2] {
+                for bit in 0..count.next_multiple_of(BLOCK * 8) {
+                    let page = slot + (bit / (BLOCK * 8)) * BLOCK;
+                    let value = pdb[page * BLOCK + (bit % (BLOCK * 8)) / 8] & (1 << (bit % 8));
+                    assert_eq!(value == 0, bit < count, "allocation bit {bit}");
+                }
+            }
+        })
     }
 
     #[test]
     fn empty_pdb_is_a_block_aligned_msf_file() {
-        let pdb = build_pdb([0x5a; 16], &mut []).expect("empty PDB");
-        assert!(pdb.starts_with(b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0"));
-        assert!(pdb.len().is_multiple_of(BLOCK));
-        assert_eq!(Le::get_at::<u32>(&pdb, 32), u32::try_from(BLOCK).unwrap());
+        bald_test_support_par::par(|par| {
+            let pdb = build_pdb(par, [0x5a; 16], &mut []).expect("empty PDB");
+            assert!(pdb.starts_with(b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0"));
+            assert!(pdb.len().is_multiple_of(BLOCK));
+            assert_eq!(Le::get_at::<u32>(&pdb, 32), u32::try_from(BLOCK).unwrap());
+        })
     }
 
     #[test]
     fn truncates_public_names_past_the_record_limit() {
-        let name = vec![b'x'; usize::from(u16::MAX)];
-        let module = Module {
-            name: "object.o".to_string(),
-            symbols: vec![PublicSymbol { name: &name, section: 1, offset: 0, function: true }],
-            ..Module::default()
-        };
-        // lld-link's S_PUB32 holds the name's first 65265 bytes: a record of
-        // 0xFF00 bytes, its length field 0xFEFE.
-        let pdb = build_pdb([0; 16], &mut [module]).unwrap();
-        let record = [0xfe, 0xfe, 0x0e, 0x11, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0];
-        let at = pdb.windows(14).position(|w| w == record).unwrap();
-        assert!(pdb[at + 14..at + 14 + 65265].iter().all(|&b| b == b'x'));
-        assert_eq!(pdb[at + 14 + 65265], 0);
+        bald_test_support_par::par(|par| {
+            let name = vec![b'x'; usize::from(u16::MAX)];
+            let module = Module {
+                name: "object.o".to_string(),
+                symbols: vec![PublicSymbol { name: &name, section: 1, offset: 0, function: true }],
+                ..Module::default()
+            };
+            // lld-link's S_PUB32 holds the name's first 65265 bytes: a record of
+            // 0xFF00 bytes, its length field 0xFEFE.
+            let pdb = build_pdb(par, [0; 16], &mut [module]).unwrap();
+            let record = [0xfe, 0xfe, 0x0e, 0x11, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0];
+            let at = pdb.windows(14).position(|w| w == record).unwrap();
+            assert!(pdb[at + 14..at + 14 + 65265].iter().all(|&b| b == b'x'));
+            assert_eq!(pdb[at + 14 + 65265], 0);
+        })
     }
 
     #[test]
     fn rejects_checksum_patches_outside_the_module_stream() {
-        let module = Module {
-            name: "object.o".to_string(),
-            c13: vec![0; 3],
-            checksum_names: vec![(1, "source.c".to_string())],
-            sources: vec!["source.c".to_string()],
-            ..Module::default()
-        };
-        let error = build_pdb([0; 16], &mut [module]).unwrap_err();
-        assert!(format!("{error:#}").contains("bad checksum-name patch"), "{error}");
+        bald_test_support_par::par(|par| {
+            let module = Module {
+                name: "object.o".to_string(),
+                c13: vec![0; 3],
+                checksum_names: vec![(1, "source.c".to_string())],
+                sources: vec!["source.c".to_string()],
+                ..Module::default()
+            };
+            let error = build_pdb(par, [0; 16], &mut [module]).unwrap_err();
+            assert!(format!("{error:#}").contains("bad checksum-name patch"), "{error}");
+        })
     }
 
     #[test]
     fn rejects_overflowing_checksum_patch_offsets() {
-        let module = Module {
-            name: "object.o".to_string(),
-            c13: vec![0; 4],
-            checksum_names: vec![(usize::MAX, "source.c".to_string())],
-            sources: vec!["source.c".to_string()],
-            ..Module::default()
-        };
-        let error = build_pdb([0; 16], &mut [module]).unwrap_err();
-        assert!(format!("{error:#}").contains("bad checksum-name patch"), "{error}");
+        bald_test_support_par::par(|par| {
+            let module = Module {
+                name: "object.o".to_string(),
+                c13: vec![0; 4],
+                checksum_names: vec![(usize::MAX, "source.c".to_string())],
+                sources: vec!["source.c".to_string()],
+                ..Module::default()
+            };
+            let error = build_pdb(par, [0; 16], &mut [module]).unwrap_err();
+            assert!(format!("{error:#}").contains("bad checksum-name patch"), "{error}");
+        })
     }
 }

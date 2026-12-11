@@ -62,7 +62,9 @@ pub struct Replacing<'a> {
 /// `sections` is the image's new section table, when the patch changed it.
 /// `pdb` is the PDB's bytes, and the file they map, if any: large streams
 /// are read from it rather than through the map.
+#[expect(clippy::too_many_arguments, reason = "a patch's PDB, its changes and a `Par`")]
 pub fn prepare(
+    par: &bald_par::Par,
     pdb: (&[u8], Option<&std::fs::File>),
     guid: [u8; 16],
     changes: &[Change<'_>],
@@ -71,7 +73,7 @@ pub fn prepare(
     replacing: Replacing<'_>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Update, String> {
-    bald_par::temp_root(|par| prepare_checked(par, pdb, guid, changes, sections, page_size, replacing, phase))
+    prepare_checked(par, pdb, guid, changes, sections, page_size, replacing, phase)
         .map_err(|error| format!("{error:#}"))
 }
 #[expect(clippy::too_many_arguments, reason = "`prepare`'s arguments and its `Par`")]
