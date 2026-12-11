@@ -46,24 +46,35 @@ the extension's contract.
 rustup target add wasm32-wasip1 wasm32-unknown-unknown
 BALD_TEST_WASM_BINARY="$PWD/target/release/bald-wasm" BALD_TEST_WASI_SYSROOT=/usr \
   cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
-uv run --managed-python --script scripts/test-wasm-emscripten.py --linker target/release/bald-wasm --sdk /path/to/activated/emsdk
+BALD_TEST_EMSDK=/path/to/activated/emsdk BALD_TEST_WASM_LINKERS="$PWD/target/release/bald-wasm" \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
 ```
 
 The Rust tests run direct links and links through an intermediate relocatable
 object. Set `BALD_TEST_WASI_RESOURCE_DIR` for an external Clang resource directory,
 `BALD_TEST_WASMTIME` to also check the outputs under Wasmtime, or
 `BALD_TEST_WASM_RUST_TOOLCHAIN` to select another Rust release. The Emscripten
-harness accepts `--partial`, substitutes the linker through `EM_LLVM_ROOT`, and
-runs the output in Node.
+suite substitutes the linker through `EM_LLVM_ROOT` and runs both direct and
+partial links in Node. The memory64 cases require Node 23 or later. Set
+`NODE` to select a runtime, and `BALD_EMSCRIPTEN_LINK_MODES=direct` or `partial` to
+select one route, or set `BALD_EMSCRIPTEN_CASES` to a comma-separated list of
+case names such as `cpp,exceptions_memory64,pthread_tls`. Supply both linker
+entry points in `BALD_TEST_WASM_LINKERS` using the host's path-list separator.
 
 Compiler-driven LTO needs a package built against the SDK's LLVM revision
 ([LTO.md](LTO.md#matching-llvm-sdks)):
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk /path/to/activated/emsdk \
-  --linker /path/to/installation/bin/bald-wasm --lto thin \
-  --instructions /tmp/emscripten-thin.json --samples 3
+BALD_TEST_EMSDK=/path/to/activated/emsdk BALD_TEST_WASM_LINKERS=/path/to/installation/bin/bald-wasm \
+  BALD_EMSCRIPTEN_LTO_MODES=thin BALD_EMSCRIPTEN_INSTRUCTIONS=/tmp/emscripten-thin.json \
+  BALD_EMSCRIPTEN_SAMPLES=3 \
+  cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
 ```
+
+Use `BALD_EMSCRIPTEN_LTO_MODES=full,thin` to run both LTO modes. An instruction
+report requires one linker, one build mode, and direct linking. Set
+`BALD_EMSCRIPTEN_LINKER_THREADS` to pass the same linker thread limit to both
+arms of the measurement.
 
 `scripts/test-wasm-sqlite.py --sdk /path/to/emsdk --linker /path/to/bald-wasm
 --directory DIR` runs SQLite native, debug and LTO checks.

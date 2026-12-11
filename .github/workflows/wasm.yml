@@ -100,11 +100,7 @@ jobs:
           /tmp/bald-emsdk/emsdk activate 4.0.14
           export BALD_TEST_EMSDK=/tmp/bald-emsdk
           export BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald"
-          export NODE="$(command -v node)"
-          uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk /tmp/bald-emsdk --linker target/ci-test/bald-wasm
-          uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk /tmp/bald-emsdk --linker target/ci-test/bald
-          uv run --managed-python --script scripts/test-wasm-emscripten.py --partial --sdk /tmp/bald-emsdk --linker target/ci-test/bald-wasm
-          uv run --managed-python --script scripts/test-wasm-emscripten.py --partial --sdk /tmp/bald-emsdk --linker target/ci-test/bald
+          cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
           cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_linking -- --ignored
       - name: Dynamic WebAssembly TLS and pthreads
         env:
@@ -143,6 +139,9 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
       - name: Build dependencies
         run: |
           sudo apt-get update
@@ -182,12 +181,9 @@ jobs:
           BALD_TEST_WASM_METADATA_BACKEND="$RUNNER_TEMP/wasm-package/lib/bald/wasm-lto" \
             BALD_TEST_CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
             cargo test --profile ci-test --locked -p bald-llvm-lto --features lto --test metadata -- --ignored
-          for linker in bald bald-wasm; do
-            for mode in full thin; do
-              uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk "$RUNNER_TEMP/emsdk" \
-                --linker "$RUNNER_TEMP/wasm-package/bin/$linker" --lto "$mode"
-            done
-          done
+          BALD_TEST_EMSDK="$RUNNER_TEMP/emsdk" BALD_EMSCRIPTEN_LTO_MODES=full,thin \
+            BALD_TEST_WASM_LINKERS="$RUNNER_TEMP/wasm-package/bin/bald:$RUNNER_TEMP/wasm-package/bin/bald-wasm" \
+            cargo test --locked -p bald-test-support-python --test wasm_acceptance static_runtime -- --ignored
       - name: SQLite application acceptance
         run: |
           uv run --managed-python --script scripts/test-wasm-sqlite.py --sdk "$RUNNER_TEMP/emsdk" \

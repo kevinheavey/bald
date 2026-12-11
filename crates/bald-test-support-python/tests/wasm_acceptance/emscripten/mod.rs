@@ -10,8 +10,12 @@ use bald_test_support_drivers::output_with_timeout;
 use super::{checked, directory, required_path, workspace};
 
 mod dylink;
+mod measurement;
+mod runtime;
 mod startup;
 mod tls;
+
+use measurement::{Measurement, positive};
 
 const MEMORY64: &str = "-sMEMORY64=1";
 
