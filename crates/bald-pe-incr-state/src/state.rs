@@ -189,8 +189,7 @@ pub struct State<'a> {
     pub guid_imports_updated: bool,
     /// The objects' contributions as sorted (start, end, object), built at
     /// first use (`owner_of`; not recorded).
-    #[expect(clippy::disallowed_types, reason = "Phase A: unconverted: a public field; its initializer is serial")]
-    pub owners: std::sync::OnceLock<Vec<(u64, u64, u32)>>,
+    pub owners: bald_par::Once<Vec<(u64, u64, u32)>>,
     /// The contributions of the objects the patch under way has laid out
     /// so far, which `owners` predates (not recorded).
     pub placed: bald_pe_incr_placed::Placed,
