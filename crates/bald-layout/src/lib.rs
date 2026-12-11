@@ -311,7 +311,9 @@ fn compute_retry<'link>(
             hints.clone(),
             retained.prepared.take().zip(rebin),
             |layout, resolution| {
-                bald_layout_relax_loongarch64::plan_layout(files, resolution, layout, relax, retry.pinned)
+                bald_par::temp_root(|par| {
+                    bald_layout_relax_loongarch64::plan_layout(par, files, resolution, layout, relax, retry.pinned)
+                })
             },
         );
     }

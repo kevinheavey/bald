@@ -112,11 +112,7 @@ fn fde_count(bytes: &[u8]) -> usize {
         .count()
 }
 
-pub fn discover(inputs: DiscoveryInputs<'_>) -> Discovery {
-    bald_par::temp_root(|par| discover_in(par, inputs))
-}
-
-fn discover_in(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
+pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Discovery {
     let DiscoveryInputs {
         arch,
         has_dyld,
@@ -666,18 +662,23 @@ mod tests {
         .into_iter()
         .collect();
         for has_dyld in [false, true] {
-            let found = discover(DiscoveryInputs {
-                arch: Arch::Arm64,
-                has_dyld,
-                objects: &objects,
-                live: None,
-                names: &names,
-                object_names: &object_names,
-                globals: &globals,
-                commons: &FxHashMap::default(),
-                import_ordinal: &FxHashMap::default(),
-                flat_ok: true,
-                weak_defs: &FxHashSet::default(),
+            let found = bald_test_support_par::par(|par| {
+                discover(
+                    par,
+                    DiscoveryInputs {
+                        arch: Arch::Arm64,
+                        has_dyld,
+                        objects: &objects,
+                        live: None,
+                        names: &names,
+                        object_names: &object_names,
+                        globals: &globals,
+                        commons: &FxHashMap::default(),
+                        import_ordinal: &FxHashMap::default(),
+                        flat_ok: true,
+                        weak_defs: &FxHashSet::default(),
+                    },
+                )
             });
             assert_eq!(found.local_got_names, [name]);
             assert!(matches!(found.local_got_def.as_slice(),
@@ -748,18 +749,23 @@ mod tests {
         let import_ordinal =
             [foreign, defined, common, msg_send].map(|name| (name, DylibOrdinal::from_raw(1))).into_iter().collect();
         for flat_ok in [false, true] {
-            let found = discover(DiscoveryInputs {
-                arch: Arch::Arm64,
-                has_dyld: true,
-                objects: std::slice::from_ref(&object),
-                live: None,
-                names: &names,
-                object_names: &object_names,
-                globals: &globals,
-                commons: &commons,
-                import_ordinal: &import_ordinal,
-                flat_ok,
-                weak_defs: &FxHashSet::default(),
+            let found = bald_test_support_par::par(|par| {
+                discover(
+                    par,
+                    DiscoveryInputs {
+                        arch: Arch::Arm64,
+                        has_dyld: true,
+                        objects: std::slice::from_ref(&object),
+                        live: None,
+                        names: &names,
+                        object_names: &object_names,
+                        globals: &globals,
+                        commons: &commons,
+                        import_ordinal: &import_ordinal,
+                        flat_ok,
+                        weak_defs: &FxHashSet::default(),
+                    },
+                )
             });
             assert_eq!(found.stub_names, [foreign]);
             assert_eq!(found.objc_stub_names, [objc]);
@@ -833,18 +839,23 @@ mod tests {
             let count = record_count as usize;
             let stripped_count = count - usize::from(count >= 2);
             for (filter, expected) in [(None, count), (Some(&live), stripped_count)] {
-                let discovery = discover(DiscoveryInputs {
-                    arch: Arch::Arm64,
-                    has_dyld: false,
-                    objects: &objects,
-                    live: filter,
-                    names: &names,
-                    object_names: &object_names,
-                    globals: &FxHashMap::default(),
-                    commons: &FxHashMap::default(),
-                    import_ordinal: &FxHashMap::default(),
-                    flat_ok: false,
-                    weak_defs: &FxHashSet::default(),
+                let discovery = bald_test_support_par::par(|par| {
+                    discover(
+                        par,
+                        DiscoveryInputs {
+                            arch: Arch::Arm64,
+                            has_dyld: false,
+                            objects: &objects,
+                            live: filter,
+                            names: &names,
+                            object_names: &object_names,
+                            globals: &FxHashMap::default(),
+                            commons: &FxHashMap::default(),
+                            import_ordinal: &FxHashMap::default(),
+                            flat_ok: false,
+                            weak_defs: &FxHashSet::default(),
+                        },
+                    )
                 });
                 assert_eq!(discovery.cu_entry_count, 2 * expected);
                 assert_eq!(discovery.cu_lsda_count, expected);

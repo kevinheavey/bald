@@ -299,16 +299,19 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
     if opts.balanced_order.enabled() {
         symbol_order(&mut outsecs, &mut placements, &mut script_plans)?;
     }
-    let link_order_targets = ordering::apply_link_order(
-        diagnostics,
-        files,
-        deletions,
-        (&link_order_inputs, &mut script_plans),
-        &mut outsecs.secs,
-        &mut placements,
-        (incremental, opts.lld, opts.script.is_none()),
-        None,
-    );
+    let link_order_targets = bald_par::temp_root(|par| {
+        ordering::apply_link_order(
+            par,
+            diagnostics,
+            files,
+            deletions,
+            (&link_order_inputs, &mut script_plans),
+            &mut outsecs.secs,
+            &mut placements,
+            (incremental, opts.lld, opts.script.is_none()),
+            None,
+        )
+    });
     bald_par::temp_root(|par| bald_arm_purecode::merge(par, files, &placements, &mut outsecs.secs));
     let arm_exidx_deletions = if !relocatable {
         let (merge, plans) = (opts.arm_merge_exidx, &mut script_plans);

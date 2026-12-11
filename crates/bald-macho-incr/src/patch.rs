@@ -511,7 +511,7 @@ pub fn patch(
     writes.sort_by_key(|(at, _)| *at);
     let spans: Vec<(u64, u64)> = (writes.iter()).map(|(at, bytes)| (*at, bytes.len() as u64)).collect();
     bald_macho_incr_clear::fill(&image, &mut overlay, &state, &mini, &spans)?;
-    overlay.preload(&spans).ok_or("the output cannot be read")?;
+    bald_par::temp_root(|par| overlay.preload(par, &spans)).ok_or("the output cannot be read")?;
     let mut run: Vec<u8> = Vec::new();
     let mut run_at = 0;
     let mut borrowed_end = None;

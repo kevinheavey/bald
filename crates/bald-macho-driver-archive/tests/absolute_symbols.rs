@@ -48,7 +48,10 @@ fn absolute_archive_definitions_satisfy_object_references() {
     let archive = object(ABSOLUTE_EXTERNAL, 42);
     for lazy in [false, true] {
         let mut objects = vec![parse_bytes("main.o".into(), &input).unwrap()];
-        let remaining = extract_archive_members(&mut objects, vec![member(&archive, lazy)], false, false, &[]).unwrap();
+        let remaining = bald_test_support_par::par(|par| {
+            extract_archive_members(par, &mut objects, vec![member(&archive, lazy)], false, false, &[])
+        })
+        .unwrap();
         assert!(remaining.is_empty(), "absolute definition was not extracted (lazy={lazy})");
         assert_eq!(objects.len(), 2);
         assert_eq!(objects[1].symbols[0].n_value, 42);
@@ -60,8 +63,10 @@ fn forced_roots_select_absolute_archive_definitions() {
     let archive = object(ABSOLUTE_EXTERNAL, 42);
     for lazy in [false, true] {
         let mut objects = Vec::new();
-        let remaining =
-            extract_archive_members(&mut objects, vec![member(&archive, lazy)], false, false, &[b"_answer"]).unwrap();
+        let remaining = bald_test_support_par::par(|par| {
+            extract_archive_members(par, &mut objects, vec![member(&archive, lazy)], false, false, &[b"_answer"])
+        })
+        .unwrap();
         assert!(remaining.is_empty(), "forced root was not extracted (lazy={lazy})");
         assert_eq!(objects.len(), 1);
     }
@@ -73,8 +78,10 @@ fn existing_absolute_definition_prevents_unnecessary_extraction() {
     let archive = object(ABSOLUTE_EXTERNAL, 42);
     for lazy in [false, true] {
         let mut objects = vec![parse_bytes("main.o".into(), &input).unwrap()];
-        let remaining =
-            extract_archive_members(&mut objects, vec![member(&archive, lazy)], false, false, &[b"_answer"]).unwrap();
+        let remaining = bald_test_support_par::par(|par| {
+            extract_archive_members(par, &mut objects, vec![member(&archive, lazy)], false, false, &[b"_answer"])
+        })
+        .unwrap();
         assert_eq!(remaining.len(), 1);
         assert_eq!(objects.len(), 1);
     }

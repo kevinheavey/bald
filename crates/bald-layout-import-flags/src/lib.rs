@@ -22,7 +22,11 @@ pub fn bit(kind: ImportKind) -> u16 {
 
 /// Import flags by global and the order of each import's first reference,
 /// for links with many import references; `None` for the rest.
-pub fn dense_imports(per_file: &[bald_reloc_scan::ScanResult], globals: usize) -> Option<(ImportFlags, Vec<GlobalId>)> {
+pub fn dense_imports(
+    par: &bald_par::Par,
+    per_file: &[bald_reloc_scan::ScanResult],
+    globals: usize,
+) -> Option<(ImportFlags, Vec<GlobalId>)> {
     use rayon::prelude::*;
     use std::sync::atomic::{AtomicU16, Ordering};
     const DENSE: usize = 1 << 17;
@@ -30,7 +34,7 @@ pub fn dense_imports(per_file: &[bald_reloc_scan::ScanResult], globals: usize) -
     if references < DENSE || rayon::current_num_threads() == 1 {
         return None;
     }
-    let (kinds, chunk_firsts) = bald_par::temp_root(|par| {
+    let (kinds, chunk_firsts) = {
         let kinds: Vec<AtomicU16> = par.into_iter(0..globals).map(|_| AtomicU16::new(0)).collect();
         // Chunks of files, in order, list the globals they reference first,
         // while setting each global's kind bits once; a serial pass over those
@@ -59,7 +63,7 @@ pub fn dense_imports(per_file: &[bald_reloc_scan::ScanResult], globals: usize) -
             })
             .collect();
         (kinds, chunk_firsts)
-    });
+    };
     let mut seen = vec![0u64; globals.div_ceil(64)];
     let mut order = Vec::new();
     for gidx in chunk_firsts.into_iter().flatten() {

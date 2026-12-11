@@ -31,8 +31,10 @@ pub fn compute(objects: &[MachoObject], mode: IcfMode, object_names: &ObjectName
     if !mode.folds_code() {
         return Folds::default();
     }
-    let Some(candidates) = bald_macho_icf_candidates::build(objects, object_names, mode, flat_namespace) else {
+    let Some(candidates) =
+        bald_par::temp_root(|par| bald_macho_icf_candidates::build(par, objects, object_names, mode, flat_namespace))
+    else {
         return Folds::default();
     };
-    bald_macho_icf_refine::fold(objects, candidates)
+    bald_par::temp_root(|par| bald_macho_icf_refine::fold(par, objects, candidates))
 }

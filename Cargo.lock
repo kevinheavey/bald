@@ -6499,6 +6499,7 @@ dependencies = [
  "bald-layout-dyn",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-par",
  "bald-relink-reuse",
  "bald-resolve-types",
 ]
@@ -9942,6 +9943,7 @@ dependencies = [
  "bald-macho-types",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -10027,6 +10029,7 @@ dependencies = [
  "bald-performance-policy",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "rustc-hash",
  "serde_json",
 ]
@@ -10292,6 +10295,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -10434,6 +10438,7 @@ dependencies = [
  "bald-macho-icf-refine",
  "bald-macho-input",
  "bald-macho-names",
+ "bald-par",
 ]
 
 [[package]]
@@ -11025,6 +11030,7 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-thunks",
  "bald-macho-types",
+ "bald-par",
  "bald-process-lifetime",
  "bald-symbol-pattern",
  "rustc-hash",

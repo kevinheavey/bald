@@ -249,6 +249,7 @@ pub fn tls_only_empty_got(
 }
 
 pub fn count_got_relative_relocations(
+    par: &bald_par::Par,
     files: &[FileRef],
     glob_dat: Option<&[GlobalId]>,
     global_flags: &[u8],
@@ -280,9 +281,7 @@ pub fn count_got_relative_relocations(
     // A Rust debug link has a slot for most of its globals (1.4M in Zed's).
     if got.entries.len() >= 1 << 16 {
         use rayon::prelude::*;
-        return bald_par::temp_root(|par| {
-            par.iter(&got.entries).with_min_len(1 << 12).filter(|entry| relative(entry)).count() as u64
-        });
+        return par.iter(&got.entries).with_min_len(1 << 12).filter(|entry| relative(entry)).count() as u64;
     }
     got.entries.iter().filter(|entry| relative(entry)).count() as u64
 }

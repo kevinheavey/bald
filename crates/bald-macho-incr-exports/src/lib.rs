@@ -36,23 +36,28 @@ type Terminal = (u64, u64);
 pub fn rewrite(request: &Request<'_>) -> Result<Option<Vec<u8>>, String> {
     let mini = request.mini;
     let no_weak = FxHashSet::default();
-    let mut collected = bald_macho_exports::collect(&ExportInputs {
-        objects: &mini.objects,
-        placements: &mini.placements,
-        sections: &mini.out_secs,
-        globals: &mini.globals,
-        hidden_weak: &mini.hidden_weak,
-        object_names: &mini.object_names,
-        common_symbols: &[],
-        names: &mini.names,
-        aliases: request.aliases,
-        exported: request.exported,
-        unexported: request.unexported,
-        dylib_weak_exports: &no_weak,
-        // Only the changed objects' names are taken: the header symbol an
-        // executable exports is not one of them.
-        mode: OutputMode::Dylib,
-        base: request.base,
+    let mut collected = bald_par::temp_root(|par| {
+        bald_macho_exports::collect(
+            par,
+            &ExportInputs {
+                objects: &mini.objects,
+                placements: &mini.placements,
+                sections: &mini.out_secs,
+                globals: &mini.globals,
+                hidden_weak: &mini.hidden_weak,
+                object_names: &mini.object_names,
+                common_symbols: &[],
+                names: &mini.names,
+                aliases: request.aliases,
+                exported: request.exported,
+                unexported: request.unexported,
+                dylib_weak_exports: &no_weak,
+                // Only the changed objects' names are taken: the header symbol an
+                // executable exports is not one of them.
+                mode: OutputMode::Dylib,
+                base: request.base,
+            },
+        )
     });
     let public = bald_macho_incr_refs::public_entries(
         &mini.names,

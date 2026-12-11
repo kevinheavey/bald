@@ -241,23 +241,26 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
     );
     let gnu_hash_nexports = u32::try_from(gnu_hash_nexports)
         .map_err(|error| integer_context(error, "GNU hash export count exceeds u32"))?;
-    let mut requirements = versions::build_requirements(
-        &mut symbols.dynstr,
-        dsos,
-        resolution,
-        &effective_dynamic,
-        versions::RequirementInputs {
-            lld: options.lld,
-            needed_names: if options.lld { &loader.needed } else { &[] },
-            dynsyms: &symbols.dynsyms,
-            verdefs: &definitions.records,
-            definitions: &definitions,
-            export_node: &export_node,
-            alias_versions: aliases.versions,
-            relr_provider,
-            mark_plt,
-        },
-    )?;
+    let mut requirements = bald_par::temp_root(|par| {
+        versions::build_requirements(
+            par,
+            &mut symbols.dynstr,
+            dsos,
+            resolution,
+            &effective_dynamic,
+            versions::RequirementInputs {
+                lld: options.lld,
+                needed_names: if options.lld { &loader.needed } else { &[] },
+                dynsyms: &symbols.dynsyms,
+                verdefs: &definitions.records,
+                definitions: &definitions,
+                export_node: &export_node,
+                alias_versions: aliases.versions,
+                relr_provider,
+                mark_plt,
+            },
+        )
+    })?;
     let mut copy_aliases = aliases.records;
     bald_par::temp_root(|par| {
         bald_layout_dyn_gnu_order::order(
