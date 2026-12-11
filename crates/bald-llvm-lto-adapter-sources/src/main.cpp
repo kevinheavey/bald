@@ -45,6 +45,42 @@ template <class T> static Error pruningError(T result) {
   if constexpr (std::is_same_v<T, bool>) return Error::success();
   else return result.takeError();
 }
+
+static bool cacheNamespace(StringRef name, StringRef prefix) {
+  return name.consume_front(prefix) && name.size() == 64 &&
+         name.find_first_not_of("0123456789abcdef") == StringRef::npos;
+}
+
+static Error pruneCacheNamespaces(StringRef root, CachePruningPolicy policy,
+                                  bool includeProfiles) {
+  std::error_code ec;
+  for (sys::fs::directory_iterator it(root, ec, false), end; !ec && it != end;
+       it.increment(ec)) {
+    if (it->type() != sys::fs::file_type::directory_file) continue;
+    StringRef name = sys::path::filename(it->path());
+    if (cacheNamespace(name, "bald-")) {
+      if (auto e = pruningError(pruneCache(it->path(), policy))) return e;
+    } else if (includeProfiles && cacheNamespace(name, "bald-profile-")) {
+      if (auto e = pruneCacheNamespaces(it->path(), policy, false)) return e;
+    }
+  }
+  return Error::success();
+}
+
+static Error pruneBaldCache(StringRef active, CachePruningPolicy policy,
+                            bool profileNamespace) {
+  StringRef root = sys::path::parent_path(active);
+  if (profileNamespace) root = sys::path::parent_path(root);
+  if (root.empty()) root = ".";
+  // LLVM's timestamp in the root gates the entire sweep. A warm link inside
+  // the interval does not enumerate any of the codegen/profile directories.
+  Expected<bool> started = pruneCache(root, policy);
+  if (!started) return started.takeError();
+  if (!*started) return Error::success();
+  policy.Interval = std::chrono::seconds(0);
+  return pruneCacheNamespaces(root, policy, true);
+}
+
 #include "coff_prefix.h"
 #include "native.h"
 #include "selection.h"
@@ -340,7 +376,7 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
   // Release cache mappings before pruning, including on Windows.
   completed.clear();
   if (!cachePath.empty())
-    if (auto e = pruningError(pruneCache(cachePath, *policy))) return e;
+    if (auto e = pruneBaldCache(cachePath, *policy, request.has(wire::CacheProfileNamespace))) return e;
   // As with Bald's ProcessLifetime owners, a one-shot CLI can let exit reclaim
   // the completed graph. It is unreachable afterward: all streams, callbacks,
   // cache writes and diagnostics have finished. Reusable embedded callers keep

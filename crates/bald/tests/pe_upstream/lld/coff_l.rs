@@ -1160,7 +1160,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 11: expected success, got exit status: 1; FileCheck IGNORE-NOT at fixture line 15"]
     test_long_section_name_test,
     "COFF/long-section-name.test",
     &[],
@@ -1431,7 +1430,7 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 13: expected success, got exit status: 1"]
+    #[ignore = "Step 8: upstream counts a flat cache directory"]
     test_lto_cache_ll,
     "COFF/lto-cache.ll",
     &["x86"],

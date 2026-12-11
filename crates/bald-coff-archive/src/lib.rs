@@ -3,6 +3,7 @@ use bald_ar::{ARCHIVE_MAGIC, THIN_MAGIC};
 use bald_binary_read::FixedRecord;
 use bald_error::implementation::integer_context as int_context;
 use bstr::{BStr, BString, ByteSlice};
+use std::path::{Path, PathBuf};
 
 const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 const IMAGE_FILE_MACHINE_ARM64: u16 = 0xAA64;
@@ -59,7 +60,62 @@ pub enum Member<'a> {
 }
 
 /// Eager bitcode members retain their compiler identity after whole-archive expansion.
-pub type BitcodeMembers = rustc_hash::FxHashMap<(usize, usize), (std::path::PathBuf, String, u64)>;
+pub type BitcodeMembers = rustc_hash::FxHashMap<(usize, usize), BitcodeMember>;
+
+pub enum BitcodeMember {
+    Embedded { archive: PathBuf, name: String, offset: u64 },
+    Thin(PathBuf),
+}
+
+impl BitcodeMember {
+    pub fn from_archive(archive: &Path, data: &[u8], offset: u64) -> Result<Self> {
+        let name = bitcode_name(data, offset)?;
+        if data.starts_with(THIN_MAGIC) {
+            Ok(Self::Thin(thin_bitcode_path(archive, name)))
+        } else {
+            Ok(Self::Embedded { archive: archive.to_owned(), name: name.to_owned(), offset })
+        }
+    }
+
+    pub fn identifier(&self, suffix: Option<&str>) -> Result<String> {
+        match self {
+            Self::Thin(path) => thin_bitcode_identifier(path),
+            Self::Embedded { archive, name, offset } => embedded_bitcode_identifier(archive, name, *offset, suffix),
+        }
+    }
+}
+
+pub fn bitcode_member_identifier(archive: &Path, data: &[u8], offset: u64, suffix: Option<&str>) -> Result<String> {
+    let name = bitcode_name(data, offset)?;
+    if data.starts_with(THIN_MAGIC) {
+        // A distributed backend opens the thin member as a loose file.
+        return thin_bitcode_identifier(&thin_bitcode_path(archive, name));
+    }
+    embedded_bitcode_identifier(archive, name, offset, suffix)
+}
+
+fn bitcode_name(data: &[u8], offset: u64) -> Result<&str> {
+    std::str::from_utf8(stored_member_name(data, offset)?).context("ThinLTO archive member name is not UTF-8")
+}
+
+fn thin_bitcode_path(archive: &Path, name: &str) -> PathBuf {
+    archive.parent().unwrap_or_else(|| Path::new(".")).join(name)
+}
+
+fn thin_bitcode_identifier(path: &Path) -> Result<String> {
+    Ok(path.to_str().context("ThinLTO archive member path is not UTF-8")?.to_owned())
+}
+
+fn embedded_bitcode_identifier(archive: &Path, name: &str, offset: u64, suffix: Option<&str>) -> Result<String> {
+    let member = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    if let Some(replacement) = suffix {
+        let (old, new) = replacement.split_once(';').context("invalid ThinLTO suffix replacement")?;
+        if let Some(stem) = member.strip_suffix(old) {
+            return Ok(format!("{}{stem}{new}{offset}", archive.display()));
+        }
+    }
+    Ok(format!("{}{member}{offset}", archive.display()))
+}
 
 #[derive(Clone)]
 pub struct Archive<'a> {

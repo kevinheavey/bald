@@ -2,7 +2,7 @@
 use crate::run::cmd;
 
 case!(
-    #[ignore = "Step 10: expected failure, got exit status: 0"]
+    #[ignore = "Step 11: FileCheck expects LLD undefined symbol diagnostic"]
     test_weak_antidep_chain_test,
     "COFF/weak-antidep-chain.test",
     &["x86"],
@@ -534,7 +534,6 @@ case!(
 );
 
 case!(
-    #[ignore = "FileCheck step 7: CHECK-NEXT at fixture line 22"]
     test_wrap_dllimport_s,
     "COFF/wrap-dllimport.s",
     &["x86"],

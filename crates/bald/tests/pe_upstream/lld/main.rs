@@ -15,4 +15,5 @@ macro_rules! case {
 }
 
 include!("cases.rs");
+mod follow_up_repairs;
 mod repairs;

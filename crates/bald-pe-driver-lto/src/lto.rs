@@ -334,7 +334,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         }
         Ok(self.session.as_ref().unwrap())
     }
-    /// COFF ThinLTO identities combine archive, member basename and header offset.
+    /// Embedded COFF members need unique IDs. Thin members are files.
     pub fn parse_archive(
         &mut self,
         name: String,
@@ -344,24 +344,20 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         offset: u64,
     ) -> Result<ParsedCoff<'link>> {
         let identifier = if is_bitcode(bytes) {
-            let member = bald_coff_archive::stored_member_name(archive_data, offset)?;
-            let member = std::str::from_utf8(member).context("ThinLTO archive member name is not UTF-8")?;
-            Some(self.archive_identifier(archive, member, offset)?)
+            Some(bald_coff_archive::bitcode_member_identifier(
+                archive,
+                archive_data,
+                offset,
+                self.suffix_replacement(),
+            )?)
         } else {
             None
         };
         self.parse_identifier(name, bytes, identifier)
     }
 
-    fn archive_identifier(&self, archive: &Path, member: &str, offset: u64) -> Result<String> {
-        let member = member.rsplit(['/', '\\']).next().unwrap_or(member);
-        if let Some(replacement) = self.tuning.thin_lto.as_ref().and_then(|thin| thin.suffix_replace.as_deref()) {
-            let (old, new) = replacement.split_once(';').context("invalid ThinLTO suffix replacement")?;
-            if let Some(stem) = member.strip_suffix(old) {
-                return Ok(format!("{}{stem}{new}{offset}", archive.display()));
-            }
-        }
-        Ok(format!("{}{member}{offset}", archive.display()))
+    fn suffix_replacement(&self) -> Option<&str> {
+        self.tuning.thin_lto.as_ref().and_then(|thin| thin.suffix_replace.as_deref())
     }
 
     pub fn add_whole_bitcode(&mut self, archive_members: &mut bald_coff_archive::BitcodeMembers) {
@@ -374,7 +370,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         let identifier = self
             .whole_bitcode
             .get(&(bytes.as_ptr() as usize, bytes.len()))
-            .map(|(archive, member, offset)| self.archive_identifier(archive, member, *offset))
+            .map(|member| member.identifier(self.suffix_replacement()))
             .transpose()?;
         self.parse_identifier(name, bytes, identifier)
     }

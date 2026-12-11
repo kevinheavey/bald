@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempfile};
 
 #[derive(Debug)]
-pub(crate) struct Step {
-    args: &'static [&'static str],
+pub(crate) struct Step<'a> {
+    args: &'a [&'a str],
     env: &'static [(&'static str, &'static str)],
     glob: &'static [usize],
     status: Expected,
@@ -28,11 +28,11 @@ enum Expected {
     Crash,
 }
 
-pub(crate) fn cmd(args: &'static [&'static str]) -> Step {
+pub(crate) fn cmd<'a>(args: &'a [&'a str]) -> Step<'a> {
     Step { args, env: &[], glob: &[], status: Expected::Success, input: None, stdout: None, stderr: None, merge: false }
 }
 
-impl Step {
+impl Step<'_> {
     pub(crate) fn env(mut self, env: &'static [(&'static str, &'static str)]) -> Self {
         self.env = env;
         self
@@ -114,6 +114,7 @@ fn feature(name: &str, targets: &str) -> bool {
         "arm" => "ARM",
         "x86" => "X86",
         "gnutar" => return tools().gnu_tar,
+        "clang" => return tool_output("clang", &["--version"]).is_some_and(|version| version.contains("version 23.")),
         "non-root-user" => return tools().non_root,
         "system-windows" => return cfg!(windows),
         "system-netbsd" => return cfg!(target_os = "netbsd"),
@@ -229,10 +230,14 @@ impl Case {
     }
 
     pub(crate) fn read(&self, path: &str) -> Vec<u8> {
-        fs::read(self.cwd.join(self.expand(path))).unwrap_or_else(|error| panic!("reading {path}: {error}"))
+        fs::read(self.path(path)).unwrap_or_else(|error| panic!("reading {path}: {error}"))
     }
 
-    fn args(&self, step: &Step) -> Vec<String> {
+    pub(crate) fn path(&self, path: &str) -> PathBuf {
+        self.cwd.join(self.expand(path))
+    }
+
+    fn args(&self, step: &Step<'_>) -> Vec<String> {
         step.args
             .iter()
             .enumerate()
@@ -289,15 +294,15 @@ impl Case {
         command
     }
 
-    pub(crate) fn run(&mut self, pipeline: &[Step]) {
+    pub(crate) fn run(&mut self, pipeline: &[Step<'_>]) {
         self.run_pipeline(pipeline, false);
     }
 
-    pub(crate) fn allow_failure(&mut self, pipeline: &[Step]) {
+    pub(crate) fn allow_failure(&mut self, pipeline: &[Step<'_>]) {
         self.run_pipeline(pipeline, true);
     }
 
-    fn run_pipeline(&mut self, pipeline: &[Step], allow_failure: bool) {
+    fn run_pipeline(&mut self, pipeline: &[Step<'_>], allow_failure: bool) {
         let mut input = None;
         let mut failures = Vec::new();
         let mut trace = Vec::new();
