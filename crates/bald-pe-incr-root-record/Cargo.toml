@@ -8,6 +8,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bstr.workspace = true
 rayon.workspace = true
 bald-pe-incr-weak-state.workspace = true
@@ -26,3 +27,6 @@ bald-pe-write-prepare.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true

@@ -14,7 +14,7 @@ use bald_pe_write_plan::{Def, IMAGE_REL_BASED_DIR64, IMAGE_REL_BASED_HIGHLOW};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_prepare::reserve_rdata;
 use bald_pe_write_types::OutputSectionId;
-use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::FxHashSet;
 
 /// The pointers reserved: each `__imp_X` with its offset in `out`.
@@ -29,7 +29,12 @@ type Names<'a> = Vec<&'a [u8]>;
 /// that no import, alias or definition supplies while the link defines X
 /// (or X is an alias). lld-link makes such a pointer for every one, before
 /// it collects unreferenced sections.
-fn local_imports<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>, imports: &[ShortImport]) -> Vec<&'a [u8]> {
+fn local_imports<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    prepared: &Prepared<'a>,
+    imports: &[ShortImport],
+) -> Vec<&'a [u8]> {
     let slots = import_addresses(prepared).slots;
     let imported: FxHashSet<&[u8]> =
         (imports.iter().map(|import| import.name.as_slice())).chain(slots.keys().map(|s| s.as_slice())).collect();
@@ -40,7 +45,8 @@ fn local_imports<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>, imp
         |name: &[u8]| name.strip_prefix(b"__imp_").is_some_and(|target| !aliased(name) && !imported.contains(target));
     // Every undefined reference is read: per object in parallel, then merged
     // in input order.
-    let undefined: Vec<Vec<&[u8]>> = (objects.par_iter())
+    let undefined: Vec<Vec<&[u8]>> = par
+        .iter(objects)
         .map(|object| {
             (object.symbols.iter())
                 .filter(|symbol| {
@@ -73,7 +79,9 @@ fn local_imports<'a>(objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>, imp
         )
         .collect();
     // (referenced, defined) names of each object, in parallel.
-    let found: Vec<(Names<'a>, Names<'a>)> = (objects.par_iter().enumerate())
+    let found: Vec<(Names<'a>, Names<'a>)> = par
+        .iter(objects)
+        .enumerate()
         .map(|(oi, object)| {
             let (mut referenced, mut defined) = (Vec::new(), Vec::new());
             for symbol in &object.symbols {
@@ -155,7 +163,8 @@ pub fn reserve<'a>(
     imports: &[ShortImport],
     lld_link: bool,
 ) -> Result<LocalImports<'a>> {
-    let names = if lld_link { local_imports(objects, prepared, imports) } else { Vec::new() };
+    let names =
+        if lld_link { bald_par::temp_root(|par| local_imports(par, objects, prepared, imports)) } else { Vec::new() };
     if names.is_empty() {
         return Ok(LocalImports { out: None, slots: Vec::new() });
     }

@@ -146,22 +146,33 @@ pub fn record(
     auto_import: bool,
     linear: bool,
 ) -> bald_pe_write_plan::ArchiveRecord {
+    bald_par::temp_root(|par| record_in(par, paths, datas, delay_load, auto_import, linear))
+}
+
+fn record_in(
+    par: &bald_par::Par,
+    paths: &[std::path::PathBuf],
+    datas: &[&[u8]],
+    delay_load: &[String],
+    auto_import: bool,
+    linear: bool,
+) -> bald_pe_write_plan::ArchiveRecord {
     use rayon::prelude::*;
-    let parsed: Vec<(String, Option<bald_coff_archive::Archive<'_>>)> = paths
-        .par_iter()
+    let parsed: Vec<(String, Option<bald_coff_archive::Archive<'_>>)> = par
+        .iter(paths)
         .zip(datas)
         .filter(|(_, data)| bald_coff_archive::is_archive(data))
         .map(|(path, data)| (path.display().to_string(), bald_coff_archive::Archive::parse(data).ok()))
         .collect();
-    let (digests, indexes): (Vec<_>, Vec<_>) = parsed
-        .par_iter()
+    let (digests, indexes): (Vec<_>, Vec<_>) = par
+        .iter(&parsed)
         .map(|(path, archive)| {
             let (digest, selection) = archive.as_ref().map_or((None, None), digest_and_selection);
             ((path.clone(), digest.unwrap_or([0; 16])), selection.map(|(rest, index)| (path.clone(), rest, index)))
         })
         .unzip();
     let archives: Vec<_> = parsed.into_iter().filter_map(|(path, archive)| Some((path, archive?))).collect();
-    let (importable, auto_imports) = import_candidates(&archives, delay_load, auto_import);
+    let (importable, auto_imports) = import_candidates(par, &archives, delay_load, auto_import);
     let ranks = (!auto_imports.is_empty() && linear).then(|| {
         let mut ranks = rustc_hash::FxHashMap::default();
         for (rank, path) in paths.iter().enumerate() {
@@ -204,6 +215,7 @@ fn import_at<'a>(archive: &bald_coff_archive::Archive<'a>, offset: u64) -> Optio
 }
 
 fn import_candidates(
+    par: &bald_par::Par,
     archives: &[(String, bald_coff_archive::Archive<'_>)],
     delay_load: &[String],
     auto_import: bool,
@@ -211,8 +223,8 @@ fn import_candidates(
     use rayon::prelude::*;
     use rustc_hash::FxHashMap;
     // Names import members offer, then each one's first definer.
-    let offers: Vec<Vec<&[u8]>> = archives
-        .par_iter()
+    let offers: Vec<Vec<&[u8]>> = par
+        .iter(archives)
         .map(|(_, archive)| {
             archive
                 .index
@@ -229,8 +241,8 @@ fn import_candidates(
     }
     // Per archive: (name, its import member's body if it is one).
     type Definers<'a> = Vec<(&'a [u8], Option<(&'a [u8], &'a str)>)>;
-    let candidates: Vec<Definers<'_>> = archives
-        .par_iter()
+    let candidates: Vec<Definers<'_>> = par
+        .iter(archives)
         .map(|(path, archive)| {
             archive
                 .index
@@ -463,6 +475,10 @@ mod tests {
     #[test]
     fn auto_import_candidates_prove_bare_and_iat_archive_precedence() {
         use bald_coff_archive::{Archive, Member};
+        type Candidates = (bald_pe_write_plan::Importable, Vec<(u128, u128, Vec<u8>)>);
+        fn candidates(archives: &[(String, Archive<'_>)], delay_load: &[String], auto_import: bool) -> Candidates {
+            bald_test_support_par::par(|par| super::import_candidates(par, archives, delay_load, auto_import))
+        }
         let export = bald_pe_write_types::ExportSymbol {
             symbol: None,
             name: "value".into(),
@@ -510,19 +526,17 @@ mod tests {
             sorted_index: false,
         };
         let expected = vec![(super::name_key(b"value"), super::name_key(b"__imp_value"), b"__imp_value".to_vec())];
-        assert_eq!(super::import_candidates(&[("import".into(), import())], &[], true).1, expected);
-        assert!(super::import_candidates(&[("import".into(), import())], &["PROVIDER.DLL".into()], true).1.is_empty());
+        assert_eq!(candidates(&[("import".into(), import())], &[], true).1, expected);
+        assert!(candidates(&[("import".into(), import())], &["PROVIDER.DLL".into()], true).1.is_empty());
         for archives in [
             vec![("real".into(), real(b"value")), ("import".into(), import())],
             vec![("import".into(), import()), ("real".into(), real(b"value"))],
         ] {
-            assert_eq!(super::import_candidates(&archives, &[], true).1, expected);
+            assert_eq!(candidates(&archives, &[], true).1, expected);
         }
         assert!(
-            super::import_candidates(&[("real".into(), real(b"__imp_value")), ("import".into(), import())], &[], true)
-                .1
-                .is_empty()
+            candidates(&[("real".into(), real(b"__imp_value")), ("import".into(), import())], &[], true).1.is_empty()
         );
-        assert!(super::import_candidates(&[("import".into(), import())], &[], false).1.is_empty());
+        assert!(candidates(&[("import".into(), import())], &[], false).1.is_empty());
     }
 }

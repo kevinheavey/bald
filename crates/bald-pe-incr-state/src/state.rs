@@ -28,22 +28,20 @@ pub type Exporter = (u32, Vec<u128>, Option<Vec<u32>>);
 /// section keys (placement asks three times per changed object, of tens of
 /// thousands of sections in Debug ones) and selection dependencies.
 #[derive(Default)]
-pub struct Memo<T>(std::sync::Mutex<rustc_hash::FxHashMap<(usize, usize, usize), T>>);
+pub struct Memo<T>(bald_par::Mutex<rustc_hash::FxHashMap<(usize, usize, usize), T>>);
 pub type SectionKeys = Memo<Keys>;
 pub type SelectionDependencies = Memo<[u8; 16]>;
 type Keys = std::sync::Arc<Vec<Vec<u8>>>;
 
-impl<T: Clone> Memo<T> {
+impl<T: Clone + Send> Memo<T> {
     /// Object `oi`'s value, whose bytes are `data`: `work` works it out
     /// the first time.
     pub fn get<U: Into<T>>(&self, oi: usize, data: &[u8], work: impl FnOnce() -> U) -> T {
         let key = (oi, data.as_ptr() as usize, data.len());
-        let lock = || self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(value) = lock().get(&key) {
-            return value.clone();
-        }
-        let value = work().into();
-        lock().entry(key).or_insert(value).clone()
+        self.0.with(|memo| memo.get(&key).cloned()).unwrap_or_else(|| {
+            let value = work().into();
+            self.0.with(|memo| memo.entry(key).or_insert(value).clone())
+        })
     }
 }
 
@@ -191,6 +189,7 @@ pub struct State<'a> {
     pub guid_imports_updated: bool,
     /// The objects' contributions as sorted (start, end, object), built at
     /// first use (`owner_of`; not recorded).
+    #[expect(clippy::disallowed_types, reason = "Phase A: unconverted: a public field; its initializer is serial")]
     pub owners: std::sync::OnceLock<Vec<(u64, u64, u32)>>,
     /// The contributions of the objects the patch under way has laid out
     /// so far, which `owners` predates (not recorded).
@@ -315,10 +314,12 @@ impl<'proof> State<'proof> {
                 self.undefined.push((key, object));
             }
         }
-        for list in [&mut self.referenced, &mut self.undefined] {
-            rayon::slice::ParallelSliceMut::par_sort_unstable(list.as_mut_slice());
-            list.dedup();
-        }
+        bald_par::temp_root(|par| {
+            for list in [&mut self.referenced, &mut self.undefined] {
+                par.sort_unstable(list.as_mut_slice());
+                list.dedup();
+            }
+        });
     }
 
     /// Whether the full link resolved the name to a weak external's

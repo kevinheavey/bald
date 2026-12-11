@@ -32,22 +32,30 @@ pub fn dropped(
     // few referrers for (one pass, as the patch's objects are few), and
     // those patches recorded since.
     // The full link's whole table, scanned in parallel, in order.
+    use bald_par::ParIteratorExt;
     use rayon::prelude::*;
-    let mut candidates: Vec<usize> = (state.referencer_objects.par_iter().enumerate())
-        .filter(|&(_, &object)| patched(object))
-        .map(|(at, _)| state.referencers.partition_point(|r| r.1 as usize <= at) - 1)
-        .collect();
+    let (mut candidates, now): (Vec<usize>, FxHashSet<u128>) = bald_par::temp_root(|par| {
+        let candidates = par
+            .iter(&state.referencer_objects)
+            .enumerate()
+            .filter(|&(_, &object)| patched(object))
+            .map(|(at, _)| state.referencers.partition_point(|r| r.1 as usize <= at) - 1)
+            .collect();
+        let now = par
+            .iter(objects)
+            .map_par(|par, (_, object)| {
+                par.iter(&object.symbols)
+                    .filter(|s| {
+                        (s.section_number == 0 && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC)
+                            || refers(object, s)
+                    })
+                    .map(|s| name_key(object.symbol_name(s)))
+            })
+            .flatten()
+            .collect();
+        (candidates, now)
+    });
     candidates.dedup();
-    let now: FxHashSet<u128> = (objects.par_iter())
-        .flat_map(|(_, object)| {
-            (object.symbols.par_iter())
-                .filter(|s| {
-                    (s.section_number == 0 && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC)
-                        || refers(object, s)
-                })
-                .map(|s| name_key(object.symbol_name(s)))
-        })
-        .collect();
     let mut keys: Vec<u128> =
         candidates.iter().map(|&entry| state.names.at(state.referencers[entry].0 as usize).0).collect();
     keys.extend((state.referenced.iter()).filter(|r| patched(r.1) && r.0 != PATCHED).map(|r| r.0));

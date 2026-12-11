@@ -2,7 +2,13 @@ use bald_coff::CoffObject;
 use bald_pe_names::names::NameMap;
 use bald_pe_write_plan::Def;
 use rayon::prelude::*;
-use std::sync::Mutex;
+
+/// `collect` takes the caller's lock, and its signature names it.
+#[expect(
+    clippy::disallowed_types,
+    reason = "Phase A: unconverted: `collect`, a public function, takes a `std::sync::Mutex`; no parallel work runs under it"
+)]
+type Mutex<T> = std::sync::Mutex<T>;
 
 type Row<'a> = (&'a [u8], Def);
 pub struct Batch<'r, 'a> {
@@ -56,8 +62,8 @@ pub fn collect<'a, R: Send>(
 #[cfg(test)]
 mod tests {
     use super::Batch;
+    use super::Mutex;
     use bald_pe_write_plan::Def;
-    use std::sync::Mutex;
 
     #[test]
     fn serial_and_parallel_collection_preserve_pairs_and_sparse_root_obligations() {
@@ -77,7 +83,7 @@ mod tests {
             for threads in [1, 4] {
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
                 let observed = Mutex::new(Vec::new());
-                let mut pairs = pool.install(|| {
+                let mut pairs = bald_test_support_par::install(&pool, |_par| {
                     super::collect(&definitions, &observed, |batch, (name, def)| {
                         batch.observe(&[], true, name, *def);
                         ((name.to_vec(), def.rva), def.rva % 7)

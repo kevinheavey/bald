@@ -138,31 +138,32 @@ pub fn record(
         out.extend_from_slice(digest);
     }
     put(&mut out, objects.len());
-    let records: Vec<Vec<u8>> = objects
-        .par_iter()
-        .enumerate()
-        .map(|(oi, object)| {
-            let mut out = Vec::new();
-            record_object(
-                &mut out,
-                oi,
-                object,
-                prepared,
-                image,
-                protected,
-                debug_ranges,
-                inputs,
-                symbols,
-                imports_at,
-                numbers,
-                options,
-                states,
-                crcs.get(oi).map_or(&[], Vec::as_slice),
-                digests.get(oi).copied(),
-            );
-            out
-        })
-        .collect();
+    let records: Vec<Vec<u8>> = bald_par::temp_root(|par| {
+        par.iter(objects)
+            .enumerate()
+            .map(|(oi, object)| {
+                let mut out = Vec::new();
+                record_object(
+                    &mut out,
+                    oi,
+                    object,
+                    prepared,
+                    image,
+                    protected,
+                    debug_ranges,
+                    inputs,
+                    symbols,
+                    imports_at,
+                    numbers,
+                    options,
+                    states,
+                    crcs.get(oi).map_or(&[], Vec::as_slice),
+                    digests.get(oi).copied(),
+                );
+                out
+            })
+            .collect()
+    });
     out.reserve(records.iter().map(Vec::len).sum::<usize>());
     for record in records {
         out.extend_from_slice(&record);

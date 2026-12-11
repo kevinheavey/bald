@@ -128,9 +128,11 @@ pub fn synthetic(inputs: &Inputs<'_>) -> Synthetic {
         taken.entry(c.section).or_default().push((c.offset, c.offset.saturating_add(c.size)));
     }
     // A few sections hold hundreds of thousands of ranges.
-    for ranges in taken.values_mut() {
-        ranges.par_sort_unstable();
-    }
+    bald_par::temp_root(|par| {
+        for ranges in taken.values_mut() {
+            par.sort_unstable(ranges);
+        }
+    });
     let free = |chunk: &Chunk| {
         let Some((section, offset, _)) = image.place(chunk.rva) else {
             return false;
@@ -146,7 +148,7 @@ pub fn synthetic(inputs: &Inputs<'_>) -> Synthetic {
     chunks.dedup();
     out.contributions = bald_pe_pdb_chunks::contributions::<0>(&image, &chunks);
     if inputs.groups {
-        out.groups = groups(inputs, &image, &chunks);
+        out.groups = bald_par::temp_root(|par| groups(par, inputs, &image, &chunks));
     }
     out
 }
@@ -162,11 +164,10 @@ fn merge<'a>(mut a: Spans<'a>, b: Spans<'a>) -> Spans<'a> {
 }
 
 /// The input sections' groups and the import table's.
-fn groups(inputs: &Inputs<'_>, image: &Image<'_>, chunks: &[Chunk]) -> Vec<CoffGroup> {
+fn groups(par: &bald_par::Par, inputs: &Inputs<'_>, image: &Image<'_>, chunks: &[Chunk]) -> Vec<CoffGroup> {
     let prepared = inputs.prepared;
-    let spans = inputs
-        .objects
-        .par_iter()
+    let spans = par
+        .iter(inputs.objects)
         .zip(&prepared.placements)
         .map(|(object, placements)| {
             let mut spans = Spans::default();

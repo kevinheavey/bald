@@ -10,6 +10,7 @@ use rayon::prelude::*;
 // namespaces share an output. Loader-owned tables and executable storage do
 // not gain admission through this path.
 fn ordered_registry(
+    par: &bald_par::Par,
     prepared: &Prepared<'_>,
     objects: &[CoffObject<'_>],
     name: &[u8],
@@ -27,7 +28,7 @@ fn ordered_registry(
     }
     // Per object with such a section (`owners`, in order): none outside the
     // registry, its first row's section, and whether another follows.
-    let rows = owners.par_iter().map(|&owner| {
+    let rows = par.iter(owners).map(|&owner| {
         let (object, placements) = (&objects[owner as usize], &prepared.placements[owner as usize]);
         let mut first: Option<(&[u8], bool)> = None;
         for (si, placement) in placements.iter().enumerate().filter(|(_, p)| !p.dropped && !p.folded) {
@@ -59,11 +60,20 @@ fn ordered_registry(
 /// registries, and special namespaces renamed into empty storage.
 /// Input-owned loader directories stay guarded.
 pub fn ordered_renames(prepared: &Prepared<'_>, objects: &[CoffObject<'_>], gnu_tables: bool) -> bool {
+    bald_par::temp_root(|par| ordered_renames_in(par, prepared, objects, gnu_tables))
+}
+
+fn ordered_renames_in(
+    par: &bald_par::Par,
+    prepared: &Prepared<'_>,
+    objects: &[CoffObject<'_>],
+    gnu_tables: bool,
+) -> bool {
     let mut targets = std::collections::BTreeSet::new();
     // The inputs' canonical section names, gathered once: Debug links have
     // millions of sections, and each merge below would otherwise scan them.
     let names = std::cell::OnceCell::new();
-    let names = || names.get_or_init(|| input_names(objects));
+    let names = || names.get_or_init(|| input_names(par, objects));
     for (source, merged) in prepared.merged.iter().enumerate() {
         let Some(merged) = merged else {
             continue;
@@ -108,7 +118,7 @@ pub fn ordered_renames(prepared: &Prepared<'_>, objects: &[CoffObject<'_>], gnu_
         }
         if names()
             .get(name)
-            .is_some_and(|owners| ordered_registry(prepared, objects, name, merged.target.index(), owners))
+            .is_some_and(|owners| ordered_registry(par, prepared, objects, name, merged.target.index(), owners))
         {
             continue;
         }
@@ -118,7 +128,7 @@ pub fn ordered_renames(prepared: &Prepared<'_>, objects: &[CoffObject<'_>], gnu_
         {
             return false;
         }
-        if prepared.placements.par_iter().enumerate().any(|(owner, placements)| {
+        if par.iter(&prepared.placements).enumerate().any(|(owner, placements)| {
             placements.iter().enumerate().any(|(si, placement)| {
                 !placement.dropped
                     && placement.out == merged.target
@@ -133,8 +143,10 @@ pub fn ordered_renames(prepared: &Prepared<'_>, objects: &[CoffObject<'_>], gnu_
 
 /// Every input section's canonical name, kept or not, with the objects
 /// that have a section of that name, in order.
-fn input_names<'a>(objects: &'a [CoffObject<'a>]) -> rustc_hash::FxHashMap<&'a [u8], Vec<u32>> {
-    let mut names = (objects.par_iter().enumerate())
+fn input_names<'a>(par: &bald_par::Par, objects: &'a [CoffObject<'a>]) -> rustc_hash::FxHashMap<&'a [u8], Vec<u32>> {
+    let mut names = par
+        .iter(objects)
+        .enumerate()
         .fold(rustc_hash::FxHashMap::<&[u8], Vec<u32>>::default, |mut names, (oi, object)| {
             for si in 0..object.sections.len() {
                 let owners = names.entry(bald_pe_write_plan::canonical(object.section_name_at(si))).or_default();
@@ -150,7 +162,7 @@ fn input_names<'a>(objects: &'a [CoffObject<'a>]) -> rustc_hash::FxHashMap<&'a [
             }
             a
         });
-    names.par_iter_mut().for_each(|(_, owners)| owners.sort_unstable());
+    par.iter_mut(&mut names).for_each(|(_, owners)| owners.sort_unstable());
     names
 }
 

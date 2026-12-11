@@ -54,19 +54,21 @@ pub fn pdb_names(objects: &[CoffObject<'_>], paths: &[PathBuf], source_base: Opt
     };
     // In parallel, each thread making an archive's path absolute once:
     // serially, Chromium's 44,000 objects took ~30 ms.
-    (objects.par_iter())
-        .map_init(FxHashMap::<&str, String>::default, |archives, object| match member_name(&object.name, &inputs) {
-            Some(member) => {
-                let archive = &object.name[..object.name.len() - member.len() - 2];
-                let path = archives.entry(archive).or_insert_with(|| absolute(archive)).clone();
-                (member.to_owned(), path)
-            }
-            None => {
-                let path = absolute(&object.name);
-                (path.clone(), path)
-            }
-        })
-        .collect()
+    bald_par::temp_root(|par| {
+        par.iter(objects)
+            .map_init(FxHashMap::<&str, String>::default, |archives, object| match member_name(&object.name, &inputs) {
+                Some(member) => {
+                    let archive = &object.name[..object.name.len() - member.len() - 2];
+                    let path = archives.entry(archive).or_insert_with(|| absolute(archive)).clone();
+                    (member.to_owned(), path)
+                }
+                None => {
+                    let path = absolute(&object.name);
+                    (path.clone(), path)
+                }
+            })
+            .collect()
+    })
 }
 
 /// `member` of an `archive(member)` object name, given the input paths.
@@ -92,7 +94,9 @@ pub fn maps(
     let Some(names) = &opts.map_names else {
         return (None, None);
     };
-    let lld = (opts.lld_map).then(|| write(objects, names, prepared, symbols, opts.guard_cf, opts.map_demangle));
+    let lld = (opts.lld_map).then(|| {
+        bald_par::temp_root(|par| write(par, objects, names, prepared, symbols, opts.guard_cf, opts.map_demangle))
+    });
     let msvc = (opts.msvc_map).then(|| {
         let symbols = (symbols, import_addresses);
         msvc::write(objects, imports, names, prepared, symbols, opts)
@@ -120,6 +124,7 @@ struct Line<'a> {
 /// The map text. `names` are `display_names`; `guard_cf` raises code
 /// alignment as the layout did.
 fn write<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     names: &[String],
     prepared: &Prepared<'_>,
@@ -132,8 +137,7 @@ fn write<'a>(
         position[out.index()] = at;
     }
     let mut rows: Vec<Row> =
-        objects
-            .par_iter()
+        par.iter(objects)
             .zip(&prepared.placements)
             .enumerate()
             .flat_map_iter(|(object, (coff, placements))| {
@@ -162,7 +166,7 @@ fn write<'a>(
                     })
             })
             .collect();
-    rows.par_sort_unstable_by_key(|r| (r.position, r.off, r.object, r.section));
+    par.sort_unstable_by_key(&mut rows, |r| (r.position, r.off, r.object, r.section));
     let index: FxHashMap<(usize, usize), usize> =
         rows.iter().enumerate().map(|(at, row)| ((row.object, row.section), at)).collect();
     // The row holding an input section's bytes: its own, or for a folded
@@ -179,8 +183,8 @@ fn write<'a>(
         let start = rows.partition_point(|r| (r.position, r.off) < key);
         (start..rows.len()).take_while(|&at| (rows[at].position, rows[at].off) == key).max_by_key(|&at| rows[at].size)
     };
-    let mut lines: Vec<Line<'a>> = objects
-        .par_iter()
+    let mut lines: Vec<Line<'a>> = par
+        .iter(objects)
         .enumerate()
         .flat_map_iter(|(object_index, object)| {
             let mut lines = Vec::new();
@@ -227,10 +231,10 @@ fn write<'a>(
         })
         .collect();
     // lld sorts each section's symbols by address, stably.
-    lines.par_sort_by_key(|line| (line.row, line.rva));
+    par.sort_by_key(&mut lines, |line| (line.row, line.rva));
     let i386 = objects.iter().any(|object| object.header.machine == IMAGE_FILE_MACHINE_I386);
     let demangled: Vec<Option<String>> = if demangle_names {
-        lines.par_iter().map_init(Demangler::new, |demangler, line| demangle(line.name, i386, demangler)).collect()
+        par.iter(&lines).map_init(Demangler::new, |demangler, line| demangle(line.name, i386, demangler)).collect()
     } else {
         Vec::new()
     };

@@ -69,6 +69,10 @@ fn main() {
     // Standalone harness: fixture setup, checks and destruction are outside
     // counting, and no test-runner threads affect the counters.
     // Large objects' keys are built on the thread pool: started uncounted.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a test root: every global-pool worker started before counting; no lock is held"
+    )]
     rayon::broadcast(|_| ());
     for count in [0, 1, 16, 4096] {
         let mut data = vec![0; 20 + count * 40];

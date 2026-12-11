@@ -26,9 +26,21 @@ pub fn stand_ins(
     given_up: &[Pinned],
     pdb: bool,
 ) -> Result<(), String> {
+    bald_par::temp_root(|par| stand_ins_in(par, state, output, objects, given_up, pdb))
+}
+
+fn stand_ins_in(
+    par: &bald_par::Par,
+    state: &mut State,
+    output: &[u8],
+    objects: &[(usize, CoffObject<'_>)],
+    given_up: &[Pinned],
+    pdb: bool,
+) -> Result<(), String> {
+    use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     let defined: Vec<(usize, FxHashSet<u128>)> =
-        objects.par_iter().map(|(index, object)| (*index, defined_keys(object))).collect();
+        par.iter(objects).map_par(|par, (index, object)| (*index, defined_keys(par, object))).collect();
     let owns = |index: usize, key: u128| {
         state.objects[index].detail.as_ref().is_some_and(|detail| detail.pinned.iter().any(|pin| pin.key == key))
     };
@@ -46,7 +58,7 @@ pub fn stand_ins(
             return Err(changed_copy.into());
         }
         let provider = if state.in_patch.contains(&(provider as usize)) {
-            provider_of(state, key)
+            provider_of(par, state, key)
                 .ok_or("no other object provides a COMDAT whose copy in the image stood for its own")?
         } else {
             provider as usize
@@ -57,7 +69,7 @@ pub fn stand_ins(
         if new_copy(pin.key, true) {
             return Err(changed_copy.into());
         }
-        let provider = provider_of(state, pin.key).ok_or_else(|| {
+        let provider = provider_of(par, state, pin.key).ok_or_else(|| {
             format!(
                 "a changed object gives up the COMDAT it had at {:#x}, which something else uses and no other object provides",
                 pin.rva
@@ -83,14 +95,14 @@ pub fn stand_ins(
 
 /// An object the patch leaves alone that defines `key`, read from its
 /// input: the name's recorded referrers first, which usually hold a copy.
-fn provider_of(state: &State, key: u128) -> Option<usize> {
+fn provider_of(par: &bald_par::Par, state: &State, key: u128) -> Option<usize> {
     let others = |index: &usize| !state.in_patch.contains(index);
     let referrers: Vec<usize> = referrers(state, key).into_iter().filter(others).collect();
-    if let Some(&index) = referrers.iter().find(|&&index| defines(state, &[index], key).is_some()) {
+    if let Some(&index) = referrers.iter().find(|&&index| defines(par, state, &[index], key).is_some()) {
         return Some(index);
     }
     let rest: Vec<usize> = (0..state.objects.len()).filter(others).filter(|index| !referrers.contains(index)).collect();
-    defines(state, &rest, key)
+    defines(par, state, &rest, key)
 }
 
 /// The objects the link records as referring to `key`: the full link's
@@ -209,8 +221,8 @@ fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, key: u128) -
 
 /// The first of the objects that defines `key`, each archive read once. An
 /// input that cannot be read counts as not defining it.
-fn defines(state: &State, indexes: &[usize], key: u128) -> Option<usize> {
-    find(state, indexes, |object| defined_keys(object).contains(&key))
+fn defines(par: &bald_par::Par, state: &State, indexes: &[usize], key: u128) -> Option<usize> {
+    find(state, indexes, |object| defined_keys(par, object).contains(&key))
 }
 
 /// The first of the objects `test` holds for, each archive read once.

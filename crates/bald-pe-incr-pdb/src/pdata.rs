@@ -64,7 +64,13 @@ fn begin(record: &[u8]) -> u32 {
 /// section number and (old offset, new offset) for each record that moved,
 /// by old offset. Kept objects' functions keep their addresses, so each
 /// record is found again by its BeginAddress.
-pub fn moved(state: &State, headers: &Headers, image: &Image<'_>, numbers: &[u16]) -> Option<(u16, Vec<(u32, u32)>)> {
+pub fn moved(
+    par: &bald_par::Par,
+    state: &State,
+    headers: &Headers,
+    image: &Image<'_>,
+    numbers: &[u16],
+) -> Option<(u16, Vec<(u32, u32)>)> {
     let (out, used) = state.pdata?;
     let section = *numbers.get(out as usize)?;
     let o = &state.outputs[out as usize];
@@ -79,12 +85,14 @@ pub fn moved(state: &State, headers: &Headers, image: &Image<'_>, numbers: &[u16
     let new = image.read(start, used as usize)?;
     let record = state.pdata_record();
     use rayon::prelude::*;
-    let begins: Vec<u32> = new.par_chunks_exact(record).map(begin).collect();
+    let begins: Vec<u32> = par.chunks_exact(&new, record).map(begin).collect();
     // Both tables are sorted, so each part of the old one finds its first
     // record by bisection and the rest by walking on; a record out of order
     // is found by bisection again.
     const PART: usize = 1 << 12;
-    let parts: Vec<Vec<(u32, u32)>> = (old.par_chunks(PART * record).enumerate())
+    let parts: Vec<Vec<(u32, u32)>> = par
+        .chunks(old, PART * record)
+        .enumerate()
         .map(|(p, part)| {
             let (mut j, mut last) = (0, None);
             let mut moved = Vec::new();
