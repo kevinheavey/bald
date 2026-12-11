@@ -284,7 +284,7 @@ pub unsafe fn assume_init_mut<T>(slots: &mut [MaybeUninit<T>]) -> &mut [T] {
 /// Concatenate `parts` in order, moving each part on its own worker. A
 /// serial flatten of large per-file or per-shard results copies every
 /// element on one thread and repeatedly grows the destination.
-pub fn par_flatten<T: Send>(parts: Vec<Vec<T>>) -> Vec<T> {
+pub fn par_flatten<T: Send>(par: &bald_par::Par, parts: Vec<Vec<T>>) -> Vec<T> {
     use rayon::prelude::*;
     let total = parts.iter().map(Vec::len).sum();
     // ZST lengths can overflow the sum without allocating; retain the old
@@ -300,12 +300,10 @@ pub fn par_flatten<T: Send>(parts: Vec<Vec<T>>) -> Vec<T> {
         slots.push(head);
         rest = tail;
     }
-    bald_par::temp_root(|par| {
-        par.into_iter(slots).zip(parts).for_each(|(slot, part)| {
-            for (slot, value) in slot.iter_mut().zip(part) {
-                slot.write(value);
-            }
-        });
+    par.into_iter(slots).zip(parts).for_each(|(slot, part)| {
+        for (slot, value) in slot.iter_mut().zip(part) {
+            slot.write(value);
+        }
     });
     // SAFETY: the disjoint slots cover exactly `total` elements, and each
     // slot received one value from the part of the same length.
@@ -322,6 +320,7 @@ pub fn par_flatten<T: Send>(parts: Vec<Vec<T>>) -> Vec<T> {
 /// Every item's ordinal must be below `total` and unique across `parts`:
 /// two items with one ordinal would write the same output slot concurrently.
 pub unsafe fn in_ordinal_order<T: Send + Sync, U: Send>(
+    par: &bald_par::Par,
     parts: Vec<Vec<T>>,
     total: usize,
     ordinal: impl Fn(&T) -> usize + Sync,
@@ -329,45 +328,43 @@ pub unsafe fn in_ordinal_order<T: Send + Sync, U: Send>(
 ) -> Vec<U> {
     use rayon::prelude::*;
     use std::sync::atomic::{AtomicU64, Ordering};
-    bald_par::temp_root(|par| {
-        let words: Vec<AtomicU64> = par.into_iter(0..total.div_ceil(64)).map(|_| AtomicU64::new(0)).collect();
-        par.iter(&parts).for_each(|part| {
-            for item in part {
-                let ordinal = ordinal(item);
-                words[ordinal / 64].fetch_or(1 << (ordinal % 64), Ordering::Relaxed);
-            }
-        });
-        let words: Vec<u64> = par.into_iter(words).map(AtomicU64::into_inner).collect();
-        const BLOCK: usize = 4096;
-        let block_counts: Vec<usize> =
-            par.chunks(&words, BLOCK).map(|block| block.iter().map(|word| word.count_ones() as usize).sum()).collect();
-        let mut starts = Vec::with_capacity(words.len());
-        let mut rank = 0usize;
-        for (block, &count) in words.chunks(BLOCK).zip(&block_counts) {
-            let mut at = rank;
-            for word in block {
-                starts.push(at);
-                at += word.count_ones() as usize;
-            }
-            rank += count;
+    let words: Vec<AtomicU64> = par.into_iter(0..total.div_ceil(64)).map(|_| AtomicU64::new(0)).collect();
+    par.iter(&parts).for_each(|part| {
+        for item in part {
+            let ordinal = ordinal(item);
+            words[ordinal / 64].fetch_or(1 << (ordinal % 64), Ordering::Relaxed);
         }
-        let count = rank;
-        let mut out: Vec<U> = Vec::with_capacity(count);
-        let slots = SharedInit::new(&mut out.spare_capacity_mut()[..count]);
-        par.into_iter(parts).for_each(|part| {
-            for item in part {
-                let ordinal = ordinal(&item);
-                let below = words[ordinal / 64] & ((1u64 << (ordinal % 64)) - 1);
-                let rank = starts[ordinal / 64] + below.count_ones() as usize;
-                // SAFETY: the caller guarantees unique ordinals, so every rank
-                // is a distinct slot below `count`, written exactly once.
-                unsafe { slots.write(rank, convert(item)) };
-            }
-        });
-        // SAFETY: every one of the `count` marked ordinals wrote its slot.
-        unsafe { out.set_len(count) };
-        out
-    })
+    });
+    let words: Vec<u64> = par.into_iter(words).map(AtomicU64::into_inner).collect();
+    const BLOCK: usize = 4096;
+    let block_counts: Vec<usize> =
+        par.chunks(&words, BLOCK).map(|block| block.iter().map(|word| word.count_ones() as usize).sum()).collect();
+    let mut starts = Vec::with_capacity(words.len());
+    let mut rank = 0usize;
+    for (block, &count) in words.chunks(BLOCK).zip(&block_counts) {
+        let mut at = rank;
+        for word in block {
+            starts.push(at);
+            at += word.count_ones() as usize;
+        }
+        rank += count;
+    }
+    let count = rank;
+    let mut out: Vec<U> = Vec::with_capacity(count);
+    let slots = SharedInit::new(&mut out.spare_capacity_mut()[..count]);
+    par.into_iter(parts).for_each(|part| {
+        for item in part {
+            let ordinal = ordinal(&item);
+            let below = words[ordinal / 64] & ((1u64 << (ordinal % 64)) - 1);
+            let rank = starts[ordinal / 64] + below.count_ones() as usize;
+            // SAFETY: the caller guarantees unique ordinals, so every rank
+            // is a distinct slot below `count`, written exactly once.
+            unsafe { slots.write(rank, convert(item)) };
+        }
+    });
+    // SAFETY: every one of the `count` marked ordinals wrote its slot.
+    unsafe { out.set_len(count) };
+    out
 }
 
 static PREFETCH_AHEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -417,6 +414,7 @@ pub fn prefetch_read<T: ?Sized>(value: &T) {
 /// parallel (on `pool` when given): a segment of the extraction drain can
 /// queue hundreds of thousands of references.
 pub fn append_runs<'r, T: Copy + Send + Sync + 'r>(
+    par: &bald_par::Par,
     pool: Option<&rayon::ThreadPool>,
     out: &mut Vec<T>,
     runs: impl Iterator<Item = &'r [T]>,
@@ -447,10 +445,10 @@ pub fn append_runs<'r, T: Copy + Send + Sync + 'r>(
             }
         });
     };
-    bald_par::temp_root(|par| match pool {
+    match pool {
         Some(pool) => par.install_in(pool, write),
         None => write(par),
-    });
+    }
     // SAFETY: the pieces partition the first `total` spare slots, and every
     // slot of each piece was written from its equally long run.
     unsafe { out.set_len(start + total) };
@@ -465,7 +463,7 @@ mod tests {
         let parts: Vec<Vec<String>> =
             (0..50).map(|part| (0..part % 7).map(|i| format!("{part}.{i}")).collect()).collect();
         let expected: Vec<String> = parts.iter().flatten().cloned().collect();
-        assert_eq!(par_flatten(parts), expected);
+        assert_eq!(bald_test_support_par::par(|par| par_flatten(par, parts)), expected);
     }
 
     #[test]

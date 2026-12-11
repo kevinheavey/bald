@@ -491,16 +491,19 @@ pub fn patch_output_beside(
     }
     bald_output_io::stage_for_patch(path, &file, output_transaction, mode)?;
     #[cfg(target_os = "linux")]
-    bald_output_patch_write::populate_writes::<{ bald_input_patch_bytes::MAP_ABOVE_BYTES }>(
-        &map,
-        operations.iter().filter_map(|op| match op {
-            ValidatedPatchOperation::Window(patch) => Some(patch.output().as_range()),
-            ValidatedPatchOperation::CodeRewrites(_)
-            | ValidatedPatchOperation::Gaps(_)
-            | ValidatedPatchOperation::FieldWrite(_)
-            | ValidatedPatchOperation::Resize(_) => None,
-        }),
-    );
+    bald_par::temp_root(|par| {
+        bald_output_patch_write::populate_writes::<{ bald_input_patch_bytes::MAP_ABOVE_BYTES }>(
+            par,
+            &map,
+            operations.iter().filter_map(|op| match op {
+                ValidatedPatchOperation::Window(patch) => Some(patch.output().as_range()),
+                ValidatedPatchOperation::CodeRewrites(_)
+                | ValidatedPatchOperation::Gaps(_)
+                | ValidatedPatchOperation::FieldWrite(_)
+                | ValidatedPatchOperation::Resize(_) => None,
+            }),
+        )
+    });
     let refill = |map: &mut [u8], from: usize, to: usize| {
         if to <= from {
             return;
@@ -633,6 +636,6 @@ pub fn build_id_bytes(data: &[u8], len: usize) -> Vec<u8> {
     if len > bald_layout_types::BUILD_ID_LEN {
         bald_sha256::sha256(data)[..len].to_vec()
     } else {
-        build_id_digest(data)[..len].to_vec()
+        bald_par::temp_root(|par| build_id_digest(par, data))[..len].to_vec()
     }
 }

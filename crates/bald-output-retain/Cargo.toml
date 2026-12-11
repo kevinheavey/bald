@@ -30,6 +30,7 @@ bald-output-stat.workspace = true
 bald-env = { path = "../bald-env" }
 bald-input-storage = { path = "../bald-input-storage" }
 bald-output-digest = { path = "../bald-output-digest" }
+bald-test-support-par.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-output-lease.workspace = true

@@ -513,7 +513,7 @@ struct BuildIdRequest<'a, 'link> {
 
 /// Write the build ID, and note the finished output's digest in `digests`
 /// unless a 20-byte content-hash ID, which is that digest, stands for it.
-fn write_build_id(request: BuildIdRequest<'_, '_>) {
+fn write_build_id(par: &bald_par::Par, request: BuildIdRequest<'_, '_>) {
     let BuildIdRequest {
         cache,
         out,
@@ -529,7 +529,7 @@ fn write_build_id(request: BuildIdRequest<'_, '_>) {
     } = request;
     let whole = |out: &[u8]| {
         if let Some(digests) = digests {
-            digests.record_written(out.len() as u64, build_id_digest(out));
+            digests.record_written(out.len() as u64, build_id_digest(par, out));
         }
     };
     let Some((descriptor, build_id)) = build_id else {
@@ -569,12 +569,12 @@ fn write_build_id(request: BuildIdRequest<'_, '_>) {
                 (Some(content), Some(tail)) => {
                     let mut partials = Vec::with_capacity(chunks);
                     partials.extend_from_slice(content);
-                    partials.extend(digest_partials(out, boundary_chunk, tail_chunk));
+                    partials.extend(digest_partials(par, out, boundary_chunk, tail_chunk));
                     partials.extend_from_slice(tail);
                     debug_assert_eq!(partials.len(), chunks);
                     partials
                 }
-                _ => bald_output_digest::digest_partials_but(out, zero_chunks),
+                _ => bald_output_digest::digest_partials_but(par, out, zero_chunks),
             };
             let digest = digest_finish(&partials, out.len());
             // A later step that rewrites the image settles its own ID.
@@ -942,34 +942,39 @@ fn write_inner(
         && bald_retained_build_id::supported(&file);
     #[cfg(not(target_os = "linux"))]
     let snapshot = false;
-    write_build_id(BuildIdRequest {
-        snapshot,
-        cache,
-        out,
-        build_id: layout
-            .metadata
-            .build_id
-            .as_ref()
-            .filter(|metadata| !layout.sections.outsecs[metadata.section].is_nobits())
-            .map(|metadata| {
-                (
-                    bald_output_synthetic::note_offset(
-                        &layout.sections.outsecs,
-                        &layout.sections.linker_contents,
-                        metadata.section,
-                    ) + 16,
-                    &metadata.value,
-                )
-            }),
-        content_partials: &content_partials,
-        tail_partials: &tail_partials,
-        boundary_chunk,
-        tail_chunk,
-        zero_chunks: &bald_output_digest::whole_chunks(&rooms, usize::MAX),
-        // Rehash any post-link rewrite from this state to cover final bytes.
-        retain: retained_build_id.filter(|_| tail_follows || !final_bytes),
-        digests: cache::output_digests(cache.read())
-            .filter(|d| final_bytes && !tail_follows && (d.required() || needed(&file))),
+    bald_par::temp_root(|par| {
+        write_build_id(
+            par,
+            BuildIdRequest {
+                snapshot,
+                cache,
+                out,
+                build_id: layout
+                    .metadata
+                    .build_id
+                    .as_ref()
+                    .filter(|metadata| !layout.sections.outsecs[metadata.section].is_nobits())
+                    .map(|metadata| {
+                        (
+                            bald_output_synthetic::note_offset(
+                                &layout.sections.outsecs,
+                                &layout.sections.linker_contents,
+                                metadata.section,
+                            ) + 16,
+                            &metadata.value,
+                        )
+                    }),
+                content_partials: &content_partials,
+                tail_partials: &tail_partials,
+                boundary_chunk,
+                tail_chunk,
+                zero_chunks: &bald_output_digest::whole_chunks(&rooms, usize::MAX),
+                // Rehash any post-link rewrite from this state to cover final bytes.
+                retain: retained_build_id.filter(|_| tail_follows || !final_bytes),
+                digests: cache::output_digests(cache.read())
+                    .filter(|d| final_bytes && !tail_follows && (d.required() || needed(&file))),
+            },
+        )
     });
 
     bald_relink_lazy_capture::capture(cache, files, layout, out, final_bytes && !tail_follows);

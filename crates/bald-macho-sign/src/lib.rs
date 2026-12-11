@@ -75,9 +75,9 @@ pub fn code_page_hash(bytes: &[u8]) -> [u8; 32] {
 
 /// SHA-256 of each code-signature page of `file`, in slot order. The pages
 /// are independent, so they are hashed in parallel.
-pub fn page_hashes(file: &[u8]) -> Vec<[u8; 32]> {
+pub fn page_hashes(par: &bald_par::Par, file: &[u8]) -> Vec<[u8; 32]> {
     let page = 1usize << CS_PAGE_SIZE_LOG2;
-    bald_par::temp_root(|par| par.chunks(file, page).map(code_page_hash).collect())
+    par.chunks(file, page).map(code_page_hash).collect()
 }
 
 /// Rehash the pages overlapping `range` after an in-place edit of `file`.
@@ -94,6 +94,7 @@ pub fn rehash_pages(file: &[u8], hashes: &mut [[u8; 32]], range: std::ops::Range
 /// executable segment; `main_binary` sets CS_EXECSEG_MAIN_BINARY.
 #[cfg(test)]
 fn build(
+    par: &bald_par::Par,
     ident: &str,
     file: &[u8],
     code_limit: u64,
@@ -104,7 +105,15 @@ fn build(
     let limit = usize::try_from(code_limit)
         .map_err(|e| int_context(e, "Mach-O CodeDirectory code limit exceeds usize"))?
         .min(file.len());
-    build_with_hashes(ident, file.len(), code_limit, exec_base, exec_limit, main_binary, &page_hashes(&file[..limit]))
+    build_with_hashes(
+        ident,
+        file.len(),
+        code_limit,
+        exec_base,
+        exec_limit,
+        main_binary,
+        &page_hashes(par, &file[..limit]),
+    )
 }
 
 /// `build`, with `hashes` the `page_hashes` of `file` up to `code_limit`.
@@ -205,13 +214,14 @@ mod tests {
 
     #[test]
     fn rejects_code_limit_beyond_image() {
-        let error = build("a.out", &[0; 8], 9, 0, 8, true).unwrap_err();
+        let error = bald_test_support_par::par(|par| build(par, "a.out", &[0; 8], 9, 0, 8, true)).unwrap_err();
         assert!(error.to_string().contains("exceeds the 8-byte image"));
     }
 
     #[test]
     fn rejects_code_limit_beyond_format() {
-        let error = build("a.out", &[], u64::from(u32::MAX) + 1, 0, 0, true).unwrap_err();
+        let error = bald_test_support_par::par(|par| build(par, "a.out", &[], u64::from(u32::MAX) + 1, 0, 0, true))
+            .unwrap_err();
         assert!(error.to_string().contains("code limit exceeds 4 GiB"));
     }
 
@@ -230,7 +240,7 @@ mod tests {
     #[test]
     fn builds_expected_number_of_hashes() {
         let file = vec![0xa5; 4097];
-        let signature = build("a.out", &file, 4097, 0, 4097, true).unwrap();
+        let signature = bald_test_support_par::par(|par| build(par, "a.out", &file, 4097, 0, 4097, true)).unwrap();
         assert_eq!(signature.len(), signature_size("a.out", 2).unwrap());
     }
 }
