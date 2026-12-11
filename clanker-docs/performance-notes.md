@@ -1112,6 +1112,36 @@ reserve doubles). Looked into:
   object's freed gap (`keys::keeps_copy`). The bump `67807e18..d3cfa9fd`
   patches in 0.49 s, and the patched Blender reports its new version.
 
+### O3DE commit series (MultiplayerSample launcher, profile, 2026-12-11)
+
+The O3DE capture is of Release 26.10; the 40 `development` commits from
+`d694dde9` need a capture made at that base
+(`bench-incremental-windows-apps.py --capture`), and the O3DE profile and
+package cache (`USERPROFILE`, `LY_3RDPARTY_PATH`) for commits that
+reconfigure. 26 of the 40 changed nothing the launcher links. Of the
+other 14, 5 patched (0.27-0.50 s against 2.5-3.0 s full links); 2 were
+declined by the policy (over 4 GiB of changed inputs).
+
+- Five incremental links took 18-41 s before falling back: a unity
+  object's first edit spent 14-15 s per attempt in `pe-replace-cold`. It
+  compared each of its tens of thousands of section keys with every row of
+  its ordered groups (RTTI's `.rdata$r`). Rows are found by hash now, and
+  freed slots by binary search: 2.4 s.
+- Five steps refused "initialized .data would lie in the zero-filled tail
+  of .data": placement took a freed `.bss` gap (or old slot) past `.data`'s
+  file bytes for a now-initialized section. Such places are skipped; the
+  reserve, which has file bytes, takes it.
+- OpenParticleSystem's commit then changed the CRT initializer tables,
+  which replays every contributor to them: 750 objects, the CRT's guard
+  support among them, which re-placing refused (`.00cfg`). An unchanged
+  object that keeps its guard pointers' slot may be replayed now. But the
+  750-object patch ran 27 s before the `.rdata` reserve ran out: the
+  learned cost now counts replayed inputs (`bald-pe-incr-budget`), and the
+  step declines at once (4.4 s against a 2.8 s full link, the rest being
+  the selection retry).
+- In an image whose `.CRT` is not merged into `.rdata` (MSVC's CRT merges
+  it), reflowing the table cannot grow `.CRT`: not taken on.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of

@@ -162,15 +162,17 @@ pub fn place(
     }
     // The C runtime's control-flow guard pointers (`.00cfg`, merged into
     // `.rdata`), which the load config names and the loader writes, change
-    // only in a full link. No object an edit loop changes contributes any.
-    let guard = |name: &[u8]| {
+    // only in a full link. No object an edit loop changes contributes any;
+    // one a changed table replays, unchanged, keeps them where they were.
+    let cfg = |name: &[u8]| {
         let name = name.split(|&b| b == 0).next().unwrap_or_default();
         bald_pe_write_plan::canonical(name) == b".00cfg"
     };
-    if detail.sections.iter().any(|s| guard(&s.key))
-        || (0..object.sections.len()).any(|si| guard(object.section_name_at(si)))
-    {
-        return Err(format!("{} contributes to .00cfg, the loader's guard pointers", object.name).into());
+    let pointers = detail.sections.iter().any(|s| cfg(&s.key))
+        || (0..object.sections.len()).any(|si| cfg(object.section_name_at(si)));
+    let moved_pointers = || format!("{} contributes to .00cfg, the loader's guard pointers", object.name);
+    if pointers && bald_pe_write_plan::coff_bytes_digest(object.data) != Some(state.objects[oi].digest) {
+        return Err(moved_pointers().into());
     }
     // A link without /ENTRY infers its entry point and subsystem from which
     // of these the image defines (`main_definitions`); a patch keeps both.
@@ -571,6 +573,9 @@ pub fn place(
                 (at, capacity)
             }
         };
+        if pointers && cfg(name) && previous.is_none_or(|p| (p.out, p.off, p.capacity) != (out, off, capacity)) {
+            return Err(moved_pointers().into());
+        }
         // The loader zero-fills a section past its file bytes: initialized
         // contents there, such as a `.bss` slot whose input gained an
         // initializer, would read as zero.

@@ -1307,6 +1307,47 @@ fn guard_pointer_images_patch_other_objects() {
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-guard"), 190);
 }
 
+/// A new dynamic initializer changes the CRT table, which replays every
+/// object contributing to it: the C runtime's guard support among them
+/// (`.00cfg` beside `.CRT$XCA`). Unchanged, it keeps its guard pointers
+/// where they were, and the edit patches.
+#[test]
+fn a_changed_crt_table_replays_unchanged_guard_pointers() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let runtime = cc(
+        &t,
+        "crt.c",
+        "#pragma comment(linker, \"/merge:.CRT=.rdata\")\n\
+         static int nop(void){return 7;}\
+         __attribute__((section(\".00cfg\"),used)) int (*const guard_fptr)(void)=nop;\
+         static void start(void){}\
+         __attribute__((section(\".CRT$XCA\"),used)) void (*const first)(void)=start;\
+         int guard(void){return guard_fptr();}",
+    );
+    let a = |extra: &str| {
+        cc(
+            &t,
+            "a.c",
+            &format!(
+                "static void init(void){{}}\
+                 __attribute__((section(\".CRT$XCU\"),used)) static void (*const one)(void)=init;{extra}\
+                 int guard(void);int entry(void){{return guard()+40;}}"
+            ),
+        )
+    };
+    let a0 = a("");
+    let objects: [&Path; 2] = [&a0, &runtime];
+    link(&t, &objects);
+    a("__attribute__((section(\".CRT$XCU\"),used)) static void (*const two)(void)=init;");
+    let out = link(&t, &objects);
+    assert_patched(&out, "a new initializer beside unchanged guard pointers");
+    assert!(stderr(&out).contains("pe-replay-users"), "the table was not replayed: {}", stderr(&out));
+    assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-crt-guard"), 47);
+}
+
 /// `<cstdio>` adds `/FAILIFMISMATCH:_CRT_STDIO_ISO_WIDE_SPECIFIERS=0` to an
 /// object that had none. A pair the image already agrees on changes nothing
 /// a patch writes; a key the image lacks links in full.
