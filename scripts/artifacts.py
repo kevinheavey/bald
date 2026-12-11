@@ -3,16 +3,14 @@
 # requires-python = ">=3.13"
 # dependencies = ["zstandard==0.23.0"]
 # ///
-"""Pack, publish and fetch prebuilt benchmark inputs from bald-artifacts.
+"""Pack, publish and fetch prebuilt benchmark inputs in public GitHub releases.
 
 Preparing a host compiles workloads and toolchains for hours; their results do
 not depend on the host. An artifact is one prepared workload or tree, packed as
 `.tar.zst` parts (files grouped, never split, below GitHub's 2 GiB asset limit)
 plus a JSON manifest. Releases are per kind and platform (`captures-windows-x64`,
-`captures-macos-arm64`, `captures-linux-x64`, `tools-windows-x64`). An artifact
-can also be stored under the kind and platform directory at a pinned Git commit.
-`scripts/artifacts.json` pins each manifest by SHA-256. Fetching needs no
-credentials. Publishing to a release needs `gh` logged in.
+`captures-macos-arm64`, `captures-linux-x64`, `tools-windows-x64`). `scripts/artifacts.json` pins each artifact's manifest by
+SHA-256; fetching needs no credentials, publishing needs `gh` logged in.
 
 Vendor SDK and runtime libraries are never published: Microsoft's and Apple's
 licenses do not permit redistributing them. Linux captures likewise leave out
@@ -202,13 +200,8 @@ def release_tag(kind: str, platform: str) -> str:
     return f'{kind}-{platform}'
 
 
-def asset_url(kind: str, platform: str, asset: str, git_commit: str | None = None) -> str:
-    tag = release_tag(kind, platform)
-    if git_commit is not None:
-        if not re.fullmatch(r'[0-9a-f]{40}', git_commit):
-            raise ValueError(f'invalid artifact commit: {git_commit!r}')
-        return f'https://raw.githubusercontent.com/{REPOSITORY}/{git_commit}/{tag}/{asset}'
-    return f'https://github.com/{REPOSITORY}/releases/download/{tag}/{asset}'
+def asset_url(kind: str, platform: str, asset: str) -> str:
+    return f'https://github.com/{REPOSITORY}/releases/download/{release_tag(kind, platform)}/{asset}'
 
 
 def write_parts(files: list[tuple[Path, str]], out: Path, stem: str) -> list[dict]:
@@ -702,7 +695,6 @@ def fetch(args: argparse.Namespace) -> None:
     else:
         default = Path(r'D:\bald-workloads')
     root = (args.root or default).resolve()
-    git_commit = None
     if not args.source:
         index = json.loads(INDEX.read_text(encoding='utf-8'))
         tag = release_tag(args.kind, args.platform)
@@ -712,7 +704,6 @@ def fetch(args: argparse.Namespace) -> None:
         if pin is None or wanted:
             print(f'{args.name} is not published in {tag} for this recipe; build it instead', flush=True)
             raise SystemExit(UNAVAILABLE)
-        git_commit = pin.get('git_commit')
     root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root) as scratch:
         scratch = Path(scratch)
@@ -721,8 +712,7 @@ def fetch(args: argparse.Namespace) -> None:
             manifest = json.loads(args.source.read_text(encoding='utf-8'))
         else:
             manifest_path = scratch / pin['manifest']
-            download(asset_url(args.kind, args.platform, pin['manifest'], git_commit),
-                     manifest_path, pin['sha256'])
+            download(asset_url(args.kind, args.platform, pin['manifest']), manifest_path, pin['sha256'])
             manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
         # Check host inputs before downloading gigabytes.
         required = {entry['original']: entry['sha256'] for entry in manifest['host_inputs']}
@@ -744,8 +734,7 @@ def fetch(args: argparse.Namespace) -> None:
                     raise SystemExit(f"{part['asset']}: SHA-256 does not match its manifest")
             else:
                 print(f"downloading {part['asset']} ({part['bytes'] / 2**20:.0f} MiB)", flush=True)
-                download(asset_url(args.kind, args.platform, part['asset'], git_commit),
-                         archive, part['sha256'])
+                download(asset_url(args.kind, args.platform, part['asset']), archive, part['sha256'])
             import zstandard
             with archive.open('rb') as raw, zstandard.ZstdDecompressor().stream_reader(raw) as stream:
                 with tarfile.open(fileobj=stream, mode='r|') as tar:
