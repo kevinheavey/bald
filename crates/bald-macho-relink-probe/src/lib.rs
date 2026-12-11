@@ -4,17 +4,17 @@ use bald_fast_relink_plan::{ForeignVerdict, ResizeProof};
 use bald_input_cache_state::CacheRead;
 use bald_macho_patch_snapshot::fingerprint::{structure, supported};
 use bald_macho_patch_snapshot::{FileRecord, MemberKind, Snapshot};
-use std::sync::OnceLock;
+use bald_par::Once;
 
 pub fn cached_foreign_relink(cache: CacheRead<'_>, inputs: &[Input<'_>], fixed: bool) -> ForeignVerdict {
-    let check = Check { cache, snapshot: OnceLock::new(), fixed };
+    let check = Check { cache, snapshot: Once::new(), fixed };
     bald_fast_relink_probe::cached_foreign_relink(cache, inputs, Some(&check))
 }
 
 struct Check<'link> {
     fixed: bool,
     cache: CacheRead<'link>,
-    snapshot: OnceLock<Option<Snapshot>>,
+    snapshot: Once<Option<Snapshot>>,
 }
 
 impl ResizeProof for Check<'_> {
@@ -28,9 +28,10 @@ impl ResizeProof for Check<'_> {
         {
             return true;
         }
-        let snapshot = self.snapshot.get_or_init(|| {
-            let loaded = self.cache.loaded()?;
-            let path = bald_macho_patch_snapshot::path_beside(self.cache.cache_path()?);
+        let cache = self.cache;
+        let snapshot = self.snapshot.get_or_init(move || {
+            let loaded = cache.loaded()?;
+            let path = bald_macho_patch_snapshot::path_beside(cache.cache_path()?);
             let bytes = bald_output_side::read_bounded::<{ 256 << 10 }>(&path)?;
             let snapshot = Snapshot::decode(&bytes)?;
             (snapshot.generation == loaded.generation).then_some(snapshot)

@@ -118,115 +118,117 @@ pub fn collect_rebases(input: &RebaseInputs<'_>) -> Result<DataPointers> {
     } = input;
     let data_vmaddr = image_base + text_vmsize;
     // Each object's entries depend on it alone; keep object order.
-    let per_object: Vec<DataPointers> = (objects.par_iter().enumerate().map(|(oi, obj)| -> Result<DataPointers> {
-        let mut rebases = Vec::new();
-        let mut weak_binds = Vec::new();
-        let object_id = ObjectId::from_usize_unchecked(oi);
-        for (si, sec) in obj.sections.iter().enumerate() {
-            if sec.relocs.is_empty() {
-                continue;
-            }
-            // A thread-local descriptor holds { thunk, key, offset }: the thunk
-            // is BOUND (to __tlv_bootstrap) and the offset is rewritten to a
-            // region-relative value after relocation — neither is a pointer
-            // dyld should slide, so nothing in this section is rebased.
-            if sec.sect_type() == S_THREAD_LOCAL_VARIABLES {
-                continue;
-            }
-            let Some(out_addr) = fixup_section_addr(out_sections, placements, oi, si) else {
-                continue;
-            };
-            // Most sections have no pointer relocation, so ownership is
-            // checked only once one is found.
-            let mut owned = None;
-            for paired in paired_relocations(&sec.relocs, obj.cputype) {
-                let r = &paired.reloc;
-                // The UNSIGNED half of a SUBTRACTOR pair stores a
-                // difference, which no slide changes.
-                if paired.pairing == Pairing::Minuend {
+    let per_object: Vec<DataPointers> = bald_par::temp_root(|par| {
+        (par.iter(objects).enumerate().map(|(oi, obj)| -> Result<DataPointers> {
+            let mut rebases = Vec::new();
+            let mut weak_binds = Vec::new();
+            let object_id = ObjectId::from_usize_unchecked(oi);
+            for (si, sec) in obj.sections.iter().enumerate() {
+                if sec.relocs.is_empty() {
                     continue;
                 }
-                let narrow = r.r_type() == ARM64_RELOC_UNSIGNED && !r.pcrel() && r.field_width() == 4;
-                if !is_data_pointer(r) && !narrow {
+                // A thread-local descriptor holds { thunk, key, offset }: the thunk
+                // is BOUND (to __tlv_bootstrap) and the offset is rewritten to a
+                // region-relative value after relocation — neither is a pointer
+                // dyld should slide, so nothing in this section is rebased.
+                if sec.sect_type() == S_THREAD_LOCAL_VARIABLES {
                     continue;
                 }
-                if !*owned.get_or_insert_with(|| owns_fixups(out_sections, placements, oi, si)) {
-                    break;
-                }
-                let signing = auth_and_addend(obj, sec, r)?;
-                let auth = signing.map(|(auth, _)| auth);
-                let mut weak_name = None;
-                let mut bound = false;
-                if r.is_extern() {
-                    let symbol_id = SymbolId::from_raw(r.symbolnum());
-                    let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                    // An absolute value does not move with the image.
-                    let symbol = &obj.symbols[symbol_id.index()];
-                    if symbol.is_absolute()
-                        || ((!symbol.is_defined_sect() || (symbol.is_weak_def() && symbol.is_ext()))
-                            && matches!(globals.get(&name), Some(Def::Absolute { .. })))
-                    {
-                        continue;
-                    }
-                    bound = import_ord(obj, *r, name, imports).is_some();
-                    if weak_defs.contains(&name) {
-                        weak_name = Some(obj.sym_name(&obj.symbols[symbol_id.index()]));
-                    }
-                }
-                if no_pie && !bound && weak_name.is_none() {
-                    continue; // written in place, never slid
-                }
-                let field_addr = out_addr + r.r_address as u64;
-                // dyld fixes up 8-byte pointers in writable segments
-                // only. ld64 rejects anything else, as text or 32-bit
-                // relocations.
-                let fixup = if bound { "bind" } else { "rebase" };
-                if narrow {
-                    bail!(
-                        "{}: 32-bit pointer at {field_addr:#x} in {},{} needs a {fixup}, \
-                                 which dyld cannot apply to 4 bytes",
-                        obj.name,
-                        sec.segname,
-                        sec.sectname
-                    );
-                }
-                if field_addr < data_vmaddr {
-                    bail!(
-                        "{}: pointer at {field_addr:#x} in read-only {},{} needs a \
-                                 {fixup} (a text relocation)",
-                        obj.name,
-                        sec.segname,
-                        sec.sectname
-                    );
-                }
-                if bound {
-                    continue; // bound, not rebased
-                }
-                let Some((seg, seg_base)) = data_segment(data_segments, text_segment_index, field_addr) else {
+                let Some(out_addr) = fixup_section_addr(out_sections, placements, oi, si) else {
                     continue;
                 };
-                if let Some(name) = weak_name {
-                    // Record the input addend; the relocated field
-                    // holds the linked definition plus that addend.
-                    let off = r.r_address as usize;
-                    weak_binds.push(WeakBind {
-                        seg,
-                        seg_off: field_addr - seg_base,
-                        name: name.to_vec(),
-                        addend: match signing {
-                            Some((_, addend)) => addend,
-                            None => relocation_field(obj.section_bytes(sec), off)?.i64_le::<0>(),
-                        },
-                        auth,
-                    });
-                    continue;
+                // Most sections have no pointer relocation, so ownership is
+                // checked only once one is found.
+                let mut owned = None;
+                for paired in paired_relocations(&sec.relocs, obj.cputype) {
+                    let r = &paired.reloc;
+                    // The UNSIGNED half of a SUBTRACTOR pair stores a
+                    // difference, which no slide changes.
+                    if paired.pairing == Pairing::Minuend {
+                        continue;
+                    }
+                    let narrow = r.r_type() == ARM64_RELOC_UNSIGNED && !r.pcrel() && r.field_width() == 4;
+                    if !is_data_pointer(r) && !narrow {
+                        continue;
+                    }
+                    if !*owned.get_or_insert_with(|| owns_fixups(out_sections, placements, oi, si)) {
+                        break;
+                    }
+                    let signing = auth_and_addend(obj, sec, r)?;
+                    let auth = signing.map(|(auth, _)| auth);
+                    let mut weak_name = None;
+                    let mut bound = false;
+                    if r.is_extern() {
+                        let symbol_id = SymbolId::from_raw(r.symbolnum());
+                        let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
+                        // An absolute value does not move with the image.
+                        let symbol = &obj.symbols[symbol_id.index()];
+                        if symbol.is_absolute()
+                            || ((!symbol.is_defined_sect() || (symbol.is_weak_def() && symbol.is_ext()))
+                                && matches!(globals.get(&name), Some(Def::Absolute { .. })))
+                        {
+                            continue;
+                        }
+                        bound = import_ord(obj, *r, name, imports).is_some();
+                        if weak_defs.contains(&name) {
+                            weak_name = Some(obj.sym_name(&obj.symbols[symbol_id.index()]));
+                        }
+                    }
+                    if no_pie && !bound && weak_name.is_none() {
+                        continue; // written in place, never slid
+                    }
+                    let field_addr = out_addr + r.r_address as u64;
+                    // dyld fixes up 8-byte pointers in writable segments
+                    // only. ld64 rejects anything else, as text or 32-bit
+                    // relocations.
+                    let fixup = if bound { "bind" } else { "rebase" };
+                    if narrow {
+                        bail!(
+                            "{}: 32-bit pointer at {field_addr:#x} in {},{} needs a {fixup}, \
+                                 which dyld cannot apply to 4 bytes",
+                            obj.name,
+                            sec.segname,
+                            sec.sectname
+                        );
+                    }
+                    if field_addr < data_vmaddr {
+                        bail!(
+                            "{}: pointer at {field_addr:#x} in read-only {},{} needs a \
+                                 {fixup} (a text relocation)",
+                            obj.name,
+                            sec.segname,
+                            sec.sectname
+                        );
+                    }
+                    if bound {
+                        continue; // bound, not rebased
+                    }
+                    let Some((seg, seg_base)) = data_segment(data_segments, text_segment_index, field_addr) else {
+                        continue;
+                    };
+                    if let Some(name) = weak_name {
+                        // Record the input addend; the relocated field
+                        // holds the linked definition plus that addend.
+                        let off = r.r_address as usize;
+                        weak_binds.push(WeakBind {
+                            seg,
+                            seg_off: field_addr - seg_base,
+                            name: name.to_vec(),
+                            addend: match signing {
+                                Some((_, addend)) => addend,
+                                None => relocation_field(obj.section_bytes(sec), off)?.i64_le::<0>(),
+                            },
+                            auth,
+                        });
+                        continue;
+                    }
+                    rebases.push(Rebase { seg, seg_off: field_addr - seg_base, auth });
                 }
-                rebases.push(Rebase { seg, seg_off: field_addr - seg_base, auth });
             }
-        }
-        Ok(DataPointers { rebases, weak_binds })
-    }))
-    .collect::<Result<_>>()?;
+            Ok(DataPointers { rebases, weak_binds })
+        }))
+        .collect::<Result<_>>()
+    })?;
     let mut pointers = DataPointers { rebases: Vec::new(), weak_binds: Vec::new() };
     for object in per_object {
         pointers.rebases.extend(object.rebases);
@@ -270,66 +272,68 @@ pub fn collect_direct_binds(input: &DirectBindInputs<'_>) -> Result<Vec<NamedBin
         weak_imports: weak,
     } = input;
     // Each object's entries depend on it alone; keep object order.
-    let per_object: Vec<Vec<_>> = (objects.par_iter().enumerate().map(|(oi, obj)| -> Result<Vec<_>> {
-        let mut binds = Vec::new();
-        let object_id = ObjectId::from_usize_unchecked(oi);
-        for (si, sec) in obj.sections.iter().enumerate() {
-            if sec.relocs.is_empty() {
-                continue;
-            }
-            // Debug data is never fixed up at load time, though its
-            // accelerator tables reach undefined symbols.
-            let Some(out_addr) = fixup_section_addr(out_secs, placements, oi, si) else {
-                continue;
-            };
-            let mut owned = None;
-            for r in &sec.relocs {
-                if !is_data_pointer(r) || !r.is_extern() {
+    let per_object: Vec<Vec<_>> = bald_par::temp_root(|par| {
+        (par.iter(objects).enumerate().map(|(oi, obj)| -> Result<Vec<_>> {
+            let mut binds = Vec::new();
+            let object_id = ObjectId::from_usize_unchecked(oi);
+            for (si, sec) in obj.sections.iter().enumerate() {
+                if sec.relocs.is_empty() {
                     continue;
                 }
-                if !*owned.get_or_insert_with(|| owns_fixups(out_secs, placements, oi, si)) {
-                    break;
-                }
-                let auth_and_addend = auth_and_addend(obj, sec, r)?;
-                let symbol_id = SymbolId::from_raw(r.symbolnum());
-                let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                let Some(ord) = import_ord(obj, *r, name, imports) else {
+                // Debug data is never fixed up at load time, though its
+                // accelerator tables reach undefined symbols.
+                let Some(out_addr) = fixup_section_addr(out_secs, placements, oi, si) else {
                     continue;
                 };
-                // An UNSIGNED relocation's addend is IMPLICIT, in the field,
-                // which dyld overwrites wholesale, so the bind must carry it
-                // (e.g. a typeinfo's `vtable + 16`).
-                let addend = match auth_and_addend {
-                    Some((_, addend)) => addend,
-                    None => {
-                        let bytes = obj.section_bytes(sec);
-                        let off = r.r_address as usize;
-                        relocation_field(bytes, off)?.i64_le::<0>()
+                let mut owned = None;
+                for r in &sec.relocs {
+                    if !is_data_pointer(r) || !r.is_extern() {
+                        continue;
                     }
-                };
-                let field_addr = out_addr + r.r_address as u64;
-                let Some((seg, seg_base)) = data_segment(data_segs, text_seg_idx, field_addr) else {
-                    continue;
-                };
-                binds.push(NamedBind {
-                    name,
-                    bind: Bind {
-                        seg,
-                        seg_off: field_addr - seg_base,
-                        dylib_ordinal: ord,
-                        // ObjectNames canonicalizes N_INDR and -alias
-                        // imports; the input nlist still has the alias.
-                        name: names[name].to_vec(),
-                        addend,
-                        weak: weak.contains(&name),
-                        auth: auth_and_addend.map(|(auth, _)| auth),
-                    },
-                });
+                    if !*owned.get_or_insert_with(|| owns_fixups(out_secs, placements, oi, si)) {
+                        break;
+                    }
+                    let auth_and_addend = auth_and_addend(obj, sec, r)?;
+                    let symbol_id = SymbolId::from_raw(r.symbolnum());
+                    let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
+                    let Some(ord) = import_ord(obj, *r, name, imports) else {
+                        continue;
+                    };
+                    // An UNSIGNED relocation's addend is IMPLICIT, in the field,
+                    // which dyld overwrites wholesale, so the bind must carry it
+                    // (e.g. a typeinfo's `vtable + 16`).
+                    let addend = match auth_and_addend {
+                        Some((_, addend)) => addend,
+                        None => {
+                            let bytes = obj.section_bytes(sec);
+                            let off = r.r_address as usize;
+                            relocation_field(bytes, off)?.i64_le::<0>()
+                        }
+                    };
+                    let field_addr = out_addr + r.r_address as u64;
+                    let Some((seg, seg_base)) = data_segment(data_segs, text_seg_idx, field_addr) else {
+                        continue;
+                    };
+                    binds.push(NamedBind {
+                        name,
+                        bind: Bind {
+                            seg,
+                            seg_off: field_addr - seg_base,
+                            dylib_ordinal: ord,
+                            // ObjectNames canonicalizes N_INDR and -alias
+                            // imports; the input nlist still has the alias.
+                            name: names[name].to_vec(),
+                            addend,
+                            weak: weak.contains(&name),
+                            auth: auth_and_addend.map(|(auth, _)| auth),
+                        },
+                    });
+                }
             }
-        }
-        Ok(binds)
-    }))
-    .collect::<Result<_>>()?;
+            Ok(binds)
+        }))
+        .collect::<Result<_>>()
+    })?;
     Ok(per_object.into_iter().flatten().collect())
 }
 

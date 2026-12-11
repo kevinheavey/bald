@@ -180,7 +180,9 @@ impl<'a, 'input> Pages<'a, 'input> {
             .collect();
         let hash_pages = || {
             use rayon::prelude::*;
-            changed.par_iter().map(|&(index, bytes)| (index, bald_sha256::sha256(bytes))).collect::<Vec<_>>()
+            bald_par::temp_root(|par| {
+                par.iter(&changed).map(|&(index, bytes)| (index, bald_sha256::sha256(bytes))).collect::<Vec<_>>()
+            })
         };
         let mut prewritten = None;
         let fresh = if changed.len() * PAGE >= 1 << 20 {

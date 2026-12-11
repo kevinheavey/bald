@@ -9588,6 +9588,7 @@ dependencies = [
  "bald-macho-live-state",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -9602,6 +9603,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-ids",
  "bald-macho-types",
+ "bald-par",
  "bytemuck",
 ]
 
@@ -9681,6 +9683,7 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-section-name",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -9734,6 +9737,7 @@ dependencies = [
  "bald-output-io",
  "bald-output-retain",
  "bald-output-stage",
+ "bald-par",
  "bald-rayon",
  "bald-relink-artifact",
  "bald-relink-reason",
@@ -9762,6 +9766,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-read",
  "bald-macho-types",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-relink-reuse",
@@ -9800,6 +9805,7 @@ dependencies = [
  "bald-rayon",
  "bald-sha256",
  "bald-symbol-pattern",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -9876,6 +9882,7 @@ dependencies = [
  "bald-macho-load-types",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -9906,9 +9913,11 @@ dependencies = [
  "bald-macho-chain-encoding",
  "bald-macho-ids",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-test-support-macho",
+ "bald-test-support-par",
  "libc",
 ]
 
@@ -9994,7 +10003,9 @@ dependencies = [
  "bald-macho-section-name",
  "bald-macho-types",
  "bald-macho-unwind",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -10020,6 +10031,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -10054,6 +10066,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-thunks",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
  "rustc-hash",
@@ -10074,6 +10087,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-types",
  "bald-output-field",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -10103,6 +10117,7 @@ dependencies = [
  "bald-macho-types",
  "bald-macho-write",
  "bald-macho-write-inputs",
+ "bald-par",
  "bald-rayon",
  "bald-sha256",
  "bald-symbol-pattern",
@@ -10130,6 +10145,7 @@ dependencies = [
  "bald-macho-unwind",
  "bald-macho-unwind-write",
  "bald-output-field",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "rustc-hash",
@@ -10173,6 +10189,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -10296,6 +10313,7 @@ dependencies = [
  "bald-macho-patch-snapshot",
  "bald-macho-read",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-rustc-unit-name",
  "rustc-hash",
@@ -10358,6 +10376,7 @@ dependencies = [
  "bald-macho-core",
  "bald-macho-read",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "libc",
  "memmap2",
@@ -10410,6 +10429,7 @@ dependencies = [
  "bald-macho-types",
  "bald-macho-write",
  "bald-macho-write-inputs",
+ "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -10428,6 +10448,7 @@ dependencies = [
  "bald-macho-live",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -10487,6 +10508,7 @@ dependencies = [
  "bald-macho-section-name",
  "bald-macho-section-renames",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reason",
  "bald-symbol-pattern",
@@ -10502,6 +10524,7 @@ dependencies = [
  "bald-macho-incr-changed",
  "bald-macho-incr-state",
  "bald-macho-input",
+ "bald-par",
  "bald-rayon",
  "memmap2",
  "rustc-hash",
@@ -10551,6 +10574,7 @@ dependencies = [
  "bald-macho-incr-image",
  "bald-macho-incr-linkedit",
  "bald-macho-sign",
+ "bald-par",
  "bald-rayon",
  "bald-sha256",
 ]
@@ -10584,6 +10608,7 @@ dependencies = [
  "bald-id",
  "bald-input-cache-io",
  "bald-macho-incr-slots-state",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
  "twox-hash",
@@ -10644,6 +10669,7 @@ dependencies = [
  "bald-macho-reloc-target",
  "bald-macho-section-name",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
 ]
 
@@ -10687,6 +10713,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-section-renames",
  "bald-macho-types",
+ "bald-par",
  "bald-relink-reuse",
  "bald-test-support-reuse-session",
  "serde",
@@ -10753,6 +10780,7 @@ dependencies = [
  "bald-macho-link-synthetics",
  "bald-macho-names",
  "bald-macho-reloc-target",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "rustc-hash",
@@ -10790,6 +10818,7 @@ dependencies = [
  "bald-macho-loh",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -10802,9 +10831,11 @@ dependencies = [
  "bald-error",
  "bald-macho-sign",
  "bald-macho-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-sha256",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -10816,6 +10847,7 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-section-renames",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -10833,6 +10865,7 @@ dependencies = [
  "bald-macho-section-name",
  "bald-macho-types",
  "bald-macho-unwind-graph",
+ "bald-par",
  "bald-ragged-table",
  "bald-rayon",
 ]
@@ -10879,6 +10912,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-types",
  "bald-output-field",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "rustc-hash",
@@ -10984,6 +11018,7 @@ dependencies = [
  "bald-macho-sign",
  "bald-macho-types",
  "bald-output-stat",
+ "bald-par",
  "bald-rayon",
  "bald-rustc-unit-name",
  "bald-sha256",
@@ -11017,6 +11052,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-read",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -11051,6 +11087,7 @@ dependencies = [
  "bald-macho-symbol-plan",
  "bald-macho-types",
  "bald-macho-why-live",
+ "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -11179,6 +11216,7 @@ dependencies = [
  "bald-macho-patch-snapshot",
  "bald-macho-types",
  "bald-output-side",
+ "bald-par",
  "bald-performance-policy",
  "memmap2",
 ]
@@ -11216,6 +11254,7 @@ dependencies = [
  "bald-macho-names",
  "bald-macho-section-name",
  "bald-macho-types",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -11240,6 +11279,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-sha256",
 ]
@@ -11255,6 +11295,7 @@ dependencies = [
  "bald-macho-sign",
  "bald-macho-types",
  "bald-output-stat",
+ "bald-par",
  "bald-rayon",
  "memmap2",
  "tempfile",
@@ -11267,6 +11308,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-name-table",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "hashbrown 0.15.5",
@@ -11296,6 +11338,7 @@ dependencies = [
  "bald-macho-live-state",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "bald-symbol-pattern",
  "rustc-hash",
@@ -11370,6 +11413,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-names",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -11402,8 +11446,10 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-section-name",
  "bald-macho-types",
+ "bald-par",
  "bald-ragged-table",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]

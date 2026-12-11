@@ -40,5 +40,8 @@ bald-macho-core.workspace = true
 bald-macho-input.workspace = true
 bald-performance-policy.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

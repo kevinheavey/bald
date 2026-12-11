@@ -17,7 +17,7 @@ use bald_macho_types::{INDIRECT_SYMBOL_LOCAL, N_EXT};
 use bald_macho_write::{BuiltSymtab, build_symtab};
 use bald_macho_write_inputs::SymtabInputs;
 use bald_symbol_pattern::bytes::BytePattern;
-use rayon::iter::{IntoParallelIterator, ParallelIterator};
+use rayon::iter::ParallelIterator;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::Path;
 pub struct EmitContext<'a> {
@@ -213,8 +213,9 @@ pub fn signed_page_hashes(
         Some(early) => (&image[..early.start], early.hashes),
         None => (image, Vec::new()),
     };
-    let (mut hashes, tail) =
-        rayon::join(|| bald_macho_sign::page_hashes(head), || bald_macho_sign::page_hashes(signed_linkedit));
+    let (mut hashes, tail) = bald_par::temp_root(|par| {
+        par.join(|_| bald_macho_sign::page_hashes(head), |_| bald_macho_sign::page_hashes(signed_linkedit))
+    });
     hashes.extend(early_hashes);
     hashes.extend(tail);
     hashes
@@ -253,15 +254,17 @@ pub fn emit(
             scope.spawn(move || -> std::io::Result<Vec<[u8; 32]>> {
                 #[cfg(unix)]
                 {
-                    let (written, hashes) = rayon::join(
-                        || bald_macho_linkedit::write_around_holes(file, tail, split as u64, holes),
-                        || {
-                            signature_reuse.map_or_else(
-                                || bald_macho_sign::page_hashes(tail),
-                                |reuse| reuse.page_hashes(tail, split),
-                            )
-                        },
-                    );
+                    let (written, hashes) = bald_par::temp_root(|par| {
+                        par.join(
+                            |_| bald_macho_linkedit::write_around_holes(file, tail, split as u64, holes),
+                            |_| {
+                                signature_reuse.map_or_else(
+                                    || bald_macho_sign::page_hashes(tail),
+                                    |reuse| reuse.page_hashes(tail, split),
+                                )
+                            },
+                        )
+                    });
                     written.map(|()| hashes)
                 }
                 #[cfg(not(unix))]
@@ -271,7 +274,7 @@ pub fn emit(
                 }
             })
         });
-        let emitted = emit_parts(input, head, split + tail.len(), early_output, phase);
+        let emitted = bald_par::temp_root(|par| emit_parts(par, input, head, split + tail.len(), early_output, phase));
         let early = early.map(|writer| writer.join().expect("early output writer panicked"));
         if let Some(digest) = digest {
             digest.join().expect("input digest worker panicked");
@@ -293,6 +296,7 @@ pub fn emit(
 /// `head.len()` bytes; the image is `image_len` long. Returns the link-edit
 /// data, the map and the pending signature.
 fn emit_parts(
+    par: &bald_par::Par,
     input: EmitInput<'_>,
     head: &mut [u8],
     image_len: usize,
@@ -472,8 +476,7 @@ fn emit_parts(
             // hundreds of thousands of names, so the scan runs in parallel:
             // the link-edit writers wait on it.
             let local: FxHashMap<&[u8], NameId> = local_got_names.iter().map(|&id| (names.get(id), id)).collect();
-            (nlocal as usize..(nlocal + ndef) as usize)
-                .into_par_iter()
+            par.into_iter(nlocal as usize..(nlocal + ndef) as usize)
                 .filter(|&at| nlists[at].n_type & N_EXT != 0)
                 .filter_map(|at| {
                     let start = nlists[at].n_strx as usize;

@@ -19,7 +19,12 @@ struct Scan {
 /// parallel, and an external symbol consults the few thread-local globals
 /// rather than every global. The error reported is the earliest job's, as a
 /// serial walk finds.
-pub fn check(context: &RelocContext<'_>, jobs: &[(ObjectId, InputSectionId, Placement)], arch: Arch) -> Result<()> {
+pub fn check(
+    par: &bald_par::Par,
+    context: &RelocContext<'_>,
+    jobs: &[(ObjectId, InputSectionId, Placement)],
+    arch: Arch,
+) -> Result<()> {
     use rayon::prelude::*;
     let tlv_imports = !context.imports.tlv.is_empty();
     if !tlv_imports
@@ -34,8 +39,8 @@ pub fn check(context: &RelocContext<'_>, jobs: &[(ObjectId, InputSectionId, Plac
         .map(|(&name, _)| name)
         .collect();
     let scan = Scan { arch, tlv_imports, tlv_globals };
-    match jobs
-        .par_iter()
+    match par
+        .iter(jobs)
         .find_map_first(|&(object_id, section_id, _)| check_section(context, &scan, object_id, section_id).err())
     {
         Some(error) => Err(error),

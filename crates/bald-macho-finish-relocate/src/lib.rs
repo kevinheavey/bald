@@ -53,12 +53,12 @@ pub fn relocate(input: RelocateInput<'_>) -> Result<()> {
 
     // Each job copies and patches only its own input section's output range,
     // so the jobs can share the image while retaining disjoint writes.
-    {
+    bald_par::temp_root(|par| -> Result<()> {
         use rayon::prelude::*;
-        let view = bald_parallel_write::SharedMut::new(output);
+        let view = bald_parallel_write::SharedMut::new(&mut *output);
         let view = &view;
-        let jobs: Vec<(ObjectId, InputSectionId, Placement)> = objects
-            .par_iter()
+        let jobs: Vec<(ObjectId, InputSectionId, Placement)> = par
+            .iter(objects)
             .enumerate()
             .flat_map_iter(|(object_index, object)| {
                 object.sections.iter().enumerate().filter_map(move |(section_index, section)| {
@@ -106,8 +106,8 @@ pub fn relocate(input: RelocateInput<'_>) -> Result<()> {
             context.validate_tlv(symbol.object(), symbol.symbol())?;
         }
         check_tlv_got(sections, objects, object_names, globals, imports)?;
-        tls::check(&context, &jobs, arch)?;
-        jobs.into_par_iter().try_for_each(|(object_index, section_index, placement)| -> Result<()> {
+        tls::check(par, &context, &jobs, arch)?;
+        par.into_iter(jobs).try_for_each(|(object_index, section_index, placement)| -> Result<()> {
             // SAFETY: every job owns its placement's non-overlapping range.
             let output = unsafe { view.as_mut_slice() };
             let object = &objects[object_index.index()];
@@ -123,7 +123,8 @@ pub fn relocate(input: RelocateInput<'_>) -> Result<()> {
             }?;
             Ok(())
         })?;
-    }
+        Ok(())
+    })?;
 
     if optimize_hints && arch == Arch::Arm64 {
         // A folded code atom is placed at its representative, where
@@ -264,7 +265,7 @@ pub struct UnwindInput<'a> {
 /// Each FDE in the output `__eh_frame`, by function address, the last FDE
 /// winning for an address. Every input's part starts a run of whole
 /// records, so the parts are read in parallel.
-fn fde_offsets(bytes: &[u8], section: &OutSec) -> Vec<Fde> {
+fn fde_offsets(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> {
     use rayon::prelude::*;
     let mut starts: Vec<usize> =
         (section.parts.iter()).map(|&(_, offset)| offset as usize).filter(|&offset| offset < bytes.len()).collect();
@@ -273,8 +274,8 @@ fn fde_offsets(bytes: &[u8], section: &OutSec) -> Vec<Fde> {
     if starts.first() != Some(&0) {
         starts.insert(0, 0);
     }
-    let mut all: Vec<Fde> = (0..starts.len())
-        .into_par_iter()
+    let mut all: Vec<Fde> = par
+        .into_iter(0..starts.len())
         .flat_map_iter(|run| {
             let start = starts[run];
             let end = starts.get(run + 1).copied().unwrap_or(bytes.len());
@@ -285,7 +286,7 @@ fn fde_offsets(bytes: &[u8], section: &OutSec) -> Vec<Fde> {
         .collect();
     // A larger offset is later in section order. Sort it first at equal
     // addresses so deduplication keeps each address's last FDE.
-    all.par_sort_unstable_by_key(|fde| (fde.address, std::cmp::Reverse(fde.offset)));
+    par.sort_unstable_by_key(&mut all, |fde| (fde.address, std::cmp::Reverse(fde.offset)));
     all.dedup_by_key(|fde| fde.address);
     all
 }
@@ -318,7 +319,7 @@ pub fn write_unwind(input: UnwindInput<'_>) -> Result<()> {
                 usize::try_from(section.size).map_err(|e| int_context(e, "Mach-O __eh_frame size exceeds usize"))?;
             let end = offset.checked_add(size).context("Mach-O __eh_frame range overflows usize")?;
             let bytes = output.get(offset..end).context("Mach-O __eh_frame range exceeds the image")?;
-            Ok(fde_offsets(bytes, section))
+            Ok(bald_par::temp_root(|par| fde_offsets(par, bytes, section)))
         })
         .transpose()?
         .unwrap_or_default();

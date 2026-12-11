@@ -57,6 +57,22 @@ pub fn extract_archive_members_cached<'link>(
     if members.is_empty() {
         return Ok(members);
     }
+    bald_par::temp_root(|par| {
+        extract_archive_members_in(par, cache, objects, members, why_load, demangle, link_roots, (shadow, order))
+    })
+}
+
+#[expect(clippy::too_many_arguments, reason = "the public function's arguments and a Par")]
+fn extract_archive_members_in<'link>(
+    par: &bald_par::Par,
+    cache: bald_input_cache_state::CacheRead<'_>,
+    objects: &mut Vec<macho_input::MachoObject<'link>>,
+    members: Vec<ArchiveMember<'link>>,
+    why_load: bool,
+    demangle: bool,
+    link_roots: &[&[u8]],
+    (shadow, order): (Option<Shadow<'_>>, Option<&ArchiveOrder>),
+) -> Result<Vec<ArchiveMember<'link>>> {
     let eager = objects.len();
     let read_order = order.map(|order| {
         let mut nodes: Vec<_> = objects
@@ -76,9 +92,9 @@ pub fn extract_archive_members_cached<'link>(
         // Every name below is a view into an input mapping retained for the
         // link, so selection allocates no owned byte vector per name.
         let objects_view: &[macho_input::MachoObject<'link>] = objects;
-        let number = || {
+        let number = |par: &bald_par::Par| {
             let member_symbols: Vec<bald_archive_providers::Symbols<ArchiveName<'_>>> =
-                members.par_iter().map(ArchiveMember::symbols).collect();
+                par.iter(&members).map(ArchiveMember::symbols).collect();
             // Only a name some member defines can select one, so only those get
             // dense IDs, in first-definition order; a common symbol counts, as it
             // satisfies a reference just as a section definition does. Each ID's
@@ -128,8 +144,8 @@ pub fn extract_archive_members_cached<'link>(
                         .filter(|_| name.bytes.starts_with(b"_objc_msgSend$") && !local_selectors.contains_key(name))
                 })
             };
-            let member_ids: Vec<Option<bald_archive_providers::Symbols<usize>>> = member_symbols
-                .par_iter()
+            let member_ids: Vec<Option<bald_archive_providers::Symbols<usize>>> = par
+                .iter(&member_symbols)
                 .zip(member_defined)
                 .map(|(symbols, defined)| {
                     Some(bald_archive_providers::Symbols {
@@ -138,8 +154,8 @@ pub fn extract_archive_members_cached<'link>(
                     })
                 })
                 .collect();
-            let object_ids: Vec<(Vec<usize>, Vec<usize>)> = objects_view
-                .par_iter()
+            let object_ids: Vec<(Vec<usize>, Vec<usize>)> = par
+                .iter(objects_view)
                 .map(|object| {
                     let symbols = bald_macho_load_types::macho_archive_symbols(object);
                     (
@@ -156,12 +172,12 @@ pub fn extract_archive_members_cached<'link>(
             (names, definers, member_ids, object_ids, roots)
         };
         let ((names, mut definers, mut member_ids, object_ids, roots), prepared) =
-            rayon::join(number, || shadow.as_ref().map_or(Ok(()), |shadow| (shadow.prepare)()));
+            par.join(number, |_| shadow.as_ref().map_or(Ok(()), |shadow| (shadow.prepare)()));
         prepared?;
         // A name whose first definer comes after a dylib exporting it is
         // the dylib's: no member is loaded for it.
         if let Some(Shadow { shadowed, .. }) = shadow {
-            definers.par_iter_mut().zip(&names).for_each(|(definer, name)| {
+            par.iter_mut(&mut definers).zip(&names).for_each(|(definer, name)| {
                 if shadowed(*definer, name.bytes) {
                     *definer = usize::MAX;
                 }
@@ -268,7 +284,7 @@ pub fn extract_archive_members_cached<'link>(
             ordinals[node] = u32::try_from(rank + 1)?;
         }
         let mut original: Vec<_> = std::mem::take(objects).into_iter().map(Some).collect();
-        let mut selected = par_collect_ok(selected.into_par_iter().map(ArchiveMember::materialize))?.into_iter();
+        let mut selected = par_collect_ok(par.into_iter(selected).map(ArchiveMember::materialize))?.into_iter();
         objects.extend(load_order.into_iter().map(|node| {
             let mut object = if node < eager { original[node].take().unwrap() } else { selected.next().unwrap() };
             object.layout_order = ordinals[node];
@@ -281,7 +297,7 @@ pub fn extract_archive_members_cached<'link>(
             objects.push(member.materialize()?);
         }
     } else {
-        objects.extend(par_collect_ok(selected.into_par_iter().map(ArchiveMember::materialize))?);
+        objects.extend(par_collect_ok(par.into_iter(selected).map(ArchiveMember::materialize))?);
     }
     Ok(remaining)
 }
@@ -345,23 +361,25 @@ pub fn load_archive<'link>(
         && !rlib
         && bald_performance_policy::macho::PRODUCTION.lazy_archive_symbols(macho.len())
     {
-        return Ok(LoadedInput::Archive(par_collect_ok(
-            macho.into_par_iter().map(|member| ArchiveMember::scan(member.name.to_string(), member.data)),
-        )?));
+        return Ok(LoadedInput::Archive(bald_par::temp_root(|par| {
+            par_collect_ok(par.into_iter(macho).map(|member| ArchiveMember::scan(member.name.to_string(), member.data)))
+        })?));
     }
     // Retain the eager fast path for valid dense archives. Failed members
     // can still supply lazy names, but demanded/forced providers must parse.
-    let parsed = par_collect_ok(macho.into_par_iter().map(|member| {
-        match macho_input::parse_bytes(member.name.to_string(), member.data) {
-            Ok(object) => Ok(ArchiveMember::Parsed(object)),
-            Err(error) => {
-                if whole_archive || (objc_load && has_objc_sections(member.data)?) {
-                    return Err(error.into_anyhow());
+    let parsed = bald_par::temp_root(|par| {
+        par_collect_ok(par.into_iter(macho).map(|member| {
+            match macho_input::parse_bytes(member.name.to_string(), member.data) {
+                Ok(object) => Ok(ArchiveMember::Parsed(object)),
+                Err(error) => {
+                    if whole_archive || (objc_load && has_objc_sections(member.data)?) {
+                        return Err(error.into_anyhow());
+                    }
+                    ArchiveMember::scan(member.name.to_string(), member.data)
                 }
-                ArchiveMember::scan(member.name.to_string(), member.data)
             }
-        }
-    }))?;
+        }))
+    })?;
     let (mut forced, members) = if whole_archive || objc_load {
         let mut forced = Vec::new();
         let mut members = Vec::new();

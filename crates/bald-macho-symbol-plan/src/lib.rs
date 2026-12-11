@@ -43,6 +43,10 @@ pub struct ResolveInputs<'a, 'n> {
 }
 
 pub fn resolve(input: ResolveInputs<'_, '_>) -> Result<Plan> {
+    bald_par::temp_root(|par| resolve_in(par, input))
+}
+
+fn resolve_in(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan> {
     let ResolveInputs {
         aliases,
         exported,
@@ -60,9 +64,18 @@ pub fn resolve(input: ResolveInputs<'_, '_>) -> Result<Plan> {
     } = input;
     // Weak imports read only the objects' references, so they are found
     // while definitions resolve.
-    let (globals, ImportFacts { weak_imports, mut resolved_imports }) = rayon::join(
-        || defined_symbols(objects, object_names, demangle),
-        || import_facts(objects, dylib_uses, import_ordinal, object_names, track_resolved_imports.then_some(names)),
+    let (globals, ImportFacts { weak_imports, mut resolved_imports }) = par.join(
+        |par| defined_symbols(par, objects, object_names, demangle),
+        |par| {
+            import_facts_in(
+                par,
+                objects,
+                dylib_uses,
+                import_ordinal,
+                object_names,
+                track_resolved_imports.then_some(names),
+            )
+        },
     );
     let Definitions { mut globals, weak_defs: mut weak, absolute } = globals?;
     // Canonical aliases were chosen before liveness. A selected strong alias
@@ -92,11 +105,11 @@ pub fn resolve(input: ResolveInputs<'_, '_>) -> Result<Plan> {
             .then_some(name)
         })
         .collect();
-    let mut commons = common_symbols(objects, &globals, object_names, max_default_common_align);
+    let mut commons = common_symbols(par, objects, &globals, object_names, max_default_common_align);
     // Resolution happens before GC. A common that later dies still
     // satisfied its original references without using a dylib export.
     resolved_imports =
-        keep_imports(resolved_imports, |name| !globals.contains_key(name) && !commons.contains_key(name));
+        keep_imports_in(par, resolved_imports, |name| !globals.contains_key(name) && !commons.contains_key(name));
     if let Some(live) = live {
         commons.retain(|name, _| live.name_is_referenced(name.index()));
         // Only an absolute definition is dropped, so only names that had
@@ -139,14 +152,19 @@ struct Definitions {
     absolute: Vec<NameId>,
 }
 
-fn defined_symbols(objects: &[MachoObject], object_names: &ObjectNames, demangle: bool) -> Result<Definitions> {
+fn defined_symbols(
+    par: &bald_par::Par,
+    objects: &[MachoObject],
+    object_names: &ObjectNames,
+    demangle: bool,
+) -> Result<Definitions> {
     use rayon::prelude::*;
     // Each object's external definitions, found in parallel; the merge
     // below stays in object order, so which definition wins is unchanged.
     // (name, definition, if weak whether hidden, symbol index)
     type Definition = (NameId, Def, Option<u8>, usize);
-    let per_object: Vec<Vec<Definition>> = objects
-        .par_iter()
+    let per_object: Vec<Vec<Definition>> = par
+        .iter(objects)
         .enumerate()
         .map(|(object_index, object)| {
             let special = object.sections.iter().any(|section| {
@@ -243,6 +261,7 @@ fn ignored_label(object: &MachoObject<'_>, index: usize) -> bool {
 }
 
 fn common_symbols(
+    par: &bald_par::Par,
     objects: &[MachoObject],
     globals: &FxHashMap<NameId, Def>,
     object_names: &ObjectNames,
@@ -252,8 +271,8 @@ fn common_symbols(
     // Each name keeps its largest size and alignment, whatever the order,
     // so objects are scanned in parallel.
     // Mach-O common alignment has four bits; keep the records compact.
-    let found: Vec<Vec<(NameId, u64, u8, bool)>> = objects
-        .par_iter()
+    let found: Vec<Vec<(NameId, u64, u8, bool)>> = par
+        .iter(objects)
         .enumerate()
         .map(|(object_index, object)| {
             (object.symbols.iter().enumerate())
@@ -298,8 +317,16 @@ fn common_symbols(
 /// `names` without those `keep` rejects, in order. Each name is checked
 /// on its own, so large reference histories are filtered in parallel.
 pub fn keep_imports(names: Vec<NameId>, keep: impl Fn(&NameId) -> bool + Sync + Send) -> Vec<NameId> {
+    bald_par::temp_root(|par| keep_imports_in(par, names, keep))
+}
+
+fn keep_imports_in(
+    par: &bald_par::Par,
+    names: Vec<NameId>,
+    keep: impl Fn(&NameId) -> bool + Sync + Send,
+) -> Vec<NameId> {
     use rayon::prelude::*;
-    names.into_par_iter().filter(|name| keep(name)).collect()
+    par.into_iter(names).filter(|name| keep(name)).collect()
 }
 
 pub struct ImportFacts {
@@ -315,12 +342,23 @@ pub fn import_facts(
     // The link's names, when the resolved-import history is wanted.
     track_resolved: Option<&NameTable>,
 ) -> ImportFacts {
+    bald_par::temp_root(|par| import_facts_in(par, objects, dylib_uses, import_ordinal, object_names, track_resolved))
+}
+
+fn import_facts_in(
+    par: &bald_par::Par,
+    objects: &[MachoObject],
+    dylib_uses: &[bald_macho_core::DylibUse],
+    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
+    object_names: &ObjectNames,
+    track_resolved: Option<&NameTable>,
+) -> ImportFacts {
     // A name is weakly imported when every reference to it is weak. Most
     // links have no weak references at all, so gather those first and only
     // then strike the names some other reference needs strongly.
     use rayon::prelude::*;
     let references = |weak_reference: bool| {
-        objects.par_iter().enumerate().flat_map_iter(move |(object_index, object)| {
+        par.iter(objects).enumerate().flat_map_iter(move |(object_index, object)| {
             object
                 .symbols
                 .iter()
@@ -344,7 +382,7 @@ pub fn import_facts(
         let words = names.len().div_ceil(64);
         let [referenced, strong]: [Vec<AtomicU64>; 2] =
             std::array::from_fn(|_| (0..words).map(|_| AtomicU64::new(0)).collect());
-        objects.par_iter().enumerate().for_each(|(object_index, object)| {
+        par.iter(objects).enumerate().for_each(|(object_index, object)| {
             for (symbol_index, symbol) in object.symbols.iter().enumerate() {
                 if symbol.is_stab() || !symbol.is_ext() || !symbol.is_undef() {
                     continue;

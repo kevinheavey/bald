@@ -80,72 +80,77 @@ pub fn compute_rooted(
             .collect::<Vec<_>>();
         candidates.as_slice()
     };
-    let mut definitions = graph::definitions(objects, object_names, names);
-    definitions.add_aliases(aliases, names);
-    graph::add_objc_dispatcher(&mut definitions, objects, object_names, names);
-    let (mut roots, commons, private_common) =
-        roots::collect(objects, root_candidates, globals, &definitions, names, object_names);
-    let taken = not_taken(names.len());
-    for name in commons {
-        // A tentative public definition can have a hidden section override.
-        // Marking the name taken must also enqueue that selected definition.
-        if let Some(atoms) = definitions.get(name.index()) {
-            roots.extend_from_slice(atoms);
-        }
-        taken[name.index()].store(true, Ordering::Relaxed);
-    }
-    for candidate in root_candidates {
-        if let Some(name) = names.find(candidate) {
+    bald_par::temp_root(|par| {
+        let mut definitions = graph::definitions(objects, object_names, names);
+        definitions.add_aliases(aliases, names);
+        graph::add_objc_dispatcher(&mut definitions, objects, object_names, names);
+        let (mut roots, commons, private_common) =
+            roots::collect(par, objects, root_candidates, globals, &definitions, names, object_names);
+        let taken = not_taken(names.len());
+        for name in commons {
+            // A tentative public definition can have a hidden section override.
+            // Marking the name taken must also enqueue that selected definition.
+            if let Some(atoms) = definitions.get(name.index()) {
+                roots.extend_from_slice(atoms);
+            }
             taken[name.index()].store(true, Ordering::Relaxed);
         }
-    }
-    let mut live = reachable(
-        objects,
-        object_names,
-        &graph::Taken { definitions: &definitions, taken: Some(&taken) },
-        &edges,
-        roots,
-        record_parents,
-    );
-    live.names = (!globals.all || private_common).then(|| {
-        let mut referenced: Vec<bool> = taken.iter().map(|taken| taken.load(Ordering::Relaxed)).collect();
-        // A synthesized selector call demands the dispatcher alias as well as
-        // its atom. Otherwise export filtering drops the alias after GC.
-        if aliases.iter().any(|(_, alias)| alias == "_objc_msgSend")
-            && let Some(dispatcher) = names.find(b"_objc_msgSend")
-            && objects.iter().enumerate().any(|(oi, object)| {
-                object.symbols.iter().enumerate().any(|(si, symbol)| {
-                    if !symbol.is_undef() || symbol.is_stab() || !object.sym_name(symbol).starts_with(b"_objc_msgSend$")
-                    {
-                        return false;
-                    }
-                    let name = object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si));
-                    referenced[name.index()] && definitions.get(name.index()) == definitions.get(dispatcher.index())
-                })
-            })
-        {
-            referenced[dispatcher.index()] = true;
+        for candidate in root_candidates {
+            if let Some(name) = names.find(candidate) {
+                taken[name.index()].store(true, Ordering::Relaxed);
+            }
         }
-        // Commons have no atom. Preserve their canonical names, and every
-        // intermediate alias, when anything live refers to an alias chain.
-        loop {
-            let mut changed = false;
-            for (real, alias) in aliases {
-                if let (Some(real), Some(alias)) = (names.find(real.as_bytes()), names.find(alias.as_bytes()))
-                    && referenced[alias.index()]
-                    && !referenced[real.index()]
-                {
-                    referenced[real.index()] = true;
-                    changed = true;
+        let mut live = reachable(
+            par,
+            objects,
+            object_names,
+            &graph::Taken { definitions: &definitions, taken: Some(&taken) },
+            &edges,
+            roots,
+            record_parents,
+        );
+        live.names = (!globals.all || private_common).then(|| {
+            let mut referenced: Vec<bool> = taken.iter().map(|taken| taken.load(Ordering::Relaxed)).collect();
+            // A synthesized selector call demands the dispatcher alias as well as
+            // its atom. Otherwise export filtering drops the alias after GC.
+            if aliases.iter().any(|(_, alias)| alias == "_objc_msgSend")
+                && let Some(dispatcher) = names.find(b"_objc_msgSend")
+                && objects.iter().enumerate().any(|(oi, object)| {
+                    object.symbols.iter().enumerate().any(|(si, symbol)| {
+                        if !symbol.is_undef()
+                            || symbol.is_stab()
+                            || !object.sym_name(symbol).starts_with(b"_objc_msgSend$")
+                        {
+                            return false;
+                        }
+                        let name = object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(oi, si));
+                        referenced[name.index()] && definitions.get(name.index()) == definitions.get(dispatcher.index())
+                    })
+                })
+            {
+                referenced[dispatcher.index()] = true;
+            }
+            // Commons have no atom. Preserve their canonical names, and every
+            // intermediate alias, when anything live refers to an alias chain.
+            loop {
+                let mut changed = false;
+                for (real, alias) in aliases {
+                    if let (Some(real), Some(alias)) = (names.find(real.as_bytes()), names.find(alias.as_bytes()))
+                        && referenced[alias.index()]
+                        && !referenced[real.index()]
+                    {
+                        referenced[real.index()] = true;
+                        changed = true;
+                    }
+                }
+                if !changed {
+                    break;
                 }
             }
-            if !changed {
-                break;
-            }
-        }
-        referenced
-    });
-    live
+            referenced
+        });
+        live
+    })
 }
 fn not_taken(names: usize) -> Vec<AtomicBool> {
     (0..names).map(|_| AtomicBool::new(false)).collect()
@@ -162,46 +167,51 @@ pub fn compute_selected(
     keep_all_globals: bool,
     external_live: impl Fn(bald_macho_names::NameId) -> bool,
 ) -> LiveSections {
-    // The patch already resolved original object order and weak winners.
-    // Take its table directly instead of scanning and allocating it again.
-    let definitions = graph::Definitions::from_selected(selected);
-    let (mut roots, _, _) = roots::collect(
-        objects,
-        &[],
-        roots::Globals { all: keep_all_globals, exported: None },
-        &definitions,
-        names,
-        object_names,
-    );
-    roots.extend(retained_roots);
-    // A localized link has no atom for an unchanged external definition.
-    // Such an edge still activates a live_support contribution.
-    for atom in roots::live_support(objects) {
-        if objects[atom.object().index()].sections[atom.section().index()].relocs.iter().any(|r| {
-            r.is_extern()
-                && objects[atom.object().index()].symbols.get(r.symbolnum() as usize).is_some()
-                && external_live(object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(
-                    atom.object().index(),
-                    r.symbolnum() as usize,
-                )))
-        }) {
-            roots.push(atom);
+    bald_par::temp_root(|par| {
+        // The patch already resolved original object order and weak winners.
+        // Take its table directly instead of scanning and allocating it again.
+        let definitions = graph::Definitions::from_selected(selected);
+        let (mut roots, _, _) = roots::collect(
+            par,
+            objects,
+            &[],
+            roots::Globals { all: keep_all_globals, exported: None },
+            &definitions,
+            names,
+            object_names,
+        );
+        roots.extend(retained_roots);
+        // A localized link has no atom for an unchanged external definition.
+        // Such an edge still activates a live_support contribution.
+        for atom in roots::live_support(objects) {
+            if objects[atom.object().index()].sections[atom.section().index()].relocs.iter().any(|r| {
+                r.is_extern()
+                    && objects[atom.object().index()].symbols.get(r.symbolnum() as usize).is_some()
+                    && external_live(object_names.get(bald_macho_ids::InputSymbolId::from_indices_unchecked(
+                        atom.object().index(),
+                        r.symbolnum() as usize,
+                    )))
+            }) {
+                roots.push(atom);
+            }
         }
-    }
-    let taken = not_taken(names.len());
-    reachable(
-        objects,
-        object_names,
-        &graph::Taken { definitions: &definitions, taken: Some(&taken) },
-        &graph::unwind_edges(objects),
-        roots,
-        false,
-    )
+        let taken = not_taken(names.len());
+        reachable(
+            par,
+            objects,
+            object_names,
+            &graph::Taken { definitions: &definitions, taken: Some(&taken) },
+            &graph::unwind_edges(objects),
+            roots,
+            false,
+        )
+    })
 }
 /// Everything reachable from `roots`, a level at a time. The set does not
 /// depend on the order atoms are visited in, so each level's atoms find
 /// their dependencies in parallel, claiming atoms and names atomically.
 fn reachable(
+    par: &bald_par::Par,
     objects: &[MachoObject],
     object_names: &ObjectNames,
     definitions: &graph::Taken<'_>,
@@ -260,7 +270,7 @@ fn reachable(
             frontier = if frontier.len() < 64 {
                 frontier.iter().flat_map(expand).collect()
             } else {
-                frontier.par_iter().flat_map_iter(expand).collect()
+                par.iter(&frontier).flat_map_iter(expand).collect()
             };
         }
         support.retain(|atom| !is_marked(atom));

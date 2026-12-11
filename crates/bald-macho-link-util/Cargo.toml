@@ -21,6 +21,7 @@ bald-macho-ids.workspace = true
 bald-macho-dyld.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

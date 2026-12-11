@@ -15,7 +15,11 @@ bald-macho-types.workspace = true
 bald-macho-sign.workspace = true
 bald-parallel-write.workspace = true
 bald-sha256.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

@@ -44,7 +44,7 @@ pub fn collect<'a>(input: &ExportInputs<'a, '_>) -> Exports<'a> {
     if !input.mode.has_dyld() {
         return Exports { exports: Vec::new(), strong_overrides: Vec::new(), weak_exports: false };
     }
-    let mut exports = collect_exports(input);
+    let mut exports = bald_par::temp_root(|par| collect_exports(par, input));
     if !input.mode.is_dylib_like() {
         exports.push(Export {
             name: b"__mh_execute_header",
@@ -74,7 +74,7 @@ pub fn collect<'a>(input: &ExportInputs<'a, '_>) -> Exports<'a> {
     Exports { strong_overrides, exports, weak_exports }
 }
 
-fn collect_exports<'a>(input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
+fn collect_exports<'a>(par: &bald_par::Par, input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
     let &ExportInputs {
         objects,
         placements,
@@ -90,8 +90,8 @@ fn collect_exports<'a>(input: &ExportInputs<'a, '_>) -> Vec<Export<'a>> {
     } = input;
     use rayon::prelude::*;
     // Per object in parallel, concatenated in object order.
-    let mut exports: Vec<Export<'a>> = objects
-        .par_iter()
+    let mut exports: Vec<Export<'a>> = par
+        .iter(objects)
         .enumerate()
         .flat_map_iter(|(object_index, object)| {
             (object.symbols.iter().enumerate()).filter_map(move |(symbol_index, symbol)| {
@@ -249,29 +249,30 @@ pub fn weak_definitions(input: &WeakDefinitionInputs<'_>) -> FxHashSet<NameId> {
         return FxHashSet::default();
     }
     use rayon::prelude::*;
-    let mut weak: FxHashSet<NameId> = input
-        .objects
-        .par_iter()
-        .enumerate()
-        .filter(|(_, object)| object.has_weak_definitions)
-        .flat_map_iter(|(object_index, object)| {
-            (object.symbols.iter().enumerate()).filter_map(move |(symbol_index, symbol)| {
-                if symbol.is_stab() || !symbol.is_ext() || !symbol.is_defined_sect() || !symbol.is_weak_def() {
-                    return None;
-                }
-                let name = input.object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-                // Only the copy resolution chose is the definition.
-                let chosen = matches!(
-                    input.globals.get(&name),
-                    Some(&Def::Section { obj, sect, value })
-                        if obj.index() == object_index
-                            && sect == object.sym_sect[symbol_index]
-                            && value == symbol.n_value
-                );
-                (chosen && !input.hidden_weak.contains(&name)).then_some(name)
+    let mut weak: FxHashSet<NameId> = bald_par::temp_root(|par| {
+        par.iter(input.objects)
+            .enumerate()
+            .filter(|(_, object)| object.has_weak_definitions)
+            .flat_map_iter(|(object_index, object)| {
+                (object.symbols.iter().enumerate()).filter_map(move |(symbol_index, symbol)| {
+                    if symbol.is_stab() || !symbol.is_ext() || !symbol.is_defined_sect() || !symbol.is_weak_def() {
+                        return None;
+                    }
+                    let name =
+                        input.object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
+                    // Only the copy resolution chose is the definition.
+                    let chosen = matches!(
+                        input.globals.get(&name),
+                        Some(&Def::Section { obj, sect, value })
+                            if obj.index() == object_index
+                                && sect == object.sym_sect[symbol_index]
+                                && value == symbol.n_value
+                    );
+                    (chosen && !input.hidden_weak.contains(&name)).then_some(name)
+                })
             })
-        })
-        .collect();
+            .collect()
+    });
     if !weak.is_empty() {
         loop {
             let before = weak.len();
