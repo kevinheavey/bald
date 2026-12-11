@@ -1067,6 +1067,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-background-drop"
+version = "1.0.0"
+dependencies = [
+ "bald-execution",
+]
+
+[[package]]
 name = "bald-balanced-order"
 version = "1.0.0"
 dependencies = [
@@ -14211,12 +14218,12 @@ name = "bald-pe-driver-relink"
 version = "1.0.0"
 dependencies = [
  "bald-args-common",
+ "bald-background-drop",
  "bald-cache-generation",
  "bald-elf-replace-spaced",
  "bald-env",
  "bald-error",
  "bald-error-core",
- "bald-execution",
  "bald-fast-relink",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
@@ -15006,6 +15013,7 @@ name = "bald-pe-incr-gaps"
 version = "1.0.0"
 dependencies = [
  "bald-pe-incr-model",
+ "rustc-hash",
 ]
 
 [[package]]
