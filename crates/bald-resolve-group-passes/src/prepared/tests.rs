@@ -4,6 +4,7 @@ use bald_input_types::{LazyRows, LazySym};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_group_growing::{EagerName, Event, GrowingPasses};
 use bald_resolve_scan_order::ScanOrder;
+use bald_test_support_par::par;
 use std::borrow::Cow;
 
 struct Member<'a>(&'static str, &'a [LazySym<'a>], &'a [bald_input_types::GsymMeta]);
@@ -43,7 +44,7 @@ fn seeded_wrapped_references_keep_group_rescans_with_short_metadata() {
             let hash = bald_input_name::name_confirm(keys, name);
             names.insert_unique(hash, (name, hash), |&(_, hash)| hash);
         }
-        let mut dense = DensePasses::new(keys, names, cached.eager, &[]);
+        let mut dense = par(|par| DensePasses::new(par, keys, names, cached.eager, &[]));
         let first = order.read(1);
         assert_eq!(original.allows(first), dense.allows(first));
         let next = order.next_visit(0, first);
@@ -93,8 +94,8 @@ fn prepared_references_and_definitions_preserve_group_pass_decisions() {
                 let hash = bald_input_name::name_confirm(context.keys(), name);
                 names.insert_unique(hash, (name, hash), |&(_, hash)| hash);
             }
-            let mut dense = DensePasses::new(context.keys(), names, eager, &roots);
-            dense.prepare(&files, &|_| None);
+            let mut dense = par(|par| DensePasses::new(par, context.keys(), names, eager, &roots));
+            par(|par| dense.prepare(par, &files, &|_| None));
             let mut visit = order.read(0);
             for index in 0..12 {
                 let member = index % 2;
@@ -128,14 +129,18 @@ fn wrapped_undefined_names_grow_dense_and_prepared_passes() {
     let eager = vec![(order.read(0), EagerName::hashed(keys, b"foo"), Event::StrongDefinition)];
     let mut growing = GrowingPasses::new(keys, eager.clone(), &[], &lazy);
 
-    let mut dense = DensePasses::new(keys, names, eager, &[]);
-    let mut prepared = DensePasses::new(
-        keys,
-        bald_resolve_group_queries::collect(&files, &lazy, keys, &rename),
-        vec![(order.read(0), EagerName::hashed(keys, b"foo"), Event::StrongDefinition)],
-        &[],
-    );
-    prepared.prepare(&files, &rename);
+    let mut dense = par(|par| DensePasses::new(par, keys, names, eager, &[]));
+    let names = bald_resolve_group_queries::collect(&files, &lazy, keys, &rename);
+    let mut prepared = par(|par| {
+        DensePasses::new(
+            par,
+            keys,
+            names,
+            vec![(order.read(0), EagerName::hashed(keys, b"foo"), Event::StrongDefinition)],
+            &[],
+        )
+    });
+    par(|par| prepared.prepare(par, &files, &rename));
     let visit = order.read(1);
     assert!(dense.allows(visit));
     assert!(prepared.allows(visit));

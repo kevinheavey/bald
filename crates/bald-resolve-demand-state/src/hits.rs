@@ -1,5 +1,6 @@
 //! Each input's demand matches, kept while the interest set they matched is unchanged.
-use std::sync::{Arc, OnceLock};
+use bald_par::Once;
+use std::sync::Arc;
 
 /// One input's scan key (plugin mode, contents identity) and its matches.
 type Slot<T> = ((bool, usize), Arc<Vec<T>>);
@@ -9,11 +10,11 @@ type Slot<T> = ((bool, usize), Arc<Vec<T>>);
 /// of rescanning every input's symbols. Replace it whenever the interest
 /// names or renames change.
 pub struct HitCache<T> {
-    inputs: OnceLock<Vec<OnceLock<Slot<T>>>>,
+    inputs: Once<Vec<Once<Slot<T>>>>,
 }
 impl<T> Default for HitCache<T> {
     fn default() -> Self {
-        Self { inputs: OnceLock::new() }
+        Self { inputs: Once::new() }
     }
 }
 impl<T: Clone> HitCache<T> {
@@ -26,7 +27,7 @@ impl<T: Clone> HitCache<T> {
         key: (bool, usize),
         scan: impl FnOnce() -> Vec<T>,
     ) -> Vec<T> {
-        let Some(slot) = self.inputs.get_or_init(|| (0..inputs).map(|_| OnceLock::new()).collect()).get(input) else {
+        let Some(slot) = self.inputs.get_or_init(|| (0..inputs).map(|_| Once::new()).collect()).get(input) else {
             return scan();
         };
         if let Some((scanned, hits)) = slot.get() {

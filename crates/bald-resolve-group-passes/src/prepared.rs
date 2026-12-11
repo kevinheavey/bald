@@ -13,13 +13,13 @@ pub(super) struct Actions {
 }
 
 pub(super) fn collect<'link, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<&'link [u8]> + Sync>(
+    par: &bald_par::Par,
     files: &[T],
     keys: &NameHashKeys,
     dense: &DensePasses<'link>,
     rename: &R,
 ) -> Vec<Option<Actions>> {
-    files
-        .par_iter()
+    par.iter(files)
         .map(|file| {
             let ExtractionView::Summary { syms, meta, lazy: true, .. } = file.extraction_view() else {
                 return None;

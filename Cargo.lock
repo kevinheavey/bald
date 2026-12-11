@@ -17960,6 +17960,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-pool-topology",
  "bald-rayon",
  "bald-resolve-demand-state",
@@ -17974,6 +17975,7 @@ version = "2.0.0"
 dependencies = [
  "bald-dso-definitions",
  "bald-dynamic",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -18002,7 +18004,9 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -18021,6 +18025,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-dyn-select",
  "bald-lto-abi",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-dso-commons",
  "bald-resolve-dso-lookups",
@@ -18043,6 +18048,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-lto-abi",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-chosen",
@@ -18077,6 +18083,7 @@ version = "2.0.0"
 dependencies = [
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-resolve-extract-queue",
  "bald-resolve-extract-seed-inputs",
  "bald-resolve-extract-shadows",
@@ -18097,6 +18104,7 @@ dependencies = [
  "bald-dynamic",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-demand-preparation",
  "bald-resolve-demand-state",
@@ -18115,6 +18123,7 @@ dependencies = [
  "bald-execution",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-extract-chosen",
@@ -18173,6 +18182,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-chosen",
@@ -18185,6 +18195,7 @@ dependencies = [
  "bald-resolve-name-keys",
  "bald-resolve-queries",
  "bald-resolve-types",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -18198,6 +18209,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
@@ -18225,6 +18237,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-queue",
@@ -18246,6 +18259,7 @@ dependencies = [
  "bald-input-parse",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-demand-state",
  "bald-resolve-extract-demand",
@@ -18269,6 +18283,7 @@ dependencies = [
  "bald-input-origin",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-resolve-extract-queue",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-providers",
@@ -18301,6 +18316,7 @@ dependencies = [
  "bald-error",
  "bald-execution",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-extract-chosen",
  "bald-resolve-extract-queue",
@@ -18313,6 +18329,7 @@ dependencies = [
 name = "bald-resolve-extract-waiting"
 version = "2.0.0"
 dependencies = [
+ "bald-par",
  "bald-pool-topology",
  "bald-rayon",
  "bald-resolve-scan-order",
@@ -18324,6 +18341,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-extract-chosen",
  "bald-resolve-extract-members",
@@ -18338,6 +18356,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-pool-topology",
@@ -18363,6 +18382,7 @@ dependencies = [
  "bald-dynamic",
  "bald-input-types",
  "bald-name-routes",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-script-name",
@@ -18378,12 +18398,14 @@ dependencies = [
  "bald-elf-types",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
  "bald-resolve-queries",
  "bald-resolve-scan-order",
  "bald-script-name",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -18409,6 +18431,7 @@ version = "2.0.0"
 dependencies = [
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-resolve-group-growing",
@@ -18416,6 +18439,7 @@ dependencies = [
  "bald-resolve-lazy-table",
  "bald-resolve-scan-order",
  "bald-script-name",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -18427,9 +18451,11 @@ dependencies = [
  "bald-elf-types",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -18438,6 +18464,7 @@ dependencies = [
 name = "bald-resolve-lazy-buffers"
 version = "2.0.0"
 dependencies = [
+ "bald-par",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -18456,6 +18483,7 @@ dependencies = [
  "bald-byte-search",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
@@ -18466,6 +18494,7 @@ dependencies = [
  "bald-resolve-queries",
  "bald-resolve-scan-order",
  "bald-resolve-types",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -18492,6 +18521,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-extract-demand",
  "bald-resolve-extract-queue",
@@ -18500,6 +18530,7 @@ dependencies = [
  "bald-resolve-scan-order",
  "bald-resolve-script-opening",
  "bald-script-name",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]
@@ -18535,10 +18566,12 @@ dependencies = [
  "bald-elf-types",
  "bald-input-name",
  "bald-input-types",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-types",
  "bald-script-name",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -18571,6 +18604,7 @@ dependencies = [
  "bald-script-gc-roots",
  "bald-script-name",
  "bald-script-sections",
+ "bald-test-support-par",
  "bald-undefined-references",
  "bald-version-script",
  "rustc-hash",
@@ -18608,6 +18642,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-bin-names",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-resolve-types",
@@ -18645,6 +18680,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-name-routes",
+ "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",

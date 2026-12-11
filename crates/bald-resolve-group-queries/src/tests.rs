@@ -73,7 +73,10 @@ fn closure_covers_backward_duplicate_and_wrapped_providers_and_whole_archives() 
     let rename = |name: &[u8]| (name == b"wrap_me").then_some(b"__wrap_wrap_me".as_slice());
     let queries = collect(&files, &lazy, keys, &rename);
     let full: FxHashSet<_> =
-        collect_with::<_, _, false>(&files, &lazy, keys, &rename).into_iter().map(|(name, _)| name).collect();
+        bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &rename))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
     assert_eq!(full, queries.iter().map(|&(name, _)| name).collect());
     for name in [
         b"helper".as_slice(),
@@ -156,10 +159,13 @@ fn large_parallel_frontier_matches_depth_first_closure() {
     let lazy_meta: Vec<_> = metadata.iter().enumerate().map(|(i, m)| (m.as_slice(), usize::from(i < 5000))).collect();
     let lazy = build_lazy_table(keys, &files, &lazy_meta);
     let original: FxHashSet<_> =
-        collect_with::<_, _, false>(&files, &lazy, keys, &|_| None).into_iter().map(|(name, _)| name).collect();
+        bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &|_| None))
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
     assert_eq!(original.len(), 5001);
     for workers in [1, 4] {
-        rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+        bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
             let result: FxHashSet<_> =
                 collect(&files, &lazy, keys, &|_| None).into_iter().map(|(name, _)| name).collect();
             assert_eq!(original, result);
@@ -209,7 +215,10 @@ fn renamed_tracking_names_do_not_skip_chained_wrap_provider_discovery() {
         b"__wrap_foo" => Some(b"__wrap___wrap_foo".as_slice()),
         _ => None,
     };
-    for queries in [collect(&files, &lazy, keys, &rename), collect_with::<_, _, false>(&files, &lazy, keys, &rename)] {
+    for queries in [
+        collect(&files, &lazy, keys, &rename),
+        bald_test_support_par::par(|par| collect_with::<_, _, false>(par, &files, &lazy, keys, &rename)),
+    ] {
         for name in [b"__wrap_foo".as_slice(), b"__wrap___wrap_foo", b"deep_need"] {
             assert!(
                 queries.find(name_confirm(keys, name), |&(prior, _)| prior == name).is_some(),

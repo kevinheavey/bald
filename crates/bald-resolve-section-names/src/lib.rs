@@ -34,8 +34,17 @@ pub fn present_in<'link>(
         return FxHashSet::default();
     }
     let lengths = lengths(&names);
+    bald_par::temp_root(|par| present_par(par, files, names, (lengths, script)))
+}
+
+fn present_par<'link>(
+    par: &bald_par::Par,
+    files: &[FileRef<'link>],
+    names: Vec<&'link [u8]>,
+    (lengths, script): (u64, Option<&bald_script_sections::Sections>),
+) -> FxHashSet<&'link [u8]> {
     if names.len() > 64 {
-        let mut found = allocated(files, lengths, script);
+        let mut found = allocated(par, files, lengths, script);
         found.retain(|name| names.binary_search(name).is_ok());
         return found;
     }
@@ -43,7 +52,7 @@ pub fn present_in<'link>(
     // Bits only accumulate witnesses. Stale relaxed loads may repeat work;
     // cancellation requires every bit, and the parallel join precedes reads.
     let found = AtomicU64::new(0);
-    let _: Result<(), ()> = files.par_iter().try_for_each(|object| {
+    let _: Result<(), ()> = par.iter(files).try_for_each(|object| {
         let remaining = all & !found.load(Ordering::Relaxed);
         if remaining == 0 {
             return Err(());
@@ -92,12 +101,13 @@ fn scan<'a>(candidates: impl Iterator<Item = &'a [u8]>, names: &[&[u8]], mut rem
 /// Non-allocated sections count too: GNU ld and lld define bounds for them
 /// at their zero address. Keep every section type, including lazy names.
 fn allocated<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     lengths: u64,
     script: Option<&bald_script_sections::Sections>,
 ) -> FxHashSet<&'link [u8]> {
-    let per_file: Vec<Vec<&'link [u8]>> = files
-        .par_iter()
+    let per_file: Vec<Vec<&'link [u8]>> = par
+        .iter(files)
         .map(|object| {
             let mut names = Vec::new();
             let mut recent = NameSlices::default();
@@ -212,17 +222,18 @@ pub fn marker_visibility(reference: u8, marker: u8) -> u8 {
 /// The distinct output names of every allocated input section, which is
 /// what mold's `--start-stop` spells markers for. Only that option pays.
 pub fn alloc_output_names<'link>(files: &[FileRef<'link>]) -> Vec<&'link [u8]> {
-    let per_file: Vec<FxHashSet<&'link [u8]>> = files
-        .par_iter()
-        .map(|object| {
-            object
-                .sections
-                .iter()
-                .filter(|section| section.sh_flags & SHF_ALLOC != 0)
-                .map(|section| bald_layout_bin_names::output_name_from(object.name, object.section_name(section)))
-                .collect()
-        })
-        .collect();
+    let per_file: Vec<FxHashSet<&'link [u8]>> = bald_par::temp_root(|par| {
+        par.iter(files)
+            .map(|object| {
+                object
+                    .sections
+                    .iter()
+                    .filter(|section| section.sh_flags & SHF_ALLOC != 0)
+                    .map(|section| bald_layout_bin_names::output_name_from(object.name, object.section_name(section)))
+                    .collect()
+            })
+            .collect()
+    });
     let names: FxHashSet<&'link [u8]> = per_file.into_iter().flatten().collect();
     let mut names: Vec<&'link [u8]> = names.into_iter().collect();
     names.sort_unstable();

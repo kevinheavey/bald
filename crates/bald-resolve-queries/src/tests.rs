@@ -75,13 +75,16 @@ fn common_union_includes_latent_members_without_wrapping_their_spelling() {
     let files: Vec<_> =
         symbols.iter().zip(&metadata).map(|(syms, meta)| Input { syms, meta, complete: true }).collect();
     for workers in [1, 4] {
-        rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
-            let q = NameQueries::collect(keys, &files, &[], &|_| Some(b"wrapped"));
-            assert!(q.has_commons());
-            for n in &names {
-                assert!(q.may_contain_common(name_confirm(keys, n.as_bytes())));
-            }
-        });
+        bald_test_support_par::install(
+            &rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(),
+            |_par| {
+                let q = NameQueries::collect(keys, &files, &[], &|_| Some(b"wrapped"));
+                assert!(q.has_commons());
+                for n in &names {
+                    assert!(q.may_contain_common(name_confirm(keys, n.as_bytes())));
+                }
+            },
+        );
     }
     let q = NameQueries::collect::<Input<'_>, _>(keys, &[], &["root".into()], &|_| None);
     assert!(!q.has_commons());

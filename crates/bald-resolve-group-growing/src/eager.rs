@@ -92,16 +92,17 @@ pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&
         }
     };
     let mut eager = if files.len() > 1 && rayon::current_num_threads() > 1 {
-        files
-            .par_iter()
-            .enumerate()
-            .map(|input| {
-                let mut events = Vec::new();
-                append(input, &mut events);
-                events
-            })
-            .collect::<Vec<_>>()
-            .concat()
+        bald_par::temp_root(|par| {
+            par.iter(files)
+                .enumerate()
+                .map(|input| {
+                    let mut events = Vec::new();
+                    append(input, &mut events);
+                    events
+                })
+                .collect::<Vec<_>>()
+        })
+        .concat()
     } else {
         let mut events = Vec::new();
         for input in files.iter().enumerate() {

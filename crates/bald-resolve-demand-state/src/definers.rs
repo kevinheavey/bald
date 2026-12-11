@@ -6,8 +6,9 @@
 //! is the same library (by source identity) at the same position and its
 //! definitions are unedited.
 use bald_dynamic::SharedObject;
+use bald_par::Mutex;
 use rustc_hash::FxHashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 /// The libraries defining one name, as (input position, source identity),
 /// and how many inputs the search covered.
@@ -28,8 +29,8 @@ impl Definers {
         covered: usize,
         libraries: impl Iterator<Item = (usize, &'a SharedObject<'link>)>,
     ) -> Entry {
-        if let Some(entry) = self.names.lock().unwrap_or_else(|poison| poison.into_inner()).get(name) {
-            return entry.clone();
+        if let Some(entry) = self.names.with(|names| names.get(name).cloned()) {
+            return entry;
         }
         let hash = bald_dso_definitions::name_hash(name);
         let found = libraries
@@ -37,8 +38,7 @@ impl Definers {
             .map(|(index, dso)| (index, dso.source_identity()))
             .collect();
         let entry: Entry = Arc::new((covered, found));
-        let mut names = self.names.lock().unwrap_or_else(|poison| poison.into_inner());
-        names.entry(name.into()).or_insert(entry).clone()
+        self.names.with(|names| names.entry(name.into()).or_insert(entry).clone())
     }
 }
 

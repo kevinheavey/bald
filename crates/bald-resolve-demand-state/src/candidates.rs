@@ -14,7 +14,7 @@ struct Definitions {
     at: Vec<u32>,
 }
 
-type Cached = std::sync::Arc<(std::sync::atomic::AtomicBool, std::sync::OnceLock<Definitions>)>;
+type Cached = std::sync::Arc<(std::sync::atomic::AtomicBool, bald_par::Once<Definitions>)>;
 
 /// One link's strong-referrer index over the DSOs `indexed` covers: each
 /// strongly referenced name's id, and each id's referrers in input order.
@@ -26,7 +26,7 @@ pub struct Referrers {
     /// A library asked about again keeps its referenced definitions by
     /// referrer, built once; the flag says it was asked before. Keyed by
     /// the address of its first name, else by its input.
-    by_library: std::sync::Mutex<FxHashMap<(bool, usize), Cached>>,
+    by_library: bald_par::Mutex<FxHashMap<(bool, usize), Cached>>,
 }
 impl Referrers {
     pub fn new(files: usize, indexed: Vec<usize>, (ids, lists): ReferrerTables) -> Self {
@@ -70,12 +70,18 @@ impl Referrers {
         // the names of their unedited key lists: they share an entry.
         let key = (dso.defs.key_slice().and_then(|keys| keys.first()))
             .map_or((false, library), |name| (true, name.as_ptr() as usize));
-        let entry =
-            (self.by_library.lock().unwrap_or_else(std::sync::PoisonError::into_inner)).entry(key).or_default().clone();
+        let entry = self.by_library.with(|by_library| by_library.entry(key).or_default().clone());
         let cached = match entry.1.get() {
             Some(definitions) => Some(definitions),
             None if !entry.0.swap(true, std::sync::atomic::Ordering::Relaxed) => None,
-            None => Some(entry.1.get_or_init(|| self.definitions(dso))),
+            // Built outside the cell: walking an exact, edited library's keys
+            // fills its records in parallel, which must not run inside an
+            // initializer. Overlapping askers each build; the first stored wins.
+            None => {
+                let definitions = self.definitions(dso);
+                let _ = entry.1.set(definitions);
+                Some(entry.1.wait())
+            }
         };
         let finish = |mut referrers: Vec<usize>| {
             referrers.retain(|&other| accept(other));

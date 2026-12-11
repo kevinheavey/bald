@@ -37,38 +37,41 @@ pub fn collect(
         (found, regular)
     } else if let Some(defaults) = defaults {
         let regular = AtomicBool::new(false);
-        let found = dsos
-            .par_iter()
-            .chain(needed.par_iter())
-            .flat_map_iter(|library| {
-                library.defs.keys().map(|name| definition(library, name, &lookup, defaults)).chain(
-                    library
-                        .refs
-                        .iter()
-                        .filter(|reference| reference.kind != DsoRefKind::Needed)
-                        .map(|reference| lookup(reference.name, None)),
-                )
-            })
-            .map(|id| {
-                if id.is_some_and(&native) {
-                    regular.store(true, Ordering::Relaxed);
-                }
-                id
-            })
-            .collect();
+        let found = bald_par::temp_root(|par| {
+            par.iter(dsos)
+                .chain(par.iter(needed))
+                .flat_map_iter(|library| {
+                    library.defs.keys().map(|name| definition(library, name, &lookup, defaults)).chain(
+                        library
+                            .refs
+                            .iter()
+                            .filter(|reference| reference.kind != DsoRefKind::Needed)
+                            .map(|reference| lookup(reference.name, None)),
+                    )
+                })
+                .map(|id| {
+                    if id.is_some_and(&native) {
+                        regular.store(true, Ordering::Relaxed);
+                    }
+                    id
+                })
+                .collect()
+        });
         (found, regular.into_inner())
     } else {
         let regular = AtomicBool::new(false);
-        let found = bald_dynamic::export_candidates((dsos, needed), keys)
-            .par_iter()
-            .map(|&(name, confirm)| {
-                let id = lookup(name, confirm);
-                if id.is_some_and(&native) {
-                    regular.store(true, Ordering::Relaxed);
-                }
-                id
-            })
-            .collect();
+        let candidates = bald_dynamic::export_candidates((dsos, needed), keys);
+        let found = bald_par::temp_root(|par| {
+            par.iter(&candidates)
+                .map(|&(name, confirm)| {
+                    let id = lookup(name, confirm);
+                    if id.is_some_and(&native) {
+                        regular.store(true, Ordering::Relaxed);
+                    }
+                    id
+                })
+                .collect()
+        });
         (found, regular.into_inner())
     }
 }

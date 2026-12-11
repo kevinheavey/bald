@@ -148,23 +148,24 @@ impl MapWalk {
             }
             sets
         } else {
-            files
-                .par_iter()
-                .fold(
-                    || (FxHashSet::default(), FxHashSet::default()),
-                    |mut sets, file| {
-                        collect(&mut sets, file);
-                        sets
-                    },
-                )
-                .reduce(
-                    || (FxHashSet::default(), FxHashSet::default()),
-                    |(mut names, mut archives), (other_names, other_archives)| {
-                        names.extend(other_names);
-                        archives.extend(other_archives);
-                        (names, archives)
-                    },
-                )
+            bald_par::temp_root(|par| {
+                par.iter(files)
+                    .fold(
+                        || (FxHashSet::default(), FxHashSet::default()),
+                        |mut sets, file| {
+                            collect(&mut sets, file);
+                            sets
+                        },
+                    )
+                    .reduce(
+                        || (FxHashSet::default(), FxHashSet::default()),
+                        |(mut names, mut archives), (other_names, other_archives)| {
+                            names.extend(other_names);
+                            archives.extend(other_archives);
+                            (names, archives)
+                        },
+                    )
+            })
         };
         self.references.collect_members(keys, files, lazy, &commons, rename);
         self.commons = Some(commons);

@@ -22,6 +22,7 @@ bald-resolve-extract-types.workspace = true
 bald-resolve-scan-order.workspace = true
 hashbrown.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true
