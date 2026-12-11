@@ -1,6 +1,6 @@
 //! One C locale for the process, installed on a worker only while it matches.
 use crate::api::{self, Api};
-use std::sync::OnceLock;
+use bald_par::Once;
 
 // fnmatch uses character classification and collation. The libc crate
 // exposes these category masks on musl as well.
@@ -8,7 +8,7 @@ const FNMATCH_LOCALE_MASK: libc::c_int = libc::LC_CTYPE_MASK | libc::LC_COLLATE_
 
 /// The C locale's handle; never freed, so any worker may install it.
 fn c_locale(api: &Api) -> anyhow::Result<libc::locale_t> {
-    static HANDLE: OnceLock<usize> = OnceLock::new();
+    static HANDLE: Once<usize> = Once::new();
     let handle = *HANDLE.get_or_init(|| {
         // SAFETY: newlocale creates an immutable locale from a terminated
         // name; the C locale reads no environment variable.

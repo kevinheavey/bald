@@ -7553,6 +7553,7 @@ dependencies = [
  "bald-layout-script-flags",
  "bald-layout-types",
  "bald-layout-version-checks",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-reloc",
@@ -7599,6 +7600,7 @@ dependencies = [
  "bald-lto-comdat",
  "bald-lto-resolution",
  "bald-lto-symbols",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-dso-commons",
  "bald-resolve-types",
@@ -7625,6 +7627,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-dyn-select",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-version-script",
@@ -7711,6 +7714,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
  "bald-reloc-scan-ppc32",
  "bald-resolve-types",
@@ -7738,6 +7742,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-dyn-common",
  "bald-layout-types",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-reloc-scan",
@@ -7765,6 +7770,7 @@ dependencies = [
  "bald-got-types",
  "bald-input-types",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
  "bald-reloc-scan",
  "bald-resolve-types",
@@ -7781,6 +7787,7 @@ dependencies = [
  "bald-input-types",
  "bald-layout-dyn-select",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
  "bald-reloc",
  "bald-reloc-scan",
@@ -7868,8 +7875,10 @@ dependencies = [
  "bald-input-storage",
  "bald-merge-radix",
  "bald-output-section-bits",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-test-support-par",
  "bytemuck",
 ]
 
@@ -7932,6 +7941,7 @@ dependencies = [
  "bald-elf-types",
  "bald-input-types",
  "bald-layout-merge-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bytemuck",
@@ -7954,6 +7964,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-relax-drift",
  "bald-layout-types",
+ "bald-par",
  "bald-ragged-table",
  "bald-rayon",
  "bald-reloc-records",
@@ -7993,6 +8004,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-relax-drift",
  "bald-layout-types",
+ "bald-par",
  "bald-rayon",
  "bald-reloc-records",
  "bald-reloc-scan",
@@ -8131,6 +8143,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-output-section-bits",
+ "bald-par",
  "bald-script-sections",
  "bald-test-support-output-section",
  "rustc-hash",
@@ -8206,6 +8219,7 @@ dependencies = [
  "bald-layout-script-replay",
  "bald-layout-script-types",
  "bald-merge-eligibility",
+ "bald-par",
  "bald-rayon",
  "bald-script-parse",
  "bald-script-sections",
@@ -8648,6 +8662,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-apply-eh",
+ "bald-par",
  "bald-pauth-relr",
  "bald-plt-unwind-types",
  "bald-rayon",
@@ -8762,6 +8777,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-records",
+ "bald-par",
  "bald-parallel-write",
  "bald-rayon",
  "bald-reloc-scan-ppc64",
@@ -8843,6 +8859,7 @@ dependencies = [
 name = "bald-libm"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "libc",
 ]
 
@@ -8931,6 +8948,7 @@ dependencies = [
  "bald-lto-index",
  "bald-lto-resolution",
  "bald-lto-wrap",
+ "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-resolve-extract-types",
@@ -9158,6 +9176,7 @@ dependencies = [
  "bald-execution",
  "bald-llvm-lto-core",
  "bald-llvm-lto-types",
+ "bald-par",
  "bald-sha256",
  "tempfile",
 ]
@@ -9242,6 +9261,7 @@ dependencies = [
  "bald-env",
  "bald-error",
  "bald-error-core",
+ "bald-par",
  "bald-response",
  "libc",
  "tempfile",
@@ -9252,6 +9272,7 @@ name = "bald-locale-fnmatch"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-par",
  "libc",
 ]
 
@@ -9425,6 +9446,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-input-file-name",
+ "bald-par",
  "libc",
 ]
 
@@ -9437,6 +9459,7 @@ name = "bald-lto-process"
 version = "1.0.1"
 dependencies = [
  "anyhow",
+ "bald-par",
  "bald-pool-topology",
  "libc",
 ]
@@ -9610,6 +9633,7 @@ dependencies = [
  "bald-macho-input",
  "bald-macho-section-name",
  "bald-macho-types",
+ "bald-par",
  "bald-rayon",
  "memchr",
  "rustc-hash",

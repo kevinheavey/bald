@@ -5,13 +5,10 @@ use bald_response::Arguments;
 use std::io::{Read as _, Seek as _, Write as _};
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
 use std::os::unix::process::CommandExt;
-use std::sync::{
-    OnceLock,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
-static ARGUMENTS: OnceLock<Arguments> = OnceLock::new();
+static ARGUMENTS: bald_par::Once<Arguments> = bald_par::Once::new();
 static OPTIONAL: AtomicBool = AtomicBool::new(false);
 static ELIGIBLE: AtomicBool = AtomicBool::new(false);
 static REPLAYED: AtomicBool = AtomicBool::new(false);

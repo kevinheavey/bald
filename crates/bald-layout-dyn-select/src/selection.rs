@@ -10,6 +10,7 @@ use bald_layout_dyn_common::groups::{Event, InputBoundary};
 use bald_layout_dyn_common::{NameFilter, mark_available_dsos};
 use bald_layout_dyn_demand::{Demand, DemandState, RegularEvent, RegularSchedule};
 use bald_layout_dyn_loader::defined_by;
+use bald_par::ParIteratorExt;
 use bald_resolve_types::{Definition, PositionalHistory, Resolution, StrongReference};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -57,7 +58,7 @@ pub fn select_needed<'link>(
         demands,
     );
     if options.order.positional && (resolution.has_common || !resolution.positional_history.is_empty()) {
-        collect_history_events(files, dsos, resolution, options.order, &mut schedule);
+        bald_par::temp_root(|par| collect_history_events(par, files, dsos, resolution, options.order, &mut schedule));
         if resolution.has_common {
             state.strong_regular_defs = Some(FxHashSet::default());
         }
@@ -92,7 +93,10 @@ pub fn select_needed<'link>(
         );
     }
     schedule.events.sort_unstable_by_key(|&(at, event)| (at, !matches!(event, RegularEvent::ScriptDefinition(_))));
-    walk_occurrences((files, dsos), resolution, (options.order, options.lld), &identities, &mut state, &mut schedule);
+    let walk = (options.order, options.lld);
+    bald_par::temp_root(|par| {
+        walk_occurrences(par, (files, dsos), resolution, walk, &identities, &mut state, &mut schedule)
+    });
     finish_regular_events(dsos, resolution, &mut state, &mut schedule);
     state.forgive_dso_demands(naked_dynamic_imports.iter().map(|id| resolution.globals[id.index()].name()));
     check_unresolved(dsos, options.unresolved, &state)?;
@@ -211,6 +215,7 @@ fn collect_common_provider<'link>(global: &bald_resolve_types::Global<'link>, st
     }
 }
 fn collect_history_events<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     dsos: &[SharedObject<'link>],
     resolution: &Resolution<'link>,
@@ -258,17 +263,17 @@ fn collect_history_events<'link>(
             let common = final_common || prior_common_globals.contains(&global_index);
             (relevant || common).then_some((global_index, relevant, common))
         };
-        let found: Vec<(GlobalId, bool, bool)> = dsos
-            .par_iter()
-            .flat_map(|dso| {
-                let refs = dso
-                    .refs
-                    .par_iter()
+        let found: Vec<(GlobalId, bool, bool)> = par
+            .iter(dsos)
+            .map_par(|par, dso| {
+                let refs = par
+                    .iter(&dso.refs)
                     .filter(|reference| reference.kind == DsoRefKind::Strong)
                     .filter_map(|reference| consider(reference.name));
                 let defs = dso.defs.par_iter().filter_map(|(name, _)| consider(name));
                 refs.chain(defs)
             })
+            .flatten()
             .collect();
         for (global_index, relevant, common) in found {
             if relevant {
@@ -279,7 +284,7 @@ fn collect_history_events<'link>(
             }
         }
     }
-    mark_referenced_dso_definitions(dsos, resolution, &after_reference, &mut relevant_globals);
+    mark_referenced_dso_definitions(par, dsos, resolution, &after_reference, &mut relevant_globals);
     for (at, global) in
         bald_dso_selection_policy::local_positions(files, resolution, order.file_positions, &relevant_globals)
     {
@@ -338,6 +343,7 @@ fn collect_history_events<'link>(
 }
 #[expect(clippy::wildcard_enum_match_arm)]
 fn mark_referenced_dso_definitions(
+    par: &bald_par::Par,
     dsos: &[SharedObject],
     resolution: &Resolution,
     after_reference: &[(GlobalId, FileId)],
@@ -355,8 +361,8 @@ fn mark_referenced_dso_definitions(
     let after_reference = unproven.as_slice();
     let definition_count: usize = dsos.iter().map(|dso| dso.defs.len()).sum();
     if after_reference.len().saturating_mul(dsos.len()) <= definition_count {
-        let defined: Vec<GlobalId> = after_reference
-            .par_iter()
+        let defined: Vec<GlobalId> = par
+            .iter(after_reference)
             .filter_map(|&(global_index, _)| {
                 let name = resolution.globals[global_index.index()].name();
                 dsos.iter().any(|dso| dso.defs.contains_key(name)).then_some(global_index)
@@ -370,8 +376,8 @@ fn mark_referenced_dso_definitions(
             referenced[global_index.index()] = true;
             filter.insert(resolution.globals[global_index.index()].name());
         }
-        let defined: Vec<GlobalId> = dsos
-            .par_iter()
+        let defined: Vec<GlobalId> = par
+            .iter(dsos)
             .flat_map(|dso| {
                 dso.defs.par_iter().filter_map(|(&name, _)| {
                     if !filter.may_contain(name) {
@@ -386,6 +392,7 @@ fn mark_referenced_dso_definitions(
     }
 }
 fn walk_occurrences<'link>(
+    par: &bald_par::Par,
     (files, dsos): (&[FileRef<'link>], &[SharedObject<'link>]),
     resolution: &Resolution<'link>,
     (order, lld): (InputOrder<'_>, bool),
@@ -448,7 +455,7 @@ fn walk_occurrences<'link>(
                 let hit = |(name, demand): (&&[u8], &Demand)| {
                     dso.definition(name).is_some_and(|s| answers(demand, s, state.common_providers.get(name)))
                 };
-                if large { state.unresolved.par_iter().any(hit) } else { state.unresolved.iter().any(hit) }
+                if large { par.iter(&state.unresolved).any(hit) } else { state.unresolved.iter().any(hit) }
             };
             let demanded_directly = demanded_directly
                 || (!lld
@@ -474,7 +481,7 @@ fn walk_occurrences<'link>(
                 return (state.used_dsos.len(), state.dso_undefined_generation);
             }
             let retained = if lld { identities[index].index() } else { index };
-            retain_direct_dso(retained, dsos, identities, state);
+            retain_direct_dso(par, retained, dsos, identities, state);
             if !lld {
                 record_strong_references((index, position), dsos, resolution, order, state, schedule);
             }
@@ -557,7 +564,13 @@ fn apply_definitions_before<'link>(
 fn activate_indirect_dependencies(index: usize, dsos: &[SharedObject], identities: &[DsoId], state: &mut DemandState) {
     drop(mark_available_dsos(dsos, identities, index, &mut state.available_dsos));
 }
-fn retain_direct_dso(index: usize, dsos: &[SharedObject], identities: &[DsoId], state: &mut DemandState) {
+fn retain_direct_dso(
+    par: &bald_par::Par,
+    index: usize,
+    dsos: &[SharedObject],
+    identities: &[DsoId],
+    state: &mut DemandState,
+) {
     if state.used_dsos.insert(DsoId::from_usize_unchecked(index))
         && let Some(order) = &mut state.archive_order
     {
@@ -574,7 +587,7 @@ fn retain_direct_dso(index: usize, dsos: &[SharedObject], identities: &[DsoId], 
     // names in parallel, then drop them in the order `retain` would.
     if state.unresolved.len() >= 1024 {
         let answered: Vec<&[u8]> =
-            state.unresolved.par_iter().filter(|&(name, demand)| !keep(name, demand)).map(|(&name, _)| name).collect();
+            par.iter(&state.unresolved).filter(|&(name, demand)| !keep(name, demand)).map(|(&name, _)| name).collect();
         for name in answered {
             state.unresolved.remove(name);
         }

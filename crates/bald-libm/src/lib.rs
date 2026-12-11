@@ -8,8 +8,8 @@
 
 #[cfg(all(target_os = "linux", target_env = "gnu", not(target_feature = "crt-static")))]
 mod lazy {
+    use bald_par::Once;
     use std::ffi::{CStr, c_void};
-    use std::sync::OnceLock;
 
     pub(crate) struct Api {
         pub(crate) pow: extern "C" fn(f64, f64) -> f64,
@@ -39,7 +39,7 @@ mod lazy {
     }
 
     pub(crate) fn get() -> &'static Api {
-        static API: OnceLock<Api> = OnceLock::new();
+        static API: Once<Api> = Once::new();
         API.get_or_init(load)
     }
 }

@@ -1,9 +1,9 @@
 //! Resolve cold POSIX APIs on demand: no fnmatch relocation is needed
 //! during startup of a link that never reads a complex filename pattern.
+use bald_par::Once;
 #[cfg(not(target_feature = "crt-static"))]
 use std::ffi::{CStr, c_void};
 use std::ffi::{c_char, c_int};
-use std::sync::OnceLock;
 
 type Fnmatch = unsafe extern "C" fn(*const c_char, *const c_char, c_int) -> c_int;
 type Newlocale = unsafe extern "C" fn(c_int, *const c_char, libc::locale_t) -> libc::locale_t;
@@ -43,6 +43,6 @@ fn load() -> Result<Api, &'static str> {
 }
 
 pub(super) fn get() -> anyhow::Result<&'static Api> {
-    static API: OnceLock<Result<Api, &'static str>> = OnceLock::new();
+    static API: Once<Result<Api, &'static str>> = Once::new();
     API.get_or_init(load).as_ref().map_err(|why| anyhow::anyhow!("{why}"))
 }

@@ -371,7 +371,7 @@ pub struct RelaxLayout<'a, 'link> {
     icf: &'a [Vec<usize>],
     /// Each file's `$x<isa>` mapping symbols, built on its first compressible
     /// call: where `.option norvc` turned compression off (see `IsaMap`).
-    isa: &'a [std::sync::OnceLock<IsaMap>],
+    isa: &'a [bald_par::Once<IsaMap>],
 }
 
 /// An object's ISA mapping symbols as (section, offset, has C), sorted;
@@ -427,11 +427,8 @@ fn isa_has_compressed(isa: &[u8]) -> bool {
 /// the drift bounds hold for it. An absolute symbol stays put, and a
 /// linker-defined one is only finalized with the relaxed layout; mold leaves
 /// both unrelaxed too.
-fn movable_globals(layout: &RelaxLayout<'_, '_>) -> Vec<bool> {
-    layout
-        .resolution
-        .globals
-        .par_iter()
+fn movable_globals(par: &bald_par::Par, layout: &RelaxLayout<'_, '_>) -> Vec<bool> {
+    par.iter(&layout.resolution.globals)
         .map(|global| match global.def {
             Definition::Section(r) => !layout.files[r.file.index()].symbols[r.sym.index()].is_abs(),
             Definition::Common { .. } | Definition::Dynamic { .. } => true,
@@ -463,7 +460,8 @@ pub fn plan_layout<'link>(
             }
         }
     }
-    plan(RelaxLayout {
+    let isa = (0..if relax { files.len() } else { 0 }).map(|_| bald_par::Once::new()).collect::<Vec<_>>();
+    let layout = RelaxLayout {
         files,
         resolution,
         outsecs: &layout.sections.outsecs,
@@ -479,16 +477,17 @@ pub fn plan_layout<'link>(
         drift: &drift,
         plt,
         icf: &icf,
-        isa: &(0..if relax { files.len() } else { 0 }).map(|_| std::sync::OnceLock::new()).collect::<Vec<_>>(),
-    })
+        isa: &isa,
+    };
+    bald_par::temp_root(|par| plan(par, layout))
 }
 
 /// Plan every executable section's deletions once, on the unrelaxed layout
 /// (see the module comment).
-fn plan(layout: RelaxLayout<'_, '_>) -> anyhow::Result<Deletions> {
+fn plan(par: &bald_par::Par, layout: RelaxLayout<'_, '_>) -> anyhow::Result<Deletions> {
     let files = layout.files;
     let gp = GpWindow::new(&layout);
-    let movable = if layout.relax { movable_globals(&layout) } else { Vec::new() };
+    let movable = if layout.relax { movable_globals(par, &layout) } else { Vec::new() };
     // A page or less of surviving code cannot repay parallel planning.
     let code_bytes: u64 =
         layout.outsecs.iter().filter(|section| section.flags & SHF_EXECINSTR != 0).map(|section| section.size).sum();
@@ -499,8 +498,8 @@ fn plan(layout: RelaxLayout<'_, '_>) -> anyhow::Result<Deletions> {
         // available workers idle solely because of a fixed batch size.
         (files.len() / rayon::current_num_threads()).clamp(1, 4)
     };
-    let per_file: Vec<anyhow::Result<Vec<_>>> = files
-        .par_iter()
+    let per_file: Vec<anyhow::Result<Vec<_>>> = par
+        .iter(files)
         .with_min_len(files_per_task)
         .enumerate()
         .map(|(file_idx, obj)| {

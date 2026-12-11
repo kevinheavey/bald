@@ -110,6 +110,15 @@ pub fn scan_prepare(
     resolution: &Resolution,
     opts: ScanPrepareOptions<'_>,
 ) -> Result<ScanPrepare> {
+    bald_par::temp_root(|par| scan_prepare_in(par, files, dsos, resolution, opts))
+}
+fn scan_prepare_in(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    dsos: &[bald_dynamic::SharedObject],
+    resolution: &Resolution,
+    opts: ScanPrepareOptions<'_>,
+) -> Result<ScanPrepare> {
     let ScanPrepareOptions {
         memtag,
         diagnostics,
@@ -143,18 +152,18 @@ pub fn scan_prepare(
     let (gnu_executable_tls, gnu_weak_executable_tls) =
         bald_layout_gnu_got_exports::tls_binding(files, !lld_exports && !shared, pie_loader || !dsos.is_empty(), pie);
     let list_only_exports = !shared && !export_dynamic && dynamic_list.is_some();
-    let has_ifuncs = files.par_iter().any(|obj| obj.symbol_features.has_ifunc());
+    let has_ifuncs = par.iter(files).any(|obj| obj.symbol_features.has_ifunc());
     let collect_ifuncs = shared
         && !lld_exports
         && has_ifuncs
         && files.first().is_some_and(|file| matches!(file.e_machine, EM_ARM | EM_PPC | EM_SPARCV9));
-    let ifunc_exports = std::sync::Mutex::new(Vec::new());
+    let ifunc_exports = bald_par::Mutex::new(Vec::new());
     let record_ifunc = |global: &Global| {
         if let Definition::Section(origin) = global.def
             && files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
             && (global.visibility() == 3 || files[origin.file.index()].e_machine == EM_ARM)
         {
-            ifunc_exports.lock().unwrap().push(origin);
+            ifunc_exports.with(|exports| exports.push(origin));
         }
     };
     let has_excluded_lto = !excluded_lto_symbols.is_empty();
@@ -180,7 +189,7 @@ pub fn scan_prepare(
     let mut export_node = bald_version_script::ExportNodes::default();
     let mut explicit_ver: FxHashMap<GlobalId, (Vec<u8>, bool)> = FxHashMap::default();
     if shared || export_dynamic || list_only_exports {
-        let nonexported_versions = std::sync::Mutex::new(Vec::new());
+        let nonexported_versions = bald_par::Mutex::new(Vec::new());
         let remember_nonexported = |index: usize, global: &Global, parsed: Option<Option<(&[u8], bool)>>| {
             let unversioned_input =
                 matches!(global.def, Definition::Section(origin) if !files[origin.file.index()].versioned_globals);
@@ -197,10 +206,8 @@ pub fn scan_prepare(
                 && !matches!(global.def, Definition::WeakUndef | Definition::DeferredUndef | Definition::Dynamic { .. })
                 && let Some((version, default)) = parsed.unwrap_or_else(|| split_symver(global.name()).1)
             {
-                nonexported_versions
-                    .lock()
-                    .unwrap()
-                    .push((GlobalId::from_usize_unchecked(index), (version.to_vec(), default)));
+                let entry = (GlobalId::from_usize_unchecked(index), (version.to_vec(), default));
+                nonexported_versions.with(|versions| versions.push(entry));
             }
         };
         let exported_vis = |id: GlobalId, g: &Global| {
@@ -292,8 +299,8 @@ pub fn scan_prepare(
                         !version.is_some_and(|(_, default)| !default && defaults.contains(base))
                     });
                 }
-                let versions: Vec<_> = exports
-                    .par_iter()
+                let versions: Vec<_> = par
+                    .iter(&exports)
                     .filter_map(|&gidx| {
                         split_symver(resolution.globals[gidx.index()].name())
                             .1
@@ -359,7 +366,7 @@ pub fn scan_prepare(
                 }
             }
         }
-        explicit_ver.extend(nonexported_versions.into_inner().unwrap());
+        explicit_ver.extend(nonexported_versions.into_inner());
     }
     if shared {
         bald_layout_version_checks::undeclared(version_script, resolution, files, &explicit_ver, lld_exports)?;
@@ -465,8 +472,7 @@ pub fn scan_prepare(
         let found: Vec<Option<GlobalId>> = if !resolution.dso_name_globals.is_empty() {
             resolution.dso_name_globals.clone()
         } else {
-            bald_dynamic::export_candidate_names(dsos, &needed.libraries)
-                .par_iter()
+            par.iter(&bald_dynamic::export_candidate_names(dsos, &needed.libraries))
                 .map(|name| lookup_export(resolution, name, version_script, lld_exports, dsos))
                 .collect()
         };
@@ -499,7 +505,7 @@ pub fn scan_prepare(
         };
         let indices: Vec<GlobalId> =
             if bald_performance_policy::symbols::PRODUCTION.parallel_export_filter(exports.len()) {
-                exports.par_iter().copied().filter(classify).collect()
+                par.iter(&exports).copied().filter(classify).collect()
             } else {
                 exports.iter().copied().filter(classify).collect()
             };
@@ -573,7 +579,7 @@ pub fn scan_prepare(
         has_interposable,
         has_absolute,
         has_ifuncs,
-        ifunc_exports: ifunc_exports.into_inner().unwrap(),
+        ifunc_exports: ifunc_exports.into_inner(),
     })
 }
 pub fn scan_pre(
@@ -667,31 +673,34 @@ pub fn scan_pre(
         arm: opts.arm,
     };
     let noload = opts.prepare.script.filter(|script| bald_layout_script_flags::has_noload(script));
-    let mut per_file_got: Vec<ScanResult> = par_collect_ok(files.par_iter().enumerate().map(|(file_idx, obj)| {
-        let mut result = scan_file(&scan_context, FileId::from_usize_unchecked(file_idx), obj, {
-            let (addr, len) = placements[file_idx];
-            unsafe { std::slice::from_raw_parts(addr as *const Placement, len) }
-        })?;
-        if !result.absolute_sites.is_empty()
-            && (noload.is_some()
-                || obj
-                    .sections
-                    .iter()
-                    .enumerate()
-                    .any(|(index, section)| section.sh_type == SHT_NOBITS && !obj.relas.get(index).is_empty()))
-        {
-            noload::filter_sites(
-                &mut result,
-                noload,
-                files,
-                resolution,
-                (&gflags, &ifunc_exports),
-                FileId::from_usize_unchecked(file_idx),
-                opts,
-            )?;
-        }
-        Ok(result)
-    }))?;
+    let scan = |par: &bald_par::Par| {
+        par_collect_ok(par.iter(files).enumerate().map(|(file_idx, obj)| {
+            let mut result = scan_file(&scan_context, FileId::from_usize_unchecked(file_idx), obj, {
+                let (addr, len) = placements[file_idx];
+                unsafe { std::slice::from_raw_parts(addr as *const Placement, len) }
+            })?;
+            if !result.absolute_sites.is_empty()
+                && (noload.is_some()
+                    || obj
+                        .sections
+                        .iter()
+                        .enumerate()
+                        .any(|(index, section)| section.sh_type == SHT_NOBITS && !obj.relas.get(index).is_empty()))
+            {
+                noload::filter_sites(
+                    &mut result,
+                    noload,
+                    files,
+                    resolution,
+                    (&gflags, &ifunc_exports),
+                    FileId::from_usize_unchecked(file_idx),
+                    opts,
+                )?;
+            }
+            Ok(result)
+        }))
+    };
+    let mut per_file_got: Vec<ScanResult> = bald_par::temp_root(scan)?;
     if !lld && opts.arch == Arch::X86 {
         bald_reloc_scan_i386::tls_models::merge(&scan_context, placements, &mut per_file_got)?;
     } else if !lld && opts.arch.is_aarch64() && opts.prepare.shared {

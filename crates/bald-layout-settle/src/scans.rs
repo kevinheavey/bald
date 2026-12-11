@@ -26,17 +26,21 @@ pub fn collect(
             }
         },
         || {
-            let targets = || {
-                files
-                    .par_iter()
-                    .zip(placements)
-                    .map(|(obj, placed)| bald_reloc::has_jump_target(arch, obj, placed))
-                    .try_reduce(|| false, |a, b| Ok(a || b))
-            };
-            if !branches || !targets()? {
+            if !branches {
                 return Ok(Vec::new());
             }
-            files.par_iter().zip(placements).map(|(obj, placed)| bald_reloc::jump_sites(arch, obj, placed)).collect()
+            bald_par::temp_root(|par| {
+                let targets = || {
+                    par.iter(files)
+                        .zip(placements)
+                        .map(|(obj, placed)| bald_reloc::has_jump_target(arch, obj, placed))
+                        .try_reduce(|| false, |a, b| Ok(a || b))
+                };
+                if !targets()? {
+                    return Ok(Vec::new());
+                }
+                par.iter(files).zip(placements).map(|(obj, placed)| bald_reloc::jump_sites(arch, obj, placed)).collect()
+            })
         },
     )
 }
