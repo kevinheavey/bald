@@ -4,6 +4,7 @@
 
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
+use bald_par::{Par, ParIteratorExt};
 use rayon::prelude::*;
 
 use bald_cache_gc_codec::GcPreParts;
@@ -147,7 +148,7 @@ impl<'link> GcPipeline<'link> {
         // scan runs in parallel, and must not while others block on the cell.
         let slot = &self.slots[idx];
         if slot.get().is_none() {
-            let _ = slot.set(file_pre(storage, cache_session, obj).ok());
+            let _ = slot.set(bald_par::temp_root(|par| file_pre(par, storage, cache_session, obj)).ok());
         }
     }
 }
@@ -461,13 +462,11 @@ pub fn precompute<'link>(
     // indices), so a file that passed the warm-relink cache's validators
     // serves its whole precompute from the cache mmap; misses compute it and
     // register their tables for the teardown rewrite.
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Phase A: unconverted until bald-par has an indexed map_par (file_pre's nested scan of a huge object needs a Par in this closure, and par_collect_ok needs an indexed iterator)"
-    )]
-    let per_file: Vec<FilePre<'link>> =
-        par_collect_ok(files.par_iter().map(|obj| file_pre(storage, cache_session, obj)))?;
-    bald_par::temp_root(|par| assemble(par, files, per_file))
+    bald_par::temp_root(|par| {
+        let per_file: Vec<FilePre<'link>> =
+            par_collect_ok(par.iter(files).map_par(|par, obj| file_pre(par, storage, cache_session, obj)))?;
+        assemble(par, files, per_file)
+    })
 }
 
 /// One input file's precompute: link-lifetime slices only.
@@ -487,6 +486,7 @@ struct FilePre<'link> {
 
 /// One file's precompute (see `precompute`).
 fn file_pre<'link>(
+    par: &Par,
     storage: &'link LinkStorage,
     cache_session: CacheRecorder<'link>,
     obj: &ObjectFile<'link>,
@@ -569,12 +569,8 @@ fn file_pre<'link>(
             // chunks in section order into the file's tables.
             if nsec >= 4096 && total >= 1 << 17 && rayon::current_num_threads() > 1 {
                 let per = nsec.div_ceil(rayon::current_num_threads() * 4).max(256);
-                #[expect(
-                    clippy::disallowed_methods,
-                    reason = "Phase A: unconverted; file_pre gets no Par from its callers' parallel maps until bald-par has an indexed map_par"
-                )]
-                let chunks: Vec<Chunk> = (0..nsec.div_ceil(per))
-                    .into_par_iter()
+                let chunks: Vec<Chunk> = par
+                    .into_iter(0..nsec.div_ceil(per))
                     .map(|chunk| {
                         let mut sink = Chunk::default();
                         for si in chunk * per..((chunk + 1) * per).min(nsec) {
@@ -745,12 +741,9 @@ pub fn precompute_pipelined<'link>(
     if missing.len() == files.len() {
         return precompute(storage, cache_session, files);
     }
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "Phase A: unconverted until bald-par has an indexed map_par (file_pre's nested scan of a huge object needs a Par in this closure, and par_collect_ok needs an indexed iterator)"
-    )]
-    let computed: Vec<FilePre<'link>> =
-        par_collect_ok(missing.par_iter().map(|&fi| file_pre(storage, cache_session, files[fi])))?;
+    let computed: Vec<FilePre<'link>> = bald_par::temp_root(|par| {
+        par_collect_ok(par.iter(&missing).map_par(|par, &fi| file_pre(par, storage, cache_session, files[fi])))
+    })?;
     let mut computed = missing.iter().copied().zip(computed);
     let per_file = (0..files.len()).map(|fi| match slot(fi) {
         Some(fp) => fp,
