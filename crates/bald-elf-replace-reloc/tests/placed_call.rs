@@ -30,10 +30,12 @@ fn relocation(index: u8, kind: u8, offset: u8, addend: i64) -> [u8; 24] {
     bytes
 }
 
+#[allow(dead_code, reason = "named only by kani::stub")]
 fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
     panic!("successful link built a diagnostic")
 }
 
+#[allow(dead_code, reason = "named only by kani::stub")]
 fn unexpected_full(_: &Cursor, _: u64, _: u64) -> String {
     panic!("the three contributions must fit in 64 bytes")
 }

@@ -52,7 +52,7 @@ fn emitted_loads_map_file_bytes_and_exclude_bss() {
     let segments = vec![Segment::read(&image, 64).unwrap(), Segment::read(&image, 120).unwrap()];
     let parsed = Elf {
         data: &image,
-        header: Header { kind: 2, machine: 62, phoff: 64, shoff: 0, phnum: 2, shnum: 0, shstrndx: 0 },
+        header: Header { kind: 2, machine: 62, phoff: 64, shoff: 0, phnum: 2, shstrndx: 0 },
         sections: Vec::new(),
         segments,
         extended: None,

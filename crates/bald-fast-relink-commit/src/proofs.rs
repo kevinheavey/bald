@@ -8,6 +8,7 @@ use bald_input_patch_spans::PatchWindow;
 use bald_output_patch_validate::{ValidatedWindowPatch, validate_patch_plan};
 use bald_output_patch_windows::copy_window;
 
+#[allow(dead_code, reason = "named only by kani::stub")]
 fn unexpected_loader(_: &[u8], _: &PatchPlan) -> anyhow::Result<()> {
     unreachable!("a pending binding reached loader validation")
 }

@@ -165,7 +165,7 @@ def compiled_chain(binary, root):
         obj = root / f"m{i}.o"
         subprocess.run(["gcc", "-c", "-x", "c", "-", "-o", obj, "-O1", "-ffreestanding", "-fno-pie",
                         "-fno-common", "-fno-merge-constants", "-fno-asynchronous-unwind-tables",
-                        "-fno-stack-protector", "-fno-optimize-sibling-calls"], input=source, text=True, check=True)
+                        "-fno-stack-protector", "-fno-optimize-sibling-calls", "-fcf-protection=none"], input=source, text=True, check=True)
         images[f"m{i}"] = obj.read_bytes()
     for names in (order, order[::-1]):
         for reserved in (False, True):

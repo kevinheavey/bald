@@ -33,6 +33,7 @@ pub(super) fn recorded(data: &[u8], incremental: bool, names: &NameHashContext) 
         has_dynsym: false,
         symtab_off: 0,
         dynsym_off: 0,
+        opaque: false,
     })
     .unwrap();
     let path_offset = CacheHeader::data_offset(1).unwrap();
@@ -44,9 +45,11 @@ pub(super) fn recorded(data: &[u8], incremental: bool, names: &NameHashContext) 
     CacheHeader {
         generation: [19; 16],
         code_root: [0; 16],
+        elf_state: None,
         entry_count: 1,
         args_hash: 1,
         rename_args_hash: 2,
+        strict_churn: Default::default(),
         output: CacheOutputIdentity::default(),
         notes_offset,
         notes_len,
