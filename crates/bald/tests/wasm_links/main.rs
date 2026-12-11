@@ -13,6 +13,7 @@ mod harness;
 mod hidden_weak_pic_functions;
 mod index_space_order;
 mod lto_shared_memory_tls;
+mod lto_object_outputs;
 mod lto_with_pic;
 mod mllvm_values;
 mod native_bitcode_mixing;
