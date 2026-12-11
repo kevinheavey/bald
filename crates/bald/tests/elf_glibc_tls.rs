@@ -1037,7 +1037,9 @@ int main(void) {
     active = 0;
     _tile_stored(2, target, 64);
     _tile_release();
-    if (result != 1 || !allocations || memcmp(source, target, sizeof source)) return 3;
+    if (result != 1) return 3;
+    if (!allocations) return 4;
+    if (memcmp(source, target, sizeof source)) return 5;
     puts("AMX preserved");
     return dlclose(handle);
 }
@@ -1045,9 +1047,36 @@ int main(void) {
         &["-fPIE", "-mamx-tile", "-O1"],
     );
     let image = link(&t, "amx", &[&main], &["-pie", "-rdynamic", "-ldl"]);
-    let out = Command::new(image).env("GLIBC_TUNABLES", "glibc.rtld.optional_static_tls=0").output().unwrap();
+    let run =
+        |image: &Path| Command::new(image).env("GLIBC_TUNABLES", "glibc.rtld.optional_static_tls=0").output().unwrap();
+    let out = run(&image);
     if out.status.code() == Some(77) {
         eprintln!("skipping AMX TLS descriptor check: kernel tile permission unavailable");
+        return;
+    }
+    // Keeping the tiles across the descriptor's slow path is the loader's
+    // `_dl_tlsdesc_dynamic` work (older glibc releases skip it), not the linker's: the
+    // same program linked by the system linker shows whether this loader
+    // does it. Where it does not, Bald's link must fail the check alike.
+    let reference = t.path("reference");
+    std::fs::create_dir_all(&reference).unwrap();
+    let module = t.path("dynamic0.so.o");
+    output_ok(
+        Command::new("cc")
+            .arg(&module)
+            .args(["-shared", "-Wl,--no-as-needed", "-Wl,-soname,dynamic0.so", "-lc", "-o"])
+            .arg(reference.join("dynamic0.so")),
+        "reference link of dynamic0.so",
+    );
+    let reference_image = reference.join("amx");
+    output_ok(
+        Command::new("cc").arg(&main).args(["-pie", "-rdynamic", "-ldl", "-o"]).arg(&reference_image),
+        "reference link of amx",
+    );
+    let expected = run(&reference_image);
+    if !expected.status.success() {
+        eprintln!("this loader does not preserve AMX tiles in TLS descriptors: {:?}", expected.status);
+        assert_eq!(out.status.code(), expected.status.code(), "{}", String::from_utf8_lossy(&out.stderr));
         return;
     }
     assert!(out.status.success(), "{:?}: {}", out.status, String::from_utf8_lossy(&out.stderr));
