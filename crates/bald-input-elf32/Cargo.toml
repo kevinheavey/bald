@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-splice.workspace = true
 bald-input-ppc64-opd.workspace = true
 bald-elf-loongarch.workspace = true
 bald-elf-i386.workspace = true
@@ -25,6 +26,10 @@ bald-elf-byteorder.workspace = true
 bald-input-be64.workspace = true
 bald-input-decompress.workspace = true
 bald-input-storage.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+memmap2.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

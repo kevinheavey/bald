@@ -435,6 +435,7 @@ bald-input-section-classify = { path = "crates/bald-input-section-classify", ver
 bald-input-selection = { path = "crates/bald-input-selection", version = "2.0.0" }
 bald-input-shared = { path = "crates/bald-input-shared", version = "2.0.0" }
 bald-input-snapshots = { path = "crates/bald-input-snapshots", version = "2.0.0" }
+bald-input-splice = { path = "crates/bald-input-splice", version = "1.0.0" }
 bald-input-storage = { path = "crates/bald-input-storage", version = "4.0.0" }
 bald-input-types = { path = "crates/bald-input-types", version = "2.0.0" }
 bald-input-window-proof = { path = "crates/bald-input-window-proof", version = "2.0.0" }

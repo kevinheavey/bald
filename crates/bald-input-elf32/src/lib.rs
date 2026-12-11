@@ -111,9 +111,9 @@ fn widen<'link, const SUMMARY: bool>(
     // One instantiation per byte order: the little-endian targets' widening
     // does not test the order per field.
     if data.len() > 5 && data[5] == ELFDATA2MSB {
-        widen_in::<true, false>(storage, name, data, SUMMARY)
+        widen_in::<true, false>(storage, name, data, SUMMARY, true)
     } else {
-        widen_in::<false, false>(storage, name, data, SUMMARY)
+        widen_in::<false, false>(storage, name, data, SUMMARY, true)
     }
 }
 
@@ -125,6 +125,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
     name: &str,
     data: &'link [u8],
     summary: bool,
+    allow_splice: bool,
 ) -> Result<&'link [u8]> {
     const EHDR32: usize = 52;
     const SHDR32: usize = 40;
@@ -268,6 +269,11 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
             }
         }
     }
+    // A whole object mapped from its file keeps the sections widening
+    // copies verbatim where they are, after a prefix holding the rest
+    // (`bald_input_splice`); everything else is laid out as before.
+    let splice = allow_splice && !DEDUP && e_type == ET_REL && !summary && data.len() >= bald_input_splice::MINIMUM;
+    let mut spliced = vec![false; shnum];
     let mut new_off = vec![0u64; shnum];
     let mut new_size = vec![0u64; shnum];
     let mut new_type = vec![0u32; shnum];
@@ -329,6 +335,10 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         };
         new_entsize[i] = entsize;
         new_size[i] = if sh_type == SHT_NOBITS { h[5] as u64 } else { size as u64 };
+        if splice && keep[i] && size != 0 && verbatim::<BE>(h) {
+            spliced[i] = true;
+            continue;
+        }
         if DEDUP && size != 0 {
             let key = alias_key(h);
             if let Some(&offset) = copies.get(&key) {
@@ -341,7 +351,7 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
             if DEDUP {
                 bail!("{name}: overlapping sections amplify the ELF32 image");
             }
-            return widen_in::<BE, true>(storage, name, data, summary);
+            return widen_in::<BE, true>(storage, name, data, summary, allow_splice);
         };
         len = next;
     }
@@ -351,16 +361,32 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
         if DEDUP {
             bail!("{name}: overlapping sections amplify the ELF32 image");
         }
-        return widen_in::<BE, true>(storage, name, data, summary);
+        return widen_in::<BE, true>(storage, name, data, summary, allow_splice);
     }
     let shoff = len.next_multiple_of(8);
     let total = shoff + shnum * size_of::<Shdr>();
-    let out = storage.with_arena(|arena| arena.alloc_filled(total));
+    let mut image = None;
+    if spliced.contains(&true) {
+        let Some(reserved) = bald_input_splice::splice(storage, total, data) else {
+            return widen_in::<BE, DEDUP>(storage, name, data, summary, false);
+        };
+        for (i, h) in headers.iter().enumerate() {
+            if spliced[i] {
+                new_off[i] = (reserved.content_offset() + h[4] as usize) as u64;
+            }
+        }
+        image = Some(reserved);
+    }
+    let mut copied = None;
+    let out: &mut [u8] = match image.as_mut() {
+        Some(image) => image.prefix(),
+        None => copied.insert(storage.with_arena(|arena| arena.alloc_filled(total))),
+    };
 
     // New copies are laid out monotonically; only aliases point backward.
     let mut copied_end = 0;
     for (i, h) in headers.iter().enumerate() {
-        if !keep[i] || h[1] == SHT_NOBITS {
+        if !keep[i] || h[1] == SHT_NOBITS || spliced[i] {
             continue;
         }
         let at = new_off[i] as usize;
@@ -565,7 +591,28 @@ fn widen_in<'link, const BE: bool, const DEDUP: bool>(
             }
         }
     }
-    Ok(out)
+    match image {
+        Some(image) => Ok(image.finish()),
+        None => Ok(copied.expect("the image was copied")),
+    }
+}
+
+/// Whether widening copies a section's bytes unchanged: not a table it
+/// widens, and, in a big-endian file, not one `swap_verbatim_table` turns.
+fn verbatim<const BE: bool>(h: &[u32; 10]) -> bool {
+    !matches!(h[1], SHT_SYMTAB | SHT_DYNSYM | SHT_REL | SHT_RELA | SHT_DYNAMIC | SHT_NOBITS)
+        && !(BE
+            && (matches!(
+                h[1],
+                SHT_GROUP
+                    | SHT_SYMTAB_SHNDX
+                    | SHT_HASH
+                    | SHT_GNU_VERSYM
+                    | SHT_GNU_VERDEF
+                    | SHT_GNU_VERNEED
+                    | SHT_GNU_HASH
+                    | SHT_LLVM_CALL_GRAPH_PROFILE
+            ) || u64::from(h[2]) & SHF_COMPRESSED != 0))
 }
 
 /// The tables a 32-bit file carries at the width they have in a 64-bit one,
