@@ -99,6 +99,15 @@ pub fn arena_huge_min(workers: Option<usize>) -> usize {
     if workers.is_some_and(|workers| workers >= 4 && !early_arena_huge_pages(workers)) { 16 << 20 } else { 2 << 20 }
 }
 
+/// Whether buffers filled as soon as they are allocated take huge pages.
+/// A huge-page fault zeroes 2 MiB on one worker; a wide pool spreads small
+/// faults over more cores instead. Linking CMake's debug build for s390x,
+/// whose 1.3 GB of objects are transcoded into such buffers, took 9% less
+/// time with them at 8 workers and 3-6% more at 16-24 (2026-12-11, i9).
+pub fn filled_huge_pages(workers: Option<usize>) -> bool {
+    workers.is_none_or(|workers| workers <= 8)
+}
+
 #[cfg(any(target_os = "linux", test))]
 fn small_link_budget(input: u64, available: u64) -> usize {
     let metadata = input / 2;
@@ -165,6 +174,32 @@ pub unsafe fn large_heap(address: *mut libc::c_void, bytes: usize) {
     pressure::poll();
     unsafe {
         advise(address, bytes, &LARGE);
+    }
+}
+
+/// `large_heap` for the whole `granule`-aligned pages inside an allocation,
+/// leaving the partial pages at either end, which may hold a neighbour's
+/// bytes, as they are. `granule` must be a power of two no smaller than the
+/// system page.
+///
+/// # Safety
+/// `address..address + bytes` must be a live heap allocation or lie inside a
+/// retained private anonymous mapping.
+pub unsafe fn large_heap_within(address: *mut u8, bytes: usize, granule: usize) {
+    debug_assert!(granule.is_power_of_two());
+    let address = address as usize;
+    let (Some(start), Some(end)) = (address.checked_next_multiple_of(granule), address.checked_add(bytes)) else {
+        return;
+    };
+    let end = end & !(granule - 1);
+    if end > start {
+        // Bounded by free huge memory: with free memory fragmented,
+        // unbudgeted advice turned these faults into synchronous compaction.
+        // SAFETY: only whole pages inside the caller's allocation are
+        // advised; advice never discards or writes data.
+        unsafe {
+            large_heap(start as *mut libc::c_void, end - start);
+        }
     }
 }
 

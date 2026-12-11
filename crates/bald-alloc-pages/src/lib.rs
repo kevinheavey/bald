@@ -239,20 +239,10 @@ pub unsafe fn outside_alloc<const ZEROED: bool>(layout: Layout) -> *mut u8 {
 #[cfg(target_os = "linux")]
 #[inline(never)]
 fn advise_heap_pages(ptr: *mut u8, size: usize) {
-    let address = ptr as usize;
-    let Some(end) = address.checked_add(size) else {
-        return;
-    };
-    let start = (address + PAGE - 1) & !(PAGE - 1);
-    let end = end & !(PAGE - 1);
-    if end > start {
-        // Bounded by free huge memory: with free memory fragmented,
-        // unbudgeted advice turned these faults into synchronous compaction.
-        // SAFETY: only complete pages inside this live allocation are advised.
-        // System retains ownership; the advice never discards or writes data.
-        unsafe {
-            bald_memory_advice::large_heap(start as *mut libc::c_void, end - start);
-        }
+    // SAFETY: a live allocation System owns; the advice never discards or
+    // writes data.
+    unsafe {
+        bald_memory_advice::large_heap_within(ptr, size, PAGE);
     }
 }
 

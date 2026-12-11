@@ -254,8 +254,13 @@ impl LinkStorage {
 impl<'link> LinkArena<'_, 'link> {
     #[inline(always)]
     pub fn alloc(&mut self, len: usize) -> &'link mut [u8] {
-        let len = validate_arena_size(len);
         self.state.alloc(self.storage, len)
+    }
+
+    /// `alloc`, for a buffer filled at once; see `AlignArena::alloc_filled`.
+    #[inline(always)]
+    pub fn alloc_filled(&mut self, len: usize) -> &'link mut [u8] {
+        self.state.alloc_filled(self.storage, len)
     }
 
     /// Shrink the latest complete allocation, scrubbing its written tail.
