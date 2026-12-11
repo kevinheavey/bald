@@ -933,7 +933,10 @@ went parallel: placement's COMDAT selection and discarded-copy checks
 (`bald-pe-incr-select`, its `discards`), the discarded-COMDAT digest (its
 sorts compare long mangled names), and `pull`'s passes over every symbol.
 Layout fell from 0.44 s to 0.31-0.35 s and the patch to 1.37-1.44 s,
-against 1.45 s for the full link from the same inputs. To repeat it
+against 1.45 s for the full link from the same inputs. Hashing each
+external's name once, in parallel (placement hashed some in three passes,
+and one pass hashed every symbol, statics too), brought layout to 0.26 s
+and the patch to 1.30-1.33 s against 1.46 s. To repeat it
 without recompiling, stash the five libraries commit 113 changes
 (clangSema, clangBasic and the three holding the revision string) at both
 commits and swap them around a full link; a copied output directory does
