@@ -20,6 +20,7 @@ run: these executables need their whole runtime directory to start.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import json
 import os
@@ -157,7 +158,13 @@ def main():
     parser.add_argument('--sources', nargs='+', help='Files to edit, in turn (default: the app\'s list)')
     parser.add_argument('--edits-per-file', type=int, default=2,
                         help='Consecutive edits to each file, as an edit loop revisits one file')
+    parser.add_argument('--commits', metavar='BASE..HEAD',
+                        help='Instead of edits, step through these first-parent commits of the source (fetched '
+                             'already): a series of commits, built and linked one by one')
     parser.add_argument('--arms', nargs='+', choices=ARMS, default=['bald-incremental'])
+    parser.add_argument('--trace-step', type=int, nargs='+', default=[],
+                        help="Record this step's incremental link's CPU stacks (scripts/windows-cpu-stacks.md) "
+                             'in the evidence directory')
     parser.add_argument('--jobs', type=int, default=os.cpu_count())
     parser.add_argument('--evidence', type=Path,
                         default=Path(os.environ.get('USERPROFILE', '.')) / 'bald-results/incremental-apps')
@@ -200,6 +207,16 @@ def main():
         inputs = replay.direct_inputs(build, ninja, app['target'])
         command = [ninja, '-C', build, '-j', args.jobs]
     edited: set[Path] = set()
+    git = lambda *a: subprocess.run(['git', '-C', str(source), *a], check=True, capture_output=True,
+                                    text=True).stdout.strip()
+    commits, started_at = [], git('rev-parse', 'HEAD')
+    if args.commits:
+        base = args.commits.split('..')[0]
+        commits = git('rev-list', '--reverse', '--first-parent', args.commits).split()
+        if git('rev-parse', base) != started_at:
+            git('checkout', '-q', '--detach', base)
+        args.steps = len(commits)
+        report['commits'] = args.commits
 
     def rebuild() -> bool:
         return replay.log_run([*command, *inputs], build, log, env, check=False) == 0
@@ -207,7 +224,9 @@ def main():
     def restore():
         for path in edited:
             subprocess.run(['git', '-C', str(source), 'checkout', '--', str(path.relative_to(source))], check=True)
-        if edited:
+        if commits:
+            git('checkout', '-q', '--detach', started_at)
+        if edited or commits:
             rebuild()
 
     if not rebuild():
@@ -217,7 +236,25 @@ def main():
     try:
         for step in range(args.steps + 1):
             record = {'step': step, 'links': {}}
-            if step:
+            if step and commits:
+                commit = commits[step - 1]
+                git('checkout', '-q', '--detach', commit)
+                record.update(commit=commit[:10], kind='commit', file=git('log', '-1', '--format=%s', commit)[:60])
+                before = stamps(build, inputs)
+                started = time.perf_counter()
+                record['compile_failed'] = not rebuild()
+                record['rebuild_seconds'] = time.perf_counter() - started
+                after = stamps(build, inputs)
+                record['changed_inputs'] = sorted(name for name in after if after[name] != before.get(name))
+                if not record['changed_inputs'] or record['compile_failed']:
+                    # A build relinks only when an input changed.
+                    print(f'step {step} {record["commit"]}: '
+                          f'{"compile failed" if record["compile_failed"] else "no link input changed"}  '
+                          f'{record["file"]}', flush=True)
+                    report['steps'].append(record)
+                    save_json(report_path, report)
+                    continue
+            elif step:
                 path = source / sources[(step - 1) // args.edits_per_file % len(sources)]
                 kind = args.kinds[(step - 1) % len(args.kinds)]
                 original = path.read_text(encoding='utf-8')
@@ -252,10 +289,17 @@ def main():
                 link_env.pop('BALD_CACHE', None)
                 if arm == 'bald-full':
                     link_env['BALD_CACHE'] = '0'
+                traced = step in args.trace_step and arm == 'bald-incremental'
+                if traced:
+                    profile = Path(__file__).with_name('windows-cpu-stacks.wprp')
+                    subprocess.run(['wpr', '-start', f'{profile}!BaldStacks', '-instancename', 'BaldReplay'], check=True)
                 started = time.perf_counter()
                 process = subprocess.run([str(bald), '--stats', '@' + str(rsp)], cwd=manifest['cwd'], env=link_env,
                                          capture_output=True, text=True, errors='replace')
                 seconds = time.perf_counter() - started
+                if traced:
+                    subprocess.run(['wpr', '-stop', str(directory / f'step-{step}.etl'), '-instancename', 'BaldReplay'],
+                                   check=True)
                 (out_dir / f'link-{step}.log').write_text(process.stdout + process.stderr, encoding='utf-8')
                 sample = {'seconds': seconds, 'exit_code': process.returncode,
                           'worker_seconds': replay.wait_for_workers(bald), 'outcome': replay.outcome(process.stderr)}
@@ -263,13 +307,19 @@ def main():
                 changed = len(record.get('changed_inputs', []))
                 print(f'step {step} {arm}: {seconds:.3f}s {sample["outcome"]} '
                       f'{"FAILED " + str(process.returncode) if process.returncode else ""}'
-                      f'{" " + record["kind"] + " " + record["file"] if step else ""}'
+                      f'{" " + record["kind"] + " " + record.get("commit", "") + " " + record["file"] if step else ""}'
                       f'{" changed " + str(changed) if step else ""}'
                       f'{" compile-failed" if record.get("compile_failed") else ""}', flush=True)
             report['steps'].append(record)
             save_json(report_path, report)
     finally:
         restore()
+    # What the series cost each arm, past the full link that starts it.
+    for arm in args.arms:
+        links = [step['links'][arm] for step in report['steps'][1:] if arm in step.get('links', {})]
+        outcomes = Counter(link['outcome'].split(':')[0] for link in links)
+        print(f'TOTAL {arm}: {sum(link["seconds"] for link in links):.3f}s over {len(links)} links '
+              f'{dict(outcomes)}', flush=True)
     print('REPORT', report_path, flush=True)
     return 0
 
