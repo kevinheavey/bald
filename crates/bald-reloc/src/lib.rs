@@ -123,7 +123,7 @@ pub fn build_global_flags(
     if rayon::current_num_threads() == 1 {
         globals.iter().enumerate().map(classify).collect()
     } else {
-        globals.par_iter().enumerate().map(classify).collect()
+        bald_par::temp_root(|par| par.iter(globals).enumerate().map(classify).collect())
     }
 }
 #[inline(always)]
@@ -709,19 +709,21 @@ pub fn relr_words(
 /// exist before symbol values do.
 pub fn relr_words_of(files: &[FileRef], resolution: &Resolution, layout: RelrLayout<'_, '_>) -> Result<Vec<u64>> {
     let size = if layout.word == 4 { bald_elf_relr::WordSize::Four } else { bald_elf_relr::WordSize::Eight };
-    Ok(bald_elf_relr::encode(&mut relr_addresses(files, resolution, layout)?, size))
+    let mut addresses = bald_par::temp_root(|par| relr_addresses(par, files, resolution, layout))?;
+    Ok(bald_elf_relr::encode(&mut addresses, size))
 }
 // Select the deletion-aware loop once per link. Ordinary RELR tables can
 // contain millions of sites and must not probe the empty map at each one.
 fn relr_input_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: bool>(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     layout: RelrLayout<'_, '_>,
     tags: &bald_aarch64_memtag::relocations::Tags,
 ) -> Result<Vec<u64>> {
     let address_mask = if layout.unaligned_words { layout.word - 1 } else { 1 };
-    let per_file = files
-        .par_iter()
+    let per_file = par
+        .iter(files)
         .enumerate()
         .map(|(fi, obj)| -> Result<Vec<u64>> {
             // Sparse objects keep the direct walk: grouping single-site
@@ -859,7 +861,12 @@ fn relr_sparse_addresses<const RELAXED: bool, const CAPPED: bool, const TAGGED: 
 /// Sorted R_*_RELATIVE site addresses admitted by [`relr_packable`]. Both RELR
 /// sizing and writing use this list, mirroring `write_dynamic`: apply already
 /// wrote S+A, and the loader adds the bias.
-fn relr_addresses(files: &[FileRef], resolution: &Resolution, layout: RelrLayout<'_, '_>) -> Result<Vec<u64>> {
+fn relr_addresses(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    resolution: &Resolution,
+    layout: RelrLayout<'_, '_>,
+) -> Result<Vec<u64>> {
     let empty = bald_aarch64_memtag::relocations::Tags::default();
     let tags = layout.memtag.unwrap_or(&empty);
     let mut addrs = if !layout.pie {
@@ -867,14 +874,14 @@ fn relr_addresses(files: &[FileRef], resolution: &Resolution, layout: RelrLayout
     } else {
         let capped = layout.outsecs.iter().any(|section| section.script_input_policy.subalign().is_some());
         match (layout.deletions.is_empty(), capped, tags.is_empty()) {
-            (true, false, true) => relr_input_addresses::<false, false, false>(files, resolution, layout, tags)?,
-            (true, true, true) => relr_input_addresses::<false, true, false>(files, resolution, layout, tags)?,
-            (false, false, true) => relr_input_addresses::<true, false, false>(files, resolution, layout, tags)?,
-            (false, true, true) => relr_input_addresses::<true, true, false>(files, resolution, layout, tags)?,
-            (true, false, false) => relr_input_addresses::<false, false, true>(files, resolution, layout, tags)?,
-            (true, true, false) => relr_input_addresses::<false, true, true>(files, resolution, layout, tags)?,
-            (false, false, false) => relr_input_addresses::<true, false, true>(files, resolution, layout, tags)?,
-            (false, true, false) => relr_input_addresses::<true, true, true>(files, resolution, layout, tags)?,
+            (true, false, true) => relr_input_addresses::<false, false, false>(par, files, resolution, layout, tags)?,
+            (true, true, true) => relr_input_addresses::<false, true, false>(par, files, resolution, layout, tags)?,
+            (false, false, true) => relr_input_addresses::<true, false, false>(par, files, resolution, layout, tags)?,
+            (false, true, true) => relr_input_addresses::<true, true, false>(par, files, resolution, layout, tags)?,
+            (true, false, false) => relr_input_addresses::<false, false, true>(par, files, resolution, layout, tags)?,
+            (true, true, false) => relr_input_addresses::<false, true, true>(par, files, resolution, layout, tags)?,
+            (false, false, false) => relr_input_addresses::<true, false, true>(par, files, resolution, layout, tags)?,
+            (false, true, false) => relr_input_addresses::<true, true, true>(par, files, resolution, layout, tags)?,
         }
     };
     // GOT `Addr` slots holding base-relative addresses (any PIC output).
@@ -907,7 +914,7 @@ fn relr_addresses(files: &[FileRef], resolution: &Resolution, layout: RelrLayout
             }
         }
     }
-    addrs.par_sort_unstable();
+    par.sort_unstable(&mut addrs);
     Ok(addrs)
 }
 /// The dynamic symbol a GOT slot's record names: the target's, when the

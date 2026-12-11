@@ -874,6 +874,19 @@ pub fn scan_file_x86_64(
     object: &ObjectFile,
     placements: &[Placement],
 ) -> Result<ScanResult> {
+    scan_file_in(None, inputs, options, file, object, placements)
+}
+
+/// [`scan_file_x86_64`], with the caller's `par` when it has one; without,
+/// a large object's parallel section scan takes a temporary root.
+pub(crate) fn scan_file_in(
+    par: Option<&bald_par::Par>,
+    inputs: &ScanCommonInputs<'_>,
+    options: X86ScanOptions<'_>,
+    file: FileId,
+    object: &ObjectFile,
+    placements: &[Placement],
+) -> Result<ScanResult> {
     let cx = FileCx::new(inputs, file, object);
     // A local absolute symbol (`.set`) is checked in this file's PIC scan
     // too. Every object has an absolute STT_FILE, which nothing relocates
@@ -908,14 +921,19 @@ pub fn scan_file_x86_64(
     // A single large object's section ranges scan in parallel; their demands
     // concatenate in section order, so `finish`'s first-occurrence dedup gives
     // the serial result.
-    let parts = ranges
-        .into_par_iter()
-        .map(|sections| {
-            let mut demands = new_demands();
-            scan_sections(&mut { scan }, &cx, placements, sections, &mut demands)?;
-            Ok(demands)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let parallel = |par: &bald_par::Par| {
+        par.into_iter(ranges)
+            .map(|sections| {
+                let mut demands = new_demands();
+                scan_sections(&mut { scan }, &cx, placements, sections, &mut demands)?;
+                Ok(demands)
+            })
+            .collect::<Result<Vec<_>>>()
+    };
+    let parts = match par {
+        Some(par) => parallel(par),
+        None => bald_par::temp_root(parallel),
+    }?;
     let mut demands = new_demands();
     for part in parts {
         demands.extend(part);

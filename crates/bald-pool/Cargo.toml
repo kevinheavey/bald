@@ -22,6 +22,7 @@ bald-pool-policy.workspace = true
 bald-pool-topology.workspace = true
 bald-process-lifetime.workspace = true
 crossbeam-utils = "0.8.21"
+bald-par.workspace = true
 rayon.workspace = true
 
 [lints]
@@ -33,3 +34,4 @@ libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+bald-test-support-par.workspace = true

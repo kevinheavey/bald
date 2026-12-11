@@ -5,11 +5,11 @@ use crate::{
     ALTERNATE_NAMES, ANTI_DEPENDENCIES, DEFINED, EXPORTS, INLINE, NO_DIRECTIVES, SEVERAL_DIRECTIVES, TABLE_SHIFT, file,
     header,
 };
+use bald_par::Mutex;
 use bald_pe_extract_types::CachedArchive;
 use bald_pe_symbol_plan::{RecordedMembers, RecordedPlan, SymbolPlan};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 /// The records of one cache directory, for one link.
 pub struct Recorded<'a> {
@@ -146,17 +146,18 @@ impl<'a> Recorded<'a> {
 
     /// The slot of the archive at `path` in this link, if it has `identity`.
     fn slot(&self, paths: &[PathBuf], path: &[u8], identity: [u64; 3]) -> Option<usize> {
-        let mut guard = self.slots.lock().unwrap_or_else(|e| e.into_inner());
-        let (covered, slots, identities) = &mut *guard;
-        if *covered != paths.len() {
-            *covered = paths.len();
-            *slots = (paths.iter().enumerate())
-                .map(|(slot, path)| (path.as_os_str().as_encoded_bytes().to_vec(), slot))
-                .collect();
-        }
-        let slot = *slots.get(path)?;
-        let current = identities.entry(slot).or_insert_with(|| file(&self.directory, &paths[slot]).map(|(_, id)| id));
-        (*current == Some(identity)).then_some(slot)
+        self.slots.with(|(covered, slots, identities)| {
+            if *covered != paths.len() {
+                *covered = paths.len();
+                *slots = (paths.iter().enumerate())
+                    .map(|(slot, path)| (path.as_os_str().as_encoded_bytes().to_vec(), slot))
+                    .collect();
+            }
+            let slot = *slots.get(path)?;
+            let current =
+                identities.entry(slot).or_insert_with(|| file(&self.directory, &paths[slot]).map(|(_, id)| id));
+            (*current == Some(identity)).then_some(slot)
+        })
     }
 }
 
@@ -168,10 +169,11 @@ impl<'a> Recorded<'a> {
     /// The record of the member at `key`: its archive record's bytes, where
     /// its fields start, and the record's archive table as this link has it.
     fn member(&self, paths: &[PathBuf], (slot, offset): (usize, u64)) -> Option<MemberRecord<'a>> {
-        let mut archives = self.archives.lock().unwrap_or_else(|e| e.into_inner());
-        let loaded = archives.entry(slot).or_insert_with(|| self.load(paths, slot)).as_ref()?;
-        let at = loaded.members.binary_search_by_key(&offset, |&(offset, _)| offset).ok()?;
-        Some((loaded.bytes, loaded.members[at].1, loaded.table.clone()))
+        self.archives.with(|archives| {
+            let loaded = archives.entry(slot).or_insert_with(|| self.load(paths, slot)).as_ref()?;
+            let at = loaded.members.binary_search_by_key(&offset, |&(offset, _)| offset).ok()?;
+            Some((loaded.bytes, loaded.members[at].1, loaded.table.clone()))
+        })
     }
 }
 

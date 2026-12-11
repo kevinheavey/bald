@@ -369,22 +369,26 @@ pub fn record_attributes(
 ) {
     use rayon::prelude::*;
     let aliases = bald_dso_aliases::StrongAliases::default();
-    flags.par_iter_mut().zip(&resolution.globals).for_each(|(flag, global)| {
-        if let Definition::Section(r) = global.def {
-            *flag |= files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
-        } else if gnu_nopie
-            && let Definition::Dynamic { source, sym_type: bald_elf_types::STT_OBJECT, .. } = global.def
-            && source.dso().is_some_and(|provider| {
-                dsos.get(provider.index()).and_then(|dso| dso.definition(global.name())).is_some_and(|symbol| {
-                    symbol.protected
-                        || symbol.weak
-                            && aliases.find(dsos, provider.index(), symbol).is_some_and(|(_, strong)| strong.protected)
+    bald_par::temp_root(|par| {
+        par.iter_mut(flags).zip(&resolution.globals).for_each(|(flag, global)| {
+            if let Definition::Section(r) = global.def {
+                *flag |= files[r.file.index()].symbols[r.sym.index()].st_other & STO_PPC64_LOCAL_MASK;
+            } else if gnu_nopie
+                && let Definition::Dynamic { source, sym_type: bald_elf_types::STT_OBJECT, .. } = global.def
+                && source.dso().is_some_and(|provider| {
+                    dsos.get(provider.index()).and_then(|dso| dso.definition(global.name())).is_some_and(|symbol| {
+                        symbol.protected
+                            || symbol.weak
+                                && aliases
+                                    .find(dsos, provider.index(), symbol)
+                                    .is_some_and(|(_, strong)| strong.protected)
+                    })
                 })
-            })
-        {
-            // DYNAMIC+RELAXABLE marks an imported object that cannot be copied.
-            *flag |= GF_RELAXABLE;
-        }
+            {
+                // DYNAMIC+RELAXABLE marks an imported object that cannot be copied.
+                *flag |= GF_RELAXABLE;
+            }
+        });
     });
     // A GNU script's `alias = f;` enters `f` where `f` is entered.
     for symbol in &resolution.script_symbols {

@@ -11,9 +11,11 @@ fn response_for(dir: &Path, read: &[&str], argv: &[&str], elf: bool) -> Vec<Stri
 }
 
 fn response_mode(dir: &Path, read: &[&str], argv: &[&str], elf: bool, pe: bool) -> Vec<String> {
-    // The working directory is the process's: one test at a time.
-    static CWD: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _cwd = CWD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    // The working directory is the process's: one test at a time. A turn
+    // spans `write`'s parallel reads; only test threads, never a Rayon
+    // worker, wait for it, so no task of the holder's work waits for it.
+    static CWD: bald_par::Turnstile = bald_par::Turnstile::new();
+    let _cwd = CWD.enter();
     let tar = dir.join("r.tar");
     let transaction = bald_output_io::OutputTransaction::default();
     let reads: Vec<PathBuf> = read.iter().map(PathBuf::from).collect();

@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use bald_par::Once;
+use std::sync::Arc;
 
 type Key = [u8; 16];
 pub const LIMIT: usize = 128 << 20;
@@ -25,7 +26,7 @@ struct Location {
 struct Record {
     key: Key,
     location: Location,
-    loaded: OnceLock<Option<Arc<[u8]>>>,
+    loaded: Once<Option<Arc<[u8]>>>,
 }
 #[derive(Default)]
 pub struct Store {
@@ -142,7 +143,7 @@ impl Store {
             {
                 return None;
             }
-            records.push(Record { key, location, loaded: OnceLock::new() });
+            records.push(Record { key, location, loaded: Once::new() });
         }
         // A concurrent append can change mtime/size without invalidating our
         // immutable prefix; only permit the no-write shortcut if unchanged.

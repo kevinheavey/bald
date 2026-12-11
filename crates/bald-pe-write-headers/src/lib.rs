@@ -600,7 +600,7 @@ pub fn write_checksum(file: &mut [u8]) {
     let (words, tail) = file.as_chunks::<4>();
     let lanes = |words: &[[u8; 4]]| words.iter().map(|word| u64::from(u32::from_le_bytes(*word))).sum::<u64>();
     let mut sum = u128::from(if words.len() >= 1 << 18 {
-        words.par_chunks(1 << 16).map(lanes).sum::<u64>()
+        bald_par::temp_root(|par| par.chunks(words, 1 << 16).map(lanes).sum::<u64>())
     } else {
         lanes(words)
     });

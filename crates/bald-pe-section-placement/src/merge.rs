@@ -9,6 +9,7 @@ use rayon::prelude::*;
 use std::collections::BTreeMap;
 
 pub(super) fn apply<'a>(
+    par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     plan: &mut SectionPlan<'a>,
     defaults: DefaultMerges,
@@ -195,7 +196,8 @@ pub(super) fn apply<'a>(
                 & !(IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_UNINITIALIZED_DATA);
         }
         // Every placement, once per rule: millions for a large link, in parallel.
-        moved |= (plan.placements.par_iter_mut())
+        moved |= par
+            .iter_mut(&mut plan.placements)
             .map(|placements| -> Result<bool> {
                 let mut moved = false;
                 for placement in placements.iter_mut().filter(|placement| !placement.dropped && placement.out == source)

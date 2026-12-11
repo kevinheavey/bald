@@ -2,6 +2,7 @@ use anyhow::Result;
 use bald_got_types::{GotEntry, GotTarget};
 use bald_input_types::FileId;
 use bald_layout_placement::Placement;
+use bald_par::ParIteratorExt as _;
 use bald_reloc_scan::{ScanContext, ScanResult};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
@@ -28,20 +29,23 @@ pub fn merge(context: &ScanContext<'_>, placements: &[(usize, usize)], demands: 
     }
     let mut options = context.x86;
     options.initial_exec = Some(&initial_exec);
-    demands.par_iter_mut().enumerate().try_for_each(|(index, result)| {
-        let (address, len) = placements[index];
-        // The link storage owns placement slices for the entire scan.
-        let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
-        let mut rescanned = crate::scan_file_x86_64(
-            &context.inputs.common,
-            options,
-            FileId::from_usize_unchecked(index),
-            context.inputs.files[index],
-            placed,
-        )?;
-        // Script NOLOAD filtering already handled these non-TLS data sites.
-        rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
-        *result = rescanned;
-        Ok(())
+    bald_par::temp_root(|par| {
+        par.iter_mut(demands).enumerate().try_for_each_par(|par, (index, result)| {
+            let (address, len) = placements[index];
+            // The link storage owns placement slices for the entire scan.
+            let placed = unsafe { std::slice::from_raw_parts(address as *const Placement, len) };
+            let mut rescanned = crate::scan_file_in(
+                Some(par),
+                &context.inputs.common,
+                options,
+                FileId::from_usize_unchecked(index),
+                context.inputs.files[index],
+                placed,
+            )?;
+            // Script NOLOAD filtering already handled these non-TLS data sites.
+            rescanned.absolute_sites = std::mem::take(&mut result.absolute_sites);
+            *result = rescanned;
+            Ok(())
+        })
     })
 }

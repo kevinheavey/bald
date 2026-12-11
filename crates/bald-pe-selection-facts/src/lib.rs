@@ -123,21 +123,26 @@ impl Pending<'_> {
         if std::fs::create_dir_all(&self.directory).is_err() {
             return;
         }
-        let identities = (self.index_ids.par_iter())
-            .filter_map(|(&slot, _)| Some((slot, file(&self.directory, self.paths.get(slot)?)?.1)))
-            .collect();
-        let hints = Hints { pending: &self, identities };
-        self.members.par_iter().for_each(|(&slot, members)| {
-            let Some((path, identity)) = self.paths.get(slot).and_then(|archive| file(&self.directory, archive)) else {
-                return;
-            };
-            let mut members: Vec<(u64, &CoffObject<'_>)> =
-                members.iter().filter_map(|(offset, data)| Some((*offset, *parsed.get(data)?))).collect();
-            if header(&path).is_some_and(|(recorded, count)| recorded == identity && count as usize >= members.len()) {
-                return;
-            }
-            members.sort_unstable_by_key(|&(offset, _)| offset);
-            let _ = bald_atomic_write::replace(&path, &encode(identity, slot, &members, &hints));
+        bald_par::temp_root(|par| {
+            let identities = (par.iter(&self.index_ids))
+                .filter_map(|(&slot, _)| Some((slot, file(&self.directory, self.paths.get(slot)?)?.1)))
+                .collect();
+            let hints = Hints { pending: &self, identities };
+            par.iter(&self.members).for_each(|(&slot, members)| {
+                let Some((path, identity)) = self.paths.get(slot).and_then(|archive| file(&self.directory, archive))
+                else {
+                    return;
+                };
+                let mut members: Vec<(u64, &CoffObject<'_>)> =
+                    members.iter().filter_map(|(offset, data)| Some((*offset, *parsed.get(data)?))).collect();
+                if header(&path)
+                    .is_some_and(|(recorded, count)| recorded == identity && count as usize >= members.len())
+                {
+                    return;
+                }
+                members.sort_unstable_by_key(|&(offset, _)| offset);
+                let _ = bald_atomic_write::replace(&path, &encode(identity, slot, &members, &hints));
+            });
         });
     }
 }
