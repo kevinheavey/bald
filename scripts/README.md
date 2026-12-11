@@ -39,6 +39,7 @@ Each script's `--help` (or docstring) has its options.
 | Build a separate LLVM LTO helper | `cargo run --locked -p bald-lto-build -- --install-dir target/release` | Only for packaging or another SDK. |
 | Check linkers installed by Cargo | `BALD_TEST_INSTALLED_LINKERS=/path/to/bin cargo test --locked -p bald-test-support-drivers --test installed_linkers -- --ignored` | Links from a temporary directory. Set `BALD_TEST_INSTALLED_LTO=llvm` for LLVM LTO, or `disabled` for builds without LTO. The default runs GCC LTO. |
 | Check standalone format binaries | `BALD_TEST_RELEASE_DIR=target/release cargo test --locked -p bald-test-support-python --test standalone_formats -- --ignored` | Build all five binaries first. Requires Clang and tar. Run `cargo test --locked -p bald-test-support-base --test standalone_dependencies -- --ignored` for package dependency isolation. |
+| Check ELF version bytes against GNU and LLD | `cargo test --locked -p bald-test-support-python --test elf_version_bytes byte_version_references -- --ignored` | See [ELF version bytes](#elf-version-bytes) for candidate and retained-link checks. |
 | Survey CLI contracts across drivers | `uv run --script scripts/difftest-cli.py target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
 | Build a reference linker | `scripts/build-reference-linker.sh wild\|mold` | Plain release build, so neither side uses PGO. |
 | Gate performance | `scripts/perf-gate.sh CONTROL_BINARY` | |
@@ -93,6 +94,36 @@ reference failures stay visible but are not Bald findings. Without `--expect`,
 findings fail the run; `--report-only` surveys. Record a gate with
 `--expect FILE --update` using the same test selection and architectures you
 will check with.
+
+## ELF version bytes
+
+These checks require x86-64 Linux with glibc, GNU ld, and Clang. Run the
+reference cases first, or supply a Bald build for the comparison:
+
+```sh
+cargo test --locked -p bald-test-support-python --test elf_version_bytes byte_version_references -- --ignored
+BALD_TEST_LINKER=/path/to/bald \
+  cargo test --locked -p bald-test-support-python --test elf_version_bytes byte_version_candidate -- --ignored
+```
+
+Set `BALD_TEST_VERSION_BYTES_DIR` to keep the generated inputs and outputs.
+The version, version grammar, string, and build-ID repair checks compare
+GNU/LLD reference links with fresh and retained Bald links. They write
+`results.json` under the supplied directory.
+
+```sh
+BALD_TEST_LINKER=/path/to/bald \
+BALD_TEST_VERSION_BUILD_SOURCE=COMMIT_OR_BUILD_LABEL \
+BALD_TEST_VERSION_REPAIRS_DIR=/tmp/bald-version-repairs \
+BALD_TEST_VERSION_KEEP_GOING=1 \
+  cargo test --locked -p bald-test-support-python --test elf_version_bytes version_byte_repairs -- --ignored --nocapture
+```
+
+Set `BALD_TEST_VERSION_FAMILY` to `version`, `grammar`, `strings`, or
+`build-id` to narrow the repair checks. `BALD_TEST_VERSION_REFERENCE_LLD`
+selects a different LLD driver. The repair test stops after the first
+difference by default. With `BALD_TEST_VERSION_KEEP_GOING=1` it records the
+whole matrix and returns a failing status if any row differs.
 
 ## Fixed parameter audit
 
