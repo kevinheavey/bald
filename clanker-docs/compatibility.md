@@ -395,7 +395,9 @@ the digests of the inputs they read through `$XDG_CACHE_HOME/bald/digests` (or
 `~/.cache/bald/digests`), which may be deleted at any time.
 
 Unlike GNU ld and lld, a link leaves room in its output for relinks to
-patch, unless given `--no-incremental` or any of `-O1` and above, an LTO
+patch, unless given `--no-incremental`, run without a relink cache
+(`--cache=0`, `BALD_CACHE=0`: nothing could patch it), or given any of
+`-O1` and above, an LTO
 level of 1 and above, `-s`, ICF, `-r`, `-T` or a section address, or run by
 a GCC driver given `-O1` and above. With none of these, it does so only if
 its objects have debug information. So a clang release build with debug
