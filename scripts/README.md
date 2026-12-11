@@ -713,9 +713,9 @@ and resolved libraries. Replay uses the captured arguments and compiled
 objects directly. It runs the upstream lit recipes and output checks with both
 linkers.
 
-Once the manifest is pinned in `artifacts.json`, fetch the release corpus from
-[bald-artifacts](https://github.com/kevinheavey/bald-artifacts/releases/tag/captures-linux-x64).
-The Linux x86-64 release set contains SQLite, MiniSat, and TSVC. It includes
+Fetch the corpus from a pinned commit in
+[bald-artifacts](https://github.com/kevinheavey/bald-artifacts/tree/708bf26148d15f6c755aa5c0ec79a48b8ffd563e/captures-linux-x64).
+The Linux x86-64 bundle contains SQLite, MiniSat, and TSVC. It includes
 compiled workload objects, runtime fixtures and upstream notices. Replay
 checks the host toolchain inputs against the recorded hashes. This capture
 uses Debian 13.6 with glibc `2.41-12+deb13u4` and GCC runtime and development
