@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-input-probe-digests.workspace = true
 bald-relink-lazy-layout.workspace = true
 bald-cache-session-config.workspace = true

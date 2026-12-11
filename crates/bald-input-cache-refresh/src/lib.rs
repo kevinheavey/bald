@@ -65,7 +65,7 @@ pub struct Members<'a> {
     records: bald_input_member_hashes::records::Records,
     /// Each member's stable key: its recorded key, or None where two
     /// members share one. Made for the first member of a rebuilt archive.
-    stable: std::sync::OnceLock<rustc_hash::FxHashMap<String, Option<String>>>,
+    stable: bald_par::Once<rustc_hash::FxHashMap<String, Option<String>>>,
 }
 
 impl<'a> Members<'a> {
@@ -83,7 +83,7 @@ impl<'a> Members<'a> {
             return None;
         }
         let records = bald_input_member_hashes::records::load(cache, &loaded.generation)?;
-        (!records.members.is_empty()).then(|| Self { loaded, records, stable: std::sync::OnceLock::new() })
+        (!records.members.is_empty()).then(|| Self { loaded, records, stable: bald_par::Once::new() })
     }
 
     /// The archives of `notes` whose files are as the last full link read
@@ -105,9 +105,10 @@ impl<'a> Members<'a> {
         let key = match self.records.members.get(r.path) {
             Some(_) => r.path,
             None => {
+                let members = &self.records.members;
                 let stable = self.stable.get_or_init(|| {
                     let mut stable: rustc_hash::FxHashMap<String, Option<String>> = rustc_hash::FxHashMap::default();
-                    for key in self.records.members.keys() {
+                    for key in members.keys() {
                         let found = stable.entry(self::stable(key).into_owned()).or_insert_with(|| Some(key.clone()));
                         if found.as_ref().is_some_and(|recorded| recorded != key) {
                             *found = None;

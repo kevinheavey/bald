@@ -13,6 +13,7 @@ pub(super) struct Pending<'a> {
     pub included: bool,
 }
 pub(super) fn prepare<'a>(
+    par: &bald_par::Par,
     storage: &'a LinkStorage,
     members: Vec<Member<'a>>,
     spans: Vec<(usize, usize)>,
@@ -23,9 +24,8 @@ pub(super) fn prepare<'a>(
     if index.groups().is_none() {
         anyhow::ensure!(index.validate().is_some(), "malformed GNU archive index");
     }
-    members
-        .into_par_iter()
-        .zip(spans.into_par_iter())
+    par.into_iter(members)
+        .zip(par.into_iter(spans))
         .with_min_len(min_len)
         .map(|(member, (offset, _))| {
             let elf = member.data.starts_with(b"\x7fELF");

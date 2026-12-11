@@ -10,7 +10,6 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, SectionId, SectionNameLength};
 use std::mem::{align_of, size_of};
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 pub mod recorded;
 
@@ -731,7 +730,7 @@ pub struct MergeScanSec<'link> {
 /// inode, size and mtime). 0 when unavailable, which never matches a stored
 /// id.
 pub fn exe_identity() -> u64 {
-    static ID: OnceLock<u64> = OnceLock::new();
+    static ID: bald_par::Once<u64> = bald_par::Once::new();
     *ID.get_or_init(|| {
         if let Some(built) = bald_running_build_id::hash() {
             return built;

@@ -35,7 +35,9 @@ pub(super) fn map<'link, const MINIMUM_SHARED_LEN: u64>(
     if let Some(meta) = metadata.filter(|meta| meta.is_file() && meta.len() >= MINIMUM_SHARED_LEN) {
         // Wait only for openings of the same generation; failures leave a retry.
         let key = mapping::key(meta);
-        let slot = context.shared_mappings[mapping::index(&key)].lock_ignoring_poison().entry(key).or_default().clone();
+        let slot = context.shared_mappings[mapping::index(&key)].with(|shard| shard.entry(key).or_default().clone());
+        // `mapping::Shared` is bald-input-snapshots' `std::sync::Mutex`; mapping
+        // under it starts no parallel work.
         let mut mapped = slot.lock_ignoring_poison();
         if let Some(bytes) = *mapped {
             return Ok(bytes);

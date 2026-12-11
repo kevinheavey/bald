@@ -6,7 +6,6 @@ use bald_error::implementation::io_context_message as io_msg;
 use bald_input_cache_state as cache;
 #[cfg(windows)]
 use bald_input_io::chunks::{READ_CHUNK, read_in_chunks};
-use bald_input_io::locks::LockIgnoringPoison;
 use bald_input_io::read_full;
 use bald_input_name::{NoteTime, changed_recently, note_time};
 #[cfg(target_os = "linux")]
@@ -14,13 +13,13 @@ use bald_input_snapshots::mapping;
 use bald_input_storage::LinkStorage;
 #[cfg(target_os = "linux")]
 use bald_memory_advice::pages::input_discard_chunks;
+use bald_par::Mutex;
 use memmap2::Mmap;
 #[cfg(target_os = "linux")]
 use rustc_hash::FxHashMap;
 use std::borrow::Cow;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 pub type Remap<'a> = Box<dyn Fn(&Path, usize) -> Option<PathBuf> + Send + Sync + 'a>;
 type TraceInputs<'a> = Mutex<Vec<(bald_input_origin::Source<'a>, bool)>>;
@@ -144,7 +143,7 @@ impl<'a> InputContext<'a> {
         let Some(trace) = &self.trace_inputs else {
             return;
         };
-        let mut trace = trace.lock().unwrap();
+        let mut traced = Vec::with_capacity(units.len());
         for unit in units {
             use bald_input_types::RawInput;
             let source = match unit {
@@ -157,11 +156,12 @@ impl<'a> InputContext<'a> {
                     bald_input_origin::Origin::default().with_archive_name_len(unit.archive_name_len).source(unit.name)
                 }
             };
-            trace.push((source, matches!(unit, RawInput::Dso(_))));
+            traced.push((source, matches!(unit, RawInput::Dso(_))));
         }
+        trace.with(|trace| trace.extend(traced));
     }
     pub fn trace_inputs(&self) -> Vec<(bald_input_origin::Source<'a>, bool)> {
-        self.trace_inputs.as_ref().map_or_else(Vec::new, |trace| trace.lock().unwrap().clone())
+        self.trace_inputs.as_ref().map_or_else(Vec::new, |trace| trace.with(|trace| trace.clone()))
     }
     pub fn with_archive_reports(mut self, enabled: bool) -> Self {
         self.archive_reports = enabled.then(Box::default);
@@ -184,38 +184,39 @@ impl<'a> InputContext<'a> {
         if dirs.is_empty() || self.no_standard_libraries {
             return;
         }
-        let mut noted = self.search_dirs.lock_ignoring_poison();
-        noted.extend(dirs.iter().map(|dir| (rank, position, self.expand_search_dir(dir))));
+        let expanded: Vec<_> = dirs.iter().map(|dir| (rank, position, self.expand_search_dir(dir))).collect();
+        self.search_dirs.with(|noted| noted.extend(expanded));
     }
     pub fn forget_search_dirs(&self, position: usize) {
-        let mut noted = self.search_dirs.lock_ignoring_poison();
-        noted.retain(|(_, p, _)| *p != position);
+        self.search_dirs.with(|noted| noted.retain(|(_, p, _)| *p != position));
     }
     pub fn search_dirs(&self) -> Vec<PathBuf> {
         let dirs = self.script_search_dirs();
         dirs.into_iter().map(|(_, dir)| dir).collect()
     }
     pub fn script_search_dirs(&self) -> Vec<(usize, PathBuf)> {
-        let mut noted = self.search_dirs.lock_ignoring_poison().clone();
+        let mut noted = self.search_dirs.with(|noted| noted.clone());
         noted.sort_by_key(|&(rank, position, _)| (position, rank));
         noted.into_iter().map(|(_, position, dir)| (position, dir)).collect()
     }
     /// Best-effort work after completion, waiter release and cache persistence; never required for correctness.
     pub fn defer(&self, job: impl FnOnce(&InputContext<'a>) + Send + 'a) {
-        self.deferred.lock_ignoring_poison().push((false, Box::new(job)));
+        let job: DeferredJob<'a> = Box::new(job);
+        self.deferred.with(|deferred| deferred.push((false, job)));
     }
     /// Deferred proofs that need the original input ledger before persistence.
     pub fn defer_before_cache(&self, job: impl FnOnce(&InputContext<'a>) + Send + 'a) {
-        self.deferred.lock_ignoring_poison().push((true, Box::new(job)));
+        let job: DeferredJob<'a> = Box::new(job);
+        self.deferred.with(|deferred| deferred.push((true, job)));
     }
     pub fn run_before_cache(&self) {
-        let jobs: Vec<_> = self.deferred.lock_ignoring_poison().extract_if(.., |(before, _)| *before).collect();
+        let jobs: Vec<_> = self.deferred.with(|deferred| deferred.extract_if(.., |(before, _)| *before).collect());
         for (_, job) in jobs {
             job(self);
         }
     }
     pub fn run_deferred(&self) {
-        let jobs = std::mem::take(&mut *self.deferred.lock_ignoring_poison());
+        let jobs = self.deferred.with(std::mem::take);
         for (_, job) in jobs {
             job(self);
         }
@@ -373,12 +374,12 @@ impl<'a> InputContext<'a> {
     /// Retain a completed link's executor so input cleanup can reuse its workers.
     pub fn retain_executor(&self, pool: rayon::ThreadPool) -> &'a rayon::ThreadPool {
         let pool = self.storage.retain(pool);
-        *self.cleanup_pool.lock_ignoring_poison() = Some(pool);
+        self.cleanup_pool.with(|cleanup| *cleanup = Some(pool));
         pool
     }
     /// Borrow this link's retained executor without creating a worker pool.
     pub fn retention_executor(&self) -> Option<&'a rayon::ThreadPool> {
-        *self.cleanup_pool.lock_ignoring_poison()
+        self.cleanup_pool.with(|cleanup| *cleanup)
     }
     /// Reuse Darwin's link workers without starting a global teardown pool.
     pub fn mac_cleanup_executor(&self) -> Option<&'a rayon::ThreadPool> {
@@ -391,7 +392,7 @@ impl<'a> InputContext<'a> {
             return (Vec::new(), 0);
         }
         let mappings: Vec<&Mmap> =
-            self.mapped_inputs.iter().flat_map(|shard| shard.lock_ignoring_poison().clone()).collect();
+            self.mapped_inputs.iter().flat_map(|shard| shard.with(|mapped| mapped.clone())).collect();
         // Below this scale, extra madvise calls and worker startup can cost more than the ordinary teardown they replace.
         let mapped_bytes = mappings.iter().fold(0usize, |n, map| n.saturating_add(map.len()));
         if mapped_bytes < 256 << 20 {
@@ -439,11 +440,14 @@ impl<'a> InputContext<'a> {
                     libc::madvise(address as *mut _, len, libc::MADV_DONTNEED);
                 }
             };
-            let pool = *self.cleanup_pool.lock_ignoring_poison();
+            let pool = self.cleanup_pool.with(|cleanup| *cleanup);
             if let Some(pool) = pool {
                 use rayon::prelude::*;
                 let workers = requested_workers.clamp(1, 32).min(pool.current_num_threads()).min(chunks.len());
-                pool.install(|| (0..workers).into_par_iter().for_each(|_| discard()));
+                // Phase B: `discard_input_pages` takes the caller's `Par`.
+                bald_par::temp_root(|par| {
+                    par.install_in(pool, |par| par.into_iter(0..workers).for_each(|_| discard()));
+                });
             } else {
                 bald_execution::threads::scope(|scope| {
                     for _ in 1..workers {
@@ -877,7 +881,7 @@ fn map_large<'link>(
     #[cfg(target_os = "linux")]
     if mmap.len() >= 64 << 10 {
         bald_input_splice::note_shared_mapping(mmap);
-        context.mapped_inputs[mapping::index(&(mmap.as_ptr() as usize))].lock_ignoring_poison().push(mmap);
+        context.mapped_inputs[mapping::index(&(mmap.as_ptr() as usize))].with(|mapped| mapped.push(mmap));
     }
     Ok(mmap)
 }
