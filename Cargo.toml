@@ -199,7 +199,7 @@ bald-elf-cross-reference = { path = "crates/bald-elf-cross-reference", version =
 bald-elf-cross-refs = { path = "crates/bald-elf-cross-refs", version = "1.0.0" }
 bald-elf-ctf = { path = "crates/bald-elf-ctf", version = "1.0.0" }
 bald-elf-diagnostics = { path = "crates/bald-elf-diagnostics", version = "1.0.0" }
-bald-elf-drift = { path = "crates/bald-elf-drift", version = "1.0.0" }
+bald-elf-drift = { path = "crates/bald-elf-drift", version = "2.0.0" }
 bald-elf-driver = { path = "crates/bald-elf-driver", version = "1.0.0" }
 bald-elf-driver-inputs = { path = "crates/bald-elf-driver-inputs", version = "1.0.0" }
 bald-elf-driver-state = { path = "crates/bald-elf-driver-state", version = "1.0.0" }
@@ -340,7 +340,7 @@ bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version =
 bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "2.0.0" }
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "1.0.0" }
 bald-folded-sections = { path = "crates/bald-folded-sections", version = "2.0.0" }
-bald-gc-edges = { path = "crates/bald-gc-edges", version = "1.1.0" }
+bald-gc-edges = { path = "crates/bald-gc-edges", version = "2.0.0" }
 bald-gc-mark = { path = "crates/bald-gc-mark", version = "1.0.0" }
 bald-gc-pre = { path = "crates/bald-gc-pre", version = "2.0.0" }
 bald-gc-section-scan = { path = "crates/bald-gc-section-scan", version = "2.0.0" }
@@ -487,7 +487,7 @@ bald-layout-dyn = { path = "crates/bald-layout-dyn", version = "1.0.0" }
 bald-layout-dyn-claims = { path = "crates/bald-layout-dyn-claims", version = "1.0.0" }
 bald-layout-dyn-common = { path = "crates/bald-layout-dyn-common", version = "6.0.0" }
 bald-layout-dyn-copies = { path = "crates/bald-layout-dyn-copies", version = "2.0.0" }
-bald-layout-dyn-demand = { path = "crates/bald-layout-dyn-demand", version = "1.0.0" }
+bald-layout-dyn-demand = { path = "crates/bald-layout-dyn-demand", version = "2.0.0" }
 bald-layout-dyn-gnu-order = { path = "crates/bald-layout-dyn-gnu-order", version = "3.0.0" }
 bald-layout-dyn-got = { path = "crates/bald-layout-dyn-got", version = "2.0.0" }
 bald-layout-dyn-imports = { path = "crates/bald-layout-dyn-imports", version = "2.0.0" }
