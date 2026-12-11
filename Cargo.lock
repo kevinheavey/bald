@@ -5796,6 +5796,7 @@ dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
  "bald-input-origin",
+ "bald-par",
 ]
 
 [[package]]
@@ -18752,6 +18753,7 @@ name = "bald-resolve-name-keys"
 version = "2.0.0"
 dependencies = [
  "bald-input-storage",
+ "bald-par",
  "bald-resolve-lazy-table",
 ]
 

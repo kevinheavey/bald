@@ -12,10 +12,12 @@ const _: [(); std::mem::size_of::<usize>()] = [(); std::mem::size_of::<Option<En
 /// of anything published before.
 pub fn publish_table(storage: &LinkStorage, table: LazyTable) -> &LazyTable {
     let table = storage.retain(table);
-    let mut keys = storage.name_key_state();
-    keys.members.clear();
-    keys.key_bound = 0;
-    keys.table = std::ptr::from_ref(table) as usize;
+    let address = std::ptr::from_ref(table) as usize;
+    storage.with_name_keys(|keys| {
+        keys.members.clear();
+        keys.key_bound = 0;
+        keys.table = address;
+    });
     table
 }
 
@@ -42,7 +44,7 @@ pub fn keep(storage: &LinkStorage, table: LazyTable, publish: bool) -> Kept<'_> 
 
 /// The published table, if any.
 pub fn table(storage: &LinkStorage) -> Option<&LazyTable> {
-    let address = storage.name_key_state().table;
+    let address = storage.with_name_keys(|keys| keys.table);
     // SAFETY: `publish_table` stored the address of a table `storage`
     // retains for as long as it lives.
     (address != 0).then(|| unsafe { &*(address as *const LazyTable) })
@@ -63,13 +65,14 @@ pub fn publish_rows<'link, 'table>(
     // usize's size and alignment; each is a nonzero handle or zero (None).
     let words = unsafe { Vec::from_raw_parts(rows.as_ptr().cast_mut().cast::<usize>(), rows.len(), rows.capacity()) };
     let words = storage.retain(words).as_slice();
-    let mut keys = storage.name_key_state();
-    keys.members.clear();
-    keys.key_bound = key_bound;
-    keys.members.reserve(members.len());
-    for &(metadata, start, count) in members.iter().filter(|member| member.2 != 0) {
-        keys.members.insert(metadata, (words[start..start + count].as_ptr() as usize, count));
-    }
+    storage.with_name_keys(|keys| {
+        keys.members.clear();
+        keys.key_bound = key_bound;
+        keys.members.reserve(members.len());
+        for &(metadata, start, count) in members.iter().filter(|member| member.2 != 0) {
+            keys.members.insert(metadata, (words[start..start + count].as_ptr() as usize, count));
+        }
+    });
     // SAFETY: the words are the rows' handles, unchanged.
     unsafe { &*(std::ptr::from_ref(words) as *const [Option<EntryRef<'table>>]) }
 }
@@ -82,17 +85,25 @@ pub fn rows(
     storage: &LinkStorage,
     metadata: impl Iterator<Item = (usize, usize)>,
 ) -> Option<(usize, Vec<Option<&[usize]>>)> {
-    let keys = storage.name_key_state();
-    if keys.members.is_empty() {
-        return None;
-    }
-    let rows = metadata
-        .map(|(address, count)| {
-            keys.members.get(&address).filter(|&&(_, len)| len == count).map(|&(rows, len)| {
+    let metadata: Vec<(usize, usize)> = metadata.collect();
+    let (key_bound, found) = storage.with_name_keys(|keys| {
+        if keys.members.is_empty() {
+            return None;
+        }
+        let found: Vec<Option<(usize, usize)>> = metadata
+            .iter()
+            .map(|&(address, count)| keys.members.get(&address).copied().filter(|&(_, len)| len == count))
+            .collect();
+        Some((keys.key_bound, found))
+    })?;
+    let rows = found
+        .into_iter()
+        .map(|row| {
+            row.map(|(rows, len)| {
                 // SAFETY: `publish_rows` retained the rows in this storage.
                 unsafe { std::slice::from_raw_parts(rows as *const usize, len) }
             })
         })
         .collect();
-    Some((keys.key_bound, rows))
+    Some((key_bound, rows))
 }

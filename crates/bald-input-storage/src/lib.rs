@@ -56,12 +56,8 @@ impl LinkStorage {
     }
     /// The archive-name keys extraction hands to resolution, which
     /// `bald_resolve_name_keys` reads and writes.
-    #[expect(
-        clippy::disallowed_types,
-        reason = "Phase A: unconverted: a public signature returns the guard of bald-input-policy's std Mutex"
-    )]
-    pub fn name_key_state(&self) -> std::sync::MutexGuard<'_, bald_input_policy::NameKeys> {
-        self.parse.name_keys.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    pub fn with_name_keys<R>(&self, f: impl FnOnce(&mut bald_input_policy::NameKeys) -> R + Send) -> R {
+        self.parse.name_keys.with(f)
     }
     pub fn gc_names_enabled(&self) -> bool {
         self.parse.gc_names.load(Ordering::Relaxed)
