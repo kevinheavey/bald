@@ -10,6 +10,7 @@ use bald_input_load::InputContext;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
+mod kinds;
 mod lazy;
 
 /// An input's path and its bytes, if it could be read.
@@ -93,11 +94,9 @@ impl<'link> Others<'_, '_, 'link> {
                     && !gone.contains(note.path)
                     && !self.loaded.index.contains_key(note.path.as_bytes())
             };
-            let paths: Vec<&str> = notes
-                .into_notes()
-                .filter(other)
-                .map(|note| renamed.get(note.path).copied().unwrap_or(note.path))
-                .collect();
+            let noted: Vec<_> = notes.into_notes().filter(other).collect();
+            let paths: Vec<&str> =
+                noted.iter().map(|note| renamed.get(note.path).copied().unwrap_or(note.path)).collect();
             // A relocatable object among them (one between `--start-lib`
             // and `--end-lib`) is told by its header and mapped only when
             // asked for: mapping thousands at once held the address
@@ -120,7 +119,32 @@ impl<'link> Others<'_, '_, 'link> {
                 }
                 Some((!relocatable).then(|| mapped(context, path)).ok_or_else(|| path.to_owned()))
             };
-            let read: Vec<Result<Mapped<'link>, String>> = paths.into_par_iter().filter_map(read).collect();
+            // What each was when last read, if none of them changed since.
+            let changed: FxHashSet<&str> =
+                (self.changes.files.iter()).flat_map(|file| [file.path.as_str(), file.cache_path.as_str()]).collect();
+            let kept = (self.context.cache_read().cache_path())
+                .filter(|_| renamed.is_empty() && gone.is_empty() && !paths.iter().any(|path| changed.contains(path)))
+                .map(|cache| (cache, kinds::key(noted.iter(), outright.keys().map(String::as_str))));
+            let known = kept.and_then(|(cache, key)| kinds::read(cache, key, paths.len()));
+            let read: Vec<Option<Result<Mapped<'link>, String>>> = match &known {
+                Some(kinds) => (paths.par_iter().zip(kinds))
+                    .map(|(&path, kind)| match kind {
+                        kinds::Kind::Loose => Some(Err(path.to_owned())),
+                        kinds::Kind::Mapped => Some(Ok(mapped(context, path))),
+                        kinds::Kind::Skipped => None,
+                    })
+                    .collect(),
+                None => paths.par_iter().map(|&path| read(path)).collect(),
+            };
+            if let Some((cache, key)) = kept.filter(|_| known.is_none()) {
+                let kind = |one: &Option<Result<_, _>>| match one {
+                    Some(Ok(_)) => kinds::Kind::Mapped,
+                    Some(Err(_)) => kinds::Kind::Loose,
+                    None => kinds::Kind::Skipped,
+                };
+                kinds::write(cache, key, &read.iter().map(kind).collect::<Vec<_>>());
+            }
+            let read = read.into_iter().flatten();
             let (mut mapped, mut loose) = (Vec::new(), Vec::new());
             read.into_iter().for_each(|one| match one {
                 Ok(one) => mapped.push(one),
