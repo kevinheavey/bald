@@ -1183,3 +1183,31 @@ them was not investigated). Not kept:
 
 Mold debug's output is written at ext4's page-dirtying rate (625 MB, about
 200 ms at 24 threads); the write phase is most of the link at any width.
+
+## Process start and teardown of short links (EPYC, 2026-12-11)
+
+A Firedancer unit-test link (`test_aes`, 242 inputs, ~10 ms) reached
+`main` ~0.7 ms after `exec` and forked ~0.9 ms later (bpftrace, uprobes
+on `main` and the clone). Loading libgcc_s and libm cost ~60 and ~80 us
+of CPU before `main`; both are gone (static libgcc_eh via the build
+script, libm only opened by cdsort and balanced partitioning). What is
+left before `main` is glibc's own (libc's relocation, tunables, CPU
+features, ~190 symbol bindings under `-z now`) and mimalloc's start.
+
+Measured and not kept:
+
+| Candidate | Observation |
+|---|---|
+| `#![no_main]` (skips std's `/proc/self/maps` read and alternate signal stacks) | `--version` 0.98 -> 0.90 ms task-clock, but test_aes links 1.006-1.03 parent wall, CPU 0.996 (40 pairs twice); and stack overflows become plain SIGSEGVs |
+| A leaner cgroup quota read than `std::thread::available_parallelism` | 57 -> 42 us a call (opening cgroupfs files dominates; `openat` from a directory descriptor was slower); it runs once per link |
+| Dropping the parent's unwritten RELRO pages while it waits | its `exit_mmap` is ~125 us, mostly fixed: 109 RELRO pages, 25 VMAs, page tables |
+
+Sysfs files cost ~10 us each to read (kernfs opens): a short link read
+23 on two pinned L3 domains (more unpinned: 41 on 96 CPUs) before the
+cache-domain check and the per-core sibling reads were trimmed (10).
+
+The child's `exit_mmap` is 1.3-1.5 ms per test_aes link (6.2k file and
+2.2k anonymous pages in 171 VMAs; inputs, output and text). It runs after
+the parent has exited, so it costs CPU and drained wall only; bpftrace's
+per-VMA times there are misleading, as freed pages are batched and charged
+to whichever VMA flushes the batch.
