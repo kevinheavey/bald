@@ -6368,3 +6368,31 @@ fn a_dropped_request_another_loaded_object_still_makes_is_patched() {
     assert!(log.contains("no longer asks for a name that may have had an input loaded"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "full");
 }
+
+/// A COMDAT group's kept copy is the first input's that defines it. An edit
+/// that gives an earlier object a copy of a group a later, unchanged object
+/// holds moves the kept copy to the edited object, as a full link of the
+/// same inputs keeps it: every caller then runs the edited object's copy.
+#[test]
+fn a_comdat_copy_an_earlier_object_comes_to_hold_is_the_one_kept() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let mut t = TestDir::new();
+    let main = "#include <stdio.h>\nint fa(int);\nint fb(int);\n\
+                int main(void) { printf(\"%d %d\\n\", fa(1), fb(1)); return 0; }\n";
+    let later = "inline int shared(int x) { return x + 1; }\nextern \"C\" int fb(int x) { return shared(x) * 10; }\n";
+    let inputs = vec![
+        t.obj("main.c", main, FLAGS),
+        compile_cxx(&t, "a.cc", "extern \"C\" int fa(int x) { return x; }\n"),
+        compile_cxx(&t, "b.cc", later),
+    ];
+    link(&t, &inputs, false);
+    compile_cxx(
+        &t,
+        "a.cc",
+        "inline int shared(int x) { return x + 2; }\nextern \"C\" int fa(int x) { return shared(x); }\n",
+    );
+    let (_, log) = link(&t, &inputs, false);
+    assert_runs_like_fresh(&t, &inputs, &log, "replace");
+}
