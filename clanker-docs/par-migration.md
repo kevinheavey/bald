@@ -110,6 +110,20 @@ private helper that returned a guard takes a closure instead.
 - A crate pushed over `scripts/check-crate-size.py`'s limit by the
   conversion: report it; do not split crates.
 
+- `map_par` keeps an indexed iterator indexed, so `zip`, `enumerate`,
+  `collect_into_vec` and `par_collect_ok` can follow it. `filter_map_par`
+  and `flat_map_iter_par` are not indexed, as in Rayon.
+- A `Condvar::wait` loop (`while !ready { guard = cv.wait(guard) }`) is
+  `condvar.wait_while(&mutex, |state| !state.ready, |_| ())`.
+- A public function with several parallel sites: a public wrapper that
+  makes the `temp_root` and a private `name_in(par, ..)` that does the work.
+  If the extra `par` parameter trips `too_many_arguments`, add
+  `#[expect(clippy::too_many_arguments, reason = "...")]`.
+- Benches are clippy targets too: their roots use `bald_test_support_par`.
+- A site you must leave for a central decision keeps the crate clean with
+  `#[expect(clippy::disallowed_methods, reason = "Phase A: unconverted: <why>")]`
+  (or `disallowed_types`), and goes in the report.
+
 ## Rules
 
 - Do not change any public signature, and do not edit crates outside your
