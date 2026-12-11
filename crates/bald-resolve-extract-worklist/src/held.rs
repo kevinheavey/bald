@@ -53,7 +53,9 @@ pub fn defer_replaced_ir<'link, T: ExtractionInput<'link>>(
     if libraries.is_empty() {
         return;
     }
-    let kept = bald_resolve_extract_demand::first_read_libraries(keys, files, &libraries, live, scan);
+    let kept = bald_par::temp_root(|par| {
+        bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, scan)
+    });
     let Some(scan) = scan else { return };
     for (library, kept) in libraries.into_iter().zip(kept) {
         if kept {
@@ -153,7 +155,7 @@ pub fn rooted_ir_libraries<'link, T: ExtractionInput<'link>>(
     let mut asked: Vec<_> = candidates.iter().map(|&(_, input)| input).collect();
     asked.sort_unstable();
     asked.dedup();
-    bald_resolve_extract_demand::first_read_libraries(keys, files, &asked, live, scan);
+    bald_par::temp_root(|par| bald_resolve_extract_demand::first_read_libraries(par, keys, files, &asked, live, scan));
     if let Some(scan) = scan {
         for (name, input) in candidates {
             scan.root_ir_reference(keys, name, input);
@@ -225,13 +227,17 @@ pub fn command_ir_roots<'link, T: ExtractionInput<'link>>(
         return;
     }
     let mut native_scan = scan.clone();
-    bald_resolve_extract_demand::first_read_libraries(keys, files, &libraries, live, &mut native_scan);
+    bald_par::temp_root(|par| {
+        bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, &mut native_scan)
+    });
     if let Some(scan) = &mut native_scan {
         for name in root_names {
             scan.omit_ir_reference(keys, name);
         }
     }
-    let kept = bald_resolve_extract_demand::first_read_libraries(keys, files, &libraries, live, &mut native_scan);
+    let kept = bald_par::temp_root(|par| {
+        bald_resolve_extract_demand::first_read_libraries(par, keys, files, &libraries, live, &mut native_scan)
+    });
     for root in queue {
         let key = root.entry.key();
         if !root.early || !roots.contains(&key) {
@@ -321,12 +327,16 @@ fn visible_at<'link, T: ExtractionInput<'link>>(
     live: &[bool],
     scan: &mut Option<DemandScan>,
 ) -> Option<usize> {
-    if bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(keys, files, library, live, scan) {
+    if bald_par::temp_root(|par| {
+        bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(par, keys, files, library, live, scan)
+    }) {
         return Some(library);
     }
     let end = bald_resolve_extract_types::demand::group_limit(files, library);
-    (end > library && as_needed_libraries_demanded(keys, files, &[library], live, scan).first() == Some(&true))
-        .then(|| end - 1)
+    (end > library
+        && bald_par::temp_root(|par| as_needed_libraries_demanded(par, keys, files, &[library], live, scan)).first()
+            == Some(&true))
+    .then(|| end - 1)
 }
 
 /// Provisional expression expansion must not observe references of dropped libraries.
@@ -464,7 +474,9 @@ pub fn requires_replay<'link, T: ExtractionInput<'link>>(
             && seed.queue.iter().any(|entry| {
                 !entry.expression && !entry.after_provider && !entry.blocked && (!live[entry.target()] || unordered)
             })
-            && bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(keys, files, index, live, scan)
+            && bald_par::temp_root(|par| {
+                bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(par, keys, files, index, live, scan)
+            })
     })
 }
 pub fn defer_unneeded<'link, T: ExtractionInput<'link>>(
@@ -475,7 +487,16 @@ pub fn defer_unneeded<'link, T: ExtractionInput<'link>>(
     held: &mut Vec<HeldReferences<'_, 'link, '_>>,
 ) {
     held.retain(|library| {
-        !bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(keys, files, library.library, live, scan)
+        !bald_par::temp_root(|par| {
+            bald_resolve_extract_demand::as_needed_libraries_demanded_at_read(
+                par,
+                keys,
+                files,
+                library.library,
+                live,
+                scan,
+            )
+        })
     });
 }
 
@@ -502,7 +523,9 @@ pub fn release<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<
         return false;
     }
     let libraries: Vec<usize> = held.iter().map(|library| library.library).collect();
-    let demanded = as_needed_libraries_demanded(name_hash_keys, files, &libraries, &worklist.live, scan);
+    let demanded = bald_par::temp_root(|par| {
+        as_needed_libraries_demanded(par, name_hash_keys, files, &libraries, &worklist.live, scan)
+    });
     let mut demanded = demanded.into_iter();
     worklist.queue.clear();
     worklist.causes.clear();

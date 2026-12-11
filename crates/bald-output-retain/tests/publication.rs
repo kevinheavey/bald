@@ -28,9 +28,9 @@ fn retain_the_published_generation_or_decline_a_conflicting_writer() {
             std::fs::write(&peer, b"modified").unwrap();
             std::fs::File::open(&peer).unwrap().set_modified(original.modified().unwrap()).unwrap();
         }
-        retain_sealed(&output, &cache, seal, &[], snapshot);
+        bald_test_support_par::par(|par| retain_sealed(par, &output, &cache, seal, &[], snapshot));
         std::fs::remove_file(&output).unwrap();
-        let kept = restore(&output, &cache, expected);
+        let kept = bald_test_support_par::par(|par| restore(par, &output, &cache, expected));
         match method {
             Some("read lease") => assert_eq!(kept, !edit),
             Some("reflink") => assert!(kept),
@@ -65,7 +65,9 @@ fn a_large_snapshot_writes_over_the_previous_output() {
         let commit = CacheHandles::new(Some(&session)).commit();
         let snapshot = published(commit, true);
         let leased = snapshot.as_ref().is_some_and(|s| s.method() == "read lease");
-        retain_sealed(&output, &cache, published_seal(commit.read(), &output), &[], snapshot);
+        bald_test_support_par::par(|par| {
+            retain_sealed(par, &output, &cache, published_seal(commit.read(), &output), &[], snapshot)
+        });
         leased.then(|| std::fs::metadata(&output).unwrap().ino())
     };
     let Some(first) = link(1) else { return }; // No read lease here.

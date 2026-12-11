@@ -138,6 +138,7 @@ fn module_name(opts: &crate::Options) -> &str {
 }
 
 pub fn names<S: AsRef<str> + Sync>(
+    par: &bald_par::Par,
     output: &mut Vec<u8>,
     opts: &crate::Options,
     maps: &[(u8, Vec<Option<S>>)],
@@ -148,7 +149,7 @@ pub fn names<S: AsRef<str> + Sync>(
         return;
     }
     match pool {
-        Some(pool) => bald_par::temp_root(|par| names_in(output, opts, maps, literal, Some((par, pool)))),
+        Some(pool) => names_in(output, opts, maps, literal, Some((par, pool))),
         None => names_in(output, opts, maps, literal, None),
     }
 }
@@ -276,10 +277,10 @@ mod tests {
             let mut expected = Vec::new();
             // Explicit literals force the buffered path to keep every
             // spelling, even with demangling enabled for this subsection.
-            names(&mut expected, &opts, &maps, &literal, None);
+            bald_test_support_par::par(|par| names(par, &mut expected, &opts, &maps, &literal, None));
             opts.demangle = false;
             let mut actual = Vec::new();
-            names(&mut actual, &opts, &maps, &literal, None);
+            bald_test_support_par::par(|par| names(par, &mut actual, &opts, &maps, &literal, None));
             assert_eq!(actual, expected, "count={count}");
         }
     }
@@ -345,11 +346,11 @@ mod tests {
         for demangle in [true, false] {
             opts.demangle = demangle;
             let mut serial = Vec::new();
-            names(&mut serial, &opts, &maps, &literal, None);
+            bald_test_support_par::par(|par| names(par, &mut serial, &opts, &maps, &literal, None));
             for threads in [1, 2, 4] {
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
                 let mut parallel = Vec::new();
-                names(&mut parallel, &opts, &maps, &literal, Some(&pool));
+                bald_test_support_par::par(|par| names(par, &mut parallel, &opts, &maps, &literal, Some(&pool)));
                 assert_eq!(serial, parallel);
             }
         }
@@ -365,7 +366,7 @@ mod tests {
         ];
         let literal = [(1, 4)].into_iter().collect();
         let mut actual = Vec::new();
-        names(&mut actual, &opts, &maps, &literal, None);
+        bald_test_support_par::par(|par| names(par, &mut actual, &opts, &maps, &literal, None));
 
         // Independent ordered-map oracle, including an unnamed subsection.
         let mut body = Vec::new();

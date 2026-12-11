@@ -295,21 +295,24 @@ pub fn run<'link>(
             par,
             rayon::current_num_threads() == 1,
             |par| -> anyhow::Result<ResolveArm<'link>> {
-                let mut mid = bald_resolve_shards::resolve_mid(
-                    input_context.storage(),
-                    files,
-                    symbol_discarded.as_deref().unwrap_or(&discarded),
-                    phase1,
-                    bald_resolve_shards::ResolvePolicy {
-                        relocatable: resolve.relocatable,
-                        allow_multiple_def: resolve.allow_multiple_definitions,
-                        duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
-                        lld_duplicates: resolve.lld_duplicates,
-                        demangle: diag.demangles(),
-                        def_sections: overlap_gc
-                            && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
-                    },
-                );
+                let mut mid = bald_par::temp_root(|par| {
+                    bald_resolve_shards::resolve_mid(
+                        par,
+                        input_context.storage(),
+                        files,
+                        symbol_discarded.as_deref().unwrap_or(&discarded),
+                        phase1,
+                        bald_resolve_shards::ResolvePolicy {
+                            relocatable: resolve.relocatable,
+                            allow_multiple_def: resolve.allow_multiple_definitions,
+                            duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
+                            lld_duplicates: resolve.lld_duplicates,
+                            demangle: diag.demangles(),
+                            def_sections: overlap_gc
+                                && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
+                        },
+                    )
+                });
                 match gc_work {
                     GcWork::Ready(gc_pre)
                         if overlap_gc

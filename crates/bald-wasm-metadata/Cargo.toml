@@ -25,6 +25,7 @@ name = "producers"
 harness = false
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-relink-reuse.workspace = true
 bald-wasm-output-kind.workspace = true
 bald-test-support-reuse-session = { path = "../bald-test-support-reuse-session" }

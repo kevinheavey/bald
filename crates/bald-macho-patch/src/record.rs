@@ -78,7 +78,7 @@ pub fn record_after_link<'link>(
         // once rustc was seen deleting it.
         if let Some(cache) = context.cache_read().cache_path() {
             if saved.is_some() || patchable && bald_relink_strategy::keeps_copy(cache) {
-                bald_output_retain::retain(&output, cache);
+                bald_par::temp_root(|par| bald_output_retain::retain(par, &output, cache));
             } else {
                 bald_output_retain::forget(cache);
             }

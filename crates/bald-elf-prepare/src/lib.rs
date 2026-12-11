@@ -708,13 +708,16 @@ fn copy_needed<'link>(
             },
         )?
         .unwrap_or_else(|| vec![true; raw.len()]);
-        let demanded = bald_resolve_extract_demand::as_needed_libraries_demanded(
-            input_context.storage().name_hash().keys(),
-            &raw,
-            &libraries,
-            &live,
-            &mut None,
-        );
+        let demanded = bald_par::temp_root(|par| {
+            bald_resolve_extract_demand::as_needed_libraries_demanded(
+                par,
+                input_context.storage().name_hash().keys(),
+                &raw,
+                &libraries,
+                &live,
+                &mut None,
+            )
+        });
         let mut dso_index = 0;
         for (input, unit) in raw.iter().enumerate() {
             if matches!(unit, input_types::RawInput::Dso(_)) {

@@ -64,7 +64,7 @@ fn member() -> Vec<u8> {
 fn worker_count_preserves_leading_alias_duplicate_and_fallback_order() {
     for workers in [1, 4] {
         let ranks =
-            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
                 let storage = LinkStorage::new();
                 let context = NameHashContext::default();
                 let keys = context.keys();
@@ -84,6 +84,7 @@ fn worker_count_preserves_leading_alias_duplicate_and_fallback_order() {
                     (2, b"last", Insertion::Defined, None),
                 ];
                 insertion_ranks(
+                    par,
                     &resolution,
                     [b"leading".as_slice(), b"absent-root"].into_iter(),
                     &names,
@@ -99,7 +100,7 @@ fn worker_count_preserves_leading_alias_duplicate_and_fallback_order() {
 fn selected_member_ranks_its_unindexed_reference_before_the_next_input() {
     for workers in [1, 4] {
         let ranks =
-            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
                 let storage = LinkStorage::new();
                 // The parse-time hashes of the member's globals use the storage's keys.
                 let keys = storage.name_hash().keys();
@@ -118,7 +119,14 @@ fn selected_member_ranks_its_unindexed_reference_before_the_next_input() {
                     (1, b"foo", Insertion::StrongUndef, None),
                     (1, b"next", Insertion::Defined, None),
                 ];
-                insertion_ranks(&resolution, std::iter::empty(), &names, &[(0, file)], [b"foo".as_slice()].into_iter())
+                insertion_ranks(
+                    par,
+                    &resolution,
+                    std::iter::empty(),
+                    &names,
+                    &[(0, file)],
+                    [b"foo".as_slice()].into_iter(),
+                )
             });
         assert_eq!(ranks, [0, 1, 2], "workers={workers}");
     }
@@ -128,7 +136,7 @@ fn selected_member_ranks_its_unindexed_reference_before_the_next_input() {
 fn nested_extraction_inserts_every_parent_name_before_the_child() {
     for workers in [1, 4] {
         let ranks =
-            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
                 let storage = LinkStorage::new();
                 let keys = storage.name_hash().keys();
                 let mut resolution = resolution(keys, &storage);
@@ -164,6 +172,7 @@ fn nested_extraction_inserts_every_parent_name_before_the_child() {
                     (1, b"foo", Insertion::Lazy, None),
                 ];
                 insertion_ranks(
+                    par,
                     &resolution,
                     std::iter::empty(),
                     &names,
@@ -181,7 +190,7 @@ fn nested_extraction_inserts_every_parent_name_before_the_child() {
 fn nested_member_follows_all_parent_names_with_serial_and_parallel_replay() {
     for workers in [1, 4] {
         let ranks =
-            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
                 let storage = LinkStorage::new();
                 let keys = storage.name_hash().keys();
                 let mut resolution = resolution(keys, &storage);
@@ -200,7 +209,14 @@ fn nested_member_follows_all_parent_names_with_serial_and_parallel_replay() {
                     (1, b"foo", Insertion::StrongUndef, None),
                     (2, b"next", Insertion::Defined, None),
                 ];
-                insertion_ranks(&resolution, std::iter::empty(), &names, &[(0, parent), (0, child)], std::iter::empty())
+                insertion_ranks(
+                    par,
+                    &resolution,
+                    std::iter::empty(),
+                    &names,
+                    &[(0, parent), (0, child)],
+                    std::iter::empty(),
+                )
             });
         assert_eq!(ranks, [0, 1, 2, 3, 4], "workers={workers}");
     }
@@ -208,38 +224,40 @@ fn nested_member_follows_all_parent_names_with_serial_and_parallel_replay() {
 
 #[test]
 fn resolved_reference_uses_its_default_version_global() {
-    let storage = LinkStorage::new();
-    let keys = storage.name_hash().keys();
-    let mut resolution = resolution(keys, &storage);
-    let external = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"external");
-    let versioned = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"foo@@V2");
-    // Resolution has folded the earlier plain reference into the later
-    // default-version definition. Its original hash no longer names a row.
-    let mut bytes = member();
-    Le::put_at(&mut bytes, 422, 0u16);
-    let file = parse_object(&storage, "reference.o", &bytes).unwrap();
-    let mut globals = vec![versioned, external];
-    resolution.file_globals.push(&mut globals);
-    let insertions = bald_test_support_par::par(|par| {
-        bald_symbol_insertion_names::names(par, &storage, &[bald_input_types::RawInput::Object(file)])
+    bald_test_support_par::par(|par| {
+        let storage = LinkStorage::new();
+        let keys = storage.name_hash().keys();
+        let mut resolution = resolution(keys, &storage);
+        let external = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"external");
+        let versioned = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"foo@@V2");
+        // Resolution has folded the earlier plain reference into the later
+        // default-version definition. Its original hash no longer names a row.
+        let mut bytes = member();
+        Le::put_at(&mut bytes, 422, 0u16);
+        let file = parse_object(&storage, "reference.o", &bytes).unwrap();
+        let mut globals = vec![versioned, external];
+        resolution.file_globals.push(&mut globals);
+        let insertions =
+            { bald_symbol_insertion_names::names(par, &storage, &[bald_input_types::RawInput::Object(file)]) };
+        let ranks = bald_symbol_insertion::plan(
+            par,
+            &resolution,
+            (Some(&[file]), &[]),
+            std::iter::empty(),
+            &insertions,
+            &[],
+            std::iter::empty(),
+        )
+        .replay(par, false)
+        .finish(par, &resolution);
+        assert_eq!(ranks, [1, 0]);
     });
-    let ranks = bald_symbol_insertion::plan(
-        &resolution,
-        (Some(&[file]), &[]),
-        std::iter::empty(),
-        &insertions,
-        &[],
-        std::iter::empty(),
-    )
-    .replay(false)
-    .finish(&resolution);
-    assert_eq!(ranks, [1, 0]);
 }
 
 #[test]
 fn small_and_bulk_plans_snapshot_keys_but_finish_after_post_resolution() {
     for workers in [1, 4] {
-        bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+        bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
             let storage = LinkStorage::new();
             let keys = storage.name_hash().keys();
             let mut resolution = resolution(keys, &storage);
@@ -270,6 +288,7 @@ fn small_and_bulk_plans_snapshot_keys_but_finish_after_post_resolution() {
                 .iter()
                 .map(|insertions| {
                     bald_symbol_insertion::plan(
+                        par,
                         &resolution,
                         (None, &[]),
                         [b"alias".as_slice(), b"alias"].into_iter(),
@@ -287,7 +306,7 @@ fn small_and_bulk_plans_snapshot_keys_but_finish_after_post_resolution() {
             // Production post-resolution runs between plan and replay/finish.
             resolution.file_globals[0].reverse();
             for plan in plans {
-                assert_eq!(plan.replay(true).finish(&resolution), [0, 1, 3, 2]);
+                assert_eq!(plan.replay(par, true).finish(par, &resolution), [0, 1, 3, 2]);
                 assert_eq!(resolution.lld_symbol_ranks, [77; 4]);
             }
             assert_eq!(roots_read.get(), 0, "no-member plans must leave roots unconsumed");
@@ -299,7 +318,7 @@ fn small_and_bulk_plans_snapshot_keys_but_finish_after_post_resolution() {
 fn direct_object_keys_match_bulk_with_wrapping_versions_and_partial_metadata() {
     for workers in [1, 4] {
         for mode in ["direct", "wrap", "zero-length", "short-metadata", "missing-metadata", "versioned"] {
-            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
                 let storage = LinkStorage::new();
                 let keys = storage.name_hash().keys();
                 let mut resolution = resolution(keys, &storage);
@@ -338,9 +357,9 @@ fn direct_object_keys_match_bulk_with_wrapping_versions_and_partial_metadata() {
                 // retained general source builder and bulk key fill/replay.
                 for copies in [1, 8193] {
                     let raw = vec![bald_input_types::RawInput::Object(file); copies];
-                    let insertions =
-                        bald_test_support_par::par(|par| bald_symbol_insertion_names::names(par, &storage, &raw));
+                    let insertions = bald_symbol_insertion_names::names(par, &storage, &raw);
                     let ranks = bald_symbol_insertion::plan(
+                        par,
                         &resolution,
                         (Some(&[file]), &wrap),
                         std::iter::empty(),
@@ -348,8 +367,8 @@ fn direct_object_keys_match_bulk_with_wrapping_versions_and_partial_metadata() {
                         &[],
                         std::iter::empty(),
                     )
-                    .replay(true)
-                    .finish(&resolution);
+                    .replay(par, true)
+                    .finish(par, &resolution);
                     assert_eq!(ranks, expected, "workers={workers}, mode={mode}, copies={copies}");
                 }
             });
@@ -359,58 +378,61 @@ fn direct_object_keys_match_bulk_with_wrapping_versions_and_partial_metadata() {
 
 #[test]
 fn a_late_member_and_empty_objects_keep_the_original_insertion_order() {
-    let storage = LinkStorage::new();
-    let keys = storage.name_hash().keys();
-    let mut resolution = resolution(keys, &storage);
-    let foo = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"foo");
-    intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"bar");
-    let mut globals = vec![foo];
-    resolution.file_globals.push(&mut globals);
-    let bytes = object_bytes(&[(b"foo", false)]);
-    let empty_bytes = object_bytes(&[]);
-    let file = parse_object(&storage, "one.o", &bytes).unwrap();
-    let empty = parse_object(&storage, "empty.o", &empty_bytes).unwrap();
-    let member = bald_input_types::MemberUnit {
-        grouped: false.into(),
-        has_deplibs: false,
-        name: "member.o",
-        archive_name_len: 0,
-        rank: 2,
-        read_until: 2.into(),
-        data: &[],
-        syms: LazyRows::Ready(&[bald_input_types::LazySym::StrongDef(b"bar")]),
-        meta: &[],
-    };
-    for raw in [
-        Vec::new(),
-        vec![bald_input_types::RawInput::Object(empty)],
-        vec![
-            bald_input_types::RawInput::Object(file),
-            bald_input_types::RawInput::Object(empty),
-            bald_input_types::RawInput::Member(&member),
-        ],
-    ] {
-        let mixed = raw.len() == 3;
-        let insertions = bald_test_support_par::par(|par| bald_symbol_insertion_names::names(par, &storage, &raw));
-        let ranks = bald_symbol_insertion::plan(
-            &resolution,
-            (Some(&[file]), &[]),
-            std::iter::empty(),
-            &insertions,
-            &[],
-            std::iter::empty(),
-        )
-        .replay(false)
-        .finish(&resolution);
-        assert_eq!(ranks, if mixed { vec![0, 1] } else { vec![0, usize::MAX] });
-    }
+    bald_test_support_par::par(|par| {
+        let storage = LinkStorage::new();
+        let keys = storage.name_hash().keys();
+        let mut resolution = resolution(keys, &storage);
+        let foo = intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"foo");
+        intern_extra(&mut resolution.shards, &mut resolution.globals, keys, b"bar");
+        let mut globals = vec![foo];
+        resolution.file_globals.push(&mut globals);
+        let bytes = object_bytes(&[(b"foo", false)]);
+        let empty_bytes = object_bytes(&[]);
+        let file = parse_object(&storage, "one.o", &bytes).unwrap();
+        let empty = parse_object(&storage, "empty.o", &empty_bytes).unwrap();
+        let member = bald_input_types::MemberUnit {
+            grouped: false.into(),
+            has_deplibs: false,
+            name: "member.o",
+            archive_name_len: 0,
+            rank: 2,
+            read_until: 2.into(),
+            data: &[],
+            syms: LazyRows::Ready(&[bald_input_types::LazySym::StrongDef(b"bar")]),
+            meta: &[],
+        };
+        for raw in [
+            Vec::new(),
+            vec![bald_input_types::RawInput::Object(empty)],
+            vec![
+                bald_input_types::RawInput::Object(file),
+                bald_input_types::RawInput::Object(empty),
+                bald_input_types::RawInput::Member(&member),
+            ],
+        ] {
+            let mixed = raw.len() == 3;
+            let insertions = bald_symbol_insertion_names::names(par, &storage, &raw);
+            let ranks = bald_symbol_insertion::plan(
+                par,
+                &resolution,
+                (Some(&[file]), &[]),
+                std::iter::empty(),
+                &insertions,
+                &[],
+                std::iter::empty(),
+            )
+            .replay(par, false)
+            .finish(par, &resolution);
+            assert_eq!(ranks, if mixed { vec![0, 1] } else { vec![0, usize::MAX] });
+        }
+    });
 }
 
 #[test]
 fn wide_repeated_names_preserve_first_occurrence_and_sparse_finish_order() {
     for count in [63, 64, 65, 127, 128, 129, 16_385] {
         for workers in [1, 4] {
-            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
+            bald_test_support_par::install(&ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
                 let storage = LinkStorage::new();
                 let keys = storage.name_hash().keys();
                 let mut resolution = resolution(keys, &storage);
@@ -437,6 +459,7 @@ fn wide_repeated_names_preserve_first_occurrence_and_sparse_finish_order() {
                 expected[count + 1] = count;
                 expected[count] = count + 1;
                 let actual = insertion_ranks(
+                    par,
                     &resolution,
                     std::iter::once(names[0].as_bytes()),
                     &insertions,

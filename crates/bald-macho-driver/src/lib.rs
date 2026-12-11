@@ -245,7 +245,8 @@ fn link_inner(
             }
             verdict => verdict,
         };
-        let retained_map = map_file.and_then(|_| bald_relink_artifact::load(input_context.cache_read()));
+        let retained_map = map_file
+            .and_then(|_| bald_par::temp_root(|par| bald_relink_artifact::load(par, input_context.cache_read())));
         let verdict = match verdict {
             ForeignVerdict::Null(plan) if map_file.is_some() && (retained_map.is_none() || plan.rename.is_some()) => {
                 ForeignVerdict::Full(bald_fast_relink_plan::FastRelinkMiss::MapNeedsRebuild)
@@ -282,7 +283,8 @@ fn link_inner(
                 // of an incremental output follows it.
                 if incremental && let Some(cache) = input_context.cache_read().cache_path() {
                     let (output, cache) = (output.to_owned(), cache.to_owned());
-                    input_context.defer(move |_| bald_output_retain::retain(&output, &cache));
+                    input_context
+                        .defer(move |_| bald_par::temp_root(|par| bald_output_retain::retain(par, &output, &cache)));
                 }
                 if let Some((map, bytes)) = map_file.zip(retained_map.as_deref()) {
                     bald_relink_artifact::replay(input_context.cache_read(), output, map, bytes, output_transaction)?;

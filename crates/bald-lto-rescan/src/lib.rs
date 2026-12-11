@@ -123,7 +123,9 @@ pub fn omit_root_ir_references<'link>(
             }
         }
         if !names.is_empty() {
-            bald_resolve_extract_demand::first_read_libraries(keys, raw, libraries, live, scan);
+            bald_par::temp_root(|par| {
+                bald_resolve_extract_demand::first_read_libraries(par, keys, raw, libraries, live, scan)
+            });
             if let Some(scan) = scan {
                 for name in names {
                     scan.omit_ir_reference(keys, name);

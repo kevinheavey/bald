@@ -136,6 +136,7 @@ pub struct GrowingPasses<'link> {
 
 impl<'link> GrowingPasses<'link> {
     pub fn new(
+        par: &bald_par::Par,
         keys: &'link NameHashKeys,
         eager: Vec<EagerEvent<'link>>,
         roots: &[bald_script_name::Name],
@@ -146,7 +147,7 @@ impl<'link> GrowingPasses<'link> {
         let prepare =
             |(visit, name, kind): EagerEvent<'link>| lazy.may_query(name.confirm).then_some((visit, name, kind));
         let eager = if eager.len() >= 16_384 && rayon::current_num_threads() > 1 {
-            bald_par::temp_root(|par| par.into_iter(eager).filter_map(prepare).collect())
+            par.into_iter(eager).filter_map(prepare).collect()
         } else {
             eager.into_iter().filter_map(prepare).collect()
         };

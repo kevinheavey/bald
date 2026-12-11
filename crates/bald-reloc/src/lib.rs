@@ -48,6 +48,7 @@ pub fn plain_plts(arch: Arch) -> bool {
         || arch.is_sh4()
 }
 pub fn build_global_flags(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     preemptible: &GlobalSet,
@@ -123,7 +124,7 @@ pub fn build_global_flags(
     if rayon::current_num_threads() == 1 {
         globals.iter().enumerate().map(classify).collect()
     } else {
-        bald_par::temp_root(|par| par.iter(globals).enumerate().map(classify).collect())
+        par.iter(globals).enumerate().map(classify).collect()
     }
 }
 #[inline(always)]
@@ -675,6 +676,7 @@ pub fn relr_packability_changed(
 }
 /// Encoded `.relr.dyn` entries, each a `word`-byte value.
 pub fn relr_words(
+    par: &bald_par::Par,
     files: &[FileRef],
     resolution: &Resolution,
     layout: &bald_layout_types::Layout,
@@ -684,6 +686,7 @@ pub fn relr_words(
         bail!("internal error: RELR sizing without dynamic sections");
     };
     relr_words_of(
+        par,
         files,
         resolution,
         RelrLayout {
@@ -707,9 +710,14 @@ pub fn relr_words(
 }
 /// Encoded `.relr.dyn` entries from the parts of a layout RELR reads, which
 /// exist before symbol values do.
-pub fn relr_words_of(files: &[FileRef], resolution: &Resolution, layout: RelrLayout<'_, '_>) -> Result<Vec<u64>> {
+pub fn relr_words_of(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    resolution: &Resolution,
+    layout: RelrLayout<'_, '_>,
+) -> Result<Vec<u64>> {
     let size = if layout.word == 4 { bald_elf_relr::WordSize::Four } else { bald_elf_relr::WordSize::Eight };
-    let mut addresses = bald_par::temp_root(|par| relr_addresses(par, files, resolution, layout))?;
+    let mut addresses = relr_addresses(par, files, resolution, layout)?;
     Ok(bald_elf_relr::encode(&mut addresses, size))
 }
 // Select the deletion-aware loop once per link. Ordinary RELR tables can

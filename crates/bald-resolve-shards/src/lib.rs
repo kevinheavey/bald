@@ -64,16 +64,6 @@ impl NameSketches {
 /// in command-line order, so the resolution outcome is bit-for-bit
 /// identical to a single-list scan.
 pub fn resolve_phase1<'link>(
-    storage: &'link LinkStorage,
-    files: &[FileRef<'link>],
-    wrap: &[String],
-    lld: bool,
-    keyed_numbering: bool,
-) -> Result<Phase1<'link>> {
-    bald_par::temp_root(|par| resolve_phase1_in(par, storage, files, wrap, lld, keyed_numbering))
-}
-
-fn resolve_phase1_in<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
@@ -410,6 +400,7 @@ pub struct ResolvePolicy<'a> {
 }
 
 pub fn resolve_mid<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
@@ -418,13 +409,11 @@ pub fn resolve_mid<'link>(
 ) -> ResolveMid<'link> {
     let exclude =
         !policy.relocatable && files.iter().any(|file| file.section_features.has_excluded(policy.lld_duplicates));
-    bald_par::temp_root(|par| {
-        if exclude {
-            resolve_mid_exclusions::<true>(par, storage, files, discarded, phase1, policy)
-        } else {
-            resolve_mid_exclusions::<false>(par, storage, files, discarded, phase1, policy)
-        }
-    })
+    if exclude {
+        resolve_mid_exclusions::<true>(par, storage, files, discarded, phase1, policy)
+    } else {
+        resolve_mid_exclusions::<false>(par, storage, files, discarded, phase1, policy)
+    }
 }
 
 fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(

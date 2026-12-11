@@ -784,12 +784,16 @@ fn run(
                         let unwritten = bald_input_cache_state::output_digests(input_context.cache_read())
                             .map_or_else(Vec::new, |digests| digests.unwritten().to_vec());
                         retain = Some(Box::new(move || {
-                            bald_output_retain::retain_sealed(&output, &cache, seal, &unwritten, snapshot);
+                            bald_par::temp_root(|par| {
+                                bald_output_retain::retain_sealed(par, &output, &cache, seal, &unwritten, snapshot)
+                            });
                             bald_output_superseded::sweep(&output, &cache);
                         }));
                     } else {
                         input_context.defer(move |context| {
-                            bald_output_retain::digest::retain_recorded(context, &output, &cache);
+                            bald_par::temp_root(|par| {
+                                bald_output_retain::digest::retain_recorded(par, context, &output, &cache)
+                            });
                             bald_output_superseded::sweep(&output, &cache);
                         });
                     }

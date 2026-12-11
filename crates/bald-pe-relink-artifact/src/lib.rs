@@ -67,7 +67,9 @@ impl Proof {
         // their manifest cannot match it; hashing the changed inputs to find
         // so (rebuilt Debug libraries run to hundreds of MiB) cost more than
         // the patch's own preparation.
-        let retained = (!request.retry_archive_selection).then(|| bald_relink_artifact::load(cache)).flatten();
+        let retained = (!request.retry_archive_selection)
+            .then(|| bald_par::temp_root(|par| bald_relink_artifact::load(par, cache)))
+            .flatten();
         let maps = if let Some(data) = retained.and_then(|bytes| {
             decode(&bytes, &paths, args_hash, cache.cache_path()?, |path| {
                 request.map_files().contains(&path)
@@ -190,7 +192,9 @@ pub struct PendingPayload {
 impl PendingPayload {
     pub fn save(self, cache: CacheRead<'_>) {
         if let Some(manifest) = bald_relink_artifact::input_manifest(cache) {
-            let _ = bald_relink_artifact::save_payload(&self.cache, &self.output, &self.payload, manifest);
+            let _ = bald_par::temp_root(|par| {
+                bald_relink_artifact::save_payload(par, &self.cache, &self.output, &self.payload, manifest)
+            });
         }
     }
 }
@@ -244,7 +248,9 @@ pub fn record(
             }
             save_bytes(&path, &proof)?;
             if let (Some(cache), Some(manifest), Some(payload)) = (cache_path, manifest, payload) {
-                let _ = bald_relink_artifact::save_payload(&cache, &output, &payload, manifest);
+                let _ = bald_par::temp_root(|par| {
+                    bald_relink_artifact::save_payload(par, &cache, &output, &payload, manifest)
+                });
             }
             Some(())
         };

@@ -106,6 +106,7 @@ impl<'link, 'table> FileSeed<'link, 'table> {
     reason = "object scanning keeps position, hash, rename, and reporting inputs explicit"
 )]
 pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
+    par: &bald_par::Par,
     name_hash_keys: &NameHashKeys,
     file_index: usize,
     object: &ObjectFile<'link>,
@@ -151,7 +152,7 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
         // symbols.o names every export of a dylib): scan it in chunks and
         // append their seeds in symbol order, as one pass would have.
         let track_weak = seed.track_weak;
-        let chunks: Vec<FileSeed<'link, 'table>> = bald_par::temp_root(|par| {
+        let chunks: Vec<FileSeed<'link, 'table>> = {
             par.into_iter(0..globals.div_ceil(SEED_CHUNK))
                 .map(|chunk| {
                     let mut part = FileSeed { track_weak, ..Default::default() };
@@ -159,7 +160,7 @@ pub fn collect_object_seed<'link, 'table, const SPARC: bool, R>(
                     part
                 })
                 .collect()
-        });
+        };
         for part in chunks {
             seed.append_symbol_hits(part);
         }
@@ -430,7 +431,9 @@ pub fn collect_summary_seed<'link, 'table, R>(
         }
     }
 }
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn collect_dso_definitions<'link, 'table>(
+    par: &bald_par::Par,
     name_hash_keys: &NameHashKeys,
     dso: &bald_dynamic::SharedObject<'link>,
     file_index: usize,
@@ -495,11 +498,9 @@ pub fn collect_dso_definitions<'link, 'table>(
         let hits: Vec<_> = if bald_performance_policy::extraction::PRODUCTION
             .parallel_dso_seeds(symbols, rayon::current_num_threads())
         {
-            bald_par::temp_root(|par| {
-                par.into_iter(0..symbols.div_ceil(CHUNK))
-                    .flat_map_iter(|chunk| probe(chunk * CHUNK..symbols.min((chunk + 1) * CHUNK)))
-                    .collect()
-            })
+            par.into_iter(0..symbols.div_ceil(CHUNK))
+                .flat_map_iter(|chunk| probe(chunk * CHUNK..symbols.min((chunk + 1) * CHUNK)))
+                .collect()
         } else {
             probe(0..symbols)
         };
@@ -511,17 +512,17 @@ pub fn collect_dso_definitions<'link, 'table>(
     {
         // Parallel probes preserve key order; states are applied in order.
         let names: Vec<_> = dso.defs.keys().copied().collect();
-        let targets: Vec<_> = bald_par::temp_root(|par| {
+        let targets: Vec<_> = {
             par.iter(&names)
                 .with_min_len(1024)
                 .filter_map(|name| lazy.entry_by_name(name_hash_keys, name).map(|target| (target, *name)))
                 .collect()
-        });
+        };
         for (target, name) in targets {
             record(target, name, None);
         }
     } else {
-        for (&name, &symbol) in bald_par::temp_root(|par| dso.defs.iter(par)) {
+        for (&name, &symbol) in dso.defs.iter(par) {
             if let Some(target) = lazy.entry_by_name(name_hash_keys, name) {
                 record(target, name, Some(symbol));
             }

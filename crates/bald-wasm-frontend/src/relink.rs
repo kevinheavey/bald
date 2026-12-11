@@ -58,7 +58,7 @@ pub fn retain(opts: &Options, argv: &[&str], cache: CacheCommit<'_>) {
     if let Some(cache_path) = cache.cache_path()
         && bald_output_retain::driven_by_rustc(direct_inputs(opts, argv).into_iter())
     {
-        bald_output_retain::retain_through_links(&opts.output, cache_path);
+        bald_par::temp_root(|par| bald_output_retain::retain_through_links(par, &opts.output, cache_path));
     }
 }
 
@@ -139,7 +139,7 @@ pub fn try_fast(
         }
         return false;
     }
-    let map = opts.map.as_ref().map(|_| bald_relink_artifact::load(cache.read()));
+    let map = opts.map.as_ref().map(|_| bald_par::temp_root(|par| bald_relink_artifact::load(par, cache.read())));
     if matches!(map, Some(None)) {
         if opts.stats {
             eprintln!("bald: fast relink declined: side-output contract: no valid recorded map");

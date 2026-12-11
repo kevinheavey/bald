@@ -87,13 +87,16 @@ impl<'link, 'table> References<'link, 'table> {
         // Ordinary links first drain newly selected members; a replay already has
         // that proof and releases referrers before later weak archive definitions.
         // The existing scan accounts for DT_NEEDED exclusions.
-        let kept = as_needed_libraries_demanded(
-            keys,
-            files,
-            &self.libraries,
-            demand_live.unwrap_or(&worklist.live),
-            &mut self.scan,
-        );
+        let kept = bald_par::temp_root(|par| {
+            as_needed_libraries_demanded(
+                par,
+                keys,
+                files,
+                &self.libraries,
+                demand_live.unwrap_or(&worklist.live),
+                &mut self.scan,
+            )
+        });
         let active = |file| kept[self.libraries.binary_search(&file).unwrap()];
         let mut released = false;
         self.pending.retain(|item| {

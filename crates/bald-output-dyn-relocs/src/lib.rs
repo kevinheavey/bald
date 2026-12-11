@@ -601,12 +601,15 @@ fn put_relocation_runs<C: Capture>(
         return Ok(());
     }
     const _: () = assert!(core::mem::size_of::<Rela>() == RelaRun::STRIDE);
-    *offset = bald_output_record_copy::write_runs(
-        out,
-        *offset,
-        runs.iter().map(|run| run.relative.as_slice()),
-        layout.compare_reused && !layout.arch.big_endian(),
-    )
+    *offset = bald_par::temp_root(|par| {
+        bald_output_record_copy::write_runs(
+            par,
+            out,
+            *offset,
+            runs.iter().map(|run| run.relative.as_slice()),
+            layout.compare_reused && !layout.arch.big_endian(),
+        )
+    })
     .internal_context("internal error: relative relocations overrun .rela.dyn")?;
     Ok(())
 }

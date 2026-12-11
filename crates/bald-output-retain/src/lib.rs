@@ -46,8 +46,8 @@ fn clone(from: &Path, to: &Path) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-fn clone(from: &Path, to: &Path) -> bool {
-    clone_sealed(from, to, None, &[], false)
+fn clone(par: &bald_par::Par, from: &Path, to: &Path) -> bool {
+    clone_sealed(par, from, to, None, &[], false)
 }
 
 /// An independent copy keeping the source's modification time: the kept
@@ -55,13 +55,14 @@ fn clone(from: &Path, to: &Path) -> bool {
 /// seal the link that released `from` published for it.
 #[cfg(target_os = "linux")]
 fn clone_sealed(
+    par: &bald_par::Par,
     from: &Path,
     to: &Path,
     seal: Option<CacheOutputIdentity>,
     unwritten: &[(u64, u64)],
     links: bool,
 ) -> bool {
-    let copied = linux::copy(from, to, seal, unwritten, links);
+    let copied = linux::copy(par, from, to, seal, unwritten, links);
     if copied.is_err() {
         let _ = std::fs::remove_file(to);
     }
@@ -121,7 +122,13 @@ fn stamp_path(kept: &Path) -> PathBuf {
 
 /// Copy `output` to `kept` and record the copy's stamp beside it.
 /// `links`: the source may gain hard links (and so a new ctime) meanwhile.
-fn keep<const LINKS: bool>(output: &Path, kept: &Path, seal: Option<CacheOutputIdentity>, unwritten: &[(u64, u64)]) {
+fn keep<const LINKS: bool>(
+    par: &bald_par::Par,
+    output: &Path,
+    kept: &Path,
+    seal: Option<CacheOutputIdentity>,
+    unwritten: &[(u64, u64)],
+) {
     // A null link leaves the output, or the copy restored from `kept`, as
     // it was; only Windows' hard link is free to remake.
     let identity = |path: &Path| bald_input_cache_io::stat_path(path).map(|(_, id)| (id.size, id.mtime_ns));
@@ -132,7 +139,7 @@ fn keep<const LINKS: bool>(output: &Path, kept: &Path, seal: Option<CacheOutputI
     bald_input_cache_io::spare_note::noting_kept(output, kept, || {
         let _ = std::fs::remove_file(&stamp_at);
         let _ = std::fs::remove_file(kept);
-        if clone_sealed(output, kept, seal, unwritten, LINKS)
+        if clone_sealed(par, output, kept, seal, unwritten, LINKS)
             && !cfg!(windows)
             && stamp(kept).is_none_or(|bytes| std::fs::write(&stamp_at, bytes).is_err())
         {
@@ -152,21 +159,22 @@ fn intact(kept: &Path) -> bool {
 
 /// Keep a copy of `output` beside `cache`, replacing any older one. Where
 /// a copy would cost a full write, there is none.
-pub fn retain(output: &Path, cache: &Path) {
-    keep::<false>(output, &path_beside(cache), None, &[]);
+pub fn retain(par: &bald_par::Par, output: &Path, cache: &Path) {
+    keep::<false>(par, output, &path_beside(cache), None, &[]);
 }
 
 /// [`retain`] for an output a build tool hard-links as soon as the link is
 /// done (cargo's uplift): the copy accepts a source whose ctime alone moved.
 /// Size, mtime, inode and device must stay; there is no seal to check bytes.
-pub fn retain_through_links(output: &Path, cache: &Path) {
-    keep::<true>(output, &path_beside(cache), None, &[]);
+pub fn retain_through_links(par: &bald_par::Par, output: &Path, cache: &Path) {
+    keep::<true>(par, output, &path_beside(cache), None, &[]);
 }
 
 /// [`digest::retain_recorded`] as a forked link's teardown does it, with the
 /// seal already read: the copy can then run beside the cache's writing.
 /// `unwritten` are ranges the link left unwritten in the output, ascending.
 pub fn retain_sealed(
+    par: &bald_par::Par,
     output: &Path,
     cache: &Path,
     seal: Option<CacheOutputIdentity>,
@@ -179,7 +187,7 @@ pub fn retain_sealed(
                 forget(cache);
             }
         }
-        None => keep::<false>(output, &path_beside(cache), seal, unwritten),
+        None => keep::<false>(par, output, &path_beside(cache), seal, unwritten),
     }
 }
 
@@ -201,7 +209,7 @@ pub fn published(cache: bald_input_cache_state::CacheCommit<'_>, releasing: bool
 /// output the cache describes. Windows retains a hard link, so its file
 /// identity must still be the recorded output's; clonefile copies on Apple
 /// platforms instead have their own sealed stamp.
-pub fn restore(output: &Path, cache: &Path, expected: bald_input_name::MetadataIdentity) -> bool {
+pub fn restore(par: &bald_par::Par, output: &Path, cache: &Path, expected: bald_input_name::MetadataIdentity) -> bool {
     // Without a clone backend, none of the restoration probes can succeed.
     if !HAS_CLONE_BACKEND {
         return false;
@@ -218,17 +226,18 @@ pub fn restore(output: &Path, cache: &Path, expected: bald_input_name::MetadataI
         && identity.mtime_ns == expected.mtime_ns
         && (!cfg!(windows) || identity == expected)
         && intact(&kept)
-        && put_back(&kept, output)
+        && put_back(par, &kept, output)
 }
 
 /// `restore` (or `bald_output_renamed`'s), remembered in `link` for `restored`.
 pub fn restore_in_link(
+    par: &bald_par::Par,
     link: CacheRead<'_>,
     output: &Path,
     cache: &Path,
     expected: bald_input_name::MetadataIdentity,
 ) -> bool {
-    let restored = restore(output, cache, expected) || bald_output_renamed::restore(output, expected);
+    let restored = restore(par, output, cache, expected) || bald_output_renamed::restore(output, expected);
     if restored {
         mark_output_restored(link);
     }
@@ -247,10 +256,10 @@ pub fn restored(link: CacheRead<'_>, output: &Path) -> bool {
 /// full link may still rewrite it in place, and the deferred retain makes
 /// the next copy.
 #[cfg(target_os = "linux")]
-fn put_back(kept: &Path, output: &Path) -> bool {
+fn put_back(par: &bald_par::Par, kept: &Path, output: &Path) -> bool {
     bald_retained_build_id::forget(kept);
     let _ = std::fs::remove_file(stamp_path(kept));
-    std::fs::rename(kept, output).is_ok() || clone(kept, output)
+    std::fs::rename(kept, output).is_ok() || clone(par, kept, output)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -287,18 +296,18 @@ pub fn forget(cache: &Path) {
 }
 
 /// Keep a copy of a side output, such as a PDB, beside `cache` under `suffix`.
-pub fn retain_side(output: &Path, cache: &Path, suffix: &str) {
-    keep::<false>(output, &bald_input_cache_io::side_file(cache, suffix), None, &[]);
+pub fn retain_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &str) {
+    keep::<false>(par, output, &bald_input_cache_io::side_file(cache, suffix), None, &[]);
 }
 
 /// Put a side output's kept copy back at `output` if it is gone. The caller
 /// proves the result is the side output it recorded before using it.
-pub fn restore_side(output: &Path, cache: &Path, suffix: &str) -> bool {
+pub fn restore_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &str) -> bool {
     if !HAS_CLONE_BACKEND {
         return false;
     }
     let kept = bald_input_cache_io::side_file(cache, suffix);
-    std::fs::symlink_metadata(output).is_err() && intact(&kept) && clone(&kept, output)
+    std::fs::symlink_metadata(output).is_err() && intact(&kept) && clone(par, &kept, output)
 }
 
 #[cfg(all(test, unix))]

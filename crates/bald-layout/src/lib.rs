@@ -322,7 +322,9 @@ fn compute_retry<'link>(
     if let (Some(relr), Some(prepared), 0) = (relr, retained.prepared.as_mut(), hints.relr) {
         let word = retry.arch.word_size();
         prepared.bin.outsecs.secs[relr].size =
-            bald_reloc::relr_words(plan.build_inputs.files, resolution, &layout, word)?.len() as u64 * word;
+            bald_par::temp_root(|par| bald_reloc::relr_words(par, plan.build_inputs.files, resolution, &layout, word))?
+                .len() as u64
+                * word;
         prepared.bin.outsecs.secs[relr].set_generated_alignment(word);
     }
     let mut patches = errata::Patches::default();

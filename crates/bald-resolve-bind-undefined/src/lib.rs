@@ -101,7 +101,11 @@ pub fn classify<'link, const HEADER_START: bool>(
             return true;
         }
         alloc_section_names
-            .get_or_insert_with(|| section_names::present_in(inputs.files, &marker_names, inputs.script_layout))
+            .get_or_insert_with(|| {
+                bald_par::temp_root(|par| {
+                    section_names::present_in(par, inputs.files, &marker_names, inputs.script_layout)
+                })
+            })
             .contains(name)
     };
     let mut start_stop_defined = Vec::new();
@@ -196,7 +200,7 @@ pub fn classify<'link, const HEADER_START: bool>(
             if !found
                 && !inputs.symbols.ld_lld
                 && inputs.script_layout.is_some()
-                && section_names::present(inputs.files, &[name]).contains(name)
+                && bald_par::temp_root(|par| section_names::present(par, inputs.files, &[name])).contains(name)
             {
                 global.visibility = marker_visibility(global.visibility);
             }
@@ -213,7 +217,7 @@ pub fn classify<'link, const HEADER_START: bool>(
             && !(inputs.symbols.ld_lld && inputs.script_symbols.iter().any(|&(name, _, _)| name == global.name()))
             && let Some(suffix) = start_stop_suffix(global.name())
             && let Some(&section) = output_names
-                .get_or_insert_with(|| alloc_output_names(inputs.files))
+                .get_or_insert_with(|| bald_par::temp_root(|par| alloc_output_names(par, inputs.files)))
                 .iter()
                 .find(|&&section| start_stop_spells(section, suffix))
         {
@@ -237,9 +241,10 @@ pub fn classify<'link, const HEADER_START: bool>(
             && let Some(section) = startof_sizeof_target(global.name())
             && (have_section(section)
                 || section_names::script_present(inputs.script_layout, section)
-                || (output_names.get_or_insert_with(|| alloc_output_names(inputs.files)))
-                    .binary_search(&section)
-                    .is_ok())
+                || (output_names
+                    .get_or_insert_with(|| bald_par::temp_root(|par| alloc_output_names(par, inputs.files))))
+                .binary_search(&section)
+                .is_ok())
         {
             // Linker-made and private to this module: hidden, never
             // exported or preempted (GNU ld PR 21593).

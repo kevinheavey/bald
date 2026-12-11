@@ -30,7 +30,7 @@ fn record(root: &Path, data: &'static [u8]) -> u64 {
 fn load(root: &Path) -> Option<Vec<u8>> {
     with_cache(root, |handles| {
         let read: CacheRead<'_> = handles.recorder().read();
-        bald_relink_artifact::load(read)
+        bald_test_support_par::par(|par| bald_relink_artifact::load(par, read))
     })
 }
 
@@ -41,7 +41,9 @@ fn a_map_is_bound_to_both_output_bytes_and_input_generation() {
     std::fs::write(root.join("out"), b"same stripped image").unwrap();
     std::fs::write(root.join("map"), b"input.o:(old_symbol)\n").unwrap();
     let manifest = record(root, b"old_symbol");
-    bald_relink_artifact::save(&root.join("cache"), &root.join("out"), &root.join("map"), manifest);
+    bald_test_support_par::par(|par| {
+        bald_relink_artifact::save(par, &root.join("cache"), &root.join("out"), &root.join("map"), manifest)
+    });
     assert_eq!(load(root).as_deref(), Some(b"input.o:(old_symbol)\n".as_slice()));
     std::fs::remove_file(root.join("map")).unwrap();
     assert!(load(root).is_some(), "the published map is reproducible from its sealed copy");
@@ -78,7 +80,7 @@ fn rollback_after_publication_retracts_the_deferred_map_record() {
         bald_relink_artifact::after_publish(handles.recorder().read(), &out, &map, &transaction);
         transaction.publish().unwrap();
         assert_eq!(
-            bald_relink_artifact::load(handles.recorder().read()).as_deref(),
+            bald_test_support_par::par(|par| bald_relink_artifact::load(par, handles.recorder().read())).as_deref(),
             Some(b"input.o:(abandoned)\n".as_slice()),
             "the published generation is recorded at publication"
         );

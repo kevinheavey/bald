@@ -5,6 +5,7 @@ use bald_input_types::LazySym;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView};
 use bald_resolve_scan_order::ScanOrder;
 pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&'link [u8]> + Sync>(
+    par: &bald_par::Par,
     files: &[T],
     order: &ScanOrder,
     keys: Option<&NameHashKeys>,
@@ -92,17 +93,15 @@ pub fn collect<'link, T: ExtractionInput<'link> + Sync, R: Fn(&[u8]) -> Option<&
         }
     };
     let mut eager = if files.len() > 1 && rayon::current_num_threads() > 1 {
-        bald_par::temp_root(|par| {
-            par.iter(files)
-                .enumerate()
-                .map(|input| {
-                    let mut events = Vec::new();
-                    append(input, &mut events);
-                    events
-                })
-                .collect::<Vec<_>>()
-        })
-        .concat()
+        par.iter(files)
+            .enumerate()
+            .map(|input| {
+                let mut events = Vec::new();
+                append(input, &mut events);
+                events
+            })
+            .collect::<Vec<_>>()
+            .concat()
     } else {
         let mut events = Vec::new();
         for input in files.iter().enumerate() {

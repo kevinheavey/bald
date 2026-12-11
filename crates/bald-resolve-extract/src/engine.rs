@@ -60,13 +60,16 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
                     roots.expressions,
                     &mut selection.live,
                     |libraries, live| {
-                        bald_resolve_extract_demand::as_needed_libraries_demanded(
-                            storage.name_hash().keys(),
-                            files,
-                            libraries,
-                            live,
-                            &mut None,
-                        )
+                        bald_par::temp_root(|par| {
+                            bald_resolve_extract_demand::as_needed_libraries_demanded(
+                                par,
+                                storage.name_hash().keys(),
+                                files,
+                                libraries,
+                                live,
+                                &mut None,
+                            )
+                        })
                     },
                 );
                 selection.live
@@ -131,8 +134,17 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     expressions::configure_table(&mut lazy, ld_lld, skip_backward, skip_backward_from_dsos, keep_commons);
     // The final selection's table and rows stay with the link (`bald_resolve_name_keys`).
     let lazy = bald_resolve_name_keys::keep(storage, lazy, !provisional);
-    let mut scan =
-        DemandScan::for_candidates(name_hash_keys, files, &lazy, &wrap_rename, lto.library_rescan.is_some(), values);
+    let mut scan = bald_par::temp_root(|par| {
+        DemandScan::for_candidates(
+            par,
+            name_hash_keys,
+            files,
+            &lazy,
+            &wrap_rename,
+            lto.library_rescan.is_some(),
+            values,
+        )
+    });
     let common_names = bald_resolve_extract_shadows::common_names::potential(name_hash_keys, files, &lazy);
     let mut file_seeds = collect_eager_seeds(
         name_hash_keys,
