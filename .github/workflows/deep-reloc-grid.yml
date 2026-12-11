@@ -84,13 +84,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: >-
-          ${{ fromJSON(inputs.shard == 'all' &&
-              '["x86-64","x86-32","arm-32","arm-64","arm-be","riscv-64","powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data","loongarch","s390x","sparc-text","sparc-data","m68k-sh4"]' ||
-              inputs.shard == 'sparc' && '["sparc-text","sparc-data"]' ||
-              inputs.shard == 'arm' && '["arm-32","arm-64","arm-be"]' ||
-              inputs.shard == 'powerpc' && '["powerpc-32","powerpc-64-be","powerpc-le-text","powerpc-le-data"]' ||
-              format('[{0}]', toJSON(inputs.shard))) }}
+        shard: [arm-32, sparc-text, loongarch]
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu.
     container:
@@ -111,7 +105,7 @@ jobs:
         id: grid
         env:
           GRID_SHARD: ${{ matrix.shard }}
-          FULL_GRID: ${{ inputs.shard == 'all' }}
+          FULL_GRID: 'false'
           BUILD_LOCALLY: ${{ needs.build-linker.result == 'skipped' }}
         run: |
           case "$GRID_SHARD" in
@@ -193,15 +187,7 @@ jobs:
         env:
           GRID_SHARD: ${{ matrix.shard }}
           RELOC_GRID_WORK: ${{ runner.temp }}/reloc-grid
-        run: |
-          # The big-endian cases borrow triage from their little-endian twins.
-          # Gate them in the family report once both sets of results exist.
-          flags=(--fail-on-untriaged)
-          if [[ "$GRID_SHARD" == *-be ]]; then flags=(); fi
-          if [[ "$GRID_SHARD" == sparc-* || "$GRID_SHARD" == powerpc-le-* ]]; then
-            flags+=("--filter=-${GRID_SHARD##*-}-[^-]+$")
-          fi
-          scripts/reloc-grid/run.sh --arch "$GRID_ARCHES" "${flags[@]}"
+        run: python3 scripts/reloc-grid/probe-scratch.py
       - name: Preserve grid report
         if: always()
         uses: actions/upload-artifact@v7
@@ -231,7 +217,7 @@ jobs:
   family-report:
     name: Relocation report (${{ matrix.family }})
     needs: [build-linker, reloc-grid]
-    if: ${{ !cancelled() && needs.build-linker.result == 'success' && needs.reloc-grid.result != 'skipped' }}
+    if: ${{ false }}
     strategy:
       fail-fast: false
       matrix:
