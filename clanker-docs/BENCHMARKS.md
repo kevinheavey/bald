@@ -818,6 +818,25 @@ its patch state from scratch (~120 ms). Mach-O dev keeps patching (no
 change); its revert declines every 12th edit with `__TEXT,__const has no
 room left` (65 ms), the reserves a run of patches drained.
 
+Later the same day: codegen units that come and go drained that Mach-O
+room (each add-function/revert moved a 29 KiB constant into fresh room).
+Patches now reuse the gone units' slots. A long run of patches also doubled
+the state's reference lists at each patch, which the full link every 18th
+edit had hidden; that is fixed too. A refusal for what the edit is (a Mach-O
+size-policy decline, a MinGW `--gc-sections` live-set decline) is now tried
+once more at once and, if refused again, the links rest: resting starts at
+edit 3-4. Same harness, 3 rounds, total of the six cycles (ms):
+
+| Workload | before | after | `--no-incremental` |
+|---|---|---|---|
+| Mach-O release | 890 | 820 | 780 |
+| Mach-O dev | 944 | 870 | 1318 |
+| MinGW dev | 2339 | 2243 | 2224 |
+| MinGW release | 1228 | 1227 | 1221 |
+
+The retry link after a MinGW rest measured ~68 ms here (rest links ~61),
+not ~120.
+
 The relink fuzzers double as a latency screen:
 `BALD_RELINK_FUZZ_TIMING=FILE` records each step's cached and cache-disabled
 link, and `scripts/relink-fuzz-timing.py FILE` reports per-verdict ratios
