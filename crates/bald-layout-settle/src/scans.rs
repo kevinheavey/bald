@@ -16,20 +16,21 @@ pub fn collect(
     policy: bald_eh_frame_policy::Policy,
     (arch, branches, unwind, serial): (Arch, bool, bool, bool),
 ) -> (Result<EhFrames>, Result<Vec<Vec<SectionRelocationId>>>) {
-    bald_join::join(
-        serial,
-        || {
-            if unwind {
-                bald_eh_frame::collect_with_policy(diagnostics, files, resolution, placements, policy)
-            } else {
-                Ok(Default::default())
-            }
-        },
-        || {
-            if !branches {
-                return Ok(Vec::new());
-            }
-            bald_par::temp_root(|par| {
+    bald_par::temp_root(|par| {
+        bald_join::join(
+            par,
+            serial,
+            |_| {
+                if unwind {
+                    bald_eh_frame::collect_with_policy(diagnostics, files, resolution, placements, policy)
+                } else {
+                    Ok(Default::default())
+                }
+            },
+            |par| {
+                if !branches {
+                    return Ok(Vec::new());
+                }
                 let targets = || {
                     par.iter(files)
                         .zip(placements)
@@ -40,7 +41,7 @@ pub fn collect(
                     return Ok(Vec::new());
                 }
                 par.iter(files).zip(placements).map(|(obj, placed)| bald_reloc::jump_sites(arch, obj, placed)).collect()
-            })
-        },
-    )
+            },
+        )
+    })
 }

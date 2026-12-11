@@ -112,7 +112,7 @@ const PARALLEL_BYTES: usize = 1 << 20;
 
 /// Swap every whole record in `bytes`; a trailing partial record is left
 /// alone (a malformed table is the reader's to reject).
-pub fn swap_records(bytes: &mut [u8], fields: Fields) {
+pub fn swap_records(par: &bald_par::Par, bytes: &mut [u8], fields: Fields) {
     use rayon::prelude::*;
     let size = record_size(fields);
     let whole = bytes.len() - bytes.len() % size.max(1);
@@ -122,7 +122,7 @@ pub fn swap_records(bytes: &mut [u8], fields: Fields) {
     if let [first, rest @ ..] = fields
         && rest.iter().all(|w| w == first)
     {
-        return swap_words(bytes, usize::from(*first));
+        return swap_words(par, bytes, usize::from(*first));
     }
     // The symbol table is the big one; its fields get straight-line code
     // rather than a walk over the widths.
@@ -148,7 +148,7 @@ pub fn swap_records(bytes: &mut [u8], fields: Fields) {
         }
     };
     if bytes.len() >= PARALLEL_BYTES {
-        bald_par::temp_root(|par| par.chunks_mut(bytes, size * (PARALLEL_BYTES / 16 / size).max(1)).for_each(records));
+        par.chunks_mut(bytes, size * (PARALLEL_BYTES / 16 / size).max(1)).for_each(records);
     } else {
         records(bytes);
     }
@@ -163,7 +163,7 @@ fn flip<const N: usize>(field: &mut [u8]) {
 }
 
 /// Swap an array of `width`-byte words.
-pub fn swap_words(bytes: &mut [u8], width: usize) {
+pub fn swap_words(par: &bald_par::Par, bytes: &mut [u8], width: usize) {
     use rayon::prelude::*;
     fn words<const N: usize>(bytes: &mut [u8]) {
         for word in bytes.as_chunks_mut::<N>().0 {
@@ -183,7 +183,7 @@ pub fn swap_words(bytes: &mut [u8], width: usize) {
         _ => return,
     };
     if bytes.len() >= PARALLEL_BYTES {
-        bald_par::temp_root(|par| par.chunks_mut(bytes, PARALLEL_BYTES / 16).for_each(run));
+        par.chunks_mut(bytes, PARALLEL_BYTES / 16).for_each(run);
     } else {
         run(bytes);
     }
@@ -287,16 +287,16 @@ fn swap_auxiliary_chain(bytes: &mut [u8], big: bool, mut at: usize, count: usize
 
 /// `.gnu.hash`: four header words, `bloom_size` class-sized bloom words,
 /// then 32-bit buckets and chains to the end.
-pub fn swap_gnu_hash<const BIG: bool>(bytes: &mut [u8], class: &Class) {
+pub fn swap_gnu_hash<const BIG: bool>(par: &bald_par::Par, bytes: &mut [u8], class: &Class) {
     let Some(bloom) = read(bytes, 8, 4, BIG) else {
         return;
     };
     let head = bytes.len().min(16);
-    swap_words(&mut bytes[..head], 4);
+    swap_words(par, &mut bytes[..head], 4);
     let bloom_end = (bloom as usize).saturating_mul(class.word).saturating_add(16).min(bytes.len());
     if bloom_end > 16 {
-        swap_words(&mut bytes[16..bloom_end], class.word);
-        swap_words(&mut bytes[bloom_end..], 4);
+        swap_words(par, &mut bytes[16..bloom_end], class.word);
+        swap_words(par, &mut bytes[bloom_end..], 4);
     }
 }
 
@@ -312,12 +312,12 @@ mod tests {
         sym[6..8].copy_from_slice(&7u16.to_be_bytes());
         sym[8..16].copy_from_slice(&0x1122_3344_5566_7788u64.to_be_bytes());
         let original = sym;
-        swap_records(&mut sym, ELF64.sym);
+        bald_test_support_par::par(|par| swap_records(par, &mut sym, ELF64.sym));
         assert_eq!(u32::from_le_bytes(sym[..4].try_into().unwrap()), 0x0102_0304);
         assert_eq!(sym[4], 0x12);
         assert_eq!(u16::from_le_bytes(sym[6..8].try_into().unwrap()), 7);
         assert_eq!(u64::from_le_bytes(sym[8..16].try_into().unwrap()), 0x1122_3344_5566_7788);
-        swap_records(&mut sym, ELF64.sym);
+        bald_test_support_par::par(|par| swap_records(par, &mut sym, ELF64.sym));
         assert_eq!(sym, original);
         assert_eq!(record_size(ELF64.ehdr), 64);
         assert_eq!(record_size(ELF32.ehdr), 52);
@@ -340,7 +340,7 @@ mod tests {
                 }
                 for len in [bytes.len(), 100 * size + 3] {
                     let mut got = bytes[..len].to_vec();
-                    swap_records(&mut got, fields);
+                    bald_test_support_par::par(|par| swap_records(par, &mut got, fields));
                     let whole = len - len % size;
                     assert_eq!(got[..whole], expected[..whole], "{fields:?}");
                     assert_eq!(got[whole..], bytes[whole..len], "{fields:?}");

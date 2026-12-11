@@ -15,39 +15,41 @@ pub fn capture<'a>(storage: &'a LinkStorage, raw: &[RawInput<'a>]) -> Insertions
     let mut out = Insertions::default();
     let mut archives = FxHashSet::default();
     let mut previous_archive = None;
-    for (position, input) in raw.iter().enumerate() {
-        let position = u32::try_from(position).expect("fewer than 2^32 inputs");
-        match input {
-            RawInput::Object(file) => out.parts.push(Part::Object(position, file)),
-            RawInput::Member(member) => {
-                let archive = &member.name[..member.archive_name_len as usize];
-                if previous_archive == Some(archive) || archives.contains(archive) {
-                    continue;
-                }
-                if !archive.is_empty() && storage.has_archive_symbols(archive) {
-                    previous_archive = Some(archive);
-                    if archives.insert(archive) {
-                        out.deferred.push(Source::Archive(position, archive));
+    bald_par::temp_root(|par| {
+        for (position, input) in raw.iter().enumerate() {
+            let position = u32::try_from(position).expect("fewer than 2^32 inputs");
+            match input {
+                RawInput::Object(file) => out.parts.push(Part::Object(position, file)),
+                RawInput::Member(member) => {
+                    let archive = &member.name[..member.archive_name_len as usize];
+                    if previous_archive == Some(archive) || archives.contains(archive) {
+                        continue;
                     }
-                } else {
-                    out.deferred.push(Source::Symbols(position, member.syms, member.meta, true));
+                    if !archive.is_empty() && storage.has_archive_symbols(par, archive) {
+                        previous_archive = Some(archive);
+                        if archives.insert(archive) {
+                            out.deferred.push(Source::Archive(position, archive));
+                        }
+                    } else {
+                        out.deferred.push(Source::Symbols(position, member.syms, member.meta, true));
+                    }
                 }
-            }
-            RawInput::Lto(unit) => {
-                if let Some(symbols) = unit.syms {
-                    out.deferred.push(Source::Symbols(
-                        position,
-                        LazyRows::Ready(symbols),
-                        unit.meta,
-                        unit.archive_name_len != 0,
-                    ));
-                } else {
-                    out.deferred.push(Source::Opaque(position, unit.name, unit.archive_name_len != 0));
+                RawInput::Lto(unit) => {
+                    if let Some(symbols) = unit.syms {
+                        out.deferred.push(Source::Symbols(
+                            position,
+                            LazyRows::Ready(symbols),
+                            unit.meta,
+                            unit.archive_name_len != 0,
+                        ));
+                    } else {
+                        out.deferred.push(Source::Opaque(position, unit.name, unit.archive_name_len != 0));
+                    }
                 }
+                RawInput::Dso(dso) => out.deferred.push(Source::Dso(position, dso.name.clone())),
             }
-            RawInput::Dso(dso) => out.deferred.push(Source::Dso(position, dso.name.clone())),
         }
-    }
+    });
     out
 }
 
@@ -96,8 +98,11 @@ impl<'a> Insertions<'a> {
         // Count each source's names, then let each write its own slice of
         // one array in parallel, in source order.
         let sources = std::mem::take(&mut self.deferred);
-        let counts: Vec<usize> =
-            par.iter(&sources).with_max_len(1).map(|source| source_len(storage, source, &dso_names)).collect();
+        let counts: Vec<usize> = par
+            .iter(&sources)
+            .with_max_len(1)
+            .map_par(|par, source| source_len(par, storage, source, &dso_names))
+            .collect();
         let total: usize = counts.iter().sum();
         let start = self.names.len();
         self.names.reserve(total);
@@ -154,6 +159,7 @@ fn defines_global_ifunc(
 
 /// How many names `source_names` gives `source`.
 fn source_len(
+    par: &bald_par::Par,
     storage: &LinkStorage,
     source: &Source<'_>,
     dsos: &FxHashMap<&str, &bald_dynamic::SharedObject<'_>>,
@@ -163,9 +169,9 @@ fn source_len(
         Source::Dso(_, name) => dsos.get(name.as_str()).map_or(0, |dso| {
             dso.defs.len() + dso.refs.iter().filter(|r| r.kind != bald_dynamic::DsoRefKind::Needed).count()
         }),
-        Source::Archive(_, name) => match storage.archive_symbol_spans(name) {
+        Source::Archive(_, name) => match storage.archive_symbol_spans(par, name) {
             Some((_, spans)) => spans.len(),
-            None => storage.archive_symbols(name).map_or(0, |names| names.len()),
+            None => storage.archive_symbols(par, name).map_or(0, |names| names.len()),
         },
         Source::Symbols(_, symbols, _, lazy) => symbols
             .iter()
@@ -185,7 +191,7 @@ fn fill<'a>(
 ) -> usize {
     use rayon::prelude::*;
     if let Source::Archive(position, name) = source
-        && let Some((bytes, spans)) = storage.archive_symbol_spans(name)
+        && let Some((bytes, spans)) = storage.archive_symbol_spans(par, name)
     {
         // One index can hold hundreds of thousands of names.
         assert_eq!(spans.len(), slot.len(), "an archive's index changed while written");
@@ -196,7 +202,7 @@ fn fill<'a>(
         });
         return 0;
     }
-    let (names, rows) = source_names(storage, source, dsos).unwrap_or_default();
+    let (names, rows) = source_names(par, storage, source, dsos).unwrap_or_default();
     assert_eq!(names.len(), slot.len(), "an input's LLD insertion names changed while written");
     for (row, name) in slot.iter_mut().zip(names) {
         row.write(name);
@@ -206,6 +212,7 @@ fn fill<'a>(
 
 /// One source's names and their metadata rows' address (0 unless one member's).
 fn source_names<'a>(
+    par: &bald_par::Par,
     storage: &'a LinkStorage,
     source: Source<'a>,
     dsos: &FxHashMap<&str, &bald_dynamic::SharedObject<'a>>,
@@ -229,7 +236,7 @@ fn source_names<'a>(
             Some((symbols.into_iter().map(|(_, name, kind)| (position, name, kind, None)).collect(), 0))
         }
         Source::Archive(position, name) => Some((
-            (storage.archive_symbols(name).into_iter().flatten())
+            (storage.archive_symbols(par, name).into_iter().flatten())
                 .map(|name| (position, name, Insertion::Lazy, None))
                 .collect(),
             0,

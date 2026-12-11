@@ -96,6 +96,7 @@ impl<'a> Insertions<'a> {
 }
 
 pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'a>]) -> Insertions<'a> {
+    use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     // Only the first member of an indexed archive contributes, with the
     // whole index: decide that in input order, then collect in parallel.
@@ -108,32 +109,34 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
     }
     let mut archives = FxHashSet::default();
     let mut direct_objects = raw.len() <= NAMES_PER_PART;
-    let sources: Vec<Source<'a>> = (raw.iter())
-        .map(|unit| {
-            let member = match unit {
-                RawInput::Object(_) => return Source::Own,
-                RawInput::Member(member) => member,
-                RawInput::Lto(_) | RawInput::Dso(_) => {
-                    direct_objects = false;
+    let sources: Vec<Source<'a>> = bald_par::temp_root(|par| {
+        (raw.iter())
+            .map(|unit| {
+                let member = match unit {
+                    RawInput::Object(_) => return Source::Own,
+                    RawInput::Member(member) => member,
+                    RawInput::Lto(_) | RawInput::Dso(_) => {
+                        direct_objects = false;
+                        return Source::Own;
+                    }
+                };
+                direct_objects = false;
+                let archive = &member.name[..member.archive_name_len as usize];
+                if archive.is_empty() {
                     return Source::Own;
                 }
-            };
-            direct_objects = false;
-            let archive = &member.name[..member.archive_name_len as usize];
-            if archive.is_empty() {
-                return Source::Own;
-            }
-            if archives.contains(archive) {
-                return Source::Skip;
-            }
-            if storage.has_archive_symbols(archive) {
-                archives.insert(archive);
-                Source::Index(archive)
-            } else {
-                Source::Own
-            }
-        })
-        .collect();
+                if archives.contains(archive) {
+                    return Source::Skip;
+                }
+                if storage.has_archive_symbols(par, archive) {
+                    archives.insert(archive);
+                    Source::Index(archive)
+                } else {
+                    Source::Own
+                }
+            })
+            .collect()
+    });
     // Direct objects already carry their lazy name view; small homogeneous
     // input sets need no archive counting or name-materialization passes.
     if direct_objects {
@@ -169,12 +172,12 @@ pub fn names<'a>(storage: &'a bald_input_storage::LinkStorage, raw: &[RawInput<'
     let defines = |s: &LazySym<'_>| matches!(s, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_));
     let counts: Vec<Pending<'a>> = bald_par::temp_root(|par| {
         (par.iter(raw).zip(&sources).enumerate())
-            .map(|(position, (unit, source))| match (unit, source) {
+            .map_par(|par, (position, (unit, source))| match (unit, source) {
                 (_, Source::Skip) | (RawInput::Lto(_), Source::Own) => Pending::Counted(0),
                 (_, Source::Index(archive)) => {
                     let position = u32::try_from(position).expect("fewer than 2^32 inputs");
                     Pending::Names(
-                        (storage.archive_symbols(archive).into_iter().flatten())
+                        (storage.archive_symbols(par, archive).into_iter().flatten())
                             .map(|name| (position, name, Insertion::Lazy, None))
                             .collect(),
                     )

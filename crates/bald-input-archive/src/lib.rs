@@ -367,11 +367,11 @@ fn parse_archive_impl<'link, const UNIQUE_NAMES: bool, const LTO_IDENTIFIERS: bo
     };
     // Phase B: the public `parse_archive*` functions take the caller's `Par`.
     let members: Vec<Member<'link>> = match route {
-        ArchiveParseRoute::ParallelCoarse => {
-            bald_par::temp_root(|par| bald_input_storage::par_collect_ok(par.iter(&spans).with_min_len(8).map(one)))?
-        }
+        ArchiveParseRoute::ParallelCoarse => bald_par::temp_root(|par| {
+            bald_input_storage::par_collect_ok(par, par.iter(&spans).with_min_len(8).map(one))
+        })?,
         ArchiveParseRoute::Parallel => {
-            bald_par::temp_root(|par| bald_input_storage::par_collect_ok(par.iter(&spans).map(one)))?
+            bald_par::temp_root(|par| bald_input_storage::par_collect_ok(par, par.iter(&spans).map(one)))?
         }
         ArchiveParseRoute::Serial => spans.iter().map(one).collect::<Result<_>>()?,
     };

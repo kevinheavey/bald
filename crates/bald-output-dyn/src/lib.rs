@@ -360,12 +360,15 @@ pub fn write_dynamic<'link>(
         },
     )?;
     if layout.arch.big_endian() {
-        swap_tables(out, layout.arch, layout.outsecs, sections, metadata.plt_syms.len() as u64);
+        bald_par::temp_root(|par| {
+            swap_tables(par, out, layout.arch, layout.outsecs, sections, metadata.plt_syms.len() as u64)
+        });
     }
     Ok(addends)
 }
 
 fn swap_tables(
+    par: &bald_par::Par,
     out: &mut [u8],
     arch: Arch,
     outsecs: &[OutputSection],
@@ -387,29 +390,29 @@ fn swap_tables(
             swap(&mut out[start..start + size as usize]);
         }
     };
-    bytes(Some(sections.dynsym_sec), &|b| swap_records(b, class.sym));
+    bytes(Some(sections.dynsym_sec), &|b| swap_records(par, b, class.sym));
     let hash_word = arch.sysv_hash_word() as usize;
-    bytes(sections.hash_sec, &|b| swap_words(b, hash_word));
-    bytes(sections.gnu_hash_sec, &|b| swap_gnu_hash::<false>(b, class));
+    bytes(sections.hash_sec, &|b| swap_words(par, b, hash_word));
+    bytes(sections.gnu_hash_sec, &|b| swap_gnu_hash::<false>(par, b, class));
     // SPARC's `.got.plt` is its `.plt`, written in its order already.
     bytes(sections.plt.entries().filter(|plt| plt.got != plt.code).map(|plt| plt.got), &|b| {
         let size =
             if arch.is_arm() { ((arch.got_plt_reserved() + plt_count) * arch.word_size()) as usize } else { b.len() };
-        swap_words(&mut b[..size], class.word);
+        swap_words(par, &mut b[..size], class.word);
     });
-    bytes(sections.plt.reserved(), &|b| swap_words(b, class.word));
-    bytes(sections.rela_plt_sec, &|b| swap_records(b, relocation));
+    bytes(sections.plt.reserved(), &|b| swap_words(par, b, class.word));
+    bytes(sections.rela_plt_sec, &|b| swap_records(par, b, relocation));
     if sections.android_reloc_count == 0 {
-        bytes(sections.rela_dyn_sec, &|b| swap_records(b, relocation));
+        bytes(sections.rela_dyn_sec, &|b| swap_records(par, b, relocation));
     }
     if let Some(groups) = &sections.input_relocations {
         for group in &groups.groups {
-            bytes(group.section, &|b| swap_records(b, relocation));
+            bytes(group.section, &|b| swap_records(par, b, relocation));
         }
     }
-    bytes(sections.relr_dyn_sec, &|b| swap_words(b, class.word));
-    bytes(sections.gnu_version_sec, &|b| swap_words(b, 2));
+    bytes(sections.relr_dyn_sec, &|b| swap_words(par, b, class.word));
+    bytes(sections.gnu_version_sec, &|b| swap_words(par, b, 2));
     bytes(sections.gnu_version_r_sec, &|b| swap_verneed::<false>(b));
     bytes(sections.gnu_version_d_sec, &|b| swap_verdef::<false>(b));
-    bytes(Some(sections.dynamic_sec), &|b| swap_records(b, class.dyn_));
+    bytes(Some(sections.dynamic_sec), &|b| swap_records(par, b, class.dyn_));
 }

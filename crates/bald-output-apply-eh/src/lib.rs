@@ -15,7 +15,7 @@ use bald_layout_script_types::{EhFrames, Frag, FragKind};
 use bald_layout_types::Layout;
 use bald_output_compare::scratch::clear_gap;
 use bald_output_eh_reloc::{EhReloc, RvKind, kind as eh_reloc_kind};
-use bald_par::Par;
+use bald_par::{Par, ParIteratorExt};
 use bald_reloc_records::Relocations;
 use bald_reloc_scan::GF_DYNAMIC;
 use bald_resolve_types::Resolution;
@@ -763,7 +763,7 @@ fn write_eh_frame_in<'link>(
         return Ok(());
     }
     let width = if layout.eh.wide_hdr { 8 } else { 4 };
-    bald_bucket_sort::sort_by_position(&mut fde_table, |&(pc, _)| pc);
+    bald_bucket_sort::sort_by_position(par, &mut fde_table, |&(pc, _)| pc);
     if layout.eh.table == bald_eh_frame_policy::Table::Unique {
         fde_table.dedup_by_key(|entry| entry.0);
     }
@@ -818,7 +818,7 @@ fn write_eh_frame_in<'link>(
         write_header_entries::<false>(par, &mut header[12..], &fde_table, hdr.addr, big)?;
     }
     if big {
-        bald_elf_byteorder::swap_words(&mut header[4..12], 4);
+        bald_elf_byteorder::swap_words(par, &mut header[4..12], 4);
     }
     Ok(())
 }
@@ -836,27 +836,29 @@ fn write_header_entries<const MODULO32: bool>(
     header_addr: u64,
     big: bool,
 ) -> Result<()> {
-    par.chunks_mut(entries, 8 * 4096).zip(par.chunks(fde_table, 4096)).try_for_each(|(entries, table)| -> Result<()> {
-        for (i, (pc, fde)) in table.iter().enumerate() {
-            let pc = header_offset32::<MODULO32>(pc.wrapping_sub(header_addr)).ok_or_else(|| {
-                // An FDE's own encoding gives its address: an object's.
-                bald_error::message(
-                    bald_error_core::ErrorKind::InvalidInput,
-                    format!("an FDE's address {pc:#x} is too far from .eh_frame_hdr for its table"),
-                )
-                .into_anyhow()
-            })?;
-            let fde = header_offset32::<MODULO32>(fde.wrapping_sub(header_addr))
-                .ok_or_else(|| missing("FDE record is out of .eh_frame_hdr's signed 32-bit range"))?;
-            Le::put_at::<u32>(entries, i * 8, pc);
-            Le::put_at::<u32>(entries, 4 + i * 8, fde);
-        }
-        // Everything after the four encoding bytes is a 32-bit word.
-        if big {
-            bald_elf_byteorder::swap_words(entries, 4);
-        }
-        Ok(())
-    })
+    par.chunks_mut(entries, 8 * 4096).zip(par.chunks(fde_table, 4096)).try_for_each_par(
+        |par, (entries, table)| -> Result<()> {
+            for (i, (pc, fde)) in table.iter().enumerate() {
+                let pc = header_offset32::<MODULO32>(pc.wrapping_sub(header_addr)).ok_or_else(|| {
+                    // An FDE's own encoding gives its address: an object's.
+                    bald_error::message(
+                        bald_error_core::ErrorKind::InvalidInput,
+                        format!("an FDE's address {pc:#x} is too far from .eh_frame_hdr for its table"),
+                    )
+                    .into_anyhow()
+                })?;
+                let fde = header_offset32::<MODULO32>(fde.wrapping_sub(header_addr))
+                    .ok_or_else(|| missing("FDE record is out of .eh_frame_hdr's signed 32-bit range"))?;
+                Le::put_at::<u32>(entries, i * 8, pc);
+                Le::put_at::<u32>(entries, 4 + i * 8, fde);
+            }
+            // Everything after the four encoding bytes is a 32-bit word.
+            if big {
+                bald_elf_byteorder::swap_words(par, entries, 4);
+            }
+            Ok(())
+        },
+    )
 }
 
 // Only unused synthetic rows belong to this writer. Input sections and

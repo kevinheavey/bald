@@ -155,7 +155,7 @@ pub fn open_and_plan(request: OpenPlanRequest<'_, '_>) -> Result<OpenPlan> {
             if par.windows(section_jobs, 2).any(|pair| pair[0].output.start() > pair[1].output.start()) {
                 // ClickHouse orders a million jobs: sorting them on one thread
                 // took 13 ms.
-                bald_bucket_sort::sort_slice_by_key(section_jobs, |job| job.output.start() as u64);
+                bald_bucket_sort::sort_slice_by_key(par, section_jobs, |job| job.output.start() as u64);
             }
             if reused {
                 let output = &job_layout.outsecs[span.output_section];

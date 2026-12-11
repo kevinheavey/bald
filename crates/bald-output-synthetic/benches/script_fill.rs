@@ -57,7 +57,13 @@ fn reference(
         };
         out[start..start + bytes.len()].copy_from_slice(bytes);
         if arch.big_endian() {
-            swap_records(&mut out[start..start + bytes.len()], if arch.uses_rela() { class.rela } else { class.rel });
+            bald_test_support_par::par(|par| {
+                swap_records(
+                    par,
+                    &mut out[start..start + bytes.len()],
+                    if arch.uses_rela() { class.rela } else { class.rel },
+                )
+            });
         }
     }
     for write in writes {

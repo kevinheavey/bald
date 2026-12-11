@@ -137,7 +137,7 @@ fn write_code_fill_in(par: &Par, out: &mut [u8], files: &[FileRef], layout: Code
             let pieces = par.iter(layout.placements).enumerate().map(|(fi, file)| jumbled_pieces(fi, file)).collect();
             bald_parallel_write::par_flatten(pieces)
         };
-        bald_bucket_sort::sort_by_position(&mut pieces, |&(at, _, _)| at.get());
+        bald_bucket_sort::sort_by_position(par, &mut pieces, |&(at, _, _)| at.get());
         jumbled_fills = jumbled_gaps(par, &pieces, layout.outsecs);
     }
     let mut veneer_spans: Vec<(usize, usize)> = stub_spans(layout.stubs).collect();

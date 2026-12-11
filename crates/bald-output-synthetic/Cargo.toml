@@ -49,6 +49,7 @@ bald-x86-retpoline.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-test-support-output-section = { path = "../bald-test-support-output-section" }
 
 [[bench]]

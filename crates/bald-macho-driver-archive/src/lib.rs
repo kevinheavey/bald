@@ -284,7 +284,7 @@ fn extract_archive_members_in<'link>(
             ordinals[node] = u32::try_from(rank + 1)?;
         }
         let mut original: Vec<_> = std::mem::take(objects).into_iter().map(Some).collect();
-        let mut selected = par_collect_ok(par.into_iter(selected).map(ArchiveMember::materialize))?.into_iter();
+        let mut selected = par_collect_ok(par, par.into_iter(selected).map(ArchiveMember::materialize))?.into_iter();
         objects.extend(load_order.into_iter().map(|node| {
             let mut object = if node < eager { original[node].take().unwrap() } else { selected.next().unwrap() };
             object.layout_order = ordinals[node];
@@ -297,7 +297,7 @@ fn extract_archive_members_in<'link>(
             objects.push(member.materialize()?);
         }
     } else {
-        objects.extend(par_collect_ok(par.into_iter(selected).map(ArchiveMember::materialize))?);
+        objects.extend(par_collect_ok(par, par.into_iter(selected).map(ArchiveMember::materialize))?);
     }
     Ok(remaining)
 }
@@ -362,14 +362,18 @@ pub fn load_archive<'link>(
         && bald_performance_policy::macho::PRODUCTION.lazy_archive_symbols(macho.len())
     {
         return Ok(LoadedInput::Archive(bald_par::temp_root(|par| {
-            par_collect_ok(par.into_iter(macho).map(|member| ArchiveMember::scan(member.name.to_string(), member.data)))
+            par_collect_ok(
+                par,
+                par.into_iter(macho).map(|member| ArchiveMember::scan(member.name.to_string(), member.data)),
+            )
         })?));
     }
     // Retain the eager fast path for valid dense archives. Failed members
     // can still supply lazy names, but demanded/forced providers must parse.
     let parsed = bald_par::temp_root(|par| {
-        par_collect_ok(par.into_iter(macho).map(|member| {
-            match macho_input::parse_bytes(member.name.to_string(), member.data) {
+        par_collect_ok(
+            par,
+            par.into_iter(macho).map(|member| match macho_input::parse_bytes(member.name.to_string(), member.data) {
                 Ok(object) => Ok(ArchiveMember::Parsed(object)),
                 Err(error) => {
                     if whole_archive || (objc_load && has_objc_sections(member.data)?) {
@@ -377,8 +381,8 @@ pub fn load_archive<'link>(
                     }
                     ArchiveMember::scan(member.name.to_string(), member.data)
                 }
-            }
-        }))
+            }),
+        )
     })?;
     let (mut forced, members) = if whole_archive || objc_load {
         let mut forced = Vec::new();

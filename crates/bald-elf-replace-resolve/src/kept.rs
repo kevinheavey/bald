@@ -83,19 +83,22 @@ pub fn names<'o>(objects: &[(&'o Object<'_>, &Old)], plan: &Plan, unnamed: &FxHa
         let eh = plan.objects[k].eh.as_ref().filter(|eh| eh.functions.iter().all(|&f| marked[f]));
         eh.iter().flat_map(|eh| &eh.lsdas).filter(|&&table| laid(k, table)).for_each(|&table| ask(k, table));
     };
-    let certain = bald_elf_replace_settle::settle(
-        roots,
-        &bald_elf_replace_settle::Kept {
-            keep: &|k, roots| {
-                let skip = |section| !laid_for_use(k, section);
-                Ok(bald_elf_replace_live::live(objects[k].0, roots.iter().copied(), &skip, &|_| true))
+    let certain = bald_par::temp_root(|par| {
+        bald_elf_replace_settle::settle(
+            par,
+            roots,
+            &bald_elf_replace_settle::Kept {
+                keep: &|k, roots| {
+                    let skip = |section| !laid_for_use(k, section);
+                    Ok(bald_elf_replace_live::live(objects[k].0, roots.iter().copied(), &skip, &|_| true))
+                },
+                sections: &|k| objects[k].0.elf.sections.len(),
+                has: &|marked: &Vec<bool>, section| marked[section],
+                uses: &uses,
+                whole: &whole,
             },
-            sections: &|k| objects[k].0.elf.sections.len(),
-            has: &|marked: &Vec<bool>, section| marked[section],
-            uses: &uses,
-            whole: &whole,
-        },
-    )
+        )
+    })
     .unwrap_or_default();
     let mut found = Names::default();
     let mut unsure = FxHashSet::default();

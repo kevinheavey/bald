@@ -173,7 +173,7 @@ pub fn compress_sections<'link>(
                 }
                 if arch.big_endian() {
                     let class = bald_elf_byteorder::Class::of(arch.is_32bit());
-                    bald_elf_byteorder::swap_records(&mut blob, class.chdr);
+                    bald_elf_byteorder::swap_records(par, &mut blob, class.chdr);
                 }
                 blob.extend_from_slice(&stream);
                 // GNU ld's rule: keep it only if it shrank. A section that would

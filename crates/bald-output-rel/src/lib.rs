@@ -820,7 +820,7 @@ pub fn write<'link>(
     write_elf_header(&layout, (arch, output_machine, e_flags, osabi), &mut output, entry)?;
     write_section_headers(files, bin, &plan, &layout, arch, options.lld, &mut output)?;
     if arch.big_endian() {
-        swap_tables(bin, &plan, &layout, &mut output)?;
+        bald_par::temp_root(|par| swap_tables(par, bin, &plan, &layout, &mut output))?;
     }
     bald_output_rel_metadata::finish_build_id(bin, &layout.sections, note_offsets, &mut output)?;
     if let Some(recorder) = recorder {
@@ -869,13 +869,19 @@ fn merge_sframe(bin: &Bin<'_>, plan: &mut RelPlan, layout: &OutputLayout, arch: 
 
 /// Turn every table written above into a big-endian target's byte order;
 /// the section contents were copied and relocated in it already.
-fn swap_tables(bin: &Bin<'_>, plan: &RelPlan, layout: &OutputLayout, out: &mut [u8]) -> Result<()> {
+fn swap_tables(
+    par: &bald_par::Par,
+    bin: &Bin<'_>,
+    plan: &RelPlan,
+    layout: &OutputLayout,
+    out: &mut [u8],
+) -> Result<()> {
     use bald_elf_byteorder::{Class, record_size, swap_records};
     let class = Class::of(layout.class32);
     let mut table = |offset: u64, count: usize, fields: bald_elf_byteorder::Fields| {
         let width = record_size(fields);
         output_range(out.len(), offset, count * width, "byte-swapped table")
-            .map(|range| swap_records(&mut out[range], fields))
+            .map(|range| swap_records(par, &mut out[range], fields))
     };
     table(0, 1, class.ehdr)?;
     table(layout.tables.section_headers, layout.section_count, class.shdr)?;

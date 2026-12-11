@@ -22,14 +22,14 @@ pub struct Slots<T> {
     metadata: Vec<Option<T>>,
 }
 impl<T: Copy + Send + Sync> Slots<T> {
-    pub fn new(count: usize) -> Self {
+    pub fn new(par: &bald_par::Par, count: usize) -> Self {
         // For small tables a linear fill beats scheduling parallel collects ahead
         // of the shard jobs; large tables fill in parallel.
         if count >= PARALLEL_FILL {
-            return bald_par::temp_root(|par| Self {
+            return Self {
                 states: par.into_iter(0..count).map(|_| StatePair::default()).collect(),
                 metadata: par.into_iter(0..count).map(|_| None).collect(),
-            });
+            };
         }
         Self {
             states: (0..count).map(|_| StatePair::default()).collect(),
@@ -78,12 +78,10 @@ impl<T: Copy + Send + Sync> Slots<T> {
         self.metadata.push(Some(metadata));
         index
     }
-    pub fn reset_states(&self) {
-        bald_par::temp_root(|par| {
-            par.iter(&self.states).for_each(|pair| {
-                pair.regular.store(0, Ordering::Relaxed);
-                pair.shared.store(0, Ordering::Relaxed);
-            })
+    pub fn reset_states(&self, par: &bald_par::Par) {
+        par.iter(&self.states).for_each(|pair| {
+            pair.regular.store(0, Ordering::Relaxed);
+            pair.shared.store(0, Ordering::Relaxed);
         });
     }
 
@@ -147,7 +145,7 @@ mod tests {
     }
     #[test]
     fn disjoint_build_growth_and_reset_preserve_state_associations() {
-        let mut slots = Slots::new(4);
+        let mut slots = bald_test_support_par::par(|par| Slots::new(par, 4));
         assert_eq!(slots.key_bound(), 5);
         for (start, part) in slots.metadata_parts(&[1, 0, 3]) {
             for (index, value) in part.iter_mut().enumerate() {
@@ -168,7 +166,7 @@ mod tests {
             assert_eq!(moved.state(i).regular.load(Ordering::Relaxed), (i % 4) as u8);
             assert_eq!(moved.state(i).shared.load(Ordering::Relaxed), (i % 3) as u8);
         }
-        moved.reset_states();
+        bald_test_support_par::par(|par| moved.reset_states(par));
         for i in 0..2048 {
             assert_eq!(moved.state(i).regular.load(Ordering::Relaxed), 0);
             assert_eq!(moved.state(i).shared.load(Ordering::Relaxed), 0);

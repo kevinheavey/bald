@@ -272,10 +272,13 @@ pub fn classify_all<'link>(
         return Ok(None);
     }
     let per_file = bald_par::temp_root(|par| {
-        par_collect_ok(par.iter(files).enumerate().map(|(fi, obj)| {
-            let discarded = discarded[fi].as_deref();
-            prepass_file(storage, obj, discarded, strip_debug, (script, fragment), naming)
-        }))
+        par_collect_ok(
+            par,
+            par.iter(files).enumerate().map(|(fi, obj)| {
+                let discarded = discarded[fi].as_deref();
+                prepass_file(storage, obj, discarded, strip_debug, (script, fragment), naming)
+            }),
+        )
     })?;
     Ok(Some(PreClass { per_file, naming }))
 }

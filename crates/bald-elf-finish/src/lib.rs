@@ -102,35 +102,39 @@ pub fn finish_link_expanded<'link>(
         && PRODUCTION.sparse_prepopulate_candidate(files.len(), total_file_bytes);
     let sparse_workers = rayon::current_num_threads().div_ceil(2).min(4);
     let serial = rayon::current_num_threads() == 1;
-    let ((discarded, phase1), gc_work) = bald_join::join(
-        serial,
-        || {
-            bald_join::join(
-                serial,
-                || dedup_comdats(storage, &files, args.elf.linking.ld_lld),
-                || {
-                    let keyed = !args.elf.output_kind.is_shared();
-                    resolve_phase1(storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, keyed)
-                },
-            )
-        },
-        || -> anyhow::Result<resolution::GcWork<'link>> {
-            if !args.elf.layout.gc_sections {
-                return Ok(resolution::GcWork::Disabled);
-            }
-            let pre = match gc_pipeline {
-                Some(pipeline) => bald_gc_pre::precompute_pipelined(
-                    storage,
-                    input_context.cache_recorder(),
-                    &files,
-                    &file_indices,
-                    pipeline,
-                ),
-                None => bald_gc_pre::precompute(storage, input_context.cache_recorder(), &files),
-            }?;
-            Ok(resolution::GcWork::Ready(pre))
-        },
-    );
+    let ((discarded, phase1), gc_work) = bald_par::temp_root(|par| {
+        bald_join::join(
+            par,
+            serial,
+            |par| {
+                bald_join::join(
+                    par,
+                    serial,
+                    |_| dedup_comdats(storage, &files, args.elf.linking.ld_lld),
+                    |_| {
+                        let keyed = !args.elf.output_kind.is_shared();
+                        resolve_phase1(storage, &files, &args.elf.dynamic.wrap, args.elf.linking.ld_lld, keyed)
+                    },
+                )
+            },
+            |_| -> anyhow::Result<resolution::GcWork<'link>> {
+                if !args.elf.layout.gc_sections {
+                    return Ok(resolution::GcWork::Disabled);
+                }
+                let pre = match gc_pipeline {
+                    Some(pipeline) => bald_gc_pre::precompute_pipelined(
+                        storage,
+                        input_context.cache_recorder(),
+                        &files,
+                        &file_indices,
+                        pipeline,
+                    ),
+                    None => bald_gc_pre::precompute(storage, input_context.cache_recorder(), &files),
+                }?;
+                Ok(resolution::GcWork::Ready(pre))
+            },
+        )
+    });
     let bald_resolve_comdat::Discards { masks: mut discarded, dropped_bytes } = discarded?;
     let dropped_bytes = args.elf.layout.content.discard_sections.is_empty().then_some(dropped_bytes);
     if !args.elf.layout.content.discard_sections.is_empty() {

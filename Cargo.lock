@@ -2117,6 +2117,7 @@ version = "2.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -2395,6 +2396,7 @@ dependencies = [
  "bald-icf-relocations",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "bytemuck",
  "memmap2",
  "rustc-hash",
@@ -5166,6 +5168,7 @@ dependencies = [
  "bald-input-ppc64-opd",
  "bald-input-splice",
  "bald-input-storage",
+ "bald-par",
  "bald-reloc-wire",
  "bytemuck",
  "rustc-hash",
@@ -5469,6 +5472,7 @@ dependencies = [
  "bald-input-ppc64-opd",
  "bald-input-splice",
  "bald-input-storage",
+ "bald-par",
  "bald-reloc-wire",
  "bytemuck",
  "memmap2",
@@ -6210,6 +6214,7 @@ name = "bald-join"
 version = "1.0.0"
 dependencies = [
  "bald-par",
+ "bald-test-support-par",
 ]
 
 [[package]]
@@ -12765,6 +12770,7 @@ dependencies = [
  "bald-output-dyn-tables",
  "bald-output-plt",
  "bald-output-reloc-order",
+ "bald-par",
  "bald-relink-reuse",
  "bald-reloc",
  "bald-resolve-types",
@@ -13445,6 +13451,7 @@ dependencies = [
  "bald-output-rel-metadata",
  "bald-output-rel-plan",
  "bald-output-rel-tables",
+ "bald-par",
  "bald-relink-reuse",
  "bald-resolve-types",
  "bald-section-class",
@@ -13761,6 +13768,7 @@ dependencies = [
  "bald-reloc-scan-ppc32",
  "bald-riscv-encoding",
  "bald-test-support-output-section",
+ "bald-test-support-par",
  "bald-veneer-pads",
  "bald-x86-retpoline",
  "bytemuck",
@@ -14602,6 +14610,7 @@ dependencies = [
  "bald-input-probe",
  "bald-input-storage",
  "bald-llvm-lto",
+ "bald-par",
  "bald-pdb-type-server",
  "bald-pe-auto-export",
  "bald-pe-auto-import-aliases",
@@ -18771,6 +18780,7 @@ version = "2.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 

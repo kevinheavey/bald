@@ -93,10 +93,13 @@ fn main() {
             expected[start..start + bytes.len()].copy_from_slice(bytes);
             if arch.big_endian() {
                 let class = Class::of(arch.is_32bit());
-                swap_records(
-                    &mut expected[start..start + bytes.len()],
-                    if arch.uses_rela() { class.rela } else { class.rel },
-                );
+                bald_test_support_par::par(|par| {
+                    swap_records(
+                        par,
+                        &mut expected[start..start + bytes.len()],
+                        if arch.uses_rela() { class.rela } else { class.rel },
+                    )
+                });
             }
         }
         Ok(())

@@ -36,6 +36,7 @@ use bald_elf_types::{
     SHT_PROGBITS, SHT_REL, SHT_RELA, SHT_RELR, SHT_STRTAB, SHT_SYMTAB, SHT_SYMTAB_SHNDX,
 };
 use bald_input_storage::LinkStorage;
+use bald_par::Par;
 
 const EHDR: usize = 64;
 const SHDR: usize = 64;
@@ -57,7 +58,7 @@ struct Plan {
     contents: Vec<Option<Range<usize>>>,
 }
 
-fn plan(name: &str, data: &[u8]) -> Result<Plan> {
+fn plan(par: &Par, name: &str, data: &[u8]) -> Result<Plan> {
     if data.len() < EHDR {
         bail!("{name}: file too small to be a 64-bit ELF file");
     }
@@ -105,7 +106,7 @@ fn plan(name: &str, data: &[u8]) -> Result<Plan> {
     let end = bald_binary_read::array_end(data, shoff, shnum, SHDR)
         .with_context(|| format!("{name}: section header table is outside the file"))?;
     let mut table = data[shoff..end].to_vec();
-    swap_records(&mut table, ELF64.shdr);
+    swap_records(par, &mut table, ELF64.shdr);
     let headers: Vec<Shdr> = table.as_chunks::<SHDR>().0.iter().map(|c| bytemuck::pod_read_unaligned(c)).collect();
     let contents = headers
         .iter()
@@ -138,24 +139,24 @@ fn plan(name: &str, data: &[u8]) -> Result<Plan> {
 }
 
 /// Turn one section's table little-endian; content is left alone.
-fn swap_section(bytes: &mut [u8], h: &Shdr) {
+fn swap_section(par: &Par, bytes: &mut [u8], h: &Shdr) {
     match h.sh_type {
-        SHT_SYMTAB | SHT_DYNSYM => swap_records(bytes, ELF64.sym),
-        SHT_RELA => swap_records(bytes, ELF64.rela),
-        SHT_REL => swap_records(bytes, ELF64.rel),
-        SHT_DYNAMIC => swap_records(bytes, ELF64.dyn_),
-        SHT_GROUP | SHT_SYMTAB_SHNDX => swap_words(bytes, 4),
-        SHT_GNU_VERSYM => swap_words(bytes, 2),
+        SHT_SYMTAB | SHT_DYNSYM => swap_records(par, bytes, ELF64.sym),
+        SHT_RELA => swap_records(par, bytes, ELF64.rela),
+        SHT_REL => swap_records(par, bytes, ELF64.rel),
+        SHT_DYNAMIC => swap_records(par, bytes, ELF64.dyn_),
+        SHT_GROUP | SHT_SYMTAB_SHNDX => swap_words(par, bytes, 4),
+        SHT_GNU_VERSYM => swap_words(par, bytes, 2),
         SHT_GNU_VERDEF => swap_verdef::<true>(bytes),
         SHT_GNU_VERNEED => swap_verneed::<true>(bytes),
-        SHT_GNU_HASH => swap_gnu_hash::<true>(bytes, &ELF64),
+        SHT_GNU_HASH => swap_gnu_hash::<true>(par, bytes, &ELF64),
         // s390x's SysV hash words are eight bytes, as its sh_entsize says;
         // every other target's are four.
-        SHT_HASH => swap_words(bytes, if h.sh_entsize == 8 { 8 } else { 4 }),
-        SHT_RELR | SHT_LLVM_CALL_GRAPH_PROFILE => swap_words(bytes, 8),
+        SHT_HASH => swap_words(par, bytes, if h.sh_entsize == 8 { 8 } else { 4 }),
+        SHT_RELR | SHT_LLVM_CALL_GRAPH_PROFILE => swap_words(par, bytes, 8),
         _ if h.sh_flags & SHF_COMPRESSED != 0 => {
             let chdr = record_size(ELF64.chdr).min(bytes.len());
-            swap_records(&mut bytes[..chdr], ELF64.chdr);
+            swap_records(par, &mut bytes[..chdr], ELF64.chdr);
         }
         _ => {}
     }
@@ -184,10 +185,10 @@ fn swaps(h: &Shdr) -> bool {
 }
 
 /// Turn the whole file in `out`, in its own order, little-endian.
-fn swap_image(out: &mut [u8], plan: &Plan) {
-    swap_records(&mut out[..EHDR], ELF64.ehdr);
+fn swap_image(par: &Par, out: &mut [u8], plan: &Plan) {
+    swap_records(par, &mut out[..EHDR], ELF64.ehdr);
     if let Some(phdrs) = plan.phdrs.clone() {
-        swap_records(&mut out[phdrs], ELF64.phdr);
+        swap_records(par, &mut out[phdrs], ELF64.phdr);
     }
     out[plan.shdrs.clone()].copy_from_slice(&plan.table);
     // Headers naming the same bytes the same way share one in-place swap: a
@@ -199,7 +200,7 @@ fn swap_image(out: &mut [u8], plan: &Plan) {
             && swaps(h)
             && swapped.insert((range.start, range.end, h.sh_type, h.sh_flags & SHF_COMPRESSED, h.sh_entsize))
         {
-            swap_section(&mut out[range], h);
+            swap_section(par, &mut out[range], h);
         }
     }
     out[EI_DATA] = ELFDATA2LSB;
@@ -211,6 +212,7 @@ fn swap_image(out: &mut [u8], plan: &Plan) {
 /// Every other section keeps its header but no bytes (offset and size
 /// zero). RELRO ranges and loader property notes keep their program headers.
 fn partial<'link, const DEDUP: bool>(
+    par: &Par,
     storage: &'link LinkStorage,
     plan: &Plan,
     data: &[u8],
@@ -274,7 +276,7 @@ fn partial<'link, const DEDUP: bool>(
                 if DEDUP {
                     bail!("overlapping sections amplify the big-endian image");
                 }
-                return partial::<true>(storage, plan, data, keep);
+                return partial::<true>(par, storage, plan, data, keep);
             };
             len = next;
         } else {
@@ -287,17 +289,17 @@ fn partial<'link, const DEDUP: bool>(
         if DEDUP {
             bail!("overlapping sections amplify the big-endian image");
         }
-        return partial::<true>(storage, plan, data, keep);
+        return partial::<true>(par, storage, plan, data, keep);
     }
     let shoff = len.next_multiple_of(8);
     let out = storage.with_arena(|arena| arena.alloc(shoff + headers.len() * SHDR));
     out[..EHDR].copy_from_slice(&data[..EHDR]);
-    swap_records(&mut out[..EHDR], ELF64.ehdr);
+    swap_records(par, &mut out[..EHDR], ELF64.ehdr);
     Le::put_at::<u64>(out, 32, if program.is_empty() { 0u64 } else { EHDR as u64 });
     for (i, header) in program.iter().enumerate() {
         let bytes = &mut out[EHDR + i * PHDR..EHDR + (i + 1) * PHDR];
         bytes.copy_from_slice(*header);
-        swap_records(bytes, ELF64.phdr);
+        swap_records(par, bytes, ELF64.phdr);
     }
     for (index, offset, bytes) in properties {
         out[offset..offset + bytes.len()].copy_from_slice(bytes);
@@ -319,7 +321,7 @@ fn partial<'link, const DEDUP: bool>(
             copied_end = at + range.len();
             let bytes = &mut out[at..copied_end];
             bytes.copy_from_slice(&data[range]);
-            swap_section(bytes, h);
+            swap_section(par, bytes, h);
         }
     }
     out[shoff..].copy_from_slice(bytemuck::cast_slice(&headers));
@@ -345,22 +347,26 @@ fn sections(plan: &Plan, data: &[u8]) -> Vec<Section> {
 
 /// Transcode a big-endian 64-bit object or shared library.
 pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
-    let plan = plan(name, data)?;
+    bald_par::temp_root(|par| transcode_in(par, storage, name, data))
+}
+
+fn transcode_in<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
+    let plan = plan(par, name, data)?;
     if plan.e_type == ET_DYN {
         let keep = keeps(&sections(&plan, data), plan.shstrndx, Partial::Library);
-        return partial::<false>(storage, &plan, data, &keep);
+        return partial::<false>(par, storage, &plan, data, &keep);
     }
     let ppc64_object = plan.machine == EM_PPC64 && plan.e_type == ET_REL;
     if !ppc64_object
         && plan.e_type == ET_REL
-        && let Some(image) = spliced(storage, &plan, data)
+        && let Some(image) = spliced(par, storage, &plan, data)
     {
         return Ok(image);
     }
     let grow = if ppc64_object { bald_input_ppc64_opd::growth_bound(&plan.headers, plan.shstrndx, data) } else { 0 };
     let out = storage.with_arena(|arena| arena.alloc_filled(data.len() + grow));
     out[..data.len()].copy_from_slice(data);
-    swap_image(out, &plan);
+    swap_image(par, out, &plan);
     if !ppc64_object {
         return Ok(&out[..data.len()]);
     }
@@ -392,7 +398,7 @@ pub fn transcode<'link>(storage: &'link LinkStorage, name: &str, data: &[u8]) ->
 /// where every other section stays. `None` leaves the object to be copied:
 /// too small, not mapped from its file, or with program headers or a
 /// section the plan could not place, whose diagnostics the copy keeps.
-fn spliced<'link>(storage: &'link LinkStorage, plan: &Plan, data: &[u8]) -> Option<&'link [u8]> {
+fn spliced<'link>(par: &Par, storage: &'link LinkStorage, plan: &Plan, data: &[u8]) -> Option<&'link [u8]> {
     if data.len() < bald_input_splice::MINIMUM
         || plan.phdrs.is_some()
         || plan
@@ -441,7 +447,7 @@ fn spliced<'link>(storage: &'link LinkStorage, plan: &Plan, data: &[u8]) -> Opti
     let content = image.content_offset() as u64;
     let out = image.prefix();
     out[..EHDR].copy_from_slice(&data[..EHDR]);
-    swap_records(&mut out[..EHDR], ELF64.ehdr);
+    swap_records(par, &mut out[..EHDR], ELF64.ehdr);
     Le::put_at(out, 40, shoff as u64);
     out[EI_DATA] = ELFDATA2LSB;
     out[EI_TRANSCODED_MSB] = ELFDATA2MSB;
@@ -452,7 +458,7 @@ fn spliced<'link>(storage: &'link LinkStorage, plan: &Plan, data: &[u8]) -> Opti
             (Some(at), Some(range)) => {
                 if swapped.insert(at) {
                     out[at..at + range.len()].copy_from_slice(&data[range.clone()]);
-                    swap_section(&mut out[at..at + range.len()], h);
+                    swap_section(par, &mut out[at..at + range.len()], h);
                 }
                 at as u64
             }
@@ -475,14 +481,18 @@ fn spliced<'link>(storage: &'link LinkStorage, plan: &Plan, data: &[u8]) -> Opti
 /// an archive is scanned, and only the ones the link extracts are parsed
 /// (and transcoded in full) afterwards.
 pub fn summary<'link>(storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
-    let plan = plan(name, data)?;
+    bald_par::temp_root(|par| summary_in(par, storage, name, data))
+}
+
+fn summary_in<'link>(par: &Par, storage: &'link LinkStorage, name: &str, data: &[u8]) -> Result<&'link [u8]> {
+    let plan = plan(par, name, data)?;
     // A ppc64 object's full transcoding adds a symbol (`.TOC.`), and the
     // summary's rows must match the table the parser sees.
     if plan.e_type != ET_REL || plan.machine == EM_PPC64 {
-        return transcode(storage, name, data);
+        return transcode_in(par, storage, name, data);
     }
     let keep = keeps(&sections(&plan, data), plan.shstrndx, Partial::Summary);
-    partial::<false>(storage, &plan, data, &keep)
+    partial::<false>(par, storage, &plan, data, &keep)
 }
 
 /// A big-endian 64-bit relocatable object that can be transcoded where it
@@ -506,7 +516,7 @@ impl InPlace {
         {
             return None;
         }
-        let plan = plan("", buf).ok()?;
+        let plan = bald_par::temp_root(|par| plan(par, "", buf)).ok()?;
         let room = if plan.machine == EM_PPC64 {
             bald_input_ppc64_opd::growth_bound(&plan.headers, plan.shstrndx, buf)
         } else {
@@ -526,7 +536,7 @@ impl InPlace {
         self.apply_for(buf, len, true, false)
     }
     pub fn apply_for(self, buf: &mut [u8], len: usize, code_aliases: bool, lld: bool) -> usize {
-        swap_image(&mut buf[..len], &self.plan);
+        bald_par::temp_root(|par| swap_image(par, &mut buf[..len], &self.plan));
         if self.plan.machine != EM_PPC64 {
             return len;
         }

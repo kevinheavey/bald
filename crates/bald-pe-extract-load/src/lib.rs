@@ -194,23 +194,26 @@ pub fn prepare<'a>(
     // Indexed parallel collection preserves command-line order, which keeps
     // first-definition and section-layout semantics deterministic.
     let mut objects: Vec<ParsedCoff> = bald_par::temp_root(|par| {
-        par_collect_ok(par.iter(object_slots).map(|&i| {
-            if let Some(object) = cached_objects.get(&(i, u64::MAX)) {
-                return Ok(object.clone());
-            }
-            // rustc's per-link symbols object keeps one name (and PDB module).
-            let name = bald_input_file_name::of_path(&paths[i]).into_owned();
-            let name = bald_input_name::stable_input_name(&name).into_owned();
-            coff::CoffObject::parse(name, datas[i])
-                .map(|mut object| {
-                    object.origin = object
-                        .origin
-                        .with_rank(i as u32)
-                        .with_archive_name_len(cache.archive_origins.get(&paths[i]).copied().unwrap_or(0));
-                    Arc::new(object)
-                })
-                .map_err(bald_error_core::Error::into_anyhow)
-        }))
+        par_collect_ok(
+            par,
+            par.iter(object_slots).map(|&i| {
+                if let Some(object) = cached_objects.get(&(i, u64::MAX)) {
+                    return Ok(object.clone());
+                }
+                // rustc's per-link symbols object keeps one name (and PDB module).
+                let name = bald_input_file_name::of_path(&paths[i]).into_owned();
+                let name = bald_input_name::stable_input_name(&name).into_owned();
+                coff::CoffObject::parse(name, datas[i])
+                    .map(|mut object| {
+                        object.origin = object
+                            .origin
+                            .with_rank(i as u32)
+                            .with_archive_name_len(cache.archive_origins.get(&paths[i]).copied().unwrap_or(0));
+                        Arc::new(object)
+                    })
+                    .map_err(bald_error_core::Error::into_anyhow)
+            }),
+        )
     })?;
     if let Some(aliases) = lto.wrapped_aliases() {
         for (&slot, object) in object_slots.iter().zip(&mut objects) {

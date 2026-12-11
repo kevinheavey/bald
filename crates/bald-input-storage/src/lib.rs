@@ -173,26 +173,27 @@ pub struct CompactArena<'link> {
 impl<'link> CompactArena<'link> {
     /// Reserve the compact region and seed every worker in the current Rayon
     /// pool with one disjoint, zero-filled first block.
-    pub fn install_current_pool(storage: &'link LinkStorage) -> Option<Self> {
-        Self::install_current_pool_with_block::<COMPACT_ARENA_BLOCK>(storage)
+    pub fn install_current_pool(par: &bald_par::Par, storage: &'link LinkStorage) -> Option<Self> {
+        Self::install_current_pool_with_block::<COMPACT_ARENA_BLOCK>(par, storage)
     }
     /// As [`Self::install_current_pool`], with a caller-selected block size.
     /// The block must be nonzero, eight-byte aligned, and no larger than the
     /// compact reservation limit.
-    pub fn install_current_pool_with_block<const BLOCK_BYTES: usize>(storage: &'link LinkStorage) -> Option<Self> {
+    pub fn install_current_pool_with_block<const BLOCK_BYTES: usize>(
+        par: &bald_par::Par,
+        storage: &'link LinkStorage,
+    ) -> Option<Self> {
         let (workers, bytes) = compact_arena_size(rayon::current_num_threads(), BLOCK_BYTES)?;
         let (base, drop_heads) = map_compact_arena(storage, bytes, workers)?;
         let arena = Self { base, bytes, block_bytes: BLOCK_BYTES, drop_heads, _storage: storage };
-        bald_par::temp_root(|par| {
-            par.broadcast_current(|_, context| {
-                if let Some(block) = arena.block(context.index()) {
-                    ALIGN_ARENA.with(|local| {
-                        // SAFETY: each Rayon worker installs its own aligned, zeroed
-                        // block and drop head, both retained by this storage owner.
-                        unsafe { local.install_compact_block(storage, block, &arena.drop_heads[context.index()]) }
-                    });
-                }
-            })
+        par.broadcast_current(|_, context| {
+            if let Some(block) = arena.block(context.index()) {
+                ALIGN_ARENA.with(|local| {
+                    // SAFETY: each Rayon worker installs its own aligned, zeroed
+                    // block and drop head, both retained by this storage owner.
+                    unsafe { local.install_compact_block(storage, block, &arena.drop_heads[context.index()]) }
+                });
+            }
         });
         Some(arena)
     }
@@ -575,7 +576,7 @@ impl<'link> LinkArena<'_, 'link> {
 /// every item through per-thread buffers and tree merges; collecting the
 /// `Result`s positionally keeps the indexed write-each-slot-once path, and
 /// the unwrap pass moves the values in parallel too.
-pub fn par_collect_ok<T, I>(iter: I) -> Result<Vec<T>>
+pub fn par_collect_ok<T, I>(par: &bald_par::Par, iter: I) -> Result<Vec<T>>
 where
     I: rayon::iter::IndexedParallelIterator<Item = Result<T>>,
     T: Send,
@@ -591,7 +592,7 @@ where
         })
         .collect::<Vec<_>>();
     let failed = failed.into_inner();
-    bald_par::temp_root(|par| unwrap_results(par, tmp, failed))
+    unwrap_results(par, tmp, failed)
 }
 
 fn unwrap_results<T: Send>(par: &bald_par::Par, tmp: Vec<Result<T>>, failed: bool) -> Result<Vec<T>> {
@@ -699,13 +700,14 @@ mod tests {
         let drops = Arc::new(AtomicUsize::new(0));
         let visits = AtomicUsize::new(0);
         let error = bald_test_support_par::par(|par| {
-            par_collect_ok(par.into_iter(0..5).map(|i| {
+            let results = par.into_iter(0..5).map(|i| {
                 visits.fetch_add(1, Ordering::Relaxed);
                 if i == 2 || i == 4 {
                     anyhow::bail!("error {i}");
                 }
                 Ok(ValueDrop(drops.clone()))
-            }))
+            });
+            par_collect_ok(par, results)
         })
         .unwrap_err();
         assert_eq!(error.to_string(), "error 2");
@@ -753,7 +755,7 @@ mod tests {
         for workers in [4, 16] {
             let storage = LinkStorage::new();
             let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-            let arena = bald_test_support_par::install(&pool, |_| CompactArena::install_current_pool(&storage))
+            let arena = bald_test_support_par::install(&pool, |par| CompactArena::install_current_pool(par, &storage))
                 .expect("compact reservation");
             let mut addresses = bald_test_support_par::broadcast(&pool, |_, _| {
                 storage.with_arena(|arena| arena.alloc(8).as_mut_ptr() as usize)

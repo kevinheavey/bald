@@ -50,128 +50,134 @@ pub fn count_abs64_dynamic_relocations<const SCRIPTED: bool, const TAGGED: bool>
     // The scan already collected precisely the placed, allocated abs64 sites.
     // Count both possible dynamic forms while that compact list is hot.
     let per_file: Vec<DynamicRelocCounts> = bald_par::temp_root(|par| {
-        par_collect_ok(par.iter(files).enumerate().map(|(file_idx, object)| -> Result<DynamicRelocCounts> {
-            let mut counts = DynamicRelocCounts::default();
-            // The scanner groups sites by section; resolve its shared coordinates once.
-            for run in abs64_sites[file_idx].chunk_by(|a, b| a.section() == b.section()) {
-                let section = run[0].section();
-                let placement = &placed.1[file_idx][section.index()];
-                let relas = object.relas_for(section.index())?;
-                if placement.out_sec == bald_layout_placement::EH_FRAME_SEC {
-                    counts.symbolic += run.len() as u64;
-                    counts.first_textrel.get_or_insert((file_idx, run[0]));
-                    continue;
-                }
-                let output = &placed.0[placement.out_sec.output_index()];
-                let base =
-                    addresses.map_or(output.addr, |bases| bases[placement.out_sec.output_index()]) + placement.offset;
-                let dependent = (unaligned_mask != 0
-                    && bald_reloc::relr_input_alignment(output, object.sections[section.index()].sh_addralign)
-                        < arch.word_size())
-                    || (relr_word.is_some() && (SCRIPTED || output.align < 2));
-                let deleted = deletions.section(InputSectionId::new(FileId::from_usize_unchecked(file_idx), section));
-                let pack = bald_reloc::relr_input_alignment(output, object.sections[section.index()].sh_addralign) >= 2;
-                let writable =
-                    (if SCRIPTED { output.flags } else { object.sections[section.index()].sh_flags }) & SHF_WRITE != 0;
-                for &site in run {
-                    let rela = &relas.at(site.relocation().index());
-                    let target =
-                        InputSymbolId::new(FileId::from_usize_unchecked(file_idx), SymbolId::from_u32(rela.sym()));
-                    // Fixed images only emit symbolic words here. Reject local
-                    // and locally bound targets before the base-relative test,
-                    // which otherwise repeats symbol/IFUNC classification for
-                    // every absolute word. PIC images also need relative words.
-                    if !pic
-                        && !((fixed_ifunc_v1 || fixed_ifunc64 && rela.rtype() == bald_elf_types::R_X86_64_64)
-                            && rela.r_addend == 0
-                            && irelative_site(object, resolution, (global_flags, Some(iplt)), target).is_some())
-                        && symbolic_word_gidx(
-                            object,
-                            resolution,
-                            (preemptible, global_flags),
-                            site.section().index(),
-                            target,
-                            bald_reloc_scan::nopie_weak_words(arch, lld),
-                        )
-                        .is_none()
-                    {
+        par_collect_ok(
+            par,
+            par.iter(files).enumerate().map(|(file_idx, object)| -> Result<DynamicRelocCounts> {
+                let mut counts = DynamicRelocCounts::default();
+                // The scanner groups sites by section; resolve its shared coordinates once.
+                for run in abs64_sites[file_idx].chunk_by(|a, b| a.section() == b.section()) {
+                    let section = run[0].section();
+                    let placement = &placed.1[file_idx][section.index()];
+                    let relas = object.relas_for(section.index())?;
+                    if placement.out_sec == bald_layout_placement::EH_FRAME_SEC {
+                        counts.symbolic += run.len() as u64;
+                        counts.first_textrel.get_or_insert((file_idx, run[0]));
                         continue;
                     }
-                    let base_relative = base_relative_site(
-                        object,
-                        resolution,
-                        (global_flags, Some(iplt)),
-                        target,
-                        arch,
-                        (rela.rtype(), rela.r_addend),
-                    );
-                    let dynamic = if pic && base_relative {
-                        counts.address_dependent |= dependent;
-                        let offset = deleted.map_or(rela.r_offset, |map| map.remap(rela.r_offset));
-                        let address = base + offset;
-                        let unaligned = address & unaligned_mask != 0
-                            || typed_fields && bald_elf_arch_dynamic::typed_relative_site(arch, lld, rela.rtype());
-                        if unaligned {
-                            counts.symbolic += 1;
-                            counts.unaligned_relative += 1;
-                        } else {
-                            counts.relative += 1;
-                        }
-                        if let Some(word) = relr_word.filter(|_| !unaligned) {
-                            counts.relative_unpackable += u64::from(
-                                TAGGED && tags.size(files, resolution, target).is_some()
-                                    || !bald_reloc::relr_word_site(arch, rela.rtype())
-                                    || !pack
-                                    || !bald_reloc::relr_packable(2, offset | address, word),
-                            );
-                        }
-                        true
-                    } else if dynamic_present
-                        && !base_relative
-                        && (!pic
-                            || symbolic_word_gidx(
+                    let output = &placed.0[placement.out_sec.output_index()];
+                    let base = addresses.map_or(output.addr, |bases| bases[placement.out_sec.output_index()])
+                        + placement.offset;
+                    let dependent = (unaligned_mask != 0
+                        && bald_reloc::relr_input_alignment(output, object.sections[section.index()].sh_addralign)
+                            < arch.word_size())
+                        || (relr_word.is_some() && (SCRIPTED || output.align < 2));
+                    let deleted =
+                        deletions.section(InputSectionId::new(FileId::from_usize_unchecked(file_idx), section));
+                    let pack =
+                        bald_reloc::relr_input_alignment(output, object.sections[section.index()].sh_addralign) >= 2;
+                    let writable = (if SCRIPTED { output.flags } else { object.sections[section.index()].sh_flags })
+                        & SHF_WRITE
+                        != 0;
+                    for &site in run {
+                        let rela = &relas.at(site.relocation().index());
+                        let target =
+                            InputSymbolId::new(FileId::from_usize_unchecked(file_idx), SymbolId::from_u32(rela.sym()));
+                        // Fixed images only emit symbolic words here. Reject local
+                        // and locally bound targets before the base-relative test,
+                        // which otherwise repeats symbol/IFUNC classification for
+                        // every absolute word. PIC images also need relative words.
+                        if !pic
+                            && !((fixed_ifunc_v1 || fixed_ifunc64 && rela.rtype() == bald_elf_types::R_X86_64_64)
+                                && rela.r_addend == 0
+                                && irelative_site(object, resolution, (global_flags, Some(iplt)), target).is_some())
+                            && symbolic_word_gidx(
                                 object,
                                 resolution,
                                 (preemptible, global_flags),
                                 site.section().index(),
                                 target,
-                                true,
+                                bald_reloc_scan::nopie_weak_words(arch, lld),
                             )
-                            .is_some())
-                    {
-                        counts.symbolic += 1;
-                        true
-                    } else if pic && bald_reloc_scan::tp_word(arch, rela.rtype()) {
-                        // A library's own thread-local: a TPREL64 with no symbol.
-                        counts.symbolic += 1;
-                        true
-                    } else if pic
-                        && (arch.is_arm()
-                            || arch.is_aarch64()
-                            || arch.is_riscv()
-                            || arch.is_ppc64()
-                            || matches!(
-                                arch,
-                                bald_elf_types::Arch::X86
-                                    | bald_elf_types::Arch::X86_64
-                                    | bald_elf_types::Arch::Ppc32
-                                    | bald_elf_types::Arch::Sparc64
-                            ))
-                        && irelative_site(object, resolution, (global_flags, Some(iplt)), target).is_some()
-                    {
-                        // An x86 IRELATIVE record, after the RELATIVE prefix.
-                        counts.symbolic += 1;
-                        true
-                    } else {
-                        false
-                    };
-                    if dynamic && !writable && counts.first_textrel.is_none() {
-                        counts.first_textrel = Some((file_idx, site));
+                            .is_none()
+                        {
+                            continue;
+                        }
+                        let base_relative = base_relative_site(
+                            object,
+                            resolution,
+                            (global_flags, Some(iplt)),
+                            target,
+                            arch,
+                            (rela.rtype(), rela.r_addend),
+                        );
+                        let dynamic = if pic && base_relative {
+                            counts.address_dependent |= dependent;
+                            let offset = deleted.map_or(rela.r_offset, |map| map.remap(rela.r_offset));
+                            let address = base + offset;
+                            let unaligned = address & unaligned_mask != 0
+                                || typed_fields && bald_elf_arch_dynamic::typed_relative_site(arch, lld, rela.rtype());
+                            if unaligned {
+                                counts.symbolic += 1;
+                                counts.unaligned_relative += 1;
+                            } else {
+                                counts.relative += 1;
+                            }
+                            if let Some(word) = relr_word.filter(|_| !unaligned) {
+                                counts.relative_unpackable += u64::from(
+                                    TAGGED && tags.size(files, resolution, target).is_some()
+                                        || !bald_reloc::relr_word_site(arch, rela.rtype())
+                                        || !pack
+                                        || !bald_reloc::relr_packable(2, offset | address, word),
+                                );
+                            }
+                            true
+                        } else if dynamic_present
+                            && !base_relative
+                            && (!pic
+                                || symbolic_word_gidx(
+                                    object,
+                                    resolution,
+                                    (preemptible, global_flags),
+                                    site.section().index(),
+                                    target,
+                                    true,
+                                )
+                                .is_some())
+                        {
+                            counts.symbolic += 1;
+                            true
+                        } else if pic && bald_reloc_scan::tp_word(arch, rela.rtype()) {
+                            // A library's own thread-local: a TPREL64 with no symbol.
+                            counts.symbolic += 1;
+                            true
+                        } else if pic
+                            && (arch.is_arm()
+                                || arch.is_aarch64()
+                                || arch.is_riscv()
+                                || arch.is_ppc64()
+                                || matches!(
+                                    arch,
+                                    bald_elf_types::Arch::X86
+                                        | bald_elf_types::Arch::X86_64
+                                        | bald_elf_types::Arch::Ppc32
+                                        | bald_elf_types::Arch::Sparc64
+                                ))
+                            && irelative_site(object, resolution, (global_flags, Some(iplt)), target).is_some()
+                        {
+                            // An x86 IRELATIVE record, after the RELATIVE prefix.
+                            counts.symbolic += 1;
+                            true
+                        } else {
+                            false
+                        };
+                        if dynamic && !writable && counts.first_textrel.is_none() {
+                            counts.first_textrel = Some((file_idx, site));
+                        }
                     }
                 }
-            }
-            Ok(counts)
-        }))
+                Ok(counts)
+            }),
+        )
     })?;
     let mut counts = DynamicRelocCounts::default();
     for file in per_file {

@@ -381,7 +381,11 @@ fn link_full<'arg: 'link, 'link>(
     }
     configure_parse(input_context, args, input_estimate);
     let _compact_arena = compact_wide_arena
-        .then(|| bald_input_storage::CompactArena::install_current_pool(input_context.storage()))
+        .then(|| {
+            bald_par::temp_root(|par| {
+                bald_input_storage::CompactArena::install_current_pool(par, input_context.storage())
+            })
+        })
         .flatten();
     let workers = rayon::current_num_threads();
     let start_preparation =
@@ -570,9 +574,9 @@ fn link_full_two_stage<'arg: 'link, 'link>(
     configure_parse(input_context, args, input_estimate);
     let deferred = defer_layout_prepopulate(args.common.inputs.len());
     let mut layout_prepopulate = if deferred { None } else { start_preparation()? };
-    let (_compact_arena, expanded) = bald_par::Par::install(&bootstrap_pool, |_| {
+    let (_compact_arena, expanded) = bald_par::Par::install(&bootstrap_pool, |par| {
         let compact_arena = compact_wide_arena
-            .then(|| bald_input_storage::CompactArena::install_current_pool(input_context.storage()))
+            .then(|| bald_input_storage::CompactArena::install_current_pool(par, input_context.storage()))
             .flatten();
         let sizes = |index| runtime.primed_sizes.and_then(|primed| primed.priced(&args.common.inputs, index));
         let expanded = expand_inputs(input_context, args, input_estimate.prefer_known_len, &sizes);

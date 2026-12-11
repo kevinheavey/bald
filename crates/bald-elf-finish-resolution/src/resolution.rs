@@ -286,115 +286,119 @@ pub fn run<'link>(
     let symbol_discarded = (!resolve.relocatable)
         .then(|| bald_elf_section_edits::symbol_discard_masks(files, &discarded, resolve.symbols.ld_lld))
         .flatten();
-    let (resolve_arm, pre_core) = bald_join::join(
-        rayon::current_num_threads() == 1,
-        || -> anyhow::Result<ResolveArm<'link>> {
-            let mut mid = bald_resolve_shards::resolve_mid(
-                input_context.storage(),
-                files,
-                symbol_discarded.as_deref().unwrap_or(&discarded),
-                phase1,
-                bald_resolve_shards::ResolvePolicy {
-                    relocatable: resolve.relocatable,
-                    allow_multiple_def: resolve.allow_multiple_definitions,
-                    duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
-                    lld_duplicates: resolve.lld_duplicates,
-                    demangle: diag.demangles(),
-                    def_sections: overlap_gc && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
-                },
-            );
-            match gc_work {
-                GcWork::Ready(gc_pre)
-                    if overlap_gc
-                        && (resolve.symbols.ld_lld
-                            || dsos.is_empty()
-                            || !mid.shard_out.iter().any(|shard| shard.saw_common)) =>
-                {
-                    let def_sections = std::mem::take(&mut mid.def_sections);
-                    let mut early = bald_gc_mark::gc_early(
-                        input_context.storage(),
-                        files,
-                        (&mid, def_sections),
-                        gc_pre,
-                        gc.entry,
-                        (
-                            resolve.symbols.ld_lld,
-                            resolve.script.is_some_and(|script| script.insert().is_none() && !script.default_precedes),
-                            resolve.relocatable,
-                            record,
-                        ),
-                        &discarded,
-                    );
-                    let (resolution, _) = bald_par::temp_root(|par| {
-                        par.join(|_| finish(mid), |_| bald_gc_mark::gc_drain(&mut early, files))
-                    });
-                    Ok(ResolveArm::GcOverlapped { resolution: Box::new(resolution?), early })
-                }
-                GcWork::Ready(gc_pre) => Ok(ResolveArm::GcAfterResolve(mid, gc_pre)),
-                GcWork::Disabled => Ok(ResolveArm::WithoutGc(mid)),
-            }
-        },
-        || -> anyhow::Result<Option<PreLayout<'link>>> {
-            if !pre_layout.enabled || late_constraints {
-                return Ok(None);
-            }
-            let Some(pre) = bald_layout_bin_classify::classify_all(
-                input_context.storage(),
-                files,
-                &discarded,
-                pre_layout.strip_debug,
-                (pre_layout.script, bin_options.fragment),
-                bald_layout_bin_names::OrphanNaming::of(
-                    pre_layout.keep_text_section_prefix,
-                    pre_layout.script,
-                    resolve.symbols.ld_lld,
-                )
-                .with_shared(resolve.shared)
-                .with_relocatable(resolve.relocatable)
-                .with_merge_sections(bin_options.mode.merge_sections()),
-                pre_layout.icf
-                    && files.iter().any(|file| {
-                        file.sections.iter().any(|s| {
-                            s.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC)
-                                == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC
-                        })
-                    }),
-            )?
-            else {
-                return Ok(None);
-            };
-            let storage = input_context.storage();
-            let cache = input_context.cache_recorder();
-            if pre_layout.prescan_merges {
-                // Only ICF reads merge strings before GC settles which
-                // merge sections live; otherwise binning scans the survivors.
-                let merge = pre_layout
-                    .icf
-                    .then(|| match merge_pipeline {
-                        Some((loaded_indices, pipeline)) => {
-                            prescan_merge_pipelined(storage, cache, files, &pre, loaded_indices, pipeline)
-                        }
-                        _ => bald_layout_bin_merge_dedup::prescan_merge(storage, cache, files, &pre),
-                    })
-                    .transpose()?;
-                Ok(Some(PreLayout::Pre(Box::new(PreLayoutPrescan { class: pre, merge }))))
-            } else {
-                let merge =
-                    merge_pipeline.map(|(loaded_indices, scans)| MergePreparation::Pipeline { loaded_indices, scans });
-                Ok(Some(PreLayout::Core(Box::new(bald_layout_bin_core::bin_core(
-                    Some(diag),
+    let (resolve_arm, pre_core) = bald_par::temp_root(|par| {
+        bald_join::join(
+            par,
+            rayon::current_num_threads() == 1,
+            |par| -> anyhow::Result<ResolveArm<'link>> {
+                let mut mid = bald_resolve_shards::resolve_mid(
                     input_context.storage(),
-                    input_context.cache_recorder(),
+                    files,
+                    symbol_discarded.as_deref().unwrap_or(&discarded),
+                    phase1,
+                    bald_resolve_shards::ResolvePolicy {
+                        relocatable: resolve.relocatable,
+                        allow_multiple_def: resolve.allow_multiple_definitions,
+                        duplicate_warnings: resolve.noinhibit_exec.then_some(diag),
+                        lld_duplicates: resolve.lld_duplicates,
+                        demangle: diag.demangles(),
+                        def_sections: overlap_gc
+                            && matches!(&gc_work, GcWork::Ready(pre) if gc_looks_up_many(pre, files)),
+                    },
+                );
+                match gc_work {
+                    GcWork::Ready(gc_pre)
+                        if overlap_gc
+                            && (resolve.symbols.ld_lld
+                                || dsos.is_empty()
+                                || !mid.shard_out.iter().any(|shard| shard.saw_common)) =>
+                    {
+                        let def_sections = std::mem::take(&mut mid.def_sections);
+                        let mut early = bald_gc_mark::gc_early(
+                            input_context.storage(),
+                            files,
+                            (&mid, def_sections),
+                            gc_pre,
+                            gc.entry,
+                            (
+                                resolve.symbols.ld_lld,
+                                resolve
+                                    .script
+                                    .is_some_and(|script| script.insert().is_none() && !script.default_precedes),
+                                resolve.relocatable,
+                                record,
+                            ),
+                            &discarded,
+                        );
+                        let (resolution, _) = par.join(|_| finish(mid), |_| bald_gc_mark::gc_drain(&mut early, files));
+                        Ok(ResolveArm::GcOverlapped { resolution: Box::new(resolution?), early })
+                    }
+                    GcWork::Ready(gc_pre) => Ok(ResolveArm::GcAfterResolve(mid, gc_pre)),
+                    GcWork::Disabled => Ok(ResolveArm::WithoutGc(mid)),
+                }
+            },
+            |_| -> anyhow::Result<Option<PreLayout<'link>>> {
+                if !pre_layout.enabled || late_constraints {
+                    return Ok(None);
+                }
+                let Some(pre) = bald_layout_bin_classify::classify_all(
+                    input_context.storage(),
                     files,
                     &discarded,
-                    bin_options,
-                    &bald_layout_placement::Deletions::default(),
-                    Some(pre),
-                    merge,
-                )?))))
-            }
-        },
-    );
+                    pre_layout.strip_debug,
+                    (pre_layout.script, bin_options.fragment),
+                    bald_layout_bin_names::OrphanNaming::of(
+                        pre_layout.keep_text_section_prefix,
+                        pre_layout.script,
+                        resolve.symbols.ld_lld,
+                    )
+                    .with_shared(resolve.shared)
+                    .with_relocatable(resolve.relocatable)
+                    .with_merge_sections(bin_options.mode.merge_sections()),
+                    pre_layout.icf
+                        && files.iter().any(|file| {
+                            file.sections.iter().any(|s| {
+                                s.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC)
+                                    == bald_elf_types::SHF_MERGE | bald_elf_types::SHF_ALLOC
+                            })
+                        }),
+                )?
+                else {
+                    return Ok(None);
+                };
+                let storage = input_context.storage();
+                let cache = input_context.cache_recorder();
+                if pre_layout.prescan_merges {
+                    // Only ICF reads merge strings before GC settles which
+                    // merge sections live; otherwise binning scans the survivors.
+                    let merge = pre_layout
+                        .icf
+                        .then(|| match merge_pipeline {
+                            Some((loaded_indices, pipeline)) => {
+                                prescan_merge_pipelined(storage, cache, files, &pre, loaded_indices, pipeline)
+                            }
+                            _ => bald_layout_bin_merge_dedup::prescan_merge(storage, cache, files, &pre),
+                        })
+                        .transpose()?;
+                    Ok(Some(PreLayout::Pre(Box::new(PreLayoutPrescan { class: pre, merge }))))
+                } else {
+                    let merge = merge_pipeline
+                        .map(|(loaded_indices, scans)| MergePreparation::Pipeline { loaded_indices, scans });
+                    Ok(Some(PreLayout::Core(Box::new(bald_layout_bin_core::bin_core(
+                        Some(diag),
+                        input_context.storage(),
+                        input_context.cache_recorder(),
+                        files,
+                        &discarded,
+                        bin_options,
+                        &bald_layout_placement::Deletions::default(),
+                        Some(pre),
+                        merge,
+                    )?))))
+                }
+            },
+        )
+    });
     let resolve_arm = resolve_arm?;
     let pre_core = pre_core?;
     let before_gc = gc.print_collected_sections.then(|| discarded.clone());
