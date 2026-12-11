@@ -205,7 +205,8 @@ fn link_impl<'a>(
     }
     *files = input_files;
     if let Some(outputs) = &opts.thin_outputs {
-        *outputs.inputs.lock().unwrap() = context.dependencies();
+        let dependencies = context.dependencies();
+        outputs.inputs.with(|inputs| *inputs = dependencies);
     }
     let Some(bald_wasm_archive_resolve::archive_resolve::Resolved {
         lazy_data,

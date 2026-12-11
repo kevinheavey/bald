@@ -153,13 +153,6 @@ pub struct Custom<'a> {
     pub section: usize,
     pub chunk: Chunk<'a>,
 }
-/// Public fields name the std cell, which other crates `take`; their
-/// initializers are serial index builds.
-#[expect(
-    clippy::disallowed_types,
-    reason = "Phase A: unconverted: public fields of Object (taken by bald-wasm-select, bald-wasm-wrap, bald-wasm-parse tests)"
-)]
-type StdOnce<T> = std::sync::OnceLock<T>;
 #[derive(Default)]
 pub struct Object<'a> {
     /// The object file's bytes as read; empty for synthesized objects.
@@ -176,8 +169,8 @@ pub struct Object<'a> {
     /// their input import fields no longer constrain the resolved symbol.
     pub redirected_imports: Vec<usize>,
     pub relocations: Relocations,
-    pub direct_calls: StdOnce<Vec<bool>>,
-    pub initializer_symbols: StdOnce<hashbrown::HashMap<(u8, u32), usize>>,
+    pub direct_calls: bald_par::Once<Vec<bool>>,
+    pub initializer_symbols: bald_par::Once<hashbrown::HashMap<(u8, u32), usize>>,
     pub name: String,
     pub memory64: bool,
     pub type_info: crate::types::InputTypes,

@@ -97,7 +97,7 @@ pub fn check_saved_outputs(
         .collect::<Result<Vec<_>>>()?;
     claimed.push(destination_key(&opts.output)?);
     if let Some(state) = &opts.thin_outputs {
-        claimed.extend(state.destinations.lock().unwrap().iter().cloned());
+        claimed.extend(state.destinations.with(|destinations| destinations.clone()));
     }
     let first_saved = claimed.len();
     let cache = cache.map_or_else(
@@ -169,7 +169,7 @@ pub fn finish(
         || CachePaths::explicit(&bald_env::cache(opts.cache.as_deref(), false)),
         |path| CachePaths::explicit(&bald_env::CacheMode::Path(path.to_owned())),
     );
-    let thin = opts.thin_outputs.as_ref().map(|state| state.destinations.lock().unwrap());
+    let thin = opts.thin_outputs.as_ref().map(|state| state.destinations.with(|destinations| destinations.clone()));
     for path in &written {
         if let Some(cache) = &cache {
             cache.check_declared(path)?;
