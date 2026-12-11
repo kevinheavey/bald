@@ -384,7 +384,7 @@ pub fn load<'link>(
         &mut paths,
         &mut datas,
         object_modes,
-        (&mut archive_origins, &mut scan_groups),
+        (&mut archive_origins, &mut scan_groups, &mut default_libraries.whole_bitcode),
         &mut resource_paths,
         |path| {
             mmap_input(input_context, path)
@@ -461,7 +461,7 @@ pub fn load<'link>(
         ),
     )
     .with_gnu_comdats(gnu)
-    .with_inputs(&datas)
+    .with_inputs(&datas, std::mem::take(&mut default_libraries.whole_bitcode))
     .with_wrap(wrap, i386)
     .with_output(request.output);
     inputs::unique_whole_imports(
@@ -631,6 +631,7 @@ pub fn load<'link>(
         )?;
     }
     let (mut objects, imports) = loop {
+        lto.add_whole_bitcode(&mut default_libraries.whole_bitcode);
         let (mut objects, mut imports) = extract_coff_inputs(
             &paths,
             &datas,
@@ -901,7 +902,6 @@ pub fn load<'link>(
         response
     });
     let symbol_names = bald_pe_driver_extract::finish(extraction_cache, fallbacks);
-    // Keep directives even when codegen discarded their defining COMDAT copy.
     if let Some(before) = native_before_lto.filter(|_| !lto.gnu_ld()) {
         inputs::order_lto_objects(&mut objects, |o| {
             if lto.is_generated(o.data) {

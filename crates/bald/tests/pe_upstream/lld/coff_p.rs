@@ -1311,7 +1311,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 16: expected success, got exit status: 1"]
     test_pdb_type_server_guid_collision_invalid_test,
     "COFF/pdb-type-server-guid-collision-invalid.test",
     &[],
@@ -1379,7 +1378,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 11: expected success, got exit status: 1"]
     test_pdb_type_server_guid_collision_valid_test,
     "COFF/pdb-type-server-guid-collision-valid.test",
     &[],
@@ -2044,7 +2042,7 @@ case!(
 );
 
 case!(
-    #[ignore = "FileCheck pipeline differs at step 2 (expected success, got exit status: 2)"]
+    #[ignore = "FileCheck SUMMARY expects LLD PDB counters"]
     test_precomp_link_test,
     "COFF/precomp-link.test",
     &[],

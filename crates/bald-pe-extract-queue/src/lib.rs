@@ -58,6 +58,7 @@ pub struct Parsed {
     pub symbols: Arc<ArchiveSymbols>,
     pub libraries: Vec<usize>,
     pub alternates: Vec<Alternate>,
+    pub anti_dependencies: Vec<usize>,
     /// Whether its directives name a library not loaded yet, which a later
     /// round may add.
     pub requests_unloaded: bool,
@@ -133,6 +134,7 @@ struct Queue<'s> {
     /// Members loaded for a name a command-line object defined meanwhile.
     suspects: Vec<(Member, usize)>,
     declared: Vec<Alternate>,
+    anti_dependencies: FxHashSet<usize>,
 }
 
 impl Queue<'_> {
@@ -190,6 +192,16 @@ impl Queue<'_> {
     fn parse<const COMMAND_LINE: bool>(&mut self, parsed: &Parsed) -> Result<()> {
         let symbols = &parsed.symbols;
         let weak = symbols.weak_ids.get().map_or(&[][..], Vec::as_slice);
+        self.anti_dependencies
+            .extend(parsed.anti_dependencies.iter().copied().filter(|&id| !self.state.is_defined(id)));
+        if !self.anti_dependencies.is_empty() {
+            for id in &symbols.defined {
+                self.anti_dependencies.remove(id);
+            }
+            for id in weak.iter().filter(|id| !parsed.anti_dependencies.contains(id)) {
+                self.anti_dependencies.remove(id);
+            }
+        }
         self.state.add_definitions(symbols.defined.iter().chain(weak).copied())?;
         if COMMAND_LINE {
             for &id in &symbols.defined {
@@ -218,6 +230,10 @@ impl Queue<'_> {
         } else {
             Some(((word >> OFFSET_BITS) as usize, word & ((1 << OFFSET_BITS) - 1)))
         }
+    }
+
+    fn alternate_target(&self, id: usize) -> bool {
+        (self.state.is_defined(id) || self.provides(id)) && !self.anti_dependencies.contains(&id)
     }
 
     fn queue_library(&mut self, library: usize) {
@@ -278,6 +294,7 @@ pub struct Checkpoint {
     by_command_line: Vec<bool>,
     suspects: Vec<(Member, usize)>,
     declared: Vec<Alternate>,
+    anti_dependencies: FxHashSet<usize>,
 }
 
 impl Checkpoint {
@@ -308,20 +325,24 @@ type FirstInputs<'r, 's> = (&'r [usize], &'r [Step<'s>], &'r [usize], &'r FxHash
 
 #[derive(Clone)]
 enum StepInput {
-    Object(Arc<ArchiveSymbols>, Vec<usize>, Vec<Alternate>),
+    Object(Arc<ArchiveSymbols>, Vec<usize>, Vec<Alternate>, Vec<usize>),
     Library(usize),
 }
 
 impl PartialEq for StepInput {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Object(a, libraries, alternates), Self::Object(b, other_libraries, other_alternates)) => {
+            (
+                Self::Object(a, libraries, alternates, anti),
+                Self::Object(b, other_libraries, other_alternates, other_anti),
+            ) => {
                 // A round may rebuild a summary (the command line's, without
                 // the delay-load helper), so compare what the walk reads.
                 (Arc::ptr_eq(a, b)
                     || a.defined == b.defined && a.undefined == b.undefined && a.weak_ids.get() == b.weak_ids.get())
                     && libraries == other_libraries
                     && alternates == other_alternates
+                    && anti == other_anti
             }
             (Self::Library(a), Self::Library(b)) => a == b,
             _ => false,
@@ -333,9 +354,12 @@ impl Inputs {
     fn of((defined, command_line, deferred, banned): FirstInputs<'_, '_>, late: (&[usize], &[usize], bool)) -> Self {
         let command_line = (command_line.iter())
             .map(|step| match step {
-                Step::Object(parsed) => {
-                    StepInput::Object(parsed.symbols.clone(), parsed.libraries.clone(), parsed.alternates.clone())
-                }
+                Step::Object(parsed) => StepInput::Object(
+                    parsed.symbols.clone(),
+                    parsed.libraries.clone(),
+                    parsed.alternates.clone(),
+                    parsed.anti_dependencies.clone(),
+                ),
                 Step::Library(slot) => StepInput::Library(*slot),
             })
             .collect();
@@ -374,6 +398,7 @@ impl Queue<'_> {
             by_command_line,
             suspects,
             declared,
+            anti_dependencies,
         } = self;
         let (mut tasks, mut libraries) = (Vec::new(), Vec::new());
         for (at, task) in queued.iter().enumerate() {
@@ -401,6 +426,7 @@ impl Queue<'_> {
             by_command_line: by_command_line.clone(),
             suspects: suspects.clone(),
             declared: declared.clone(),
+            anti_dependencies: anti_dependencies.clone(),
         })
     }
 
@@ -426,6 +452,7 @@ impl Queue<'_> {
             by_command_line,
             suspects,
             declared,
+            anti_dependencies,
         } = saved;
         let Queue {
             tasks: queued,
@@ -441,6 +468,7 @@ impl Queue<'_> {
             by_command_line: queue_by_command_line,
             suspects: queue_suspects,
             declared: queue_declared,
+            anti_dependencies: queue_anti_dependencies,
         } = self;
         let names = queue_lazy.len().max(lazy.len());
         *queue_lazy = lazy;
@@ -472,6 +500,7 @@ impl Queue<'_> {
         *queue_missed = missed;
         *queue_suspects = suspects;
         *queue_declared = declared;
+        *queue_anti_dependencies = anti_dependencies;
     }
 }
 
@@ -519,6 +548,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         by_command_line: vec![false; symbol_count],
         suspects: Vec::new(),
         declared: Vec::new(),
+        anti_dependencies: FxHashSet::default(),
     };
     queue.state.add_definitions(defined)?;
     let (mut checkpoint, mut tried) = (None, false);
@@ -649,7 +679,7 @@ pub fn walk_with_optional<'s, 'i, 'n>(
         let declared = sorted(&queue.declared);
         let target = |queue: &Queue<'_>, mut name: usize| {
             for _ in 0..=declared.len() {
-                if queue.state.is_defined(name) || queue.provides(name) {
+                if queue.alternate_target(name) {
                     return true;
                 }
                 match declared.iter().find(|&&(_, from, _)| from == name) {
@@ -696,7 +726,7 @@ fn fallback_round(
         // itself aliased (lld-link's resolveAlternateNames); later rounds
         // try the others again.
         queue.grow(to);
-        if !(queue.state.is_defined(to) || queue.provides(to) || aliased.contains(&to)) {
+        if !(queue.alternate_target(to) || aliased.contains(&to)) {
             continue;
         }
         aliased.insert(from);

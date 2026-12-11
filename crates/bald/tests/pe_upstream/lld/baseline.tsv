@@ -4,7 +4,7 @@ COFF/align.s	pass	-
 COFF/allow-unknown-debug-info.test	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
 COFF/alternatename-alias.s	pass	-
 COFF/alternatename-antidep.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 6
-COFF/alternatename-lib.s	ignored	Step 9: expected success, got exit status: 1
+COFF/alternatename-lib.s	pass	-
 COFF/alternatename-lto.ll	pass	-
 COFF/alternatename.test	pass	-
 COFF/ar-comdat.test	pass	-
@@ -168,7 +168,7 @@ COFF/duplicate.test	ignored	Step 5: expected success, got exit status: 1; FileCh
 COFF/edata.s	pass	-
 COFF/eh_frame_suffix_sorting.s	pass	-
 COFF/eh_frame_terminator.s	pass	-
-COFF/empty-section-decl.yaml	ignored	FileCheck step 4: CHECK-NEXT at fixture line 9
+COFF/empty-section-decl.yaml	ignored	FileCheck MAP differs after the section bytes match
 COFF/empty-subsection.s	ignored	FileCheck pipeline differs at step 3 (expected success, got exit status: 2)
 COFF/entry-drectve.test	pass	-
 COFF/entry-inference-mingw.s	pass	-
@@ -279,7 +279,7 @@ COFF/includeoptional.yaml	ignored	FileCheck pipeline differs at step 6 (expected
 COFF/includeoptional2.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
 COFF/incremental.test	ignored	Step 9: expected success, got exit status: 1; FileCheck WARN-REF at fixture line 96
 COFF/inferasanlibs-drectve.s	pass	-
-COFF/inferasanlibs.test	ignored	Step 2: expected success, got exit status: 1; FileCheck POS at fixture line 6
+COFF/inferasanlibs.test	ignored	Bald supports /INFERASANLIBS and emits no unsupported-option warning
 COFF/info-sec.s	pass	-
 COFF/internal.test	pass	-
 COFF/invalid-debug-type.test	pass	-
@@ -302,7 +302,7 @@ COFF/link-dll-stdcall.s	ignored	Step 10: expected success, got exit status: 1; F
 COFF/link-dll.s	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
 COFF/linkenv.test	ignored	Step 2: expected success, got exit status: 1; FileCheck CHECK at fixture line 4
 COFF/linkrepro-manifest.test	gated	requires manifest_tool (passes when enabled)
-COFF/linkrepro-pdb.test	ignored	FileCheck step 10: LIST at fixture line 20
+COFF/linkrepro-pdb.test	ignored	FileCheck LIST expects LLD tar entry order
 COFF/linkrepro-res.test	pass	-
 COFF/linkrepro-thin-archives.s	pass	-
 COFF/linkrepro.test	ignored	FileCheck step 28: LIST at fixture line 74
@@ -338,7 +338,7 @@ COFF/lto-dllimport.ll	pass	-
 COFF/lto-emit-asm.ll	ignored	FileCheck step 6: OPT at fixture line 18
 COFF/lto-emit-llvm.ll	ignored	FileCheck step 6: CHECK at fixture line 8
 COFF/lto-icf.ll	pass	-
-COFF/lto-imp-prefix.ll	ignored	Step 6: expected success, got exit status: 1
+COFF/lto-imp-prefix.ll	pass	-
 COFF/lto-late-arm.ll	ignored	Step 6: expected success, got exit status: 1
 COFF/lto-late-personality.ll	ignored	Step 7: expected failure, got exit status: 0
 COFF/lto-lazy-reference.ll	ignored	Step 7: expected success, got exit status: 1
@@ -427,8 +427,8 @@ COFF/pdb-thunk.yaml	pass	-
 COFF/pdb-tpi-aligned-records.test	pass	-
 COFF/pdb-tpi-hash-size.test	pass	-
 COFF/pdb-type-server-corrupted.test	ignored	Step 7: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
-COFF/pdb-type-server-guid-collision-invalid.test	ignored	Step 16: expected success, got exit status: 1
-COFF/pdb-type-server-guid-collision-valid.test	ignored	Step 11: expected success, got exit status: 1
+COFF/pdb-type-server-guid-collision-invalid.test	pass	-
+COFF/pdb-type-server-guid-collision-valid.test	pass	-
 COFF/pdb-type-server-invalid-signature.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 9
 COFF/pdb-type-server-missing.yaml	ignored	Step 4: expected success, got exit status: 1; FileCheck WARN at fixture line 13
 COFF/pdb-type-server-native-errors.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
@@ -446,7 +446,7 @@ COFF/pgo-pubs.s	ignored	FileCheck step 4: CHECK-NOT at fixture line 14
 COFF/pgo-warn-mismatch.ll	ignored	Step 6: expected success, got exit status: 1; FileCheck CHECK at fixture line 13
 COFF/precomp-ghash.test	pass	-
 COFF/precomp-link-samename.test	ignored	FileCheck pipeline differs at step 2 (expected success, got exit status: 2)
-COFF/precomp-link.test	ignored	FileCheck pipeline differs at step 2 (expected success, got exit status: 2)
+COFF/precomp-link.test	ignored	FileCheck SUMMARY expects LLD PDB counters
 COFF/precomp-summary-fail.test	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
 COFF/print-search-paths-arm64.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK-NEXT at fixture line 14
 COFF/print-search-paths.s	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK-NEXT at fixture line 9
@@ -506,20 +506,20 @@ COFF/symtab-DefinedSynthetic.s	pass	-
 COFF/symtab-gc.s	pass	-
 COFF/symtab.test	ignored	FileCheck step 4: CHECK-NEXT at fixture line 19
 COFF/thin-archive.s	ignored	Step 3: expected success, got exit status: 1
-COFF/thinlto-archivecollision.ll	ignored	Step 7: expected success, got exit status: 1
+COFF/thinlto-archivecollision.ll	pass	-
 COFF/thinlto-archives.ll	ignored	FileCheck step 9: CHECK at fixture line 15
 COFF/thinlto-emit-imports.ll	pass	-
 COFF/thinlto-index-file-object-prefix-replace.ll	pass	-
 COFF/thinlto-index-only.ll	ignored	FileCheck step 18: THINARCHIVE at fixture line 52
 COFF/thinlto-mangled.ll	pass	-
 COFF/thinlto-module-order.ll	pass	-
-COFF/thinlto-object-suffix-replace.ll	ignored	Step 6: expected success, got exit status: 1
+COFF/thinlto-object-suffix-replace.ll	ignored	FileCheck ERR1 expects the LLD diagnostic spelling after indexes match
 COFF/thinlto-prefix-replace.ll	ignored	Step 8: expected success, got exit status: 1; FileCheck ERR at fixture line 19
-COFF/thinlto-whole-archives.ll	ignored	Step 7: expected success, got exit status: 1
+COFF/thinlto-whole-archives.ll	ignored	FileCheck CHECK expects LLD resolution flags after the link passes
 COFF/thinlto.ll	ignored	Step 18: expected success, got exit status: 1; FileCheck BAD-JOBS at fixture line 17
 COFF/thunk-replace.s	ignored	Step 5: expected success, got exit status: 1; FileCheck CHECK at fixture line 8
 COFF/time-trace.s	ignored	FileCheck step 5: CHECK at fixture line 34
-COFF/timestamp.test	ignored	Step 12: expected success, got exit status: 1; FileCheck ERROR at fixture line 44
+COFF/timestamp.test	ignored	FileCheck ERROR expects the LLD diagnostic spelling for an out-of-range /TIMESTAMP
 COFF/tls-alignment-32.ll	pass	-
 COFF/tls-alignment-64.ll	pass	-
 COFF/tls-used-gc.s	pass	-

@@ -204,7 +204,7 @@ impl From<FileHeader> for ObjectHeader {
 }
 
 /// Section header — 40 bytes, naturally sized.
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+#[derive(Clone, Copy, Debug, Default, Pod, Zeroable)]
 #[repr(C)]
 pub struct SectionHeader {
     pub name: [u8; 8],
@@ -217,6 +217,28 @@ pub struct SectionHeader {
     pub number_of_relocations: u16,
     pub number_of_line_numbers: u16,
     pub characteristics: u32,
+}
+
+impl SectionHeader {
+    pub fn empty_declaration(symbol: &Symbol) -> Self {
+        let name = if let Some(mut offset) = symbol.long_name_offset() {
+            let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut raw = *b"//AAAAAA";
+            for byte in raw[2..].iter_mut().rev() {
+                *byte = alphabet[offset & 63];
+                offset >>= 6;
+            }
+            raw
+        } else {
+            symbol.name_raw
+        };
+        let characteristics = if symbol.value == 0 {
+            IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ | IMAGE_SCN_MEM_WRITE
+        } else {
+            symbol.value
+        };
+        Self { name, characteristics: (characteristics | 0x0030_0000) & !IMAGE_SCN_LNK_NRELOC_OVFL, ..Self::default() }
+    }
 }
 
 pub const SYMBOL_SIZE: usize = 18;
@@ -262,18 +284,17 @@ pub enum RelocationTableError {
 }
 
 impl<'a> RelocationTable<'a> {
+    pub const fn empty() -> Self {
+        Self { bytes: &[], first_real: 0 }
+    }
+
     pub fn parse(data: &'a [u8], section: &SectionHeader) -> Result<Self, RelocationTableError> {
         let extended = section.characteristics & IMAGE_SCN_LNK_NRELOC_OVFL != 0;
         if extended && section.number_of_relocations != u16::MAX {
             return Err(RelocationTableError::InvalidExtendedSentinel(section.number_of_relocations));
         }
         if section.number_of_relocations == 0 && !extended {
-            return Ok(Self {
-                // An empty table has no file location, so do not let an
-                // ignored relocation pointer affect validation.
-                bytes: &[],
-                first_real: 0,
-            });
+            return Ok(Self::empty());
         }
         if section.pointer_to_relocations == 0 {
             return Err(RelocationTableError::MissingPointer);

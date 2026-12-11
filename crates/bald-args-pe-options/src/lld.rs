@@ -91,6 +91,7 @@ pub fn handle(
             no_value()?;
             pe.repro = true;
             pe.timestamp = 0;
+            pe.timestamp_explicit = true;
         }
         "functionpadmin" => {
             pe.function_pad_min = Some(match value {

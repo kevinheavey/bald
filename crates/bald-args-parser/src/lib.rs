@@ -52,9 +52,6 @@ pub fn parse_options<'arg>(
     state.macho.ld64_syntax = driver == Driver::Macho;
     state.pe.lld_link = driver == Driver::Coff;
     state.pe.lld_mingw = driver == Driver::Mingw;
-    if matches!(driver, Driver::Coff | Driver::Mingw) {
-        state.pe.timestamp = bald_args_pe_gnu::source_date_epoch().unwrap_or(0);
-    }
     let mut empty_input = false;
     let mut mingw_build_id = pe_lld::BuildId::default();
     let mut short_options = Vec::new();
@@ -377,6 +374,9 @@ pub fn parse_options<'arg>(
         state.pe.include_glob.append(&mut state.elf_dynamic.undefined_glob);
     }
     slash::finish(&mut state, pe_flags)?;
+    if matches!(driver, Driver::Coff | Driver::Mingw) && !state.pe.timestamp_explicit {
+        state.pe.timestamp = bald_args_pe_gnu::source_date_epoch().map_err(anyhow::Error::msg)?;
+    }
     if state.pe.lld_link && !state.pe.lld_mingw {
         state.pe.export_all_symbols = false;
     }

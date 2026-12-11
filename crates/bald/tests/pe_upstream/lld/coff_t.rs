@@ -79,7 +79,6 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 7: expected success, got exit status: 1"]
     test_thinlto_archivecollision_ll,
     "COFF/thinlto-archivecollision.ll",
     &["x86"],
@@ -306,7 +305,7 @@ case!(test_thinlto_module_order_ll, "COFF/thinlto-module-order.ll", &["x86"], &[
 });
 
 case!(
-    #[ignore = "Step 6: expected success, got exit status: 1"]
+    #[ignore = "FileCheck ERR1 expects the LLD diagnostic spelling after indexes match"]
     test_thinlto_object_suffix_replace_ll,
     "COFF/thinlto-object-suffix-replace.ll",
     &["x86"],
@@ -390,7 +389,7 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 7: expected success, got exit status: 1"]
+    #[ignore = "FileCheck CHECK expects LLD resolution flags after the link passes"]
     test_thinlto_whole_archives_ll,
     "COFF/thinlto-whole-archives.ll",
     &["x86"],
@@ -607,7 +606,7 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 12: expected success, got exit status: 1; FileCheck ERROR at fixture line 44"]
+    #[ignore = "FileCheck ERROR expects the LLD diagnostic spelling for an out-of-range /TIMESTAMP"]
     test_timestamp_test,
     "COFF/timestamp.test",
     &[],

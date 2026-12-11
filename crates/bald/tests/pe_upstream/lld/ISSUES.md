@@ -1,6 +1,6 @@
 # Bald issues in the LLVM LLD PE suite
 
-The 329 ignored LLVM LLD cases expose **19 confirmed Bald issues across 22 fixtures**. The highest-impact finding is an out-of-image entry point in an executable that Bald reports linking successfully. The [case register](issue-triage.tsv) records an assessment and evidence for every ignored case.
+The initial audit of 329 ignored LLVM LLD cases identified **19 confirmed Bald issues across 22 fixtures**. The [case register](issue-triage.tsv) records the original assessment and evidence for each case.
 
 | Assessment | Cases | Evidence |
 | --- | ---: | --- |
@@ -28,10 +28,10 @@ The 329 ignored LLVM LLD cases expose **19 confirmed Bald issues across 22 fixtu
 | Reproduction response file | /LINKREPROFULLPATHRSP writes an archive(member) token as a positional path. A second Bald invocation fails to open that path when replaying the response file. | [linkreprofullpathrsp.test](fixtures/lld/test/COFF/linkreprofullpathrsp.test) |
 | Reproduction archive | The tar contains the type-server PDB and Natvis inputs but omits the file used for /PDBSTREAM:srcsrv. The fixture's file comparison after extraction fails. | [linkrepro-pdb.test](fixtures/lld/test/COFF/linkrepro-pdb.test) |
 | Unreferenced input PDB | Bald validates a corrupt standalone PDB that no input object references and aborts the link. The reference completes the link with /WX. | [invalid-input-pdb.ll](fixtures/lld/test/COFF/invalid-input-pdb.ll) |
-| PDB type servers | Two type servers with the same GUID cause an out-of-range CodeView type index and abort PDB generation, including when both type-server inputs are valid. | [Valid type servers](fixtures/lld/test/COFF/pdb-type-server-guid-collision-valid.test), [one invalid type server](fixtures/lld/test/COFF/pdb-type-server-guid-collision-invalid.test) |
+| PDB type servers | Compiler PDBs with empty IPI streams cause out-of-range CodeView build-info references and abort PDB generation. The fixtures use two distinct type servers with the same GUID. | [Ordinary shared GUID](fixtures/lld/test/COFF/pdb-type-server-guid-collision-valid.test), [all-ones shared GUID](fixtures/lld/test/COFF/pdb-type-server-guid-collision-invalid.test) |
 | Missing precompiled debug info | An absent precompiled CodeView provider causes a fatal undefined synthetic PCH symbol. The reference links and issues LNK4099 for the affected debug contribution. | [precomp-link.test](fixtures/lld/test/COFF/precomp-link.test) |
-| DWARF relocation to a discarded COMDAT | A relocation in .debug_info targets a local symbol in a discarded COMDAT and aborts the link. The reference handles the discarded debug reference and emits the image. | [reloc-discarded-dwarf.s](fixtures/lld/test/COFF/reloc-discarded-dwarf.s) |
-| LLVM LTO subsystem inference | A bare x64 bitcode link that defines main fails with “subsystem must be defined.” The corresponding fat-object and native-code routes get past subsystem inference. | [fatlto.test](fixtures/lld/test/COFF/fatlto/fatlto.test) |
+| Unwind relocation to a discarded COMDAT | A relocation in .eh_frame targets a local symbol in a discarded COMDAT and aborts the link. The fixture also exercises the corresponding .debug_info relocation. | [reloc-discarded-dwarf.s](fixtures/lld/test/COFF/reloc-discarded-dwarf.s) |
+| LLVM LTO subsystem inference | A bare i386 bitcode link that defines main fails with “subsystem must be defined.” The corresponding fat-object and native-code routes get past subsystem inference. | [fatlto.test](fixtures/lld/test/COFF/fatlto/fatlto.test) |
 | LLVM LTO local DLL import | A dllimport function defined in a second bitcode input remains unresolved after code generation. | [lto-imp-prefix.ll](fixtures/lld/test/COFF/lto-imp-prefix.ll) |
 | ThinLTO archive identity | Same-basename inputs in archives cause Bald's helper to reject the input with “Expected at most one ThinLTO module per bitcode file.” Both reference links succeed. | [Archive collision](fixtures/lld/test/COFF/thinlto-archivecollision.ll), [whole archives](fixtures/lld/test/COFF/thinlto-whole-archives.ll) |
 | ThinLTO minimized input | Valid opt -thin-link-bitcode-file output is rejected with “Invalid function record” in the index-only object suffix replacement link. The rejection reproduces with explicit LLVM 23 libLTO. | [thinlto-object-suffix-replace.ll](fixtures/lld/test/COFF/thinlto-object-suffix-replace.ll) |
@@ -47,7 +47,7 @@ With the LLVM tools and Bald's LLVM helper configured as described in the [suite
 
 ```sh
 BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald \
-  --test pe_lld_upstream -- --ignored test_entry_weak_external_s
+  --test pe_lld_upstream -- test_entry_weak_external_s
 ```
 
 Use llvm-readobj --file-headers to inspect the entry RVA in a retained output.

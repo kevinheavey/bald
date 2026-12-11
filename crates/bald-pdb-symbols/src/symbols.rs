@@ -52,6 +52,11 @@ fn remap(bytes: &mut [u8], map: &Map, ids: &types::Records) -> Result<()> {
         0x1106..=0x1109 | 0x110c | 0x110d | 0x1112 | 0x1113 | 0x112d | 0x113e | 0x1153 => {
             references::<4>(bytes, map, 1, Type)?
         }
+        // Some compiler PDBs have no IPI records even though their objects
+        // carry S_BUILDINFO. Preserve the symbol with T_NOTTRANS.
+        0x114c if map.id_start == Some(map.records.len()) && u32_at(bytes, 4)? >= FIRST => {
+            Le::put_at::<u32>(bytes, 4, 7);
+        }
         0x114c | 0x1169 => references::<4>(bytes, map, 1, Id)?,
         0x110b | 0x1111 => references::<8>(bytes, map, 1, Type)?,
         // Clang 24 indirect register locations retain the pointee offset and

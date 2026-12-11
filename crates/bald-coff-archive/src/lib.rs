@@ -58,6 +58,9 @@ pub enum Member<'a> {
     Meta,
 }
 
+/// Eager bitcode members retain their compiler identity after whole-archive expansion.
+pub type BitcodeMembers = rustc_hash::FxHashMap<(usize, usize), (std::path::PathBuf, String, u64)>;
+
 #[derive(Clone)]
 pub struct Archive<'a> {
     pub members: Vec<(u64, Member<'a>)>,

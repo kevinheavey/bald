@@ -85,7 +85,7 @@ Put the LLVM 23 tools and GNU-compatible utilities (`echo`, `sed`, `tar`, etc.) 
 BALD_REQUIRE_PE_LLD=1 cargo test --profile ci-test --locked -p bald --test pe_lld_upstream
 ```
 
-The [Linux baseline](lld/baseline.tsv), measured with LLVM 23.1.8 tools, records 235 passing cases, ten host or SDK gates, and 320 ignored cases with upstream assertions that fail against Bald. Ignored cases keep the upstream checks and can be run by name with `--include-ignored`. Set `BALD_PE_LLD_FEATURES` to the comma-separated capabilities of the linker under test when exercising `diasdk`, `libxml2`, or `manifest_tool` variants. The native Windows driver case is gated on Windows.
+The [Linux baseline](lld/baseline.tsv), measured with LLVM 23.1.8 tools, records 240 passing cases, ten host or SDK gates, and 315 ignored cases with upstream assertions that fail against Bald. Ignored cases keep the upstream checks and can be run by name with `--include-ignored`. Set `BALD_PE_LLD_FEATURES` to the comma-separated capabilities of the linker under test when exercising `diasdk`, `libxml2`, or `manifest_tool` variants. The native Windows driver case is gated on Windows.
 
 The [Bald issue inventory](lld/ISSUES.md) records the original 19 bugs across 22 fixtures and the assessment of all 329 cases ignored in the initial port.
 

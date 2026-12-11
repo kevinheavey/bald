@@ -1413,7 +1413,7 @@ case!(test_inferasanlibs_drectve_s, "COFF/inferasanlibs-drectve.s", &["x86"], &[
 });
 
 case!(
-    #[ignore = "Step 2: expected success, got exit status: 1; FileCheck POS at fixture line 6"]
+    #[ignore = "Bald supports /INFERASANLIBS and emits no unsupported-option warning"]
     test_inferasanlibs_test,
     "COFF/inferasanlibs.test",
     &[],

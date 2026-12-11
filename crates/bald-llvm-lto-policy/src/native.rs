@@ -146,7 +146,10 @@ pub fn plan(
                 let final_definition = !probe
                     && !collision
                     && (wrapped || !interposable.contains(symbol.name.as_ref()))
-                    && winner.is_some();
+                    && winner.is_some()
+                    // COFF's dllimport spelling resolves through an IAT slot.
+                    // dso_local on the IR declaration drops that indirection.
+                    && !(mode == 1 && symbol.undefined() && symbol.name.starts_with(b"__imp_"));
                 u8::from(prevailing)
                     | (u8::from(visible) << 1)
                     | (u8::from(final_definition) << 2)

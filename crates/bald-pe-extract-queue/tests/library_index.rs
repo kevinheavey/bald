@@ -15,7 +15,7 @@ fn archive(index: Vec<(&'static [u8], u64)>, index_ids: Vec<usize>, sorted_index
 
 fn parsed(defined: Vec<usize>, undefined: Vec<usize>) -> Arc<Parsed> {
     let symbols = Arc::new(ArchiveSymbols { defined, undefined, ..Default::default() });
-    Arc::new(Parsed { symbols, libraries: vec![], alternates: vec![], requests_unloaded: false })
+    Arc::new(Parsed { symbols, ..Default::default() })
 }
 
 /// The members an object referencing every name loads from `archive`, a

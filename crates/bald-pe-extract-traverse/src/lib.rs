@@ -180,6 +180,15 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             symbols: symbols.clone(),
             libraries: queued_by(&object.name),
             alternates: bald_pe_extract_queue::alternates(object, symbols, |name| names.intern(name)),
+            anti_dependencies: symbols
+                .weak_indices
+                .iter()
+                .filter_map(|&index| {
+                    let symbol = bald_coff_types::SymbolId::from_usize_unchecked(index);
+                    (object.weak_search(symbol) == Some(bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY))
+                        .then(|| names.intern(object.symbol_name_at(symbol)))
+                })
+                .collect(),
             requests_unloaded: !exports.gnu && read.named_by(object),
         }
     };
