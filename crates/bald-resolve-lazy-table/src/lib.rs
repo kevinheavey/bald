@@ -437,19 +437,21 @@ pub fn build_lazy_table_query_for_driver<'link, T: ExtractionInput<'link>, F: Fn
     // keeps workers busy (with fewer, most sat idle), and each resolution
     // shard owns whole key ranges (`LazyTable::key_ranges`).
     let shards = bald_performance_policy::extraction::PRODUCTION.lazy_shards::<NSHARDS>(definitions);
-    if shards == 1 {
-        build_table::<T, false, false>(keys, files, lazy_metadata, definitions, 1, order, None)
-    } else {
-        let queries = queries.and_then(|make| make());
-        if queries.is_some() {
-            build_table::<T, true, true>(keys, files, lazy_metadata, definitions, shards, order, queries)
+    let queries = if shards == 1 { None } else { queries.and_then(|make| make()) };
+    bald_par::temp_root(|par| {
+        if shards == 1 {
+            build_table::<T, false, false>(par, keys, files, lazy_metadata, definitions, 1, order, None)
+        } else if queries.is_some() {
+            build_table::<T, true, true>(par, keys, files, lazy_metadata, definitions, shards, order, queries)
         } else {
-            build_table::<T, true, false>(keys, files, lazy_metadata, definitions, shards, order, None)
+            build_table::<T, true, false>(par, keys, files, lazy_metadata, definitions, shards, order, None)
         }
-    }
+    })
 }
 
+#[expect(clippy::too_many_arguments, reason = "the table's inputs, and the Par it builds in")]
 fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FILTER: bool>(
+    par: &bald_par::Par,
     keys: &NameHashKeys,
     files: &[T],
     lazy_metadata: &[(&'link [GsymMeta], usize)],
@@ -465,8 +467,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
     // are set here too.
     let lld = order.is_lld();
     let routes: Vec<Routes> = if PARTITION {
-        files
-            .par_iter()
+        par.iter(files)
             .zip(lazy_metadata)
             .map(|(file, (meta, _))| {
                 let keep = |meta: &GsymMeta| !FILTER || queries.as_ref().is_none_or(|q| q.relevant(meta));
@@ -476,8 +477,8 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
     } else {
         Vec::new()
     };
-    let capacities: Vec<usize> = (0..shard_count)
-        .into_par_iter()
+    let capacities: Vec<usize> = par
+        .into_iter(0..shard_count)
         .map(|shard| {
             if PARTITION {
                 // Whole 64-key words per shard: see `LazyTable::key_ranges`.
@@ -496,9 +497,8 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
         }
         starts.into_boxed_slice()
     });
-    let shards = slots
-        .metadata_parts(&capacities)
-        .into_par_iter()
+    let shards = par
+        .into_iter(slots.metadata_parts(&capacities))
         .enumerate()
         .map(|(shard, (start, metadata_slots))| {
             let mut used = 0;
@@ -604,7 +604,7 @@ fn build_table<'link, T: ExtractionInput<'link>, const PARTITION: bool, const FI
     }
     // Entries stay where they are from here on: key the lists by them.
     // Find and box each shard's in parallel.
-    let lists: Vec<Vec<(usize, Box<[Provider]>)>> = (shards.par_iter().zip(providers))
+    let lists: Vec<Vec<(usize, Box<[Provider]>)>> = (par.iter(&shards).zip(providers))
         .map(|(shard, providers)| {
             let keyed = providers.into_iter().filter_map(|((confirm, name_len), list)| {
                 let entry = shard.find(confirm, |entry| {
@@ -819,9 +819,13 @@ mod tests {
         for shards in [1, 8] {
             let order = ScanOrder::new(&files);
             let table = if shards == 1 {
-                build_table::<_, false, false>(keys.keys(), &files, &meta, 4, 1, order, None)
+                bald_test_support_par::par(|par| {
+                    build_table::<_, false, false>(par, keys.keys(), &files, &meta, 4, 1, order, None)
+                })
             } else {
-                build_table::<_, true, false>(keys.keys(), &files, &meta, 4, 8, order, None)
+                bald_test_support_par::par(|par| {
+                    build_table::<_, true, false>(par, keys.keys(), &files, &meta, 4, 8, order, None)
+                })
             };
             let entry = table.entry_by_name(keys.keys(), b"x").unwrap();
             // Two members of each archive define it.
@@ -864,8 +868,12 @@ mod tests {
         let files: Vec<_> =
             syms.iter().zip(&metadata).map(|(syms, meta)| Input { syms, meta, name: "test", rank: 0 }).collect();
         let meta: Vec<_> = metadata.iter().zip([2, 2, 1]).map(|(meta, count)| (meta.as_slice(), count)).collect();
-        let direct = build_table::<_, false, false>(keys.keys(), &files, &meta, 5, 1, ScanOrder::new(&files), None);
-        let partitioned = build_table::<_, true, false>(keys.keys(), &files, &meta, 5, 8, ScanOrder::new(&files), None);
+        let direct = bald_test_support_par::par(|par| {
+            build_table::<_, false, false>(par, keys.keys(), &files, &meta, 5, 1, ScanOrder::new(&files), None)
+        });
+        let partitioned = bald_test_support_par::par(|par| {
+            build_table::<_, true, false>(par, keys.keys(), &files, &meta, 5, 8, ScanOrder::new(&files), None)
+        });
         for table in [&direct, &partitioned] {
             for name in [b"x".as_slice(), b"y"] {
                 let (state, any, real) =
@@ -896,9 +904,13 @@ mod tests {
         let lazy_meta = [(&meta[..], symbols.len()), (&meta[..], symbols.len())];
         for shards in [1, 8] {
             let table = if shards == 1 {
-                build_table::<_, false, false>(keys, &files, &lazy_meta, 1024, 1, ScanOrder::new(&files), None)
+                bald_test_support_par::par(|par| {
+                    build_table::<_, false, false>(par, keys, &files, &lazy_meta, 1024, 1, ScanOrder::new(&files), None)
+                })
             } else {
-                build_table::<_, true, false>(keys, &files, &lazy_meta, 1024, 8, ScanOrder::new(&files), None)
+                bald_test_support_par::par(|par| {
+                    build_table::<_, true, false>(par, keys, &files, &lazy_meta, 1024, 8, ScanOrder::new(&files), None)
+                })
             };
             let aliases: Vec<_> = names
                 .iter()

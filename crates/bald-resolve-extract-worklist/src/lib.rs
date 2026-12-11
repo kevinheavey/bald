@@ -4,6 +4,7 @@ pub mod held;
 pub mod libcalls;
 use bald_input_name::NameHashKeys;
 use bald_input_types::FileId;
+use bald_par::ParIteratorExt;
 use bald_performance_policy::extraction::PRODUCTION as EXTRACTION;
 use bald_resolve_extract_chosen::{Chosen, DrainOrder};
 use bald_resolve_extract_queue::{Cause, QueueEntry, ReadDefinition};
@@ -207,20 +208,21 @@ pub fn apply_definitions(file_seeds: &[FileSeed<'_, '_>]) {
     // independent and runs per file in parallel.
     // One large file's definitions would otherwise run alone (Chrome
     // release: 5 ms on ~2 cores), so they split.
-    let apply_file = |file: &FileSeed<'_, '_>| {
+    let apply_file = |par: &bald_par::Par, file: &FileSeed<'_, '_>| {
         if file.definitions.len() > 1 << 14 {
-            file.definitions
-                .par_chunks(1 << 12)
+            par.chunks(&file.definitions, 1 << 12)
                 .for_each(|chunk| chunk.iter().for_each(|definition| definition.apply()));
         } else {
             file.definitions.iter().for_each(|definition| definition.apply());
         }
     };
-    if seed_merge_is_parallel(file_seeds) {
-        file_seeds.par_iter().for_each(apply_file);
-    } else {
-        file_seeds.iter().for_each(apply_file);
-    }
+    bald_par::temp_root(|par| {
+        if seed_merge_is_parallel(file_seeds) {
+            par.iter(file_seeds).for_each_par(apply_file);
+        } else {
+            file_seeds.iter().for_each(|file| apply_file(par, file));
+        }
+    });
 }
 
 #[expect(clippy::too_many_arguments, reason = "the seeds, shadow facts and output queues are independent")]
@@ -276,8 +278,9 @@ pub fn queue_file_seeds<'link, 'table>(
         }
         return;
     }
-    let kept: Vec<(Vec<QueueEntry<'table>>, Vec<Cause<'link>>)> =
-        file_seeds.par_iter().enumerate().map(|(file_index, file)| filter(file_index, file)).collect();
+    let kept: Vec<(Vec<QueueEntry<'table>>, Vec<Cause<'link>>)> = bald_par::temp_root(|par| {
+        par.iter(file_seeds).enumerate().map(|(file_index, file)| filter(file_index, file)).collect()
+    });
     let (entries, file_causes): (Vec<_>, Vec<_>) = kept.into_iter().unzip();
     // In place: extending from a flattened copy moves it all serially.
     bald_parallel_write::append_runs(None, queue, entries.iter().map(Vec::as_slice));

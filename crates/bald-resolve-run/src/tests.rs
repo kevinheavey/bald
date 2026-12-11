@@ -6,7 +6,7 @@ use bald_resolve_types::{
 };
 
 fn merged_snapshot(workers: usize) -> Vec<String> {
-    rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap().install(|| {
+    bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |_| {
         let storage = LinkStorage::new();
         let keys = storage.name_hash().keys();
         let names: Vec<_> = (0..64).map(|i| format!("merge_symbol_{i}")).collect();

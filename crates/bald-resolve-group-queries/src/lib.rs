@@ -17,9 +17,10 @@ where
     T: ExtractionInput<'link> + Sync,
     R: Fn(&[u8]) -> Option<&'link [u8]>,
 {
-    collect_with::<T, R, true>(files, lazy, keys, rename)
+    bald_par::temp_root(|par| collect_with::<T, R, true>(par, files, lazy, keys, rename))
 }
 fn collect_with<'link, T, R, const BATCH: bool>(
+    par: &bald_par::Par,
     files: &[T],
     lazy: &LazyTable,
     keys: &NameHashKeys,
@@ -63,11 +64,12 @@ where
             };
             let parallel = batch.len() >= 64 && rayon::current_num_threads() > 1;
             let named: Vec<Vec<_>> = if parallel {
-                batch.par_iter().with_min_len(16).map(named).collect()
+                par.iter(&batch).with_min_len(16).map(named).collect()
             } else {
                 batch.iter().map(named).collect()
             };
-            let firsts = if parallel { seen.first_occurrences(named) } else { named.into_iter().flatten().collect() };
+            let firsts =
+                if parallel { seen.first_occurrences(par, named) } else { named.into_iter().flatten().collect() };
             for (name, confirm, hash) in firsts {
                 insert(keys, rename, (&mut queries, &mut wrapped), (name, confirm, hash), |hash, confirm, len| {
                     lookups.push((hash, confirm, len));
@@ -80,7 +82,7 @@ where
                 reached
             };
             let reached = if lookups.len() >= 4096 && rayon::current_num_threads() > 1 {
-                lookups.par_iter().with_min_len(1024).fold(Vec::new, resolve).reduce(Vec::new, |mut a, mut b| {
+                par.iter(&lookups).with_min_len(1024).fold(Vec::new, resolve).reduce(Vec::new, |mut a, mut b| {
                     a.append(&mut b);
                     a
                 })
@@ -171,14 +173,14 @@ struct Seen<'link> {
 impl<'link> Seen<'link> {
     /// The names no earlier position offered, in batch order; the table
     /// then receives exactly the names a serial walk would insert.
-    fn first_occurrences(&mut self, named: Vec<Vec<Named<'link>>>) -> Vec<Named<'link>> {
+    fn first_occurrences(&mut self, par: &bald_par::Par, named: Vec<Vec<Named<'link>>>) -> Vec<Named<'link>> {
         if self.shards.is_empty() {
             self.shards = (0..SEEN_SHARDS).map(|_| HashTable::new()).collect();
         }
         let shard = |confirm: u64| (confirm >> 58) as usize % SEEN_SHARDS;
         let chunk = named.len().div_ceil(rayon::current_num_threads() * 4).max(1);
-        let buckets: Vec<Vec<Vec<(u64, Named<'link>)>>> = named
-            .par_chunks(chunk)
+        let buckets: Vec<Vec<Vec<(u64, Named<'link>)>>> = par
+            .chunks(&named, chunk)
             .enumerate()
             .map(|(index, files)| {
                 let mut buckets = vec![Vec::new(); SEEN_SHARDS];
@@ -191,9 +193,8 @@ impl<'link> Seen<'link> {
                 buckets
             })
             .collect();
-        let mut firsts: Vec<(u64, Named<'link>)> = self
-            .shards
-            .par_iter_mut()
+        let mut firsts: Vec<(u64, Named<'link>)> = par
+            .iter_mut(&mut self.shards)
             .enumerate()
             .flat_map_iter(|(index, seen)| {
                 let mut firsts = Vec::new();
@@ -206,7 +207,7 @@ impl<'link> Seen<'link> {
                 firsts
             })
             .collect();
-        firsts.par_sort_unstable_by_key(|&(position, _)| position);
+        par.sort_unstable_by_key(&mut firsts, |&(position, _)| position);
         firsts.into_iter().map(|(_, name)| name).collect()
     }
 }

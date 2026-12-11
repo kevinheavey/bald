@@ -27,6 +27,7 @@ bald-resolve-lazy-table.workspace = true
 bald-resolve-types.workspace = true
 bald-parallel-write.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

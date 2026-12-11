@@ -131,8 +131,12 @@ fn serial_and_parallel_collectors_preserve_complete_grouped_wrapped_events() {
                     .map(|(visit, name, kind)| (visit, name.bytes.to_vec(), name.confirm, kind))
                     .collect::<Vec<_>>()
             };
-            let first = serial.install(collect);
-            assert_eq!(first, parallel.install(collect), "keys={cached}, cached prefix={length}");
+            let first = bald_test_support_par::install(&serial, |_| collect());
+            assert_eq!(
+                first,
+                bald_test_support_par::install(&parallel, |_| collect()),
+                "keys={cached}, cached prefix={length}"
+            );
             assert_eq!(first.len(), if retained { 15 } else { 12 }, "only retained DSOs add eager events");
             let expected_summary = [
                 (b"__wrap_hook".as_slice(), Event::StrongReference),

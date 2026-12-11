@@ -22,7 +22,7 @@ use bald_resolve_extract_worklist::{
 };
 use bald_resolve_lazy_table::{LazyTable, build_lazy_table_query_for_driver};
 use bald_wrap_rename::build_wrap_rename;
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+use rayon::iter::ParallelIterator;
 use std::{
     cell::Cell,
     sync::atomic::{AtomicBool, Ordering},
@@ -37,6 +37,7 @@ struct Pipeline<'a, 'link> {
 }
 #[expect(clippy::too_many_arguments)]
 pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
     files: &[T],
     roots: Roots<'_>,
@@ -52,18 +53,25 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
     let expanded = expressions::prepare(files, roots.undefined, roots.expressions, |plan| {
         let mut reading = roots;
         reading.expressions = Some(plan);
-        select_live_inputs(storage, files, reading, pre, None, None, None, Some(values), globs).map(|mut selection| {
-            expressions::retain_defined_libraries(files, roots.expressions, &mut selection.live, |libraries, live| {
-                bald_resolve_extract_demand::as_needed_libraries_demanded(
-                    storage.name_hash().keys(),
+        select_live_inputs(par, storage, files, reading, pre, None, None, None, Some(values), globs).map(
+            |mut selection| {
+                expressions::retain_defined_libraries(
                     files,
-                    libraries,
-                    live,
-                    &mut None,
-                )
-            });
-            selection.live
-        })
+                    roots.expressions,
+                    &mut selection.live,
+                    |libraries, live| {
+                        bald_resolve_extract_demand::as_needed_libraries_demanded(
+                            storage.name_hash().keys(),
+                            files,
+                            libraries,
+                            live,
+                            &mut None,
+                        )
+                    },
+                );
+                selection.live
+            },
+        )
     })?;
     let roots = Roots { expressions: expanded.as_ref().or(roots.expressions), ..roots };
     u32::try_from(files.len()).map_err(|e| int_context(e, "linker input count exceeds u32"))?;
@@ -344,7 +352,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         chosen.lld_frontiers = Some((0..files.len()).collect());
     }
     chosen.restart_on_conflict |= chosen.lld_watch();
-    let mut selected = extract(&link, &lazy, live, &mut chosen, why.as_deref_mut())?;
+    let mut selected = extract(par, &link, &lazy, live, &mut chosen, why.as_deref_mut())?;
     if ld_lld && chosen.lld_conflict() {
         forget_attempt(&lazy, why.as_deref_mut(), recorded);
         let mut chosen = Chosen::default();
@@ -352,12 +360,12 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         if load_order || globs.is_some() || why.is_some() {
             chosen.lld_frontiers = Some((0..files.len()).collect());
         }
-        selected = extract(&link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+        selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
     }
     if !ld_lld && !chosen.in_order() && (chosen.contested() || !selected.order.is_sorted()) {
         forget_attempt(&lazy, why.as_deref_mut(), recorded);
         chosen = ordered_gnu(&group_libraries);
-        selected = extract(&link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+        selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
     }
     if !ld_lld
         && held::requires_replay(
@@ -373,7 +381,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         forget_attempt(&lazy, why.as_deref_mut(), recorded);
         chosen = ordered_gnu(&group_libraries);
         let replay = Link { demand_live: Some(&live), ..link };
-        selected = extract(&replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+        selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
     }
     loop {
         let shown = group_libraries.passes.clone();
@@ -394,7 +402,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         }
         forget_attempt(&lazy, why.as_deref_mut(), recorded);
         chosen = ordered_gnu(&group_libraries);
-        selected = extract(&link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+        selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
     }
     let pending_activation = !ld_lld && activation::pending(&file_seeds, &active);
     let conditional = pending_activation && metadata::conditional_definitions(&selected.live, &shadows);
@@ -416,7 +424,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
         if later_reference && !chosen.in_order() {
             forget_attempt(&lazy, why.as_deref_mut(), recorded);
             chosen = ordered_gnu(&group_libraries);
-            selected = extract(&link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+            selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
         }
         if !selected.load_at.is_empty() {
             activation::eager(name_hash_keys, files, &file_seeds, &selected.live, &mut activation_scan);
@@ -431,6 +439,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             (!group_libraries.passes.is_empty()).then_some(group_libraries.passes.as_slice()),
         ) {
             if !newly_shadowed(
+                par,
                 files,
                 &selected.order,
                 chosen.triggers.as_deref(),
@@ -465,7 +474,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
                 ..link
             };
             chosen = ordered_gnu(&group_libraries);
-            selected = extract(&replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+            selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
             activation_scan = activation_scan.as_ref().map(|scan| scan.after_loads(&selected.load_at));
         }
         if catalog.is_some() {
@@ -485,7 +494,7 @@ pub(super) fn select_live_inputs<'link, T: ExtractionInput<'link>>(
             forget_attempt(&lazy, why.as_deref_mut(), recorded);
             chosen = ordered_gnu(&group_libraries);
             let replay = Link { demand_live: Some(&live), scan: &actual, ..link };
-            selected = extract(&replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+            selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
         }
     }
     if !expression_names.is_empty() || ld_lld && why.is_some() {
@@ -525,6 +534,7 @@ struct Link<'a, 'link, 'table, T, R> {
     on_parsed: Option<&'a (dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>,
 }
 fn extract<'link, 'table, T, R>(
+    par: &bald_par::Par,
     link: &Link<'_, 'link, 'table, T, R>,
     lazy: &'table LazyTable,
     live: Vec<bool>,
@@ -643,6 +653,7 @@ where
     let mut scripts = expressions::globs::Scripts::defer(globs.is_some(), &mut worklist.queue, &mut worklist.causes);
     loop {
         drain_with_pipeline(
+            par,
             storage,
             files,
             resolved,
@@ -757,7 +768,9 @@ where
         }
     }
 }
+#[expect(clippy::too_many_arguments, reason = "the drain's inputs, and the Par its parses run in")]
 fn drain_with_pipeline<'link, 'table, T, R>(
+    par: &bald_par::Par,
     storage: &'link bald_input_storage::LinkStorage,
     files: &[T],
     resolved: &ResolvedMembers<'_, 'link, 'table>,
@@ -772,7 +785,7 @@ where
 {
     let Pipeline { pre, parsed_scheduled, archive_bytes, on_parsed, why, chosen } = pipeline;
     match pre {
-        Some(parsed) => rayon::scope(|scope| {
+        Some(parsed) => par.scope(|_, scope| {
             let spawned = Cell::new(false);
             let schedule = |member: usize, name: &'link str, data: &'link [u8]| {
                 if EXTRACTION.spawn_parsed_member(archive_bytes, data.len())
@@ -781,7 +794,7 @@ where
                         .is_ok()
                 {
                     spawned.set(true);
-                    scope.spawn(move |_| {
+                    scope.spawn(move |_, _| {
                         if let Some(object) = parsed.fill(
                             storage,
                             member,
@@ -888,6 +901,7 @@ where
 /// drawn in by a name that is not newly shadowed is drawn in again at the
 /// same point; one with no recorded trigger counts any newly shadowed name.
 fn newly_shadowed<'link, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     files: &[T],
     selected: &[usize],
     triggers: Option<&[(usize, usize)]>,
@@ -899,7 +913,7 @@ fn newly_shadowed<'link, T: ExtractionInput<'link>>(
     for &(member, key) in triggers.unwrap_or_default() {
         trigger[member] = key;
     }
-    selected.par_iter().any(|&member| {
+    par.iter(selected).any(|&member| {
         let ExtractionView::Summary { syms, lazy: true, .. } = files[member].extraction_view() else {
             return false;
         };

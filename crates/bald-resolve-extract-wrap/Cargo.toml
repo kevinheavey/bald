@@ -15,6 +15,7 @@ bald-byte-search.workspace = true
 bald-dynamic.workspace = true
 bald-input-types.workspace = true
 bald-name-routes.workspace = true
+bald-par.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-script-name.workspace = true
 

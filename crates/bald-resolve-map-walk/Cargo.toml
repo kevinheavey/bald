@@ -22,6 +22,10 @@ bald-resolve-lazy-table.workspace = true
 bald-resolve-scan-order.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

@@ -70,6 +70,17 @@ pub fn resolve_phase1<'link>(
     lld: bool,
     keyed_numbering: bool,
 ) -> Result<Phase1<'link>> {
+    bald_par::temp_root(|par| resolve_phase1_in(par, storage, files, wrap, lld, keyed_numbering))
+}
+
+fn resolve_phase1_in<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    wrap: &[String],
+    lld: bool,
+    keyed_numbering: bool,
+) -> Result<Phase1<'link>> {
     let name_hash_keys = storage.name_hash().keys();
     // --wrap redirects undefined references only: `sym` -> `__wrap_sym`,
     // `__real_sym` -> `sym`. LinkStorage retains the derived names for the
@@ -122,10 +133,8 @@ pub fn resolve_phase1<'link>(
         .and_then(bald_resolve_lazy_table::LazyTable::key_ranges)
         .filter(|ranges| ranges.len() > NSHARDS && (ranges.len() - 1).is_power_of_two());
     let partition_end = ranges.map_or(0, |ranges| ranges[ranges.len() - 1]);
-    let keyed = ranges.map(|ranges| KeyedNames {
-        ranges,
-        seen: (0..partition_end).into_par_iter().map(|_| AtomicU8::new(0)).collect(),
-    });
+    let keyed = ranges
+        .map(|ranges| KeyedNames { ranges, seen: par.into_iter(0..partition_end).map(|_| AtomicU8::new(0)).collect() });
     let seen: &[AtomicU8] = keyed.as_ref().map_or(&[], |keyed| &keyed.seen);
     // Without keys, every name goes in a shard map: size each from a
     // sketch of its distinct names.
@@ -262,7 +271,7 @@ pub fn resolve_phase1<'link>(
     let per_file: Vec<_> = if rayon::current_num_threads() == 1 {
         files.iter().enumerate().map(collect_occurrences).collect()
     } else {
-        files.par_iter().enumerate().map(collect_occurrences).collect()
+        par.iter(files).enumerate().map(collect_occurrences).collect()
     };
     let (per_file, rest): (Vec<_>, Vec<FileRest<'_, 'link>>) = per_file.into_iter().unzip();
     let (mut wrapped, mut unkeyed, mut slots) =
@@ -289,8 +298,8 @@ pub fn resolve_phase1<'link>(
     // name occurs at least once, most more, and growing the map costs more.
     let distinct = Some(sketches.map_or_else(
         || {
-            let totals = per_file
-                .par_iter()
+            let totals = par
+                .iter(&per_file)
                 .map(|(_, offsets): &FileOccurrences<'_>| std::array::from_fn(|s| offsets[s + 1] - offsets[s]))
                 .reduce(|| [0u32; NSHARDS], |a, b| std::array::from_fn(|s| a[s] + b[s]));
             std::array::from_fn(|s| totals[s] as usize / 2)
@@ -407,14 +416,19 @@ pub fn resolve_mid<'link>(
     phase1: Phase1<'link>,
     policy: ResolvePolicy<'_>,
 ) -> ResolveMid<'link> {
-    if !policy.relocatable && files.iter().any(|file| file.section_features.has_excluded(policy.lld_duplicates)) {
-        resolve_mid_exclusions::<true>(storage, files, discarded, phase1, policy)
-    } else {
-        resolve_mid_exclusions::<false>(storage, files, discarded, phase1, policy)
-    }
+    let exclude =
+        !policy.relocatable && files.iter().any(|file| file.section_features.has_excluded(policy.lld_duplicates));
+    bald_par::temp_root(|par| {
+        if exclude {
+            resolve_mid_exclusions::<true>(par, storage, files, discarded, phase1, policy)
+        } else {
+            resolve_mid_exclusions::<false>(par, storage, files, discarded, phase1, policy)
+        }
+    })
 }
 
 fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     discarded: &[Option<Vec<bool>>],
@@ -566,7 +580,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let numbered: Vec<(u32, u32, Shard)> = if serial {
         owned.into_iter().enumerate().map(number_shard).collect()
     } else {
-        owned.into_par_iter().enumerate().map(number_shard).collect()
+        par.into_iter(owned).enumerate().map(number_shard).collect()
     };
     // Each word's base becomes the global of its first occurring key.
     if let Some(keyed) = &keyed {
@@ -894,7 +908,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
     let shard_out: Vec<ShardOut<'link>> = if serial {
         work.into_iter().map(resolve_shard).collect()
     } else {
-        work.into_par_iter().map(resolve_shard).collect()
+        par.into_iter(work).map(resolve_shard).collect()
     };
     // SAFETY: the shard regions partition [0, total) and each shard
     // initialized its whole region before its walk.

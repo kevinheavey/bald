@@ -28,6 +28,7 @@ pub(super) struct DensePasses<'link> {
 }
 impl<'link> DensePasses<'link> {
     pub(super) fn new(
+        par: &bald_par::Par,
         keys: &'link NameHashKeys,
         names: bald_resolve_group_queries::QueryNames<'link>,
         eager: Vec<EagerEvent<'link>>,
@@ -62,7 +63,7 @@ impl<'link> DensePasses<'link> {
         // input order when collecting, including events with equal visits.
         // Small lists keep the serial path to avoid scheduling overhead.
         let resolved = if eager.len() >= 16_384 && rayon::current_num_threads() > 1 {
-            eager.into_par_iter().filter_map(resolve).collect()
+            par.into_iter(eager).filter_map(resolve).collect()
         } else {
             eager.into_iter().filter_map(resolve).collect()
         };
@@ -143,10 +144,11 @@ impl<'link> DensePasses<'link> {
         R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
     >(
         &mut self,
+        par: &bald_par::Par,
         files: &[T],
         rename: &R,
     ) {
-        self.prepared = super::prepared::collect(files, self.keys, self, rename);
+        self.prepared = super::prepared::collect(par, files, self.keys, self, rename);
     }
 
     pub(super) fn extracted_member<R: Fn(&[u8]) -> Option<&'link [u8]>>(

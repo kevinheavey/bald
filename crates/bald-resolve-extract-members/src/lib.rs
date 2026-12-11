@@ -26,7 +26,7 @@ pub struct ResolvedMembers<'r, 'link, 'table> {
 }
 
 struct OnDemand<'r, 'link, 'table> {
-    cells: Vec<std::sync::OnceLock<Box<[Option<EntryRef<'table>>]>>>,
+    cells: Vec<bald_par::Once<Box<[Option<EntryRef<'table>>]>>>,
     syms: Vec<LazyRows<'link>>,
     resolver: MemberResolver<'r, 'link, 'table>,
 }
@@ -173,7 +173,7 @@ pub fn resolve_lazy_members<'r, 'link, 'table, T: ExtractionInput<'link>>(
 ) -> ResolvedMembers<'r, 'link, 'table> {
     let total: usize = resolver.lazy_metadata.iter().map(|(metadata, _)| metadata.len()).sum();
     if EXTRACTION.eager_member_resolution(total) {
-        resolve_eagerly(files, resolver)
+        bald_par::temp_root(|par| resolve_eagerly(par, files, resolver))
     } else {
         resolve_on_demand(files, resolver)
     }
@@ -195,7 +195,7 @@ fn resolve_on_demand<'r, 'link, 'table, T: ExtractionInput<'link>>(
         entries: Vec::new(),
         published: None,
         on_demand: Some(OnDemand {
-            cells: (0..files.len()).map(|_| std::sync::OnceLock::new()).collect(),
+            cells: (0..files.len()).map(|_| bald_par::Once::new()).collect(),
             syms: files.iter().map(lazy_syms).collect(),
             resolver,
         }),
@@ -203,6 +203,7 @@ fn resolve_on_demand<'r, 'link, 'table, T: ExtractionInput<'link>>(
 }
 
 fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
+    par: &bald_par::Par,
     files: &[T],
     resolver: MemberResolver<'r, 'link, 'table>,
 ) -> ResolvedMembers<'r, 'link, 'table> {
@@ -214,7 +215,7 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
     }
     starts.push(total);
     // Filled in parallel: one thread faulting it all in is slow.
-    let mut entries: Vec<_> = (0..total).into_par_iter().map(|_| None).collect();
+    let mut entries: Vec<_> = par.into_iter(0..total).map(|_| None).collect();
     let mut rest = entries.as_mut_slice();
     let mut slots = Vec::with_capacity(files.len());
     for &(metadata, _) in resolver.lazy_metadata {
@@ -226,7 +227,7 @@ fn resolve_eagerly<'r, 'link, 'table, T: ExtractionInput<'link>>(
     let chunks: Vec<_> = (slots.into_iter().enumerate())
         .flat_map(|(index, slots)| slots.chunks_mut(4096).enumerate().map(move |(at, slots)| (index, at * 4096, slots)))
         .collect();
-    chunks.into_par_iter().for_each(|(index, start, slots)| {
+    par.into_iter(chunks).for_each(|(index, start, slots)| {
         resolver.resolve(index, start, lazy_syms(&files[index]), slots);
     });
     ResolvedMembers { starts, entries, published: None, on_demand: None }

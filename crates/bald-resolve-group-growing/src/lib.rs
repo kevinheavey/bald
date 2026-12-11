@@ -146,7 +146,7 @@ impl<'link> GrowingPasses<'link> {
         let prepare =
             |(visit, name, kind): EagerEvent<'link>| lazy.may_query(name.confirm).then_some((visit, name, kind));
         let eager = if eager.len() >= 16_384 && rayon::current_num_threads() > 1 {
-            eager.into_par_iter().filter_map(prepare).collect()
+            bald_par::temp_root(|par| par.into_iter(eager).filter_map(prepare).collect())
         } else {
             eager.into_iter().filter_map(prepare).collect()
         };

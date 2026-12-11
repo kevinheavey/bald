@@ -26,10 +26,10 @@ impl<T: Copy + Send + Sync> Slots<T> {
         // For small tables a linear fill beats scheduling parallel collects ahead
         // of the shard jobs; large tables fill in parallel.
         if count >= PARALLEL_FILL {
-            return Self {
-                states: (0..count).into_par_iter().map(|_| StatePair::default()).collect(),
-                metadata: (0..count).into_par_iter().map(|_| None).collect(),
-            };
+            return bald_par::temp_root(|par| Self {
+                states: par.into_iter(0..count).map(|_| StatePair::default()).collect(),
+                metadata: par.into_iter(0..count).map(|_| None).collect(),
+            });
         }
         Self {
             states: (0..count).map(|_| StatePair::default()).collect(),
@@ -79,9 +79,11 @@ impl<T: Copy + Send + Sync> Slots<T> {
         index
     }
     pub fn reset_states(&self) {
-        self.states.par_iter().for_each(|pair| {
-            pair.regular.store(0, Ordering::Relaxed);
-            pair.shared.store(0, Ordering::Relaxed);
+        bald_par::temp_root(|par| {
+            par.iter(&self.states).for_each(|pair| {
+                pair.regular.store(0, Ordering::Relaxed);
+                pair.shared.store(0, Ordering::Relaxed);
+            })
         });
     }
 

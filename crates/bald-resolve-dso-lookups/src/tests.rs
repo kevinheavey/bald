@@ -3,7 +3,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_dynamic::{DsoRef, DsoRefKind, SharedObject, export_candidate_names};
 use bald_input_storage::LinkStorage;
 use bald_input_types::GlobalId;
-use std::sync::Mutex;
+use bald_par::Mutex;
 
 fn image() -> Vec<u8> {
     let strings = b"\0first\0second\0";
@@ -72,7 +72,7 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
     };
     for workers in [1, 2] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_par| {
             for (direct, needed) in [(direct, needed), (&[][..], &[][..])] {
                 let expected_names = export_candidate_names(direct, needed);
                 let expected: Vec<_> = expected_names.iter().map(|name| lookup(name)).collect();
@@ -84,7 +84,7 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
                         needed,
                         (context.keys(), |name: &[u8], confirm: Option<u64>| {
                             assert!(confirm.is_none_or(|c| c == bald_input_name::name_confirm(context.keys(), name)));
-                            calls.lock().unwrap().push(name.to_vec());
+                            calls.with(|calls| calls.push(name.to_vec()));
                             lookup(name)
                         }),
                         native,
@@ -92,7 +92,7 @@ fn one_and_two_workers_keep_definition_reference_and_needed_slots() {
                     );
                     assert_eq!(found, expected);
                     assert_eq!(regular, expected.iter().copied().flatten().any(native));
-                    let mut seen = calls.into_inner().unwrap();
+                    let mut seen = calls.into_inner();
                     let mut names: Vec<_> = expected_names.iter().map(|name| name.to_vec()).collect();
                     if workers != 1 {
                         seen.sort();

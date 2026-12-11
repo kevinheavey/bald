@@ -21,9 +21,9 @@
 
 use bald_input_materialize::PreParsed;
 use bald_input_types::{GsymMeta, LazyKind, LazyRows, ObjectFile};
+use bald_par::{Mutex, Once, Par};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, Roots, Selection};
 use rayon::prelude::*;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 /// Name-map shards, by the name's route hash.
@@ -173,7 +173,7 @@ fn unmet(time: &[AtomicU32], r: Reference<'_>) -> Option<bool> {
 }
 
 /// Whether this link's extraction is one the map decides.
-fn eligible<'link, T: ExtractionInput<'link>>(files: &[T], roots: &Roots<'_>) -> bool {
+fn eligible<'link, T: ExtractionInput<'link>>(par: &Par, files: &[T], roots: &Roots<'_>) -> bool {
     if !roots.ld_lld
         || roots.expressions.is_some_and(|plan| {
             !(plan.reads.is_empty()
@@ -196,7 +196,7 @@ fn eligible<'link, T: ExtractionInput<'link>>(files: &[T], roots: &Roots<'_>) ->
     {
         return false;
     }
-    files.par_iter().all(|file| {
+    par.iter(files).all(|file| {
         // lld ignores groups.
         if file.is_plugin_input() {
             return false;
@@ -221,12 +221,12 @@ fn eligible<'link, T: ExtractionInput<'link>>(files: &[T], roots: &Roots<'_>) ->
 
 /// With `BALD_INTERNAL_VERIFY_ONEPASS=1`, the live inputs of the last
 /// selection, left for the engine to make instead.
-static PLANNED: std::sync::Mutex<Option<Vec<bool>>> = std::sync::Mutex::new(None);
+static PLANNED: Mutex<Option<Vec<bool>>> = Mutex::new(None);
 
 /// Compare the engine's selection with the last verified one-pass selection,
 /// if any. Panics on a difference.
 pub fn check_plan(live: &[bool]) {
-    let Some(planned) = PLANNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() else {
+    let Some(planned) = PLANNED.with(Option::take) else {
         return;
     };
     assert!(planned == live, "one-pass extraction selected other members than the engine");
@@ -237,7 +237,7 @@ pub fn check_plan(live: &[bool]) {
 type Parse<'p, 'link> = (Option<&'p PreParsed<'link>>, Option<&'p (dyn Fn(usize, &'link ObjectFile<'link>) + Sync)>);
 
 /// A member's strong references, resolved to names once.
-type MemberRefs = OnceLock<Box<[Ref]>>;
+type MemberRefs = Once<Box<[Ref]>>;
 
 /// The members lld loads, or None where the engine must decide (`simple`:
 /// the caller asks for nothing the engine alone records).
@@ -250,12 +250,14 @@ pub fn select<'link, T: ExtractionInput<'link>>(
 ) -> Option<Selection> {
     // Links without archive members are the engine's at no cost.
     let lazy = |file: &T| matches!(file.extraction_view(), ExtractionView::Summary { lazy: true, .. });
-    if !simple || !files.iter().any(lazy) || !eligible(files, roots) {
+    if !simple || !files.iter().any(lazy) {
         return None;
     }
-    let selection = decide(storage, files, roots, parse)?;
+    let selection = bald_par::temp_root(|par| {
+        if eligible(par, files, roots) { decide(par, storage, files, roots, parse) } else { None }
+    })?;
     if bald_env::verify_onepass() {
-        *PLANNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(selection.live);
+        PLANNED.with(|planned| *planned = Some(selection.live));
         return None;
     }
     Some(selection)
@@ -263,6 +265,7 @@ pub fn select<'link, T: ExtractionInput<'link>>(
 
 #[expect(clippy::too_many_lines, reason = "one pass, read top to bottom")]
 fn decide<'link, T: ExtractionInput<'link>>(
+    par: &Par,
     storage: &'link bald_input_storage::LinkStorage,
     files: &[T],
     roots: &Roots<'_>,
@@ -311,8 +314,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // Each group's definitions by bucket, in input order within a bucket:
     // counted first, then placed in one exactly sized array, so no list
     // grows (growing ones copied ~22 MB into fresh pages on stage-gc x16).
-    let groups: Vec<GroupDefinitions> = (0..end.div_ceil(GROUP))
-        .into_par_iter()
+    let groups: Vec<GroupDefinitions> = par
+        .into_iter(0..end.div_ceil(GROUP))
         .map(|group| {
             let indices = group * GROUP..((group + 1) * GROUP).min(end);
             let mut offsets = vec![0u32; buckets + 1];
@@ -349,8 +352,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
         return None;
     }
     let map = Map {
-        buckets: (0..buckets)
-            .into_par_iter()
+        buckets: par
+            .into_iter(0..buckets)
             .map(|bucket| {
                 let count: usize = groups.iter().map(|group| bucket_of(group, bucket).len()).sum();
                 let mut table: hashbrown::HashTable<u32> = hashbrown::HashTable::with_capacity(count);
@@ -403,8 +406,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
 
     // Objects' and shared libraries' definitions of archive names, and the
     // objects' references to them (the roots, made when the object is read).
-    let object_roots: Vec<Vec<Reference<'_>>> = (0..end)
-        .into_par_iter()
+    let object_roots: Vec<Vec<Reference<'_>>> = par
+        .into_iter(0..end)
         .map(|index| {
             let mut found = Vec::new();
             match files[index].extraction_view() {
@@ -455,7 +458,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         bucket.entries.iter().any(|entry| entry.local_ref.load(Relaxed) && entry.shared.load(Relaxed) != NONE)
     };
     if blocked.load(Relaxed)
-        || any_local.load(Relaxed) && any_shared.load(Relaxed) && map.buckets.par_iter().any(shared_and_local)
+        || any_local.load(Relaxed) && any_shared.load(Relaxed) && par.iter(&map.buckets).any(shared_and_local)
     {
         return None;
     }
@@ -475,7 +478,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     }
 
     // Each member's strong references, resolved once.
-    let member_refs: Vec<MemberRefs> = (0..end).map(|_| OnceLock::new()).collect();
+    let member_refs: Vec<MemberRefs> = (0..end).map(|_| Once::new()).collect();
     let refs_of = |index: usize| -> &[Ref] {
         member_refs[index].get_or_init(|| {
             let Some((syms, meta)) = member(index) else { return Box::default() };
@@ -532,8 +535,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
             Some(false) => None,
         }
     };
-    let planned = rayon::scope(|scope| {
-        let mut frontier: Vec<usize> = roots_list.par_iter().filter_map(|&r| propose(r)).collect();
+    let planned = par.scope(|par, scope| {
+        let mut frontier: Vec<usize> = par.iter(&roots_list).filter_map(|&r| propose(r)).collect();
         while !frontier.is_empty() {
             frontier.sort_unstable();
             frontier.dedup();
@@ -546,7 +549,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
             // while it parses.
             for chunk in starting.chunks(PARSE_RUN) {
                 let chunk = chunk.to_vec();
-                scope.spawn(move |_| {
+                scope.spawn(move |_, _| {
                     for (k, &index) in chunk.iter().enumerate() {
                         if let Some(&next) = chunk.get(k + 1) {
                             prefetch_headers(files[next].extraction_view());
@@ -555,8 +558,8 @@ fn decide<'link, T: ExtractionInput<'link>>(
                     }
                 });
             }
-            frontier = frontier
-                .par_iter()
+            frontier = par
+                .iter(&frontier)
                 .flat_map_iter(|&index| {
                     let at = time[index].load(Relaxed);
                     let mut next = Vec::new();
@@ -572,7 +575,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
         // and no valid reference leaves its provider unloaded.
         let best: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
         let consistent = AtomicBool::new(true);
-        let ties = std::sync::Mutex::new(Vec::new());
+        let ties = Mutex::new(Vec::new());
         let check = |r: Reference<'_>| match unmet(&time, r) {
             // A member's hidden reference to a name a shared library defines
             // (see above).
@@ -585,24 +588,21 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 best[provider].fetch_min(r.at, Relaxed);
             }
             Some(false) => {}
-            None => {
-                ties.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((r.name.entry.first as usize, r.at))
-            }
+            None => ties.with(|ties| ties.push((r.name.entry.first as usize, r.at))),
         };
-        roots_list.par_iter().for_each(|&r| check(r));
-        let loaded: Vec<usize> = (0..end).into_par_iter().filter(|&index| time[index].load(Relaxed) != NONE).collect();
-        loaded.par_iter().for_each(|&index| {
+        par.iter(&roots_list).for_each(|&r| check(r));
+        let loaded: Vec<usize> = par.into_iter(0..end).filter(|&index| time[index].load(Relaxed) != NONE).collect();
+        par.iter(&loaded).for_each(|&index| {
             let at = time[index].load(Relaxed);
             for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
                 check(Reference { name, at: name.entry.first.max(at), local });
             }
         });
-        let fixed = loaded.par_iter().all(|&index| best[index].load(Relaxed) == time[index].load(Relaxed));
-        let decided =
-            ties.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner).iter().all(|&(provider, at)| {
-                let loaded = time[provider].load(Relaxed);
-                loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
-            });
+        let fixed = par.iter(&loaded).all(|&index| best[index].load(Relaxed) == time[index].load(Relaxed));
+        let decided = ties.into_inner().iter().all(|&(provider, at)| {
+            let loaded = time[provider].load(Relaxed);
+            loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
+        });
         (consistent.load(Relaxed) && fixed && decided).then_some(loaded)
     });
     let loaded = planned?;
@@ -612,7 +612,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
     order.choose_as_lld();
     let mut live = bald_resolve_extract_types::eager_inputs(files);
     let mut by_time: Vec<(u32, usize)> = loaded.iter().map(|&index| (time[index].load(Relaxed), index)).collect();
-    by_time.par_sort_unstable();
+    par.sort_unstable(&mut by_time);
     let mut load_at = Vec::new();
     for &(at, index) in &by_time {
         live[index] = true;

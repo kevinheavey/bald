@@ -61,45 +61,46 @@ impl<'table> Walks<'table> {
         'table: 'a,
         M: Fn(usize) -> Option<MemberSymbols<'a, 'link, 'table>> + Sync,
     {
-        let chunks = (0..count.div_ceil(CHUNK))
-            .into_par_iter()
-            .map(|chunk| {
-                let members_here = chunk * CHUNK..((chunk + 1) * CHUNK).min(count);
-                let mut out = Chunk {
-                    definitions: Vec::new(),
-                    references: Vec::new(),
-                    starts: Vec::with_capacity(members_here.len() + 1),
-                    plain: Vec::with_capacity(members_here.len()),
-                    bound: Vec::new(),
-                    bound_starts: Vec::with_capacity(members_here.len() + 1),
-                };
-                for member in members_here {
-                    let start = (out.definitions.len(), out.references.len());
-                    out.starts.push((start.0 as u32, start.1 as u32));
-                    out.bound_starts.push(out.bound.len() as u32);
-                    let symbols = members(member);
-                    if let (Some(bound), Some((symbols, _, resolved))) = (bound, symbols) {
-                        for (symbol, entry) in symbols.iter().zip(resolved) {
-                            let weak = matches!(symbol, LazySym::WeakUndef(_));
-                            if let Some(entry) = entry
-                                .filter(|&entry| (weak || matches!(symbol, LazySym::StrongUndef(_))) && bound(entry))
-                            {
-                                out.bound.push((entry, weak));
+        let chunks = bald_par::temp_root(|par| {
+            par.into_iter(0..count.div_ceil(CHUNK))
+                .map(|chunk| {
+                    let members_here = chunk * CHUNK..((chunk + 1) * CHUNK).min(count);
+                    let mut out = Chunk {
+                        definitions: Vec::new(),
+                        references: Vec::new(),
+                        starts: Vec::with_capacity(members_here.len() + 1),
+                        plain: Vec::with_capacity(members_here.len()),
+                        bound: Vec::new(),
+                        bound_starts: Vec::with_capacity(members_here.len() + 1),
+                    };
+                    for member in members_here {
+                        let start = (out.definitions.len(), out.references.len());
+                        out.starts.push((start.0 as u32, start.1 as u32));
+                        out.bound_starts.push(out.bound.len() as u32);
+                        let symbols = members(member);
+                        if let (Some(bound), Some((symbols, _, resolved))) = (bound, symbols) {
+                            for (symbol, entry) in symbols.iter().zip(resolved) {
+                                let weak = matches!(symbol, LazySym::WeakUndef(_));
+                                if let Some(entry) = entry.filter(|&entry| {
+                                    (weak || matches!(symbol, LazySym::StrongUndef(_))) && bound(entry)
+                                }) {
+                                    out.bound.push((entry, weak));
+                                }
                             }
                         }
+                        let split = symbols.is_some_and(|symbols| split(lazy, symbols, &mut out));
+                        if !split {
+                            out.definitions.truncate(start.0);
+                            out.references.truncate(start.1);
+                        }
+                        out.plain.push(!split);
                     }
-                    let split = symbols.is_some_and(|symbols| split(lazy, symbols, &mut out));
-                    if !split {
-                        out.definitions.truncate(start.0);
-                        out.references.truncate(start.1);
-                    }
-                    out.plain.push(!split);
-                }
-                out.starts.push((out.definitions.len() as u32, out.references.len() as u32));
-                out.bound_starts.push(out.bound.len() as u32);
-                out
-            })
-            .collect();
+                    out.starts.push((out.definitions.len() as u32, out.references.len() as u32));
+                    out.bound_starts.push(out.bound.len() as u32);
+                    out
+                })
+                .collect()
+        });
         Self { chunks }
     }
 

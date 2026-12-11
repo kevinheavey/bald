@@ -12,12 +12,14 @@ rust-version.workspace = true
 bald-dynamic.workspace = true
 bald-input-name.workspace = true
 bald-input-types.workspace = true
+bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
 [dev-dependencies]
 bald-binary-read.workspace = true
 bald-input-storage = { path = "../bald-input-storage" }
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

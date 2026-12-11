@@ -25,10 +25,12 @@ bald-resolve-extract-types.workspace = true
 bald-resolve-lazy-table.workspace = true
 bald-resolve-types.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [dev-dependencies]
 bald-resolve-extract-seeds = { path = "../bald-resolve-extract-seeds" }
 bald-resolve-queries = { path = "../bald-resolve-queries" }
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
