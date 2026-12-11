@@ -4,6 +4,14 @@
 #[cfg(unix)]
 fn main() {
     use std::os::unix::process::CommandExt as _;
+    // cargo nextest lists a binary's tests (`--list`), then runs each by name:
+    // this harness is one test.
+    if std::env::args().any(|arg| arg == "--list") {
+        if !std::env::args().any(|arg| arg == "--ignored") {
+            println!("main: test");
+        }
+        return;
+    }
     const CHILD: &str = "BALD_TEST_FORK_EARLY_EXIT_CHILD";
     let out = std::path::Path::new("/nonexistent/out");
     match std::env::var(CHILD).as_deref() {
