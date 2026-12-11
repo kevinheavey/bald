@@ -56,8 +56,10 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      # Only the workspace crates: Windows creates processes slowly, and the
+      # linker shards ran 12-13% longer under nextest's process per test.
       - uses: ./.github/actions/nextest
-        if: matrix.job != 'windows-release'
+        if: matrix.job == 'windows-workspace'
       - name: Install LLVM 22 tools
         shell: pwsh
         run: |
@@ -150,10 +152,10 @@ jobs:
           Get-Command mt.exe -ErrorAction Stop | Out-Null
           $targets = @(python scripts/ci/linker-test-targets.py $env:LINKER_SHARD)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo nextest run --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --cargo-profile ci-test --locked -p bald @targets --no-fail-fast
+          cargo test --config .github/windows-native-tests.toml --config 'profile.ci-test.package.bald.opt-level=0' --profile ci-test --locked -p bald @targets --no-fail-fast -- --nocapture
           exit $LASTEXITCODE
       - name: Upload test report
-        if: ${{ !cancelled() && matrix.job != 'windows-release' }}
+        if: ${{ !cancelled() && matrix.job == 'windows-workspace' }}
         uses: actions/upload-artifact@v7
         with:
           name: junit-${{ matrix.job }}
