@@ -86,7 +86,12 @@ pub fn load<'a>(
     let Inputs { archives, paths, datas, context, thin_ahead, rewrite, recorded, definers, gnu, gnu_mode } = *inputs;
     walk.claims.insert(reason);
     if !walk.members.insert(loc) {
-        return Ok(Load::Claim(Arc::new(ArchiveSymbols { defined: vec![reason], ..Default::default() })));
+        let defined = if gnu.is_some_and(|g| g.direct_after_import(reason, loc, definers).is_some()) {
+            Vec::new()
+        } else {
+            vec![reason]
+        };
+        return Ok(Load::Claim(Arc::new(ArchiveSymbols { defined, ..Default::default() })));
     }
     // The member's header, read once: each read walks it again.
     let member = archives[&loc.0].member(loc.1);
@@ -166,15 +171,19 @@ pub fn load<'a>(
             let mut import = coff_archive::parse_short_import(bytes)?;
             import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
             import.member = (loc.0, loc.1);
+            let public = caches.names.intern(import.name.as_slice());
             let indirect = caches.names.intern_owned([b"__imp_".as_slice(), import.name.as_slice()].concat());
-            let public = if gnu_mode && import.import_type == coff_archive::IMPORT_TYPE_DATA {
-                indirect
+            let (public, defined) = if gnu_mode && import.import_type == coff_archive::IMPORT_TYPE_DATA {
+                // A GNU data import supplies the IAT spelling. A bare data
+                // reference is bound by the later auto-import pass if still
+                // unresolved after reading ordinary definitions.
+                (indirect, vec![indirect])
             } else {
-                caches.names.intern(import.name.as_slice())
+                (public, vec![reason, public, indirect])
             };
             walk.imports.push(import);
             walk.import_ids.push((public, indirect));
-            let symbols = ArchiveSymbols { defined: vec![reason, public, indirect], ..Default::default() };
+            let symbols = ArchiveSymbols { defined, ..Default::default() };
             return Ok(Load::Claim(Arc::new(symbols)));
         }
         // Each default-library round selects the same members again: a

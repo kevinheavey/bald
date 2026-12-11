@@ -1,6 +1,5 @@
 //! GNU provider preference follows references forward through the input scan.
 use anyhow::{Result, ensure};
-use bald_archive_extract::member_order::Selection;
 use bald_pe_extract_types::names::ArchiveNames;
 use bald_pe_extract_types::{ArchiveSymbols, CachedArchive};
 use rustc_hash::FxHashMap;
@@ -246,21 +245,33 @@ impl Providers {
     pub fn key(&self, slot: usize, arrival: u32) -> (u64, u32) {
         (if arrival == 0 { self.event(slot) } else { self.events.borrow()[arrival as usize - 1] }, arrival)
     }
-    pub fn resolve(&self, id: usize, fallback: &[Option<Member>]) -> Option<Selection> {
+    pub fn resolve(&self, id: usize, fallback: &[Option<Member>]) -> Option<Member> {
         let direct = self.resolve_provider(id, id, fallback);
+        if self.auto_imports.is_empty() {
+            return direct;
+        }
         let Some(&indirect) = self.auto_imports.get(&id) else {
-            return direct.map(|member| (member, None));
+            return direct;
         };
         let imported = self.resolve_provider(id, indirect, fallback);
         match (direct, imported) {
-            (Some(direct), Some(imported)) if self.arrival(id, imported.0) < self.arrival(id, direct.0) => {
-                // The earlier archive can supply the IAT entry while the
-                // bare name is undefined. A later member can still define it.
-                Some((direct, Some((imported, u32::try_from(indirect).expect("COFF name ID")))))
+            (Some(direct), Some(imported)) => {
+                Some(if self.arrival(id, imported.0) < self.arrival(id, direct.0) { imported } else { direct })
             }
-            (direct, imported) => direct.or(imported).map(|member| (member, None)),
+            (direct, imported) => direct.or(imported),
         }
     }
+
+    /// An earlier IAT provider can be pulled without defining the bare
+    /// symbol. Continue at the ordinary provider still ahead in the scan.
+    pub fn direct_after_import(&self, id: usize, loaded: Member, fallback: &[Option<Member>]) -> Option<Member> {
+        if self.auto_imports.is_empty() || !self.auto_imports.contains_key(&id) {
+            return None;
+        }
+        let direct = self.resolve_provider(id, id, fallback)?;
+        (self.arrival(id, loaded.0) < self.arrival(id, direct.0)).then_some(direct)
+    }
+
     fn resolve_provider(&self, reference: usize, provider: usize, fallback: &[Option<Member>]) -> Option<Member> {
         let first = fallback.get(provider).copied().flatten();
         if first.is_some_and(|member| self.arrival(reference, member.0) == self.event(member.0)) {

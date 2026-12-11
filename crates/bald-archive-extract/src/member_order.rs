@@ -4,16 +4,6 @@ use rustc_hash::FxHashSet;
 use std::{cmp::Reverse, collections::BinaryHeap};
 type Member = (usize, u64);
 type Key = (u64, usize, usize, u64, usize);
-/// The defining member and an earlier import member with only an IAT symbol.
-/// The IAT ID fits in the COFF name table's compact representation.
-pub type Selection = (Member, Option<(Member, u32)>);
-
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Demand {
-    Reference,
-    Forced,
-    Import(u32),
-}
 
 /// Walk ordinary archives in command-line order.
 pub fn extend<D, I, F, S>(
@@ -31,7 +21,6 @@ where
 {
     anyhow::ensure!(state.can_extend(), "cannot extend unresolved archive claims");
     state.add_definitions(defined)?;
-    let mut definer = |id| definer(id).map(|member| (member, None));
     let mut members = ScheduledMembers::default();
     let mut schedule = |member: Member, _| member.0 as u64;
     members.add_roots(&mut state, roots, &mut definer, &mut schedule)?;
@@ -44,8 +33,8 @@ where
 /// joins this pass. Sorted roots merge with a heap of dynamic references.
 #[derive(Default)]
 pub struct ScheduledMembers {
-    queue: BinaryHeap<Reverse<(Key, Demand)>>,
-    roots: Vec<(Key, Demand)>,
+    queue: BinaryHeap<Reverse<(Key, bool)>>,
+    roots: Vec<(Key, bool)>,
     pending: Vec<usize>,
     pulled: FxHashSet<Member>,
 }
@@ -56,20 +45,16 @@ impl ScheduledMembers {
         &mut self,
         state: &mut IdState,
         roots: impl IntoIterator<Item = (usize, bool)>,
-        definer: &mut impl FnMut(usize) -> Option<Selection>,
+        definer: &mut impl FnMut(usize) -> Option<Member>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
     ) -> Result<()> {
         self.queue.extend(self.roots.drain(..).map(Reverse));
         for (id, force) in roots {
             if state.reference(id)?
                 && (force || !state.is_defined(id))
-                && let Some((member, earlier)) = definer(id)
+                && let Some((archive, offset)) = definer(id)
             {
-                if let Some(((archive, offset), slot)) = earlier {
-                    self.roots.push(((schedule((archive, offset), id), 0, archive, offset, id), Demand::Import(slot)));
-                }
-                let demand = if force && earlier.is_none() { Demand::Forced } else { Demand::Reference };
-                self.roots.push(((schedule(member, id), 0, member.0, member.1, id), demand));
+                self.roots.push(((schedule((archive, offset), id), 0, archive, offset, id), force));
                 self.pending.push(id);
             }
         }
@@ -93,63 +78,75 @@ impl ScheduledMembers {
     pub fn step<S: SymbolIds>(
         &mut self,
         state: &mut IdState,
-        definer: &mut impl FnMut(usize) -> Option<Selection>,
+        definer: &mut impl FnMut(usize) -> Option<Member>,
         load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
         schedule: &mut impl FnMut(Member, usize) -> u64,
+    ) -> Result<bool> {
+        self.step_with_retry(state, definer, load, schedule, |_, _| None)
+    }
+
+    /// Allow a format to continue an unresolved claim at a later member.
+    #[inline]
+    pub fn step_with_retry<S: SymbolIds>(
+        &mut self,
+        state: &mut IdState,
+        definer: &mut impl FnMut(usize) -> Option<Member>,
+        load: &mut impl FnMut(Member, &usize, &Frontier<'_>) -> Result<S>,
+        schedule: &mut impl FnMut(Member, usize) -> u64,
+        mut retry: impl FnMut(usize, Member) -> Option<Member>,
     ) -> Result<bool> {
         let next = if self.roots.last().is_some_and(|root| self.queue.peek().is_none_or(|member| *root <= member.0)) {
             self.roots.pop()
         } else {
             self.queue.pop().map(|Reverse(entry)| entry)
         };
-        let Some(((event, pass, archive, offset, name), demand)) = next else { return Ok(false) };
-        if demand != Demand::Forced && state.is_defined(name) {
+        let Some(((event, pass, archive, offset, name), force)) = next else { return Ok(false) };
+        if !force && state.is_defined(name) {
             return Ok(true);
         }
-        let name = if let Demand::Import(slot) = demand {
-            let slot = slot as usize;
-            if state.is_defined(slot) {
-                return Ok(true);
-            }
-            slot
-        } else {
-            name
-        };
         let member = (archive, offset);
         if !self.pulled.insert(member) {
             if !state.is_defined(name) {
-                state.claim(name);
+                self.claim_or_retry(state, name, member, &mut retry, schedule);
             }
             return Ok(true);
         }
         let symbols = load(member, &name, &state.frontier(&self.pending, event).with_pass(pass))?;
         state.add_definitions(symbols.defined().iter().copied())?;
         if !state.is_defined(name) {
-            state.claim(name);
+            self.claim_or_retry(state, name, member, &mut retry, schedule);
         }
         for &id in symbols.undefined() {
             if state.reference(id)?
                 && !state.is_defined(id)
-                && let Some((member, earlier)) = definer(id)
+                && let Some(member) = definer(id)
             {
-                let mut enqueue = |member: Member, demand| {
-                    let next_event = schedule(member, id);
-                    let next_pass = if next_event == event && member.0 == archive {
-                        pass + usize::from(member.1 < offset)
-                    } else {
-                        0
-                    };
-                    self.queue.push(Reverse(((next_event, next_pass, member.0, member.1, id), demand)));
-                };
-                if let Some((member, slot)) = earlier {
-                    enqueue(member, Demand::Import(slot));
-                }
-                enqueue(member, Demand::Reference);
+                let next_event = schedule(member, id);
+                let next_pass =
+                    if next_event == event && member.0 == archive { pass + usize::from(member.1 < offset) } else { 0 };
+                self.queue.push(Reverse(((next_event, next_pass, member.0, member.1, id), false)));
                 self.pending.push(id);
             }
         }
         Ok(true)
     }
+
+    #[inline]
+    fn claim_or_retry(
+        &mut self,
+        state: &mut IdState,
+        name: usize,
+        member: Member,
+        retry: &mut impl FnMut(usize, Member) -> Option<Member>,
+        schedule: &mut impl FnMut(Member, usize) -> u64,
+    ) {
+        if let Some(next) = retry(name, member) {
+            self.queue.push(Reverse(((schedule(next, name), 0, next.0, next.1, name), false)));
+        } else {
+            state.claim(name);
+        }
+    }
+
     pub fn into_pulled(self) -> FxHashSet<Member> {
         self.pulled
     }

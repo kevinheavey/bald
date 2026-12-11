@@ -10,8 +10,8 @@ fn selected(mut reads: Reads) -> Vec<u64> {
         IdState::new(3).unwrap(),
         reads,
         |id| match id {
-            1 => Some(((1, 30), None)),
-            2 => Some(((1, 20), None)),
+            1 => Some((1, 30)),
+            2 => Some((1, 20)),
             _ => None,
         },
         |(_, offset), _, frontier| {
@@ -47,7 +47,7 @@ fn later_input_root_batches_merge_with_earlier_pending_members() {
     walk::extend(
         IdState::new(3).unwrap(),
         Reads { definitions: vec![], references: vec![(1, 2, false), (0, 1, false)] },
-        |id| Some(((3, if id == 1 { 30 } else { 20 }), None)),
+        |id| Some((3, if id == 1 { 30 } else { 20 })),
         |(_, offset), &id, frontier| {
             assert_eq!(frontier.event(), 3);
             selected.push(offset);
@@ -65,7 +65,7 @@ fn all_current_definitions_precede_references_without_reading_a_future_definitio
     walk::extend(
         IdState::new(4).unwrap(),
         Reads { definitions: vec![(5, 3), (1, 2), (1, 1)], references: vec![(1, 3, false)] },
-        |_| Some(((2, 10), None)),
+        |_| Some((2, 10)),
         |member, _, frontier| {
             assert!(frontier.is_defined(1) && frontier.is_defined(2));
             assert!(!frontier.is_defined(3));

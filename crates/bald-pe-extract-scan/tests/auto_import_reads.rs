@@ -110,7 +110,7 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
     let reads =
         Reads::new(&providers, &summaries, (&slots, &[], &slots, 1), &Symbols::default(), &[(public, false)], &[]);
     let mut selected = Vec::new();
-    walk::extend(
+    walk::extend_with_retry(
         IdState::new(2).unwrap(),
         reads,
         |id| providers.resolve(id, &index),
@@ -119,13 +119,14 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
             Ok(Symbols { defined: vec![if member.1 == 10 { indirect } else { public }], undefined: vec![] })
         },
         |member, id| providers.arrival(id, member.0),
+        |id, member| providers.direct_after_import(id, member, &index),
     )
     .unwrap();
     selected
 }
 
 #[test]
-fn an_earlier_import_does_not_prevent_a_later_archive_definition() {
+fn an_earlier_import_library_keeps_the_later_regular_archive_eligible() {
     assert_eq!(archive_providers(1, 3, 0), [(1, 10), (3, 20)]);
 }
 
