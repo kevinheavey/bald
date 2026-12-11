@@ -20,12 +20,12 @@ pub struct ImportPlan<'a> {
     pub mixed_out: Option<OutputSectionId>,
 }
 
-type ImportOptions<'a> = (&'a [ShortImport], (&'a [String], bool), u16, bool, bool, Option<bool>, bool, bool);
+type ImportOptions<'a> = (&'a [ShortImport], (&'a [String], bool), u16, bool, bool, Option<bool>, bool, (bool, bool));
 
 pub fn plan<'a>(
     objects: &'a [CoffObject<'a>],
     // The short imports available, and the DLLs `/DELAYLOAD` names.
-    (imports, (delay_load, unload), machine, safe_seh, guard_cf, duplicate_imports, gc, gnu_ld): ImportOptions<'_>,
+    (imports, (delay_load, unload), machine, safe_seh, guard_cf, duplicate_imports, gc, (gnu_ld, gnu_default_layout)): ImportOptions<'_>,
     sections: &mut SectionPlan<'a>,
     defined: &bald_pe_names::names::NameMap<'a, ()>,
     alternate_by_source: &FxHashMap<&'a [u8], &'a [u8]>,
@@ -151,7 +151,9 @@ pub fn plan<'a>(
     if gnu_ld && needed.is_empty() {
         sections.adopt_script_null_import();
     }
-    let mut idata = if gnu_ld && (!needed.is_empty() || sections.traditional_import.is_none()) {
+    // Only the built-in GNU script contributes a null descriptor on its
+    // own. A replacement script can supply its own .idata contents.
+    let mut idata = if gnu_ld && (!needed.is_empty() || gnu_default_layout && sections.traditional_import.is_none()) {
         import::plan_gnu(&needed, if i386 { 4 } else { 8 })?
     } else {
         import::plan(&needed, if i386 { 4 } else { 8 })?

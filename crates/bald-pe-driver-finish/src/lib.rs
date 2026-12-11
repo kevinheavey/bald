@@ -490,10 +490,9 @@ pub fn finish<'link>(
         exports: explicit_exports,
         large_address_aware: pe_args.large_address_aware.unwrap_or(!i386),
         allow_multiple_definition,
-        // An incremental link keeps what /OPT:REF would drop, so a later
-        // edit may call anything its linked members define and patch.
-        // (link.exe instead gives up /INCREMENTAL for /OPT:REF.)
-        gc_sections: gc_sections && !incremental,
+        // GNU PE keeps the requested liveness with incremental layout.
+        // Those patches must prove the recorded reachability still holds.
+        gc_sections: gc_sections && (!incremental || request.gnu_gc()),
         icf,
         map_names: (!map_files.is_empty()).then(|| bald_pe_map::display_names(&objects, &paths)),
         pdb_names: pe_args.pdb.is_some().then(|| {

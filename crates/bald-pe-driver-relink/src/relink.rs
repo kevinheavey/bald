@@ -586,6 +586,7 @@ fn patch(
         Err(miss) => miss,
     };
     if churned
+        || request.gnu_gc()
         || request.options.auto_import
         || pseudo
         || matches!(
@@ -727,8 +728,6 @@ fn patch(
     )
 }
 
-/// Lay the changed objects out again (`bald_pe_incr`) when the in-place
-/// patch cannot apply, and commit the result.
 fn replace(
     mut c: Commit<'_, '_, '_, '_, '_>,
     changed: &std::collections::BTreeMap<String, InputBytes>,
@@ -835,9 +834,11 @@ fn replace(
         fixed_guid: !c.request.options.lld_link && c.request.gnu_build_id.and_then(GnuBuildId::guid).is_some(),
         servers: &[],
     });
-    let narrow = bald_pe_incr_narrow::patch(&state, snapshot, changed, removed, &output, input.as_ref(), &mut |name| {
-        timer.phase(name)
-    });
+    let gc = c.request.gnu_gc();
+    let narrow =
+        bald_pe_incr_narrow::patch(&state, snapshot, changed, removed, (&output, gc), input.as_ref(), &mut |name| {
+            timer.phase(name)
+        });
     let mut next_snapshot = None;
     let patched = if let Some((patched, snapshot)) = narrow {
         if packed.is_some() {
@@ -847,6 +848,8 @@ fn replace(
             c.saves.push((path, snapshot));
         }
         Ok(patched)
+    } else if gc {
+        Err("the patch could change the GNU PE live section set".into())
     } else {
         let paths = std::cell::OnceCell::new();
         let resolve = |name: &str| {

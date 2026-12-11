@@ -288,9 +288,7 @@ fn record_object(
         write_slot(out, &slot);
     }
     write_debug(out, &debug);
-    let broad = inputs
-        .1
-        .is_none_or(|hot| hot.contains(&object.name))
+    let broad = (!(options.gnu_ld && options.gc_sections) && inputs.1.is_none_or(|hot| hot.contains(&object.name)))
         .then(|| {
             advanced::record(
                 oi,
@@ -373,7 +371,7 @@ impl Plan {
     }
 }
 pub fn prepare<D: AsRef<[u8]>>(encoded: &[u8], changed: &BTreeMap<String, D>, image: &[u8]) -> Result<Plan, Miss> {
-    prepare_impl::<_, false>(encoded, changed, image)
+    prepare_impl::<_, false>(encoded, changed, image, None)
 }
 
 /// Plan only edits that preserve every input contribution and reported symbol.
@@ -382,16 +380,27 @@ pub fn prepare_fixed_geometry<D: AsRef<[u8]>>(
     changed: &BTreeMap<String, D>,
     image: &[u8],
 ) -> Result<Plan, Miss> {
-    prepare_impl::<_, true>(encoded, changed, image)
+    prepare_impl::<_, true>(encoded, changed, image, None)
+}
+
+/// Use the image digest already computed for the narrow writer's page overlay.
+pub fn prepare_gc<D: AsRef<[u8]>>(
+    encoded: &[u8],
+    changed: &BTreeMap<String, D>,
+    image: &[u8],
+    digest: [u8; 16],
+) -> Result<Plan, Miss> {
+    prepare_impl::<_, true>(encoded, changed, image, Some(digest))
 }
 
 fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
+    digest: Option<[u8; 16]>,
 ) -> Result<Plan, Miss> {
     let mut touched = Vec::new();
-    prepare_recorded(encoded, changed, image, FIXED_GEOMETRY, &mut touched)
+    prepare_recorded(encoded, changed, image, digest, FIXED_GEOMETRY, &mut touched)
         .map_err(|decline| Miss { changed: touched, ..decline.into() })
 }
 
@@ -399,6 +408,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
+    image_digest: Option<[u8; 16]>,
     fixed_geometry: bool,
     touched: &mut Vec<String>,
 ) -> Result<Plan, bald_relink_reason::Decline> {
@@ -417,7 +427,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
         return Err("the output's debug GUID differs from the snapshot".into());
     }
     let image_hash = cur.array::<16>().ok_or(CORRUPT)?;
-    if image_hash != bald_pe_incr_image::image::digest(image) {
+    if image_hash != image_digest.unwrap_or_else(|| bald_pe_incr_image::image::digest(image)) {
         return Err("the output changed since the last link".into());
     }
     let generation = cur.array::<16>().ok_or(CORRUPT)?;
@@ -536,12 +546,15 @@ fn prepare_recorded<D: AsRef<[u8]>>(
         let object = data
             .map(|data| CoffObject::parse(name, data).map_err(|_| format!("{name} no longer parses as a COFF object")))
             .transpose()?
-            .filter(|object| coff_content_digest(object) != digest);
-        if let Some(object) = object {
+            .and_then(|object| {
+                let next = coff_content_digest(&object);
+                (next != digest).then_some((object, next))
+            });
+        if let Some((object, next)) = object {
             if module == usize::MAX {
                 return Err(format!("{name} is one of the linker's own objects").into());
             }
-            digest = coff_content_digest(&object);
+            digest = next;
             touched.push(name.to_owned());
             let next_geometry = report_geometry(&object);
             if fixed_geometry && next_geometry != geometry {
@@ -586,8 +599,17 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                     }
                 }
                 for slot in &mut slots {
-                    let mut bytes =
-                        object.section_data(object.sections.get(slot.section).ok_or_else(unreadable)?).to_vec();
+                    let data = object.section_data(object.sections.get(slot.section).ok_or_else(unreadable)?);
+                    // A GC patch keeps the contribution length and padding.
+                    // Avoid allocating a write for unchanged, unrelocated data.
+                    if image_digest.is_some()
+                        && slot.windows.is_empty()
+                        && data.len() == slot.len
+                        && image.get(slot.output..slot.output + slot.len) == Some(data)
+                    {
+                        continue;
+                    }
+                    let mut bytes = data.to_vec();
                     if guid_offset != usize::MAX && bytes.len() != slot.len {
                         return Err(format!("{name}: a section changed size").into());
                     }

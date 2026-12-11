@@ -194,7 +194,8 @@ fn arm64_relocation_matrix() {
     assert_arm64_words(&image, "aarch64.d");
 }
 
-fn image_size_script_layout(exact_size: bool) {
+#[test]
+fn image_size_script() {
     let Some(t) = setup() else { return };
     for target in [I386, X64] {
         let image = t.path("size.exe");
@@ -206,23 +207,49 @@ fn image_size_script_layout(exact_size: bool) {
         assert_eq!(pe_section(&image, b".text"), (0x1000, vec![1]));
         assert_eq!(pe_section(&image, b".data"), (0x3000, vec![2]));
         let size = header_field(&image, "SizeOfImage").parse::<u32>().unwrap();
-        if exact_size {
-            assert_eq!(size, 0x4000, "{}", target.triple);
-        } else {
-            assert!(size >= 0x4000 && size % 0x1000 == 0, "{size:#x}");
-        }
+        assert_eq!(size, 0x4000, "{}", target.triple);
+        assert_eq!(directory(&image, 1), (0, 0));
     }
 }
 
 #[test]
-fn image_size_script_places_contents() {
-    image_size_script_layout(false);
-}
+fn scripted_import_directories() {
+    let Some(t) = setup() else { return };
+    let input = X64.assemble(&t, "image_size.s");
+    let image = t.path("scripted-import.exe");
+    let insert = t.path("insert.ld");
+    fs::write(&insert, "SECTIONS { .absent : { *(.absent) } } INSERT AFTER .text;").unwrap();
+    for script in [None, Some(&insert)] {
+        let mut link = X64.link("_start", &image);
+        if let Some(script) = script {
+            link.arg("-T").arg(script);
+        }
+        run(link.arg(&input));
+        let (rva, size) = directory(&image, 1);
+        assert_ne!(rva, 0);
+        assert_eq!(size, 24);
+        assert_eq!(read_at_rva(&image, u64::from(rva), size as usize), [0; 24]);
+    }
 
-#[test]
-#[ignore = "Bald emits a synthetic empty .idata after the sections in this script"]
-fn image_size_script_exact_header() {
-    image_size_script_layout(true);
+    let own = t.path("own-idata.ld");
+    let replacement = fs::read_to_string(fixtures("image_size.t")).unwrap();
+    fs::write(
+        &own,
+        replacement.replace("/DISCARD/", ".idata : { LONG(0) LONG(0) LONG(0) LONG(0) LONG(0) }\n  /DISCARD/"),
+    )
+    .unwrap();
+    run(X64.link("_start", &image).arg("-T").arg(own).arg(input));
+    let (rva, size) = directory(&image, 1);
+    assert_eq!(size, 20);
+    assert_eq!(read_at_rva(&image, u64::from(rva), size as usize), [0; 20]);
+
+    let provider = t.assemble("provider", X64.triple, ".text\n.globl api\napi: ret\n");
+    let dll = t.path("provider.dll");
+    run(X64.link("0", &dll).args(["--shared", "--export-all-symbols"]).arg(provider));
+    let consumer = t.assemble("consumer", X64.triple, ".text\n.globl _start\n_start: ret\n.data\n.quad __imp_api\n");
+    run(X64.link("_start", &image).arg("-T").arg(fixtures("image_size.t")).args([consumer, dll]));
+    let imports = readobj(&["--coff-imports"], &image);
+    assert!(imports.contains("Name: provider.dll") && imports.contains("Symbol: api"), "{imports}");
 }
 
 #[test]

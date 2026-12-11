@@ -38,7 +38,7 @@ The orphan, non-C common, weak reference pointer, CFI, and `dlltool` cases also 
 The ignored tests can be selected with `--ignored`. Their annotations describe the remaining GNU compatibility differences.
 
 - ARM WinCE, ARM64 `--disable-reloc-section`, and the three relocatable long-name variants require unsupported link modes.
-- The exact `image_size` assertion expects `0x4000`. Bald's synthetic empty `.idata` extends the image to `0x5000`. The orphan snapshots expect two `.foo` output sections, which Bald coalesces. The enabled tests verify the original input bytes and their placement.
+- The orphan snapshots expect two `.foo` output sections, which Bald coalesces. The enabled test verifies the original input bytes and their placement.
 - Seven exact PDB checks cover GNU's public and global indexes, module symbols, section contributions, the unreferenced `/names` entries, DBI source and C13 data, and TPI/IPI encodings. The enabled tests check the decoded records where Bald emits an equivalent representation.
 
 ## Zig

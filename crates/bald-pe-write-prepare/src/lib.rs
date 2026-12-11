@@ -151,6 +151,7 @@ impl Prepared<'_> {
 }
 #[derive(Clone, Copy)]
 pub struct PrepareOptions<'a> {
+    pub gnu_default_layout: bool,
     pub script_sections: Option<&'a bald_script_sections::Sections>,
     pub image_base: u64,
     pub command_absolute_values: &'a [u64],
@@ -315,7 +316,7 @@ pub fn prepare_timed<'a>(
             opts.synthetics.guard_cf,
             (!opts.discovery.force_multiple).then_some(opts.gnu_ld || opts.gc_entry.is_none()),
             opts.gc_entry.is_some(),
-            opts.gnu_ld,
+            (opts.gnu_ld, opts.gnu_default_layout),
         ),
         &mut sections,
         &symbols.defined,

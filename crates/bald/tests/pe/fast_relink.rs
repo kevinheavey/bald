@@ -2986,6 +2986,68 @@ fn incremental_defaults_keep_unreferenced_sections_and_explicit_ref_rebuilds() {
     }
 }
 
+#[test]
+fn gnu_gc_patches_body_edits_and_rebuilds_when_reachability_changes() {
+    if !tools() {
+        return;
+    }
+    for (emulation, triple, mov, call, expected) in [
+        ("i386pe", "i686-w64-windows-gnu", "mov $VALUE, %eax", "call gc_unused", &[0xb8, 43, 0, 0, 0][..]),
+        ("i386pep", "x86_64-w64-windows-gnu", "mov $VALUE, %eax", "call gc_unused", &[0xb8, 43, 0, 0, 0][..]),
+        ("arm64pe", "aarch64-w64-windows-gnu", "mov w0, #VALUE", "bl gc_unused", &[0x60, 0x05, 0x80, 0x52][..]),
+    ] {
+        let t = P::new();
+        // Keep a large live contribution and an absolute relocation next to
+        // the edited instruction in the x64 case.
+        let live = if emulation == "i386pep" { ".quad gc_live\n.data\ngc_live: .fill 262144, 1, 0x69\n" } else { "" };
+        let object = |value: u32, reach_unused: bool| {
+            let body = mov.replace("VALUE", &value.to_string());
+            let call = if reach_unused { call } else { "" };
+            t.assemble(
+                "gc",
+                triple,
+                &format!(
+                    ".text\n.globl _start\n_start: {call}\n{body}\nret\n{live}\
+                     .section .text$unused,\"xr\"\n.globl gc_unused\ngc_unused: ret\n",
+                ),
+            )
+        };
+        let input = object(42, false);
+        let image = t.path("gc.exe");
+        let link = || {
+            let output = Command::new(bald_executable())
+                .args(["--no-fork", "-m", emulation, "-e", "_start", "--gc-sections", "--incremental", "--stats", "-o"])
+                .arg(&image)
+                .arg(&input)
+                .env_remove("BALD_CACHE")
+                .output()
+                .unwrap();
+            assert_ok(&output);
+            output
+        };
+        let has_unused = || readobj(&["--symbols"], &image).contains("Name: gc_unused");
+        assert_full(&link(), emulation);
+        let before = pe_section_bytes(&image, b".text");
+        assert!(!has_unused(), "{emulation} retained unused code");
+        assert!(null(&link()), "{emulation} missed exact replay");
+
+        object(43, false);
+        assert_patched(&link(), emulation);
+        let after = pe_section_bytes(&image, b".text");
+        assert!(after.starts_with(expected), "{emulation} patched the wrong bytes");
+        assert_eq!(&after[expected.len()..], &before[expected.len()..], "{emulation} changed unrelated code or data");
+        assert!(!has_unused(), "{emulation} restored dead code");
+        assert!(null(&link()), "{emulation} missed exact replay after patch");
+
+        object(43, true);
+        assert_full(&link(), emulation);
+        assert!(has_unused(), "{emulation} lost a newly live section");
+        object(43, false);
+        assert_full(&link(), emulation);
+        assert!(!has_unused(), "{emulation} retained a newly dead section");
+    }
+}
+
 /// Data that only objects of the same patch use may move: they are all
 /// relocated against its new place.
 #[test]
