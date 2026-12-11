@@ -259,6 +259,9 @@ pub struct SectionRemapper<'a> {
     rebase_next: usize,
 }
 
+/// Deletions a forward remap steps over one by one before it searches.
+const GALLOP: usize = 8;
+
 impl SectionRemapper<'_> {
     /// Map an offset and read its deletion decision without walking base-register
     /// changes. High-part indexing needs only these two results.
@@ -295,6 +298,12 @@ impl SectionRemapper<'_> {
         if off < self.previous {
             self.rebase_next = self.section.rebase.partition_point(|&(start, _)| (start as u64) < off);
             self.next = self.section.dels.partition_point(|&(o, c)| o as u64 + c as u64 <= off);
+            self.removed = self.section.cum[self.next] as u64;
+        } else if self.section.dels.get(self.next + GALLOP).is_some_and(|&(o, c)| o as u64 + c as u64 <= off) {
+            // A long way ahead (a file's labels come in several ascending
+            // runs, `.L` then `L0^A`): search rather than step.
+            let rest = &self.section.dels[self.next + GALLOP + 1..];
+            self.next += GALLOP + 1 + rest.partition_point(|&(o, c)| o as u64 + c as u64 <= off);
             self.removed = self.section.cum[self.next] as u64;
         } else {
             while let Some(&(start, count)) = self.section.dels.get(self.next) {
@@ -343,6 +352,18 @@ pub fn apply_folds(placements: &mut [&mut [Placement]], folds: &[bald_input_type
 #[cfg(test)]
 mod section_remapper_tests {
     use super::*;
+
+    #[test]
+    fn long_jumps_either_way_match_the_stateless_mapping() {
+        // 200 four-byte deletions, one every 16 bytes.
+        let dels = SectionDels::new((0..200).map(|i| (i * 16 + 4, 4)).collect());
+        let mut cursor = dels.remapper();
+        // Two ascending runs, as a file lists `.L` labels then `L0^A` ones.
+        let offsets = (0..3200).step_by(7).chain((0..3200).step_by(13)).chain([3199, 0, 3199, 17]);
+        for off in offsets {
+            assert_eq!(cursor.remap(off), dels.remap(off), "offset {off}");
+        }
+    }
 
     #[test]
     fn padding_boundaries_collapse_deleted_interiors_monotonically() {
