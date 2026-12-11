@@ -19,6 +19,7 @@ bald-wasm-replace-relink.workspace = true
 bald-wasm-room.workspace = true
 bald-execution.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 bald-wasm-lto.workspace = true
 bald-toolchain-proof.workspace = true
 bald-lto-cache-dir.workspace = true

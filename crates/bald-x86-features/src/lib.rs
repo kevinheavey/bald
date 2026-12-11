@@ -5,7 +5,7 @@ fn cached_flags() -> u32 {
     unsafe extern "C" {
         fn bald_cached_cpu_features() -> u32;
     }
-    static FLAGS: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    static FLAGS: bald_par::Once<u32> = bald_par::Once::new();
     // SAFETY: the SDK-compiled shim reads libc's public CPU tables, initialized
     // before Rust executes. It takes no pointers and returns an unsigned int.
     *FLAGS.get_or_init(|| unsafe { bald_cached_cpu_features() })
@@ -13,7 +13,7 @@ fn cached_flags() -> u32 {
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux", target_env = "gnu", not(bald_glibc_cpu_features)))]
 fn leaf_one_ecx() -> u32 {
-    static FEATURES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    static FEATURES: bald_par::Once<u32> = bald_par::Once::new();
     // Older GNU SDKs lack the public cache API. CPUID leaf 1 and OS-managed
     // XMM state are baseline x86-64 facilities; only query this leaf once.
     *FEATURES.get_or_init(|| std::arch::x86_64::__cpuid(1).ecx)
