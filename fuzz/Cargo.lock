@@ -389,6 +389,7 @@ dependencies = [
  "bald-args-script",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-threads",
  "bald-args-unresolved",
  "bald-args-values",
  "bald-driver-options",
@@ -444,6 +445,7 @@ dependencies = [
  "bald-args-script-files",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-threads",
  "bald-args-values",
  "bald-balanced-order-types",
  "bald-call-graph-types",
@@ -461,6 +463,7 @@ dependencies = [
  "bald-args-output-mode",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-threads",
  "bald-args-values",
  "bald-driver-options",
  "bald-error",
@@ -584,6 +587,7 @@ dependencies = [
  "bald-args-pe-values",
  "bald-args-spelling",
  "bald-args-state",
+ "bald-args-threads",
  "bald-call-graph-types",
  "bald-chroot",
  "bald-env",
@@ -711,6 +715,7 @@ dependencies = [
  "bald-args-pe",
  "bald-args-spelling",
  "bald-args-targets",
+ "bald-args-threads",
  "bald-args-unresolved",
  "bald-balanced-order-types",
  "bald-call-graph-types",
@@ -729,6 +734,13 @@ dependencies = [
 [[package]]
 name = "bald-args-targets"
 version = "1.0.0"
+
+[[package]]
+name = "bald-args-threads"
+version = "1.0.0"
+dependencies = [
+ "bald-args-spelling",
+]
 
 [[package]]
 name = "bald-args-types"
@@ -1825,6 +1837,7 @@ dependencies = [
  "bald-input-ppc64-opd",
  "bald-input-splice",
  "bald-input-storage",
+ "bald-reloc-wire",
  "bytemuck",
  "rustc-hash",
 ]
@@ -2069,11 +2082,8 @@ dependencies = [
  "anyhow",
  "bald-binary-read",
  "bald-elf-abi",
- "bald-elf-arm",
  "bald-elf-byteorder",
- "bald-elf-i386",
  "bald-elf-loongarch",
- "bald-elf-sh4",
  "bald-elf-types",
  "bald-error",
  "bald-input-be64",
@@ -2081,6 +2091,7 @@ dependencies = [
  "bald-input-ppc64-opd",
  "bald-input-splice",
  "bald-input-storage",
+ "bald-reloc-wire",
  "bytemuck",
  "rustc-hash",
 ]
@@ -2110,6 +2121,7 @@ dependencies = [
  "bald-input-patch-spans",
  "bald-input-types",
  "bald-input-window-proof",
+ "bald-reloc-wire",
  "bytemuck",
  "twox-hash",
 ]
@@ -2359,6 +2371,7 @@ dependencies = [
  "bald-input-storage",
  "bald-rayon",
  "bald-reloc-records",
+ "bald-reloc-wire",
  "bald-section-class",
  "bytemuck",
 ]
@@ -3893,6 +3906,19 @@ name = "bald-reloc-recovery-records"
 version = "2.0.0"
 dependencies = [
  "bald-input-types",
+]
+
+[[package]]
+name = "bald-reloc-wire"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-binary-read",
+ "bald-elf-abi",
+ "bald-elf-arm",
+ "bald-elf-i386",
+ "bald-elf-sh4",
+ "bald-elf-types",
 ]
 
 [[package]]

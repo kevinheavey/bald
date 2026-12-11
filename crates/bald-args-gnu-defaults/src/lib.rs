@@ -21,6 +21,18 @@ pub fn host() -> Arch {
     }
 }
 
+/// GNU's prefix table holds the selected, or else the default, emulation's options.
+pub fn abbreviation_options(emulation: Option<Arch>) -> bald_args_spelling::EmulationOptions {
+    let arch = emulation.unwrap_or_else(host);
+    if arch.is_riscv() {
+        bald_args_spelling::EmulationOptions::Riscv
+    } else if arch.is_arm() || arch.is_aarch64() {
+        bald_args_spelling::EmulationOptions::Arm
+    } else {
+        bald_args_spelling::EmulationOptions::Other
+    }
+}
+
 /// Configured cross drivers select a default before explicit -m options.
 pub fn program_emulation(program: Option<&OsStr>) -> Option<String> {
     let triple = bald_args_spelling::program::target(program)?;

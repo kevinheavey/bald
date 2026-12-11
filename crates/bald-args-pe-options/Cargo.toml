@@ -13,6 +13,7 @@ bald-env.workspace = true
 bald-error.workspace = true
 bald-pe-write-types.workspace = true
 bald-args-spelling.workspace = true
+bald-args-threads.workspace = true
 bstr.workspace = true
 bald-call-graph-types.workspace = true
 anyhow.workspace = true

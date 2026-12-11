@@ -1,8 +1,10 @@
 use anyhow::{Result, bail};
 
 pub(super) fn expand(arg: &str) -> Result<Option<Vec<&'static str>>> {
-    const FLAGS: &[&str] =
-        &["-d", "-E", "-g", "-i", "-M", "-n", "-N", "-q", "-r", "-s", "-S", "-t", "-v", "-V", "-x", "-X", "-(", "-)"];
+    const FLAGS: &[&str] = &[
+        "-d", "-E", "-g", "-i", "-M", "-n", "-N", "-q", "-r", "-s", "-S", "-t", "-v", "-V", "-w", "-x", "-X", "-(",
+        "-)",
+    ];
     let bytes = arg.as_bytes();
     if bytes.len() <= 2
         || bytes[0] != b'-'
@@ -12,8 +14,13 @@ pub(super) fn expand(arg: &str) -> Result<Option<Vec<&'static str>>> {
         return Ok(None);
     }
     let mut flags = Vec::with_capacity(bytes.len() - 1);
-    for &byte in &bytes[1..] {
+    for (index, &byte) in bytes.iter().enumerate().skip(1) {
         if let Some(&flag) = FLAGS.iter().find(|flag| flag.as_bytes()[1] == byte) {
+            // GNU lexsup refuses -i and -r before the end of a cluster, which
+            // would otherwise read `-rpath,a` as -r -p -a -t -h.
+            if matches!(byte, b'i' | b'r') && index + 1 < bytes.len() {
+                bail!("unrecognised option: {arg}");
+            }
             flags.push(flag);
         } else if b"aAbcefFGhIlLmOoRTuYyz".contains(&byte) {
             // GNU 2.42 lex sup rejects valued cluster tails as ambiguous.

@@ -94,6 +94,7 @@ bald-args-script-files = { path = "crates/bald-args-script-files", version = "2.
 bald-args-spelling = { path = "crates/bald-args-spelling", version = "3.0.0" }
 bald-args-startup = { path = "crates/bald-args-startup", version = "9.0.0" }
 bald-args-state = { path = "crates/bald-args-state", version = "9.0.0" }
+bald-args-threads = { path = "crates/bald-args-threads", version = "1.0.0" }
 bald-args-unresolved = { path = "crates/bald-args-unresolved", version = "4.0.0" }
 bald-args-targets = { path = "crates/bald-args-targets", version = "1.0.0" }
 bald-args-types = { path = "crates/bald-args-types", version = "8.0.0" }

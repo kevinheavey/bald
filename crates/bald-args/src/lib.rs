@@ -238,6 +238,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             {
                 bail!("{error}");
             }
+            for _ in 0..state.input.groups.gnu_unclosed() {
+                diagnostics.warn(format_args!("missing --end-group; added as last command line option"));
+            }
             if state.input.default_dirlist.is_some() {
                 state.common.information.no_standard_libraries = true;
             }
@@ -248,6 +251,14 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             if let Err(error) = finished {
                 RejectedElfInputs::mode_error(rejected, state, pe_gnu);
                 return Err(error);
+            }
+            // GNU ld fopens `-o -` as a file named `-`; only LLVM's drivers stream.
+            if !state.common.mode.lld()
+                && !state.pe.lld_link
+                && !state.macho.ld64_syntax
+                && state.common.output.as_os_str() == "-"
+            {
+                state.common.output = "./-".into();
             }
             if let Some(arch) = state.optimization.emulation {
                 state.common.aux_hash ^= (arch as u64).wrapping_add(1).rotate_left(29)

@@ -1,5 +1,5 @@
 //! Linker worker selection and LLD's implicit ThinLTO job operand.
-use super::numbers::llvm_unsigned;
+use bald_args_spelling::numbers::llvm_unsigned;
 
 #[derive(Clone, Copy)]
 pub enum Grammar {

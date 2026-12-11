@@ -2,7 +2,6 @@ pub mod program;
 
 pub mod numbers;
 pub mod scan;
-pub mod threads;
 pub mod wasm;
 
 include!(concat!(env!("OUT_DIR"), "/long_options.rs"));
@@ -573,14 +572,40 @@ pub fn gnu_abbreviation_iter<'a>(
     arg: &str,
     extras: impl Iterator<Item = &'a str> + Clone,
 ) -> Result<Option<String>, String> {
-    gnu_abbreviation_target(arg, extras, false)
+    gnu_abbreviation_target(arg, extras, EmulationOptions::Unknown)
 }
 
-/// RISC-V's emulation-only options participate only in its prefix table.
+fn emulation_option(name: &str) -> Option<EmulationOptions> {
+    match name {
+        "relax-gp" | "no-relax-gp" => Some(EmulationOptions::Riscv),
+        "fix-cortex-a53-835769"
+        | "fix-cortex-a53-843419"
+        | "no-apply-dynamic-relocs"
+        | "no-enum-size-warning"
+        | "no-wchar-size-warning"
+        | "pic-veneer"
+        | "stub-group-size" => Some(EmulationOptions::Arm),
+        _ => None,
+    }
+}
+
+/// Which emulation's own long options join GNU's prefix table.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum EmulationOptions {
+    /// The emulation is not known: Arm's options may still apply.
+    Unknown,
+    Riscv,
+    /// armelf.em and aarch64elf.em.
+    Arm,
+    /// An emulation with none of these options.
+    Other,
+}
+
+/// Emulation-only options participate only in their emulation's prefix table.
 pub fn gnu_abbreviation_target<'a>(
     arg: &str,
     extras: impl Iterator<Item = &'a str> + Clone,
-    riscv: bool,
+    emulation: EmulationOptions,
 ) -> Result<Option<String>, String> {
     let Some(rest) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else {
         return Ok(None);
@@ -605,8 +630,11 @@ pub fn gnu_abbreviation_target<'a>(
                 }
                 let start = usize::from(start);
                 let full = &GNU_OPTION_NAMES[start..start + usize::from(len)];
-                (full.starts_with(name) && (riscv || !matches!(full, "relax-gp" | "no-relax-gp")))
-                    .then_some((full, usize::from(identity)))
+                (full.starts_with(name)
+                    && emulation_option(full).is_none_or(|own| {
+                        own == emulation || own == EmulationOptions::Arm && emulation == EmulationOptions::Unknown
+                    }))
+                .then_some((full, usize::from(identity)))
             })
             .chain(extras.clone().enumerate().filter_map(|(index, full)| {
                 if second || !full.starts_with(name) {

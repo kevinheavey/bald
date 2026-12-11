@@ -49,7 +49,7 @@ pub(crate) fn scan(src: &[u8]) -> Result<Option<(u64, usize)>, String> {
         if src.get(len).is_some_and(|&b| symbol_char(b)) {
             return Ok(None);
         }
-        return Ok(Some((digits(&src[1..end], 16)? << shift, len)));
+        return Ok(Some((gnu_digits(&src[1..end], 16)? << shift, len)));
     }
     // The C forms: `0x` and hex digits, or decimal digits (octal after a
     // leading zero), then a multiplier.
@@ -86,14 +86,14 @@ pub(crate) fn scan(src: &[u8]) -> Result<Option<(u64, usize)>, String> {
         // the first that is not (`12b` is 1).
         let text = &src[..suffix_len - 1];
         let valid = text.iter().take_while(|&&b| is_digit(b, radix)).count();
-        return Ok(Some((digits(&text[..valid], radix)?, suffix_len)));
+        return Ok(Some((gnu_digits(&text[..valid], radix)?, suffix_len)));
     }
     let text = &src[start..end];
     let value = if radix == 10 && text.len() > 1 && text[0] == b'0' {
         let valid = text.iter().take_while(|&&byte| is_digit(byte, 8)).count();
-        digits(&text[..valid], 8)?
+        gnu_digits(&text[..valid], 8)?
     } else {
-        digits(text, radix)?
+        gnu_digits(text, radix)?
     };
     Ok(Some((value << shift, c_len)))
 }
@@ -107,16 +107,27 @@ fn is_digit(b: u8, radix: u32) -> bool {
     (b as char).is_digit(radix)
 }
 
+/// GNU's `bfd_scan_vma` is `strtoul`, which saturates at the largest value.
+fn gnu_digits(text: &[u8], radix: u32) -> Result<u64, String> {
+    checked_digits(text, radix).map(|value| value.unwrap_or(u64::MAX))
+}
+
 /// The value of `text`'s digits in `radix`; zero for none.
 fn digits(text: &[u8], radix: u32) -> Result<u64, String> {
+    checked_digits(text, radix)?
+        .ok_or_else(|| format!("number `{}` does not fit in 64 bits", String::from_utf8_lossy(text)))
+}
+
+/// None when the digits overflow 64 bits.
+fn checked_digits(text: &[u8], radix: u32) -> Result<Option<u64>, String> {
     let text = std::str::from_utf8(text).map_err(|_| "malformed number".to_string())?;
     if text.is_empty() {
-        return Ok(0);
+        return Ok(Some(0));
     }
     if !text.bytes().all(|b| is_digit(b, radix)) {
         return Err(format!("malformed number `{text}`"));
     }
-    u64::from_str_radix(text, radix).map_err(|_| format!("number `{text}` does not fit in 64 bits"))
+    Ok(u64::from_str_radix(text, radix).ok())
 }
 
 #[cfg(test)]
@@ -165,8 +176,9 @@ mod tests {
     }
 
     #[test]
-    fn overflow_is_an_error() {
-        assert!(scan(b"0x10000000000000000").is_err());
-        assert!(scan(b"10000000000000000000000h").is_err());
+    fn gnu_overflow_saturates_and_lld_overflow_is_an_error() {
+        assert_eq!(scan(b"0x10000000000000000"), Ok(Some((u64::MAX, 19))));
+        assert_eq!(scan(b"10000000000000000000000h"), Ok(Some((u64::MAX, 24))));
+        assert!(super::scan_for(b"0x10000000000000000", true).is_err());
     }
 }

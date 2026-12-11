@@ -71,22 +71,8 @@ pub fn finish(state: &mut ParseState<'_>, pe_gnu: bool, program: Option<&OsStr>)
     }
     let arch = state.optimization.emulation.unwrap_or_else(bald_args_gnu_defaults::host);
     let explicit = state.common.information.output_format.as_deref();
-    if state.common.information.print_output_format {
-        let selected = bald_args_pe_gnu::output_format(
-            program,
-            pe_gnu || state.pe.lld_link,
-            state.macho.ld64_syntax,
-            state.pe.machine,
-            state.common.mode.relocatable(),
-            explicit,
-        )
-        .map_err(anyhow::Error::msg)?;
-        return Ok(Some(format!(
-            "{}\n",
-            selected.or(explicit).unwrap_or_else(|| bald_script_targets::canonical_format(arch))
-        )));
-    }
     let format = explicit.unwrap_or_else(|| bald_script_targets::canonical_format(arch));
+    let mut text = String::new();
     if state.elf_link.verbose
         && !state.common.mode.lld()
         && !pe_gnu
@@ -99,27 +85,42 @@ pub fn finish(state: &mut ParseState<'_>, pe_gnu: bool, program: Option<&OsStr>)
         } else {
             bald_args_gnu_defaults::search_dirs(arch)
         };
-        if state.elf_link.verbose {
-            let text = bald_args_gnu_defaults::verbose_with_bind_now(
-                format,
-                arch,
-                state.common.image_base.unwrap_or_else(|| {
-                    if state.common.mode.shared() || state.common.mode.pie() { 0 } else { arch.default_image_base() }
-                }),
-                &dirs,
-                state.elf_link.z.now,
-            );
-            if state.input.inputs.is_empty() {
-                return Ok(Some(text));
-            }
-            anyhow::ensure!(
-                !bald_special_output::names_stdout(&state.common.output),
-                "cannot write both the linked image and text reports to standard output"
-            );
-            use std::io::Write as _;
-            let _ = std::io::stdout().write_all(text.as_bytes());
-        }
+        text = bald_args_gnu_defaults::verbose_with_bind_now(
+            format,
+            arch,
+            state.common.image_base.unwrap_or_else(|| {
+                if state.common.mode.shared() || state.common.mode.pie() { 0 } else { arch.default_image_base() }
+            }),
+            &dirs,
+            state.elf_link.z.now,
+        );
     }
+    // GNU ld prints the format after the verbose script, then links any inputs.
+    if state.common.information.print_output_format {
+        let selected = bald_args_pe_gnu::output_format(
+            program,
+            pe_gnu || state.pe.lld_link,
+            state.macho.ld64_syntax,
+            state.pe.machine,
+            state.common.mode.relocatable(),
+            explicit,
+        )
+        .map_err(anyhow::Error::msg)?;
+        text.push_str(selected.or(explicit).unwrap_or(format));
+        text.push('\n');
+    }
+    if text.is_empty() {
+        return Ok(None);
+    }
+    if state.input.inputs.is_empty() {
+        return Ok(Some(text));
+    }
+    anyhow::ensure!(
+        !bald_special_output::names_stdout(&state.common.output),
+        "cannot write both the linked image and text reports to standard output"
+    );
+    use std::io::Write as _;
+    let _ = std::io::stdout().write_all(text.as_bytes());
     Ok(None)
 }
 

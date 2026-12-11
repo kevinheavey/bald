@@ -158,6 +158,15 @@ impl InputGroups {
         if matches!(self.grouping, Grouping::Gnu { .. }) && self.lazy() { self.ordinal } else { self.group() }
     }
 
+    /// GNU groups still open at the end of the command line, which GNU ld
+    /// closes there with a warning each.
+    pub fn gnu_unclosed(&self) -> u32 {
+        match self.grouping {
+            Grouping::Gnu { depth } => depth,
+            Grouping::Lld => 0,
+        }
+    }
+
     pub fn lld_error(&self) -> Option<&'static str> {
         self.lld.error()
     }
