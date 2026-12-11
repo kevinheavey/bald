@@ -913,6 +913,33 @@ COMDATs selected by contents (31), fixed bindings (34), the policy (23,
 section no reserve holds. Its attempt took 2.9 s against a 0.87 s full
 link; the policy's prior now declines it, and the link takes 0.91 s.
 
+Then (series 6) 14.6 s against 30.3 s: patches had also got faster (one
+changed object: 0.13 s, 121 ms of it in Bald, no phase above 12 ms). Of
+the remaining full links:
+
+- Two objects holding a C++ vtable (a COMDAT selected by size) changed
+  their other discards; one digest covered both, so the patch refused.
+  The content-selected copies now have their own digest
+  (`contents_comdats`), and the other discards get `discards_hold`'s
+  proof.
+- An i18n sync grows `editor_translation.obj`'s 18 MiB `static` table by
+  11%. No external name anchors it, so the cold object's patch moved it to
+  the `.rdata` reserve (5 MiB). A full link now leaves a quarter more past
+  a cold section of a MiB or more (`cold_slot_of`), and a section with no
+  old slot takes its cold object's smallest freed gap that holds it. Both
+  syncs patch (0.19 s); the patched editor passes the GDScript fixture,
+  which `--validate` runs after every incremental link.
+- Three commits refused with "private boundary ordering or alignment
+  residues changed in .data". The CRT defines `memcpy_$fo$` and its kin
+  in empty `.bss` and `.data` sections; a name in an empty section binds to
+  whatever follows it, so every object's shape in those outputs was
+  checked. Nothing relocates against these names, so the full link now
+  records no boundary for a name in an empty section that no object
+  relocates against, through any chain of aliases, and no entry point,
+  export, forced symbol or local import pointer names.
+
+Series 7 (before that last change): 13.8 s against 34.3 s, 30 patched.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of

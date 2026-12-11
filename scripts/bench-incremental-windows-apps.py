@@ -170,7 +170,7 @@ def main():
                              'in the evidence directory')
     parser.add_argument('--validate', action='store_true',
                         help="Run each incremental link's output on the app's fixture (Godot only)")
-    parser.add_argument('--fixtures', type=Path, default=Path(r'D:ald-workloadsixtures'))
+    parser.add_argument('--fixtures', type=Path, default=Path(r'D:\bald-workloads\fixtures'))
     parser.add_argument('--jobs', type=int, default=os.cpu_count())
     parser.add_argument('--evidence', type=Path,
                         default=Path(os.environ.get('USERPROFILE', '.')) / 'bald-results/incremental-apps')
