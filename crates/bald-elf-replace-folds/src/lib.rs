@@ -125,7 +125,7 @@ impl Folds {
         bytes
     }
 
-    fn decode(bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
+    fn decode(par: &bald_par::Par, bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
         let word = |at: usize| Le::read::<u64>(bytes, at);
         if bytes.get(..8)? != MAGIC || bytes.get(8..24)? != generation {
             return None;
@@ -157,8 +157,8 @@ impl Folds {
         let names = if count < 1 << 14 {
             records.0.iter().map(named).collect()
         } else {
-            use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
-            records.0.par_iter().map(named).collect()
+            use rayon::iter::ParallelIterator as _;
+            par.iter(records.0).map(named).collect()
         };
         Some(Self { held, folded, names })
     }
@@ -186,7 +186,9 @@ impl Folds {
         // SAFETY: a link replaces the record by renaming a new file over
         // it, so the bytes mapped here stay those of the file opened.
         let bytes = unsafe { memmap2::Mmap::map(&file) }.map_err(|_| "the fold record is unreadable")?;
-        Self::decode(&bytes, generation).map(Some).ok_or_else(|| "the fold record is another link's".into())
+        bald_par::temp_root(|par| Self::decode(par, &bytes, generation))
+            .map(Some)
+            .ok_or_else(|| "the fold record is another link's".into())
     }
 }
 

@@ -77,178 +77,186 @@ pub fn transitions<'s>(
     changed: &[Changed<'_>],
     tables: &std::cell::OnceCell<Tables<'s>>,
 ) -> Result<(), String> {
-    let mut risky = FxHashSet::default();
-    // Only the changed objects' records are looked up: naming every
-    // record of a large link on one thread took 60 ms.
-    let wanted: FxHashSet<&str> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
-    let recorded: Vec<_> = shelf.loaded.index.iter().collect();
-    let entries: FxHashMap<String, _> = recorded
-        .into_par_iter()
-        .filter_map(|(key, entry)| {
-            let key = bald_elf_replace_old::stable(std::str::from_utf8(key).ok()?);
-            wanted.contains(key.as_str()).then_some((key, entry))
-        })
-        .collect();
-    let (loose, still) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
-    for c in changed.iter().filter(|c| c.old.present.is_none()) {
-        // A new object (a codegen unit or member that came) made no
-        // demands before.
-        let new = c.old.ranges.is_empty() && c.old.globals.is_empty();
-        let placed = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == c.key));
-        let entry = entries.get(&c.key);
-        if placed.is_none() && entry.is_none() && !new {
-            return Err("an archive selection has no previous name record".into());
-        }
-        let unchanged: FxHashSet<_> = c
-            .old
-            .globals
-            .keys()
-            .map(Vec::as_slice)
-            .chain(crate::requests(&c.object))
-            .map(|name| bald_input_name::name_confirm(shelf.keys, name))
+    bald_par::temp_root(|par| {
+        let mut risky = FxHashSet::default();
+        // Only the changed objects' records are looked up: naming every
+        // record of a large link on one thread took 60 ms.
+        let wanted: FxHashSet<&str> =
+            changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
+        let recorded: Vec<_> = shelf.loaded.index.iter().collect();
+        let entries: FxHashMap<String, _> = par
+            .into_iter(recorded)
+            .filter_map(|(key, entry)| {
+                let key = bald_elf_replace_old::stable(std::str::from_utf8(key).ok()?);
+                wanted.contains(key.as_str()).then_some((key, entry))
+            })
             .collect();
-        // What it defines that it did not: a copy of an inline function it
-        // had before and has still, though another object's is the image's,
-        // is nothing new (a C++ object has thousands, and each one asked
-        // for every input's names to be read).
-        let had: FxHashSet<u64> = match placed {
-            Some(old) => old.spare.iter().map(|name| bald_input_name::name_confirm(shelf.keys, name)).collect(),
-            None => (entry.into_iter())
-                .flat_map(|entry| entry.meta.iter().filter(|m| m.flags & (1 << 20 | 256) != 0).map(|m| m.c))
-                .collect(),
-        };
-        for (i, symbol) in c.object.symbols.iter().enumerate() {
-            let name = c.object.symbol_name(i);
-            if symbol.binding() != STB_LOCAL && symbol.in_section() && !c.old.globals.contains_key(name) {
-                let hash = bald_input_name::name_confirm(shelf.keys, name);
-                if !had.contains(&hash) && !loose.get_or_init(|| loose_definitions(shelf)).contains(&hash) {
-                    risky.insert(hash);
+        let (loose, still) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
+        for c in changed.iter().filter(|c| c.old.present.is_none()) {
+            // A new object (a codegen unit or member that came) made no
+            // demands before.
+            let new = c.old.ranges.is_empty() && c.old.globals.is_empty();
+            let placed = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == c.key));
+            let entry = entries.get(&c.key);
+            if placed.is_none() && entry.is_none() && !new {
+                return Err("an archive selection has no previous name record".into());
+            }
+            let unchanged: FxHashSet<_> = c
+                .old
+                .globals
+                .keys()
+                .map(Vec::as_slice)
+                .chain(crate::requests(&c.object))
+                .map(|name| bald_input_name::name_confirm(shelf.keys, name))
+                .collect();
+            // What it defines that it did not: a copy of an inline function it
+            // had before and has still, though another object's is the image's,
+            // is nothing new (a C++ object has thousands, and each one asked
+            // for every input's names to be read).
+            let had: FxHashSet<u64> = match placed {
+                Some(old) => old.spare.iter().map(|name| bald_input_name::name_confirm(shelf.keys, name)).collect(),
+                None => (entry.into_iter())
+                    .flat_map(|entry| entry.meta.iter().filter(|m| m.flags & (1 << 20 | 256) != 0).map(|m| m.c))
+                    .collect(),
+            };
+            for (i, symbol) in c.object.symbols.iter().enumerate() {
+                let name = c.object.symbol_name(i);
+                if symbol.binding() != STB_LOCAL && symbol.in_section() && !c.old.globals.contains_key(name) {
+                    let hash = bald_input_name::name_confirm(shelf.keys, name);
+                    if !had.contains(&hash) && !loose.get_or_init(|| loose_definitions(shelf)).contains(&hash) {
+                        risky.insert(hash);
+                    }
+                }
+            }
+            // What another object still asks for keeps extracting what it did,
+            // from an object ahead of every archive as the dropped one was: one
+            // on the command line before the first, or a codegen unit rustc
+            // stopped making (none follows an archive, `bald_elf_replace_churn`).
+            let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+            let ahead = match shelf.order.get(&c.key) {
+                Some(&at) => at < first,
+                None => c.key.ends_with(".rcgu.o") && !c.key.ends_with(')'),
+            };
+            let asked = |hash: &u64| ahead && still.get_or_init(|| still_requested(shelf, changed)).contains(hash);
+            if let Some(old) = placed {
+                risky.extend(
+                    crate::strong_requests(old)
+                        .map(|n| bald_input_name::name_confirm(shelf.keys, n))
+                        .filter(|hash| !unchanged.contains(hash) && !asked(hash)),
+                );
+            } else if let Some(entry) = entry {
+                // A group's signature, or a weak definition in a group (an
+                // archive member records which), names a definition, not a
+                // demand, whether the object still defines it or not.
+                let grouped: FxHashSet<u64> = entry.sig.iter().map(|m| m.c).collect();
+                // Nor is a definition in a section (bit 20 of a record a
+                // patching link's cache keeps), which the link may have
+                // collected or folded away.
+                let demand = |m: &&bald_input_types::GsymMeta| strong_reference(m) && !grouped.contains(&m.c);
+                risky.extend(
+                    (entry.meta.iter())
+                        .filter(demand)
+                        .filter(|m| !unchanged.contains(&m.c) && !asked(&m.c))
+                        .map(|m| m.c),
+                );
+            }
+        }
+        // A round that lays out more of the unchanged objects asks what the
+        // one before did: the names at risk are the changed objects', and an
+        // unchanged one is in the tables whether it is laid out again or not.
+        // One laid out again whole, for data that moves, is what it was.
+        let edited = changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none());
+        bald_elf_replace_old::archive_answer::check(
+            shelf.loaded.generation,
+            &risky,
+            edited.map(|c| c.key.as_str()),
+            || shelf.check_archive_demand::<false>(&risky, changed, tables),
+        )?;
+        let mut names = FxHashSet::default();
+        for c in changed.iter().filter(|c| c.old.present.is_none()) {
+            let mut uses = crate::requests(&c.object);
+            let Some(first) = uses.next() else { continue };
+            // Only a previous strong reference already made the archive demand.
+            // Index it once: a body edit can keep thousands of references.
+            let placed = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == c.key));
+            let mut previous: FxHashSet<&[u8]> =
+                placed.into_iter().flat_map(|o| o.undefined.iter().map(Vec::as_slice)).collect();
+            for name in placed.into_iter().flat_map(|o| &o.weak_undefined) {
+                previous.remove(name.as_slice());
+            }
+            let recorded: FxHashSet<_> = if placed.is_none() {
+                shelf
+                    .loaded
+                    .index
+                    .get(c.key.as_bytes())
+                    .into_iter()
+                    .flat_map(|entry| {
+                        entry
+                            .meta
+                            .iter()
+                            .filter(|meta| strong_reference(meta))
+                            .map(|meta| (meta.len as usize, meta.h, meta.c))
+                    })
+                    .collect()
+            } else {
+                FxHashSet::default()
+            };
+            for name in std::iter::once(first).chain(uses) {
+                let known = if placed.is_some() {
+                    previous.contains(name)
+                } else {
+                    recorded.contains(&(
+                        name.len(),
+                        bald_input_name::name_bytes_hash(name),
+                        bald_input_name::name_confirm(shelf.keys, name),
+                    ))
+                };
+                if !known {
+                    names.insert(name.to_vec());
                 }
             }
         }
-        // What another object still asks for keeps extracting what it did,
-        // from an object ahead of every archive as the dropped one was: one
-        // on the command line before the first, or a codegen unit rustc
-        // stopped making (none follows an archive, `bald_elf_replace_churn`).
-        let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
-        let ahead = match shelf.order.get(&c.key) {
-            Some(&at) => at < first,
-            None => c.key.ends_with(".rcgu.o") && !c.key.ends_with(')'),
-        };
-        let asked = |hash: &u64| ahead && still.get_or_init(|| still_requested(shelf, changed)).contains(hash);
-        if let Some(old) = placed {
-            risky.extend(
-                crate::strong_requests(old)
-                    .map(|n| bald_input_name::name_confirm(shelf.keys, n))
-                    .filter(|hash| !unchanged.contains(hash) && !asked(hash)),
+        if names.is_empty() {
+            return Ok(());
+        }
+        // A weak definition the image has stands while nothing else a link
+        // could load defines the name: a reference that comes before it in
+        // the link would have a full link take a member that does from an
+        // archive between them, and bind to that one.
+        let globals = image.globals(&names.iter().map(Vec::as_slice).collect());
+        let weak: FxHashSet<&[u8]> = (globals.iter())
+            .filter(|(_, symbol)| symbol.is_some_and(|symbol| symbol.binding() == STB_WEAK))
+            .map(|(name, _)| name.as_slice())
+            .collect();
+        if !weak.is_empty() && unselected_defines(par, shelf, changed, &weak)? {
+            return Err("a new strong reference to a weak definition needs command-line resolution".into());
+        }
+        // So does any definition the image has from an archive: where a member
+        // the link left out defines the name too, in an archive the link
+        // comes to before the one it took (or first, as LLD takes it), a
+        // reference from an object ahead of both has a full link take that
+        // member.
+        let strong: FxHashSet<&[u8]> = globals.keys().map(Vec::as_slice).filter(|name| !weak.contains(name)).collect();
+        // LLD takes every name from the first archive that has it, whoever
+        // asks and when: the image's is that one already. (A Rust program's
+        // libraries hold other copies of what its generic code instantiates.)
+        if !shelf.context.lld() && !strong.is_empty() && unselected_defines(par, shelf, changed, &strong)? {
+            return Err(
+                "a new reference to a name an unselected archive member defines too needs command-line resolution"
+                    .into(),
             );
-        } else if let Some(entry) = entry {
-            // A group's signature, or a weak definition in a group (an
-            // archive member records which), names a definition, not a
-            // demand, whether the object still defines it or not.
-            let grouped: FxHashSet<u64> = entry.sig.iter().map(|m| m.c).collect();
-            // Nor is a definition in a section (bit 20 of a record a
-            // patching link's cache keeps), which the link may have
-            // collected or folded away.
-            let demand = |m: &&bald_input_types::GsymMeta| strong_reference(m) && !grouped.contains(&m.c);
-            risky.extend(
-                (entry.meta.iter()).filter(demand).filter(|m| !unchanged.contains(&m.c) && !asked(&m.c)).map(|m| m.c),
-            );
         }
-    }
-    // A round that lays out more of the unchanged objects asks what the
-    // one before did: the names at risk are the changed objects', and an
-    // unchanged one is in the tables whether it is laid out again or not.
-    // One laid out again whole, for data that moves, is what it was.
-    let edited = changed.iter().filter(|c| c.old.present.is_none() && c.old.was.is_none());
-    bald_elf_replace_old::archive_answer::check(
-        shelf.loaded.generation,
-        &risky,
-        edited.map(|c| c.key.as_str()),
-        || shelf.check_archive_demand::<false>(&risky, changed, tables),
-    )?;
-    let mut names = FxHashSet::default();
-    for c in changed.iter().filter(|c| c.old.present.is_none()) {
-        let mut uses = crate::requests(&c.object);
-        let Some(first) = uses.next() else { continue };
-        // Only a previous strong reference already made the archive demand.
-        // Index it once: a body edit can keep thousands of references.
-        let placed = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == c.key));
-        let mut previous: FxHashSet<&[u8]> =
-            placed.into_iter().flat_map(|o| o.undefined.iter().map(Vec::as_slice)).collect();
-        for name in placed.into_iter().flat_map(|o| &o.weak_undefined) {
-            previous.remove(name.as_slice());
+        if shelf.others.lazy_defines(&names)? {
+            return Err("a new reference has an unloaded provider that needs command-line resolution".into());
         }
-        let recorded: FxHashSet<_> = if placed.is_none() {
-            shelf
-                .loaded
-                .index
-                .get(c.key.as_bytes())
-                .into_iter()
-                .flat_map(|entry| {
-                    entry
-                        .meta
-                        .iter()
-                        .filter(|meta| strong_reference(meta))
-                        .map(|meta| (meta.len as usize, meta.h, meta.c))
-                })
-                .collect()
-        } else {
-            FxHashSet::default()
-        };
-        for name in std::iter::once(first).chain(uses) {
-            let known = if placed.is_some() {
-                previous.contains(name)
-            } else {
-                recorded.contains(&(
-                    name.len(),
-                    bald_input_name::name_bytes_hash(name),
-                    bald_input_name::name_confirm(shelf.keys, name),
-                ))
-            };
-            if !known {
-                names.insert(name.to_vec());
-            }
-        }
-    }
-    if names.is_empty() {
-        return Ok(());
-    }
-    // A weak definition the image has stands while nothing else a link
-    // could load defines the name: a reference that comes before it in
-    // the link would have a full link take a member that does from an
-    // archive between them, and bind to that one.
-    let globals = image.globals(&names.iter().map(Vec::as_slice).collect());
-    let weak: FxHashSet<&[u8]> = (globals.iter())
-        .filter(|(_, symbol)| symbol.is_some_and(|symbol| symbol.binding() == STB_WEAK))
-        .map(|(name, _)| name.as_slice())
-        .collect();
-    if !weak.is_empty() && unselected_defines(shelf, changed, &weak)? {
-        return Err("a new strong reference to a weak definition needs command-line resolution".into());
-    }
-    // So does any definition the image has from an archive: where a member
-    // the link left out defines the name too, in an archive the link
-    // comes to before the one it took (or first, as LLD takes it), a
-    // reference from an object ahead of both has a full link take that
-    // member.
-    let strong: FxHashSet<&[u8]> = globals.keys().map(Vec::as_slice).filter(|name| !weak.contains(name)).collect();
-    // LLD takes every name from the first archive that has it, whoever
-    // asks and when: the image's is that one already. (A Rust program's
-    // libraries hold other copies of what its generic code instantiates.)
-    if !shelf.context.lld() && !strong.is_empty() && unselected_defines(shelf, changed, &strong)? {
-        return Err(
-            "a new reference to a name an unselected archive member defines too needs command-line resolution".into()
-        );
-    }
-    if shelf.others.lazy_defines(&names)? {
-        return Err("a new reference has an unloaded provider that needs command-line resolution".into());
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Whether a member of one of the link's regular archives that it did not
 /// select, and no patch has placed since, defines one of `names`, or may.
 fn unselected_defines(
+    par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
     names: &FxHashSet<&[u8]>,
@@ -256,7 +264,7 @@ fn unselected_defines(
     let stable = bald_elf_replace_old::stable;
     let recorded: Vec<_> = shelf.loaded.index.iter().collect();
     let member = |(key, _): &(&&[u8], _)| std::str::from_utf8(key).ok().filter(|key| key.ends_with(')')).map(stable);
-    let mut selected: FxHashSet<String> = recorded.par_iter().filter_map(member).collect();
+    let mut selected: FxHashSet<String> = par.iter(&recorded).filter_map(member).collect();
     selected.extend(shelf.state.iter().flat_map(|state| &state.objects).map(|object| object.key.clone()));
     selected.extend(changed.iter().map(|c| c.key.clone()));
     let archives = recorded.iter().filter(|(_, entry)| entry.patch.starts_with(b"BELFAR"));
@@ -284,7 +292,7 @@ fn unselected_defines(
             };
             elf.symbols(table).is_none_or(|symbols| symbols.into_iter().any(defined))
         };
-        if members.par_iter().any(defines) {
+        if par.iter(&members).any(defines) {
             return Ok(true);
         }
     }

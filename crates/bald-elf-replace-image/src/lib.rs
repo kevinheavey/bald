@@ -1,13 +1,13 @@
 use bald_elf_replace_arch::Machine;
-use bald_elf_replace_elf::{DYN_SIZE, Dyn, Elf, Rela, STV_DEFAULT, Symbol, made, string, u64_at};
+use bald_elf_replace_elf::{DYN_SIZE, Dyn, Elf, Rela, STV_DEFAULT, Symbol, string, u64_at};
 use bald_elf_replace_notes::Refusal as MetadataRefusal;
 use bald_elf_types::{
     DT_NULL, DT_RELA, DT_RELACOUNT, DT_RELASZ, ET_DYN, PT_DYNAMIC, PT_GNU_EH_FRAME, PT_LOAD, PT_NULL, SHN_UNDEF,
     SHT_DYNSYM, SHT_RELA, SHT_SYMTAB, STB_LOCAL,
 };
-use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+use bald_par::{Once, Par, RaceOnce};
+use rayon::iter::ParallelIterator as _;
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::sync::OnceLock;
 mod copied;
 #[cfg(test)]
 mod tests;
@@ -34,15 +34,15 @@ pub struct Image<'a> {
     pub ibt: bool,
     pub dynamic: Option<Dynamic>,
     pub tls: Option<Tls>,
-    symbols: OnceLock<Option<Vec<Symbol>>>,
+    symbols: RaceOnce<Option<Vec<Symbol>>>,
     /// The symbols `globals` answers from, named once: a patch asks half a
     /// dozen times.
-    named: OnceLock<Option<Named<'a>>>,
-    relocations: OnceLock<Vec<Rela>>,
-    indirect: OnceLock<Vec<u64>>,
+    named: RaceOnce<Option<Named<'a>>>,
+    relocations: RaceOnce<Vec<Rela>>,
+    indirect: Once<Vec<u64>>,
     /// Each procedure linkage entry, by the slot it jumps through.
-    entries: OnceLock<FxHashMap<u64, u64>>,
-    copied: OnceLock<Result<Vec<copied::Definition<'a>>, String>>,
+    entries: RaceOnce<FxHashMap<u64, u64>>,
+    copied: RaceOnce<Result<Vec<copied::Definition<'a>>, String>>,
     /// Set for a link that writes global definitions as plain locals (a
     /// version script's, or hidden ones where the link exports
     /// dynamically): `globals` then answers for those too.
@@ -51,7 +51,7 @@ pub struct Image<'a> {
     /// address, where a jump to its body is. `.symtab` names the body;
     /// `globals` answers with the address everything refers to.
     pub pinned: FxHashMap<Vec<u8>, u64>,
-    imported: OnceLock<FxHashSet<&'a [u8]>>,
+    imported: RaceOnce<FxHashSet<&'a [u8]>>,
     /// What the image's link folded, if it folded identical sections.
     pub folds: Option<std::sync::Arc<bald_elf_replace_folds::Folds>>,
     /// What keeps the image's tables as they are, if its link collected
@@ -68,7 +68,7 @@ pub struct Image<'a> {
     asked: bald_par::Mutex<FxHashMap<Vec<u8>, Option<Symbol>>>,
     /// What the table said of each name `globals` looked for: a patch asks
     /// of the same names over and over, and each look reads a million entries.
-    looked: std::sync::Mutex<FxHashMap<Vec<u8>, Option<Option<Symbol>>>>,
+    looked: bald_par::Mutex<FxHashMap<Vec<u8>, Option<Option<Symbol>>>>,
 }
 
 /// The thread-local template: where it starts, where its initialized part
@@ -170,92 +170,97 @@ impl<'a> Image<'a> {
             dynsym,
             pie,
             dynamic,
-            symbols: OnceLock::new(),
-            named: OnceLock::new(),
-            relocations: OnceLock::new(),
-            indirect: OnceLock::new(),
-            entries: OnceLock::new(),
-            copied: OnceLock::new(),
+            symbols: RaceOnce::new(),
+            named: RaceOnce::new(),
+            relocations: RaceOnce::new(),
+            indirect: Once::new(),
+            entries: RaceOnce::new(),
+            copied: RaceOnce::new(),
             localized: None,
             pinned: FxHashMap::default(),
-            imported: OnceLock::new(),
+            imported: RaceOnce::new(),
             folds: None,
             kept: None,
             routes: None,
             properties: bald_elf_replace_notes::Verified::Unchecked,
             has_gnu_hidden_calls: None,
             asked: bald_par::Mutex::new(FxHashMap::default()),
-            looked: std::sync::Mutex::default(),
+            looked: bald_par::Mutex::default(),
         })
     }
     pub fn symbols(&self) -> Option<&[Symbol]> {
-        made(&self.symbols, || self.elf.symbols(self.symtab?)).as_deref()
+        bald_par::temp_root(|par| self.symbols_in(par))
+    }
+    /// `symbols`. The table is read outside the cell, on every core: two
+    /// asking at once may both read it, and one is kept.
+    fn symbols_in(&self, par: &Par) -> Option<&[Symbol]> {
+        self.symbols.get_or_init(par, |_| self.elf.symbols(self.symtab?)).as_deref()
     }
     /// The global definitions of `names`: each name's `.symtab` entry that
     /// was global in its object. A hidden global is local in the output, but
     /// keeps its visibility. A name several objects define (weak copies)
     /// maps to `None`: the table does not say which one references bind to.
     pub fn globals(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Option<Symbol>> {
-        let mut found = FxHashMap::default();
-        if names.is_empty() {
-            return found;
-        }
-        let table = self.symtab.and_then(|table| self.elf.sections.get(table));
-        let strings = table.and_then(|table| self.elf.bytes(usize::try_from(table.link).ok()?));
-        let (Some(symbols), Some(strings)) = (self.symbols(), strings) else {
-            return found;
-        };
-        // A large image has a million symbols and few are asked for: each
-        // is told from all of them by the first bytes of its name. Mangled
-        // names share those by the thousand: one that does is measured.
-        // (Not held while the table is read, on every core: one of them may ask too.)
-        let looked = || self.looked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let fresh: Vec<&[u8]> = {
-            let looked = looked();
-            names.iter().copied().filter(|name| !name.contains(&0) && !looked.contains_key(*name)).collect()
-        };
-        let named = fresh.clone();
-        let (long, short): (Vec<&[u8]>, Vec<&[u8]>) = named.into_iter().partition(|name| name.len() >= 8);
-        let mut headed: FxHashMap<&[u8], FxHashSet<&[u8]>> = FxHashMap::default();
-        // And of those, most are of no length that is asked for: a name's
-        // end is found a word at a time, and it is hashed only then.
-        let mut lengths = [false; 1024];
-        long.iter().for_each(|name| lengths[name.len().min(1023)] = true);
-        long.into_iter().for_each(|name| _ = headed.entry(&name[..8]).or_default().insert(name));
-        let hit = |symbol: &Symbol| {
-            let rest = strings.get(symbol.name as usize..).filter(|_| eligible(symbol))?;
-            let is = |name: &&&[u8]| rest.get(name.len()) == Some(&0) && rest.starts_with(name);
-            let long = rest.get(..8).and_then(|head| headed.get(head));
-            let long = long.and_then(|named| {
-                let name = &rest[..memchr::memchr(0, rest)?];
-                lengths[name.len().min(1023)].then(|| named.get(name).copied()).flatten()
-            });
-            long.or_else(|| short.iter().find(is).copied()).map(|name| (name, self.addressed(*symbol)))
-        };
-        let hits: Vec<(&[u8], Symbol)> = if fresh.is_empty() {
-            Vec::new()
-        } else if symbols.len() < 1 << 16 {
-            symbols.iter().filter_map(hit).collect()
-        } else {
-            symbols.par_iter().filter_map(hit).collect()
-        };
-        let mut said: FxHashMap<&[u8], Option<Symbol>> = FxHashMap::default();
-        for (name, symbol) in hits {
-            said.entry(name).and_modify(|seen| *seen = None).or_insert(Some(symbol));
-        }
-        let mut looked = looked();
-        looked.extend(fresh.iter().map(|name| (name.to_vec(), said.get(name).copied())));
-        found.extend(names.iter().filter_map(|name| Some((name.to_vec(), (*looked.get(*name)?)?))));
-        drop(looked);
-        self.add_copied_globals(names, &mut found);
-        self.add_folded(names, &mut found);
-        self.add_localized(names, &mut found);
-        for (name, symbol) in found.iter_mut().filter(|_| !self.pinned.is_empty()) {
-            if let (Some(symbol), Some(&address)) = (symbol.as_mut(), self.pinned.get(name)) {
-                symbol.value = address;
+        bald_par::temp_root(|par| {
+            let mut found = FxHashMap::default();
+            if names.is_empty() {
+                return found;
             }
-        }
-        found
+            let table = self.symtab.and_then(|table| self.elf.sections.get(table));
+            let strings = table.and_then(|table| self.elf.bytes(usize::try_from(table.link).ok()?));
+            let (Some(symbols), Some(strings)) = (self.symbols_in(par), strings) else {
+                return found;
+            };
+            // A large image has a million symbols and few are asked for: each
+            // is told from all of them by the first bytes of its name. Mangled
+            // names share those by the thousand: one that does is measured.
+            // (Not held while the table is read, on every core: one of them may ask too.)
+            let fresh: Vec<&[u8]> = self.looked.with(|looked| {
+                names.iter().copied().filter(|name| !name.contains(&0) && !looked.contains_key(*name)).collect()
+            });
+            let named = fresh.clone();
+            let (long, short): (Vec<&[u8]>, Vec<&[u8]>) = named.into_iter().partition(|name| name.len() >= 8);
+            let mut headed: FxHashMap<&[u8], FxHashSet<&[u8]>> = FxHashMap::default();
+            // And of those, most are of no length that is asked for: a name's
+            // end is found a word at a time, and it is hashed only then.
+            let mut lengths = [false; 1024];
+            long.iter().for_each(|name| lengths[name.len().min(1023)] = true);
+            long.into_iter().for_each(|name| _ = headed.entry(&name[..8]).or_default().insert(name));
+            let hit = |symbol: &Symbol| {
+                let rest = strings.get(symbol.name as usize..).filter(|_| eligible(symbol))?;
+                let is = |name: &&&[u8]| rest.get(name.len()) == Some(&0) && rest.starts_with(name);
+                let long = rest.get(..8).and_then(|head| headed.get(head));
+                let long = long.and_then(|named| {
+                    let name = &rest[..memchr::memchr(0, rest)?];
+                    lengths[name.len().min(1023)].then(|| named.get(name).copied()).flatten()
+                });
+                long.or_else(|| short.iter().find(is).copied()).map(|name| (name, self.addressed(*symbol)))
+            };
+            let hits: Vec<(&[u8], Symbol)> = if fresh.is_empty() {
+                Vec::new()
+            } else if symbols.len() < 1 << 16 {
+                symbols.iter().filter_map(hit).collect()
+            } else {
+                par.iter(symbols).filter_map(hit).collect()
+            };
+            let mut said: FxHashMap<&[u8], Option<Symbol>> = FxHashMap::default();
+            for (name, symbol) in hits {
+                said.entry(name).and_modify(|seen| *seen = None).or_insert(Some(symbol));
+            }
+            self.looked.with(|looked| {
+                looked.extend(fresh.iter().map(|name| (name.to_vec(), said.get(name).copied())));
+                found.extend(names.iter().filter_map(|name| Some((name.to_vec(), (*looked.get(*name)?)?))));
+            });
+            self.add_copied_globals(par, names, &mut found);
+            self.add_folded(names, &mut found);
+            self.add_localized(par, names, &mut found);
+            for (name, symbol) in found.iter_mut().filter(|_| !self.pinned.is_empty()) {
+                if let (Some(symbol), Some(&address)) = (symbol.as_mut(), self.pinned.get(name)) {
+                    symbol.value = address;
+                }
+            }
+            found
+        })
     }
     /// A previous `globals` query's proof of regular-global provenance for a local name.
     /// `None` leaves unqueried names conservative; false excludes a regular-global origin.
@@ -293,15 +298,15 @@ impl<'a> Image<'a> {
     /// The names the table holds as plain locals that were global in their
     /// objects: the link's records say where each is, and the entry there
     /// of that name is its definition.
-    fn add_localized(&self, names: &FxHashSet<&[u8]>, found: &mut FxHashMap<Vec<u8>, Option<Symbol>>) {
-        let (Some(resolve), Some(table), Some(symbols)) = (&self.localized, self.symtab, self.symbols()) else {
+    fn add_localized(&self, par: &Par, names: &FxHashSet<&[u8]>, found: &mut FxHashMap<Vec<u8>, Option<Symbol>>) {
+        let (Some(resolve), Some(table), Some(symbols)) = (&self.localized, self.symtab, self.symbols_in(par)) else {
             return;
         };
         // Locked only to pick names and record answers: resolving and reading
         // the imports may run on every core. Overlapping queries record the
         // same answers.
         // A name the image imports is no definition of its own.
-        let imported = made(&self.imported, || self.import_names());
+        let imported = self.imported.get_or_init(par, |par| self.import_names_in(par));
         let fresh: Vec<&[u8]> = self.asked.with(|asked| {
             (names.iter().copied())
                 .filter(|name| !found.contains_key(*name) && !asked.contains_key(*name) && !imported.contains(name))
@@ -343,14 +348,16 @@ impl<'a> Image<'a> {
 
     /// Every symbol `globals` answers from, with its name.
     pub fn named_globals(&self) -> &[(&'a [u8], Symbol)] {
-        made(&self.named, || self.name_globals()).as_deref().unwrap_or_default()
+        bald_par::temp_root(|par| {
+            self.named.get_or_init(par, |par| self.name_globals(par)).as_deref().unwrap_or_default()
+        })
     }
 
-    fn name_globals(&self) -> Option<Named<'a>> {
-        let symbols = self.symbols()?;
+    fn name_globals(&self, par: &Par) -> Option<Named<'a>> {
+        let symbols = self.symbols_in(par)?;
         let strings = self.elf.bytes(usize::try_from(self.elf.sections.get(self.symtab?)?.link).ok()?)?;
         let name = |symbol: &Symbol| Some((string(strings, symbol.name)?, self.addressed(*symbol)));
-        Some(symbols.par_iter().filter(|symbol| eligible(symbol)).filter_map(name).collect())
+        Some(par.iter(symbols).filter(|symbol| eligible(symbol)).filter_map(name).collect())
     }
 
     /// `symbol` with a thread-local one's value its address.
@@ -389,6 +396,10 @@ impl<'a> Image<'a> {
     }
 
     pub fn import_names(&self) -> FxHashSet<&'a [u8]> {
+        bald_par::temp_root(|par| self.import_names_in(par))
+    }
+
+    fn import_names_in(&self, par: &Par) -> FxHashSet<&'a [u8]> {
         let Some(table) = self.dynsym else {
             return FxHashSet::default();
         };
@@ -396,7 +407,7 @@ impl<'a> Image<'a> {
         (symbols.iter().skip(1))
             .filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF))
             .filter_map(|symbol| self.elf.symbol_name(table, *symbol))
-            .chain(self.copy_definitions().unwrap_or_default().iter().map(|d| d.name))
+            .chain(self.copy_definitions(par).unwrap_or_default().iter().map(|d| d.name))
             .collect()
     }
 
@@ -429,7 +440,7 @@ impl<'a> Image<'a> {
     }
 
     pub fn imports(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
-        self.bound::<false>(names)
+        bald_par::temp_root(|par| self.bound::<false>(par, names))
     }
 
     /// The names among `names` that a shared library defines and exports
@@ -437,10 +448,10 @@ impl<'a> Image<'a> {
     /// instead, so its own references to them go through the slots and
     /// procedure linkage entries the loader binds, as those to imports do.
     pub fn preemptible(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
-        self.bound::<true>(names)
+        bald_par::temp_root(|par| self.bound::<true>(par, names))
     }
 
-    fn bound<const DEFINED: bool>(&self, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
+    fn bound<const DEFINED: bool>(&self, par: &Par, names: &FxHashSet<&[u8]>) -> FxHashMap<Vec<u8>, Import> {
         let mut found: FxHashMap<Vec<u8>, Import> = FxHashMap::default();
         if names.is_empty() {
             return found;
@@ -503,7 +514,7 @@ impl<'a> Image<'a> {
                 || rela.addend == 0
                     && table.is_some_and(|got| got.addr <= rela.offset && rela.offset - got.addr < got.size)
         };
-        for rela in self.dynamic_relocations() {
+        for rela in self.dynamic_relocations_in(par) {
             let Some(name) = by_index.get(&rela.sym) else {
                 continue;
             };
@@ -522,7 +533,7 @@ impl<'a> Image<'a> {
         }
         // Match the image's self-contained PLT entries to their slots:
         // once, for a shared library has tens of thousands.
-        let plt_slots = made(&self.entries, || {
+        let plt_slots = self.entries.get_or_init(par, |_| {
             let mut plt_slots = FxHashMap::default();
             for name in [b".plt".as_slice(), b".plt.sec", b".plt.got"] {
                 let Some(index) = self.elf.find(name) else {
@@ -548,7 +559,7 @@ impl<'a> Image<'a> {
                 import.plt_got = None;
             }
         }
-        found.extend(self.copied_imports(names).unwrap_or_default());
+        found.extend(self.copied_imports_in(par, names).unwrap_or_default());
         found
     }
 
@@ -639,7 +650,11 @@ impl<'a> Image<'a> {
     /// million records that only add the load address to a word of data,
     /// which no patch asks about here (`rela_dyn` reads them all).
     pub fn dynamic_relocations(&self) -> &[Rela] {
-        made(&self.relocations, || {
+        bald_par::temp_root(|par| self.dynamic_relocations_in(par))
+    }
+
+    fn dynamic_relocations_in(&self, par: &Par) -> &[Rela] {
+        self.relocations.get_or_init(par, |par| {
             let dynsym = self.dynsym.map(|i| i as u32);
             let kinds = self.machine.unwrap_or(Machine::X86_64).kinds();
             let tables =
@@ -654,12 +669,11 @@ impl<'a> Image<'a> {
                 }
                 let table = self.elf.bytes(i).unwrap_or_default();
                 let read = |record: &[u8]| Rela::read(record, 0).filter(told);
-                use rayon::slice::ParallelSlice as _;
                 let size = bald_elf_replace_elf::RELA_SIZE;
                 let relas: Vec<Rela> = if table.len() < size << 16 {
                     table.chunks_exact(size).filter_map(read).collect()
                 } else {
-                    table.par_chunks_exact(size).filter_map(read).collect()
+                    par.chunks_exact(table, size).filter_map(read).collect()
                 };
                 for rela in relas {
                     if rela.kind == kinds.irelative {

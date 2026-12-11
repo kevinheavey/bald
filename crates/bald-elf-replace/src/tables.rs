@@ -23,6 +23,7 @@ fn segment_at(image: &Image<'_>, index: usize) -> u64 {
 
 #[allow(clippy::too_many_arguments)]
 pub fn rewrite(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: &mut State,
     first: bool,
@@ -44,7 +45,7 @@ pub fn rewrite(
         align: 4,
     };
     writes.put(segment_at(image, index), hdr.encode().to_vec());
-    let (rela_dyn, relr) = rela_dyn(image, state, objects, (plan, applied), exports, writes)?;
+    let (rela_dyn, relr) = rela_dyn(par, image, state, objects, (plan, applied), exports, writes)?;
     // A thread-local template laid out afresh: the loader's segment, and
     // the two sections that are its parts.
     let mut moved = exports.map(|e| e.sections.clone()).unwrap_or_default();
@@ -108,6 +109,7 @@ pub fn rewrite(
 /// `.rela.dyn` without the changed objects' old entries and with their new
 /// ones, relative relocations first.
 fn rela_dyn(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: &mut State,
     objects: &[(&Object<'_>, &Old)],
@@ -130,7 +132,7 @@ fn rela_dyn(
     // is changed where this one changes it.
     let made = writes.bytes.len();
     let plain = exports.is_none() && plan.template.is_none();
-    let changed = plain.then(|| in_place(image, state, &in_old, &new, writes)).flatten();
+    let changed = plain.then(|| in_place(par, image, state, &in_old, &new, writes)).flatten();
     if let Some((size, relative)) = changed {
         if cfg!(debug_assertions) {
             // A debug build makes the table whole too, and compares them.
@@ -223,6 +225,7 @@ fn rela_dyn(
 /// table's size and how many are relative, or `None` where the table is
 /// not one to change so.
 fn in_place(
+    par: &bald_par::Par,
     image: &Image<'_>,
     state: &State,
     gone: &(dyn Fn(u64) -> bool + Sync),
@@ -242,7 +245,7 @@ fn in_place(
     }
     let record = |i: usize| Rela::read(table, i * SIZE);
     let goes = |&i: &usize| record(i).is_none_or(|record| gone(record.offset));
-    let holes: Vec<usize> = (0..split).into_par_iter().with_min_len(1 << 12).filter(goes).collect();
+    let holes: Vec<usize> = par.into_iter(0..split).with_min_len(1 << 12).filter(goes).collect();
     let (coming, mut others): (Vec<Rela>, Vec<Rela>) = new.iter().partition(|record| record.kind == relative);
     let relatives = split - holes.len() + coming.len();
     let mut put = |at: usize, record: &Rela| writes.put(area.offset + (at * SIZE) as u64, record.encode().to_vec());

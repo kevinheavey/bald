@@ -6,7 +6,7 @@ use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::Spans;
 use bald_elf_replace_spans::cursor::Cursor;
 use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK, STT_FUNC};
-use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
 pub type Pinned = bald_elf_replace_copies::entry::Pinned;
 /// Where a changed object is in the image now.
@@ -420,7 +420,8 @@ pub fn plan(
             &in_old,
         )?);
     }
-    let lives = liveness(objects, discarded_sections, &definitions, options, image.pie)?;
+    let lives =
+        bald_par::temp_root(|par| liveness(par, objects, discarded_sections, &definitions, options, image.pie))?;
     let mut reused = bald_elf_replace_spans::Taken::default();
     if let Some(order) = &options.template {
         template(image, objects, order, &lives, areas, &mut plan)?;
@@ -660,6 +661,7 @@ fn definitions_of<'o>(
 type Live = (Vec<bool>, Option<Selected>);
 /// Live sections, including definitions used by other changed objects' live sections.
 fn liveness(
+    par: &bald_par::Par,
     objects: &[(&Object<'_>, &Old)],
     discarded: Vec<Vec<bool>>,
     definitions: &[Definitions],
@@ -669,8 +671,8 @@ fn liveness(
     // The complete static GC proof already followed the relocations, and
     // admits only unwind records without additional reachability edges.
     if objects.iter().all(|(_, old)| old.gc_live.is_some() && old.present.is_none()) {
-        return discarded
-            .into_par_iter()
+        return par
+            .into_iter(discarded)
             .zip(objects)
             .map(|(mut live, &(object, _))| {
                 for (i, kept) in live.iter_mut().enumerate() {

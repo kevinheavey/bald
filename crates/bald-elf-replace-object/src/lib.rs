@@ -30,16 +30,16 @@ pub struct Object<'a> {
 /// The copies of the objects a patch reads in another form than their
 /// files' ([`trim`]), kept while the objects are.
 #[derive(Default)]
-pub struct Copies(std::sync::OnceLock<Box<Kept>>);
+pub struct Copies(bald_par::Once<Box<Kept>>);
 
 struct Kept {
     bytes: Vec<u8>,
-    next: std::sync::OnceLock<Box<Kept>>,
+    next: bald_par::Once<Box<Kept>>,
 }
 
 impl Copies {
     fn keep(&self, bytes: Vec<u8>) -> &[u8] {
-        let mut copy = Box::new(Kept { bytes, next: std::sync::OnceLock::new() });
+        let mut copy = Box::new(Kept { bytes, next: bald_par::Once::new() });
         let mut slot = &self.0;
         loop {
             // Taken already: the next one, then.
@@ -64,7 +64,7 @@ pub struct Group<'a> {
 /// A relocatable object that holds and defines nothing: what an archive
 /// member that went away is now, whatever the image's machine.
 pub fn empty() -> &'static [u8] {
-    static EMPTY: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
+    static EMPTY: bald_par::Lazy<Vec<u8>> = bald_par::Lazy::new(|| {
         let names = b"\0.symtab\0.strtab\0.shstrtab\0";
         let mut out = vec![0u8; 64];
         out[..7].copy_from_slice(&[0x7f, b'E', b'L', b'F', 2, 1, 1]);

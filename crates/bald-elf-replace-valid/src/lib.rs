@@ -11,11 +11,16 @@ pub fn valid<'a>(
 ) -> Result<(), String> {
     use rayon::prelude::*;
     let changed: Vec<_> = changed.filter(|(_, data)| !data.is_empty()).collect();
-    changed.par_iter().try_for_each(|&(key, data)| {
-        let storage = bald_input_storage::LinkStorage::new();
-        storage.validate_lld_inputs(lld);
-        let object = bald_input_parse::parse_object(&storage, key, data).map_err(|error| format!("{key}: {error}"))?;
-        merged_references(object).and_then(|()| sections(image, object, lld)).map_err(|error| format!("{key}: {error}"))
+    bald_par::temp_root(|par| {
+        par.iter(&changed).try_for_each(|&(key, data)| {
+            let storage = bald_input_storage::LinkStorage::new();
+            storage.validate_lld_inputs(lld);
+            let object =
+                bald_input_parse::parse_object(&storage, key, data).map_err(|error| format!("{key}: {error}"))?;
+            merged_references(object)
+                .and_then(|()| sections(image, object, lld))
+                .map_err(|error| format!("{key}: {error}"))
+        })
     })
 }
 

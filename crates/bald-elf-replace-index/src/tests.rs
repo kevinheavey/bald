@@ -1,7 +1,6 @@
 use super::{Global, Lookup, Symbols, name_hash};
 use bald_elf_replace_elf::Symbol;
 use bald_elf_types::{STB_GLOBAL, STB_LOCAL, STB_WEAK};
-use rayon::prelude::*;
 use std::cell::OnceCell;
 
 fn global(hash: u64, symbol: u32, defined: bool, weak: bool) -> Global {
@@ -92,9 +91,14 @@ fn reading_globals_keeps_symbol_positions_weak_uses_and_invalid_name_filtering()
     {
         symbols.extend(Symbol { name, info: binding << 4, shndx: section, ..Default::default() }.encode());
     }
-    let lookup = Lookup::new(
-        [Symbols { symtab: &symbols, strtab: b"\0ref\0def\0", first_global: 1, archive: true }].into_par_iter(),
-    );
+    let lookup = bald_test_support_par::par(|par| {
+        Lookup::new(par.into_iter([Symbols {
+            symtab: &symbols,
+            strtab: b"\0ref\0def\0",
+            first_global: 1,
+            archive: true,
+        }]))
+    });
     assert!(lookup.unreadable.is_empty());
     assert_eq!(
         lookup.globals[0].iter().map(|g| (g.symbol, g.defined, g.weak)).collect::<Vec<_>>(),

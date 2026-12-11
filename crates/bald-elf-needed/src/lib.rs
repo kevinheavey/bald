@@ -488,10 +488,24 @@ pub fn bind_weak<'link>(
             (library, bounds)
         })
         .collect();
-    use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+    let providers = bald_par::temp_root(|par| weak_providers(par, files, &libraries));
+    for provider in providers {
+        indices.push(indices.iter().copied().max().unwrap_or(0).saturating_add(1));
+        dsos.push(provider);
+    }
+}
+
+/// The weak-only providers among `libraries`, each keeping only the
+/// definitions that some file references weakly and none strongly.
+fn weak_providers<'link>(
+    par: &bald_par::Par,
+    files: &[bald_input_types::FileRef<'link>],
+    libraries: &[(&SharedObject<'link>, (usize, usize))],
+) -> Vec<SharedObject<'link>> {
+    use rayon::iter::ParallelIterator;
     // Membership only: the set's order never reaches the output.
-    let mut weak: rustc_hash::FxHashSet<&[u8]> = files
-        .par_iter()
+    let mut weak: rustc_hash::FxHashSet<&[u8]> = par
+        .iter(files)
         .flat_map_iter(|file| {
             let libraries = &libraries;
             file.symbols[file.first_global..].iter().enumerate().filter_map(move |(index, symbol)| {
@@ -513,7 +527,7 @@ pub fn bind_weak<'link>(
         .into_iter()
         .collect();
     if weak.is_empty() {
-        return;
+        return Vec::new();
     }
     // Few names are weak: their lengths reject most strong references
     // before their names are measured or hashed.
@@ -522,8 +536,8 @@ pub fn bind_weak<'link>(
     for name in &weak {
         lengths[name.len()] = true;
     }
-    let strong: Vec<&[u8]> = files
-        .par_iter()
+    let strong: Vec<&[u8]> = par
+        .iter(files)
         .flat_map_iter(|file| {
             let (weak, lengths) = (&weak, &lengths);
             let metadata = (file.gsym_meta.len() == file.symbols.len() - file.first_global).then_some(file.gsym_meta);
@@ -540,11 +554,11 @@ pub fn bind_weak<'link>(
         weak.remove(name);
     }
     if weak.is_empty() {
-        return;
+        return Vec::new();
     }
-    let providers: Vec<_> = libraries
-        .into_iter()
-        .map(|(library, _)| {
+    libraries
+        .iter()
+        .map(|&(library, _)| {
             let defs =
                 library.defs.iter().filter(|(name, _)| weak.contains(*name)).map(|(&name, &symbol)| (name, symbol));
             let mut provider = library.with_defs(defs.collect());
@@ -553,9 +567,5 @@ pub fn bind_weak<'link>(
             provider.copied_dependency = false;
             provider
         })
-        .collect();
-    for provider in providers {
-        indices.push(indices.iter().copied().max().unwrap_or(0).saturating_add(1));
-        dsos.push(provider);
-    }
+        .collect()
 }

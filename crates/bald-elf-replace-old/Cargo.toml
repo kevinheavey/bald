@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-elf-replace-spans.workspace = true
 bald-input-types.workspace = true
 bald-performance-policy.workspace = true

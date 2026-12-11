@@ -53,31 +53,33 @@ pub fn resolver<'a>(
             })
             .collect();
         let entries: Vec<_> = loaded.index.iter().collect();
-        let recorded: Vec<(Vec<u8>, u64)> = entries
-            .into_par_iter()
-            .flat_map_iter(|(key, entry)| {
-                // `GsymMeta::replace_flags` marks a section definition: a name
-                // every object uses is asked of the few that define it.
-                let hits: Vec<(usize, &[u8])> = (entry.meta.iter().enumerate())
-                    .filter(|(_, m)| m.flags & (1 << 20) != 0)
-                    .filter_map(|(j, m)| Some((j, *hashes.get(&(m.len, m.h, m.c))?)))
-                    .collect();
-                let key = String::from_utf8_lossy(key);
-                // Only the object whose definition won has an entry for it.
-                let blob = (!hits.is_empty() && !placed.contains(stable(&key).as_str()))
-                    .then(|| bald_input_cache_fingerprint::decode_patch_blob(entry.patch))
-                    .flatten();
-                let place = |(j, name): (usize, &[u8])| {
-                    let input = SymbolId::from_u32(entry.first_global.checked_add(u32::try_from(j).ok()?)?);
-                    let slot = blob.as_ref()?.sym_slots.get(&input)?;
-                    let symbol = Symbol::read(symtab, slot.index() * SYMBOL_SIZE)?;
-                    let named = string(strtab, symbol.name)? == name && symbol.shndx != 0;
-                    let base = if symbol.kind() == 6 { thread_local? } else { 0 };
-                    named.then(|| (name.to_vec(), base.wrapping_add(symbol.value)))
-                };
-                hits.into_iter().filter_map(place).collect::<Vec<_>>()
-            })
-            .collect();
+        // A root of its own: the resolver is a callback the image calls.
+        let recorded: Vec<(Vec<u8>, u64)> = bald_par::temp_root(|par| {
+            par.into_iter(entries)
+                .flat_map_iter(|(key, entry)| {
+                    // `GsymMeta::replace_flags` marks a section definition: a name
+                    // every object uses is asked of the few that define it.
+                    let hits: Vec<(usize, &[u8])> = (entry.meta.iter().enumerate())
+                        .filter(|(_, m)| m.flags & (1 << 20) != 0)
+                        .filter_map(|(j, m)| Some((j, *hashes.get(&(m.len, m.h, m.c))?)))
+                        .collect();
+                    let key = String::from_utf8_lossy(key);
+                    // Only the object whose definition won has an entry for it.
+                    let blob = (!hits.is_empty() && !placed.contains(stable(&key).as_str()))
+                        .then(|| bald_input_cache_fingerprint::decode_patch_blob(entry.patch))
+                        .flatten();
+                    let place = |(j, name): (usize, &[u8])| {
+                        let input = SymbolId::from_u32(entry.first_global.checked_add(u32::try_from(j).ok()?)?);
+                        let slot = blob.as_ref()?.sym_slots.get(&input)?;
+                        let symbol = Symbol::read(symtab, slot.index() * SYMBOL_SIZE)?;
+                        let named = string(strtab, symbol.name)? == name && symbol.shndx != 0;
+                        let base = if symbol.kind() == 6 { thread_local? } else { 0 };
+                        named.then(|| (name.to_vec(), base.wrapping_add(symbol.value)))
+                    };
+                    hits.into_iter().filter_map(place).collect::<Vec<_>>()
+                })
+                .collect()
+        });
         found.extend(recorded);
         found
     }))

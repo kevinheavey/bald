@@ -276,7 +276,7 @@ struct RegularMentions<'a> {
 }
 impl<'a> RegularMentions<'a> {
     /// One parallel pass over every input's globals.
-    fn of(files: &[bald_input_types::FileRef], wrap: &'a [String]) -> Self {
+    fn of(par: &bald_par::Par, files: &[bald_input_types::FileRef], wrap: &'a [String]) -> Self {
         use rayon::prelude::*;
         let mut slots = FxHashMap::default();
         for name in wrap {
@@ -303,7 +303,7 @@ impl<'a> RegularMentions<'a> {
                 })
                 .collect()
         });
-        let (mentioned, defined) = (files.par_iter())
+        let (mentioned, defined) = (par.iter(files))
             .fold(
                 || (vec![false; count], vec![false; count]),
                 |(mut mentioned, mut defined), file| {
@@ -383,7 +383,7 @@ pub fn adjusted(
     let mut wrap_args = None;
     if args.elf.linking.ld_lld && !args.elf.dynamic.wrap.is_empty() {
         let mut elf = args.elf.clone();
-        let regular = RegularMentions::of(files, &args.elf.dynamic.wrap);
+        let regular = bald_par::temp_root(|par| RegularMentions::of(par, files, &args.elf.dynamic.wrap));
         elf.dynamic.wrap.retain(|name| {
             args.elf.dynamic.undefined.iter().any(|root| root.as_bytes() == name.as_bytes())
                 || regular.mentioned(name.as_bytes())
