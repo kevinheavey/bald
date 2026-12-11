@@ -266,7 +266,8 @@ fn apply<'a>(
             let global = &resolution.globals[id.index()];
             matches!(global.def, Definition::Section(_))
                 && (shared && global.tls & bald_resolve_types::TLS_REFERENCE != 0
-                    || kind(files, resolution, id).is_some_and(|kind| (kind == STT_TLS) != (symbol.sym_type == STT_TLS)))
+                    || kind(files, resolution, id)
+                        .is_some_and(|kind| (kind == STT_TLS) != (symbol.sym_type == STT_TLS)))
         });
         let collision = regular
             && global.is_some_and(|id| {
@@ -382,11 +383,8 @@ fn apply<'a>(
                     } else {
                         RANK_STRONG
                     };
-                    let kind = if symbol.is_common() && symbol.sym_type() != STT_TLS {
-                        STT_OBJECT
-                    } else {
-                        symbol.sym_type()
-                    };
+                    let kind =
+                        if symbol.is_common() && symbol.sym_type() != STT_TLS { STT_OBJECT } else { symbol.sym_type() };
                     let event = Event::Regular { kind, rank, visibility: symbol.st_other & 3, file };
                     found.extend(targets.iter().map(|&target| (target, (at, index, event))));
                 }
