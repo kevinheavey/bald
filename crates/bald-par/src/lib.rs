@@ -287,6 +287,18 @@ impl Par {
         rayon::spawn(move || f(&Par::new()));
     }
 
+    /// `rayon::yield_now`: run some other queued job, if any.
+    #[inline]
+    pub fn yield_now(&self) -> Option<rayon::Yield> {
+        rayon::yield_now()
+    }
+
+    /// `rayon::yield_local`: run a job from this worker's own queue, if any.
+    #[inline]
+    pub fn yield_local(&self) -> Option<rayon::Yield> {
+        rayon::yield_local()
+    }
+
     /// `pool.install(f)` from inside parallel work: `f` on another pool.
     #[inline]
     pub fn install_in<R: Send>(&self, pool: &rayon::ThreadPool, f: impl FnOnce(&Par) -> R + Send) -> R {

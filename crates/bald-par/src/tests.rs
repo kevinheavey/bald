@@ -128,3 +128,14 @@ fn a_turnstile_admits_one_holder_at_a_time() {
         }
     });
 }
+
+#[test]
+fn yielding_inside_a_lock_panics() {
+    // On a worker, where yielding runs other jobs: only the yield is inside the lock.
+    let pool = rayon::ThreadPoolBuilder::new().num_threads(2).build().unwrap();
+    let message = pool.install(|| {
+        let lock = Mutex::new(());
+        panics(|| lock.with(|_| _ = rayon::yield_now()))
+    });
+    assert!(message.contains("parallel work started inside a blocking section"), "{message}");
+}
