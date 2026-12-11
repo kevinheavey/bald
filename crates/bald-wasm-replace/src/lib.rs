@@ -69,28 +69,6 @@ impl Resolver<'_, '_> {
     }
 }
 
-/// Record a placed input's definition of `name`: the first, or a strong
-/// one over a weak one, as the link binds the name.
-fn bind<T>(map: &mut HashMap<String, (T, bool)>, name: &str, value: T, strong: bool) {
-    match map.get_mut(name) {
-        Some(had) if strong && !had.1 => *had = (value, true),
-        Some(_) => {}
-        None => {
-            map.insert(name.to_owned(), (value, strong));
-        }
-    }
-}
-
-/// Where a global name binds: a placed strong definition, else an
-/// unchanged input's, else a placed weak one. `None` for a name the link
-/// does not define.
-fn binding<T: Copy>(placed: Option<(T, bool)>, kept: impl FnOnce() -> Option<T>) -> Option<T> {
-    match placed {
-        Some((at, true)) => Some(at),
-        _ => kept().or(placed.map(|(at, _)| at)),
-    }
-}
-
 impl Resolver<'_, '_> {
     /// The output value of relocation `r` in `placing`, or why there is none.
     fn value(&mut self, oi: usize, placing: &Placing<'_>, r: &Reloc) -> Result<u64, String> {
@@ -103,7 +81,7 @@ impl Resolver<'_, '_> {
             // a definition wins over an import.
             if s.undefined() || (s.weak() && !s.local()) {
                 let kept = || bald_wasm_replace_image::kept(&self.old.functions, &self.old.replaced, s.name);
-                if let Some(body) = binding(self.functions.get(s.name).copied(), kept) {
+                if let Some(body) = bald_wasm_replace_check::binding(self.functions.get(s.name).copied(), kept) {
                     return Ok(imports + body);
                 }
             }
@@ -126,7 +104,7 @@ impl Resolver<'_, '_> {
         let address = |s: &bald_wasm_object::object::Symbol<'_>| -> Result<u64, String> {
             if s.undefined() || (s.weak() && !s.local()) {
                 let kept = || bald_wasm_replace_image::kept(&self.old.data, &self.old.replaced, s.name);
-                if let Some(address) = binding(self.data.get(s.name).copied(), kept) {
+                if let Some(address) = bald_wasm_replace_check::binding(self.data.get(s.name).copied(), kept) {
                     return Ok(address);
                 }
             }
@@ -154,6 +132,9 @@ impl Resolver<'_, '_> {
             }
             7 => {
                 let s = symbol()?;
+                if s.local() {
+                    return Err("a local global cannot be resolved by name".into());
+                }
                 self.image
                     .globals
                     .get(s.name)

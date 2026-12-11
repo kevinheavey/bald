@@ -56,6 +56,7 @@ pub struct Image<'a> {
     /// Function imports by (module, name), in index order.
     pub imports: HashMap<(&'a str, &'a str), u32>,
     pub import_count: u32,
+    pub import_types: Vec<u32>,
     pub types: bald_wasm_types::types::InputTypes,
     /// Each type's parameter count, for a plain function type.
     params: Vec<Option<u32>>,
@@ -118,6 +119,7 @@ impl<'a> Image<'a> {
             sections,
             imports: HashMap::new(),
             import_count: 0,
+            import_types: Vec::new(),
             types: Default::default(),
             params: Vec::new(),
             function_types: Vec::new(),
@@ -160,7 +162,7 @@ impl<'a> Image<'a> {
                             0 => {
                                 image.imports.insert((module, field), image.import_count);
                                 image.import_count += 1;
-                                u32_at(payload, &mut at).ok_or_else(|| unreadable("imports"))?;
+                                image.import_types.push(u32_at(payload, &mut at).ok_or_else(|| unreadable("imports"))?);
                             }
                             _ => return Err("the output imports a table, memory, global or tag".into()),
                         }
