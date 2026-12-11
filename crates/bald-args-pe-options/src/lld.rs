@@ -192,7 +192,7 @@ pub fn handle(
                 return Err(msg(format!("nested {arg}")));
             }
             pending.in_lib = true;
-            state.input.groups.set_coff_lazy(true);
+            state.input.groups.set_coff_lazy::<true>();
         }
         "end-lib" => {
             no_value()?;
@@ -200,7 +200,7 @@ pub fn handle(
                 return Err(msg(format!("stray {arg}")));
             }
             pending.in_lib = false;
-            state.input.groups.set_coff_lazy(false);
+            state.input.groups.set_coff_lazy::<false>();
         }
         "aligncomm" => {
             let value = required()?;
@@ -220,10 +220,7 @@ pub fn handle(
                 }
             }
         }
-        "pdbstripped" => {
-            required()?;
-            diagnostics.warn(format_args!("ignoring /pdbstripped flag, it is not yet supported"));
-        }
+        "pdbstripped" => state.pe.pdb_stripped = Some(required()?.into()),
         "nodbgdirmerge" => {
             no_value()?;
             pe.no_dbg_dir_merge = true;

@@ -274,6 +274,247 @@ Not reached by the 1.5 GiB limit: libmergedlo debug (0.80 GB output, -19%
 unprepared) because its pre-layout estimate is the 2 GiB cap, as for the
 2.5-6 GB debug outputs.
 
+## GC cost on release links, and why GC from roots does not pay (i9, 2026-12-10)
+
+Chrome release without ICF (Wild 0.10.0 has none), fork mode: Bald ~742 ms,
+Wild ~598. Without `--gc-sections` the gap is still ~100 ms (707 vs 607),
+so GC accounts for ~45 ms of it. By phase, GC on against off: extract +9 ms
+(the per-file edge precompute is pipelined with archive member parsing, so
+its ~400 CPU-ms mostly hides), a 14 ms gc phase, resolve -16 ms, layout
++38 ms: merge dedup needs liveness, so with GC it runs in layout (~630
+CPU-ms of merge grouping) instead of overlapped in resolve.
+
+Marking from the roots without the edge table (as Wild does) was assessed
+and dropped: it would move the ~80% of the relocation walk that live
+sections need from the overlapped precompute onto the critical path after
+resolution (~20 ms at the drain's ~16 cores) to save ~9 ms, and the
+`referenced` bitmap the full walk yields also feeds start/stop roots, dead
+globals, GNU frame roots, merge dedup and the relink cache. Edges are
+already deduplicated per section, and a relocation costs ~10 ns.
+
+The rest of the gap: archive extraction plus resolution ~225 ms against
+Wild's symbol load ~135 ms; the write (231-245 against ~157 ms that day)
+partly compaction and reclaim for large output folios, with Bald holding
+5.3 GB RSS against Wild's 4.1 GB (989k faults against 389k).
+
+## Unprepared fresh outputs still reserve early (i9, 2026-12-10)
+
+A fresh output left unprepared (the large-folio limit above, or the hybrid
+host's sub-GiB route in `bald_elf_memory::start_layout_prepopulate`) had its
+whole `fallocate` in `map_output`, serially between layout and the write:
+15-32 ms for Chrome release's 703 MB with the disk 82% full (ext4 mballoc
+scanning free-space groups). Wild overlaps its file creation too. Such an
+output now has its estimate allocated on a thread during input processing
+(`bald_output_prepopulate::reserve_fresh`, held by the link's
+`bald_output_reservation::Reservation` until `open_staged` takes it); the
+open's own `fallocate` then only extends past the estimate (512 MiB for
+Chrome: 3-4 ms). 6-8 alternating rounds: Chrome release -14 ms min (with
+ICF -5 min, -21 median), ClickHouse release -14 min / -36 median, Godot
+debug -29, Blender and PyTorch release -3..-6; TensorFlow, Firefox,
+libmergedlo level.
+
+The command-line estimate misses both ways. Chrome's 512 MiB left 158 MiB
+for the open to allocate, 8-56 ms with the disk 93% full; Blender's and
+libmergedlo's 805 MiB were over twice their images, so
+`bald_output_oversized` replaced the file and the open allocated the whole
+image (14-20 ms). On ext4 here, allocation costs ~0.06 ms/MiB, while
+cutting never-written extents costs 0.5-3 ms for 170-557 MiB, off the
+critical path on the existing shrink thread. So a bare reservation (no
+prepared pages) is now always kept and cut to size, and once resolution
+knows the live bytes the reservation grows (`Reservation::grow`) to 4/3 of
+`unmerged_image_lower_bound` (images ran 1.04-1.44x that bound). 8-10
+alternating rounds: Blender release -10 ms min / -13 median, libmergedlo
+-8 / -10, Chrome release -6 / -12 (ICF -4 / -12), Chrome arm64 -16 / -4,
+Godot release level. The open's `fallocate` over the reserved range still
+takes ~2 ms, waiting on the shrink's inode lock.
+
+## Low-width stretches of a Chrome release link (i9, 2026-12-10)
+
+A frame-pointer profile counted ~150 ms below 12 busy CPUs. The split of
+lazy members' symbols for the LLD-order drain ran on the drain pool's 8
+workers while the link pool idled waiting for extractions (7 ms); on the
+link pool it overlaps the last parses (8bb44e16ba, -9..-12 ms). The drain
+then runs alone 5-6 ms before its first extractions reach the parsers,
+spread over repeat checks, the initial read sort and first members.
+
+Resolution's numbering and precedence walks run one task per name shard,
+16 of them on 24 workers, so 8 workers idle and the slowest shard (16-22
+ms) sets the end. 64 shards (with the `unkeyed` file mask widened past
+u16, which otherwise wraps silently in release builds) was 9-17 ms slower
+on Chrome release: per-file shard offsets and per-shard passes elsewhere
+cost more than the balance saves. The shard count also orders `.symtab`'s
+globals, so changing it changes the output bytes (not `.dynsym`).
+
+## Remaining low-width stretches (i9, 2026-12-11)
+
+After the fixes above, ~108 ms of a Chrome release link ran below 12
+busy CPUs (from ~150). What the rest is:
+
+- The LLD-order drain alone for 5-6 ms before parsing resumes: every
+  queued member was scheduled for parsing before the drain, so the
+  parsers are simply ahead; only a faster drain shortens it. Overlapping
+  its setup with the walk split (4c6b02843c) cut the drain ~4 ms. Its loop
+  (~35 ms, 23.8k members) ignores removed misses (no change from skipping
+  the member view or the parse-scheduling file read, nor from prefetching
+  states and metadata 8 ahead, all pinned to P-cores). Re-measured ceiling
+  on 2026-12-11: replacing the drain with Wild's parallel closure (11.7 ms
+  instead of ~43) left Chrome release level end to end (min 676 vs 666,
+  median 682 both, 12 rounds): member parsing sets extraction's pace, so
+  no drain algorithm, however fast, speeds this link.
+- Resolution's last name shards, 5 ms at ~2 CPUs (see the 64-shard
+  note). Splitting each shard into three walks over disjoint ranges of
+  its globals (errors and displaced history merged back by occurrence
+  position; output byte-identical on all 21 suite workloads) was 15 ms
+  slower: a walk that skips an occurrence still reads it, and for a keyed
+  name decodes its key through `word_bases`/`word_bits`, about 80% of the
+  cost of resolving it (2.6x the CPU at three walks, lookahead prefetch
+  off or on). Only a pass that buckets each shard's occurrences per walk
+  avoids that, costing tens of MB of fresh memory for a ~6 ms ceiling.
+- lld-order `.rela.dyn` (Chrome links in lld mode) sorts (category,
+  symbol, offset): partitioning by category, then a stable sort per run,
+  was slower (its relative run is not presorted, and the merge sort moves
+  24-byte records rather than keys); the GNU-mode partition stays.
+- Response-file expansion, 3.5 ms on one thread for a 1.9 MB file: the
+  read's fresh pages (~1.5 ms), tokenizing (~1 ms) and the `@` scan; mapping
+  the file would change the owned-buffer design for about a millisecond.
+- `par_collect_ok`'s serial unwrap (1.5 ms after the relocation scan),
+  GNU property counts and `.eh_frame` alignment are now parallel
+  (8ef83dd525); level end to end.
+
+## Bald's phases against Wild's on Chrome release (i9, 2026-12-11)
+
+Wild's `--time` on the same link (no ICF), against Bald's `--stats`:
+opening inputs 148 ms against expand 136-160; Wild's symbol load (52),
+resolution (30 + 14 for alternative definitions) and section resolution
+(37), 133 ms in all, against Bald's parse + extract + resolve, ~227 (9 +
+121 + 97); layout with GC and string merging 140 against gc + layout
+165; writing ~146 of real work (plus 66 waiting for output creation)
+against 144. The gap is in symbol handling, and resolve (which also
+holds COMDAT dedup, GC marking, unwind and layout's prepass) is the
+largest single piece, at ~15 CPUs.
+
+Extract itself is throughput-bound: 1.9 CPU-s with no dominant site.
+21% of it is page faults (CREL rows, the lazy table's metadata and
+provider arrays, the worklist, parse and GC precompute output), 40%
+of them already huge pages. Advising huge pages from an arena's first
+2 MiB block for wide pools left extract's faults at 136k (from 146k)
+and the link level. A serial 14 ms walk grouping every file's FDEs in GC
+precompute's assembly and a 5 ms imbalanced seed-definition pass were
+made parallel (f7a059299e); the latter also fixed a racy load-then-store
+raise of definition states.
+
+## Startup input pricing is not a lever (i9, 2026-12-10)
+
+Pricing Chrome's 19k command-line inputs (`prime_input_sizes`) takes ~4 ms
+of wall time on ~32 threads, ~1.5 ms above a C loop doing the same work
+(serial spawns at ~40 us each, then ~0.6 ms before each thread runs; the
+stats themselves run at the C rate). Fewer threads did not help (1024
+inputs per worker level, 2048 slower), nor did delaying heap huge-page
+advice past it. Wild spends its first 20+ ms on one CPU; Bald is wide from
+~14 ms. Moving `@` scanning after the length filter in
+`bald_layout_version_checks::expected_definitions` cut that pass from 1.7%
+to 0.25% of user cycles.
+
+## LLD-order extraction drain on Chrome release (i9, 2026-12-10)
+
+The longest serial stretch of a Chrome release link (no ICF) is the
+LLD-order archive drain (`bald_resolve_extract_drain::lld_order::settle`):
+23.8k members extracted, 2.78M of their symbols walked (1.45M definitions
+raised, 1.10M undefined references with a lazy entry, 305k references
+queued), 58-76 ms on one thread while the 23 other workers parse what it
+extracts and idle about a third of the time. About half of it is
+`append_references`, a quarter `settle` itself. Tried, no change to the
+drain or the link: prefetching each member's symbol, metadata and entry
+arrays whole plus lazy states 8 symbols ahead; pinning the drain to the
+P-cores (its time is bimodal, ~60 or ~72 ms, on E-cores and on P-cores
+whose SMT sibling is busy alike). The drain is order-dependent and runs at
+~12 ns per symbol; shortening it needs less serial work per symbol, not
+placement or prefetching.
+
+Why prefetching did nothing: only ~110k of the walk's loads missed L2. It
+was branch-bound, ~28 cycles per symbol, about 10 of them mispredictions
+(one per two symbols) as definitions and references interleave. Splitting
+each member's symbols by kind ahead of the drain (`bald-resolve-extract-
+walks`: definitions to raise, then references to check, names without an
+entry dropped) cut `append_references`' cycles ~5x and the drain under perf
+from 68 to 41 ms. Raising a member's definitions first only drops
+references to names it defines itself, which popping would settle anyway;
+the drain equivalence tests compare both walks with and without commons.
+The lists cost ~0.5% of the link's cycles to build for every member: built
+in the link pool at the drain's start they queued behind member parsing
+and took the whole gain, so they are built on the drain's own pool.
+Chrome release -8 ms median over 16 alternating rounds (~1%), outputs of
+nine release links byte-identical; it applies only when no extraction
+causes are reported.
+
+Smaller serial pieces fixed the same day: `gc_relocation_candidates` walked
+every global on one core (~5 ms), and the Arm CMSE veneer object was
+searched for by name in every link (e28fa3d587).
+`resolve_mid_exclusions`' tail runs on ~8 of 16 shards for ~20 ms; finer
+sharding was measured before (32/64 shards: noise or slower).
+
+## Parallel LLD-order selection on Chrome release, re-measured (i9, 2026-12-10)
+
+`bald_resolve_extract_unordered` refused Chrome release twice: at its
+shared-library gate (167 reference events from libraries, all strong) and
+at `exposed_drain`. The first gate is stricter than lld needs: only a weak
+binding (a weak library reference, or a weak reference in a loaded member)
+skips later library references, so strong events with no loaded weak
+reference are plain references. With that narrowed and `exposed_drain`
+bypassed, the plan matched the ordered drain exactly (23,821 members, with
+and without ICF; `BALD_INTERNAL_VERIFY_UNORDERED=1`), but the link was
+12 ms slower (724 vs 712 median, 12 rounds). The plan's own costs: the
+definers index 20 ms (C++ archives' millions of repeated definitions defeat
+the table's 2^18 record, so every member's definitions are walked on the
+8-thread plan pool), roots 12 ms (512k root references, scattered state
+and definer lookups; no faster on the plan pool), relaxation 26 ms,
+committing 10 ms: ~70 ms against the ordered drain's 41. The narrowed gate
+is kept as a patch (`~/bald-patches/unordered-strong-dso-references.patch`
+on the i9) until a link that passes `exposed_drain` shows it pays.
+
+## What lld-exact member selection costs (i9, 2026-12-10)
+
+Measured by replacing the LLD-order drain with Wild's rule (a parallel
+closure: a strong reference to a name nothing defines yet loads its
+provider, in any order; experiment only, patch
+`~/bald-patches/wild-rule-selection-experiment.patch`). Chrome release
+without ICF: selection 8-11 ms instead of the drain's ~40, 23,763 members
+loaded instead of lld's 23,821, extract 111-123 ms against 115-122, link
+min 686 both, median 696 against 712 (12 rounds). Member parsing, which
+overlaps the drain, sets extract's pace either way. Matching lld's selection
+costs at most ~2% here; the ~100 ms gap to Wild is elsewhere.
+
+## Extraction setup on Chrome release (i9, 2026-12-10)
+
+Selection's steps before the drain, measured from `select_live_inputs`'
+entry: lazy table ~15 ms (12 since `4afa27d978`'s per-shard definition
+records), seeds ~5.5, member resolution ~6.5, queue setup in `extract` ~6-7
+(filter 2.1, splitting per-file results 0.9, copying 512k queue entries 1.9
+and their causes 1.0), the drain ~40-45 (since `d0b1457744`), and member
+parsing outlasting the drain by 2-10 ms. Tried and not kept:
+- reserving each file's kept seeds up front: 6.35 vs 6.46 ms, noise;
+- recording each definition row's entry while building the table, so member
+  resolution probes only references (patch
+  `~/bald-patches/recorded-definition-entries.patch`, i9): resolution
+  6.4 -> 5.4 ms, but the build 16.5 -> 25.3 ms (2.9M scattered row writes
+  from 16 shards and a pass over 1.5M entries to map slots to final
+  ordinals). As with merge dedup's direct tables, scattered writes cost more
+  than the lookups they save.
+The seed scan already reads names' hashes from the parse metadata; nothing
+left there to remove.
+
+## Input copies against mappings, again (i9, 2026-12-10)
+
+On Chrome release (no ICF, fragmented memory, ~670 MB of free 2 MiB
+blocks) 24.6% of the link's busy CPU samples are in page-fault handling;
+the largest share, ~10% of all busy CPU, is `pread` copying inputs below the
+read cutoff into fresh arena pages (only 29% of fault time is zeroing).
+Mapping instead, 6 alternating rounds: every input mapped (cutoff 0) 720 ms
+against 706; every input mapped with `MAP_POPULATE` 884; populate above
+16 KiB or 64 KiB 827 and 751. Populating synchronously under the mapping
+lock costs far more than the copy's faults. The copy stays; expand already
+matches Wild's input opening (~150 ms) on this host.
+
 ## Fully cold inputs
 
 `bench-cold-inputs.py` evicts file data, but dentries and inodes stay cached.
@@ -399,6 +640,207 @@ Set aside then:
   where the mtime may move at write-back and the save can run in the
   early-exit worker.
 
+## PE `#include` edits without the selection retry (Debug Clang, 2026-12-10)
+
+An `#include <cstdio>` edit used to decline its first re-placing attempt
+("archive selection dependencies changed") and retry with the archives'
+selection worked out again (~0.65 s). The object's selection dependencies
+(`bald_pe_incr_namespace::dependencies`, recorded per owner) had changed
+only in ways the selection walk cannot see:
+
+- New references to CRT imports. A name in `State::importable` has an
+  import member as its first definer in the link's archives (patches keep
+  that so: expand refuses a rebuilt archive that gains an earlier native
+  definer); the walk fetching it, at any point, loads only that member,
+  which defines nothing else and refers to nothing. Such references are
+  not dependencies, unless the image resolves the name to an object's
+  definition (an earlier fetch would duplicate it) or the image GUID
+  hashes the imports in order (no PDB).
+- New string literals: definitions of names the image neither defines nor
+  refers to. A check passes when the dependencies without them match the
+  recorded ones; the recorded row keeps them.
+- Definitions and references reordered among each other: the walk adds an
+  object's definitions, then follows its references
+  (`bald_pe_extract_scan::queue`), so each list keeps its order but not
+  their interleaving.
+- `/FAILIFMISMATCH` moved among the directives: its values count, sorted,
+  not its place.
+
+The edit now patches on its first attempt: ~0.65 -> ~0.34 s, the same as a
+body edit. Over three `#include` steps the image equals the retry path's but
+for its fresh CodeView GUID; two ten-minute runs of
+`fuzz-pe-relink-behavior.py` (17,900 edits) found nothing.
+
+## PE edit replays on captured applications (2026-12-10)
+
+`scripts/bench-incremental-windows-apps.py` replays the same edit kinds
+through a captured application's own Ninja build (Blender, O3DE's launcher):
+it edits a library source, rebuilds the link's inputs and relinks from the
+captured command line, dropping `/OPT:REF`, which turns `/INCREMENTAL` off
+as in lld-link. Run it after a full link has the inputs in the cache: a
+link right after a rebuild reads them cold (4.7 s against 1.5 s on Blender).
+
+Blender 4.5 (Release, clang-cl, RTTI) fell back to full links on every edit
+at first, for reasons the Debug LLVM replay never meets:
+
+- C++ vtables with RTTI are COMDATs selected by size (`largest`); placement
+  refused any object holding a COMDAT selected by contents. It now keeps
+  them when the object's copies (selection, key, size, bytes) are as the
+  full link recorded (`bald_pe_incr_refs::policy::comdat_selection_digest`):
+  with every other copy unchanged, so is every choice.
+- Asserts embed `__FILE__:__LINE__` strings, so moving lines renames string
+  literals: definitions of names only their object defines and uses are no
+  longer selection dependencies (`namespace::dependencies`' `private`),
+  decided alike when recorded and when a patch checks.
+- Weak externals' auxiliary records hold their target's symbol index, which
+  moves when an edit adds symbols before it: the target is hashed by name,
+  and only the search mode of the record.
+
+Every Blender edit kind then patches on its first attempt, 0.16-0.36 s
+against 1.33-1.52 s full links; the patched image passes the capture's
+Python fixture. Testing the private definitions costs two name lookups
+each, so they run in parallel and once per patch (`SelectionDependencies`).
+
+O3DE's launcher (MSVC `/Zi`) did not patch at all: its objects' types live
+in compiler PDBs (LF_TYPESERVER2), one per library, which every recompile
+appends to, and the patch refused a changed input it does not link. Each
+compiler PDB's type map is now kept once, in a `/bald-type-servers` stream
+of the linked PDB, with its record counts and a digest of them
+(`bald_pdb_incremental_state::servers`); module states name the PDB. A
+patch accepts a changed MSF input that a recorded entry names, checks that
+its first records are the recorded ones (else it was written anew: full
+link), merges only the appended records, and appends their indices to the
+stream. Full links scan each compiler PDB's shared map once, not once per
+module that names it.
+
+First edits of an archive member then still linked in full, for two
+reasons. The cold path (`bald_pe_incr_cold`), which rebuilds a member's
+detail from where its contributions lie, wanted every COMDAT it provided at
+a section start, but a COMDAT in an ordered group (`.tls$` of a
+function-local `thread_local`, `.rdata$r` RTTI) has its place in the
+group's row; such a COMDAT now keeps that place. And the stream held only
+the maps of modules the full link recorded in detail: it now holds every
+compiler PDB's, and a module with no recorded state finds its map by the
+GUID its LF_TYPESERVER2 names. Each chunk holds its indices as zigzag LEB128
+differences: O3DE's 28 million take 32 MB, not 113 MB, and a patch reads
+them in 6-26 ms. Every edit of the replay now patches, 0.26-0.51 s against
+2.6-2.7 s full links.
+
+A warm `/INCREMENTAL` full link of the launcher takes 2.97 s against 2.38 s
+without the cache (medians of 5). The use counts counted every module's
+copy of a shared compiler-PDB map, hundreds of millions of increments: each
+map is now counted once, weighted by its modules (2.84 s). What remains is
+spread thin (CPU stacks, `scripts/windows-cpu-stacks.md`): recording the
+state (~1.0 CPU-s), input fingerprints (0.65), archive digests (0.35) and a
+dozen smaller records, and large-page allocation landing beside
+`comdat_info`, which then runs on half the CPUs. Neither moving the compiler
+PDBs' stream buffers to ordinary pages (2.84 s against 2.77 s, 7 rounds)
+nor turning large pages off for the whole link measured better beyond the
+incremental arm's noise (2.76-3.24 s across rounds): kept as they are.
+
+That attribution was wrong: the input cache costs nothing (a cache-on link
+without `/INCREMENTAL`: 2.35 s against 2.37 s), and the incremental link's
+worker uses only 2.6 CPU-s more before it releases the build. Its threads
+waited. Before linking, the input cache read every compiler PDB (1.9 GB)
+into memory to note its content, which the type merge then read from its
+file again: 400,000 page faults on the critical path, counted in
+`pe-comdat-info`. Like archives, compiler PDBs are now mapped
+(`bald_input_io::is_mapped_file`); the cache digests them after the
+release, and drops a digest whose file changed meanwhile. Then, of what
+only the next patch needs, the PDB's module type states and use-count
+tables are worked out after the release (`bald_pe_pdb::Incremental`), the
+data-CRC positions are gathered in parallel, and the reserve's passes over
+every placement run in parallel. Warm `/INCREMENTAL` full links, medians
+of 7: 2.48 s against 2.37 s without `/INCREMENTAL`, from 2.76 s. What
+remains is the incremental layout itself (interior code references while
+relocating, slot sizes while sorting, a larger PDB), the compiler-PDB maps
+stream, and the members' selection facts (24 ms, first links only: later
+links rewrite only changed archives' records).
+
+Those facts are now written after the release too: when extraction ends,
+its name lookups and each member's (slot, offset, bytes) move to a
+`bald_pe_selection_facts::Pending`, whose job finds each member's parse
+among the link's objects by its bytes. (Keeping the extraction cache for
+the job instead kept its shared objects alive past the point the link
+takes them over whole: every link failed.) Relocation's interior-reference
+proof collects a section's targets and takes its object's lock once, not
+once per relocation, and the compiler-PDB maps are encoded beside the
+module streams. Medians of 9: 2.49 s against 2.42 s without `/INCREMENTAL`;
+the arms alternate, and a link right after its own arm's previous one runs
+~0.15 s slower (that run's 1.5 GB of outputs were just deleted): counting
+only the others, 2.40 s against 2.31 s. What remains is the incremental
+layout: slots in every section, its reserve, interior references, a larger
+image and PDB.
+
+A patch then took 0.25-0.44 s. A module's type-server record changes as
+its compiler PDB grows, which read the whole TPI (450 MB, 41 ms) on every
+patch; the changed compiler PDBs are now checked first, and the TPI is read
+only when one gained TPI records, as a new type adds (a body edit adds only
+IPI records). Body and comment edits: 0.30-0.38 s -> 0.25 s. The replay's
+`print` edits failed to compile in O3DE, whose warnings are errors (`getenv`
+is deprecated, C4996): the harness silences that warning around its line.
+
+Godot 4.4 (SCons, clang-cl, static CRT): every edit kind patches,
+0.12-0.26 s against ~0.75 s full links, and the patched editor passes the
+capture's GDScript fixture. Two fixes got edits of
+`core/object/object.cpp` there:
+
+- An inline variable's dynamic initializer is a `.CRT$XCU` COMDAT beside
+  it. An object whose copies another object provided placed nothing in
+  the CRT table, so the full link recorded no ordered owner for it; the
+  patch then counted its grouped sections as new geometry and laid the
+  whole table out again, libcmt's `guard_support.obj` (`.00cfg`, which
+  re-placing refuses) with it. Such an object now stays out of the groups
+  while its copies are still another's.
+- A plain reference to a name an archive member loaded before the edited
+  one defines is not a selection dependency: the walk meets it defined.
+  Members load in image order; command-line objects do not, so only
+  members count. `print`'s `getenv`/`fputs` still retry: the CRT members
+  defining them load after the edited object.
+
+## PE relinks of real commits (Debug Clang, 2026-12-11)
+
+`scripts/bench-incremental-windows.py --commits A..B` replays a range of
+real commits instead of synthetic edits: LLVM release/22.x from 22.1.1 to
+22.1.8 (179 commits, every one of them rebuilding some of clang.exe's inputs)
+through the Debug clang replay tree, `bald-incremental` against `bald-full`,
+EPYC 9254. LLVM's default `LLVM_APPEND_VC_REV=ON` stamps the commit into
+`VCSRevision.h`, so each commit rebuilds `Version.cpp`, `LTO.cpp`,
+`AsmPrinter.cpp` and `IRSymtab.cpp`, which each hold a copy of one string
+literal whose name hashes the revision.
+
+At first none of the first five commits patched: the four copies rename the
+literal together,
+so the patch saw changed discarded COMDATs (`discarded_comdats` is only a
+digest) and a member, `Version.cpp`'s, that might no longer be pulled in.
+Each fallback cost ~1.8 s against a 1.37 s plain link. With the stamp off,
+34 of 66 linked commits patched (0.33 s median); the rest of the C++ fixes
+added or renamed inline functions and fell back the same way.
+
+What changed, all commits replayed with the stamp on:
+
+- A rebuilt member still pulled in by a plain definition something else
+  refers to is not "no longer needed" (`bald_pe_incr_pull::drop`).
+- The full link records which names it kept as ANY COMDATs, and those some
+  copy of which selects by size or contents. A changed discarded set is
+  accepted when every discarded copy and the kept one are ANY, the kept one
+  comes earlier in input order and the section defines no other name
+  (`place::discards_hold`). That check is linear: per discarded copy, it
+  cost 6.2 s on `SemaTemplateInstantiate.cpp`'s object.
+- The 4 GiB input budget is checked from the inputs' sizes before reading
+  them (a version bump's fallback, 1.7 -> 1.4 s).
+- Hot members are bounded by a sixteenth of the objects' bytes (at least
+  64 MiB), not only by count: header edits had marked 445 members hot,
+  doubling `.text` (157 -> 354 MB) and the state (60 -> 300 MB), so every
+  later patch and full link slowed.
+
+Result: 164 of 179 commits patch, 0.60 s median; all 179 links take 137.7 s
+against 245.1 s for plain links. The 15 fallbacks: seven version bumps (budget),
+six reselections or discarded-set changes the check cannot prove (a winner
+after the object, or a section with other names), one "no longer defines the
+name it had", and one header edit rebuilding ~300 members that runs out of
+`.rdata` reserve only after 3 s of detail, reselection and placement work.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of
@@ -465,6 +907,98 @@ On Windows (48-CPU EPYC 9254, 24 cores), measured 2026-12-10:
   Clang 4.3 s, Godot 4.8 s. Raising at the wait alone left 8-9 s: helpers
   that started later lowered themselves again, and the PDB writers stalled
   4.9 s faulting pages that the early map's starved helpers had begun to.
+- **Where Chrome's kernel time goes.** 56 of its ~160 CPU-s are kernel, 45 of
+  them first-touch faults on mapped inputs (COFF parsing 9.4, CodeView type
+  records 9.3, the GUID hash 8.5), about 6.2 million faults in all. Reading
+  more inputs instead (the PDB-link floor lowered from 8 MiB to 1 MiB or 64
+  KiB) cut faults to 5.0 and 4.1 million but took 6.06 and 6.84 s against
+  5.42: copying through the file cache costs more than the faults. Keep 8
+  MiB. The GUID hash's faults are not waste: with each object's digest taken
+  from its name and length instead, Chrome linked in 5.72 s against 5.49 (8
+  rounds). Worked out beside COMDAT, GC and ICF planning, it faults inputs in
+  on spare threads ahead of the phases that read them.
+  Touching every object's non-debug sections first, before that hash, only
+  moved faults between phases (gc-targets -45 ms, icf-refine -115 ms,
+  icf-base +60-140 ms; Chrome 5.55 s against 5.50, 10 rounds): the process
+  faults at one rate, and Chrome faults about 25 GB of input, nearly all of
+  it debug information the PDB must read. Phase fault counts are the whole
+  process's: icf-base's 1.1 million are mostly that hash's, not ICF's.
+- **Not adopted: large pages acquired ahead.** The local branch
+  `large-page-ahead` has a helper acquire the magazines' next large pages
+  above the allocator's top once a link has carved 256 MiB. Rebased onto
+  c67a46b1e5 (2026-12-10, 200 GiB free and zeroed): Chrome's threads spent
+  0.85 s acquiring large pages instead of 1.61 (23 GiB of 39.7 ahead), yet
+  it linked in 5.538 s against 5.526 (10 rounds, identical DLLs); Clang,
+  Godot, LLD, Blender and O3DE 0.984-1.010, noise. Acquisition is off the
+  critical path already. As on 2026-12-09, keep it for a workload that
+  shows a need.
+- **Not adopted.** PDB writers 12 and 16 instead of 8 (Chrome 6.00 and 5.91 s
+  against 5.92, noise). Writing the type streams (35% of Chrome's PDB) early
+  would compete with the PDB prefault, which already faults at the process's
+  limit from the type merge to the write.
+- **Small serial pieces, measured 2026-12-10.** Resolving PDB object names
+  in parallel and reading each member header once per load: Chrome 5.586 ->
+  5.513 s (10 rounds; pe-comdat-info ~104 -> ~78 ms), apps unchanged. Not
+  adopted: ICF folds written in parallel in placement (pe-section-layout
+  188 -> 185 ms, Chrome 5.535 -> 5.575 s, noise; the serial loop is not
+  where layout's time goes), and classifying `next_pe_default_library`'s
+  inputs into one flat array (54 -> 45 ms over the whole link).
+- **Without large pages, the cost is the kernel's, not the TLB's.** Clang
+  links in 0.76 s without large pages against 0.56 (Godot 0.90 against
+  0.69). Its process tree took 12.5 kernel CPU-s against 7.0 and the same
+  user time (12.2 against 11.8), for 1.07 million more faults (1.89 million
+  against 0.82): about 5 µs a fault, though one thread faults fresh memory
+  at 14 GiB/s (0.27 µs a page) and 48 at 88 GiB/s on their own. In the
+  link, fault handling took 10.2 kernel CPU-s against 4.5: working-set
+  inserts (`MiAddWorkingSetEntries`) 3.6 against 1.6, page-table locks
+  (`MiFastLockLeafPageTable` under `MiResolvePageTablePage`) 1.2 against
+  0.2, and the input mappings' own faults slowed with them. Only 2.7 CPU-s
+  are the fresh pages' own faults, 1.1 of them in Rayon collects. Dependent
+  random reads over 4 GiB were 32% slower on 4 KiB pages on one thread,
+  14% on 24, but the link's user time barely moved. Not adopted: starting
+  the region on a 2 MiB boundary so that chunks own their page tables
+  (0-2%, noise); `VirtualLock` to fault ranges in (3.8 GiB/s, one lock for
+  every thread); `PrefetchVirtualMemory` (does not fault fresh memory in); a
+  working-set minimum of 8 GiB (Clang 4.6%, Godot 2.5% faster; 1 GiB did
+  nothing, and on a desktop 8 GiB would push other programs out). What
+  remains is touching fewer fresh pages: Clang's link holds 4.8 GiB.
+  Its commits (ETW `VirtualAlloc` stacks, `scripts/windows-cpu-stacks.md`'s
+  tools) rise steadily to a 4.4 GiB peak at the end of the link and are not
+  returned before exit, so little is freed to be reused: Linux's sharing and
+  splitting of freed chunk-sized blocks, enabled on Windows, took as many
+  large pages (Clang 4,874 MiB against 4,850) and timed within noise. Of the
+  magazines' fresh chunks, the PDB takes about two thirds: each type source's
+  parsed records, order and hashes about 960 MiB (`SourceBuffers`; a
+  `Record` is 24 bytes), grouping entries and maps about 550 (`Entry` is 16
+  bytes with padding, its hash a copy of the source's), module collection
+  548 (relocated `.debug$S` copied into `Module`) and module streams 306
+  (built in memory, then copied into the mapped PDB); member parsing takes
+  200. At roughly 50 ms of Clang's link per GiB of fresh pages without large
+  pages, each is a few percent at most. Grouping from one packed array per
+  batch (b148712076) took Chrome from 42.3 to 39.5 GiB and Clang from 4.86
+  to 4.37. Not adopted: a 16-byte `Record` (a pointer, a 16-bit length, and
+  the namespace in the reference count's top bit, behind accessors) saved
+  60 MiB of Clang's, 300 of Blender's and 54 of Chrome's, which links its
+  types mostly from type servers, and timed within noise (Chrome 5.542 ->
+  5.578 s); not worth a breaking change to a type ten crates use.
+- **A default-library round resumes the selection walk.** lld-link mode
+  replays its selection queue whenever a round adds libraries. Chrome's
+  second round exists for `libvcruntime` and `libucrt`, which `libcmt`'s
+  `initializers.obj` names; the entry point loads it, in the first fallback
+  round. The walk keeps a checkpoint just before it parses the first member
+  naming a library not read (`bald_pe_extract_queue::Checkpoint`), and the
+  next round resumes there when its inputs agree. Chrome's second round
+  fell from about 140 to 115 ms (Chrome 5.635 -> 5.598 s, 10 rounds); six
+  other apps, 12 rounds each, were unchanged. Most of what remains is new
+  work, the CRT members those libraries supply. A checkpoint at the end of
+  the first stage instead never applied to Chrome, and copying the stage
+  cost Clang 1.5-3.5%.
+- **Under load the host's scheduler decides.** Windows Server's long fixed
+  quanta (`Win32PrioritySeparation` 0x02) leave a woken worker waiting for a
+  busy loop's whole quantum at every phase boundary: beside a busy loop per
+  CPU Clang took 3.2-4.3 s (LLD 4.0-4.4). With desktop quanta (0x26) it took
+  2.04 s (LLD 4.08, idle 0.57 and 2.53); 24 workers timed 1.79 s, within the
+  noise of 1.1-2.6 s runs.
 
 Two degraded-machine leads that were not lessons, measured 2026-12-10:
 
@@ -480,3 +1014,36 @@ Two degraded-machine leads that were not lessons, measured 2026-12-10:
   terms: busy CPUs 114 ms (LLD 189, Wild 290, Mold 509), with a dirty backlog
   too 123 ms (LLD 218). Cold, Wild leads by 5 ms (39 against 44) of a ~32 ms
   disk floor.
+
+## stage-gc x16 against Wild: parked (2026-12-11)
+
+Bald 72 ms against Wild's 61 ms (12 threads, CCD0). The gap is work, not idle
+workers: Bald executes ~810 M more cycles (3.72 G against 2.91 G) with ~11 of 12
+workers busy, which at 12 threads is the whole gap. x16 keeps ~1% of its input
+(2.1 M sections, one live per file, reached as one 16,000-step chain), and Bald
+does its per-section and per-relocation work over the whole input before GC:
+
+- GC: edges for all 2 M relocations (every one a cross-file global call) and
+  targets for every referenced global, ~+315 M cycles. Per relocation the
+  precompute is already ~50 cycles, mostly the cold read; relocation checks are
+  already deferred into it on GC links (one read, not two).
+- Section classification before GC (the classify prepass), ~140 M cycles.
+- Resolution of every name, ~+200 M cycles; the symbol-id rewrite (branch
+  `rewrite/symbol-ids`) measured that a Wild-style producer costs what the
+  walk costs, and that per-row consumers could save at most ~1-2 ms here.
+
+Wild does the same work only for what its traversal reaches. Every lazy variant
+measured so far loses on main: the lazy mark loses its overlap with resolution's
+tail (x16 +2.8 ms, Zed +46..54); lazy targets overlapped with the tail moved x16
+by ~0.5 ms each way. An adaptive policy (lazy where few member definitions are
+referenced) could protect Zed but would not make x16 win. Not a lever, either:
+startup (`bald --version` 1.45 ms against Wild's 2.58), the archive member scan
+(~410 M cycles against Wild's ~490 reading symbols), merge-string validation
+(31 M cycles, no measurable change), splitting the resolution walk's 16 shards
+for 12 workers, and huge-page advice (x16 +3 ms without).
+
+Landed on the way: back-to-back links no longer read an earlier link's
+teardown as load (ad67069612; x16 back to back 131.6 -> 81.5 ms), no fresh
+output preparation before GC for reservations up to 256 MiB (10dba8c746, x16
+-3.5 ms), one-pass selection without growing lists (25f3afad2e, -1.2 ms), and
+`Global` without its address (d95fdf248b, Zed -7.3 ms).

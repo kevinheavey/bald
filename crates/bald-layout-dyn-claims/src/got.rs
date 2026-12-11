@@ -58,7 +58,7 @@ pub(super) fn configure(
             outsecs.secs[id].size = count * stride;
             outsecs.secs[id].entsize = stride;
             outsecs.secs[id].set_generated_alignment(align);
-            outsecs.secs[id].combine_with(plan.out_sec, false);
+            outsecs.secs[id].combine_with::<false>(plan.out_sec);
             outsecs.secs[plan.out_sec].align = outsecs.secs[plan.out_sec]
                 .align
                 .max(bald_layout_script_types::header_align(align, plan.subalign, false));

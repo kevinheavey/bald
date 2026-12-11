@@ -74,19 +74,58 @@ pub fn resolve_with_synthetics<'a>(
             bald_pe_symbol_events::events(index, object, prepared, &options.command_absolute_values, collect_aliases)
         })
         .collect();
-    let groups: Vec<Vec<_>> = pending
-        .par_iter()
-        .map(|(_, events)| {
-            events
-                .iter()
-                .filter_map(|event| {
-                    if let Definition::Input(name, definition, _) = event { Some((*name, *definition)) } else { None }
+    // With the link's name table, the definitions are indexed by name ID.
+    let mut definitions = match prepared.names {
+        Some(table) => {
+            let groups: Vec<Vec<_>> = (pending.par_iter().enumerate())
+                .map(|(object_index, (_, events))| {
+                    let ids = objects[object_index].name_ids(table.table());
+                    let id = |symbol: usize| ids.and_then(|ids| ids.get(symbol)).copied().filter(|&id| id != u32::MAX);
+                    (events.iter())
+                        .filter_map(|event| {
+                            let Definition::Input(name, definition, symbol) = event else { return None };
+                            Some((*name, id(*symbol), *definition))
+                        })
+                        .collect()
                 })
-                .collect()
-        })
-        .collect();
-    let mut definitions = NameMap::from_groups(&groups, |_, _| {});
-    drop(groups);
+                .collect();
+            NameMap::from_groups_with_ids(&groups, table, |_, _| {})
+        }
+        None => {
+            let groups: Vec<Vec<_>> = (pending.par_iter())
+                .map(|(_, events)| {
+                    (events.iter())
+                        .filter_map(|event| {
+                            if let Definition::Input(name, definition, _) = event {
+                                Some((*name, *definition))
+                            } else {
+                                None
+                            }
+                        })
+                        .collect()
+                })
+                .collect();
+            NameMap::from_groups(&groups, |_, _| {})
+        }
+    };
+    // Each name's first input definition, as `definitions` holds it, by name
+    // ID where every input definition's symbol has one: found without
+    // hashing each name again.
+    let first_by_id = prepared.names.and_then(|table| {
+        let mut first = vec![u64::MAX; table.count()];
+        for (object_index, (_, events)) in pending.iter().enumerate() {
+            let ids = objects[object_index].name_ids(table.table())?;
+            for event in events {
+                if let Definition::Input(_, _, symbol_index) = event {
+                    let slot = first.get_mut(*ids.get(*symbol_index)? as usize)?;
+                    if *slot == u64::MAX {
+                        *slot = ((object_index as u64) << 32) | *symbol_index as u64;
+                    }
+                }
+            }
+        }
+        Some((first, table.table()))
+    });
     let collect_publics =
         !allow_multiple_definition && prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb());
     let duplicates: Vec<_> = pending
@@ -100,9 +139,18 @@ pub fn resolve_with_synthetics<'a>(
             let duplicate = events.iter().enumerate().find_map(|(index, event)| {
                 match event {
                     Definition::Input(name, _, symbol_index) => {
-                        let first = definitions.get(name).expect("every input definition was indexed");
-                        if !first.is_source(object_index, *symbol_index) {
-                            return Some((index, first.source_object().unwrap()));
+                        let by_id = first_by_id.as_ref().and_then(|(first, table)| {
+                            let id = objects[object_index].name_ids(*table)?[*symbol_index];
+                            first.get(id as usize).map(|&source| ((source >> 32) as usize, source as u32 as usize))
+                        });
+                        let (first_object, first_symbol) = by_id.unwrap_or_else(|| {
+                            definitions
+                                .get(name)
+                                .and_then(|first| first.source())
+                                .expect("every input definition was indexed")
+                        });
+                        if (first_object, first_symbol) != (object_index, *symbol_index) {
+                            return Some((index, first_object));
                         }
                         if collect_publics {
                             publics.push(*symbol_index);

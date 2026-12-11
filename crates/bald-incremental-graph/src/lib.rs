@@ -18,12 +18,16 @@ pub struct Result {
     pub live: Vec<bool>,
     pub reused: usize,
 }
-pub fn identity(origin: &[u8], index: usize) -> Id {
+fn identity_key(origin: &[u8]) -> [u8; 32] {
     // Preserve Key::bytes(origin) followed by Key::word(index), without growing
     // a heap buffer for this fixed-size persistent identity encoding.
     let mut key = [0; 32];
     Le::put_at(&mut key, 0, origin.len() as u64);
     key[8..24].copy_from_slice(&XxHash3_128::oneshot(origin).to_le_bytes());
+    key
+}
+pub fn identity(origin: &[u8], index: usize) -> Id {
+    let mut key = identity_key(origin);
     key[24..].copy_from_slice(&(index as u64).to_le_bytes());
     XxHash3_128::oneshot(&key).to_le_bytes()
 }
@@ -33,13 +37,11 @@ pub fn append_identities(ids: &mut Vec<Id>, origin: &[u8], count: usize) {
     if count == 0 {
         return;
     }
+    let mut key = identity_key(origin);
     if count == 1 {
-        ids.push(identity(origin, 0));
+        ids.push(XxHash3_128::oneshot(&key).to_le_bytes());
         return;
     }
-    let mut key = [0; 32];
-    Le::put_at(&mut key, 0, origin.len() as u64);
-    key[8..24].copy_from_slice(&XxHash3_128::oneshot(origin).to_le_bytes());
     ids.extend((0..count).map(|index| {
         key[24..].copy_from_slice(&(index as u64).to_le_bytes());
         XxHash3_128::oneshot(&key).to_le_bytes()

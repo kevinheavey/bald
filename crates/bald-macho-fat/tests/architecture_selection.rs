@@ -43,6 +43,7 @@ const fn fixture(wide: bool, cpu: i32, members: [u8; 2]) -> [u8; 107] {
 static INTEL: [u8; 107] = fixture(false, X86, [8, 3]);
 static APPLE: [u8; 107] = fixture(true, ARM, [0, 2]);
 
+#[allow(dead_code, reason = "called through kani::stub")]
 fn unexpected_format(_: std::fmt::Arguments<'_>) -> String {
     panic!("formatted a diagnostic despite a matching CPU")
 }

@@ -171,7 +171,7 @@ fn define<'a>(
         defined.push((b"__IAT_end__", at, id));
     }
     let mut text_refs = 0u8;
-    for object in objects {
+    for object in objects.iter().filter(|object| object.marker_references()) {
         for symbol in &object.symbols {
             if symbol.section_number == 0 && matches!(symbol.name_len, 5 | 6) {
                 text_refs |= match object.symbol_name(symbol) {
@@ -302,7 +302,7 @@ fn define<'a>(
 }
 
 fn start_stop<'a>(symbols: &mut Symbols<'a>, objects: &'a [CoffObject<'a>], prepared: &Prepared<'a>) {
-    for object in objects {
+    for object in objects.iter().filter(|object| object.marker_references()) {
         for symbol in &object.symbols {
             if symbol.section_number != 0 || symbol.value != 0 {
                 continue;

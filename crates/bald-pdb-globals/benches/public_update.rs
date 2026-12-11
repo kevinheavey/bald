@@ -33,7 +33,7 @@ fn main() {
     let mut entries = Vec::new();
     for (i, name) in names.iter().enumerate() {
         let offset = global.len() as u32;
-        let size = named_record_size(name).unwrap();
+        let size = named_record_size(name);
         global.resize(global.len() + size, 0);
         let r = &mut global[offset as usize..];
         Le::put_at(r, 0, (size - 2) as u16);

@@ -41,7 +41,7 @@ impl Owner {
         let row = Self {
             guard: c.word()?,
             fixed: c.word()?,
-            bindings: c.list(23, |c| {
+            bindings: c.list::<23, _>(|c| {
                 Some(Binding {
                     key: u128::from_le_bytes(c.array()?),
                     value: u32::from_le_bytes(c.array()?),
@@ -49,7 +49,7 @@ impl Owner {
                     kind: c.take(1)?[0],
                 })
             })?,
-            alignments: c.list(24, |c| {
+            alignments: c.list::<24, _>(|c| {
                 let row = Alignment { key: u128::from_le_bytes(c.array()?), value: c.word()? };
                 valid_alignment(row.value).then_some(row)
             })?,
@@ -122,7 +122,7 @@ pub fn decode_selection(bytes: &[u8]) -> Option<Selection> {
     if alignment != 0 && !alignment.is_power_of_two() {
         return None;
     }
-    let rows = c.list(17, |c| {
+    let rows = c.list::<17, _>(|c| {
         let row = Definer {
             owner: u32::from_le_bytes(c.array()?),
             kind: c.take(1)?[0],
@@ -131,7 +131,7 @@ pub fn decode_selection(bytes: &[u8]) -> Option<Selection> {
         };
         matches!(row.kind, 1..=3).then_some(row)
     })?;
-    let aligners = c.list(20, |c| {
+    let aligners = c.list::<20, _>(|c| {
         let row = Aligner { owner: u32::from_le_bytes(c.array()?), value: c.word()?, guard: c.word()? };
         valid_alignment(row.value).then_some(row)
     })?;

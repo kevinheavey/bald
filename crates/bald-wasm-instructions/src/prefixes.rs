@@ -19,13 +19,13 @@ impl<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLES: bool>
                 self.index(Kind::Type)?;
                 self.index(Kind::Type)?;
             }
-            20..=23 => self.heap(false, false)?,
+            20..=23 => self.heap::<false>(false)?,
             op @ (24 | 25 | 37 | 38) => {
                 ensure!(self.reader.byte()? <= 3, "invalid cast flags");
                 self.reader.u32()?;
                 if op >= 37 && !INTERFACE {
-                    self.heap(false, true)?;
-                    self.heap(false, true)?;
+                    self.heap::<true>(false)?;
+                    self.heap::<true>(false)?;
                 } else {
                     self.cast_heaps()?;
                 }
@@ -34,7 +34,7 @@ impl<F: FnMut(Operand) -> Result<()>, const INTERFACE: bool, const TABLES: bool>
                 self.reader.u32()?;
             }
             15 | 26..=30 => {}
-            35..=36 => self.heap(false, true)?,
+            35..=36 => self.heap::<true>(false)?,
             _ => bail!("unsupported type-bearing or malformed GC instruction"),
         }
         Ok(())

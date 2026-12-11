@@ -8,11 +8,12 @@ use bald_error::implementation::anyhow_context_message as ctx;
 use bald_input_format::is_module_definition_input;
 use bald_input_load::{InputContext, mmap_input};
 use bald_input_storage::CompactArena;
+use bald_pe_auto_import_aliases as auto_import;
 use bald_pe_definition::parse_module_definition;
 use bald_pe_definition_types::ModuleDefinition;
 use bald_pe_driver_directives as directives;
 use bald_pe_driver_entry::{crt_startup, i386_entry, infer_subsystem, main_definitions, mangled_entry};
-use bald_pe_driver_extract::{add_next_pe_default_libraries, auto_import, extract_coff_inputs, stdcall};
+use bald_pe_driver_extract::{add_next_pe_default_libraries, extract_coff_inputs, stdcall};
 use bald_pe_driver_lto::lto;
 use bald_pe_driver_paths::inputs::{self, InputMode};
 use bald_pe_driver_paths::{DefaultLibraryCache, load_unique_inputs};
@@ -59,7 +60,7 @@ pub fn load<'link>(
             library_file_machine(&input_context.resolve(path))
         });
         if let Some(machine) = machine {
-            bald_pe_driver_paths::retarget_sysroot(&mut search_dirs, &pe_args.provisional_sysroot_dirs, machine);
+            bald_pe_library_machine::retarget_sysroot(&mut search_dirs, &pe_args.provisional_sysroot_dirs, machine);
         }
     }
     if pe_args.lld_link
@@ -82,14 +83,8 @@ pub fn load<'link>(
         println!("{listing}");
     }
     let mut warnings = Vec::new();
-    let side_outputs = request.side_outputs();
-    for (i, side) in side_outputs.iter().enumerate() {
-        if side.as_path() == output {
-            bail!("PE side-output path must differ from the image output path");
-        }
-        if side_outputs[..i].contains(side) {
-            bail!("PE side-output paths must be distinct");
-        }
+    if let Some(message) = request.side_output_conflict() {
+        bail!("{message}");
     }
     if pe_args.entry.omitted() && !dll {
         bail!("/noentry must be specified with /dll");
@@ -249,7 +244,7 @@ pub fn load<'link>(
         }
     }
     let compact_arena = (paths.len() >= COMPACT_INPUT_ARENA_MIN_FILES && rayon::current_num_threads() > 1)
-        .then(|| CompactArena::install_current_pool_with_block(input_context.storage(), COMPACT_INPUT_ARENA_BLOCK))
+        .then(|| CompactArena::install_current_pool_with_block::<COMPACT_INPUT_ARENA_BLOCK>(input_context.storage()))
         .flatten();
     if pe_args.pdb.is_some() {
         input_context.read_medium_windows_inputs();
@@ -297,10 +292,15 @@ pub fn load<'link>(
     let mut dll_cdecl = rustc_hash::FxHashSet::default();
     let mut resource_paths = Vec::new();
     let import_order = (!import_definitions.is_empty()).then(|| paths.clone());
+    let response_paths = pe_args
+        .full_path_rsp
+        .as_ref()
+        .map(|_| bald_pe_driver_types::response_inputs(&paths, &datas, modes.iter().map(|mode| mode.whole)));
     for ((path, data), mode) in paths.into_iter().zip(datas).zip(modes) {
         if pe_args.lld_link && data.starts_with(b"Microsoft C/C++ MSF 7.00") {
-            let server = bald_pdb_type_server::type_server::Server::read(data)?;
-            type_server_inputs.push((server.guid, path));
+            if let Ok(guid) = bald_pdb_type_server::type_server::Server::read_guid(data) {
+                type_server_inputs.push((guid, path));
+            }
         } else if coff::is_resource(data) {
             // CMake/windres also names COFF objects `.res`; only resource magic selects conversion.
             resource_paths.push((path, data));
@@ -365,12 +365,19 @@ pub fn load<'link>(
                 && library_data_machine(data) == Some(bald_coff_types::IMAGE_FILE_MACHINE_I386)
         });
     let gnu_underscore = gnu && pe_args.leading_underscore == Some(true);
-    let prefix = i386 || gnu_underscore;
+    let mut prefix = i386 || gnu_underscore;
     if gnu_underscore && !i386 && defaulted_entry && !pe_args.entry.omitted() {
         entry.insert(0, '_');
     }
     if i386 && !pe_args.entry.omitted() {
         entry = i386_entry(&entry, defaulted_entry, dll, msvc_entries, pe_args.lld_link, request.ld_lld);
+    }
+    let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
+    default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
+    for ((path, data), mode) in paths.iter().zip(&datas).zip(&object_modes) {
+        if coff_archive::is_archive(data) {
+            default_libraries.mark_loaded(path, mode.whole);
+        }
     }
     let mut scan_groups = Default::default();
     let mut archive_origins = Default::default();
@@ -588,7 +595,6 @@ pub fn load<'link>(
             .position(|path| bald_input_file_name::of_path(path) == import.library)
             .context("whole import archive disappeared from inputs")?;
     }
-    // ExtractionCache is non_exhaustive: start from its default and set fields.
     let mut extraction_cache = ExtractionCache::default();
     extraction_cache.scan_groups = scan_groups;
     extraction_cache.gnu_export_slots = gnu_export_slots;
@@ -608,13 +614,6 @@ pub fn load<'link>(
         undecorated_only: pe_args.lld_link || request.ld_lld,
         ..stdcall::Fixups::default()
     };
-    let mut default_libraries = DefaultLibraryCache::with_overlay(overlay);
-    default_libraries.mingw = !pe_args.lld_link || pe_args.lld_mingw;
-    for (path, data) in paths.iter().zip(&datas) {
-        if coff_archive::is_archive(data) {
-            default_libraries.mark_loaded(path);
-        }
-    }
     let mut import_wrap = bald_pe_driver_extract::import_wrap::Roots::default();
     let mut eager_entry_definitions = None;
     let mut fallbacks =
@@ -683,6 +682,7 @@ pub fn load<'link>(
         let lld_link_inference = msvc_entries && subsystem.is_none();
         if !i386 && objects.iter().any(|object| object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386) {
             i386 = true;
+            prefix = true;
             if !pe_args.entry.omitted() {
                 entry = i386_entry(&entry, defaulted_entry, dll, msvc_entries, pe_args.lld_link, request.ld_lld);
                 continue;
@@ -850,7 +850,6 @@ pub fn load<'link>(
         });
     };
     drop(late_wrapping);
-    bald_pe_selection_facts::record(input_context, (&extraction_cache, &paths), pe_args.lld_link, timer);
     let mut imports = imports;
     if !direct_dll_paths.is_empty() {
         for import in &mut imports {
@@ -892,13 +891,18 @@ pub fn load<'link>(
         Default::default()
     };
     let relocator: &[u8] = if i386 { b"__pei386_runtime_relocator" } else { b"_pei386_runtime_relocator" };
-    let runtime_relocator_known =
-        (pe_args.lld_link || request.ld_lld) && extraction_cache.names.lookup(relocator).is_some();
+    let runtime_relocator_known = lld && extraction_cache.names.lookup(relocator).is_some();
     let roots = std::mem::take(&mut extraction_cache.optional_gc_roots);
     let auto_import_linear = extraction_cache.scan_groups.is_empty();
-    drop((extraction_cache, fallbacks));
-    // Keep the selected bitcode inputs' directive-only views: exports remain
-    // effective even when codegen discarded their defining COMDAT copy.
+    let selection_facts =
+        bald_pe_selection_facts::take(input_context, (&mut extraction_cache, &paths), pe_args.lld_link)
+            .map(|pending| Box::new(move |objects: &[coff::CoffObject<'link>]| pending.record(objects)) as _);
+    let response_paths = response_paths.map(|mut response| {
+        response.extend(fallbacks.requesters.iter().map(|(slot, _)| ("/defaultlib:", paths[*slot].clone())));
+        response
+    });
+    let symbol_names = bald_pe_driver_extract::finish(extraction_cache, fallbacks);
+    // Keep directives even when codegen discarded their defining COMDAT copy.
     if let Some(before) = native_before_lto.filter(|_| !lto.gnu_ld()) {
         inputs::order_lto_objects(&mut objects, |o| {
             if lto.is_generated(o.data) {
@@ -942,17 +946,12 @@ pub fn load<'link>(
         })
         .collect::<Result<Vec<_>>>()?;
     drop(retained_imports);
-    // Preserve extraction chronology: a member loaded on an archive rescan
-    // follows earlier loads, including members from later command-line inputs.
     let lto_emitted = lto.take_emitted();
     let mut comdats = lto.take_comdats();
     if pe_args.force_multiple || request.allow_multiple_definition || request.noinhibit_exec {
         warnings.append(&mut comdats.duplicates);
         warnings.append(&mut comdats.strong.warnings);
     }
-    let response_paths = pe_args.full_path_rsp.as_ref().map(|_| {
-        paths.iter().zip(&datas).filter(|(_, data)| !lto.is_generated(data)).map(|(path, _)| path.clone()).collect()
-    });
     let thin_paths = lto.into_thin_paths();
     let mut objects: Vec<_> = objects
         .into_iter()
@@ -974,6 +973,7 @@ pub fn load<'link>(
     timer.phase("pe-parse");
     Ok((
         LoadedInputs {
+            symbol_names: Some(symbol_names),
             implicit_assignments,
             objects,
             imports,
@@ -994,6 +994,7 @@ pub fn load<'link>(
             settings,
             warnings,
             lto_emitted,
+            selection_facts,
         },
         compact_arena,
     ))

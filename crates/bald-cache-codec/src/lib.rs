@@ -59,10 +59,13 @@ impl<'a> Cursor<'a> {
     }
 
     /// Decode a counted collection after bounding its allocation by the
-    /// remaining input. Each record must use at least `min_record_len` bytes.
+    /// remaining input. Each record must use at least `MIN_RECORD_LEN` bytes.
     #[inline]
-    pub fn list<T>(&mut self, min_record_len: usize, mut read: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T>> {
-        let count = self.count(min_record_len)?;
+    pub fn list<const MIN_RECORD_LEN: usize, T>(
+        &mut self,
+        mut read: impl FnMut(&mut Self) -> Option<T>,
+    ) -> Option<Vec<T>> {
+        let count = self.count(MIN_RECORD_LEN)?;
         let mut records = Vec::with_capacity(count);
         for _ in 0..count {
             records.push(read(self)?);
@@ -159,13 +162,13 @@ mod tests {
         write_u64(&mut bytes, 0);
         write_u64(&mut bytes, u64::MAX);
         let mut cursor = Cursor::new(&bytes);
-        assert_eq!(cursor.list(8, Cursor::word), Some(Vec::from([0, u64::MAX])));
+        assert_eq!(cursor.list::<8, _>(Cursor::word), Some(Vec::from([0, u64::MAX])));
         assert!(cursor.is_done());
         for count in [3, u64::MAX] {
             Le::put_at::<u64>(&mut bytes, 0, count);
             let mut called = false;
             assert_eq!(
-                Cursor::new(&bytes).list(8, |_| {
+                Cursor::new(&bytes).list::<8, _>(|_| {
                     called = true;
                     Some(0u64)
                 }),
@@ -174,7 +177,7 @@ mod tests {
             assert!(!called);
         }
         Le::put_at(&mut bytes, 0, 2u64);
-        assert_eq!(Cursor::new(&bytes).list(8, |c| u32::try_from(c.word()?).ok()), None);
+        assert_eq!(Cursor::new(&bytes).list::<8, _>(|c| u32::try_from(c.word()?).ok()), None);
     }
 
     #[test]

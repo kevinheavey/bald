@@ -387,8 +387,8 @@ pub fn empty_joined(key: &str, state: &mut ParseState<'_>) -> bool {
         "dwodir" => state.pe.lto_tuning.dwo_dir = None,
         "manifestuac" => state.pe.set_manifest_uac("").expect("empty UAC resets defaults"),
         "defaultlib" | "natvis" | "ignore" | "wholearchive" | "manifestdependency" | "discard-section"
-        | "exclude-symbols" | "includeoptional" | "includeglob" | "pdbstripped" | "lto-obj-path" | "pdbstream"
-        | "defarm64native" | "wrap" => {}
+        | "exclude-symbols" | "includeoptional" | "includeglob" | "lto-obj-path" | "pdbstream" | "defarm64native"
+        | "wrap" => {}
         _ => return false,
     }
     true

@@ -118,7 +118,7 @@ fn gnu_insert_relro_matches_target_default_script_boundaries() {
 #[test]
 fn eager_flags_keep_ppc64_and_sh4_lazy_slots_outside_insert_relro() {
     let mut outputs = [output(b".text", None), output(b".w", NonZeroU32::new(1))];
-    outputs[1].inputs.set_lazy_binding_slots(true);
+    outputs[1].inputs.set_lazy_binding_slots::<true>();
     let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)];
     let script = Sections::from_parsed(
         vec![Command::Output(Box::new(bald_script_sections::OutputSection {
@@ -143,7 +143,7 @@ fn eager_ppc64_default_slot_storage_is_relro_but_explicit_data_placement_is_not(
         for now in [false, true] {
             let mut outputs = [output(b".text", None), output(b".plt", None)];
             outputs[1].flags = 3;
-            outputs[1].inputs.set_lazy_binding_slots(true);
+            outputs[1].inputs.set_lazy_binding_slots::<true>();
             let order = [OutputSectionId::from_u32(0), OutputSectionId::from_u32(1)];
             let mut script = Sections::from_parsed(
                 vec![],
@@ -189,7 +189,7 @@ fn ppc64_address_assignment_preserves_eager_binding_until_insert_relro_classific
                 }
                 outputs[0].size = 0x220;
                 outputs[1].size = 0x30;
-                outputs[1].inputs.set_lazy_binding_slots(true);
+                outputs[1].inputs.set_lazy_binding_slots::<true>();
                 let mut script = Sections::from_parsed(
                     if explicit {
                         vec![Command::Output(Box::new(bald_script_sections::OutputSection {

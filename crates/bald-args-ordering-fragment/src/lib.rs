@@ -66,7 +66,7 @@ pub fn apply(elf: &mut bald_args_elf::ElfArgs) -> Result<()> {
                 flags.push((false, SortKind::None, FileSort::None));
                 output.body.push(SecCommand::Input(InputSpec {
                     rank,
-                    file: bald_script_file_match::FilePattern::parse("*"),
+                    file: bald_script_file_match::FilePattern::any(),
                     exclude: Vec::new(),
                     sections: vec![bald_symbol_pattern::Pattern::Any],
                     common: output.name.as_bytes() == b".bss",

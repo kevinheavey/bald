@@ -440,7 +440,7 @@ fn try_persist(cache: CacheCommit<'_>, pending: PendingCacheData<'_>, foreground
     layout.align(align_of::<GsymMeta>())?;
     let archives = bald_elf_archive_patch::ArchiveInputs::new(&notes, &records);
     // Large stable inputs can retain a digest; do not rehash them merely to share a stat.
-    let memo = bald_input_cache_types::note_hash::HashMemo::new(&notes, 64 << 10);
+    let memo = bald_input_cache_types::note_hash::HashMemo::<{ 64 << 10 }>::new(&notes);
     let refresh = stored
         .filter(|_| !incremental && !has_dynsym)
         .and_then(|l| bald_input_cache_refresh::Refresh::new(l, eff_args, symtab_off));

@@ -310,6 +310,28 @@ class BatchTests(unittest.TestCase):
         self.assertEqual(len(made), 1)
         self.assertFalse(Path(made[0]).exists())
 
+    def test_keep_going_skips_a_failed_crate_and_the_crates_that_need_it(self):
+        uploaded = []
+        def publish(command, root):
+            if command[:2] == ["cargo", "publish"] and "broken" in command:
+                raise subprocess.CalledProcessError(101, command)
+            if command[:2] == ["cargo", "publish"] and "--dry-run" not in command:
+                uploaded.append(command[-1])
+        packages = [self.package("broken"), self.package("needs-broken", [("broken", None, "^1.0.0")]),
+                    self.package("independent")]
+        args = argparse.Namespace(package=None, all=True, target=[], publish=True, allow_dirty=False,
+                                  limit=None, keep_going=True)
+        with mock.patch.object(CHECKER, "workspace_packages", return_value=packages), \
+             mock.patch.object(CHECKER, "registry_crate", return_value=None), \
+             mock.patch.object(CHECKER, "run", side_effect=publish), \
+             mock.patch.object(CHECKER, "upload_once", side_effect=publish), \
+             mock.patch("sys.stdout") as out:
+            CHECKER.release_all(args, self.root, pause=0)
+        printed = "".join(str(c.args[0]) for c in out.write.call_args_list if c.args)
+        self.assertEqual(uploaded, ["independent"])
+        self.assertIn("Skipped broken", printed)
+        self.assertIn("1 crates wait for crates that failed: broken", printed)
+
     def test_low_disk_removes_build_directories_and_publish_leftovers(self):
         target = self.root / "msrv"
         target.mkdir()

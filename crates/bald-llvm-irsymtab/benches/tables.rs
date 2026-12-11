@@ -15,7 +15,7 @@ fn main() {
     } else {
         let mut file = Writer::bitcode();
         for _ in 0..if case == "many" { 1024 } else { 1 } {
-            file.block(8, &[0; 4]);
+            file.block::<8>(&[0; 4]);
         }
         if let Some(width) = case.strip_prefix("fixed-") {
             let unaligned = width.ends_with("-unaligned");
@@ -24,29 +24,29 @@ fn main() {
             if unaligned {
                 // A 21-bit unabridged record makes every 64-bit field span nine bytes.
                 records.bits(3, 3);
-                records.vbr(7, 6);
-                records.vbr(1, 6);
-                records.vbr(0, 6);
+                records.vbr::<6>(7);
+                records.vbr::<6>(1);
+                records.vbr::<6>(0);
             }
             records.bits(2, 3); // DEFINE_ABBREV: [literal 2, array, fixed width].
-            records.vbr(3, 5);
+            records.vbr::<5>(3);
             records.bits(1, 1);
-            records.vbr(2, 8);
+            records.vbr::<8>(2);
             records.bits(0, 1);
             records.bits(3, 3);
             records.bits(0, 1);
             records.bits(1, 3);
-            records.vbr(width as u64, 5);
+            records.vbr::<5>(width as u64);
             records.bits(4, 3);
-            records.vbr(4096, 6);
+            records.vbr::<6>(4096);
             for i in 0..4096 {
                 records.bits((i as u64).wrapping_mul(0x9e3779b97f4a7c15), width);
             }
             records.end();
-            file.block(25, &records.bytes);
+            file.block::<25>(&records.bytes);
         }
-        file.block(25, &blob(b"symbols"));
-        file.block(23, &blob(b"strings"));
+        file.block::<25>(&blob(b"symbols"));
+        file.block::<23>(&blob(b"strings"));
         file.bytes
     };
     let (fingerprint, elapsed) = if symbols {

@@ -29,10 +29,10 @@ fn add(left: u64, right: u64) -> DiagnosticResult<u64> {
     left.checked_add(right).ok_or_else(layout_overflow)
 }
 
-fn bytes_for(count: usize, extra: u64, width: u64) -> DiagnosticResult<u64> {
+fn bytes_for<const EXTRA: u64>(count: usize, width: u64) -> DiagnosticResult<u64> {
     u64::try_from(count)
         .ok()
-        .and_then(|count| count.checked_add(extra))
+        .and_then(|count| count.checked_add(EXTRA))
         .and_then(|count| count.checked_mul(width))
         .ok_or_else(layout_overflow)
 }
@@ -162,14 +162,14 @@ fn plan_at(
     for (dll, imps) in groups {
         let dll_ilt_off = ilt_cur;
         let dll_iat_off = iat_cur;
-        ilt_cur = add(ilt_cur, bytes_for(imps.len(), 1, entry)?)?;
+        ilt_cur = add(ilt_cur, bytes_for::<1>(imps.len(), entry)?)?;
         for imp in imps {
             slot_off.insert(imp.symbol.clone(), iat_cur);
             iat_cur = add(iat_cur, entry)?;
         }
         iat_cur = add(iat_cur, entry)?; // null terminator
         dlls.push(DllPlan {
-            descriptor_off: add(dir_off, bytes_for(dlls.len(), 0, 20)?)?,
+            descriptor_off: add(dir_off, bytes_for::<0>(dlls.len(), 20)?)?,
             name: (*dll).to_owned(),
             ilt_off: dll_ilt_off,
             iat_off: dll_iat_off,
@@ -213,21 +213,21 @@ fn plan_at(
 /// IATs contiguously (so the IAT data directory can span them), then the
 /// hint/name entries and DLL-name strings.
 pub fn plan(needed: &[Needed], entry: u64) -> bald_error_core::Result<Idata> {
-    plan_inner(needed, entry, false).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
+    plan_inner::<false>(needed, entry).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
 }
 
 pub fn plan_gnu(needed: &[Needed], entry: u64) -> bald_error_core::Result<Idata> {
-    plan_inner(needed, entry, true).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
+    plan_inner::<true>(needed, entry).map_err(|diagnostic| bald_error::categorize(ErrorKind::InvalidInput, diagnostic))
 }
 
-fn plan_inner(needed: &[Needed], entry: u64, gnu: bool) -> DiagnosticResult<Idata> {
+fn plan_inner<const GNU: bool>(needed: &[Needed], entry: u64) -> DiagnosticResult<Idata> {
     // GNU scripts retain the null descriptor and align its end even without imports.
     // Other personalities elide the empty directory.
     if needed.is_empty() {
         return Ok(Idata {
-            size: if gnu { align_up(20, entry)? } else { 0 },
+            size: if GNU { align_up(20, entry)? } else { 0 },
             dir_off: 0,
-            dir_size: if gnu { align_up(20, entry)? } else { 0 },
+            dir_size: if GNU { align_up(20, entry)? } else { 0 },
             iat_off: 0,
             iat_size: 0,
             slot_off: FxHashMap::default(),
@@ -235,14 +235,15 @@ fn plan_inner(needed: &[Needed], entry: u64, gnu: bool) -> DiagnosticResult<Idat
             dlls: Vec::new(),
         });
     }
-    let groups = group(needed, gnu);
+    let groups = group(needed, GNU);
 
-    let dir_size = bytes_for(groups.len(), 1, 20)?;
+    let dir_size = bytes_for::<1>(groups.len(), 20)?;
     // Lookup and address entries are naturally aligned, as lld-link lays
     // them out: an ARM64 `ldr x` reaches an IAT slot only at a multiple of
     // eight, and an odd number of 20-byte descriptors ends at four.
     let ilt_off = align_up(dir_size, entry)?;
-    let ilt_size = groups.iter().try_fold(0u64, |size, (_, imports)| add(size, bytes_for(imports.len(), 1, entry)?))?;
+    let ilt_size =
+        groups.iter().try_fold(0u64, |size, (_, imports)| add(size, bytes_for::<1>(imports.len(), entry)?))?;
     let iat_off = add(ilt_off, ilt_size)?;
     plan_at(&groups, 0, dir_size, ilt_off, iat_off, entry)
 }
@@ -271,7 +272,7 @@ fn plan_mixed_inner(
     entry: u64,
 ) -> DiagnosticResult<Idata> {
     let groups = group(needed, false);
-    let dir_size = bytes_for(groups.len(), 1, 20)?;
+    let dir_size = bytes_for::<1>(groups.len(), 20)?;
     plan_at(&groups, dir_off, dir_size, body_off, iat_off, entry)
 }
 
@@ -325,7 +326,7 @@ fn visit_writes<'a, const OVERLAY: bool>(
     mut visit: impl FnMut(ValidatedWrite<'a>),
 ) -> DiagnosticResult<()> {
     if OVERLAY && !idata.dlls.is_empty() {
-        let null = add(idata.dir_off, bytes_for(idata.dlls.len(), 0, 20)?)?;
+        let null = add(idata.dir_off, bytes_for::<0>(idata.dlls.len(), 20)?)?;
         visit(ValidatedWrite::Zero(checked_range(null, 20, planned_size, "null descriptor")?, 20));
     }
     for dll in &idata.dlls {
@@ -382,7 +383,7 @@ fn visit_writes<'a, const OVERLAY: bool>(
         visit(ValidatedWrite::Bytes(name_offset, dll.name.as_bytes()));
         if OVERLAY {
             visit(ValidatedWrite::Zero(name_offset + dll.name.len(), 1));
-            let end = bytes_for(dll.imports.len(), 0, idata.entry)?;
+            let end = bytes_for::<0>(dll.imports.len(), idata.entry)?;
             for start in [dll.ilt_off, dll.iat_off] {
                 let offset = checked_range(add(start, end)?, idata.entry as usize, planned_size, "null thunk")?;
                 visit(ValidatedWrite::Zero(offset, idata.entry as usize));

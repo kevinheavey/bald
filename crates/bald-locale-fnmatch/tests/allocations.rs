@@ -24,10 +24,10 @@ static ALLOCATOR: Allocator = Allocator;
 #[test]
 fn short_matches_reuse_the_locale_and_stack_buffers() {
     // The first match creates the process's C locale.
-    assert!(bald_locale_fnmatch::matches(b"f[!a]", b"fb", 0).unwrap());
+    assert!(bald_locale_fnmatch::matches::<0>(b"f[!a]", b"fb").unwrap());
     ENABLED.with(|enabled| enabled.set(true));
     for _ in 0..1024 {
-        assert!(bald_locale_fnmatch::matches(b"f[!a]", b"fb", 0).unwrap());
+        assert!(bald_locale_fnmatch::matches::<0>(b"f[!a]", b"fb").unwrap());
     }
     ENABLED.with(|enabled| enabled.set(false));
     assert_eq!(ALLOCATIONS.with(Cell::get), 0);

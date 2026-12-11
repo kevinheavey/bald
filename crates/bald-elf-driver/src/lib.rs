@@ -6,7 +6,7 @@ use bald_elf_driver_inputs::expand_inputs;
 use bald_elf_driver_state::TwoStagePlan;
 use bald_elf_estimate::InputEstimate;
 #[cfg(test)]
-use bald_elf_estimate::{archive_rescue_estimate, is_small_dynamic_link};
+use bald_elf_estimate::archive_rescue_estimate;
 use bald_elf_finish::finish_link_expanded;
 use bald_elf_memory::{build_route_pool, compact_wide_arena, defer_layout_prepopulate, start_layout_prepopulate};
 use bald_elf_prepare::prepare_link_expanded;

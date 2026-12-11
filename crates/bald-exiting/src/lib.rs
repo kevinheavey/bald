@@ -6,8 +6,9 @@
 //! and caps its own workers: on a 4-CPU CI runner, back-to-back links took
 //! one or two workers (91-115 ms) where four took 89 ms. Each tearing-down
 //! process records its pid and thread count in a per-user table in shared
-//! memory before it signals its parent; a link's load snapshot subtracts the
-//! threads of those still alive. A dead pid's entry counts for nothing.
+//! memory before it signals its parent, and leaves the table of links in
+//! progress; a link's load snapshot subtracts the threads of those still
+//! alive. A dead pid's entry counts for nothing.
 
 /// Map the tables and fault the tearing-down table's page in for writing,
 /// in a forked link process before its work starts, so that [`register`]
@@ -20,12 +21,13 @@ pub fn prepare() {
     linux::prepare();
 }
 
-/// Record this process as tearing down with `threads` busy threads.
-pub fn register(threads: usize) {
+/// Record this process as tearing down, no longer a link in progress.
+/// Every one of its threads counts: as the process exits, all of them run
+/// (a 12-worker link left 11 runnable tasks), not only those that free its
+/// memory.
+pub fn register() {
     #[cfg(target_os = "linux")]
-    linux::register(threads);
-    #[cfg(not(target_os = "linux"))]
-    let _ = threads;
+    linux::register();
 }
 
 /// The busy threads of other live Bald processes that are tearing down, or
@@ -133,21 +135,21 @@ mod linux {
     /// `f` over table `name`: this process's lasting mapping of the
     /// tearing-down and linking tables (mapping takes the address-space
     /// lock, as faults do: see `prepare`), any other opened for the call.
-    fn with_table<R>(name: &str, create: bool, f: impl FnOnce(&Table) -> R) -> Option<R> {
+    fn with_table<R, const CREATE: bool>(name: &str, f: impl FnOnce(&Table) -> R) -> Option<R> {
         static EXITING_TABLE: std::sync::OnceLock<Option<Table>> = std::sync::OnceLock::new();
         static LINKING_TABLE: std::sync::OnceLock<Option<Table>> = std::sync::OnceLock::new();
         let lasting = match name {
             EXITING => &EXITING_TABLE,
             LINKING => &LINKING_TABLE,
-            _ => return Table::open_named(name, create).as_ref().map(f),
+            _ => return Table::open_named(name, CREATE).as_ref().map(f),
         };
         lasting.get_or_init(|| Table::open_named(name, true)).as_ref().map(f)
     }
 
     pub(super) fn prepare() {
         // A write the table's readers cannot see: adding zero.
-        with_table(EXITING, true, |table| table.slots()[0].fetch_add(0, Ordering::Relaxed));
-        with_table(LINKING, true, |_| ());
+        with_table::<_, true>(EXITING, |table| table.slots()[0].fetch_add(0, Ordering::Relaxed));
+        with_table::<_, true>(LINKING, |_| ());
     }
 
     fn alive(pid: u32) -> bool {
@@ -156,13 +158,40 @@ mod linux {
         sent || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
 
-    pub(super) fn register(threads: usize) {
-        register_in(EXITING, threads);
+    pub(super) fn register() {
+        register_in(EXITING, own_threads());
+        // A tearing-down process links nothing: a link started now that
+        // still counted it would keep to the idle CPUs as beside a build's
+        // other links (4 of 16 workers after a 12-worker link).
+        with_table::<_, false>(LINKING, |table| {
+            let me = u64::from(std::process::id());
+            for slot in table.slots() {
+                let entry = slot.load(Ordering::Relaxed);
+                if entry >> 32 == me {
+                    let _ = slot.compare_exchange(entry, 0, Ordering::AcqRel, Ordering::Relaxed);
+                }
+            }
+        });
+    }
+
+    /// This process's threads (`/proc/self/stat`'s twentieth field).
+    fn own_threads() -> usize {
+        let text = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
+        // "pid (name) S ...": the fields after the last ')' start at the third.
+        let threads = text.rsplit_once(')').and_then(|(_, rest)| rest.split_whitespace().nth(17)?.parse().ok());
+        threads.unwrap_or(1)
+    }
+
+    #[cfg(test)]
+    pub(super) fn holds(name: &str) -> bool {
+        let me = u64::from(std::process::id());
+        with_table::<_, true>(name, |table| table.slots().iter().any(|slot| slot.load(Ordering::Relaxed) >> 32 == me))
+            .unwrap_or(false)
     }
 
     pub(super) fn register_in(name: &str, threads: usize) {
         let entry = (u64::from(std::process::id()) << 32) | threads.min(u32::MAX as usize) as u64;
-        with_table(name, true, |table| {
+        with_table::<_, true>(name, |table| {
             // A free slot first, without a syscall; reclaim a dead pid's only
             // when none is (readers free them as they pass).
             for reclaim in [false, true] {
@@ -207,7 +236,7 @@ mod linux {
     /// Other live processes of table `name`, and their threads. A dead
     /// pid's slot is freed as it is passed.
     pub(super) fn live(name: &str) -> Option<(usize, usize)> {
-        with_table(name, false, live_in)
+        with_table::<_, false>(name, live_in)
     }
 
     fn live_in(table: &Table) -> (usize, usize) {
@@ -235,7 +264,7 @@ mod tests {
     #[test]
     fn a_live_process_counts_and_a_dead_one_does_not() {
         // This process's own entry is never counted by itself.
-        super::register(3);
+        super::register();
         let before = super::tearing_down();
         // A child that registers and stays alive is counted; once reaped, not.
         let mut child = std::process::Command::new("sleep").arg("5").spawn().unwrap();
@@ -246,6 +275,15 @@ mod tests {
         child.kill().unwrap();
         child.wait().unwrap();
         assert_eq!(super::tearing_down(), before);
+    }
+
+    #[test]
+    fn a_tearing_down_process_is_no_longer_a_link() {
+        super::register_linking();
+        assert!(super::linux::holds(super::linux::LINKING));
+        super::register();
+        assert!(super::linux::holds(super::linux::EXITING));
+        assert!(!super::linux::holds(super::linux::LINKING));
     }
 
     #[test]

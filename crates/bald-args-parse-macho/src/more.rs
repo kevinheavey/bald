@@ -121,7 +121,7 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-non_global_symbols_strip_list" | "-non_global_symbols_no_strip_list" => {
             state.common.discard_locals = false;
             let keep = name == "-non_global_symbols_no_strip_list";
-            let patterns = crate::read_pattern_list(state.common, name, &value(name)?, 19)?;
+            let patterns = crate::read_pattern_list::<19>(state.common, name, &value(name)?)?;
             if macho.local_symbols.as_ref().is_some_and(|(k, _)| *k != keep) {
                 bail!("-non_global_symbols_strip_list and -non_global_symbols_no_strip_list cannot both be given");
             }
@@ -131,7 +131,7 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "-no_implicit_dylibs" => macho.no_implicit_dylibs = true,
         // Dylib symbols to re-export, one name or pattern per line.
         "-reexported_symbols_list" => {
-            let names = crate::read_pattern_list(state.common, name, &value(name)?, 21)?;
+            let names = crate::read_pattern_list::<21>(state.common, name, &value(name)?)?;
             (macho.reexported_symbols.get_or_insert_default()).extend(names);
         }
         "-no_weak_imports" => macho.no_weak_imports = true,

@@ -31,7 +31,7 @@ impl ResizeProof for Check<'_> {
         let snapshot = self.snapshot.get_or_init(|| {
             let loaded = self.cache.loaded()?;
             let path = bald_macho_patch_snapshot::path_beside(self.cache.cache_path()?);
-            let bytes = bald_output_side::read_bounded(&path, 256 << 10)?;
+            let bytes = bald_output_side::read_bounded::<{ 256 << 10 }>(&path)?;
             let snapshot = Snapshot::decode(&bytes)?;
             (snapshot.generation == loaded.generation).then_some(snapshot)
         });

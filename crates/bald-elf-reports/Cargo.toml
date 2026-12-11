@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "2.0.0"
+version = "3.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-input-cache-notes.workspace = true
 rayon.workspace = true
 bald-resolve-extract-types.workspace = true
+bald-resolve-scan-order.workspace = true
 bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-args-diagnostics.workspace = true

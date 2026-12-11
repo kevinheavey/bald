@@ -108,8 +108,8 @@ pub fn object_debug_info(file: &mut (impl Read + Seek)) -> Option<bool> {
         wasm(file)
     } else if let Some(magic) = head.get(..4) {
         match u32::from_le_bytes(magic.try_into().ok()?) {
-            0xfeed_facf => macho(file, head, true),
-            0xfeed_face => macho(file, head, false),
+            0xfeed_facf => macho::<true>(file, head),
+            0xfeed_face => macho::<false>(file, head),
             _ => coff(file, head),
         }
     } else {
@@ -214,15 +214,15 @@ struct Header {
     size: u64,
 }
 
-fn macho(file: &mut (impl Read + Seek), head: &[u8], wide: bool) -> Option<bool> {
+fn macho<const WIDE: bool>(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
     let field = Fields { big: false };
     // MH_OBJECT only, as for ELF.
     if field.u32(head, 12)? != 1 {
         return None;
     }
     let (ncmds, sizeofcmds) = (field.u32(head, 16)?, field.u32(head, 20)?);
-    let commands = read_at(file, if wide { 32 } else { 28 }, u64::from(sizeofcmds).min(MAX_TABLE))?;
-    let (segment, header, section) = if wide { (0x19, 72, 80) } else { (0x1, 56, 68) };
+    let commands = read_at(file, if WIDE { 32 } else { 28 }, u64::from(sizeofcmds).min(MAX_TABLE))?;
+    let (segment, header, section) = if WIDE { (0x19, 72, 80) } else { (0x1, 56, 68) };
     let mut at = 0usize;
     for _ in 0..ncmds {
         let (command, size) = (field.u32(&commands, at)?, field.u32(&commands, at + 4)? as usize);

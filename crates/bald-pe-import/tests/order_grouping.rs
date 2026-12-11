@@ -48,8 +48,8 @@ fn grouping_matches_global_provider_order_for_spelling_ties_and_table_bytes() {
                 assert_eq!(bald_pe_import::write(&a, 0x1000).unwrap(), bald_pe_import::write(&b, 0x1000).unwrap());
             }
             for (arm64, i386) in [(false, false), (true, false), (false, true)] {
-                let a = delay::plan(&actual, arm64, i386).unwrap();
-                let b = delay::plan(&expected, arm64, i386).unwrap();
+                let a = delay::plan_with_guard(&actual, arm64, i386, false).unwrap();
+                let b = delay::plan_with_guard(&expected, arm64, i386, false).unwrap();
                 let base = if i386 { 0x400000 } else { 0x140000000 };
                 let a = delay::write(&a, (0x1000, 0x2000), 0x3000, 0x4000, base, 0x5000).unwrap();
                 let b = delay::write(&b, (0x1000, 0x2000), 0x3000, 0x4000, base, 0x5000).unwrap();

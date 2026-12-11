@@ -108,16 +108,16 @@ pub fn search_dirs(arch: Arch) -> Vec<PathBuf> {
 
 pub fn version(lld: bool) -> String {
     if lld {
-        lld_version(true)
+        lld_version::<true>()
     } else {
         let version = bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION"));
         format!("GNU ld (bald-{version}; GNU Binutils compatible) 2.44\n")
     }
 }
 
-pub fn lld_version(gnu_compatible: bool) -> String {
+pub fn lld_version<const GNU_COMPATIBLE: bool>() -> String {
     let version = bald_args_spelling::program::cli_version(env!("CARGO_PKG_VERSION"));
-    let gnu = if gnu_compatible { " (compatible with GNU linkers)" } else { "" };
+    let gnu = if GNU_COMPATIBLE { " (compatible with GNU linkers)" } else { "" };
     format!("bald LLD 23.1.1 compatible (bald-{version}){gnu}\n")
 }
 

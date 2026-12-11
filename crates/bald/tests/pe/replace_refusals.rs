@@ -1179,6 +1179,89 @@ fn every_moved_function_brings_its_callers_in_one_replay() {
     assert_exit_in_prefix(&t.path("app.exe"), &t.path("wine-two-moved"), 0);
 }
 
+/// An inline variable's dynamic initializer is a `.CRT$XCU` COMDAT beside it.
+/// An object whose copy another object provided placed nothing in the CRT
+/// table: editing it leaves the table alone, so it patches even beside an
+/// object the patch would refuse to lay out again (`.00cfg`, as libcmt's
+/// guard support has).
+#[test]
+fn discarded_initializer_copies_leave_the_crt_table_alone() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let runtime = cc(
+        &t,
+        "crt.c",
+        "static int nop(void){return 0;}\
+         __attribute__((section(\".00cfg\"),used)) int (*const guard_fptr)(void)=nop;\
+         static void start(void){}\
+         __attribute__((section(\".CRT$XCA\"),used)) void (*const first)(void)=start;\
+         int guard(void){return guard_fptr();}",
+    );
+    let shared = "int seed(); inline int shared = seed();";
+    let a = cc(
+        &t,
+        "a.cpp",
+        &format!(
+            "{shared}int seed(){{return 1;}}int other(int);extern \"C\" int guard(void);\
+             extern \"C\" int entry(void){{return guard()+other(shared);}}"
+        ),
+    );
+    let b = |n: u32| {
+        cc(
+            &t,
+            "b.cpp",
+            &format!("{shared}int other(int x){{volatile int k=x;for(int i=0;i<{n};i++)k+=i;return k+shared;}}"),
+        )
+    };
+    let b0 = b(3);
+    let objects: [&Path; 3] = [&a, &b0, &runtime];
+    link(&t, &objects);
+    for n in [20, 30] {
+        b(n);
+        let out = link(&t, &objects);
+        assert_patched(&out, "an object whose initializer copy another provides");
+        // Re-placed, without reflowing the table (whose `.00cfg` object
+        // re-placing refuses) and falling back in place.
+        assert!(!stderr(&out).contains("tries in place"), "{}", stderr(&out));
+    }
+}
+
+/// An archive member's first edit rebuilds its detail from where its
+/// contributions lie. A COMDAT in an ordered group (`inline thread_local`'s
+/// `.tls$`) has its place in the group's row, not among the member's section
+/// starts: it keeps it there, and the edit patches.
+#[test]
+fn first_member_edits_keep_ordered_comdats() {
+    if !tools() || !has("llvm-lib") {
+        return;
+    }
+    let t = P::new();
+    let main = cc(
+        &t,
+        "a.cpp",
+        "extern \"C\" unsigned _tls_index = 0; int other(int); extern \"C\" int entry(void){return other(1);}",
+    );
+    let member = |n: u32| {
+        let object = cc(
+            &t,
+            "b.cpp",
+            &format!(
+                "inline thread_local int counter = 0; int bump(){{return ++counter;}} int other(int x){{volatile int k=x;for(int i=0;i<{n};i++)k+=i;return k;}}"
+            ),
+        );
+        t.llvm_lib("b.lib", &[&object])
+    };
+    let library = member(3);
+    let objects: [&Path; 2] = [&main, &library];
+    link(&t, &objects);
+    for n in [20, 30] {
+        member(n);
+        assert_patched(&link(&t, &objects), &format!("member edit {n}"));
+    }
+}
+
 /// Every program linked against the MSVC C runtime merges its control-flow
 /// guard pointers (`.00cfg`) into `.rdata`. Such an image still patches
 /// edits to other objects; an object contributing those pointers links in

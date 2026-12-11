@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 
 use bald_elf_types::Arch as ElfArch;
 
+// The first object normally decides, so read the first headers in order.
+const SERIAL_HEADERS: usize = 16;
+
 /// Borrow the loader's ordered path rewrite rules during dispatch.
 pub type InputRemap<'a> = &'a (dyn Fn(&Path, usize) -> Option<PathBuf> + Send + Sync);
 
@@ -423,9 +426,6 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
     let mut saw_module_definition = false;
     let mut saw_wasm_stub = false;
     let mut saw_coff = false;
-    // The first object normally decides, so the first inputs are read in
-    // turn; the rest are read in parallel, then judged in order.
-    const SERIAL: usize = 16;
     let mut later: Vec<Option<std::io::Result<Header>>> = Vec::new();
     for (index, input) in inputs.iter().enumerate() {
         // A binary input's bytes are payload, even when they resemble another
@@ -447,13 +447,13 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             saw_module_definition = true;
             continue;
         }
-        let read = if index < SERIAL {
+        let read = if index < SERIAL_HEADERS {
             read_remapped_header(root, path, remap, index)
         } else {
             if later.is_empty() {
-                later = read_headers(root, &inputs[SERIAL..], pe_definitions, remap, SERIAL);
+                later = read_headers(root, inputs, pe_definitions, remap);
             }
-            later[index - SERIAL].take().expect("every later file input has a header result")
+            later[index - SERIAL_HEADERS].take().expect("every later file input has a header result")
         };
         let (header, n) = match read {
             Ok(header) => header,
@@ -598,17 +598,17 @@ fn header_path<'a>(input: &'a Input<'_>, definitions: &[PathBuf]) -> Option<&'a 
     (!is_module_definition_input(definitions, path)).then_some(path)
 }
 
-/// `read_header` for every file input of `inputs` that detection would read,
-/// on up to 16 threads; `None` for the rest.
+/// Read the remaining file headers on up to 16 threads, keeping input
+/// order and leaving skipped inputs as `None`.
 fn read_headers(
     root: Option<&Path>,
     inputs: &[Input<'_>],
     pe_definitions: &[PathBuf],
     remap: Option<InputRemap<'_>>,
-    base: usize,
 ) -> Vec<Option<std::io::Result<Header>>> {
+    let inputs = &inputs[SERIAL_HEADERS..];
     let read = |(index, input): (usize, &Input<'_>)| {
-        header_path(input, pe_definitions).map(|path| read_remapped_header(root, path, remap, base + index))
+        header_path(input, pe_definitions).map(|path| read_remapped_header(root, path, remap, SERIAL_HEADERS + index))
     };
     let workers = (inputs.len() / 64).clamp(1, 16);
     if workers == 1 {
@@ -719,7 +719,9 @@ mod input_format_tests {
             input.kind = InputKind::File("missing-but-remapped".into());
         }
         assert!(matches!(detect(&inputs, &[]), Detection::Unknown { path: None }));
-        assert!(read_headers(None, &inputs, &[], None, 0).iter().all(Option::is_none));
+        let headers = read_headers(None, &inputs, &[], None);
+        assert_eq!(headers.len(), inputs.len() - SERIAL_HEADERS);
+        assert!(headers.iter().all(Option::is_none));
         let native = dir.path().join("native.o");
         std::fs::write(&native, bald_elf_types::ELF_MAGIC).unwrap();
         let args = bald_args::parse([native.to_str().unwrap()].into_iter()).unwrap().continue_value().unwrap();
@@ -853,3 +855,6 @@ mod input_format_tests {
         ));
     }
 }
+
+#[cfg(kani)]
+mod archive_priority;

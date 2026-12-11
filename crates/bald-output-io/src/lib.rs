@@ -440,26 +440,30 @@ pub enum OutputMode {
 /// image; 16 ms mapped). macOS keeps one serial `write_all`: parallel `pwrite` was slower, and a
 /// writable output mmap was byte-correct but macOS refused to execute the signed vnode.
 pub fn write_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mode: OutputMode) -> Result<()> {
-    write_file_mode(path, bytes, transaction, mode, true)
+    write_file_mode::<true>(path, bytes, transaction, mode)
 }
 /// Write independently of any previous inode, which may still back an input
 /// mapping. Required when image output overlaps readers in PDB generation.
 /// The transaction restores the predecessor if either parallel job fails.
-pub fn write_fresh_file(path: &Path, bytes: &[u8], transaction: &OutputTransaction, mode: OutputMode) -> Result<()> {
-    write_file_mode(path, bytes, transaction, mode, false)
+pub fn write_fresh_file<const EXECUTABLE: bool>(
+    path: &Path,
+    bytes: &[u8],
+    transaction: &OutputTransaction,
+) -> Result<()> {
+    let mode = if EXECUTABLE { OutputMode::Executable } else { OutputMode::Regular };
+    write_file_mode::<false>(path, bytes, transaction, mode)
 }
 
-fn write_file_mode(
+fn write_file_mode<const REUSE: bool>(
     path: &Path,
     bytes: &[u8],
     transaction: &OutputTransaction,
     mode: OutputMode,
-    reuse: bool,
 ) -> Result<()> {
     if let Some(mut file) = open_special(path)? {
         return file.write_all(bytes).map_err(|error| io_msg(error, format!("cannot write {}", path.display())));
     }
-    let (mut file, _) = open_output_mode(path, transaction, mode, reuse)?;
+    let (mut file, _) = open_output_mode(path, transaction, mode, REUSE)?;
     #[cfg(windows)]
     if bytes.len() >= 64 * 1024 * 1024
         && bald_output_windows_map::image_mapping_supported()
@@ -480,7 +484,7 @@ fn write_file_mode(
     // Not for an image written beside PDB or record work: the copy would
     // take the workers that work needs.
     #[cfg(target_os = "linux")]
-    if reuse && bytes.len() >= 16 * 1024 * 1024 && rayon::current_num_threads() > 1 {
+    if REUSE && bytes.len() >= 16 * 1024 * 1024 && rayon::current_num_threads() > 1 {
         use rayon::prelude::*;
         file.set_len(bytes.len() as u64)
             .map_err(|error| io_msg(error, format!("cannot size output file {}", path.display())))?;
@@ -595,11 +599,10 @@ pub fn adopt_prepared_artifact(
 }
 
 /// Stage a copy-on-write clone of an opened, verified artifact where supported.
-pub fn clone_artifact(
+pub fn clone_artifact<const EXECUTABLE: bool>(
     path: &Path,
     source: &std::fs::File,
     transaction: &OutputTransaction,
-    mode: OutputMode,
 ) -> Result<Option<std::fs::File>> {
     #[cfg(target_os = "macos")]
     {
@@ -608,13 +611,13 @@ pub fn clone_artifact(
             return Ok(None);
         };
         transaction.staging.clear_leftovers(path, &working);
-        bald_output_clone::copy(source, &working, mode == OutputMode::Executable)?
+        bald_output_clone::copy::<EXECUTABLE>(source, &working)?
             .map(|ready| adopt_prepared_artifact(path, ready, transaction))
             .transpose()
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (path, source, transaction, mode);
+        let _ = (path, source, transaction);
         Ok(None)
     }
 }
@@ -633,7 +636,7 @@ pub fn prepare_signed_patch(
             return Ok(None);
         };
         transaction.staging.clear_leftovers(path, &working);
-        Ok(Some(bald_output_clone::Pending::start(source, working, true, transaction.staging.clone())?))
+        Ok(Some(bald_output_clone::Pending::start(source, working, transaction.staging.clone())?))
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -670,7 +673,7 @@ pub fn stage_prepared_signed_patch(
             Some(pending) => {
                 pending.finish()?.map(|ready| adopt_prepared_artifact(path, ready, transaction)).transpose()?
             }
-            None => clone_artifact(path, file, transaction, OutputMode::Executable)?,
+            None => clone_artifact::<true>(path, file, transaction)?,
         };
         if let Some(cloned) = cloned {
             return Ok(Some(cloned));
@@ -944,7 +947,11 @@ fn open_staged(
     reuse: bool,
 ) -> Result<Option<(std::fs::File, bool)>> {
     transaction.ensure_path_untracked(path)?;
-    transaction.staging.clear_leftovers(path, &working);
+    // A reserved fresh file is this link's own, staged at `working`.
+    let reserved = transaction.staging.reservation().take(&working);
+    if reserved.is_none() {
+        transaction.staging.clear_leftovers(path, &working);
+    }
     let existing = std::fs::symlink_metadata(path).ok();
     if existing.as_ref().is_some_and(std::fs::Metadata::is_dir) {
         let text = format!("cannot open output file {}: Is a directory", path.display());
@@ -958,8 +965,10 @@ fn open_staged(
         && bald_output_stage::reusable_handle(&file)
         && transaction.staging.may_overwrite(&file)
         && std::fs::rename(path, &working).is_ok()
+        // Another link may have replaced the output between the open and the
+        // rename (`check_moved` puts its file back): then write a fresh one.
+        && check_moved(path, &working, &file).is_ok()
     {
-        check_moved(path, &working, &file)?;
         transaction.staging.stage(path, &working);
         drop(change);
         transaction.track(path, Location::Staged { working }, &file)?;
@@ -969,7 +978,7 @@ fn open_staged(
     options.read(true).write(true).create(true).truncate(true);
     #[cfg(unix)]
     options.mode(if mode == OutputMode::Executable { 0o777 } else { 0o666 });
-    let Ok(file) = options.open(&working) else {
+    let Some(file) = reserved.or_else(|| options.open(&working).ok()) else {
         return Ok(None);
     };
     transaction.staging.stage(path, &working);

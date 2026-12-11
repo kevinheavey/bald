@@ -32,7 +32,15 @@ fn thread_selection_and_thinlto_override() {
 }
 
 fn check(word: &str, grammar: Grammar, limit: usize, expected: Option<usize>, fallback_invalid: bool, explicit: bool) {
-    let selected = Threads::parse(word, grammar, limit);
+    // The valid spellings above produce 2, 3, 8, or 10 workers. Each branch
+    // represents every upper limit that accepts the same set of those counts.
+    let selected = match limit {
+        0..=1 => Threads::parse::<0>(word, grammar),
+        2 => Threads::parse::<2>(word, grammar),
+        3..=7 => Threads::parse::<3>(word, grammar),
+        8..=9 => Threads::parse::<8>(word, grammar),
+        _ => Threads::parse::<10>(word, grammar),
+    };
     let expected = expected.filter(|&count| count <= limit);
     assert_eq!(selected.is_some(), expected.is_some());
     if let Some(selected) = selected {

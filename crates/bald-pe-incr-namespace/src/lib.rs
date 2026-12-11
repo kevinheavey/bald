@@ -105,21 +105,57 @@ fn finish(object: &CoffObject<'_>, strong: Vec<u128>, common: Vec<u128>) -> Name
 
 /// Selection consumes external declarations in symbol order, but not their
 /// numeric values or COMMON sizes. ALIGNCOMM changes coalesced storage only.
-pub fn dependencies(object: &CoffObject<'_>) -> [u8; 16] {
-    let mut key = Key::with_capacity(64 + object.symbols.len().min(1024) * 32);
-    key.bytes(b"pe-selection-dependencies");
-    key.word(object.header.machine as u64);
-    key.word(
-        object
-            .symbols
-            .iter()
-            .filter(|symbol| matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL))
-            .count() as u64,
-    );
-    for (index, symbol) in object.symbols.iter().enumerate() {
+///
+/// A plain reference to a name whose first definer in the link's archives is
+/// an import member (`imported`) is left out: whenever and wherever the walk
+/// meets it, it can load only that import member, which defines nothing
+/// else and refers to nothing, so adding or removing one changes no object's
+/// selection or order. A link that records other import offers than the
+/// patch sees records other dependencies, which then do not match.
+///
+/// So is a definition of a name `private` to the object: it is the name's
+/// only definer and user, so no fetch or binding anywhere depends on it, whether an
+/// edit adds it, removes it or renames it (a string literal whose contents,
+/// `__FILE__:__LINE__` in an assert say, changed).
+pub fn dependencies(
+    object: &CoffObject<'_>,
+    imported: &(dyn Fn(u128) -> bool + Sync),
+    private: &(dyn Fn(&[u8]) -> bool + Sync),
+) -> [u8; 16] {
+    let considered = |symbol: &bald_coff_types::Symbol| {
         if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
-            continue;
+            return false;
         }
+        if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
+            return true;
+        }
+        let key = || name_key(object.symbol_name(symbol));
+        let reference = symbol.section_number == 0 && symbol.value == 0;
+        !(reference && imported(key()) || symbol.section_number > 0 && private(object.symbol_name(symbol)))
+    };
+    // The walk adds an object's definitions, then follows its references in
+    // order (`bald_pe_extract_scan::queue`): each kind keeps its order, but
+    // where references fall among definitions, which an edit's new code
+    // can reorder, selects nothing.
+    let plain_reference = |symbol: &bald_coff_types::Symbol| {
+        symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0 && symbol.value == 0
+    };
+    // Each definition's test may look its name up twice in the image's
+    // tables, and a Debug object has tens of thousands: test them in parallel.
+    use rayon::prelude::*;
+    let counted: Vec<bool> = object.symbols.par_iter().map(considered).collect();
+    let declared = object.symbols.iter().enumerate().filter(|&(index, _)| counted[index]);
+    let ordered: Vec<(usize, &bald_coff_types::Symbol)> = declared
+        .clone()
+        .filter(|(_, symbol)| !plain_reference(symbol))
+        .chain(declared.filter(|(_, symbol)| plain_reference(symbol)))
+        .collect();
+    let mut key = Key::with_capacity(64 + object.symbols.len().min(1024) * 32);
+    key.bytes(b"pe-selection-dependencies-5");
+    key.word(object.header.machine as u64);
+    key.word(ordered.len() as u64);
+    key.word(ordered.iter().filter(|(_, symbol)| plain_reference(symbol)).count() as u64);
+    for (index, symbol) in ordered {
         let fallback = object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index));
         key.compact_bytes(object.symbol_name(symbol));
         let flags = u64::from(symbol.storage_class)
@@ -136,19 +172,37 @@ pub fn dependencies(object: &CoffObject<'_>) -> [u8; 16] {
             if let Some(target) = target {
                 key.compact_bytes(object.symbol_name(target));
             }
+            // The search mode, not the target's symbol index before it: that
+            // moves with every symbol an edit adds earlier, and the target is
+            // hashed by name above.
             let aux = object.first_aux_record(index);
             key.word(u64::from(aux.is_some()));
             if let Some(aux) = aux {
-                key.compact_bytes(aux);
+                key.compact_bytes(aux.get(4..8).unwrap_or(aux));
             }
         }
     }
-    key.word(object.directives().filter(|(directive, _)| !directive.eq_ignore_ascii_case(b"aligncomm")).count() as u64);
+    // `/FAILIFMISMATCH` selects nothing: its values count (patches admit
+    // only the full link's), but not where they fall among the directives
+    // that do, which a moved `#include` reorders.
+    let checks = |directive: &[u8]| directive.eq_ignore_ascii_case(b"failifmismatch");
+    let selecting = |directive: &[u8]| !directive.eq_ignore_ascii_case(b"aligncomm") && !checks(directive);
+    key.word(object.directives().filter(|(directive, _)| selecting(directive)).count() as u64);
     for (directive, argument) in object.directives() {
-        if directive.eq_ignore_ascii_case(b"aligncomm") {
+        if !selecting(directive) {
             continue;
         }
         key.compact_bytes(directive);
+        key.word(u64::from(argument.is_some()));
+        if let Some(argument) = argument {
+            key.compact_bytes(argument);
+        }
+    }
+    let mut mismatches: Vec<Option<&[u8]>> =
+        object.directives().filter(|(directive, _)| checks(directive)).map(|(_, argument)| argument).collect();
+    mismatches.sort_unstable();
+    key.word(mismatches.len() as u64);
+    for argument in mismatches {
         key.word(u64::from(argument.is_some()));
         if let Some(argument) = argument {
             key.compact_bytes(argument);

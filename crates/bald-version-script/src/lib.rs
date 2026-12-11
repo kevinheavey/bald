@@ -31,22 +31,22 @@ impl DynamicList {
     }
     /// Parse `{ name; ... };` blocks, without version tags, parents or scopes.
     pub fn parse_file(text: &str) -> bald_error_core::Result<Vec<Pattern>> {
-        Self::parse_file_for(text, false)
+        Self::parse_file_for::<false>(text)
     }
-    pub fn parse_file_for(text: &str, lld: bool) -> bald_error_core::Result<Vec<Pattern>> {
-        let script = VersionScript::parse_inner(text.as_bytes(), true, lld)
+    pub fn parse_file_for<const LLD: bool>(text: &str) -> bald_error_core::Result<Vec<Pattern>> {
+        let script = VersionScript::parse_inner::<true>(text.as_bytes(), LLD)
             .map_err(|error| message(error.kind(), error.message()))?;
         Ok(std::sync::Arc::unwrap_or_clone(script.nodes).into_iter().flat_map(|node| node.globals).collect())
     }
     pub fn add_file(&mut self, text: &str) -> bald_error_core::Result<()> {
-        self.add_file_for(text, false)
+        self.add_file_for::<false>(text)
     }
-    pub fn add_file_for(&mut self, text: &str, lld: bool) -> bald_error_core::Result<()> {
-        self.add_bytes_for(text.as_bytes(), lld)
+    pub fn add_file_for<const LLD: bool>(&mut self, text: &str) -> bald_error_core::Result<()> {
+        self.add_bytes_for(text.as_bytes(), LLD)
     }
     pub fn add_bytes_for(&mut self, text: &[u8], lld: bool) -> bald_error_core::Result<()> {
         let script =
-            VersionScript::parse_inner(text, true, lld).map_err(|error| message(error.kind(), error.message()))?;
+            VersionScript::parse_inner::<true>(text, lld).map_err(|error| message(error.kind(), error.message()))?;
         self.lld = lld;
         for node in std::sync::Arc::unwrap_or_clone(script.nodes) {
             node.globals.into_iter().for_each(|pattern| self.add(pattern));
@@ -167,11 +167,20 @@ pub struct VersionScript {
 }
 /// Shared classifications: 0 unknown, 1 hidden, 2 base, 3 + node.
 #[derive(Debug, Default)]
-struct GlobalMemo(std::sync::OnceLock<(usize, Box<[AtomicU32]>)>);
+struct GlobalMemo(std::sync::OnceLock<(usize, MemoSlots)>);
 use std::sync::atomic::AtomicU32;
 impl Clone for GlobalMemo {
     fn clone(&self) -> Self {
         Self::default() // entries describe one link's table
+    }
+}
+/// Codes on fresh anonymous pages: zero with no one-thread fill (2 ms, Chrome).
+#[derive(Debug)]
+struct MemoSlots(Option<memmap2::MmapMut>);
+impl MemoSlots {
+    fn slots(&self) -> &[AtomicU32] {
+        // SAFETY: a zeroed page-aligned mapping owned by `self`, read only as atomics.
+        self.0.as_ref().map_or(&[], |map| unsafe { std::slice::from_raw_parts(map.as_ptr().cast(), map.len() / 4) })
     }
 }
 /// An export's node or base version; hidden symbols classify as None.
@@ -199,9 +208,15 @@ impl ExportNodes {
         self.nodes.get(global).copied().filter(|&node| node != Self::NONE).map(|node| node as usize)
     }
 }
+enum MatchPolicy {
+    Default,
+    Explicit,
+    Full,
+}
+
 impl VersionScript {
     pub fn parse(text: &str) -> bald_error_core::Result<VersionScript> {
-        Self::parse_with(text, false)
+        Self::parse_bytes_with(text.as_bytes(), false)
     }
     /// Parse for GNU ld or ld.lld's more permissive scope rules.
     pub fn parse_with(text: &str, lld: bool) -> bald_error_core::Result<VersionScript> {
@@ -232,8 +247,8 @@ impl VersionScript {
         Self::check_syntax_bytes(text.as_bytes())
     }
     pub fn check_syntax_bytes(text: &[u8]) -> bald_error_core::Result<()> {
-        Self::parse_inner(text, false, false)
-            .or_else(|_| Self::parse_inner(text, false, true))
+        Self::parse_inner::<false>(text, false)
+            .or_else(|_| Self::parse_inner::<false>(text, true))
             .map(drop)
             .map_err(|error| message(error.kind(), error.message()))
     }
@@ -247,7 +262,7 @@ impl VersionScript {
         // A mapped script outlives its patterns' names, which can stay in it.
         let parsed = match Self::parse_kept(&bytes, bytes.keep().as_ref(), lld) {
             Ok(script) => Some((script, lld)),
-            Err(own) => match Self::parse_inner(&bytes, false, !lld) {
+            Err(own) => match Self::parse_inner::<false>(&bytes, !lld) {
                 Ok(_) => None,
                 // Both grammars reject it: report LLD's error, as the check does.
                 Err(other) => {
@@ -310,7 +325,7 @@ impl VersionScript {
     }
     /// [`Self::parse_inner`] of a version script whose bytes `keep` owns.
     fn parse_kept(text: &[u8], keep: Option<&Arc<dyn Send + Sync>>, lld: bool) -> Result<VersionScript, ParseError> {
-        let Some(keep) = keep else { return Self::parse_inner(text, false, lld) };
+        let Some(keep) = keep else { return Self::parse_inner::<false>(text, lld) };
         // SAFETY (both): `keep` is the mapping `text` borrows from.
         if let Some((globals, locals)) = unsafe { bald_version_script_lex::export_list::parse(text, keep, lld) } {
             let filters = [&[][..], &locals, &[], &[]].map(Wildcards::new); // Exact globals need no filter.
@@ -319,8 +334,8 @@ impl VersionScript {
         let tokens = unsafe { bald_version_script_lex::tokenize_shared(text, lld, keep) }?;
         Self::parse_tokens(text, tokens, false, lld)
     }
-    fn parse_inner(text: &[u8], dynamic_list: bool, lld: bool) -> Result<VersionScript, ParseError> {
-        Self::parse_tokens(text, tokenize_bytes_for(text, lld)?, dynamic_list, lld)
+    fn parse_inner<const DYNAMIC_LIST: bool>(text: &[u8], lld: bool) -> Result<VersionScript, ParseError> {
+        Self::parse_tokens(text, tokenize_bytes_for(text, lld)?, DYNAMIC_LIST, lld)
     }
     fn parse_tokens(
         text: &[u8],
@@ -430,21 +445,20 @@ impl VersionScript {
         self.nodes.iter().any(|n| n.name.is_some())
     }
     /// Classify a name, memoizing this table's answers only when `remember`.
-    pub fn classify_global<T>(
+    pub fn classify_global<T, const REMEMBER: bool>(
         &self,
         globals: &[T],
         index: usize,
         name: &[u8],
-        remember: bool,
     ) -> Option<ExportVersion> {
         // Amortize a shared searcher's construction only across large tables.
-        let classify = || self.classify_with(name, globals.len() >= 4096, true, true);
+        let classify = || self.classify_with(name, globals.len() >= 4096, MatchPolicy::Default);
         let key = globals.as_ptr() as usize;
-        // SAFETY: AtomicU32 has u32's size, alignment and bit validity.
-        let zeroed =
-            || (key, unsafe { std::mem::transmute::<Box<[u32]>, Box<[AtomicU32]>>(vec![0; globals.len()].into()) });
-        let memo = remember.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
-        let Some(slot) = memo.filter(|m| m.0 == key && m.1.len() == globals.len()).and_then(|m| m.1.get(index)) else {
+        let bytes = globals.len() * 4;
+        let zeroed = || (key, MemoSlots((bytes != 0).then(|| memmap2::MmapMut::map_anon(bytes).ok()).flatten()));
+        let memo = REMEMBER.then(|| self.memo.0.get_or_init(zeroed)).or(self.memo.0.get());
+        let memo = memo.filter(|m| m.0 == key && m.1.slots().len() == globals.len());
+        let Some(slot) = memo.and_then(|m| m.1.slots().get(index)) else {
             return classify();
         };
         let version = match slot.load(std::sync::atomic::Ordering::Relaxed) {
@@ -453,7 +467,7 @@ impl VersionScript {
             2 => return Some(ExportVersion::Base),
             node => return Some(ExportVersion::Node(node as usize - 3)),
         };
-        if remember {
+        if REMEMBER {
             let code = version.map_or(1, |v| match v {
                 ExportVersion::Base => 2,
                 ExportVersion::Node(node) => u32::try_from(node + 3).unwrap_or(0),
@@ -480,7 +494,7 @@ impl VersionScript {
     /// A `.symver` name (`base@VER`, `base@@VER`) is matched only against the
     /// node naming VER: see [`Self::classify_versioned`].
     pub fn classify(&self, name: &[u8]) -> Option<ExportVersion> {
-        self.classify_with(name, false, true, true)
+        self.classify_with(name, false, MatchPolicy::Default)
     }
     /// Whether `classify` reads only the name's bytes, cheaply enough to run
     /// on every defined global at parse: no C++ patterns to demangle for.
@@ -506,15 +520,15 @@ impl VersionScript {
     }
     /// Classify only names explicitly matched by the script.
     pub fn classify_explicit(&self, name: &[u8], accelerate: bool) -> Option<ExportVersion> {
-        self.classify_with(name, accelerate, false, true)
+        self.classify_with(name, accelerate, MatchPolicy::Explicit)
     }
     /// Match the complete spelling across the whole script, including @ suffixes.
     pub fn classify_full(&self, name: &[u8]) -> Option<ExportVersion> {
-        self.classify_with(name, false, true, false)
+        self.classify_with(name, false, MatchPolicy::Full)
     }
-    fn classify_with(&self, name: &[u8], accelerate: bool, unmatched: bool, symver: bool) -> Option<ExportVersion> {
+    fn classify_with(&self, name: &[u8], accelerate: bool, policy: MatchPolicy) -> Option<ExportVersion> {
         // One search serves both symbol-version checks below.
-        let at = if symver { bald_byte_search::find(b'@', name) } else { None };
+        let at = if matches!(policy, MatchPolicy::Full) { None } else { bald_byte_search::find(b'@', name) };
         if let Some(at) = at {
             let version = name[at + 1..].strip_prefix(b"@");
             let default = version.is_some();
@@ -603,7 +617,7 @@ impl VersionScript {
         if local.is_some() || star_local.is_some() {
             return None;
         }
-        if !unmatched {
+        if matches!(policy, MatchPolicy::Explicit) {
             return None;
         }
         // Matched nothing: default is to export (ld keeps unmatched globals
@@ -931,7 +945,7 @@ mod tests {
         let script = crate::VersionScript::parse(&format!("{{ global: {patterns} local: *; }};")).unwrap();
         let expected = script.classify(b"anchor_7");
         assert!(expected.is_some());
-        let classify = |count| script.classify_global(&vec![(); count], 0, b"anchor_7", false);
+        let classify = |count| script.classify_global::<_, false>(&vec![(); count], 0, b"anchor_7");
         for count in [8, 4095] {
             assert_eq!(classify(count), expected);
             assert!(!script.nodes[0].filters[0].has_shared_searcher());

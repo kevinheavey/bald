@@ -57,8 +57,8 @@ pub struct OrderKey {
 }
 
 impl OrderKey {
-    fn new(non_alloc: u8, anchor: i64, orphan: u8, rank: u32, section: u32) -> Self {
-        Self { non_alloc, anchor, orphan, rank, section }
+    fn new<const ORPHAN: u8>(non_alloc: u8, anchor: i64, rank: u32, section: u32) -> Self {
+        Self { non_alloc, anchor, orphan: ORPHAN, rank, section }
     }
 }
 
@@ -239,12 +239,12 @@ pub fn order_keys(
                 .and_then(|command| by_command.get(command).copied().flatten())
                 .map(|index| &script_secs[index])
             {
-                Some(section) => OrderKey::new(nonalloc, section.command, 0, 0, oi),
+                Some(section) => OrderKey::new::<0>(nonalloc, section.command, 0, oi),
                 None if !lld && sc.insert().is_none() && sc.overrides().section(&o.name).is_some() => {
-                    OrderKey::new(nonalloc, sc.commands().len() as i64 - 1, 1, u32::from(o.rank), oi)
+                    OrderKey::new::<1>(nonalloc, sc.commands().len() as i64 - 1, u32::from(o.rank), oi)
                 }
                 None if let Some((anchor, position)) = placed[oi as usize] => {
-                    OrderKey::new(nonalloc, anchor, 1, position, oi)
+                    OrderKey::new::<1>(nonalloc, anchor, position, oi)
                 }
                 // An orphan follows the last section of its own class — same
                 // permissions, no later rank — which is how GNU ld places
@@ -282,7 +282,7 @@ pub fn order_keys(
                         // everything in between.
                         && !(!o.is_nobits() && section.nobits)
                     {
-                        return OrderKey::new(nonalloc, section.command, 1, u32::from(o.rank), oi);
+                        return OrderKey::new::<1>(nonalloc, section.command, u32::from(o.rank), oi);
                     }
                     // A section with contents never goes after a NOBITS one
                     // of its own class: everything between them would have
@@ -312,7 +312,7 @@ pub fn order_keys(
                     // so an orphan placed before it would land at whatever
                     // address the walk started from.
                     let after = if script_secs.is_empty() { after } else { after.max(script_secs[0].command) };
-                    OrderKey::new(nonalloc, after, 1, u32::from(o.rank), oi)
+                    OrderKey::new::<1>(nonalloc, after, u32::from(o.rank), oi)
                 }
             }
         })
@@ -376,7 +376,7 @@ pub fn insert_order(
         {
             return Err(bald_error::implementation::literal(".got.plt not found for insert"));
         }
-        let statement_rank = insert::anchor_order(
+        let statement_rank = insert::anchor_order::<SHT_PROGBITS>(
             (arch, (!sc.lld).then_some(sc.z.now && !sc.z.norelro)),
             anchor,
             after,
@@ -384,7 +384,6 @@ pub fn insert_order(
                 .iter()
                 .find(|id| outsecs[**id].name.as_ref() == anchor)
                 .map_or_else(|| flags_from_name(anchor), |id| outsecs[*id].flags),
-            SHT_PROGBITS,
         );
         let (anchor, after) = if sc.lld
             && insert::lld_synthetic(arch, anchor)

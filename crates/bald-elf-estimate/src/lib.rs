@@ -18,15 +18,6 @@ pub struct InputEstimate {
     pub small_dynamic_link: bool,
 }
 
-pub fn is_small_dynamic_link(
-    inputs: usize,
-    direct_files: usize,
-    dynamic_libraries: usize,
-    direct_file_bytes: u64,
-) -> bool {
-    ESTIMATE_POLICY.small_dynamic_link(inputs, direct_files, dynamic_libraries, direct_file_bytes)
-}
-
 /// Sizes priced once for one link's command-line inputs, keyed by the
 /// address range of that input slice. Large links consult the size of every
 /// input several times during startup routing. The link owns it: a later
@@ -39,20 +30,36 @@ pub struct PrimedSizes {
 impl PrimedSizes {
     /// Retain the sizes already queried by the one-worker allocator probe.
     /// The returned total stops at the same first threshold crossing.
-    pub fn prefix(inputs: &[Input], limit: usize, threshold: u64) -> (Self, u64) {
-        let mut bytes = Vec::with_capacity(inputs.len().min(limit));
+    pub fn prefix<const LIMIT: usize, const THRESHOLD: u64>(inputs: &[Input]) -> (Self, u64) {
+        let mut bytes = Vec::with_capacity(inputs.len().min(LIMIT));
         let mut total = 0u64;
-        for input in inputs.iter().take(limit) {
+        for input in inputs.iter().take(LIMIT) {
             let size = price(input);
             bytes.push(size);
             total = total.saturating_add(size);
-            if total >= threshold {
+            if total >= THRESHOLD {
                 break;
             }
         }
         (Self { start: inputs.as_ptr() as usize, bytes }, total)
     }
+
+    /// The size of `inputs[index]`, priced and kept on first use. `inputs`
+    /// must be the slice these sizes were primed for.
+    fn get_or_price(&mut self, inputs: &[Input], index: usize) -> u64 {
+        debug_assert_eq!(self.start, inputs.as_ptr() as usize);
+        if self.bytes.len() <= index {
+            self.bytes.resize(index + 1, UNPRICED);
+        }
+        if self.bytes[index] == UNPRICED {
+            self.bytes[index] = price(&inputs[index]);
+        }
+        self.bytes[index]
+    }
 }
+
+/// A slot [`PrimedSizes::get_or_price`] has not priced yet. No input is this long.
+const UNPRICED: u64 = u64::MAX;
 
 /// Price every input of a long command line once, in parallel, so later
 /// `input_size_estimate` calls on the same slice need no stat. Short command
@@ -137,6 +144,7 @@ pub fn input_size_estimate(primed: Option<&PrimedSizes>, input: &Input) -> u64 {
         let index = offset / std::mem::size_of::<Input>();
         if offset.is_multiple_of(std::mem::size_of::<Input>())
             && let Some(&bytes) = primed.bytes.get(index)
+            && bytes != UNPRICED
         {
             return bytes;
         }
@@ -240,7 +248,7 @@ fn small_dynamic_inputs(inputs: &[Input]) -> bool {
             dynamic_libraries += 1;
         }
     }
-    is_small_dynamic_link(inputs.len(), direct_files, dynamic_libraries, 0)
+    ESTIMATE_POLICY.small_dynamic_input_counts(inputs.len(), direct_files, dynamic_libraries)
 }
 
 pub fn input_bytes_estimate(inputs: &[Input]) -> InputEstimate {
@@ -254,6 +262,21 @@ pub fn input_bytes_estimate_with_sizes(
     allow_archive_rescue: bool,
     primed: Option<&PrimedSizes>,
 ) -> InputEstimate {
+    estimate_priced(inputs, allow_archive_rescue, |index| input_size_estimate(primed, &inputs[index]))
+}
+
+/// [`input_bytes_estimate_with_sizes`], keeping every size it prices in
+/// `sizes` (created for `inputs` when `None`) for later routing decisions.
+pub fn input_bytes_estimate_recording(
+    inputs: &[Input],
+    allow_archive_rescue: bool,
+    sizes: &mut Option<PrimedSizes>,
+) -> InputEstimate {
+    let sizes = sizes.get_or_insert_with(|| PrimedSizes { start: inputs.as_ptr() as usize, bytes: Vec::new() });
+    estimate_priced(inputs, allow_archive_rescue, |index| sizes.get_or_price(inputs, index))
+}
+
+fn estimate_priced(inputs: &[Input], allow_archive_rescue: bool, mut price_at: impl FnMut(usize) -> u64) -> InputEstimate {
     // Estimate bytes as well as input count: a few archives may expand into
     // substantial parallel work. Stop once the policy threshold is decided
     // or the stat budget is exhausted.
@@ -272,8 +295,8 @@ pub fn input_bytes_estimate_with_sizes(
     let mut total = 0u64;
     let mut head_bytes = 0u64;
     let mut priced = 0usize;
-    for input in inputs {
-        let bytes = input_size_estimate(primed, input);
+    for (index, input) in inputs.iter().enumerate() {
+        let bytes = price_at(index);
         if small_dynamic_link && object_file(input) {
             direct_file_bytes = direct_file_bytes.saturating_add(bytes);
             if !ESTIMATE_POLICY.small_dynamic_direct_bytes(direct_file_bytes) {
@@ -313,7 +336,7 @@ pub fn input_bytes_estimate_with_sizes(
             prefix_raw_bytes,
             head_bytes,
             priced.min(ESTIMATE_POLICY.endpoint_inputs()),
-            |index| input_size_estimate(primed, &inputs[index]),
+            price_at,
         )
     {
         total = endpoint_bytes;
@@ -349,9 +372,10 @@ mod tests {
 
     #[test]
     fn retained_sample_stops_at_the_threshold_and_only_prices_its_input_slice() {
-        let nominal = ESTIMATE_POLICY.nominal_library_bytes();
+        const NOMINAL: u64 = ESTIMATE_POLICY.nominal_library_bytes();
+        let nominal = NOMINAL;
         let inputs = [missing_input("first"), missing_input("second"), missing_input("third")];
-        let (mut sample, total) = super::PrimedSizes::prefix(&inputs, 3, nominal + 1);
+        let (mut sample, total) = super::PrimedSizes::prefix::<3, { NOMINAL + 1 }>(&inputs);
         assert_eq!(total, 2 * nominal);
         assert_eq!(sample.bytes, [nominal; 2]);
         sample.bytes[1] = 7;

@@ -104,7 +104,7 @@ pub fn arm64_references(bytes: &[u8], mut relocated: impl FnMut(usize) -> bool) 
 /// without a relocation: each `auipc`, and, with `links`, each `jal` that
 /// leaves a return address in a register. Instructions are two bytes long
 /// or four, as their low bits say.
-fn riscv_captures(bytes: &[u8], links: bool, relocated: &mut dyn FnMut(usize) -> bool) -> Vec<usize> {
+fn riscv_captures<const LINKS: bool>(bytes: &[u8], relocated: &mut dyn FnMut(usize) -> bool) -> Vec<usize> {
     let mut found = Vec::new();
     let mut at = 0;
     while let Some(&[low, high]) = bytes.get(at..at + 2) {
@@ -118,7 +118,7 @@ fn riscv_captures(bytes: &[u8], links: bool, relocated: &mut dyn FnMut(usize) ->
         let word = u32::from_le_bytes([low, high, third, fourth]);
         let captures = match word & 0x7f {
             0x17 => true,
-            0x6f => links && word & 0xf80 != 0,
+            0x6f => LINKS && word & 0xf80 != 0,
             _ => false,
         };
         if captures && !relocated(at) {
@@ -133,7 +133,7 @@ fn riscv_captures(bytes: &[u8], links: bool, relocated: &mut dyn FnMut(usize) ->
 /// address. Without a relocation these can observe a moved body
 /// independently of the function's retained public entry.
 pub fn riscv(bytes: &[u8], mut relocated: impl FnMut(usize) -> bool) -> bool {
-    !riscv_captures(bytes, true, &mut relocated).is_empty()
+    !riscv_captures::<true>(bytes, &mut relocated).is_empty()
 }
 
 /// Where RISC-V code that moves as a whole names its own addresses
@@ -142,7 +142,7 @@ pub fn riscv(bytes: &[u8], mut relocated: impl FnMut(usize) -> bool) -> bool {
 /// without, whose low part may be anywhere. A `jal` into the body runs
 /// what moved with it, and names nothing.
 pub fn riscv_references(bytes: &[u8], mut relocated: impl FnMut(usize) -> bool) -> Option<Vec<usize>> {
-    riscv_captures(bytes, false, &mut relocated).is_empty().then(Vec::new)
+    riscv_captures::<false>(bytes, &mut relocated).is_empty().then(Vec::new)
 }
 
 /// Build the relocation index only when a capture candidate needs it. Scans

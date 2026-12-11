@@ -54,7 +54,7 @@ impl InitialShapes {
 
 /// Partition and preserve initial shapes for a later reference-only rewrite.
 pub fn partition_recording_shapes(graph: &Graph, limits: Limits) -> Result<(Partition, InitialShapes)> {
-    let (part, _, shapes) = partition_with_shapes(graph, limits, RandomState::new(), true)?;
+    let (part, _, shapes) = partition_with_shapes::<_, true>(graph, limits, RandomState::new())?;
     Ok((part, shapes.expect("requested CTF initial shapes")))
 }
 
@@ -77,7 +77,7 @@ pub fn partition_from_shapes(graph: &Graph, limits: Limits, shapes: &InitialShap
 }
 
 fn partition_with_hasher<S: BuildHasher>(graph: &Graph, limits: Limits, hasher: S) -> Result<(Partition, usize)> {
-    partition_with_shapes(graph, limits, hasher, false).map(|(part, visits, _)| (part, visits))
+    partition_with_shapes::<_, false>(graph, limits, hasher).map(|(part, visits, _)| (part, visits))
 }
 
 type Incoming = Vec<Vec<(usize, usize)>>;
@@ -117,11 +117,10 @@ fn incoming(graph: &Graph, limits: Limits) -> Result<Incoming> {
     Ok(incoming)
 }
 
-fn partition_with_shapes<S: BuildHasher>(
+fn partition_with_shapes<S: BuildHasher, const RECORD: bool>(
     graph: &Graph,
     limits: Limits,
     hasher: S,
-    record: bool,
 ) -> Result<(Partition, usize, Option<InitialShapes>)> {
     let incoming = incoming(graph, limits)?;
     let n = graph.types.len();
@@ -136,7 +135,7 @@ fn partition_with_shapes<S: BuildHasher>(
     }
     let count = seeds.len();
     drop(seeds);
-    let shapes = record.then(|| InitialShapes { classes: class_of.clone(), count });
+    let shapes = RECORD.then(|| InitialShapes { classes: class_of.clone(), count });
     let (part, visits) = if count == n {
         (singleton(n), 0)
     } else if let Some(result) = dag::partition(graph, &incoming, &class_of) {

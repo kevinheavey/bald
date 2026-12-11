@@ -68,7 +68,7 @@ fn build_module_symbols(module: &Module<'_>) -> Result<Vec<u8>> {
     // An object's own S_OBJNAME, which `symbols::append` copies, names it
     // as lld-link and GNU ld do; one without is named by its path.
     if !symbols::has_object_name(module) {
-        let record = begin_symbol_record(&mut out, 0x1101); // S_OBJNAME
+        let record = begin_symbol_record::<0x1101>(&mut out); // S_OBJNAME
         push32(&mut out, 0); // signature
         out.extend_from_slice(&bald_input_file_name::restore(module.name.as_bytes()));
         out.push(0);

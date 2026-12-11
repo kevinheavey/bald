@@ -92,12 +92,12 @@ fn append_record(out: &mut Vec<u8>, record: &[u8]) {
     out.extend_from_slice(record);
 }
 
-fn ihex_record(out: &mut Vec<u8>, kind: u8, address: u16, data: &[u8]) {
+fn ihex_record<const KIND: u8>(out: &mut Vec<u8>, address: u16, data: &[u8]) {
     // Four header bytes, at most sixteen data bytes, and a checksum.
     let mut record = [0u8; 45];
     record[0] = b':';
     let [high, low] = address.to_be_bytes();
-    let fields = [data.len() as u8, high, low, kind];
+    let fields = [data.len() as u8, high, low, KIND];
     let mut sum = 0u8;
     for (digits, byte) in record[1..9].as_chunks_mut::<2>().0.iter_mut().zip(fields) {
         hex(digits, byte);
@@ -129,22 +129,22 @@ pub fn ihex(elf: &[u8], pieces: &[Piece], entry: u64) -> Result<Vec<u8>> {
             {
                 if linear_base == 0 && address <= 0xf_ffff {
                     segment_base = address & 0xf_0000;
-                    ihex_record(&mut out, 2, 0, &((segment_base >> 4) as u16).to_be_bytes());
+                    ihex_record::<2>(&mut out, 0, &((segment_base >> 4) as u16).to_be_bytes());
                 } else {
                     if segment_base != 0 {
-                        ihex_record(&mut out, 2, 0, &[0, 0]);
+                        ihex_record::<2>(&mut out, 0, &[0, 0]);
                         segment_base = 0;
                     }
                     linear_base = address & 0xffff_0000;
                     if address > linear_base + 0xffff || address > u64::from(u32::MAX) {
                         bail!("address {address:#x} out of range for Intel Hex file");
                     }
-                    ihex_record(&mut out, 4, 0, &((linear_base >> 16) as u16).to_be_bytes());
+                    ihex_record::<4>(&mut out, 0, &((linear_base >> 16) as u16).to_be_bytes());
                 }
             }
             let at = (address - linear_base - segment_base) as usize;
             let now = data.len().min(16).min(0x1_0000 - at);
-            ihex_record(&mut out, 0, at as u16, &data[..now]);
+            ihex_record::<0>(&mut out, at as u16, &data[..now]);
             address += now as u64;
             data = &data[now..];
         }
@@ -152,12 +152,12 @@ pub fn ihex(elf: &[u8], pieces: &[Piece], entry: u64) -> Result<Vec<u8>> {
     if entry != 0 {
         if entry <= 0xf_ffff {
             let segment = ((entry & 0xf_0000) >> 12) as u8;
-            ihex_record(&mut out, 3, 0, &[segment, 0, (entry >> 8) as u8, entry as u8]);
+            ihex_record::<3>(&mut out, 0, &[segment, 0, (entry >> 8) as u8, entry as u8]);
         } else {
-            ihex_record(&mut out, 5, 0, &(entry as u32).to_be_bytes());
+            ihex_record::<5>(&mut out, 0, &(entry as u32).to_be_bytes());
         }
     }
-    ihex_record(&mut out, 1, 0, &[]);
+    ihex_record::<1>(&mut out, 0, &[]);
     Ok(out)
 }
 
@@ -332,13 +332,23 @@ mod tests {
         for seed in 0..=255u8 {
             let data: Vec<_> = (0..40u8).map(|i| seed.wrapping_add(i.wrapping_mul(73))).collect();
             for len in 0..=16 {
-                for kind in 0..=5 {
+                for (kind, record) in [
+                    super::ihex_record::<0> as fn(&mut Vec<u8>, u16, &[u8]),
+                    super::ihex_record::<1>,
+                    super::ihex_record::<2>,
+                    super::ihex_record::<3>,
+                    super::ihex_record::<4>,
+                    super::ihex_record::<5>,
+                ]
+                .into_iter()
+                .enumerate()
+                {
                     let address = u16::from(seed) * 257;
-                    let mut fields = vec![len as u8, seed, seed, kind];
+                    let mut fields = vec![len as u8, seed, seed, kind as u8];
                     fields.extend_from_slice(&data[..len]);
                     let sum = fields.iter().fold(0u8, |sum, b| sum.wrapping_add(*b));
                     let mut output = Vec::new();
-                    super::ihex_record(&mut output, kind, address, &data[..len]);
+                    record(&mut output, address, &data[..len]);
                     assert_eq!(output, reference_record(":", &fields, sum.wrapping_neg()));
                 }
             }

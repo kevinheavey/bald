@@ -68,13 +68,13 @@ pub fn finish<'link>(
             .filter(|path| path != output);
     let out_implib = pe_args.out_implib.as_ref().or(default_implib.as_ref());
     let LoadedInputs {
+        symbol_names,
         mut objects,
         imports,
         entry,
         paths,
         response_paths,
         datas,
-        thin_paths: _,
         resource_paths,
         type_server_inputs,
         module_definition,
@@ -86,8 +86,9 @@ pub fn finish<'link>(
         subsystem: inferred_subsystem,
         settings,
         warnings: load_warnings,
-        lto_emitted: _,
         implicit_assignments,
+        selection_facts,
+        ..
     } = loaded;
     ensure!(
         !ld_lld || module_definition.as_ref().is_none_or(|definition| definition.excluded_symbols.is_empty()),
@@ -170,9 +171,9 @@ pub fn finish<'link>(
         }
     }
     if (pe_args.lld_link || ld_lld) && !auto_import_names.is_empty() {
-        let aliases = bald_pe_driver_extract::auto_import::refptr_aliases(&mut objects, &auto_import_names);
+        let aliases = bald_pe_auto_import_aliases::refptr_aliases(&mut objects, &auto_import_names);
         if !aliases.is_empty() {
-            let bytes = bald_pe_driver_extract::auto_import::object(machine, &aliases)?;
+            let bytes = bald_pe_auto_import_aliases::object(machine, &aliases)?;
             let bytes = input_context.storage().retain(bytes);
             objects.push(coff::CoffObject::parse("<auto-import refptr>", bytes)?);
         }
@@ -284,8 +285,10 @@ pub fn finish<'link>(
     }
     // What patches record of the archives is worked out alongside the link,
     // which receives it when it records its state.
-    let (archive_sender, archive_receiver) =
-        (incremental && input_context.cache_read().is_enabled()).then(std::sync::mpsc::channel).unzip();
+    // The stripped companion is regenerated on a changed link. Exact null
+    // links use the separate output proof and need no patch records.
+    let record_patches = input_context.cache_read().is_enabled() && pe_args.pdb_stripped.is_none();
+    let (archive_sender, archive_receiver) = (incremental && record_patches).then(std::sync::mpsc::channel).unzip();
     // A patch would leave the checksum, hashed timestamp, function order and
     // hot-patch padding stale: these links are always full.
     let incremental = incremental
@@ -306,14 +309,16 @@ pub fn finish<'link>(
         runtime_relocator_known,
         auto_import_symbols: auto_import_names,
         incremental,
-        incremental_record: input_context.cache_read().is_enabled(),
+        incremental_record: record_patches,
         incremental_generation: input_context.cache_recorder().next_generation(),
         // Loose objects, and the archive members recent patches found
         // changed, get growth slots and patch records.
         incremental_inputs: incremental.then(|| {
             let loose: rustc_hash::FxHashSet<_> =
                 paths.iter().map(|path| bald_input_name::stable_input_name(&native_name(path)).into_owned()).collect();
-            let hot = relink_files::hot_objects(input_context);
+            let sizes: rustc_hash::FxHashMap<&str, u64> =
+                objects.iter().map(|object| (object.name.as_str(), object.data.len() as u64)).collect();
+            let hot = relink_files::hot_objects(input_context, &sizes);
             // Every loose object recorded in detail costs tens of KiB of state and
             // image; past a few thousand only those recent patches changed are, and
             // the rest are recorded where they lie, which a first edit rebuilds from.
@@ -344,6 +349,7 @@ pub fn finish<'link>(
         subsystem_version: header.subsystem_version,
         type_server_dir: output.parent().map(std::path::Path::to_path_buf),
         type_server_inputs,
+        ifcs: bald_pe_driver_types::ifc::load(input_context, pe_args, &objects)?,
         pdb_path: pe_args.pdb.as_ref().map(|path| {
             bald_pe_write_types::pdb::pdb_record_path(
                 path,
@@ -526,27 +532,12 @@ pub fn finish<'link>(
     {
         warnings.push(format!("/order: missing symbol: {name} [LNK4037]").into());
     }
-    // Conventional suffixes guarantee distinct final path components even on
-    // case-insensitive Windows filesystems and through aliased parent paths.
-    // Unusual names and alternate data streams retain serialized output.
-    let conventional = |path: &std::path::Path, extensions: &[&str]| {
-        path.file_name().is_some_and(|name| !name.to_string_lossy().contains(':'))
-            && path
-                .extension()
-                .and_then(|e| e.to_str())
-                .is_some_and(|e| extensions.iter().any(|allowed| e.eq_ignore_ascii_case(allowed)))
-    };
     // Very large images regressed with overlapped writes, so they keep the
     // late-write path. Without a PDB, the image is written while the next
     // patch's state is recorded.
     const MAX_PARALLEL_IMAGE_BYTES: usize = 256 * 1024 * 1024;
-    let overlap_image = cfg!(any(windows, target_os = "linux"))
-        && rayon::current_num_threads() > 1
-        && conventional(output, &["exe", "dll"])
-        && (pe_args.pdb.as_ref()).map_or(opts.incremental_record, |path| conventional(path, &["pdb"]));
-    let write_image = |image: &[u8]| {
-        bald_output_io::write_fresh_file(output, image, output_transaction, bald_output_io::OutputMode::Executable)
-    };
+    let overlap_image = request.can_overlap_output_writes(opts.incremental_record, rayon::current_num_threads());
+    let write_image = |image: &[u8]| bald_output_io::write_fresh_file::<true>(output, image, output_transaction);
     // Keep the tracked file even if mapping succeeds. A linker script can discard
     // the mapped layout and produce the final image on the heap on its next pass.
     let mapped_output = bald_pe_image_buf::mapping_pays()
@@ -614,18 +605,17 @@ pub fn finish<'link>(
     // a job after the release makes it (`LinkOutput::pending_record`), and
     // it borrows the objects and options until then.
     opts.defer_incremental_record = opts.incremental_record && bald_input_cache_io::output_digest::forked();
-    // SAFETY: neither drops by reading what it borrows; the inputs outlive
-    // the link's storage, which holds both until the link ends.
+    // SAFETY: none drops by reading what it borrows (nor the name table below);
+    // the inputs outlive the link's storage, which holds them until the link ends.
     let (objects, opts): (&'link Vec<coff::CoffObject<'link>>, &'link PeOptions) =
         unsafe { (input_context.storage().retain_borrowed(objects), input_context.storage().retain_borrowed(opts)) };
+    selection_facts.into_iter().for_each(|record| input_context.defer(move |_| record(objects)));
     // Released first, the archives' record joins the deferred one; worked out
     // beside the link, it took cores and memory bandwidth the link needs.
-    let (archive_sender, late_archives) = if opts.defer_incremental_record {
-        (None, archive_sender.map(|sender| (sender, paths.clone(), datas.clone(), pe_args.delay_load.clone())))
-    } else {
-        (archive_sender, None)
-    };
-    let linked = bald_execution::threads::scope(|scope| -> Result<_> {
+    let (archive_sender, late_archive_sender) =
+        if opts.defer_incremental_record { (None, archive_sender) } else { (archive_sender, None) };
+    let names = symbol_names.map(|names| &**unsafe { input_context.storage().retain_borrowed(names) });
+    let mut linked = bald_execution::threads::scope(|scope| -> Result<_> {
         if let Some(sender) = archive_sender {
             let (paths, datas, delay_load) = (&paths, &datas, &pe_args.delay_load);
             let auto_import = opts.auto_import;
@@ -644,29 +634,39 @@ pub fn finish<'link>(
             let pdb = bald_output_early_map::pdb::PdbOutput::new(path, output_transaction);
             let mut write_pdb = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| pdb.write(size, populate);
             let hint = |lower| pdb.hint(lower);
+            let mut write_stripped = |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {
+                let path = pe_args.pdb_stripped.as_ref().expect("stripped PDB output was requested");
+                bald_output_io::write_pdb_artifact(path, size, output_transaction, populate)
+                    .with_context(|| format!("cannot create stripped PDB file {}", path.display()))
+            };
+            let stripped: &mut bald_pdb_model::OutputWriter<'_> = &mut write_stripped;
+            let writers = bald_pdb_model::OutputWriters {
+                size_hint: &hint,
+                full: &mut write_pdb,
+                stripped: pe_args.pdb_stripped.is_some().then_some(stripped),
+            };
             let linked = if overlap_image {
-                link_with_outputs_timed(
+                link_with_outputs_timed::<MAX_PARALLEL_IMAGE_BYTES>(
                     objects,
-                    &imports,
+                    (&imports, names),
                     opts,
                     timer,
-                    (&mut write_pdb, &hint),
+                    writers,
                     &write_image,
-                    MAX_PARALLEL_IMAGE_BYTES,
                 )?
             } else {
-                link_with_pdb_output_timed(objects, &imports, opts, timer, (&mut write_pdb, &hint))?
+                link_with_pdb_output_timed(objects, (&imports, names), opts, timer, writers)?
             };
             if stats {
                 eprintln!("bald: PDB pages faulted in ahead: {} MiB", pdb.faulted() >> 20);
             }
             linked
         } else if mapped_output {
-            link_into_output_timed(objects, &imports, opts, timer, &map_output)?
+            link_into_output_timed(objects, (&imports, names), opts, timer, &map_output)?
         } else {
             let image: &bald_pe_write_plan::ImageWriter<'_> = &write_image;
             let image = overlap_image.then_some((image, MAX_PARALLEL_IMAGE_BYTES));
-            link_with_pdb_timed(objects, &imports, opts, timer, image)?
+            link_with_pdb_timed(objects, (&imports, names), opts, timer, image)?
         })
     })
     // A failed link still reports what loading found, as lld-link and
@@ -675,7 +675,7 @@ pub fn finish<'link>(
     timer.phase("pe-link");
     if let Some(reuse) = &opts.replan {
         // The deferred record adds to the store: it saves it once done.
-        if !opts.defer_incremental_record {
+        if linked.pending_record.is_none() {
             reuse.save();
         }
         if stats {
@@ -696,8 +696,8 @@ pub fn finish<'link>(
         bald_pe_relink_warnings::save(cache, &warnings);
     }
     if let Some(path) = &pe_args.full_path_rsp {
-        let inputs = response_paths.as_deref().unwrap_or(&paths);
-        bald_output_io::write_artifact(path, &bald_pe_write_types::full_path_rsp(inputs), output_transaction)
+        let response = bald_pe_write_types::full_path_rsp(response_paths.as_deref().unwrap_or_default());
+        bald_output_io::write_artifact(path, &response, output_transaction)
             .with_context(|| format!("cannot create {}", path.display()))?;
     }
     let manifest = bald_pe_driver_types::manifest_path(pe_args, name).or_else(|| {
@@ -802,11 +802,12 @@ pub fn finish<'link>(
     };
     let retained = (input_context.cache_read().cache_path())
         .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
-    let auto_import = opts.auto_import;
+    let delay_load = &opts.delay_load;
+    let late_archives = late_archive_sender.filter(|_| pending.is_some()).map(|sender| (sender, paths, datas));
     input_context.defer_before_cache(move |context| {
-        if let Some((sender, paths, datas, delay_load)) = late_archives {
+        if let Some((sender, paths, datas)) = late_archives {
             let _ =
-                sender.send(bald_pe_incr_archive::record(&paths, &datas, &delay_load, auto_import, auto_import_linear));
+                sender.send(bald_pe_incr_archive::record(&paths, &datas, delay_load, auto_import, auto_import_linear));
         }
         let recorded = match pending {
             Some((pending, image, imports)) => {

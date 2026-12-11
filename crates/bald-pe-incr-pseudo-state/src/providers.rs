@@ -5,8 +5,8 @@ const ROW: usize = 24;
 struct Names<'a> {
     bytes: &'a [u8],
 }
-fn word(bytes: &[u8], at: usize) -> Option<usize> {
-    Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?) as usize)
+fn word<const AT: usize>(bytes: &[u8]) -> Option<usize> {
+    Some(u32::from_le_bytes(bytes.get(AT..AT.checked_add(4)?)?.try_into().ok()?) as usize)
 }
 fn key(row: &[u8]) -> u128 {
     u128::from_le_bytes(row[..16].try_into().unwrap())
@@ -16,17 +16,17 @@ impl<'a> Names<'a> {
         if bytes.is_empty() {
             return Some(Self { bytes });
         }
-        let count = word(bytes, 0)?;
+        let count = word::<0>(bytes)?;
         let mut next = 4usize.checked_add(count.checked_mul(ROW)?)?;
         let rows = bytes.get(4..next)?.as_chunks::<ROW>().0;
         let mut previous = None;
         for row in rows {
             let id = key(row);
-            if previous.is_some_and(|old| old >= id) || word(row, 16)? != next {
+            if previous.is_some_and(|old| old >= id) || word::<16>(row)? != next {
                 return None;
             }
-            next = next.checked_add(word(row, 20)?)?;
-            let name = bytes.get(word(row, 16)?..next)?;
+            next = next.checked_add(word::<20>(row)?)?;
+            let name = bytes.get(word::<16>(row)?..next)?;
             if name.len() <= 6 || !name.starts_with(b"__imp_") || name.contains(&0) {
                 return None;
             }
@@ -41,11 +41,11 @@ impl<'a> Names<'a> {
         if self.bytes.is_empty() {
             return None;
         }
-        let count = word(self.bytes, 0)?;
+        let count = word::<0>(self.bytes)?;
         let rows = self.bytes.get(4..4usize.checked_add(count.checked_mul(ROW)?)?)?.as_chunks::<ROW>().0;
         let row = rows.get(rows.binary_search_by_key(&wanted, |row| key(row)).ok()?)?;
-        let start = word(row, 16)?;
-        self.bytes.get(start..start.checked_add(word(row, 20)?)?)
+        let start = word::<16>(row)?;
+        self.bytes.get(start..start.checked_add(word::<20>(row)?)?)
     }
 }
 fn encode_names<'a>(names: impl Iterator<Item = (u128, &'a [u8])>) -> Option<Vec<u8>> {
@@ -91,7 +91,7 @@ impl<'a> View<'a> {
         let (names, scopes) = if bytes.is_empty() {
             (bytes, bytes)
         } else {
-            let end = 4usize.checked_add(word(bytes, 0)?)?;
+            let end = 4usize.checked_add(word::<0>(bytes)?)?;
             (bytes.get(4..end)?, bytes.get(end..)?)
         };
         if !scopes.is_empty() {

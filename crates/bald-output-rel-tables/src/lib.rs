@@ -34,11 +34,11 @@ pub fn write_relocations(
             }
         }
         let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
-        out.copy(range, &bytes, true);
+        out.copy::<true>(range, &bytes);
     } else {
         let bytes = bytemuck::cast_slice(records);
         let range = output_range(out.len(), offset, bytes.len(), "relocation table")?;
-        out.copy(range, bytes, true);
+        out.copy::<true>(range, bytes);
     }
     Ok(())
 }

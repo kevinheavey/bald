@@ -203,6 +203,7 @@ impl<'a> RecordedMembers<'a> for Recorded<'a> {
         let plan = SymbolPlan {
             names,
             defined,
+            symbols: Vec::new(),
             weak_indices: Vec::new(),
             alternate_names: fields.flags & ALTERNATE_NAMES != 0,
             exports: fields.flags & EXPORTS != 0,

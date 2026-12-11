@@ -5,7 +5,7 @@ pub fn roots(
     i386: bool,
 ) -> Vec<bald_pe_write_types::InputSectionRef> {
     let mut names = rustc_hash::FxHashSet::default();
-    for object in objects {
+    for object in objects.iter().filter(|object| object.marker_references()) {
         for symbol in &object.symbols {
             if symbol.section_number != 0 || symbol.value != 0 {
                 continue;

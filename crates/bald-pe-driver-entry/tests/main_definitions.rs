@@ -5,8 +5,8 @@ fn archive(names: &[&'static [u8]]) -> CachedArchive<'static> {
     CachedArchive {
         members: Default::default(),
         lazy_object: false,
-        index: names.iter().map(|&name| (name, 0)).collect(),
-        index_ids: Vec::new(),
+        index: std::sync::Arc::new(names.iter().map(|&name| (name, 0)).collect()),
+        index_ids: Default::default(),
         sorted_index: false,
     }
 }

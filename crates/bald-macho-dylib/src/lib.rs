@@ -56,7 +56,9 @@ pub fn parse_dylib_bytes(
     cputype: i32,
     subtype: Option<i32>,
 ) -> bald_error_core::Result<MachoDylib> {
-    parse_dylib_bytes_impl(name, whole, cputype, subtype, false).with_kind(ErrorKind::InvalidInput)
+    dylib_slice::<false>(name, whole, cputype, subtype)
+        .and_then(|data| parse_dylib_bytes_impl(name, data, cputype))
+        .with_kind(ErrorKind::InvalidInput)
 }
 /// `parse_dylib_bytes` for the executable a `-bundle_loader` binds to.
 pub fn parse_loader_bytes(
@@ -65,7 +67,9 @@ pub fn parse_loader_bytes(
     cputype: i32,
     subtype: Option<i32>,
 ) -> bald_error_core::Result<MachoDylib> {
-    parse_dylib_bytes_impl(name, whole, cputype, subtype, true).with_kind(ErrorKind::InvalidInput)
+    dylib_slice::<true>(name, whole, cputype, subtype)
+        .and_then(|data| parse_dylib_bytes_impl(name, data, cputype))
+        .with_kind(ErrorKind::InvalidInput)
 }
 /// Binary LC_RPATH or target-filtered v5 stub paths, unexpanded. Only a re-export that is not found otherwise
 /// needs them, so they are read on that miss rather than with the exports.
@@ -75,19 +79,21 @@ pub fn rpaths(whole: &[u8], cputype: i32, subtype: Option<i32>, arch: Option<&st
     }
     bald_macho_tbd_policy::binary_rpaths(whole, cputype, subtype)
 }
-fn parse_dylib_bytes_impl(
+fn dylib_slice<'a, const EXECUTABLE: bool>(
     name: &str,
-    whole: &[u8],
+    whole: &'a [u8],
     cputype: i32,
     subtype: Option<i32>,
-    executable: bool,
-) -> Result<MachoDylib> {
+) -> Result<&'a [u8]> {
     let data = if is_fat(whole) { fat_slice_for(name, whole, cputype, subtype)? } else { whole };
-    if !matches!(filetype(data), MH_DYLIB | MH_DYLIB_STUB)
-        && !(executable && matches!(filetype(data), MH_EXECUTE | MH_BUNDLE))
-    {
-        bail!("{name}: not a Mach-O {}", if executable { "executable" } else { "dylib" });
+    let kind = filetype(data);
+    if !matches!(kind, MH_DYLIB | MH_DYLIB_STUB) && !(EXECUTABLE && matches!(kind, MH_EXECUTE | MH_BUNDLE)) {
+        bail!("{name}: not a Mach-O {}", if EXECUTABLE { "executable" } else { "dylib" });
     }
+    Ok(data)
+}
+
+fn parse_dylib_bytes_impl(name: &str, data: &[u8], cputype: i32) -> Result<MachoDylib> {
     let hdr: MachHeader64 = bytemuck::pod_read_unaligned(&data[..32]);
     if hdr.cputype != cputype {
         bail!("{name}: Mach-O dylib architecture does not match the requested CPU");
@@ -144,7 +150,7 @@ fn parse_dylib_bytes_impl(
                 has_export_trie = true;
                 if di.export_size > 0 {
                     let s = di.export_off as usize;
-                    let e = array_bounds(data, s, di.export_size as usize, 1, "export trie")?;
+                    let e = array_bounds::<1>(data, s, di.export_size as usize, "export trie")?;
                     let names = bald_macho_export_trie::decode(&data[s..e])
                         .with_context(|| format!("{name}: malformed export trie"))?;
                     exports.extend(names.all);
@@ -157,7 +163,7 @@ fn parse_dylib_bytes_impl(
                 has_export_trie = true;
                 if trie.datasize > 0 {
                     let start = trie.dataoff as usize;
-                    let end = array_bounds(data, start, trie.datasize as usize, 1, "export trie")?;
+                    let end = array_bounds::<1>(data, start, trie.datasize as usize, "export trie")?;
                     let names = bald_macho_export_trie::decode(&data[start..end])?;
                     exports.extend(names.all);
                     weak_exports.extend(names.weak);
@@ -182,15 +188,15 @@ fn parse_dylib_bytes_impl(
         for (_, lc, command) in command_iter(data, &hdr)? {
             if lc.cmd == bald_macho_types::LC_SEGMENT_64 {
                 let segment: bald_macho_types::SegmentCommand64 = read_at(command, 0, "segment")?;
-                array_bounds(command, 72, segment.nsects as usize, 80, "dylib sections")?;
+                array_bounds::<80>(command, 72, segment.nsects as usize, "dylib sections")?;
                 for index in 0..segment.nsects as usize {
                     let section: bald_macho_types::Section64 = read_at(command, 72 + index * 80, "section")?;
                     section_kinds.push(section.flags & bald_macho_types::SECTION_TYPE);
                 }
             }
         }
-        array_bounds(data, symoff, nsyms, 16, "dylib symbol table")?;
-        let strtab_end = array_bounds(data, stroff, strsize, 1, "dylib string table")?;
+        array_bounds::<16>(data, symoff, nsyms, "dylib symbol table")?;
+        let strtab_end = array_bounds::<1>(data, stroff, strsize, "dylib string table")?;
         let strtab = &data[stroff..strtab_end];
         validate_string_table(name, strtab, "dylib string table")?;
         for i in 0..nsyms {
@@ -250,17 +256,16 @@ pub fn parse_tbd_bytes(
     arch: Option<&str>,
     keep: &dyn Fn(&[u8]) -> bool,
 ) -> bald_error_core::Result<MachoDylib> {
-    parse_tbd_bytes_impl::<true>(path, data, arch, keep, false).with_kind(ErrorKind::InvalidInput)
+    parse_tbd_bytes_impl::<true, false>(path, data, arch, keep).with_kind(ErrorKind::InvalidInput)
 }
-fn parse_tbd_bytes_impl<const EXPORTS: bool>(
+fn parse_tbd_bytes_impl<const EXPORTS: bool, const IMPLICIT: bool>(
     path: &Path,
     data: &[u8],
     arch: Option<&str>,
     keep: &dyn Fn(&[u8]) -> bool,
-    implicit: bool,
 ) -> Result<MachoDylib> {
     let text = std::str::from_utf8(data).with_context(|| format!("reading {}", path.display()))?;
-    parse_tbd_text_impl::<EXPORTS>(text, arch, keep, implicit)
+    parse_tbd_text_impl::<EXPORTS>(text, arch, keep, IMPLICIT)
         .with_context(|| format!("{}: cannot parse text stub", path.display()))
 }
 pub fn parse_tbd_implicit(
@@ -270,14 +275,14 @@ pub fn parse_tbd_implicit(
     metadata: bool,
 ) -> bald_error_core::Result<MachoDylib> {
     if metadata {
-        parse_tbd_bytes_impl::<false>(path, data, arch, &|_| false, true)
+        parse_tbd_bytes_impl::<false, true>(path, data, arch, &|_| false)
     } else {
-        parse_tbd_bytes_impl::<true>(path, data, arch, &|_| true, true)
+        parse_tbd_bytes_impl::<true, true>(path, data, arch, &|_| true)
     }
     .with_kind(ErrorKind::InvalidInput)
 }
 pub fn parse_tbd_metadata_bytes(path: &Path, data: &[u8], arch: Option<&str>) -> bald_error_core::Result<MachoDylib> {
-    parse_tbd_bytes_impl::<false>(path, data, arch, &|_| false, false).with_kind(ErrorKind::InvalidInput)
+    parse_tbd_bytes_impl::<false, false>(path, data, arch, &|_| false).with_kind(ErrorKind::InvalidInput)
 }
 #[doc(hidden)]
 pub fn parse_tbd_text<const EXPORTS: bool>(

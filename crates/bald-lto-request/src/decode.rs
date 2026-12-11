@@ -39,9 +39,9 @@ impl<'a> Cursor<'a> {
         let n = self.u32()? as usize;
         self.take(n)
     }
-    fn count(&mut self, minimum: usize) -> Result<usize> {
+    fn count<const MINIMUM: usize>(&mut self) -> Result<usize> {
         let n = self.u32()? as usize;
-        ensure!(n <= self.0.len() / minimum, "truncated LTO request bytes");
+        ensure!(n <= self.0.len() / MINIMUM, "truncated LTO request bytes");
         Ok(n)
     }
 }
@@ -81,13 +81,13 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
     }
     let mut lists = std::array::from_fn(|_| Vec::new());
     for list in &mut lists {
-        for _ in 0..r.count(4)? {
+        for _ in 0..r.count::<4>()? {
             list.push(r.bytes()?);
         }
     }
     ensure!(settings[0] & NATIVE != 0 || lists[1].is_empty(), "unexpected native resolutions");
     let mut modules = Vec::new();
-    for _ in 0..r.count(9)? {
+    for _ in 0..r.count::<9>()? {
         let identifier = r.bytes()?;
         let symbols = match r.byte()? {
             1 => {
@@ -97,7 +97,7 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
             }
             0 => {
                 let mut names = BTreeMap::new();
-                for _ in 0..r.count(5)? {
+                for _ in 0..r.count::<5>()? {
                     let name = r.bytes()?;
                     let bits = r.byte()?;
                     ensure!(bits <= 31, "invalid LTO resolution bits");
@@ -110,7 +110,7 @@ pub fn decode(bytes: &[u8]) -> Result<Request<'_>> {
         modules.push(DecodedModule { identifier, symbols });
     }
     let mut discarded_comdats = Vec::new();
-    let discarded_count = if settings[0] & DISCARDED_COMDATS == 0 { 0 } else { r.count(8)? };
+    let discarded_count = if settings[0] & DISCARDED_COMDATS == 0 { 0 } else { r.count::<8>()? };
     for _ in 0..discarded_count {
         let module = r.u32()? as usize;
         ensure!(module < modules.len(), "invalid discarded COMDAT module");

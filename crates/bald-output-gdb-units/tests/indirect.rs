@@ -79,7 +79,7 @@ fn check(form: u8, depth: usize, ranges: bool, endian: Endian, dwarf64: bool) {
         rnglists: &rnglists,
         ..DebugSections::default()
     };
-    let unit = units(&info, false, endian).unwrap().remove(0);
+    let unit = units::<false>(&info, endian).unwrap().remove(0);
     assert_eq!(
         unit_ranges(&sections, &unit).unwrap(),
         [(0x1000, 0x1020)],

@@ -46,7 +46,7 @@ pub fn properties<'a>(elf: &Elf<'a>) -> Result<FxHashMap<u32, &'a [u8]>, String>
     };
     let bytes = elf.bytes(i).ok_or("a GNU property note is malformed")?;
     let align = elf.sections[i].align;
-    Ok(bald_elf_property_read::read(bytes, false, false, align, |_, _| true)?.into_iter().collect())
+    Ok(bald_elf_property_read::read::<false>(bytes, false, align, |_, _| true)?.into_iter().collect())
 }
 
 /// Whether a full link merging an object of properties `object` into an

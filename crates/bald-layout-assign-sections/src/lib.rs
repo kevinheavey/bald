@@ -136,7 +136,7 @@ fn order_sections(
         }
         script => {
             if !opts.lld {
-                sort(outsecs, &mut order, false, script.map(|s| s.z.now && !s.z.norelro), opts.arch.e_machine());
+                sort::<false>(outsecs, &mut order, script.map(|s| s.z.now && !s.z.norelro), opts.arch.e_machine());
             }
             if opts.lld {
                 bald_layout_builtin_order::sort_lld(outsecs, &mut order, opts.arch.e_machine(), opts.headerless, |s| {

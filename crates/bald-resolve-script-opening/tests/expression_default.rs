@@ -45,7 +45,7 @@ fn accepted_default_waits_for_rhs_without_suppressing_expression_archive_demand(
     .unwrap();
     state.advance(lazy.order(), lazy.order().boundary(0, None));
     let entry = lazy.entry_by_name(keys, b"fallback").unwrap();
-    let mut queued = QueueEntry::new(&lazy, entry, false);
+    let mut queued = QueueEntry::new::<false>(&lazy, entry);
     assert!(
         state.allows(lazy.order(), &queued, None),
         "ordinary references still permit an archive override when RHS unavailable"

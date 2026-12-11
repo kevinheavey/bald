@@ -14,7 +14,8 @@ cargo test -p bald-wasm
 cargo build --profile ci-test -p bald -p bald-wasm
 cargo run --locked -p bald-lto-build --
 cargo test -p bald --test wasm_links
-uv run --managed-python --script scripts/test-wasm-lto-companion.py target/ci-test/bald-wasm
+BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" \
+  cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture
 ```
 
 The wasm tests require Clang, `llvm-ar`, `llvm-dwarfdump` and Node
@@ -25,7 +26,7 @@ the test checks Bald alone. LTO tests need the helper beside the binary or
 `BALD_LTO_ADAPTER`; they skip otherwise. `BALD_WASM_ARGS` is passed to every
 invocation of the binary.
 
-Also run `scripts/test-wasm-relink.py` with a binary argument.
+Run the seeded relink checks with `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture`. Set `BALD_TEST_LINKER` to test a specific Bald binary.
 
 ## GC and typed references
 
@@ -43,15 +44,17 @@ the extension's contract.
 
 ```sh
 rustup target add wasm32-wasip1 wasm32-unknown-unknown
-uv run --managed-python --script scripts/test-wasm-toolchains.py --linker target/release/bald-wasm --sysroot /usr
+BALD_TEST_WASM_BINARY="$PWD/target/release/bald-wasm" BALD_TEST_WASI_SYSROOT=/usr \
+  cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
 uv run --managed-python --script scripts/test-wasm-emscripten.py --linker target/release/bald-wasm --sdk /path/to/activated/emsdk
 ```
 
-Both accept `--partial` to link through an intermediate relocatable object.
-`test-wasm-toolchains.py` also takes `--resource-dir` and `--wasmtime PATH`
-(runs each output under Wasmtime as well as Node); set `RUSTUP_TOOLCHAIN` to
-test another Rust release. The Emscripten harness substitutes the linker
-through `EM_LLVM_ROOT` and runs the output in Node.
+The Rust tests run direct links and links through an intermediate relocatable
+object. Set `BALD_TEST_WASI_RESOURCE_DIR` for an external Clang resource directory,
+`BALD_TEST_WASMTIME` to also check the outputs under Wasmtime, or
+`BALD_TEST_WASM_RUST_TOOLCHAIN` to select another Rust release. The Emscripten
+harness accepts `--partial`, substitutes the linker through `EM_LLVM_ROOT`, and
+runs the output in Node.
 
 Compiler-driven LTO needs a package built against the SDK's LLVM revision
 ([LTO.md](LTO.md#matching-llvm-sdks)):
@@ -83,8 +86,8 @@ Run against the LLVM 18 compiler or a matching SDK Clang after building a
 package ([LTO.md](LTO.md#toolchain-packages)):
 
 ```sh
-uv run --managed-python --script scripts/test-wasm-package.py --package /path/to/new-bald-installation \
-  --clang /path/to/matching/clang
+BALD_TEST_WASM_PACKAGE=/path/to/new-bald-installation CLANG=/path/to/matching/clang \
+  cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
 sudo uv run --managed-python --script scripts/test-wasm-package-isolated.py \
   --package /path/to/new-bald-installation --clang /path/to/matching/clang
 ```

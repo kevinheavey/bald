@@ -17,10 +17,10 @@ pub fn put_indexes<'a>(
 }
 
 pub fn read_indexes(c: &mut Cursor<'_>) -> Option<Vec<bald_pe_write_plan::ArchiveIndex>> {
-    c.list(32, |c| {
+    c.list::<32, _>(|c| {
         let path = c.string()?;
         let rest = c.array::<16>()?;
-        let index = c.list(16, |c| Some((c.word()?, c.word()?)))?;
+        let index = c.list::<16, _>(|c| Some((c.word()?, c.word()?)))?;
         Some((path, rest, index))
     })
 }
@@ -42,7 +42,7 @@ pub fn put_importable(out: &mut Vec<u8>, importable: &bald_pe_write_plan::Import
 }
 
 pub fn read_importable(c: &mut Cursor<'_>) -> Option<bald_pe_write_plan::Importable> {
-    let specs = c.list(40, |c| {
+    let specs = c.list::<40, _>(|c| {
         let dll = c.blob()?.into();
         let named = c.flag()?;
         let name = c.blob()?.into();
@@ -50,7 +50,7 @@ pub fn read_importable(c: &mut Cursor<'_>) -> Option<bald_pe_write_plan::Importa
         let library = c.string()?;
         Some(bald_pe_write_plan::ImportSpec { dll, name: named.then_some(name), hint, library })
     })?;
-    let names = c.list(20, |c| {
+    let names = c.list::<20, _>(|c| {
         let key = u128::from_le_bytes(c.array::<16>()?);
         let spec = u32::from_le_bytes(c.array::<4>()?);
         if (spec >> 1) as usize >= specs.len() {

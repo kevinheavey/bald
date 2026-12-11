@@ -3,10 +3,10 @@ use bald_test_support_bitcode::{Writer, blob};
 
 fn file() -> Vec<u8> {
     let mut w = Writer::bitcode();
-    w.block(13, &[0; 4]);
-    w.block(8, &[0; 4]);
-    w.block(25, &blob(b"symbols"));
-    w.block(23, &blob(b"strings"));
+    w.block::<13>(&[0; 4]);
+    w.block::<8>(&[0; 4]);
+    w.block::<25>(&blob(b"symbols"));
+    w.block::<23>(&blob(b"strings"));
     w.bytes
 }
 
@@ -45,18 +45,18 @@ fn scalar_encodings_and_top_level_abbreviations() {
 #[test]
 fn blockinfo_requires_a_selected_block_and_valid_record() {
     let mut info = Writer::default();
-    info.define_blob(3, 1);
+    info.define_blob::<3, 1>();
     info.end();
     assert!(block_info(3, &info.bytes, &[]).is_err());
     let mut info = Writer::default();
     info.bits(3, 3);
-    info.vbr(1, 6);
-    info.vbr(0, 6);
+    info.vbr::<6>(1);
+    info.vbr::<6>(0);
     info.end();
     assert!(block_info(3, &info.bytes, &[]).is_err());
     assert!(blob_block(3, &blob(b"local"), &[]).is_ok());
     let mut unknown = Writer::default();
-    unknown.blob_record(4, b"x");
+    unknown.blob_record::<4>(b"x");
     unknown.end();
     assert!(blob_block(3, &unknown.bytes, &[]).is_err());
 }
@@ -64,10 +64,10 @@ fn blockinfo_requires_a_selected_block_and_valid_record() {
 #[test]
 fn zero_width_vbr_and_wide_fixed_operands() {
     let mut writer = Writer::default();
-    writer.vbr(1, 5); // One operand: VBR(0), LLVM's literal-zero encoding.
+    writer.vbr::<5>(1); // One operand: VBR(0), LLVM's literal-zero encoding.
     writer.bits(0, 1);
     writer.bits(2, 3);
-    writer.vbr(0, 5);
+    writer.vbr::<5>(0);
     let ops = abbreviation(&mut cursor(&writer.bytes)).unwrap();
     assert!(matches!(ops.as_slice(), [Op::Literal(0)]));
     let bytes = u64::MAX.to_le_bytes();
@@ -82,15 +82,15 @@ fn inherited_abbreviations_are_not_copied_into_each_block() {
     let mut info = Writer::default();
     info.set_bid(25);
     for _ in 0..COUNT {
-        info.define_blob(3, 1);
+        info.define_blob::<3, 1>();
     }
     info.end();
     let mut empty = Writer::default();
     empty.end();
     let mut file = Writer::bitcode();
-    file.block(0, &info.bytes);
+    file.block::<0>(&info.bytes);
     for _ in 0..COUNT {
-        file.block(25, &empty.bytes);
+        file.block::<25>(&empty.bytes);
     }
     let start = std::time::Instant::now();
     let tables = extract(&file.bytes).unwrap();
@@ -139,35 +139,35 @@ fn identification_preserves_low_bytes_of_wide_operands() {
         let mut records = Writer::default();
         // Ignore a non-string record before the producer string.
         records.bits(3, 3);
-        records.vbr(2, 6);
-        records.vbr(1, 6);
-        records.vbr(u64::MAX, 6);
+        records.vbr::<6>(2);
+        records.vbr::<6>(1);
+        records.vbr::<6>(u64::MAX);
         if abbreviated {
             records.bits(2, 3); // [literal 1, array, fixed 64].
-            records.vbr(3, 5);
+            records.vbr::<5>(3);
             records.bits(1, 1);
-            records.vbr(1, 8);
+            records.vbr::<8>(1);
             records.bits(0, 1);
             records.bits(3, 3);
             records.bits(0, 1);
             records.bits(1, 3);
-            records.vbr(64, 5);
+            records.vbr::<5>(64);
             records.bits(4, 3);
         } else {
             records.bits(3, 3);
-            records.vbr(1, 6);
+            records.vbr::<6>(1);
         }
-        records.vbr(values.len() as u64, 6);
+        records.vbr::<6>(values.len() as u64);
         for value in values {
             if abbreviated {
                 records.bits(value, 64);
             } else {
-                records.vbr(value, 6);
+                records.vbr::<6>(value);
             }
         }
         records.end();
         let mut file = Writer::bitcode();
-        file.block(13, &records.bytes);
+        file.block::<13>(&records.bytes);
         assert_eq!(identification(&file.bytes).unwrap(), Some(vec![0, 255, 0, 255, 255]));
     }
 }
@@ -177,14 +177,14 @@ fn module_triple_without_a_serialized_symbol_table() {
     let expected = b"x86_64-unknown-linux-gnu";
     let mut module = Writer::default();
     module.bits(3, 3);
-    module.vbr(2, 6);
-    module.vbr(expected.len() as u64, 6);
+    module.vbr::<6>(2);
+    module.vbr::<6>(expected.len() as u64);
     for &byte in expected {
-        module.vbr(u64::from(byte), 6);
+        module.vbr::<6>(u64::from(byte));
     }
     module.end();
     let mut file = Writer::bitcode();
-    file.block(8, &module.bytes);
+    file.block::<8>(&module.bytes);
     assert_eq!(module_triple(&file.bytes).unwrap().as_deref(), Some(expected.as_slice()));
     for end in 0..file.bytes.len() {
         let _ = module_triple(&file.bytes[..end]);

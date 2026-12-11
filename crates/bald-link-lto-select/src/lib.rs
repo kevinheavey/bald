@@ -1,5 +1,6 @@
 //! Select archive IR before claiming and retain unclaimed native fat members.
 mod arrivals;
+pub mod reports;
 pub mod wrapping;
 use anyhow::Result;
 use bald_input_load::InputContext;
@@ -60,7 +61,7 @@ pub fn select_archive_ir<'link>(
     };
     let selection = selected.selection;
     if report.0 {
-        let history = bald_lto_extraction_history::History::capture(
+        let mut history = bald_lto_extraction_history::History::capture(
             input_context.storage(),
             &raw,
             selection.live.clone(),
@@ -69,26 +70,26 @@ pub fn select_archive_ir<'link>(
         if let Some(diagnostics) = report.1 {
             history.warn(&raw, diagnostics);
         }
+        history.start_compaction();
         *report.2 = Some(Box::new(history));
     }
     if !trace.is_empty() {
         let ir: Vec<_> = raw.iter().map(|u| matches!(u, RawInput::Lto(_))).collect();
         bald_elf_reports::symbol_trace::observe(&raw, &selection.live, trace, &roots, Some(&ir), trace_output);
     }
+    let mut extracted = vec![0; raw.len()];
+    for (order, &member) in selection.order.iter().enumerate() {
+        extracted[member] = order as u32 + 1;
+    }
     let index_order = (!selection.order.is_empty() || roots.ld_lld && bald_lto_index::skipped::enabled(index_options))
         .then(|| {
             bald_link_lto_generated::index_order::ranks(
                 &raw,
                 &selection.load_at,
-                &selection.order,
+                &extracted,
                 selection.load_order.as_deref(),
-                &FxHashMap::default(),
             )
         });
-    let mut extracted = vec![0; raw.len()];
-    for (order, &member) in selection.order.iter().enumerate() {
-        extracted[member] = order as u32 + 1;
-    }
     let mut kept = Vec::with_capacity(raw.len());
     let mut kept_selection = ArchiveSelection {
         index_order: index_order.as_ref().map(|_| Vec::new()),
@@ -145,14 +146,20 @@ pub fn select_archive_ir<'link>(
             && !bald_input_scan::is_bitcode(unit.data)
         {
             pending_fat.push(bald_link_lto_plugin::fat::Pending { position: kept.len(), unit });
-        } else if bald_lto_index::skipped::enabled(index_options)
-            && let RawInput::Lto(unit) = unit
-        {
-            bald_lto_index::skipped::emit(
-                &module_name(unit.name, unit.archive_name_len, unit.archive_offset, roots.ld_lld),
-                index_options,
-                roots.ld_lld && unit.archive_name_len != 0,
-            )?;
+        } else {
+            if bald_lto_index::skipped::enabled(index_options)
+                && let RawInput::Lto(unit) = unit
+            {
+                bald_lto_index::skipped::emit(
+                    &module_name(unit.name, unit.archive_name_len, unit.archive_offset, roots.ld_lld),
+                    index_options,
+                    roots.ld_lld && unit.archive_name_len != 0,
+                )?;
+            }
+            continue;
+        }
+        if let Some(history) = report.2.as_mut() {
+            history.record_read(index);
         }
     }
     kept_selection.load_at = arrivals::remap_arrivals(&selection.load_at, &positions);

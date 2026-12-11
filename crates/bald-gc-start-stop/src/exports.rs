@@ -71,7 +71,7 @@ pub fn exported_section_roots(
             let obj = &files[r.file.index()];
             obj.symbols.get(r.sym.index())?;
             if version_script
-                .is_some_and(|script| script.classify_global(&resolution.globals, index, g.name(), true).is_none())
+                .is_some_and(|script| script.classify_global::<_, true>(&resolution.globals, index, g.name()).is_none())
             {
                 return None;
             }

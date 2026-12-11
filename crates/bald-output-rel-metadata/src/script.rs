@@ -61,7 +61,7 @@ pub fn symbol(input: Inputs<'_, '_>, global: GlobalId, value: u64) -> Result<(Re
                 (binding << 4) | sym_type,
                 visibility,
                 SymbolSection::Real(*indices.get(index).context("missing output section")?),
-                section_offset(offset, 0, options),
+                section_offset::<0>(offset, options),
                 0,
             )
         }

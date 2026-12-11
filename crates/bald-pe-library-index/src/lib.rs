@@ -26,7 +26,7 @@ pub fn library_index(
     lookup: impl Fn(&[u8]) -> Option<usize>,
 ) -> LibraryIndex {
     let index = &archive.index;
-    let ids = (archive.index_ids.len() == index.len()).then_some(archive.index_ids.as_slice());
+    let ids = (archive.index_ids.len() == index.len()).then_some(&archive.index_ids[..]);
     let by_name = archive.sorted_index;
     let mut library = LibraryIndex {
         entries: Vec::with_capacity(index.len()),
@@ -70,6 +70,10 @@ pub fn imported_dll_main(
     offset: u64,
     i386: bool,
 ) -> bool {
+    // Nearly every name ends otherwise; skip its prefixes unread.
+    if !name.ends_with(b"DllMain") {
+        return false;
+    }
     let name = name.strip_prefix(b"__imp_").unwrap_or(name);
     let name = if i386 { name.strip_prefix(b"_") } else { Some(name) };
     name == Some(b"DllMain") && matches!(archive.member(offset), Some(bald_coff_archive::Member::Import(_)))

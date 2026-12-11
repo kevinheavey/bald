@@ -5,8 +5,8 @@ use bald_pe_names::names::NameMap;
 use bald_pe_write_plan::Def;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
-fn u32_at(bytes: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(bytes.get(at..at.checked_add(4)?)?.try_into().ok()?))
+fn u32_at<const AT: usize>(bytes: &[u8]) -> Option<u32> {
+    Some(u32::from_le_bytes(bytes.get(AT..AT.checked_add(4)?)?.try_into().ok()?))
 }
 /// Symbol-table options needed when replacing individual contributions.
 /// No policy payload is needed when the output has no symbol table.
@@ -92,7 +92,7 @@ pub struct Policy<'a> {
     pub absolute: FxHashSet<u128>,
 }
 fn keys(rest: &mut &[u8]) -> Result<FxHashSet<u128>, String> {
-    let count = u32_at(rest, 0).ok_or("short COFF identity count")? as usize;
+    let count = u32_at::<0>(rest).ok_or("short COFF identity count")? as usize;
     let end = count.checked_mul(16).and_then(|n| n.checked_add(4)).ok_or("COFF identities overflow")?;
     let bytes = rest.get(4..end).ok_or("short COFF identities")?;
     let keys = bytes.as_chunks::<16>().0.iter().map(|key| u128::from_le_bytes(*key)).collect();
@@ -111,11 +111,11 @@ pub fn decode(bytes: &[u8]) -> Result<Policy<'_>, String> {
     if flags & !31 != 0 {
         return Err("unknown COFF symbol policy flags".into());
     }
-    let count = u32_at(bytes, 1).ok_or("short COFF symbol policy")?;
+    let count = u32_at::<1>(bytes).ok_or("short COFF symbol policy")?;
     let mut rest = &bytes[5..];
     let mut retain = FxHashSet::default();
     for _ in 0..count {
-        let n = u32_at(rest, 0).ok_or("short COFF retained name")? as usize;
+        let n = u32_at::<0>(rest).ok_or("short COFF retained name")? as usize;
         let end = 4usize.checked_add(n).ok_or("COFF policy overflow")?;
         retain.insert(rest.get(4..end).ok_or("short COFF retained name")?);
         rest = &rest[end..];

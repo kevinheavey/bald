@@ -4,24 +4,23 @@ use bald_pe_comdat::Comdat;
 use bald_pe_write_types::InputSectionRef;
 use bald_relink_reuse::{Key, Session};
 use rustc_hash::{FxHashMap, FxHashSet};
-pub fn key(
+pub fn key<const CONTENTS: bool>(
     objects: &[CoffObject<'_>],
     roles: &[Vec<Option<Comdat<'_>>>],
     kept: &[Vec<bool>],
     unique: Option<&[Vec<bool>]>,
     policy: &[u8],
-    contents: bool,
 ) -> [u8; 16] {
     let mut key = Key::default();
     key.bytes(b"pe-section-plan");
     key.bytes(policy);
-    key.word(u64::from(contents));
+    key.word(u64::from(CONTENTS));
     key.bytes(&serde_json::to_vec(kept).unwrap());
     key.bytes(&serde_json::to_vec(&unique).unwrap());
     key.word(objects.len() as u64);
     let mut referenced_names = FxHashSet::default();
     let mut referenced: Vec<Vec<bool>> = objects.iter().map(|object| vec![false; object.symbols.len()]).collect();
-    if contents {
+    if CONTENTS {
         for (oi, object) in objects.iter().enumerate() {
             for si in 0..object.sections.len() {
                 if !kept[oi][si]
@@ -57,10 +56,10 @@ pub fn key(
             // GC resolves whole sections. ICF additionally consumes the
             // referenced symbol offsets and absolute weak fallback values.
             let reads_value =
-                contents && (referenced[oi][index] || referenced_names.contains(object.symbol_name(symbol)));
+                CONTENTS && (referenced[oi][index] || referenced_names.contains(object.symbol_name(symbol)));
             key.word(if reads_value {
                 u64::from(symbol.value)
-            } else if !contents && matches!(symbol.section_number, 0 | -1) {
+            } else if !CONTENTS && matches!(symbol.section_number, 0 | -1) {
                 u64::from(symbol.value != 0)
             } else {
                 0
@@ -96,7 +95,7 @@ pub fn key(
                     key.bytes(name);
                 }
             }
-            let candidate = contents
+            let candidate = CONTENTS
                 && kept[oi][index]
                 && unique.is_none_or(|mask| !mask[oi][index])
                 && bald_pe_icf_candidates::eligible(object, index, &roles[oi][index]);
@@ -112,7 +111,7 @@ pub fn key(
                     key.word(u64::from(relocation.rtype));
                     key.word(relocation.symbol.index() as u64);
                 }
-            } else if !contents {
+            } else if !CONTENTS {
                 // Reachability follows every relocation's symbol, without
                 // reading field bytes, offsets or relocation encoding kinds.
                 key.word(object.relocs(index).len() as u64);

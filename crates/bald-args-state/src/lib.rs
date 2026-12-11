@@ -8,6 +8,13 @@ use bald_layout_control::{InvalidSectionAddress, ShortSection};
 use std::path::PathBuf;
 pub mod pe_sizes;
 
+/// GCC's wrapper is an ignored plugin argument in ld.lld mode, including
+/// when a MinGW GCC driver supplies the native Windows executable name.
+pub fn is_gcc_lto_wrapper(option: &str) -> bool {
+    option.ends_with("lto-wrapper")
+        || option.rsplit(['/', '\\']).next().is_some_and(|name| name.eq_ignore_ascii_case("lto-wrapper.exe"))
+}
+
 pub enum ParseAction {
     Unrecognized,
     Handled,
@@ -73,11 +80,11 @@ impl<'state, 'arg> InputScope<'state, 'arg> {
         self.input.link_static = saved.link_static;
         true
     }
-    pub fn set_as_needed(&mut self, enabled: bool) {
-        self.input.as_needed = enabled;
+    pub fn set_as_needed<const ENABLED: bool>(&mut self) {
+        self.input.as_needed = ENABLED;
     }
-    pub fn set_whole_archive(&mut self, enabled: bool) {
-        self.input.whole_archive = enabled;
+    pub fn set_whole_archive<const ENABLED: bool>(&mut self) {
+        self.input.whole_archive = ENABLED;
     }
     pub fn bracket(&mut self, bracket: bald_args_brackets::Bracket) -> Result<(), &'static str> {
         self.input.groups.advance(bracket)
@@ -121,10 +128,10 @@ impl<'arg> InputState<'arg> {
         }
     }
     #[inline]
-    pub fn input(&self, kind: InputKind<'arg>, direct: bool) -> Input<'arg> {
+    pub fn input<const DIRECT: bool>(&self, kind: InputKind<'arg>) -> Input<'arg> {
         Input {
             kind,
-            direct,
+            direct: DIRECT,
             script_applied: false,
             as_needed: self.as_needed,
             copy_needed: self.copy_needed,
@@ -138,17 +145,17 @@ impl<'arg> InputState<'arg> {
     }
     #[inline]
     pub fn push_file(&mut self, path: impl Into<std::borrow::Cow<'arg, str>>) {
-        self.inputs.push(self.input(InputKind::File(path.into()), true));
+        self.inputs.push(self.input::<true>(InputKind::File(path.into())));
     }
     pub fn push_transported_file(&mut self, path: &str) -> anyhow::Result<bool> {
         if let Some(path) = self.native_argv.file(path).map_err(anyhow::Error::msg)? {
-            self.inputs.push(self.input(InputKind::NativeFile(path), true));
+            self.inputs.push(self.input::<true>(InputKind::NativeFile(path)));
             return Ok(true);
         }
         Ok(false)
     }
     pub fn push(&mut self, kind: InputKind<'arg>) {
-        self.inputs.push(self.input(kind, false));
+        self.inputs.push(self.input::<false>(kind));
     }
 }
 /// The last ICF request. Mach-O checks the thunk variant against the final architecture.
@@ -315,7 +322,7 @@ impl ElfLinkState {
     }
     pub fn push_plugin_option(&mut self, option: String, lld: bool) {
         if lld
-            && (option.ends_with("lto-wrapper")
+            && (is_gcc_lto_wrapper(&option)
                 || option.starts_with("-fresolution=")
                 || option.starts_with("-pass-through="))
         {

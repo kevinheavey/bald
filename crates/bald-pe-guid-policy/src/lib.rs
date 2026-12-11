@@ -124,6 +124,7 @@ pub fn fingerprint(opts: &PeOptions) -> [u8; 16] {
         pdb_path,
         type_server_dir: _,
         type_server_inputs,
+        ifcs,
         collect_export_metadata: _,
         base_file: _,
         export_all_symbols,
@@ -162,6 +163,10 @@ pub fn fingerprint(opts: &PeOptions) -> [u8; 16] {
     if !command_absolute_values.is_empty() {
         "command-absolute-values".hash(&mut hash);
         command_absolute_values.hash(&mut hash);
+    }
+    if let Some(ifcs) = ifcs {
+        "ifc-debug-records".hash(&mut hash);
+        ifcs.digests().hash(&mut hash);
     }
     "pe-image-pdb-policy".hash(&mut hash);
     macro_rules! fields {

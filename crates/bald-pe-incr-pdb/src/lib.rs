@@ -27,6 +27,8 @@ pub struct PdbInput<'p> {
     pub source_path: Option<&'p str>,
     /// A GUID GNU `--build-id` fixed, which the patch keeps.
     pub fixed_guid: bool,
+    /// The compiler PDBs (`/Zi`) that changed: each path and its bytes.
+    pub servers: &'p [(&'p str, &'p [u8])],
 }
 
 /// Each output section's 1-based number in the section headers, or 0 if the
@@ -260,6 +262,7 @@ pub fn update(
         uses: pdb_input.uses,
         linker,
         moved: pdata::moved(state, headers, image, &numbers),
+        servers: pdb_input.servers.to_vec(),
     };
     let section_names: Vec<_> = if sections.is_some() {
         state.outputs.iter().zip(&numbers).map(|(output, &number)| (number, output.name.as_slice())).collect()

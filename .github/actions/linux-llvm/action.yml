@@ -8,7 +8,14 @@ runs:
         # Hosted runners carry the versioned packages. The unversioned packages
         # chiefly add symlinks to the same tools.
         if ! dpkg-checkbuilddeps -d 'clang-18, llvm-18-dev, lld-18' /dev/null; then
-          sudo apt-get update
-          sudo apt-get install -y clang-18 llvm-18-dev lld-18
+          packages=(clang-18 llvm-18-dev lld-18)
+          if [[ -n "${BALD_UBUNTU_SNAPSHOT:-}" ]]; then
+            # Pinned Ubuntu already loaded the snapshot indexes. Use their
+            # checksums to prefetch packages from the mirrors before installing.
+            bash .github/actions/pinned-ubuntu/prefetch-packages.sh "${packages[@]}"
+          else
+            sudo apt-get update
+          fi
+          sudo apt-get install -y "${packages[@]}"
         fi
         llvm-config-18 --bindir >> "$GITHUB_PATH"

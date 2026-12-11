@@ -1,9 +1,19 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// Run `command`, panicking with its stdout and stderr unless it succeeds.
+/// Run `command`, panicking with its stdout and stderr unless it succeeds. A spawn meeting ETXTBSY is
+/// retried: a program this process just wrote stays open in children other test threads forked.
 pub fn output_ok(command: &mut Command, what: &str) -> Output {
-    let output = command.output().unwrap_or_else(|error| panic!("cannot run {what}: {error}"));
+    let mut output = command.output();
+    for _ in 0..100 {
+        match &output {
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
+            _ => break,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        output = command.output();
+    }
+    let output = output.unwrap_or_else(|error| panic!("cannot run {what}: {error}"));
     assert!(
         output.status.success(),
         "{what} failed:\n{}{}",

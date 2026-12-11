@@ -1,5 +1,5 @@
 use bald_script_expr::Expr;
-use bald_script_parse::{parse_linking_for, parse_with};
+use bald_script_parse::parse_linking_for;
 use bald_script_sections::{Command, SecCommand};
 
 #[test]
@@ -25,7 +25,7 @@ fn sections_commands_leave_semicolons_to_the_enclosing_grammar() {
                 let result = if lld {
                     parse_linking_for(&source, Some(&load), false, lld)
                 } else {
-                    parse_with(&source, Some(&load))
+                    parse_linking_for(&source, Some(&load), false, false)
                 };
                 // LLD mode reads ENTRY inside SECTIONS too, as GNU ld does
                 // (lld refuses it; see compatibility.md).

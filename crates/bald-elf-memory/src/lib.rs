@@ -144,6 +144,9 @@ pub fn start_layout_prepopulate(
         && bald_pool_topology::linux_hybrid_host()
         && std::fs::symlink_metadata(output).is_err()
     {
+        if bald_output_policy::output::PRODUCTION.late_fallocate(false, false, (mib as u64) << 20) {
+            bald_output_prepopulate::reserve_fresh(output_transaction.staging(), output, mib << 20);
+        }
         return Ok(None);
     }
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
@@ -234,7 +237,7 @@ fn start_scheduled_preparation(
     (foreground, deferred): (usize, bool),
 ) -> Result<Option<LayoutPrepopulate>> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let workers = smt_preparation_workers(workers, foreground, span.0);
+    let workers = MEMORY_POLICY.smt_prepopulate_workers(workers, foreground, span.0, full_smt_helper_host);
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let _ = foreground;
     let start = if deferred { LayoutPrepopulate::start_deferred } else { LayoutPrepopulate::start };
@@ -242,33 +245,23 @@ fn start_scheduled_preparation(
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn smt_preparation_workers(workers: usize, foreground: usize, bytes: usize) -> usize {
-    if workers <= 4 || foreground != 16 || bytes < 512 << 20 {
-        return workers;
-    }
+fn full_smt_helper_host() -> bool {
     let topology = bald_pool_topology::TopologySnapshot::current();
     let host = (topology.logical_cpus(), topology.logical_per_core(), topology.performance_cores());
-    let full = host == (32, 2, None)
-        && !bald_pool_topology::linux_hybrid_host()
-        && bald_pool_topology::affinity_topology() == Some((32, 16));
-    MEMORY_POLICY.smt_prepopulate_workers(workers, foreground, bytes, host, full)
+    bald_output_policy::memory::is_smt_helper_host(host, || {
+        !bald_pool_topology::linux_hybrid_host() && bald_pool_topology::affinity_topology() == Some((32, 16))
+    })
 }
 
 /// A 16-worker link on a full 32-thread SMT host leaves a sibling idle per
 /// core; let helpers there take the arena's page faults off the workers.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn start_arena_stock(inputs: usize, foreground: usize) {
-    if foreground != 16 || inputs < 8192 {
-        return;
+    let (threads, bytes) = MEMORY_POLICY.smt_arena_stock(inputs, foreground, full_smt_helper_host);
+    if threads != 0 {
+        // Its helpers fault pages beside the workers: an explicit --threads bounds them.
+        bald_arena_stock::stock(bald_execution::helpers(threads), bytes.div_ceil(bald_arena_stock::SIZE));
     }
-    let topology = bald_pool_topology::TopologySnapshot::current();
-    let host = (topology.logical_cpus(), topology.logical_per_core(), topology.performance_cores());
-    let full = host == (32, 2, None)
-        && !bald_pool_topology::linux_hybrid_host()
-        && bald_pool_topology::affinity_topology() == Some((32, 16));
-    let (threads, bytes) = MEMORY_POLICY.smt_arena_stock(inputs, foreground, host, full);
-    // Its helpers fault pages beside the workers: an explicit --threads bounds them.
-    bald_arena_stock::stock(bald_execution::helpers(threads), bytes.div_ceil(bald_arena_stock::SIZE));
 }
 
 fn defer_output_until_inputs(foreground: usize) -> bool {
@@ -406,6 +399,16 @@ fn moderate_gc_prepopulate_mib(inputs: &[Input<'_>], primed: Option<&PrimedSizes
         total_input_bytes = total_input_bytes.saturating_add(input_size_estimate(primed, input));
     }
     MEMORY_POLICY.moderate_gc_prepopulate_mib(input_count, total_input_bytes, head_input_bytes)
+}
+
+/// A lower bound on the image from its `live` copied bytes, merged sections
+/// left out: unmerged bytes less a sixteenth, plus a third of the input
+/// string tables when the symbol table is kept in full.
+pub fn unmerged_image_lower_bound(files: &[FileRef], live: u64, full_symtab: bool) -> usize {
+    let merge: u64 = files.iter().map(|file| file.merge_bytes).sum();
+    let unmerged = live.saturating_sub(merge);
+    let names: usize = if full_symtab { files.iter().map(|file| file.strtab.len()).sum() } else { 0 };
+    usize::try_from(unmerged - unmerged / 16).unwrap_or(0).saturating_add(names / 3)
 }
 
 pub fn live_file_section_bytes(files: &[FileRef], discarded: &[Option<Vec<bool>>]) -> u64 {

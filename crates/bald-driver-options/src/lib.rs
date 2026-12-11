@@ -246,7 +246,15 @@ pub fn validate(driver: Driver, arg: &str) -> Option<Matched> {
         }
         return Some(Matched { short_joined: false });
     }
-    matched(driver, arg)
+    matched(driver, arg).or_else(|| {
+        if driver != Driver::Coff {
+            return None;
+        }
+        let option = arg.strip_prefix(['/', '-'])?;
+        let name = option.split_once(':').map_or(option, |(name, _)| name);
+        (name.eq_ignore_ascii_case("ifcmap") || name.eq_ignore_ascii_case("ifcdebugrecords"))
+            .then_some(Matched { short_joined: false })
+    })
 }
 
 /// Case-insensitive COFF '?' prefixes name the same option as '-' or '/'.

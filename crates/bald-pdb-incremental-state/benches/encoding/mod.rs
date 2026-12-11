@@ -45,6 +45,7 @@ pub fn run() {
         total: [entries, entries],
         can_change_types: true,
         history: (shape != "none").then_some(History { base, mapping: mappings }),
+        server: None,
     };
     let output = serialize_state(&raw, &s);
     let parsed = state(&output).unwrap();

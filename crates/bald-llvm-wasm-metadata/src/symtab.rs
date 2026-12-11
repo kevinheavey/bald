@@ -12,7 +12,7 @@ fn compatible(table: &[u8], strings: &[u8], producer: &[u8], modules: usize) -> 
     if !has_symbol_layout(table) {
         return Ok(false);
     }
-    let Ok(actual_producer) = range(table, 4, strings, 1) else {
+    let Ok(actual_producer) = range::<4, 1>(table, strings) else {
         return Ok(false);
     };
     Ok(actual_producer == producer && word(table, 16)? == modules)
@@ -29,8 +29,14 @@ pub(super) fn names<'a>(
     if !compatible(table, strings, producer, modules)? {
         return Ok(None);
     }
-    let symbols = range(table, 28, table, 24)?;
-    symbols.as_chunks::<24>().0.iter().map(|symbol| range(symbol, 0, strings, 1)).collect::<Result<Vec<_>>>().map(Some)
+    let symbols = range::<28, 24>(table, table)?;
+    symbols
+        .as_chunks::<24>()
+        .0
+        .iter()
+        .map(|symbol| range::<0, 1>(symbol, strings))
+        .collect::<Result<Vec<_>>>()
+        .map(Some)
 }
 
 pub(super) fn read<'a>(
@@ -42,9 +48,9 @@ pub(super) fn read<'a>(
     if !compatible(table, strings, producer, modules)? {
         return Ok(None);
     }
-    let module_records = range(table, 12, table, 12)?;
-    let symbols = range(table, 28, table, 24)?;
-    let triple = range(table, 44, strings, 1)?;
+    let module_records = range::<12, 12>(table, table)?;
+    let symbols = range::<28, 24>(table, table)?;
+    let triple = range::<44, 1>(table, strings)?;
     ensure!(!triple.is_empty(), "missing Wasm metadata target triple");
     let mut metadata = ModuleMetadata {
         adapter_symbols_ordered: true,
@@ -63,7 +69,7 @@ pub(super) fn read<'a>(
             if flags & (1 << 10) == 0 || flags & (1 << 11) != 0 {
                 continue;
             }
-            let name = range(symbol, 0, strings, 1)?;
+            let name = range::<0, 1>(symbol, strings)?;
             let weak = flags & (1 << 4) != 0;
             let attributes = if flags & (1 << 3) != 0 {
                 if weak { 0x500 } else { 0x400 }

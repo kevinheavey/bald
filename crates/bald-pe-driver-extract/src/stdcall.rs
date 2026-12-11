@@ -95,7 +95,7 @@ impl Fixups {
             // Each object's names are read once, those not read yet in parallel.
             use rayon::prelude::*;
             let unread: Vec<_> = objects.iter().filter(|object| !self.decorated.contains_key(&key(object))).collect();
-            let decorated = |object: &&ParsedCoff<'_>| (key(object), object.external_name_contains(b'@'));
+            let decorated = |object: &&ParsedCoff<'_>| (key(object), object.external_name_contains::<b'@'>());
             self.decorated.par_extend(unread.into_par_iter().map(|object| decorated(&object)));
         }
         if self.x64

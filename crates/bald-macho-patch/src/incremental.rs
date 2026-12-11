@@ -14,7 +14,7 @@ pub fn patch(
 ) -> Option<Result<(), String>> {
     let cache = request.cache.cache_path()?;
     let plan =
-        match bald_macho_patch_proof::prove_or_return(request.context, cache, request.output, changes, true, None) {
+        match bald_macho_patch_proof::prove_or_return::<true>(request.context, cache, request.output, changes, None) {
             Ok(plan) => plan,
             Err((_, snapshot)) => {
                 *declined = snapshot;

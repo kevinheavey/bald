@@ -3,11 +3,10 @@
 use bald_test_support_base::cross::{Cross, Ld};
 
 fn setup() -> Option<Cross> {
-    Cross::glibc(
+    Cross::glibc::<false>(
         "powerpc-linux-gnu-",
         &["qemu-ppc-static", "qemu-ppc"],
         "/usr/powerpc-linux-gnu",
-        false,
         "skipping: no powerpc-linux-gnu toolchain, sysroot or qemu-ppc",
     )
 }

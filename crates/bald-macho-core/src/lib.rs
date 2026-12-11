@@ -808,10 +808,10 @@ fn align_command_size(size: u32) -> u32 {
 
 /// Size of a load command whose fixed header is followed by a NUL-terminated
 /// string and padding to eight bytes.
-pub fn command_string_size(len: usize, header_size: u32, field: &str) -> Result<u32> {
+pub fn command_string_size<const HEADER_SIZE: u32>(len: usize, field: &str) -> Result<u32> {
     let string_size = u32::try_from(len)
         .map_err(|conversion_error| int_context_message(conversion_error, format!("Mach-O {field} exceeds 4 GiB")))?;
-    let unaligned = header_size
+    let unaligned = HEADER_SIZE
         .checked_add(string_size)
         .and_then(|size| size.checked_add(1))
         .with_context(|| format!("Mach-O {field} command size exceeds u32"))?;
@@ -871,7 +871,7 @@ pub fn put_rpath(out: &mut [u8], off: &mut usize, n: &[u8]) {
 
 pub fn rpaths_size(paths: &[Vec<u8>]) -> Result<u32> {
     paths.iter().try_fold(0u32, |total, path| {
-        let size = command_string_size(path.len(), 12, "rpath")?;
+        let size = command_string_size::<12>(path.len(), "rpath")?;
         total.checked_add(size).context("Mach-O rpath load commands exceed u32")
     })
 }

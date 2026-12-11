@@ -132,7 +132,7 @@ fn link_mode_transition() {
     if !lld {
         assert_eq!(s.elf_layout.static_mode, leading || (!earlier_operand && matches!(flag, Static | Archive)));
     }
-    let mut current = [s.input.input(InputKind::Lib(String::new()), false)];
+    let mut current = [s.input.input::<false>(InputKind::Lib(String::new()))];
     let partial_output = s.common.mode.relocatable();
     finish_library_search(&mut current, partial_output);
     assert!(current[0].link_static == (next_partial || next_archive));
@@ -160,9 +160,9 @@ fn scoped_partial_library_search() {
     if reset_search {
         assert!(dispatch(s, "-Bdynamic") == Ok(true));
     }
-    let inner = s.input.input(InputKind::Lib(String::new()), false);
+    let inner = s.input.input::<false>(InputKind::Lib(String::new()));
     assert!(InputScope::new(&mut s.input, &mut s.input_stack).pop_state());
-    let mut libs = [inner, s.input.input(InputKind::Lib(String::new()), false)];
+    let mut libs = [inner, s.input.input::<false>(InputKind::Lib(String::new()))];
     finish_library_search(&mut libs, s.common.mode.relocatable());
     let partial = lld || !cancel;
     assert!(s.common.mode.relocatable() == partial);
@@ -190,8 +190,10 @@ fn format_output_transitions() {
     let macho: bool = kani::any();
     if macho {
         platform.set_macho_output(make_shared);
+    } else if make_shared {
+        platform.set_platform_shared::<true>();
     } else {
-        platform.set_platform_shared(make_shared);
+        platform.set_platform_shared::<false>();
     }
     let remains_partial = partial && !macho;
     assert_eq!((platform.lld(), platform.saw_shared(), platform.pie()), (lld, history, pie));

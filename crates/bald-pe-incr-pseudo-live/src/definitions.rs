@@ -24,11 +24,11 @@ impl Definitions {
         self.targets.keys().copied().collect()
     }
     #[inline(always)]
-    pub fn apply(&self, state: &mut State<'_>, required: bool) -> Result<Vec<u128>, Decline> {
+    pub fn apply<const REQUIRED: bool>(&self, state: &mut State<'_>) -> Result<Vec<u128>, Decline> {
         if self.targets.is_empty() {
             return Ok(Vec::new());
         }
-        self.apply_present(state, required)
+        self.apply_present(state, REQUIRED)
     }
     #[inline(never)]
     fn apply_present(&self, state: &mut State<'_>, required: bool) -> Result<Vec<u128>, Decline> {

@@ -136,20 +136,16 @@ pub(super) fn build_copy_aliases<'link>(
             };
             // An exact library's walk tests each raw symbol first and fills
             // only the records of candidates, at the positions a full walk has.
-            let keys = source.defs.key_count();
-            if keys > 0 {
-                let mut ordinal = 0;
-                source.defs.for_each_key(0..keys, |name, index| {
-                    let raw = source.defs.raw_symbol(index).expect("an exact library");
-                    if raw.sym_type() == STT_OBJECT
-                        && addresses.contains_key(&{ raw.st_value })
-                        && let Some(&symbol) = source.defs.record(index)
-                    {
-                        consider(addresses, ordinal, name, symbol);
-                    }
-                    ordinal += 1;
-                });
-            } else {
+            let mut ordinal = 0;
+            if !source.defs.for_each_raw_key(|name, index, raw| {
+                if raw.sym_type() == STT_OBJECT
+                    && addresses.contains_key(&{ raw.st_value })
+                    && let Some(&symbol) = source.defs.record(index)
+                {
+                    consider(addresses, ordinal, name, symbol);
+                }
+                ordinal += 1;
+            }) {
                 for (ordinal, (&name, &symbol)) in source.defs.iter().enumerate() {
                     consider(addresses, ordinal, name, symbol);
                 }

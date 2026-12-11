@@ -60,13 +60,13 @@ pub fn rewrite(bytes: &[u8], plan: &FastPatchPlan) -> Option<Vec<u8>> {
 }
 
 /// Numeric column boundaries, including the field's leading alignment spaces.
-fn column(text: &str, index: usize) -> Option<std::ops::Range<usize>> {
+fn column<const INDEX: usize>(text: &str) -> Option<std::ops::Range<usize>> {
     let mut end = 0;
-    for position in 0..=index {
+    for position in 0..=INDEX {
         let start = end + usize::from(position != 0);
         let digits = text.get(start..)?.find(|c: char| !c.is_ascii_whitespace())? + start;
         end = text[digits..].find(char::is_whitespace).map_or(text.len(), |n| digits + n);
-        if position == index {
+        if position == INDEX {
             return Some(start..end);
         }
     }
@@ -119,8 +119,8 @@ fn gnu_row<'a>(line: &'a str, previous: Option<&'a str>) -> Option<ParsedRow<'a>
         }
         (name, line.strip_prefix(&format!(" {name:<14} "))?)
     };
-    let size = column(fields, 1)?;
-    let address = u64::from_str_radix(fields[..column(fields, 0)?.end].trim().strip_prefix("0x")?, 16).ok()?;
+    let size = column::<1>(fields)?;
+    let address = u64::from_str_radix(fields[..column::<0>(fields)?.end].trim().strip_prefix("0x")?, 16).ok()?;
     u64::from_str_radix(fields[size.clone()].trim().strip_prefix("0x")?, 16).ok()?;
     let path = fields[size.end..].strip_prefix(' ')?;
     let start = line.len() - fields.len();
@@ -128,7 +128,7 @@ fn gnu_row<'a>(line: &'a str, previous: Option<&'a str>) -> Option<ParsedRow<'a>
 }
 
 fn lld_row(line: &str) -> Option<ParsedRow<'_>> {
-    let align = column(line, 3)?;
+    let align = column::<3>(line)?;
     let label = line[align.end..].strip_prefix("         ")?;
     if label.starts_with(' ') {
         return None;
@@ -136,7 +136,7 @@ fn lld_row(line: &str) -> Option<ParsedRow<'_>> {
     let (path, name) = label.rsplit_once(":(")?;
     let name = name.strip_suffix(')')?;
     let address = u64::from_str_radix(line.split_ascii_whitespace().next()?, 16).ok()?;
-    Some((path, name, address, column(line, 2)?))
+    Some((path, name, address, column::<2>(line)?))
 }
 
 type Sizes<'a> = BTreeMap<(usize, u64, &'a [u8]), Option<u64>>;
@@ -176,11 +176,11 @@ fn lld(lines: &mut [String], row: Row, section: usize, size: Option<u64>, symbol
     }
     if let Some(symbols) = symbols {
         for line in &mut lines[row.index + 1..] {
-            let align = column(line, 3)?;
+            let align = column::<3>(line)?;
             let Some(name) = line[align.end..].strip_prefix("                 ") else { break };
             let value = u64::from_str_radix(line.split_ascii_whitespace().next()?, 16).ok()?;
             let size = (*symbols.get(&(section, value.checked_sub(row.address)?, name.as_bytes()))?)?;
-            let range = column(line, 2)?;
+            let range = column::<2>(line)?;
             line.replace_range(range, &format!("{size:>8x}"));
         }
     }

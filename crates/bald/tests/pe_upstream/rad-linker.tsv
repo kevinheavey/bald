@@ -1,0 +1,160 @@
+upstream declaration	upstream source line	upstream preprocessor guard	coverage	Bald fixture or related coverage	assertion or scope
+linker/abs_vs_abs	2141	-	Rust fixture	pe/rad/weak.rs:89	-
+linker/abs_vs_common	2104	-	Rust fixture	pe/rad/weak.rs:215	-
+linker/abs_vs_regular	2051	-	Rust fixture	pe/rad/weak.rs:98	Checks lld-link mode selecting the regular definition where RAD reports a duplicate.
+linker/abs_vs_weak	1994	-	Rust fixture	pe/rad/weak.rs:69	-
+linker/alt_name	4856	-	Rust fixture	pe/rad/weak.rs:188	-
+linker/asan_discarded_associative_metadata	10847	-	Rust fixture	pe/rad/sections.rs:183	-
+linker/base_relocs	2754	-	Rust fixture	pe/rad/image.rs:321	-
+linker/coff_section_name_offsets	10946	-	Rust fixture	pe/rad/inputs.rs:238	-
+linker/coff_writer_bigobj	436	-	RAD internal unit case	pe/archives_comdat.rs::bigobj_archive_and_wide_associative_comdat_sections_link	RAD object-writer boundary and record round trip. Bald has related wide-object input and link coverage.
+linker/comdat_any	3490	-	Rust fixture	pe/rad/comdat.rs:31	-
+linker/comdat_any_nonzero_prefix	3431	-	Rust fixture	pe/rad/comdat.rs:337	Checks Bald selection where RAD can prefer the copy with a nonzero prefix.
+linker/comdat_associative	4343	-	Rust fixture	pe/rad/comdat.rs:98	-
+linker/comdat_associative_loop	4427	-	Rust fixture	pe/rad/comdat.rs:142	-
+linker/comdat_associative_non_comdat	4476	-	Rust fixture	pe/rad/comdat.rs:147	-
+linker/comdat_associative_out_of_bounds	4533	-	Rust fixture	pe/rad/comdat.rs:163	-
+linker/comdat_exact_match	4164	-	Rust fixture	pe/rad/comdat.rs:69	-
+linker/comdat_external_symbol_at_nonzero_offset	3567	-	Rust fixture	pe/rad/comdat.rs:247	-
+linker/comdat_external_symbol_at_zero_offset	3637	-	Rust fixture	pe/rad/comdat.rs:252	-
+linker/comdat_external_symbol_uses_leader_offset	3714	-	Rust fixture	pe/rad/comdat.rs:257	-
+linker/comdat_largest	4247	-	Rust fixture	pe/rad/comdat.rs:83	-
+linker/comdat_largest_external_symbol_uses_selected_offset	3790	-	Rust fixture	pe/rad/comdat.rs:262	-
+linker/comdat_no_duplicates	4022	-	Rust fixture	pe/rad/comdat.rs:43	-
+linker/comdat_same_size	4080	-	Rust fixture	pe/rad/comdat.rs:55	-
+linker/comdat_vs_larger_common	4712	-	Rust fixture	pe/rad/comdat.rs:388	Checks that the COMDAT definition prevails in Bald.
+linker/comdat_with_offset	4593	-	Rust fixture	pe/rad/comdat.rs:280	-
+linker/common_block	2678	-	Rust fixture	pe/rad/sections.rs:103	-
+linker/communal_var_vs_regular	5231	-	Rust fixture	pe/rad/comdat.rs:185	-
+linker/communal_var_vs_regular_comdat	5298	-	Rust fixture	pe/rad/comdat.rs:190	-
+linker/compressed_obj	10995	#if 0	Disabled upstream	-	RAD /compress object format.
+linker/cyclic_type	7814	-	Rust fixture	pe/rad/pdb/types.rs:98	Bald preserves both edges of the cycle where RAD reports a forward reference.
+linker/debug_p_and_debug_t_in_obj	7334	-	Rust fixture	pe/rad/pdb/types.rs:129	Bald uses the precompiled type stream in either input section order.
+linker/debug_p_sig_mismatch	6759	-	Rust fixture	pe/rad/pdb/types.rs:145	-
+linker/def_file_full	3260	#if OS_WINDOWS	Rust fixture	pe/rad/imports.rs:357	Uses /SECTION to cover the attributes RAD accepts in the DEF SECTIONS directive.
+linker/default_lib_matches_explicit_path	2835	-	Rust fixture	pe/rad/inputs.rs:192	-
+linker/defer_duplicate_imp_link	6261	-	Rust fixture	pe/rad/imports.rs:513	Checks Bald first-provider selection using the two competing import aliases.
+linker/defer_imp_link	11137	#if 0	Grouped or adapted Rust fixture	pe/rad/imports.rs:513	Exercises the disabled two-provider fixture using Bald first-provider selection.
+linker/defer_impl_link_to_second_search_pass	6186	-	Rust fixture	pe/rad/imports.rs:482	-
+linker/delay_import	5780	#if OS_WINDOWS	Rust fixture	pe/rad/imports.rs:458	Checks the delay imports, leaving the optional bound and unload tables empty in Bald.
+linker/delay_import_user32	5947	#if OS_WINDOWS	Rust fixture	pe/rad/imports.rs:471	-
+linker/determ_test	9200	#if OS_WINDOWS	Rust fixture	pe/rad/image.rs:486	Compares repeated PE and PDB outputs using Bald thread-count options.
+linker/empty_section	5995	-	Rust fixture	pe/rad/inputs.rs:63	-
+linker/entry_point	640	-	Rust fixture	pe/rad/image.rs:70	-
+linker/fail_if_mismatch	6670	-	Rust fixture	pe/rad/inputs.rs:84	-
+linker/find_merged_pdata	2448	-	Rust fixture	pe/rad/image.rs:223	-
+linker/first_member_header	6116	-	Rust fixture	pe/rad/inputs.rs:142	-
+linker/flag_conf	2596	-	Rust fixture	pe/rad/image.rs:430	-
+linker/function_pad_min	6079	-	Rust fixture	pe/rad/sections.rs:140	Exercises the hot-patch marker required by Bald lld-link mode.
+linker/gen_rrt	7144	-	Rust fixture	pe/rad/pdb/types.rs:210	Checks standard PDB type servers in place of RAD private RRT output.
+linker/ghash_basic	8797	-	Rust fixture	pe/rad/pdb/types.rs:273	-
+linker/ghash_check_corrupt	8579	-	Rust fixture	pe/rad/pdb/types.rs:295	-
+linker/ghash_check_hash_alg	8714	-	Rust fixture	pe/rad/pdb/types.rs:310	-
+linker/ghash_check_magic	8616	-	Rust fixture	pe/rad/pdb/types.rs:300	-
+linker/ghash_check_version	8665	-	Rust fixture	pe/rad/pdb/types.rs:305	-
+linker/ghash_match_debug_t	8755	-	Rust fixture	pe/rad/pdb/types.rs:315	-
+linker/guard_cf_pulls_load_config	2502	-	Rust fixture	pe/rad/image.rs:252	-
+linker/guardsym_directive	6712	-	Rust fixture	pe/rad/inputs.rs:99	-
+linker/icf_associative_child_prevents_fold	9562	-	Rust fixture	pe/rad/icf.rs:152	-
+linker/icf_comdat_reloc_targets_fold	9610	-	Rust fixture	pe/rad/icf.rs:357	Accounts for Bald diagnosing the local relocation into a discarded duplicate COMDAT.
+linker/icf_comdat_symlink_chain	10438	-	Rust fixture	pe/rad/icf.rs:536	Checks the distinct leader address and equal duplicate addresses selected by Bald.
+linker/icf_cpp_identical_functions_fold	10784	-	Rust fixture	pe/rad/icf.rs:629	-
+linker/icf_cpp_multihop_functions_do_not_fold	10806	-	Rust fixture	pe/rad/icf.rs:653	-
+linker/icf_cyclic_icf	9872	-	Rust fixture	pe/rad/icf.rs:69	-
+linker/icf_fold_diamond	9780	-	Rust fixture	pe/rad/icf.rs:127	-
+linker/icf_fold_two_funcs	9491	-	Rust fixture	pe/rad/icf.rs:42	-
+linker/icf_fold_with_largest_align	10115	-	Rust fixture	pe/rad/icf.rs:53	-
+linker/icf_identical_bytes_different_color_spaces_do_not_fold	10236	-	Rust fixture	pe/rad/icf.rs:170	-
+linker/icf_llvm_addrsig	10516	-	Rust fixture	pe/rad/icf.rs:579	Checks both plain and safe ICF under Bald address-significance policy.
+linker/icf_llvm_addrsig_external_symbol	10546	-	Rust fixture	pe/rad/icf.rs:599	-
+linker/icf_multihop_reloc_target_colors_do_not_fold	10296	-	Rust fixture	pe/rad/icf.rs:100	-
+linker/icf_nonzero_local_reloc_targets_do_not_fold	10383	-	Rust fixture	pe/rad/icf.rs:86	-
+linker/icf_pdata_differs_by_function_color	10649	-	Rust fixture	pe/rad/icf.rs:351	-
+linker/icf_pdata_xdata_fold	10573	-	Rust fixture	pe/rad/icf.rs:344	-
+linker/icf_readonly_non_vftable_data_policy	10747	-	Rust fixture	pe/rad/icf.rs:181	Checks Bald ICF for ordinary read-only COMDAT data.
+linker/icf_reloc_target_symbol_types_do_not_fold	9933	-	Rust fixture	pe/rad/icf.rs:467	-
+linker/icf_same_but_different	9679	-	Rust fixture	pe/rad/icf.rs:267	-
+linker/icf_unresolved_reloc_targets_do_not_fold	10029	-	Rust fixture	pe/rad/icf.rs:501	-
+linker/icf_vftable_and_vbtable_policy	10692	-	Rust fixture	pe/rad/icf.rs:288	-
+linker/icf_vftable_external_symbol_at_nonzero_offset	3876	-	Rust fixture	pe/rad/icf.rs:430	-
+linker/image_base	3380	-	Rust fixture	pe/rad/image.rs:204	-
+linker/import_export	3030	#if OS_WINDOWS	Rust fixture	pe/rad/imports.rs:293	-
+linker/import_kernel32	5680	#if OS_WINDOWS	Rust fixture	pe/rad/imports.rs:190	Uses a synthetic import archive and checks live imports. Runs the PE program when the shared x64 PE runner is available.
+linker/import_name_no_prefix	5365	-	Rust fixture	pe/rad/imports.rs:120	-
+linker/import_undecorate	5491	-	Rust fixture	pe/rad/imports.rs:135	-
+linker/include	5162	-	Rust fixture	pe/rad/inputs.rs:180	-
+linker/infer_asan	9153	#if OS_WINDOWS	Rust fixture	pe/rad/imports.rs:549	-
+linker/infer_asan_command_line_no	9065	#if 0	Rust fixture	pe/rad/imports.rs:583	Checks Bald inferred thunk behavior. Upstream disables its original fixture.
+linker/invalid_bss	2638	-	Rust fixture	pe/rad/image.rs:196	-
+linker/lib_member_imp_and_regular_symbol_queued_once	2972	-	Rust fixture	pe/rad/imports.rs:251	-
+linker/lib_member_reloc_apply_off_out_of_bounds	11248	#if 0	Rust fixture	pe/rad/inputs.rs:313	-
+linker/link_large_import_object	5631	-	Rust fixture	pe/rad/imports.rs:148	-
+linker/link_undef	1059	-	Rust fixture	pe/rad/inputs.rs:47	-
+linker/link_unref_undef	1095	-	Rust fixture	pe/rad/inputs.rs:55	-
+linker/long_section_name	6724	-	Rust fixture	pe/rad/inputs.rs:279	Checks Bald image section-name mapping.
+linker/machine_compat_check	502	-	Rust fixture	pe/rad/inputs.rs:12	-
+linker/map	809	-	Rust fixture	pe/rad/image.rs:123	-
+linker/merge	902	-	Rust fixture	pe/rad/image.rs:456	Checks Bald section contribution order.
+linker/merge_duplicate_types	7446	-	Rust fixture	pe/rad/pdb/types.rs:176	-
+linker/mixed_segment_sizes	11002	#if 0	Disabled upstream	-	RAD compressed-object segment size compatibility.
+linker/ms_link_icf_section_flag_eligibility	9330	#if OS_WINDOWS / #if 0	Grouped or adapted Rust fixture	pe/rad/icf.rs:208	Exercises the section flag matrix using Bald ICF and address-significance policy.
+linker/ms_link_icfs_identical_comdats	9265	#if OS_WINDOWS	MSVC reference-only case	pe/rad/icf.rs:42	Upstream invokes MSVC link.exe only. Bald checks the equivalent executable COMDAT folding outcome.
+linker/msf_contiguous_stream	7854	-	RAD internal unit case	-	RAD in-place MSF allocator contiguity and serialization.
+linker/msf_header_matches_saved_extent	7968	-	RAD internal unit case	pe/rad/image.rs::pdb_header_matches_file_size	RAD MSF allocator page and free-map behavior. Bald checks the produced PDB extent in a link fixture.
+linker/msf_stream_growth_and_page_references	7905	-	RAD internal unit case	pe/fast_relink.rs::growing_module_streams_repack_msf_pages	RAD MSF allocator growth, stable page references and free-page reuse. Bald has related relink coverage.
+linker/msvc_cpp_module	11111	#if 0 && OS_WINDOWS	Disabled upstream	-	Experimental MSVC IFC debug-record compile fixture. Upstream stops after compilation.
+linker/opt_ref_dangling_section	6373	-	Rust fixture	pe/rad/comdat.rs:404	-
+linker/opt_ref_weak_alias_comdat	6622	-	Rust fixture	pe/rad/weak.rs:266	-
+linker/out_of_bounds_section_number	846	-	Rust fixture	pe/rad/inputs.rs:39	-
+linker/patch_cv_symbol_tree	8930	-	RAD internal unit case	-	RAD CodeView procedure and inline-site offset patcher unit test.
+linker/pch_sig_fallback	6957	-	Rust fixture	pe/rad/pdb/types.rs:162	-
+linker/pdb_c13_without_symbols	8883	-	Rust fixture	pe/rad/pdb.rs:120	Allows synthetic module metadata while checking the preserved checksum-only subsection.
+linker/pdb_header_matches_file_size	8092	-	Rust fixture	pe/rad/image.rs:266	Also see pe/rad/image.rs::stripped_pdb_header_matches_file_size for the /PDBSTRIPPED half.
+linker/pdbstripped	8466	-	Rust fixture	pe/rad/pdb.rs:160	-
+linker/pressure_cfm_cache	11050	#if 0	Disabled upstream	-	RAD compressed-object mapping cache and capacity diagnostics.
+linker/psi_addr_map_radix_sort	8392	-	RAD internal unit case	pe/rad/pdb.rs::validate_psi	RAD public-symbol address-map sorting helper. Bald checks public symbols after linking.
+linker/reloc_against_removed_comdat	4649	-	Rust fixture	pe/rad/comdat.rs:297	Checks Bald rejection of the relocation into the discarded local COMDAT.
+linker/reloc_apply_off_out_of_bounds	11221	#if 0	Rust fixture	pe/rad/inputs.rs:299	-
+linker/relocate_undefined_section_symbol	6461	-	Rust fixture	pe/rad/sections.rs:64	Checks Bald diagnostic for the discarded local target.
+linker/removed_section	6037	-	Rust fixture	pe/rad/inputs.rs:75	-
+linker/second_member_header	6153	-	Rust fixture	pe/rad/inputs.rs:147	-
+linker/sect_align	4781	-	Rust fixture	pe/rad/image.rs:287	-
+linker/sect_symbol	2359	-	Rust fixture	pe/rad/sections.rs:44	-
+linker/section_directive_align_grouped_section	1033	-	Rust fixture	pe/rad/image.rs:363	-
+linker/section_directive_read_only_grouped_section	1007	-	Rust fixture	pe/rad/image.rs:150	-
+linker/section_sort	2544	-	Rust fixture	pe/rad/image.rs:172	-
+linker/simple_lib_test	2897	-	Rust fixture	pe/rad/inputs.rs:152	-
+linker/simple_link_test	556	-	Rust fixture	pe/rad/image.rs:32	-
+linker/u64_array_radix_sort_parallel	8424	-	RAD internal unit case	-	RAD parallel integer sort implementation unit test.
+linker/undef_reloc_section	2414	-	Rust fixture	pe/rad/sections.rs:56	-
+linker/undef_section	2314	-	Rust fixture	pe/rad/sections.rs:33	-
+linker/undef_weak_lib	2157	-	Rust fixture	pe/rad/weak.rs:244	-
+linker/undef_weak_search_alias	2189	-	Rust fixture	pe/rad/weak.rs:149	-
+linker/utf16_rsp	3366	#if OS_WINDOWS	Rust fixture	pe/rad/inputs.rs:107	-
+linker/validate_gsi	8168	-	Rust fixture	pe/rad/pdb.rs:59	-
+linker/validate_gsi_procs_and_typedefs	8225	-	Rust fixture	pe/rad/pdb.rs:336	Checks the module stream record references without requiring RAD byte offsets.
+linker/validate_info_stream	8127	-	RAD internal unit case	crates/bald-pdb-model/tests/injected.rs::info_streams_keep_names_and_collision_order	RAD unit checks for the PDB named-stream map. Bald has a related named-stream serialization test.
+linker/validate_psi	8321	-	Rust fixture	pe/rad/pdb.rs:90	-
+linker/weak_alias_comdat_duplicate_fallback	6541	-	Rust fixture	pe/rad/weak.rs:286	-
+linker/weak_alias_vs_weak_alias	1342	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_alias_vs_weak_antidep	1498	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_alias_vs_weak_lib	1390	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_alias_vs_weak_nolib	1444	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_antidep_vs_weak_alias	1893	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_antidep_vs_weak_antidep	1731	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_antidep_vs_weak_lib	1845	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_antidep_vs_weak_nolib	1797	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_cycle	2234	-	Rust fixture	pe/rad/weak.rs:159	-
+linker/weak_lib_vs_weak_alias	1247	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_lib_vs_weak_antidep	1288	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_lib_vs_weak_lib	1122	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_lib_vs_weak_nolib	1193	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_nolib_vs_weak_alias	1648	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_nolib_vs_weak_antidep	1683	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_nolib_vs_weak_lib	1600	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_nolib_vs_weak_nolib	1552	-	Grouped or adapted Rust fixture	pe/rad/weak.rs:20	One row of the shared 4-by-4 fixture. The test checks both local and external fallback symbol storage.
+linker/weak_tag	2269	-	Rust fixture	pe/rad/weak.rs:170	-
+linker/weak_vs_common	1941	-	Rust fixture	pe/rad/weak.rs:125	-
+linker/whole_archive	8986	-	Rust fixture	pe/rad/inputs.rs:163	-
+linker/zero_length_comdat_referenced_by_reloc	3945	-	Rust fixture	pe/rad/comdat.rs:316	-
+linker/zero_length_static_comdat_referenced_by_reloc	3990	-	Rust fixture	pe/rad/comdat.rs:425	-

@@ -188,7 +188,9 @@ fn target_selectors_in_declared_operand_slots_do_not_choose_their_own_grammar() 
         let (rule, flag) = row.split_once(' ').unwrap();
         match rule {
             "single" => {}
-            "value" => assert!(!is_wasm_invocation(&[flag, "-mwasm32"], None), "{flag}"),
+            "value" => {
+                assert!(!is_wasm_invocation(&[flag, "-mwasm32"], None), "{flag}");
+            }
             _ => panic!("unclassified Wasm role {row}"),
         }
     }

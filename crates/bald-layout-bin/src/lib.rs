@@ -8,7 +8,6 @@ use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS, SHT_NOTE, SHT_RISCV_ATTRI
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, GlobalId};
 use bald_layout_bin_attrs::merge_riscv_attributes;
-use bald_layout_bin_classify::PreClass;
 use bald_layout_bin_core::bin_core;
 use bald_layout_bin_merge_core::{LARGE_MERGE_OFFSETS, LARGE_MERGE_SHARDS, SMALL_MERGE_OFFSETS, SMALL_MERGE_SHARDS};
 use bald_layout_bin_merge_dedup::{PreDedup, record_and_dedup};
@@ -71,11 +70,7 @@ pub struct BinInputs<'a, 'link> {
     pub finish_options: BinFinishOptions<'a>,
     pub deletions: &'a Deletions,
 }
-pub fn bin_sections<'link>(
-    inputs: BinInputs<'_, 'link>,
-    discarded: &[Option<Vec<bool>>],
-    pre: Option<PreClass<'link>>,
-) -> Result<Bin<'link>> {
+pub fn bin_sections<'link>(inputs: BinInputs<'_, 'link>, discarded: &[Option<Vec<bool>>]) -> Result<Bin<'link>> {
     let core = bin_core(
         Some(inputs.diagnostics),
         inputs.storage,
@@ -84,7 +79,7 @@ pub fn bin_sections<'link>(
         discarded,
         inputs.core_options,
         inputs.deletions,
-        pre,
+        None,
         None,
     )?;
     bin_finish(inputs, core)
@@ -551,6 +546,11 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
                 }
                 merged
             };
+            (merged, b".gnu.attributes".as_slice())
+        } else if matches!(machine, bald_elf_types::EM_S390 | bald_elf_types::EM_SPARCV9) {
+            let merged = bald_layout_bin_attrs::object_attributes::merge_gnu(files, &riscv_attribute_inputs, |args| {
+                diagnostics.warn(args);
+            })?;
             (merged, b".gnu.attributes".as_slice())
         } else {
             let invalid = |name: &str, error: &anyhow::Error| {

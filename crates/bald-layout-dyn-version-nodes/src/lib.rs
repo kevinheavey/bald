@@ -64,7 +64,8 @@ pub fn reset(state: &mut Resolution<'_>) {
     };
     for original in previous.originals {
         let global = &mut state.globals[original.global.index()];
-        (global.def, global.rank, global.value) = (original.definition, original.rank, original.value);
+        (global.def, global.rank) = (original.definition, original.rank);
+        state.values.set(original.global, original.value);
         match state.script_symbols.binary_search_by_key(&original.global, |symbol| symbol.global) {
             Ok(at) => match original.script_symbol {
                 Some(symbol) => state.script_symbols[at] = symbol,
@@ -85,6 +86,7 @@ pub fn reset(state: &mut Resolution<'_>) {
         let confirm = name_confirm(state.name_hash_keys, global.name());
         state.shards.remove_mapped(shard_of_hash(name_hash(global.name())), confirm, id);
     }
+    state.values.clear_from(previous.base_globals);
 }
 
 #[cold]
@@ -120,7 +122,7 @@ fn append<'link>(
                     global: id,
                     definition: global.def,
                     rank: global.rank,
-                    value: global.value,
+                    value: state.values.get(id),
                     script_symbol: state.script_symbol(id).copied(),
                 });
             }
@@ -131,7 +133,7 @@ fn append<'link>(
             {
                 borrowed.size = files[reference.file.index()].symbols[reference.sym.index()].st_size;
             }
-            if let Some(error) = bind_just_symbol(global, &borrowed, files, true) {
+            if let Some(error) = bind_just_symbol((global, id, &mut state.values), &borrowed, files, true) {
                 return Err(message(error.replace("a --just-symbols file", "an inherited version node")));
             }
             if let Definition::Section(reference) = global.def {

@@ -263,6 +263,16 @@ impl<'a> Object<'a> {
             || (section.kind == SHT_NOTE && section.flags & SHF_ALLOC != 0)
     }
 
+    /// A section the patch keeps without a relocation to it.
+    #[inline]
+    pub fn intrinsic_gc_root(&self, index: usize) -> bool {
+        let section = self.elf.sections[index];
+        section.flags & bald_elf_types::SHF_GNU_RETAIN != 0
+            || self.ordered(index)
+            || bald_elf_types::is_c_identifier(self.section_name(index))
+            || section.kind == SHT_NOTE
+    }
+
     /// The sections a `--gc-sections` link keeps, from `roots`: each kept
     /// section keeps every section its relocations reach, other than those
     /// `skip` names (`.eh_frame`, whose records follow their functions, and
@@ -280,11 +290,9 @@ impl<'a> Object<'a> {
         }
         let mut expanded_groups = vec![false; self.groups.len()];
         let mut live = vec![false; self.elf.sections.len()];
-        let mut pending: Vec<usize> = roots
-            .into_iter()
-            .filter(|&root| live.get_mut(root).is_some_and(|slot| !std::mem::replace(slot, true)))
-            .collect();
-        while let Some(section) = pending.pop() {
+        let mut mark = |section| live.get_mut(section).is_some_and(|slot| !std::mem::replace(slot, true));
+        let pending: Vec<_> = roots.into_iter().filter(|&root| mark(root)).collect();
+        bald_gc_edges::walk::drain(pending, mark, |section, visit| {
             let siblings =
                 self.group_of[section].filter(|&group| !std::mem::replace(&mut expanded_groups[group], true));
             let relocations = self.relocations_of(section);
@@ -297,15 +305,12 @@ impl<'a> Object<'a> {
                 .chain(siblings.into_iter().flat_map(|group| self.groups[group].members.iter().copied()))
                 .chain(targets)
             {
-                if !skip(target)
-                    && let Some(slot) = live.get_mut(target)
-                    && !*slot
-                {
-                    *slot = true;
-                    pending.push(target);
+                if !skip(target) {
+                    visit(target);
                 }
             }
-        }
+            Some(())
+        });
         live
     }
 }

@@ -48,11 +48,8 @@ pub fn report<'a>(
     // Like lld-link, report every missing name, not just the first.
     let mut errors = Vec::new();
     for (name, object) in unresolved(objects, prepared, symbols, (imports, library_imports), scan) {
-        let message = format!(
-            "undefined symbol `{}` referenced by {}",
-            bald_pe_names::diagnostic_symbol(name, prepared.i386, gnu && prepared.demangle),
-            objects[object].name
-        );
+        let message =
+            bald_pe_names::undefined_symbol(name, Some(&objects[object].name), prepared.i386, gnu && prepared.demangle);
         if !force {
             errors.push(message);
             continue;
@@ -87,11 +84,7 @@ pub fn report<'a>(
         missing.sort_unstable();
         for name in missing {
             warnings.push(
-                format!(
-                    "undefined symbol `{}` referenced by <root>",
-                    bald_pe_names::diagnostic_symbol(name, prepared.i386, gnu && prepared.demangle)
-                )
-                .into(),
+                bald_pe_names::undefined_symbol(name, Some("<root>"), prepared.i386, gnu && prepared.demangle).into(),
             );
             symbols.unresolved.insert(name);
             symbols.absolutes.insert(name, 0);
@@ -220,13 +213,21 @@ fn unresolved<'a>(
         let undefined: Vec<Vec<&[u8]>> = objects
             .par_iter()
             .map(|object| {
-                (object.symbols.iter())
-                    .filter(|symbol| {
+                // A definition found by name ID resolves the name.
+                let ids = symbols.definitions.id_table().and_then(|table| object.name_ids(table));
+                let defined = |index: usize, name: &[u8]| {
+                    let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
+                    id.is_some_and(|id| symbols.definitions.get_at(Some(id as usize), name).is_some())
+                };
+                (object.symbols.iter().enumerate())
+                    .filter(|(_, symbol)| {
                         symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                             && symbol.section_number == 0
                             && symbol.value == 0
                     })
-                    .map(|symbol| object.symbol_name(symbol))
+                    .map(|(index, symbol)| (index, object.symbol_name(symbol)))
+                    .filter(|&(index, name)| !defined(index, name))
+                    .map(|(_, name)| name)
                     .filter(|name| {
                         !collected_names.contains(name)
                             && resolve_name(name, &context, || None).is_err()

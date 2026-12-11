@@ -282,19 +282,9 @@ impl<'link> SharedObject<'link> {
         data: &'link [u8],
         as_needed: bool,
     ) -> Result<Self> {
-        Self::parse_with_soname_bytes(storage, name, fallback_soname.as_bytes(), data, as_needed)
+        Self::parse_with_policy(storage, name, fallback_soname.as_bytes(), data, as_needed, false)
     }
-    /// Native script paths can name a DSO outside UTF-8; its fallback
-    /// DT_NEEDED identity is an ELF byte string too.
-    fn parse_with_soname_bytes(
-        storage: &'link LinkStorage,
-        name: String,
-        fallback_soname: &[u8],
-        data: &'link [u8],
-        as_needed: bool,
-    ) -> Result<Self> {
-        Self::parse_with_policy(storage, name, fallback_soname, data, as_needed, false)
-    }
+    /// A native path's fallback DT_NEEDED identity is an ELF byte string.
     /// Defined version index zero is GNU's unversioned spelling; LLD rejects it.
     pub fn parse_with_policy(
         storage: &'link LinkStorage,
@@ -688,7 +678,7 @@ fn aarch64_features(data: &[u8], sections: &[Shdr], ehdr: &Ehdr) -> u32 {
         // A corrupt note is not trusted: the library then lacks the bits.
         // AArch64 libraries are LP64 (ELFCLASS64).
         .flat_map(|(note, align)| {
-            parse_gnu_properties(note, big, false, align, |kind| kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND)
+            parse_gnu_properties::<false>(note, big, align, |kind| kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND)
                 .unwrap_or_default()
         })
         .filter(|&(kind, _)| kind == GNU_PROPERTY_AARCH64_FEATURE_1_AND)

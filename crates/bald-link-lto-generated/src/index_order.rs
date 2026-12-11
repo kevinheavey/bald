@@ -6,11 +6,10 @@ use rustc_hash::FxHashMap;
 pub fn ranks(
     raw: &[RawInput<'_>],
     deferred: &[(usize, usize)],
-    members: &[usize],
+    extracted: &[u32],
     load_order: Option<&[u32]>,
-    probes: &FxHashMap<usize, usize>,
 ) -> Vec<usize> {
-    if let Some(ranks) = load_order.filter(|_| deferred.is_empty() && probes.is_empty()) {
+    if let Some(ranks) = load_order.filter(|_| deferred.is_empty()) {
         return ranks.iter().map(|&rank| rank as usize).collect();
     }
     let mut loaded: Vec<_> = load_order.map_or_else(
@@ -20,21 +19,14 @@ pub fn ranks(
         },
         |ranks| ranks.iter().map(|&rank| rank as usize).collect(),
     );
-    let mut extracted = vec![0usize; raw.len()];
-    for (sequence, &member) in members.iter().enumerate() {
-        extracted[member] = sequence + 1;
-    }
     if load_order.is_some() {
-        if !restore_deferred(&mut loaded, &extracted, deferred) && probes.is_empty() {
+        if !restore_deferred(&mut loaded, extracted, deferred) {
             return loaded;
         }
     } else {
         for &(member, at) in deferred {
             loaded[member] = loaded[member].max(at);
         }
-    }
-    if !probes.is_empty() {
-        insert_probes(&mut loaded, &mut extracted, deferred, probes);
     }
     let mut inputs: Vec<_> = (0..raw.len()).collect();
     inputs.sort_by_key(|&i| (loaded[i], extracted[i]));
@@ -45,35 +37,9 @@ pub fn ranks(
     positions
 }
 
-/// Unselected probes have no extraction rank. Claim them after the inputs
-/// actually read at their inspection frontier, including later group passes.
-fn insert_probes(
-    loaded: &mut [usize],
-    extracted: &mut [usize],
-    deferred: &[(usize, usize)],
-    probes: &FxHashMap<usize, usize>,
-) {
-    let mut frontiers = loaded.to_vec();
-    for &(member, _) in deferred {
-        frontiers[member] = 0;
-    }
-    for &(member, at) in deferred {
-        frontiers[at] = frontiers[at].max(loaded[member]);
-    }
-    let mut latest = 0;
-    for frontier in &mut frontiers {
-        latest = latest.max(*frontier);
-        *frontier = latest;
-    }
-    for (&member, &at) in probes {
-        loaded[member] = frontiers[at];
-        extracted[member] = usize::MAX;
-    }
-}
-
 /// The COMMON rescan makes selected IR eager at its archive's physical slot.
 /// Keep its original arrival after the eager inputs read before extraction.
-fn restore_deferred(loaded: &mut [usize], extracted: &[usize], deferred: &[(usize, usize)]) -> bool {
+fn restore_deferred(loaded: &mut [usize], extracted: &[u32], deferred: &[(usize, usize)]) -> bool {
     let mut latest = 0;
     let frontiers: Vec<_> = loaded
         .iter()
@@ -232,23 +198,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unselected_probe_follows_its_common_inspection_frontier() {
-        let units = units();
-        let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
-        let probes = [(2, 2)].into_iter().collect();
-        let order = ranks(&raw, &[], &[1], Some(&[1, 2, 0, 3]), &probes);
-        assert!(order[0] < order[1] && order[1] < order[2] && order[2] < order[3]);
-        // A physically earlier archive member loaded by a later input must
-        // not pull this earlier inspection past its actual reading frontier.
-        let order = ranks(&raw, &[(0, 3)], &[0], Some(&[8, 1, 0, 3]), &probes);
-        assert!(order[1] < order[2] && order[2] < order[3] && order[3] < order[0]);
-        // A group revisit inspects the earlier member only after its last input.
-        let probes = [(0, 3)].into_iter().collect();
-        let order = ranks(&raw, &[], &[], Some(&[0, 1, 2, 3]), &probes);
-        assert!(order[3] < order[0]);
-    }
-
-    #[test]
     fn eager_common_rescan_keeps_original_member_after_its_read_boundary() {
         // Member 0 was selected only after eager DSO 1 and object 2. The
         // rescan makes it eager at 0; member 3 was newly selected later.
@@ -274,7 +223,7 @@ mod tests {
             unit.rank = 4;
         }
         let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
-        let order = ranks(&raw, &[], &[2, 1], None, &Default::default());
+        let order = ranks(&raw, &[], &[0, 2, 1, 0], None);
         assert!(order[0] < order[2] && order[2] < order[1] && order[1] < order[3]);
     }
 
@@ -282,7 +231,7 @@ mod tests {
     fn group_revisit_output_follows_the_already_read_plain_input() {
         let units = units();
         let raw: Vec<_> = units.iter().map(RawInput::Lto).collect();
-        let order = ranks(&raw, &[(0, 1)], &[0], None, &Default::default());
+        let order = ranks(&raw, &[(0, 1)], &[1, 0, 0, 0], None);
         let claimed = [bald_lto_resolution::ClaimedFile {
             handle: 0,
             probed: false,

@@ -152,20 +152,13 @@ impl<'data> Resolver<'_, 'data> {
     }
 }
 
-fn word(output: &mut Vec<u8>, value: u64, size: usize, endian: Endian) {
-    match endian {
-        Endian::Little => output.extend_from_slice(&value.to_le_bytes()[..size]),
-        Endian::Big => output.extend_from_slice(&value.to_be_bytes()[8 - size..]),
-    }
-}
-
 fn header(unit: &Unit, endian: Endian) -> Vec<u8> {
     let mut output = Vec::new();
-    word(&mut output, u64::from(u32::MAX), 4, endian);
-    word(&mut output, 0, 8, endian);
-    word(&mut output, 2, 2, endian);
-    word(&mut output, unit.offset, 8, endian);
-    word(&mut output, unit.length, 8, endian);
+    output.extend_from_slice(&endian.bytes32(u32::MAX));
+    output.extend_from_slice(&[0; 8]);
+    output.extend_from_slice(&endian.bytes16(2));
+    output.extend_from_slice(&endian.bytes64(unit.offset));
+    output.extend_from_slice(&endian.bytes64(unit.length));
     output
 }
 
@@ -173,14 +166,14 @@ fn entry(output: &mut Vec<u8>, die: u64, flags: u8, name: &[u8], endian: Endian)
     if name.is_empty() {
         return;
     }
-    word(output, die, 8, endian);
+    output.extend_from_slice(&endian.bytes64(die));
     output.push(flags);
     output.extend_from_slice(name);
     output.push(0);
 }
 
 fn finish(output: &mut Vec<u8>, endian: Endian) {
-    word(output, 0, 8, endian);
+    output.extend_from_slice(&[0; 8]);
     let length = (output.len() - 12) as u64;
     let encoded = match endian {
         Endian::Little => length.to_le_bytes(),

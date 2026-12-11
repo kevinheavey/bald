@@ -1,6 +1,6 @@
 use bald_input_name::{NameHashContext, name_confirm};
 use bald_input_types::{GsymMeta, LazyRows, LazySym, LoadedFile, MemberUnit};
-use bald_resolve_lazy_table::{build_lazy_table, build_lazy_table_query};
+use bald_resolve_lazy_table::{build_lazy_table, build_lazy_table_query_for_driver};
 use bald_resolve_queries::NameQueries;
 use bald_resolve_types::name_hash;
 
@@ -56,7 +56,7 @@ fn filtered_names_keep_latent_references_versions_and_provider_order() {
     let roots = vec!["needed".into(), "foo".into()];
     let query = NameQueries::collect(keys, &files, &roots, &|_| None);
     let unqueried_is_relevant = query.relevant(&first_meta[0]);
-    let mut filtered = build_lazy_table_query(keys, &files, &meta, Some(|| Some(query)));
+    let mut filtered = build_lazy_table_query_for_driver(keys, &files, &meta, Some(|| Some(query)), false);
     let mut original = build_lazy_table(keys, &files, &meta);
     assert!(filtered.is_partitioned());
     filtered.choose_as_lld();

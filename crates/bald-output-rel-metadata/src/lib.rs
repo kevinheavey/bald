@@ -30,8 +30,8 @@ pub struct SymbolOptions<'a> {
 /// Encode a script's section offset after subtracting the owner's VMA.
 /// Both frontends publish ELF32 offsets modulo the symbol field width.
 #[inline]
-pub fn section_offset(value: u64, base: u64, options: SymbolOptions<'_>) -> u64 {
-    let offset = value.wrapping_sub(base);
+pub fn section_offset<const BASE: u64>(value: u64, options: SymbolOptions<'_>) -> u64 {
+    let offset = value.wrapping_sub(BASE);
     if options.elf32 { u64::from(offset as u32) } else { offset }
 }
 
@@ -125,7 +125,7 @@ fn copy(out: &mut [u8], at: usize, bytes: &[u8]) -> Result<()> {
 fn word(out: &mut [u8], at: usize, value: u32, big: bool) -> Result<()> {
     copy(out, at, &if big { value.to_be_bytes() } else { value.to_le_bytes() })
 }
-fn note(out: &mut [u8], at: usize, owner: &[u8], descriptor: u32, kind: u32, big: bool) -> Result<()> {
+fn note<const KIND: u32>(out: &mut [u8], at: usize, owner: &[u8], descriptor: u32, big: bool) -> Result<()> {
     let length = 12usize
         .checked_add(owner.len().next_multiple_of(4))
         .and_then(|length| length.checked_add(descriptor as usize))
@@ -134,7 +134,7 @@ fn note(out: &mut [u8], at: usize, owner: &[u8], descriptor: u32, kind: u32, big
     out.get_mut(at..length).context("note exceeds output bounds")?.fill(0);
     word(out, at, owner.len() as u32, big)?;
     word(out, at + 4, descriptor, big)?;
-    word(out, at + 8, kind, big)?;
+    word(out, at + 8, KIND, big)?;
     copy(out, at + 12, owner)
 }
 
@@ -156,7 +156,7 @@ pub fn write(
             } else {
                 bin.outsecs.secs[metadata.section].size as usize - 16 - metadata.value.len()
             };
-        note(out, at, b"GNU\0", metadata.value.len() as u32, NT_GNU_BUILD_ID, big)?;
+        note::<NT_GNU_BUILD_ID>(out, at, b"GNU\0", metadata.value.len() as u32, big)?;
         if let Some(bytes) = metadata.value.verbatim() {
             copy(out, at + 16, bytes)?;
         }
@@ -167,12 +167,11 @@ pub fn write(
         let at = offset(bin, offsets, own, metadata.section)?;
         let length = metadata.value.len() + 1;
         let length = if lld { length } else { length.next_multiple_of(4) };
-        note(
+        note::<NT_FDO_PACKAGING_METADATA>(
             out,
             at,
             b"FDO\0",
             u32::try_from(length).map_err(|e| integer(e, "package metadata exceeds u32"))?,
-            NT_FDO_PACKAGING_METADATA,
             big,
         )?;
         copy(out, at + 16, &metadata.value)?;
@@ -181,7 +180,7 @@ pub fn write(
         && !suppressed(bin, metadata.section)
     {
         let at = offset(bin, offsets, own, metadata.section)?;
-        note(out, at, b"Android\0", 4, NT_ANDROID_TYPE_MEMTAG, big)?;
+        note::<NT_ANDROID_TYPE_MEMTAG>(out, at, b"Android\0", 4, big)?;
         word(out, at + 20, metadata.value, big)?;
     }
     if let Some(metadata) = &bin.metadata.gnu_property
@@ -193,7 +192,7 @@ pub fn write(
             .iter()
             .try_fold(0u32, |size, property| size.checked_add(property.encoded_size(arch.is_32bit()) as u32))
             .context("GNU properties exceed u32")?;
-        note(out, at, b"GNU\0", size, NT_GNU_PROPERTY_TYPE_0, big)?;
+        note::<NT_GNU_PROPERTY_TYPE_0>(out, at, b"GNU\0", size, big)?;
         let mut entry = at + 16;
         for property in &metadata.value {
             let size = property.encoded_size(arch.is_32bit()) as usize;

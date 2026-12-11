@@ -67,13 +67,13 @@ pub struct Patched {
     pub state: (usize, Vec<u8>),
 }
 
-fn once<D: AsRef<[u8]>>(
+fn once<'d, D: AsRef<[u8]>>(
     encoded: &[u8],
-    changed: &BTreeMap<String, D>,
+    changed: &'d BTreeMap<String, D>,
     forced: &std::collections::BTreeSet<String>,
     removed: &[String],
     source: &replay::Output<'_, '_>,
-    pdb: Option<bald_pe_incr_pdb::PdbInput<'_>>,
+    pdb: Option<bald_pe_incr_pdb::PdbInput<'d>>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Patched, Miss> {
     let output = source.bytes;
@@ -156,6 +156,17 @@ fn once<D: AsRef<[u8]>>(
             }
         }
     }
+    // Compiler PDBs (`/Zi`) the changed objects appended their types to:
+    // the PDB update checks each only grew.
+    let servers: Vec<(&str, &[u8])> = changed
+        .iter()
+        .filter(|(path, data)| expand::compiler_pdb(&state, path, data.as_ref()))
+        .map(|(path, data)| (path.as_str(), data.as_ref()))
+        .collect();
+    if !servers.is_empty() && found.is_empty() {
+        return Err(format!("{} changed, but none of its objects", servers[0].0).into());
+    }
+    let pdb = pdb.map(|pdb| bald_pe_incr_pdb::PdbInput { servers: &servers, ..pdb });
     if found.is_empty() && removed.is_empty() && gone.is_empty() {
         // Rebuilt inputs whose objects are all unchanged: nothing to write.
         state.revision = bald_cache_generation::fresh();
@@ -189,7 +200,7 @@ fn once<D: AsRef<[u8]>>(
     }
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
     // Say so before pulling members for a selection the patch must work out again.
-    if bald_pe_incr_selection_order::stale(&state, &objects, source.cache, selection_proven) {
+    if bald_pe_incr_selection_order::stale(&state, &objects, source.cache, selection_proven, needs_guid_order) {
         return Err(bald_relink_reason::Decline::because(
             bald_relink_reason::Cause::ArchiveSelectionChanged,
             "archive selection dependencies changed",
@@ -460,7 +471,7 @@ fn finish(
         }
         layouts.push(layout);
     }
-    let mut auto_changed = auto_definitions.apply(&mut state, false)?;
+    let mut auto_changed = auto_definitions.apply::<false>(&mut state)?;
     auto_changed.extend(bald_pe_incr_pseudo_live::definitions::propagate(
         &mut state,
         layouts
@@ -530,7 +541,7 @@ fn finish(
     };
     replay::bindings(&state, &iat_bounds)?;
     aliases.extend(iat_bounds);
-    aliases.extend(auto_definitions.apply(&mut state, true)?);
+    aliases.extend(auto_definitions.apply::<true>(&mut state)?);
     if pdb.is_none()
         && state.guid_imports.is_some()
         && !tables.selection_proven
@@ -576,7 +587,7 @@ fn finish(
     aliases.extend(bald_pe_incr_root_patch::aliases::update(&mut state, changed.iter().copied())?);
     let pseudo = bald_pe_incr_pseudo_live::prepare(&mut state, &objects, &layouts)?;
     if let Some(plan) = &pseudo {
-        for ((key, old), (_, new)) in plan.bindings(true).into_iter().zip(plan.bindings(false)) {
+        for ((key, old), (_, new)) in plan.bindings::<true>().into_iter().zip(plan.bindings::<false>()) {
             if old != new {
                 changed.push(key);
             }

@@ -24,7 +24,7 @@ pub fn apply(mut state: State<'_, '_>, path: &str, default: bool) -> Result<()> 
         return Ok(());
     }
     state.script.explicit_script = true;
-    apply_now(&mut state, path, false)
+    apply_now::<false>(&mut state, path)
 }
 
 pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
@@ -64,7 +64,7 @@ pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
     if suppressed {
         return Ok(());
     }
-    apply_now(
+    apply_now::<true>(
         &mut State {
             input: &mut state.input,
             common: &mut state.common,
@@ -73,7 +73,6 @@ pub fn finish_default(state: &mut ParseState<'_>) -> Result<()> {
             script: &mut state.script,
         },
         &path,
-        true,
     )
 }
 
@@ -87,8 +86,8 @@ fn path_errors(mut errors: Vec<anyhow::Error>) -> anyhow::Error {
     bald_error::message(first.kind(), text).into_anyhow()
 }
 
-fn apply_now(state: &mut State<'_, '_>, path: &str, default: bool) -> Result<()> {
-    let position = if default { usize::MAX } else { state.input.inputs.len() };
+fn apply_now<const DEFAULT: bool>(state: &mut State<'_, '_>, path: &str) -> Result<()> {
+    let position = if DEFAULT { usize::MAX } else { state.input.inputs.len() };
     bald_args_defsym_order::implicit::before_script(state.elf_dynamic);
     let group = state.input.group();
     let first_assignment = state
@@ -175,10 +174,10 @@ fn apply_now(state: &mut State<'_, '_>, path: &str, default: bool) -> Result<()>
                 .map(|assign| (assign.name.as_bytes().to_vec(), position, assign.provide, group)),
         );
     }
-    if !default && state.script.script_position.is_none() && state.script.script_sections.is_some() {
+    if !DEFAULT && state.script.script_position.is_none() && state.script.script_sections.is_some() {
         state.script.script_position = Some(state.input.inputs.len());
         state.script.script_group = group;
     }
-    bald_args_defsym_order::implicit::record_script_counts(state.elf_dynamic, default);
+    bald_args_defsym_order::implicit::record_script_counts::<DEFAULT>(state.elf_dynamic);
     Ok(())
 }

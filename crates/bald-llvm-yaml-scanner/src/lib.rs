@@ -263,13 +263,13 @@ impl<'a> Scanner<'a> {
         }
     }
 
-    fn consume(&mut self, expected: u8) -> bool {
+    fn consume<const EXPECTED: u8>(&mut self) -> bool {
         let Some(byte) = self.at(self.cur) else { return false };
         if byte >= 0x80 {
             self.set_error("Cannot consume non-ascii characters", self.cur);
             return false;
         }
-        if byte == expected {
+        if byte == EXPECTED {
             self.cur += 1;
             self.column += 1;
             return true;
@@ -457,7 +457,7 @@ impl<'a> Scanner<'a> {
     fn scan_directive(&mut self) -> bool {
         self.reset_keys();
         let start = self.cur;
-        self.consume(b'%');
+        self.consume::<b'%'>();
         let name_start = self.cur;
         self.cur = self.skip_while(Self::skip_ns_char, self.cur);
         let name = &self.src[name_start..self.cur];
@@ -542,11 +542,11 @@ impl<'a> Scanner<'a> {
         true
     }
 
-    fn finish_scalar(&mut self, kind: Kind, start: usize, column: usize, adjacent_value: bool) -> bool {
+    fn finish_scalar<const ADJACENT_VALUE: bool>(&mut self, kind: Kind, start: usize, column: usize) -> bool {
         let id = self.push(kind, start, self.cur);
         self.save_simple_key_candidate(id, column);
         self.simple_key_allowed = false;
-        self.adjacent_value_allowed_in_flow = adjacent_value;
+        self.adjacent_value_allowed_in_flow = ADJACENT_VALUE;
         true
     }
 
@@ -603,7 +603,7 @@ impl<'a> Scanner<'a> {
             return false;
         }
         self.skip(1);
-        self.finish_scalar(Kind::Scalar, start, column, true)
+        self.finish_scalar::<true>(Kind::Scalar, start, column)
     }
 
     fn scan_plain_scalar(&mut self) -> bool {
@@ -673,7 +673,7 @@ impl<'a> Scanner<'a> {
             self.set_error("Got empty plain scalar", start);
             return false;
         }
-        self.finish_scalar(Kind::Scalar, start, column, false)
+        self.finish_scalar::<false>(Kind::Scalar, start, column)
     }
 
     fn scan_alias_or_anchor(&mut self, alias: bool) -> bool {
@@ -691,7 +691,7 @@ impl<'a> Scanner<'a> {
             self.set_error("Got empty alias or anchor", start);
             return false;
         }
-        self.finish_scalar(if alias { Kind::Alias } else { Kind::Anchor }, start, column, false)
+        self.finish_scalar::<false>(if alias { Kind::Alias } else { Kind::Anchor }, start, column)
     }
 
     fn scan_tag(&mut self) -> bool {
@@ -703,13 +703,13 @@ impl<'a> Scanner<'a> {
             self.skip(1);
             self.scan_ns_uri_char();
             // A missing '>' fails the fetch without a diagnostic.
-            if !self.consume(b'>') {
+            if !self.consume::<b'>'>() {
                 return false;
             }
         } else {
             self.cur = self.skip_while(Self::skip_ns_char, self.cur);
         }
-        self.finish_scalar(Kind::Tag, start, column, false)
+        self.finish_scalar::<false>(Kind::Tag, start, column)
     }
 
     fn scan_block_indicator(&mut self, indicators: &[u8]) -> u8 {

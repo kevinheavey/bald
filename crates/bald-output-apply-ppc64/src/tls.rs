@@ -40,7 +40,7 @@ pub(crate) fn general_dynamic<A: Abi>(
             put_half::<A>(s, dst, rela, sym, slot.wrapping_sub(s.toc))?;
         }
         TlsForm::InitialExec => {
-            let slot = s.tls_offset_slot(sym, rela.r_addend, true)?;
+            let slot = s.tls_offset_slot::<true>(sym, rela.r_addend)?;
             match rtype {
                 R_PPC64_GOT_TLSGD_PCREL34 => {
                     prefixed::<A>(dst, off, PLD_R3_PCREL);
@@ -183,7 +183,7 @@ pub(crate) fn initial_exec<A: Abi>(
         if rtype == R_PPC64_TLS {
             return Ok(());
         }
-        let slot = s.tls_offset_slot(sym, rela.r_addend, true)?;
+        let slot = s.tls_offset_slot::<true>(sym, rela.r_addend)?;
         if rtype == R_PPC64_GOT_TPREL_PCREL34 {
             return put34::<A>(s, dst, off, slot.wrapping_sub(p), rtype, sym);
         }

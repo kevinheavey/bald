@@ -189,11 +189,6 @@ impl<'a> TopParser for Parser<'a> {
                     acc.commands.push(Command::Assert(e, msg));
                     self.eat(";");
                 }
-                "PROVIDE" | "PROVIDE_HIDDEN" | "HIDDEN" => {
-                    let a = self.provide_call(ProvideKind::of(command).expect("a PROVIDE keyword"))?;
-                    acc.commands.push(Command::Assign(a));
-                    self.assignment_end()?;
-                }
                 "INSERT" if !self.st.lld => parse_insert(self, acc, 0)?,
                 "MEMORY" => parse_memory(self, acc)?,
                 "PHDRS" => parse_phdrs(self, acc)?,
@@ -207,6 +202,11 @@ impl<'a> TopParser for Parser<'a> {
                 "VERSION" => {
                     let text = self.braced_text()?;
                     acc.script.version.push(text);
+                }
+                keyword if let Some(kind) = ProvideKind::of(keyword) => {
+                    let a = self.provide_call(kind)?;
+                    acc.commands.push(Command::Assign(a));
+                    self.assignment_end()?;
                 }
                 _ => parse_top_assignment(self, acc, save, command)?,
             }
@@ -374,10 +374,6 @@ impl<'a> TopParser for Parser<'a> {
             }
             match w {
                 "CLASS" if self.st.lld => bald_script_parse_class::parse(self)?,
-                "PROVIDE" | "PROVIDE_HIDDEN" | "HIDDEN" => {
-                    out.push(Command::Assign(self.provide_call(ProvideKind::of(w).expect("a PROVIDE keyword"))?));
-                    self.assignment_end()?;
-                }
                 "ASSERT" => {
                     let (e, msg) = self.assert_call()?;
                     out.push(Command::Assert(e, msg));
@@ -407,6 +403,10 @@ impl<'a> TopParser for Parser<'a> {
                 "OVERLAY" => {
                     self.overlay_command(out)?;
                 }
+                keyword if let Some(kind) = ProvideKind::of(keyword) => {
+                    out.push(Command::Assign(self.provide_call(kind)?));
+                    self.assignment_end()?;
+                }
                 _ => {
                     self.pos = save;
                     let name = self.output_name()?;
@@ -428,7 +428,7 @@ impl<'a> TopParser for Parser<'a> {
     /// The `{ ... }` of an output section description.
     fn section_contents(&mut self, sec: &mut OutputSection) -> Result<()> {
         let before = self.st.class_references.len();
-        section_items(self, &sec.name, &mut sec.body, false)?;
+        section_items::<false>(self, &sec.name, &mut sec.body)?;
         sec.class_reference = self.st.class_output(&sec.name, before);
         Ok(())
     }
@@ -661,21 +661,21 @@ fn section_trailer(p: &mut Parser<'_>, sec: &mut OutputSection) -> Result<()> {
     loop {
         p.skip_ws();
         if p.eat(">") {
-            trailer_stage(&mut stage, 1, false)?;
+            trailer_stage(&mut stage, TrailerClause::Region)?;
             let name = trailer_name(p)?;
             p.st.reference_region(&name);
             sec.region = Some(name);
         } else if p.eat("=") {
-            trailer_stage(&mut stage, 4, false)?;
+            trailer_stage(&mut stage, TrailerClause::Fill)?;
             sec.fill = Some(p.fill_value_for(true)?);
         } else if p.eat(":") {
-            trailer_stage(&mut stage, 3, true)?;
+            trailer_stage(&mut stage, TrailerClause::ProgramHeader)?;
             sec.phdrs.push(trailer_name(p)?);
         } else {
             let save = p.pos;
             match p.optional_ident()? {
                 Some(w) if w == "AT" && p.eat(">") => {
-                    trailer_stage(&mut stage, 2, false)?;
+                    trailer_stage(&mut stage, TrailerClause::LoadRegion)?;
                     let name = trailer_name(p)?;
                     p.st.reference_region(&name);
                     sec.lma_region = Some(name);
@@ -700,24 +700,31 @@ fn section_trailer(p: &mut Parser<'_>, sec: &mut OutputSection) -> Result<()> {
 fn trailer_name(p: &mut Parser<'_>) -> Result<bald_script_name::Name> {
     p.script_name_bytes()
 }
-fn trailer_stage(stage: &mut bald_script_clause_policy::Sequence, next: u8, repeated: bool) -> Result<()> {
-    if !stage.advance(next, repeated) {
+#[derive(Clone, Copy)]
+enum TrailerClause {
+    Region = 1,
+    LoadRegion,
+    ProgramHeader,
+    Fill,
+}
+
+fn trailer_stage(stage: &mut bald_script_clause_policy::Sequence, clause: TrailerClause) -> Result<()> {
+    if !stage.advance(clause as u8, matches!(clause, TrailerClause::ProgramHeader)) {
         return Err("repeated or misordered output-section trailer".into());
     }
     Ok(())
 }
-fn section_items(
+fn section_items<const INCLUDED: bool>(
     p: &mut Parser<'_>,
     name: &bald_script_name::Name,
     body: &mut Vec<SecCommand>,
-    included: bool,
 ) -> Result<()> {
     loop {
         p.skip_ws();
-        if included && p.pos >= p.src.len() {
+        if INCLUDED && p.pos >= p.src.len() {
             return Ok(());
         }
-        if !included && p.eat("}") {
+        if !INCLUDED && p.eat("}") {
             return Ok(());
         }
         if p.eat(";") {
@@ -734,7 +741,7 @@ fn section_items(
         if p.unquoted_word_is("INCLUDE") {
             let path = p.file_word()?;
             p.eat(";");
-            p.include(&path, |p, _| section_items(p, name, body, true), &mut Acc::default())?;
+            p.include(&path, |p, _| section_items::<true>(p, name, body), &mut Acc::default())?;
             continue;
         }
         p.pos = save;
@@ -766,24 +773,24 @@ fn parse_insert(parser: &mut Parser<'_>, acc: &mut Acc, start: usize) -> Result<
 fn parse_memory(parser: &mut Parser<'_>, acc: &mut Acc) -> Result<()> {
     acc.include_implicit_regions(parser.st);
     parser.expect("{")?;
-    memory_regions(parser, acc, false)
+    memory_regions::<false>(parser, acc)
 }
 /// The region declarations of a MEMORY command, up to its `}` or, in a file
 /// it INCLUDEs (which GNU ld allows there), the end of that file.
-fn memory_regions(parser: &mut Parser<'_>, acc: &mut Acc, included: bool) -> Result<()> {
+fn memory_regions<const INCLUDED: bool>(parser: &mut Parser<'_>, acc: &mut Acc) -> Result<()> {
     loop {
         parser.skip_ws();
-        if included && parser.pos >= parser.src.len() {
+        if INCLUDED && parser.pos >= parser.src.len() {
             return Ok(());
         }
-        if !included && parser.eat("}") {
+        if !INCLUDED && parser.eat("}") {
             return Ok(());
         }
         let quoted = parser.script_name_is_quoted();
         let name = parser.memory_name()?;
         if !quoted && name == "INCLUDE" {
             let path = parser.file_word()?;
-            parser.include(&path, |p, acc| memory_regions(p, acc, true), acc)?;
+            parser.include(&path, memory_regions::<true>, acc)?;
             memory_separator(parser)?;
             continue;
         }
@@ -839,7 +846,7 @@ fn parse_memory_attributes(parser: &mut Parser<'_>) -> Result<MemoryAttributes> 
             return Err("invalid comment attached to MEMORY attributes".into());
         }
         parser.expect(")")?;
-        return MemoryAttributes::parse_for(&text, true);
+        return MemoryAttributes::parse_for::<true>(&text);
     }
     let mut text = String::new();
     let mut pending_negation = false;

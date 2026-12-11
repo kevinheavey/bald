@@ -25,7 +25,7 @@ pub(super) fn members(
     anyhow::ensure!(!dll.contains(&0), "PE import-library DLL name contains a NUL byte");
     let mut members = Vec::new();
     let mut index = Vec::new();
-    for (bytes, name) in crate::descriptor::members(machine, dll, true)? {
+    for (bytes, name) in crate::descriptor::members::<true>(machine, dll)? {
         index.push((name, members.len()));
         members.push(bytes);
     }

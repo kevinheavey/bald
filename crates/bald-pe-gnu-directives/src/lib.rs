@@ -106,8 +106,14 @@ pub fn exports(object: &CoffObject<'_>) -> Result<Vec<ExportRequest>> {
 /// narrows through C int; omitting a commit preserves the previous header.
 pub fn settings<'a>(objects: impl IntoIterator<Item = &'a CoffObject<'a>>) -> ModuleDefinition {
     let mut settings = ModuleDefinition::default();
+    // Only these three prefixes act. Rust's `-exclude-symbols:` lists put a
+    // dash in every directive, so rule out a section by search first.
+    let finders = [b"-stack".as_slice(), b"-heap", b"-attr"].map(memchr::memmem::Finder::new);
     for object in objects {
         for bytes in object.raw_directives() {
+            if finders.iter().all(|finder| finder.find(bytes).is_none()) {
+                continue;
+            }
             let mut at = 0;
             while at < bytes.len() {
                 let Some(next) = memchr::memchr(b'-', &bytes[at..]) else {

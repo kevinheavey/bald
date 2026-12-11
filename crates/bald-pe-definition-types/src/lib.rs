@@ -133,7 +133,7 @@ impl ModuleDefinition {
         let mut out = Vec::new();
         if let Some(description) = &self.description {
             out.extend_from_slice(b"DESCRIPTION ");
-            quote_into(&mut out, description, true);
+            quote_into::<true>(&mut out, description);
             out.push(b'\n');
         }
         if let Some((major, minor)) = self.image_version {
@@ -154,10 +154,10 @@ impl ModuleDefinition {
         }
         for section in &self.sections {
             out.extend_from_slice(b"    ");
-            quote_into(&mut out, &section.name, false);
+            quote_into::<false>(&mut out, &section.name);
             if let Some(class) = &section.class {
                 out.extend_from_slice(b" CLASS ");
-                quote_into(&mut out, class, false);
+                quote_into::<false>(&mut out, class);
             }
             for (letter, word) in [('R', " READ"), ('W', " WRITE"), ('E', " EXECUTE"), ('S', " SHARED")] {
                 if section.flags.contains(letter) {
@@ -214,9 +214,9 @@ pub fn override_sizes(sizes: Option<(u64, Option<u64>)>, reserve: &mut u64, comm
 
 /// pe-dll.c's quoteput: quoted (with `"` and `\\` escaped) when asked or
 /// when `text` holds a quote, backslash, space, comma or semicolon.
-fn quote_into(out: &mut Vec<u8>, text: &[u8], quote: bool) {
+fn quote_into<const QUOTE: bool>(out: &mut Vec<u8>, text: &[u8]) {
     let quote =
-        quote || text.iter().any(|b| matches!(b, b'\'' | b'"' | b'\\' | b',' | b';') || b.is_ascii_whitespace());
+        QUOTE || text.iter().any(|b| matches!(b, b'\'' | b'"' | b'\\' | b',' | b';') || b.is_ascii_whitespace());
     if !quote {
         out.extend_from_slice(text);
         return;

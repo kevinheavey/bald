@@ -80,7 +80,11 @@ impl Fixture {
         };
         let key = patcher.reuse_key(0, &chunk, self.debug, self.place, &[(rel.clone(), rel.width())]);
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            patcher.patch(0, &chunk, None, self.debug, self.place)
+            if self.debug {
+                patcher.patch::<true>(0, &chunk, None, self.place)
+            } else {
+                patcher.patch::<false>(0, &chunk, None, self.place)
+            }
         }))
         .map_err(|_| "arithmetic overflow".to_string())
         .and_then(|r| r.map_err(|e| format!("{e:#}")))

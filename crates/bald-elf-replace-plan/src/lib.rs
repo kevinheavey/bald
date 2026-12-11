@@ -6,8 +6,8 @@ use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::Spans;
 use bald_elf_replace_spans::cursor::Cursor;
 use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_NOTE, STB_WEAK, STT_FUNC};
+use rayon::iter::{IndexedParallelIterator, IntoParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
-const SHF_GNU_RETAIN: u64 = 0x20_0000;
 pub type Pinned = bald_elf_replace_copies::entry::Pinned;
 /// Where a changed object is in the image now.
 #[derive(Default)]
@@ -65,11 +65,11 @@ fn slots(image: &Image<'_>, object: &Object<'_>, old: &Old, kind: u32, kept: Kep
     bald_elf_replace_own::array_slots(&image.elf, object, (old.replaced(), &old.prioritized), kind, kept)
 }
 /// The ranges a patch rewrites of `objects`; with `code`, only code.
-pub fn replaced(objects: &[(&Object<'_>, &Old)], code: bool) -> Spans {
+pub fn replaced<const CODE: bool>(objects: &[(&Object<'_>, &Old)]) -> Spans {
     Spans::new(
         (objects.iter())
             .flat_map(|(_, old)| old.replaced())
-            .filter(|&&(_, _, executable)| executable || !code)
+            .filter(|&&(_, _, executable)| executable || !CODE)
             .map(|&(start, size, _)| (start, size)),
     )
 }
@@ -304,9 +304,7 @@ pub fn plan(
         let kept: Kept<'_> = (&|i: usize| !discarded[i], options.several);
         for (i, section) in image.elf.sections.iter().enumerate() {
             let name = image.elf.section_name(i).unwrap_or_default();
-            let identifier = !name.is_empty()
-                && (name[0].is_ascii_alphabetic() || name[0] == b'_')
-                && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_');
+            let identifier = bald_elf_types::is_c_identifier(name);
             let ordered = matches!(
                 section.kind,
                 bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
@@ -420,7 +418,7 @@ pub fn plan(
             &in_old,
         )?);
     }
-    let lives = liveness(objects, &discarded_sections, &definitions, options, image.pie)?;
+    let lives = liveness(objects, discarded_sections, &definitions, options, image.pie)?;
     let mut reused = bald_elf_replace_spans::Taken::default();
     if let Some(order) = &options.template {
         template(image, objects, order, &lives, areas, &mut plan)?;
@@ -666,7 +664,7 @@ fn live_from(
     pic: bool,
 ) -> Result<Live, String> {
     let sections = object.elf.sections.len();
-    let eh_section = (0..sections).find(|&i| object.section_name(i) == b".eh_frame");
+    let eh_section = object.elf.find(b".eh_frame");
     // An unchanged object's sections the image has are there already.
     let present = |section: usize| old.present.as_ref().is_some_and(|p| p.contains_key(&section));
     let skip = |section: usize| discarded[section] || Some(section) == eh_section || present(section);
@@ -675,7 +673,7 @@ fn live_from(
         return Ok((live, None));
     };
     loop {
-        let selected = select(object, eh_index, &|section| live.get(section).copied().unwrap_or(false), pic)?;
+        let selected = select(object, eh_index, &|section| live.get(section) == Some(&true), pic)?;
         let missing: Vec<usize> = (selected.lsdas.iter().copied()).filter(|&lsda| !live[lsda]).collect();
         if missing.is_empty() {
             return Ok((live, Some(selected)));
@@ -696,16 +694,37 @@ fn select(object: &Object<'_>, eh_index: usize, live: &dyn Fn(usize) -> bool, pi
 /// Live sections, including definitions used by other changed objects' live sections.
 fn liveness(
     objects: &[(&Object<'_>, &Old)],
-    discarded: &[Vec<bool>],
+    discarded: Vec<Vec<bool>>,
     definitions: &[Definitions],
     options: &Options,
     pic: bool,
 ) -> Result<Vec<Live>, String> {
+    // The complete static GC proof already followed the relocations, and
+    // admits only unwind records without additional reachability edges.
+    if objects.iter().all(|(_, old)| old.gc_live.is_some() && old.present.is_none()) {
+        return discarded
+            .into_par_iter()
+            .zip(objects)
+            .map(|(mut live, &(object, _))| {
+                for (i, kept) in live.iter_mut().enumerate() {
+                    *kept = !*kept && !object.ignored_by_patch(i);
+                }
+                let eh = object
+                    .elf
+                    .find(b".eh_frame")
+                    .map(|index| select(object, index, &|section| live.get(section) == Some(&true), pic))
+                    .transpose()?;
+                Ok((live, eh))
+            })
+            .collect();
+    }
     let mut roots: Vec<Vec<usize>> = Vec::with_capacity(objects.len());
+    let mut definers = FxHashMap::default();
     for (k, (object, old)) in objects.iter().enumerate() {
         let mut exported = vec![false; object.elf.sections.len()];
         for (name, &(section, _, _, _)) in &definitions[k].defined {
             exported[section] |= options.exports.as_ref().is_some_and(|added| added.contains(name));
+            definers.entry(name.as_slice()).or_insert((k, section));
         }
         roots.push(
             (0..object.elf.sections.len())
@@ -715,24 +734,10 @@ fn liveness(
                         || !options.gc
                         || !definitions[k].pinned_in[i].is_empty()
                         || exported[i]
-                        || object.elf.sections[i].flags & SHF_GNU_RETAIN != 0
-                        || object.ordered(i)
-                        || {
-                            let name = object.section_name(i);
-                            !name.is_empty()
-                                && (name[0].is_ascii_alphabetic() || name[0] == b'_')
-                                && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                        }
-                        || object.elf.sections[i].kind == SHT_NOTE
+                        || object.intrinsic_gc_root(i)
                 })
                 .collect(),
         );
-    }
-    let mut definers: FxHashMap<&[u8], (usize, usize)> = FxHashMap::default();
-    for (k, definitions) in definitions.iter().enumerate() {
-        for (name, &(section, _, _, _)) in &definitions.defined {
-            definers.entry(name.as_slice()).or_insert((k, section));
-        }
     }
     let uses = |k: usize, section: usize, ask: bald_elf_replace_settle::Ask<'_>| {
         let object = objects[k].0;
@@ -773,7 +778,7 @@ fn lay_out(
     (image, several, released): (&Image<'_>, bool, &dyn Fn(u64, u64) -> bool),
 ) -> Result<Laid, String> {
     let sections = object.elf.sections.len();
-    let eh_section = (0..sections).find(|&i| object.section_name(i) == b".eh_frame");
+    let eh_section = object.elf.find(b".eh_frame");
     let Definitions { pinned_in, defined } = definitions;
     if pinned_in
         .iter()
@@ -837,9 +842,7 @@ fn lay_out(
             continue;
         }
         let name = object.section_name(i);
-        let identifier = !name.is_empty()
-            && (name[0].is_ascii_alphabetic() || name[0] == b'_')
-            && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_');
+        let identifier = bald_elf_types::is_c_identifier(name);
         // What an unchanged object has in a section ordered by place is
         // the same size, and goes where it is.
         let arrayed = matches!(
@@ -928,7 +931,8 @@ fn lay_out(
         };
         // Where the object had such a section that no name pins, or new room.
         let kinds = bald_elf_replace_own::kinds(object, i);
-        let again = if zeroed || section.size == 0 { None } else { own.take(kinds, section.size, section.align) };
+        let bytes = zeroed && section.kind != SHT_NOBITS;
+        let again = if bytes || section.size == 0 { None } else { own.take(kinds, section.size, section.align) };
         let at = match again {
             Some(at) => at,
             None => area.take(section.size, section.align)?,

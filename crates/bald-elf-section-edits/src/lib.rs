@@ -361,10 +361,7 @@ pub fn zero_to_bss<'link>(storage: &'link LinkStorage, files: &mut [FileRef<'lin
                 continue;
             }
             let name = object.section_name(section);
-            if name.first().is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
-                && name.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'_')
-                && !converts(object, index, section)?
-            {
+            if bald_elf_types::is_c_identifier(name) && !converts(object, index, section)? {
                 mixed_identifiers.insert(name);
             }
         }

@@ -529,7 +529,7 @@ unsafe impl GlobalAlloc for Bump {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         let (size, align) = (layout.size(), layout.align());
         if !magazine_size(size) || align > PAGE || !ready() {
-            return unsafe { outside_alloc(layout, false) };
+            return unsafe { outside_alloc::<false>(layout) };
         }
         let class = class_of(size);
         if align <= 16 {
@@ -540,7 +540,7 @@ unsafe impl GlobalAlloc for Bump {
         }
         let p = carve_block(bucket_size(class), align);
         if p == 0 {
-            return unsafe { outside_alloc(layout, false) };
+            return unsafe { outside_alloc::<false>(layout) };
         }
         p as *mut u8
     }
@@ -565,7 +565,7 @@ unsafe impl GlobalAlloc for Bump {
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         let (size, align) = (layout.size(), layout.align());
         if !magazine_size(size) || align > PAGE || !ready() {
-            return unsafe { outside_alloc(layout, true) };
+            return unsafe { outside_alloc::<true>(layout) };
         }
         // Recycled blocks are dirty; initialize the requested extent before reuse.
         let p = unsafe { self.alloc(layout) };

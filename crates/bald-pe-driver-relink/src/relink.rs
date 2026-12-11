@@ -148,6 +148,16 @@ fn attempt(
     // still reads the derived facts it needs, so veto only on falling back.
     let performance =
         matches!(&verdict, FastVerdict::Full(miss) if miss.kind() == bald_relink_reason::Kind::Performance);
+    // Stripped companions and IFC type remapping both require a full PDB rebuild.
+    // Exact null links still use the input and side-output proofs.
+    if (request.options.pdb_stripped.is_some() || request.options.ifc_debug_records && request.options.pdb.is_some())
+        && (patchable || matches!(verdict, FastVerdict::Patch(_)))
+    {
+        if performance {
+            bald_input_cache_state::veto_replan(context.cache_read());
+        }
+        return None;
+    }
     if patchable {
         if !request.section_starts.is_empty() {
             if performance {
@@ -376,6 +386,26 @@ fn patch(
             })
             .collect()
     };
+    // Rebuilt Debug static libraries run to hundreds of MiB each.
+    const BUDGET: u64 = 4 << 30;
+    // Refuse a rebuild of most inputs (a version bump) from their sizes,
+    // before reading gigabytes of them only to link in full.
+    let changed_bytes = recorded
+        .iter()
+        .zip(&checks)
+        .filter_map(|(note, (_, checked))| {
+            let (metadata, id) = checked.as_ref()?.1.as_ref()?.as_ref()?;
+            let time = bald_input_name::note_time(metadata);
+            (id.size != note.size || time.mtime_ns != note.mtime_ns || time.stamp != note.stamp).then_some(id.size)
+        })
+        .fold(0u64, u64::saturating_add);
+    if changed_bytes > BUDGET {
+        return Err(bald_relink_reason::Decline::new(
+            bald_relink_reason::Kind::Performance,
+            "more than 4 GiB of inputs changed",
+        )
+        .into());
+    }
     for (note, (name, checked)) in recorded.iter().zip(checks) {
         let Some((path, stat)) = checked else {
             removed.push(name.into_owned());
@@ -390,8 +420,6 @@ fn patch(
         if id.size == note.size && stat_time.mtime_ns == note.mtime_ns && stat_time.stamp == note.stamp {
             continue;
         }
-        // Rebuilt Debug static libraries run to hundreds of MiB each.
-        const BUDGET: u64 = 4 << 30;
         budget = budget.saturating_add(id.size);
         if budget > BUDGET {
             return Err(bald_relink_reason::Decline::new(
@@ -787,7 +815,7 @@ fn replace(
     } else {
         (uses_paths.iter().flatten())
             .map(|path| {
-                let file = bald_input_cache_io::open_regular(path, false).ok()?;
+                let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
                 // SAFETY: a read-only map of a state file only Bald writes; it
                 // closes before the commit rewrites the file.
                 unsafe { memmap2::Mmap::map(&file) }.ok()
@@ -805,6 +833,7 @@ fn replace(
         uses: packed_uses.or_else(|| uses.as_deref().and_then(|uses| Some([&uses.first()?[..], &uses.get(1)?[..]]))),
         source_path: source_path.as_deref(),
         fixed_guid: !c.request.options.lld_link && c.request.gnu_build_id.and_then(GnuBuildId::guid).is_some(),
+        servers: &[],
     });
     let narrow = bald_pe_incr_narrow::patch(&state, snapshot, changed, removed, &output, input.as_ref(), &mut |name| {
         timer.phase(name)

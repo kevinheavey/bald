@@ -30,6 +30,31 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 const BUCKETS: usize = 64;
 /// Inputs per summary-reading task.
 const GROUP: usize = 64;
+/// Members parsed in turn by one task.
+const PARSE_RUN: usize = 4;
+
+/// A group's definitions, (confirm, length, input) by bucket: each bucket's
+/// offset into one array.
+type GroupDefinitions = (Vec<u32>, Vec<(u64, u32, u32)>);
+
+/// A group's definitions in `bucket`.
+fn bucket_of((offsets, lists): &GroupDefinitions, bucket: usize) -> &[(u64, u32, u32)] {
+    &lists[offsets[bucket] as usize..offsets[bucket + 1] as usize]
+}
+
+/// Start fetching a member's ELF header, section-name header and first
+/// section headers: its parse reads them first.
+fn prefetch_headers(view: ExtractionView<'_, '_>) {
+    let ExtractionView::Summary { data, .. } = view else { return };
+    let Some(header) = data.get(..64) else { return };
+    let shoff = u64::from_le_bytes(header[0x28..0x30].try_into().unwrap_or_default()) as usize;
+    let shstrndx = u16::from_le_bytes([header[0x3e], header[0x3f]]) as usize;
+    for at in [shoff, shoff + 64, shoff.saturating_add(shstrndx * 64)] {
+        if let Some(byte) = data.get(at) {
+            bald_parallel_write::prefetch_read(byte);
+        }
+    }
+}
 const NONE: u32 = u32::MAX;
 
 /// One archive-defined name.
@@ -283,24 +308,41 @@ fn decide<'link, T: ExtractionInput<'link>>(
     // without both, no name can have both, and the map need not be scanned.
     let (any_local, any_shared) = (AtomicBool::new(false), AtomicBool::new(false));
 
-    // One pass over the members' summaries: each definition into its
-    // bucket's list, grouped by input so the map is built in input order.
-    let groups: Vec<Vec<Vec<(u64, u32, u32)>>> = (0..end.div_ceil(GROUP))
+    // Each group's definitions by bucket, in input order within a bucket:
+    // counted first, then placed in one exactly sized array, so no list
+    // grows (growing ones copied ~22 MB into fresh pages on stage-gc x16).
+    let groups: Vec<GroupDefinitions> = (0..end.div_ceil(GROUP))
         .into_par_iter()
         .map(|group| {
-            let mut lists: Vec<Vec<(u64, u32, u32)>> = (0..buckets).map(|_| Vec::new()).collect();
-            for index in group * GROUP..((group + 1) * GROUP).min(end) {
+            let indices = group * GROUP..((group + 1) * GROUP).min(end);
+            let mut offsets = vec![0u32; buckets + 1];
+            for index in indices.clone() {
+                let Some((syms, meta)) = member(index) else { continue };
+                for (row, m) in meta.iter().enumerate() {
+                    if definition(syms, meta, row) && m.len != 0 {
+                        offsets[(m.h as usize & (buckets - 1)) + 1] += 1;
+                    }
+                }
+            }
+            for bucket in 0..buckets {
+                offsets[bucket + 1] += offsets[bucket];
+            }
+            let mut cursor = offsets.clone();
+            let mut lists = vec![(0u64, 0u32, 0u32); offsets[buckets] as usize];
+            for index in indices {
                 let Some((syms, meta)) = member(index) else { continue };
                 for (row, m) in meta.iter().enumerate() {
                     if definition(syms, meta, row) && m.len != 0 {
                         if !dso_refs.is_empty() && referenced_by_dso(m) {
                             blocked.store(true, Relaxed);
                         }
-                        lists[m.h as usize & (buckets - 1)].push((m.c, m.len, index as u32));
+                        let at = &mut cursor[m.h as usize & (buckets - 1)];
+                        lists[*at as usize] = (m.c, m.len, index as u32);
+                        *at += 1;
                     }
                 }
             }
-            lists
+            (offsets, lists)
         })
         .collect();
     if blocked.load(Relaxed) {
@@ -310,14 +352,14 @@ fn decide<'link, T: ExtractionInput<'link>>(
         buckets: (0..buckets)
             .into_par_iter()
             .map(|bucket| {
-                let count: usize = groups.iter().map(|group| group[bucket].len()).sum();
+                let count: usize = groups.iter().map(|group| bucket_of(group, bucket).len()).sum();
                 let mut table: hashbrown::HashTable<u32> = hashbrown::HashTable::with_capacity(count);
                 // Room for every listed definition: entries never move
                 // once the map is built (references hold their addresses).
                 let mut entries: Vec<Entry> = Vec::with_capacity(count);
                 let mut definers: Vec<Vec<u32>> = Vec::new();
                 for group in &groups {
-                    for &(confirm, len, file) in &group[bucket] {
+                    for &(confirm, len, file) in bucket_of(group, bucket) {
                         let found = table.find(confirm, |&i| {
                             let e = &entries[i as usize];
                             e.confirm == confirm && e.len == len
@@ -495,10 +537,23 @@ fn decide<'link, T: ExtractionInput<'link>>(
         while !frontier.is_empty() {
             frontier.sort_unstable();
             frontier.dedup();
-            for &index in &frontier {
-                if started.get(index).is_some_and(|started| !started.swap(true, Relaxed)) {
-                    scope.spawn(move |_| parse_member(index));
-                }
+            let starting: Vec<usize> = frontier
+                .iter()
+                .copied()
+                .filter(|&index| started.get(index).is_some_and(|started| !started.swap(true, Relaxed)))
+                .collect();
+            // A few members per task, each fetching the next one's headers
+            // while it parses.
+            for chunk in starting.chunks(PARSE_RUN) {
+                let chunk = chunk.to_vec();
+                scope.spawn(move |_| {
+                    for (k, &index) in chunk.iter().enumerate() {
+                        if let Some(&next) = chunk.get(k + 1) {
+                            prefetch_headers(files[next].extraction_view());
+                        }
+                        parse_member(index);
+                    }
+                });
             }
             frontier = frontier
                 .par_iter()

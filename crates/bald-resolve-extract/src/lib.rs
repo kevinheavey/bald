@@ -16,36 +16,26 @@ pub fn select_raw<'link>(
     files: &[RawInput<'link>],
     roots: Roots<'_>,
 ) -> Result<Option<Selection>> {
-    select_raw_recorded(storage, files, roots, None)
+    select_raw_with_options(storage, files, roots, None, None, None)
 }
-pub fn select_raw_recorded<'link>(
+#[inline]
+pub fn select_raw_with_options<'link>(
     storage: &'link bald_input_storage::LinkStorage,
     files: &[RawInput<'link>],
     roots: Roots<'_>,
     why: Option<&mut Vec<WhyExtract<'link>>>,
-) -> Result<Option<Selection>> {
-    if files.iter().any(|file| matches!(file, RawInput::Lto(unit) if unit.syms.is_none())) {
-        return Ok(None);
-    }
-    let lto = LtoObjects { libcalls: roots.lto.libcalls, ..Default::default() };
-    let roots = Roots { lto, ..roots };
-    Ok(Some(engine::select_live_inputs(storage, files, roots, None, None, why, None, None, None)?))
-}
-pub fn select_raw_recorded_with_catalog<'link>(
-    storage: &'link bald_input_storage::LinkStorage,
-    files: &[RawInput<'link>],
-    roots: Roots<'_>,
-    why: Option<&mut Vec<WhyExtract<'link>>>,
-    catalog: &mut Option<DemandCatalog>,
+    mut catalog: Option<&mut Option<DemandCatalog>>,
     globs: Option<(&[String], usize)>,
 ) -> Result<Option<Selection>> {
-    *catalog = None;
+    if let Some(catalog) = catalog.as_deref_mut() {
+        *catalog = None;
+    }
     if files.iter().any(|file| matches!(file, RawInput::Lto(unit) if unit.syms.is_none())) {
         return Ok(None);
     }
     let lto = LtoObjects { libcalls: roots.lto.libcalls, ..Default::default() };
     let roots = Roots { lto, ..roots };
-    Ok(Some(engine::select_live_inputs(storage, files, roots, None, None, why, Some(catalog), None, globs)?))
+    Ok(Some(engine::select_live_inputs(storage, files, roots, None, None, why, catalog, None, globs)?))
 }
 pub fn select_live_raw_pipelined<'link>(
     storage: &'link bald_input_storage::LinkStorage,

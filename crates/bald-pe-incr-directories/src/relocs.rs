@@ -13,7 +13,7 @@ pub fn rewrite(
     removed: &[(u64, u64)],
     added: &[(u64, u16)],
 ) -> Result<(), bald_relink_reason::Decline> {
-    let (rva, size) = headers.directory(image.base(), DIRECTORY_BASERELOC).ok_or("unreadable headers")?;
+    let (rva, size) = headers.directory::<DIRECTORY_BASERELOC>(image.base()).ok_or("unreadable headers")?;
     if size == 0 {
         return if added.is_empty() {
             Ok(())

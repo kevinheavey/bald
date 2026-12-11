@@ -5,18 +5,17 @@ use bald_layout_merge_types::{OutputSection, OutputSectionId};
 /// unwind descriptions after DATA_SEGMENT_ALIGN. Ordinary links retain the
 /// built-in rank path without looking up virtual statements.
 /// `insert_relro_now` is absent for ordinary links; otherwise it carries eager RELRO mode.
-pub fn sort(
+pub fn sort<const LLD: bool>(
     outsecs: &[OutputSection],
     order: &mut [OutputSectionId],
-    lld: bool,
     insert_relro_now: Option<bool>,
     machine: u16,
 ) {
-    if !lld && let Some(now) = insert_relro_now {
+    if !LLD && let Some(now) = insert_relro_now {
         let arch = bald_elf_types::Arch::from_machine(machine);
         order.sort_by_key(|&id| {
             let section = &outsecs[id];
-            let key = key_for(section, lld, machine);
+            let key = key_for::<LLD>(section, machine);
             let statement =
                 arch.and_then(|arch| bald_layout_insert_contract::bounds::orphan_host(section, arch)).map_or_else(
                     || {
@@ -33,7 +32,7 @@ pub fn sort(
             (section.flags & SHF_ALLOC == 0, statement, key)
         });
     } else {
-        order.sort_by_key(|&id| key_for(&outsecs[id], lld, machine));
+        order.sort_by_key(|&id| key_for::<LLD>(&outsecs[id], machine));
     }
 }
 
@@ -42,21 +41,21 @@ const UNWIND: u32 = 29;
 
 /// A section's place without a script: its rank, then ties broken to keep
 /// ABI groups together; ordinary orphans retain input order.
-fn key(s: &OutputSection, lld: bool) -> (u32, bool, u8) {
+fn key<const LLD: bool>(s: &OutputSection) -> (u32, bool, u8) {
     // NOBITS RELRO tails follow file-backed tables so they cannot split LOADs.
     let nobits = s.sh_type == SHT_NOBITS;
     if s.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC
-        && let Some((rank, tie)) = unwind_place(&s.name, lld)
+        && let Some((rank, tie)) = unwind_place::<LLD>(&s.name)
     {
         return (rank, nobits, tie);
     }
-    let gnu_nobits_orphan = !lld
+    let gnu_nobits_orphan = !LLD
         && nobits
         && s.flags & (SHF_ALLOC | SHF_TLS) == SHF_ALLOC
         && !bald_layout_default_names::named_by_default_script(&s.name);
     let rank = if gnu_nobits_orphan {
         40
-    } else if lld && s.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE {
+    } else if LLD && s.flags & (SHF_ALLOC | SHF_WRITE) == SHF_ALLOC | SHF_WRITE {
         match s.sh_type {
             bald_elf_types::SHT_PREINIT_ARRAY => 31,
             bald_elf_types::SHT_INIT_ARRAY => 32,
@@ -70,9 +69,9 @@ fn key(s: &OutputSection, lld: bool) -> (u32, bool, u8) {
         // GNU anchors all non-TLS NOBITS orphans after default .bss, then
         // preserves encounter order across read-only and writable orphans.
         1
-    } else if !lld && s.flags & SHF_ALLOC == 0 {
+    } else if !LLD && s.flags & SHF_ALLOC == 0 {
         bald_gnu_default_order::nonalloc_tie(&s.name)
-    } else if !lld && rank == 27 {
+    } else if !LLD && rank == 27 {
         match s.name.as_ref() {
             b".rodata" => 0,
             b".rodata1" => 2,
@@ -83,7 +82,7 @@ fn key(s: &OutputSection, lld: bool) -> (u32, bool, u8) {
             _ => 1,
         }
     } else {
-        abi_tie_rank(s, lld)
+        abi_tie_rank::<LLD>(s)
     };
     (rank, nobits, tie)
 }
@@ -97,12 +96,12 @@ fn key(s: &OutputSection, lld: bool) -> (u32, bool, u8) {
 /// order, so in lld mode `.gcc_except_table` keeps its rank after the other
 /// read-only data: where lld's order follows an input it does not match,
 /// but it does for the common `.rodata`, `.gcc_except_table` pair.
-fn unwind_place(name: &[u8], lld: bool) -> Option<(u32, u8)> {
+fn unwind_place<const LLD: bool>(name: &[u8]) -> Option<(u32, u8)> {
     let starts = |prefix: &[u8]| name.starts_with(prefix);
     Some(match name {
         b".eh_frame_hdr" => (UNWIND, 0),
         b".eh_frame" => (UNWIND, 1),
-        _ if lld => return None,
+        _ if LLD => return None,
         b".sframe" => (UNWIND, 2),
         _ if starts(b".gcc_except_table") => (UNWIND, 3),
         _ if starts(b".gnu_extab") => (UNWIND, 4),
@@ -111,7 +110,7 @@ fn unwind_place(name: &[u8], lld: bool) -> Option<(u32, u8)> {
     })
 }
 
-fn abi_tie_rank(section: &OutputSection, lld: bool) -> u8 {
+fn abi_tie_rank<const LLD: bool>(section: &OutputSection) -> u8 {
     if section.flags & SHF_TLS != 0 {
         // Initialized TLS follows the rank-29 unwind tables and precedes
         // .tbss.
@@ -119,9 +118,9 @@ fn abi_tie_rank(section: &OutputSection, lld: bool) -> u8 {
     }
     match section.name.as_ref() {
         // Keep the TOC directly after the GOT, within reach of GOT+0x8000.
-        b".ctors" if !lld => 1,
-        b".dtors" if !lld => 2,
-        b".jcr" if !lld => 3,
+        b".ctors" if !LLD => 1,
+        b".dtors" if !LLD => 2,
+        b".jcr" if !LLD => 3,
         b".got" => 1,
         b".got2" => 2,
         b".toc" => 3,
@@ -129,20 +128,20 @@ fn abi_tie_rank(section: &OutputSection, lld: bool) -> u8 {
         // every input section, in that order. Input package notes retain
         // their input order; the property note is last, so a
         // glibc program's ABI tag and build ID share one PT_NOTE.
-        b".note.package" if lld && !section.inputs.any() => 1,
-        b".note.gnu.property" if lld => 2,
+        b".note.package" if LLD && !section.inputs.any() => 1,
+        b".note.gnu.property" if LLD => 2,
         _ => 0,
     }
 }
 
-fn key_for(section: &OutputSection, lld: bool, machine: u16) -> (u32, bool, u8) {
-    let (rank, nobits, mut tie) = key(section, lld);
+fn key_for<const LLD: bool>(section: &OutputSection, machine: u16) -> (u32, bool, u8) {
+    let (rank, nobits, mut tie) = key::<LLD>(section);
     // Small-PIC loads address resolver slots from Page(.got) with an
     // unsigned displacement: even a multi-page .igot must follow .got.
     if machine == bald_elf_types::EM_AARCH64 && rank == 34 && matches!(section.name.as_ref(), b".igot" | b".igot.plt") {
         tie = 2;
     }
-    (bald_layout_default_names::small_rank(&section.name, machine, lld, rank), nobits, tie)
+    (bald_layout_default_names::small_rank(&section.name, machine, LLD, rank), nobits, tie)
 }
 
 /// LLD places explicitly addressed alloc sections before its ordinary ranks.
@@ -183,12 +182,12 @@ pub fn sort_lld(
         });
     let tail = order.iter().any(|&id| sections[id].is_nobits() && relro(&sections[id]));
     if !wax && !tail {
-        sort(sections, order, true, None, machine);
+        sort::<true>(sections, order, None, machine);
         return;
     }
     let key = |id: OutputSectionId| {
         let section = &sections[id];
-        let mut key = key_for(section, true, machine);
+        let mut key = key_for::<true>(section, machine);
         if wax && section.flags & (SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR) == SHF_ALLOC | SHF_WRITE | SHF_EXECINSTR {
             key.0 = 27 * 4;
         }
@@ -310,10 +309,10 @@ mod tests {
         notes[0].inputs.add_ordinary();
         notes[1].inputs.add_ordinary();
         let mut order: Vec<_> = (0..notes.len()).map(OutputSectionId::from_usize_unchecked).collect();
-        sort(&notes, &mut order, true, None, bald_elf_types::EM_AARCH64);
+        sort::<true>(&notes, &mut order, None, bald_elf_types::EM_AARCH64);
         assert_eq!(order.iter().map(|id| id.index()).collect::<Vec<_>>(), [0, 1, 2, 3]);
         notes[1].inputs = notes[2].inputs;
-        sort(&notes, &mut order, true, None, bald_elf_types::EM_AARCH64);
+        sort::<true>(&notes, &mut order, None, bald_elf_types::EM_AARCH64);
         assert_eq!(order.iter().map(|id| id.index()).collect::<Vec<_>>(), [0, 2, 1, 3]);
     }
 
@@ -327,11 +326,11 @@ mod tests {
             b".gnu_extab",
             b".exception_ranges",
         ];
-        let places: Vec<_> = gnu.iter().map(|n| unwind_place(n, false)).collect();
+        let places: Vec<_> = gnu.iter().map(|n| unwind_place::<false>(n)).collect();
         assert!(places.windows(2).all(|w| w[0] < w[1]), "{places:?}");
-        assert_eq!(unwind_place(b".gcc_except_table", true), None);
-        assert!(unwind_place(b".eh_frame_hdr", true) < unwind_place(b".eh_frame", true));
-        assert_eq!(unwind_place(b".rodata", false), None);
+        assert_eq!(unwind_place::<true>(b".gcc_except_table"), None);
+        assert!(unwind_place::<true>(b".eh_frame_hdr") < unwind_place::<true>(b".eh_frame"));
+        assert_eq!(unwind_place::<false>(b".rodata"), None);
     }
 
     #[test]

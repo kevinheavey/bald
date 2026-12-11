@@ -15,8 +15,8 @@ fn references_choose_forward_provider_and_group_rescans() {
                 CachedArchive {
                     members: Default::default(),
                     lazy_object: false,
-                    index: vec![(b"answer".as_slice(), 42)],
-                    index_ids: vec![id],
+                    index: vec![(b"answer".as_slice(), 42)].into(),
+                    index_ids: vec![id].into(),
                     sorted_index: false,
                 },
             )
@@ -103,8 +103,8 @@ fn a_repeated_archive_joins_only_its_later_group_occurrence() {
     let archive = || CachedArchive {
         members: Default::default(),
         lazy_object: false,
-        index: vec![(b"f".as_slice(), 42)],
-        index_ids: vec![id],
+        index: vec![(b"f".as_slice(), 42)].into(),
+        index_ids: vec![id].into(),
         sorted_index: false,
     };
     let archives = [(0, archive()), (2, archive())].into_iter().collect();
@@ -122,4 +122,43 @@ fn a_repeated_archive_joins_only_its_later_group_occurrence() {
     assert_eq!(providers.event(0), 0);
     assert_eq!(providers.event(2), 2 << 32);
     assert_eq!(providers.resolve(id, &fallback), Some((2, 42)));
+}
+
+/// A repeat that shares its library's index provides what that library
+/// does: the same providers as a repeat given its own copy of the index.
+#[test]
+fn shared_repeats_provide_as_copied_ones() {
+    let mut names = ArchiveNames::default();
+    let (f, g) = (names.intern(b"f"), names.intern(b"g"));
+    let a: Arc<Vec<(&[u8], u64)>> = Arc::new(vec![(b"f", 10), (b"g", 20), (b"f", 30)]);
+    let b: Arc<Vec<(&[u8], u64)>> = Arc::new(vec![(b"g", 40)]);
+    let (a_ids, b_ids) = (Arc::new(vec![f, g, f]), Arc::new(vec![g]));
+    let archive = |index: &Arc<Vec<(&'static [u8], u64)>>, ids: &Arc<Vec<usize>>, share: bool| CachedArchive {
+        members: Default::default(),
+        lazy_object: false,
+        index: if share { index.clone() } else { Arc::new(index.to_vec()) },
+        index_ids: ids.clone(),
+        sorted_index: false,
+    };
+    let fallback = [Some((0, 10)), Some((0, 20))];
+    let providers = |share: bool| {
+        let archives: FxHashMap<usize, CachedArchive<'static>> = [
+            (0, archive(&a, &a_ids, true)),
+            (1, archive(&b, &b_ids, true)),
+            (3, archive(&a, &a_ids, share)),
+            (4, archive(&b, &b_ids, share)),
+            (5, archive(&a, &a_ids, share)),
+        ]
+        .into_iter()
+        .collect();
+        let candidates = Providers::candidates(&archives, &fallback);
+        [f, g].map(|id| {
+            let mut all: Vec<_> = candidates.providers(id, fallback[id]).collect();
+            all.sort_unstable();
+            all
+        })
+    };
+    assert_eq!(providers(true), providers(false));
+    assert_eq!(providers(true)[0], [(3, 10), (5, 10)]);
+    assert_eq!(providers(true)[1], [(1, 40), (3, 20), (4, 40), (5, 20)]);
 }

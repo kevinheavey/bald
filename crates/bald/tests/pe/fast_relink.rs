@@ -743,6 +743,55 @@ int other(void);int peer(void){return 39;}",
     equal_to_scratch(&t, &object, &extra);
 }
 
+/// An edit that adds only references to names the archives' first definer
+/// of is an import member, and definitions of names nothing else knows (a
+/// new string literal), leaves selection as it was: it patches without
+/// working the selection out again, as a full link would lay it out.
+#[test]
+fn new_import_references_and_literals_keep_the_recorded_selection() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let Some(kernel32) = t.import_lib("kernel32", &["GetTickCount", "GetCurrentProcessId"]) else {
+        return;
+    };
+    let peer = t.cc("peer.c", "int peer(void){return 39;}");
+    let archive = t.llvm_ar("peer.lib", &[&peer]);
+    // The directive makes the object's selection order-dependent.
+    let compile = |body: &str| {
+        let src = format!(
+            "#pragma comment(linker, \"/include:peer\")\nint peer(void);\
+             unsigned __stdcall GetTickCount(void);unsigned __stdcall GetCurrentProcessId(void);\
+             const char *volatile text;{body}"
+        );
+        t.cc_flags(X64, "entry(member).c", &src, &["-g", "-gcodeview"])
+    };
+    let object = compile("int entry(void){return peer()+3+(int)(GetCurrentProcessId()&0);}");
+    let extra = [archive.to_str().unwrap(), kernel32.to_str().unwrap()];
+    let relink = |object: &Path| {
+        let out =
+            incremental(&t, "app").arg("--stats").arg(object).args(extra).env_remove("BALD_CACHE").output().unwrap();
+        assert_ok(&out);
+        out
+    };
+    relink(&object);
+    assert_exit(&t, 42);
+    let object = compile(
+        "int entry(void){text=\"new literal\";return peer()+3+(int)(GetCurrentProcessId()&0)+(int)(GetTickCount()&0);}",
+    );
+    let out = relink(&object);
+    assert_patched(&out, "new import reference");
+    assert!(!stderr(&out).contains("pe-selection-replayed:"), "{}", stderr(&out));
+    assert!(!stderr(&out).contains("selection dependencies changed"), "{}", stderr(&out));
+    assert_exit(&t, 42);
+    // A re-placing patch keeps its reserves, so compare behaviour with a
+    // full link of the same inputs, not bytes.
+    drop_cache(&t);
+    assert_full(&relink(&object), "scratch");
+    assert_exit(&t, 42);
+}
+
 #[test]
 fn exact_match_debug_comdats_remain_protected() {
     if !tools() {
@@ -1783,6 +1832,24 @@ fn re_placing_refuses_content_comdats_and_damaged_state() {
     let out = link_replacing(&t, &o, &[]);
     assert_full(&out, "exact-match COMDAT");
     assert!(stderr(&out).contains("selected by its contents"), "{}", stderr(&out));
+
+    // An edit that leaves such a COMDAT as it was (a C++ vtable with RTTI,
+    // say) leaves its selection as it was: it patches.
+    let t = P::new();
+    let code = |value: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: movl ${value},%eax\nretq\n.fill {value},1,0x90\n\
+                 .section .rdata,\"dr\",largest,table\n.globl table\ntable: .long 7\n"
+            ),
+        )
+    };
+    let o = code(1);
+    link_replacing(&t, &o, &[]);
+    code(42);
+    assert_patched(&link_replacing(&t, &o, &[]), "unchanged largest COMDAT");
+    assert_exit(&t, 42);
 
     let t = P::new();
     let o = cv(&t, "entry.c", "int entry(void){return 42;}");

@@ -59,8 +59,14 @@ impl Plan {
                 .map(|at| self.0[at].2)
                 .expect("segment binding checked")
         };
-        bald_wasm_segments::segments::rewrite_code(object, ci, bytes, |i| lookup(false, i), |i| lookup(true, i), false)
-            .context("rewriting saved segment indices")
+        bald_wasm_segments::segments::rewrite_code::<false>(
+            object,
+            ci,
+            bytes,
+            |i| lookup(false, i),
+            |i| lookup(true, i),
+        )
+        .context("rewriting saved segment indices")
     }
 }
 

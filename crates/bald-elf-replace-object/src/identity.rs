@@ -1,7 +1,7 @@
 //! Lazily index references that cannot follow a retained entry thunk.
 use crate::Object;
 use bald_elf_types::{
-    EM_AARCH64, EM_RISCV, EM_X86_64, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, STB_LOCAL, STT_SECTION,
+    EM_AARCH64, EM_RISCV, EM_X86_64, R_X86_64_PC32, R_X86_64_PLT32, SHF_EXECINSTR, SHF_TLS, STB_LOCAL, STT_SECTION,
 };
 use rustc_hash::FxHashSet;
 use std::cell::OnceCell;
@@ -191,22 +191,32 @@ pub fn visibility(
 }
 
 /// A retained address must preserve code/data, TLS and RELRO protection.
+///
+/// The thread-local template is only the TLS segment's file bytes: its
+/// zero-filled tail (`.tbss`) takes no addresses, and the sections after it
+/// share them. Firedancer's 700 KB of `.tbss` reached 107 KB into `.data`,
+/// so no edited object there kept its data where it was: its tile
+/// descriptor moved, and with it every object that reads the tile table.
 pub fn protection(object: &Object<'_>, i: usize, base: u64, image: &bald_elf_replace_elf::Elf<'_>) -> bool {
     let section = object.elf.sections[i];
     let end = base.saturating_add(section.size.max(1));
-    let overlaps =
-        |kind| image.segments.iter().any(|p| p.kind == kind && base < p.vaddr.saturating_add(p.memsz) && p.vaddr < end);
-    if overlaps(bald_elf_types::PT_TLS) {
+    let overlaps = |kind, size: fn(&bald_elf_replace_elf::Segment) -> u64| {
+        image.segments.iter().any(|p| p.kind == kind && base < p.vaddr.saturating_add(size(p)) && p.vaddr < end)
+    };
+    if overlaps(bald_elf_types::PT_TLS, |p| p.filesz) {
         return false;
     }
     let relro = object.section_name(i).starts_with(b".data.rel.ro")
         && image.segments.iter().any(|p| p.kind == bald_elf_types::PT_GNU_RELRO);
-    if overlaps(bald_elf_types::PT_GNU_RELRO) != relro {
+    if overlaps(bald_elf_types::PT_GNU_RELRO, |p| p.memsz) != relro {
         return false;
     }
+    // `.tbss` takes no addresses: a section that shares them is the one there.
+    let tbss = |s: &&bald_elf_replace_elf::Section| s.kind == bald_elf_types::SHT_NOBITS && s.flags & SHF_TLS != 0;
     image
         .sections
         .iter()
+        .filter(|s| !tbss(s))
         .find(|s| s.addr <= base && end <= s.addr.saturating_add(s.size) && s.flags & bald_elf_types::SHF_ALLOC != 0)
         .is_some_and(|s| (s.flags ^ section.flags) & (bald_elf_types::SHF_EXECINSTR | bald_elf_types::SHF_WRITE) == 0)
 }

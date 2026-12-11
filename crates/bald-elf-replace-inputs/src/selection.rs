@@ -9,7 +9,10 @@ use rustc_hash::FxHashSet;
 /// select now: those defining a name the objects (as they are now) leave
 /// undefined, and what those leave undefined in turn. A shared library's
 /// definitions count; its references select nothing.
-pub fn selected(tables: &Tables<'_>, changed: &[Changed<'_>], provider_only: bool) -> Result<FxHashSet<usize>, String> {
+pub fn selected<const PROVIDER_ONLY: bool>(
+    tables: &Tables<'_>,
+    changed: &[Changed<'_>],
+) -> Result<FxHashSet<usize>, String> {
     let lookup = tables.lookup();
     if !lookup.unreadable.is_empty() {
         return Err("an archive symbol table is unreadable".into());
@@ -46,7 +49,7 @@ pub fn selected(tables: &Tables<'_>, changed: &[Changed<'_>], provider_only: boo
     }
     // A hash two names share can only make a member look unneeded: a full link.
     let provider = |hash| {
-        if provider_only { lookup.provider(hash) } else { lookup.indexed_provider(hash) }
+        if PROVIDER_ONLY { lookup.provider(hash) } else { lookup.indexed_provider(hash) }
     };
     let mut selected = FxHashSet::default();
     while let Some(hash) = wanted.pop() {

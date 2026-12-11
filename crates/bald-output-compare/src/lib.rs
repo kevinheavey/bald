@@ -140,7 +140,7 @@ pub unsafe fn run<F>(
         let range = span.range();
         let jobs = &all_jobs[range.clone()];
         jobs.par_iter().enumerate().for_each(|(index, job)| {
-            prefetch_job_source(context.files, jobs, index, true);
+            prefetch_job_source::<true>(context.files, jobs, index);
             let gap = gaps[range.start + index];
             let start = job.output.start();
             let end = job.output.end();

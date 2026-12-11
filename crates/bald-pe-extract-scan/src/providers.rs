@@ -52,24 +52,46 @@ impl Providers {
     }
     /// `cached`'s candidates when built from as many archives, else fresh
     /// ones stored there: a restart that adds only objects keeps them.
+    /// Built from the entries indexing recorded (`ExtractionCache::provider_entries`),
+    /// as [`Self::candidates`] builds them from the archives.
     pub fn cached_candidates(
         cached: &mut Option<(usize, Arc<Candidates>)>,
-        archives: &FxHashMap<usize, CachedArchive<'_>>,
-        fallback: &[Option<Member>],
+        archives: usize,
+        (entries, last, repeats): &bald_pe_extract_types::ProviderEntries,
     ) -> Arc<Candidates> {
         match cached {
-            Some((count, candidates)) if *count == archives.len() => candidates.clone(),
-            _ => cached.insert((archives.len(), Arc::new(Self::candidates(archives, fallback)))).1.clone(),
+            Some((count, candidates)) if *count == archives => candidates.clone(),
+            _ => {
+                cached.insert((archives, Arc::new(Self::from_entries(entries, last.len(), repeats.clone())))).1.clone()
+            }
         }
+    }
+
+    /// `entries` (ID, provider), in slot order, as candidates by ID.
+    pub fn from_entries(entries: &[(usize, Member)], size: usize, repeats: FxHashMap<usize, Vec<usize>>) -> Candidates {
+        let mut starts = vec![0usize; size + 1];
+        for &(id, _) in entries {
+            starts[id + 1] += 1;
+        }
+        for id in 0..size {
+            starts[id + 1] += starts[id];
+        }
+        let (mut members, mut next) = (vec![(0, 0); entries.len()], starts.clone());
+        for &(id, member) in entries {
+            members[next[id]] = member;
+            next[id] += 1;
+        }
+        Candidates { starts, members, repeats }
     }
     /// `cached`'s auto-import aliases when built from as many `__imp_` names.
     pub fn cached_aliases<'c>(
         cached: &'c mut Option<(usize, Vec<(usize, usize)>)>,
         names: &mut ArchiveNames<'_>,
+        archives: &FxHashMap<usize, CachedArchive<'_>>,
     ) -> &'c [(usize, usize)] {
         let count = names.import_names().len();
         if cached.as_ref().is_none_or(|(built, _)| *built != count) {
-            let aliases = bald_pe_extract_types::auto_import::aliases(names);
+            let aliases = bald_pe_extract_types::auto_import::aliases_paired(names, &pairs(names, archives));
             *cached = Some((names.import_names().len(), aliases));
         }
         &cached.as_ref().expect("just built").1
@@ -78,21 +100,45 @@ impl Providers {
     /// definer. It depends only on the archives: a restart that adds an
     /// object, not an archive, can keep it.
     pub fn candidates(archives: &FxHashMap<usize, CachedArchive<'_>>, fallback: &[Option<Member>]) -> Candidates {
-        let mut candidates: FxHashMap<usize, Vec<Member>> = FxHashMap::default();
         let mut ordered: Vec<_> = archives.iter().collect();
         ordered.sort_unstable_by_key(|&(slot, _)| *slot);
+        // A repeated library shares its first occurrence's index: it provides
+        // what that does, at the same offsets, so lookups derive its entries.
+        let (mut firsts, mut repeats) = (FxHashMap::default(), FxHashMap::<usize, Vec<usize>>::default());
+        ordered.retain(|&(&slot, archive)| match firsts.entry(Arc::as_ptr(&archive.index)) {
+            std::collections::hash_map::Entry::Occupied(first) => {
+                repeats.entry(*first.get()).or_default().push(slot);
+                false
+            }
+            std::collections::hash_map::Entry::Vacant(first) => {
+                first.insert(slot);
+                true
+            }
+        });
+        // Counted by ID, then placed: a flat array, not a vector per name.
+        let size =
+            ordered.iter().flat_map(|(_, archive)| archive.index_ids.iter().map(|&id| id + 1)).max().unwrap_or(0);
+        let (mut last, mut starts, mut accepted) = (vec![usize::MAX; size], vec![0usize; size + 1], Vec::new());
         for (&slot, archive) in ordered {
-            for (&(_, offset), &id) in archive.index.iter().zip(&archive.index_ids) {
-                if fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
+            for (&(_, offset), &id) in archive.index.iter().zip(archive.index_ids.iter()) {
+                if last[id] == slot || fallback.get(id).copied().flatten().is_some_and(|m| m.0 == slot) {
                     continue;
                 }
-                let entries = candidates.entry(id).or_default();
-                if entries.last().is_none_or(|m: &Member| m.0 != slot) {
-                    entries.push((slot, offset));
-                }
+                last[id] = slot;
+                starts[id + 1] += 1;
+                accepted.push((id, (slot, offset)));
             }
         }
-        candidates
+        for id in 0..size {
+            starts[id + 1] += starts[id];
+        }
+        let mut members = vec![(0, 0); accepted.len()];
+        let mut next = starts.clone();
+        for (id, member) in accepted {
+            members[next[id]] = member;
+            next[id] += 1;
+        }
+        Candidates { starts, members, repeats }
     }
 
     pub fn new(
@@ -222,7 +268,7 @@ impl Providers {
         }
         first
             .into_iter()
-            .chain(self.candidates.get(&provider).into_iter().flatten().copied())
+            .chain(self.candidates.providers(provider, first))
             .filter_map(|member| {
                 let event = self.arrival(reference, member.0);
                 (event != u64::MAX).then_some((event, member))
@@ -230,4 +276,26 @@ impl Providers {
             .min_by_key(|&(event, member)| (event, member))
             .map(|(_, member)| member)
     }
+}
+
+/// Each `__imp_` ID's bare ID where a short import member lists the two
+/// together (adjacent, at one offset), so the bare name needs no lookup.
+fn pairs(names: &ArchiveNames<'_>, archives: &FxHashMap<usize, CachedArchive<'_>>) -> Vec<usize> {
+    let (mut bare_of, mut read) = (vec![usize::MAX; names.symbol_count()], rustc_hash::FxHashSet::default());
+    for CachedArchive { index, index_ids: ids, .. } in archives.values() {
+        // A repeated library shares its first's index.
+        if !index.first().is_none_or(|first| read.insert((first.0.as_ptr(), index.len()))) {
+            continue;
+        }
+        for (at, &(name, offset)) in index.iter().enumerate() {
+            let Some(public) = name.strip_prefix(b"__imp_").filter(|_| bare_of[ids[at]] == usize::MAX) else {
+                continue;
+            };
+            let paired = |other: usize| index.get(other).is_some_and(|&entry| entry == (public, offset));
+            if let Some(other) = [at.wrapping_sub(1), at + 1].into_iter().find(|&other| paired(other)) {
+                bare_of[ids[at]] = ids[other];
+            }
+        }
+    }
+    bare_of
 }

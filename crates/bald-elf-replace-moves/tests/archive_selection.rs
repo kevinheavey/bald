@@ -2,7 +2,7 @@
 
 use bald_elf_replace_moves::population::selection::membership::{Change, weak_change};
 use bald_elf_replace_reach::archive::select;
-use bald_elf_replace_reach::walk::bounded::Three;
+use bald_gc_edges::walk::bounded::Three;
 
 #[kani::proof]
 #[kani::unwind(5)]

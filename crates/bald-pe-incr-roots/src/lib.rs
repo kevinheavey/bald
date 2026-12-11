@@ -188,10 +188,10 @@ impl Roots<'static> {
             })
             .collect();
         aliases.sort_unstable_by_key(|row| (key(row), index(row)));
-        let private = owners::record(&rows, 7);
-        let sources = owners::record(&rows, 8);
-        let initial_boundaries = seeds::zeros(&rows, 24, |tag| matches!(tag, 8 | 9));
-        let initial_sizes = seeds::zeros(&rows, 20, |tag| tag == 7);
+        let private = owners::record::<7>(&rows);
+        let sources = owners::record::<8>(&rows);
+        let initial_boundaries = seeds::zeros::<{ seeds::BOUNDARY_WIDTH }>(&rows, |tag| matches!(tag, 8 | 9));
+        let initial_sizes = seeds::zeros::<{ seeds::SIZE_WIDTH }>(&rows, |tag| tag == 7);
         Self {
             initial_boundaries: Bytes::Owned(initial_boundaries),
             initial_sizes: Bytes::Owned(initial_sizes),
@@ -269,10 +269,11 @@ impl<'a> Roots<'a> {
             }
             previous = Some(current);
         }
-        let private = owners::parse(c, bytes, 7, counts[7])?;
-        let sources = owners::parse(c, bytes, 8, counts[8] + counts[9] + counts[10])?;
-        let initial_boundaries = seeds::parse(c, bytes, 24, counts[8] + counts[9], |tag| matches!(tag, 8 | 9))?;
-        let initial_sizes = seeds::parse(c, bytes, 20, counts[7], |tag| tag == 7)?;
+        let private = owners::parse::<7>(c, bytes, counts[7])?;
+        let sources = owners::parse::<8>(c, bytes, counts[8] + counts[9] + counts[10])?;
+        let initial_boundaries =
+            seeds::parse::<{ seeds::BOUNDARY_WIDTH }>(c, bytes, counts[8] + counts[9], |tag| matches!(tag, 8 | 9))?;
+        let initial_sizes = seeds::parse::<{ seeds::SIZE_WIDTH }>(c, bytes, counts[7], |tag| tag == 7)?;
         Some(Self {
             initial_boundaries: Bytes::Borrowed(initial_boundaries),
             initial_sizes: Bytes::Borrowed(initial_sizes),
@@ -337,6 +338,10 @@ impl<'a> Roots<'a> {
     }
     pub fn owned_boundary(&self, key: u128) -> bool {
         self.for_key(key).any(|r| matches!(r.action, Action::SectionBoundary { .. }))
+    }
+    pub fn supplies_entry(&self, key: u128) -> bool {
+        let is_entry = |name| self.for_key(name).any(|root| root.action == Action::Entry);
+        is_entry(key) || self.aliases_for(key).any(|alias| is_entry(alias.key))
     }
     /// A concrete address cell can keep using an existing short entry thunk.
     #[inline]

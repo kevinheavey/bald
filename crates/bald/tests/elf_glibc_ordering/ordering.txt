@@ -1,0 +1,834 @@
+tst-dso-ordering-all2-0
+a
+
+
+
+a>{}<a
+a>{}<a
+a||
+---
+tst-dso-ordering-all3-0
+b a
+
+
+
+b>a>{}<a<b
+b>a>{}<a<b
+a|b|
+b||
+---
+tst-dso-ordering-all3-1
+a b
+
+
+
+b>a>{}<a<b
+b>a>{}<a<b
+a|b|
+b||
+---
+tst-dso-ordering-all3-2
+a
+
+
+
+b>a>{}<a<b
+b>a>{}<a<b
+a|b|
+b||
+---
+tst-dso-ordering-all3-3
+a b
+
+
+
+b>a>{}<a<b
+b>a>{}<a<b
+a||
+b||
+---
+tst-dso-ordering-all4-0
+c b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-1
+c a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-2
+b c a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-3
+b a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-4
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-5
+a c b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-6
+c b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-7
+c a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-8
+b c a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-9
+b a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-10
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-11
+a c b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-12
+c a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-13
+a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-14
+c a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-15
+a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-16
+b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-17
+a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-18
+b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-19
+a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-20
+a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c b|
+---
+tst-dso-ordering-all4-21
+a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b c|
+---
+tst-dso-ordering-all4-22
+c a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c|
+---
+tst-dso-ordering-all4-23
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c|
+---
+tst-dso-ordering-all4-24
+a c b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c|
+---
+tst-dso-ordering-all4-25
+a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|c|
+---
+tst-dso-ordering-all4-26
+c b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-27
+c a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-28
+b c a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-29
+b a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-30
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-31
+a c b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-32
+c a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-33
+a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-34
+b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-35
+a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-36
+a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a|b|
+---
+tst-dso-ordering-all4-37
+c a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a||
+---
+tst-dso-ordering-all4-38
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a||
+---
+tst-dso-ordering-all4-39
+a c b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a||
+---
+tst-dso-ordering-all4-40
+a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+b|c|
+c||
+a||
+---
+tst-dso-ordering-all4-41
+c b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|c b|
+c||
+b||
+---
+tst-dso-ordering-all4-42
+b a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|c b|
+c||
+b||
+---
+tst-dso-ordering-all4-43
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|c b|
+c||
+b||
+---
+tst-dso-ordering-all4-44
+c b a
+
+
+
+c>b>a>{}<a<b<c
+b>c>a>{}<a<c<b
+a|b c|
+b||
+c||
+---
+tst-dso-ordering-all4-45
+b a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b c|
+b||
+c||
+---
+tst-dso-ordering-all4-46
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b c|
+b||
+c||
+---
+tst-dso-ordering-all4-47
+b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|c b|
+c||
+b||
+---
+tst-dso-ordering-all4-48
+a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|c b|
+c||
+b||
+---
+tst-dso-ordering-all4-49
+b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b c|
+b||
+c||
+---
+tst-dso-ordering-all4-50
+a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b c|
+b||
+c||
+---
+tst-dso-ordering-all4-51
+a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b c|
+b||
+c||
+---
+tst-dso-ordering-all4-52
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|c|
+c||
+b||
+---
+tst-dso-ordering-all4-53
+a b
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|c|
+c||
+b||
+---
+tst-dso-ordering-all4-54
+b a c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b|
+b||
+c||
+---
+tst-dso-ordering-all4-55
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b|
+b||
+c||
+---
+tst-dso-ordering-all4-56
+a b c
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a||
+b||
+c||
+---
+tst-dso-ordering1
+a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b|
+b|c|
+c||
+---
+tst-dso-ordering2
+a
+
+
+
+e>d>c>b>a>{}<a<b<c<d<e
+e>d>c>b>a>{}<a<b<c<d<e
+a|b|
+b|c d|
+c|e|
+d|e|
+e||
+---
+tst-dso-ordering3
+a
+
+
+
+i>h>g>f>e>d>c>b>a>{}<a<b<c<d<e<f<g<h<i
+i>h>g>f>e>d>c>b>a>{}<a<b<c<d<e<f<g<h<i
+a|b c|
+b|d e f|
+c|d e f|
+d|g h|
+e|g h|
+f|g h|
+g|i|
+h|i|
+i||
+---
+tst-dso-ordering4
+a
+
+
+
+e>d>c>b>a>{}<a<b<c<d<e
+e>d>c>b>a>{}<a<b<c<d<e
+a|b c|
+b|d e|
+d|e|
+e||
+c|d|
+---
+tst-dso-ordering5
+a
+
+
+a
+d>c>b>a>{}<a<b<c<d
+d>c>b>a>{}<a<b<c<d
+a|b c|
+b|d c|
+c|d|
+d||
+---
+tst-dso-ordering6
+a
+
+
+
+f>e>d>c>b>a>{}<a<b<c<d<e<f
+f>e>d>c>b>a>{}<a<b<c<d<e<f
+a|b c d e|
+b|f|
+c|f|
+d|f|
+e|f|
+f||
+---
+tst-dso-ordering7
+a
+
+
+
+f>e>d>c>b>a>{}<a<b<c<d<e<f
+f>e>d>c>b>a>{}<a<b<c<d<e<f
+a|b c|
+b|c d e|
+c||
+d||
+e|f|
+f||
+---
+tst-dso-ordering8
+b a
+
+
+
+c>b>a>{}<a<b<c
+c>b>a>{}<a<b<c
+a|b|
+b|c|
+c||a
+---
+tst-dso-ordering9
+a b c d e
+
+
+#
+e>d>c>b>a>{}<a<b<c<d<e
+e>d>c>b>a>{}<a<b<c<d<e
+a|b|
+b|c|
+c|d|
+d|e|
+e||
+---
+tst-dso-ordering10
+a
+
+c
+
+b>a>{}<a<b
+b>a>{}<a<b
+a|b|
+b|c|
+c||
+---
+tst-bz15311
+
++a +e +f +g +d %d -d -g -f -e -a
+
+
+{+a[d>c>b>a>];+e[e>];+f[f>];+g[g>];+d[];%d(b(e(a()))a()g(c(a()f(b(e(a()))))));-d[];-g[];-f[];-e[];-a[<a<b<c<d<g<f<e];}
+{+a[d>c>b>a>];+e[e>];+f[f>];+g[g>];+d[];%d(b(e(a()))a()g(c(a()f(b(e(a()))))));-d[];-g[];-f[];-e[];-a[<a<g<f<b<c<d<e];}
+a|b|
+e||a
+f||b
+g||c
+d||b a g
+b|c|e
+c|d|a f
+---
+tst-bz28937
+
++a +b -b +c %c
+
+
+{+a[a2>a1>a>];+b[b1>b>];-b[<b<b1];+c[c>];%c(a1());}<a<a2<c<a1
+{+a[a2>a1>a>];+b[b1>b>];-b[<b<b1];+c[c>];%c(a1());}<a2<a<c<a1
+a|a1 a2|
+b|b1|
+c|a1|a1
+a1||
+a2|a|
+b1||
+---

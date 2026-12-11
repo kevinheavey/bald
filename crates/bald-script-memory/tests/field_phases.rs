@@ -121,14 +121,14 @@ fn lld_explicit_field_cursor_preserves_early_and_late_phases() {
     let length = Expr::Bin(BinOp::Add, Box::new(Expr::Align(None, Box::new(Expr::Num(16)))), Box::new(Expr::Num(64)));
     let mut sections = script(vec![region(b"R", align(), length)], vec![]);
     sections.lld = true;
-    for (cursor, expected) in [
-        (0, (0, 64)),
-        (0x401030, (0x402000, 0x401070)),
-        (0x509123, (0x50a000, 0x509170)),
-        (0x403002, (0x404000, 0x403050)),
-    ] {
+    assert_eq!(bald_script_memory::evaluate_defined(&sections, 4096, &|_| None, &|_| false).unwrap(), vec![(0, 64)]);
+    let headers_used = std::cell::Cell::new(false);
+    for (cursor, expected) in
+        [(0x401030, (0x402000, 0x401070)), (0x509123, (0x50a000, 0x509170)), (0x403002, (0x404000, 0x403050))]
+    {
         assert_eq!(
-            bald_script_memory::evaluate_defined_at(&sections, 4096, cursor, &|_| None, &|_| false).unwrap(),
+            bald_script_memory::evaluate_runtime(&sections, 4096, cursor, 0, &|_| None, &|_| false, &headers_used)
+                .unwrap(),
             vec![expected]
         );
     }
@@ -138,16 +138,18 @@ fn lld_explicit_field_cursor_preserves_early_and_late_phases() {
     );
     prefix.lld = true;
     assert_eq!(
-        bald_script_memory::evaluate_defined_at(&prefix, 4096, 0x509123, &|_| None, &|_| false).unwrap(),
+        bald_script_memory::evaluate_runtime(&prefix, 4096, 0x509123, 0, &|_| None, &|_| false, &headers_used).unwrap(),
         vec![(0, 0)]
     );
     assert_eq!(
-        bald_script_memory::evaluate_defined_at(
+        bald_script_memory::evaluate_runtime(
             &prefix,
             4096,
             0x509123,
+            0,
             &|name| (name == b"base").then_some(4096),
-            &|_| true
+            &|_| true,
+            &headers_used,
         )
         .unwrap(),
         vec![(4096, 4096)]

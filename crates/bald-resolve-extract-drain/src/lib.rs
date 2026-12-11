@@ -10,8 +10,7 @@ use bald_resolve_extract_types::WhyReferrer;
 use bald_resolve_extract_waiting::scan::Waiting;
 use bald_resolve_lazy_buffers::seen::DefinitionSet;
 use bald_resolve_lazy_providers::MemberIndex;
-use bald_resolve_lazy_table::Definition;
-use bald_resolve_lazy_table::LazyTable;
+use bald_resolve_lazy_table::{Definition, LazyTable};
 use bald_resolve_scan_order::Visit;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -19,6 +18,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 mod lld_order;
 const SPECULATION_MIN: usize = 256;
+const PLAIN: (Option<&mut DefinitionSet>, Option<&bald_resolve_extract_walks::Walks<'_>>) = (None, None);
 /// Drain state; `causes` tracks `queue` when `want_why` is set.
 pub struct DrainState<'s, 'link, 'table> {
     pub lazy: &'table LazyTable,
@@ -49,17 +49,16 @@ where
     R: Fn(&[u8]) -> Option<&'link [u8]> + Sync,
     E: FnMut(usize, Option<Cause<'link>>),
 {
-    drain_with_threshold(members, rename, want_why, state, on_extract, SPECULATION_MIN)
+    drain_with_threshold::<SPECULATION_MIN, _, _, _>(members, rename, want_why, state, on_extract)
 }
 /// `drain` with an explicit speculation threshold, for equivalence tests.
 #[doc(hidden)]
-pub fn drain_with_threshold<'a, 'link, 'table, M, R, E>(
+pub fn drain_with_threshold<'a, 'link, 'table, const MINIMUM: usize, M, R, E>(
     members: &M,
     rename: &R,
     want_why: bool,
     state: DrainState<'_, 'link, 'table>,
     mut on_extract: E,
-    speculation_min: usize,
 ) -> Result<()>
 where
     'link: 'a,
@@ -74,7 +73,7 @@ where
         if chosen.lld_order() { Vec::new() } else { take_late_references(queue, causes, want_why, chosen.in_order()) };
     chosen.start_drain(queue.len());
     let mut head = 0usize;
-    settle(
+    settle::<MINIMUM, _, _, _>(
         lazy,
         chosen,
         members,
@@ -86,7 +85,6 @@ where
         (own_pool, read_definitions),
         &mut head,
         &mut on_extract,
-        speculation_min,
     )?;
     // Each late reference is decided once everything read before it has
     // settled, and what it extracts settles before the next one.
@@ -104,7 +102,7 @@ where
         }
         queue.push(entry);
         causes.extend(cause);
-        settle(
+        settle::<MINIMUM, _, _, _>(
             lazy,
             chosen,
             members,
@@ -116,7 +114,6 @@ where
             (own_pool, read_definitions),
             &mut head,
             &mut on_extract,
-            speculation_min,
         )?;
     }
     if !chosen.needs_restart() {
@@ -159,7 +156,7 @@ fn take_late_references<'link, 'table>(
 }
 /// Drain the queue from `head` until nothing more is queued.
 #[expect(clippy::too_many_arguments)]
-fn settle<'a, 'link, 'table, M, R, E>(
+fn settle<'a, 'link, 'table, const MINIMUM: usize, M, R, E>(
     lazy: &'table LazyTable,
     chosen: &mut Chosen<'link>,
     members: &M,
@@ -171,7 +168,6 @@ fn settle<'a, 'link, 'table, M, R, E>(
     (own_pool, read_definitions): (&Cell<bool>, &[ReadDefinition<'table>]),
     head: &mut usize,
     on_extract: &mut E,
-    speculation_min: usize,
 ) -> Result<()>
 where
     'link: 'a,
@@ -211,11 +207,11 @@ where
         let serial_reasons = want_why
             && !chosen.causal_only
             && bald_resolve_extract_chosen::reasons::needs_serial(lazy, members, &queue[*head..segment_end], live);
-        if segment_end - *head < speculation_min.max(1) || serial_reasons {
+        if segment_end - *head < MINIMUM.max(1) || serial_reasons {
             let stop = segment_end.max(*head + 1).min(end);
             while *head < stop && !chosen.needs_restart() {
                 serial_step::<false, _, _, _>(
-                    lazy, chosen, members, rename, want_why, queue, causes, live, *head, on_extract, None,
+                    lazy, chosen, members, rename, want_why, queue, causes, live, *head, on_extract, PLAIN,
                 )?;
                 *head += 1;
             }
@@ -337,7 +333,7 @@ where
             live,
             position,
             on_extract,
-            Some(&mut defined.1),
+            (Some(&mut defined.1), None),
         )?;
         let Some(extracted) = extracted else {
             continue;
@@ -419,7 +415,7 @@ pub(crate) fn serial_step<'a, 'link, 'table, const LLD: bool, M, R, E>(
     live: &mut [bool],
     position: usize,
     on_extract: &mut E,
-    record_definitions: Option<&mut DefinitionSet>,
+    (record_definitions, walks): (Option<&mut DefinitionSet>, Option<&bald_resolve_extract_walks::Walks<'table>>),
 ) -> Result<Option<usize>>
 where
     'link: 'a,
@@ -508,7 +504,8 @@ where
         if !LLD {
             chosen.shared_commons.selected((member, chosen.visit), symbols.0, symbols.1, symbols.2);
         }
-        append_references::<LLD, _>(lazy, chosen, symbols, rename, want_why, member, live, queue, causes)?;
+        let (append, why) = (bald_resolve_extract_walks::append::<LLD, _>, (rename, want_why));
+        append(walks, lazy, chosen, symbols, why, member, live, (queue, causes))?;
     }
     Ok(Some(member))
 }

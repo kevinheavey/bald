@@ -150,20 +150,14 @@ impl LldPairs {
         self.md.compile(&["clang", "-target", &target], &name, source, flags)
     }
 
-    /// A TAPI v4 stub installed as `/usr/lib/libZ6.dylib` for `targets`,
-    /// with `body` after its install name.
-    fn stub_for(&self, targets: &str, body: &str) -> PathBuf {
+    /// A TAPI v4 stub for arm64 and x86_64 macOS with `body` after its install name.
+    pub fn stub(&self, body: &str) -> PathBuf {
         let path = self.path(&format!("lib{}.tbd", self.next()));
         let text = format!(
-            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ {targets} ]\ninstall-name: /usr/lib/libZ6.dylib\n{body}...\n"
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-macos, x86_64-macos ]\ninstall-name: /usr/lib/libZ6.dylib\n{body}...\n"
         );
         std::fs::write(&path, text).unwrap();
         path
-    }
-
-    /// [`LldPairs::stub_for`] arm64 and x86_64 macOS.
-    pub fn stub(&self, body: &str) -> PathBuf {
-        self.stub_for("arm64-macos, x86_64-macos", body)
     }
 
     pub fn write(&self, name: &str, text: &str) -> PathBuf {

@@ -1,6 +1,6 @@
 //! Extraction from indexed archives with a unique provider per strong name.
 pub mod ordered;
-use crate::walk::{Stack, walk};
+use bald_gc_edges::walk::{Stack, walk};
 
 /// Direct owners are loaded eagerly. In positional mode a demand can select
 /// a member in the same archive or a later one. A backward reference still
@@ -39,7 +39,7 @@ pub fn select<S: Stack<usize>>(
 #[cfg(kani)]
 mod proofs {
     use super::select;
-    use crate::walk::bounded::Three;
+    use bald_gc_edges::walk::bounded::Three;
 
     #[kani::proof]
     #[kani::unwind(5)]

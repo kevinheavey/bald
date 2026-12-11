@@ -56,8 +56,8 @@ fn address(out: &mut Vec<u8>, memory_base: Option<u32>, offset: u64, memory64: b
         out.push(if memory64 { 0x7c } else { 0x6a });
     }
 }
-fn atomic(out: &mut Vec<u8>, opcode: u8) {
-    out.extend([0xfe, opcode, 2, 0]); // natural alignment, no offset
+fn atomic<const OPCODE: u8>(out: &mut Vec<u8>) {
+    out.extend([0xfe, OPCODE, 2, 0]); // natural alignment, no offset
 }
 fn copy(out: &mut Vec<u8>, index: u32, size: u32) {
     i32(out, 0);
@@ -82,7 +82,7 @@ pub fn init_memory(
     address(&mut body, flag);
     i32(&mut body, 0);
     i32(&mut body, 1);
-    atomic(&mut body, 0x48); // i32.atomic.rmw.cmpxchg
+    atomic::<0x48>(&mut body); // i32.atomic.rmw.cmpxchg
     body.extend([0x0e, 2, 0, 1, 2, 0x0b]); // dispatch old state; close initialize
     for segment in segments {
         address(&mut body, segment.address);
@@ -102,15 +102,15 @@ pub fn init_memory(
     }
     address(&mut body, flag);
     i32(&mut body, 2);
-    atomic(&mut body, 0x17); // i32.atomic.store publishes initialized bytes
+    atomic::<0x17>(&mut body); // i32.atomic.store publishes initialized bytes
     address(&mut body, flag);
     i32(&mut body, u32::MAX);
-    atomic(&mut body, 0); // memory.atomic.notify all waiters
+    atomic::<0>(&mut body); // memory.atomic.notify all waiters
     body.extend([0x1a, 0x0c, 1, 0x0b]); // drop notify count, skip wait; close wait
     address(&mut body, flag);
     i32(&mut body, 1);
     body.extend([0x42, 0x7f]); // i64.const -1: infinite timeout
-    atomic(&mut body, 1); // wait, or return immediately if already complete
+    atomic::<1>(&mut body); // wait, or return immediately if already complete
     body.extend([0x1a, 0x0b]); // drop status; close done
     for segment in segments {
         if !segment.tls

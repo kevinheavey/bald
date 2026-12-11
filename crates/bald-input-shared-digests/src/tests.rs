@@ -26,10 +26,10 @@ fn a_later_link_takes_the_digest_and_a_rewrite_is_hashed_again() {
         computed.set(computed.get() + 1);
         value
     };
-    let first = Store::open(directory.path()).unwrap();
+    let first = Store::open(directory.path());
     assert_eq!(first.digest(&input, 12, time(&input), || hash(7)), Some(7));
     first.publish();
-    let second = Store::open(directory.path()).unwrap();
+    let second = Store::open(directory.path());
     assert_eq!(second.digest(&input, 12, time(&input), || hash(9)), Some(7));
     assert_eq!(computed.get(), 1, "the stored digest is reused");
     // The same size and mtime restored, as `cp -p` leaves them: the change
@@ -38,7 +38,7 @@ fn a_later_link_takes_the_digest_and_a_rewrite_is_hashed_again() {
     std::fs::write(&input, b"OBJECT BYTES").unwrap();
     std::fs::File::options().write(true).open(&input).unwrap().set_modified(modified).unwrap();
     std::thread::sleep(std::time::Duration::from_millis(60));
-    let third = Store::open(directory.path()).unwrap();
+    let third = Store::open(directory.path());
     assert_eq!(third.digest(&input, 12, time(&input), || hash(11)), Some(11));
     assert_eq!(computed.get(), 2);
 }
@@ -48,7 +48,7 @@ fn a_later_link_takes_the_digest_and_a_rewrite_is_hashed_again() {
 fn a_file_changed_since_its_note_or_just_now_is_left_to_the_caller() {
     let directory = tempfile::tempdir().unwrap();
     let input = settled(directory.path(), "a.o", b"bytes");
-    let store = Store::open(directory.path()).unwrap();
+    let store = Store::open(directory.path());
     assert_eq!(store.digest(&input, 6, time(&input), || 1), None, "another size");
     let fresh = directory.path().join("fresh.o");
     std::fs::write(&fresh, b"bytes").unwrap();
@@ -69,7 +69,7 @@ fn torn_records_are_skipped_and_conflicting_ones_trust_neither() {
     bytes.extend_from_slice(&encode(generation(4), 40)[..RECORD - 1]);
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(directory.path().join("digests"), &bytes).unwrap();
-    let store = Store::open(directory.path()).unwrap();
+    let store = Store::open(directory.path());
     assert_eq!(store.known.get(&generation(1)), Some(&10));
     assert_eq!(store.known.get(&generation(2)), Some(&0));
     assert!(!store.known.contains_key(&generation(3)) && !store.known.contains_key(&generation(4)));
@@ -86,7 +86,7 @@ fn a_long_store_keeps_its_latest_records() {
         bytes.extend_from_slice(&encode(Generation::from_words([n; 7]), n + 1));
     }
     std::fs::write(&path, &bytes).unwrap();
-    let store = Store::open(directory.path()).unwrap();
+    let store = Store::open(directory.path());
     assert_eq!(store.known.len(), count, "this link still reads them all");
     let kept = records(&std::fs::read(&path).unwrap());
     assert_eq!(kept.len(), KEEP);

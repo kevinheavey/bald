@@ -49,7 +49,7 @@ fn encode(keys: &BTreeSet<u128>) -> Vec<u8> {
 }
 fn decode(bytes: &[u8]) -> Option<BTreeSet<u128>> {
     let mut cursor = Cursor::new(bytes);
-    let keys = cursor.list(16, |c| Some(u128::from_le_bytes(c.array::<16>()?)))?;
+    let keys = cursor.list::<16, _>(|c| Some(u128::from_le_bytes(c.array::<16>()?)))?;
     if !cursor.is_done() || keys.windows(2).any(|p| p[0] >= p[1]) {
         return None;
     }

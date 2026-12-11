@@ -299,6 +299,79 @@ fn msvc_type_server_pdb_survives_archive_relocation() {
     assert!(!corrupted.contains("null-link") && corrupted.contains("LNK4099"), "{corrupted}");
 }
 
+/// Recompiling a /Zi object appends its new types to the compiler PDB its
+/// project shares. A re-placing patch merges what was appended, and the
+/// patched object's symbols name those types; a compiler PDB written anew
+/// (another GUID) links in full.
+#[cfg(windows)]
+#[test]
+fn msvc_type_server_edits_patch() {
+    if !has("cl.exe") {
+        eprintln!("skipping: MSVC compiler unavailable");
+        return;
+    }
+    let t = P::new();
+    fs::write(t.path("shared.h"), "struct ServerValue { int number; };\nextern int helper(ServerValue*);\n").unwrap();
+    let compiler_pdb = t.path("compiler.pdb");
+    let compile = |name: &str, source: String| {
+        let cpp = t.path(&format!("{name}.cpp"));
+        fs::write(&cpp, source).unwrap();
+        run(Command::new("cl.exe")
+            .args(["/nologo", "/c", "/Zi", "/Od", "/GS-", "/GR-"])
+            .arg(format!("/Fd{}", compiler_pdb.display()))
+            .arg(format!("/Fo{}", t.path(&format!("{name}.obj")).display()))
+            .arg(cpp));
+    };
+    let first = || "#include \"shared.h\"\nextern \"C\" int entry(){ServerValue local={41};return helper(&local);}\n";
+    // Each version adds a type, which the compiler appends to its PDB.
+    let second = |n: u32| {
+        format!(
+            "#include \"shared.h\"\nstruct Extra{n} {{ int a; short b; }};\n__declspec(noinline) int \
+             helper(ServerValue* value){{volatile Extra{n} e{{{n},1}};volatile int increment=e.a;\
+             return value->number+increment;}}\n"
+        )
+    };
+    compile("first", first().into());
+    compile("second", second(1));
+    let image = t.path("app.exe");
+    let pdb = t.path("app.pdb");
+    let mut linker = Command::new(env!("CARGO_BIN_EXE_bald"));
+    linker
+        .args(["/incremental", "--stats", "--no-fork", "/machine:x64", "/entry:entry", "/subsystem:console"])
+        .args(["/nodefaultlib", "/debug:full"])
+        .arg(format!("/out:{}", image.display()))
+        .arg(format!("/pdb:{}", pdb.display()))
+        .args([t.path("first.obj"), t.path("second.obj")]);
+    link_log(&mut linker);
+    assert_eq!(Command::new(&image).status().unwrap().code(), Some(42));
+    let check = |n: u32| {
+        assert_eq!(Command::new(&image).status().unwrap().code(), Some(41 + n as i32));
+        pdbutil(&["dump", "-all"], &pdb);
+        let symbols = pdbutil(&["dump", "-symbols", "-types"], &pdb);
+        assert!(symbols.contains(&format!("(Extra{n}), register")), "{n}: {symbols}");
+        assert!(!symbols.contains("<unknown UDT>"), "{symbols}");
+    };
+    for n in 2..=3 {
+        compile("second", second(n));
+        let log = link_log(&mut linker);
+        assert!(log.contains("patch-link"), "{n}: {log}");
+        check(n);
+    }
+    // A body edit adds no types: the patch leaves the TPI unread.
+    compile("second", second(3).replace("increment=e.a;", "increment=e.a+1;"));
+    let log = link_log(&mut linker);
+    assert!(log.contains("patch-link") && !log.contains("pe-patch-tpi-gather"), "{log}");
+    assert_eq!(Command::new(&image).status().unwrap().code(), Some(45));
+    pdbutil(&["dump", "-all"], &pdb);
+    assert!(pdbutil(&["dump", "-symbols"], &pdb).contains("(Extra3), register"));
+    fs::remove_file(&compiler_pdb).unwrap();
+    compile("first", first().into());
+    compile("second", second(4));
+    let log = link_log(&mut linker);
+    assert!(!log.contains("patch-link"), "{log}");
+    check(4);
+}
+
 /// Without a cache, a link records a /Zi object's compiler PDB by path rather
 /// than reading it, and `/reproduce` still ships it.
 #[cfg(windows)]

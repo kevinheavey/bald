@@ -12,7 +12,6 @@ use rustc_hash::FxHashSet;
 use bald_macho_icf_types::{Candidates, RefinementTarget, hash, hash_bytes};
 
 mod addrsig;
-mod retained;
 mod unwind;
 
 #[derive(Clone, Copy)]
@@ -138,16 +137,6 @@ pub fn build(
     mode: IcfMode,
     flat_namespace: bool,
 ) -> Option<Candidates> {
-    build_reusing(objects, object_names, mode, flat_namespace, None)
-}
-
-fn build_reusing(
-    objects: &[MachoObject],
-    object_names: &ObjectNames,
-    mode: IcfMode,
-    flat_namespace: bool,
-    reuse: Option<&bald_relink_reuse::Session>,
-) -> Option<Candidates> {
     let bindings = Bindings { names: object_names, flat_namespace };
     let significant = (mode == IcfMode::Safe).then(|| addrsig::significant_names(objects, object_names));
     let per_object: Vec<Vec<usize>> = (objects.par_iter().enumerate())
@@ -224,10 +213,8 @@ fn build_reusing(
                 let target = target_of(object, atom.object(), bindings, ids, relocation, Some(section));
                 target.unwrap_or(RefinementTarget::Missing)
             }));
-            let seed = retained::seed(reuse, object, section, atom.object(), &targets, || {
-                let shape = shape(object, section, &targets);
-                targets.iter().fold(shape, |h, t| hash(h, target_hash(atom.object(), t, |_| unreachable!())))
-            });
+            let shape = shape(object, section, &targets);
+            let seed = targets.iter().fold(shape, |h, t| hash(h, target_hash(atom.object(), t, |_| unreachable!())));
             (seed, targets)
         })
         .collect();
@@ -254,13 +241,12 @@ fn build_reusing(
             .enumerate()
             .map(|(oi, object)| {
                 if uniform || per_object[oi].iter().all(|&si| shared.contains(&prepared[ids[oi][si] as usize].0)) {
-                    return unwind::scan(
+                    return unwind::scan::<false>(
                         object,
                         &per_object[oi],
                         ObjectId::from_usize_unchecked(oi),
                         bindings,
                         &ids[oi],
-                        false,
                     );
                 }
                 let code: Vec<_> = per_object[oi]
@@ -268,7 +254,7 @@ fn build_reusing(
                     .copied()
                     .filter(|&si| shared.contains(&prepared[ids[oi][si] as usize].0))
                     .collect();
-                unwind::scan(object, &code, ObjectId::from_usize_unchecked(oi), bindings, &ids[oi], true)
+                unwind::scan::<true>(object, &code, ObjectId::from_usize_unchecked(oi), bindings, &ids[oi])
             })
             .collect();
         let has_plain = unwind.iter().any(|object| !object.plain.is_empty());

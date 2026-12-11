@@ -12,7 +12,7 @@ pub fn fold_reusing(
     phase: &mut dyn FnMut(&str),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> FxHashMap<InputSectionRef, InputSectionRef> {
-    let mut classes = bald_icf_partition::retained::refine(
+    let mut classes = bald_icf_partition::retained::refine_pe_components(
         classes,
         |i| {
             targets[nodes[i].targets.clone()].iter().chain(&nodes[i].children).filter_map(|target| match target {
@@ -45,7 +45,6 @@ pub fn fold_reusing(
                     .eq(nodes[b].children.iter().map(|t| t.refined(classes)))
         },
         reuse,
-        bald_relink_reuse::PlanPhase::PeIcfComponents,
     );
     phase("pe-icf-refine");
     // A class can fold across alignment requirements. Emit the member with

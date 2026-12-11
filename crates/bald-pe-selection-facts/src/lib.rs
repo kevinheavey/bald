@@ -59,54 +59,90 @@ pub fn header(path: &Path) -> Option<([u64; 3], u32)> {
     Some(([word(8), word(16), word(24)], u32::from_le_bytes(bytes[32..36].try_into().ok()?)))
 }
 
-/// Record the facts of every archive member this lld-link mode link parsed,
-/// for each archive whose record is of another identity or holds fewer members.
-pub fn record(
+/// What recording an lld-link mode link's archive members' facts needs of
+/// its extraction, kept past it: the record serves only the next link's
+/// replay, so it is written after the build is released. Each member is
+/// known by the bytes it was parsed from; its parse is the link's.
+pub struct Pending<'a> {
+    directory: PathBuf,
+    /// Per archive, its parsed members' offsets and bytes' addresses.
+    members: rustc_hash::FxHashMap<usize, Vec<(u64, usize)>>,
+    definers: Vec<Option<(usize, u64)>>,
+    definer_ranks: Vec<u32>,
+    /// Each (not lazily read) archive's index entries' name IDs.
+    index_ids: rustc_hash::FxHashMap<usize, std::sync::Arc<Vec<usize>>>,
+    symbols: bald_pe_extract_types::SymbolCache<'a>,
+    paths: Vec<PathBuf>,
+}
+
+/// Take what `Pending::record` needs from an extraction that is done.
+pub fn take<'a>(
     context: &bald_input_load::InputContext<'_>,
-    (cache, paths): (&ExtractionCache<'_>, &[PathBuf]),
+    (cache, paths): (&mut ExtractionCache<'a>, &[PathBuf]),
     lld_link: bool,
-    timer: &mut bald_timing::Timer,
-) {
+) -> Option<Pending<'a>> {
     // `--wrap` rewrites member bytes: names would not be in the archive.
     if !lld_link || cache.rewrite_member.is_some() {
-        return;
+        return None;
     }
-    let Some(base) = context.cache_read().cache_path() else {
-        return;
-    };
-    let directory = directory(base);
-    let mut archives: rustc_hash::FxHashMap<usize, Vec<(u64, &CoffObject<'_>)>> = Default::default();
+    let directory = directory(context.cache_read().cache_path()?);
+    let mut members: rustc_hash::FxHashMap<usize, Vec<(u64, usize)>> = Default::default();
     for (&(slot, offset), object) in &cache.objects {
         // A replayed member's light object has no symbols to record.
         if offset != u64::MAX && !object.is_light() && cache.archives.get(&slot).is_some_and(|a| !a.lazy_object) {
-            archives.entry(slot).or_default().push((offset, object));
+            members.entry(slot).or_default().push((offset, object.data.as_ptr() as usize));
         }
     }
-    if archives.is_empty() || std::fs::create_dir_all(&directory).is_err() {
-        return;
+    if members.is_empty() {
+        return None;
     }
-    let identities = (cache.archives.par_iter())
+    let index_ids = (cache.archives.iter())
         .filter(|(_, archive)| !archive.lazy_object)
-        .filter_map(|(&slot, _)| Some((slot, file(&directory, paths.get(slot)?)?.1)))
+        .map(|(&slot, archive)| (slot, archive.index_ids.clone()))
         .collect();
-    let hints = Hints { cache, paths, identities };
-    archives.into_par_iter().for_each(|(slot, mut members)| {
-        let Some((path, identity)) = paths.get(slot).and_then(|archive| file(&directory, archive)) else {
-            return;
-        };
-        if header(&path).is_some_and(|(recorded, count)| recorded == identity && count as usize >= members.len()) {
+    Some(Pending {
+        directory,
+        members,
+        definers: std::mem::take(&mut cache.definers),
+        definer_ranks: std::mem::take(&mut cache.definer_ranks),
+        index_ids,
+        symbols: std::mem::take(&mut cache.symbols),
+        paths: paths.to_vec(),
+    })
+}
+
+impl Pending<'_> {
+    /// Record the facts of each archive member, as `objects` (the link's)
+    /// parsed it, for each archive whose record is of another identity or
+    /// holds fewer members.
+    pub fn record(self, objects: &[CoffObject<'_>]) {
+        let parsed: rustc_hash::FxHashMap<usize, &CoffObject<'_>> =
+            objects.iter().map(|object| (object.data.as_ptr() as usize, object)).collect();
+        if std::fs::create_dir_all(&self.directory).is_err() {
             return;
         }
-        members.sort_unstable_by_key(|&(offset, _)| offset);
-        let _ = bald_atomic_write::replace(&path, &encode(identity, slot, &members, &hints));
-    });
-    timer.phase("pe-selection-facts");
+        let identities = (self.index_ids.par_iter())
+            .filter_map(|(&slot, _)| Some((slot, file(&self.directory, self.paths.get(slot)?)?.1)))
+            .collect();
+        let hints = Hints { pending: &self, identities };
+        self.members.par_iter().for_each(|(&slot, members)| {
+            let Some((path, identity)) = self.paths.get(slot).and_then(|archive| file(&self.directory, archive)) else {
+                return;
+            };
+            let mut members: Vec<(u64, &CoffObject<'_>)> =
+                members.iter().filter_map(|(offset, data)| Some((*offset, *parsed.get(data)?))).collect();
+            if header(&path).is_some_and(|(recorded, count)| recorded == identity && count as usize >= members.len()) {
+                return;
+            }
+            members.sort_unstable_by_key(|&(offset, _)| offset);
+            let _ = bald_atomic_write::replace(&path, &encode(identity, slot, &members, &hints));
+        });
+    }
 }
 
 /// Where the names of a link's archive members are in its archives' indexes.
 struct Hints<'h, 'a> {
-    cache: &'h ExtractionCache<'a>,
-    paths: &'h [PathBuf],
+    pending: &'h Pending<'a>,
     /// Each archive's identity, as `file` reads it.
     identities: rustc_hash::FxHashMap<usize, [u64; 3]>,
 }
@@ -114,16 +150,16 @@ struct Hints<'h, 'a> {
 impl Hints<'_, '_> {
     /// The archive and index position of the entry that defines name `id`.
     fn of(&self, id: usize) -> Option<(usize, u32)> {
-        let (slot, _) = self.cache.definers.get(id).copied().flatten()?;
-        let rank = *self.cache.definer_ranks.get(id)?;
-        let indexed = self.cache.archives.get(&slot)?.index_ids.get(rank as usize) == Some(&id);
+        let (slot, _) = self.pending.definers.get(id).copied().flatten()?;
+        let rank = *self.pending.definer_ranks.get(id)?;
+        let indexed = self.pending.index_ids.get(&slot)?.get(rank as usize) == Some(&id);
         (indexed && self.identities.contains_key(&slot)).then_some((slot, rank))
     }
 
     /// The IDs of `plan`'s names then of its `weak` aliases' names, from the
     /// summary the link made of the member at `key`; empty without one.
     fn ids(&self, key: (usize, u64), plan: &SymbolPlan<'_>, weak: usize) -> Vec<Option<usize>> {
-        let Some(summary) = self.cache.symbols.summary(key) else {
+        let Some(summary) = self.pending.symbols.summary(key) else {
             return Vec::new();
         };
         let defined = plan.defined.iter().filter(|&&defined| defined).count();
@@ -184,7 +220,7 @@ fn encode(identity: [u64; 3], slot: usize, members: &[(u64, &CoffObject<'_>)], h
         for word in hints.identities[&slot] {
             out.extend_from_slice(&word.to_le_bytes());
         }
-        let path = hints.paths[slot].as_os_str().as_encoded_bytes();
+        let path = hints.pending.paths[slot].as_os_str().as_encoded_bytes();
         out.extend_from_slice(&(path.len() as u32).to_le_bytes());
         out.extend_from_slice(path);
     }

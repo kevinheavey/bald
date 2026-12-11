@@ -91,7 +91,7 @@ mod tests {
     fn leading_dot_starts_the_extension_for_the_image_and_import_library() {
         let mut state = ParseState::default();
         state.pe.lld_link = true;
-        state.common.mode.set_platform_shared(true);
+        state.common.mode.set_platform_shared::<true>();
         state.input.push_file("input.dir/.obj");
         apply(&mut state);
         assert_eq!(state.common.output, Path::new(".dll"));
@@ -114,7 +114,7 @@ mod tests {
         let native = OsStr::from_bytes(b"dir/first.\xff.obj");
         state.input.push(InputKind::NativeFile(native.into()));
         state.input.push_file("second.obj");
-        state.common.mode.set_platform_shared(true);
+        state.common.mode.set_platform_shared::<true>();
         apply(&mut state);
         assert_eq!(state.common.output.as_os_str(), OsStr::from_bytes(b"first.\xff.dll"));
         assert_eq!(state.pe.out_implib.unwrap().as_os_str(), OsStr::from_bytes(b"first.\xff.lib"));
@@ -125,7 +125,7 @@ mod tests {
         let mut state = ParseState::default();
         state.input.push_file("dir/first.o.obj");
         state.input.push_file("second.obj");
-        state.common.mode.set_platform_shared(true);
+        state.common.mode.set_platform_shared::<true>();
         apply(&mut state);
         assert_eq!(state.common.output, Path::new("first.o.dll"));
         assert_eq!(state.pe.out_implib.as_deref(), Some(Path::new("first.o.lib")));
@@ -135,7 +135,7 @@ mod tests {
         state.input.push_file("missing-definition.def");
         state.pe.definitions.push("missing-definition.def".into());
         state.input.push_file("sub/g.obj");
-        state.common.mode.set_platform_shared(true);
+        state.common.mode.set_platform_shared::<true>();
         apply(&mut state);
         assert_eq!(state.common.output, Path::new("g.dll"));
 
@@ -155,7 +155,7 @@ mod tests {
 
         let mut state = ParseState::default();
         state.input.push_file("lib.obj");
-        state.common.mode.set_platform_shared(true);
+        state.common.mode.set_platform_shared::<true>();
         state.pe.no_implib = true;
         apply(&mut state);
         assert_eq!(state.pe.out_implib, None);

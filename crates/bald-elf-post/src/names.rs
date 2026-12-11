@@ -36,7 +36,7 @@ pub(super) fn merge(
     };
     let (body, flags, align) = compress(merged, (scheme, args.linking.ld_lld), format, &compression)?;
     let mut image = bald_output_debug_split::add_section(image, &[b".debug_names"], b".debug_names", &body)?;
-    bald_elf_section_table::set_section_metadata(&mut image, b".debug_names", flags, align)?;
+    bald_elf_section_table::set_debug_names_metadata(&mut image, flags, align)?;
     Ok(Some(image))
 }
 

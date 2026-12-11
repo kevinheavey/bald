@@ -48,10 +48,9 @@ pub struct Layout {
     pub gone_names: Vec<u128>,
 }
 
-/// The output section a new section joins: the one named like it, `$`
-/// suffix removed.
-pub fn output_named(state: &State, name: &[u8]) -> Option<u32> {
-    bald_pe_incr_model::output_named(&state.outputs, &state.merges, name)
+/// The output section that receives `.pdata`, including an explicit merge.
+pub fn pdata_output(state: &State) -> Option<u32> {
+    bald_pe_incr_model::output_named(&state.outputs, &state.merges, b".pdata")
 }
 
 /// A weak alias of the object's for a name another object's archive member
@@ -103,6 +102,75 @@ fn chain_change(state: &State, oi: usize, object: &CoffObject<'_>) -> Option<Str
     (state.chain_names.iter())
         .find(|&&(k, o, _)| o == oi as u32 && !now.contains_key(&k))
         .map(|_| "a name it no longer mentions".to_string())
+}
+
+/// Whether the full link kept the name as a COMDAT whose copies all select
+/// `IMAGE_COMDAT_SELECT_ANY`, so that the first copy in input order wins;
+/// `None` for a name the full link did not have.
+fn any_comdat(state: &State, key: u128) -> Option<bool> {
+    let at = state.names.search(key).ok()?;
+    Some(
+        state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1)
+            && state.content_comdats.binary_search(&key).is_err(),
+    )
+}
+
+/// Whether every COMDAT the object discards is one a full link would also
+/// discard, when its discarded copies are not the full link's (an edit
+/// that adds or renames an inline function or a string literal): each is
+/// selected as ANY, as is the copy kept, which an object before this one
+/// in input order holds, so the first copy wins either way; and the copy
+/// defines no other name that only it might provide.
+fn discards_hold(
+    state: &State,
+    oi: usize,
+    object: &CoffObject<'_>,
+    roles: &[Option<Comdat<'_>>],
+    keep: &[Option<bool>],
+) -> bool {
+    use bald_coff_types::IMAGE_COMDAT_SELECT_ANY;
+    // A section defining an external name besides its leader's, found in
+    // one pass: an object can discard tens of thousands of COMDATs.
+    let mut others = vec![false; object.sections.len()];
+    for symbol in &object.symbols {
+        let Some(si) = usize::try_from(symbol.section_number).ok().and_then(|n| n.checked_sub(1)) else { continue };
+        if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+            && let Some(Some(Comdat::Leader { key, .. })) = roles.get(si)
+            && object.symbol_name(symbol) != *key
+            && let Some(other) = others.get_mut(si)
+        {
+            *other = true;
+        }
+    }
+    // Where the full link put a name, nothing since moved it: its owner is
+    // the full link's unless this patch placed that object again, found by
+    // bisection (`State::owner_of` scans what the patch placed on every
+    // call, slow once per discarded copy).
+    let placed: rustc_hash::FxHashSet<u32> = state.placed_owners.iter().map(|o| o.2).collect();
+    let full_owner = |rva: u64| {
+        let owners = state.owners.get()?;
+        let last = owners.partition_point(|o| o.0 <= rva).checked_sub(1)?;
+        let first = owners[..last].partition_point(|o| o.0 < owners[last].0);
+        (owners[first..=last].iter()).filter(|o| rva < o.1 && !placed.contains(&o.2)).map(|o| o.2 as usize).min()
+    };
+    let added = |k: u128| state.added.binary_search_by_key(&k, |row| row.key).is_ok();
+    roles.iter().enumerate().all(|(si, role)| {
+        let Some(Comdat::Leader { key, selection }) = role else { return true };
+        if keep[si] != Some(false) {
+            return true;
+        }
+        if *selection != IMAGE_COMDAT_SELECT_ANY || others[si] {
+            return false;
+        }
+        let k = bald_pe_incr_state::state::name_key(key);
+        let kept_any = match any_comdat(state, k) {
+            Some(any) => any,
+            None => state.patch_comdats.get(&k) == Some(&IMAGE_COMDAT_SELECT_ANY),
+        };
+        let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve_key(k) else { return false };
+        let owner = if added(k) { state.owner_of(rva) } else { full_owner(rva).or_else(|| state.owner_of(rva)) };
+        kept_any && owner.is_some_and(|owner| owner < oi)
+    })
 }
 
 fn aligned_offset(base: u64, offset: u64, align: u64) -> u64 {
@@ -291,18 +359,34 @@ pub fn place(
     {
         return Err(format!("{} defines the entry point the image lacks", object.name).into());
     }
-    // A COMDAT kept by comparing contents might now select another copy.
-    if roles.iter().any(|role| {
-        matches!(role, Some(Comdat::Leader { selection, .. })
-            if !matches!(*selection, bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES))
-    }) {
-        return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
-    }
     let keep = bald_pe_incr_select::selection(object, &roles, &keys, &old, &own, state)?;
-    if bald_pe_incr_refs::policy::discarded_comdats_digest(object, &roles, |si| keep[si] == Some(false), |_| true)
+    // A COMDAT kept by comparing contents might now select another copy,
+    // unless the object's copies are as they were (`comdat_selection_digest`).
+    if bald_pe_incr_refs::policy::comdat_selection_digest(object, &roles, |si| keep[si] == Some(false), |_| true)
         != state.objects[oi].discarded_comdats
     {
-        return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
+        let contents = roles.iter().any(|role| {
+            matches!(role, Some(Comdat::Leader { selection, .. })
+                if !matches!(*selection, bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES))
+        });
+        if contents {
+            return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
+        }
+        if !discards_hold(state, oi, object, &roles, &keep) {
+            return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
+        }
+    }
+    // A COMDAT new to the image that this object keeps: objects placed
+    // after it discard their copies, as a full link keeps the first.
+    for (si, role) in roles.iter().enumerate() {
+        if let Some(Comdat::Leader { key, selection }) = role
+            && keep[si] == Some(true)
+        {
+            let k = bald_pe_incr_state::state::name_key(key);
+            if state.names.search(k).is_err() {
+                state.patch_comdats.entry(k).or_insert(*selection);
+            }
+        }
     }
     if state.symtab_policy.first().copied().unwrap_or(0) & 8 != 0 {
         // GNU's script bounds cover the exact CRT input extent. Preserve native
@@ -595,6 +679,12 @@ pub fn place(
         let name = object.symbol_name(symbol);
         let name_key = key(name);
         let si = symbol.section_number as usize - 1;
+        let header = &object.sections[si];
+        if symbol.value >= header.size_of_raw_data.max(header.virtual_size)
+            && state.roots.as_ref().is_some_and(|roots| roots.supplies_entry(name_key))
+        {
+            return Err("the entry symbol is outside its defining section".into());
+        }
         defined.insert(name_key);
         shared[si] = bald_pe_incr_model::keys::shared(&keys[si]);
         match pinned.get(&name_key) {

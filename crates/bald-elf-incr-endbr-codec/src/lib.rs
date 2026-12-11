@@ -147,7 +147,7 @@ fn rows<const N: usize, const WIDE: bool, const VALUES: bool>(out: &mut Vec<u8>,
 }
 pub fn decode(bytes: &[u8]) -> Option<Vec<Member>> {
     let mut c = Cursor::new(bytes.strip_prefix(b"BENDMRTB")?);
-    let members = c.list(25, |c| {
+    let members = c.list::<25, _>(|c| {
         let name = c.string()?;
         let count = c.num()?;
         let flags = c.array::<1>()?[0];
@@ -198,7 +198,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Member>> {
             0 => None,
             n => Some(u32::try_from(n - 1).ok()?),
         };
-        let bindings = c.list(13, |c| {
+        let bindings = c.list::<13, _>(|c| {
             let index = u32::from_le_bytes(c.array::<4>()?);
             let address = c.word()?;
             let gnu_hidden = match c.array::<1>()?[0] {
@@ -211,7 +211,7 @@ pub fn decode(bytes: &[u8]) -> Option<Vec<Member>> {
         if bindings.windows(2).any(|p| p[0].index >= p[1].index) {
             return None;
         }
-        let references = c.list(17, |c| {
+        let references = c.list::<17, _>(|c| {
             let section = u32::from_le_bytes(c.array()?);
             let ordinal = u32::from_le_bytes(c.array()?);
             let flags = c.array::<1>()?[0];

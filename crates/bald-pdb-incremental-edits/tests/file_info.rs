@@ -61,8 +61,8 @@ fn fixture(linker: bool, late_wins: bool, invalid_utf8: bool) -> (Vec<u8>, Vec<u
     }
     let extra = DbiExtra {
         global_index: 4,
-        section_contributions: vec![0x3c; 28],
-        section_map: vec![0x5a; 24],
+        section_contributions: &[0x3c; 28],
+        section_map: &[0x5a; 24],
         linker_pdb: Some("out.pdb"),
         old_fpo: None,
         new_fpo: None,

@@ -16,17 +16,6 @@ pub fn parse(text: &str) -> bald_error_core::Result<Script> {
     bald_script_parse::parse(text)
 }
 
-#[cfg(test)]
-/// Parse a `-T` script, which writes the linker's version for
-/// `LINKER_VERSION` when `--enable-linker-version` came before it.
-fn parse_linking(
-    text: &str,
-    load: Option<&IncludeLoader<'_>>,
-    linker_version: bool,
-) -> bald_error_core::Result<Script> {
-    bald_script_parse::parse_linking(text, load, linker_version)
-}
-
 pub fn parse_linking_for(
     text: &str,
     load: Option<&IncludeLoader<'_>>,
@@ -382,7 +371,7 @@ mod tests {
     #[expect(clippy::wildcard_enum_match_arm)]
     fn asciz_and_linker_version_write_bytes() {
         let bytes = |src: &str, linker_version: bool| -> Vec<u8> {
-            let s = super::parse_linking(src, None, linker_version).unwrap();
+            let s = super::parse_linking_for(src, None, linker_version, false).unwrap();
             let sec = s.sections.unwrap();
             let os = sec.output(b".v").unwrap();
             os.body

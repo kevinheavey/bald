@@ -113,7 +113,7 @@ pub fn prepare(
         {
             return None;
         }
-        let file = bald_input_cache_io::open_regular(cache.output_path()?, false).ok()?;
+        let file = bald_input_cache_io::open_regular::<false>(cache.output_path()?).ok()?;
         // SAFETY: the native proof established the output generation; this view is read-only.
         let image = unsafe { memmap2::Mmap::map(&file) }.ok()?;
         if !matches!(image.get(18..20)?, [183, 0] | [0, 183]) {
@@ -132,7 +132,7 @@ pub fn prepare(
                     rename.renamed.iter().find(|(_, new)| new == &file.path).map(|(old, _)| old.as_str())
                 })
                 .unwrap_or(&file.path);
-            let placement = bald_elf_incr_geometry::current_with_slots(cache, old, file, true)?;
+            let placement = bald_elf_incr_geometry::current_with_slots::<true>(cache, old, file)?;
             let objects = if file.data.starts_with(b"!<arch>\n") {
                 bald_elf_incr_geometry::members(file.data.get(..usize::try_from(file.input_size).ok()?)?)?
             } else {

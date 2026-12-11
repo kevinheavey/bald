@@ -15,7 +15,7 @@ fn octal_linker_counts_keep_decimal_thin_jobs() {
     let decimal = usize::from(tens) * 10 + usize::from(ones);
     let limit = kani::any();
     assert_eq!(
-        requests.linker_workers(limit),
+        requests.parse_linker_workers(|workers| workers > limit),
         if linker <= limit { Ok(Some(linker)) } else { Err(ThreadError::AboveLimit(text)) }
     );
     let selected = requests.thin_jobs().unwrap();
@@ -32,7 +32,7 @@ fn explicit_jobs_override_even_a_nondecimal_linker_operand() {
     let i: usize = kani::any();
     kani::assume(i < jobs.len());
     let req = Requests { threads: thread, jobs: jobs[i], partitions: None };
-    assert_eq!(req.linker_workers(4096), Ok(thread.map(|_| 2)));
+    assert_eq!(req.linker_workers::<4096>(), Ok(thread.map(|_| 2)));
     let expected = match i {
         0 => thread.map_or(Ok(Jobs::Inherit), Err),
         1 | 2 => Ok(Jobs::BackendDefault),

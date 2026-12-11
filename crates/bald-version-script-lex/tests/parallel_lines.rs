@@ -23,7 +23,7 @@ fn script(line: impl Fn(usize) -> String) -> Vec<u8> {
 fn long_lists_scan_as_in_one_pass() {
     same_as_one_pass(&script(|i| format!("    _ZN4core3fmt{i}Write9write_str17h{i:016x}E;\n")));
     same_as_one_pass(&script(|i| format!("    ns{i}::name*; extern C;a{i}:\n")));
-    same_as_one_pass(&script(|i| format!("    na\u{e9}me{i};  =+~ tail{i};\n")));
+    same_as_one_pass(&script(|i| format!("    name{i};  =+~ tail{i};\n")));
 }
 
 #[test]
@@ -35,4 +35,11 @@ fn the_first_error_wins() {
     text[late] = b'<';
     same_as_one_pass(&text);
     assert!(tokenize_bytes_for(&text, true).is_err());
+
+    text[middle] = b'@';
+    same_as_one_pass(&text);
+    assert_eq!(
+        tokenize_bytes_for(&text, true).unwrap_err(),
+        "invalid byte in unquoted version-script word; use quotes"
+    );
 }

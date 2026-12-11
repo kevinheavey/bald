@@ -1,6 +1,6 @@
 use bald_input_storage::LinkStorage;
 use bald_input_types::{GsymMeta, LazySym, LtoUnit, RawInput};
-use bald_resolve_extract::select_raw_recorded;
+use bald_resolve_extract::select_raw;
 use bald_resolve_extract_types::{LtoObjects, Roots, Selection};
 use bald_resolve_types::{name_confirm, name_hash};
 use bald_script_name::Name;
@@ -40,11 +40,10 @@ fn select(symbols: &[&[LazySym<'_>]], libcalls: &[&str]) -> Selection {
         .collect();
     let raw: Vec<_> = inputs.iter().map(RawInput::Lto).collect();
     let libcalls: Vec<_> = libcalls.iter().map(|&name| Name::from(name)).collect();
-    select_raw_recorded(
+    select_raw(
         &storage,
         &raw,
         Roots { ld_lld: true, lto: LtoObjects { libcalls: &libcalls, ..Default::default() }, ..Default::default() },
-        None,
     )
     .unwrap()
     .unwrap()

@@ -126,8 +126,8 @@ impl<'a> FileCx<'a> {
     }
     /// `global` if that global has `flag` set.
     #[inline(always)]
-    pub fn with_flag(&self, global: Option<GlobalId>, flag: u8) -> Option<GlobalId> {
-        global.filter(|g| self.global_flags[g.index()] & flag != 0)
+    pub fn with_flag<const FLAG: u8>(&self, global: Option<GlobalId>) -> Option<GlobalId> {
+        global.filter(|g| self.global_flags[g.index()] & FLAG != 0)
     }
     /// glibc cannot apply a dynamic PC64 relocation to an x86-64 IFUNC.
     #[inline]
@@ -201,7 +201,7 @@ impl Site<'_> {
     /// The global, if a shared library defines it.
     #[inline(always)]
     pub fn dso(&self) -> Option<GlobalId> {
-        self.cx.with_flag(self.gidx(), GF_DYNAMIC)
+        self.cx.with_flag::<GF_DYNAMIC>(self.gidx())
     }
 
     /// Refuse a local-dynamic offset in this module's TLS block (DTPREL,
@@ -229,7 +229,7 @@ impl Site<'_> {
     /// The global, if it is imported or an export the loader may preempt.
     #[inline(always)]
     pub fn interposable(&self) -> Option<GlobalId> {
-        self.cx.with_flag(self.gidx(), GF_INTERPOSABLE)
+        self.cx.with_flag::<GF_INTERPOSABLE>(self.gidx())
     }
 
     /// The GOT entry key for the symbol.

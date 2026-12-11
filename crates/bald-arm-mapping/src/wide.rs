@@ -185,7 +185,8 @@ fn ppc_imports<'link, const LLD: bool, const SMALL: bool>(
             .enumerate()
             .flat_map(|(index, global)| {
                 let spelling = resolution.globals[global.index()].name();
-                let (ordinary, full) = ppc_name_with_prefix(&mut remaining, index, lld, spelling, true, prefix(index));
+                let (ordinary, full) =
+                    ppc_name_with_prefix::<true>(&mut remaining, index, lld, spelling, prefix(index));
                 let address = base + index as u64 * entry_size;
                 [
                     (Sym { st_value: address, ..template }, ordinary),
@@ -199,7 +200,7 @@ fn ppc_imports<'link, const LLD: bool, const SMALL: bool>(
             .enumerate()
             .map(|(index, global)| {
                 let spelling = resolution.globals[global.index()].name();
-                let (ordinary, _) = ppc_name_with_prefix(&mut remaining, index, lld, spelling, false, prefix(index));
+                let (ordinary, _) = ppc_name_with_prefix::<false>(&mut remaining, index, lld, spelling, prefix(index));
                 (Sym { st_value: base + index as u64 * entry_size, ..template }, ordinary)
             })
             .collect()
@@ -236,34 +237,32 @@ fn ppc_prefix(name: &mut [u8], mut index: usize, lld: bool) {
 /// Ordinary and NOTOC names share initialized bytes; `.strtab` still emits
 /// each borrowed name independently, with its own terminating NUL.
 #[inline]
-fn ppc_name_with_prefix<'link>(
+fn ppc_name_with_prefix<'link, const NOTOC: bool>(
     remaining: &mut &'link mut [u8],
     index: usize,
     lld: bool,
     spelling: &[u8],
-    notoc: bool,
     prefix: usize,
 ) -> (&'link [u8], &'link [u8]) {
     let base = prefix + spelling.len();
-    let (name, rest) = std::mem::take(remaining).split_at_mut(base + usize::from(notoc) * 6);
+    let (name, rest) = std::mem::take(remaining).split_at_mut(base + usize::from(NOTOC) * 6);
     *remaining = rest;
     ppc_prefix(&mut name[..prefix], index, lld);
     name[prefix..base].copy_from_slice(spelling);
-    if notoc {
+    if NOTOC {
         name[base..].copy_from_slice(b".notoc");
     }
     (&name[..base], name)
 }
 
 #[cfg(test)]
-fn ppc_name<'link>(
+fn ppc_name<'link, const NOTOC: bool>(
     remaining: &mut &'link mut [u8],
     index: usize,
     lld: bool,
     spelling: &[u8],
-    notoc: bool,
 ) -> (&'link [u8], &'link [u8]) {
-    ppc_name_with_prefix(remaining, index, lld, spelling, notoc, ppc_prefix_len(index, lld))
+    ppc_name_with_prefix::<NOTOC>(remaining, index, lld, spelling, ppc_prefix_len(index, lld))
 }
 
 #[cfg(test)]
@@ -296,13 +295,13 @@ mod tests {
     fn overlapping_ppc_names_keep_exact_independent_string_table_entries() {
         let storage = bald_input_storage::LinkStorage::new();
         let mut remaining = storage.with_arena(|arena| arena.slice_zeroed::<u8>(128));
-        let (base, notoc) = super::ppc_name(&mut remaining, 0x1a, false, b"foo", true);
-        let (lld, same) = super::ppc_name(&mut remaining, usize::MAX, true, b"f\xff", false);
+        let (base, notoc) = super::ppc_name::<true>(&mut remaining, 0x1a, false, b"foo");
+        let (lld, same) = super::ppc_name::<false>(&mut remaining, usize::MAX, true, b"f\xff");
         assert_eq!(base.as_ptr(), notoc.as_ptr());
         assert_eq!(lld, same);
         #[cfg(target_pointer_width = "64")]
         {
-            let (wide, full) = super::ppc_name(&mut remaining, 0x1_0000_0000, false, b"f", true);
+            let (wide, full) = super::ppc_name::<true>(&mut remaining, 0x1_0000_0000, false, b"f");
             assert_eq!(wide, b"100000000.plt_call.f");
             assert_eq!(full, b"100000000.plt_call.f.notoc");
             assert_eq!(wide.as_ptr(), full.as_ptr());

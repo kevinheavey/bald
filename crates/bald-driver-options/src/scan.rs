@@ -5,9 +5,9 @@ use bald_args_spelling::scan::joined_emulation;
 use bald_driver_options_trie::{exact, table_max};
 use std::ffi::OsStr;
 
-fn native_exact(arg: &str, coff_flags: bool) -> Option<(usize, u8)> {
+fn native_exact<const COFF_FLAGS: bool>(arg: &str) -> Option<(usize, u8)> {
     exact(GNU, arg.bytes(), false).or_else(|| {
-        if coff_flags && super::matched(Driver::Coff, arg).is_some() {
+        if COFF_FLAGS && super::matched(Driver::Coff, arg).is_some() {
             return Some((0, 0));
         }
         bald_args_spelling::scan::parsed_long_alias(arg)
@@ -157,7 +157,7 @@ pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
         return 1;
     }
     let declared =
-        if gnu && arg.len() > 2 { native_exact(arg, false).filter(|(_, mask)| mask & (1 | 4) != 0) } else { None };
+        if gnu && arg.len() > 2 { native_exact::<false>(arg).filter(|(_, mask)| mask & (1 | 4) != 0) } else { None };
     // Native and PE long aliases precede GNU short prefixes (-hVALUE,
     // -oVALUE, -mVALUE). Genuine GNU options retain their own arities.
     if let Some((count, mask)) = declared
@@ -181,7 +181,7 @@ pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
     let found = if gnu && arg.len() > 2 {
         declared
     } else if driver == Driver::Native {
-        native_exact(arg, true)
+        native_exact::<true>(arg)
     } else {
         exact(table, arg.bytes(), driver == Driver::Coff)
     };

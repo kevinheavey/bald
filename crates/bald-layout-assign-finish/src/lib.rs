@@ -51,7 +51,7 @@ const _: () = assert!(std::mem::size_of::<FinishOptions<'static>>() == 88);
 
 pub struct FinishInputs<'a, 'link> {
     pub diagnostics: &'a bald_args_diagnostics::Diagnostics,
-    pub files: &'a [FileRef<'link>],
+    pub objects: (&'a [FileRef<'link>], &'a [bald_dynamic::SharedObject<'link>]),
     pub resolution: &'a Resolution<'link>,
     pub options: FinishOptions<'a>,
     pub deletions: Deletions,
@@ -76,7 +76,7 @@ pub struct FinishInputs<'a, 'link> {
 pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
     let FinishInputs {
         diagnostics,
-        files,
+        objects: (files, dsos),
         resolution,
         options: opts,
         deletions,
@@ -214,17 +214,28 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         })
         .collect::<Result<_>>()?;
 
-    // GNU ld roots the entry like a -u name; one only that root names is
-    // still missing, and the image falls back as for no symbol at all. So
-    // is an import nothing provides, as a shared library's (GNU ld PR 5533).
-    let defined = resolution
-        .lookup(entry)
-        .filter(|g| {
-            !(matches!(g.def, Definition::WeakUndef)
-                && g.strong_ref() == Some(bald_resolve_types::StrongReference::Forced)
-                || matches!(g.def, Definition::Dynamic { source, .. } if source.dso().is_none()))
-        })
-        .and_then(|g| g.value());
+    let defined = resolution.lookup_idx(entry).and_then(|id| {
+        let global = &resolution.globals[id.index()];
+        match global.def {
+            // GNU ld treats a dependency's section-defined entry as missing:
+            // its runtime address belongs to the dependency. SHN_ABS is usable.
+            Definition::Dynamic { source, .. } if !opts.lld => {
+                let symbol = dsos[source.dso()?.index()].defs.get(global.name())?;
+                symbol.is_absolute().then_some(symbol.value)
+            }
+            Definition::Dynamic { source, .. } if source.dso().is_none() => None,
+            // A symbol named only by the entry root is still undefined.
+            Definition::WeakUndef if global.strong_ref() == Some(bald_resolve_types::StrongReference::Forced) => None,
+            Definition::Section(_)
+            | Definition::Common { .. }
+            | Definition::LinkerDefined
+            | Definition::Absolute { .. }
+            | Definition::WeakUndef
+            | Definition::DeferredUndef
+            | Definition::Dynamic { .. }
+            | Definition::DiscardedCommon { .. } => global.value(resolution.values.get(id)),
+        }
+    });
     let entry_addr = match defined {
         Some(addr) if thumb_entry => addr | 1,
         Some(addr) => addr,
@@ -324,10 +335,13 @@ pub fn finish<'link>(inputs: FinishInputs<'_, 'link>) -> Result<Layout<'link>> {
         if static_gnu || dynamic_gnu { bald_elf_types::ELFOSABI_GNU } else { 0 }
     };
     let ppc64_toc = if arch.is_ppc64() {
-        resolution.lookup(b".TOC.").and_then(|g| g.value()).unwrap_or_else(|| {
-            let toc = outsecs.iter().find(|s| s.name.as_ref() == b".toc" && s.size != 0).map(|s| s.addr);
-            bald_elf_ppc64::toc_pointer(got_addr, toc, opts.lld)
-        })
+        resolution
+            .lookup_idx(b".TOC.")
+            .and_then(|id| resolution.globals[id.index()].value(resolution.values.get(id)))
+            .unwrap_or_else(|| {
+                let toc = outsecs.iter().find(|s| s.name.as_ref() == b".toc" && s.size != 0).map(|s| s.addr);
+                bald_elf_ppc64::toc_pointer(got_addr, toc, opts.lld)
+            })
     } else {
         0
     };

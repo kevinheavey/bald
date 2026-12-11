@@ -5,9 +5,6 @@ use bald_macho_icf_types::equality::equivalent;
 use bald_macho_icf_types::{Candidates, RefinementTarget, hash};
 
 pub fn fold(objects: &[MachoObject], candidates: Candidates) -> Folds {
-    fold_reusing(objects, candidates, None)
-}
-fn fold_reusing(objects: &[MachoObject], candidates: Candidates, reuse: Option<&bald_relink_reuse::Session>) -> Folds {
     let Candidates { atoms, prepared, unwind } = candidates;
     let mut folds = Folds::default();
     let has_plain = unwind.iter().any(|object| !object.plain.is_empty());
@@ -35,7 +32,7 @@ fn fold_reusing(objects: &[MachoObject], candidates: Candidates, reuse: Option<&
     let classes = if !dynamic {
         initial
     } else {
-        bald_icf_partition::retained::refine(
+        bald_icf_partition::refine_classes(
             initial,
             |i| {
                 prepared[i].1.iter().filter_map(|t| match t {
@@ -69,8 +66,6 @@ fn fold_reusing(objects: &[MachoObject], candidates: Candidates, reuse: Option<&
                     }
                 })
             },
-            reuse,
-            bald_relink_reuse::PlanPhase::MachoIcfComponents,
         )
     };
     for (i, &representative) in classes.iter().enumerate() {

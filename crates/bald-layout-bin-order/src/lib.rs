@@ -17,6 +17,12 @@ pub fn folded_sections(folds: &[bald_input_types::SectionFold]) -> FxHashMap<Inp
     folds.iter().map(|fold| (fold.removed(), fold.representative())).collect()
 }
 
+enum PlacementOrder {
+    First,
+    Last,
+    Arrays,
+}
+
 /// Move the sections in `wanted` to the front of their output sections, in
 /// the order given, leaving everything else where it was. Both
 /// `--symbol-ordering-file` and the call-graph sort end here: they differ
@@ -29,7 +35,7 @@ pub fn place_first(
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) {
-    place(wanted, true, files, deletions, (placements, outsecs), incremental, false);
+    place(wanted, PlacementOrder::First, files, deletions, (placements, outsecs), incremental);
 }
 
 /// Move the sections in `wanted` behind the rest of their output sections,
@@ -42,7 +48,7 @@ pub fn place_last(
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) {
-    place(wanted, false, files, deletions, (placements, outsecs), incremental, false);
+    place(wanted, PlacementOrder::Last, files, deletions, (placements, outsecs), incremental);
 }
 
 /// Order LLD constructor arrays while retaining numeric priority precedence.
@@ -54,18 +60,19 @@ pub fn place_arrays(
     outsecs: &mut [OutputSection],
     incremental: bool,
 ) {
-    place(wanted, true, files, deletions, (placements, outsecs), incremental, true);
+    place(wanted, PlacementOrder::Arrays, files, deletions, (placements, outsecs), incremental);
 }
 
 fn place(
     wanted: &[InputSectionId],
-    first: bool,
+    order: PlacementOrder,
     files: &[FileRef],
     deletions: &Deletions,
     (placements, outsecs): (&mut [&mut [Placement]], &mut [OutputSection]),
     incremental: bool,
-    arrays: bool,
 ) {
+    let first = !matches!(order, PlacementOrder::Last);
+    let arrays = matches!(order, PlacementOrder::Arrays);
     let mut rank: FxHashMap<InputSectionId, usize> = FxHashMap::default();
     let mut touched: Vec<OutputSectionId> = Vec::new();
     for (i, &section) in wanted.iter().enumerate() {

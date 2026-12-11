@@ -388,10 +388,10 @@ impl State {
         }
         seeds
     }
-    fn process(&mut self, _order: &ScanOrder, final_pass: bool, visit: Visit) {
+    fn process<const FINAL_PASS: bool>(&mut self, _order: &ScanOrder, visit: Visit) {
         while let Some(provider) = self.providers.get_mut(self.next) {
             let at = provider.at;
-            if !final_pass && at > visit {
+            if !FINAL_PASS && at > visit {
                 break;
             }
             let fact = self.facts.get(&provider.key).unwrap();
@@ -472,7 +472,7 @@ impl State {
         pass != 0 && self.changed.contains(&(rank, pass - 1))
     }
     pub fn retention(&mut self, order: &ScanOrder) -> Vec<(&[u8], usize, bool)> {
-        self.process(order, true, Visit::default());
+        self.process::<true>(order, Visit::default());
         let mut events = Vec::new();
         for (name, key) in &self.names {
             if let Some(&at) = self.active.get(key).filter(|_| !self.facts.get(key).is_some_and(|f| f.late_common)) {
@@ -501,7 +501,7 @@ impl State {
             }
         }
         if self.providers.get(self.next).is_some_and(|provider| provider.at <= visit) {
-            self.process(order, false, visit);
+            self.process::<false>(order, visit);
         } else if !self.pending.is_empty() {
             self.settle_pending();
         }
@@ -517,7 +517,7 @@ impl State {
     #[inline]
     pub fn allows(&mut self, order: &ScanOrder, entry: &QueueEntry<'_>, cause: Option<&[u8]>) -> bool {
         if entry.after_provider && !entry.in_group {
-            self.process(order, true, Visit::default());
+            self.process::<true>(order, Visit::default());
             let key = Key::Table(entry.entry.key());
             if let Some(&index) = self.defaults.get(&key) {
                 let provider = &self.providers[index];
@@ -549,7 +549,7 @@ impl State {
             })
     }
     pub fn finish(&mut self, order: &ScanOrder) -> Option<Vec<Name>> {
-        self.process(order, true, Visit::default());
+        self.process::<true>(order, Visit::default());
         self.providers
             .iter()
             .any(|p| p.external.is_some() && !p.expression)

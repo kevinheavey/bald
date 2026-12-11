@@ -175,7 +175,7 @@ fn original_ir_history_blocks_only_named_lazy_demands_and_shared_strength() {
         shadows.original_ir = history;
         for name in names {
             let target = table.entry_by_name(keys, name).unwrap();
-            let root = bald_resolve_extract_queue::QueueEntry::new(&table, target, false);
+            let root = bald_resolve_extract_queue::QueueEntry::new::<false>(&table, target);
             assert_eq!(
                 shadows.hides_root(&root, table.order()),
                 definitions.iter().any(|(defined, _)| defined.as_slice() == name)

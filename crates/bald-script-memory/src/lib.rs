@@ -100,7 +100,7 @@ impl<'a> MemoryEnv<'a> {
             })
             .ok()
     }
-    fn region_node(&self, name: &[u8], origin: bool) -> Option<u64> {
+    fn region_node<const ORIGIN: bool>(&self, name: &[u8]) -> Option<u64> {
         let name = self.sections.region_of(name);
         let regions = self.sections.regions();
         // Keep short searches direct; cache the index of longer lookups.
@@ -115,16 +115,16 @@ impl<'a> MemoryEnv<'a> {
             } else {
                 let Some(index) = regions[prefix..].iter().position(|r| r.name == name) else {
                     return bald_script_decls::undeclared_region(name, self.sections.lld, &self.sections.lazy_warnings)
-                        .map(|value| if origin { value.0 } else { value.1 });
+                        .map(|value| if ORIGIN { value.0 } else { value.1 });
                 };
                 let index = prefix + index;
                 self.last_region.set(index);
                 index
             }
         };
-        let node = if origin { Node::Origin(index) } else { Node::Length(index) };
+        let node = if ORIGIN { Node::Origin(index) } else { Node::Length(index) };
         if index >= self.current.get() {
-            return self.initial_region(index, node, origin);
+            return self.initial_region(index, node, ORIGIN);
         }
         self.query(node)
     }
@@ -189,10 +189,10 @@ impl BaseEnv for MemoryEnv<'_> {
         BaseEnv::section(&self.constants, name)
     }
     fn region_origin(&self, name: &[u8]) -> Option<u64> {
-        self.region_node(name, true)
+        self.region_node::<true>(name)
     }
     fn region_length(&self, name: &[u8]) -> Option<u64> {
-        self.region_node(name, false)
+        self.region_node::<false>(name)
     }
     fn max_page_size(&self) -> u64 {
         BaseEnv::max_page_size(&self.constants)
@@ -219,7 +219,7 @@ pub fn evaluate_defined(
     symbols: &dyn Fn(&[u8]) -> Option<u64>,
     definitions: &dyn Fn(&[u8]) -> bool,
 ) -> Result<Vec<(u64, u64)>> {
-    evaluate_defined_at(sections, page, 0, symbols, definitions)
+    evaluate_defined_observed(sections, page, symbols, definitions, &Cell::new(false))
 }
 
 /// Read one field at its consumer cursor, with no graph/allocation for literals.
@@ -258,16 +258,6 @@ pub fn field_at_runtime(
     Ok(values.get(index).map(|&(start, length)| if origin { start } else { length }))
 }
 
-/// Evaluate fields at a specific consumer cursor; early MEMORY/PHDR phases use0.
-pub fn evaluate_defined_at(
-    sections: &Sections,
-    page: u64,
-    cursor: u64,
-    symbols: &dyn Fn(&[u8]) -> Option<u64>,
-    definitions: &dyn Fn(&[u8]) -> bool,
-) -> Result<Vec<(u64, u64)>> {
-    evaluate_observed(sections, page, cursor, 0, symbols, definitions, &Cell::new(false))
-}
 /// Evaluate MEMORY while retaining actually executed header-size reads.
 pub fn evaluate_defined_observed(
     sections: &Sections,

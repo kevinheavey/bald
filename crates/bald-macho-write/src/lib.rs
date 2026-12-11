@@ -136,16 +136,16 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
         }
     }
     if header_is_local {
-        builder.write_header_symbol(header_name, text_section, input.base, false)?;
+        builder.write_header_symbol::<false>(header_name, text_section, input.base)?;
     }
-    builder.write_common_symbols(input, true)?;
+    builder.write_common_symbols::<true>(input)?;
     let mut nlocal =
         u32::try_from(builder.nlists.len()).map_err(|e| int_context(e, "too many local Mach-O symbols"))?;
 
     builder.emit(input.names, defined_events)?;
-    builder.write_common_symbols(input, false)?;
+    builder.write_common_symbols::<false>(input)?;
     if !header_is_local {
-        builder.write_header_symbol(header_name, text_section, input.base, true)?;
+        builder.write_header_symbol::<true>(header_name, text_section, input.base)?;
     }
     builder.write_aliases(input, &mut nlocal)?;
     let defined_end =
@@ -183,9 +183,9 @@ impl<'data> SymtabBuilder<'data> {
         }
     }
 
-    fn push_symbol(&mut self, name: &[u8], n_type: u8, n_sect: u8, n_value: u64) -> Result<()> {
-        let n_strx = intern(&mut self.strtab, &mut self.interned, name)?;
-        self.nlists.push(Nlist64 { n_strx, n_type, n_sect, n_desc: 0, n_value });
+    fn push_ast(&mut self, path: &[u8]) -> Result<()> {
+        let n_strx = intern(&mut self.strtab, &mut self.interned, path)?;
+        self.nlists.push(Nlist64 { n_strx, n_type: bald_macho_types::N_AST, n_sect: 0, n_desc: 0, n_value: 0 });
         Ok(())
     }
 
@@ -211,7 +211,7 @@ impl<'data> SymtabBuilder<'data> {
 
     fn write_debug_map(&mut self, input: &View<'_, 'data>, events: Vec<Vec<Event<'data>>>) -> Result<()> {
         for path in input.ast_paths {
-            self.push_symbol(path.as_bytes(), bald_macho_types::N_AST, 0, 0)?;
+            self.push_ast(path.as_bytes())?;
         }
         self.emit(input.names, events)
     }
@@ -227,7 +227,7 @@ impl<'data> SymtabBuilder<'data> {
         gathered: &std::sync::mpsc::Receiver<()>,
     ) -> Result<std::result::Result<(), usize>> {
         for path in input.ast_paths {
-            self.push_symbol(path.as_bytes(), bald_macho_types::N_AST, 0, 0)?;
+            self.push_ast(path.as_bytes())?;
         }
         let names = input.names;
         // Each input symbol yields about one debug-map entry.
@@ -331,7 +331,8 @@ impl<'data> SymtabBuilder<'data> {
                 // The name table holds each name once, so no later name can
                 // repeat this one: it is looked up, against earlier paths,
                 // but not recorded.
-                let offset = intern_deferred(&self.strtab, &mut self.interned, pending, bytes, names.hash(*id), false)?;
+                let offset =
+                    intern_deferred::<false>(&self.strtab, &mut self.interned, pending, bytes, names.hash(*id))?;
                 self.named[id.index()] = offset;
                 return Ok(offset);
             }
@@ -339,13 +340,13 @@ impl<'data> SymtabBuilder<'data> {
         if bytes.is_empty() {
             return Ok(0);
         }
-        intern_deferred(&self.strtab, &mut self.interned, pending, bytes, hash, true)
+        intern_deferred::<true>(&self.strtab, &mut self.interned, pending, bytes, hash)
     }
 
-    fn write_common_symbols(&mut self, input: &View<'_, 'data>, local: bool) -> Result<()> {
+    fn write_common_symbols<const LOCAL: bool>(&mut self, input: &View<'_, 'data>) -> Result<()> {
         use bald_macho_link_synthetics::common::{Visibility, records};
         let options = Visibility {
-            local,
+            local: LOCAL,
             discard_locals: input.discard_locals,
             local_symbols: input.local_symbols,
             exported: input.exported,
@@ -357,7 +358,7 @@ impl<'data> SymtabBuilder<'data> {
             }
             if emit {
                 let mut record = symbol.record();
-                record.n_type = N_SECT | if local { N_PEXT } else { N_EXT };
+                record.n_type = N_SECT | if LOCAL { N_PEXT } else { N_EXT };
                 record.n_strx = self.intern_named(input.names, symbol.name)?;
                 self.nlists.push(record);
             }
@@ -365,10 +366,10 @@ impl<'data> SymtabBuilder<'data> {
         Ok(())
     }
 
-    fn write_header_symbol(&mut self, name: &[u8], section: u8, address: u64, external: bool) -> Result<()> {
+    fn write_header_symbol<const EXTERNAL: bool>(&mut self, name: &[u8], section: u8, address: u64) -> Result<()> {
         self.nlists.push(Nlist64 {
             n_strx: intern(&mut self.strtab, &mut self.interned, name)?,
-            n_type: (if section == 0 { N_ABS } else { N_SECT }) | if external { N_EXT } else { 0 },
+            n_type: (if section == 0 { N_ABS } else { N_SECT }) | if EXTERNAL { N_EXT } else { 0 },
             n_sect: section,
             n_desc: REFERENCED_DYNAMICALLY,
             n_value: address,
@@ -537,10 +538,10 @@ mod tests {
         let second = names.intern_unchecked(b"_second");
         let empty = names.intern_unchecked(b"");
         let mut builder = SymtabBuilder::new();
-        builder.push_symbol(b"_first", N_SECT, 1, 0).unwrap();
+        builder.push_ast(b"_first").unwrap();
         let first_cached = builder.intern_named(&names, first).unwrap();
         let second_cached = builder.intern_named(&names, second).unwrap();
-        builder.push_symbol(b"_second", N_SECT, 1, 0).unwrap();
+        builder.push_ast(b"_second").unwrap();
         let empty_cached = builder.intern_named(&names, empty).unwrap();
         let offsets = [builder.nlists[0].n_strx, first_cached, second_cached, builder.nlists[1].n_strx, empty_cached];
         assert_eq!(offsets, [1, 1, 8, 8, 0]);

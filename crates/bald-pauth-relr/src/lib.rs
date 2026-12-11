@@ -72,9 +72,9 @@ fn data_view<'a, 'link>(
     files: &'a [FileRef<'link>],
     resolution: &'a Resolution<'link>,
     layout: &'a Layout<'link>,
-) -> Option<View<'a, 'link>> {
-    let dynamic = layout.dynamic.info.as_ref()?;
-    Some(View {
+    dynamic: &'a DynInfo,
+) -> View<'a, 'link> {
+    View {
         lld: layout.target.lld,
         ifuncs: (&layout.synthetic.iplt, &layout.synthetic.iplt_resolvers),
         binding: Binding {
@@ -88,7 +88,7 @@ fn data_view<'a, 'link>(
         values: &layout.symbols.values,
         merge: &layout.sections.merge,
         deletions: &layout.relocations.deletions,
-    })
+    }
 }
 
 fn got_view<'a, 'link>(files: &'a [FileRef<'link>], layout: &'a Layout<'link>) -> DynamicGot<'a, 'link> {
@@ -122,7 +122,7 @@ pub fn plan<'link>(
     }
     let mut addresses = Vec::new();
     if let Some(sites) = &layout.relocations.auth_data_sites {
-        data_view(files, resolution, layout).unwrap().visit(sites, |record| {
+        data_view(files, resolution, layout, dynamic).visit(sites, |record| {
             if record.packable() {
                 addresses.push(record.address);
             }
@@ -131,7 +131,7 @@ pub fn plan<'link>(
     }
     let got = got_view(files, layout);
     let got_backed = got.file_backed();
-    write_dynamic(resolution, got, &dynamic.metadata.dynsym_map, false, |record| {
+    write_dynamic::<false>(resolution, got, &dynamic.metadata.dynsym_map, |record| {
         if got_backed && record.rtype() == R_AARCH64_AUTH_RELATIVE && packable(record.r_offset, record.r_addend as u64)
         {
             addresses.push(record.r_offset);
@@ -183,7 +183,7 @@ pub fn patch_and_write<'link>(
     }
     let mut patched = 0u64;
     if let Some(sites) = &layout.relocations.auth_data_sites {
-        data_view(files, resolution, layout).unwrap().visit(sites, |record| {
+        data_view(files, resolution, layout, dynamic).visit(sites, |record| {
             if record.packable() {
                 write_word(
                     output,
@@ -198,7 +198,7 @@ pub fn patch_and_write<'link>(
     }
     let got = got_view(files, layout);
     let got_backed = got.file_backed();
-    write_dynamic(resolution, got, &dynamic.metadata.dynsym_map, false, |record| {
+    write_dynamic::<false>(resolution, got, &dynamic.metadata.dynsym_map, |record| {
         if got_backed && record.rtype() == R_AARCH64_AUTH_RELATIVE && packable(record.r_offset, record.r_addend as u64)
         {
             let got_section = &layout.sections.outsecs

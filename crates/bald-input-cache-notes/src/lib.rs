@@ -60,15 +60,15 @@ where
     MP: AsRef<str>,
     DP: AsRef<str>,
 {
-    fn records_len(mut len: usize, header: usize, paths: impl Iterator<Item = impl AsRef<str>>) -> Option<usize> {
+    fn records_len<const HEADER: usize>(mut len: usize, paths: impl Iterator<Item = impl AsRef<str>>) -> Option<usize> {
         for path in paths {
-            len = align8(len.checked_add(header)?.checked_add(path.as_ref().len())?)?;
+            len = align8(len.checked_add(HEADER)?.checked_add(path.as_ref().len())?)?;
         }
         Some(len)
     }
-    let len = records_len(NOTES_HEADER_LEN, NOTE_RECORD_HEADER_LEN, notes)?;
-    let len = records_len(len, PATH_RECORD_HEADER_LEN, misses)?;
-    records_len(len, PATH_RECORD_HEADER_LEN, direct_inputs)
+    let len = records_len::<NOTE_RECORD_HEADER_LEN>(NOTES_HEADER_LEN, notes)?;
+    let len = records_len::<PATH_RECORD_HEADER_LEN>(len, misses)?;
+    records_len::<PATH_RECORD_HEADER_LEN>(len, direct_inputs)
 }
 
 /// Write path-only records from `offset`; returns the offset after them.
@@ -205,7 +205,7 @@ impl<'a> DecodedCacheNotes<'a> {
 impl<'a> CacheNotesCursor<'a> {
     pub fn next_note(&mut self) -> Option<CacheNoteView<'a>> {
         let record_offset = self.position;
-        let (path, header_end) = self.record_path(NOTE_RECORD_HEADER_LEN)?;
+        let (path, header_end) = self.record_path::<NOTE_RECORD_HEADER_LEN>()?;
         let field_offset = |relative: usize| self.file_offset.checked_add(record_offset)?.checked_add(relative);
         Some(CacheNoteView {
             path,
@@ -221,13 +221,13 @@ impl<'a> CacheNotesCursor<'a> {
     }
 
     pub fn next_path(&mut self) -> Option<CachePathView<'a>> {
-        let (path, path_offset) = self.record_path(PATH_RECORD_HEADER_LEN)?;
+        let (path, path_offset) = self.record_path::<PATH_RECORD_HEADER_LEN>()?;
         Some(CachePathView { path, field_offset: self.file_offset.checked_add(path_offset)? })
     }
 
-    fn record_path(&mut self, header_len: usize) -> Option<(&'a str, usize)> {
+    fn record_path<const HEADER: usize>(&mut self) -> Option<(&'a str, usize)> {
         let record_offset = self.position;
-        let path_offset = record_offset.checked_add(header_len)?;
+        let path_offset = record_offset.checked_add(HEADER)?;
         if path_offset > self.data.len() {
             return None;
         }

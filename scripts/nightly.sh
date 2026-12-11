@@ -26,8 +26,7 @@
 #              survey mode until BALD_LD64_EXPECT names an observed pass gate
 #   ld64-cross  SDK-free Apple fixtures on arm64/x86-64, using LLD and Unicorn;
 #              gate in scripts/expectations/ld64-cross/bald-passes.txt
-#   rad        RAD Linker's original Linux-enabled PE/COFF tests;
-#              gate in scripts/expectations/rad-testsuite/bald-passes-linux.txt
+#   rad        just the Rust ports of the RAD Linker tests, also run by suite
 #   mold       mold's test suite with bald as ld and as ld.lld, GNU ld and
 #              LLD as the references, on x86-64 and under QEMU on AArch64,
 #              RISC-V, LoongArch and POWER; fails when a test in
@@ -65,7 +64,7 @@ fi
 export BALD_INTERNAL_REPLACE_SPACING=0
 export BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0
 stages=("$@")
-[ ${#stages[@]} -eq 0 ] && stages=(build suite llvm22 verify relink gnu-ld gnu-ld-cross gold ld64-cross rad mold wild fuzz)
+[ ${#stages[@]} -eq 0 ] && stages=(build suite llvm22 verify relink gnu-ld gnu-ld-cross gold ld64-cross mold wild fuzz)
 
 # Cases whose inputs need clang 22 (LoongArch PCADD, authenticated pointers and
 # CFGuard feature symbols); clang 22 in turn lacks the clang 18
@@ -190,8 +189,7 @@ stage_ld64-cross() {
 }
 
 stage_rad() {
-  uv run --managed-python --script scripts/difftest-rad-testsuite.py "${BALD_RAD_WORK:-$out/rad}" \
-    --bald target/ci-test/bald --expect scripts/expectations/rad-testsuite/bald-passes-linux.txt
+  cargo test --locked --profile ci-test -p bald --test pe_rad
 }
 
 cross_targets=(aarch64-linux-gnu riscv64-linux-gnu loongarch64-linux-gnu powerpc64le-linux-gnu)

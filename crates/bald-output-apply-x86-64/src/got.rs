@@ -129,7 +129,7 @@ pub(crate) fn apply<const INSPECT: bool>(dst: &mut [u8], input: ApplyInput<'_, '
                     }
                     GotUse::RelaxAluToImmediate | GotUse::RelaxAlu32ToImmediate => {
                         let absolute = global.map_or_else(|| symbol.is_abs(), absolute_global);
-                        if gotpcrel_reach(use_kind, pic, absolute, (s, a, p), 0) != GotReach::Immediate {
+                        if gotpcrel_reach::<0>(use_kind, pic, absolute, (s, a, p)) != GotReach::Immediate {
                             break 'relaxed true;
                         }
                         rewrite_immediate(dst, off, use_kind, rtype);
@@ -184,7 +184,7 @@ fn rewrite_out_of_reach(
     (pic, absolute): (bool, bool),
     (s, a, p): (i64, i64, i64),
 ) -> bool {
-    match gotpcrel_reach(kind, pic, absolute, (s, a, p), 0) {
+    match gotpcrel_reach::<0>(kind, pic, absolute, (s, a, p)) {
         GotReach::Immediate => {
             rewrite_immediate(dst, off, kind, rtype);
             unsafe { write32_at_off(dst, off, s as u32) };

@@ -91,7 +91,7 @@ fn exit_event(pid: i32) -> Result<OwnedFd> {
     Ok(event)
 }
 
-fn reap(pid: i32, flags: i32) -> Result<(i32, i32)> {
+fn reap<const FLAGS: i32>(pid: i32) -> Result<(i32, i32)> {
     #[cfg(test)]
     tests::REAP_DELAY.with(|delay| {
         let delay = delay.replace(Duration::ZERO);
@@ -101,7 +101,7 @@ fn reap(pid: i32, flags: i32) -> Result<(i32, i32)> {
     });
     loop {
         let mut status = 0;
-        let result = unsafe { libc::waitpid(pid, &mut status, flags) };
+        let result = unsafe { libc::waitpid(pid, &mut status, FLAGS) };
         if result >= 0 {
             return Ok((result, status));
         }
@@ -118,7 +118,7 @@ fn reap(pid: i32, flags: i32) -> Result<(i32, i32)> {
 fn drain(pid: i32, timeout: Duration) -> Result<()> {
     let deadline = Instant::now() + timeout;
     loop {
-        while reap(-pid, libc::WNOHANG)?.0 > 0 {}
+        while reap::<{ libc::WNOHANG }>(-pid)?.0 > 0 {}
         if unsafe { libc::kill(-pid, 0) } < 0 {
             match std::io::Error::last_os_error().raw_os_error() {
                 Some(libc::ESRCH) => return Ok(()),
@@ -151,7 +151,7 @@ impl Drop for Child {
                 unsafe {
                     libc::kill(self.pid, libc::SIGKILL);
                 }
-                let _ = reap(self.pid, 0);
+                let _ = reap::<0>(self.pid);
             }
             let _ = drain(self.pid, Duration::from_secs(2));
         }
@@ -234,7 +234,7 @@ pub fn run(
     // Status collection is not command execution. In particular, a delayed
     // reap must not inflate the measured interval after observing exit.
     let elapsed = started.elapsed().as_secs_f64() * 1000.0;
-    let (waited, status) = reap(pid, 0)?;
+    let (waited, status) = reap::<0>(pid)?;
     child.reaped = true;
     ensure!(waited == pid, "child exit status was unavailable");
     drain(pid, Duration::from_secs(30)).context("post-parent-exit drain")?;

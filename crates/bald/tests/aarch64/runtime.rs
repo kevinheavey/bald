@@ -120,7 +120,7 @@ fn default_separate_code_follows_gnu_ld_per_target() {
         ("riscv64-linux-gnu-", ["qemu-riscv64-static", "qemu-riscv64"], "/usr/riscv64-linux-gnu", "riscv64"),
     ] {
         let skip = format!("skipping: no {arch} cross toolchain, sysroot or qemu");
-        let Some(t) = Cross::glibc(prefix, &qemus, sysroot, false, &skip) else {
+        let Some(t) = Cross::glibc::<false>(prefix, &qemus, sysroot, &skip) else {
             continue;
         };
         t.write(

@@ -119,11 +119,10 @@ notoc_func:
 /// (LLD 23 also refuses type 124, so only the GNU personality is affected.)
 #[test]
 fn ppc64le_rel24_p9notoc_calls_link_and_run() {
-    let Some(mut cross) = Cross::glibc(
+    let Some(mut cross) = Cross::glibc::<false>(
         "powerpc64le-linux-gnu-",
         &["qemu-ppc64le-static", "qemu-ppc64le"],
         "/usr/powerpc64le-linux-gnu",
-        false,
         "skipping: no powerpc64le cross toolchain and qemu",
     ) else {
         return;

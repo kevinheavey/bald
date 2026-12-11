@@ -117,6 +117,14 @@ pub fn resolve_target(
         let fallback = o.symbols.get(o.weak_fallback_index(idx)?.index())?;
         (fallback.section_number == IMAGE_SYM_ABSOLUTE).then_some(fallback.value as u64)
     };
+    // A definition `resolve_name` would find first, found by the symbol's
+    // name ID where the definitions index them.
+    let id = context.definitions.id_table().and_then(|table| o.name_ids(table)?.get(idx.index()).copied());
+    if let Some(id) = id.filter(|&id| id != u32::MAX)
+        && let Some(d) = context.definitions.get_at(Some(id as usize), o.symbol_name(sym))
+    {
+        return Ok(RelocTarget { unresolved: false, absolute: false, rva: d.rva, out: Some(d.out) });
+    }
     let resolved = resolve_name(o.symbol_name(sym), context, absolute_fallback);
     if resolved.is_err()
         && discarded_local == DiscardedLocal::Ignore
@@ -184,5 +192,5 @@ pub fn resolve_name(
         };
         name = next;
     }
-    Err(bald_error::resolution(format!("undefined symbol `{}`", String::from_utf8_lossy(original))))
+    Err(bald_error::resolution(bald_pe_names::undefined_symbol(original, None, false, false)))
 }

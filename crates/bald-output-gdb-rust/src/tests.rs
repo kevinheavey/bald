@@ -61,7 +61,7 @@ fn fixture(version: u16, wide: bool, endian: Endian) -> (Vec<u8>, Vec<u8>, usize
 
 fn decoded(info: &[u8], abbrev: &[u8], endian: Endian) -> Option<BTreeMap<Vec<u8>, u8>> {
     let sections = DebugSections { endian, info, abbrev, ..DebugSections::default() };
-    let missing = units(info, false, endian).unwrap();
+    let missing = units::<false>(info, endian).unwrap();
     let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
     let Discovery::Complete(contributions) = discover(&sections, &strings, &missing).unwrap() else {
         return None;
@@ -116,7 +116,7 @@ fn main_subprogram_uses_its_resolved_rust_namespace() {
     let end = start + 9; // Before the subprogram's attribute-list terminator.
     abbrev.splice(end..end, [0x6a, 0x19]); // DW_AT_main_subprogram, DW_FORM_flag_present.
     let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
-    let missing = units(&info, false, Endian::Little).unwrap();
+    let missing = units::<false>(&info, Endian::Little).unwrap();
     let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
     let Discovery::Complete(contributions) = discover(&sections, &strings, &missing).unwrap() else {
         panic!("complete Rust main discovery");
@@ -181,7 +181,7 @@ fn worker_counts_preserve_cu_order_scopes_origins_and_decline_order() {
         info.extend(unit);
         abbrev = declarations;
     }
-    let missing = units(&info, false, Endian::Little).unwrap();
+    let missing = units::<false>(&info, Endian::Little).unwrap();
     let strings = Strings { strings: &[], offsets: &[], line_strings: &[], lines: &[] };
     let mut expected = None;
     for workers in [1, 2, 4] {

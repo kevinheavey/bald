@@ -33,15 +33,14 @@ pub struct OutSect {
 }
 
 impl OutSect {
-    /// Whether the section is in `segment`, by its segment name.
+    /// Whether the output section belongs to `__DWARF`.
     #[inline]
-    pub fn in_segment(&self, segment: bald_macho_types::Segment) -> bool {
-        segment.is(&self.segname)
+    pub fn is_dwarf(&self) -> bool {
+        bald_macho_types::Segment::Dwarf.is(&self.segname)
     }
-    /// Whether the section is a `kind` one, by its name.
     #[inline]
-    pub fn is_section(&self, kind: bald_macho_types::SectionKind) -> bool {
-        kind.is(&self.sectname)
+    pub fn is_eh_frame(&self) -> bool {
+        bald_macho_types::SectionKind::EhFrame.is(&self.sectname)
     }
 }
 
@@ -159,8 +158,8 @@ pub fn indr_target<'a>(obj: &'a MachoObject, sym: &Nlist64) -> &'a [u8] {
     &rest[..stop]
 }
 
-fn stab(n_type: u8, n_strx: u32, n_sect: u8, n_desc: u16, n_value: u64) -> Nlist64 {
-    Nlist64 { n_strx, n_type, n_sect, n_desc, n_value }
+fn stab<const N_DESC: u16>(n_type: u8, n_strx: u32, n_sect: u8, n_value: u64) -> Nlist64 {
+    Nlist64 { n_strx, n_type, n_sect, n_desc: N_DESC, n_value }
 }
 
 /// Append a debug map, as ld64 does: the `__DWARF` sections are dropped, so
@@ -185,21 +184,21 @@ pub fn append_debug_map(
         // Three N_SO entries open a unit, as ld64 writes them: an empty one,
         // then the directory (trailing slash included), then the base name.
         let src = bald_macho_debug::dwarf_source_path(obj).unwrap_or_else(|| obj.name.clone());
-        syms.push(stab(N_SO, 0, 1, 0, 0));
+        syms.push(stab::<0>(N_SO, 0, 1, 0));
         let (dir, base) = match src.rfind('/') {
             Some(k) => (&src[..k + 1], &src[k + 1..]),
             None => ("", src.as_str()),
         };
         if !dir.is_empty() {
-            syms.push(stab(N_SO, strtab.intern(dir.as_bytes())?, 0, 0, 0));
+            syms.push(stab::<0>(N_SO, strtab.intern(dir.as_bytes())?, 0, 0));
         }
-        syms.push(stab(N_SO, strtab.intern(base.as_bytes())?, 0, 0, 0));
+        syms.push(stab::<0>(N_SO, strtab.intern(base.as_bytes())?, 0, 0));
         // N_OSO names the object to read DWARF from. Its value is a timestamp
         // ld64 uses to detect a stale object; 0 disables that check, which is
         // what keeps the output reproducible.
         let oso =
             oso_paths.resolve(&obj.name).with_context(|| format!("cannot resolve debug object path {}", obj.name))?;
-        syms.push(stab(N_OSO, strtab.intern(&oso)?, 0, 1, oso_paths.timestamp(&obj.name)?));
+        syms.push(stab::<1>(N_OSO, strtab.intern(&oso)?, 0, oso_paths.timestamp(&obj.name)?));
 
         // One entry per defined symbol, mapping it to where it landed. A
         // function needs its SIZE too, as a second N_FUN with an empty name.
@@ -212,7 +211,7 @@ pub fn append_debug_map(
                 // A sectionless GSYM lets the final linker describe its eventual
                 // allocation while keeping this declaration's source owner.
                 if let Some((section, address)) = located(oi, syi, sym) {
-                    syms.push(stab(N_GSYM, strtab.intern(obj.sym_name(sym))?, section, 0, address));
+                    syms.push(stab::<0>(N_GSYM, strtab.intern(obj.sym_name(sym))?, section, address));
                 }
                 continue;
             }
@@ -249,18 +248,18 @@ pub fn append_debug_map(
                     // N_BNSYM/N_ENSYM bracket the pair, both carrying the
                     // function's ADDRESS, as ld64 writes them; ld64's own
                     // reader requires them.
-                    syms.push(stab(N_BNSYM, 0, n_sect, 0, addr));
-                    syms.push(stab(N_FUN, name, n_sect, 0, addr));
-                    syms.push(stab(N_FUN, 0, 0, 0, end.saturating_sub(value)));
-                    syms.push(stab(N_ENSYM, 0, n_sect, 0, addr));
+                    syms.push(stab::<0>(N_BNSYM, 0, n_sect, addr));
+                    syms.push(stab::<0>(N_FUN, name, n_sect, addr));
+                    syms.push(stab::<0>(N_FUN, 0, 0, end.saturating_sub(value)));
+                    syms.push(stab::<0>(N_ENSYM, 0, n_sect, addr));
                 } else {
                     let n_type = if sym.is_ext() { N_GSYM } else { N_STSYM };
-                    syms.push(stab(n_type, name, n_sect, 0, addr));
+                    syms.push(stab::<0>(n_type, name, n_sect, addr));
                 }
             }
         }
         // Closes the compile unit.
-        syms.push(stab(N_SO, 0, 1, 0, 0));
+        syms.push(stab::<0>(N_SO, 0, 1, 0));
     }
     Ok(())
 }

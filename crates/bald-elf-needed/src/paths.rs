@@ -20,21 +20,21 @@ pub(crate) const HOST_LIST_SEPARATOR: u8 = if cfg!(windows) { b';' } else { b':'
 pub(crate) fn host_option_lists(values: &[String]) -> anyhow::Result<Vec<PathBuf>> {
     let mut out = Vec::new();
     for value in values {
-        out.extend(split_list(&restore(value.as_bytes()), "", HOST_LIST_SEPARATOR)?);
+        out.extend(split_list::<HOST_LIST_SEPARATOR>(&restore(value.as_bytes()), "")?);
     }
     Ok(out)
 }
 /// Target (ELF loader) paths: `/x` is absolute on every host, so these
 /// check `has_root`, which Windows also reports for a drive-less `/x`.
 pub(crate) fn native_list(value: &[u8], sysroot: &str) -> anyhow::Result<Vec<PathBuf>> {
-    split_list(value, sysroot, b':')
+    split_list::<b':'>(value, sysroot)
 }
-fn split_list(value: &[u8], sysroot: &str, separator: u8) -> anyhow::Result<Vec<PathBuf>> {
+fn split_list<const SEPARATOR: u8>(value: &[u8], sysroot: &str) -> anyhow::Result<Vec<PathBuf>> {
     if value.is_empty() {
         return Ok(Vec::new());
     }
     value
-        .split(|&byte| byte == separator)
+        .split(|&byte| byte == SEPARATOR)
         .map(|entry| {
             let path = bald_script_text::native_path(entry).map_err(anyhow::Error::msg)?;
             Ok(if !sysroot.is_empty() && path.has_root() {
@@ -206,17 +206,10 @@ fn expand(context: &InputContext<'_>, base: &Path, pattern: &Path, budget: &mut 
     paths.sort();
     Ok(paths)
 }
-/// String-only cache proofs cannot certify native byte paths. The existing
-/// input-reader sentinel forces a fresh link instead of proving a lossy alias.
+/// Force a fresh link when a string-only cache proof cannot certify a native path.
 pub(super) fn note_native(context: &InputContext<'_>, path: &Path) {
-    if path.to_str().is_none() && context.cache_recorder().is_enabled() {
-        bald_input_cache_state::note_input(
-            context.cache_recorder(),
-            "\0non-UTF8 ld.so.conf path",
-            &[],
-            bald_input_name::NoteTime { mtime_ns: 0, stamp: 0 },
-            false,
-        );
+    if path.to_str().is_none() {
+        bald_input_cache_state::veto_null(context.cache_recorder());
     }
 }
 /// Record the exact enumeration, including empty intermediate directories.
@@ -298,7 +291,7 @@ mod tests {
         let host = if cfg!(windows) { &br"C:\a;D:\b"[..] } else { &b"/a:/b"[..] };
         let expected = if cfg!(windows) { [r"C:\a", r"D:\b"] } else { ["/a", "/b"] };
         assert_eq!(
-            super::split_list(host, "", super::HOST_LIST_SEPARATOR).unwrap(),
+            super::split_list::<{ super::HOST_LIST_SEPARATOR }>(host, "").unwrap(),
             expected.map(std::path::PathBuf::from)
         );
     }

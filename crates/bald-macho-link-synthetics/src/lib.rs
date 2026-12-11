@@ -214,31 +214,28 @@ pub fn add(request: SyntheticRequest<'_>) -> Result<SyntheticSections> {
             ((None, 0), (None, 0), (None, 0))
         } else {
             (
-                append_objc(
+                append_objc::<S_CSTRING_LITERALS>(
                     out_secs,
                     &routing,
                     "__TEXT",
                     "__objc_methname",
-                    S_CSTRING_LITERALS,
                     0,
                     u64::try_from(objc_methname_size)
                         .map_err(|error| int_context(error, "Mach-O Objective-C method-name section exceeds u64"))?,
                 )?,
-                append_objc(
+                append_objc::<{ S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS }>(
                     out_secs,
                     &routing,
                     "__TEXT",
                     "__objc_stubs",
-                    S_REGULAR | S_ATTR_PURE_INSTRUCTIONS | S_ATTR_SOME_INSTRUCTIONS,
                     objc_stub_align,
                     table_size(objc_stub_names.len(), objc_stub_size, "Objective-C stub section")?,
                 )?,
-                append_objc(
+                append_objc::<{ S_LITERAL_POINTERS | S_ATTR_NO_DEAD_STRIP }>(
                     out_secs,
                     &routing,
                     "__DATA",
                     "__objc_selrefs",
-                    S_LITERAL_POINTERS | S_ATTR_NO_DEAD_STRIP,
                     3,
                     table_size(objc_stub_names.len(), 8, "Objective-C selector-reference section")?,
                 )?,
@@ -316,15 +313,15 @@ fn add_section_if(out_secs: &mut Vec<OutSec>, condition: bool, section: OutSec) 
     condition.then(|| push_section(out_secs, section))
 }
 
-fn append_objc(
+fn append_objc<const FLAGS: u32>(
     out_secs: &mut Vec<OutSec>,
     routing: &bald_macho_section_renames::Routing,
     segment: &str,
     sectname: &str,
-    flags: u32,
     align_pow2: u32,
     size: u64,
 ) -> Result<(Option<OutputSectionId>, u64)> {
+    let flags = FLAGS;
     let (segment, sectname) = routing.synthetic(segment, sectname);
     if let Some(index) = out_secs.iter().position(|item| item.segname == segment && item.sectname == sectname) {
         let base = out_secs[index].size;

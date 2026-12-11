@@ -194,14 +194,20 @@ pub type OutputWriter<'a> = dyn FnMut(usize, &mut dyn FnMut(&mut [u8]) -> Result
 /// an output can prepare that much before the writer runs.
 pub type SizeHint<'a> = dyn Fn(usize) + Sync + 'a;
 
+pub struct OutputWriters<'a, 'writer> {
+    pub size_hint: &'a SizeHint<'writer>,
+    pub full: &'a mut OutputWriter<'writer>,
+    pub stripped: Option<&'a mut OutputWriter<'writer>>,
+}
+
 pub fn info_stream(guid: [u8; 16], named: &[(String, u32)]) -> Result<Vec<u8>> {
     injected::info_stream(guid, named)
 }
 
-pub fn begin_symbol_record(out: &mut Vec<u8>, kind: u16) -> usize {
+pub fn begin_symbol_record<const KIND: u16>(out: &mut Vec<u8>) -> usize {
     let start = out.len();
     out.extend_from_slice(&[0, 0]);
-    push16(out, kind);
+    push16(out, KIND);
     start
 }
 

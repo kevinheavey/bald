@@ -271,7 +271,7 @@ fn parse_with(
                 "--no-print-gc-sections" => print_gc = false,
                 "--build-id" => build_id.select(inline),
                 "-O" => {
-                    opts.optimize = (bald_args_spelling::numbers::llvm_signed(value()?, 10)
+                    opts.optimize = (bald_args_spelling::numbers::llvm_signed::<10>(value()?)
                         .context("invalid optimization level")? as u32)
                         .min(255) as u8
                 }
@@ -394,7 +394,7 @@ fn parse_with(
                 "--no-fatal-warnings" => opts.fatal_warnings = false,
                 "--no-shlib-sigcheck" => opts.check_shared_signatures = false,
                 "--error-limit" => {
-                    opts.error_limit = bald_args_spelling::numbers::llvm_signed(value()?, 10)
+                    opts.error_limit = bald_args_spelling::numbers::llvm_signed::<10>(value()?)
                         .ok_or_else(|| literal("invalid error limit"))? as usize
                 }
                 "--color-diagnostics" | "--no-color-diagnostics" => color_option = Some(arg),
@@ -515,10 +515,10 @@ fn parse_with(
         if help {
             print!("{HELP}");
         } else {
-            print!("{}", bald_args_gnu_defaults::lld_version(false));
+            print!("{}", bald_args_gnu_defaults::lld_version::<false>());
         }
     } else if print_version {
-        let version = bald_args_gnu_defaults::lld_version(false);
+        let version = bald_args_gnu_defaults::lld_version::<false>();
         if bald_wasm_options::names_stdout(&opts.output) {
             eprint!("{version}");
         } else {
@@ -540,7 +540,7 @@ fn parse_with(
     let interfaces = output.interfaces(memory_names, table, threading);
     let limits = memory.as_ref().map(Requests::resolve).transpose();
     let (partitions, threads) = match &workers {
-        Some(requests) => (requests.partition_count(), requests.linker_workers(bald_env::MAX_THREADS)),
+        Some(requests) => (requests.partition_count(), requests.linker_workers::<{ bald_env::MAX_THREADS }>()),
         None => (Ok(Default::default()), Ok(None)),
     };
     let build_id_error = build_id.apply_to(&mut opts.build_id).err();

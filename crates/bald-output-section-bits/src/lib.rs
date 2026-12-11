@@ -30,8 +30,8 @@ impl HostedInputs {
     const LAZY_BINDING_SLOTS: u8 = 16;
     /// Generated PLT slots share this section and may be written after startup.
     #[inline]
-    pub fn set_lazy_binding_slots(&mut self, value: bool) {
-        self.0 = (self.0 & !Self::LAZY_BINDING_SLOTS) | (u8::from(value) << 4);
+    pub fn set_lazy_binding_slots<const VALUE: bool>(&mut self) {
+        self.0 = (self.0 & !Self::LAZY_BINDING_SLOTS) | (u8::from(VALUE) << 4);
     }
     #[inline]
     pub const fn lazy_binding_slots(self) -> bool {

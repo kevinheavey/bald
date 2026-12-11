@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-arithmetic.workspace = true
 bald-binary-read.workspace = true
 anyhow.workspace = true
 bald-elf-ppc64.workspace = true

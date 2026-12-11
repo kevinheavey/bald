@@ -7,11 +7,10 @@ use std::process::Command;
 use bald_test_support_base::cross::Cross;
 
 fn setup() -> Option<Cross> {
-    Cross::glibc(
+    Cross::glibc::<false>(
         "sparc64-linux-gnu-",
         &["qemu-sparc64-static", "qemu-sparc64"],
         "/usr/sparc64-linux-gnu",
-        false,
         "skipping: no sparc64-linux-gnu toolchain, sysroot or qemu-sparc64",
     )
 }

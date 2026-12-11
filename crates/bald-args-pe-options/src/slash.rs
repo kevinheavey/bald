@@ -240,6 +240,9 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     } else if state.pe.debug && state.pe.pdb.is_none() || unnamed {
         state.pe.pdb = Some(side_output("pdb"));
     }
+    if state.pe.pdb.is_none() {
+        state.pe.pdb_stripped = None;
+    }
     // lld-link: a map without a file name goes beside the output, as `.map`.
     for map in [&mut state.pe.lld_map, &mut state.pe.map].into_iter().flatten() {
         if map.as_os_str().is_empty() {

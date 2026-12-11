@@ -528,15 +528,15 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     if tls_base.is_none() {
         if let Some(base) = common_base {
             for (gidx, offset) in common_offsets {
-                resolution.globals[gidx.index()].value = SymbolValue::resolved(base + offset);
+                resolution.values.set(*gidx, SymbolValue::resolved(base + offset));
             }
         }
     } else {
         for (gidx, offset) in common_offsets {
-            let global = &mut resolution.globals[gidx.index()];
+            let global = &resolution.globals[gidx.index()];
             let base = if global.tls & bald_resolve_types::TLS_COMMON != 0 { tls_base } else { common_base };
             if let Some(base) = base {
-                global.value = SymbolValue::resolved(base + offset);
+                resolution.values.set(*gidx, SymbolValue::resolved(base + offset));
             }
         }
     }

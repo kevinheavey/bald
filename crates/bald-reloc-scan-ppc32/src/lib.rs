@@ -228,7 +228,8 @@ impl RelocScan for Ppc32 {
                 let relaxed = s.cx.common.lld
                     && !shared
                     && gd_marker(s.relas, s.index).is_some_and(|marker| {
-                        s.cx.with_flag(s.cx.global(marker.sym() as usize), bald_reloc_scan::GF_INTERPOSABLE).is_none()
+                        s.cx.with_flag::<{ bald_reloc_scan::GF_INTERPOSABLE }>(s.cx.global(marker.sym() as usize))
+                            .is_none()
                     });
                 if !relaxed {
                     out.call(s);

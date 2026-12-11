@@ -254,7 +254,7 @@ impl<'a> Lto<'a> {
         metadata: Metadata<'a>,
         opts: &crate::Options,
     ) -> Result<()> {
-        self.add_metadata_traced(name, bytes, metadata, opts, true)
+        self.add_metadata_traced::<true>(name, bytes, metadata, opts)
     }
     pub fn add_lazy_metadata(
         &mut self,
@@ -263,15 +263,14 @@ impl<'a> Lto<'a> {
         metadata: Metadata<'a>,
         opts: &crate::Options,
     ) -> Result<()> {
-        self.add_metadata_traced(name, bytes, metadata, opts, false)
+        self.add_metadata_traced::<false>(name, bytes, metadata, opts)
     }
-    fn add_metadata_traced(
+    fn add_metadata_traced<const TRACED: bool>(
         &mut self,
         name: &str,
         bytes: &'a [u8],
         metadata: Metadata<'a>,
         opts: &crate::Options,
-        traced: bool,
     ) -> Result<()> {
         let memory64 = metadata.triple.starts_with(b"wasm64");
         ensure!(
@@ -279,7 +278,7 @@ impl<'a> Lto<'a> {
             "memory width mismatch in LTO input"
         );
         self.memory64 = Some(memory64);
-        if traced {
+        if TRACED {
             trace(name, &metadata, opts);
         }
         self.inputs.push((bytes, metadata));
@@ -445,11 +444,8 @@ impl<'a> Lto<'a> {
             crate::comdat::Selection::empty(self.inputs.len())
         };
         self.winning_comdats = groups.won.clone();
-        let compiler_names: Vec<_> = self
-            .names
-            .iter()
-            .map(|name| bald_input_archive::lto::encoded_name(name, bald_input_archive::lto::Port::Elf))
-            .collect();
+        let compiler_names: Vec<_> =
+            self.names.iter().map(|name| bald_input_archive::lto::encoded_llvm_name(name)).collect();
         let saved_output = opts
             .saved_lto
             .as_ref()
@@ -458,10 +454,8 @@ impl<'a> Lto<'a> {
                 saved.begin(&names)
             })
             .transpose()?;
-        let skipped_names: Vec<_> = skipped
-            .iter()
-            .map(|name| bald_input_archive::lto::encoded_name(name, bald_input_archive::lto::Port::Elf).into_owned())
-            .collect();
+        let skipped_names: Vec<_> =
+            skipped.iter().map(|name| bald_input_archive::lto::encoded_llvm_name(name).into_owned()).collect();
         let mut adapter = opts.lto_adapter.clone();
         bald_wasm_options::thin_outputs::check_thin_outputs(opts, &compiler_names, &skipped_names)?;
         adapter.stage_wasm_temps = opts.saved_lto.is_some();

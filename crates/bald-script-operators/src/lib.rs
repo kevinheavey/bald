@@ -54,16 +54,16 @@ impl std::fmt::Display for DivisionByZero {
 impl std::error::Error for DivisionByZero {}
 
 #[inline(always)]
-pub fn eval(op: BinOp, x: u64, y: u64, lld: bool) -> Result<u64, bald_error::Diagnostic> {
+pub fn eval<const LLD: bool>(op: BinOp, x: u64, y: u64) -> Result<u64, bald_error::Diagnostic> {
     Ok(match op {
         BinOp::Add => x.wrapping_add(y),
         BinOp::Sub => x.wrapping_sub(y),
         BinOp::Mul => x.wrapping_mul(y),
         BinOp::Div | BinOp::Mod if y == 0 => {
-            return Err(bald_error::Diagnostic::from_cause(bald_error_core::ErrorKind::InvalidInput, DivisionByZero));
+            return Err(bald_error::Diagnostic::from_cause(DivisionByZero));
         }
-        BinOp::Div if lld => x / y,
-        BinOp::Mod if lld => x % y,
+        BinOp::Div if LLD => x / y,
+        BinOp::Mod if LLD => x % y,
         // GNU ld divides as signed numbers.
         BinOp::Div => (x as i64).wrapping_div(y as i64) as u64,
         BinOp::Mod => (x as i64).wrapping_rem(y as i64) as u64,

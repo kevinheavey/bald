@@ -109,7 +109,8 @@ fn materialized_alternates_match_reference_publics_and_function_types() {
                 ..PeOptions::default()
             };
             let mut timer = bald_timing::Timer::new(false, false, std::time::Instant::now(), None, None);
-            let output = bald_pe_write_link::link_with_pdb_timed(&objects, &[], &opts, &mut timer, None).unwrap();
+            let output =
+                bald_pe_write_link::link_with_pdb_timed(&objects, (&[], None), &opts, &mut timer, None).unwrap();
             std::fs::write(&pdb, output.pdb.unwrap()).unwrap();
             let reference_pdb = dir.path().join("ref.pdb");
             run(Command::new(&reference)

@@ -450,14 +450,15 @@ pub fn pdb_command_line<'a>(
 }
 
 /// `/LINKREPROFULLPATHRSP`: absolute native input paths, Windows-quoted.
-pub fn full_path_rsp(paths: &[std::path::PathBuf]) -> Vec<u8> {
+pub fn full_path_rsp(paths: &[(&str, std::path::PathBuf)]) -> Vec<u8> {
     let mut out = Vec::new();
-    for path in paths {
+    for (prefix, path) in paths {
         if path.as_os_str().as_encoded_bytes().starts_with(b"<") {
             continue;
         }
         let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
         out.push(b'"');
+        out.extend_from_slice(prefix.as_bytes());
         let mut slashes = 0;
         for &byte in path.as_os_str().as_encoded_bytes() {
             if byte == b'\\' {
@@ -523,4 +524,32 @@ mod tests {
         assert_eq!(kill_at("?f@@YAXXZ"), None);
         assert_eq!(kill_at("a@b"), None);
     }
+}
+
+/// What section planning adds of its own: debug records, guard tables,
+/// padding and the requested section order.
+#[derive(Clone, Copy)]
+pub struct SyntheticOptions<'a> {
+    /// The extended DLL characteristics record (CET_COMPAT is 1); zero writes none.
+    pub ex_dll_characteristics: u32,
+    /// `/BUILD-ID`: a CodeView record even without a PDB.
+    pub build_id: bool,
+    pub build_id_guid: Option<[u8; 16]>,
+    /// GNU ld's `.buildid` section for the debug directory.
+    pub gnu_debug_directory: bool,
+    /// lld-link's `/DEBUG:DWARF`: a CodeView record of zeros.
+    pub debug_record: bool,
+    /// `/NODBGDIRMERGE`: the debug directory in its own `.cvinfo` section.
+    pub separate_debug_directory: bool,
+    pub guard_cf: bool,
+    pub function_pad_min: u32,
+    pub timestamp: u32,
+    pub machine: u16,
+    pub section_alignment: u32,
+    pub pdb_path: Option<&'a str>,
+    pub repro: bool,
+    /// `/FORCE:UNRESOLVED`: undefined symbols become absolute zero.
+    pub force_unresolved: bool,
+    /// lld-link's `/SECTIONLAYOUT`: these output sections first, in order.
+    pub section_layout: &'a [Vec<u8>],
 }

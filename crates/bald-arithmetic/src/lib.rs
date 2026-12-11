@@ -53,6 +53,12 @@ pub const fn checked_range(start: usize, width: usize) -> Option<Range<usize>> {
     }
 }
 
+/// The bits of a signed 32-bit relocation field, if the value fits.
+#[inline(always)]
+pub fn signed_word32(value: i64) -> Option<u32> {
+    i32::try_from(value).ok().map(|word| word as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -17,6 +17,7 @@ NO_ORACLE = base.NO_ORACLE
 OTHER_OBJECT = base.OTHER_OBJECT
 LIBDEF = base.LIBDEF
 DYN_TYPES = base.DYN_TYPES
+check_run_value = base.check_run_value
 cell_source = base.cell_source
 assembler = base.assembler
 

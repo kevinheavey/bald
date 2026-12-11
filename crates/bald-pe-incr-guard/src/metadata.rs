@@ -53,13 +53,12 @@ pub(crate) fn rows(object: &CoffObject<'_>, layout: &Layout, active: Policies) -
     Ok(rows)
 }
 
-fn address(
+fn address<const EXPLICIT: bool>(
     state: &State,
     object: &CoffObject<'_>,
     layout: &Layout,
     index: usize,
     kind: usize,
-    explicit: bool,
     guard: &Guard<'_>,
 ) -> Option<u64> {
     let symbol = object.symbols.get(index)?;
@@ -67,7 +66,7 @@ fn address(
     if layout.public.get(index).is_some_and(|&rva| rva != NO_RVA) {
         let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
         let out = layout.outs.get(si).copied().flatten()?;
-        return (explicit || kind != 0 || executable(out) && symbol.sym_type & 0x30 == 0x20)
+        return (EXPLICIT || kind != 0 || executable(out) && symbol.sym_type & 0x30 == 0x20)
             .then_some(layout.public[index]);
     }
     if symbol.storage_class == IMAGE_SYM_CLASS_STATIC {
@@ -76,7 +75,7 @@ fn address(
     let name = object.symbol_name(symbol);
     // An address an uninstrumented object takes by name is a FID only for
     // an input's COFF function, as the full link (`bald-pe-security`) asks.
-    let function = |out: u32| executable(out) && (explicit || guard.untyped.binary_search(&name_key(name)).is_err());
+    let function = |out: u32| executable(out) && (EXPLICIT || guard.untyped.binary_search(&name_key(name)).is_err());
     if name.starts_with(b"__") {
         let pe32 = state.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386;
         for (i, &table) in TABLE_NAMES.iter().enumerate().skip(kind) {
@@ -115,7 +114,7 @@ pub(crate) fn values(
         Ok(())
     };
     for &index in rows {
-        if let Some(rva) = address(state, object, layout, index, kind, true, guard) {
+        if let Some(rva) = address::<true>(state, object, layout, index, kind, guard) {
             add(rva)?;
         }
     }
@@ -131,7 +130,7 @@ pub(crate) fn values(
                     if pe32 && reloc.rtype == IMAGE_REL_I386_REL32 {
                         continue;
                     }
-                    if let Some(rva) = address(state, object, layout, reloc.symbol.index(), kind, false, guard) {
+                    if let Some(rva) = address::<false>(state, object, layout, reloc.symbol.index(), kind, guard) {
                         add(rva)?;
                     }
                 }

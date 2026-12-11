@@ -14,17 +14,17 @@ const _: () = assert!(std::mem::size_of::<Binding>() == 32);
 const _: () = assert!(std::mem::size_of::<Binding>() <= std::mem::size_of::<(u128, Resolved)>());
 impl Binding {
     #[inline]
-    pub fn new(key: u128, resolved: Resolved, weak: bool) -> Self {
+    pub fn new<const WEAK: bool>(key: u128, resolved: Resolved) -> Self {
         let (kind, value, section) = match resolved {
             Resolved::Defined { rva, out } => (0u64, rva, u64::from(out)),
             Resolved::Absolute(value) => (1, value, 0),
             Resolved::Address(value) => (2, value, 0),
             Resolved::Gone => (3, 0, 0),
         };
-        Self { key, value, tag: kind | (u64::from(weak && kind != 3) << 4) | (section << 8) }
+        Self { key, value, tag: kind | (u64::from(WEAK && kind != 3) << 4) | (section << 8) }
     }
     pub fn direct((key, value): (u128, Resolved)) -> Self {
-        Self::new(key, value, false)
+        Self::new::<false>(key, value)
     }
     #[inline]
     pub fn is_weak(&self) -> bool {

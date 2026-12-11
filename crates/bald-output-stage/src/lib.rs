@@ -105,11 +105,28 @@ pub fn publish(working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> 
         }
         Ok(_) => {}
     }
-    if exchange(working, path).is_ok() {
-        return Ok(Some(working.to_owned()));
+    // Another link may move `path` aside between the check above and the
+    // exchange or rename below: with the working file still here, it is then
+    // simply renamed into place.
+    let vanished = |error: &std::io::Error| {
+        error.kind() == std::io::ErrorKind::NotFound && std::fs::symlink_metadata(working).is_ok()
+    };
+    match exchange(working, path) {
+        Ok(()) => return Ok(Some(working.to_owned())),
+        Err(error) if vanished(&error) => {
+            rename(working, path)?;
+            return Ok(None);
+        }
+        Err(_) => {}
     }
     let aside = aside_path(path, working).ok_or_else(|| std::io::Error::other("output has no file name"))?;
-    rename(path, &aside)?;
+    if let Err(error) = rename(path, &aside) {
+        if !vanished(&error) {
+            return Err(error);
+        }
+        rename(working, path)?;
+        return Ok(None);
+    }
     if let Err(error) = rename(working, path) {
         let _ = rename(&aside, path);
         return Err(error);

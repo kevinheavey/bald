@@ -47,7 +47,7 @@ impl Drop for Ready {
 /// Prepare a fresh inode. Small executables copy sequentially: scattered APFS
 /// COW faults cost more than copying their bytes. Larger files and side artifacts
 /// share their blocks where supported; unsupported filesystems return None.
-pub fn copy(source: &File, path: &Path, executable: bool) -> io::Result<Option<Ready>> {
+pub fn copy<const EXECUTABLE: bool>(source: &File, path: &Path) -> io::Result<Option<Ready>> {
     #[cfg(target_os = "macos")]
     {
         use std::os::fd::AsRawFd as _;
@@ -58,14 +58,14 @@ pub fn copy(source: &File, path: &Path, executable: bool) -> io::Result<Option<R
         // Bounded to 2 MiB: larger images must keep work proportional to
         // changed pages, rather than copying the entire executable.
         let len = source.metadata()?.len();
-        if executable && len <= 2 << 20 {
+        if EXECUTABLE && len <= 2 << 20 {
             use std::io::Write as _;
             use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
             let file = File::options()
                 .read(true)
                 .write(true)
                 .create_new(true)
-                .mode(bald_output_stage::output_mode(executable))
+                .mode(bald_output_stage::output_mode(EXECUTABLE))
                 .open(path)?;
             bald_output_stage::cleanup::remember(path);
             let ready = Ready { file: Some(file), path: path.to_owned(), _staging: None };
@@ -90,7 +90,7 @@ pub fn copy(source: &File, path: &Path, executable: bool) -> io::Result<Option<R
         bald_output_stage::cleanup::remember(path);
         drop(change);
         let ready = Ready { file: Some(file), path: path.to_owned(), _staging: None };
-        let mode = bald_output_stage::output_mode(executable);
+        let mode = bald_output_stage::output_mode(EXECUTABLE);
         if ready.file().metadata()?.permissions().mode() & 0o7777 != mode {
             ready.file().set_permissions(std::fs::Permissions::from_mode(mode))?;
         }
@@ -98,22 +98,20 @@ pub fn copy(source: &File, path: &Path, executable: bool) -> io::Result<Option<R
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (source, path, executable);
+        let _ = (source, path);
         Ok(None)
     }
 }
 
-fn fresh(path: &Path, executable: bool) -> io::Result<Ready> {
+fn fresh_executable(path: &Path) -> io::Result<Ready> {
     let change = bald_output_stage::cleanup::WorkingFileGuard::new()?;
     let mut options = File::options();
     options.read(true).write(true).create_new(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(bald_output_stage::output_mode(executable));
+        options.mode(bald_output_stage::output_mode(true));
     }
-    #[cfg(not(unix))]
-    let _ = executable;
     let file = options.open(path)?;
     bald_output_stage::cleanup::remember(path);
     let ready = Ready { file: Some(file), path: path.to_owned(), _staging: None };
@@ -124,18 +122,18 @@ fn fresh(path: &Path, executable: bool) -> io::Result<Ready> {
 pub struct Pending(Option<std::sync::mpsc::Receiver<io::Result<Option<Ready>>>>);
 
 impl Pending {
+    /// Prepare an executable inode in the background.
     pub fn start(
         source: Option<&File>,
         path: PathBuf,
-        executable: bool,
         staging: bald_output_stage::staging::Staging,
     ) -> io::Result<Self> {
         let source = source.map(File::try_clone).transpose()?;
         let (send, receive) = std::sync::mpsc::sync_channel(1);
         rayon::spawn(move || {
             let result = match source {
-                Some(source) => copy(&source, &path, executable),
-                None => fresh(&path, executable).map(Some),
+                Some(source) => copy::<true>(&source, &path),
+                None => fresh_executable(&path).map(Some),
             }
             .map(|ready| {
                 ready.map(|mut ready| {

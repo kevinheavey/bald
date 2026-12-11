@@ -19,7 +19,7 @@ fn info(version: u16, root: &[u8]) -> Vec<u8> {
     info
 }
 fn record(s: &DebugSections<'_>) -> Vec<u8> {
-    let unit = super::super::units(s.info, false, s.endian).unwrap().remove(0);
+    let unit = super::super::units::<false>(s.info, s.endian).unwrap().remove(0);
     let mut spans = Vec::new();
     let mut trace = |kind, at, len, present| spans.push((kind, at, len, present));
     let ranges = coalesce(decoded_ranges(s, &unit, &mut trace).unwrap(), s.zero_is_mapped, unit.addr_size);
@@ -145,6 +145,6 @@ fn dwarf5_ranges_without_rnglists_are_unknown_not_malformed() {
     let abbrev = [1, 0x11, 0, DW_AT_RANGES as u8, DW_FORM_SEC_OFFSET as u8, 0, 0, 0];
     let info = info(5, &root);
     let sections = DebugSections { info: &info, abbrev: &abbrev, ..DebugSections::default() };
-    let unit = super::super::units(&info, false, sections.endian).unwrap().remove(0);
+    let unit = super::super::units::<false>(&info, sections.endian).unwrap().remove(0);
     assert_eq!(super::super::unit_ranges(&sections, &unit).unwrap(), []);
 }

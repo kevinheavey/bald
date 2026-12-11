@@ -126,7 +126,7 @@ pub fn prepare(
     if generation == [0; 16] {
         return None;
     }
-    let file = bald_input_cache_io::open_regular(cache.output_path()?, false).ok()?;
+    let file = bald_input_cache_io::open_regular::<false>(cache.output_path()?).ok()?;
     // SAFETY: generic proof established this output; the view remains read-only.
     let image = unsafe { memmap2::Mmap::map(&file) }.ok()?;
     let kind = match image.get(18..20)? {

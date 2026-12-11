@@ -10,8 +10,6 @@ rust-version.workspace = true
 
 [dependencies]
 bald-elf-abi.workspace = true
-
-[dev-dependencies]
 bytemuck.workspace = true
 
 [[bench]]

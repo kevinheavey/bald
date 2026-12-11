@@ -249,7 +249,7 @@ pub fn read<'a>(
     let mut properties = image.elf.find(b".note.gnu.property").is_some();
     for (i, (key, object)) in all.iter().enumerate() {
         if selected[i] || old.contains(key.as_str()) {
-            if !plain[i] || !ordinary(object, true) {
+            if !plain[i] || !ordinary::<true>(object) {
                 return None;
             }
             properties |= object.elf.find(b".note.gnu.property").is_some();

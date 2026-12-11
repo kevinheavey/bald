@@ -93,8 +93,8 @@ pub fn next_member(body_start: usize, stored_size: usize) -> Option<usize> {
 
 /// Prefer the GNU /newline terminator, then the caller's dialect fallback.
 #[inline]
-pub fn long_name_end(entry: &[u8], fallback: u8) -> Option<usize> {
-    if fallback == 0 {
+pub fn long_name_end<const FALLBACK: u8>(entry: &[u8]) -> Option<usize> {
+    if FALLBACK == 0 {
         // Stop at the first GNU terminator or NUL. Looking for NUL first
         // would rescan the remaining GNU name table for every member.
         return memchr::memchr2_iter(0, b'\n', entry).find_map(|at| {
@@ -113,7 +113,7 @@ pub fn long_name_end(entry: &[u8], fallback: u8) -> Option<usize> {
     memchr::memchr_iter(b'\n', entry)
         .find(|&at| at > 0 && entry[at - 1] == b'/')
         .map(|at| at - 1)
-        .or_else(|| memchr::memchr(fallback, entry))
+        .or_else(|| memchr::memchr(FALLBACK, entry))
 }
 
 /// A GNU member's name: "/<digits>" indexes the long-name table, whose
@@ -125,7 +125,7 @@ pub fn gnu_member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Option<&'a 
         // Only the digits are the offset, as with bfd's `strtol`: GNU ar pads
         // some thin-archive references with a trailing '/' after the spaces.
         let entry = long_names.get(leading_decimal(rest)?..)?;
-        let end = long_name_end(entry, b'\n').unwrap_or(entry.len());
+        let end = long_name_end::<b'\n'>(entry).unwrap_or(entry.len());
         return Some(&entry[..end]);
     }
     let end = field
@@ -219,15 +219,15 @@ mod tests {
         assert_eq!(decimal_field(b" 123"), None);
         assert_eq!(leading_decimal(b"123 /"), Some(123));
         assert_eq!(leading_decimal(b"999999999999999999999999999999999"), None);
-        assert_eq!(long_name_end(b"dir/a.o/\n", 0), Some(7));
-        assert_eq!(long_name_end(b"dir/a.o\0", 0), Some(7));
-        assert_eq!(long_name_end(b"dir/a.o\0", b'\n'), None);
-        assert_eq!(long_name_end(b"dir/a.o\n", b'\n'), Some(7));
+        assert_eq!(long_name_end::<0>(b"dir/a.o/\n"), Some(7));
+        assert_eq!(long_name_end::<0>(b"dir/a.o\0"), Some(7));
+        assert_eq!(long_name_end::<b'\n'>(b"dir/a.o\0"), None);
+        assert_eq!(long_name_end::<b'\n'>(b"dir/a.o\n"), Some(7));
     }
     #[test]
     fn nul_terminated_names_do_not_consume_later_gnu_entries() {
-        assert_eq!(long_name_end(b"first.o\0second.o/\n", 0), Some(7));
-        assert_eq!(long_name_end(b"dir/new\nline.o/\n", b'\n'), Some(14));
+        assert_eq!(long_name_end::<0>(b"first.o\0second.o/\n"), Some(7));
+        assert_eq!(long_name_end::<b'\n'>(b"dir/new\nline.o/\n"), Some(14));
     }
 }
 

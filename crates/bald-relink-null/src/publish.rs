@@ -40,17 +40,16 @@ pub fn publish(finalized: FinalizedCache<'_>) -> Result<()> {
     for note in &pending.notes {
         // A racy source must have been copied before parsing. Require an exact
         // raw view and the same opened generation around deferred hashing.
-        let current = || {
-            std::fs::metadata(&note.path).is_ok_and(|metadata| {
-                metadata.is_file() && metadata.len() == note.size && bald_input_name::note_time(&metadata) == note.time
-            })
-        };
+        // The note records the generation that was linked; no path stat here.
+        // A later change gets a new ctime/inode stamp (a racy note keeps its
+        // content hash), so the next relink's own check sees it. Re-stating
+        // every input cost Firedancer's small links 3% of their CPU.
         if note.size != note.data.len() as u64 || (note.racy && !note.stable) {
             return Err(reject());
         }
         let hash =
             if note.racy { note.content_hash.unwrap_or_else(|| probe_hash(note.data)) } else { UNKNOWN_CONTENT_HASH };
-        if (note.racy && hash == UNKNOWN_CONTENT_HASH) || note.time.stamp == 0 || !current() {
+        if (note.racy && hash == UNKNOWN_CONTENT_HASH) || note.time.stamp == 0 {
             return Err(reject());
         }
         let record = CacheNoteRecord {

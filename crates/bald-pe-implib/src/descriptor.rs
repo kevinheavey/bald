@@ -32,20 +32,20 @@ pub(crate) struct Section<'a> {
 type Symbol<'a> = (&'a [u8], i16, u8);
 
 /// The three members and the symbols each defines, in archive order.
-pub(crate) fn members(machine: u16, dll_name: &[u8], gnu: bool) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+pub(crate) fn members<const GNU: bool>(machine: u16, dll_name: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
     // llvm's sys::path::stem: `nd.dll` is `nd`.
     let library = dll_name.rfind_byte(b'.').map_or(dll_name, |at| &dll_name[..at]);
     let mut gnu_library = Vec::new();
-    if gnu && machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {
+    if GNU && machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 {
         gnu_library.push(b'_');
     }
-    if gnu {
+    if GNU {
         gnu_library.extend(dll_name.iter().map(|&c| if c.is_ascii_alphanumeric() { c } else { b'_' }));
     }
-    let library = if gnu { gnu_library.as_slice() } else { library };
-    let descriptor = if gnu { gnu_descriptor_name(library, machine) } else { descriptor_name(library, false) };
-    let null_descriptor = if gnu { b"_head_bald_null_iname".to_vec() } else { b"__NULL_IMPORT_DESCRIPTOR".to_vec() };
-    let null_thunk = if gnu {
+    let library = if GNU { gnu_library.as_slice() } else { library };
+    let descriptor = if GNU { gnu_descriptor_name(library, machine) } else { descriptor_name::<false>(library) };
+    let null_descriptor = if GNU { b"_head_bald_null_iname".to_vec() } else { b"__NULL_IMPORT_DESCRIPTOR".to_vec() };
+    let null_thunk = if GNU {
         bstr::concat([library, b"_iname".as_slice()])
     } else {
         bstr::concat([b"\x7f".as_slice(), library, b"_NULL_THUNK_DATA".as_slice()])
@@ -65,7 +65,7 @@ pub(crate) fn members(machine: u16, dll_name: &[u8], gnu: bool) -> Result<Vec<(V
         relocations: Vec::new(),
         characteristics: if wide { ALIGN_8 } else { ALIGN_4 } | DATA,
     };
-    let head = if gnu {
+    let head = if GNU {
         object(
             machine,
             &[
@@ -125,7 +125,7 @@ pub(crate) fn members(machine: u16, dll_name: &[u8], gnu: bool) -> Result<Vec<(V
         relocations: Vec::new(),
         characteristics: if wide { ALIGN_8 } else { ALIGN_4 } | DATA,
     };
-    let thunk = if gnu {
+    let thunk = if GNU {
         object(
             machine,
             &[
@@ -229,10 +229,10 @@ pub(crate) fn object(machine: u16, sections: &[Section<'_>], symbols: &[Symbol<'
 pub(crate) fn gnu_descriptor_name(library: &[u8], machine: u16) -> Vec<u8> {
     match library.strip_prefix(b"_").filter(|_| machine == bald_coff_types::IMAGE_FILE_MACHINE_I386) {
         Some(name) => bstr::concat([b"__head_".as_slice(), name]),
-        None => descriptor_name(library, true),
+        None => descriptor_name::<true>(library),
     }
 }
 
-fn descriptor_name(library: &[u8], gnu: bool) -> Vec<u8> {
-    bstr::concat([if gnu { b"_head_".as_slice() } else { b"__IMPORT_DESCRIPTOR_".as_slice() }, library])
+fn descriptor_name<const GNU: bool>(library: &[u8]) -> Vec<u8> {
+    bstr::concat([if GNU { b"_head_".as_slice() } else { b"__IMPORT_DESCRIPTOR_".as_slice() }, library])
 }

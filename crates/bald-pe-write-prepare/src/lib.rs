@@ -1,3 +1,4 @@
+use bald_pe_write_types::SyntheticOptions;
 use bstr::BString;
 pub mod data_crcs;
 pub mod synthetics;
@@ -9,7 +10,7 @@ use bald_pe_export_request::AssignedExport;
 use bald_pe_import as import;
 use bald_pe_section_gc::gc::GcOptions;
 use bald_pe_section_icf::IcfOptions;
-use bald_pe_section_plan::SectionPlan;
+use bald_pe_section_plan::{SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::{DebugPlan, OutSec, Placement, TraditionalImportPlan, ValidationOptions, validate_options};
 use bald_pe_write_sections::plan_with_security_timed as plan_sections;
 use bald_pe_write_symbols::{imports, symbols};
@@ -22,6 +23,8 @@ pub struct MergedSection {
     pub offset: u64,
 }
 pub struct Prepared<'a> {
+    /// The name table the objects' name IDs refer to, if any.
+    pub names: bald_coff::Names<'a>,
     pub script_outputs: Vec<Option<OutputSectionId>>,
     pub deferred_merges: Vec<(&'a [u8], &'a [u8])>,
     pub merged: Vec<Option<MergedSection>>,
@@ -180,31 +183,8 @@ pub struct PrepareOptions<'a> {
     /// Diagnose native LINK conflicts between absolute and section or earlier common definitions.
     pub strict_msvc_absolutes: bool,
     pub entry: &'a str,
-}
-#[derive(Clone, Copy)]
-pub struct SyntheticOptions<'a> {
-    /// The extended DLL characteristics record (CET_COMPAT is 1); zero writes none.
-    pub ex_dll_characteristics: u32,
-    /// `/BUILD-ID`: a CodeView record even without a PDB.
-    pub build_id: bool,
-    pub build_id_guid: Option<[u8; 16]>,
-    /// GNU ld's `.buildid` section for the debug directory.
-    pub gnu_debug_directory: bool,
-    /// lld-link's `/DEBUG:DWARF`: a CodeView record of zeros.
-    pub debug_record: bool,
-    /// `/NODBGDIRMERGE`: the debug directory in its own `.cvinfo` section.
-    pub separate_debug_directory: bool,
-    pub guard_cf: bool,
-    pub function_pad_min: u32,
-    pub timestamp: u32,
-    pub machine: u16,
-    pub section_alignment: u32,
-    pub pdb_path: Option<&'a str>,
-    pub repro: bool,
-    /// `/FORCE:UNRESOLVED`: undefined symbols become absolute zero.
-    pub force_unresolved: bool,
-    /// lld-link's `/SECTIONLAYOUT`: these output sections first, in order.
-    pub section_layout: &'a [Vec<u8>],
+    /// The name table the objects' name IDs refer to, if any.
+    pub names: bald_coff::Names<'a>,
 }
 #[derive(Clone, Copy)]
 pub struct DelayLayout {
@@ -234,6 +214,7 @@ pub fn prepare_timed<'a>(
     objects: &'a [CoffObject<'a>],
     source_imports: &[ShortImport],
     opts: PrepareOptions<'a>,
+    attributes: &Overrides<'a>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Prepared<'a>> {
     if !opts.gnu_ld {
@@ -278,6 +259,7 @@ pub fn prepare_timed<'a>(
             export_all: opts.exports.all_symbols,
             filter: opts.exports.filter,
             imports: source_imports,
+            names: opts.names,
         }),
         IcfOptions {
             command_absolute_values: opts.command_absolute_values,
@@ -289,7 +271,7 @@ pub fn prepare_timed<'a>(
         },
         opts.discovery,
         opts.slotted,
-        (call_graph, opts.entry),
+        (call_graph, opts.entry, attributes),
         phase,
     )?;
     if let Some(script) = opts.script_sections {
@@ -310,6 +292,7 @@ pub fn prepare_timed<'a>(
             opts.msvc_weak,
             opts.strict_msvc_absolutes,
         ),
+        opts.names,
     )?;
     if let Some(warn) = opts.duplicate_weak {
         sections.warnings.extend(symbols::check_duplicate_weak(
@@ -445,6 +428,7 @@ pub fn prepare_timed<'a>(
         order,
     } = synthetics;
     Ok(Prepared {
+        names: opts.names,
         script_outputs,
         deferred_merges,
         merged: Vec::new(),

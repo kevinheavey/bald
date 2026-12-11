@@ -1,5 +1,7 @@
 # RAD’s Windows linker tests on Linux
 
+This records the retired C harness. Reproduce the survey from the [historical Bald checkout](https://github.com/kevinheavey/bald/tree/1abcb3814b6c17d8cfed1766409b3578b61ba3ed). The current suite runs with `cargo test --locked -p bald --test pe_rad`.
+
 Build Bald with a MinGW-w64 x64 linker on PATH. The PE fixtures use native objects, so this build can omit the LLVM LTO adapter.
 
 ```sh

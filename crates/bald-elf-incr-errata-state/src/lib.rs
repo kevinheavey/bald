@@ -58,7 +58,7 @@ pub fn decode_section(bytes: &[u8]) -> Option<Section> {
     if section.len > section.capacity || section.offset.checked_add(section.capacity).is_none() {
         return None;
     }
-    section.rewrites = c.list(24, |c| {
+    section.rewrites = c.list::<24, _>(|c| {
         let offset = u64::from_le_bytes(c.array()?);
         let original = u32::from_le_bytes(c.array()?);
         let applied = u32::from_le_bytes(c.array()?);
@@ -75,7 +75,7 @@ pub fn decode_section(bytes: &[u8]) -> Option<Section> {
         }
         Some(Rewrite { offset, original, applied, stub: (stub != u64::MAX).then_some(stub) })
     })?;
-    section.reserved = c.list(8, |c| Some(u64::from_le_bytes(c.array()?)))?;
+    section.reserved = c.list::<8, _>(|c| Some(u64::from_le_bytes(c.array()?)))?;
     let first = section.offset.checked_add(section.len)?.checked_add(3)? & !3;
     if (!section.pool && !section.reserved.is_empty())
         || section.reserved.windows(2).any(|pair| pair[0].checked_add(8).is_none_or(|end| end > pair[1]))

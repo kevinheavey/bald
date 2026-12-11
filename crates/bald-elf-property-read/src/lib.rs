@@ -14,19 +14,18 @@ fn note_alignment(sh_addralign: u64) -> Option<usize> {
 }
 
 /// Each `(pr_type, payload)` of the section's `NT_GNU_PROPERTY_TYPE_0`
-/// notes. `sh_addralign` frames the notes (see [`note_alignment`]); `elf32`
+/// notes. `sh_addralign` frames the notes (see [`note_alignment`]); `ELF32`
 /// selects the 4- or 8-byte property padding, which every descriptor's size
 /// must be a multiple of. A property header or payload is read only from
 /// its own note's descriptor: a malformed descriptor is reported in GNU ld's
 /// words and never borrows the following note's bytes.
-pub fn read(
+pub fn read<const ELF32: bool>(
     data: &[u8],
     big: bool,
-    elf32: bool,
     sh_addralign: u64,
     valid_size: impl Fn(u32, u32) -> bool,
 ) -> Result<Vec<(u32, &[u8])>, String> {
-    read_checked(data, big, elf32, sh_addralign, false, valid_size).map_err(|error| error.message)
+    read_checked(data, big, ELF32, sh_addralign, false, valid_size).map_err(|error| error.message)
 }
 
 /// Structured failures let target-specific consumers reject a malformed known

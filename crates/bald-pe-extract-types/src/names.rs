@@ -11,66 +11,79 @@ const SHARD_BITS: u32 = 6;
 const SHARDS: usize = 1 << SHARD_BITS;
 /// Smaller batches are not worth routing through the shards in parallel.
 const PARALLEL_MIN: usize = 16 * 1024;
-/// Marks an entry a running batch inserted; the low bits hold the batch
-/// position of its first occurrence until the batch assigns final IDs.
-const PENDING: usize = 1 << (usize::BITS - 1);
-
-pub(crate) struct ArchiveName<'a> {
-    hash: u64,
-    pub(crate) name: Cow<'a, [u8]>,
-    pub(crate) id: usize,
-}
-impl bald_name_table::NameEntry<()> for ArchiveName<'_> {
-    type Id = usize;
-    fn name<'a>(&'a self, _: &'a ()) -> &'a [u8] {
-        &self.name
-    }
-    fn hash(&self, _: &()) -> u64 {
-        self.hash
-    }
-    fn id(&self) -> usize {
-        self.id
-    }
-}
-
-type Shard<'a> = hashbrown::HashTable<ArchiveName<'a>>;
+/// Shards hold IDs only, in cache; names and hashes are kept by ID.
+type Shard = hashbrown::HashTable<u32>;
+/// A running batch's entry, by the batch position of its first occurrence.
+const PENDING_ID: u32 = 1 << 31;
 
 pub struct ArchiveNames<'a> {
-    pub(crate) shards: Vec<Shard<'a>>,
+    shards: Vec<Shard>,
+    /// Each ID's name, by ID.
+    pub(crate) names: Vec<Cow<'a, [u8]>>,
     count: usize,
     import_names: Vec<(usize, Cow<'a, [u8]>)>,
+    table: u64,
+    /// Each ID's name hash, by ID.
+    hashes: Vec<u64>,
 }
 impl Default for ArchiveNames<'_> {
     fn default() -> Self {
-        Self { shards: (0..SHARDS).map(|_| Shard::new()).collect(), count: 0, import_names: Vec::new() }
+        static TABLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let table = TABLES.fetch_add(1, Ordering::Relaxed);
+        let shards = (0..SHARDS).map(|_| Shard::new()).collect();
+        Self { shards, names: Vec::new(), count: 0, import_names: Vec::new(), table, hashes: Vec::new() }
     }
 }
 
-/// hashbrown probes with a hash's low bits and tags buckets with its top
-/// seven, so pick the shard from a remix of every bit instead of a fixed
-/// field that would leave those tags or buckets without entropy.
+/// hashbrown probes with a hash's low bits and tags with its top seven: pick
+/// the shard from a remix of every bit, leaving both their entropy.
 fn shard(hash: u64) -> usize {
     (hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (u64::BITS - SHARD_BITS)) as usize
+}
+
+impl bald_coff::SymbolNames for ArchiveNames<'_> {
+    fn table(&self) -> u64 {
+        self.table
+    }
+    fn count(&self) -> usize {
+        self.count
+    }
+    fn lookup(&self, name: &[u8]) -> Option<usize> {
+        ArchiveNames::lookup(self, name)
+    }
 }
 
 impl<'a> ArchiveNames<'a> {
     pub fn symbol_count(&self) -> usize {
         self.count
     }
+    /// Each ID's name hash (`bald_name_table::hash_slice`), by ID.
+    pub fn hashes(&self) -> Vec<u64> {
+        self.hashes.clone()
+    }
+    /// `id`'s name hash (`bald_name_table::hash_slice`).
+    pub fn hash_of(&self, id: usize) -> Option<u64> {
+        self.hashes.get(id).copied()
+    }
+    /// This table's identity among the link's tables: objects record their
+    /// symbols' IDs under it (`CoffObject::name_ids`).
+    pub fn table(&self) -> u64 {
+        self.table
+    }
     pub(crate) fn hash(name: &[u8]) -> u64 {
         bald_name_table::hash_slice(name)
     }
     /// Every interned name with its ID, in no particular order.
     pub fn iter(&self) -> impl Iterator<Item = (usize, &[u8])> {
-        self.shards.iter().flat_map(|shard| shard.iter().map(|entry| (entry.id, &*entry.name)))
+        self.shards.iter().flat_map(|shard| shard.iter().map(|&id| (id as usize, &*self.names[id as usize])))
     }
     /// [`Self::iter`], one shard at a time across threads.
     pub fn par_iter(&self) -> impl rayon::iter::ParallelIterator<Item = (usize, &[u8])> {
         use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
-        self.shards.par_iter().flat_map_iter(|shard| shard.iter().map(|entry| (entry.id, &*entry.name)))
+        let names = &self.names;
+        self.shards.par_iter().flat_map_iter(move |shard| shard.iter().map(|&id| (id as usize, &*names[id as usize])))
     }
-    /// Import slot spellings, recorded only when a new name is inserted.
-    /// GNU's auto-import planner need not revisit every ordinary symbol.
+    /// Import slot spellings, recorded as new names are inserted.
     pub fn import_names(&self) -> impl ExactSizeIterator<Item = (usize, &Cow<'a, [u8]>)> {
         self.import_names.iter().map(|(id, name)| (*id, name))
     }
@@ -78,7 +91,8 @@ impl<'a> ArchiveNames<'a> {
         self.lookup_hashed(name, Self::hash(name))
     }
     pub(crate) fn lookup_hashed(&self, name: &[u8], hash: u64) -> Option<usize> {
-        bald_name_table::find(&self.shards[shard(hash)], &(), hash, name)
+        let names = &self.names;
+        self.shards[shard(hash)].find(hash, |&id| *names[id as usize] == *name).map(|&id| id as usize)
     }
     pub fn intern(&mut self, name: &[u8]) -> usize {
         match self.lookup(name) {
@@ -104,16 +118,19 @@ impl<'a> ArchiveNames<'a> {
         self.insert_missing_hashed(name, hash)
     }
 
-    /// Insert a spelling whose hash lookup already proved it absent. The
-    /// caller must not insert that spelling between lookup and insertion.
+    /// Insert a spelling whose hash lookup already proved it absent.
     #[inline]
     pub(crate) fn insert_missing_hashed(&mut self, name: Cow<'a, [u8]>, hash: u64) -> usize {
         let id = self.count;
+        let stored = u32::try_from(id).ok().filter(|&id| id < PENDING_ID).expect("fewer than 2^31 symbol names");
         self.count += 1;
+        self.hashes.push(hash);
         if name.starts_with(b"__imp_") {
             self.record_import_name(id, name.clone());
         }
-        self.shards[shard(hash)].insert_unique(hash, ArchiveName { hash, name, id }, |e| e.hash);
+        self.names.push(name);
+        let hashes = &self.hashes;
+        self.shards[shard(hash)].insert_unique(hash, stored, |&id| hashes[id as usize]);
         id
     }
 
@@ -126,8 +143,19 @@ impl<'a> ArchiveNames<'a> {
     /// Intern `names` in order: the result, and every ID assigned, equals
     /// interning each name serially.
     pub fn intern_all(&mut self, names: Vec<Cow<'a, [u8]>>) -> Vec<usize> {
-        if names.len() < PARALLEL_MIN || u32::try_from(names.len()).is_err() {
+        let fits = (self.count.checked_add(names.len())).is_some_and(|end| end < PENDING_ID as usize);
+        if names.len() < PARALLEL_MIN || !fits {
             return names.into_iter().map(|name| self.intern_cow(name)).collect();
+        }
+        if rayon::current_num_threads() == 1 {
+            // One worker: each shard reserved as below, then names in order.
+            let hashes: Vec<u64> = names.iter().map(|name| Self::hash(name)).collect();
+            let mut counts = [0; SHARDS];
+            hashes.iter().for_each(|&hash| counts[shard(hash)] += 1);
+            for (table, count) in self.shards.iter_mut().zip(counts) {
+                table.reserve(count, |&id| self.hashes[id as usize]);
+            }
+            return names.into_iter().zip(hashes).map(|(name, hash)| self.intern_hashed(name, hash)).collect();
         }
         let hashes: Vec<u64> = names.par_iter().map(|name| Self::hash(name)).collect();
         // Route batch positions to shards, keeping batch order in each shard.
@@ -146,7 +174,15 @@ impl<'a> ArchiveNames<'a> {
         // Each shard resolves its names in batch order. A name new to the
         // table is inserted once, tagged with its first batch position.
         let first = (0..names.len()).map(|_| AtomicBool::new(false)).collect::<Vec<_>>();
-        let resolved: Vec<Vec<(u32, usize)>> = self
+        let (stored_names, stored_hashes) = (&self.names, &self.hashes);
+        // A shard entry's name and hash, final or pending.
+        let name_of = |id: u32| {
+            if id & PENDING_ID != 0 { &*names[(id & !PENDING_ID) as usize] } else { &*stored_names[id as usize] }
+        };
+        let hash_of = |&id: &u32| {
+            if id & PENDING_ID != 0 { hashes[(id & !PENDING_ID) as usize] } else { stored_hashes[id as usize] }
+        };
+        let resolved: Vec<Vec<(u32, u32)>> = self
             .shards
             .par_iter_mut()
             .enumerate()
@@ -154,18 +190,16 @@ impl<'a> ArchiveNames<'a> {
                 let routed = || routed.iter().flat_map(|routes| &routes[index]);
                 let mut out = Vec::with_capacity(routed().count());
                 // Grown once, not by doubling from each insert.
-                table.reserve(out.capacity(), |e| e.hash);
+                table.reserve(out.capacity(), hash_of);
                 for &position in routed() {
                     let at = position as usize;
                     let (hash, name) = (hashes[at], &names[at]);
-                    let id = match bald_name_table::find(table, &(), hash, name) {
-                        Some(id) => id,
-                        None => {
+                    // One probe finds the name or the slot it goes in.
+                    let id = match table.entry(hash, |&id| name_of(id) == &**name, hash_of) {
+                        hashbrown::hash_table::Entry::Occupied(entry) => *entry.get(),
+                        hashbrown::hash_table::Entry::Vacant(slot) => {
                             first[at].store(true, Ordering::Relaxed);
-                            let id = PENDING | at;
-                            let name = name.clone();
-                            table.insert_unique(hash, ArchiveName { hash, name, id }, |e| e.hash);
-                            id
+                            *slot.insert(PENDING_ID | position).get()
                         }
                     };
                     out.push((position, id));
@@ -199,19 +233,13 @@ impl<'a> ArchiveNames<'a> {
         let ids = (0..names.len()).map(|_| AtomicUsize::new(0)).collect::<Vec<_>>();
         self.shards.par_iter_mut().zip(resolved).for_each(|(table, resolved)| {
             for (position, id) in resolved {
-                let at = position as usize;
-                let id = if id & PENDING != 0 {
-                    let final_id = new_ids[id & !PENDING];
-                    if id & !PENDING == at {
-                        let entry =
-                            table.find_mut(hashes[at], |e| e.id == id).expect("a pending name stays in its shard");
-                        entry.id = final_id;
-                    }
-                    final_id
-                } else {
-                    id
-                };
-                ids[at].store(id, Ordering::Relaxed);
+                let id = if id & PENDING_ID != 0 { new_ids[(id & !PENDING_ID) as usize] } else { id as usize };
+                ids[position as usize].store(id, Ordering::Relaxed);
+            }
+            // The names this batch inserted take their final IDs: one pass
+            // over the shard in memory order, not a probe for each.
+            for entry in table.iter_mut().filter(|id| **id & PENDING_ID != 0) {
+                *entry = new_ids[(*entry & !PENDING_ID) as usize] as u32;
             }
         });
         // New `__imp_` names, in ID order: first occurrences in batch order.
@@ -224,6 +252,8 @@ impl<'a> ArchiveNames<'a> {
             })
             .collect();
         self.import_names.extend(import_names.into_iter().flatten());
+        self.hashes.extend(first.iter().zip(&hashes).filter(|&(&new, _)| new).map(|(_, &hash)| hash));
+        self.names.extend(first.iter().zip(names).filter(|&(&new, _)| new).map(|(_, name)| name));
         self.count += first.iter().filter(|&&new| new).count();
         ids.into_iter().map(AtomicUsize::into_inner).collect()
     }
@@ -231,6 +261,21 @@ impl<'a> ArchiveNames<'a> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hashes_follow_ids_through_serial_and_batch_interning() {
+        let serial: Vec<Vec<u8>> = (0..100).map(|i| format!("serial-{i}").into_bytes()).collect();
+        let batch: Vec<Vec<u8>> = (0..40_000).map(|i| format!("batch-{}", i % 30_000).into_bytes()).collect();
+        let mut names = ArchiveNames::default();
+        for name in &serial {
+            names.intern(name);
+        }
+        names.intern_all(batch.iter().map(|name| std::borrow::Cow::Borrowed(name.as_slice())).collect());
+        for (id, name) in names.iter() {
+            assert_eq!(names.hash_of(id), Some(ArchiveNames::hash(name)), "{id}");
+        }
+        assert_eq!(names.hash_of(names.symbol_count()), None);
+    }
+
     use super::*;
 
     #[test]
@@ -254,7 +299,7 @@ mod tests {
         assert_eq!(slots.len(), 2);
         for (id, name) in &slots {
             assert_eq!(names.lookup(name), Some(*id));
-            assert_eq!(id & PENDING, 0, "a pending batch ID cannot escape");
+            assert_eq!(id & PENDING_ID as usize, 0, "a pending batch ID cannot escape");
         }
         let aliases = crate::auto_import::aliases(&mut names);
         for (slot, name) in slots {

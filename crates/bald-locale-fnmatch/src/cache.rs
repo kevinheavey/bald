@@ -25,7 +25,7 @@ impl Drop for Restore {
         }
     }
 }
-pub(super) fn matches(pattern: &[u8], name: &[u8], flags: i32) -> anyhow::Result<bool> {
+pub(super) fn matches<const FLAGS: i32>(pattern: &[u8], name: &[u8]) -> anyhow::Result<bool> {
     let api = api::get()?;
     let locale = c_locale(api)?;
     // uselocale only changes this worker (a loaded plugin may have set
@@ -33,5 +33,5 @@ pub(super) fn matches(pattern: &[u8], name: &[u8], flags: i32) -> anyhow::Result
     let previous = unsafe { (api.uselocale)(locale) };
     anyhow::ensure!(!previous.is_null(), "cannot install pattern matching locale");
     let _restore = Restore(previous, api);
-    Ok(unsafe { (api.fnmatch)(pattern.as_ptr().cast(), name.as_ptr().cast(), flags) } == 0)
+    Ok(unsafe { (api.fnmatch)(pattern.as_ptr().cast(), name.as_ptr().cast(), FLAGS) } == 0)
 }

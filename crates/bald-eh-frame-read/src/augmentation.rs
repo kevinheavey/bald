@@ -118,9 +118,10 @@ impl<'a> Reader<'a> {
         Ok(&rest[..len])
     }
     /// `absptr` is the width of DW_EH_PE_absptr: the target's word.
-    fn skip_encoded_ptr(&mut self, enc: u8, absptr: usize) -> Result<()> {
+    fn skip_encoded_ptr<const PATCH: bool>(&mut self, enc: u8, absptr: usize) -> Result<()> {
         match enc & 0x0f {
-            DW_EH_PE_ABSPTR | DW_EH_PE_SIGNED => self.skip(absptr),
+            DW_EH_PE_ABSPTR => self.skip(absptr),
+            DW_EH_PE_SIGNED if !PATCH => self.skip(absptr),
             DW_EH_PE_UDATA8 | DW_EH_PE_SDATA8 => self.skip(8),
             DW_EH_PE_UDATA4 | DW_EH_PE_SDATA4 => self.skip(4),
             DW_EH_PE_UDATA2 | DW_EH_PE_SDATA2 => self.skip(2),
@@ -164,25 +165,56 @@ pub fn fde_encoding(cie: &[u8], pointer_size: usize, scan: AugmentationScan) -> 
     }
     parse_cie_full(cie, pointer_size, scan)
 }
-fn parse_cie_full(cie_bytes: &[u8], absptr: usize, scan: AugmentationScan) -> Result<u8> {
+
+fn parse_cie_full(cie: &[u8], pointer_size: usize, scan: AugmentationScan) -> Result<u8> {
+    parse_cie::<false>(cie, pointer_size, scan).map(|cie| cie.fde)
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Cie {
+    pub fde: u8,
+    pub lsda: Option<u8>,
+    /// Byte offset of the personality field from the record start, and encoding.
+    pub personality: Option<(usize, u8)>,
+    pub augmented: bool,
+}
+
+/// Decode the fields an ELF64 replacement needs to move unwind records.
+pub fn replacement_cie(cie: &[u8]) -> Result<Cie> {
+    parse_cie::<true>(cie, 8, AugmentationScan::All)
+}
+
+#[inline(always)]
+fn parse_cie<const PATCH: bool>(cie_bytes: &[u8], absptr: usize, scan: AugmentationScan) -> Result<Cie> {
     // Skip length (4) + CIE id (4).
     let body = cie_bytes.get(8..).ok_or(CieError { offset: 0, kind: CieErrorKind::Truncated })?;
     let mut r = Reader::new(body, 8);
     let version = r.u8()?;
-    if version != 1 && version != 3 {
+    if !PATCH && version != 1 && version != 3 {
         return Err(CieError { offset: 8, kind: CieErrorKind::UnsupportedVersion(version) });
     }
     let aug = r.skip_cstr()?;
     r.uleb()?; // code alignment factor
-    r.sleb()?; // data alignment factor
+    if PATCH {
+        r.uleb()?; // replacement reads the extent of the encoded data alignment
+    } else {
+        r.sleb()?;
+    }
     if version == 1 {
         r.u8()?; // return address register
     } else {
         r.uleb()?;
     }
-    let mut fde_enc = DW_EH_PE_ABSPTR;
+
     // Without the 'z' length prefix the data follows inline, as LLD reads it.
     let sized = aug.first() == Some(&b'z');
+    if PATCH
+        && !sized
+        && let Some(&letter) = aug.first()
+    {
+        return Err(r.fail(CieErrorKind::UnsupportedAugmentation(letter)));
+    }
+    let mut cie = Cie { fde: DW_EH_PE_ABSPTR, augmented: sized, ..Cie::default() };
     let mut augmentation = if sized {
         // A length beyond usize is longer than the CIE itself.
         let augmentation_len = usize::try_from(r.uleb()?).map_err(|_| r.fail(CieErrorKind::Truncated))?;
@@ -194,14 +226,17 @@ fn parse_cie_full(cie_bytes: &[u8], absptr: usize, scan: AugmentationScan) -> Re
     for &c in &aug[usize::from(sized)..] {
         match c {
             b'L' => {
-                augmentation.u8()?; // LSDA encoding
+                cie.lsda = Some(augmentation.u8()?);
             }
             b'P' => {
                 let enc = augmentation.u8()?;
-                augmentation.skip_encoded_ptr(enc, absptr)?; // personality pointer
+                if PATCH {
+                    cie.personality = Some((augmentation.position(), enc));
+                }
+                augmentation.skip_encoded_ptr::<PATCH>(enc, absptr)?;
             }
             b'R' => {
-                fde_enc = augmentation.u8()?;
+                cie.fde = augmentation.u8()?;
                 if scan == AugmentationScan::UntilFirstR {
                     break;
                 }
@@ -210,7 +245,7 @@ fn parse_cie_full(cie_bytes: &[u8], absptr: usize, scan: AugmentationScan) -> Re
             c => return Err(augmentation.fail(CieErrorKind::UnsupportedAugmentation(c))),
         }
     }
-    Ok(fde_enc)
+    Ok(cie)
 }
 
 #[cfg(test)]

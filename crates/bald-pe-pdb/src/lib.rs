@@ -1,6 +1,7 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_index::index;
+mod stripped;
 use bald_pdb_model::{
     Contribution, Module, ModuleStream, OutputWriter, TypeSource, hash_string_v1, info_stream, injected, names, push32,
 };
@@ -26,6 +27,7 @@ pub struct PreparedTypes<'a> {
     sources: Vec<TypeSource<'a>>,
     type_server_dir: Option<std::path::PathBuf>,
     type_server_inputs: Vec<([u8; 16], std::path::PathBuf)>,
+    ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
     merged: bald_codeview_types::Merged,
 }
 
@@ -34,15 +36,17 @@ fn prepare_types<'a>(
     sources: &[TypeSource<'a>],
     type_server_dir: Option<&std::path::Path>,
 ) -> Result<PreparedTypes<'a>> {
-    prepare_types_with_servers(sources, type_server_dir, &[])
+    prepare_types_with_servers(sources, type_server_dir, &[], None)
 }
 pub fn prepare_types_with_servers<'a>(
     sources: &[TypeSource<'a>],
     type_server_dir: Option<&std::path::Path>,
     inputs: &[([u8; 16], std::path::PathBuf)],
+    ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
 ) -> Result<PreparedTypes<'a>> {
     Ok(PreparedTypes {
-        merged: types::merge_sources_with_servers_timed(sources, type_server_dir, inputs, &mut |_| {})?,
+        merged: types::merge_sources_with_ifc_timed(sources, type_server_dir, inputs, ifcs, &mut |_| {})?,
+        ifcs,
         type_server_inputs: inputs.to_vec(),
         sources: sources.to_vec(),
         type_server_dir: type_server_dir.map(std::path::Path::to_owned),
@@ -58,6 +62,7 @@ pub struct BuildOptions<'a> {
     /// Final image directory, used after the recorded and object-relative PDB paths.
     pub type_server_dir: Option<&'a std::path::Path>,
     pub type_server_inputs: &'a [([u8; 16], std::path::PathBuf)],
+    pub ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
     pub injected_sources: &'a [(String, Vec<u8>)],
     /// lld-link's `/PDBSTREAM:name=file`: named streams of the files' bytes.
     pub named_streams: &'a [(String, Vec<u8>)],
@@ -74,14 +79,12 @@ pub struct BuildOptions<'a> {
 }
 
 /// What a PDB write reports beyond the file itself.
-pub struct Written {
-    /// Incremental-relink state per module.
-    pub incremental: Vec<Vec<u8>>,
+pub struct Written<'a> {
+    /// For an incremental link, what patches need of the PDB.
+    pub incremental: Option<Incremental<'a>>,
     /// Per module, the byte length of the global-reference list that ends its
     /// stream after the C13 lines.
     pub reference_bytes: Vec<usize>,
-    /// For an incremental link, its use-count tables (`bald_pdb_uses`).
-    pub uses: Option<[Vec<u8>; 2]>,
     /// lld-link's LNK4099 warnings: modules linked without their debug
     /// information, whose compiler PDB could not be used.
     pub warnings: Vec<bald_pe_warning::Warning>,
@@ -90,12 +93,12 @@ pub struct Written {
     pub crc_positions: Vec<[usize; 2]>,
 }
 
-/// Build a PDB in memory with default options.
-fn build_pdb(guid: [u8; 16], machine: u16, modules: &mut [Module<'_>]) -> Result<Vec<u8>> {
+/// Build an x86-64 PDB fixture in memory with default options.
+fn build_pdb(guid: [u8; 16], modules: &mut [Module<'_>]) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     write_pdb_with_prepared_types_timed(
         guid,
-        machine,
+        0x8664,
         modules,
         &[],
         &[],
@@ -106,6 +109,7 @@ fn build_pdb(guid: [u8; 16], machine: u16, modules: &mut [Module<'_>]) -> Result
             output.resize(size, 0);
             populate(&mut output)
         },
+        None,
     )?;
     Ok(output)
 }
@@ -113,18 +117,50 @@ fn build_pdb(guid: [u8; 16], machine: u16, modules: &mut [Module<'_>]) -> Result
 /// Write with optional types prepared from exactly these immutable modules.
 /// Each module's stream inputs are released as its stream is built (see
 /// `Module::release_stream_inputs`); write a PDB from a set of modules once.
+/// What an incremental link records of its PDB for patches: each module's
+/// type state and the use-count tables (`bald_pdb_uses`). Neither is in the
+/// PDB, so they are worked out when asked: after the build is released, for
+/// a link that is (`PeOptions::defer_incremental_record`).
+pub struct Incremental<'a> {
+    modules: Vec<bald_pdb_incremental_state::state::Recorded<'a>>,
+    maps: Vec<bald_codeview_types::Map>,
+    servers: Vec<Option<std::sync::Arc<bald_codeview_types::ServerFacts>>>,
+    lens: [usize; 2],
+    guid: [u8; 16],
+    module_refs: Vec<Vec<u32>>,
+    names_ascii: bool,
+}
+
+impl Incremental<'_> {
+    /// Each module's state, empty for those patches do not change.
+    pub fn states(&self) -> Vec<Vec<u8>> {
+        let maps =
+            bald_pdb_incremental_state::state::Maps { maps: &self.maps, servers: &self.servers, lens: self.lens };
+        bald_pdb_incremental_state::state::record_modules(&self.modules, maps)
+    }
+
+    /// The use-count tables: what re-placing patches retire by, for every
+    /// incremental link, even one that records no module's type map
+    /// (precompiled types, or no object recorded in detail).
+    pub fn uses(&self) -> [Vec<u8>; 2] {
+        let types = bald_pdb_uses::uses::count_types(&self.maps, self.lens[0]);
+        bald_pdb_uses::uses::encode(self.guid, &types, &self.module_refs, self.names_ascii)
+    }
+}
+
 #[expect(clippy::too_many_arguments)]
-pub fn write_pdb_with_prepared_types_timed(
+pub fn write_pdb_with_prepared_types_timed<'a>(
     guid: [u8; 16],
     machine: u16,
-    modules: &mut [Module<'_>],
+    modules: &mut [Module<'a>],
     image: &[u8],
     contributions: &[Contribution],
     options: BuildOptions<'_>,
     prepared: Option<PreparedTypes<'_>>,
     phase: &mut dyn FnMut(&str),
     writer: &mut OutputWriter<'_>,
-) -> Result<Written> {
+    stripped_writer: Option<&mut OutputWriter<'_>>,
+) -> Result<Written<'a>> {
     // Thirteen fixed/index/hash streams; 0xffff is the invalid stream-index sentinel.
     if modules.len() + 2 * options.imports.len() > usize::from(u16::MAX) - 13 {
         bail!("too many COFF modules for a PDB DBI stream");
@@ -134,6 +170,7 @@ pub fn write_pdb_with_prepared_types_timed(
         ensure!(
             prepared.type_server_dir.as_deref() == options.type_server_dir
                 && prepared.type_server_inputs == options.type_server_inputs
+                && prepared.ifcs.map(std::ptr::from_ref) == options.ifcs.map(std::ptr::from_ref)
                 && prepared.sources.len() == modules.len()
                 && prepared.sources.iter().zip(modules.iter()).all(|(source, module)| {
                     source.name == module.name
@@ -146,7 +183,13 @@ pub fn write_pdb_with_prepared_types_timed(
     } else {
         let sources: Vec<_> =
             modules.iter().map(|module| TypeSource { name: &module.name, types: module.types }).collect();
-        types::merge_sources_with_servers_timed(&sources, options.type_server_dir, options.type_server_inputs, phase)?
+        types::merge_sources_with_ifc_timed(
+            &sources,
+            options.type_server_dir,
+            options.type_server_inputs,
+            options.ifcs,
+            phase,
+        )?
     };
     // A module whose compiler PDB is missing, unreadable or of another
     // build keeps its public symbols and contributions, as in lld-link,
@@ -157,9 +200,10 @@ pub fn write_pdb_with_prepared_types_timed(
         warnings.push(bald_pe_warning::Warning::MissingDebug { module: module.name.to_string(), why: why.to_string() });
         module.drop_debug_info();
     }
-    let incremental = options
-        .incremental_inputs
-        .map_or_else(Vec::new, |inputs| bald_pdb_incremental_state::state::record(modules, &merged, inputs));
+    // What module states record of modules goes as their streams are built.
+    let recorded =
+        options.incremental_inputs.map(|inputs| bald_pdb_incremental_state::state::recorded_modules(modules, inputs));
+    let lens = [merged.types.len(), merged.ids.len()];
     phase("pe-pdb-types");
     // Every stream's bytes take pages of their own, so their sum bounds the file.
     let types_size = merged.types.bytes.len() + merged.ids.bytes.len();
@@ -173,16 +217,24 @@ pub fn write_pdb_with_prepared_types_timed(
     // A module's relocated symbols and lines are read only to build its
     // stream. Release them as each stream is built, so a large link does not
     // hold its debug input, its module streams and the mapped PDB at once.
-    let built: Vec<Result<ModuleStream>> = modules
-        .par_iter_mut()
-        .enumerate()
-        .map(|(i, module)| {
-            let stream = build_module_stream_keyed(module, &name_ids, &merged.maps[i], &merged.ids)
-                .with_context(|| format!("{}: writing PDB module", module.name));
-            module.release_stream_inputs();
-            stream
-        })
-        .collect();
+    // The type maps of compiler PDBs, which their modules' states share:
+    // every one, as a patch may first edit any module naming one. Encoded
+    // beside the module streams, which read the same maps.
+    let (server_maps, built): (_, Vec<Result<ModuleStream>>) = rayon::join(
+        || options.incremental_inputs.and_then(|_| bald_pdb_incremental_state::servers::encode(&merged, |_| true)),
+        || {
+            modules
+                .par_iter_mut()
+                .enumerate()
+                .map(|(i, module)| {
+                    let stream = build_module_stream_keyed(module, &name_ids, &merged.maps[i], &merged.ids)
+                        .with_context(|| format!("{}: writing PDB module", module.name));
+                    module.release_stream_inputs();
+                    stream
+                })
+                .collect()
+        },
+    );
     let modules = &*modules;
     // Import thunks' modules and the linker module have no types or lines
     // of their own. An import library's `<dll>` module has no stream: it
@@ -386,49 +438,83 @@ pub fn write_pdb_with_prepared_types_timed(
             }
         })
         .collect();
-    streams[3] = bald_pdb_dbi::dbi_stream(
-        machine,
-        &dbi_modules,
-        &bald_pdb_dbi::DbiExtra {
-            global_index,
-            section_contributions,
-            section_map,
-            linker_pdb: options.linker.map(|environment| environment.pdb),
-            new_fpo,
-            old_fpo: old_fpo_index,
-        },
-    )?;
+    let dbi_extra = bald_pdb_dbi::DbiExtra {
+        global_index,
+        section_contributions: &section_contributions,
+        section_map: &section_map,
+        linker_pdb: options.linker.map(|environment| environment.pdb),
+        new_fpo,
+        old_fpo: old_fpo_index,
+    };
+    streams[3] = bald_pdb_dbi::dbi_stream(machine, &dbi_modules, &dbi_extra)?;
+    let stripped_dbi =
+        stripped_writer.is_some().then(|| stripped::dbi(machine, &dbi_modules, dbi_extra)).transpose()?;
     drop(dbi_modules);
+    drop(section_contributions);
+    drop(section_map);
     let crc_positions = if options.incremental_inputs.is_some() {
         bald_pdb_dbi::crc_positions(&streams[3], &order, contributions)?
     } else {
         Vec::new()
     };
     drop(order);
-    // What re-placing patches retire by: use counts, for every incremental
-    // link, even one that records no module's type map (precompiled types,
-    // or no object recorded in detail): patches can still re-place them.
-    let uses = options.incremental_inputs.is_some().then(|| {
-        let end = u32::from_le_bytes([streams[2][12], streams[2][13], streams[2][14], streams[2][15]]);
-        let types = bald_pdb_uses::uses::count_types(&merged.maps, (end - 0x1000) as usize);
-        bald_pdb_uses::uses::encode(guid, &types, &indexes.module_refs, indexes.names_ascii)
-    });
-    phase("pe-pdb-uses");
     let mut named = injected::add_keyed(options.injected_sources, &name_ids, &mut streams)?;
     for (name, content) in options.named_streams {
         anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");
         named.push((name.clone(), u32::try_from(streams.len())?));
         streams.push(content.clone());
     }
+    if let Some(maps) = server_maps {
+        let name = bald_pdb_incremental_state::servers::STREAM;
+        anyhow::ensure!(named.iter().all(|(existing, _)| existing != name), "Stream already exists: {name}");
+        named.push((name.to_owned(), u32::try_from(streams.len())?));
+        streams.push(maps);
+    }
     streams[1] = info_stream(guid, &named)?;
     phase("pe-pdb-streams");
-    bald_pdb_msf_write::write::write_msf(&streams, options.page_size.map(|size| size as usize), writer)?;
+    let page_size = options.page_size.map(|size| size as usize);
+    bald_pdb_msf_write::write::write_msf(&streams, page_size, writer)?;
     phase("pe-pdb-msf");
+    if let (Some(writer), Some(dbi)) = (stripped_writer, stripped_dbi) {
+        let global = usize::from(global_index);
+        stripped::write(
+            guid,
+            modules,
+            &dbi,
+            stripped::PublicStreams {
+                records: &streams[global + 2][..indexes.public_record_bytes],
+                index: &streams[global + 1],
+                sections: &streams[global + 3],
+                new_fpo: new_fpo.map(|i| streams[usize::from(i)].as_slice()),
+                old_fpo: old_fpo_index.map(|i| streams[usize::from(i)].as_slice()),
+            },
+            &name_ids,
+            page_size,
+            writer,
+        )?;
+        phase("pe-pdb-stripped-msf");
+    }
     release(streams);
     phase("pe-pdb-free-streams");
-    release((merged.maps, name_ids));
+    let (maps, servers) = (merged.maps, merged.servers);
+    let incremental = match recorded {
+        Some(modules) => Some(Incremental {
+            modules,
+            maps,
+            servers,
+            lens,
+            guid,
+            module_refs: indexes.module_refs,
+            names_ascii: indexes.names_ascii,
+        }),
+        None => {
+            release(maps);
+            None
+        }
+    };
+    release(name_ids);
     phase("pe-pdb-free-maps");
-    Ok(Written { incremental, reference_bytes, uses, warnings, crc_positions })
+    Ok(Written { incremental, reference_bytes, warnings, crc_positions })
 }
 
 /// Free what the PDB no longer needs. A command-line link exits soon after,
@@ -521,7 +607,7 @@ pub fn fuzz_decoders(data: &[u8]) {
     exercise_msf(data);
 
     static MINIMAL: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    let mut mutated = MINIMAL.get_or_init(|| build_pdb([0x5a; 16], 0x8664, &mut []).expect("empty PDB")).clone();
+    let mut mutated = MINIMAL.get_or_init(|| build_pdb([0x5a; 16], &mut []).expect("empty PDB")).clone();
     for mutation in data.as_chunks::<3>().0 {
         let offset = usize::from(u16::from_le_bytes([mutation[0], mutation[1]])) % mutated.len();
         mutated[offset] ^= mutation[2];
@@ -583,13 +669,11 @@ mod tests {
                     bytes.resize(size, 0);
                     populate(&mut bytes)
                 },
+                None,
             )?;
             Ok::<_, anyhow::Error>(bytes)
         };
-        assert_eq!(
-            write(&mut make(), BuildOptions::default()).unwrap(),
-            build_pdb([0x5a; 16], 0x8664, &mut make()).unwrap(),
-        );
+        assert_eq!(write(&mut make(), BuildOptions::default()).unwrap(), build_pdb([0x5a; 16], &mut make()).unwrap(),);
         // The remaining writes fail before any module stream is built.
         let mut modules = make();
         assert!(write(&mut modules[..1], BuildOptions::default()).is_err());
@@ -647,7 +731,7 @@ mod tests {
 
     #[test]
     fn empty_pdb_is_a_block_aligned_msf_file() {
-        let pdb = build_pdb([0x5a; 16], 0x8664, &mut []).expect("empty PDB");
+        let pdb = build_pdb([0x5a; 16], &mut []).expect("empty PDB");
         assert!(pdb.starts_with(b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\0\0\0"));
         assert!(pdb.len().is_multiple_of(BLOCK));
         assert_eq!(Le::get_at::<u32>(&pdb, 32), u32::try_from(BLOCK).unwrap());
@@ -663,7 +747,7 @@ mod tests {
         };
         // lld-link's S_PUB32 holds the name's first 65265 bytes: a record of
         // 0xFF00 bytes, its length field 0xFEFE.
-        let pdb = build_pdb([0; 16], 0x8664, &mut [module]).unwrap();
+        let pdb = build_pdb([0; 16], &mut [module]).unwrap();
         let record = [0xfe, 0xfe, 0x0e, 0x11, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0];
         let at = pdb.windows(14).position(|w| w == record).unwrap();
         assert!(pdb[at + 14..at + 14 + 65265].iter().all(|&b| b == b'x'));
@@ -679,7 +763,7 @@ mod tests {
             sources: vec!["source.c".to_string()],
             ..Module::default()
         };
-        let error = build_pdb([0; 16], 0x8664, &mut [module]).unwrap_err();
+        let error = build_pdb([0; 16], &mut [module]).unwrap_err();
         assert!(format!("{error:#}").contains("bad checksum-name patch"), "{error}");
     }
 
@@ -692,7 +776,7 @@ mod tests {
             sources: vec!["source.c".to_string()],
             ..Module::default()
         };
-        let error = build_pdb([0; 16], 0x8664, &mut [module]).unwrap_err();
+        let error = build_pdb([0; 16], &mut [module]).unwrap_err();
         assert!(format!("{error:#}").contains("bad checksum-name patch"), "{error}");
     }
 }

@@ -21,6 +21,7 @@ thread_local! {
 
 // The ordinary resolver has one binding per name. Consume it on a miss
 // so that an unexpected second slow lookup is observable.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn ordinary_binding(_: &mut OutSecs, name: &[u8], flags: u64, sh_type: u32, lld: bool) -> OutputSectionId {
     let Some(binding) = EXPECTED_LOOKUP.take() else { panic!("unexpected ordinary lookup") };
     assert!(std::ptr::eq(name, binding.name.bytes()));

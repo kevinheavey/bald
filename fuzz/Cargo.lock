@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "bald-archive-extract"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
@@ -905,7 +905,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-codeview-incremental"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -916,7 +916,7 @@ dependencies = [
 
 [[package]]
 name = "bald-codeview-types"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -930,7 +930,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "3.2.0"
+version = "3.7.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1469,7 +1469,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-types"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-elf-property-read",
 ]
@@ -1493,7 +1493,7 @@ dependencies = [
 
 [[package]]
 name = "bald-env"
-version = "2.8.0"
+version = "2.10.0"
 dependencies = [
  "bald-default-cache",
  "windows-sys",
@@ -1518,7 +1518,7 @@ dependencies = [
 
 [[package]]
 name = "bald-execution"
-version = "1.4.0"
+version = "1.5.0"
 dependencies = [
  "bald-rayon",
  "tempfile",
@@ -1527,7 +1527,7 @@ dependencies = [
 
 [[package]]
 name = "bald-exiting"
-version = "1.2.0"
+version = "2.0.0"
 dependencies = [
  "libc",
 ]
@@ -2160,12 +2160,13 @@ dependencies = [
 
 [[package]]
 name = "bald-input-member-hashes"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-atomic-write",
  "bald-input-cache-io",
  "bald-input-fingerprint",
  "bald-input-note",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -2253,6 +2254,7 @@ dependencies = [
 name = "bald-input-patch-relocs"
 version = "1.0.0"
 dependencies = [
+ "bald-arithmetic",
  "bald-binary-read",
  "bald-elf-incr-route",
  "bald-elf-types",
@@ -3223,7 +3225,7 @@ dependencies = [
 
 [[package]]
 name = "bald-name-table"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "hashbrown 0.15.5",
  "rustc-hash",
@@ -3308,6 +3310,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-renamed"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-io",
+ "bald-input-name",
+ "libc",
+]
+
+[[package]]
+name = "bald-output-reservation"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "bald-output-retain"
 version = "1.0.0"
 dependencies = [
@@ -3320,6 +3340,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-name",
  "bald-output-lease",
+ "bald-output-renamed",
  "bald-output-spare",
  "bald-retained-build-id",
  "libc",
@@ -3358,6 +3379,7 @@ dependencies = [
  "bald-execution",
  "bald-input-name",
  "bald-output-rename",
+ "bald-output-reservation",
  "libc",
  "windows-sys",
 ]
@@ -3417,9 +3439,10 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-incremental-state"
-version = "1.0.0"
+version = "2.0.1"
 dependencies = [
  "anyhow",
+ "bald-binary-read",
  "bald-cache-codec",
  "bald-codeview-incremental",
  "bald-codeview-types",
@@ -3517,7 +3540,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-merge"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3548,7 +3571,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-type-server"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3557,11 +3580,12 @@ dependencies = [
  "bald-pdb-msf",
  "memmap2",
  "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]
 name = "bald-pdb-uses"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -3646,7 +3670,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-types"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-arithmetic",
@@ -3707,6 +3731,7 @@ version = "2.1.0"
 dependencies = [
  "bald-cache-domain",
  "bald-execution",
+ "bald-exiting",
  "libc",
 ]
 
@@ -3808,6 +3833,7 @@ name = "bald-reloc-records"
 version = "1.0.0"
 dependencies = [
  "bald-elf-abi",
+ "bytemuck",
 ]
 
 [[package]]
@@ -3843,7 +3869,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-types"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-global-name",
@@ -3851,6 +3877,7 @@ dependencies = [
  "bald-input-types",
  "bald-rayon",
  "bald-resolve-names",
+ "bytemuck",
  "rustc-hash",
 ]
 
@@ -4091,7 +4118,6 @@ version = "1.0.0"
 dependencies = [
  "bald-arithmetic",
  "bald-error",
- "bald-error-core",
  "bald-script-relro-types",
 ]
 
@@ -4636,7 +4662,6 @@ name = "bald-version-script-lex"
 version = "1.1.0"
 dependencies = [
  "bald-execution",
- "bald-llvm-glob",
  "bald-symbol-pattern",
  "bstr",
  "memchr",

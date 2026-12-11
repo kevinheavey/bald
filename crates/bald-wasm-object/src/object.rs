@@ -240,7 +240,7 @@ impl<'a> Object<'a> {
         }
         // A handful of membership checks avoid bisection and lookup state.
         if self.code.len() <= 4 {
-            self.relocations.each_of_kind(6, |position, index| {
+            self.relocations.each_type_index(|position, index| {
                 if let Some(owner) = self.code.iter().position(|c| c.relocs.contains(&position)) {
                     f(owner, index);
                 }
@@ -248,7 +248,7 @@ impl<'a> Object<'a> {
             return;
         }
         let (mut owner, mut end, mut next) = (None, 0, 0);
-        self.relocations.each_of_kind(6, |position, index| {
+        self.relocations.each_type_index(|position, index| {
             // Positions increase and parsed chunks own disjoint ranges. Cache
             // owned runs and unowned prefixes/tails without changing interior lookups.
             if position < end {

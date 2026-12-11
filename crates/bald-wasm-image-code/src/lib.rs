@@ -169,13 +169,12 @@ pub fn emit(input: Input<'_, '_>) -> Result<()> {
                         // Rewriting segment or element indices may change their
                         // LEB widths, so these bodies cannot be patched in place.
                         let bytes = patcher.patch(oi, chunk, None, code_offsets)?;
-                        let (bytes, _) = bald_wasm_segments::segments::rewrite_code(
+                        let (bytes, _) = bald_wasm_segments::segments::rewrite_code::<false>(
                             object,
                             ci,
                             &bytes,
                             |di| passive_ids[&(oi, di)],
                             |ei| element_ids[&(oi, ei)],
-                            false,
                         )?;
                         ensure!(output.len() == bytes.len(), "rewritten code size changed after layout");
                         output.copy_from_slice(&bytes);

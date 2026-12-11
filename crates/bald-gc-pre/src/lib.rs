@@ -127,7 +127,7 @@ pub struct GcPre<'link> {
 /// Failed speculative analyses record `None`; the ordinary final pass repeats
 /// them and preserves the original error timing.
 pub struct GcPipeline<'link> {
-    slots: Vec<std::sync::OnceLock<Option<GcPre<'link>>>>,
+    slots: Vec<std::sync::OnceLock<Option<FilePre<'link>>>>,
 }
 
 impl<'link> GcPipeline<'link> {
@@ -142,7 +142,7 @@ impl<'link> GcPipeline<'link> {
         idx: usize,
         obj: &'link ObjectFile<'link>,
     ) {
-        self.slots[idx].get_or_init(|| precompute(storage, cache_session, std::slice::from_ref(&obj)).ok());
+        self.slots[idx].get_or_init(|| file_pre(storage, cache_session, obj).ok());
     }
 }
 
@@ -175,11 +175,6 @@ impl FdeGroup {
     #[inline]
     pub const fn end(self) -> usize {
         self.end.index()
-    }
-
-    #[inline]
-    fn set_file(&mut self, file: FileId) {
-        self.file = file;
     }
 }
 
@@ -460,18 +455,32 @@ pub fn precompute<'link>(
     // indices), so a file that passed the warm-relink cache's validators
     // serves its whole precompute from the cache mmap; misses compute it and
     // register their tables for the teardown rewrite.
-    struct FilePre<'link> {
-        edges: GcFileEdges<'link>,
-        referenced: &'link [u64],
-        rank: &'link [u32],
-        /// Flat FDE stream: `[func_sym, n_deps, dependency_sym * n]*`.
-        fdes: &'link [u32],
-        personalities: &'link [u32],
-        /// Pinned root SECTION indices (owning file implied).
-        pinned: &'link [u32],
-        /// Bitmap of sections eligible for the final dead-section sweep.
-        collectable: &'link [u64],
-    }
+    let per_file: Vec<FilePre<'link>> =
+        par_collect_ok(files.par_iter().map(|obj| file_pre(storage, cache_session, obj)))?;
+    assemble(files, per_file)
+}
+
+/// One input file's precompute: link-lifetime slices only.
+#[derive(Clone, Copy)]
+struct FilePre<'link> {
+    edges: GcFileEdges<'link>,
+    referenced: &'link [u64],
+    rank: &'link [u32],
+    /// Flat FDE stream: `[func_sym, n_deps, dependency_sym * n]*`.
+    fdes: &'link [u32],
+    personalities: &'link [u32],
+    /// Pinned root SECTION indices (owning file implied).
+    pinned: &'link [u32],
+    /// Bitmap of sections eligible for the final dead-section sweep.
+    collectable: &'link [u64],
+}
+
+/// One file's precompute (see `precompute`).
+fn file_pre<'link>(
+    storage: &'link LinkStorage,
+    cache_session: CacheRecorder<'link>,
+    obj: &ObjectFile<'link>,
+) -> Result<FilePre<'link>> {
     let decode = |arena: &mut LinkArena<'_, 'link>, obj: &ObjectFile<'link>| -> Option<FilePre<'link>> {
         let blob = gcpre(cache_session.read(), obj.name)?;
         let p = GcPreParts::decode(blob, obj.sections.len(), obj.symbols.len().div_ceil(64))?;
@@ -512,124 +521,129 @@ pub fn precompute<'link>(
             hit,
         );
     };
-    let per_file: Vec<FilePre<'link>> = par_collect_ok(files.par_iter().map(|obj| {
-        storage.with_arena(|arena| -> Result<FilePre<'link>> {
-            if let Some(fp) = decode(arena, obj) {
-                // A cached precompute walks no relocations: prove the
-                // tables the parse left to this pass.
-                bald_input_relocations::check_all_deferred(obj.name, obj.symbols.len(), obj.sections, obj.relas)?;
-                record(obj, &fp, true);
-                return Ok(fp);
-            }
-            let nsec = obj.sections.len();
-            anyhow::ensure!(
-                nsec < bald_gc_edges::EDGE_INDEX_LIMIT && obj.symbols.len() < bald_gc_edges::EDGE_INDEX_LIMIT,
-                "{}: too many sections or symbols for --gc-sections",
-                obj.name
-            );
-            // SAFETY: these counts are bounded by the already-valid section
-            // and symbol slices; the extra offset sentinel is much smaller
-            // than one section header.
-            let offsets = unsafe { arena.slice_zeroed_trusted_len::<u32>(nsec + 1) };
-            let referenced = unsafe { arena.slice_zeroed_trusted_len::<u64>(obj.symbols.len().div_ceil(64)) };
-            let total = obj.alloc_rela_count;
-            // SAFETY: the parser derives this aggregate from disjoint Rela
-            // slices in one already-valid input buffer; GcEdge is smaller.
-            let edges = unsafe { arena.slice_zeroed_trusted_len::<GcEdge>(total) };
-            let mut fdes: Vec<u32> = Vec::new();
-            let mut personalities: Vec<u32> = Vec::new();
-            let mut pinned: Vec<u32> = Vec::new();
-            // SAFETY: one u64 covers 64 entries of the section slice above.
-            let collectable = unsafe { arena.slice_zeroed_trusted_len::<u64>(nsec.div_ceil(64)) };
-            let n = {
-                let mut offset_writer = OffsetWriter::new(offsets, nsec);
-                let mut referenced_bits = PackedBitmapMut::new(referenced, obj.symbols.len());
-                let mut edge_writer = EdgeWriter::new(edges);
-                let mut collectable_bits = PackedBitmapMut::new(collectable, nsec);
-                // One huge object (a Rust fat-LTO crate) is one file here:
-                // scan its sections in parallel chunks, then replay the
-                // chunks in section order into the file's tables.
-                if nsec >= 4096 && total >= 1 << 17 && rayon::current_num_threads() > 1 {
-                    let per = nsec.div_ceil(rayon::current_num_threads() * 4).max(256);
-                    let chunks: Vec<Chunk> = (0..nsec.div_ceil(per))
-                        .into_par_iter()
-                        .map(|chunk| {
-                            let mut sink = Chunk::default();
-                            for si in chunk * per..((chunk + 1) * per).min(nsec) {
-                                sink.starts.push(sink.edges.len() as u32);
-                                scan_section(obj, si, &mut sink)?;
-                            }
-                            Ok(sink)
-                        })
-                        .collect::<Vec<Result<Chunk>>>()
-                        .into_iter()
-                        // The first failing section in order, as a serial scan reports.
-                        .collect::<Result<_>>()?;
-                    for chunk in chunks {
-                        let base = edge_writer.len();
-                        for &start in &chunk.starts {
-                            offset_writer.begin_section(base + start as usize);
+    storage.with_arena(|arena| -> Result<FilePre<'link>> {
+        if let Some(fp) = decode(arena, obj) {
+            // A cached precompute walks no relocations: prove the
+            // tables the parse left to this pass.
+            bald_input_relocations::check_all_deferred(obj.name, obj.symbols.len(), obj.sections, obj.relas)?;
+            record(obj, &fp, true);
+            return Ok(fp);
+        }
+        let nsec = obj.sections.len();
+        anyhow::ensure!(
+            nsec < bald_gc_edges::EDGE_INDEX_LIMIT && obj.symbols.len() < bald_gc_edges::EDGE_INDEX_LIMIT,
+            "{}: too many sections or symbols for --gc-sections",
+            obj.name
+        );
+        // SAFETY: these counts are bounded by the already-valid section
+        // and symbol slices; the extra offset sentinel is much smaller
+        // than one section header.
+        let offsets = unsafe { arena.slice_zeroed_trusted_len::<u32>(nsec + 1) };
+        let referenced = unsafe { arena.slice_zeroed_trusted_len::<u64>(obj.symbols.len().div_ceil(64)) };
+        let total = obj.alloc_rela_count;
+        // SAFETY: the parser derives this aggregate from disjoint Rela
+        // slices in one already-valid input buffer; GcEdge is smaller.
+        let edges = unsafe { arena.slice_zeroed_trusted_len::<GcEdge>(total) };
+        let mut fdes: Vec<u32> = Vec::new();
+        let mut personalities: Vec<u32> = Vec::new();
+        let mut pinned: Vec<u32> = Vec::new();
+        // SAFETY: one u64 covers 64 entries of the section slice above.
+        let collectable = unsafe { arena.slice_zeroed_trusted_len::<u64>(nsec.div_ceil(64)) };
+        let n = {
+            let mut offset_writer = OffsetWriter::new(offsets, nsec);
+            let mut referenced_bits = PackedBitmapMut::new(referenced, obj.symbols.len());
+            let mut edge_writer = EdgeWriter::new(edges);
+            let mut collectable_bits = PackedBitmapMut::new(collectable, nsec);
+            // One huge object (a Rust fat-LTO crate) is one file here:
+            // scan its sections in parallel chunks, then replay the
+            // chunks in section order into the file's tables.
+            if nsec >= 4096 && total >= 1 << 17 && rayon::current_num_threads() > 1 {
+                let per = nsec.div_ceil(rayon::current_num_threads() * 4).max(256);
+                let chunks: Vec<Chunk> = (0..nsec.div_ceil(per))
+                    .into_par_iter()
+                    .map(|chunk| {
+                        let mut sink = Chunk::default();
+                        for si in chunk * per..((chunk + 1) * per).min(nsec) {
+                            sink.starts.push(sink.edges.len() as u32);
+                            scan_section(obj, si, &mut sink)?;
                         }
-                        for &edge in &chunk.edges {
-                            edge_writer.push(edge);
-                        }
-                        for &symbol in &chunk.referenced {
-                            referenced_bits.mark(symbol as usize);
-                        }
-                        for &section in &chunk.collectable {
-                            collectable_bits.mark(section as usize);
-                        }
-                        pinned.extend_from_slice(&chunk.pinned);
-                        fdes.extend_from_slice(&chunk.fdes);
-                        personalities.extend_from_slice(&chunk.personalities);
+                        Ok(sink)
+                    })
+                    .collect::<Vec<Result<Chunk>>>()
+                    .into_iter()
+                    // The first failing section in order, as a serial scan reports.
+                    .collect::<Result<_>>()?;
+                for chunk in chunks {
+                    let base = edge_writer.len();
+                    for &start in &chunk.starts {
+                        offset_writer.begin_section(base + start as usize);
                     }
-                } else {
-                    for si in 0..nsec {
-                        offset_writer.begin_section(edge_writer.len());
-                        scan_section(
-                            obj,
-                            si,
-                            &mut Writers {
-                                edges: &mut edge_writer,
-                                referenced: &mut referenced_bits,
-                                collectable: &mut collectable_bits,
-                                pinned: &mut pinned,
-                                fdes: &mut fdes,
-                                personalities: &mut personalities,
-                            },
-                        )?;
+                    for &edge in &chunk.edges {
+                        edge_writer.push(edge);
                     }
+                    for &symbol in &chunk.referenced {
+                        referenced_bits.mark(symbol as usize);
+                    }
+                    for &section in &chunk.collectable {
+                        collectable_bits.mark(section as usize);
+                    }
+                    pinned.extend_from_slice(&chunk.pinned);
+                    fdes.extend_from_slice(&chunk.fdes);
+                    personalities.extend_from_slice(&chunk.personalities);
                 }
-                let n = edge_writer.len();
-                offset_writer.finish(n);
-                n
-            };
-            group_companions(obj, collectable);
-            // Renumber global edges to DENSE per-file indices (the rank of
-            // the symbol's bit in `referenced`): the target table then packs
-            // one slot per referenced global instead of one per symbol.
-            // SAFETY: the output is at most half the byte length of the
-            // already-valid referenced slice, plus one u32 sentinel.
-            let rank = unsafe { arena.slice_zeroed_trusted_len::<u32>(referenced.len() + 1) };
-            rank_and_renumber(referenced, rank, &mut edges[..n]);
-            let fdes_flat = arena_copy(arena, &fdes);
-            let pinned_flat = arena_copy(arena, &pinned);
-            // SAFETY: the per-section scan above builds complete offsets and
-            // resolves local targets against the input section table.
-            let file_edges = unsafe { GcFileEdges::built(&edges[..n], offsets, nsec) };
-            let fp = FilePre {
-                edges: file_edges,
-                referenced: &*referenced,
-                rank: &*rank,
-                fdes: fdes_flat,
-                personalities: arena_copy(arena, &personalities),
-                pinned: pinned_flat,
-                collectable,
-            };
-            record(obj, &fp, false);
-            Ok(fp)
-        })
-    }))?;
+            } else {
+                for si in 0..nsec {
+                    offset_writer.begin_section(edge_writer.len());
+                    scan_section(
+                        obj,
+                        si,
+                        &mut Writers {
+                            edges: &mut edge_writer,
+                            referenced: &mut referenced_bits,
+                            collectable: &mut collectable_bits,
+                            pinned: &mut pinned,
+                            fdes: &mut fdes,
+                            personalities: &mut personalities,
+                        },
+                    )?;
+                }
+            }
+            let n = edge_writer.len();
+            offset_writer.finish(n);
+            n
+        };
+        group_companions(obj, collectable);
+        // Renumber global edges to DENSE per-file indices (the rank of
+        // the symbol's bit in `referenced`): the target table then packs
+        // one slot per referenced global instead of one per symbol.
+        // SAFETY: the output is at most half the byte length of the
+        // already-valid referenced slice, plus one u32 sentinel.
+        let rank = unsafe { arena.slice_zeroed_trusted_len::<u32>(referenced.len() + 1) };
+        rank_and_renumber(referenced, rank, &mut edges[..n]);
+        let fdes_flat = arena_copy(arena, &fdes);
+        let pinned_flat = arena_copy(arena, &pinned);
+        // SAFETY: the per-section scan above builds complete offsets and
+        // resolves local targets against the input section table.
+        let file_edges = unsafe { GcFileEdges::built(&edges[..n], offsets, nsec) };
+        let fp = FilePre {
+            edges: file_edges,
+            referenced: &*referenced,
+            rank: &*rank,
+            fdes: fdes_flat,
+            personalities: arena_copy(arena, &personalities),
+            pinned: pinned_flat,
+            collectable,
+        };
+        record(obj, &fp, false);
+        Ok(fp)
+    })
+}
+
+/// The link's precompute from its files' (in file order).
+fn assemble<'link>(
+    files: &[FileRef<'link>],
+    per_file: impl IntoIterator<Item = FilePre<'link>>,
+) -> Result<GcPre<'link>> {
     let mut pre = GcPre {
         per_file: Vec::with_capacity(files.len()),
         referenced: Vec::with_capacity(files.len()),
@@ -640,25 +654,33 @@ pub fn precompute<'link>(
         personalities: Vec::new(),
         collectable: Vec::with_capacity(files.len()),
     };
-    for (fi, fp) in per_file.into_iter().enumerate() {
-        pre.per_file.push(fp.edges);
-        pre.referenced.push(fp.referenced);
-        pre.rank.push(fp.rank);
-        // Group the flat FDE stream in place; the outer vector carries the file.
+    let per_file: Vec<FilePre<'link>> = per_file.into_iter().collect();
+    // Group each flat FDE stream in place (the outer vector carries the
+    // file). Walking every file's records took Chrome release 14 ms on one
+    // thread; groups never span files, so each file's are cut in parallel.
+    let groups = par_collect_ok(per_file.par_iter().enumerate().map(|(fi, fp)| {
         const FDE_GROUP: usize = 4096;
         let words = fp.fdes;
         validate_fde_capacity(words.len()).with_context(|| format!("{}: FDE count exceeds u32", files[fi].name))?;
+        let mut groups = Vec::new();
         let mut records = FdeRecords::new(words);
         let (mut start, mut count) = (0, 0);
         while records.next().is_some() {
             count += 1;
             if count == FDE_GROUP || records.words.is_empty() {
                 let end = words.len() - records.words.len();
-                pre.fde_groups.push(FdeGroup::new(FileId::from_usize_unchecked(fi), start, end));
+                groups.push(FdeGroup::new(FileId::from_usize_unchecked(fi), start, end));
                 (start, count) = (end, 0);
             }
         }
-        pre.fdes.push(words);
+        Ok(groups)
+    }))?;
+    pre.fde_groups = groups.into_iter().flatten().collect();
+    for (fi, fp) in per_file.into_iter().enumerate() {
+        pre.per_file.push(fp.edges);
+        pre.referenced.push(fp.referenced);
+        pre.rank.push(fp.rank);
+        pre.fdes.push(fp.fdes);
         pre.pinned.extend(
             fp.pinned.iter().map(|&si| InputSectionId::new(FileId::from_usize_unchecked(fi), SectionId::from_u32(si))),
         );
@@ -700,57 +722,22 @@ pub fn precompute_pipelined<'link>(
     debug_assert_eq!(files.len(), file_indices.len());
     // Only selected input slots are needed. Taking directly avoids converting
     // the entire expanded population, including unselected archive members.
-    let mut slots = pipeline.slots;
-    let taken: Vec<Option<GcPre<'link>>> =
-        file_indices.iter().map(|&loaded_idx| slots[loaded_idx].take().flatten()).collect();
-    // Members below the parse-pipeline byte threshold, and any speculative
-    // analysis that hit malformed data, take the ordinary pass: over all
-    // files at once when the pipeline analyzed none (small members), and
-    // otherwise per missing file, in parallel either way.
-    if taken.iter().all(Option::is_none) {
+    // Each loaded file's record, read in place from its slot (no fresh
+    // copy of them all); members the pipeline skipped (below its byte
+    // threshold, or malformed) are computed here, in parallel.
+    let slot = |fi: usize| pipeline.slots[file_indices[fi]].get().and_then(Option::as_ref).copied();
+    let missing: Vec<usize> = (0..files.len()).filter(|&fi| slot(fi).is_none()).collect();
+    if missing.len() == files.len() {
         return precompute(storage, cache_session, files);
     }
-    let pieces: Vec<GcPre<'link>> = taken
-        .into_par_iter()
-        .zip(files.par_iter())
-        .map(|(pre, &obj)| match pre {
-            Some(pre) => Ok(pre),
-            None => precompute(storage, cache_session, std::slice::from_ref(&obj)),
-        })
-        .collect::<Result<_>>()?;
-    let pinned_count: usize = pieces.iter().map(|pre| pre.pinned.len()).sum();
-    let fde_group_count: usize = pieces.iter().map(|pre| pre.fde_groups.len()).sum();
-    let mut out = GcPre {
-        per_file: Vec::with_capacity(files.len()),
-        referenced: Vec::with_capacity(files.len()),
-        rank: Vec::with_capacity(files.len()),
-        fdes: Vec::with_capacity(files.len()),
-        fde_groups: Vec::with_capacity(fde_group_count),
-        pinned: Vec::with_capacity(pinned_count),
-        personalities: Vec::new(),
-        collectable: Vec::with_capacity(files.len()),
-    };
-    for (fi, mut pre) in pieces.into_iter().enumerate() {
-        debug_assert_eq!(pre.per_file.len(), 1);
-        out.per_file.extend(pre.per_file);
-        out.referenced.extend(pre.referenced);
-        out.rank.extend(pre.rank);
-        for (file, _) in &mut pre.personalities {
-            *file = FileId::from_usize_unchecked(fi);
-        }
-        out.personalities.append(&mut pre.personalities);
-        out.fdes.append(&mut pre.fdes);
-        for group in &mut pre.fde_groups {
-            group.set_file(FileId::from_usize_unchecked(fi));
-        }
-        out.fde_groups.append(&mut pre.fde_groups);
-        for root in &mut pre.pinned {
-            *root = InputSectionId::new(FileId::from_usize_unchecked(fi), root.section());
-        }
-        out.pinned.append(&mut pre.pinned);
-        out.collectable.extend(pre.collectable);
-    }
-    Ok(out)
+    let computed: Vec<FilePre<'link>> =
+        par_collect_ok(missing.par_iter().map(|&fi| file_pre(storage, cache_session, files[fi])))?;
+    let mut computed = missing.iter().copied().zip(computed);
+    let per_file = (0..files.len()).map(|fi| match slot(fi) {
+        Some(fp) => fp,
+        None => computed.next().filter(|&(at, _)| at == fi).map(|(_, fp)| fp).expect("computed in file order"),
+    });
+    assemble(files, per_file)
 }
 
 /// Rank of symbol `sym`'s bit within the `referenced` bitmap — its dense

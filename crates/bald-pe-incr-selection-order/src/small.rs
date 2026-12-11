@@ -43,8 +43,8 @@ impl Small {
         }
         let flags = c.array::<1>()?[0];
         let ceiling = c.word()?;
-        let order = c.list(4, |c| Some(u32::from_le_bytes(c.array()?)))?;
-        let rows = c.list(52, |c| Some((u32::from_le_bytes(c.array()?), c.array()?)))?;
+        let order = c.list::<4, _>(|c| Some(u32::from_le_bytes(c.array()?)))?;
+        let rows = c.list::<52, _>(|c| Some((u32::from_le_bytes(c.array()?), c.array()?)))?;
         if flags & !7 != 0
             || order.len() > OWNERS
             || rows.len() > OWNERS
@@ -177,6 +177,7 @@ pub(super) fn prepare(
             valid = false;
         }
         let (row, witnessed) = owner_witness(
+            (state, needs_guid_order, *oi),
             object,
             previous.as_ref(),
             digest,

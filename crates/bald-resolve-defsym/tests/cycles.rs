@@ -20,7 +20,7 @@ fn gnu_seeds_an_alias_cycle_only_when_it_precedes_its_external_user() {
             storage.name_hash().keys(),
             DefsymAliases { aliases: &aliases, relocatable: false, allocate_common: false, inherit_visibility: true },
             &mut shards,
-            &mut globals,
+            (&mut globals, &mut Default::default()),
             &mut Vec::new(),
             &mut errors,
         );

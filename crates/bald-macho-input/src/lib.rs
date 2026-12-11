@@ -460,13 +460,13 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
             }
             LC_SEGMENT_64 => {
                 let seg: SegmentCommand64 = read_at(command, 0, "LC_SEGMENT_64")?;
-                array_bounds(command, 72, seg.nsects as usize, 80, "section headers")?;
+                array_bounds::<80>(command, 72, seg.nsects as usize, "section headers")?;
                 let mut so = off + 72;
                 for _ in 0..seg.nsects {
                     let sc: Section64 = read_at(command, so - off, "Mach-O section header")?;
                     let nreloc = sc.nreloc as usize;
                     let ro = sc.reloff as usize;
-                    array_bounds(data, ro, nreloc, 8, "relocations")?;
+                    array_bounds::<8>(data, ro, nreloc, "relocations")?;
                     let mut relocs = Vec::with_capacity(nreloc);
                     for k in 0..nreloc {
                         relocs.push(read_at::<RelocationInfo>(data, ro + k * 8, "relocation")?);
@@ -478,7 +478,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                         let size = usize::try_from(sc.size).map_err(|conversion_error| {
                             int_context_message(conversion_error, format!("{name}: section size exceeds memory"))
                         })?;
-                        let end = array_bounds(data, sc.offset as usize, size, 1, "section data")?;
+                        let end = array_bounds::<1>(data, sc.offset as usize, size, "section data")?;
                         if sc.flags & SECTION_TYPE == bald_macho_types::S_CSTRING_LITERALS && data[end - 1] != 0 {
                             bail!("{name}: C string section is not null terminated");
                         }
@@ -550,7 +550,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
             LC_LINKER_OPTIMIZATION_HINT => {
                 let command: LinkeditDataCommand = read_at(command, 0, "LC_LINKER_OPTIMIZATION_HINT")?;
                 let start = command.dataoff as usize;
-                let end = array_bounds(data, start, command.datasize as usize, 1, "linker optimization hints")?;
+                let end = array_bounds::<1>(data, start, command.datasize as usize, "linker optimization hints")?;
                 let mut pos = start;
                 let read_uleb = |pos: &mut usize| -> Result<u64> {
                     use bald_binary_read::leb128::Leb128Error;
@@ -609,14 +609,14 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                 if !size.is_multiple_of(8) {
                     bail!("{name}: partial data-in-code entry");
                 }
-                array_bounds(data, start, size / 8, 8, "data-in-code entries")?;
+                array_bounds::<8>(data, start, size / 8, "data-in-code entries")?;
                 data_in_code = (start as u32, (size / 8) as u32);
             }
             LC_SYMTAB => {
                 let st: SymtabCommand = read_at(command, 0, "LC_SYMTAB")?;
                 let nsyms = st.nsyms as usize;
                 let sy = st.symoff as usize;
-                array_bounds(data, sy, nsyms, 16, "symbol table")?;
+                array_bounds::<16>(data, sy, nsyms, "symbol table")?;
                 symbols.reserve(nsyms);
                 for k in 0..nsyms {
                     symbols.push(read_at::<Nlist64>(data, sy + k * 16, "symbol")?);
@@ -624,7 +624,7 @@ fn parse_bytes_impl(name: String, data: &[u8]) -> Result<MachoObject<'_>> {
                 strtab_off = st.stroff as usize;
                 strtab_len = st.strsize as usize;
                 // The string table must lie within the file; sym_name indexes it.
-                array_bounds(data, strtab_off, strtab_len, 1, "string table")?;
+                array_bounds::<1>(data, strtab_off, strtab_len, "string table")?;
                 has_symtab = true;
             }
             _ => {}

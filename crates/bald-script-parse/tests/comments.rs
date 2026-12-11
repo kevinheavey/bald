@@ -1,4 +1,4 @@
-use bald_script_parse::{parse, parse_expression, parse_with};
+use bald_script_parse::{parse, parse_expression, parse_linking_for};
 
 #[test]
 fn unterminated_trailing_comments_are_rejected() {
@@ -15,7 +15,7 @@ fn unterminated_expression_comments_are_rejected() {
 #[test]
 fn unterminated_comments_in_included_scripts_are_rejected() {
     let load = |_: &std::path::Path| Ok(b"ENTRY(main) /*".to_vec());
-    let error = parse_with("INCLUDE child.ld", Some(&load)).unwrap_err();
+    let error = parse_linking_for("INCLUDE child.ld", Some(&load), false, false).unwrap_err();
     assert!(error.to_string().contains("child.ld"));
 }
 
@@ -45,7 +45,7 @@ fn recursive_includes_are_bounded_before_exhausting_the_stack() {
         }
         Ok(b"INCLUDE cycle.ld".to_vec())
     };
-    let error = parse_with("INCLUDE cycle.ld", Some(&load)).unwrap_err();
+    let error = parse_linking_for("INCLUDE cycle.ld", Some(&load), false, false).unwrap_err();
     assert!(error.to_string().contains("maximum include depth"));
     assert_eq!(calls.get(), 128);
 }
@@ -58,6 +58,9 @@ fn include_budget_is_restored_between_sibling_includes() {
         Ok(b"ENTRY(main)".to_vec())
     };
     let script = "INCLUDE leaf.ld\n".repeat(256);
-    assert_eq!(parse_with(&script, Some(&load)).unwrap().entry.as_deref(), Some(b"main".as_slice()));
+    assert_eq!(
+        parse_linking_for(&script, Some(&load), false, false).unwrap().entry.as_deref(),
+        Some(b"main".as_slice())
+    );
     assert_eq!(calls.get(), 256);
 }

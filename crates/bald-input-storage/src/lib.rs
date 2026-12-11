@@ -125,17 +125,17 @@ pub struct CompactArenaSeed {
 }
 impl CompactArenaSeed {
     pub fn reserve(storage: LinkStorage, workers: usize) -> Option<Self> {
-        Self::reserve_with_block(storage, workers, COMPACT_ARENA_BLOCK)
+        Self::reserve_with_block::<COMPACT_ARENA_BLOCK>(storage, workers)
     }
     /// Seed workers with the same configurable first-block size supported by
     /// `CompactArena::install_current_pool_with_block`.
-    pub fn reserve_with_block(storage: LinkStorage, workers: usize, block_bytes: usize) -> Option<Self> {
-        let (workers, bytes) = compact_arena_size(workers, block_bytes)?;
+    pub fn reserve_with_block<const BLOCK_BYTES: usize>(storage: LinkStorage, workers: usize) -> Option<Self> {
+        let (workers, bytes) = compact_arena_size(workers, BLOCK_BYTES)?;
         let (base, heads) = map_compact_arena(&storage, bytes, workers)?;
         // Mapping owns the drop heads and storage retains the mapping. Save addresses
         // so the 'static start handler can move without borrowing LinkStorage.
         let slots = heads.iter().map(|head| (AtomicBool::new(false), head as *const DropHead as usize)).collect();
-        Some(Self { storage, base, block_bytes, slots })
+        Some(Self { storage, base, block_bytes: BLOCK_BYTES, slots })
     }
     /// The retained anonymous range, for nondestructive OS page advice.
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
@@ -174,15 +174,15 @@ impl<'link> CompactArena<'link> {
     /// Reserve the compact region and seed every worker in the current Rayon
     /// pool with one disjoint, zero-filled first block.
     pub fn install_current_pool(storage: &'link LinkStorage) -> Option<Self> {
-        Self::install_current_pool_with_block(storage, COMPACT_ARENA_BLOCK)
+        Self::install_current_pool_with_block::<COMPACT_ARENA_BLOCK>(storage)
     }
     /// As [`Self::install_current_pool`], with a caller-selected block size.
     /// The block must be nonzero, eight-byte aligned, and no larger than the
     /// compact reservation limit.
-    pub fn install_current_pool_with_block(storage: &'link LinkStorage, block_bytes: usize) -> Option<Self> {
-        let (workers, bytes) = compact_arena_size(rayon::current_num_threads(), block_bytes)?;
+    pub fn install_current_pool_with_block<const BLOCK_BYTES: usize>(storage: &'link LinkStorage) -> Option<Self> {
+        let (workers, bytes) = compact_arena_size(rayon::current_num_threads(), BLOCK_BYTES)?;
         let (base, drop_heads) = map_compact_arena(storage, bytes, workers)?;
-        let arena = Self { base, bytes, block_bytes, drop_heads, _storage: storage };
+        let arena = Self { base, bytes, block_bytes: BLOCK_BYTES, drop_heads, _storage: storage };
         rayon::broadcast(|context| {
             if let Some(block) = arena.block(context.index()) {
                 ALIGN_ARENA.with(|local| {
@@ -567,20 +567,37 @@ impl<'link> LinkArena<'_, 'link> {
 /// fallible path. `collect::<Result<Vec<_>>>` on a parallel iterator funnels
 /// every item through per-thread buffers and tree merges; collecting the
 /// `Result`s positionally keeps the indexed write-each-slot-once path, and
-/// the serial unwrap pass is a linear scan.
+/// the unwrap pass moves the values in parallel too.
 pub fn par_collect_ok<T, I>(iter: I) -> Result<Vec<T>>
 where
     I: rayon::iter::IndexedParallelIterator<Item = Result<T>>,
     T: Send,
 {
-    unwrap_results(iter.collect())
+    use rayon::prelude::*;
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    let tmp = iter
+        .map(|result| {
+            if result.is_err() {
+                failed.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            result
+        })
+        .collect::<Vec<_>>();
+    unwrap_results(tmp, failed.into_inner())
 }
 
-fn unwrap_results<T>(tmp: Vec<Result<T>>) -> Result<Vec<T>> {
+fn unwrap_results<T: Send>(tmp: Vec<Result<T>>, failed: bool) -> Result<Vec<T>> {
     // Reuse the indexed buffer when doing so cannot retain a larger
     // allocation or change successful values' destructor ordering.
     if !needs_drop::<T>() && size_of::<T>() == size_of::<Result<T>>() && align_of::<T>() == align_of::<Result<T>>() {
         return tmp.into_iter().collect();
+    }
+    // Without an error, move every value in parallel: one per input file
+    // is tens of thousands of records, which one thread copied into fresh
+    // pages for 1.5 ms on Chrome release. An error keeps the serial path.
+    use rayon::prelude::*;
+    if !failed {
+        return Ok(tmp.into_par_iter().map(|result| result.unwrap_or_else(|_| unreachable!())).collect());
     }
     let mut out = Vec::with_capacity(tmp.len());
     for r in tmp {
@@ -618,7 +635,7 @@ mod tests {
         assert_eq!(size_of::<CollectHeader<'_>>(), size_of::<Result<CollectHeader<'_>>>());
         let pointer = items.as_ptr() as usize;
         let capacity = items.capacity();
-        let out = unwrap_results(items).unwrap();
+        let out = unwrap_results(items, false).unwrap();
         assert_eq!(out.as_ptr() as usize, pointer);
         assert_eq!(out.capacity(), capacity);
         assert_eq!(out.len(), 1201);
@@ -654,7 +671,7 @@ mod tests {
                 }
             })
             .collect();
-        let error = unwrap_results(items).unwrap_err();
+        let error = unwrap_results(items, true).unwrap_err();
         assert_eq!(error.to_string(), "error 2");
         assert_eq!(drops.load(Ordering::Relaxed), 1);
         drop(error);
@@ -740,9 +757,9 @@ mod tests {
 
     #[test]
     fn compact_start_handler_seeds_all_workers_without_replacing_live_ranges() {
-        for (workers, block_bytes) in [(8, 256 * 1024), (16, 512 * 1024), (8, 8 << 20)] {
+        fn check<const BLOCK_BYTES: usize>(workers: usize) {
             let storage = LinkStorage::new();
-            let seed = Arc::new(CompactArenaSeed::reserve_with_block(storage.clone(), workers, block_bytes).unwrap());
+            let seed = Arc::new(CompactArenaSeed::reserve_with_block::<BLOCK_BYTES>(storage.clone(), workers).unwrap());
             let start = seed.clone();
             let pool = rayon::ThreadPoolBuilder::new()
                 .num_threads(workers)
@@ -759,9 +776,12 @@ mod tests {
                 first.as_ptr() as usize
             });
             for (index, address) in addresses.into_iter().enumerate() {
-                assert_eq!(address, seed.base + index * block_bytes);
+                assert_eq!(address, seed.base + index * BLOCK_BYTES);
             }
         }
+        check::<{ 256 * 1024 }>(8);
+        check::<{ 512 * 1024 }>(16);
+        check::<{ 8 << 20 }>(8);
     }
 
     #[test]

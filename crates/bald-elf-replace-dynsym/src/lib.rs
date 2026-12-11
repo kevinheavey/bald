@@ -195,7 +195,7 @@ pub fn rewrite(
             None => {
                 let name = string(names, symbol.name).ok_or("an exported name is malformed")?;
                 present.insert(name);
-                (hash::of(name), name)
+                (bald_elf_hash::gnu_hash(name), name)
             }
         };
         let had = *symbol;
@@ -232,7 +232,12 @@ pub fn rewrite(
             appended.extend_from_slice(name);
             appended.push(0);
             let numbered = exports.numbered.iter().position(|numbered| numbered == name);
-            entries.push(Entry { numbered, old: None, symbol: Symbol { name: at, ..*symbol }, hash: hash::of(name) });
+            entries.push(Entry {
+                numbered,
+                old: None,
+                symbol: Symbol { name: at, ..*symbol },
+                hash: bald_elf_hash::gnu_hash(name),
+            });
         }
     }
     if removed.is_empty() && entries.len() == kept && imports.is_empty() && gone.is_empty() {

@@ -103,21 +103,20 @@ pub(super) fn dead_references<'link>(
 
 fn mark(graph: GcFileEdges<'_>, targets: &[Option<usize>], live: &mut [bool]) {
     let offsets = graph.offsets();
-    let mut todo: Vec<_> = live.iter().enumerate().filter_map(|(section, &yes)| yes.then_some(section)).collect();
-    while let Some(section) = todo.pop() {
+    let pending: Vec<_> = live.iter().enumerate().filter_map(|(section, &yes)| yes.then_some(section)).collect();
+    let mark = |section| !std::mem::replace(&mut live[section], true);
+    bald_gc_edges::walk::drain(pending, mark, |section, visit| {
         for edge in &graph.edges()[offsets[section] as usize..offsets[section + 1] as usize] {
             let target = match edge.target() {
                 GcEdgeTarget::Local(section) => Some(section.index()),
                 GcEdgeTarget::Global(dense) => targets.get(dense).copied().flatten(),
             };
-            if let Some(target) = target
-                && !live[target]
-            {
-                live[target] = true;
-                todo.push(target);
+            if let Some(target) = target {
+                visit(target);
             }
         }
-    }
+        Some(())
+    });
 }
 
 fn references(graph: GcFileEdges<'_>, symbols: &[usize], live: &[bool], count: usize) -> (Vec<bool>, Vec<bool>) {

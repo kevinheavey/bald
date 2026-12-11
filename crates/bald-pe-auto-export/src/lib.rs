@@ -22,10 +22,10 @@ fn names(range: (usize, usize)) -> impl Iterator<Item = &'static str> {
 /// Match built-in exclusions against the target's raw COFF symbol names.
 /// i386 cdecl startup names are distinct from its excluded stdcall names.
 pub(crate) fn default_allows(object: &str, symbol: &[u8], i386: bool) -> bool {
-    default_allows_for(object, symbol, i386, false)
+    default_allows_for::<false>(object, symbol, i386)
 }
 
-fn default_allows_for(object: &str, symbol: &[u8], i386: bool, eager: bool) -> bool {
+fn default_allows_for<const EAGER: bool>(object: &str, symbol: &[u8], i386: bool) -> bool {
     let Ok(symbol) = std::str::from_utf8(symbol) else {
         return true;
     };
@@ -44,7 +44,7 @@ fn default_allows_for(object: &str, symbol: &[u8], i386: bool, eager: bool) -> b
         Some((archive, _)) => {
             let archive = file_name(archive);
             let library = archive.rsplit_once('.').map_or(archive, |(stem, _)| stem);
-            eager || !contains(EXCLUDED_LIBRARIES, library)
+            EAGER || !contains(EXCLUDED_LIBRARIES, library)
         }
         None => !contains(EXCLUDED_OBJECTS, file_name(object)),
     }
@@ -175,10 +175,9 @@ mod packed_tests {
         for object in &objects {
             for symbol in &symbols {
                 for i386 in [false, true] {
-                    assert_eq!(default_allows(object, symbol, i386), default_allows_for(object, symbol, i386, false));
-                    for eager in [false, true] {
-                        verdicts.push(u8::from(default_allows_for(object, symbol, i386, eager)));
-                    }
+                    assert_eq!(default_allows(object, symbol, i386), default_allows_for::<false>(object, symbol, i386));
+                    verdicts.push(u8::from(default_allows_for::<false>(object, symbol, i386)));
+                    verdicts.push(u8::from(default_allows_for::<true>(object, symbol, i386)));
                 }
             }
         }
@@ -186,7 +185,7 @@ mod packed_tests {
         assert_eq!(fnv1a(&verdicts), 14_585_396_669_857_847_265);
         assert!(!default_allows("crt2.o", b"user", false));
         assert!(!default_allows("dir/libgcc.a(member.o)", b"user", false));
-        assert!(default_allows_for("dir/libgcc.a(member.o)", b"user", false, true));
+        assert!(default_allows_for::<true>("dir/libgcc.a(member.o)", b"user", false));
         assert!(!default_allows("user.o", b"_DllMain@12", true));
         assert!(default_allows("user.o", b"_DllMain@12", false));
     }

@@ -5,15 +5,16 @@
 //! the scalar merger deduplicates them. Postorder ranks
 //! preserve the scalar merger's first-encounter ordering, including forward edges.
 
+mod giant;
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{
-    FIRST, Index, Map, Merged, Record, Records, Reference, Space, is_precompiled_end, parse_record, record_iter,
-    search_components, u32_at,
+    FIRST, Index, Map, Merged, Record, Records, Reference, ServerFacts, Space, is_precompiled_end, parse_record,
+    record_iter, search_components, u32_at,
 };
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
-use bald_parallel_write::{SharedMut, UninitVec};
+use bald_parallel_write::SharedMut;
 use bald_pdb_model::TypeSource;
 use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
 use rayon::prelude::*;
@@ -21,6 +22,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 use std::{
     hash::{Hash, Hasher},
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 struct Source<'a> {
@@ -47,10 +49,32 @@ struct Parsed<'v, 'a> {
     order: &'v [u32],
     hashes: &'v [u64],
 }
+/// A record's fingerprint and input rank. Packed: one exists for every
+/// input type record (tens of millions in a large link), and padding would
+/// add a third to each.
 #[derive(Clone, Copy)]
+#[repr(C, packed(4))]
 struct Entry {
     hash: u64,
     rank: u32,
+}
+
+/// Up to `BATCH` consecutive input ranks of one source, ordered by shard:
+/// shard `s`'s entries are `entries[bounds[s]..bounds[s + 1]]`, in rank order.
+struct Batch {
+    entries: Box<[Entry]>,
+    bounds: [u32; SHARDS + 1],
+}
+
+const BATCH: usize = 16 * 1024;
+/// A fingerprint's shard is its top bits. hashbrown tags buckets with the
+/// top seven bits of its hash and probes from the low ones, so the shard
+/// tables take the fingerprint rotated to keep both clear of the shard bits.
+const SHARD_BITS: u32 = 7;
+const SHARDS: usize = 1 << SHARD_BITS;
+
+fn shard(hash: u64) -> usize {
+    (hash >> (u64::BITS - SHARD_BITS)) as usize
 }
 
 fn dependency(value: u32, space: Space, id_start: Option<usize>) -> usize {
@@ -337,7 +361,6 @@ fn outcome<T>(source: &Source<'_>, result: Result<Option<T>>) -> Result<Option<T
 /// ends; exact sizes leave no growth slack, and parsing grows only per-worker
 /// scratch vectors reused across sources, so no grown-out copies are left in
 /// the size-class magazines, which would retain them for the rest of the link.
-/// Each stream is read once: counting it first cost a second full read.
 struct SourceBuffers<'a> {
     records: Box<[Record<'a>]>,
     references: Box<[Reference]>,
@@ -353,7 +376,18 @@ struct Scratch<'a> {
 }
 
 /// Parse and fingerprint one source, or `None` for precompiled types.
-fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result<Option<SourceBuffers<'a>>> {
+fn parse_source<'a>(
+    source: &'a Source<'a>,
+    scratch: &mut Scratch<'a>,
+    split: bool,
+) -> Result<Option<SourceBuffers<'a>>> {
+    if split
+        && let Input::Embedded(bytes) = source.input
+        && bytes.len() >= giant::MIN_BYTES
+        && let Some((records, references)) = giant::parse(bytes)?
+    {
+        return source_buffers(source, records, references).map(Some);
+    }
     scratch.records.clear();
     scratch.references.clear();
     // A type server states its record count: parse straight into an exactly
@@ -374,11 +408,19 @@ fn parse_source<'a>(source: &'a Source<'a>, scratch: &mut Scratch<'a>) -> Result
     let records: Box<[Record<'a>]> =
         if known.is_some() { exact.into_boxed_slice() } else { scratch.records.drain(..).collect() };
     let references: Box<[Reference]> = scratch.references.as_slice().into();
+    source_buffers(source, records, references).map(Some)
+}
+
+fn source_buffers<'a>(
+    source: &Source<'_>,
+    records: Box<[Record<'a>]>,
+    references: Box<[Reference]>,
+) -> Result<SourceBuffers<'a>> {
     let mut order = vec![0u32; records.len()].into_boxed_slice();
     let mut hashes = vec![0u64; records.len()].into_boxed_slice();
     let view = View { records: &records, references: &references, id_start: id_start(source) };
     fingerprint(&view, &mut order, &mut hashes)?;
-    Ok(Some(SourceBuffers { records, references, order, hashes }))
+    Ok(SourceBuffers { records, references, order, hashes })
 }
 
 /// Every source's buffers, in source order.
@@ -390,9 +432,16 @@ impl<'a> Buffers<'a> {
     /// Parse and fingerprint every source, or `None` if one is unusable.
     /// Errors take precedence over unusable inputs, in source order.
     fn parse(sources: &'a [Source<'a>]) -> Result<Option<Self>> {
+        let workers = rayon::current_num_threads();
+        let split = workers > 1
+            && sources
+                .iter()
+                .filter(|source| matches!(source.input, Input::Embedded(bytes) if bytes.len() >= giant::MIN_BYTES))
+                .nth(workers - 1)
+                .is_none();
         let outcomes: Vec<Result<Option<SourceBuffers<'a>>>> = sources
             .par_iter()
-            .map_init(Scratch::default, |scratch, source| outcome(source, parse_source(source, scratch)))
+            .map_init(Scratch::default, |scratch, source| outcome(source, parse_source(source, scratch, split)))
             .collect();
         let outcomes: Vec<Option<SourceBuffers<'a>>> = outcomes.into_iter().collect::<Result<_>>()?;
         let Some(sources) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
@@ -451,7 +500,10 @@ fn matches_remapped(record: &Record<'_>, references: &[Reference], map: &Map, ex
         .all(|(i, &byte)| byte == 0xf0 + (size - record.bytes.len() - i) as u8))
 }
 
-fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnMut(&str)) -> Result<Option<Merged>> {
+fn grouped<const FORCE_COLLISION: bool>(
+    parsed: &[Parsed<'_, '_>],
+    phase: &mut dyn FnMut(&str),
+) -> Result<Option<Merged>> {
     let mut starts = Vec::with_capacity(parsed.len());
     let mut total = 0usize;
     for source in parsed {
@@ -463,66 +515,66 @@ fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnM
     if total > u32::MAX as usize {
         return Ok(None);
     }
-    let mut entries = UninitVec::new(total);
-    let writer = entries.writer();
-    parsed.par_iter().zip(&starts).for_each(|(source, &start)| {
-        for (rank, &index) in source.order.iter().enumerate() {
-            let index = index as usize;
-            let entry = Entry {
-                hash: if force_collision {
-                    u64::from(source.records[index].space == Space::Id)
-                } else {
-                    source.hashes[index]
-                },
-                rank: (start + rank) as u32,
-            };
-            // SAFETY: prefix sums give each source a disjoint range, and its
-            // postorder visits every record exactly once.
-            unsafe { writer.write(start + rank, entry) };
-        }
-    });
-    // SAFETY: the complete source ranges were initialized above.
-    let entries = unsafe { entries.assume_init() };
     // Fingerprints only need their minimum input rank. Partition once into
     // independent hash tables instead of sorting every duplicate type record.
-    // A shard is the fingerprint's top bits. hashbrown tags buckets with the
-    // top seven bits of its hash and probes from the low ones, so give it the
-    // fingerprint rotated to keep both clear of the shard bits.
-    const SHARD_BITS: u32 = 7;
-    const SHARDS: usize = 1 << SHARD_BITS;
-    let table_hash = |hash: u64| hash.rotate_left(32);
-    let batches: Vec<_> = entries
-        .par_chunks(16384)
-        .map(|batch| {
-            let mut shards: [Vec<Entry>; SHARDS] = std::array::from_fn(|_| Vec::new());
-            for &entry in batch {
-                shards[(entry.hash >> (u64::BITS - SHARD_BITS)) as usize].push(entry);
-            }
-            shards
+    // Each batch is one exactly sized array by shard, built straight from the
+    // sources: a flat array of every entry, then per-shard vectors grown by
+    // pushing, held about three times as many bytes at their peak.
+    let ranges: Vec<(usize, std::ops::Range<usize>)> = parsed
+        .iter()
+        .enumerate()
+        .flat_map(|(source, parsed)| {
+            let len = parsed.order.len();
+            (0..len).step_by(BATCH).map(move |at| (source, at..(at + BATCH).min(len)))
         })
         .collect();
-    drop(entries);
+    let batches: Vec<Batch> = ranges
+        .par_iter()
+        .map(|(source, ranks)| {
+            let (start, source) = (starts[*source], &parsed[*source]);
+            let hash = |rank: usize| {
+                let index = source.order[rank] as usize;
+                if FORCE_COLLISION { u64::from(source.records[index].space == Space::Id) } else { source.hashes[index] }
+            };
+            let mut bounds = [0u32; SHARDS + 1];
+            for rank in ranks.clone() {
+                bounds[shard(hash(rank)) + 1] += 1;
+            }
+            for shard in 0..SHARDS {
+                bounds[shard + 1] += bounds[shard];
+            }
+            let mut next = bounds;
+            let mut entries = vec![Entry { hash: 0, rank: 0 }; ranks.len()].into_boxed_slice();
+            for rank in ranks.clone() {
+                let hash = hash(rank);
+                let at = &mut next[shard(hash)];
+                entries[*at as usize] = Entry { hash, rank: (start + rank) as u32 };
+                *at += 1;
+            }
+            Batch { entries, bounds }
+        })
+        .collect();
+    drop(ranges);
+    let table_hash = |hash: u64| hash.rotate_left(32);
     let mut representatives = vec![0u32; total];
     let writer = SharedMut::new(&mut representatives);
     (0..SHARDS).into_par_iter().for_each(|shard| {
         let mut table: hashbrown::HashTable<(u64, u32)> = hashbrown::HashTable::new();
         for batch in &batches {
-            for entry in &batch[shard] {
-                // Indexed batches and their shard buckets retain increasing
-                // input rank. The first occurrence is already the minimum;
-                // emit its representative now instead of looking it up again
-                // in a second pass over every duplicate record.
-                let representative = if let Some(previous) =
-                    table.find(table_hash(entry.hash), |&(hash, _)| hash == entry.hash)
-                {
+            for &Entry { hash, rank } in &batch.entries[batch.bounds[shard] as usize..batch.bounds[shard + 1] as usize]
+            {
+                // Batches and their shard ranges retain increasing input
+                // rank. The first occurrence is already the minimum; emit
+                // its representative now instead of looking it up again in a
+                // second pass over every duplicate record.
+                let representative = if let Some(previous) = table.find(table_hash(hash), |&(seen, _)| seen == hash) {
                     previous.1
                 } else {
-                    table
-                        .insert_unique(table_hash(entry.hash), (entry.hash, entry.rank), |&(hash, _)| table_hash(hash));
-                    entry.rank
+                    table.insert_unique(table_hash(hash), (hash, rank), |&(seen, _)| table_hash(seen));
+                    rank
                 };
                 // SAFETY: each unique input rank belongs to exactly one shard.
-                unsafe { writer.write(entry.rank as usize, representative) };
+                unsafe { writer.write(rank as usize, representative) };
             }
         }
     });
@@ -683,7 +735,7 @@ fn grouped(parsed: &[Parsed<'_, '_>], force_collision: bool, phase: &mut dyn FnM
         }
     }
     phase("pe-pdb-types-check");
-    Ok(Some(Merged { maps, types, ids, unusable: Vec::new() }))
+    Ok(Some(Merged { maps, types, ids, unusable: Vec::new(), servers: Vec::new() }))
 }
 
 pub fn merge_with_servers(
@@ -722,6 +774,8 @@ pub fn merge_with_servers(
     let mut sources = Vec::new();
     let mut module_sources = Vec::with_capacity(modules.len());
     let mut servers: FxHashMap<PathBuf, usize> = FxHashMap::default();
+    // Each source's compiler PDB, as patches recognize it again.
+    let mut facts: FxHashMap<usize, Arc<ServerFacts>> = FxHashMap::default();
     let mut unusable = Vec::new();
     for (module_index, (module, (dependency, path))) in modules.iter().zip(plans).enumerate() {
         if module.types.is_empty() {
@@ -743,6 +797,15 @@ pub fn merge_with_servers(
                 // A server a module rejects stays available to later modules.
                 dependency.validate(server.guid, server.age)?;
                 let Some(Ok(server)) = loaded.remove(&path) else { unreachable!() };
+                facts.insert(
+                    sources.len(),
+                    Arc::new(ServerFacts {
+                        path: path.to_string_lossy().into_owned(),
+                        guid: server.guid,
+                        counts: server.facts.counts,
+                        digest: server.facts.digest,
+                    }),
+                );
                 sources.push(Source { name: module.name, input: Input::Server(server) });
                 servers.insert(path, sources.len() - 1);
                 Ok(sources.len() - 1)
@@ -769,9 +832,13 @@ pub fn merge_with_servers(
     };
     let parsed = buffers.parsed(&sources);
     phase("pe-pdb-types-parse");
-    let Some(mut merged) = grouped(&parsed, false, phase)? else {
+    let Some(mut merged) = grouped::<false>(&parsed, phase)? else {
         return Ok(None);
     };
+    if !facts.is_empty() {
+        merged.servers =
+            module_sources.iter().map(|source| source.and_then(|index| facts.get(&index).cloned())).collect();
+    }
     merged.maps = module_sources
         .into_iter()
         .map(|source| source.map_or_else(Map::default, |index| merged.maps[index].clone()))
@@ -837,7 +904,7 @@ mod tests {
         let buffers = Buffers::parse(&sources).unwrap().unwrap();
         let parsed = buffers.parsed(&sources);
         assert_eq!(parsed[0].hashes, parsed[1].hashes);
-        let merged = grouped(&parsed, false, &mut |_| {}).unwrap().unwrap();
+        let merged = grouped::<false>(&parsed, &mut |_| {}).unwrap().unwrap();
         assert_eq!(merged.types.len(), 1);
     }
 
@@ -848,6 +915,6 @@ mod tests {
         bytes.extend_from_slice(&[10, 0, 2, 16, 0x75, 0, 0, 0, 12, 0, 1, 0]);
         let sources = [Source { name: "collision.obj", input: Input::Embedded(&bytes) }];
         let buffers = Buffers::parse(&sources).unwrap().unwrap();
-        assert!(grouped(&buffers.parsed(&sources), true, &mut |_| {}).unwrap().is_none());
+        assert!(grouped::<true>(&buffers.parsed(&sources), &mut |_| {}).unwrap().is_none());
     }
 }

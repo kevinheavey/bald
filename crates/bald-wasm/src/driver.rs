@@ -2,7 +2,8 @@
 #[global_allocator]
 static GLOBAL: bald_bumpalloc::Bump = bald_bumpalloc::Bump;
 
-pub fn run(replay: bool) {
+pub fn run<const REPLAY: bool>() {
+    let replay = REPLAY;
     bald_args_spelling::program::set_cli_version(env!("CARGO_PKG_VERSION"));
     bald_bumpalloc::configure_one_shot_process();
     bald_bumpalloc::prefer_huge_pages();

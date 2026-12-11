@@ -58,10 +58,10 @@ fn declarations(sections: &DebugSections<'_>, unit: &Unit) -> Option<BTreeMap<u6
     }
 }
 
-fn attributes(reader: &mut Reader<'_>, decl: &Decl, unit: &Unit, root: bool) -> Option<u64> {
+fn attributes<const ROOT: bool>(reader: &mut Reader<'_>, decl: &Decl, unit: &Unit) -> Option<u64> {
     let mut language = 0;
     for spec in &decl.attrs {
-        let allowed = if root {
+        let allowed = if ROOT {
             // name, stmt_list, PCs, language, comp_dir, producer, UTF8,
             // ranges and the address/range bases. No imports or .dwo links.
             matches!(spec.attr, 0x03 | 0x10 | 0x11 | 0x12 | 0x13 | 0x1b | 0x25 | 0x53 | 0x55 | 0x73 | 0x74)
@@ -121,7 +121,7 @@ fn prove(sections: &DebugSections<'_>, unit: &Unit) -> Option<()> {
     let bytes = sections.info.get(..unit.end_offset)?;
     let mut reader = Reader::at(bytes, unit.die_offset).ok()?.with_endian(sections.endian);
     let root = decls.get(&reader.uleb().ok()?)?;
-    if root.tag != DW_TAG_COMPILE_UNIT || attributes(&mut reader, root, unit, true)? != DW_LANG_MIPS_ASSEMBLER {
+    if root.tag != DW_TAG_COMPILE_UNIT || attributes::<true>(&mut reader, root, unit)? != DW_LANG_MIPS_ASSEMBLER {
         return None;
     }
     if root.children {
@@ -134,7 +134,7 @@ fn prove(sections: &DebugSections<'_>, unit: &Unit) -> Option<()> {
             if child.tag != DW_TAG_LABEL || child.children {
                 return None;
             }
-            attributes(&mut reader, child, unit, false)?;
+            attributes::<false>(&mut reader, child, unit)?;
         }
     }
     reader.bytes.remaining().iter().all(|&byte| byte == 0).then_some(())

@@ -2,6 +2,7 @@ pub mod asm_links;
 pub mod elf_image;
 pub mod elf_symbols;
 pub mod gcc_links;
+pub mod pe_fixtures;
 
 use std::path::PathBuf;
 use std::process::{Command, Output};

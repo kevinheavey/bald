@@ -38,7 +38,7 @@ fn a_missing_function_table_entry_returns_a_checked_error_for_each_form() {
             segment_offsets: &offsets,
             section_offsets: &HashMap::new(),
         };
-        let error = patcher.patch(0, &chunk, None, false, 0).unwrap_err();
+        let error = patcher.patch::<false>(0, &chunk, None, 0).unwrap_err();
         assert!(format!("{error:#}").contains("missing function table index"), "kind={kind}: {error:#}");
     }
 }

@@ -48,3 +48,29 @@ fn exhaustive_declared_extent_and_terminator_matrix() {
         }
     }
 }
+
+#[test]
+fn light_parsing_skips_symbol_decoding_and_still_validates_section_names() {
+    for big in [false, true] {
+        let mut bytes = input(big, 7, 99, b"x\0y");
+        assert!(CoffObject::parse_light("light", &bytes).unwrap().is_light());
+        assert!(CoffObject::parse("full", &bytes).is_err());
+
+        let section_start = if big { 56 } else { 20 };
+        let mut section = [0; 40];
+        section[..4].copy_from_slice(b"/bad");
+        bytes.splice(section_start..section_start, section);
+        let first_symbol = (section_start + section.len()) as u32;
+        if big {
+            Le::put_at(&mut bytes, 44, 1u32);
+            Le::put_at(&mut bytes, 48, first_symbol);
+        } else {
+            Le::put_at(&mut bytes, 2, 1u16);
+            Le::put_at(&mut bytes, 8, first_symbol);
+        }
+        let full = CoffObject::parse("full", &bytes).err().expect("invalid symbol");
+        let light = CoffObject::parse_light("light", &bytes).err().expect("invalid section name");
+        assert!(full.to_string().contains("symbol 0"), "{full}");
+        assert!(light.to_string().contains("section 0"), "{light}");
+    }
+}

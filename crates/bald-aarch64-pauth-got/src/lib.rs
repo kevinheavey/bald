@@ -182,11 +182,10 @@ impl DynamicGot<'_, '_> {
 
 /// IFUNC records follow all ordinary symbol relocations so resolvers may use
 /// already-relocated data. The two traversals visit only the cold auth index.
-pub fn write_dynamic(
+pub fn write_dynamic<const IFUNCS: bool>(
     resolution: &Resolution<'_>,
     layout: DynamicGot<'_, '_>,
     dynsym: &DynsymMap,
-    ifuncs: bool,
     mut emit: impl FnMut(bald_elf_abi::Rela) -> Result<()>,
 ) -> Result<()> {
     let canonical = OnceCell::new();
@@ -216,7 +215,7 @@ pub fn write_dynamic(
                     .pointer(raw)
             })
         };
-        if (b.ifunc && pointer.is_none()) != ifuncs {
+        if (b.ifunc && pointer.is_none()) != IFUNCS {
             continue;
         }
         let (kind, symbol, addend) = if b.bound {

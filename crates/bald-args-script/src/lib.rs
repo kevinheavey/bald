@@ -160,7 +160,7 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Resu
     let found = find_command_file(root, path, state.lib_dirs, state.aux_hash);
     let mapped = bald_args_script_files::opening::mapped_name(root, &found, state.file_remap.map(|r| r.as_ref()))?;
     let path = mapped.as_deref().unwrap_or(&found);
-    let text = bald_args_script_files::read_aux_file(state.aux_files, root, path, state.aux_hash, 9)
+    let text = bald_args_script_files::read_aux_file::<9>(state.aux_files, root, path, state.aux_hash)
         .map_err(|error| io_context_message(error, format!("cannot read linker script {path}")))?;
     let dirs = state.lib_dirs.clone();
     let parsed_dirs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
@@ -466,7 +466,7 @@ pub fn load_dynamic_list(
 ) -> Result<()> {
     let found = if lld { path.to_owned() } else { find_command_file(root, path, lib_dirs, aux_hash) };
     let path = found.as_str();
-    let bytes = bald_args_script_files::read_aux_file(aux_files, root, path, aux_hash, 9)
+    let bytes = bald_args_script_files::read_aux_file::<9>(aux_files, root, path, aux_hash)
         .map_err(|error| io_context_message(error, format!("cannot read dynamic list {path}")))?;
     list.get_or_insert_with(Default::default)
         .add_bytes_for(&bytes, lld)

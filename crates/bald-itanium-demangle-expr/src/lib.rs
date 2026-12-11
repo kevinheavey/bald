@@ -13,18 +13,18 @@ use expr::{expr_primary, expression};
 /// Parse `name` (a whole symbol: `_Z...`, or GNU's `_GLOBAL_[._$][ID]_`
 /// constructor and destructor names). Returns the tree and its root.
 pub fn parse(name: &[u8]) -> Option<(Tree<'_>, Id)> {
-    parse_mode(name, false)
+    parse_mode::<false>(name)
 }
 
 pub fn parse_llvm(name: &[u8]) -> Option<(Tree<'_>, Id)> {
-    parse_mode(name, true)
+    parse_mode::<true>(name)
 }
 
-fn parse_mode(name: &[u8], llvm: bool) -> Option<(Tree<'_>, Id)> {
-    match parse_attempt(name, llvm, false) {
+fn parse_mode<const LLVM: bool>(name: &[u8]) -> Option<(Tree<'_>, Id)> {
+    match parse_attempt::<false>(name, LLVM) {
         Ok(parsed) => Some(parsed),
         Err(Failure::Exhausted) => {
-            bald_stack_work::run(16 * 1024 * 1024, || parse_attempt(name, llvm, true)).ok()?.ok()
+            bald_stack_work::run::<_, { 16 * 1024 * 1024 }>(|| parse_attempt::<true>(name, LLVM)).ok()?.ok()
         }
         Err(Failure::Rejected(_)) => None,
     }
@@ -38,10 +38,10 @@ enum Failure {
     Rejected(UnresolvedSpelling),
 }
 
-fn parse_attempt(name: &[u8], llvm: bool, deep: bool) -> Result<(Tree<'_>, Id), Failure> {
-    match parse_with(name, UnresolvedSpelling::Current, llvm, deep) {
+fn parse_attempt<const DEEP: bool>(name: &[u8], llvm: bool) -> Result<(Tree<'_>, Id), Failure> {
+    match parse_with(name, UnresolvedSpelling::Current, llvm, DEEP) {
         Err(Failure::Rejected(UnresolvedSpelling::CurrentUsed)) => {
-            parse_with(name, UnresolvedSpelling::Old, llvm, deep)
+            parse_with(name, UnresolvedSpelling::Old, llvm, DEEP)
         }
         result => result,
     }
@@ -65,7 +65,7 @@ fn parse_with(
     };
     let mut p = Parser::new(name, unresolved_spelling, hooks);
     if deep {
-        p.budget.enlarge(2048);
+        p.budget.enlarge::<2048>();
     }
     p.llvm = llvm;
     let root = root(&mut p);
@@ -78,7 +78,7 @@ fn parse_with(
 fn root(p: &mut Parser<'_>) -> R<Id> {
     let name = p.tree.input;
     if name.starts_with(b"_Z") {
-        return mangled_name(p, true);
+        return mangled_name::<true>(p);
     }
     if !(name.len() > 10
         && name.starts_with(b"_GLOBAL_")
@@ -91,7 +91,7 @@ fn root(p: &mut Parser<'_>) -> R<Id> {
     let kind = if name[9] == b'I' { Kind::GlobalConstructors } else { Kind::GlobalDestructors };
     p.pos = 11;
     let inner = if p.rest().starts_with(b"_Z") {
-        mangled_name(p, false)?
+        mangled_name::<false>(p)?
     } else {
         let start = p.pos;
         if start == name.len() {
@@ -103,16 +103,16 @@ fn root(p: &mut Parser<'_>) -> R<Id> {
     Some(p.tree.add(kind, Some(inner), None))
 }
 
-pub(crate) fn mangled_name(p: &mut Parser<'_>, top_level: bool) -> R<Id> {
+pub(crate) fn mangled_name<const TOP_LEVEL: bool>(p: &mut Parser<'_>) -> R<Id> {
     // A nested `L_Z...E` literal may drop the underscore (old G++).
-    if !p.check(b'_') && top_level {
+    if !p.check(b'_') && TOP_LEVEL {
         return None;
     }
     if !p.check(b'Z') {
         return None;
     }
-    let mut encoding = p.encoding(top_level)?;
-    if top_level {
+    let mut encoding = p.encoding(TOP_LEVEL)?;
+    if TOP_LEVEL {
         if p.llvm && p.peek() == b'.' {
             return Some(clone_suffix(p, encoding));
         }
@@ -155,12 +155,12 @@ fn clone_suffix(p: &mut Parser<'_>, encoding: Id) -> Id {
 /// `Z <encoding> E <entity> [<discriminator>]`: a name local to a
 /// function.
 fn local_name(p: &mut Parser<'_>) -> R<Id> {
-    local_name_with(p, false)
+    local_name_with::<false>(p)
 }
 fn llvm_local_name(p: &mut Parser<'_>) -> R<Id> {
-    local_name_with(p, true)
+    local_name_with::<true>(p)
 }
-fn local_name_with(p: &mut Parser<'_>, llvm: bool) -> R<Id> {
+fn local_name_with<const LLVM: bool>(p: &mut Parser<'_>) -> R<Id> {
     if !p.check(b'Z') {
         return None;
     }
@@ -168,7 +168,7 @@ fn local_name_with(p: &mut Parser<'_>, llvm: bool) -> R<Id> {
     if !p.check(b'E') {
         return None;
     }
-    let levels = llvm.then(|| std::mem::take(&mut p.context.levels));
+    let levels = LLVM.then(|| std::mem::take(&mut p.context.levels));
     let name = if p.peek() == b's' {
         p.pos += 1;
         p.discriminator()?;
@@ -183,7 +183,7 @@ fn local_name_with(p: &mut Parser<'_>, llvm: bool) -> R<Id> {
             p.discriminator()?;
         }
         match default_arg {
-            Some(num) if !llvm => p.numbered(Kind::DefaultArg, Some(name), num),
+            Some(num) if !LLVM => p.numbered(Kind::DefaultArg, Some(name), num),
             _ => name,
         }
     };
@@ -191,7 +191,7 @@ fn local_name_with(p: &mut Parser<'_>, llvm: bool) -> R<Id> {
         p.context.levels = levels;
     }
     // The function's return type would read as the local entity's.
-    if !llvm
+    if !LLVM
         && p.tree.kind(function) == Kind::TypedName
         && let Some(ft) = p.tree.right(function)
         && p.tree.kind(ft) == Kind::FunctionType
@@ -232,18 +232,18 @@ fn special_name(p: &mut Parser<'_>) -> R<Id> {
             unary(p, Kind::JavaClass, t)
         }
         (b'T', b'h') => {
-            call_offset(p, b'h')?;
+            nonvirtual_offset(p)?;
             let e = p.encoding(false);
             unary(p, Kind::Thunk, e)
         }
         (b'T', b'v') => {
-            call_offset(p, b'v')?;
+            virtual_offset(p)?;
             let e = p.encoding(false);
             unary(p, Kind::VirtualThunk, e)
         }
         (b'T', b'c') => {
-            call_offset(p, 0)?;
-            call_offset(p, 0)?;
+            call_offset(p)?;
+            call_offset(p)?;
             let e = p.encoding(false);
             unary(p, Kind::CovariantThunk, e)
         }
@@ -306,20 +306,20 @@ fn special_name(p: &mut Parser<'_>) -> R<Id> {
     }
 }
 
-fn call_offset(p: &mut Parser<'_>, c: u8) -> R<()> {
-    let c = if c == 0 { p.bump() } else { c };
-    match c {
-        b'h' => {
-            p.number()?;
-        }
-        b'v' => {
-            p.number()?;
-            if !p.check(b'_') {
-                return None;
-            }
-            p.number()?;
-        }
-        _ => return None,
+fn call_offset(p: &mut Parser<'_>) -> R<()> {
+    match p.bump() {
+        b'h' => nonvirtual_offset(p),
+        b'v' => virtual_offset(p),
+        _ => None,
     }
+}
+
+fn virtual_offset(p: &mut Parser<'_>) -> R<()> {
+    nonvirtual_offset(p)?;
+    nonvirtual_offset(p)
+}
+
+fn nonvirtual_offset(p: &mut Parser<'_>) -> R<()> {
+    p.number()?;
     p.check(b'_').then_some(())
 }

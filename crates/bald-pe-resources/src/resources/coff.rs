@@ -62,9 +62,9 @@ fn describe_id(id: u32, typ: bool) -> String {
 }
 
 /// A resource type or name as lld-link's duplicate diagnostic shows it.
-fn describe(name: &Name, typ: bool) -> String {
+fn describe<const TYP: bool>(name: &Name) -> String {
     match name {
-        Name::Id(id) => describe_id(*id, typ),
+        Name::Id(id) => describe_id(*id, TYP),
         Name::String(chars) => {
             format!("\"{}\"", String::from_utf16(chars).unwrap_or_else(|_| "(failed conversion from UTF16)".to_owned()))
         }
@@ -86,7 +86,7 @@ fn named_entry<'a>(
             0
         }
     };
-    entry(out, at, id, offset, true)
+    entry::<true>(out, at, id, offset)
 }
 
 /// Writes the name directory of the type at `type_dir` and queues the
@@ -119,13 +119,13 @@ fn directory(out: &mut Vec<u8>, count: usize, named: usize) -> Option<usize> {
     Le::put_at::<u16>(out, at + 14, count - u16::try_from(named).ok()?);
     Some(at)
 }
-fn entry(out: &mut [u8], at: usize, id: u32, offset: usize, child: bool) -> Option<()> {
+fn entry<const CHILD: bool>(out: &mut [u8], at: usize, id: u32, offset: usize) -> Option<()> {
     let offset = u32::try_from(offset).ok()?;
     if offset >= 0x8000_0000 {
         return None;
     }
     Le::put_at::<u32>(out, at, id);
-    Le::put_at::<u32>(out, at + 4, offset | if child { 0x8000_0000 } else { 0 });
+    Le::put_at::<u32>(out, at + 4, offset | if CHILD { 0x8000_0000 } else { 0 });
     Some(())
 }
 
@@ -207,8 +207,8 @@ pub(super) fn object<'a>(
             }
             let key = format!(
                 "type {}/name {}/language {}",
-                describe(&resource.typ, true),
-                describe(&resource.name, false),
+                describe::<true>(&resource.typ),
+                describe::<false>(&resource.name),
                 resource.language
             );
             // GNU ld and lld's MinGW mode drop a repeated default manifest.
@@ -302,7 +302,7 @@ pub(super) fn object<'a>(
     for (at, language, data, codepage, order) in leaves {
         let offset = resource.len();
         resource.resize(offset.checked_add(16)?, 0);
-        entry(&mut resource, at, language, offset, false)?;
+        entry::<false>(&mut resource, at, language, offset)?;
         Le::put_at::<u32>(&mut resource, offset + 4, u32::try_from(data.len()).ok()?);
         // GNU ld keeps each leaf's code page; lld's writer stores zero.
         Le::put_at::<u32>(&mut resource, offset + 8, if gnu { codepage } else { 0 });

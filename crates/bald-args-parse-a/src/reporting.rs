@@ -176,14 +176,14 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // libraries from here on (-Bstatic): one unaligned segment is no
         // image for a loader to map.
         "-N" | "--omagic" => {
-            bald_args_values::magic_mode(state.elf_layout, state.common.mode.lld(), true, true);
+            bald_args_values::magic_mode::<true, true>(state.elf_layout, state.common.mode.lld());
             state.input.link_static = true;
         }
         "-n" | "--nmagic" => {
-            bald_args_values::magic_mode(state.elf_layout, state.common.mode.lld(), false, true);
+            bald_args_values::magic_mode::<false, true>(state.elf_layout, state.common.mode.lld());
             state.input.link_static = true;
         }
-        "--no-omagic" => bald_args_values::magic_mode(state.elf_layout, state.common.mode.lld(), true, false),
+        "--no-omagic" => bald_args_values::magic_mode::<true, false>(state.elf_layout, state.common.mode.lld()),
         _ => return Ok(false),
     }
     Ok(true)
@@ -191,7 +191,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
 
 fn shuffle(value: &str, layout: &mut ElfLayoutState, lld: bool) -> Result<()> {
     let seed = |text: &str| {
-        bald_args_spelling::numbers::llvm_signed(text, 0)
+        bald_args_spelling::numbers::llvm_signed::<0>(text)
             .map(|n| n as u64)
             .ok_or_else(|| anyhow::anyhow!("--shuffle-sections: bad seed {text}"))
     };
@@ -219,7 +219,7 @@ fn shuffle(value: &str, layout: &mut ElfLayoutState, lld: bool) -> Result<()> {
 
 fn trace_granularity(value: &str, llvm: bool) -> Result<u64> {
     if llvm {
-        bald_args_spelling::numbers::llvm_signed(value, 10)
+        bald_args_spelling::numbers::llvm_signed::<10>(value)
             .map(|v| v as u64)
             .ok_or_else(|| anyhow::anyhow!("--time-trace-granularity: expected a decimal number, got {value}"))
     } else {

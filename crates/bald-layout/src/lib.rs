@@ -983,7 +983,7 @@ fn finish<'link>(
             cache: cache.read(),
             storage: inputs.storage,
             diagnostics,
-            files: inputs.files,
+            objects: (inputs.files, inputs.dsos),
             options: assign,
             deletions,
             folds: inputs.folds,

@@ -75,7 +75,7 @@ impl StorageOwner {
     }
 
     pub fn new() -> Self {
-        Self::with_policy(false)
+        Self::with_policy::<false>()
     }
 
     /// Storage for the executable's single-link process boundary.
@@ -84,7 +84,7 @@ impl StorageOwner {
     /// skip teardown that process exit will perform more cheaply. Embedders
     /// should use `new`, which requests ordinary scoped destruction.
     pub fn new_one_shot() -> Self {
-        Self::with_policy(true)
+        Self::with_policy::<true>()
     }
 
     pub fn with_arena_counter(mut self, counter: Arc<bald_arena_counter::ArenaCounter>) -> Self {
@@ -92,7 +92,7 @@ impl StorageOwner {
         self
     }
 
-    fn with_policy(one_shot: bool) -> Self {
+    fn with_policy<const ONE_SHOT: bool>() -> Self {
         static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
         assert_ne!(id, 0, "link-storage identifier overflow");
@@ -102,7 +102,7 @@ impl StorageOwner {
             inner: Arc::new(StorageOwnerInner {
                 owned: AtomicPtr::new(std::ptr::null_mut()),
                 name_hash: bald_input_name::NameHashContext::default(),
-                one_shot,
+                one_shot: ONE_SHOT,
                 mappings: AtomicPtr::new(std::ptr::null_mut()),
             }),
         }

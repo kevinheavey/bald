@@ -123,7 +123,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
                 &mut state.common.aux_hash,
                 !state.common.mode.lld(),
             )?);
-            bald_args_values::retain_mode(state.common, state.elf_link, true);
+            bald_args_values::retain_mode::<true>(state.common, state.elf_link);
         }
         s if s.starts_with("--package-metadata=") => {
             let json = &s["--package-metadata=".len()..];
@@ -159,10 +159,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // -x keeps the static globals but discards all ordinary locals.
         // Every backend reads this shared setting once the input format is known.
         "-x" | "--discard-all" | "-discard-all" => state.common.discard_locals = true,
-        "-m" => emulation(&mut state, next("-m")?)?,
+        "-m" => emulation(&mut state, next("-m")?),
         s if s.starts_with("-m") && s.len() > 2 => {
             if state.common.llvm_grammar || !bald_driver_options::scan::gnu_cpu_hint(s) {
-                emulation(&mut state, &s[2..])?;
+                emulation(&mut state, &s[2..]);
             }
         }
         "-z" => z_option(diagnostics, next("-z")?, &mut state)?,
@@ -203,7 +203,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         // GNU ld names the archive members it extracts too under -t -t.
         "-t" | "--trace" => state.common.trace = state.common.trace.saturating_add(1),
         "-why_load" | "-whyload" => state.macho.why_load = true,
-        "--allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option(true),
+        "--allow-multiple-definition" => state.elf_link.z.multiple_definitions.set_long_option::<true>(),
         "--defsym" => push_defsym(
             state.elf_dynamic,
             next(arg)?,
@@ -233,10 +233,10 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         "--no-relax" => state.optimization.relax = false,
         "--relax-gp" => state.optimization.relax_gp = true,
         "--no-relax-gp" => state.optimization.relax_gp = false,
-        "--as-needed" => state.input.set_as_needed(true),
-        "--no-as-needed" => state.input.set_as_needed(false),
-        "--whole-archive" => state.input.set_whole_archive(true),
-        "--no-whole-archive" => state.input.set_whole_archive(false),
+        "--as-needed" => state.input.set_as_needed::<true>(),
+        "--no-as-needed" => state.input.set_as_needed::<false>(),
+        "--whole-archive" => state.input.set_whole_archive::<true>(),
+        "--no-whole-archive" => state.input.set_whole_archive::<false>(),
         "--push-state" => state.input.push_state(),
         "--pop-state" => {
             if !state.input.pop_state() {
@@ -322,13 +322,13 @@ fn pack_dyn_relocs(state: &mut State<'_, '_>, mode: &str) -> Result<()> {
 /// A `-O` level: lld accepts 0 through 3 (larger values act as 3).
 fn opt_level(level: &str, lld: bool) -> Result<u8> {
     let number = if lld {
-        bald_args_spelling::numbers::llvm_signed(level, 10).map(|n| n as u64)
+        bald_args_spelling::numbers::llvm_signed::<10>(level).map(|n| n as u64)
     } else {
         Some(bald_args_spelling::numbers::strtoul(level).0.unwrap_or(0))
     };
     number.map(|level| level.min(3) as u8).ok_or_else(|| msg(format!("-O: expected a number, got {level:?}")))
 }
-fn emulation(state: &mut State<'_, '_>, emulation: &str) -> Result<()> {
+fn emulation(state: &mut State<'_, '_>, emulation: &str) {
     // GNU ld's ldemul_choose_mode drops a leading "gld".
     let emulation =
         if state.common.mode.lld() { emulation } else { emulation.strip_prefix("gld").unwrap_or(emulation) };
@@ -337,7 +337,7 @@ fn emulation(state: &mut State<'_, '_>, emulation: &str) -> Result<()> {
             let target = selected.target;
             if state.common.mode.lld() && target.is_some() == state.pe.lld_mingw {
                 state.optimization.emulation_error = Some(format!("unknown emulation: {emulation}"));
-                return Ok(());
+                return;
             }
             if !state.common.mode.lld() && target.is_some() {
                 state.pe.machine = None;
@@ -349,14 +349,13 @@ fn emulation(state: &mut State<'_, '_>, emulation: &str) -> Result<()> {
         }
         Err(error) => {
             state.optimization.emulation_error = Some(error.to_string());
-            return Ok(());
+            return;
         }
     };
     state.optimization.arm.bare_metal = selected.bare_metal;
     if let Some(machine) = selected.pe_machine {
         state.pe.machine = Some(machine);
     }
-    Ok(())
 }
 fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state: &mut State<'_, '_>) -> Result<()> {
     let (link, lld) = (&mut *state.elf_link, state.common.mode.lld());

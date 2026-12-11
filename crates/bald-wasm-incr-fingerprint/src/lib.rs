@@ -113,7 +113,7 @@ pub fn relocations(object: &Object<'_>, chunk: &Chunk<'_>) -> u64 {
 /// even in collected code. Other dead-code edges do not affect selection.
 pub fn direct_call_relocations(object: &Object<'_>, chunk: &Chunk<'_>) -> u64 {
     let mut hash = 0;
-    object.relocs(chunk).each_of_kind(0, |index| hash = mix(hash, u64::from(index) + 1));
+    object.relocs(chunk).each_of_kind::<0>(|index| hash = mix(hash, u64::from(index) + 1));
     hash
 }
 

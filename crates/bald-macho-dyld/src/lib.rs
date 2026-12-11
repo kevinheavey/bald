@@ -30,7 +30,7 @@ pub struct Rebase {
 
 /// `opcode` naming segment `seg` in its 4-bit immediate, which reaches
 /// only the first 16 segments.
-fn with_segment(opcode: u8, seg: OutputSegmentId) -> DiagnosticResult<u8> {
+fn with_segment<const OPCODE: u8>(seg: OutputSegmentId) -> DiagnosticResult<u8> {
     let raw = seg.raw();
     if raw > 0x0f {
         return Err(unsupported(format!(
@@ -38,7 +38,7 @@ fn with_segment(opcode: u8, seg: OutputSegmentId) -> DiagnosticResult<u8> {
              opcodes name only segments 0 to 15; target a release with chained fixups"
         )));
     }
-    Ok(opcode | raw)
+    Ok(OPCODE | raw)
 }
 
 /// Encode a rebase opcode stream for a set of pointer locations. All are
@@ -51,7 +51,7 @@ pub fn encode_rebase(mut rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
     rebases.sort_by_key(|r| (r.seg, r.seg_off));
     out.push(REBASE_OPCODE_SET_TYPE_IMM | REBASE_TYPE_POINTER);
     let first = &rebases[0];
-    let mut segment_opcode = with_segment(REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB, first.seg)?;
+    let mut segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(first.seg)?;
     out.push(segment_opcode);
     uleb(&mut out, first.seg_off);
     let mut cur_seg = first.seg;
@@ -60,7 +60,7 @@ pub fn encode_rebase(mut rebases: Vec<Rebase>) -> DiagnosticResult<Vec<u8>> {
     for r in &rebases[1..] {
         if r.seg != cur_seg || r.seg_off != cur_off {
             if r.seg != cur_seg {
-                segment_opcode = with_segment(REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB, r.seg)?;
+                segment_opcode = with_segment::<REBASE_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(r.seg)?;
                 cur_seg = r.seg;
             }
             if pending <= 15 {
@@ -139,7 +139,7 @@ pub fn encode_bind(binds: &[Bind]) -> DiagnosticResult<Vec<u8>> {
             sleb(&mut out, b.addend);
             cur_addend = b.addend;
         }
-        out.push(with_segment(BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB, b.seg)?);
+        out.push(with_segment::<BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(b.seg)?);
         uleb(&mut out, b.seg_off);
         out.push(BIND_OPCODE_DO_BIND);
     }
@@ -196,7 +196,7 @@ pub fn encode_weak_bind(mut binds: Vec<WeakBind>, strong_definitions: &[&[u8]]) 
             sleb(&mut out, bind.addend);
             addend = bind.addend;
         }
-        out.push(with_segment(BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB, bind.seg)?);
+        out.push(with_segment::<BIND_OPCODE_SET_SEGMENT_AND_OFFSET_ULEB>(bind.seg)?);
         uleb(&mut out, bind.seg_off);
         out.push(BIND_OPCODE_DO_BIND);
     }
@@ -270,9 +270,7 @@ pub fn encode_exports_reusing(exports: Vec<Export<'_>>, reuse: Option<&bald_reli
         }
     }
     session
-        .generate(bald_relink_reuse::PlanPhase::ExportMetadata, key.finish(), || {
-            Ok::<_, std::convert::Infallible>(encode_exports(exports))
-        })
+        .generate_export_metadata(key.finish(), || Ok::<_, std::convert::Infallible>(encode_exports(exports)))
         .unwrap()
         .to_vec()
 }

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-arithmetic.workspace = true
 bald-x86-got-relax.workspace = true
 bald-elf-types.workspace = true
 rustc-hash.workspace = true

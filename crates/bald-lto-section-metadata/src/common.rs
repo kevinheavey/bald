@@ -10,8 +10,8 @@ fn sizes<'a>(table: &[u8], strings: &'a [u8]) -> Result<Option<FxHashMap<&'a [u8
     if !has_symbol_layout(table) {
         return Ok(None);
     }
-    let symbols = range(table, 28, table, 24)?;
-    let mut uncommon = range(table, 36, table, 24)?.as_chunks::<24>().0.iter();
+    let symbols = range::<28, 24>(table, table)?;
+    let mut uncommon = range::<36, 24>(table, table)?.as_chunks::<24>().0.iter();
     let mut sizes = FxHashMap::default();
     for symbol in symbols.as_chunks::<24>().0.iter() {
         let flags = word(symbol, 20)?;
@@ -23,7 +23,7 @@ fn sizes<'a>(table: &[u8], strings: &'a [u8]) -> Result<Option<FxHashMap<&'a [u8
         };
         if flags & (1 << 5) != 0 && flags & (1 << 10) != 0 && flags & (1 << 11) == 0 {
             let extra = extra.context("LLVM COMMON has no size metadata")?;
-            sizes.insert(range(symbol, 0, strings, 1)?, word(extra, 0)? as u64);
+            sizes.insert(range::<0, 1>(symbol, strings)?, word(extra, 0)? as u64);
         }
     }
     Ok(Some(sizes))

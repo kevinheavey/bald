@@ -228,6 +228,49 @@ pub fn discarded_comdats_digest(
     (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
 }
 
+/// [`discarded_comdats_digest`], mixed with the object's COMDATs a full link
+/// selects by their contents (largest, same size, exact match: C++ vtables
+/// with RTTI, among others): each one's selection, key, size and bytes. With
+/// every other object as it was, those unchanged leave every such choice as
+/// it was; an object without them keeps the plain digest.
+pub fn comdat_selection_digest(
+    object: &CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
+    dropped: impl Fn(usize) -> bool,
+    resolved: impl Fn(&[u8]) -> bool,
+) -> u64 {
+    let discarded = discarded_comdats_digest(object, roles, dropped, resolved);
+    let mut chosen: Vec<_> = roles
+        .iter()
+        .enumerate()
+        .filter_map(|(si, role)| match role {
+            Some(bald_pe_comdat::Comdat::Leader { key, selection })
+                if !matches!(
+                    *selection,
+                    bald_coff_types::IMAGE_COMDAT_SELECT_ANY | bald_coff_types::IMAGE_COMDAT_SELECT_NODUPLICATES
+                ) =>
+            {
+                let header = object.sections.get(si)?;
+                let contents = twox_hash::XxHash3_128::oneshot(object.section_data(header));
+                Some((*key, *selection, header.size_of_raw_data, contents))
+            }
+            _ => None,
+        })
+        .collect();
+    if chosen.is_empty() {
+        return discarded;
+    }
+    chosen.sort_unstable();
+    let mut bytes = discarded.to_le_bytes().to_vec();
+    for (key, selection, size, contents) in chosen {
+        bytes.push(selection);
+        write_blob(&mut bytes, key);
+        bytes.extend_from_slice(&size.to_le_bytes());
+        bytes.extend_from_slice(&contents.to_le_bytes());
+    }
+    (twox_hash::XxHash3_128::oneshot(&bytes) as u64).max(1)
+}
+
 // Associated definitions follow the rejected leader, even if GC also
 // removed unrelated sections in this object.
 fn discarded_leader<'a>(roles: &[Option<bald_pe_comdat::Comdat<'a>>], mut si: usize) -> Option<&'a [u8]> {

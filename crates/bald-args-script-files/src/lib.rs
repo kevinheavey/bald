@@ -7,16 +7,15 @@ pub mod named;
 
 /// Record an option file and fold its contents into the null-link fingerprint.
 #[inline]
-pub fn read_aux_file(
+pub fn read_aux_file<const ROTATION: u32>(
     aux_files: &mut Vec<PathBuf>,
     root: Option<&Path>,
     path: &str,
     aux_hash: &mut u64,
-    rotation: u32,
 ) -> std::io::Result<Vec<u8>> {
     aux_files.push(path.into());
     let bytes = std::fs::read(bald_chroot::resolve(root, Path::new(path)))?;
-    *aux_hash = aux_hash.rotate_left(rotation) ^ bald_args_values::content_hash(&bytes);
+    *aux_hash = aux_hash.rotate_left(ROTATION) ^ bald_args_values::content_hash(&bytes);
     Ok(bytes)
 }
 
@@ -41,7 +40,7 @@ pub fn read_symbol_list(
     gnu_tokens: bool,
 ) -> Result<Vec<Vec<u8>>> {
     let text =
-        read_aux_file(aux_files, root, path, aux_hash, 9).with_context(|| format!("reading symbol list {path}"))?;
+        read_aux_file::<9>(aux_files, root, path, aux_hash).with_context(|| format!("reading symbol list {path}"))?;
     if gnu_tokens {
         return Ok(text.split(list_space).filter(|name| !name.is_empty()).map(<[u8]>::to_vec).collect());
     }
@@ -71,7 +70,7 @@ fn read_remap_file_for(
     aux_hash: &mut u64,
     lld: bool,
 ) -> Result<()> {
-    let text = read_aux_file(aux_files, root, path, aux_hash, 7).with_context(|| format!("cannot read {path}"))?;
+    let text = read_aux_file::<7>(aux_files, root, path, aux_hash).with_context(|| format!("cannot read {path}"))?;
     for line in text.split(|b| *b == b'\n') {
         if !lld {
             if let Some(rule) = gnu_remap(line)? {

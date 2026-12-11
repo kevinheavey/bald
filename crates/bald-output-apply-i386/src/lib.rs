@@ -25,17 +25,12 @@ use bald_elf_types::{
     R_386_TLS_LDO_32, R_386_TLS_LE, R_386_TLS_LE_32,
 };
 
-fn check_range(v: i64, bits: u32, signed: bool, lld: bool) -> bool {
-    if signed {
-        let lim = 1i64 << (bits - 1);
-        v >= -lim && v < lim
-    } else {
-        // A field that a linker fills with an address is written unsigned,
-        // but code that computes `sym - 4` and stores it in a byte is
-        // relying on wrapping; accept either reading of the bits.
-        let lim = 1i64 << bits;
-        v >= if lld { -(lim >> 1) } else { -lim } && v < lim
-    }
+fn address_fits<const BITS: u32>(v: i64, lld: bool) -> bool {
+    // A field that a linker fills with an address is written unsigned,
+    // but code that computes `sym - 4` and stores it in a byte is
+    // relying on wrapping; accept either reading of the bits.
+    let limit = 1i64 << BITS;
+    v >= if lld { -(limit >> 1) } else { -limit } && v < limit
 }
 
 /// `v` read as the 32-bit quantity it is: an ELF32 symbol arrives
@@ -99,7 +94,7 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> anyhow::Er
         R_386_PC32 | R_386_PLT32 => Le::put_at::<u32>(dst, off, (s + a - p) as u32),
         R_386_16 => {
             let v = wrap32(s + a);
-            if !check_range(v, 16, false, lld) {
+            if !address_fits::<16>(v, lld) {
                 return Err(err("out of range for R_386_16"));
             }
             Le::put_at(dst, off, v as u16);
@@ -115,14 +110,14 @@ pub fn apply(dst: &mut [u8], input: ApplyInput, err: &dyn Fn(&str) -> anyhow::Er
         }
         R_386_8 => {
             let v = wrap32(s + a);
-            if !check_range(v, 8, false, lld) {
+            if !address_fits::<8>(v, lld) {
                 return Err(err("out of range for R_386_8"));
             }
             dst[off] = v as u8;
         }
         R_386_PC8 => {
             let v = wrap32(s + a - p);
-            if !check_range(v, 8, true, lld) {
+            if i8::try_from(v).is_err() {
                 return Err(err("out of range for R_386_PC8"));
             }
             dst[off] = v as i8 as u8;

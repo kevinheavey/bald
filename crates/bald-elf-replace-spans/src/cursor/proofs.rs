@@ -13,6 +13,7 @@ fn only_representable_segments_can_be_opened() {
 }
 
 // Only diagnostic rendering is stubbed. The refusal and cursor update run as in the linker.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn diagnostic(_: &Cursor, _: u64, _: u64) -> String {
     String::new()
 }

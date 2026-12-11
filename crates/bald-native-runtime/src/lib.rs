@@ -443,7 +443,6 @@ fn run(
         let sized_threads = parsed.common.threads.or_else(|| {
             pool::full_input_single_workers_for_output(
                 worker_environment,
-                None,
                 full_input_bytes,
                 parsed.common.inputs.len(),
                 &parsed.common.output,
@@ -614,6 +613,11 @@ fn run(
             link_storage,
             continuation,
         );
+        // A link that defers its cache leaves no patch to make in its output:
+        // the next link is full. Room for patches would only be written.
+        if strategy.defers_first() {
+            parsed.elf.linking.incremental = false;
+        }
         let cache_handles = strategy.handles(cache_handles);
         if bald_driver_reports::reports_reading_inputs(&parsed) {
             bald_input_cache_state::veto_null(cache_handles.recorder());
@@ -668,7 +672,7 @@ fn run(
         .with_cache_paths(cache_paths)
         .with_read_cutoff(full_input_bytes, initial_pool.as_ref().map(rayon::ThreadPool::current_num_threads));
         let output_transaction =
-            bald_driver_reports::protection::transaction(&parsed, &input_context, record_dependencies, true);
+            bald_driver_reports::protection::transaction::<true>(&parsed, &input_context, record_dependencies);
         let execution = LinkExecution {
             runtime: LinkRuntime {
                 workers: worker_environment,
@@ -702,12 +706,7 @@ fn run(
         let mut handoff = Completion::default();
         #[cfg(windows)]
         if parsed.common.stats {
-            let (mib, ms, slow) = bald_alloc_pages::large_page_report();
-            let prefaulted = bald_alloc_pages::prefault::FAULTED.load(std::sync::atomic::Ordering::Relaxed) >> 20;
-            eprintln!(
-                "bald: large pages: {mib} MiB in {ms:.1} ms{}; prefaulted {prefaulted} MiB",
-                if slow { " (then too slow: stopped)" } else { "" }
-            );
+            eprintln!("bald: {}", bald_alloc_pages::large_page_stats());
         }
         match link_result {
             Ok(()) => {
@@ -830,7 +829,7 @@ fn run(
                 bald_link_outcome::disown_failed_commit(cache_handles.commit());
                 let dependencies = input_context.dependencies();
                 let report_transaction =
-                    bald_driver_reports::protection::transaction(&parsed, &input_context, record_dependencies, false);
+                    bald_driver_reports::protection::transaction::<false>(&parsed, &input_context, record_dependencies);
                 if let Err(side) = bald_driver_reports::write_side_reports(
                     &diagnostics,
                     &report_transaction,
@@ -897,7 +896,7 @@ fn arm_seeded_builder(
         return builder;
     }
     let groups: Option<Vec<_>> = (0..workers / 8)
-        .map(|_| bald_input_storage::CompactArenaSeed::reserve_with_block(storage.clone(), 8, 8 << 20))
+        .map(|_| bald_input_storage::CompactArenaSeed::reserve_with_block::<{ 8 << 20 }>(storage.clone(), 8))
         .collect();
     let Some(groups) = groups else {
         return builder;

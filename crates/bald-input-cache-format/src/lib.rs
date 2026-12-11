@@ -341,23 +341,23 @@ impl CacheHeader {
     }
 
     pub fn elf_state_patch(value: std::num::NonZeroU128) -> CacheHeaderPatch<32> {
-        CacheHeaderPatch::new(HEADER_ELF_STATE, bald_input_cache_check::revision_bytes(Some(value)))
+        CacheHeaderPatch::new::<HEADER_ELF_STATE>(bald_input_cache_check::revision_bytes(Some(value)))
     }
 
     pub fn code_root_patch(value: [u8; 16]) -> CacheHeaderPatch<16> {
-        CacheHeaderPatch::new(HEADER_CODE_ROOT, value)
+        CacheHeaderPatch::new::<HEADER_CODE_ROOT>(value)
     }
 
     pub fn generation_patch(value: [u8; 16]) -> CacheHeaderPatch<16> {
-        CacheHeaderPatch::new(HEADER_GENERATION, value)
+        CacheHeaderPatch::new::<HEADER_GENERATION>(value)
     }
 
     pub fn args_hash_patch(value: u64) -> CacheHeaderPatch<8> {
-        CacheHeaderPatch::new(HEADER_ARGS, value.to_le_bytes())
+        CacheHeaderPatch::new::<HEADER_ARGS>(value.to_le_bytes())
     }
 
     pub fn rename_args_hash_patch(value: u64) -> CacheHeaderPatch<8> {
-        CacheHeaderPatch::new(HEADER_RENAME_ARGS, value.to_le_bytes())
+        CacheHeaderPatch::new::<HEADER_RENAME_ARGS>(value.to_le_bytes())
     }
 
     /// Clear the rename-tolerant hash, leaving at most a strict command.
@@ -372,7 +372,7 @@ impl CacheHeader {
     }
 
     pub fn output_identity_patch(identity: CacheOutputIdentity) -> CacheHeaderPatch<OUTPUT_FIELD_LEN> {
-        CacheHeaderPatch::new(HEADER_OUT_SIZE, identity.encode())
+        CacheHeaderPatch::new::<HEADER_OUT_SIZE>(identity.encode())
     }
 
     /// The output's mtime and ctime, which a null link's touch moves.
@@ -380,11 +380,11 @@ impl CacheHeader {
         let mut bytes = [0u8; 16];
         Le::put_at::<u64>(&mut bytes, 0, mtime_ns);
         bytes[8..].copy_from_slice(&ctime_ns.to_le_bytes());
-        CacheHeaderPatch::new(HEADER_OUT_MTIME, bytes)
+        CacheHeaderPatch::new::<HEADER_OUT_MTIME>(bytes)
     }
 
     pub fn recent_relink_patch(value: bool) -> CacheHeaderPatch<1> {
-        CacheHeaderPatch::new(HEADER_RECENT_RELINK, [value as u8])
+        CacheHeaderPatch::new::<HEADER_RECENT_RELINK>([value as u8])
     }
 
     /// The bytes before the entries: what [`Self::notes_span`] reads.
@@ -406,7 +406,7 @@ impl CacheHeader {
     /// write to a note field writes this after it: a cache whose notes do
     /// not match it proves nothing.
     pub fn notes_check_patch(notes: &[u8]) -> CacheHeaderPatch<4> {
-        CacheHeaderPatch::new(HEADER_NOTES_CHECK, blob_check(notes).to_le_bytes())
+        CacheHeaderPatch::new::<HEADER_NOTES_CHECK>(blob_check(notes).to_le_bytes())
     }
 }
 
@@ -431,8 +431,8 @@ pub struct CacheHeaderPatch<const N: usize> {
 }
 
 impl<const N: usize> CacheHeaderPatch<N> {
-    const fn new(offset: usize, bytes: [u8; N]) -> Self {
-        Self { offset, bytes }
+    const fn new<const OFFSET: usize>(bytes: [u8; N]) -> Self {
+        Self { offset: OFFSET, bytes }
     }
 
     pub const fn offset(&self) -> usize {

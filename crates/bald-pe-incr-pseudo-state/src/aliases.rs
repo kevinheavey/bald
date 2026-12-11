@@ -41,7 +41,7 @@ impl<'a> View<'a> {
         let mut previous = None;
         for row in view.rows.as_chunks::<ROW>().0 {
             let alias = read(row);
-            if number(row, 48)? > 3 || previous.is_some_and(|old| old >= alias.source) {
+            if number::<48>(row)? > 3 || previous.is_some_and(|old| old >= alias.source) {
                 return None;
             }
             let base = view.get(alias.base)?;
@@ -53,7 +53,7 @@ impl<'a> View<'a> {
         let mut previous = None;
         for row in view.bases.as_chunks::<INDEX>().0 {
             let base = key(row);
-            let index = word(row, 16)? as usize;
+            let index = word::<16>(row)? as usize;
             if index >= count || previous.is_some_and(|old| old >= (base, index)) {
                 return None;
             }
@@ -78,7 +78,7 @@ impl<'a> View<'a> {
         let rows = self.bases.as_chunks::<INDEX>().0;
         let start = rows.partition_point(|row| key(row) < base);
         rows[start..].iter().take_while(move |row| key(*row) == base).map(move |row| {
-            let index = word(row, 16).unwrap() as usize;
+            let index = word::<16>(row).unwrap() as usize;
             read(&self.rows[index * ROW..(index + 1) * ROW])
         })
     }

@@ -43,8 +43,7 @@ pub fn stable(key: &str) -> String {
 /// change with every session). A Rust link has tens of thousands of
 /// records to tell the stable form of: on every core.
 pub fn recorded<'a, 'l>(loaded: &'a Loaded<'l>, key: &str) -> Option<&'a bald_input_cache_format::EntryView<'l>> {
-    // The stable forms are told once for the link's cache, each with the key that has it
-    // first: in shards filled on their own cores (one thread took 10 ms of Bald's own build).
+    // Stable forms told once per cache, the first key of each kept, in shards on every core.
     type Told = ((usize, [u8; 16]), Vec<FxHashMap<String, Vec<u8>>>);
     const SHARDS: usize = 64;
     static STABLE: std::sync::OnceLock<Told> = std::sync::OnceLock::new();
@@ -655,10 +654,11 @@ pub fn changed_objects<'a, 'l>(
     let mut found = Vec::new();
     let mut pending = Vec::new();
     let imports = image.import_names();
-    let known: FxHashMap<&str, u64> = (state.iter().flat_map(|s| s.unchanged.iter()))
-        .chain(remembered)
-        .map(|(key, hash)| (key.as_str(), *hash))
-        .collect();
+    // The ledger, in key order, is searched (a map of 74,000 took 5 ms); what this link remembered stands over it.
+    let remembered: FxHashMap<&str, u64> = remembered.iter().map(|(key, hash)| (key.as_str(), *hash)).collect();
+    let ledger = state.map_or(&[][..], |s| s.unchanged.as_slice());
+    let listed = |key: &str| ledger.binary_search_by(|(known, _)| known.as_str().cmp(key)).ok().map(|at| ledger[at].1);
+    let known = |key: &str| remembered.get(key).copied().or_else(|| listed(key));
     let mut verified = Vec::new();
     let records: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
@@ -705,7 +705,7 @@ pub fn changed_objects<'a, 'l>(
             let now = format!("{}({name})", input.cache_path);
             let key = stable(&now);
             let recorded = all?.get(&now).filter(|_| !records.contains_key(key.as_str()))?;
-            let same = known.get(key.as_str()) == Some(&hash(member));
+            let same = known(key.as_str()) == Some(hash(member));
             (!same).then(|| {
                 (extent(member), member_unchanged(loaded, image.elf.data, &candidate(input), &recorded, member))
             })
@@ -821,7 +821,7 @@ pub fn changed_objects<'a, 'l>(
                 // A member a patch found unchanged before is unchanged while
                 // its bytes are: the costlier proof only for the others.
                 let digest = hash(member);
-                if known.get(key.as_str()) == Some(&digest) {
+                if known(key.as_str()) == Some(digest) {
                     return Verdict::Same;
                 }
                 let proof = || member_unchanged(loaded, image.elf.data, &candidate, &recorded, member);

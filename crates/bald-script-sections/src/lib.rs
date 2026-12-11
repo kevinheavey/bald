@@ -93,7 +93,7 @@ impl InputSpec {
         self.matches_file(file) && self.file.scopes().is_none_or(|scope| scope.common_matches(file))
     }
 }
-const _: () = assert!(
+const _: () = core::assert!(
     std::mem::size_of::<InputSpec>()
         == std::mem::size_of::<FilePattern>() + 3 * std::mem::size_of::<Vec<Pattern>>() + 32
 );
@@ -668,17 +668,17 @@ impl Sections {
     /// constrained description, whether it is writable and the answer of
     /// [`Self::constrained_matches`].
     pub fn decide_constraints(&self, met: &[(bool, Vec<u32>)]) {
-        self.decide_in(met, false);
+        self.decide_in::<false>(met);
     }
     pub fn decide_live_constraints(&self, met: &[(bool, Vec<u32>)]) {
-        self.decide_in(met, true);
+        self.decide_in::<true>(met);
     }
-    fn decide_in(&self, met: &[(bool, Vec<u32>)], after_gc: bool) {
+    fn decide_in<const AFTER_GC: bool>(&self, met: &[(bool, Vec<u32>)]) {
         let wanted = self.commands.iter().map(|command| match command {
             Command::Output(output) => output.only_if_write,
             Command::Assign(_) | Command::Discard(_) | Command::Assert(..) => None,
         });
-        let decision = bald_script_clause_policy::constraints::decide(wanted, met, after_gc);
+        let decision = bald_script_clause_policy::constraints::decide(wanted, met, AFTER_GC);
         let _ = self.dropped.set(Box::new(decision));
     }
     /// Whether the link dropped this command, an `ONLY_IF_RO`/`ONLY_IF_RW`

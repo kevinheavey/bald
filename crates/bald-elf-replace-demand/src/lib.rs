@@ -68,7 +68,7 @@ pub fn preflight<'s>(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    shelf.check_archive_demand(&risky, &roots, tables, true)
+    shelf.check_archive_demand::<true>(&risky, &roots, tables)
 }
 
 /// Only a placed member with recorded undefined names can lose a demand.

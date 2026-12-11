@@ -184,6 +184,21 @@ pub fn dropped(
             .chain(patched_users)
             .all(|user| user == owner)
     };
+    // A member the patch rebuilds is still pulled in while something else
+    // refers to a plain definition it now makes: the archive's index names
+    // it, so a full link selects the member for that reference whatever
+    // became of the name it no longer has (a COMDAT that every object
+    // holding a copy renamed, as a version string with the commit is).
+    let still_pulled = |owner: usize| {
+        objects.iter().filter(|(index, _)| *index == owner).any(|(_, object)| {
+            object.symbols.iter().any(|s| {
+                s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+                    && s.section_number > 0
+                    && !refers(object, s)
+                    && !unreferenced(name_key(object.symbol_name(s)))
+            })
+        })
+    };
     // Most names something else still refers to; only the rest need their
     // definer looked up.
     let owner = keys.into_iter().find_map(|key| {
@@ -194,7 +209,7 @@ pub fn dropped(
             return None;
         };
         let owner = state.owner_of(rva)?;
-        (member(owner) && !self_only(key, owner as u32)).then_some(owner)
+        (member(owner) && !self_only(key, owner as u32) && !still_pulled(owner)).then_some(owner)
     })?;
     let effects = (0..state.objects.len()).any(|index| {
         let object = &state.objects[index];

@@ -6,9 +6,12 @@ use std::ops::Range;
 /// existing bytes, including relocation fields that the patch leaves in place.
 /// Call only after validating the plan and staging the output for mutation.
 #[cfg(target_os = "linux")]
-pub fn populate_writes(map: &memmap2::MmapMut, ranges: impl Iterator<Item = Range<usize>> + Clone, minimum: usize) {
+pub fn populate_writes<const MINIMUM: usize>(
+    map: &memmap2::MmapMut,
+    ranges: impl Iterator<Item = Range<usize>> + Clone,
+) {
     let ranges = ranges.filter(|r| r.start < r.end && r.end <= map.len());
-    if ranges.clone().fold(0usize, |sum, r| sum.saturating_add(r.len())) < minimum {
+    if ranges.clone().fold(0usize, |sum, r| sum.saturating_add(r.len())) < MINIMUM {
         return;
     }
     let mut ranges: Vec<_> = ranges.collect();
@@ -22,7 +25,7 @@ pub fn populate_writes(map: &memmap2::MmapMut, ranges: impl Iterator<Item = Rang
             end = end.max(ranges[next].end);
             next += 1;
         }
-        if end - start >= minimum {
+        if end - start >= MINIMUM {
             populate_run(map, start..end);
         }
     }

@@ -1,3 +1,4 @@
+use bald_binary_read::FixedRecord;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_elf_types::{SHN_LORESERVE, SHN_UNDEF, SHN_XINDEX, SHT_NOBITS, SHT_SYMTAB, SHT_SYMTAB_SHNDX};
 
@@ -11,7 +12,6 @@ pub struct Header {
     pub phoff: u64,
     pub shoff: u64,
     phnum: usize,
-    shnum: usize,
     pub shstrndx: usize,
 }
 
@@ -89,7 +89,7 @@ pub struct Dyn {
 pub fn hashed(hash: &[u8], symbols: &[u8], names: &[u8], name: &[u8]) -> Option<Option<usize>> {
     let word = |at: usize| u32_at(hash, at);
     let (buckets, first, filter) = (word(0)? as usize, word(4)? as usize, word(8)? as usize * 8);
-    let wanted = name.iter().fold(5381, |hash: u32, &byte| hash.wrapping_mul(33).wrapping_add(u32::from(byte)));
+    let wanted = bald_elf_hash::gnu_hash(name);
     let mut at = word(16 + filter + (wanted as usize).checked_rem(buckets)? * 4)? as usize;
     let mut found = None;
     while at >= first && at != 0 {
@@ -260,7 +260,7 @@ pub const STV_HIDDEN: u8 = 2;
 pub const SEGMENT_SIZE: usize = 56;
 pub const SECTION_SIZE: usize = 64;
 pub const SYMBOL_SIZE: usize = 24;
-pub const RELA_SIZE: usize = 24;
+pub const RELA_SIZE: usize = std::mem::size_of::<bald_elf_abi::Rela>();
 pub const DYN_SIZE: usize = 16;
 
 impl Segment {
@@ -291,18 +291,22 @@ impl Segment {
 
 impl Section {
     pub fn read(data: &[u8], at: usize) -> Option<Self> {
-        Some(Self {
-            name: u32_at(data, at)?,
-            kind: u32_at(data, at + 4)?,
-            flags: u64_at(data, at + 8)?,
-            addr: u64_at(data, at + 16)?,
-            offset: u64_at(data, at + 24)?,
-            size: u64_at(data, at + 32)?,
-            link: u32_at(data, at + 40)?,
-            info: u32_at(data, at + 44)?,
-            align: u64_at(data, at + 48)?,
-            entsize: u64_at(data, at + 56)?,
-        })
+        FixedRecord::at(data, at).map(Self::from_record)
+    }
+    #[inline]
+    fn from_record(row: FixedRecord<'_, SECTION_SIZE>) -> Self {
+        Self {
+            name: row.u32_le::<0>(),
+            kind: row.u32_le::<4>(),
+            flags: row.u64_le::<8>(),
+            addr: row.u64_le::<16>(),
+            offset: row.u64_le::<24>(),
+            size: row.u64_le::<32>(),
+            link: row.u32_le::<40>(),
+            info: row.u32_le::<44>(),
+            align: row.u64_le::<48>(),
+            entsize: row.u64_le::<56>(),
+        }
     }
     pub fn encode(self) -> [u8; SECTION_SIZE] {
         let mut out = [0; SECTION_SIZE];
@@ -353,15 +357,27 @@ impl Symbol {
     }
 }
 
+impl From<bald_elf_abi::Rela> for Rela {
+    #[inline]
+    fn from(row: bald_elf_abi::Rela) -> Self {
+        Self { offset: row.r_offset, sym: row.sym(), kind: row.rtype(), addend: row.r_addend }
+    }
+}
+
 impl Rela {
+    #[inline]
+    fn from_le(row: bald_elf_abi::Rela) -> Self {
+        Self::from(bald_elf_abi::Rela {
+            r_offset: u64::from_le(row.r_offset),
+            r_info: u64::from_le(row.r_info),
+            r_addend: i64::from_le(row.r_addend),
+        })
+    }
+
     /// Visit every ELF64 RELA row, declining an incomplete final record.
     pub fn visit(table: &[u8], mut visit: impl FnMut(Self) -> Option<()>) -> Option<()> {
-        let (rows, rest) = table.as_chunks::<RELA_SIZE>();
-        if !rest.is_empty() {
-            return None;
-        }
-        for row in rows {
-            visit(Self::read(row, 0)?)?;
+        for &row in bald_reloc_records::rela_records(table)? {
+            visit(Self::from_le(row))?;
         }
         Some(())
     }
@@ -373,13 +389,7 @@ impl Rela {
     }
 
     pub fn read(data: &[u8], at: usize) -> Option<Self> {
-        let info = u64_at(data, at + 8)?;
-        Some(Self {
-            offset: u64_at(data, at)?,
-            sym: (info >> 32) as u32,
-            kind: info as u32,
-            addend: u64_at(data, at + 16)? as i64,
-        })
+        bald_binary_read::pod(data, at).map(Self::from_le)
     }
     pub fn encode(self) -> [u8; RELA_SIZE] {
         let mut out = [0; RELA_SIZE];
@@ -393,21 +403,48 @@ impl Rela {
 
 /// An ELF64 little-endian object's symbol table, its string table and the
 /// index of its first global, read without the rest of its section headers.
+/// The first name an object defines globally that `risky` holds (by its
+/// `confirm` hash), from its symbol and string tables and first global.
+///
+/// `meta` is the cache's record of these very symbols: if it lists every
+/// global, unversioned, and none it defines is at risk, no name is read.
+/// Most of a link's objects define none, and reading every name of a Rust
+/// link's archives took a re-placing patch 140 ms of its cores.
+pub fn first_risked<'a>(
+    (symtab, strtab, first_global): (&[u8], &'a [u8], usize),
+    meta: Option<&[bald_input_types::GsymMeta]>,
+    confirm: impl Fn(&[u8]) -> u64,
+    risky: impl Fn(u64) -> bool,
+) -> Result<Option<&'a [u8]>, String> {
+    use bald_input_types::GsymMeta;
+    let globals = (symtab.len() / SYMBOL_SIZE).saturating_sub(first_global);
+    let whole =
+        meta.filter(|meta| meta.len() == globals && meta.iter().all(|m| m.flags & GsymMeta::DEFAULT_VERSION == 0));
+    let defined = |m: &GsymMeta| m.flags & (1 << 20 | GsymMeta::REPLACE_FULL_LINK) != 0;
+    if whole.is_some_and(|meta| !meta.iter().any(|m| defined(m) && risky(m.c))) {
+        return Ok(None);
+    }
+    for at in (first_global * SYMBOL_SIZE..symtab.len()).step_by(SYMBOL_SIZE) {
+        let symbol = Symbol::read(symtab, at).ok_or("an archive symbol table is unreadable")?;
+        if symbol.binding() == bald_elf_types::STB_LOCAL || symbol.shndx == u32::from(SHN_UNDEF) {
+            continue;
+        }
+        let name = string(strtab, symbol.name).ok_or("an archive symbol name is unreadable")?;
+        if risky(confirm(name)) {
+            return Ok(Some(name));
+        }
+    }
+    Ok(None)
+}
+
 pub fn symbol_tables(data: &[u8]) -> Option<(&[u8], &[u8], usize)> {
     if data.get(..4)? != b"\x7fELF" || data.get(4..6)? != [2, 1] {
         return None;
     }
     let shoff = usize::try_from(u64_at(data, 40)?).ok()?;
-    let mut count = usize::from(u16_at(data, 60)?);
-    if count == 0 && shoff != 0 {
-        count = usize::try_from(Section::read(data, shoff)?.size).ok()?;
-    }
-    let header = |i: usize| shoff.checked_add(i.checked_mul(SECTION_SIZE)?);
-    let symtab = (0..count).find_map(|i| {
-        let at = header(i)?;
-        (u32_at(data, at + 4)? == SHT_SYMTAB).then(|| Section::read(data, at)).flatten()
-    })?;
-    let strtab = Section::read(data, header(usize::try_from(symtab.link).ok()?)?)?;
+    let headers = bald_elf64_view::section_records(data, shoff, u16_at(data, 60)?).ok()?;
+    let symtab = headers.iter().find(|row| row.u32_le::<4>() == SHT_SYMTAB).map(Section::from_record)?;
+    let strtab = Section::from_record(headers.get(usize::try_from(symtab.link).ok()?)?);
     Some((
         span(data, symtab.offset, symtab.size)?,
         span(data, strtab.offset, strtab.size)?,
@@ -432,36 +469,30 @@ impl<'a> Elf<'a> {
         }
         let phoff = u64_at(data, 32)?;
         let shoff = u64_at(data, 40)?;
-        let mut header = Header {
+        let sections = bald_elf64_view::section_records(
+            data,
+            usize::try_from(shoff).ok()?,
+            if shoff == 0 { 0 } else { u16_at(data, 60)? },
+        )
+        .ok()?;
+        let shstrndx = u16_at(data, 62)?;
+        let header = Header {
             kind: u16_at(data, 16)?,
             machine: u16_at(data, 18)?,
             phoff,
             shoff,
             phnum: usize::from(u16_at(data, 56)?),
-            shnum: usize::from(u16_at(data, 60)?),
-            shstrndx: usize::from(u16_at(data, 62)?),
+            shstrndx: if shoff == 0 {
+                usize::from(shstrndx)
+            } else {
+                bald_elf64_view::section_name_index(sections, shstrndx)
+            },
         };
-        let shoff = usize::try_from(shoff).ok()?;
-        if shoff != 0 {
-            let first = Section::read(data, shoff)?;
-            if header.shnum == 0 {
-                header.shnum = usize::try_from(first.size).ok()?;
-            }
-            if header.shstrndx == usize::from(SHN_XINDEX) {
-                header.shstrndx = usize::try_from(first.link).ok()?;
-            }
-        }
         let phoff = usize::try_from(phoff).ok()?;
         let segments = (0..header.phnum)
             .map(|i| Segment::read(data, phoff.checked_add(i.checked_mul(SEGMENT_SIZE)?)?))
             .collect::<Option<Vec<_>>>()?;
-        let sections = if shoff == 0 {
-            Vec::new()
-        } else {
-            (0..header.shnum)
-                .map(|i| Section::read(data, shoff.checked_add(i.checked_mul(SECTION_SIZE)?)?))
-                .collect::<Option<Vec<_>>>()?
-        };
+        let sections: Vec<_> = sections.iter().map(Section::from_record).collect();
         let extended = sections.iter().find(|s| s.kind == SHT_SYMTAB_SHNDX).and_then(|s| s.bytes(data));
         Some(Self { data, header, segments, sections, extended })
     }
@@ -527,41 +558,29 @@ impl<'a> Elf<'a> {
     pub fn relas(&self, index: usize) -> Option<Vec<Rela>> {
         let table = self.bytes(index)?;
         if self.sections.get(index)?.kind == bald_elf_types::SHT_CREL {
-            let record = |r: bald_elf_abi::Rela| {
-                let (offset, info, addend) = (r.r_offset, r.r_info, r.r_addend);
-                Rela { offset, sym: (info >> 32) as u32, kind: info as u32, addend }
-            };
-            return Some(bald_elf_crel::decode(table).ok()?.into_iter().map(record).collect());
+            return Some(bald_elf_crel::decode(table).ok()?.into_iter().map(Rela::from).collect());
         }
-        use rayon::iter::{IntoParallelIterator as _, ParallelIterator as _};
-        let count = table.len() / RELA_SIZE;
-        let read = |i: usize| Rela::read(table, i * RELA_SIZE);
+        use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
+        let rows = bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened())?;
         // A position-independent image has millions of dynamic relocations.
-        if count < 1 << 16 {
-            return (0..count).map(read).collect();
+        if rows.len() < 1 << 16 {
+            return Some(rows.iter().copied().map(Rela::from_le).collect());
         }
-        // Every record is within the table.
-        Some((0..count).into_par_iter().map(|i| read(i).unwrap_or_default()).collect())
+        Some(rows.par_iter().copied().map(Rela::from_le).collect())
     }
 
     /// The records of `SHT_RELA` section `index` whose type is `kind`, in
     /// their order, with no other decoded.
     pub fn relas_of(&self, index: usize, kind: u32) -> Vec<Rela> {
-        use rayon::iter::ParallelIterator as _;
-        use rayon::slice::ParallelSlice as _;
-        let of_kind = |record: &&[u8]| record.get(8..12) == Some(&kind.to_le_bytes()[..]);
-        let read = |record: &[u8]| Rela::read(record, 0);
+        use rayon::iter::{IntoParallelRefIterator as _, ParallelIterator as _};
         let table = self.bytes(index).unwrap_or_default();
-        if table.len() < RELA_SIZE << 16 {
-            return table
-                .as_chunks::<RELA_SIZE>()
-                .0
-                .iter()
-                .filter(|r| of_kind(&&r[..]))
-                .filter_map(|r| read(r))
-                .collect();
+        let rows =
+            bald_reloc_records::rela_records(table.as_chunks::<RELA_SIZE>().0.as_flattened()).unwrap_or_default();
+        let of_kind = |record: &&bald_elf_abi::Rela| u64::from_le(record.r_info) as u32 == kind;
+        if rows.len() < 1 << 16 {
+            return rows.iter().filter(of_kind).copied().map(Rela::from_le).collect();
         }
-        table.par_chunks_exact(RELA_SIZE).filter(of_kind).filter_map(read).collect()
+        rows.par_iter().filter(of_kind).copied().map(Rela::from_le).collect()
     }
 
     /// The file offset of loaded address `vaddr`, if a `PT_LOAD` maps it

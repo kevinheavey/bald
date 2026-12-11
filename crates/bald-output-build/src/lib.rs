@@ -55,17 +55,16 @@ impl<'a, 'link> JobLayout<'a, 'link> {
 /// Build the copy jobs, grouped by output section, ascending in file order
 /// within each group — the flat list the write phase consumes, plus one
 /// [`JobSpan`] per non-empty group in ascending output-offset order.
-pub fn build_jobs<'link>(
+pub fn build_jobs<'link, const RECORD: bool>(
     storage: &'link LinkStorage,
     cache_session: cache::CacheRecorder<'_>,
     files: &[FileRef<'link>],
     layout: JobLayout<'_, 'link>,
-    record: bool,
     in_place_cursors: bool,
 ) -> Result<(Vec<Job>, Vec<JobSpan>)> {
     let nsec = layout.outsecs.len();
     let starts_len = check_job_tables(files, layout)?;
-    let record = record && cache_session.is_enabled();
+    let record = RECORD && cache_session.is_enabled();
     // With split DWARF/orphan sections the file-by-output matrix can require
     // hundreds of gigabytes while almost every entry is zero.
     if nsec > 256 && starts_len > 1 << 20 {

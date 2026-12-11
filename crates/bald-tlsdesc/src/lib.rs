@@ -121,8 +121,8 @@ pub fn write_code(
         let pc = address + index as u64 * 4;
         let words = [
             0xa9bf0fe2,
-            adrp(resolver, pc + 4, 2)?,
-            adrp(got.addr, pc + 8, 3)?,
+            adrp::<2>(resolver, pc + 4)?,
+            adrp::<3>(got.addr, pc + 8)?,
             0xf9400042 | (((resolver & 0xfff) as u32 >> 3) << 10),
             0x91000063 | (((got.addr & 0xfff) as u32) << 10),
             0xd61f0040,
@@ -143,11 +143,11 @@ pub fn write_code(
     }
     Ok(())
 }
-fn adrp(target: u64, place: u64, register: u32) -> anyhow::Result<u32> {
+fn adrp<const REGISTER: u32>(target: u64, place: u64) -> anyhow::Result<u32> {
     let pages = (i128::from(target >> 12) - i128::from(place >> 12)) as i64;
     anyhow::ensure!((-(1 << 20)..1 << 20).contains(&pages), "TLS resolver PLT page is out of range");
     let bits = pages as u32 & 0x1fffff;
-    Ok(0x90000000 | (bits & 3) << 29 | (bits >> 2) << 5 | register)
+    Ok(0x90000000 | (bits & 3) << 29 | (bits >> 2) << 5 | REGISTER)
 }
 
 #[cfg(test)]

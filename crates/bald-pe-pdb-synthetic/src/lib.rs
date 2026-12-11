@@ -144,7 +144,7 @@ pub fn synthetic(inputs: &Inputs<'_>) -> Synthetic {
     chunks.extend(image.chunks().into_iter().filter(free));
     chunks.sort_unstable();
     chunks.dedup();
-    out.contributions = bald_pe_pdb_chunks::contributions(&image, &chunks, 0);
+    out.contributions = bald_pe_pdb_chunks::contributions::<0>(&image, &chunks);
     if inputs.groups {
         out.groups = groups(inputs, &image, &chunks);
     }

@@ -92,12 +92,12 @@ fn read32(bytes: &[u8], off: u64) -> Option<u32> {
 /// and adjacent, where the low instruction satisfies `is_lo` and reads and
 /// writes the register the high half set.
 #[inline]
-fn relaxable_pair(relas: &Relocations<'_>, i: usize, bytes: &[u8], lo_type: u32, is_lo: fn(u32) -> bool) -> bool {
+fn relaxable_pair<const LO_TYPE: u32>(relas: &Relocations<'_>, i: usize, bytes: &[u8], is_lo: fn(u32) -> bool) -> bool {
     let (Some(lo), Some(_)) = (relas.get(i + 2), relas.get(i + 3)) else {
         return false;
     };
     if !relaxable(relas, i)
-        || lo.rtype() != lo_type
+        || lo.rtype() != LO_TYPE
         || lo.sym() != relas.at(i).sym()
         || lo.r_addend != relas.at(i).r_addend
         || lo.r_offset != relas.at(i).r_offset + 4
@@ -134,13 +134,13 @@ pub fn got_load_low_index(relas: &Relocations<'_>, i: usize, bytes: &[u8]) -> Op
 /// The `pcalau12i` + `ld.d` GOT load at `relas[i]` that mold rewrites when
 /// the symbol's address is a link-time constant.
 pub fn relaxable_got_load(relas: &Relocations<'_>, i: usize, bytes: &[u8]) -> bool {
-    relaxable_pair(relas, i, bytes, R_LARCH_GOT_PC_LO12, is_ld_d)
+    relaxable_pair::<R_LARCH_GOT_PC_LO12>(relas, i, bytes, is_ld_d)
 }
 
 /// The `pcalau12i` + `addi.d` address computation at `relas[i]` that a
 /// `pcaddi` can replace.
 pub fn relaxable_pcala(relas: &Relocations<'_>, i: usize, bytes: &[u8]) -> bool {
-    relaxable_pair(relas, i, bytes, R_LARCH_PCALA_LO12, is_addi_d)
+    relaxable_pair::<R_LARCH_PCALA_LO12>(relas, i, bytes, is_addi_d)
 }
 
 // A same-input-section displacement only shrinks during relaxation. Bound
@@ -353,7 +353,7 @@ impl RelocScan for LoongArch<'_> {
             }
             if !cx.has_ifuncs && self.short_symbol.get() != rela.sym() {
                 self.short_symbol.set(rela.sym());
-                self.short_needed.set(cx.with_flag(cx.global(rela.sym() as usize), GF_INTERPOSABLE).is_some());
+                self.short_needed.set(cx.with_flag::<GF_INTERPOSABLE>(cx.global(rela.sym() as usize)).is_some());
             }
             return Ok((cx.has_ifuncs || self.short_needed.get()).then_some(rtype));
         }

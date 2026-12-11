@@ -3,8 +3,8 @@ use bald_pe_incr_state::state::State;
 use bald_pe_incr_tables::headers::Headers;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn word(bytes: &[u8], at: usize) -> Result<u32, String> {
-    Ok(u32::from_le_bytes(bytes.get(at..at + 4).ok_or("truncated import descriptor")?.try_into().unwrap()))
+fn word<const AT: usize>(bytes: &[u8]) -> Result<u32, String> {
+    Ok(u32::from_le_bytes(bytes.get(AT..AT + 4).ok_or("truncated import descriptor")?.try_into().unwrap()))
 }
 fn read(image: &Image<'_>, headers: &Headers, rva: u64, size: usize) -> Result<Vec<u8>, String> {
     let at = headers.file_offset(rva).ok_or("an import field is outside raw sections")?;
@@ -30,7 +30,7 @@ pub(crate) fn string(image: &Image<'_>, headers: &Headers, rva: u64) -> Result<V
 /// mapping to recover a directory after retiring or adding descriptors.
 pub(crate) fn directory(image: &Image<'_>, headers: &Headers) -> Result<(u32, u32), String> {
     let bytes = image.read(headers.directory_at(1), 8).ok_or("unreadable import data directory")?;
-    Ok((word(&bytes, 0)?, word(&bytes, 4)?))
+    Ok((word::<0>(&bytes)?, word::<4>(&bytes)?))
 }
 
 // Keep absent-feature checks in the caller: entering the full repair routine
@@ -90,8 +90,8 @@ fn imports_present(
     let mut clears = Vec::new();
     let mut live = None::<(u64, u64)>;
     for row in descriptors.as_chunks::<20>().0 {
-        let lookup = u64::from(word(row, 0)?);
-        let address = u64::from(word(row, 16)?);
+        let lookup = u64::from(word::<0>(row)?);
+        let address = u64::from(word::<16>(row)?);
         if lookup == 0 || address == 0 {
             return Err("an import descriptor has no independent lookup table".into());
         }
@@ -121,10 +121,10 @@ fn imports_present(
                 }
             }
             if let Some(spec) = retiring {
-                if word(row, 4)? != 0 || word(row, 8)? != 0 {
+                if word::<4>(row)? != 0 || word::<8>(row)? != 0 {
                     return Err("a bound or forwarded IAT cannot be retired as a native import".into());
                 }
-                if !string(image, headers, u64::from(word(row, 12)?))?.eq_ignore_ascii_case(spec.dll.as_slice()) {
+                if !string(image, headers, u64::from(word::<12>(row)?))?.eq_ignore_ascii_case(spec.dll.as_slice()) {
                     return Err("retired IAT DLL disagrees with its archive provider".into());
                 }
                 let matches = if value & ordinal_bit != 0 {

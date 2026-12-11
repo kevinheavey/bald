@@ -19,7 +19,7 @@ fn path(base: &Path, index: u32) -> PathBuf {
     name.into()
 }
 fn map(path: &Path) -> Option<(std::fs::File, Option<Mmap>)> {
-    let file = bald_input_cache_io::open_regular(path, false).ok()?;
+    let file = bald_input_cache_io::open_regular::<false>(path).ok()?;
     if file.metadata().ok()?.len() == 0 {
         return Some((file, None));
     }

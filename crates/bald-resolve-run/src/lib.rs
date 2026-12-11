@@ -378,6 +378,7 @@ pub fn resolve_finish<'link>(
         mut undefined,
         mut tls_candidates,
     } = merge_mid(mid, spare)?;
+    let mut values = bald_resolve_types::GlobalValues::default();
     let merged_len = globals.len();
     if lld_duplicates && !wrap.is_empty() {
         bald_resolve_wrap_metadata::apply(files, wrap, &file_globals, &mut shards, name_hash_keys, &mut globals);
@@ -473,7 +474,7 @@ pub fn resolve_finish<'link>(
     let script_reads = refined_reads.as_ref().unwrap_or(script_reads);
     let injected = bald_resolve_defsym::explicit::inject(
         &mut shards,
-        &mut globals,
+        (&mut globals, &mut values),
         name_hash_keys,
         bald_resolve_defsym::explicit::Inputs {
             duplicate_warnings: noinhibit_exec.then_some(diagnostics),
@@ -548,7 +549,7 @@ pub fn resolve_finish<'link>(
     // `-r` preserves spellings for the final link, as GNU ld does.
     let dynamic_defaults = if may_version && !relocatable {
         bald_resolve_symver::fold_versions(
-            &mut globals,
+            (&mut globals, &mut values),
             &mut file_globals,
             bald_resolve_symver::SymverInputs {
                 storage,
@@ -635,7 +636,7 @@ pub fn resolve_finish<'link>(
             inherit_visibility: !symbols.ld_lld,
         },
         &mut shards,
-        &mut globals,
+        (&mut globals, &mut values),
         &mut start_stop_defined,
         &mut errors,
     );
@@ -644,7 +645,7 @@ pub fn resolve_finish<'link>(
     }
     tls_candidates.extend(dynamic_tls_candidates);
     dynamic_defaults.apply(bald_resolve_symver::dynamic_defaults::BoundInputs {
-        globals: &mut globals,
+        globals: (&mut globals, &mut values),
         file_globals: &mut file_globals,
         files,
         dsos,
@@ -728,6 +729,7 @@ pub fn resolve_finish<'link>(
         script_symbols: Vec::new(),
         dso_name_globals: Vec::new(),
         globals,
+        values,
     })
 }
 

@@ -129,20 +129,18 @@ impl<'session, 'input> NativeLink<'session, 'input> {
         error.is::<adapter::NoMatchingHelper>()
     }
 
-    /// The helper preserves native COMDAT choices until object-format linking.
+    /// The COFF helper preserves native COMDAT choices until object-format linking.
     pub fn compile_selected<'a>(
         &mut self,
         helper: &Path,
         native_symbols: NativeSymbols<'_>,
-        pic: bool,
         select: &'a mut Select<'a>,
     ) -> Result<Vec<Vec<u8>>> {
-        self.session.compile_native(
+        self.session.compile_native::<false>(
             helper,
             (&self.modules, &self.names, &self.adapter),
             native_symbols,
             self.options,
-            pic,
             Some(select),
         )
     }
@@ -154,18 +152,16 @@ impl<'session, 'input> NativeLink<'session, 'input> {
         let policy = self.adapter.cache_policy.as_deref();
         bald_llvm_lto_capi::compile(&self.session.lib, &self.modules, preserve, self.options, policy)
     }
-    pub fn compile_adapter(
+    pub fn compile_adapter<const PIC: bool>(
         &mut self,
         helper: &Path,
         native_symbols: NativeSymbols<'_>,
-        pic: bool,
     ) -> Result<Vec<Vec<u8>>> {
-        self.session.compile_native(
+        self.session.compile_native::<PIC>(
             helper,
             (&self.modules, &self.names, &self.adapter),
             native_symbols,
             self.options,
-            pic,
             None,
         )
     }

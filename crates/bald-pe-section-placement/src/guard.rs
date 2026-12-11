@@ -16,7 +16,7 @@ pub fn aligned<'a>(
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&'a [u8]],
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
-    classify(objects, placements, roles, folds, roots, true)
+    classify::<true>(objects, placements, roles, folds, roots)
 }
 pub(super) fn placement(
     objects: &[CoffObject<'_>],
@@ -25,7 +25,7 @@ pub(super) fn placement(
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&[u8]],
 ) -> Vec<Vec<bool>> {
-    classify(objects, placements, roles, folds, roots, false).0
+    classify::<false>(objects, placements, roles, folds, roots).0
 }
 /// What one object contributes: the sections it marks (after folding) and
 /// the undefined names it references, each with whether it is explicit.
@@ -33,13 +33,12 @@ type Marks<'a> = (Vec<(usize, usize)>, Names<'a>);
 /// Referenced names, each with whether the reference is explicit.
 type Names<'a> = Vec<(&'a [u8], bool)>;
 
-fn classify<'a>(
+fn classify<'a, const IMPORTS: bool>(
     objects: &'a [CoffObject<'_>],
     placements: &[Vec<Placement>],
     roles: &[Vec<Option<Comdat<'_>>>],
     folds: &FxHashMap<InputSectionRef, InputSectionRef>,
     roots: &[&'a [u8]],
-    imports: bool,
 ) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
     // Every object's relocations or `.gfids` tables, in parallel.
     let marks: Vec<Marks<'a>> = (objects.par_iter().enumerate())
@@ -88,7 +87,7 @@ fn classify<'a>(
     // Placement only consumes marks for retained executable chunks below 16.
     // Once every such chunk is covered, more root names cannot change it.
     // Import classification must instead preserve all unresolved root names.
-    let mut remaining: usize = if imports {
+    let mut remaining: usize = if IMPORTS {
         0
     } else {
         (objects.par_iter().enumerate())
@@ -99,7 +98,7 @@ fn classify<'a>(
             })
             .sum()
     };
-    if !imports && remaining == 0 {
+    if !IMPORTS && remaining == 0 {
         return (result, unresolved);
     }
     unresolved.extend(roots.iter().map(|&name| (name, true)));
@@ -132,7 +131,7 @@ fn classify<'a>(
                     let target = InputSectionRef::from_indices_unchecked(oi, symbol.section_number as usize - 1);
                     let target = folds.get(&target).copied().unwrap_or(target);
                     let (oi, si) = (target.object().index(), target.section().index());
-                    let covered = !imports && needs_alignment(&objects[oi], &placements[oi], &result[oi], si);
+                    let covered = !IMPORTS && needs_alignment(&objects[oi], &placements[oi], &result[oi], si);
                     result[oi][si] = true;
                     if covered {
                         remaining -= 1;

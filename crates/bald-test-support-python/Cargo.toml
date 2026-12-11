@@ -11,3 +11,14 @@ publish = false
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+bald-sha256.workspace = true
+bald-test-support-base.workspace = true
+bald-test-support-drivers = { path = "../bald-test-support-drivers" }
+bald-test-support-host-tools = { path = "../bald-test-support-host-tools" }
+serde_json = "1"
+tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc.workspace = true

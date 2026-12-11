@@ -31,6 +31,22 @@ const SPECIAL: [bool; 256] = {
     }
     table
 };
+// Match LLD's unquoted word bytes. A double colon is handled at the run
+// boundary since a single colon belongs to the version-script grammar.
+const LLD_PATTERN_SPECIAL: [bool; 256] = {
+    let mut table = [true; 256];
+    let mut at = 0;
+    while at < 128 {
+        let byte = at as u8;
+        table[at] = !(byte.is_ascii_alphanumeric()
+            || matches!(
+                byte,
+                b'_' | b'.' | b'$' | b'/' | b'\\' | b'~' | b'=' | b'+' | b'[' | b']' | b'*' | b'?' | b'-' | b'!' | b'^'
+            ));
+        at += 1;
+    }
+    table
+};
 const TAG_SPECIAL: [bool; 256] = {
     let mut table = [true; 256];
     let mut i = 0;
@@ -192,7 +208,7 @@ fn tokenize_inner<const IMPLICIT: bool>(
                     return Err("invalid byte in assumed GNU version script");
                 }
                 if lld {
-                    toks.push(Tok::Word(Text::from(&[byte])));
+                    return Err("invalid byte in unquoted version-script word; use quotes");
                 }
                 i += 1;
             }
@@ -309,20 +325,29 @@ fn tokenize_inner<const IMPLICIT: bool>(
                     &SPECIAL
                 };
                 // Bytes that pass both of the loop's first two checks.
-                let plain = if lld || tag || IMPLICIT { special } else { &GNU_PATTERN_SPECIAL };
+                let plain = if lld {
+                    &LLD_PATTERN_SPECIAL
+                } else if tag || IMPLICIT {
+                    special
+                } else {
+                    &GNU_PATTERN_SPECIAL
+                };
                 while i < b.len() {
                     i = plain_run_end(b, i, plain);
                     if i == b.len() {
                         break;
                     }
-                    if !lld && !tag && implicit::WORD[b[i] as usize] == 0 && b[i] != b':' {
+                    if lld {
+                        if b[i..].starts_with(b"::") {
+                            i += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    if !tag && implicit::WORD[b[i] as usize] == 0 && b[i] != b':' {
                         break;
                     }
                     if !special[b[i] as usize] {
-                        i += 1;
-                        continue;
-                    }
-                    if lld && matches!(b[i], b'=' | b'+' | b'~') {
                         i += 1;
                         continue;
                     }
@@ -330,11 +355,8 @@ fn tokenize_inner<const IMPLICIT: bool>(
                         break;
                     }
                     if !IMPLICIT && b[i] == b'[' && scan_classes {
-                        let len = if lld {
-                            bald_llvm_glob::class_len(&b[i..]).ok().flatten()
-                        } else {
-                            bald_symbol_pattern::character_class_len(&b[i..]).filter(|&len| gnu_colons(&b[i..i + len]))
-                        };
+                        let len =
+                            bald_symbol_pattern::character_class_len(&b[i..]).filter(|&len| gnu_colons(&b[i..i + len]));
                         if let Some(len) = len.filter(|&len| b[i..i + len].is_ascii()) {
                             i += len;
                             continue;
@@ -348,7 +370,7 @@ fn tokenize_inner<const IMPLICIT: bool>(
                     if matches!(b[i], b' ' | b'\t' | b'\r' | b'\n' | 0x0b | 0x0c | b'{' | b'}' | b';' | b'#') {
                         break;
                     }
-                    if !lld && b[i..].starts_with(b"/*") {
+                    if b[i..].starts_with(b"/*") {
                         break;
                     }
                     if b[i] == b':' {
@@ -364,6 +386,9 @@ fn tokenize_inner<const IMPLICIT: bool>(
                         return Err("invalid byte in assumed GNU version script");
                     }
                     i += 1;
+                }
+                if i == start {
+                    return Err("invalid byte in unquoted version-script word; use quotes");
                 }
                 toks.push(Tok::Word(match shared {
                     Some((segment, at)) => Text::shared(segment, at + start, i - start),

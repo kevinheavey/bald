@@ -71,7 +71,20 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
     };
     let member =
         |def: &Def| (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')')));
-    type Named = (u128, Resolved, Users, Option<u32>);
+    type Named = (u128, Resolved, Users, Option<u32>, bool);
+    // Whether a definition is the kept leader of an ANY COMDAT (the first
+    // copy in input order wins unless another copy selects by size).
+    let any_leader = |name: &[u8], def: &Def| {
+        def.source().is_some_and(|(oi, si)| {
+            let Some(symbol) = inputs.objects.get(oi).and_then(|o| o.symbols.get(si)) else { return false };
+            symbol.section_number > 0
+                && matches!(
+                    p.comdats.get(oi).and_then(|roles| roles.get(symbol.section_number as usize - 1)),
+                    Some(Some(bald_pe_comdat::Comdat::Leader { key, selection: bald_coff_types::IMAGE_COMDAT_SELECT_ANY }))
+                        if *key == name
+                )
+        })
+    };
     // Input definitions already carry their exact EXTERNAL source. Only
     // alias resolution can publish that source under another spelling.
     let direct = p.weak_aliases.is_empty() && p.directive_aliases.is_empty();
@@ -97,20 +110,22 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
                         .then(|| u32::try_from(oi).ok())
                         .flatten()
                 }),
+                any_leader(name, def),
             )
         });
     names.extend(
-        inputs.absolutes.iter().map(|(name, &value)| (name_key(name), inputs.absolute(name, value), used(name), None)),
+        inputs
+            .absolutes
+            .iter()
+            .map(|(name, &value)| (name_key(name), inputs.absolute(name, value), used(name), None, false)),
     );
     names.extend(inputs.import_slots.iter().map(|(name, &rva)| {
         let name = [b"__imp_".as_slice(), name.as_slice()].concat();
-        (name_key(name.as_slice()), Resolved::Address(rva), used_by(name.as_slice(), true), None)
+        (name_key(name.as_slice()), Resolved::Address(rva), used_by(name.as_slice(), true), None, false)
     }));
-    names.extend(
-        inputs.import_thunks.iter().map(|(name, &rva)| {
-            (name_key(name.as_slice()), Resolved::Address(rva), used_by(name.as_slice(), true), None)
-        }),
-    );
+    names.extend(inputs.import_thunks.iter().map(|(name, &rva)| {
+        (name_key(name.as_slice()), Resolved::Address(rva), used_by(name.as_slice(), true), None, false)
+    }));
     let direct_names = names.len();
     // Follow the full resolver's definition/absolute/import precedence.
     let direct = |name: &[u8]| -> Option<Resolved> {
@@ -135,7 +150,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
             let mut name = if is_image_base(from) { from } else { to };
             for _ in 0..=p.coff_weak_by_source.len() + p.alternate_by_source.len() {
                 if let Some(resolved) = direct(name) {
-                    names.push((name_key(from), resolved, used_by(from, true), None));
+                    names.push((name_key(from), resolved, used_by(from, true), None, false));
                     break;
                 }
                 match p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name)) {
@@ -173,6 +188,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
     order.par_sort_unstable();
     order.dedup_by_key(|entry| entry.0);
     let mut used = vec![0u64; order.len().div_ceil(64)];
+    let mut any_comdats = vec![0u64; order.len().div_ceil(64)];
     let mut referencers = Vec::new();
     let mut referencer_objects = Vec::new();
     let mut overflow = Vec::new();
@@ -180,6 +196,9 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         let (start, count) = names[index].2;
         if count != 0 {
             used[at / 64] |= 1 << (at % 64);
+        }
+        if names[index].4 {
+            any_comdats[at / 64] |= 1 << (at % 64);
         }
         if count == MANY {
             let start = start as usize;
@@ -237,7 +256,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
                 digest: inputs.digests[oi],
                 invariants: invariants.digest,
                 private_weak: invariants.private_weak,
-                discarded_comdats: bald_pe_incr_refs::policy::discarded_comdats_digest(
+                discarded_comdats: bald_pe_incr_refs::policy::comdat_selection_digest(
                     object,
                     &p.comdats[oi],
                     |si| p.placements[oi][si].discarded(),
@@ -301,7 +320,12 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         &observed.into_inner().unwrap(),
     );
     if weak.is_none()
-        && let Some(order) = bald_pe_incr_selection_order::record(inputs, &objects, &mut names)
+        && let Some(order) =
+            bald_pe_incr_selection_order::record(inputs, &objects, &mut names, &|name: &[u8], oi: u32| {
+                let hash = fx(name);
+                let start = refs.partition_point(|r| r.0 < hash);
+                refs[start..].iter().take_while(|r| r.0 == hash).all(|r| r.1 == oi)
+            })
     {
         roots.roots.get_or_insert_with(Box::default).selection_order = Some(order);
     }
@@ -357,10 +381,14 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
         roots: roots.roots,
         added: roots.added.into_iter().map(bald_pe_incr_names::dynamic::Binding::direct).collect(),
         used,
+        any_comdats,
+        content_comdats: content_comdats(&p.comdats),
         referencers,
         referencer_objects,
         in_patch: Default::default(),
+        patch_comdats: Default::default(),
         section_keys: Default::default(),
+        selection_dependencies: Default::default(),
         kept_aliases: kept_aliases(inputs),
         local_imports: local_imports(inputs),
         weak_defaults,
@@ -763,6 +791,28 @@ fn untyped(inputs: &Inputs<'_, '_>) -> Vec<u128> {
         .map(|(name, _)| name_key(name))
         .collect();
     keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
+/// The COMDATs some copy of which selects by size or contents: a copy
+/// selected as ANY then merges into that selection (`bald_pe_comdat`).
+fn content_comdats(comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u128> {
+    use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
+    let mut keys: Vec<u128> = comdats
+        .par_iter()
+        .flat_map_iter(|roles| {
+            roles.iter().filter_map(|role| match role {
+                Some(bald_pe_comdat::Comdat::Leader { key, selection })
+                    if !matches!(*selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES) =>
+                {
+                    Some(name_key(key))
+                }
+                _ => None,
+            })
+        })
+        .collect();
+    keys.par_sort_unstable();
     keys.dedup();
     keys
 }

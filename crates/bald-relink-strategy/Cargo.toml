@@ -10,6 +10,7 @@ description.workspace = true
 
 [dependencies]
 bald-fast-relink-probe.workspace = true
+bald-output-renamed.workspace = true
 bald-output-retain.workspace = true
 bald-env.workspace = true
 bald-atomic-write.workspace = true

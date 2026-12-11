@@ -159,14 +159,14 @@ pub struct UninitVec<T> {
 impl<T> UninitVec<T> {
     #[inline]
     pub fn new(len: usize) -> Self {
-        Self::with_spare(len, 0)
+        Self::with_spare::<0>(len)
     }
 
     /// Allocate `len` uninitialized slots, leaving capacity for later pushes.
     /// The spare tail never becomes part of the initialization contract.
     #[inline]
-    pub fn with_spare(len: usize, spare: usize) -> Self {
-        let capacity = len.checked_add(spare).expect("uninitialized vector capacity overflow");
+    pub fn with_spare<const SPARE: usize>(len: usize) -> Self {
+        let capacity = len.checked_add(SPARE).expect("uninitialized vector capacity overflow");
         let mut slots = Vec::with_capacity(capacity);
         // SAFETY: every bit pattern is valid for `MaybeUninit<T>`.
         unsafe { slots.set_len(len) };
@@ -518,7 +518,7 @@ mod spare_tests {
     #[test]
     fn initialized_prefix_can_grow_without_copying_or_dropping_spare_slots() {
         let drops = Arc::new(AtomicUsize::new(0));
-        let mut slots = UninitVec::with_spare(2, 3);
+        let mut slots = UninitVec::with_spare::<3>(2);
         let writer = slots.writer();
         assert_eq!(writer.len(), 2);
         // SAFETY: each of the two exposed slots is initialized once.
@@ -542,6 +542,6 @@ mod spare_tests {
     #[test]
     #[should_panic(expected = "uninitialized vector capacity overflow")]
     fn spare_capacity_overflow_is_checked_before_allocation() {
-        let _ = UninitVec::<()>::with_spare(usize::MAX, 1);
+        let _ = UninitVec::<()>::with_spare::<1>(usize::MAX);
     }
 }

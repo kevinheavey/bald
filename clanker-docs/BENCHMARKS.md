@@ -414,6 +414,35 @@ Windows stopped spinning unless other programs keep the machine busy
 | Blender 4.5.3 | 1.173 s | 2.22 [2.20, 2.25] | 2.05 [2.03, 2.07] |
 | O3DE | 1.716 s | 2.34 [2.33, 2.35] | 2.16 [2.14, 2.17] |
 
+Desktop settings, 2026-12-10, Bald 8927f9034b, same host
+(`scripts/bench-windows-apps.py --bald-no-large-pages`, 8 rounds, every
+output validated): desktop scheduler quanta (`Win32PrioritySeparation`
+0x26), Defender real-time protection on with no exclusions for the inputs,
+tools or outputs, and Bald without large pages as a non-elevated terminal
+runs it. RAD needs the lock-memory privilege for its large-pages mode too,
+so "RAD" is what a desktop gets from it:
+
+| Program | Bald, no large pages | Bald | RAD/Bald no large pages | RAD large pages/Bald no large pages |
+|---|---:|---:|---:|---:|
+| SQLite 3.50.4 | 38.0 ms | 34.0 ms | 2.10 | 2.53 |
+| ripgrep 15.1.0 | 121 ms | 102 ms | 1.46 | 1.49 |
+| Godot 4.4.1 | 0.909 s | 0.678 s | 1.49 | 1.33 |
+| Clang 22.1.8 | 0.752 s | 0.563 s | 1.96 | 1.78 |
+| LLD 22.1.8 | 0.485 s | 0.364 s | 1.86 | 1.68 |
+| Blender 4.5.3 | 1.408 s | 1.159 s | 1.84 | 1.71 |
+| O3DE | 2.269 s | 1.758 s | 1.74 | 1.60 |
+
+Bald without large pages beat both RAD modes in every round (its slowest
+round against RAD's faster mode: 0.76 of RAD's time, Godot). The desktop
+settings themselves moved the large links by under 3% against the
+server-settings snapshot above (Bald dab69bf46c), for Bald and RAD alike;
+Bald's short SQLite and ripgrep links were 10% slower. Losing large pages is the desktop's real cost: 1.22-1.36 times on
+Godot, Clang, LLD and Blender, the same under server settings (12 rounds,
+Bald 8927f9034b), and wider than on 2026-12-09 (1.17-1.29) because links
+with large pages have since got faster. Validation retried a sharing
+violation 12 times while the scanner still held a fresh image; no link
+failed.
+
 Chromium's `chrome.dll` (pinned revision, monolithic full-debug build, 23,844
 inputs) replayed with `scripts/bench-chromium-windows.py`: 2026-12-08, the
 same EPYC 9254 host, Bald deb938fd0, one warmup and six balanced rounds per

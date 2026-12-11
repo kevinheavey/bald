@@ -32,20 +32,6 @@ struct Base<'a> {
 /// often a symbolic link (`libfoo.so` to `libfoo.so.1`), and the replay
 /// searches for that name.
 fn stored_path(path: &Path, base: &Base<'_>) -> String {
-    stored(path, base, false)
-}
-
-/// `stored_path` for a search directory, whose own symbolic links are
-/// resolved as those of the files found in it are.
-fn stored_dir(path: &Path, base: &Base<'_>) -> String {
-    let stored = stored(path, base, true);
-    if bald_chroot::resolve(base._chroot, &base.cwd.join(path)).is_dir() {
-        base.dirs.borrow_mut().insert(stored.clone());
-    }
-    stored
-}
-
-fn stored(path: &Path, base: &Base<'_>, _directory: bool) -> String {
     let candidate = if path.is_absolute() { path.to_owned() } else { base.cwd.join(path) };
     // Linker scripts retain lexical absolute paths, including symlinked parents.
     let absolute = candidate;
@@ -77,6 +63,15 @@ fn stored(path: &Path, base: &Base<'_>, _directory: bool) -> String {
     let bytes = normalized_bytes.as_slice();
     let start = bytes.iter().take_while(|&&b| b == b'/').count();
     bald_input_file_name::encode(&bytes[start..]).into_owned()
+}
+
+/// Record the tar member path for a search directory if it exists.
+fn stored_dir(path: &Path, base: &Base<'_>) -> String {
+    let stored = stored_path(path, base);
+    if bald_chroot::resolve(base._chroot, &base.cwd.join(path)).is_dir() {
+        base.dirs.borrow_mut().insert(stored.clone());
+    }
+    stored
 }
 
 fn stored_library_dir(value: &str, base: &Base<'_>) -> String {
@@ -565,15 +560,16 @@ fn native_file_name(path: &Path) -> std::borrow::Cow<'_, str> {
 /// One ustar member. Names too long for the 100-byte field use the ustar
 /// prefix split first and a GNU long-name record only when that is not enough.
 fn tar_append(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
-    tar_append_entry(tar, name, data, b'0');
+    tar_append_entry::<b'0'>(tar, name, data);
 }
 
 /// A directory member; `name` ends in `/`.
 fn tar_append_directory(tar: &mut Vec<u8>, name: &str) {
-    tar_append_entry(tar, name, &[], b'5');
+    tar_append_entry::<b'5'>(tar, name, &[]);
 }
 
-fn tar_append_entry(tar: &mut Vec<u8>, name: &str, data: &[u8], kind: u8) {
+fn tar_append_entry<const KIND: u8>(tar: &mut Vec<u8>, name: &str, data: &[u8]) {
+    let kind = KIND;
     let native_name = bald_input_file_name::restore(name.as_bytes());
     let name = native_name.as_ref();
     fn header(tar: &mut Vec<u8>, name: &[u8], prefix: &[u8], size: usize, kind: u8) {

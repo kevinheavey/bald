@@ -45,14 +45,7 @@ fn main() {
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     pool.install(|| {
         let run = |session: &Session| {
-            retained::refine(
-                initial.clone(),
-                |i| std::iter::once(targets[i]),
-                hash,
-                equal,
-                Some(session),
-                bald_relink_reuse::PlanPhase::Icf,
-            )
+            retained::refine_pe_components(initial.clone(), |i| std::iter::once(targets[i]), hash, equal, Some(session))
         };
         let expected = refine_classes(initial.clone(), |i| std::iter::once(targets[i]), hash, equal);
         if warm {

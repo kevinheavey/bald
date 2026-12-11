@@ -6,11 +6,10 @@ use bald_test_support_base::elf_core::TestDir;
 use std::process::Command;
 
 fn arm() -> Option<Cross> {
-    Cross::glibc(
+    Cross::glibc::<false>(
         "arm-linux-gnueabihf-",
         &["qemu-arm-static", "qemu-arm"],
         "/usr/arm-linux-gnueabihf",
-        false,
         "skipping: no ARM hard-float compiler, sysroot or emulator",
     )
 }

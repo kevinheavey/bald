@@ -1,4 +1,4 @@
-//! Differential oracle for the local fork; instantiated by test-wasmparser-fork.py.
+//! Differential oracle for the local fork; instantiated by the wasmparser_oracle Cargo tests.
 use arbitrary::Unstructured;
 use std::path::Path;
 

@@ -48,7 +48,7 @@ fn fixture(
 }
 
 fn proof(info: &[u8], abbrev: &[u8], endian: Endian) -> bool {
-    let parsed = units(info, false, endian).unwrap();
+    let parsed = units::<false>(info, endian).unwrap();
     assert_eq!(parsed.len(), 1);
     let sections = DebugSections { endian, info, abbrev, ..DebugSections::default() };
     label_only_assembler(&sections, &parsed[0])
@@ -99,7 +99,7 @@ fn malformed_or_indirect_metadata_fails_closed() {
     let mut split_name = abbrev.clone();
     split_name.splice(3..4, [0xb0, 0x42]); // DW_AT_GNU_dwo_name.
     assert!(!proof(&info, &split_name, endian));
-    let parsed = units(&info, false, endian).unwrap();
+    let parsed = units::<false>(&info, endian).unwrap();
     let short = DebugSections { info: &info[..info.len() - 1], abbrev: &abbrev, ..DebugSections::default() };
     assert!(!label_only_assembler(&short, &parsed[0]));
 }

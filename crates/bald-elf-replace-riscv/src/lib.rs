@@ -17,12 +17,6 @@ fn flags(elf: &Elf<'_>) -> Option<u32> {
     u32_at(elf.data, 48)
 }
 
-fn identifier(name: &[u8]) -> bool {
-    !name.is_empty()
-        && (name[0].is_ascii_alphabetic() || name[0] == b'_')
-        && name.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
-}
-
 /// Fail where the image, or what `objects` have, is not a patch's to
 /// write. An exported function's size is not among them: it is its
 /// code's, which a link's relaxation shortens and a patch does not, as
@@ -49,7 +43,9 @@ pub fn check(image: &Image<'_>, objects: &[(&Object<'_>, &Old)]) -> Result<(), S
         let held = |at: u64| old.held.iter().any(|&(start, size)| start <= at && at - start < size.max(1));
         let stays = |(&section, &at): (&usize, &u64)| {
             old.shrunk.contains(&section)
-                && (object.ordered(section) || identifier(object.section_name(section)) || held(at))
+                && (object.ordered(section)
+                    || bald_elf_types::is_c_identifier(object.section_name(section))
+                    || held(at))
         };
         if old.was.as_ref().is_some_and(|was| was.iter().any(stays)) {
             return Err("an unchanged object's relaxed code would be written where it is".into());

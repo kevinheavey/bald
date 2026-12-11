@@ -9,8 +9,8 @@ reason given. A handled report can also carry a won't-fix note for one part
 of it.
 
 A report's status comes from its own tests (named for it, or documented as
-it); a test that only mentions a report in passing does not count. The list
-was built from the test sources on 2026-12-09. Other linkers' own test suites,
+it); a test that only mentions a report in passing does not count. The initial
+list was built from the test sources on 2026-12-09. Other linkers' own test suites,
 which run against Bald separately (`scripts/expectations/`), are not listed
 here.
 
@@ -19,9 +19,10 @@ here.
 | GNU ld | 865 | 0 |
 | GNU gold | 382 | 4 |
 | LLD | 245 | 1 |
-| mold | 32 | 0 |
-| Wild | 101 | 0 |
-| Total | 1625 | 5 |
+| mold | 34 | 0 |
+| RAD Linker | 1 | 0 |
+| Wild | 106 | 0 |
+| Total | 1633 | 5 |
 
 ## GNU ld
 
@@ -1549,9 +1550,9 @@ Source: github.com/llvm/llvm-project issues (ELF, COFF, Mach-O and WebAssembly).
 
 ## mold
 
-Source: github.com/rui314/mold issues.
+Source reports come from Mold issues and pull requests. [Mold tracker](https://github.com/rui314/mold)
 
-### Handled (32)
+### Handled (34)
 
 - [mold #509](https://github.com/rui314/mold/issues/509): `-r -flinker-output=nolto-rel` on GCC LTO objects did not run the plugin, so GCC's whole-program pass (and its -Wsuggest-final-methods warning) never ran and the output kept LTO IR instead of machine code. Test: [`elf_shared::mold_509_relocatable_gcc_lto_link_runs_whole_program_pass`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #827](https://github.com/rui314/mold/issues/827): an `--as-needed` library that ends up unneeded (only a weak undefined reference and some COMMONs name its symbols) must stay unneeded; Mold loaded it. Test: [`elf_gnu_resolution::mold_827_an_unneeded_as_needed_library_leaves_commons_alone`](../crates/bald/tests/elf_gnu_resolution/commons_against_shared_definitions.rs).
@@ -1563,6 +1564,7 @@ Source: github.com/rui314/mold issues.
 - [mold #1543](https://github.com/rui314/mold/issues/1543): `-r` dropped the versions of `.symver` definitions (`foo@VER_1`, `foo@@VER_2` became two plain `foo`), so glibc's libc.so lost its compat versions ("undefined symbol: dlerror, version GLIBC_2.34"). Test: [`elf_shared::mold_1543_relocatable_link_keeps_symver_versions`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1741](https://github.com/rui314/mold/issues/1741): Mold #1741 and #1543: a local STT_SECTION symbol in SHN_ABS, which `objcopy -R` leaves behind (glibc's libc_pic.a, Ruby's libruby.o), made Mold panic. Test: [`malformed_input_errors::mold_1741_1543_absolute_section_symbol_links`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs), [`malformed_input_errors::mold_1741_relocatable_link_of_a_relocation_against_an_absolute_section_symbol`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs).
 - [mold #1742](https://github.com/rui314/mold/issues/1742): `libdep.so`'s reference to `s`, which `lib.a(a.o)` (extracted for `fa`) and `libbase.so` define weakly, made Mold extract the unrelated earlier member `lib.a(b.o)`, which also defines `s` weakly but calls a symbol nothing defines: "undefined symbol: missing". Test: [`elf_shared::mold_1742_shared_library_reference_extracts_no_archive_member`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
+- Mold concatenated input `.gnu.attributes` sections, producing invalid ELF attributes. Bald emits a single merged section in final and relocatable links. Tests cover PowerPC64 ABI attributes, the s390x vector ABI, and SPARC64 hardware capability masks. [Mold PR #1750](https://github.com/rui314/mold/pull/1750) · [`elf_arch_backends::gnu_attributes_merge_into_one_subsection`](../crates/bald/tests/elf_arch_backends/ppc64_script_aliases_toc_and_attributes.rs) · [`elf_arch_backends::s390x_and_sparc64_merge_gnu_attributes_through_partial_links`](../crates/bald/tests/elf_arch_backends/s390x_sparc_backends.rs)
 - [mold #1756](https://github.com/rui314/mold/issues/1756): `-r` cleared SHF_GNU_RETAIN on input sections, so a later `--gc-sections` link could discard them. Test: [`elf_shared::mold_1756_relocatable_link_keeps_shf_gnu_retain`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1758](https://github.com/rui314/mold/issues/1758): a weak definition (`sig = 2`) overrode another object's COMMON `sig` in either input order, so `main` returned 2. Test: [`elf_shared::mold_1758_common_symbol_beats_a_weak_definition`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1760](https://github.com/rui314/mold/issues/1760): a quoted version-script name holding a backslash, `"a\b"`, was looked up as `a\\b`, so the object's `a\b` got no version ("symbol not found") and was not exported. Test: [`elf_shared::mold_1760_quoted_version_script_name_with_a_backslash`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
@@ -1576,6 +1578,7 @@ Source: github.com/rui314/mold issues.
 - [mold #1772](https://github.com/rui314/mold/issues/1772): an ARM `R_ARM_ABS32` whose r_offset was changed to 0xfffffffc panicked reading the implicit addend from its 8-byte `.data` (GNU ld and LLD crash on it too). Test: [`malformed_input_errors::mold_1772_arm_relocation_offset_past_the_section`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs).
 - [mold #1773](https://github.com/rui314/mold/issues/1773): an i386 `R_386_32` moved from offset 0 to 1 of a 4-byte section, so its implicit addend runs past the section end, panicked reading the addend in `-r` mode. Test: [`malformed_input_errors::mold_1773_i386_implicit_addend_past_the_section_end`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs).
 - [mold #1775](https://github.com/rui314/mold/issues/1775): in `-r` mode, a `.rela.data` relocation naming symbol 65535 of a two-entry symbol table panicked with an index out of bounds. Test: [`malformed_input_errors::mold_1775_relocatable_link_checks_relocation_symbol_indices`](../crates/bald/tests/malformed_input_errors/mold_issue_inputs.rs).
+- When a library search found a linker-script symlink inside the sysroot that pointed outside it, Mold looked on the host for the script’s absolute inputs. Bald’s `ld.lld` mode resolves those inputs under the sysroot and covers scripts opened by path, via `-l`, via `INCLUDE`, and with `-T`. [Mold PR #1778](https://github.com/rui314/mold/pull/1778) · [`elf_linker_scripts::lld_roots_absolute_inputs_in_symlinked_sysroot_scripts`](../crates/bald/tests/elf/linker_scripts.rs)
 - [mold #1784](https://github.com/rui314/mold/issues/1784): with `--relax`, the default-version alias `foobar@@New` of a strong definition that overrides a weak one (in an object whose call relaxes) kept a pre-relaxation address 4 bytes off `foobar_new`, so a program calling `foobar` ran the wrong code. Test: [`riscv64::mold_1784_relaxation_keeps_a_default_version_alias_on_its_definition`](../crates/bald/tests/riscv64.rs).
 - [mold #1785](https://github.com/rui314/mold/issues/1785): a strong native definition followed by a strong IR one of the same function linked silently (the native copy won), while the reverse order was a duplicate-symbol error. Test: [`elf_shared::mold_1785_native_and_ir_strong_duplicates_are_diagnosed_in_either_order`](../crates/bald/tests/elf/shared/lto_symbol_rules.rs).
 - [mold #1786](https://github.com/rui314/mold/issues/1786): `-r` turned `GLOBAL HIDDEN UND hfn` into `GLOBAL DEFAULT UND`, so a later final link bound the hidden reference to a shared library's definition, which linking the original objects refuses. Test: [`elf_shared::mold_1786_relocatable_link_keeps_hidden_undefined_symbols_hidden`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
@@ -1586,11 +1589,17 @@ Source: github.com/rui314/mold issues.
 - [mold #1796](https://github.com/rui314/mold/issues/1796): `--retain-symbols-file` naming a function that `--gc-sections` collected made Mold panic while writing `.symtab`. Test: [`elf_shared::mold_1796_retain_symbols_file_names_a_collected_function`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 - [mold #1797](https://github.com/rui314/mold/issues/1797): `.rela.plt` named `.got.plt` in its sh_info but lacked SHF_INFO_LINK (flags `A` where GNU ld and LLD write `AI`). Test: [`elf_shared::mold_1797_rela_plt_has_the_info_link_flag`](../crates/bald/tests/elf/shared/mold_issue_regressions.rs).
 
+## RAD Linker
+
+### Handled (1)
+
+- With `/INFERASANLIBS`, RAD Linker inferred architecture-suffixed SDK libraries even when the link supplied an unsuffixed Clang ASan runtime and thunk. Loading both thunks caused duplicate registration symbols. Bald honors the supplied libraries, finds a missing companion in the same runtime family, and loads the selected thunk whole to preserve its registration members. [RAD #941](https://github.com/EpicGames/raddebugger/pull/941) · [`pe_rad::imports::infer_asan_respects_requested_libraries`](../crates/bald/tests/pe/rad/imports.rs)
+
 ## Wild
 
-Source: github.com/wild-linker/wild issues.
+Source: Wild issues and pull requests. [Wild tracker](https://github.com/wild-linker/wild)
 
-### Handled (101)
+### Handled (106)
 
 - [Wild #24](https://github.com/wild-linker/wild/issues/24): section-plus-addend references into merged string sections resolved to the wrong string. Test: [`elf_shared::wild_24_merged_string_section_relocations`](../crates/bald/tests/elf/shared/wild_closed_driver.rs).
 - [Wild #101](https://github.com/wild-linker/wild/issues/101): Wild #101 and #89: absolute relocations in non-PIC code linked as a PIE produced a crashing binary (or an internal error) instead of a diagnostic. Test: [`elf_shared::wild_101_89_non_pic_code_in_pie_is_diagnosed_or_works`](../crates/bald/tests/elf/shared/wild_closed_driver.rs).
@@ -1620,6 +1629,7 @@ Source: github.com/wild-linker/wild issues.
 - [Wild #1679](https://github.com/wild-linker/wild/issues/1679): COMMON symbols in a shared library were left undefined in `.dynsym` instead of being allocated in `.bss`. Test: [`elf_shared::wild_1679_common_symbols_are_defined_in_shared_library`](../crates/bald/tests/elf/shared/wild_closed_driver.rs).
 - [Wild #2053](https://github.com/wild-linker/wild/issues/2053): the default image base was too far from address 0 for a RISC-V `jal ra, 0`. Test: [`elf_shared::wild_2053_riscv_jal_to_address_zero`](../crates/bald/tests/elf/shared/wild_closed_cross.rs).
 - [Wild #2074](https://github.com/wild-linker/wild/issues/2074): an absolute 32-bit relocation to an undefined symbol in a shared object must be an error, not a silent R_X86_64_64. Test: [`elf_shared::wild_2074_absolute_32_bit_relocation_in_shared_object_is_rejected`](../crates/bald/tests/elf/shared/wild_closed_asm.rs).
+- Wild could fail to resolve a linker-script symbol that depended on a later assignment. Bald checks forward chains with constant and section-relative seeds. [Wild #2096](https://github.com/wild-linker/wild/issues/2096) · [`elf_script_layouts::long_forward_assignment_chains_settle_like_the_references`](../crates/bald/tests/elf_script_layouts/script_arithmetic_and_assignment_depth.rs)
 - [Wild #2101](https://github.com/wild-linker/wild/issues/2101): R_X86_64_8 and R_X86_64_16 accept [-128, 255] and [-32768, 65535] in GNU ld and LLD; Wild rejected the unsigned upper half. Test: [`elf_shared::wild_2101_small_absolute_relocations_accept_unsigned_values`](../crates/bald/tests/elf/shared/wild_closed_asm.rs).
 - [Wild #2102](https://github.com/wild-linker/wild/issues/2102): an output section named with fewer than four characters in a linker script panicked. Test: [`elf_shared::wild_2102_linker_script_short_section_name`](../crates/bald/tests/elf/shared/wild_closed_asm.rs).
 - [Wild #2106](https://github.com/wild-linker/wild/issues/2106): a section that is writable and executable ("awx") failed to map into any segment. Test: [`elf_shared::wild_2106_writable_executable_section`](../crates/bald/tests/elf/shared/wild_closed_asm.rs).
@@ -1640,6 +1650,7 @@ Source: github.com/wild-linker/wild issues.
 - [Wild #2579](https://github.com/wild-linker/wild/issues/2579): a data reference from a non-PIC executable to a shared library's object needs a copy relocation with the library's value. Test: [`elf_shared::wild_2579_copy_relocation_for_data_reference`](../crates/bald/tests/elf/shared/wild_closed_driver.rs).
 - [Wild #2616](https://github.com/wild-linker/wild/issues/2616): Wild #2616 and #2578: an over-aligned `.tbss` after `.tdata` misplaced the TLS image, with compressed debug sections and in static links. Test: [`elf_shared::wild_2616_2578_overaligned_tbss_after_tdata`](../crates/bald/tests/elf/shared/wild_closed_driver.rs).
 - [Wild #2734](https://github.com/wild-linker/wild/issues/2734): a TLS descriptor (`-mtls-dialect=gnu2`) access to a `thread_local` object read the wrong slot when another TLS object came first. Test: [`elf_shared::wild_2734_tlsdesc_thread_local_after_other_tls`](../crates/bald/tests/elf/shared/wild_closed_driver.rs).
+- Wild accepted unquoted special characters in ELF version-script names. Bald’s LLD mode rejects unquoted patterns such as `a@*` and accepts the quoted forms. [Wild #2756](https://github.com/wild-linker/wild/issues/2756) · [`lld_version_script_requires_quotes_around_special_symbol_bytes`](../crates/bald-version-script/tests/frontend_policy.rs)
 - [Wild #2802](https://github.com/wild-linker/wild/issues/2802): wasm-bindgen style links failed on `--features=<list>`, `--export` not pulling archive members, and dropped custom sections. Test: [`wasm_links::wild_2802_features_archive_exports_and_custom_sections`](../crates/bald/tests/wasm_links/wild_closed_issues.rs).
 - [Wild #2810](https://github.com/wild-linker/wild/issues/2810): `.rodata` took `sh_entsize` (and merge flags) from only one group of inputs, producing ELF that elfutils rejects. Test: [`elf_shared::wild_2810_rodata_entsize_is_consistent`](../crates/bald/tests/elf/shared/wild_closed_driver.rs).
 - [Wild #2837](https://github.com/wild-linker/wild/issues/2837): with `--shared-memory`, the main thread's TLS block was not initialized. Test: [`wasm_links::wild_2837_shared_memory_initializes_main_thread_tls`](../crates/bald/tests/wasm_links/wild_closed_issues.rs).
@@ -1679,6 +1690,7 @@ Source: github.com/wild-linker/wild issues.
 - [Wild #3024](https://github.com/wild-linker/wild/issues/3024): a negative addend to a merged-string section symbol hung Wild. Test: [`elf_shared::wild_3024_negative_merge_string_addend_does_not_hang`](../crates/bald/tests/elf/shared/wild_closed_asm.rs).
 - [Wild #3025](https://github.com/wild-linker/wild/issues/3025): a section whose raw data runs past the end of the object file panicked with an out-of-bounds slice. Test: [`pe_coff_links::section_raw_data_past_end_of_file_is_rejected`](../crates/bald/tests/pe_coff_links/malformed_coff_rejections.rs).
 - [Wild #3090](https://github.com/wild-linker/wild/issues/3090): Wild #3090 and #1775: `-r --enable-linker-version` with a linker script panicked; the linker identity Wild wrote to `.comment` lacked its NUL. Test: [`elf_shared::wild_3090_1775_relocatable_link_with_linker_version`](../crates/bald/tests/elf/shared/wild_closed_asm.rs).
+- Wild concatenated Wasm debug sections without applying their relocations. Bald rebases references across input objects and writes the DWARF tombstone values for collected symbols. [Wild PR #3113](https://github.com/wild-linker/wild/pull/3113) · [`wasm_links::debug_relocations_and_stripping`](../crates/bald/tests/wasm_links/w4_debug_info.rs) · [`wasm_links::debug_relocations_against_dead_symbols_use_tombstones`](../crates/bald/tests/wasm_links/w4_debug_info.rs)
 - [Wild #3119](https://github.com/wild-linker/wild/issues/3119): RISC-V relaxation broke a GCC aligned(8) function when rv64gc and rv64g objects were mixed. Test: [`elf_shared::wild_3119_riscv_relaxation_keeps_function_alignment_across_rvc_and_non_rvc`](../crates/bald/tests/elf/shared/wild_regressions_cross.rs).
 - [Wild #3123](https://github.com/wild-linker/wild/issues/3123): a TLS definition and a non-TLS COMMON definition of the same name were silently accepted, in either order. Test: [`elf_shared::wild_3123_tls_and_non_tls_definitions_are_not_silently_merged`](../crates/bald/tests/elf/shared/wild_regressions.rs).
 - [Wild #3124](https://github.com/wild-linker/wild/issues/3124): `--gc-sections` dropped the `__patchable_function_entries` records of live functions. Test: [`elf_shared::wild_3124_gc_keeps_patchable_function_entries_of_live_code`](../crates/bald/tests/elf/shared/wild_closed_driver.rs).
@@ -1693,3 +1705,5 @@ Source: github.com/wild-linker/wild issues.
 - [Wild #3146](https://github.com/wild-linker/wild/issues/3146): a one-object GCC LTO `-r` link made GCC 12's plugin abort (`resolution != LDPR_UNKNOWN`). Test: [`elf_shared::wild_3146_gcc_lto_relocatable_link_of_one_object`](../crates/bald/tests/elf/shared/wild_regressions.rs).
 - [Wild #3147](https://github.com/wild-linker/wild/issues/3147): `-r --gc-sections -u` kept a root but dropped the section its relocation targeted, and the relocation with it. Test: [`elf_shared::wild_3147_relocatable_gc_keeps_targets_of_live_relocations`](../crates/bald/tests/elf/shared/wild_regressions.rs).
 - [Wild #3148](https://github.com/wild-linker/wild/issues/3148): compiler-generated .ctf and .BTF sections were dropped. Test: [`elf_shared::wild_3148_ctf_and_btf_sections_are_kept`](../crates/bald/tests/elf/shared/wild_regressions.rs).
+- Wild could reject a shared-library link when a dependency supplied the entry symbol. Bald emits a zero entry for the shared-library case. Its GNU-mode PIE regression checks that a section-defined dependency symbol triggers the executable’s entry fallback and that an absolute dependency symbol supplies its value. [Wild PR #3176](https://github.com/wild-linker/wild/pull/3176) · [`elf_shared::wild_3176_gnu_entry_from_a_dependency`](../crates/bald/tests/elf/shared/wild_regressions.rs)
+- Wild omitted the reserved GOT loader words in dynamic links that used the GOT without PLT calls. Bald’s GNU-mode x86-64 regression checks that the data-only link emits `_DYNAMIC` followed by two zero words. [Wild PR #3182](https://github.com/wild-linker/wild/pull/3182) · [`elf_shared::wild_3182_x86_64_data_got_reserves_loader_words`](../crates/bald/tests/elf/shared/wild_regressions.rs)

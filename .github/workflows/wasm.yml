@@ -53,13 +53,9 @@ jobs:
       - name: Parser contracts
         run: |
           cargo test --profile ci-test --locked -p bald-wasm -p bald-wasm-dso -p bald-wasm-sections -p bald-wasm-value-types -p bald-wasm-const-expr -p bald-wasm-instructions -p bald-wasm-archive -p bald-wasm-parse -p bald-wasm-types -p bald-wasm-rec-types -p bald-wasm-type-check
-          uv run --managed-python --script scripts/test-wasm-package-hosts.py
-          uv run --managed-python --script scripts/test-wasm-sdk-source.py
-          uv run --managed-python --script scripts/test-wasm-measure.py
-          uv run --managed-python --script scripts/test-bench-wasm-linkers.py
-          uv run --managed-python --script scripts/test-bench-wasm-scorecard.py
-          uv run --managed-python --script scripts/test-bench-riscv.py
-          uv run --managed-python --script scripts/test-bench-many-core.py
+          cargo test --locked -p bald-test-support-python --test tooling wasm_validation:: -- --ignored
+          cargo test --locked -p bald-test-support-python --test tooling -- --ignored \
+            platform_benchmarks::riscv platform_benchmarks::many_core
       - name: Benchmark corpus and runtime contracts (no performance gate)
         run: |
           sudo apt-get install --no-install-recommends -y strace
@@ -71,27 +67,29 @@ jobs:
             --smoke
       - name: Differential links and runtime tests
         run: |
-          uv run --managed-python --script scripts/test-wasm-lto-companion.py target/ci-test/bald-wasm
-          uv run --managed-python --script scripts/test-wasm-relink.py target/ci-test/bald --seeds 8
+          BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" \
+            cargo test --locked -p bald-test-support-drivers --test wasm_lto_companion -- --ignored --nocapture
+          cargo test --profile ci-test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture
       - name: Package and relocate WebAssembly LTO toolchain
         run: |
           uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --output "$RUNNER_TEMP/bald-wasm-package"
-          BALD_THREADS=2 uv run --managed-python --script scripts/test-wasm-package.py --package "$RUNNER_TEMP/bald-wasm-package"
+          BALD_THREADS=2 BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/bald-wasm-package" \
+            cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
       - name: WebAssembly LTO without host LLVM
         run: |
           sudo "$(uv python find --managed-python)" scripts/test-wasm-package-isolated.py --package "$RUNNER_TEMP/bald-wasm-package" --report "$RUNNER_TEMP/isolated-lto.json"
       - name: Real C and Rust WebAssembly toolchains
         run: |
           rustup target add wasm32-wasip1 wasm32-unknown-unknown
-          uv run --managed-python --script scripts/test-wasm-toolchains.py --linker target/ci-test/bald-wasm --sysroot /usr
-          uv run --managed-python --script scripts/test-wasm-toolchains.py --linker target/ci-test/bald --sysroot /usr
-          uv run --managed-python --script scripts/test-wasm-toolchains.py --partial --linker target/ci-test/bald-wasm --sysroot /usr
-          uv run --managed-python --script scripts/test-wasm-toolchains.py --partial --linker target/ci-test/bald --sysroot /usr
+          for linker in target/ci-test/bald-wasm target/ci-test/bald; do
+            BALD_TEST_WASM_BINARY="$PWD/$linker" BALD_TEST_WASI_SYSROOT=/usr \
+              cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
+          done
       - name: Previous Rust compiler compatibility
         run: |
           rustup toolchain install 1.96.0 --profile minimal --target wasm32-wasip1 --target wasm32-unknown-unknown
-          RUSTUP_TOOLCHAIN=1.96.0 uv run --managed-python --script scripts/test-wasm-toolchains.py --linker target/ci-test/bald-wasm --sysroot /usr
-          RUSTUP_TOOLCHAIN=1.96.0 uv run --managed-python --script scripts/test-wasm-toolchains.py --partial --linker target/ci-test/bald-wasm --sysroot /usr
+          BALD_TEST_WASM_RUST_TOOLCHAIN=1.96.0 BALD_TEST_WASM_BINARY="$PWD/target/ci-test/bald-wasm" BALD_TEST_WASI_SYSROOT=/usr \
+            cargo test --locked -p bald-test-support-drivers --test wasm_toolchains -- --ignored
       - name: Emscripten C, C++ and exception runtime tests
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/bald-emsdk
@@ -202,8 +200,8 @@ jobs:
             --linker "$RUNNER_TEMP/wasm-package/bin/bald-wasm" --directory "$RUNNER_TEMP/sqlite-acceptance"
       - name: Relocation and isolation
         run: |
-          uv run --managed-python --script scripts/test-wasm-package.py --package "$RUNNER_TEMP/wasm-package" \
-            --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang"
+          BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/wasm-package" CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
+            cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
           sudo "$(uv python find --managed-python)" scripts/test-wasm-package-isolated.py --package "$RUNNER_TEMP/wasm-package" \
             --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang" --report "$RUNNER_TEMP/wasm-isolated.json"
       - name: Upload acceptance evidence
@@ -283,8 +281,8 @@ jobs:
             --llvm-config "$RUNNER_TEMP/wasm-llvm/install/bin/llvm-config" \
             --llvm-license "$RUNNER_TEMP/wasm-llvm/install/LLVM-NOTICES" --cxx clang++ \
             --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang" --output "$RUNNER_TEMP/wasm-package"
-          uv run --managed-python --script scripts/test-wasm-package.py --package "$RUNNER_TEMP/wasm-package" \
-            --clang "$RUNNER_TEMP/emsdk/upstream/bin/clang"
+          BALD_TEST_WASM_PACKAGE="$RUNNER_TEMP/wasm-package" CLANG="$RUNNER_TEMP/emsdk/upstream/bin/clang" \
+            cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
       - name: Build and test Windows package
         if: runner.os == 'Windows'
         shell: pwsh
@@ -301,7 +299,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           uv run --managed-python --script scripts/package-wasm-toolchain.py --profile ci-test --jobs 2 --llvm-config "$env:RUNNER_TEMP/wasm-llvm/install/bin/llvm-config.exe" --llvm-license "$env:RUNNER_TEMP/wasm-llvm/install/LLVM-NOTICES" --cxx "$llvmTools/clang++.exe" --clang "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe" --output "$env:RUNNER_TEMP/wasm-package"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          uv run --managed-python --script scripts/test-wasm-package.py --package "$env:RUNNER_TEMP/wasm-package" --clang "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe"
+          $env:BALD_TEST_WASM_PACKAGE = "$env:RUNNER_TEMP/wasm-package"
+          $env:CLANG = "$env:RUNNER_TEMP/emsdk/upstream/bin/clang.exe"
+          cargo test --locked -p bald-test-support-python --test wasm_package -- --ignored
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Upload package identity
         if: always()

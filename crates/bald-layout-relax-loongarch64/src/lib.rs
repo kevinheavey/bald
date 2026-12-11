@@ -103,12 +103,6 @@ impl<'a, 'link> RelaxInputs<'a, 'link> {
     }
 }
 
-#[inline]
-fn fits(value: i64, bits: u32) -> bool {
-    let half = 1i64 << (bits - 1);
-    (-half..half).contains(&value)
-}
-
 struct Section<'s, 'a, 'link> {
     inputs: &'s RelaxInputs<'a, 'link>,
     file: FileId,
@@ -279,7 +273,7 @@ fn plan_section(
         match rtype {
             R_LARCH_TLS_LE_HI20_R | R_LARCH_TLS_LE_ADD_R
                 if !matches!(cx.global(sym), Some(Definition::LinkerDefined))
-                    && cx.tp_offset(sym, addend).is_some_and(|v| fits(v, 12)) =>
+                    && cx.tp_offset(sym, addend).is_some_and(|v| (-2048..2048).contains(&v)) =>
             {
                 remove(4, &mut deleted);
             }

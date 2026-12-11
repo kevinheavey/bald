@@ -16,7 +16,7 @@ mod driver;
 #[cfg(all(target_os = "linux", target_env = "gnu", not(target_feature = "crt-static")))]
 fn main() {
     configure_allocator();
-    driver::run(true);
+    driver::run::<true>();
 }
 
 #[cfg(all(target_os = "linux", target_env = "gnu", target_feature = "crt-static"))]

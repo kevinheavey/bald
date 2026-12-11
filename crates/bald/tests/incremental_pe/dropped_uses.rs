@@ -76,3 +76,66 @@ fn a_member_dropping_its_own_name_still_patches() {
     let log = link_incremental(&t, &inputs);
     assert!(log.contains("patch-link"), "{log}");
 }
+
+/// A rebuilt member that a changed object stops using is still needed
+/// while an unchanged object calls one of its functions.
+#[test]
+fn a_rebuilt_member_still_called_elsewhere_patches() {
+    if !tools() || !has("llvm-ar") {
+        return;
+    }
+    let t = P::new();
+    assemble(&t, "entry", ".text\n.globl entry\nentry: call work\ncall user\nret\n");
+    let user = |body: &str| assemble(&t, "user", &format!(".text\n.globl user\nuser: {body}\nret\n"));
+    let member = |body: &str| {
+        let directive = ".section .drectve,\"yn\"\n.ascii \" /DEFAULTLIB:runtime\"\n";
+        let data = ".section .rdata,\"dr\"\n.globl data\ndata: .long 5\n";
+        assemble(&t, "work", &format!("{directive}{data}.text\n.globl work\nwork: {body}\nret\n"));
+        let _ = std::fs::remove_file(t.path("members.lib"));
+        run(Command::new("llvm-ar").current_dir(t.path("")).args(["crsD", "members.lib", "work.obj"]));
+    };
+    let inputs = ["entry.obj", "user.obj", "members.lib"];
+    user("lea data(%rip), %rax");
+    member("nop");
+    link_incremental(&t, &inputs);
+    user("nop");
+    member("nop\nnop");
+    let log = link_incremental(&t, &inputs);
+    assert!(log.contains("patch-link"), "{log}");
+}
+
+/// Rebuilt members that each define one string literal, as every object
+/// including a revision header does, rename it together on every commit:
+/// the copy kept is a member's, and its other users defined their own copy,
+/// so none of them pulled that member in. The member is still needed for
+/// the function an unchanged object calls, so the patch goes ahead.
+#[test]
+fn members_renaming_a_shared_literal_still_patch() {
+    if !tools() || !has("llvm-ar") {
+        return;
+    }
+    let t = P::new();
+    assemble(&t, "entry", ".text\n.globl entry\nentry: call work\nret\n");
+    let literal =
+        |name: &str| format!(".section .rdata${name},\"dr\",discard,{name}\n.globl {name}\n{name}: .byte 1\n");
+    let members = |revision: &str| {
+        // As a compiler's /DEFAULTLIB does, a directive gives the members
+        // an effect a full link without them would lack.
+        let directive = ".section .drectve,\"yn\"\n.ascii \" /DEFAULTLIB:runtime\"\n";
+        let work = format!(".text\n.globl work\nwork: lea {revision}(%rip), %rax\ncall helper\nret\n");
+        let helper = format!(".text\n.globl helper\nhelper: lea {revision}(%rip), %rax\nret\n");
+        assemble(&t, "work", &format!("{directive}{work}{}", literal(revision)));
+        assemble(&t, "helper", &format!("{directive}{helper}{}", literal(revision)));
+        let _ = std::fs::remove_file(t.path("members.lib"));
+        run(Command::new("llvm-ar").current_dir(t.path("")).args(["crsD", "members.lib", "work.obj", "helper.obj"]));
+    };
+    let inputs = ["entry.obj", "members.lib"];
+    members("revision_one");
+    link_incremental(&t, &inputs);
+    members("revision_two");
+    let log = link_incremental(&t, &inputs);
+    assert!(log.contains("patch-link"), "{log}");
+    members("revision_three");
+    let log = link_incremental(&t, &inputs);
+    assert!(log.contains("patch-link"), "{log}");
+}

@@ -270,9 +270,9 @@ impl MapWalk {
                 {
                     let state = entry.definition_state(lazy);
                     if matches!(state, Definition::Weak | Definition::Real) {
-                        self.skipped.insert(entry.key(), member, false);
+                        self.skipped.insert::<false>(entry.key(), member);
                     } else if state == Definition::None && self.references.weak_at(entry.key(), visit) {
-                        self.skipped.insert(entry.key(), member, true);
+                        self.skipped.insert::<true>(entry.key(), member);
                     }
                 }
             }

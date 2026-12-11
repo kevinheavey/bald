@@ -212,13 +212,13 @@ impl Session {
     pub fn take_state_items(&self) -> Option<Vec<StateItem>> {
         self.state_items.lock().unwrap_or_else(|e| e.into_inner()).take()
     }
-    /// Retain a generated metadata payload; a hit skips its encoder entirely.
-    pub fn generate<E>(
+    /// Retain generated export metadata; a hit skips its encoder entirely.
+    pub fn generate_export_metadata<E>(
         &self,
-        phase: PlanPhase,
         key: [u8; 16],
         build: impl FnOnce() -> Result<Vec<u8>, E>,
     ) -> Result<Arc<[u8]>, E> {
+        let phase = PlanPhase::ExportMetadata;
         if let Some(bytes) = self.probe_plan(phase, key) {
             self.accept_plan(phase, key, bytes.clone());
             return Ok(bytes);
@@ -227,8 +227,9 @@ impl Session {
         self.keep(key, Payload::Shared(bytes.clone()));
         Ok(bytes)
     }
-    /// Reuse a single fixed-width analysis word, rebuilding malformed records.
-    pub fn cached_word(&self, phase: PlanPhase, key: [u8; 16], build: impl FnOnce() -> u64) -> u64 {
+    /// Reuse a PE ICF candidate seed and rebuild malformed records.
+    pub fn cached_icf_candidate(&self, key: [u8; 16], build: impl FnOnce() -> u64) -> u64 {
+        let phase = PlanPhase::IcfCandidates;
         if let Some(bytes) = self.probe_plan(phase, key)
             && let Ok(word) = <[u8; 8]>::try_from(bytes.as_ref())
         {
@@ -273,12 +274,12 @@ impl Session {
         }
         self.keep(key, Payload::Shared(bytes));
     }
-    pub fn reuse(&self, key: [u8; 16], destination: &mut [u8], relocated: bool) -> bool {
+    pub fn reuse<const RELOCATED: bool>(&self, key: [u8; 16], destination: &mut [u8]) -> bool {
         let Some(bytes) = self.probe(key).filter(|v| v.len() == destination.len()) else {
             return false;
         };
         destination.copy_from_slice(&bytes);
-        self.accept(key, bytes, relocated);
+        self.accept(key, bytes, RELOCATED);
         true
     }
     #[cfg(test)]
@@ -361,23 +362,23 @@ impl Session {
         bytes
     }
     pub fn save(&self) {
-        self.save_retaining_previous(true);
+        self.save_retaining_previous::<true>();
     }
     /// Publish only current results, retaining no unreferenced history.
     pub fn save_current(&self) {
-        self.save_retaining_previous(false);
+        self.save_retaining_previous::<false>();
     }
-    fn save_retaining_previous(&self, retain_previous: bool) {
+    fn save_retaining_previous<const RETAIN_PREVIOUS: bool>(&self) {
         let pending = self.next.lock().unwrap_or_else(|e| e.into_inner());
         let next = pending.iter().map(|(key, payload)| (*key, payload.bytes())).collect();
-        if let Some(size) = self.previous.publish(&self.path, self.engine, next, retain_previous) {
+        if let Some(size) = self.previous.publish(&self.path, self.engine, next, RETAIN_PREVIOUS) {
             self.retained.store(size, Ordering::Relaxed);
         }
     }
-    pub fn report_phase(&self, phase: &str) {
+    pub fn report_archive_closure(&self) {
         if self.warm {
             report_line(format_args!(
-                "bald: incremental {phase}: reused {} groups, rebuilt {} groups",
+                "bald: incremental archive-closure: reused {} groups, rebuilt {} groups",
                 self.hits.load(Ordering::Relaxed),
                 self.lookups.load(Ordering::Relaxed).saturating_sub(self.hits.load(Ordering::Relaxed))
             ));

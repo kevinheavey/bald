@@ -12,7 +12,6 @@ rust-version.workspace = true
 bald-execution.workspace = true
 memchr.workspace = true
 bstr.workspace = true
-bald-llvm-glob.workspace = true
 bald-symbol-pattern.workspace = true
 
 [lints]

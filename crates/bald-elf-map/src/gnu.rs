@@ -1,6 +1,6 @@
 use crate::{MapLayout, contribution, extra_symbols, symbol_name, symtab_value, thunks};
 use bald_elf_types::{EM_ARM, STT_FUNC, STT_GNU_IFUNC};
-use bald_input_types::{FileRef, InputSectionId};
+use bald_input_types::{FileRef, GlobalId, InputSectionId};
 use bald_resolve_types::{Definition, Resolution};
 use std::io::Write;
 
@@ -39,7 +39,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
         }
     }
     let mut symbols = vec![Vec::new(); layout.outsecs.len()];
-    for global in &resolution.globals {
+    for (index, global) in resolution.globals.iter().enumerate() {
         let Definition::Section(origin) = global.def else {
             continue;
         };
@@ -51,7 +51,8 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             .map(|v| v.0)
             .or_else(|| layout.placements[origin.file.index()][section.index()].out_sec.output_section());
         let Some(output) = output else { continue };
-        let mut address = symtab_value(files, layout, global);
+        let mut address =
+            symtab_value(files, layout, (global, resolution.values.get(GlobalId::from_usize_unchecked(index))));
         if files[origin.file.index()].e_machine == EM_ARM
             && matches!(files[origin.file.index()].symbols[origin.sym.index()].sym_type(), STT_FUNC | STT_GNU_IFUNC)
         {
@@ -64,7 +65,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
     for list in &mut symbols {
         list.sort_unstable();
     }
-    let extras = extra_symbols(files, resolution, layout, false);
+    let extras = extra_symbols::<false>(files, resolution, layout);
     let thunks = thunks(layout);
     for &id in layout.order {
         let section = &layout.outsecs[id];
@@ -100,7 +101,7 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
             let _ = writeln!(
                 out,
                 "                {address:#0width$x}                {}",
-                String::from_utf8_lossy(&symbol_name(name, demangle, false))
+                String::from_utf8_lossy(&symbol_name::<false>(name, demangle))
             );
         }
         for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == id) {
@@ -118,20 +119,20 @@ pub fn render(files: &[FileRef], resolution: &Resolution, layout: MapLayout<'_, 
                 out,
                 "                {:#0width$x}                {}",
                 extra.value,
-                String::from_utf8_lossy(&symbol_name(extra.name, demangle, false))
+                String::from_utf8_lossy(&symbol_name::<false>(extra.name, demangle))
             );
         }
         out.push(b'\n');
     }
     // Absolute symbols need not lie inside any output section (for example a
     // firmware's stack-top symbol names the end of its MEMORY region).
-    for global in &resolution.globals {
+    for (id, global) in resolution.globals.iter().enumerate() {
         if matches!(global.def, Definition::Absolute { .. } | Definition::LinkerDefined) {
             let _ = writeln!(
                 out,
                 "                {:#0width$x}                {}",
-                global.value.resolved_value(),
-                String::from_utf8_lossy(&symbol_name(global.name(), demangle, false))
+                resolution.values.get(GlobalId::from_usize_unchecked(id)).resolved_value(),
+                String::from_utf8_lossy(&symbol_name::<false>(global.name(), demangle))
             );
         }
     }

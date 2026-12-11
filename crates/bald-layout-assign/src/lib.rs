@@ -9,7 +9,7 @@ use bald_layout_assign_link_order::prepare;
 use bald_layout_assign_locals::{FileSymbolContext, build_file_symbols};
 use bald_layout_assign_records::order;
 use bald_layout_assign_records::{
-    alias_records, bulk_copy_records, filter_global_records, localize_export_records, symtab_local, symtab_record,
+    alias_records, bulk_copy_records, filter_global_records, gnu_symtab_record, localize_export_records, symtab_local,
     symtab_record_unless, symtab_visibility,
 };
 use bald_layout_assign_relocs::{EmitRelocInputs, EmitRelocOutput, build as build_emit_relocs};
@@ -50,7 +50,7 @@ pub struct AssignInputs<'a, 'link> {
     pub cache: bald_input_cache_state::CacheRead<'link>,
     pub storage: &'link LinkStorage,
     pub diagnostics: &'a Diagnostics,
-    pub files: &'a [FileRef<'link>],
+    pub objects: (&'a [FileRef<'link>], &'a [bald_dynamic::SharedObject<'link>]),
     pub options: AssignOptions<'a>,
     pub deletions: Deletions,
     pub folds: &'a [SectionFold],
@@ -62,7 +62,8 @@ pub fn assign_addresses<'link>(
     bin: Bin<'link>,
     shape: DynShape,
 ) -> Result<Layout<'link>> {
-    let AssignInputs { cache, storage, diagnostics, files, options, deletions, folds, incremental_recording } = inputs;
+    let AssignInputs { cache, storage, diagnostics, options, deletions, folds, incremental_recording, .. } = inputs;
+    let (files, _) = inputs.objects;
     let script_merge = bin.script_merge.clone();
     let icf_folded = bald_folded_sections::FoldedSections::new(folds, files.iter().map(|file| file.sections.len()));
     let reuse = bald_relink_reuse::Session::open_derived(cache, bald_relink_reuse::ReuseStore::ElfLayout);
@@ -403,9 +404,8 @@ pub fn assign_addresses<'link>(
     let keep_record = |_index, global: &bald_resolve_types::Global<'link>| !global.version_alias;
     let lazy_versions = !resolution.lazy_default_versions.is_empty();
     let versions = options.sections.lld && (lazy_versions || files.iter().any(|file| file.versioned_globals));
-    // LLD lists a defined global under its name before any default version.
-    // Check versioned inputs here instead of searching every name; quoted
-    // synthetic assignments keep their literal spelling.
+    // LLD lists defined globals before default versions. Check versioned inputs
+    // here instead of searching every name. Quoted assignments keep their spelling.
     let defsym_aliases = resolution.defsym_aliases.as_slice();
     let unversioned = |index,
                        mut record: bald_layout_assign_values::FastGlobalOut<'link>,
@@ -424,17 +424,18 @@ pub fn assign_addresses<'link>(
         }
         record
     };
+    let globals = resolution.globals.len();
     let mut global_records = if prep.emit_symtab {
         if fast_regular_globals {
             GlobalRecords::Fast(collect_global_records(
-                &mut resolution.globals,
+                (&mut resolution.globals, resolution.values.all_mut(globals)),
                 &resolution.gc_dead_globals,
                 symbols_per_task,
-                |index, global| {
+                |index, (global, value)| {
                     let record = if relaxing {
-                        resolve_context.resolve_fast::<true>(index, global)
+                        resolve_context.resolve_fast::<true>(index, (global, value))
                     } else {
-                        resolve_context.resolve_fast::<false>(index, global)
+                        resolve_context.resolve_fast::<false>(index, (global, value))
                     }?;
                     Ok(record.filter(|_| keep_record(index, global)).map(|record| unversioned(index, record, global)))
                 },
@@ -442,11 +443,11 @@ pub fn assign_addresses<'link>(
             )?)
         } else {
             GlobalRecords::General(collect_global_records(
-                &mut resolution.globals,
+                (&mut resolution.globals, resolution.values.all_mut(globals)),
                 &resolution.gc_dead_globals,
                 symbols_per_task,
-                |index, global| {
-                    let record = resolve_context.resolve_general(index, global)?;
+                |index, (global, value)| {
+                    let record = resolve_context.resolve_general(index, (global, value))?;
                     Ok(record.filter(|_| keep_record(index, global)))
                 },
                 |global, stage| resolve_context.prefetch(global, stage),
@@ -456,7 +457,7 @@ pub fn assign_addresses<'link>(
         // No records, but the same staged prefetches: each global's defining
         // symbol and its placement are scattered, cold reads.
         collect_global_records(
-            &mut resolution.globals,
+            (&mut resolution.globals, resolution.values.all_mut(globals)),
             &resolution.gc_dead_globals,
             symbols_per_task,
             |index, global| resolve_context.resolve_general(index, global).map(|_| None::<()>),
@@ -537,8 +538,7 @@ pub fn assign_addresses<'link>(
             if !symbols.script_syms.contains_key(name)
                 && let Some(global) = resolution.lookup_idx(name)
                 && matches!(resolution.globals[global.index()].def, Definition::LinkerDefined)
-                && let Some(owner) =
-                    prep.empty_bound_owner(name, resolution.globals[global.index()].value.resolved_value())
+                && let Some(owner) = prep.empty_bound_owner(name, resolution.values.get(global).resolved_value())
             {
                 resolution.script_sections.get_or_insert_with(Default::default).insert(global, owner.index() as u32);
             }
@@ -688,7 +688,7 @@ pub fn assign_addresses<'link>(
                         symtab_local(symbol, name, $lld, localize_hidden)
                             && ($lld || !$preserve_bounds || !preserve_bound(symbol, name))
                     };
-                    let visibility = |symbol, local| symtab_visibility(symbol, $lld, local);
+                    let visibility = |symbol, local| symtab_visibility::<$lld>(symbol, local);
                     match &global_records {
                         GlobalRecords::General(records) => compact_global_records(
                             records,
@@ -718,7 +718,7 @@ pub fn assign_addresses<'link>(
                             &global_order,
                             false,
                             |record| local_record(&record.symbol, record.name),
-                            |r, local| (symtab_record(visibility(r.symbol, local), r.name, local, false), None),
+                            |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
                         ),
                     }
                 }};
@@ -788,8 +788,10 @@ pub fn assign_addresses<'link>(
     if prep.emit_symtab && options.sections.arch == bald_elf_types::Arch::Sparc64 {
         registers::append(files, &mut global_syms, &mut global_origins, prep.record_origins)?;
     }
+    // Only 32-bit Arm links append the veneer object, last.
     if prep.emit_symtab
-        && let Some(file) = files.iter().position(|file| file.name == bald_arm_cmse::OBJECT_NAME)
+        && matches!(options.sections.arch, bald_elf_types::Arch::Arm | bald_elf_types::Arch::ArmBe)
+        && let Some(file) = files.iter().rposition(|file| file.name == bald_arm_cmse::OBJECT_NAME)
     {
         bald_layout_assign_records::claim_veneers(
             storage,
@@ -847,7 +849,7 @@ pub fn assign_addresses<'link>(
     finish(FinishInputs {
         script_syms: &symbols.script_syms,
         diagnostics,
-        files,
+        objects: inputs.objects,
         resolution,
         options: options.finish,
         deletions,
@@ -899,11 +901,11 @@ fn number_locals<'link>(storage: &'link LinkStorage, chunks: &mut [SymChunk<'lin
 fn assign_bulk_copies(layout: &mut PreparedLayout<'_>, resolution: &mut Resolution<'_>, copies: Vec<CopyRelocation>) {
     let dynamic = layout.synthetic.dyn_info.as_mut().unwrap();
     for copy in copies.iter().rev() {
-        if let Some(global) = resolution.globals.get_mut(copy.global.index())
+        if let Some(global) = resolution.globals.get(copy.global.index())
             && matches!(global.def, Definition::Dynamic { .. })
             && dynamic.plt_addr(&layout.sections.outsecs, copy.global).is_none()
         {
-            global.value = SymbolValue::resolved(copy.address);
+            resolution.values.set(copy.global, SymbolValue::resolved(copy.address));
         }
     }
     dynamic.metadata.copies = copies;

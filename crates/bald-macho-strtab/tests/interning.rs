@@ -26,7 +26,12 @@ fn direct_and_deferred_names_share_append_offsets() {
             (b"e", true, 16),
             (b"bb", false, 3),
         ] {
-            assert_eq!(intern_deferred(&bytes, &mut names, &mut pending, name, hash(name), record).unwrap(), offset);
+            let actual = if record {
+                intern_deferred::<true>(&bytes, &mut names, &mut pending, name, hash(name))
+            } else {
+                intern_deferred::<false>(&bytes, &mut names, &mut pending, name, hash(name))
+            };
+            assert_eq!(actual.unwrap(), offset);
         }
         commit_pending(&mut bytes, pending);
         assert_eq!(bytes, b"\0a\0bb\0ccc\0dd\0dd\0e\0");
@@ -54,7 +59,7 @@ fn committed_batches_read_back_every_offset() {
             let mut pending = Pending::new(bytes.len());
             for name in chunk {
                 offsets
-                    .push((name, intern_deferred(&bytes, &mut names, &mut pending, name, hash(name), true).unwrap()));
+                    .push((name, intern_deferred::<true>(&bytes, &mut names, &mut pending, name, hash(name)).unwrap()));
             }
             commit_pending(&mut bytes, pending);
         }
@@ -70,20 +75,22 @@ fn committed_batches_read_back_every_offset() {
 
 #[test]
 fn rejected_pending_insert_does_not_publish_a_name_or_move_the_pending_end() {
-    for record in [false, true] {
+    fn check<const RECORD: bool>() {
         let mut names = InternedNames::default();
         let mut pending = Pending::new(u32::MAX as usize);
         for _ in 0..2 {
-            assert!(intern_deferred(&[], &mut names, &mut pending, b"x", 7, record).is_err());
+            assert!(intern_deferred::<RECORD>(&[], &mut names, &mut pending, b"x", 7).is_err());
         }
         let mut bytes = vec![0];
         assert_eq!(intern_hashed(&mut bytes, &mut names, b"x", 7).unwrap(), 1);
         let mut pending = Pending::new(u32::MAX as usize);
         // A colliding miss also must leave the collision list unchanged on failure.
-        assert!(intern_deferred(&bytes, &mut names, &mut pending, b"y", 7, record).is_err());
+        assert!(intern_deferred::<RECORD>(&bytes, &mut names, &mut pending, b"y", 7).is_err());
         assert_eq!(intern_hashed(&mut bytes, &mut names, b"y", 7).unwrap(), 3);
         assert_eq!(bytes, b"\0x\0y\0");
     }
+    check::<false>();
+    check::<true>();
 }
 
 #[test]

@@ -33,7 +33,7 @@ pub fn supports_platform(data: &[u8], expected: u32) -> Result<bool> {
 /// Validate the complete declared command table before reading any command
 /// payload. The returned prefix includes the header and ends at sizeofcmds.
 fn load_commands<'a>(data: &'a [u8], header: &MachHeader64) -> Result<&'a [u8]> {
-    let end = array_bounds(data, 32, header.sizeofcmds as usize, 1, "load commands")?;
+    let end = array_bounds::<1>(data, 32, header.sizeofcmds as usize, "load commands")?;
     let commands = &data[..end];
     let mut offset = 32;
     for _ in 0..header.ncmds {
@@ -42,7 +42,7 @@ fn load_commands<'a>(data: &'a [u8], header: &MachHeader64) -> Result<&'a [u8]> 
         if size < 8 || !size.is_multiple_of(8) {
             bail!("bad 64-bit Mach-O load command size {size}");
         }
-        offset = array_bounds(commands, offset, size, 1, "load command")?;
+        offset = array_bounds::<1>(commands, offset, size, "load command")?;
     }
     Ok(commands)
 }
@@ -90,8 +90,8 @@ pub fn read_at<T: bytemuck::Pod>(data: &[u8], off: usize, what: &str) -> Result<
 /// Validate that `count` records of `size` bytes starting at `off` fit in the
 /// file, returning the exclusive end offset. Guards both out-of-range reads and
 /// the `Vec::with_capacity` that would otherwise abort on a huge count.
-pub fn array_bounds(data: &[u8], off: usize, count: usize, size: usize, what: &str) -> Result<usize> {
-    bald_binary_read::array_end(data, off, count, size)
+pub fn array_bounds<const SIZE: usize>(data: &[u8], off: usize, count: usize, what: &str) -> Result<usize> {
+    bald_binary_read::array_end(data, off, count, SIZE)
         .with_context(|| format!("{what}: array out of range in Mach-O object"))
 }
 

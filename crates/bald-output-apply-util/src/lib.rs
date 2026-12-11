@@ -94,7 +94,7 @@ pub struct I32Overflow;
 
 #[inline]
 pub fn check_i32(v: i64) -> std::result::Result<(), I32Overflow> {
-    if v < i32::MIN as i64 || v > i32::MAX as i64 { Err(I32Overflow) } else { Ok(()) }
+    bald_arithmetic::signed_word32(v).ok_or(I32Overflow).map(drop)
 }
 
 /// Check a 32-bit signed or unsigned field without truncating the value.
@@ -113,8 +113,7 @@ pub fn check_word32(value: i64, signed: bool) -> std::result::Result<(), I32Over
 #[inline(always)]
 pub fn pc32_value(symbol: i64, addend: i64, place: i64) -> std::result::Result<u32, I32Overflow> {
     let value = symbol.wrapping_add(addend).wrapping_sub(place);
-    check_i32(value)?;
-    Ok(value as u32)
+    bald_arithmetic::signed_word32(value).ok_or(I32Overflow)
 }
 
 /// Whether the relocation field fits without wrapping its offset.

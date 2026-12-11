@@ -29,8 +29,8 @@ fn multiple_definition_transition() {
     let mut policy = expected(lld, saw_muldefs, last_allowed);
     let token = kani::any_where(|&t: &u8| t < 3);
     match token {
-        0 => policy.set_long_option(true),
-        1 => policy.set_long_option(false),
+        0 => policy.set_long_option::<true>(),
+        1 => policy.set_long_option::<false>(),
         _ => policy.allow_from_z(lld),
     }
     // For LLD, only long options update the last-long choice. For the other

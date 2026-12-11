@@ -37,7 +37,7 @@ pub fn missing(
     };
     let names = offsets(false)?;
     let types = offsets(true)?;
-    Ok(units(sections.info, false, sections.endian)?
+    Ok(units::<false>(sections.info, sections.endian)?
         .into_iter()
         .filter(|unit| unit.type_signature.is_none())
         .filter(|unit| {

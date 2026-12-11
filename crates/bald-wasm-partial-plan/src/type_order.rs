@@ -30,7 +30,7 @@ pub fn reorder(
     }
     for (oi, object) in objects.iter().enumerate().filter(|(oi, object)| active[*oi] && object.custom_type_relocs) {
         for custom in object.custom.iter().filter(|custom| !custom.chunk.discarded && opts.keep_custom(&custom.name)) {
-            object.relocs(&custom.chunk).each_of_kind(6, |ty| add(&mut new, &mut order, maps[oi][ty as usize]));
+            object.relocs(&custom.chunk).each_of_kind::<6>(|ty| add(&mut new, &mut order, maps[oi][ty as usize]));
         }
     }
     for &(oi, si) in refs {

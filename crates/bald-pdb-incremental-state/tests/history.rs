@@ -16,6 +16,7 @@ fn check(raw: &[u8], s: &State<'_>) {
     assert_eq!(decoded.after, s.after);
     assert_eq!(decoded.total, s.total);
     assert_eq!(decoded.can_change_types, s.can_change_types);
+    assert_eq!(decoded.server, s.server);
     assert!(!decoded.fresh);
     assert!(decoded.map.id_start.is_none());
     for (a, b) in decoded.map.records.iter().zip(s.map.records.iter()) {
@@ -64,6 +65,7 @@ fn small_and_large_histories_round_trip_and_retire() {
                 can_change_types: shape % 2 == 1,
                 history: (shape != 0)
                     .then(|| History { base: bytes(if matches!(shape, 1 | 4) { count } else { 0 }), mapping }),
+                server: (shape % 3 == 1).then(|| format!("compiler{shape}.pdb")),
             };
             check(&raw, &s);
         }
@@ -85,6 +87,7 @@ fn inconsistent_owned_lengths_write_one_record_per_flag() {
                 total: [count; 2],
                 can_change_types: true,
                 history: Some(History { base: bytes(17), mapping: [vec![0, u32::MAX], vec![]] }),
+                server: None,
             };
             let actual = serialize_state(b"raw", &s);
             // The record count comes from the map; one record per ownership flag.
@@ -113,6 +116,7 @@ fn state_wire_format_is_length_prefixed_little_endian_words() {
         total: [5, 6],
         can_change_types: true,
         history: Some(History { base: b"b".to_vec(), mapping: [vec![7], vec![]] }),
+        server: None,
     };
     let word = |value: u64| value.to_le_bytes();
     let mut expected = Vec::new();

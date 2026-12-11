@@ -160,13 +160,10 @@ pub fn finish_link_expanded<'link>(
         && !args.elf.diagnostics.debug_names
         && args.elf.diagnostics.separate_debug_file.is_none();
     let full_symtab = !args.common.discard_locals && args.elf.linking.retain_symbols.is_none();
-    let early_bound =
-        (layout_prepopulate.is_some() && image_lower_bound).then_some(early_live_file_bytes).flatten().map(|live| {
-            let merge: u64 = files.iter().map(|file| file.merge_bytes).sum();
-            let unmerged = live.saturating_sub(merge);
-            let names: usize = if full_symtab { files.iter().map(|file| file.strtab.len()).sum() } else { 0 };
-            usize::try_from(unmerged - unmerged / 16).unwrap_or(0).saturating_add(names / 3)
-        });
+    let early_bound = (layout_prepopulate.is_some() && image_lower_bound)
+        .then_some(early_live_file_bytes)
+        .flatten()
+        .map(|live| memory::unmerged_image_lower_bound(&files, live, full_symtab));
     if let (Some(prepared), Some(live)) = (&layout_prepopulate, early_live_file_bytes) {
         if let Some(bound) = early_bound {
             prepared.grow_to(|| bound);
@@ -486,7 +483,6 @@ pub fn finish_link_expanded<'link>(
                 deletions: &deletions,
             },
             &discarded,
-            None,
         )?;
         let alignment_padding = bald_elf_partial_align::prepare(&files, &mut bin, arch)?;
         let script = args.elf.script.script_sections.as_deref();
@@ -673,6 +669,16 @@ pub fn finish_link_expanded<'link>(
     } else {
         0
     };
+    // A fresh output reserved from the command line (`reserve_fresh`) grows
+    // toward its image once its live bytes are known: images ran 1.04-1.44x
+    // this bound, and allocating an undershoot's rest at the output's open
+    // costs ten times what cutting an overshoot costs beside the writes.
+    let reservation = output_transaction.staging().reservation();
+    if reservation.requested().is_some() {
+        let live = early_live_file_bytes.or(price_sparse.then_some(live_file_bytes));
+        let live = live.unwrap_or_else(|| memory::live_file_section_bytes(&files, &discarded));
+        reservation.grow(memory::unmerged_image_lower_bound(&files, live, full_symtab) as u64 * 4 / 3);
+    }
     let sparse_mib = price_sparse
         .then(|| PRODUCTION.late_sparse_prepopulate_mib(files.len(), total_file_bytes, live_file_bytes))
         .flatten();

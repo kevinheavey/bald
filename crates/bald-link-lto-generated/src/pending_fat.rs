@@ -182,22 +182,24 @@ fn weak_pending_demand(files: &[RawInput<'_>], pending: &[Pending<'_>], native: 
 
 /// Reinsert native providers at their original gaps, keeping the generated
 /// span contiguous and returning its new start and the number restored.
+/// For each restored member, report its new input index and original read.
 pub fn restore<'link>(
     storage: &'link LinkStorage,
     files: &mut Vec<RawInput<'link>>,
-    pending: Vec<Pending<'link>>,
-    kept_positions: &[usize],
+    pending: &[Pending<'link>],
+    (kept_positions, mut record_read): (&[usize], impl FnMut(usize, usize)),
     (start, count, first_claim, claimed_member): (usize, usize, usize, bool),
     roots: Roots<'_>,
     before_codegen: BeforeCodegen<'_, '_>,
 ) -> Result<(usize, usize)> {
-    if pending.is_empty() || !demanded(files, &pending, roots, before_codegen, (start, count)) {
+    if pending.is_empty() || !demanded(files, pending, roots, before_codegen, (start, count)) {
         return Ok((start, 0));
     }
     let rescan = count != 0 || files.len() > kept_positions.len();
     let mut before = 0;
     let mut restored = Vec::with_capacity(pending.len());
-    for pending in pending {
+    for (skipped, pending) in pending.iter().enumerate() {
+        let read = pending.position + skipped;
         let Some(native) = native_member(storage, pending.unit)? else { continue };
         let slot = kept_positions.partition_point(|&position| position < pending.position);
         // A direct claimed object replaces its own position: pending members
@@ -215,44 +217,21 @@ pub fn restore<'link>(
         {
             member.read_until.store(u32::MAX, Ordering::Relaxed);
         }
-        restored.push((slot + if precedes_codegen { 0 } else { count }, native));
+        restored.push((slot + if precedes_codegen { 0 } else { count }, native, read));
     }
     let added = restored.len();
     if added != 0 {
         let mut old = std::mem::take(files).into_iter().enumerate().peekable();
         let mut merged = Vec::with_capacity(old.len() + added);
-        for (position, member) in restored {
+        for (position, member, read) in restored {
             while old.peek().is_some_and(|(index, _)| *index < position) {
                 merged.push(old.next().unwrap().1);
             }
+            record_read(merged.len(), read);
             merged.push(member);
         }
         merged.extend(old.map(|(_, file)| file));
         *files = merged;
     }
     Ok((start + before, added))
-}
-
-/// Declined or absent IR still leaves ordinary native fat providers available.
-pub fn without_codegen<'link>(
-    storage: &'link LinkStorage,
-    files: &mut Vec<RawInput<'link>>,
-    pending: Vec<Pending<'link>>,
-    roots: Roots<'_>,
-    final_image: bool,
-) -> Result<()> {
-    if !pending.is_empty() {
-        let end = files.len();
-        let positions: Vec<_> = (0..end).collect();
-        restore(
-            storage,
-            files,
-            pending,
-            &positions,
-            (end, 0, usize::MAX, false),
-            roots,
-            (&[], &FxHashMap::default(), None, final_image),
-        )?;
-    }
-    Ok(())
 }

@@ -167,7 +167,7 @@ pub fn expand<'link>(
                 (archive_name_len, rank),
                 Some(offset),
                 (indexed, scan),
-            )?
+            )
         } else {
             lazy_indexed_unit_at(storage, member.name, member.data, (archive_name_len, rank), Some(offset), indexed)?
         };

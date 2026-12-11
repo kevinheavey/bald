@@ -48,6 +48,7 @@ fn main() {
             let target = 0x4000 + if mode == "duplicate" { 0 } else { i as u64 * 16 };
             proof.record(black_box(relocation), black_box(0), black_box(target), black_box(mode != "data"));
         }
+        drop(proof);
         targets.into_targets()
     };
     let mut expected = CodeReferences::default();

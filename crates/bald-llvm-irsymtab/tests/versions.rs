@@ -5,14 +5,14 @@ use bald_test_support_bitcode::{Writer, bitcode_with_symtab};
 fn identified(version: &[u8]) -> Vec<u8> {
     let mut block = Writer::default();
     block.bits(3, 3);
-    block.vbr(1, 6);
-    block.vbr(version.len() as u64, 6);
+    block.vbr::<6>(1);
+    block.vbr::<6>(version.len() as u64);
     for &byte in version {
-        block.vbr(u64::from(byte), 6);
+        block.vbr::<6>(u64::from(byte));
     }
     block.end();
     let mut file = Writer::bitcode();
-    file.block(13, &block.bytes);
+    file.block::<13>(&block.bytes);
     file.bytes
 }
 fn fallback(version: &[u8]) -> Vec<u8> {

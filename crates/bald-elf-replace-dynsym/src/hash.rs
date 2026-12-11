@@ -1,9 +1,5 @@
 use bald_elf_replace_elf::{u32_at, u64_at};
 
-pub fn of(name: &[u8]) -> u32 {
-    name.iter().fold(5381, |hash: u32, &byte| hash.wrapping_mul(33).wrapping_add(u32::from(byte)))
-}
-
 pub struct Shape {
     pub buckets: u32,
     /// The index of the first hashed symbol.
@@ -79,10 +75,10 @@ mod tests {
 
     #[test]
     fn a_rebuilt_table_finds_each_name_as_the_loader_does() {
-        assert_eq!(of(b"printf"), 0x156b_2bb8);
+        assert_eq!(bald_elf_hash::gnu_hash(b"printf"), 0x156b_2bb8);
         let names: Vec<String> = (0..40).map(|i| format!("name{i}")).collect();
         let shape = Shape { buckets: 7, first: 3, filter_words: 2, shift: 6 };
-        let mut hashes: Vec<u32> = names.iter().map(|name| of(name.as_bytes())).collect();
+        let mut hashes: Vec<u32> = names.iter().map(|name| bald_elf_hash::gnu_hash(name.as_bytes())).collect();
         hashes.sort_by_key(|hash| hash % 7);
         let table = shape.build(&hashes);
         let read = Shape::read(&table).unwrap();
@@ -115,10 +111,14 @@ mod tests {
                 strings.extend(name.as_bytes().iter().chain(&[0]));
             }
             let shape = Shape { buckets: 7, first: 3, filter_words: 2, shift: 6 };
-            (shape.build(&names.iter().map(|name| of(name.as_bytes())).collect::<Vec<_>>()), symbols, strings)
+            (
+                shape.build(&names.iter().map(|name| bald_elf_hash::gnu_hash(name.as_bytes())).collect::<Vec<_>>()),
+                symbols,
+                strings,
+            )
         };
         let mut names: Vec<String> = (0..40).map(|i| format!("name{i}")).collect();
-        names.sort_by_key(|name| of(name.as_bytes()) % 7);
+        names.sort_by_key(|name| bald_elf_hash::gnu_hash(name.as_bytes()) % 7);
         let (table, symbols, strings) = tables(&names);
         let find =
             |symbols: &[u8], name: &str| bald_elf_replace_elf::hashed(&table, symbols, &strings, name.as_bytes());
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn the_table_tells_each_names_hash() {
-        let mut hashes: Vec<u32> = (0..40).map(|i| of(format!("name{i}").as_bytes())).collect();
+        let mut hashes: Vec<u32> = (0..40).map(|i| bald_elf_hash::gnu_hash(format!("name{i}").as_bytes())).collect();
         hashes.sort_by_key(|hash| hash % 7);
         let table = Shape { buckets: 7, first: 3, filter_words: 2, shift: 6 }.build(&hashes);
         assert_eq!(stored(&table, 43), Some((3, hashes.clone())));

@@ -40,7 +40,7 @@ pub fn riscv_arena_seed(
             POOL_POLICY.is_small_link(bytes) || bytes <= (workers as u64).saturating_mul(FIRST_BLOCK as u64)
         })
     {
-        bald_input_storage::CompactArenaSeed::reserve_with_block(storage.clone(), workers, FIRST_BLOCK)
+        bald_input_storage::CompactArenaSeed::reserve_with_block::<FIRST_BLOCK>(storage.clone(), workers)
     } else {
         None
     }

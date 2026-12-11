@@ -29,13 +29,13 @@ pub fn patch(request: &PatchRequest<'_, '_, '_>, changes: &ForeignChanges) -> Re
                 *prepared.lock().unwrap_or_else(|e| e.into_inner()) = Some(ready);
                 true
             };
-            bald_macho_patch_proof::prove(request.context, cache_path, request.output, changes, false, Some(&early))?
+            bald_macho_patch_proof::prove(request.context, cache_path, request.output, changes, Some(&early))?
         };
         commit_prepared(request, changes, plan, prepared.into_inner().unwrap_or_else(|e| e.into_inner()))
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let plan = bald_macho_patch_proof::prove(request.context, cache_path, request.output, changes, false, None)?;
+        let plan = bald_macho_patch_proof::prove(request.context, cache_path, request.output, changes, None)?;
         commit(request, changes, plan)
     }
 }

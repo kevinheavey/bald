@@ -33,6 +33,7 @@ struct State {
     /// See `Staging::reuse_in_place_only_when_unused`.
     only_when_unused: AtomicBool,
     fresh_sparse: AtomicBool,
+    reservation: bald_output_reservation::Reservation,
 }
 
 /// Why an existing inode cannot safely be reused for this output.
@@ -162,6 +163,11 @@ impl Staging {
 
     pub fn prefers_fresh_sparse(&self) -> bool {
         self.0.fresh_sparse.load(Ordering::Relaxed)
+    }
+
+    /// A fresh working file allocated ahead of the output's open.
+    pub fn reservation(&self) -> &bald_output_reservation::Reservation {
+        &self.0.reservation
     }
 
     /// Whether the opened existing output `file` may be overwritten in place.

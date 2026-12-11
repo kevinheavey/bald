@@ -13,12 +13,12 @@ impl Roots<'_> {
     }
     pub fn boundary(&self, key: u128) -> Option<(u32, u32)> {
         self.boundaries.get(&key).copied().or_else(|| {
-            let row = crate::seeds::find(self.initial_boundaries.slice(), 24, key)?;
+            let row = crate::seeds::find::<{ crate::seeds::BOUNDARY_WIDTH }>(self.initial_boundaries.slice(), key)?;
             Some((u32::from_le_bytes(row[16..20].try_into().ok()?), u32::from_le_bytes(row[20..24].try_into().ok()?)))
         })
     }
     pub fn set_boundary(&mut self, key: u128, symbol: u32, offset: u32) {
-        let unchanged = crate::seeds::find(self.initial_boundaries.slice(), 24, key)
+        let unchanged = crate::seeds::find::<{ crate::seeds::BOUNDARY_WIDTH }>(self.initial_boundaries.slice(), key)
             .is_some_and(|row| row[16..20] == symbol.to_le_bytes() && row[20..24] == offset.to_le_bytes());
         if unchanged {
             self.boundaries.remove(&key);
@@ -28,12 +28,12 @@ impl Roots<'_> {
     }
     pub fn private_size(&self, key: u128) -> Option<u32> {
         self.private_sizes.get(&key).copied().or_else(|| {
-            let row = crate::seeds::find(self.initial_sizes.slice(), 20, key)?;
+            let row = crate::seeds::find::<{ crate::seeds::SIZE_WIDTH }>(self.initial_sizes.slice(), key)?;
             Some(u32::from_le_bytes(row[16..20].try_into().ok()?))
         })
     }
     pub fn set_private_size(&mut self, key: u128, size: u32) {
-        let unchanged = crate::seeds::find(self.initial_sizes.slice(), 20, key)
+        let unchanged = crate::seeds::find::<{ crate::seeds::SIZE_WIDTH }>(self.initial_sizes.slice(), key)
             .is_some_and(|row| row[16..20] == size.to_le_bytes());
         if unchanged {
             self.private_sizes.remove(&key);

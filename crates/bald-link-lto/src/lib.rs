@@ -52,10 +52,9 @@ pub struct RunOptions<'a> {
     pub symbols: SymbolOptions<'a>,
     pub libraries: LibraryOptions<'a>,
 }
-use bald_link_lto_select::{select_archive_ir, wrapping};
+use bald_link_lto_select::{reports, select_archive_ir, wrapping};
 
 struct ClaimedInputs<'link, 'names> {
-    reads: Option<Box<bald_lto_extraction_history::reads::ReadOrder<'link>>>,
     kept: Vec<RawInput<'link>>,
     kept_positions: Vec<usize>,
     claimed: Vec<ClaimedFile<'link>>,
@@ -103,8 +102,6 @@ fn claim_inputs<'link: 'names, 'names>(
         Ok(bald_input_file_name::of_path(&path).into_owned())
     };
     let raw_count = raw.len();
-    let mut reads = (!symbol_options.extraction.ld_lld)
-        .then(|| Box::new(bald_lto_extraction_history::reads::ReadOrder::with_capacity(raw_count)));
     let mut claimed = Vec::with_capacity(lto_count);
     let mut claimed_member = None;
     let mut excluded_symbols = ExcludedLtoSymbols::default();
@@ -153,15 +150,6 @@ fn claim_inputs<'link: 'names, 'names>(
     let mut prepared = std::collections::VecDeque::new();
     let mut inputs = bald_link_lto_generated::index_order::inputs(raw, index_order);
     while let Some((index, unit)) = inputs.next() {
-        if let Some(reads) = &mut reads {
-            reads.record(
-                storage,
-                &unit,
-                index,
-                selection.is_none_or(|s| s.live[index]),
-                index_order.map_or(index, |r| r[index]),
-            );
-        }
         let place = bald_lto_symbols::order::position(
             index,
             selection.map_or(0, |selection| selection.extracted[index]),
@@ -340,7 +328,6 @@ fn claim_inputs<'link: 'names, 'names>(
         (kept, kept_positions) = physical.into_iter().unzip();
     }
     Ok(ClaimedInputs {
-        reads,
         kept,
         kept_positions,
         claimed,
@@ -354,7 +341,7 @@ fn claim_inputs<'link: 'names, 'names>(
     })
 }
 pub struct RunOutput<'link> {
-    pub history: Option<Box<bald_lto_extraction_history::History<'link>>>,
+    pub provenance: Option<Box<bald_lto_extraction_history::Provenance<'link>>>,
     pub raw_inputs: Vec<RawInput<'link>>,
     pub plugin: Option<Plugins<'link>>,
     pub excluded_symbols: ExcludedLtoSymbols,
@@ -365,11 +352,11 @@ impl<'link> RunOutput<'link> {
     fn unchanged(
         raw_inputs: Vec<RawInput<'link>>,
         trace: bald_elf_reports::symbol_trace::Deferred,
-        history: Option<Box<bald_lto_extraction_history::History<'link>>>,
+        provenance: Option<Box<bald_lto_extraction_history::Provenance<'link>>>,
         version_definitions: Vec<&'link [u8]>,
     ) -> Self {
         Self {
-            history,
+            provenance,
             raw_inputs,
             trace,
             plugin: None,
@@ -475,14 +462,15 @@ pub fn run<'link: 'options, 'options>(
             setup.plugin.cleanup()?;
         }
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        bald_link_lto_generated::pending_fat::without_codegen(
-            storage,
+        let provenance = reports::without_codegen(
+            input_context,
             &mut raw,
-            pending_fat,
-            options.symbols.extraction,
-            !options.plugin.kind.is_relocatable(),
+            None,
+            &pending_fat,
+            history,
+            (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
         )?;
-        return Ok(RunOutput::unchanged(raw, trace, history, version_definitions));
+        return Ok(RunOutput::unchanged(raw, trace, provenance, version_definitions));
     }
     if reconstructed.is_none() {
         if options.plugin.lld && !options.symbols.wrap.is_empty() {
@@ -492,14 +480,15 @@ pub fn run<'link: 'options, 'options>(
     }
     if plugins.is_empty() {
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        bald_link_lto_generated::pending_fat::without_codegen(
-            storage,
+        let provenance = reports::without_codegen(
+            input_context,
             &mut raw,
-            pending_fat,
-            options.symbols.extraction,
-            !options.plugin.kind.is_relocatable(),
+            None,
+            &pending_fat,
+            history,
+            (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
         )?;
-        return Ok(RunOutput::unchanged(raw, trace, history, version_definitions));
+        return Ok(RunOutput::unchanged(raw, trace, provenance, version_definitions));
     }
     let deferred_bindings = if !options.symbols.extraction.ld_lld {
         bald_link_lto_plugin::runtime::retain_shared(storage, &mut raw, selection.as_mut(), options.symbols.extraction)
@@ -515,8 +504,15 @@ pub fn run<'link: 'options, 'options>(
             selection.index_order.as_deref().filter(|_| !options.symbols.extraction.ld_lld),
         )?;
     }
+    let reads = (!options.symbols.extraction.ld_lld).then(|| {
+        bald_lto_extraction_history::reads::ReadOrder::capture(
+            &raw,
+            selection.as_ref().map(|selection| selection.live.as_slice()),
+            selection.as_ref().and_then(|selection| selection.index_order.as_deref()),
+            pending_fat.iter().map(|pending| (pending.position, pending.unit)),
+        )
+    });
     let ClaimedInputs {
-        mut reads,
         mut kept,
         kept_positions,
         claimed,
@@ -537,24 +533,20 @@ pub fn run<'link: 'options, 'options>(
         reconstructed,
         options.plugin.arguments,
     )?;
-    if let Some(reads) = &mut reads {
-        for pending in pending_fat.iter().rev() {
-            reads.insert_unclaimed(pending.unit, pending.position);
-        }
-    }
     if claimed.is_empty() {
         for setup in &mut plugins {
             setup.plugin.cleanup()?;
         }
         bald_link_lto_plugin::finish_empty_assembly(options.plugin.arguments)?;
-        bald_link_lto_generated::pending_fat::without_codegen(
-            storage,
+        let provenance = reports::without_codegen(
+            input_context,
             &mut kept,
-            pending_fat,
-            options.symbols.extraction,
-            !options.plugin.kind.is_relocatable(),
+            Some(kept_positions),
+            &pending_fat,
+            history,
+            (options.symbols.extraction, !options.plugin.kind.is_relocatable()),
         )?;
-        return Ok(RunOutput::unchanged(kept, trace, history, version_definitions));
+        return Ok(RunOutput::unchanged(kept, trace, provenance, version_definitions));
     }
     if plugins.len() > 1 {
         bald_lto_symbols::initial_bindings::cross_plugin(storage, &claimed, &mut native);
@@ -790,11 +782,12 @@ pub fn run<'link: 'options, 'options>(
             &objects,
         )?;
     }
+    let mut restored_reads = Vec::new();
     let (start, restored) = bald_link_lto_generated::pending_fat::restore(
         storage,
         &mut out,
-        pending_fat,
-        &kept_positions,
+        &pending_fat,
+        (&kept_positions, |input, read| restored_reads.push((input, read))),
         (generated_at, generated_count, ordinary_position(&claimed), claimed_member),
         options.symbols.extraction,
         (&lto_undefined, &resolutions.visibility, Some(&native), !options.plugin.kind.is_relocatable()),
@@ -845,8 +838,18 @@ pub fn run<'link: 'options, 'options>(
         lto_undefined.extend(bald_lto_rescan::weak_member_references(&out, native.rescan_weak.as_deref()));
     }
     drop(temporary_directory);
+    let provenance = (reads.is_some() || history.is_some()).then(|| {
+        let origins = bald_lto_extraction_history::reads::OutputOrigins::new(
+            kept_positions,
+            pending_fat.iter().map(|pending| pending.position),
+            restored_reads,
+            generated_at..generated_at + generated_count + held,
+            held,
+        );
+        Box::new(bald_lto_extraction_history::Provenance::new(origins, reads, history))
+    });
     Ok(RunOutput {
-        history,
+        provenance,
         trace,
         raw_inputs: out,
         plugin: Some(Plugins(plugins.into_iter().map(|setup| setup.plugin).collect())),
@@ -855,7 +858,6 @@ pub fn run<'link: 'options, 'options>(
             start: generated_at,
             count: generated_count + held,
             metadata: Some(Box::new(Metadata {
-                reads,
                 insertion_symbols,
                 script_provided: selection.as_ref().and_then(|s| s.script_provided.clone()),
                 script_symbols: script_symbols(

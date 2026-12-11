@@ -306,8 +306,8 @@ fn pattern_char(b: u8) -> bool {
 pub fn expression_char(b: u8, lld: bool) -> bool {
     ident_char(b) || !lld && matches!(b, b'/' | b'~')
 }
-fn pattern_for(b: u8, lld: bool) -> bool {
-    if lld { pattern_char(b) } else { (pattern_char(b) || matches!(b, b'=' | b',')) && b != b'&' }
+fn gnu_pattern_char(b: u8) -> bool {
+    (pattern_char(b) || matches!(b, b'=' | b',')) && b != b'&'
 }
 fn ident_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'$' | b'\\')
@@ -544,14 +544,14 @@ impl<'a> Parser<'a> {
         if self.st.lld {
             return self.lld_script_token();
         }
-        self.scan_token::<false>(|b| pattern_for(b, false) || b == b':', "a name")
+        self.scan_token::<false>(|b| gnu_pattern_char(b) || b == b':', "a name")
     }
     /// [`Parser::word_bytes`] for a section pattern in a sort wrapper.
     pub fn pattern_bytes(&mut self) -> Result<bald_script_name::Name> {
         if self.st.lld {
             return self.lld_script_token().map(Into::into);
         }
-        Ok(self.scan_token::<false>(|b| pattern_for(b, false), "a name")?.into())
+        Ok(self.scan_token::<false>(gnu_pattern_char, "a name")?.into())
     }
     /// An expression-mode identifier (or the location counter, `.`).
     pub fn ident(&mut self) -> Result<String> {

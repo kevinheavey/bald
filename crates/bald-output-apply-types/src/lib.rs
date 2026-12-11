@@ -80,7 +80,7 @@ const _: [(); 32] = [(); std::mem::size_of::<Job>()];
 /// inputs. Fetch them 24, 16 and (when `source`) 8 jobs ahead, so each stage
 /// finds the previous one's line cached.
 #[inline]
-pub fn prefetch_job_source(files: &[FileRef<'_>], jobs: &[Job], index: usize, source: bool) {
+pub fn prefetch_job_source<const SOURCE: bool>(files: &[FileRef<'_>], jobs: &[Job], index: usize) {
     use bald_parallel_write::prefetch_read;
     let file = |job: &Job| files.get(job.section.file().index()).copied();
     let headers = |job: &Job| {
@@ -100,7 +100,7 @@ pub fn prefetch_job_source(files: &[FileRef<'_>], jobs: &[Job], index: usize, so
             prefetch_read(next);
         }
     }
-    if source
+    if SOURCE
         && let Some((file, shdr, _)) = jobs.get(index + 8).and_then(headers)
         && let Some(first) = file.data.get(shdr.sh_offset as usize)
     {
@@ -396,7 +396,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         };
         let global = resolution.file_globals[symbol.file.index()][index];
         self.global_flags[global.index()] & bald_reloc_scan::GF_UNDEFINED_WEAK != 0
-            && resolution.globals[global.index()].is_unbound_weak()
+            && resolution.globals[global.index()].is_unbound_weak(resolution.values.get(global))
     }
 
     #[inline(always)]
@@ -410,7 +410,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
             // LLD's local TLS expressions give an undefined weak symbol
             // offset zero even when a DSO makes it loader-bindable.
             && (self.lld || flags & bald_reloc_scan::GF_INTERPOSABLE == 0)
-            && resolution.globals[global.index()].is_unbound_weak()
+            && resolution.globals[global.index()].is_unbound_weak(resolution.values.get(global))
     }
 
     /// TP itself is the LLD value of an unbound weak TLS symbol.

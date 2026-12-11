@@ -83,11 +83,13 @@ fn owned_terminators_and_owned_options_do_not_control_the_following_word() {
 
 // Isolate selector precedence from the lexical tables. These are the full
 // arities for the words used below; ownership.rs checks the production lookup.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn selection_arity(_: Driver, word: &str, _: Option<&str>) -> usize {
     usize::from(matches!(word.as_bytes(), b"-o" | b"-m"))
 }
 
 // None of this corpus has a joined -m. The separate -m is handled before this call.
+#[allow(dead_code, reason = "called through kani::stub")]
 fn no_joined(_: &str) -> Option<&str> {
     None
 }

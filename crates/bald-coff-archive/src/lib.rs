@@ -85,13 +85,13 @@ impl<'a> Archive<'a> {
         let mut long_names = &[][..];
         let mut linker = Linker::Read { index: &mut index, seen: &mut linker_member_seen, sorted: &mut sorted_index };
         // The leading linker and long-name members, then the rest.
-        let prefix = walk(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker, true)?
+        let prefix = walk::<true>(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker)?
             .expect("a serial walk reads linker members");
         let Walked { mut members, mut names, next, at_eof } = prefix;
         if !at_eof && next < data.len() {
             let rest = match (!thin).then(|| walk_in_chunks(data, next, long_names, &linker)).flatten() {
                 Some(rest) => rest,
-                None => walk(data, next, data.len(), thin, &mut long_names, &mut linker, false)?
+                None => walk::<false>(data, next, data.len(), thin, &mut long_names, &mut linker)?
                     .expect("a serial walk reads linker members"),
             };
             members.extend(rest.members);
@@ -170,7 +170,7 @@ impl<'a> Members<'a> {
         }
         let at = usize::try_from(offset).ok().filter(|&at| at >= ARCHIVE_MAGIC.len() && at < self.data.len())?;
         let walked =
-            walk(self.data, at, at + 1, self.thin, &mut { self.long_names }, &mut Linker::Refuse, false).ok()??;
+            walk::<false>(self.data, at, at + 1, self.thin, &mut { self.long_names }, &mut Linker::Refuse).ok()??;
         let ((read, member), name) = walked.members.into_iter().zip(walked.names).next()?;
         (read == offset && !matches!(member, Member::Meta)).then_some((member, name))
     }
@@ -192,7 +192,7 @@ impl<'a> Archive<'a> {
         let thin = data.starts_with(THIN_MAGIC);
         let mut long_names = &[][..];
         let mut linker = Linker::Read { index: &mut index, seen: &mut seen, sorted: &mut sorted_index };
-        walk(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker, true)?;
+        walk::<true>(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker)?;
         if index.is_empty() {
             let archive = Archive::parse(data)?;
             return Ok((archive.index, archive.sorted_index, Members::walked(archive.members, archive.names)));
@@ -260,7 +260,8 @@ fn walk_in_chunks<'a>(
         .into_par_iter()
         .map(|i| {
             let stop = starts.get(i + 1).copied().unwrap_or(data.len());
-            let walked = walk(data, starts[i], stop, false, &mut { long_names }, &mut Linker::Refuse, false).ok()??;
+            let walked =
+                walk::<false>(data, starts[i], stop, false, &mut { long_names }, &mut Linker::Refuse).ok()??;
             let continues = i + 1 == starts.len() || (walked.next == stop && !walked.at_eof);
             continues.then_some(walked)
         })
@@ -278,14 +279,13 @@ fn walk_in_chunks<'a>(
 /// Read the members from `off` while they start before `stop`, or, with
 /// `leading`, only the linker and long-name members before the first other
 /// one. `None` when a `Linker::Refuse` walk meets such a member.
-fn walk<'a>(
+fn walk<'a, const LEADING: bool>(
     data: &'a [u8],
     mut off: usize,
     stop: usize,
     thin: bool,
     long_names: &mut &'a [u8],
     linker: &mut Linker<'_, 'a>,
-    leading: bool,
 ) -> Result<Option<Walked<'a>>> {
     let mut members = Vec::new();
     let mut names = Vec::new();
@@ -328,7 +328,7 @@ fn walk<'a>(
             name,
             "__.SYMDEF" | "__.SYMDEF SORTED" | "__.SYMDEF_64" | "__.SYMDEF_64 SORTED" | "/" | "/SYM64/" | "" | "//"
         ) || name == "/<ECSYMBOLS>/";
-        if leading && !leading_member {
+        if LEADING && !leading_member {
             break;
         }
         let member = if leading_member {
@@ -356,7 +356,7 @@ fn walk<'a>(
                 let offset: usize =
                     offset.trim_end_matches('/').trim().parse().context("invalid thin archive name offset")?;
                 let entry = long_names.get(offset..).context("thin archive name offset is out of bounds")?;
-                let end = bald_ar::long_name_end(entry, 0).context("unterminated thin archive member name")?;
+                let end = bald_ar::long_name_end::<0>(entry).context("unterminated thin archive member name")?;
                 &entry[..end]
             } else {
                 let field = header.name_field().trim_ascii_end();
@@ -477,7 +477,7 @@ fn member_name<'a>(field: &'a [u8], long_names: &'a [u8]) -> Option<&'a [u8]> {
         None => std::str::from_utf8(offset).ok()?.trim().parse::<usize>().ok()?,
     };
     let entry = long_names.get(offset..)?;
-    let end = bald_ar::long_name_end(entry, 0)?;
+    let end = bald_ar::long_name_end::<0>(entry)?;
     Some(&entry[..end])
 }
 

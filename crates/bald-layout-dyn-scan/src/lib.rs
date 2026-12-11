@@ -330,7 +330,7 @@ pub fn scan_prepare(
                 {
                     class
                 } else {
-                    vs.classify_global(&resolution.globals, gidx, g.name(), false)
+                    vs.classify_global::<_, false>(&resolution.globals, gidx, g.name())
                 };
                 let Some(version) = version else {
                     remember_nonexported(gidx, g, Some(symver));
@@ -449,7 +449,8 @@ pub fn scan_prepare(
             if let Some(script) =
                 version_script.filter(|_| !(!lld_exports && export_dynamic && split_symver(g.name()).1.is_some()))
             {
-                let Some(version) = script.classify_global(&resolution.globals, gidx.index(), g.name(), false) else {
+                let Some(version) = script.classify_global::<_, false>(&resolution.globals, gidx.index(), g.name())
+                else {
                     return;
                 };
                 if let bald_version_script::ExportVersion::Node(node) = version {
@@ -488,12 +489,12 @@ pub fn scan_prepare(
     let preempt_exports = binding.may_preempt_any(files);
     let preemptible = if preempt_exports || gnu_executable_tls {
         let classify = |&gidx: &GlobalId| {
-            preempt_exports && binding.preemptible_export(files, resolution, gidx, true)
+            preempt_exports && binding.preemptible_export::<true>(files, resolution, gidx)
                 || gnu_executable_tls
                     && matches!(resolution.globals[gidx.index()].def,
                     Definition::Section(r) if files[r.file.index()].symbols[r.sym.index()].sym_type() == bald_elf_types::STT_TLS)
                 || gnu_weak_executable_tls
-                    && resolution.globals[gidx.index()].is_undefined_weak()
+                    && resolution.globals[gidx.index()].is_undefined_weak(resolution.values.get(gidx))
                     && resolution.globals[gidx.index()].tls & bald_resolve_types::TLS_REFERENCE != 0
         };
         let indices: Vec<GlobalId> =

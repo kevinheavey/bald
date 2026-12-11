@@ -14,7 +14,6 @@ bald-env.workspace = true
 bald-wrap-rename.workspace = true
 bald-elf-lto-relink.workspace = true
 bald-lto-rescan.workspace = true
-bald-lto-extraction-history.workspace = true
 bald-resolve-extract-worklist.workspace = true
 bald-resolve-extract-demand.workspace = true
 bald-lto-assembly.workspace = true

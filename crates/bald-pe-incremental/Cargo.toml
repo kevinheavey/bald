@@ -14,6 +14,7 @@ bald-pe-guid.workspace = true
 bald-pe-guid-policy.workspace = true
 bald-pe-incremental-proof.workspace = true
 bald-pe-incr-image.workspace = true
+bald-pe-incr-tables.workspace = true
 bald-relink-reason.workspace = true
 bald-coff-types.workspace = true
 bald-pdb-incremental.workspace = true
