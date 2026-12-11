@@ -159,12 +159,19 @@ pub fn given_up(state: &State, objects: &[(usize, CoffObject<'_>)]) -> (FxHashMa
 /// Names cold objects gave up (with each object): those the full link kept
 /// as COMDATs whose copies all select ANY (`State::any_comdats`), and the
 /// rest. A cold object's detail has no slot for the copy it no longer has.
-pub fn split_comdats(state: &State, given_up: Vec<(usize, Pinned)>) -> (Vec<Pinned>, Vec<Pinned>) {
+/// A changed object's copy takes the name over, as a plain one's would.
+pub fn split_comdats(
+    state: &State,
+    objects: &[(usize, CoffObject<'_>)],
+    given_up: Vec<(usize, Pinned)>,
+) -> (Vec<Pinned>, Vec<Pinned>) {
+    let changed: FxHashSet<u128> = objects.iter().flat_map(|(_, object)| defined_keys(object)).collect();
     let (comdats, plain): (Vec<_>, Vec<_>) = given_up.into_iter().partition(|(_, pin)| {
-        state
-            .names
-            .search(pin.key)
-            .is_ok_and(|at| state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1))
+        !changed.contains(&pin.key)
+            && state
+                .names
+                .search(pin.key)
+                .is_ok_and(|at| state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1))
     });
     (comdats.into_iter().map(|(_, pin)| pin).collect(), plain.into_iter().map(|(_, pin)| pin).collect())
 }

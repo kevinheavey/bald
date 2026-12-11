@@ -1901,6 +1901,87 @@ fn a_string_literal_another_object_keeps_using_patches() {
     assert_exit(&t, 104);
 }
 
+/// As above, then the object the kept literal stands for changes, still
+/// with its copy: a literal's name spells its contents, so its copy is the
+/// image's, which stays.
+#[test]
+fn a_kept_string_literal_survives_its_providers_edit() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let literal = |text: &str| {
+        format!(
+            ".section .rdata,\"dr\",discard,\"??_C@_05{text}@\"\n.globl \"??_C@_05{text}@\"\n\"??_C@_05{text}@\":\n.asciz \"{text}\"\n"
+        )
+    };
+    let first = |text: &str| t.cc("first.s", &format!(".text\n.globl first\nfirst: retq\n{}", literal(text)));
+    let user = |pad: u32| {
+        t.cc(
+            "user.s",
+            &format!(
+                ".text\n.globl entry\nentry: {}leaq \"??_C@_05hello@\"(%rip),%rax\nmovzbl (%rax),%eax\nretq\n{}",
+                "nop\n".repeat(pad as usize),
+                literal("hello")
+            ),
+        )
+    };
+    let o = first("hello");
+    let u = user(0);
+    let u = u.to_str().unwrap().to_owned();
+    link_replacing(&t, &o, &[&u]);
+    assert_exit(&t, 104);
+    first("world");
+    assert_patched(&link_replacing(&t, &o, &[&u]), "a renamed literal another object uses");
+    assert_exit(&t, 104);
+    user(3);
+    assert_patched(&link_replacing(&t, &o, &[&u]), "the kept literal's provider changed");
+    assert_exit(&t, 104);
+}
+
+/// Godot's version bump: archive members' first edits. One renames the
+/// literal whose copy the image has; another, which still has its own copy,
+/// changes in the same link, and an unchanged object uses the literal too.
+/// The changed member's copy takes the name over, as a full link's would.
+#[test]
+fn a_literal_a_changed_member_still_uses_patches() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let literal = |text: &str| {
+        format!(
+            ".section .rdata,\"dr\",discard,\"??_C@_05{text}@\"\n.globl \"??_C@_05{text}@\"\n\
+             \"??_C@_05{text}@\":\n.asciz \"{text}\"\n"
+        )
+    };
+    let first = |text: &str| {
+        let body = format!(".text\n.globl first\nfirst: leaq \"??_C@_05{text}@\"(%rip),%rax\nretq\n{}", literal(text));
+        t.llvm_ar("first.lib", &[&t.cc("first.s", &body)])
+    };
+    let user = |pad: usize| {
+        let body = format!(
+            ".text\n.globl user\nuser: {}leaq \"??_C@_05hello@\"(%rip),%rax\nretq\n{}",
+            "nop\n".repeat(pad),
+            literal("hello")
+        );
+        t.llvm_ar("user.lib", &[&t.cc("user.s", &body)])
+    };
+    let main = t.cc(
+        "main.s",
+        ".text\n.globl entry\nentry: subq $40,%rsp\ncall first\ncall user\n\
+         leaq \"??_C@_05hello@\"(%rip),%rax\nmovzbl (%rax),%eax\naddq $40,%rsp\nretq\n",
+    );
+    let (a, b) = (first("hello"), user(0));
+    let extra = [a.to_str().unwrap(), b.to_str().unwrap()];
+    link_replacing(&t, &main, &extra);
+    assert_exit(&t, 104);
+    first("world");
+    user(1);
+    assert_patched(&link_replacing(&t, &main, &extra), "a renamed literal a changed member has");
+    assert_exit(&t, 104);
+}
+
 /// A large table no external name pins (a `static` array: Godot's
 /// translations) grows into the room the full link left past it, in place:
 /// no reserve holds it.

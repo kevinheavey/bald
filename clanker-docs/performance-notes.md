@@ -1236,6 +1236,19 @@ declined by the policy (over 4 GiB of changed inputs).
   the selection retry).
 - In an image whose `.CRT` is not merged into `.rdata` (MSVC's CRT merges
   it), reflowing the table cannot grow `.CRT`: not taken on.
+- A replay's budget is now checked before the users are read: reading
+  750 from their archives took 1.2 s of each such fallback.
+- Not taken on: moving unchanged contributors' table rows (copying their
+  bytes and base relocations) instead of replaying them would make these
+  commits patch; Godot's and Blender's series never replay a table.
+
+Regression check of Godot (38 commits) and Blender (60) on this: Blender
+57 patched (was 56). Godot's version bump `07e41850ef` linked in full:
+routing cold given-up COMDATs to stand-ins (for literals) sent Godot's
+`"stable"`, which a changed member still has, there too, and a stand-in
+refuses a changed object's copy. A name a changed object defines goes the
+plain way again (its copy takes it over); a kept literal's provider may
+change and keep it, its copy being the image's by name.
 
 Again with all of the above (main at 93cdbb7d36): the 15 linking steps
 after the base take 28.6 s against 41.1 s of full links, 7 patched

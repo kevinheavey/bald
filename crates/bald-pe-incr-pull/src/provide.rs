@@ -9,6 +9,7 @@ use bald_pe_incr_state::state::State;
 use rustc_hash::FxHashSet;
 
 use crate::defined_keys;
+use bald_pe_incr_same_copy::literal;
 
 /// Check the image's stand-in copies (`State::stand_ins`) against the
 /// changed objects, and record the ones `given_up` (`crate::given_up`'s
@@ -36,16 +37,19 @@ pub fn stand_ins(
         defined.iter().any(|(index, keys)| keys.contains(&key) && (owner || !owns(*index, key)))
     };
     let changed_copy = "a changed object provides a COMDAT whose copy in the image stands for another object's";
+    // A literal's name spells its contents: a changed object's copy is the image's.
+    let definers = |key| objects.iter().filter(|(_, o)| literal(o, key)).map(|(at, _)| *at).collect::<Vec<_>>();
     let mut kept = Vec::new();
     for &(key, provider) in &state.stand_ins {
         // Its owner provides it again, and lays it out as its own.
         if defined.iter().any(|(index, keys)| keys.contains(&key) && owns(*index, key)) {
             continue;
         }
-        if new_copy(key, false) {
+        let again = definers(key);
+        if new_copy(key, false) && again.is_empty() {
             return Err(changed_copy.into());
         }
-        let provider = if state.in_patch.contains(&(provider as usize)) {
+        let provider = if state.in_patch.contains(&(provider as usize)) && !again.contains(&(provider as usize)) {
             provider_of(state, key)
                 .ok_or("no other object provides a COMDAT whose copy in the image stood for its own")?
         } else {
@@ -118,22 +122,7 @@ fn referrers(state: &State, key: u128) -> Vec<usize> {
 /// provider defines it: CodeView describes none, so its owner changing
 /// moves no debug record (a version bump renames its version strings).
 pub fn literals_only(state: &State) -> bool {
-    state.stand_ins.iter().all(|&(key, provider)| {
-        let literal = |object: &CoffObject<'_>| {
-            object.symbols.iter().any(|symbol| {
-                let name = object.symbol_name(symbol);
-                symbol.section_number > 0
-                    && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
-                    && name.starts_with(b"??_C@")
-                    && bald_pe_incr_state::state::name_key(name) == key
-                    && object
-                        .sections
-                        .get(symbol.section_number as usize - 1)
-                        .is_some_and(|section| section.characteristics & bald_coff_types::IMAGE_SCN_CNT_CODE == 0)
-            })
-        };
-        find(state, &[provider as usize], literal).is_some()
-    })
+    state.stand_ins.iter().all(|&(key, provider)| find(state, &[provider as usize], |o| literal(o, key)).is_some())
 }
 
 /// The first of the objects that defines `key`, each archive read once. An
