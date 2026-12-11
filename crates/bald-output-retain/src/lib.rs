@@ -28,7 +28,7 @@ pub fn path_beside(cache: &Path) -> PathBuf {
 }
 
 #[cfg(target_vendor = "apple")]
-fn clone(from: &Path, to: &Path) -> bool {
+fn clone(_par: &bald_par::Par, from: &Path, to: &Path) -> bool {
     use std::os::unix::ffi::OsStrExt as _;
     let (Ok(from), Ok(to)) =
         (std::ffi::CString::new(from.as_os_str().as_bytes()), std::ffi::CString::new(to.as_os_str().as_bytes()))
@@ -41,7 +41,7 @@ fn clone(from: &Path, to: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn clone(from: &Path, to: &Path) -> bool {
+fn clone(_par: &bald_par::Par, from: &Path, to: &Path) -> bool {
     std::fs::hard_link(from, to).is_ok()
 }
 
@@ -72,17 +72,18 @@ fn clone_sealed(
 /// Only Linux captures a published seal; elsewhere the copy needs none.
 #[cfg(not(target_os = "linux"))]
 fn clone_sealed(
+    par: &bald_par::Par,
     from: &Path,
     to: &Path,
     _seal: Option<CacheOutputIdentity>,
     _unwritten: &[(u64, u64)],
     _links: bool,
 ) -> bool {
-    clone(from, to)
+    clone(par, from, to)
 }
 
 #[cfg(not(any(target_vendor = "apple", windows, target_os = "linux")))]
-fn clone(_from: &Path, _to: &Path) -> bool {
+fn clone(_par: &bald_par::Par, _from: &Path, _to: &Path) -> bool {
     false
 }
 
@@ -263,8 +264,8 @@ fn put_back(par: &bald_par::Par, kept: &Path, output: &Path) -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn put_back(kept: &Path, output: &Path) -> bool {
-    clone(kept, output)
+fn put_back(par: &bald_par::Par, kept: &Path, output: &Path) -> bool {
+    clone(par, kept, output)
 }
 
 /// Put the kept copy at `output`, which is gone, for a full link to write

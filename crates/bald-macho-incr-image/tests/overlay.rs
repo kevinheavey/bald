@@ -20,7 +20,7 @@ fn whole_pages_skip_identical_bytes_but_keep_new_pages_and_later_edits() {
         assert_eq!(overlay.changed().count(), 1);
         // Partial-page preload and restoration must agree with the mapped or
         // copied predecessor; a restored overlay is not a changed page.
-        overlay.preload(&[(PAGE + 7, 13)]).unwrap();
+        bald_test_support_par::par(|par| overlay.preload(par, &[(PAGE + 7, 13)])).unwrap();
         overlay.write(PAGE + 7, &[31; 13]).unwrap();
         assert_eq!(overlay.changed().count(), 2);
         overlay.write(PAGE + 7, &[13; 13]).unwrap();
