@@ -31,9 +31,11 @@ fn the_first_equals_sign_splits_name_and_target_and_a_dot_makes_a_forwarder() {
 #[test]
 fn empty_names_options_and_forwarder_parts_are_errors() {
     let empty = "audit: /EXPORT directive has an empty public or target name";
-    for value in ["", ",", "=", "a=", "=a"] {
+    for value in ["", ",", "=", "a=", "=,DATA"] {
         assert_eq!(parse(value.as_bytes()), Err(empty.into()), "{value:?}");
     }
+    // lld-link: an empty public name leaves the internal one.
+    assert_eq!(parse(b"=a"), ok("a", "a", false));
     for value in ["a=M.", "a=.t"] {
         assert_eq!(parse(value.as_bytes()), Err("audit: /EXPORT forwarder has an empty module or symbol".into()));
     }

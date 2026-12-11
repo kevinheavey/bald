@@ -35,6 +35,9 @@ pub fn collect(objects: &[CoffObject<'_>], pe: &PeArgs, ld_lld: bool, warnings: 
     if pe.warn_incremental_ref() {
         warnings.push("ignoring '/incremental' because REF is enabled".into());
     }
+    if let Some(warning) = pe.incremental_ignored {
+        warnings.push(warning.into());
+    }
     for directive in &pe.directives {
         let Some(value) = directive.strip_prefix("/aligncomm:") else {
             continue;

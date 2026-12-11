@@ -114,9 +114,12 @@ fn run(
     });
     let input_remap = parsed.elf.optimization.input_remap();
     let detected = route::detect(&parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none());
-    let foreign_object = matches!(detected.0, Detection::Recognized(InputFormat::Coff | InputFormat::Macho));
-    // The automatic frontend's ELF defaults apply only to ELF. MinGW gets
-    // LLVM's PE rules when the caller selected the ld.lld driver.
+    let coff = matches!(detected.0, Detection::Recognized(InputFormat::Coff));
+    let foreign_object = coff || matches!(detected.0, Detection::Recognized(InputFormat::Macho));
+    if let Some(name) = parsed.detected_image(target.is_none() && coff) {
+        parsed.common.output = name.into();
+    }
+    // Automatic-frontend ELF defaults apply only to ELF; MinGW gets LLVM's PE rules under the ld.lld driver.
     if !llvm_elf_driver && (matches!(target, Some(InputFormat::Coff | InputFormat::Macho)) || foreign_object) {
         parsed.elf.linking.ld_lld = false;
     }
@@ -256,14 +259,12 @@ fn run(
     {
         eprintln!("bald: waited {:.3} ms for the previous link's teardown", waited.as_secs_f64() * 1e3);
     }
-    // Fork before any threads exist: the parent returns to the build system
-    // the moment the output is written; teardown happens in the child.
-    // Windows starts a worker process instead (about 4 ms), worth it for
-    // links of many inputs: Chromium's teardown took 1.9 s; a few objects'
-    // costs less than the start. So do a few big inputs: Debug clang's
-    // 140, of 5 GB, took 0.1 s. An incremental link also records its
-    // patch state and caches after the output is done (~0.5 s there): the
-    // build need not wait for them.
+    // Fork before any threads exist: the parent returns to the build system the moment the output is
+    // written; teardown happens in the child. Windows starts a worker process instead (about 4 ms), worth
+    // it for links of many inputs: Chromium's teardown took 1.9 s; a few objects' costs less than the
+    // start. So do a few big inputs: Debug clang's 140, of 5 GB, took 0.1 s. An incremental link also
+    // records its patch state and caches after the output is done (~0.5 s there): the build need not
+    // wait for them.
     // Priced once, also for placement, whose short-link bound is this one.
     const _: () = assert!(bald_jobserver::SHORT_LINK_BYTES == 256 << 20);
     let priced = (cfg!(windows) && parsed.common.inputs.len() < 256 && !parsed.elf.linking.incremental)
@@ -300,9 +301,8 @@ fn run(
         pre_fork_usage,
         arena_counter.clone(),
     );
-    // Build pools after fork; defer small pools until fast-relink checks.
-    // Stay below the proof's parallel threshold so the serial check cannot
-    // start Rayon's lazy global pool first.
+    // Build pools after fork; defer small pools until fast-relink checks. Stay below the proof's
+    // parallel threshold so the serial check cannot start Rayon's lazy global pool first.
     let defer_pool =
         bald_performance_policy::fast_relink::PRODUCTION.defer_pool_before_check(parsed.common.inputs.len());
     let (detection, elf_arch, elf_dense) = detected;

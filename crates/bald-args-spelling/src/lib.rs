@@ -578,7 +578,8 @@ pub fn gnu_abbreviation_iter<'a>(
 
 fn emulation_option(name: &str) -> Option<EmulationOptions> {
     match name {
-        "relax-gp" | "no-relax-gp" => Some(EmulationOptions::Riscv),
+        "relax-gp" | "no-relax-gp" | "check-uleb128" | "no-check-uleb128" => Some(EmulationOptions::Riscv),
+        "ld-generated-unwind-info" | "no-ld-generated-unwind-info" => Some(EmulationOptions::X86),
         "fix-cortex-a53-835769"
         | "fix-cortex-a53-843419"
         | "no-apply-dynamic-relocs"
@@ -598,6 +599,8 @@ pub enum EmulationOptions {
     Riscv,
     /// armelf.em and aarch64elf.em.
     Arm,
+    /// The x86 emulations (elf_x86_64.em, elf_i386.em).
+    X86,
     /// An emulation with none of these options.
     Other,
 }
@@ -633,7 +636,9 @@ pub fn gnu_abbreviation_target<'a>(
                 let full = &GNU_OPTION_NAMES[start..start + usize::from(len)];
                 (full.starts_with(name)
                     && emulation_option(full).is_none_or(|own| {
-                        own == emulation || own == EmulationOptions::Arm && emulation == EmulationOptions::Unknown
+                        own == emulation
+                            || matches!(own, EmulationOptions::Arm | EmulationOptions::X86)
+                                && emulation == EmulationOptions::Unknown
                     }))
                 .then_some((full, usize::from(identity)))
             })

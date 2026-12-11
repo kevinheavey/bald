@@ -83,6 +83,8 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
     };
     let spec = &value[..spec_end];
     let (name, target, aliased) = match equal {
+        // lld-link exports `=sym` under the internal name, as `sym`.
+        Some(0) if !spec[1..].contains(&b'.') => (&spec[1..], &spec[1..], false),
         Some(equal) => (&spec[..equal], &spec[equal + 1..], true),
         None => (spec, spec, false),
     };

@@ -1,0 +1,131 @@
+//! Command-line spellings found in a second audit against GNU ld 2.44 and
+//! LLD 23, where Bald read the command line differently.
+
+use bald_args::parse_with_diagnostics_and_program;
+use bald_args_common::InputKind;
+use bald_args_diagnostics::Diagnostics;
+use bald_args_types::Args;
+use std::ffi::OsStr;
+use std::ops::ControlFlow;
+use std::path::Path;
+
+fn parsed<'a>(program: &str, argv: &[&'a str]) -> anyhow::Result<Args<'a>> {
+    let diagnostics = Diagnostics::default();
+    match parse_with_diagnostics_and_program(&diagnostics, argv.iter().copied(), Some(OsStr::new(program)))? {
+        ControlFlow::Continue(args) => Ok(args),
+        ControlFlow::Break(text) => anyhow::bail!("unexpected print: {text}"),
+    }
+}
+
+fn files<'a>(args: &'a Args<'_>) -> Vec<&'a str> {
+    (args.common.inputs.iter())
+        .filter_map(|input| match &input.kind {
+            InputKind::File(path) => Some(path.as_ref()),
+            InputKind::Lib(name) => Some(name.as_ref()),
+            InputKind::NativeFile(_) | InputKind::ScriptFile(_) | InputKind::Framework(_) => None,
+        })
+        .collect()
+}
+
+fn coff<'a>(extra: &[&'a str]) -> anyhow::Result<Args<'a>> {
+    let mut argv = vec!["a.obj", "/out:q.exe", "/entry:f", "/subsystem:console"];
+    argv.extend_from_slice(extra);
+    parsed("lld-link", &argv)
+}
+
+/// After `-w`, GNU takes a valued letter's tail in a cluster as its value;
+/// with warnings on it refuses the cluster.
+#[test]
+fn gnu_clusters_after_w_take_a_joined_value() {
+    assert_eq!(parsed("ld.bfd", &["a.o", "-wefoo"]).unwrap().common.entry.text(), "foo");
+    assert_eq!(parsed("ld.bfd", &["a.o", "-xwefoo"]).unwrap().common.entry.text(), "foo");
+    assert_eq!(parsed("ld.bfd", &["a.o", "-w", "-sefoo"]).unwrap().common.entry.text(), "foo");
+    assert!(parsed("ld.bfd", &["a.o", "-sxefoo"]).is_err());
+    // Not lld-link's /WX.
+    assert!(parsed("ld.bfd", &["a.o", "-wx"]).is_ok());
+}
+
+/// GNU keeps `--spare-dynamic-tags` in an `unsigned int`.
+#[test]
+fn spare_dynamic_tags_wrap_to_32_bits() {
+    let args = parsed("ld.bfd", &["a.o", "--spare-dynamic-tags=4294967296"]).unwrap();
+    assert_eq!(args.elf.linking.spare_dynamic_tags, Some(0));
+    let args = parsed("ld.bfd", &["a.o", "--spare-dynamic-tags=-1"]).unwrap();
+    assert_eq!(args.elf.linking.spare_dynamic_tags, Some(u64::from(u32::MAX)));
+}
+
+/// `-z` keywords lld acts on that Bald cannot honour are refused, not
+/// dropped with an "unknown" warning.
+#[test]
+fn lld_z_keywords_bald_cannot_honour_are_errors() {
+    for keyword in ["wxneeded", "ifunc-noplt"] {
+        assert!(parsed("ld.lld", &["a.o", "-z", keyword]).is_err(), "{keyword}");
+    }
+    assert!(parsed("ld.lld", &["a.o", "-z", "hazardplt"]).is_ok());
+}
+
+/// An explicit /incremental is ignored beside /profile or an explicit REF
+/// or ICF, with lld-link's warnings; the default REF does not (link.exe).
+#[test]
+fn lld_link_ignores_incremental_beside_explicit_conflicts() {
+    for (extra, warning) in [
+        (&["/incremental"][..], None),
+        (&["/incremental", "/opt:ref"], Some("REF is enabled")),
+        (&["/incremental", "/debug", "/opt:icf"], Some("ICF is enabled")),
+        (&["/incremental", "/profile"], Some("'/profile'")),
+        (&["/incremental", "/debug"], None),
+    ] {
+        let args = coff(extra).unwrap();
+        assert_eq!(args.elf.linking.incremental, warning.is_none(), "{extra:?}");
+        match (args.pe.incremental_ignored, warning) {
+            (Some(actual), Some(expected)) => assert!(actual.contains(expected), "{actual}"),
+            (actual, expected) => assert_eq!(actual.is_some(), expected.is_some(), "{extra:?}"),
+        }
+    }
+}
+
+/// An empty /pdbaltpath: records the PDB path; a bare `-` is an input.
+#[test]
+fn lld_link_empty_pdbaltpath_and_dash_input() {
+    assert_eq!(coff(&["/debug", "/pdbaltpath:"]).unwrap().pe.pdb_alt_path, None);
+    assert!(files(&coff(&["-"]).unwrap()).contains(&"-"));
+}
+
+/// lld's MinGW driver takes `--subsystem default` as no subsystem, so the
+/// image's subsystem is inferred.
+#[test]
+fn mingw_default_subsystem_is_inferred() {
+    let args = parsed("ld.lld", &["-m", "i386pep", "a.o", "--subsystem", "default"]).unwrap();
+    assert!(args.pe.subsystem.is_none());
+}
+
+/// GNU ld and lld's MinGW driver have no lld-link `-name:value` spellings:
+/// `-entry:x` is `-e ntry:x`.
+#[test]
+fn mingw_one_dash_words_are_gnu_short_options() {
+    for program in ["x86_64-w64-mingw32-ld", "ld.lld"] {
+        let argv: &[&str] =
+            if program == "ld.lld" { &["-m", "i386pep", "a.o", "-entry:main"] } else { &["a.o", "-entry:main"] };
+        assert_eq!(parsed(program, argv).unwrap().common.entry.text(), "ntry:main", "{program}");
+    }
+    // Both take a one-dash `--output-def`, with a separate value.
+    for argv in [&["-m", "i386pep", "a.o", "-output-def", "x.def"][..], &["a.o", "-output-def", "x.def"]] {
+        let program = if argv.len() == 5 { "ld.lld" } else { "x86_64-w64-mingw32-ld" };
+        assert_eq!(parsed(program, argv).unwrap().pe.output_def.as_deref(), Some(Path::new("x.def")), "{program}");
+    }
+}
+
+/// ld64.lld spells `--lto-O` with two dashes: `-lto-O2` is `-l to-O2`; and
+/// it takes `=` at the start of a path as written.
+#[test]
+fn ld64_library_and_path_spellings() {
+    let base = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib", "a.o"];
+    let mut argv = base.to_vec();
+    argv.push("-lto-O2");
+    assert!(files(&parsed("ld64.lld", &argv).unwrap()).contains(&"to-O2"));
+    let mut argv = base.to_vec();
+    argv.extend(["=m.o", "-L=lib"]);
+    let args = parsed("ld64.lld", &argv).unwrap();
+    assert!(files(&args).contains(&"=m.o"));
+    assert!(args.common.lib_dirs.iter().any(|dir| dir == Path::new("=lib")));
+}

@@ -60,6 +60,8 @@ pub struct PeArgs {
     pub gnu_dll: bool,
     /// Packed warning-policy state; use the named accessors below.
     pub warning_flags: u8,
+    /// lld-link's warning when it turns an explicit `/incremental` off.
+    pub incremental_ignored: Option<&'static str>,
     /// GNU ld's i386 stdcall export options (`--kill-at`,
     /// `--add-stdcall-alias`, `--disable-stdcall-fixup`).
     pub stdcall: bald_pe_write_types::StdcallExports,
@@ -400,6 +402,7 @@ impl Default for PeArgs {
             gnu_dll_only: false,
             gnu_dll: false,
             warning_flags: 0,
+            incremental_ignored: None,
             stdcall: bald_pe_write_types::StdcallExports::default(),
             auto_image_base: false,
             auto_image_base_start: None,

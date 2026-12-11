@@ -47,7 +47,8 @@ pub fn parse_options<'arg>(
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
     state.common.llvm_grammar = driver.llvm();
-    if driver.llvm() {
+    // The native driver follows LLD, which reads LLD_REPRODUCE.
+    if driver.llvm() || driver == Driver::Native {
         state.common.reproduce = bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from);
     }
     state.common.cross_driver_options = driver == Driver::Native;
@@ -63,7 +64,7 @@ pub fn parse_options<'arg>(
         |request, coff| Ok(ControlFlow::Break(if coff { Reply::Coff(request) } else { Reply::Driver(request) }));
     let mut retry = None;
     while let Some((expanded, source)) =
-        retry.take().or_else(|| short_options.pop().or_else(|| argv.next()).map(|arg| (None, arg)))
+        retry.take().or_else(|| short_options.pop().or_else(|| argv.next().map(|arg| (None, arg))))
     {
         #[cfg(test)]
         ownership::dispatched(source);
@@ -129,7 +130,8 @@ pub fn parse_options<'arg>(
             let native_name = state.input.native_argv.separate_path_value(source).map_err(anyhow::Error::msg)?;
             let arg = native_name.as_deref().unwrap_or(arg);
             if driver == Driver::Coff {
-                if arg.starts_with('/') && std::path::Path::new(arg).is_file() {
+                // lld-link's option table has no bare `-`: it names an input.
+                if arg == "-" || arg.starts_with('/') && std::path::Path::new(arg).is_file() {
                     state.input.push_file(normalized.map_or(Cow::Borrowed(source), Cow::Owned));
                     continue;
                 }
@@ -275,7 +277,10 @@ pub fn parse_options<'arg>(
             }
             continue;
         }
-        if (matches!(driver, Driver::Native | Driver::Coff) || pe_gnu)
+        // GNU ld and lld's MinGW driver read `-entry:x` as `-e ntry:x`: a
+        // dash starts an lld-link option only on an lld-link command line.
+        if (matches!(driver, Driver::Native | Driver::Coff)
+            || pe_gnu && (original_arg.starts_with('/') || state.pe.lld_link && state.pe.lld_mingw))
             && last_wins!(slash::handle(original_arg, &mut state, diagnostics, &mut pe_flags))
         {
             continue;
@@ -312,14 +317,17 @@ pub fn parse_options<'arg>(
         if !syntax
             && !state.common.cross_driver_options
             && !state.macho.ld64_syntax
-            && let Some(flags) = bald_args_gnu_clusters::expand(arg)?
+            && let Some((flags, tail)) = bald_args_gnu_clusters::expand(arg, diagnostics.silenced())?
         {
-            for flag in &flags[1..] {
-                if flag.as_bytes()[1] != arg.as_bytes()[1] {
-                    diagnostics.warn(format_args!("grouped short command line options are deprecated: {arg}"));
-                }
+            // GNU checks the second letter, after `-w` has silenced it.
+            let grouped = flags[1..].iter().any(|flag| *flag != flags[0]) || tail.is_some() && flags.len() > 1;
+            if grouped && flags[0] != "-w" {
+                diagnostics.warn(format_args!("grouped short command line options are deprecated: {arg}"));
             }
-            short_options.extend(flags.into_iter().rev());
+            if let Some(tail) = tail {
+                short_options.push((Some(format!("-{}", &arg[tail..])), source));
+            }
+            short_options.extend(flags.into_iter().rev().map(|flag| (None, flag)));
             continue;
         }
         pe_flags.gnu_option(arg);

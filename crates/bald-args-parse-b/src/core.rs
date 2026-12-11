@@ -406,6 +406,15 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
         }
         return Ok(());
     }
+    if lld {
+        match value {
+            // MIPS PLT hazard barriers: lld takes the keyword on every target.
+            "hazardplt" => return Ok(()),
+            // lld changes the output for these; bald has no such output.
+            "wxneeded" | "ifunc-noplt" => return Err(msg(format!("-z {value} is not implemented"))),
+            _ => {}
+        }
+    }
     bald_args_values::handle_z_with_warning(value, &mut link.z, lld, |value| {
         if lld {
             diagnostics.warn(format_args!("unknown -z value: {value}"));

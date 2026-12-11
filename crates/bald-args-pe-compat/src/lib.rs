@@ -432,16 +432,16 @@ pub fn empty_joined(key: &str, state: &mut ParseState<'_>) -> bool {
     match key.to_ascii_lowercase().as_str() {
         "libpath" => state.input.lib_dirs.push(".".into()),
         "implib" => state.pe.out_implib = None,
-        "pdbaltpath" => state.pe.pdb_alt_path = Some(String::new()),
+        // lld-link records the PDB path itself when the alternate is empty.
+        "pdbaltpath" => state.pe.pdb_alt_path = None,
         "pdbsourcepath" => state.pe.pdb_source_path = None,
         "manifestfile" => state.pe.manifest_file = None,
         "print-symbol-order" => state.pe.print_symbol_order = None,
         "lldltocache" => state.pe.lto_cache = None,
         "dwodir" => state.pe.lto_tuning.dwo_dir = None,
         "manifestuac" => state.pe.set_manifest_uac("").expect("empty UAC resets defaults"),
-        "natvis" | "ignore" | "wholearchive" | "manifestdependency" | "discard-section"
-        | "exclude-symbols" | "includeoptional" | "includeglob" | "lto-obj-path" | "pdbstream" | "defarm64native"
-        | "wrap" => {}
+        "natvis" | "ignore" | "wholearchive" | "manifestdependency" | "discard-section" | "exclude-symbols"
+        | "includeoptional" | "includeglob" | "lto-obj-path" | "pdbstream" | "defarm64native" | "wrap" => {}
         _ => return false,
     }
     true
@@ -449,6 +449,30 @@ pub fn empty_joined(key: &str, state: &mut ParseState<'_>) -> bool {
 
 pub fn incremental_ref_warning(state: &ParseState<'_>, explicit_ref: bool) -> bool {
     state.pe.lld_link && state.elf_link.incremental && explicit_ref && state.elf_layout.gc_sections
+}
+
+/// An explicit /incremental is ignored, with lld-link's warning, beside
+/// /profile, /order, or an explicit REF or ICF. As in link.exe, the REF
+/// that is the default without /debug does not turn it off.
+pub fn lld_incremental_override(state: &mut ParseState<'_>, explicit_ref: bool, explicit_icf: bool) {
+    if !state.elf_link.incremental {
+        return;
+    }
+    let profile = state.pe.profile;
+    let gc = explicit_ref && state.elf_layout.gc_sections;
+    let icf = explicit_icf && state.common.icf.mode() != bald_args_common::IcfArg::None;
+    state.pe.incremental_ignored = if profile {
+        Some("ignoring '/incremental' due to '/profile' specification")
+    } else if !state.pe.order.is_empty() {
+        Some("ignoring '/incremental' due to '/order' specification")
+    } else if gc {
+        Some("ignoring '/incremental' because REF is enabled; use '/opt:noref' to disable")
+    } else if icf {
+        Some("ignoring '/incremental' because ICF is enabled; use '/opt:noicf' to disable")
+    } else {
+        None
+    };
+    state.elf_link.incremental = state.pe.incremental_ignored.is_none();
 }
 
 /// Last-wins SDK path options use an empty joined value to cancel an earlier one.
