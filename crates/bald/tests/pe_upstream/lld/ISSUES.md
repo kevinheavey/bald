@@ -43,7 +43,7 @@ The PE repairs cover all 19 findings. Fifteen original fixtures are enabled, inc
 
 The audit used Bald [6dea93c3f6](https://github.com/kevinheavey/bald/commit/6dea93c3f6), the LLVM LLD 23.1.1 fixtures, and LLVM tools and reference LLD 23.1.8 on Linux. The strict run preserved the upstream checks. On a targeted rerun, all 22 confirmed fixtures failed against Bald and passed against reference LLD. A scratch run recorded failing FileCheck comparisons and continued through later commands while their required exit statuses held. Targeted probes then compared PE headers, relocation targets, disassembly, PDB records, and reproduction archive contents. The matching LLVM helper and libLTO were selected explicitly for the LTO checks that needed them.
 
-The register assigns each fixture one assessment for the strongest substantiated finding. For example, the ordinary ARM64 branch in arm64-dynamicbase.s reaches the expected rejection, and the ARM64EC and ARM64X branches are gated by missing target support. The 24 unresolved cases retain the question that the current evidence leaves open.
+The original register assigns each fixture one assessment for the strongest finding at the time of the audit. For example, the ordinary ARM64 branch in arm64-dynamicbase.s reaches the expected rejection, and the ARM64EC and ARM64X branches are gated by missing target support. Targeted probes of the 24 cases initially left unresolved confirmed six additional Bald issues across eight fixtures. [Follow-up results for all 24 cases](FOLLOW-UP.md)
 
 This command runs the weak-entry regression with the LLVM tools and Bald's LLVM helper configured. [Toolchain setup](../README.md#llvm-lld)
 
