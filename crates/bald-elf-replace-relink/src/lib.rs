@@ -32,6 +32,7 @@ pub struct Attempt<'a> {
     icf: bool,
     /// The link rewrites code by what its bytes are: branches to branches; errata or landing pads.
     coded: (bool, bool),
+    rewrite_endbr: bool,
     /// Only those no symbol of which has its address taken (`--icf=safe`).
     icf_safe: bool,
     property_options: bald_elf_replace_properties::Options,
@@ -133,6 +134,7 @@ pub fn prepare<'cmd>(
             || elf.dynamic.version_script.is_some(),
         shared,
         icf: args.common.icf != bald_args_common::IcfArg::None,
+        rewrite_endbr: elf.linking.z_flags.cet.rewrite_endbr,
         coded: (
             elf.optimization.branch_to_branch,
             (elf.optimization.fix_cortex_a53_843419 || elf.optimization.fix_cortex_a53_835769)
@@ -250,6 +252,13 @@ fn place(
         || hidden_call_proof.get_or_init(|| bald_elf_replace_state::calls::read(cache_path, &loaded.generation));
     let has_hidden_calls = || load_hidden_calls().as_ref().is_ok_and(|proof| !proof.is_empty());
     let mut parsed = bald_elf_replace_image::Image::parse(image)?;
+    // A full link can rewrite individual landing pads even when another
+    // input cleared the image-wide feature bit. Restore them on address
+    // takes and keep them on forwarding jumps. GNU ignores this option
+    // outside x86-64, while LLD also supports AArch64.
+    parsed.ibt |= attempt.rewrite_endbr
+        && (parsed.elf.header.machine == bald_elf_types::EM_X86_64
+            || attempt.lld && parsed.elf.header.machine == bald_elf_types::EM_AARCH64);
     let keys = cache.name_hash_keys().ok_or("no cache name keys")?;
     let mut precomputed = precomputed;
     // Only a previous selection on this exact command establishes unique
