@@ -608,6 +608,15 @@ IR input that no plugin claims. Plugins are never ignored silently:
 - `.drectve` takes lld-link's image settings (`/SUBSYSTEM`, `/STACK`,
   `/ENTRY`, `/RELEASE`); `/HEAP`, `/GUARD` and `/OPT` there are refused.
   GNU-style links ignore these.
+- **Section declarations** (an undefined section symbol naming a section)
+  resolve as in lld-link 23: to an empty contribution of that name, its name
+  cut to eight bytes. Unlike lld-link, a live reference to one keeps every
+  same-named contribution alive under `/OPT:REF`, as link.exe does, so code
+  that reads a section through its start finds its contents. lld-link
+  collects them and, if the section ends up empty, rejects the reference.
+- An input `.reloc` contribution has no address in lld-link links (lld-link
+  replaces it with the base relocations), so a reference to it is an error.
+  GNU-style links keep `*(.reloc)`, as GNU ld's script does.
 - `/MERGE:source=destination` also handles import, export, exception, TLS and
   constructor sections; merges involving `.rsrc` or `.reloc` are rejected.
 - Images match lld-link in instruction graphs and directories but are not
