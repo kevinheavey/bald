@@ -34,19 +34,14 @@ pub fn total(cache: Option<&Path>, inputs: &[Input<'_>], price: impl FnOnce() ->
 }
 
 /// The cache file's device, inode and creation time: a full link writes a
-/// new file, which a later one may not reuse all of.
-#[cfg(unix)]
+/// new file, which a later one may not reuse all of. On Windows the inode is
+/// the handle's file index; creation time alone would not do there, as NTFS
+/// tunnelling gives a file created at a just-freed name the old one's.
 fn identity(cache: &Path) -> Option<[u64; 2]> {
-    use std::os::unix::fs::MetadataExt as _;
-    let metadata = std::fs::metadata(cache).ok()?;
+    let (metadata, identity) = bald_input_cache_io::stat_path(cache)?;
     let born = metadata.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
-    let device = metadata.dev() ^ metadata.ino().rotate_left(32);
-    Some([device, u64::try_from(born).ok()?.wrapping_add(metadata.ino())])
-}
-
-#[cfg(not(unix))]
-fn identity(_cache: &Path) -> Option<[u64; 2]> {
-    None
+    let device = identity.device ^ identity.inode.rotate_left(32);
+    Some([device, u64::try_from(born).ok()?.wrapping_add(identity.inode)])
 }
 
 /// What pricing reads of the inputs: each one's kind and path or name.
