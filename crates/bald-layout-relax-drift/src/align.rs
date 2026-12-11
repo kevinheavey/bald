@@ -96,8 +96,8 @@ fn plan(files: &[FileRef<'_>], layout: &Layout<'_>, fixed: &Deletions) -> Result
             }
             if deletions.len() != ranges.len() {
                 deletions.sort_unstable();
-                let rebases = old.map_or_else(Vec::new, |d| d.register_rebases().to_vec());
-                let next = SectionDels::try_with_rebase(deletions, rebases)
+                let rebases = old.map(|d| d.register_rebases().clone()).unwrap_or_default();
+                let next = SectionDels::try_with_sorted(deletions, rebases)
                     .ok_or_else(|| anyhow::anyhow!("{}: overlapping ALIGN deletion ranges", object.name))?;
                 result.insert(id, next);
             }
