@@ -15285,6 +15285,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
+ "bald-rayon",
  "memmap2",
  "rustc-hash",
 ]
@@ -15351,6 +15352,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-write-plan",
  "bald-pe-write-prepare",
+ "bald-rayon",
  "bald-test-support-pe",
  "tempfile",
  "twox-hash",
@@ -15436,6 +15438,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-incr-model",
  "bald-pe-incr-state",
+ "bald-rayon",
  "bald-relink-reason",
  "rustc-hash",
 ]

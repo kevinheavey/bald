@@ -21,8 +21,9 @@ pub fn stand_ins(
     given_up: &[Pinned],
     pdb: bool,
 ) -> Result<(), String> {
+    use rayon::prelude::*;
     let defined: Vec<(usize, FxHashSet<u128>)> =
-        objects.iter().map(|(index, object)| (*index, defined_keys(object))).collect();
+        objects.par_iter().map(|(index, object)| (*index, defined_keys(object))).collect();
     let owns = |index: usize, key: u128| {
         state.objects[index].detail.as_ref().is_some_and(|detail| detail.pinned.iter().any(|pin| pin.key == key))
     };

@@ -15,6 +15,7 @@ bald-coff-types.workspace = true
 bald-pe-comdat.workspace = true
 bald-pe-incr-state.workspace = true
 bald-relink-reason.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]

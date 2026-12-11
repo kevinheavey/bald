@@ -127,23 +127,30 @@ pub mod provide;
 /// now. Then the shared COMDATs they gave up that something else uses:
 /// each old copy stands for another object's (`provide`).
 pub fn given_up(state: &State, objects: &[(usize, CoffObject<'_>)]) -> (FxHashMap<u128, Pinned>, Vec<Pinned>) {
+    use rayon::prelude::*;
+    // Each object's, in parallel, then gathered in object order.
+    let each: Vec<Vec<(bool, &Pinned)>> = (objects.par_iter())
+        .map(|(index, object)| {
+            let Some(detail) = &state.objects[*index].detail else {
+                return Vec::new();
+            };
+            let defined = defined_keys(object);
+            (detail.pinned.iter())
+                .filter(|pin| !defined.contains(&pin.key) && !state.movable(pin.key))
+                .map(|pin| {
+                    let slot = state.slot_of(detail, pin.rva);
+                    (slot.is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key)), pin)
+                })
+                .collect()
+        })
+        .collect();
     let mut out = FxHashMap::default();
     let mut comdats = Vec::new();
-    for (index, object) in objects {
-        let Some(detail) = &state.objects[*index].detail else {
-            continue;
-        };
-        let defined = defined_keys(object);
-        for pin in &detail.pinned {
-            if defined.contains(&pin.key) || state.movable(pin.key) {
-                continue;
-            }
-            let comdat = state.slot_of(detail, pin.rva).is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key));
-            if comdat {
-                comdats.push(pin.clone());
-            } else {
-                out.insert(pin.key, pin.clone());
-            }
+    for (comdat, pin) in each.into_iter().flatten() {
+        if comdat {
+            comdats.push(pin.clone());
+        } else {
+            out.insert(pin.key, pin.clone());
         }
     }
     (out, comdats)
@@ -185,12 +192,15 @@ pub fn vacated(
 }
 
 pub(crate) fn defined_keys(object: &CoffObject<'_>) -> FxHashSet<u128> {
-    object
-        .symbols
-        .iter()
-        .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-        .map(|s| name_key(object.symbol_name(s)))
-        .collect()
+    use rayon::prelude::*;
+    let defined = |s: &&bald_coff_types::Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
+    let key = |s: &bald_coff_types::Symbol| name_key(object.symbol_name(s));
+    // A Debug object defines tens of thousands of names to hash.
+    if object.symbols.len() < 4096 {
+        object.symbols.iter().filter(defined).map(key).collect()
+    } else {
+        object.symbols.par_iter().filter(defined).map(key).collect()
+    }
 }
 
 /// Whether anything needs pulling in: a name the objects need that nothing
@@ -204,22 +214,21 @@ fn needed_keys(
     objects: &[(usize, CoffObject<'_>)],
     given_up: &FxHashMap<u128, Pinned>,
 ) -> FxHashSet<u128> {
-    let defined: FxHashSet<u128> = objects.iter().flat_map(|(_, o)| defined_keys(o)).collect();
+    use rayon::prelude::*;
+    let defined: FxHashSet<u128> = objects.par_iter().map(|(_, o)| defined_keys(o)).flatten().collect();
     let importable = |key: u128| state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok();
     let mut needed: FxHashSet<u128> = given_up.keys().copied().filter(|key| !defined.contains(key)).collect();
-    for (_, object) in objects {
-        for symbol in &object.symbols {
+    needed.par_extend(objects.par_iter().flat_map_iter(|(_, object)| {
+        object.symbols.iter().filter_map(|symbol| {
             // Undefined externals (not commons, not weak) the link must resolve.
             if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
-                continue;
+                return None;
             }
             let key = name_key(object.symbol_name(symbol));
             let unresolved = state.resolve_key(key).is_none() || state.weak_default(key);
-            if unresolved && !defined.contains(&key) && !importable(key) {
-                needed.insert(key);
-            }
-        }
-    }
+            (unresolved && !defined.contains(&key) && !importable(key)).then_some(key)
+        })
+    }));
     needed
 }
 
@@ -290,26 +299,24 @@ pub fn new_references(state: &State, objects: &[(usize, CoffObject<'_>)]) -> FxH
         state.importable.names.binary_search_by_key(&key, |e| e.0).is_ok()
             && !matches!(state.resolve_key(key), Some(bald_pe_incr_model::Resolved::Defined { .. }))
     };
-    let mut out = FxHashSet::default();
-    for (index, object) in objects {
-        for symbol in &object.symbols {
-            if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
-                continue;
-            }
-            let key = name_key(object.symbol_name(symbol));
-            // A weak external's default is `needed`'s to handle. A name whose
-            // first definer in the archives is an import member pulls only
-            // that member (`shadowed` passes it by), never an object.
-            if state.resolve_key(key).is_none() || state.weak_default(key) || out.contains(&key) || importable(key) {
-                continue;
-            }
-            let known = bald_pe_incr_live_users::uses(state, key, *index as u32) == Some(true);
-            if !known {
-                out.insert(key);
-            }
-        }
-    }
-    out
+    use rayon::prelude::*;
+    (objects.par_iter())
+        .flat_map_iter(|(index, object)| {
+            object.symbols.iter().filter_map(move |symbol| {
+                if symbol.section_number != 0 || symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.value != 0 {
+                    return None;
+                }
+                let key = name_key(object.symbol_name(symbol));
+                // A weak external's default is `needed`'s to handle. A name whose
+                // first definer in the archives is an import member pulls only
+                // that member (`shadowed` passes it by), never an object.
+                if state.resolve_key(key).is_none() || state.weak_default(key) || importable(key) {
+                    return None;
+                }
+                (bald_pe_incr_live_users::uses(state, key, *index as u32) != Some(true)).then_some(key)
+            })
+        })
+        .collect()
 }
 
 /// Why a patch must link in full: a library's first definer of a name in
