@@ -1,0 +1,11 @@
+# The grid starts a fresh linker for every case. Dynamic links repeatedly
+# parse the sysroot DSOs and resolve their names, even for tiny test inputs.
+[profile.dev.package]
+bald-dso-definitions = { opt-level = 1 }
+bald-dso-gnu-hash = { opt-level = 1 }
+bald-dynamic = { opt-level = 1 }
+bald-input-name = { opt-level = 1 }
+bald-resolve-dso-types = { opt-level = 1 }
+bald-resolve-names = { opt-level = 1 }
+bald-resolve-run = { opt-level = 1 }
+bald-resolve-types = { opt-level = 1 }

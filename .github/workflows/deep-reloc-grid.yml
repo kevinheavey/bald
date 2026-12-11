@@ -60,7 +60,7 @@ jobs:
       - name: Build the debug linker
         # Each cell launches bald twice. Fix the test binary's load address so
         # the ELF loader can reuse its pointer tables across those processes.
-        run: cargo rustc --locked -p bald --bin bald -- -C link-arg=-no-pie
+        run: &build-grid-linker cargo rustc --config scripts/reloc-grid/linker-profile.toml --locked -p bald --bin bald -- -C link-arg=-no-pie
       - name: Archive bald and the pinned reference LLD
         run: |
           debug="$PWD/target/debug"
@@ -163,7 +163,7 @@ jobs:
           rust: ${{ needs.build-linker.result == 'skipped' }}
       - name: Build the debug linker
         if: needs.build-linker.result == 'skipped'
-        run: cargo rustc --locked -p bald --bin bald -- -C link-arg=-no-pie
+        run: *build-grid-linker
       - uses: actions/download-artifact@v8
         if: needs.build-linker.result == 'success'
         with:
