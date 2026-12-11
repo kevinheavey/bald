@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-layout-gnu-got-exports.workspace = true
 bald-elf-replace-relay.workspace = true
 bald-elf-replace-moves.workspace = true

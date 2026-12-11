@@ -43,7 +43,9 @@ pub fn dropped(
     let drops = |entry: &EntryView<'_>| {
         entry.meta.iter().any(|m| m.flags & DEFINES != 0 && dropped.contains(&(m.len, m.h, m.c)))
     };
-    if dropped.is_empty() || !recorded.par_iter().any(|&(path, entry)| drops(entry) && lazy(path)) {
+    if dropped.is_empty()
+        || !bald_par::temp_root(|par| par.iter(recorded).any(|&(path, entry)| drops(entry) && lazy(path)))
+    {
         return Ok(());
     }
     let inputs: Vec<Input<'_>> = (recorded.iter())

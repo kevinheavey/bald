@@ -124,7 +124,7 @@ pub fn print_dependencies(inputs: DependencyInputs<'_, '_>) -> Result<()> {
         }
         Ok(out)
     };
-    let lines = (0..files.len()).into_par_iter().map(file_lines).collect::<Result<Vec<_>>>()?;
+    let lines = bald_par::temp_root(|par| par.into_iter(0..files.len()).map(file_lines).collect::<Result<Vec<_>>>())?;
     let stdout = std::io::stdout();
     let mut out = std::io::BufWriter::new(stdout.lock());
     out.write_all(HEADER.as_bytes())?;

@@ -43,7 +43,12 @@ pub(crate) fn copies_still_read(
 /// local (LLD's, one that exports dynamically, one with a version script)
 /// leaves another object's definition of the name so: a strong one that
 /// wins over the changed object's weak one, which a full link finds.
-pub(crate) fn shadowed(image: &Image<'_>, changed: &[Changed<'_>], new: &FxHashSet<Vec<u8>>) -> Result<(), String> {
+pub(crate) fn shadowed(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    changed: &[Changed<'_>],
+    new: &FxHashSet<Vec<u8>>,
+) -> Result<(), String> {
     let Some(table) = image.symtab.filter(|_| !new.is_empty()) else {
         return Ok(());
     };
@@ -62,7 +67,7 @@ pub(crate) fn shadowed(image: &Image<'_>, changed: &[Changed<'_>], new: &FxHashS
             && !(symbol.kind() != bald_elf_types::STT_TLS && own(symbol.value))
     };
     let symbols = image.symbols().ok_or("the image symbols are unreadable")?;
-    match symbols.par_iter().find_first(shadow) {
+    match par.iter(symbols).find_first(shadow) {
         Some(symbol) => {
             let name = String::from_utf8_lossy(image.elf.symbol_name(table, *symbol).unwrap_or_default());
             Err(format!("{name} is also a local of the image, which a full link may choose"))

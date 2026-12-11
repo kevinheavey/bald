@@ -74,6 +74,7 @@ fn before(shelf: &Shelf<'_, '_, '_>, c: &Changed<'_>, key: &dyn Fn(&[u8]) -> Key
 /// The names of `keys`: those the changed objects still hold or the image
 /// binds (`bound`), and the image's own definitions for the rest.
 fn named(
+    par: &bald_par::Par,
     image: &Image<'_>,
     (changed, bound): (&[Changed<'_>], &FxHashSet<&[u8]>),
     keys: &FxHashSet<Key>,
@@ -85,7 +86,7 @@ fn named(
     // A large image has a million names to hash: only for a name the
     // changed objects hold no longer.
     if let (Some(table), Some(symbols)) = (image.symtab.filter(|_| names.len() < keys.len()), image.symbols()) {
-        let defined = symbols.par_iter().filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF));
+        let defined = par.iter(symbols).filter(|symbol| symbol.shndx != u32::from(SHN_UNDEF));
         let of_image = defined.filter_map(|symbol| image.elf.symbol_name(table, *symbol));
         names.extend(of_image.filter(|name| keys.contains(&key(name))).collect::<Vec<_>>());
     }
@@ -177,7 +178,9 @@ pub fn settle(
         (c.old.present.is_none() && c.old.globals.contains_key(name)) || (0..c.object.symbols.len()).any(laid_out)
     };
     let mut defined: FxHashSet<Vec<u8>> = match &went {
-        Some(went) if !went.is_empty() => named(image, (changed, &bound), went, &key).into_iter().collect(),
+        Some(went) if !went.is_empty() => {
+            bald_par::temp_root(|par| named(par, image, (changed, &bound), went, &key)).into_iter().collect()
+        }
         _ => FxHashSet::default(),
     };
     defined.retain(|name| !bound.contains(name.as_slice()));

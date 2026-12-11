@@ -46,13 +46,13 @@ pub fn recorded<'a, 'l>(loaded: &'a Loaded<'l>, key: &str) -> Option<&'a bald_in
     // Stable forms told once per cache, the first key of each kept, in shards on every core.
     type Told = ((usize, [u8; 16]), Vec<FxHashMap<String, Vec<u8>>>);
     const SHARDS: usize = 64;
-    static STABLE: std::sync::OnceLock<Told> = std::sync::OnceLock::new();
+    static STABLE: bald_par::RaceOnce<Told> = bald_par::RaceOnce::new();
     let shard = |s: &str| (std::hash::BuildHasher::hash_one(&rustc_hash::FxBuildHasher, s) % SHARDS as u64) as usize;
     let this = (std::ptr::from_ref(loaded) as usize, loaded.generation);
-    let told = || {
+    let told = |par: &bald_par::Par| {
         let entries: Vec<_> = loaded.index.keys().collect();
         let stable: Vec<(usize, String)> =
-            entries.par_iter().map(|name| stable(&String::from_utf8_lossy(name))).map(|s| (shard(&s), s)).collect();
+            par.iter(&entries).map(|name| stable(&String::from_utf8_lossy(name))).map(|s| (shard(&s), s)).collect();
         let fill = |at: usize| {
             let mut first = FxHashMap::default();
             for ((_, stable), name) in stable.iter().zip(&entries).filter(|((of, _), _)| *of == at) {
@@ -60,16 +60,20 @@ pub fn recorded<'a, 'l>(loaded: &'a Loaded<'l>, key: &str) -> Option<&'a bald_in
             }
             first
         };
-        (this, (0..SHARDS).into_par_iter().map(fill).collect())
+        (this, par.into_iter(0..SHARDS).map(fill).collect())
     };
-    loaded.index.get(key.as_bytes()).or_else(|| match bald_elf_replace_elf::made(&STABLE, told) {
-        (of, first) if *of == this => loaded.index.get(first[shard(key)].get(key)?.as_slice()),
-        // Another link's cache in this process: looked through.
-        _ => {
-            let same = |(name, _): &(&&[u8], _)| stable(&String::from_utf8_lossy(name)) == key;
-            let entries: Vec<_> = loaded.index.iter().collect();
-            entries.par_iter().find_first(|entry| same(entry)).map(|&(_, entry)| entry)
-        }
+    // Told outside the cell, on every core: two links asking at once may
+    // both tell them, and one is kept.
+    loaded.index.get(key.as_bytes()).or_else(|| {
+        bald_par::temp_root(|par| match STABLE.get_or_init(par, told) {
+            (of, first) if *of == this => loaded.index.get(first[shard(key)].get(key)?.as_slice()),
+            // Another link's cache in this process: looked through.
+            _ => {
+                let same = |(name, _): &(&&[u8], _)| stable(&String::from_utf8_lossy(name)) == key;
+                let entries: Vec<_> = loaded.index.iter().collect();
+                par.iter(&entries).find_first(|entry| same(entry)).map(|&(_, entry)| entry)
+            }
+        })
     })
 }
 
@@ -90,7 +94,7 @@ fn order_of(entry: &bald_input_cache_format::EntryView<'_>) -> Option<u64> {
 /// every core: an edit of a hundred objects asks it of thousands.
 pub fn orders<'l>(loaded: &Loaded<'l>) -> FxHashMap<&'l [u8], u64> {
     let entries: Vec<_> = loaded.index.iter().collect();
-    entries.par_iter().filter_map(|&(&key, entry)| Some((key, order_of(entry)?))).collect()
+    bald_par::temp_root(|par| par.iter(&entries).filter_map(|&(&key, entry)| Some((key, order_of(entry)?))).collect())
 }
 
 pub fn from_state(state: &State, key: &str) -> Option<Old> {
@@ -628,244 +632,252 @@ pub fn changed_objects<'a, 'l>(
     changes: &'a ForeignChanges,
     (remembered, keys): (&[(String, u64)], &std::sync::OnceLock<AllRecordedKeys<'l, 'l>>),
 ) -> Result<Found<'a>, String> {
-    let loose_object = |input: &ChangedInput, added: &[String]| -> Option<Result<Input<'a>, String>> {
-        let bytes: &'static [u8] = input.data;
-        let key = (!bytes.starts_with(b"!<arch>\n")).then(|| stable(&input.cache_path))?;
-        let old = match state.and_then(|s| from_state(s, &key)) {
-            Some(old) => changed(old, image, loaded, &key),
-            None if added.contains(&input.cache_path) => Ok(Old::default()),
-            None => from_cache(loaded, image, state, &input.cache_path, None, bytes),
-        };
-        let rekey = Some(stable(&input.path)).filter(|now| *now != key);
-        Some(old.map(|old| Input { key, rekey, hash: bald_input_fingerprint::probe_hash(bytes), data: bytes, old }))
-    };
-    // A lone loose object has no archive members to discover or fingerprint.
-    // Use the same admission bounds and recover its old placement on this thread.
-    if let [input] = changes.files.as_slice()
-        && changes.churn.is_none()
-        && !input.data.starts_with(b"!<arch>\n")
-    {
-        sooner(input.data.len(), image.elf.data.len(), || rustc(loaded))?;
-        fewer(1, image.elf.data.len(), loaded)?;
-        if let Some(object) = loose_object(input, &[]) {
-            return Ok((vec![object?], Vec::new()));
-        }
-    }
-    let mut found = Vec::new();
-    let mut pending = Vec::new();
-    let imports = image.import_names();
-    // The ledger, in key order, is searched (a map of 74,000 took 5 ms); what this link remembered stands over it.
-    let remembered: FxHashMap<&str, u64> = remembered.iter().map(|(key, hash)| (key.as_str(), *hash)).collect();
-    let ledger = state.map_or(&[][..], |s| s.unchanged.as_slice());
-    let listed = |key: &str| ledger.binary_search_by(|(known, _)| known.as_str().cmp(key)).ok().map(|at| ledger[at].1);
-    let known = |key: &str| remembered.get(key).copied().or_else(|| listed(key));
-    let mut verified = Vec::new();
-    let records: FxHashMap<&str, &bald_elf_replace_state::Object> =
-        (state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
-    // All rebuilt archives share the same cache index. Recover renamed member
-    // keys in one pass, rather than rescanning every path for each archive.
-    // A Rust build rebuilds every library that depends on the one edited,
-    // each of one or two members: gigabytes to hash to find the few that
-    // changed, on every core and not a library at a time.
-    let rebuilt: Vec<&[u8]> = (changes.files.iter().filter(|input| input.data.starts_with(b"!<arch>\n")))
-        .flat_map(|input| {
-            let (keys, records) = (keys.get_or_init(|| AllRecordedKeys::new(loaded)), &records);
-            let told = move |name: &str| {
-                let now = format!("{}({name})", input.cache_path);
-                records.contains_key(stable(&now).as_str()) || keys.get(&now).is_some()
+    bald_par::temp_root(|par| {
+        let loose_object = |input: &ChangedInput, added: &[String]| -> Option<Result<Input<'a>, String>> {
+            let bytes: &'static [u8] = input.data;
+            let key = (!bytes.starts_with(b"!<arch>\n")).then(|| stable(&input.cache_path))?;
+            let old = match state.and_then(|s| from_state(s, &key)) {
+                Some(old) => changed(old, image, loaded, &key),
+                None if added.contains(&input.cache_path) => Ok(Old::default()),
+                None => from_cache(loaded, image, state, &input.cache_path, None, bytes),
             };
-            let members = regular_members(input.data).unwrap_or_default();
-            members.into_iter().filter(move |&(name, _)| told(name)).map(|(_, member)| member)
-        })
-        .collect();
-    let extent = |bytes: &[u8]| (bytes.as_ptr() as usize, bytes.len());
-    // What the hash of a wide archive was made of is not made again.
-    let mut digests: FxHashMap<(usize, usize), u64> = FxHashMap::default();
-    for input in &changes.files {
-        let noted = bald_input_fingerprint::archive::members(input.data, input.content_hash);
-        let start = input.data.as_ptr() as usize;
-        digests.extend(noted.iter().flat_map(|noted| noted.iter()).map(|&(at, size, hash)| ((start + at, size), hash)));
-    }
-    let unread: Vec<&[u8]> = rebuilt.iter().copied().filter(|member| !digests.contains_key(&extent(member))).collect();
-    let read: Vec<_> =
-        unread.par_iter().map(|member| (extent(member), bald_input_fingerprint::probe_hash(member))).collect();
-    digests.extend(read);
-    let hash = |bytes: &[u8]| {
-        digests.get(&extent(bytes)).copied().unwrap_or_else(|| bald_input_fingerprint::probe_hash(bytes))
-    };
-    // The proof that a member the link recorded is what it was reads the
-    // member whole: for every library's at once too, not a library at a time.
-    let told: Vec<(&ChangedInput, &str, &[u8])> = (changes.files.iter())
-        .filter(|input| input.data.starts_with(b"!<arch>\n"))
-        .flat_map(|input| regular_members(input.data).unwrap_or_default().into_iter().map(move |(n, m)| (input, n, m)))
-        .collect();
-    let all = keys.get();
-    let proved: FxHashMap<(usize, usize), bool> = (told.par_iter())
-        .filter_map(|&(input, name, member)| {
-            let now = format!("{}({name})", input.cache_path);
-            let key = stable(&now);
-            let recorded = all?.get(&now).filter(|_| !records.contains_key(key.as_str()))?;
-            let same = known(key.as_str()) == Some(hash(member));
-            (!same).then(|| {
-                (extent(member), member_unchanged(loaded, image.elf.data, &candidate(input), &recorded, member))
-            })
-        })
-        .collect();
-    // A member not proved to be what it was changed: an edit of more than
-    // a patch places is told so before any of them is found in the image.
-    let differing: usize = proved.iter().filter(|&(_, &same)| !same).map(|(&(_, size), _)| size).sum();
-    let driver = std::cell::OnceCell::new();
-    let rustc = || *driver.get_or_init(|| rustc(loaded));
-    // So did a member a patch placed that hashes otherwise than it did.
-    let placed = |&&(input, name, member): &&(&ChangedInput, &str, &[u8])| {
-        let key = stable(&format!("{}({name})", input.cache_path));
-        records.get(key.as_str()).is_some_and(|record| record.hash != hash(member))
-    };
-    let placed: Vec<usize> = told.par_iter().filter(placed).map(|&(_, _, member)| member.len()).collect();
-    sooner(loose(changes) + differing + placed.iter().sum::<usize>(), image.elf.data.len(), rustc)?;
-    // Or more of them: before where each was is found.
-    let objects = changes.files.iter().filter(|input| !input.data.starts_with(b"!<arch>\n")).count();
-    let members = proved.values().filter(|&&same| !same).count() + placed.len();
-    fewer(objects + members, image.elf.data.len(), loaded)?;
-    // A codegen unit rustc stopped making defines nothing now; one it
-    // started making is a new object.
-    let (added, units_removed) = match &changes.churn {
-        Some(churn) => (churn.added.as_slice(), churn.removed.as_slice()),
-        None => (&[][..], &[][..]),
-    };
-    let mut rebuilt = loose(changes);
-    let sooner = |bytes: usize| sooner(bytes, image.elf.data.len(), rustc);
-    sooner(rebuilt)?;
-    for path in units_removed {
-        let key = stable(path);
-        let old = match state.and_then(|s| from_state(s, &key)) {
-            Some(old) => old,
-            None => from_cache(loaded, image, state, path, None, bald_elf_replace_object::empty())?,
+            let rekey = Some(stable(&input.path)).filter(|now| *now != key);
+            Some(old.map(|old| Input { key, rekey, hash: bald_input_fingerprint::probe_hash(bytes), data: bytes, old }))
         };
-        let old = changed(old, image, loaded, &key)?;
-        found.push(Input { key, rekey: None, hash: 0, data: bald_elf_replace_object::empty(), old });
-    }
-    // Where each loose object was, and its hash: for all of them at once.
-    // An edit to a C++ template rebuilds an object for every instantiation.
-    let placed: Vec<_> = changes.files.par_iter().map(|input| loose_object(input, added)).collect();
-    for (input, placed) in changes.files.iter().zip(placed) {
-        let bytes: &'static [u8] = input.data;
-        if let Some(placed) = placed {
-            found.push(placed?);
-            continue;
-        }
-        // A membership-changing patch records a later population than the
-        // cold archive blob. Its caller must revalidate that whole selection.
-        if state.is_some_and(|s| s.selected_members.is_some()) {
-            continue;
-        }
-        let keys = keys.get_or_init(|| AllRecordedKeys::new(loaded));
-        let members = regular_members(bytes).ok_or("a changed archive is malformed")?;
-        // rustc gives a crate's items to codegen units as it sees fit: an
-        // rlib's members may come and go. A member that went defines
-        // nothing now; one that came is selected when something needs it.
-        if members.iter().any(|&(name, _)| name == "lib.rmeta") {
-            let already =
-                found.len() + pending.iter().map(|(_, changes): &(usize, Vec<_>)| changes.len()).sum::<usize>();
-            found.extend(removed(loaded, image, state, (&input.cache_path, &members), keys, already)?);
-            // A member the link did not select is selected for a name the
-            // image takes from a shared library, if it now defines one.
-            let unselected =
-                (members.iter()).filter(|(name, _)| keys.get(&format!("{}({name})", input.cache_path)).is_none());
-            for (_, member) in unselected {
-                let Some((symtab, strtab, first_global)) = symbol_tables(member) else {
-                    continue;
-                };
-                let imported = (first_global..symtab.len() / SYMBOL_SIZE)
-                    .filter_map(|i| Symbol::read(symtab, i * SYMBOL_SIZE))
-                    .filter(|symbol| symbol.in_section())
-                    .filter_map(|symbol| string(strtab, symbol.name))
-                    .find(|name| imports.contains(name));
-                if let Some(name) = imported {
-                    return Err(format!(
-                        "an archive member the link did not select defines {}, which the image imports",
-                        String::from_utf8_lossy(name)
-                    ));
-                }
-            }
-        } else {
-            // The members a full link would select are the ones it did.
-            let recorded_blob = (loaded.index.get(input.cache_path.as_bytes()))
-                .map(|entry| entry.patch)
-                .ok_or("a changed archive is not one the cache recorded")?;
-            let blob = archive_blob(&input.cache_path, bytes, |key| {
-                keys.get(key).is_some() || records.contains_key(stable(key).as_str())
-            })
-            .ok_or("a changed archive is malformed")?;
-            if blob != recorded_blob {
-                return Err("an archive's membership, or what an unselected member defines, changed".into());
+        // A lone loose object has no archive members to discover or fingerprint.
+        // Use the same admission bounds and recover its old placement on this thread.
+        if let [input] = changes.files.as_slice()
+            && changes.churn.is_none()
+            && !input.data.starts_with(b"!<arch>\n")
+        {
+            sooner(input.data.len(), image.elf.data.len(), || rustc(loaded))?;
+            fewer(1, image.elf.data.len(), loaded)?;
+            if let Some(object) = loose_object(input, &[]) {
+                return Ok((vec![object?], Vec::new()));
             }
         }
-        let candidate = candidate(input);
-        // Which members changed, and where each was: a placed member by its
-        // hash, a recorded one by the cache's proof.
-        let verdicts: Vec<Verdict<'_>> = (members.par_iter())
-            .map(|&(name, member)| {
-                let now = format!("{}({name})", input.cache_path);
-                let key = stable(&now);
-                if let Some(record) = records.get(key.as_str()) {
-                    let digest = hash(member);
-                    if record.hash == digest {
-                        return Verdict::Same;
-                    }
-                    return Verdict::Changed(key.clone(), digest, member, Origin::Placed(key));
-                }
-                let Some(recorded) = keys.get(&now) else {
-                    return Verdict::Same; // a member the full link did not select
+        let mut found = Vec::new();
+        let mut pending = Vec::new();
+        let imports = image.import_names();
+        // The ledger, in key order, is searched (a map of 74,000 took 5 ms); what this link remembered stands over it.
+        let remembered: FxHashMap<&str, u64> = remembered.iter().map(|(key, hash)| (key.as_str(), *hash)).collect();
+        let ledger = state.map_or(&[][..], |s| s.unchanged.as_slice());
+        let listed =
+            |key: &str| ledger.binary_search_by(|(known, _)| known.as_str().cmp(key)).ok().map(|at| ledger[at].1);
+        let known = |key: &str| remembered.get(key).copied().or_else(|| listed(key));
+        let mut verified = Vec::new();
+        let records: FxHashMap<&str, &bald_elf_replace_state::Object> =
+            (state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
+        // All rebuilt archives share the same cache index. Recover renamed member
+        // keys in one pass, rather than rescanning every path for each archive.
+        // A Rust build rebuilds every library that depends on the one edited,
+        // each of one or two members: gigabytes to hash to find the few that
+        // changed, on every core and not a library at a time.
+        let rebuilt: Vec<&[u8]> = (changes.files.iter().filter(|input| input.data.starts_with(b"!<arch>\n")))
+            .flat_map(|input| {
+                let (keys, records) = (keys.get_or_init(|| AllRecordedKeys::new(loaded)), &records);
+                let told = move |name: &str| {
+                    let now = format!("{}({name})", input.cache_path);
+                    records.contains_key(stable(&now).as_str()) || keys.get(&now).is_some()
                 };
-                // A member a patch found unchanged before is unchanged while
-                // its bytes are: the costlier proof only for the others.
-                let digest = hash(member);
-                if known(key.as_str()) == Some(digest) {
-                    return Verdict::Same;
-                }
-                let proof = || member_unchanged(loaded, image.elf.data, &candidate, &recorded, member);
-                if proved.get(&extent(member)).copied().unwrap_or_else(proof) {
-                    return Verdict::Unchanged(key, digest);
-                }
-                Verdict::Changed(key, digest, member, Origin::Recorded(recorded))
+                let members = regular_members(input.data).unwrap_or_default();
+                members.into_iter().filter(move |&(name, _)| told(name)).map(|(_, member)| member)
             })
             .collect();
-        let mut changes = Vec::new();
-        for verdict in verdicts {
-            match verdict {
-                Verdict::Same => {}
-                Verdict::Unchanged(key, digest) => verified.push((key, digest)),
-                Verdict::Changed(key, digest, member, origin) => changes.push((key, digest, member, origin)),
+        let extent = |bytes: &[u8]| (bytes.as_ptr() as usize, bytes.len());
+        // What the hash of a wide archive was made of is not made again.
+        let mut digests: FxHashMap<(usize, usize), u64> = FxHashMap::default();
+        for input in &changes.files {
+            let noted = bald_input_fingerprint::archive::members(input.data, input.content_hash);
+            let start = input.data.as_ptr() as usize;
+            digests.extend(
+                noted.iter().flat_map(|noted| noted.iter()).map(|&(at, size, hash)| ((start + at, size), hash)),
+            );
+        }
+        let unread: Vec<&[u8]> =
+            rebuilt.iter().copied().filter(|member| !digests.contains_key(&extent(member))).collect();
+        let read: Vec<_> =
+            par.iter(&unread).map(|member| (extent(member), bald_input_fingerprint::probe_hash(member))).collect();
+        digests.extend(read);
+        let hash = |bytes: &[u8]| {
+            digests.get(&extent(bytes)).copied().unwrap_or_else(|| bald_input_fingerprint::probe_hash(bytes))
+        };
+        // The proof that a member the link recorded is what it was reads the
+        // member whole: for every library's at once too, not a library at a time.
+        let told: Vec<(&ChangedInput, &str, &[u8])> = (changes.files.iter())
+            .filter(|input| input.data.starts_with(b"!<arch>\n"))
+            .flat_map(|input| {
+                regular_members(input.data).unwrap_or_default().into_iter().map(move |(n, m)| (input, n, m))
+            })
+            .collect();
+        let all = keys.get();
+        let proved: FxHashMap<(usize, usize), bool> = (par.iter(&told))
+            .filter_map(|&(input, name, member)| {
+                let now = format!("{}({name})", input.cache_path);
+                let key = stable(&now);
+                let recorded = all?.get(&now).filter(|_| !records.contains_key(key.as_str()))?;
+                let same = known(key.as_str()) == Some(hash(member));
+                (!same).then(|| {
+                    (extent(member), member_unchanged(loaded, image.elf.data, &candidate(input), &recorded, member))
+                })
+            })
+            .collect();
+        // A member not proved to be what it was changed: an edit of more than
+        // a patch places is told so before any of them is found in the image.
+        let differing: usize = proved.iter().filter(|&(_, &same)| !same).map(|(&(_, size), _)| size).sum();
+        let driver = std::cell::OnceCell::new();
+        let rustc = || *driver.get_or_init(|| rustc(loaded));
+        // So did a member a patch placed that hashes otherwise than it did.
+        let placed = |&&(input, name, member): &&(&ChangedInput, &str, &[u8])| {
+            let key = stable(&format!("{}({name})", input.cache_path));
+            records.get(key.as_str()).is_some_and(|record| record.hash != hash(member))
+        };
+        let placed: Vec<usize> = par.iter(&told).filter(placed).map(|&(_, _, member)| member.len()).collect();
+        sooner(loose(changes) + differing + placed.iter().sum::<usize>(), image.elf.data.len(), rustc)?;
+        // Or more of them: before where each was is found.
+        let objects = changes.files.iter().filter(|input| !input.data.starts_with(b"!<arch>\n")).count();
+        let members = proved.values().filter(|&&same| !same).count() + placed.len();
+        fewer(objects + members, image.elf.data.len(), loaded)?;
+        // A codegen unit rustc stopped making defines nothing now; one it
+        // started making is a new object.
+        let (added, units_removed) = match &changes.churn {
+            Some(churn) => (churn.added.as_slice(), churn.removed.as_slice()),
+            None => (&[][..], &[][..]),
+        };
+        let mut rebuilt = loose(changes);
+        let sooner = |bytes: usize| sooner(bytes, image.elf.data.len(), rustc);
+        sooner(rebuilt)?;
+        for path in units_removed {
+            let key = stable(path);
+            let old = match state.and_then(|s| from_state(s, &key)) {
+                Some(old) => old,
+                None => from_cache(loaded, image, state, path, None, bald_elf_replace_object::empty())?,
+            };
+            let old = changed(old, image, loaded, &key)?;
+            found.push(Input { key, rekey: None, hash: 0, data: bald_elf_replace_object::empty(), old });
+        }
+        // Where each loose object was, and its hash: for all of them at once.
+        // An edit to a C++ template rebuilds an object for every instantiation.
+        let placed: Vec<_> = par.iter(&changes.files).map(|input| loose_object(input, added)).collect();
+        for (input, placed) in changes.files.iter().zip(placed) {
+            let bytes: &'static [u8] = input.data;
+            if let Some(placed) = placed {
+                found.push(placed?);
+                continue;
+            }
+            // A membership-changing patch records a later population than the
+            // cold archive blob. Its caller must revalidate that whole selection.
+            if state.is_some_and(|s| s.selected_members.is_some()) {
+                continue;
+            }
+            let keys = keys.get_or_init(|| AllRecordedKeys::new(loaded));
+            let members = regular_members(bytes).ok_or("a changed archive is malformed")?;
+            // rustc gives a crate's items to codegen units as it sees fit: an
+            // rlib's members may come and go. A member that went defines
+            // nothing now; one that came is selected when something needs it.
+            if members.iter().any(|&(name, _)| name == "lib.rmeta") {
+                let already =
+                    found.len() + pending.iter().map(|(_, changes): &(usize, Vec<_>)| changes.len()).sum::<usize>();
+                found.extend(removed(loaded, image, state, (&input.cache_path, &members), keys, already)?);
+                // A member the link did not select is selected for a name the
+                // image takes from a shared library, if it now defines one.
+                let unselected =
+                    (members.iter()).filter(|(name, _)| keys.get(&format!("{}({name})", input.cache_path)).is_none());
+                for (_, member) in unselected {
+                    let Some((symtab, strtab, first_global)) = symbol_tables(member) else {
+                        continue;
+                    };
+                    let imported = (first_global..symtab.len() / SYMBOL_SIZE)
+                        .filter_map(|i| Symbol::read(symtab, i * SYMBOL_SIZE))
+                        .filter(|symbol| symbol.in_section())
+                        .filter_map(|symbol| string(strtab, symbol.name))
+                        .find(|name| imports.contains(name));
+                    if let Some(name) = imported {
+                        return Err(format!(
+                            "an archive member the link did not select defines {}, which the image imports",
+                            String::from_utf8_lossy(name)
+                        ));
+                    }
+                }
+            } else {
+                // The members a full link would select are the ones it did.
+                let recorded_blob = (loaded.index.get(input.cache_path.as_bytes()))
+                    .map(|entry| entry.patch)
+                    .ok_or("a changed archive is not one the cache recorded")?;
+                let blob = archive_blob(&input.cache_path, bytes, |key| {
+                    keys.get(key).is_some() || records.contains_key(stable(key).as_str())
+                })
+                .ok_or("a changed archive is malformed")?;
+                if blob != recorded_blob {
+                    return Err("an archive's membership, or what an unselected member defines, changed".into());
+                }
+            }
+            let candidate = candidate(input);
+            // Which members changed, and where each was: a placed member by its
+            // hash, a recorded one by the cache's proof.
+            let verdicts: Vec<Verdict<'_>> = (par.iter(&members))
+                .map(|&(name, member)| {
+                    let now = format!("{}({name})", input.cache_path);
+                    let key = stable(&now);
+                    if let Some(record) = records.get(key.as_str()) {
+                        let digest = hash(member);
+                        if record.hash == digest {
+                            return Verdict::Same;
+                        }
+                        return Verdict::Changed(key.clone(), digest, member, Origin::Placed(key));
+                    }
+                    let Some(recorded) = keys.get(&now) else {
+                        return Verdict::Same; // a member the full link did not select
+                    };
+                    // A member a patch found unchanged before is unchanged while
+                    // its bytes are: the costlier proof only for the others.
+                    let digest = hash(member);
+                    if known(key.as_str()) == Some(digest) {
+                        return Verdict::Same;
+                    }
+                    let proof = || member_unchanged(loaded, image.elf.data, &candidate, &recorded, member);
+                    if proved.get(&extent(member)).copied().unwrap_or_else(proof) {
+                        return Verdict::Unchanged(key, digest);
+                    }
+                    Verdict::Changed(key, digest, member, Origin::Recorded(recorded))
+                })
+                .collect();
+            let mut changes = Vec::new();
+            for verdict in verdicts {
+                match verdict {
+                    Verdict::Same => {}
+                    Verdict::Unchanged(key, digest) => verified.push((key, digest)),
+                    Verdict::Changed(key, digest, member, origin) => changes.push((key, digest, member, origin)),
+                }
+            }
+            rebuilt += changes.iter().map(|(_, _, member, _)| member.len()).sum::<usize>();
+            sooner(rebuilt)?;
+            pending.push((found.len(), changes));
+        }
+        // Too many, with those that came and went, are told before where each
+        // was is found.
+        let members: usize = pending.iter().map(|(_, changes)| changes.len()).sum();
+        fewer(found.len() + members, image.elf.data.len(), loaded)?;
+        // Each archive's go where they went: after what it lost.
+        let mut placed = Vec::with_capacity(found.len() + members);
+        let (mut found, mut taken) = (found.into_iter(), 0);
+        for (before, changes) in pending {
+            placed.extend(found.by_ref().take(before - taken));
+            taken = before;
+            for (key, digest, member, origin) in changes {
+                let old = match origin {
+                    Origin::Placed(key) => {
+                        let old = from_state(state.ok_or("no state")?, &key).ok_or("no state record")?;
+                        changed(old, image, loaded, &key)?
+                    }
+                    Origin::Recorded(key) => from_cache(loaded, image, state, &key, None, member)?,
+                };
+                placed.push(Input { key, rekey: None, hash: digest, data: member, old });
             }
         }
-        rebuilt += changes.iter().map(|(_, _, member, _)| member.len()).sum::<usize>();
-        sooner(rebuilt)?;
-        pending.push((found.len(), changes));
-    }
-    // Too many, with those that came and went, are told before where each
-    // was is found.
-    let members: usize = pending.iter().map(|(_, changes)| changes.len()).sum();
-    fewer(found.len() + members, image.elf.data.len(), loaded)?;
-    // Each archive's go where they went: after what it lost.
-    let mut placed = Vec::with_capacity(found.len() + members);
-    let (mut found, mut taken) = (found.into_iter(), 0);
-    for (before, changes) in pending {
-        placed.extend(found.by_ref().take(before - taken));
-        taken = before;
-        for (key, digest, member, origin) in changes {
-            let old = match origin {
-                Origin::Placed(key) => {
-                    let old = from_state(state.ok_or("no state")?, &key).ok_or("no state record")?;
-                    changed(old, image, loaded, &key)?
-                }
-                Origin::Recorded(key) => from_cache(loaded, image, state, &key, None, member)?,
-            };
-            placed.push(Input { key, rekey: None, hash: digest, data: member, old });
-        }
-    }
-    placed.extend(found);
-    Ok((placed, verified))
+        placed.extend(found);
+        Ok((placed, verified))
+    })
 }
 
 #[cfg(kani)]

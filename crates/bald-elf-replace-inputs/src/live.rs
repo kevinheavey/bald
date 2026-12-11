@@ -86,7 +86,7 @@ impl<'t> Tables<'t> {
             }
             Some((Vec::new(), sections))
         };
-        let told: Vec<_> = tables.par_iter().map(told).collect();
+        let told: Vec<_> = bald_par::temp_root(|par| par.iter(&tables).map(told).collect());
         for (table, told) in tables.into_iter().zip(told) {
             let (whole, sections) = told?;
             used.extend(whole.into_iter().map(<[u8]>::to_vec));
@@ -111,51 +111,57 @@ impl Shelf<'_, '_, '_> {
         names: &FxHashSet<Vec<u8>>,
         (skip, keys, kept): (&FxHashSet<usize>, &FxHashSet<&str>, &Kept<'_>),
     ) -> Option<FxHashSet<Vec<u8>>> {
-        let key = |n: &Vec<u8>| (n.len() as u32, name_bytes_hash(n), name_confirm(self.keys, n));
-        let wanted: FxHashMap<(u32, u64, u64), &Vec<u8>> = names.iter().map(|name| (key(name), name)).collect();
-        let replaced = |object: &&bald_elf_replace_state::Object| object.present.is_none();
-        let records = || self.state.iter().flat_map(|state| &state.objects).filter(replaced);
-        let stale: FxHashSet<&str> = records().map(|object| object.key.as_str()).collect();
-        // Each name with the files of the objects whose records name it.
-        let entries: Vec<_> = self.loaded.index.iter().collect();
-        let mut users: Vec<(&Vec<u8>, &str)> = (entries.par_iter())
-            .filter_map(|&(key, entry)| {
-                let key = std::str::from_utf8(key).ok().filter(|key| !stale.contains(stable(key).as_str()))?;
-                let file = key.rsplit_once('(').filter(|_| key.ends_with(')')).map_or(key, |(archive, _)| archive);
-                Some(
-                    entry
-                        .meta
-                        .iter()
-                        .filter_map(|m| Some((*wanted.get(&(m.len, m.h, m.c))?, file)))
-                        .collect::<Vec<_>>(),
-                )
-            })
-            .flatten_iter()
-            .collect();
-        // Those of them that are the link's inputs now.
-        let files: FxHashSet<&str> = users.iter().map(|&(_, file)| file).collect();
-        let linked: FxHashSet<String> = self.listed(&|key, _| files.contains(key)).into_iter().map(|p| p.0).collect();
-        users.retain(|&(_, file)| linked.contains(file));
-        users.par_sort_unstable();
-        users.dedup();
-        let (mut live, mut read, mut most): (FxHashSet<Vec<u8>>, _, _) =
-            (FxHashSet::default(), FxHashSet::default(), 4);
-        loop {
-            let pending = users.chunk_by(|a, b| a.0 == b.0).filter(|group| !live.contains(group[0].0));
-            let files: FxHashSet<&str> = pending
-                .flat_map(|group| group.iter().map(|&(_, file)| file).filter(|file| !read.contains(file)).take(most))
+        bald_par::temp_root(|par| {
+            let key = |n: &Vec<u8>| (n.len() as u32, name_bytes_hash(n), name_confirm(self.keys, n));
+            let wanted: FxHashMap<(u32, u64, u64), &Vec<u8>> = names.iter().map(|name| (key(name), name)).collect();
+            let replaced = |object: &&bald_elf_replace_state::Object| object.present.is_none();
+            let records = || self.state.iter().flat_map(|state| &state.objects).filter(replaced);
+            let stale: FxHashSet<&str> = records().map(|object| object.key.as_str()).collect();
+            // Each name with the files of the objects whose records name it.
+            let entries: Vec<_> = self.loaded.index.iter().collect();
+            let mut users: Vec<(&Vec<u8>, &str)> = (par.iter(&entries))
+                .filter_map(|&(key, entry)| {
+                    let key = std::str::from_utf8(key).ok().filter(|key| !stale.contains(stable(key).as_str()))?;
+                    let file = key.rsplit_once('(').filter(|_| key.ends_with(')')).map_or(key, |(archive, _)| archive);
+                    Some(
+                        entry
+                            .meta
+                            .iter()
+                            .filter_map(|m| Some((*wanted.get(&(m.len, m.h, m.c))?, file)))
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .flatten_iter()
                 .collect();
-            if files.is_empty() {
-                break;
+            // Those of them that are the link's inputs now.
+            let files: FxHashSet<&str> = users.iter().map(|&(_, file)| file).collect();
+            let linked: FxHashSet<String> =
+                self.listed(par, &|key, _| files.contains(key)).into_iter().map(|p| p.0).collect();
+            users.retain(|&(_, file)| linked.contains(file));
+            par.sort_unstable(&mut users);
+            users.dedup();
+            let (mut live, mut read, mut most): (FxHashSet<Vec<u8>>, _, _) =
+                (FxHashSet::default(), FxHashSet::default(), 4);
+            loop {
+                let pending = users.chunk_by(|a, b| a.0 == b.0).filter(|group| !live.contains(group[0].0));
+                let files: FxHashSet<&str> = pending
+                    .flat_map(|group| {
+                        group.iter().map(|&(_, file)| file).filter(|file| !read.contains(file)).take(most)
+                    })
+                    .collect();
+                if files.is_empty() {
+                    break;
+                }
+                let tables = self
+                    .tables_of(par, &self.read(par, files.iter().map(|file| ((*file).to_owned(), false)).collect()));
+                live.extend(tables.live_references(names, skip, (self, Some(kept)))?);
+                read.extend(files);
+                most *= 4;
             }
-            let tables = self.tables_of(&self.read(files.iter().map(|file| ((*file).to_owned(), false)).collect()));
-            live.extend(tables.live_references(names, skip, (self, Some(kept)))?);
-            read.extend(files);
-            most *= 4;
-        }
-        for object in records().filter(|object| !keys.contains(object.key.as_str())) {
-            live.extend(object.used.iter().filter(|name| names.contains(*name)).cloned());
-        }
-        Some(live)
+            for object in records().filter(|object| !keys.contains(object.key.as_str())) {
+                live.extend(object.used.iter().filter(|name| names.contains(*name)).cloned());
+            }
+            Some(live)
+        })
     }
 }

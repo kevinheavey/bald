@@ -31,13 +31,13 @@ type Read = Result<Option<bald_elf_replace_state::State>, String>;
 pub(crate) struct Replaced<'c> {
     cache: CacheRead<'c>,
     /// `None` inside where there is no cache to read one beside.
-    state: std::sync::OnceLock<Option<Read>>,
-    small: std::sync::OnceLock<bool>,
+    state: bald_par::Once<Option<Read>>,
+    small: bald_par::Once<bool>,
 }
 
 impl<'c> Replaced<'c> {
     pub(crate) fn new(cache: CacheRead<'c>) -> Self {
-        Self { cache, state: std::sync::OnceLock::new(), small: std::sync::OnceLock::new() }
+        Self { cache, state: bald_par::Once::new(), small: bald_par::Once::new() }
     }
 
     fn small(&self) -> bool {

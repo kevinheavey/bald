@@ -53,212 +53,219 @@ pub fn unchanged(
     (keys, eager): (&NameHashKeys, &FxHashMap<String, usize>),
     gnu_static: bool,
 ) -> Result<(), String> {
-    let key = |name: &[u8]| (name.len() as u32, name_bytes_hash(name), name_confirm(keys, name));
-    let wanted: FxHashSet<&str> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
-    let recorded: Vec<_> = loaded.index.iter().collect();
-    let entries: FxHashMap<String, _> = recorded
-        .par_iter()
-        .filter_map(|&(key, entry)| {
-            let key = stable(std::str::from_utf8(key).ok()?);
-            wanted.contains(key.as_str()).then_some((key, entry))
-        })
-        .collect();
-    // The names asked for no longer, newly, or in another order.
-    let mut differing: FxHashSet<Key> = FxHashSet::default();
-    // What each object that asks otherwise asked for, and asks for now, in turn.
-    let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
-    let mut dropped: FxHashSet<Key> = FxHashSet::default();
-    let mut interleaved = FxHashMap::default();
-    let mut current: FxHashMap<&str, Vec<Key>> = FxHashMap::default();
-    for c in changed.iter().filter(|c| c.old.present.is_none()) {
-        let now: Vec<Key> = crate::requests(&c.object).map(&key).collect();
-        current.insert(c.key.as_str(), now.clone());
-        let defined = 1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK;
-        let placed = state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
-        let was: Vec<Key> = match (placed, entries.get(&c.key)) {
-            (Some(object), _) => crate::strong_requests(object).map(&key).collect(),
-            (None, Some(entry)) => {
-                (entry.meta.iter()).filter(|m| m.flags & defined == 0).map(|m| (m.len, m.h, m.c)).collect()
-            }
-            (None, None) => Vec::new(),
-        };
-        if was == now {
-            continue;
-        }
-        let (old, new): (FxHashSet<Key>, FxHashSet<Key>) =
-            (was.iter().copied().collect(), now.iter().copied().collect());
-        let common = |list: &[Key], other: &FxHashSet<Key>| -> Vec<Key> {
-            list.iter().copied().filter(|key| other.contains(key)).collect()
-        };
-        dropped.extend(old.difference(&new));
-        if gnu_static && let Some(&at) = eager.get(&c.key) {
-            for &name in old.symmetric_difference(&new) {
-                interleaved.entry(name).and_modify(|first: &mut usize| *first = (*first).min(at)).or_insert(at);
-            }
-        }
-        if common(&was, &new) == common(&now, &old) {
-            differing.extend(old.symmetric_difference(&new));
-        } else {
-            differing.extend(old.union(&new));
-        }
-        requests.push((was, now));
-    }
-    interleaved::check(shelf, changed, &interleaved)?;
-    // An input the link loaded because a name it defines was asked for,
-    // which no command line names outright: a thin archive's member, or an
-    // object between `--start-lib` and `--end-lib` (a regular archive's is
-    // followed through the selection the link made). One a name the edit
-    // asks for no longer had loaded may not be loaded by a full link, and
-    // a weak reference to what it defines would then find nothing.
-    // (Nor is one this patch lays out again or drops: a codegen unit rustc
-    // stopped making is no longer on the command line, yet was never asked for.)
-    let asked_for = |path: &[u8]| {
-        std::str::from_utf8(path).is_ok_and(|path| {
-            let key = stable(path);
-            !path.ends_with(')') && !eager.contains_key(key.as_str()) && !wanted.contains(key.as_str())
-        })
-    };
-    let patched =
-        |k: &str| state?.objects.iter().find(|o| o.key == k).map(|o| crate::strong_requests(o).map(key).collect());
-    let imported = || image.import_names().into_iter().map(key).collect();
-    let paths: Vec<(&[u8], _)> = recorded.iter().map(|&(&path, entry)| (path, entry)).collect();
-    bald_elf_replace_kept_loaded::dropped(&paths, &dropped, &asked_for, (&current, &patched, &stable), imported)?;
-    // An object a patch has placed is recorded as it was: what it defines
-    // now is in the patches' own record, which does not say where. One the
-    // command line names outright is loaded whatever asks for it.
-    let held: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
-    let loaded_when_asked = |object: &&bald_elf_replace_state::Object| {
-        !held.contains(object.key.as_str()) && !eager.contains_key(object.key.as_str())
-    };
-    // A regular archive's member is followed through the selection the
-    // link made, as one no patch has placed is: what the edit asks of it
-    // matters only if it has a part in an ordered section, which is where
-    // the patch that placed it left it.
-    let tables = ordered(image, |section| section.addr);
-    let in_table = |&(at, size, _): &(u64, u64, bool)| {
-        tables.iter().any(|&(start, length)| at < start + length && start < at + size.max(1))
-    };
-    let ordered_or_loose =
-        |object: &&bald_elf_replace_state::Object| !object.key.ends_with(')') || object.ranges.iter().any(in_table);
-    let placed = state.iter().flat_map(|state| &state.objects).filter(loaded_when_asked).filter(ordered_or_loose);
-    if placed.flat_map(|object| &object.names).any(|name| differing.contains(&key(&name.name))) {
-        return Err("the edit changes what it asks of an input a patch has placed".into());
-    }
-    let ordered = ordered(image, |section| section.offset);
-    if differing.is_empty() || ordered.is_empty() {
-        return Ok(());
-    }
-    let defines = |entry: &bald_input_cache_format::EntryView<'_>| {
-        entry.meta.iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
-    };
-    // An input whose record does not say where it is may be anywhere. One
-    // the command line names outright loads where it is named, whatever
-    // asks for what it defines.
-    let named = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| eager.contains_key(stable(path).as_str()));
-    let placed_in_order = |entry: &bald_input_cache_format::EntryView<'_>| {
-        bald_input_cache_fingerprint::decode_patch_blob(entry.patch).is_none_or(|blob| {
-            let within = |&(at, size): &(u64, u64)| {
-                ordered.iter().any(|&(start, length)| at < start + length && start < at + size.max(1))
-            };
-            blob.jobs.values().any(within)
-        })
-    };
-    const ORDERED: &str = "the edit changes what it asks of an input whose place in the link orders its initializers";
-    // A link loads such an input where an object first asks for a name it
-    // defines: the inputs with initializers load in the order of the
-    // objects' first requests of each. A name asked for after another the
-    // same input defines changes nothing; one that comes first, or the
-    // first that goes, may.
-    if recorded.par_iter().any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
-        let asked: FxHashSet<Key> = requests.iter().flat_map(|(was, now)| was.iter().chain(now)).copied().collect();
-        let defined = |entry: &bald_input_cache_format::EntryView<'_>| -> FxHashSet<Key> {
-            let keys = entry.meta.iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));
-            keys.filter(|key| asked.contains(key)).collect()
-        };
-        let initializing: Vec<(&str, FxHashSet<Key>)> = (recorded.par_iter())
-            .filter(|&&(name, _)| !named(name))
-            .filter_map(|&(name, entry)| Some((std::str::from_utf8(name).ok()?, entry, defined(entry))))
-            .filter(|(_, entry, defined)| !defined.is_empty() && placed_in_order(entry))
-            .map(|(name, _, defined)| (name, defined))
+    bald_par::temp_root(|par| {
+        let key = |name: &[u8]| (name.len() as u32, name_bytes_hash(name), name_confirm(keys, name));
+        let wanted: FxHashSet<&str> =
+            changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
+        let recorded: Vec<_> = loaded.index.iter().collect();
+        let entries: FxHashMap<String, _> = par
+            .iter(&recorded)
+            .filter_map(|&(key, entry)| {
+                let key = stable(std::str::from_utf8(key).ok()?);
+                wanted.contains(key.as_str()).then_some((key, entry))
+            })
             .collect();
-        // An archive's member is loaded when the link comes to the
-        // archive, if anything loaded by then asks for a name it defines:
-        // where an unchanged object the command line names before the
-        // archive does, the member loads then whatever the changed
-        // objects ask, in the archive's own order. It is the archive's
-        // only one with initializers: its place among the others' is as it
-        // was.
-        let archive = archive_of;
-        let alone = |name: &str| initializing.iter().filter(|(other, _)| archive(other) == archive(name)).count() == 1;
-        let settled = |name: &str| {
-            let at = archive(name).filter(|_| alone(name)).and_then(|archive| eager.get(stable(archive).as_str()));
-            at.is_some_and(|&at| asked_before(shelf, &recorded, (name, at), (&held, eager, keys)))
-        };
-        let initializing: Vec<FxHashSet<Key>> =
-            initializing.iter().filter(|(name, _)| !settled(name)).map(|(_, defined)| defined.clone()).collect();
-        let loads = |list: &[Key]| {
-            let mut order: Vec<usize> = Vec::new();
-            for key in list {
-                let first = (0..initializing.len()).filter(|&input| initializing[input].contains(key));
-                order.extend(first.filter(|input| !order.contains(input)).collect::<Vec<_>>());
+        // The names asked for no longer, newly, or in another order.
+        let mut differing: FxHashSet<Key> = FxHashSet::default();
+        // What each object that asks otherwise asked for, and asks for now, in turn.
+        let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
+        let mut dropped: FxHashSet<Key> = FxHashSet::default();
+        let mut interleaved = FxHashMap::default();
+        let mut current: FxHashMap<&str, Vec<Key>> = FxHashMap::default();
+        for c in changed.iter().filter(|c| c.old.present.is_none()) {
+            let now: Vec<Key> = crate::requests(&c.object).map(&key).collect();
+            current.insert(c.key.as_str(), now.clone());
+            let defined = 1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK;
+            let placed = state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
+            let was: Vec<Key> = match (placed, entries.get(&c.key)) {
+                (Some(object), _) => crate::strong_requests(object).map(&key).collect(),
+                (None, Some(entry)) => {
+                    (entry.meta.iter()).filter(|m| m.flags & defined == 0).map(|m| (m.len, m.h, m.c)).collect()
+                }
+                (None, None) => Vec::new(),
+            };
+            if was == now {
+                continue;
             }
-            order
-        };
-        if requests.iter().any(|(was, now)| loads(was) != loads(now)) {
-            return Err(ORDERED.into());
+            let (old, new): (FxHashSet<Key>, FxHashSet<Key>) =
+                (was.iter().copied().collect(), now.iter().copied().collect());
+            let common = |list: &[Key], other: &FxHashSet<Key>| -> Vec<Key> {
+                list.iter().copied().filter(|key| other.contains(key)).collect()
+            };
+            dropped.extend(old.difference(&new));
+            if gnu_static && let Some(&at) = eager.get(&c.key) {
+                for &name in old.symmetric_difference(&new) {
+                    interleaved.entry(name).and_modify(|first: &mut usize| *first = (*first).min(at)).or_insert(at);
+                }
+            }
+            if common(&was, &new) == common(&now, &old) {
+                differing.extend(old.symmetric_difference(&new));
+            } else {
+                differing.extend(old.union(&new));
+            }
+            requests.push((was, now));
         }
-    }
-    // An object between `--start-lib` and `--end-lib` has no record: it is
-    // read for what it defines, and whether it has such a section.
-    let machine = image.elf.header.machine.to_le_bytes();
-    let lengths: FxHashSet<u32> = differing.iter().map(|key| key.0).collect();
-    // `None` unless it defines one of the names: then whether it has such
-    // a section, and the names it could give the image to export.
-    type Loose = Option<(bool, Vec<Vec<u8>>)>;
-    let loose = |(_, data): &(String, Option<&[u8]>)| -> Result<Loose, String> {
-        let relocatable = |data: &&[u8]| {
-            data.get(16..18) == Some(&ET_REL.to_le_bytes()[..]) && data.get(18..20) == Some(&machine[..])
+        interleaved::check(shelf, changed, &interleaved)?;
+        // An input the link loaded because a name it defines was asked for,
+        // which no command line names outright: a thin archive's member, or an
+        // object between `--start-lib` and `--end-lib` (a regular archive's is
+        // followed through the selection the link made). One a name the edit
+        // asks for no longer had loaded may not be loaded by a full link, and
+        // a weak reference to what it defines would then find nothing.
+        // (Nor is one this patch lays out again or drops: a codegen unit rustc
+        // stopped making is no longer on the command line, yet was never asked for.)
+        let asked_for = |path: &[u8]| {
+            std::str::from_utf8(path).is_ok_and(|path| {
+                let key = stable(path);
+                !path.ends_with(')') && !eager.contains_key(key.as_str()) && !wanted.contains(key.as_str())
+            })
         };
-        let Some(data) = data.filter(relocatable) else {
-            return Ok(None);
+        let patched =
+            |k: &str| state?.objects.iter().find(|o| o.key == k).map(|o| crate::strong_requests(o).map(key).collect());
+        let imported = || image.import_names().into_iter().map(key).collect();
+        let paths: Vec<(&[u8], _)> = recorded.iter().map(|&(&path, entry)| (path, entry)).collect();
+        bald_elf_replace_kept_loaded::dropped(&paths, &dropped, &asked_for, (&current, &patched, &stable), imported)?;
+        // An object a patch has placed is recorded as it was: what it defines
+        // now is in the patches' own record, which does not say where. One the
+        // command line names outright is loaded whatever asks for it.
+        let held: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
+        let loaded_when_asked = |object: &&bald_elf_replace_state::Object| {
+            !held.contains(object.key.as_str()) && !eager.contains_key(object.key.as_str())
         };
-        let Some(elf) = Elf::parse(data) else {
-            return Err("an input a link loads when asked is unreadable".into());
+        // A regular archive's member is followed through the selection the
+        // link made, as one no patch has placed is: what the edit asks of it
+        // matters only if it has a part in an ordered section, which is where
+        // the patch that placed it left it.
+        let tables = ordered(image, |section| section.addr);
+        let in_table = |&(at, size, _): &(u64, u64, bool)| {
+            tables.iter().any(|&(start, length)| at < start + length && start < at + size.max(1))
         };
-        let Some(table) = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB) else {
-            return Ok(None);
-        };
-        let symbols = elf.symbols(table).ok_or("an input a link loads when asked has unreadable symbols")?;
-        let placed = |(i, section): (usize, &bald_elf_replace_elf::Section)| {
-            by_place(elf.section_name(i).unwrap_or_default(), section)
-        };
-        // Hashed only if as long as one of the names: most are not.
-        let defines = |symbol: &bald_elf_replace_elf::Symbol| {
-            let name = elf.symbol_name(table, *symbol).unwrap_or_default();
-            let global = symbol.binding() != STB_LOCAL && symbol.in_section();
-            global && lengths.contains(&(name.len() as u32)) && differing.contains(&key(name))
-        };
-        if !symbols.iter().any(defines) {
-            return Ok(None);
+        let ordered_or_loose =
+            |object: &&bald_elf_replace_state::Object| !object.key.ends_with(')') || object.ranges.iter().any(in_table);
+        let placed = state.iter().flat_map(|state| &state.objects).filter(loaded_when_asked).filter(ordered_or_loose);
+        if placed.flat_map(|object| &object.names).any(|name| differing.contains(&key(&name.name))) {
+            return Err("the edit changes what it asks of an input a patch has placed".into());
         }
-        let visible = |symbol: &bald_elf_replace_elf::Symbol| {
-            let global = symbol.binding() != STB_LOCAL && symbol.in_section() && matches!(symbol.visibility(), 0 | 3);
-            global.then(|| elf.symbol_name(table, *symbol)).flatten().map(<[u8]>::to_vec)
+        let ordered = ordered(image, |section| section.offset);
+        if differing.is_empty() || ordered.is_empty() {
+            return Ok(());
+        }
+        let defines = |entry: &bald_input_cache_format::EntryView<'_>| {
+            entry.meta.iter().any(|m| m.flags & 1 << 20 != 0 && differing.contains(&(m.len, m.h, m.c)))
         };
-        Ok(Some((elf.sections.iter().enumerate().any(placed), symbols.iter().filter_map(visible).collect())))
-    };
-    let named = |name: &[u8]| lengths.contains(&(name.len() as u32)) && differing.contains(&key(name));
-    let unloaded = shelf.others.loose_defining(&named)?;
-    for (placed, names) in unloaded.par_iter().map(loose).collect::<Result<Vec<_>, String>>()?.into_iter().flatten() {
-        if placed {
-            return Err(ORDERED.into());
+        // An input whose record does not say where it is may be anywhere. One
+        // the command line names outright loads where it is named, whatever
+        // asks for what it defines.
+        let named = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| eager.contains_key(stable(path).as_str()));
+        let placed_in_order = |entry: &bald_input_cache_format::EntryView<'_>| {
+            bald_input_cache_fingerprint::decode_patch_blob(entry.patch).is_none_or(|blob| {
+                let within = |&(at, size): &(u64, u64)| {
+                    ordered.iter().any(|&(start, length)| at < start + length && start < at + size.max(1))
+                };
+                blob.jobs.values().any(within)
+            })
+        };
+        const ORDERED: &str =
+            "the edit changes what it asks of an input whose place in the link orders its initializers";
+        // A link loads such an input where an object first asks for a name it
+        // defines: the inputs with initializers load in the order of the
+        // objects' first requests of each. A name asked for after another the
+        // same input defines changes nothing; one that comes first, or the
+        // first that goes, may.
+        if par.iter(&recorded).any(|&(path, entry)| !named(path) && defines(entry) && placed_in_order(entry)) {
+            let asked: FxHashSet<Key> = requests.iter().flat_map(|(was, now)| was.iter().chain(now)).copied().collect();
+            let defined = |entry: &bald_input_cache_format::EntryView<'_>| -> FxHashSet<Key> {
+                let keys = entry.meta.iter().filter(|m| m.flags & 1 << 20 != 0).map(|m| (m.len, m.h, m.c));
+                keys.filter(|key| asked.contains(key)).collect()
+            };
+            let initializing: Vec<(&str, FxHashSet<Key>)> = (par.iter(&recorded))
+                .filter(|&&(name, _)| !named(name))
+                .filter_map(|&(name, entry)| Some((std::str::from_utf8(name).ok()?, entry, defined(entry))))
+                .filter(|(_, entry, defined)| !defined.is_empty() && placed_in_order(entry))
+                .map(|(name, _, defined)| (name, defined))
+                .collect();
+            // An archive's member is loaded when the link comes to the
+            // archive, if anything loaded by then asks for a name it defines:
+            // where an unchanged object the command line names before the
+            // archive does, the member loads then whatever the changed
+            // objects ask, in the archive's own order. It is the archive's
+            // only one with initializers: its place among the others' is as it
+            // was.
+            let archive = archive_of;
+            let alone =
+                |name: &str| initializing.iter().filter(|(other, _)| archive(other) == archive(name)).count() == 1;
+            let settled = |name: &str| {
+                let at = archive(name).filter(|_| alone(name)).and_then(|archive| eager.get(stable(archive).as_str()));
+                at.is_some_and(|&at| asked_before(shelf, &recorded, (name, at), (&held, eager, keys)))
+            };
+            let initializing: Vec<FxHashSet<Key>> =
+                initializing.iter().filter(|(name, _)| !settled(name)).map(|(_, defined)| defined.clone()).collect();
+            let loads = |list: &[Key]| {
+                let mut order: Vec<usize> = Vec::new();
+                for key in list {
+                    let first = (0..initializing.len()).filter(|&input| initializing[input].contains(key));
+                    order.extend(first.filter(|input| !order.contains(input)).collect::<Vec<_>>());
+                }
+                order
+            };
+            if requests.iter().any(|(was, now)| loads(was) != loads(now)) {
+                return Err(ORDERED.into());
+            }
         }
-        // Not loaded, it would export nothing.
-        if !image.exports(&names.iter().map(Vec::as_slice).collect()).is_empty() {
-            return Err("the edit changes what it asks of an input whose names the image exports".into());
+        // An object between `--start-lib` and `--end-lib` has no record: it is
+        // read for what it defines, and whether it has such a section.
+        let machine = image.elf.header.machine.to_le_bytes();
+        let lengths: FxHashSet<u32> = differing.iter().map(|key| key.0).collect();
+        // `None` unless it defines one of the names: then whether it has such
+        // a section, and the names it could give the image to export.
+        type Loose = Option<(bool, Vec<Vec<u8>>)>;
+        let loose = |(_, data): &(String, Option<&[u8]>)| -> Result<Loose, String> {
+            let relocatable = |data: &&[u8]| {
+                data.get(16..18) == Some(&ET_REL.to_le_bytes()[..]) && data.get(18..20) == Some(&machine[..])
+            };
+            let Some(data) = data.filter(relocatable) else {
+                return Ok(None);
+            };
+            let Some(elf) = Elf::parse(data) else {
+                return Err("an input a link loads when asked is unreadable".into());
+            };
+            let Some(table) = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB) else {
+                return Ok(None);
+            };
+            let symbols = elf.symbols(table).ok_or("an input a link loads when asked has unreadable symbols")?;
+            let placed = |(i, section): (usize, &bald_elf_replace_elf::Section)| {
+                by_place(elf.section_name(i).unwrap_or_default(), section)
+            };
+            // Hashed only if as long as one of the names: most are not.
+            let defines = |symbol: &bald_elf_replace_elf::Symbol| {
+                let name = elf.symbol_name(table, *symbol).unwrap_or_default();
+                let global = symbol.binding() != STB_LOCAL && symbol.in_section();
+                global && lengths.contains(&(name.len() as u32)) && differing.contains(&key(name))
+            };
+            if !symbols.iter().any(defines) {
+                return Ok(None);
+            }
+            let visible = |symbol: &bald_elf_replace_elf::Symbol| {
+                let global =
+                    symbol.binding() != STB_LOCAL && symbol.in_section() && matches!(symbol.visibility(), 0 | 3);
+                global.then(|| elf.symbol_name(table, *symbol)).flatten().map(<[u8]>::to_vec)
+            };
+            Ok(Some((elf.sections.iter().enumerate().any(placed), symbols.iter().filter_map(visible).collect())))
+        };
+        let named = |name: &[u8]| lengths.contains(&(name.len() as u32)) && differing.contains(&key(name));
+        let unloaded = shelf.others.loose_defining(&named)?;
+        for (placed, names) in par.iter(&unloaded).map(loose).collect::<Result<Vec<_>, String>>()?.into_iter().flatten()
+        {
+            if placed {
+                return Err(ORDERED.into());
+            }
+            // Not loaded, it would export nothing.
+            if !image.exports(&names.iter().map(Vec::as_slice).collect()).is_empty() {
+                return Err("the edit changes what it asks of an input whose names the image exports".into());
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The archive of a member's cache key, `archive(member)`.

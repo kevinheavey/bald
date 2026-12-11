@@ -88,7 +88,7 @@ pub fn plan<'a>(
     };
     let signatures: Option<Vec<_>> = match inputs {
         [input] => Some(vec![quiet(input, precomputed)?]),
-        many => many.par_iter().map(|input| quiet(input, None)).collect(),
+        many => bald_par::temp_root(|par| par.iter(many).map(|input| quiet(input, None)).collect()),
     };
     for (input, (at, signature)) in inputs.iter().zip(signatures?) {
         let record = &state.objects[at];

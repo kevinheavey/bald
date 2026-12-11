@@ -188,7 +188,7 @@ pub struct Saved {
 }
 
 /// A state being read ([`State::fetch_for_image`]).
-pub struct Fetching(std::sync::Mutex<Option<Wait>>, bool);
+pub struct Fetching(bald_par::Mutex<Option<Wait>>, bool);
 type Wait = Box<dyn FnOnce() -> Result<Option<State>, String> + Send>;
 impl Fetching {
     /// A small state can be read and rewritten within a single worker.
@@ -196,7 +196,7 @@ impl Fetching {
         self.1
     }
     pub fn take(&self) -> Result<Option<State>, String> {
-        let read = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+        let read = self.0.with(Option::take);
         read.ok_or("the re-placement state was taken already")?()
     }
 }
@@ -474,7 +474,7 @@ impl State {
         } else {
             Box::new(read)
         };
-        Fetching(std::sync::Mutex::new(Some(wait)), small)
+        Fetching(bald_par::Mutex::new(Some(wait)), small)
     }
     /// Ignore unrelated state; a matching malformed body requires a full link.
     pub fn read_matching(

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-elf-replace-index.workspace = true
 bald-input-types.workspace = true
