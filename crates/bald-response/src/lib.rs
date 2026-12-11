@@ -247,7 +247,8 @@ impl Arguments {
     /// `_LINK_` follows the command line so that it can override it (LLD
     /// #220973 prepends both).
     fn add_link_environment(&mut self, spans: &mut Vec<Span>, settings: [Option<std::ffi::OsString>; 2]) -> Result<()> {
-        if let Some(&first) = spans.first()
+        let at = usize::from(spans.first().is_some_and(|&span| self.text(span) == bald_native_argv::HEADER));
+        if let Some(&first) = spans.get(at)
             && ["/lib", "-lib"].iter().any(|lib| self.text(first).eq_ignore_ascii_case(lib))
         {
             bail!("lld-link /lib (llvm-lib's librarian mode) is not supported; use llvm-lib");
@@ -264,7 +265,6 @@ impl Arguments {
             let tokens = self.tokenize_windows_response(buffer)?;
             if variable == bald_env::Var::UnderscoreLink { &mut appended } else { &mut defaults }.extend(tokens);
         }
-        let at = usize::from(spans.first().is_some_and(|&span| self.text(span) == bald_native_argv::HEADER));
         spans.splice(at..at, defaults);
         spans.extend(appended);
         Ok(())
@@ -434,9 +434,16 @@ impl Arguments {
             Some((path, literal)) => (path.as_path(), Span { start: argument.end - literal.len(), ..argument }),
             None => (std::path::Path::new(&word[1..]), argument),
         };
-        let Ok(bytes) = std::fs::read(path) else {
-            self.expanded.push(literal);
-            return Ok(());
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            // GNU and LLVM both refuse a directory rather than keep `@dir`.
+            Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => {
+                bail!("@-file refers to a directory: {}", path.display())
+            }
+            Err(_) => {
+                self.expanded.push(literal);
+                return Ok(());
+            }
         };
         if response_depth >= MAX_RESPONSE_DEPTH {
             bail!("response-file nesting exceeds {MAX_RESPONSE_DEPTH} levels at @{}", path.display());

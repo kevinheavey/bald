@@ -13,7 +13,7 @@ pub fn forward_options(
     let mut options = options.iter().map(String::as_str);
     while let Some(option) = options.next() {
         if option.starts_with(['-', '/']) && !slash::is_nested_absolute_path(option) {
-            if super::coff_limit::handle(option, true, state, diagnostics) {
+            if bald_args_coff_error_limit::handle(option, true, state, diagnostics) {
                 continue;
             }
             let spelling = option;

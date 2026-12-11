@@ -61,7 +61,27 @@ pub(crate) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
         }
         "--icf" if joined == Some("safe_thunks") => {
+            macho.warnings.retain(|warning| !warning.starts_with(UNKNOWN_ICF));
             state.common.icf = bald_args_state::IcfRequest::SafeThunks;
+        }
+        // A later mode replaces an unknown one, and its warning.
+        "--icf" if matches!(joined, Some("all" | "safe")) => {
+            let warnings = macho.warnings.len();
+            macho.warnings.retain(|warning| !warning.starts_with(UNKNOWN_ICF));
+            if macho.warnings.len() != warnings {
+                macho.deduplicate = None;
+            }
+            let mode =
+                if joined == Some("all") { bald_args_common::IcfArg::All } else { bald_args_common::IcfArg::Safe };
+            state.common.icf = bald_args_state::IcfRequest::Mode(mode);
+        }
+        // ld64.lld warns about an unknown mode and links without folding.
+        "--icf" if joined.is_some_and(|mode| !matches!(mode, "all" | "safe" | "none")) => {
+            let mode = joined.unwrap_or_default();
+            macho.warnings.retain(|warning| !warning.starts_with(UNKNOWN_ICF));
+            macho.warnings.push(format!("{UNKNOWN_ICF}`{mode}', defaulting to `none'"));
+            macho.deduplicate = Some(false);
+            state.common.icf = bald_args_state::IcfRequest::Mode(bald_args_common::IcfArg::None);
         }
         "--separate-cstring-literal-sections" => macho.separate_cstring_literals = true,
         "--no-separate-cstring-literal-sections" => macho.separate_cstring_literals = false,
@@ -229,3 +249,5 @@ pub(crate) fn reject_misread_prefix(arg: &str, ld64_syntax: bool) -> Result<()> 
     }
     Ok(())
 }
+
+pub(crate) const UNKNOWN_ICF: &str = "unknown --icf=OPTION ";

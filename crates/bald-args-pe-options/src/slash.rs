@@ -242,6 +242,13 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
     }
     if state.pe.pdb.is_none() {
         state.pe.pdb_stripped = None;
+        // lld-link reads /pdbpagesize only when it writes a PDB.
+        if flags.program == pe::Syntax::LldLink {
+            state.last_wins.replace("pdbpagesize");
+        }
+    }
+    if state.pe.map.is_none() {
+        state.last_wins.replace("mapinfo");
     }
     // lld-link: a map without a file name goes beside the output, as `.map`.
     for map in [&mut state.pe.lld_map, &mut state.pe.map].into_iter().flatten() {
@@ -250,11 +257,13 @@ pub fn finish(state: &mut ParseState<'_>, flags: Flags) -> Result<()> {
         }
     }
     let pending = flags.pending;
-    if pending.link_repro
-        && let Some(dir) = state.common.reproduce.as_ref().and_then(|tar| tar.parent())
-        && !dir.is_dir()
+    if !pending.reproduce
+        && let Some(dir) = &pending.link_repro
     {
-        return Err(msg(format!("/linkrepro: {} is not a directory", dir.display())));
+        if !dir.as_os_str().is_empty() && !dir.is_dir() {
+            return Err(msg(format!("/linkrepro: {} is not a directory", dir.display())));
+        }
+        state.common.reproduce = Some(dir.join("repro.tar"));
     }
     crate::sysroot::add_search_paths(&pending, state);
     Ok(())
@@ -265,7 +274,8 @@ fn strip_prefix_ignore_case<'a>(arg: &'a str, prefix: &str) -> Option<&'a str> {
 }
 
 pub fn is_help(arg: &str) -> bool {
-    matches!(arg, "/?" | "-?")
+    // lld-link's help_q: /??, -??, /? and -?.
+    matches!(arg, "/?" | "-?" | "/??" | "-??")
         || arg.eq_ignore_ascii_case("/help")
         || arg.eq_ignore_ascii_case("-help")
         || arg.eq_ignore_ascii_case("--help")

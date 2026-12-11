@@ -1,6 +1,5 @@
 #![forbid(clippy::pub_use)]
 use std::ffi::OsStr;
-mod bounds;
 pub mod info;
 pub mod scan;
 use bald_driver_options_trie::{Node, lookup};
@@ -31,14 +30,18 @@ pub enum ProgramDriver {
 }
 impl ProgramDriver {
     pub fn for_program(program: Option<&OsStr>) -> Self {
-        use bald_args_spelling::program::{Flavor, flavor, name};
+        use bald_args_spelling::program::{Flavor, ends_with_ignore_case, flavor, name};
         match flavor(program) {
             Some(Flavor::Coff) => Self::Coff,
             Some(Flavor::Macho) => Self::Macho,
             Some(Flavor::Elf) => Self::Elf,
             _ => match name(program).unwrap_or("") {
-                n if n == "ld.bfd" || n.ends_with("-ld.bfd") => Self::Gnu,
-                n if matches!(n, "ld" | "ld.gold") || n.ends_with("-ld") || n.ends_with("ld.bfd") => Self::Ld,
+                n if n.eq_ignore_ascii_case("ld.bfd") || ends_with_ignore_case(n, "-ld.bfd") => Self::Gnu,
+                n if ["ld", "ld.gold"].iter().any(|exact| n.eq_ignore_ascii_case(exact))
+                    || ["-ld", "ld.bfd"].iter().any(|suffix| ends_with_ignore_case(n, suffix)) =>
+                {
+                    Self::Ld
+                }
                 _ => Self::Native,
             },
         }

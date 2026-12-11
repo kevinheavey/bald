@@ -154,8 +154,17 @@ enum ScriptInputs {
     /// Files from a script whose non-input directives were already applied.
     Entries(Vec<bald_script_types::ScriptInput>, String),
 }
+/// Script readers take UTF-8 names; a transported non-UTF-8 one is refused
+/// by name rather than opened as its transport spelling.
+fn reject_native(path: &str, what: &str) -> Result<()> {
+    if bald_native_argv::is_token(path) {
+        return Err(message(format!("non-UTF-8 {what} file names are not supported")));
+    }
+    Ok(())
+}
 /// Read `-T`, applying its layout, entry and search-path directives.
 fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>) -> Result<ScriptInputs> {
+    reject_native(path, "linker script")?;
     let root = state.root;
     let found = find_command_file(root, path, state.lib_dirs, state.aux_hash);
     let mapped = bald_args_script_files::opening::mapped_name(root, &found, state.file_remap.map(|r| r.as_ref()))?;
@@ -434,6 +443,7 @@ pub fn load_version_script(
     (text_out, lld): (&mut Vec<bald_version_script::CheckedText>, bool),
     aux_hash: &mut u64,
 ) -> Result<()> {
+    reject_native(path, "version script")?;
     let found = find_command_file(root, path, lib_dirs, aux_hash);
     let path = found.as_str();
     aux_files.push(path.into());
@@ -464,6 +474,7 @@ pub fn load_dynamic_list(
     aux_hash: &mut u64,
     lld: bool,
 ) -> Result<()> {
+    reject_native(path, "dynamic list")?;
     let found = if lld { path.to_owned() } else { find_command_file(root, path, lib_dirs, aux_hash) };
     let path = found.as_str();
     let bytes = bald_args_script_files::read_aux_file::<9>(aux_files, root, path, aux_hash)

@@ -1,6 +1,8 @@
+//! GNU ld short-option clusters (`-sN`) and long options GNU reads as a
+//! short option with a joined value.
 use anyhow::{Result, bail};
 
-pub(super) fn expand(arg: &str) -> Result<Option<Vec<&'static str>>> {
+pub fn expand(arg: &str) -> Result<Option<Vec<&'static str>>> {
     const FLAGS: &[&str] = &[
         "-d", "-E", "-g", "-i", "-M", "-n", "-N", "-q", "-r", "-s", "-S", "-t", "-v", "-V", "-w", "-x", "-X", "-(",
         "-)",
@@ -38,7 +40,7 @@ pub(super) fn expand(arg: &str) -> Result<Option<Vec<&'static str>>> {
 /// `xport-dynamic-symbol=x` and `-library=b` is the library `ibrary=b`. No
 /// link means these, so the GNU grammar refuses them; the result is the short
 /// option's letter.
-pub(super) fn misread_long_option(arg: &str) -> Option<char> {
+pub fn misread_long_option(arg: &str) -> Option<char> {
     let rest = arg.strip_prefix('-').filter(|rest| !rest.starts_with('-'))?;
     let name = rest.split('=').next().unwrap_or(rest);
     matches!(

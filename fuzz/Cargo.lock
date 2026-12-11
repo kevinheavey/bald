@@ -202,6 +202,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-coff-error-limit"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-diagnostics",
+ "bald-args-spelling",
+ "bald-args-state",
+]
+
+[[package]]
 name = "bald-args-common"
 version = "2.0.0"
 
@@ -275,6 +285,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-gnu-clusters"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-spelling",
+]
+
+[[package]]
 name = "bald-args-gnu-defaults"
 version = "2.0.0"
 dependencies = [
@@ -304,6 +322,13 @@ dependencies = [
  "bald-debug-probe",
  "bald-env",
  "bald-gcc-options",
+]
+
+[[package]]
+name = "bald-args-last-wins"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
 ]
 
 [[package]]
@@ -477,10 +502,13 @@ name = "bald-args-parser"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-coff-error-limit",
  "bald-args-common",
  "bald-args-diagnostics",
  "bald-args-elf",
+ "bald-args-gnu-clusters",
  "bald-args-gnu-defaults",
+ "bald-args-last-wins",
  "bald-args-lto",
  "bald-args-native",
  "bald-args-parse-a",
@@ -523,6 +551,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-args-pe",
+ "bald-args-spelling",
  "bald-args-state",
  "bald-error",
  "bald-lld-lto-options",
@@ -592,6 +621,7 @@ dependencies = [
  "bald-chroot",
  "bald-env",
  "bald-error",
+ "bald-pe-msvc-dirs",
  "bald-pe-write-types",
  "bstr",
 ]
@@ -626,6 +656,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-script",
  "bald-layout-control",
+ "bald-native-argv",
  "bald-script",
  "bald-script-append",
  "bald-script-bytes",
@@ -710,6 +741,7 @@ dependencies = [
  "bald-args-elf",
  "bald-args-elf-formats",
  "bald-args-gnu-defaults",
+ "bald-args-last-wins",
  "bald-args-macho",
  "bald-args-output-mode",
  "bald-args-pe",
@@ -1131,10 +1163,15 @@ name = "bald-demangle-tables"
 version = "1.0.0"
 
 [[package]]
+name = "bald-driver-option-bounds"
+version = "1.0.0"
+
+[[package]]
 name = "bald-driver-options"
 version = "3.1.0"
 dependencies = [
  "bald-args-spelling",
+ "bald-driver-option-bounds",
  "bald-driver-options-trie",
  "bald-env",
 ]
@@ -3697,6 +3734,10 @@ dependencies = [
  "bstr",
  "memchr",
 ]
+
+[[package]]
+name = "bald-pe-msvc-dirs"
+version = "1.0.0"
 
 [[package]]
 name = "bald-pe-pdb"

@@ -5,11 +5,23 @@ use crate::lld::Pending;
 use bald_args_state::ParseState;
 use std::path::{Path, PathBuf};
 pub fn add_search_paths(pending: &Pending, state: &mut ParseState<'_>) {
+    // lld-link reads %LIB% only when the command line names no toolchain.
+    if [&pending.win_sysroot, &pending.vc_tools_dir, &pending.vc_tools_version, &pending.win_sdk_dir]
+        .into_iter()
+        .chain([&pending.win_sdk_version])
+        .any(Option::is_some)
+    {
+        state.pe.ignore_env = true;
+    }
     // Without a VC toolchain lld-link adds none of these paths.
     let vc = match (&pending.win_sysroot, &pending.vc_tools_dir) {
         (Some(root), _) => {
             let tools = Path::new(root).join("VC").join("Tools").join("MSVC");
-            let version = pending.vc_tools_version.clone().or_else(|| highest_version(&tools)).unwrap_or_default();
+            let version = pending
+                .vc_tools_version
+                .clone()
+                .or_else(|| bald_pe_msvc_dirs::highest_version(&tools))
+                .unwrap_or_default();
             tools.join(version)
         }
         (None, Some(dir)) => PathBuf::from(dir),
@@ -22,14 +34,12 @@ pub fn add_search_paths(pending: &Pending, state: &mut ParseState<'_>) {
         _ => ("x64", "amd64"),
     };
     let pe = &mut state.pe;
-    // lld-link reads %LIB% only without /winsysroot.
-    if pending.win_sysroot.is_some() {
-        pe.ignore_env = true;
-    }
     let mut paths = Vec::new();
+    // The later of /diasdkdir and /winsysroot.
     let dia = match (&pending.dia_sdk_dir, &pending.win_sysroot) {
-        (Some(dir), _) => Some(PathBuf::from(dir)),
-        (None, Some(root)) => Some(Path::new(root).join("DIA SDK")),
+        (Some(dir), None) => Some(PathBuf::from(dir)),
+        (Some(dir), Some(_)) if !pending.dia_from_sysroot => Some(PathBuf::from(dir)),
+        (_, Some(root)) => Some(Path::new(root).join("DIA SDK")),
         (None, None) => None,
     };
     if let Some(dia) = dia {
@@ -41,7 +51,11 @@ pub fn add_search_paths(pending: &Pending, state: &mut ParseState<'_>) {
         paths.push(vc.join("atlmfc").join("lib").join(vc_arch));
     }
     if (pe.ignore_env || !lib_env || pending.win_sdk_dir.is_some() || pending.win_sysroot.is_some())
-        && let Some((sdk, version)) = windows_sdk(pending)
+        && let Some((sdk, version)) = bald_pe_msvc_dirs::windows_sdk(
+            pending.win_sysroot.as_deref(),
+            pending.win_sdk_dir.as_deref(),
+            pending.win_sdk_version.clone(),
+        )
     {
         // Windows 8 and later SDKs: Lib/<version>/{ucrt,um}/<arch>.
         let lib = sdk.join("Lib").join(&version);
@@ -60,34 +74,4 @@ pub fn add_search_paths(pending: &Pending, state: &mut ParseState<'_>) {
         state.pe.provisional_sysroot_dirs = paths.clone();
     }
     state.input.lib_dirs.extend(paths);
-}
-/// The Windows SDK directory and version named on the command line.
-fn windows_sdk(pending: &Pending) -> Option<(PathBuf, String)> {
-    let version = pending.win_sdk_version.clone();
-    let path = match (&pending.win_sysroot, &pending.win_sdk_dir) {
-        (Some(root), _) => {
-            let kits = Path::new(root).join("Windows Kits");
-            let major = match &version {
-                Some(version) => version.split('.').next().unwrap_or("").to_owned(),
-                None => highest_version(&kits)?,
-            };
-            kits.join(major)
-        }
-        (None, Some(dir)) => PathBuf::from(dir),
-        (None, None) => return None,
-    };
-    let version = version.or_else(|| highest_version(&path.join("Include")))?;
-    Some((path, version))
-}
-/// The directory entry with the highest dotted numeric name.
-fn highest_version(dir: &Path) -> Option<String> {
-    std::fs::read_dir(dir)
-        .ok()?
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter_map(|name| {
-            let parts: Option<Vec<u64>> = name.split('.').map(|part| part.parse().ok()).collect();
-            parts.filter(|parts| parts.len() <= 4).map(|parts| (parts, name))
-        })
-        .max()
-        .map(|(_, name)| name)
 }

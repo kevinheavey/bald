@@ -137,15 +137,15 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
             let mode = next(arg)?;
             if !matches!(mode, "posix" | "windows") {
-                bail!("invalid response-file quoting: {mode}");
+                bail!("invalid response file quoting: {mode}");
             }
         }
         s if s.starts_with("--rsp-quoting=") => {
-            if !state.common.mode.lld() && !state.common.cross_driver_options {
+            if !state.common.mode.lld() && !state.common.cross_driver_options && !state.common.llvm_grammar {
                 bail!("unrecognized option '{arg}'");
             }
             if !matches!(s.split_once('=').unwrap().1, "posix" | "windows") {
-                bail!("invalid response-file quoting: {arg}");
+                bail!("invalid response file quoting: {}", &s["--rsp-quoting=".len()..]);
             }
         }
         "--fat-lto-objects" | "--no-fat-lto-objects" => {

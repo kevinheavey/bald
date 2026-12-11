@@ -1,6 +1,6 @@
 use super::{CommonState, Input, InputKind, InputState, MachoArgs, PathBuf, Result, bail, check_input_format};
-use bald_args_threads::{Grammar, Threads};
 use bald_args_state::{ParseAction, PrintRequest};
+use bald_args_threads::{Grammar, Threads};
 pub(super) struct State<'state, 'arg> {
     pub input: &'state mut InputState<'arg>,
     pub formats: &'state mut Vec<(usize, bool)>,
@@ -61,7 +61,11 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         value if value.starts_with("--just-symbols=") => {
             just_symbols_or_rpath(value["--just-symbols=".len()..].to_string(), false, &mut state);
         }
-        "-L" | "--library-path" => state.input.lib_dirs.push(PathBuf::from(next("-L")?)),
+        "-L" | "--library-path" => {
+            let dir = next("-L")?;
+            let dir = state.input.native_argv.output(dir).map_err(anyhow::Error::msg)?;
+            state.input.lib_dirs.push(dir);
+        }
         "-F" => {
             let value = next("-F")?;
             state.macho.framework_dirs.push(PathBuf::from(value));

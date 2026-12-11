@@ -37,8 +37,11 @@ fn empty_names_options_and_forwarder_parts_are_errors() {
     for value in ["a=M.", "a=.t"] {
         assert_eq!(parse(value.as_bytes()), Err("audit: /EXPORT forwarder has an empty module or symbol".into()));
     }
-    assert_eq!(parse(b"a,,DATA"), Ok((b"a".to_vec(), b"a".to_vec(), false, None, false, true, false)));
-    assert_eq!(parse(b"a,DATA,"), parse(b"a,,DATA"));
+    // lld-link: a trailing comma ends the list, an empty field inside it is an error.
+    assert_eq!(parse(b"a,DATA,"), Ok((b"a".to_vec(), b"a".to_vec(), false, None, false, true, false)));
+    for value in ["a,,DATA", "a,,", "a,DATA,,"] {
+        assert_eq!(parse(value.as_bytes()), Err(format!("audit: invalid /EXPORT: {value}")), "{value}");
+    }
     assert_eq!(parse(b"a=b,c"), Err("audit: unsupported /EXPORT option `c`".into()));
     assert_eq!(parse(b"a,=="), Err("audit: unsupported /EXPORT option `==`".into()));
     assert_eq!(

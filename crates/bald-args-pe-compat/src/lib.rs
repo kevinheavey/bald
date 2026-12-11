@@ -1,7 +1,7 @@
 //! lld-link options that exist only for link.exe compatibility, which
 //! lld-link 23 takes and does nothing with, the lld-link options Bald
 //! recognises but refuses by name, and lld-link's `/OPT:` list.
-use anyhow::{Result, ensure};
+use anyhow::{Result, bail, ensure};
 use bald_args_common::IcfArg;
 use bald_args_pe::PeArgs;
 use bald_args_state::IcfRequest;
@@ -39,25 +39,25 @@ pub fn opt(options: &str, state: &mut ParseState<'_>) -> Result<OptNamed> {
             }
             // Bald merges no string tails, which only shrinks .rdata;
             // lld-link ignores LBR.
-            "lldtailmerge" | "nolldtailmerge" | "lbr" | "nolbr" => {}
+            // The new pass manager's debug output is LLVM's, and changes no output.
+            "lldtailmerge" | "nolldtailmerge" | "lbr" | "nolbr" | "ltodebugpassmanager" | "noltodebugpassmanager" => {}
             _ if lower.starts_with("lldlto=") => {
-                let level = &lower["lldlto=".len()..];
-                ensure!(
-                    matches!(level, "0" | "1" | "2" | "3"),
-                    "/opt:lldlto: LTO optimization level must be 0, 1, 2 or 3"
-                );
+                // LLVM's getAsInteger(10): `03` is 3.
+                let level: Option<u8> = decimal_level(&lower["lldlto=".len()..]);
+                let Some(level) = level else {
+                    bail!("/opt:lldlto: LTO optimization level must be 0, 1, 2 or 3");
+                };
                 let options = &mut state.common.llvm_options;
                 options.retain(|option| !matches!(option.as_str(), "-O0" | "-O1" | "-O2" | "-O3"));
                 options.push(format!("-O{level}"));
                 state.elf_link.plugin_opts.push(format!("O{level}"));
             }
             _ if lower.starts_with("lldltocgo=") => {
-                let level = &lower["lldltocgo=".len()..];
-                ensure!(
-                    matches!(level, "0" | "1" | "2" | "3"),
-                    "/opt:lldltocgo: invalid codegen optimization level: {level}"
-                );
-                state.pe.lto_tuning.codegen_level = level.parse().ok();
+                let text = &lower["lldltocgo=".len()..];
+                let Some(level) = decimal_level(text) else {
+                    bail!("/opt:lldltocgo: invalid codegen optimization level: {text}");
+                };
+                state.pe.lto_tuning.codegen_level = Some(level);
             }
             // lld's thread-pool strategy: `all` is every hardware thread,
             // and 0 or nothing its default, the link's thread count.
@@ -268,6 +268,10 @@ pub fn mingw_option<'a>(
             None => return Err(msg(format!("--{name}: missing argument"))),
         },
     };
+    // lld-link skips an empty argument, as `--Xlink=` passes one.
+    if lld_link.is_empty() && value.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
     Ok(Some(vec![if lld_link.is_empty() { value.to_owned() } else { format!("/{lld_link}:{value}") }]))
 }
 
@@ -419,6 +423,10 @@ pub fn save_temps(value: Option<&str>, pe: &mut PeArgs) -> Result<()> {
     Ok(())
 }
 
+fn decimal_level<T: TryFrom<u64>>(text: &str) -> Option<T> {
+    bald_args_spelling::numbers::llvm_unsigned(text, 10).filter(|level| *level <= 3)?.try_into().ok()
+}
+
 /// Joined options whose empty argument is accepted by lld-link.
 pub fn empty_joined(key: &str, state: &mut ParseState<'_>) -> bool {
     match key.to_ascii_lowercase().as_str() {
@@ -429,11 +437,9 @@ pub fn empty_joined(key: &str, state: &mut ParseState<'_>) -> bool {
         "manifestfile" => state.pe.manifest_file = None,
         "print-symbol-order" => state.pe.print_symbol_order = None,
         "lldltocache" => state.pe.lto_cache = None,
-        "pdbpagesize" => state.pe.pdb_page_size = None,
-        "linkrepro" => state.common.reproduce = None,
         "dwodir" => state.pe.lto_tuning.dwo_dir = None,
         "manifestuac" => state.pe.set_manifest_uac("").expect("empty UAC resets defaults"),
-        "defaultlib" | "natvis" | "ignore" | "wholearchive" | "manifestdependency" | "discard-section"
+        "natvis" | "ignore" | "wholearchive" | "manifestdependency" | "discard-section"
         | "exclude-symbols" | "includeoptional" | "includeglob" | "lto-obj-path" | "pdbstream" | "defarm64native"
         | "wrap" => {}
         _ => return false,

@@ -150,19 +150,19 @@ pub fn render_request(
     if !matches!(request, PrintRequest::Help | PrintRequest::DetailedHelp | PrintRequest::Version) {
         return Ok(render(request, Driver::Coff));
     }
-    let last = controls(words, || driver, |arg| super::coff_limit::operand(arg).is_some()).last();
+    let last = controls(words, || driver, |arg| bald_args_coff_error_limit::operand(arg).is_some()).last();
     let help = matches!(request, PrintRequest::Version)
         && controls(words, || driver, bald_args_pe_options::slash::is_help).next().is_some();
     let text = render(if help { PrintRequest::Help } else { request }, Driver::Coff);
     if let Some(arg) = last
-        && let Some(operand) = super::coff_limit::operand(arg)
+        && let Some(operand) = bald_args_coff_error_limit::operand(arg)
         && bald_args_spelling::numbers::coff_error_limit(operand).is_none()
     {
         if linking {
             use std::io::Write as _;
             std::io::stdout().lock().write_all(text.as_bytes())?;
         }
-        return Err(super::coff_limit::invalid(arg, Ok(())));
+        return Err(bald_args_coff_error_limit::invalid(arg, Ok(())));
     }
     Ok(text)
 }

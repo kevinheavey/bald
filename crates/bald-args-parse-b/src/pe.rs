@@ -162,9 +162,6 @@ fn handle_option<'arg, I: Iterator<Item = &'arg str>>(
                 Some(value) => value,
                 None => next(s)?,
             };
-            if value.is_empty() {
-                bail!("--exclude-symbols: expected a symbol list");
-            }
             pe.excluded_symbols.extend(value.split([',', ':']).filter(|s| !s.is_empty()).map(str::to_owned));
         }
         "--export-all-symbols" => pe.export_all_symbols = true,

@@ -28,6 +28,13 @@ pub fn name(program: Option<&OsStr>) -> Option<&str> {
     })
 }
 
+/// Whether `name` ends with `suffix`, ignoring ASCII case as Windows file
+/// names do (`LD.BFD.EXE`).
+pub fn ends_with_ignore_case(name: &str, suffix: &str) -> bool {
+    let (name, suffix) = (name.as_bytes(), suffix.as_bytes());
+    name.len() >= suffix.len() && name[name.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+}
+
 /// LLD's flavor-bearing dash components also cover versioned driver names.
 /// A target triple's `gnu` component remains a GNU/BFD convention, while an
 /// explicit lld-gnu alias selects LLVM's ELF grammar.

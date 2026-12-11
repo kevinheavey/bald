@@ -164,6 +164,7 @@ fn parse_with(
     let mut explicit_output = false;
     let mut link = output::link::LinkOptions::default();
     let mut repro = false;
+    let mut rsp_quoting = None;
     let mut memory: Option<Requests> = None;
     let mut explicit_table_base = false;
     opts.lto_adapter.process_lifetime = process_lifetime;
@@ -238,7 +239,8 @@ fn parse_with(
                     opts.dependency_file = (!path.is_empty()).then(|| path.into());
                 }
                 "--verbose" => opts.verbose = true,
-                "--rsp-quoting" => ensure!(matches!(value()?, "posix" | "windows"), "invalid response-file quoting"),
+                // wasm-ld reads only the last --rsp-quoting.
+                "--rsp-quoting" => rsp_quoting = Some(value()?),
                 "--Map" | "-Map" => {
                     let path = value()?;
                     if !opts.print_map {
@@ -482,6 +484,9 @@ fn parse_with(
                 binary_scope.rejected_option(arg, &mut args, &mut inputs);
             }
         }
+    }
+    if let Some(mode) = rsp_quoting.filter(|mode| !matches!(*mode, "posix" | "windows")) {
+        option_error.get_or_insert_with(|| message(format!("invalid response file quoting: {mode}")));
     }
     if let Some((probe, detected)) = probe {
         binary_scope.finish(&mut inputs);

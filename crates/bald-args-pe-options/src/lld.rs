@@ -18,7 +18,11 @@ pub struct Pending {
     pub(crate) win_sdk_dir: Option<String>,
     pub(crate) win_sdk_version: Option<String>,
     pub(crate) dia_sdk_dir: Option<String>,
-    pub(crate) link_repro: bool,
+    /// /winsysroot followed the last /diasdkdir.
+    pub(crate) dia_from_sysroot: bool,
+    /// A /reproduce, which wins over any /linkrepro.
+    pub(crate) reproduce: bool,
+    pub(crate) link_repro: Option<PathBuf>,
 }
 pub fn handle(
     arg: &str,
@@ -232,17 +236,24 @@ pub fn handle(
         "includeoptional" => pe.include_optional.push(required()?.to_owned()),
         "includeglob" => pe.include_glob.push(required()?.to_owned()),
         "discard-section" => pe.discard_sections.push(required()?.to_owned()),
-        "winsysroot" => pending.win_sysroot = joined_path(value, arg)?,
+        "winsysroot" => {
+            pending.win_sysroot = joined_path(value, arg)?;
+            pending.dia_from_sysroot = true;
+        }
         "vctoolsdir" => pending.vc_tools_dir = joined_path(value, arg)?,
         "vctoolsversion" => pending.vc_tools_version = joined_path(value, arg)?,
         "winsdkdir" => pending.win_sdk_dir = joined_path(value, arg)?,
         "winsdkversion" => pending.win_sdk_version = joined_path(value, arg)?,
-        "diasdkdir" => pending.dia_sdk_dir = joined_path(value, arg)?,
-        "reproduce" => state.common.reproduce = Some(PathBuf::from(required()?)),
-        "linkrepro" => {
-            state.common.reproduce = Some(PathBuf::from(required()?).join("repro.tar"));
-            pending.link_repro = true;
+        "diasdkdir" => {
+            pending.dia_sdk_dir = joined_path(value, arg)?;
+            pending.dia_from_sysroot = false;
         }
+        "reproduce" => {
+            state.common.reproduce = Some(PathBuf::from(required()?));
+            pending.reproduce = true;
+        }
+        // An empty directory is the working directory's repro.tar.
+        "linkrepro" => pending.link_repro = Some(value.ok_or_else(|| msg(format!("{arg} requires a value")))?.into()),
         "linkreprofullpathrsp" => pe.full_path_rsp = Some(PathBuf::from(required()?)),
         "build-id" => pe.build_id = flag()?,
         "lldltocache" => pe.lto_cache = Some(PathBuf::from(required()?)),

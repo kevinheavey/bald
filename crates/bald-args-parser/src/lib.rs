@@ -1,10 +1,8 @@
 #![forbid(clippy::pub_use)]
-mod coff_limit;
 pub mod information;
 #[cfg(test)]
 mod ownership;
 mod pe_lld;
-mod short;
 use anyhow::{Result, bail};
 use bald_args_common::InputKind;
 use bald_args_diagnostics::{ColorMode, Diagnostics};
@@ -71,6 +69,10 @@ pub fn parse_options<'arg>(
         ownership::dispatched(source);
         let arg = expanded.as_deref().unwrap_or(source);
         if state.input.native_argv.active() {
+            if driver != Driver::Coff && bald_native_argv::is_option_word(arg) {
+                native_option(driver, arg, &mut state)?;
+                continue;
+            }
             if let Some(name) = state.input.native_argv.unclaimed_option(arg).map_err(anyhow::Error::msg)? {
                 if driver == Driver::Coff {
                     diagnostics.warn(format_args!("ignoring unknown argument '{name}'"));
@@ -111,7 +113,7 @@ pub fn parse_options<'arg>(
         let second = arg.as_bytes().get(1);
         if matches!(second, Some(b'e' | b'E' | b'?'))
             && matches!(driver, Driver::Native | Driver::Coff)
-            && coff_limit::handle(arg, driver == Driver::Coff, &mut state, diagnostics)
+            && bald_args_coff_error_limit::handle(arg, driver == Driver::Coff, &mut state, diagnostics)
         {
             continue;
         }
@@ -164,7 +166,7 @@ pub fn parse_options<'arg>(
         }
         if !syntax
             && !matches!(driver, Driver::Macho | Driver::Coff)
-            && let Some(short) = short::misread_long_option(arg)
+            && let Some(short) = bald_args_gnu_clusters::misread_long_option(arg)
         {
             bail!("{arg}: GNU ld reads this as -{short} {}; spell the long option with two dashes (-{arg})", &arg[2..]);
         }
@@ -189,6 +191,26 @@ pub fn parse_options<'arg>(
                 .filter(|_| !matches!(driver, Driver::Gnu | Driver::Ld) || !bald_args_pe_gnu::elf_short_operand(arg))
         };
         let arg = canonical.as_deref().unwrap_or(arg);
+        // LLVM validates only the last occurrence of most valued options.
+        let slot =
+            last_wins_grammar(lld, pe_gnu, driver, arg).and_then(|grammar| bald_args_last_wins::slot(arg, grammar));
+        if let Some(slot) = slot {
+            state.last_wins.replace(slot);
+        }
+        macro_rules! last_wins {
+            ($result:expr) => {
+                match $result {
+                    Ok(value) => value,
+                    Err(error) => match slot {
+                        Some(slot) => {
+                            state.last_wins.defer(slot, error.into());
+                            continue;
+                        }
+                        None => return Err(error.into()),
+                    },
+                }
+            };
+        }
         if pe_gnu && !syntax && (arg == "-Ttext-segment" || arg.starts_with("-Ttext-segment=")) {
             if arg == "-Ttext-segment" {
                 argv.next().ok_or_else(|| anyhow::anyhow!("-Ttext-segment requires an argument"))?;
@@ -212,9 +234,10 @@ pub fn parse_options<'arg>(
             continue;
         }
         if let Some(when) = arg.strip_prefix("--color-diagnostics=") {
-            let Some(mode) = ColorMode::parse(when) else {
-                bail!("--color-diagnostics={when}: expected always, never or auto");
-            };
+            let mode = last_wins!(
+                ColorMode::parse(when)
+                    .ok_or_else(|| anyhow::anyhow!("--color-diagnostics={when}: expected always, never or auto"))
+            );
             diagnostics.set_color(mode);
             continue;
         }
@@ -235,7 +258,7 @@ pub fn parse_options<'arg>(
             }
             continue;
         }
-        if bald_args_lto::handle(arg, argv, &mut state, pe_gnu)? {
+        if last_wins!(bald_args_lto::handle(arg, argv, &mut state, pe_gnu)) {
             state.pe.lld_link |= arg.starts_with('/');
             continue;
         }
@@ -248,12 +271,12 @@ pub fn parse_options<'arg>(
             if driver == Driver::Mingw && arg.trim_start_matches('-').split('=').next() == Some("Xlink") {
                 mingw_xlink.extend(options);
             } else {
-                pe_lld::forward_options(options, &mut state, diagnostics, &mut pe_flags)?;
+                last_wins!(pe_lld::forward_options(options, &mut state, diagnostics, &mut pe_flags));
             }
             continue;
         }
         if (matches!(driver, Driver::Native | Driver::Coff) || pe_gnu)
-            && slash::handle(original_arg, &mut state, diagnostics, &mut pe_flags)?
+            && last_wins!(slash::handle(original_arg, &mut state, diagnostics, &mut pe_flags))
         {
             continue;
         }
@@ -289,7 +312,7 @@ pub fn parse_options<'arg>(
         if !syntax
             && !state.common.cross_driver_options
             && !state.macho.ld64_syntax
-            && let Some(flags) = short::expand(arg)?
+            && let Some(flags) = bald_args_gnu_clusters::expand(arg)?
         {
             for flag in &flags[1..] {
                 if flag.as_bytes()[1] != arg.as_bytes()[1] {
@@ -314,39 +337,41 @@ pub fn parse_options<'arg>(
         } else {
             arg
         };
-        match bald_args_parse_a::handle(
-            diagnostics,
-            arg,
-            argv,
-            bald_args_parse_a::State {
-                formats: &mut state.script.input_format_events,
-                input: &mut state.input,
-                common: &mut state.common,
-                elf_layout: &mut state.elf_layout,
-                elf_link: &mut state.elf_link,
-                elf_dynamic: &mut state.elf_dynamic,
-                diagnostics: &mut state.diagnostics,
-                macho: &mut state.macho,
-                dylib_versions: &mut dylib_versions,
-                pe_gnu,
-            },
-        )
-        .map_err(|error| {
-            if state.input.native_argv.active()
-                && error.downcast_ref::<bald_args_common::UnknownFlag>().is_some()
-                && let Ok(Some(name)) = state.input.native_argv.separate_path_value(source)
-            {
-                return bald_args_common::UnknownFlag(name).into();
-            }
-            error
-        })? {
+        match last_wins!(
+            bald_args_parse_a::handle(
+                diagnostics,
+                arg,
+                argv,
+                bald_args_parse_a::State {
+                    formats: &mut state.script.input_format_events,
+                    input: &mut state.input,
+                    common: &mut state.common,
+                    elf_layout: &mut state.elf_layout,
+                    elf_link: &mut state.elf_link,
+                    elf_dynamic: &mut state.elf_dynamic,
+                    diagnostics: &mut state.diagnostics,
+                    macho: &mut state.macho,
+                    dylib_versions: &mut dylib_versions,
+                    pe_gnu,
+                },
+            )
+            .map_err(|error| {
+                if state.input.native_argv.active()
+                    && error.downcast_ref::<bald_args_common::UnknownFlag>().is_some()
+                    && let Ok(Some(name)) = state.input.native_argv.separate_path_value(source)
+                {
+                    return bald_args_common::UnknownFlag(name).into();
+                }
+                error
+            })
+        ) {
             ParseAction::Handled => continue,
             ParseAction::Print(request) => {
                 return reply(request, driver == Driver::Coff || pe_flags.coff_options_only(&state));
             }
             ParseAction::Unrecognized => {}
         }
-        match bald_args_parse_b::handle(
+        match last_wins!(bald_args_parse_b::handle(
             diagnostics,
             (arg, source),
             argv,
@@ -364,7 +389,7 @@ pub fn parse_options<'arg>(
                 optimization: &mut state.optimization,
                 pe: &mut state.pe,
             },
-        )? {
+        )) {
             ParseAction::Handled => continue,
             ParseAction::Print(request) => {
                 return reply(request, driver == Driver::Coff || pe_flags.coff_options_only(&state));
@@ -404,6 +429,10 @@ pub fn parse_options<'arg>(
                 retry = Some((Some(argv.retry_expanded(expanded)), source));
                 continue;
             }
+            if let Some(slot) = slot {
+                state.last_wins.defer(slot, error);
+                continue;
+            }
             return Err(error);
         }
     }
@@ -434,7 +463,7 @@ pub fn parse_options<'arg>(
     let result = slash::finish(&mut state, pe_flags);
     if let Some(operand) = state.coff_limit_error.take() {
         let later = result.and_then(|()| state.pe_size_errors.finish());
-        return Err(coff_limit::invalid(&operand, later));
+        return Err(bald_args_coff_error_limit::invalid(&operand, later));
     }
     result?;
     if matches!(driver, Driver::Coff | Driver::Mingw) && !state.pe.timestamp_explicit {
@@ -468,11 +497,45 @@ pub fn parse_options<'arg>(
     Ok(ControlFlow::Continue(state))
 }
 
+/// An option word with non-UTF-8 bytes: joined `-L` takes them as a
+/// directory, as GNU ld and ld.lld do; no other option can.
+#[cold]
+fn native_option(driver: Driver, source: &str, state: &mut ParseState<'_>) -> Result<()> {
+    let word = state.input.native_argv.operand(source).map_err(anyhow::Error::msg)?.unwrap_or_default();
+    if driver != Driver::Macho
+        && let Some(dir) = word.as_os_str().as_encoded_bytes().strip_prefix(b"-L").filter(|dir| !dir.is_empty())
+    {
+        #[cfg(unix)]
+        let dir = std::path::PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(dir));
+        #[cfg(not(unix))]
+        let dir = std::path::PathBuf::from(String::from_utf8_lossy(dir).into_owned());
+        state.input.lib_dirs.push(dir);
+        return Ok(());
+    }
+    let lossy = word.to_string_lossy();
+    if bald_driver_options::validate(driver, &lossy).is_some() {
+        bail!("{lossy}: non-UTF-8 values are not supported for this option");
+    }
+    bail!("unknown argument: {lossy}");
+}
+
 #[cold]
 fn spelling_error(error: String, spelling: &str, source: &str, native: &mut bald_native_argv::Parse) -> anyhow::Error {
     match native.separate_path_value(source) {
         Ok(Some(word)) => anyhow::Error::msg(error.replace(spelling, &word)),
         Ok(None) => anyhow::Error::msg(error),
         Err(error) => anyhow::Error::msg(error),
+    }
+}
+
+/// The grammar of an option LLVM's drivers validate only at its last occurrence.
+fn last_wins_grammar(lld: bool, pe_gnu: bool, driver: Driver, arg: &str) -> Option<bald_args_last_wins::Grammar> {
+    use bald_args_last_wins::Grammar;
+    match () {
+        _ if driver == Driver::Coff => Some(Grammar::Coff),
+        _ if !lld || driver == Driver::Macho => None,
+        _ if arg.starts_with('/') => Some(Grammar::Coff),
+        _ if pe_gnu => Some(Grammar::MingwLld),
+        _ => Some(Grammar::ElfLld),
     }
 }

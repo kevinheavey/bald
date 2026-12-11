@@ -1,7 +1,7 @@
 //! Identify options without interpreting their operands as new switches.
-use crate::bounds::{may_be_owned, value_range};
 use crate::{Driver, GNU, ProgramDriver};
 use bald_args_spelling::scan::joined_emulation;
+use bald_driver_option_bounds::{may_be_owned, value_range};
 use bald_driver_options_trie::{exact, table_max};
 use std::ffi::OsStr;
 
@@ -278,7 +278,8 @@ pub fn response_options<'a>(
         } else {
             operand_count(driver, arg, options.peek().copied())
         };
-        if let Some(mode) = quoting(arg) {
+        // lld-link knows only the joined `--rsp-quoting=`.
+        if let Some(mode) = quoting(arg).filter(|_| driver != Driver::Coff || arg.starts_with("--rsp-quoting=")) {
             let mode = mode.or_else(|| match options.peek().copied() {
                 Some("posix") => Some(false),
                 Some("windows") => Some(true),
@@ -533,13 +534,13 @@ pub fn select_pe(origin: ProgramDriver, args: &[&str], default: bool) -> bool {
 
 /// Last visible selector that can override the default PE grammar, including its exact emulation.
 pub fn selected_pe_override<'a>(origin: ProgramDriver, args: &[&'a str], default: bool) -> Option<&'a str> {
-    if !args.iter().any(|arg| {
-        if default {
-            arg.starts_with("-m")
-        } else {
-            pe_emulation(arg) || arg.strip_prefix("-m").is_some_and(pe_emulation)
-        }
-    }) {
+    // GNU ld's ldemul_choose_mode drops a leading "gld"; ld.lld does not.
+    let gnu = matches!(origin, ProgramDriver::Gnu | ProgramDriver::Ld);
+    let pe = |name: &'a str| pe_emulation(name.strip_prefix("gld").filter(|_| gnu).unwrap_or(name));
+    if !args
+        .iter()
+        .any(|arg| if default { arg.starts_with("-m") } else { pe(arg) || arg.strip_prefix("-m").is_some_and(pe) })
+    {
         return None;
     }
     let mut selected = default;
@@ -554,7 +555,7 @@ pub fn selected_pe_override<'a>(origin: ProgramDriver, args: &[&'a str], default
             EmulationOption::Named(name) => Some(name),
             EmulationOption::Missing => None,
         };
-        let next = name.map_or(default, pe_emulation);
+        let next = name.map_or(default, pe);
         // Changing personality cannot make its own selector an operand.
         // Each destination cursor visits a raw word at most once.
         if next != selected && !grammars[usize::from(next)].reaches(head) {

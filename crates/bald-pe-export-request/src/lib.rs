@@ -149,6 +149,9 @@ pub fn parse_export(value: &[u8], source: &str) -> Result<ExportRequest> {
             ordinal = Some(parsed);
         } else if !option.is_empty() {
             return Err(bald_error::unsupported(format!("{source}: unsupported /EXPORT option `{}`", text(option))));
+        } else if after.is_some() {
+            // lld's parseExport stops only at the end: `foo,` is foo, `foo,,data` an error.
+            bail!("{source}: invalid /EXPORT: {}", text(value));
         }
     }
     // Unaliased requests retain the same byte spelling in both fields.
@@ -212,6 +215,13 @@ mod tests {
             let error = parse_export(invalid, "test").err().unwrap();
             assert!(error.to_string().contains("invalid EXPORTAS"), "{error}");
         }
+    }
+
+    #[test]
+    fn an_empty_field_before_more_text_is_malformed() {
+        assert!(parse_export(b"foo,,data", "test").is_err());
+        assert!(parse_export(b"foo,", "test").is_ok());
+        assert!(parse_export(b"foo,data,", "test").is_ok());
     }
 
     #[test]
