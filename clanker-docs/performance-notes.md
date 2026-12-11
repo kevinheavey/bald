@@ -1008,6 +1008,31 @@ link's record, never with what the last patch laid out. A patch now
 records each object's `discarded_comdats` and `contents_comdats` as it
 lays it out; steps 6 and 7 both patch.
 
+### Remaining fallbacks (series 13, Godot; Blender's next 60 commits)
+
+Godot 32/38 patched, Blender 56/60. Left as they are: the cost policy's
+large commits, and one capacity warm-up after a fresh full link (the
+reserve doubles). Looked into:
+
+- A new weak alias over a name an archive member defines (Blender's
+  `??_E` deleting destructors). lld-link and Bald let an earlier
+  object's `.weak` alias win even when the member is loaded for another
+  name, so the refusal stands; a new weak external changes the object's
+  invariants digest anyway.
+- Archive members an edit newly calls. Every MSVC and clang-cl object
+  has `/DEFAULTLIB` directives, so none was order-independent and each
+  such edit took the selection retry, which takes no new member. Now the
+  dependency comparison tolerates new references to names the image
+  lacks or that a loose object or an earlier member defines, and `pull`
+  appends a member only where its load position has no effect. A new
+  reference to a later member still takes the retry: it would load
+  sooner, ahead of other members' COMDAT copies and initializers (as does
+  a pulled member referring to one). Godot's mbedtls update (step 32)
+  pulls such a member and still links in full.
+- Godot's step 34 adds `/DEFAULTLIB:uuid.lib` to an object: a patch keeps
+  only a digest of the old directives, so it cannot tell a library was
+  dropped. Not taken on.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of
