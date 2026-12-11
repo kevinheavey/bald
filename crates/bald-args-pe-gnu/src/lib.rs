@@ -42,6 +42,7 @@ impl Emulation {
 
 /// The GNU PE option table selected by an x86 emulation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum GnuPeTable {
     Unspecified,
     I386,
@@ -73,6 +74,7 @@ impl ScriptSearch {
 /// Native parser modes. Only GNU PE has an x86 option table. COFF and
 /// Mach-O retain their own grammar when the invocation also selects PE emulation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum ParserDriver {
     Native,
     Gnu,
