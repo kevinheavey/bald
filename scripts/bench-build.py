@@ -141,13 +141,26 @@ def link_inputs(argv: list[str], cwd: Path) -> tuple[list[str], list[str]]:
 def thin_members(cwd: Path, archive: str) -> list[str]:
     """A thin archive's members, as paths relative to `cwd` (Firedancer's
     libraries are thin archives naming objects beside them)."""
-    with (cwd / archive).open("rb") as file:
-        if file.read(8) != b"!<thin>\n":
-            return []
-    # `ar t` names a thin archive's members by the archive's own path.
-    names = subprocess.run(["ar", "t", archive], cwd=cwd, check=True, capture_output=True,
-                           text=True).stdout.split()
-    return [os.path.normpath(name) for name in names]
+    data = (cwd / archive).read_bytes()
+    if not data.startswith(b"!<thin>\n"):
+        return []
+    # Read the GNU thin archive itself (BSD ar, as on macOS, cannot): member
+    # names are relative to the archive's directory, and a thin archive
+    # stores no member data, only its symbol and long-name tables.
+    members, long_names, at = [], b"", 8
+    while at + 60 <= len(data):
+        name, size = data[at:at + 16].rstrip(b" "), int(data[at + 48:at + 58])
+        at += 60
+        if name in (b"/", b"/SYM64/", b"//"):
+            if name == b"//":
+                long_names = data[at:at + size]
+            at += size + size % 2
+            continue
+        if name.startswith(b"/"):
+            start = int(name[1:])
+            name = long_names[start:long_names.index(b"/\n", start)]
+        members.append(os.path.normpath(os.path.join(os.path.dirname(archive), name.rstrip(b"/").decode())))
+    return members
 
 
 def save(args: argparse.Namespace) -> None:

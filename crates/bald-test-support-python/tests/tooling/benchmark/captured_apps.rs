@@ -76,7 +76,7 @@ result = {
     "arguments": bench.REPLAY_COMPILER.replay_arguments(["old.o", "-o", "old", "-B", "/old", "-fuse-ld=lld", "new.o"]),
     "command": command, "cwd": str(cwd),
     "recorded": [str(bench.recorded_output(args, Path("/work"))) for args in
-                  [["a.o", "-o", "out"], ["--output=/tmp/out", "a.o"]]],
+                  [["a.o", "-o", "out"], ["--output=/nonexistent/out", "a.o"]]],
     "rerouted": [bench.reroute_output(args, Path("/new/out")) for args in
                  [["ld", "a.o", "-o", "/old/out"], ["ld", "--output=/old/out", "a.o"]]],
 }
@@ -89,7 +89,7 @@ result = {
             "project": ["pueue", "pueue"], "program": "pueued",
             "arguments": ["old.o", "new.o"],
             "command": ["/usr/bin/cc", "-B/new/linker", "old.o", "-o", "/new/output"], "cwd": "/tmp",
-            "recorded": ["/work/out", "/tmp/out"],
+            "recorded": ["/work/out", "/nonexistent/out"],
             "rerouted": [["ld", "a.o", "-o", "/new/out"], ["ld", "--output=/new/out", "a.o"]],
         })
     );
