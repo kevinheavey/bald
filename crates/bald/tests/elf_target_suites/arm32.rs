@@ -1745,6 +1745,56 @@ fn unwind_tables_of_undotted_sections_join_the_index() {
     }
 }
 
+/// `_start` and `p` both say CANTUNWIND, so ld's walk deletes one of the
+/// two entries, and `a` keeps its own. `p`'s table, the plain `.ARM.exidx`,
+/// is the object's last section but comes first in the table, so the copy
+/// jobs, built in section order, are sorted by output offset, and the
+/// deleted entry's empty copy starts where `a`'s does. The sort could leave
+/// it behind `a`'s: a link over the output said "reused copy jobs overlap"
+/// (and CMake's ARM debug link "overlapping output ranges").
+const DELETED_LAST_EXIDX: &str = "\t.syntax unified\n\t.arm\n\
+     \t.section .text.unlikely._start,\"ax\",%progbits\n\t.globl _start\n\t.type _start,%function\n\
+     _start:\n\t.fnstart\n\t.cantunwind\n\tbx lr\n\t.fnend\n\
+     \t.section .text.a,\"ax\",%progbits\n\t.globl a\n\t.type a,%function\n\
+     a:\n\t.fnstart\n\t.save {r4, lr}\n\tpush {r4, lr}\n\tpop {r4, pc}\n\t.fnend\n\
+     \t.text\n\t.globl p\n\t.type p,%function\n\
+     p:\n\t.fnstart\n\t.cantunwind\n\tbx lr\n\t.fnend\n\
+     \t.section .text.pr0,\"ax\",%progbits\n\t.globl __aeabi_unwind_cpp_pr0\n\
+     \t.type __aeabi_unwind_cpp_pr0,%function\n__aeabi_unwind_cpp_pr0:\n\tbx lr\n";
+
+/// A wholly deleted `.ARM.exidx` input copies nothing, so it has no copy
+/// job to sort out of place: a link over its own output, in the default
+/// layout (which the test environment otherwise turns off), reproduces it.
+#[test]
+fn a_wholly_deleted_unwind_input_is_not_copied() {
+    if !elf_tools::available("clang") {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let object =
+        elf_tools::clang_object(&dir.path().join("deleted.s"), DELETED_LAST_EXIDX, &["--target=armv7a-none-eabi"]);
+    let image = dir.path().join("deleted.elf");
+    let link = || {
+        let output = Command::new(bald_test_support_base::bald_bfd_executable())
+            .args(["--no-fork", "-e", "_start", "-o"])
+            .arg(&image)
+            .arg(&object)
+            .env("BALD_CACHE", "0")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        std::fs::read(&image).unwrap()
+    };
+    let fresh = link();
+    assert!(link() == fresh, "linking over the output changed it");
+    // `p` shares `_start`'s CANTUNWIND; `a` keeps its own entry.
+    let entries = exidx_entries(&image, ".ARM.exidx");
+    let (start, a) = (sym_addr(&image, "_start"), sym_addr(&image, "a"));
+    assert_eq!(entries[..2], [(start, true), (a, false)], "{entries:#x?}");
+}
+
 /// Where the conditional Thumb `b<cond>.w` at `addr` goes.
 fn thumb_conditional_target(image: &Path, addr: u64) -> u64 {
     let code = elf_tools::read_at_va(image, addr, 4);
