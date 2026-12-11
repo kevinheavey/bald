@@ -126,6 +126,33 @@ impl ParserDriver {
         )
     }
 
+    pub fn script_directories(self, words: &[&str]) -> Vec<std::path::PathBuf> {
+        let driver = self.grammar();
+        // Only scan for the final --sysroot if a marked -L path needs it.
+        let root = std::cell::LazyCell::new(|| {
+            scan::Options::new(words, driver)
+                .filter_map(|(arg, values)| match arg {
+                    "--sysroot" => values.first().copied(),
+                    _ => arg.strip_prefix("--sysroot="),
+                })
+                .last()
+                .map(std::path::Path::new)
+        });
+        scan::lld_library_paths(words, driver)
+            .map(|path| match path.strip_prefix('=') {
+                Some(tail) if self.lld_semantics() => bald_args_common::lld_directory(tail, *root),
+                _ => path.into(),
+            })
+            .collect()
+    }
+
+    /// A matching native BFD target needs no ELF output conversion.
+    pub fn native_output(self, pe: &PeArgs, relocatable: bool, explicit: Option<&str>) -> bool {
+        let Some(name) = explicit else { return false };
+        let Some(i386) = self.gnu_pe_i386() else { return false };
+        name == pe_output_format(pe.machine.unwrap_or(if i386 { 0x14c } else { 0x8664 }), relocatable)
+    }
+
     pub fn script_search(self) -> ScriptSearch {
         match self {
             Self::Elf { .. } | Self::Mingw => ScriptSearch::BeforeParsing,

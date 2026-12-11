@@ -39,7 +39,7 @@ pub fn parse_options<'arg>(
     state.common.chroot = chroot;
     state.script.file_remap = script_remap;
     state.input.native_argv = native_argv;
-    let directories = || bald_driver_options::scan::lld_library_paths(words, driver).map(PathBuf::from).collect();
+    let directories = || selected.script_directories(words);
     let search = selected.script_search();
     let script_dirs = std::cell::OnceCell::new();
     state.set_lld(lld, if search == ScriptSearch::BeforeParsing { directories() } else { Vec::new() });
@@ -294,8 +294,9 @@ pub fn parse_options<'arg>(
         }
         if !syntax
             && !state.macho.ld64_syntax
-            && (!original_arg.starts_with("--") || pe_gnu)
-            && original_arg.len() > 2
+            && ((pe_gnu || !original_arg.starts_with("--")) && original_arg.len() > 2
+                || matches!(driver, Driver::Gnu | Driver::GnuPe)
+                    && bald_args_spelling::gnu_prefix_collision(original_arg))
             && (pe_gnu || !original_arg.starts_with("-L"))
             && (pe_gnu || joined_emulation(original_arg).is_none() || original_arg.contains('='))
             && let Some(expanded) = (if pe_gnu {
@@ -443,6 +444,14 @@ pub fn parse_options<'arg>(
             }
             return Err(error);
         }
+    }
+    if selected.native_output(
+        &state.pe,
+        state.common.mode.relocatable(),
+        state.common.information.output_format.as_deref(),
+    ) {
+        state.common.information.output_format = None;
+        state.optimization.oformat_explicit = false;
     }
     if let Some(name) = bald_args_native::rejected::format_to_check(&state, pe_gnu)
         && let Err(error) = bald_args_parse_c::optimization::oformat(lld, name)
