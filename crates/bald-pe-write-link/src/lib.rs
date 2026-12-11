@@ -257,8 +257,9 @@ fn link_output<'a>(
             });
         }
         Ok(if parallel_types {
-            let merge = || {
+            let merge = |par: &bald_par::Par| {
                 bald_pe_pdb::prepare_types_with_servers(
+                    par,
                     &type_sources,
                     opts.type_server_dir.as_deref(),
                     &opts.type_server_inputs,
@@ -271,17 +272,15 @@ fn link_output<'a>(
                         clippy::disallowed_methods,
                         reason = "a root: the type merge's own background pool, started from its own thread"
                     )]
-                    let types = scope.spawn(|| bald_par::Par::install(&pool, |_| merge()));
+                    let types = scope.spawn(|| bald_par::Par::install(&pool, merge));
                     let sections = prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase);
                     if !types.is_finished() {
                         bald_execution::raise_lowered_threads();
                     }
                     (types.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic)), sections)
                 }),
-                None => par.join(
-                    |_| merge(),
-                    |_| prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase),
-                ),
+                None => par
+                    .join(merge, |_| prepare_timed(objects, imports, prepare_options, &section_overrides, &mut phase)),
             };
             (sections?, Some(types?))
         } else {

@@ -796,15 +796,18 @@ fn prepare_pdb_recorded(
         let objects: Vec<_> =
             selected.iter().map(|c| Some(vec![CoffObject::parse(&c.name, &c.object).ok()?])).collect::<Option<_>>()?;
         let changes: Vec<_> = selected.iter().zip(&objects).map(|(c, o)| c.module(o)).collect::<Option<_>>()?;
-        let mut update = bald_pdb_incremental::incremental::prepare(
-            (old, None),
-            plan.guid,
-            &changes,
-            None,
-            page_size,
-            Default::default(),
-            phase,
-        )
+        let mut update = bald_par::temp_root(|par| {
+            bald_pdb_incremental::incremental::prepare(
+                par,
+                (old, None),
+                plan.guid,
+                &changes,
+                None,
+                page_size,
+                Default::default(),
+                phase,
+            )
+        })
         .map_err(|error| *why = Some(error))
         .ok()?;
         let mut replacements = Vec::new();

@@ -254,7 +254,7 @@ impl PdbRecord<'_> {
     /// Each object's module type state, empty for those patches do not change.
     pub fn states(&self) -> Vec<Vec<u8>> {
         let mut states = Vec::new();
-        let modules = self.tables.states();
+        let modules = bald_par::temp_root(|par| self.tables.states(par));
         if modules.iter().any(|state| !state.is_empty()) {
             states.resize_with(self.count, Vec::new);
             for (&object, state) in self.objects.iter().zip(modules) {
@@ -266,7 +266,7 @@ impl PdbRecord<'_> {
 
     /// The use-count tables an incremental link keeps for re-placing patches.
     pub fn uses(&self) -> [Vec<u8>; 2] {
-        self.tables.uses()
+        bald_par::temp_root(|par| self.tables.uses(par))
     }
 }
 
@@ -535,6 +535,7 @@ fn pdb_in<'a>(
     let write = |full: &mut bald_pdb_model::OutputWriter<'_>,
                  stripped: Option<&mut bald_pdb_model::OutputWriter<'_>>| {
         pdb::write_pdb_with_prepared_types_timed(
+            par,
             debug.guid,
             options.machine,
             &mut modules,
