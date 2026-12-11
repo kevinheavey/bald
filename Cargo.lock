@@ -17604,23 +17604,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-resolve-dso-lookups"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
+ "bald-dynamic",
+ "bald-input-name",
+ "bald-input-storage",
+ "bald-input-types",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-resolve-dso-types"
 version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
- "bald-binary-read",
+ "bald-dso-definitions",
  "bald-dso-selection-policy",
  "bald-dynamic",
  "bald-elf-types",
  "bald-error",
- "bald-input-name",
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-dyn-select",
  "bald-lto-abi",
  "bald-rayon",
  "bald-resolve-dso-commons",
+ "bald-resolve-dso-lookups",
  "bald-resolve-types",
  "bald-version-script",
  "rustc-hash",

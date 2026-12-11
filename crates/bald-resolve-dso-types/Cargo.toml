@@ -8,8 +8,7 @@ description.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 [dependencies]
-bald-binary-read.workspace = true
-bald-input-name.workspace = true
+bald-dso-definitions.workspace = true
 bald-lto-abi.workspace = true
 bald-version-script.workspace = true
 bald-layout-dyn-select.workspace = true
@@ -19,6 +18,7 @@ anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 bald-resolve-dso-commons.workspace = true
+bald-resolve-dso-lookups.workspace = true
 bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
