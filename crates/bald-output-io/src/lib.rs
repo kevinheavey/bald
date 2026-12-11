@@ -204,14 +204,21 @@ impl OutputTransaction {
     /// previous outputs are kept until commit, as superseded files, so a
     /// rollback can still put them back.
     pub fn publish(&self) -> Result<()> {
-        let after_publish = self.state.with(|state| {
-            if let Some(check) = &self.artifact_check {
-                for output in &state.touched {
-                    if matches!(output.location, Location::Staged { .. } | Location::InPlace) {
-                        check(&output.path, true)?;
-                    }
-                }
+        // The check reads inputs in parallel, so it runs outside the lock.
+        if let Some(check) = &self.artifact_check {
+            let checked: Vec<PathBuf> = self.state.with(|state| {
+                state
+                    .touched
+                    .iter()
+                    .filter(|output| matches!(output.location, Location::Staged { .. } | Location::InPlace))
+                    .map(|output| output.path.clone())
+                    .collect()
+            });
+            for path in &checked {
+                check(path, true)?;
             }
+        }
+        let after_publish = self.state.with(|state| {
             let TransactionState { touched, displaced, after_publish, .. } = state;
             for output in touched.iter_mut() {
                 let Some(working) = output.location.publish() else {
