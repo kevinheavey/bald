@@ -14,12 +14,20 @@ on:
           - amd64
           - i386
           - arm64
+      measurement:
+        description: APT cache and Wine package variant for timing
+        type: choice
+        default: candidate-warm
+        options:
+          - candidate-warm
+          - candidate-cold
+          - control-cold
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.arch || 'all' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.arch || 'all' }}-${{ inputs.measurement }}
   cancel-in-progress: true
 
 # Steps that run bald outside scripts/test-all.sh compare its links with
@@ -82,6 +90,8 @@ jobs:
               format('[{0}]', toJSON(inputs.arch))) }}
     env:
       GRID_ARCH: ${{ startsWith(matrix.part, 'amd64-') && 'amd64' || matrix.part }}
+      COFF_TIMING_COLD_APT: ${{ endsWith(inputs.measurement, '-cold') }}
+      COFF_TIMING_WINE32: ${{ matrix.part == 'i386' || startsWith(matrix.part, 'amd64-') && inputs.measurement == 'control-cold' }}
     runs-on: ubuntu-24.04
     # Pinned: see .github/actions/pinned-ubuntu. known-differences.toml was
     # triaged against these GNU ld, Wine and LLVM builds.
@@ -100,7 +110,7 @@ jobs:
       - uses: ./.github/actions/pinned-ubuntu
         with:
           # Only the i386 grid executes 32-bit Windows programs.
-          i386: ${{ matrix.part == 'i386' }}
+          i386: ${{ env.COFF_TIMING_WINE32 }}
           rust: 'false'
       - name: Install the grid's tools
         run: |
@@ -109,9 +119,11 @@ jobs:
           if [[ "$GRID_ARCH" != arm64 ]]; then
             packages+=(wine wine64)
           fi
-          if [[ "$GRID_ARCH" == i386 ]]; then
+          if [[ "$COFF_TIMING_WINE32" == true ]]; then
             packages+=(wine32:i386)
           fi
+          dpkg --print-foreign-architectures
+          printf 'Installing packages: %s\n' "${packages[*]}"
           apt-get install -y "${packages[@]}"
       - name: Initialize the Wine prefix
         if: matrix.part != 'arm64'

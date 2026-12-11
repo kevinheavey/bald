@@ -66,6 +66,7 @@ runs:
     # needed to install zstd. Together they can bootstrap the larger package
     # cache even when the snapshot service is unavailable.
     - name: Restore apt indexes
+      if: env.COFF_TIMING_COLD_APT != 'true'
       id: indexes
       uses: actions/cache/restore@v5
       with:
@@ -85,7 +86,7 @@ runs:
         bash .github/actions/pinned-ubuntu/prefetch-packages.sh zstd
         apt-get -qq --download-only install -y zstd
     - name: Save apt indexes and package cache decompressor
-      if: steps.indexes.outputs.cache-hit != 'true'
+      if: env.COFF_TIMING_COLD_APT != 'true' && steps.indexes.outputs.cache-hit != 'true'
       uses: actions/cache/save@v5
       with:
         path: |
@@ -101,6 +102,7 @@ runs:
         apt-get -qq install -y zstd
     # The snapshot never changes, so a job's packages are cached for good.
     - uses: actions/cache@v5
+      if: env.COFF_TIMING_COLD_APT != 'true'
       with:
         path: ${{ runner.temp }}/apt-archives
         key: pinned-apt-${{ env.BALD_UBUNTU_SNAPSHOT }}-${{ runner.arch }}-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('.github/workflows/**', '.github/actions/**') }}
