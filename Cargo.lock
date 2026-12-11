@@ -3217,6 +3217,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-imports",
  "bald-elf-replace-inputs",
+ "bald-elf-replace-live",
  "bald-elf-replace-moves",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
@@ -3497,6 +3498,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-live"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-eh",
+ "bald-elf-replace-elf",
+ "bald-elf-replace-object",
+ "bald-elf-types",
+ "bald-gc-edges",
+]
+
+[[package]]
 name = "bald-elf-replace-loads"
 version = "1.0.0"
 dependencies = [
@@ -3587,13 +3599,12 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-object"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "bald-code-addresses",
  "bald-elf-crel",
  "bald-elf-replace-elf",
  "bald-elf-types",
- "bald-gc-edges",
  "bald-riscv-encoding",
  "rustc-hash",
 ]
@@ -3666,6 +3677,7 @@ dependencies = [
  "bald-elf-replace-eh",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-live",
  "bald-elf-replace-object",
  "bald-elf-replace-own",
  "bald-elf-replace-refused",
@@ -3878,6 +3890,7 @@ dependencies = [
  "bald-elf-replace-arch",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-live",
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
  "bald-elf-replace-reloc",

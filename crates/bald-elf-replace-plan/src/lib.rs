@@ -658,41 +658,6 @@ fn definitions_of<'o>(
 }
 /// An object's live sections, and its unwind records for them.
 type Live = (Vec<bool>, Option<Selected>);
-/// Live sections from `roots`, their unwind records and reachable exception tables.
-fn live_from(
-    (object, old): (&Object<'_>, &Old),
-    discarded: &[bool],
-    roots: Vec<usize>,
-    pic: bool,
-) -> Result<Live, String> {
-    let sections = object.elf.sections.len();
-    let eh_section = object.elf.find(b".eh_frame");
-    // An unchanged object's sections the image has are there already.
-    let present = |section: usize| old.present.as_ref().is_some_and(|p| p.contains_key(&section));
-    let skip = |section: usize| discarded[section] || Some(section) == eh_section || present(section);
-    let mut live = object.live(roots, &skip);
-    let Some(eh_index) = eh_section else {
-        return Ok((live, None));
-    };
-    loop {
-        let selected = select(object, eh_index, &|section| live.get(section) == Some(&true), pic)?;
-        let missing: Vec<usize> = (selected.lsdas.iter().copied()).filter(|&lsda| !live[lsda]).collect();
-        if missing.is_empty() {
-            return Ok((live, Some(selected)));
-        }
-        let roots: Vec<usize> = (0..sections).filter(|&i| live[i]).chain(missing).collect();
-        live = object.live(roots, &skip);
-    }
-}
-/// The object's unwind records for the functions of the sections `live` takes.
-fn select(object: &Object<'_>, eh_index: usize, live: &dyn Fn(usize) -> bool, pic: bool) -> Result<Selected, String> {
-    let data = object.elf.bytes(eh_index).ok_or("a bad .eh_frame")?;
-    let section_of = |rela: &bald_elf_replace_elf::Rela| {
-        let symbol = object.symbols.get(rela.sym as usize)?;
-        symbol.in_section().then_some(symbol.shndx as usize)
-    };
-    bald_elf_replace_eh::select(data, &object.relocations_of(eh_index), &section_of, live, pic)
-}
 /// Live sections, including definitions used by other changed objects' live sections.
 fn liveness(
     objects: &[(&Object<'_>, &Old)],
@@ -714,7 +679,9 @@ fn liveness(
                 let eh = object
                     .elf
                     .find(b".eh_frame")
-                    .map(|index| select(object, index, &|section| live.get(section) == Some(&true), pic))
+                    .map(|index| {
+                        bald_elf_replace_live::select(object, index, &|section| live.get(section) == Some(&true), pic)
+                    })
                     .transpose()?;
                 Ok((live, eh))
             })
@@ -759,7 +726,17 @@ fn liveness(
     bald_elf_replace_settle::settle(
         roots,
         &bald_elf_replace_settle::Kept {
-            keep: &|k, roots| live_from(objects[k], &discarded[k], roots.to_vec(), pic),
+            keep: &|k, roots| {
+                let (object, old) = objects[k];
+                let present = |section: usize| old.present.as_ref().is_some_and(|p| p.contains_key(&section));
+                // A global this object's definition of lost to another's keeps that other.
+                let follows = |at: usize| {
+                    let symbol = object.symbols[at];
+                    let local = symbol.binding() == bald_elf_types::STB_LOCAL || !symbol.in_section();
+                    local || definitions[k].defined.contains_key(object.symbol_name(at))
+                };
+                bald_elf_replace_live::with_unwind(object, (&discarded[k], &present), roots.to_vec(), &follows, pic)
+            },
             sections: &|k| objects[k].0.elf.sections.len(),
             has: &|live: &Live, section| live.0[section],
             uses: &uses,
@@ -993,7 +970,12 @@ fn lay_out(
     plan.defined.push(names);
     // Their unwind records are the image's already.
     let eh = match eh_section.filter(|_| !verify.is_empty() && eh.is_some()) {
-        Some(index) => Some(select(object, index, &|section| live[section] && !verify.contains(&section), image.pie)?),
+        Some(index) => Some(bald_elf_replace_live::select(
+            object,
+            index,
+            &|section| live[section] && !verify.contains(&section),
+            image.pie,
+        )?),
         None => eh,
     };
     Ok(Laid { live, address, targets: Vec::new(), eh, eh_section, verify })

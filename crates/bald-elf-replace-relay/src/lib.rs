@@ -15,6 +15,8 @@ use bald_input_cache_format::Loaded;
 pub struct Relaid {
     keys: Vec<String>,
     pending: Vec<String>,
+    /// Whether names went unused since the last round.
+    fresh: bool,
     /// Names no object keeps any more, which hold no address.
     pub unused: Vec<Vec<u8>>,
 }
@@ -24,11 +26,17 @@ impl Relaid {
     /// again, and the names that go with what they no longer keep.
     pub fn note(&mut self, (recorded, names): (Vec<String>, Vec<Vec<u8>>)) {
         self.pending.extend(recorded);
-        self.unused.extend(names);
+        for name in names {
+            if !self.unused.contains(&name) {
+                self.unused.push(name);
+                self.fresh = true;
+            }
+        }
     }
 
+    /// Whether the next round has objects to lay out again, or names that hold no address any more.
     pub fn pending(&self) -> bool {
-        !self.pending.is_empty()
+        self.fresh || !self.pending.is_empty()
     }
 
     /// Add the objects noted to `changed`, to be laid out whole. Fails for
@@ -39,6 +47,7 @@ impl Relaid {
         changed: &mut Vec<Changed<'a>>,
         shelf: &'a Shelf<'_, '_, 'link>,
     ) -> Result<(), String> {
+        self.fresh = false;
         for key in std::mem::take(&mut self.pending) {
             if self.keys.contains(&key) {
                 return Err(format!("{key}, laid out again, still keeps what a full link drops"));

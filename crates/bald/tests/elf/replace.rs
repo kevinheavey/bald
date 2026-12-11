@@ -210,7 +210,8 @@ fn ld_so_conf_directory_notes_do_not_disable_structural_replacement() {
     assert_eq!(stdout(&t.path("out"), &[]), "hello 8\n");
 }
 
-/// Each edit's relink must run as a fresh link of the same objects does.
+/// Each edit's relink must run as a fresh link of the same objects does,
+/// with the unwind records and relocated words a full link has.
 #[track_caller]
 fn assert_runs_like_fresh(t: &TestDir, inputs: &[std::path::PathBuf], log: &str, verdict: &str) {
     assert_eq!(route(log), verdict, "{log}");
@@ -219,6 +220,7 @@ fn assert_runs_like_fresh(t: &TestDir, inputs: &[std::path::PathBuf], log: &str,
         assert_eq!(stdout(&t.path("out"), args), stdout(&fresh, args));
     }
     assert_loads_like(&t.path("out"), &fresh);
+    assert_eq!(unwound_and_relocated(&t.path("out")), unwound_and_relocated(&fresh), "unwind ranges, relocated words");
 }
 
 /// A re-placing patch moves the objects it lays out again, and the tables
@@ -1245,9 +1247,7 @@ fn a_renamed_units_function_loses_its_last_use() {
     );
     let (_, log) = link(&t, &inputs, false);
     assert!(!log.contains("is not told"), "{log}");
-    let (out, log) = (t.path("out"), log);
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
-    assert_eq!(unwound_and_relocated(&out), unwound_and_relocated(&link(&t, &inputs, true).0));
 }
 
 /// A provider reached in one pass can call back into another dropped section
@@ -4375,8 +4375,8 @@ fn a_collecting_links_imports_follow_the_sections_it_keeps() {
 }
 
 /// The address ranges the unwinder can find in `image`, and the words the
-/// loader adds its base to: neither shows in [`assert_loads_like`], which
-/// leaves the layout (moved code keeps a jump at its old address) aside.
+/// loader adds its base to: their addresses are layout, but code or data a
+/// full link collects takes its own with it (issue #32).
 fn unwound_and_relocated(image: &std::path::Path) -> (usize, usize) {
     let readelf = |args: &[&str]| {
         let out = Command::new("readelf").arg("-W").args(args).arg(image).output().unwrap();
@@ -4425,10 +4425,9 @@ fn an_edit_that_drops_unwound_code_and_relocated_data_is_laid_out_as_a_full_link
     let inputs = [t.obj("main.c", &main(" + gone(argc) + pointer(argc)"), FLAGS), archive, empty];
     assert_eq!(route(&link(&t, &inputs, false).1), "full");
     t.obj("main.c", &main(""), FLAGS);
-    let (out, log) = link(&t, &inputs, false);
+    let (_, log) = link(&t, &inputs, false);
     assert!(log.contains("1 added from unchanged inputs"), "{log}");
     assert_runs_like_fresh(&t, &inputs, &log, "replace");
-    assert_eq!(unwound_and_relocated(&out), unwound_and_relocated(&link(&t, &inputs, true).0));
 }
 
 /// A link that collects unused sections keeps a definition for what uses
@@ -4473,7 +4472,6 @@ fn a_definition_an_edit_stops_using_is_collected_as_a_full_link_would() {
             let (_, log) = link(&t, &inputs, false);
             let last = step + 1 == steps.len();
             assert_runs_like_fresh(&t, &inputs, &log, if last { verdict } else { "replace" });
-            assert_eq!(unwound_and_relocated(&t.path("out")), unwound_and_relocated(&link(&t, &inputs, true).0));
         }
     }
 }

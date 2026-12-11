@@ -270,11 +270,12 @@ bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "1.
 bald-elf-replace-inputs = { path = "crates/bald-elf-replace-inputs", version = "1.0.0" }
 bald-elf-replace-kept = { path = "crates/bald-elf-replace-kept", version = "1.1.0" }
 bald-elf-replace-kept-loaded = { path = "crates/bald-elf-replace-kept-loaded", version = "1.0.0" }
+bald-elf-replace-live = { path = "crates/bald-elf-replace-live", version = "1.0.0" }
 bald-elf-replace-loads = { path = "crates/bald-elf-replace-loads", version = "1.0.0" }
 bald-elf-replace-localized = { path = "crates/bald-elf-replace-localized", version = "2.0.0" }
 bald-elf-replace-needed = { path = "crates/bald-elf-replace-needed", version = "1.0.0" }
 bald-elf-replace-notes = { path = "crates/bald-elf-replace-notes", version = "3.0.0" }
-bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "3.0.0" }
+bald-elf-replace-object = { path = "crates/bald-elf-replace-object", version = "4.0.0" }
 bald-elf-replace-old = { path = "crates/bald-elf-replace-old", version = "2.0.0" }
 bald-elf-replace-others = { path = "crates/bald-elf-replace-others", version = "2.0.0" }
 bald-elf-replace-own = { path = "crates/bald-elf-replace-own", version = "3.0.0" }

@@ -1,20 +1,4 @@
-use bald_elf_replace_object::{Group, Object, empty};
-use bald_elf_types::SHF_LINK_ORDER;
-
-#[test]
-fn closure_follows_groups_and_reverse_link_order_transitively() {
-    let mut object = Object::parse(empty()).unwrap();
-    object.elf.sections = vec![bald_elf_replace_elf::Section::default(); 6];
-    object.elf.sections[3].flags = SHF_LINK_ORDER;
-    object.elf.sections[3].link = 2;
-    object.elf.sections[4].flags = SHF_LINK_ORDER;
-    object.elf.sections[4].link = 3;
-    object.groups = vec![Group { signature: b"g", comdat: true, members: vec![1, 2] }];
-    object.group_of = vec![None, Some(0), Some(0), None, None, None];
-    object.relocations = vec![None; 6];
-    assert_eq!(object.live([1], &|_| false), [false, true, true, true, true, false]);
-    assert_eq!(object.live([1], &|i| i == 3), [false, true, true, false, false, false]);
-}
+use bald_elf_replace_object::{Object, empty};
 
 #[test]
 fn rejects_invalid_local_section_before_live_roots() {

@@ -1,0 +1,19 @@
+[package]
+name = "bald-elf-replace-live"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace-eh.workspace = true
+bald-elf-replace-elf.workspace = true
+bald-elf-replace-object.workspace = true
+bald-elf-types.workspace = true
+bald-gc-edges.workspace = true
+
+[lints]
+workspace = true

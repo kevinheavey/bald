@@ -8,8 +8,8 @@ pub(crate) mod trim;
 
 use bald_elf_replace_elf::{Elf, KEEPS_CALLS, Rela, Section, Symbol, u32_at};
 use bald_elf_types::{
-    EM_AARCH64, EM_RISCV, EM_X86_64, ET_REL, SHF_ALLOC, SHF_LINK_ORDER, SHT_FINI_ARRAY, SHT_GROUP, SHT_INIT_ARRAY,
-    SHT_NOTE, SHT_PREINIT_ARRAY, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB, STT_SECTION,
+    EM_AARCH64, EM_RISCV, EM_X86_64, ET_REL, SHF_ALLOC, SHT_FINI_ARRAY, SHT_GROUP, SHT_INIT_ARRAY, SHT_NOTE,
+    SHT_PREINIT_ARRAY, SHT_REL, SHT_RELA, SHT_STRTAB, SHT_SYMTAB, STT_SECTION,
 };
 
 pub struct Object<'a> {
@@ -271,47 +271,6 @@ impl<'a> Object<'a> {
             || self.ordered(index)
             || bald_elf_types::is_c_identifier(self.section_name(index))
             || section.kind == SHT_NOTE
-    }
-
-    /// The sections a `--gc-sections` link keeps, from `roots`: each kept
-    /// section keeps every section its relocations reach, other than those
-    /// `skip` names (`.eh_frame`, whose records follow their functions, and
-    /// sections a discarded group holds).
-    pub fn live(&self, roots: impl IntoIterator<Item = usize>, skip: &dyn Fn(usize) -> bool) -> Vec<bool> {
-        // Index reverse sh_link edges once, rather than scanning all headers
-        // for every newly marked section.
-        let mut dependents = vec![Vec::new(); self.elf.sections.len()];
-        for (i, header) in self.elf.sections.iter().enumerate() {
-            if header.flags & SHF_LINK_ORDER != 0
-                && let Some(targets) = dependents.get_mut(header.link as usize)
-            {
-                targets.push(i);
-            }
-        }
-        let mut expanded_groups = vec![false; self.groups.len()];
-        let mut live = vec![false; self.elf.sections.len()];
-        let mut mark = |section| live.get_mut(section).is_some_and(|slot| !std::mem::replace(slot, true));
-        let pending: Vec<_> = roots.into_iter().filter(|&root| mark(root)).collect();
-        bald_gc_edges::walk::drain(pending, mark, |section, visit| {
-            let siblings =
-                self.group_of[section].filter(|&group| !std::mem::replace(&mut expanded_groups[group], true));
-            let relocations = self.relocations_of(section);
-            let targets = relocations.iter().filter_map(|rela| {
-                self.symbols.get(rela.sym as usize).filter(|s| s.in_section()).map(|s| s.shndx as usize)
-            });
-            for target in dependents[section]
-                .iter()
-                .copied()
-                .chain(siblings.into_iter().flat_map(|group| self.groups[group].members.iter().copied()))
-                .chain(targets)
-            {
-                if !skip(target) {
-                    visit(target);
-                }
-            }
-            Some(())
-        });
-        live
     }
 }
 

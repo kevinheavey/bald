@@ -86,7 +86,10 @@ pub fn names<'o>(objects: &[(&'o Object<'_>, &Old)], plan: &Plan, unnamed: &FxHa
     let certain = bald_elf_replace_settle::settle(
         roots,
         &bald_elf_replace_settle::Kept {
-            keep: &|k, roots| Ok(objects[k].0.live(roots.iter().copied(), &|section| !laid_for_use(k, section))),
+            keep: &|k, roots| {
+                let skip = |section| !laid_for_use(k, section);
+                Ok(bald_elf_replace_live::live(objects[k].0, roots.iter().copied(), &skip, &|_| true))
+            },
             sections: &|k| objects[k].0.elf.sections.len(),
             has: &|marked: &Vec<bool>, section| marked[section],
             uses: &uses,

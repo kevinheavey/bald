@@ -150,10 +150,8 @@ pub fn settle(
     let went: Option<FxHashSet<Key>> =
         was.map(|was| was.into_iter().flatten().filter(|key| !still.contains(key)).collect());
     let now: FxHashSet<&[u8]> = whole.iter().flat_map(|c| undefined(&c.object)).collect();
-    // A name the records do not show used may have been, in the unwind
-    // records or by an object of which nothing says: it counts as one that
-    // lost a use if a changed object named it and names it no longer, or
-    // names it in unwind records.
+    // A name the records do not show used may have been, in the unwind records or by an object of which nothing
+    // says: it counts as one that lost a use if a changed object named it and names it no longer, or in unwind records.
     let unwound: FxHashSet<&[u8]> = whole.iter().flat_map(|c| unwinding(&c.object)).collect();
     let held = crate::named::named_before(shelf, whole.iter().map(|c| c.key.as_str()));
     let lost_use = |name: &[u8]| match &went {
@@ -182,10 +180,13 @@ pub fn settle(
         Some(went) if !went.is_empty() => named(image, (changed, &bound), went, &key).into_iter().collect(),
         _ => FxHashSet::default(),
     };
-    defined.retain(|name| !bound.contains(name.as_slice()) && !changed.iter().any(|c| defines(&c, name)));
-    let exported = image.exports(&defined.iter().map(Vec::as_slice).collect());
-    let held_by_image = image.globals(&defined.iter().map(Vec::as_slice).collect());
+    defined.retain(|name| !bound.contains(name.as_slice()));
+    // A changed object's own such definition keeps its address, and so its section, unless unpinned.
+    let mut own_defined: FxHashSet<_> = defined.extract_if(|n| changed.iter().any(|c| defines(&c, n))).collect();
+    let both: FxHashSet<&[u8]> = defined.iter().chain(&own_defined).map(Vec::as_slice).collect();
+    let (exported, held_by_image) = (image.exports(&both), image.globals(&both));
     defined.retain(|name| held_by_image.contains_key(name) && !exported.contains(name));
+    own_defined.retain(|name| held_by_image.contains_key(name) && !exported.contains(name));
     // What tells each object in the full link's records.
     let owner = |key: &str| {
         let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == key));
@@ -200,22 +201,20 @@ pub fn settle(
         (c.key.clone(), names.into_iter().collect(), owner(&c.key))
     };
     let used_by = changed.iter().enumerate().map(|(k, c)| laid(k, c)).collect();
-    if unsure.is_empty() && defined.is_empty() {
+    if unsure.is_empty() && defined.is_empty() && own_defined.is_empty() {
         return Ok(Settled { dead, lost: Vec::new(), used: used_by, relay: Default::default() });
     }
     let skip = whole.iter().map(|c| c.object.identity).collect();
     let keys = whole.iter().map(|c| c.key.as_str()).collect();
     let asked: FxHashSet<Vec<u8>> =
-        with_spellings(&unsure, &versioned).into_iter().chain(defined.iter().cloned()).collect();
-    // An unchanged object's section counts for a use while the chain of
-    // references that kept it holds: through no object that changes now,
-    // or that a patch laid out again.
+        with_spellings(&unsure, &versioned).into_iter().chain(defined.iter().chain(&own_defined).cloned()).collect();
+    // An unchanged object's section counts for a use while the chain of references that kept it holds:
+    // through no object that changes now, or that a patch laid out again.
     let again = shelf.state.iter().flat_map(|state| &state.objects).filter(|object| object.present.is_none());
     let moved: FxHashSet<u32> = again.map(|object| object.owner).chain(whole.iter().map(|c| owner(&c.key))).collect();
     let owners = std::cell::RefCell::new(rustc_hash::FxHashMap::<String, u32>::default());
-    // An unchanged object is asked of by its key in the cache, which finds
-    // its record at once: by a codegen unit's stable name every record is
-    // looked through, and a Rust program's edit asks of thousands.
+    // An unchanged object is asked of by its key in the cache, which finds its record at once: by a codegen
+    // unit's stable name every record is looked through, and a Rust program's edit asks of thousands.
     let orders = std::cell::OnceCell::new();
     let records: rustc_hash::FxHashMap<&str, _> =
         shelf.state.iter().flat_map(|state| &state.objects).map(|object| (object.key.as_str(), object)).collect();
@@ -285,7 +284,8 @@ pub fn settle(
     let live = shelf.live_users(&asked, users).ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name)).collect();
-    let relay = bald_elf_replace_drops::harmless(image, shelf, unused, (&bound, used), users)?;
+    let mut relay = bald_elf_replace_drops::harmless(image, shelf, unused, (&bound, used), users)?;
+    relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name)));
     let lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();
     lost.iter().try_for_each(stays)?;
     if let Some(name) = lost.iter().find(|name| !removable.contains(name)) {
