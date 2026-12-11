@@ -454,8 +454,8 @@ bald-layout-assign-records = { path = "crates/bald-layout-assign-records", versi
 bald-layout-assign-relocs = { path = "crates/bald-layout-assign-relocs", version = "2.0.0" }
 bald-layout-assign-sections = { path = "crates/bald-layout-assign-sections", version = "1.0.0" }
 bald-layout-assign-state = { path = "crates/bald-layout-assign-state", version = "3.0.0" }
-bald-layout-assign-symbols = { path = "crates/bald-layout-assign-symbols", version = "2.0.0" }
-bald-layout-assign-values = { path = "crates/bald-layout-assign-values", version = "2.0.0" }
+bald-layout-assign-symbols = { path = "crates/bald-layout-assign-symbols", version = "1.0.0" }
+bald-layout-assign-values = { path = "crates/bald-layout-assign-values", version = "1.0.0" }
 bald-layout-bin = { path = "crates/bald-layout-bin", version = "1.0.0" }
 bald-layout-bin-attrs = { path = "crates/bald-layout-bin-attrs", version = "2.0.0" }
 bald-layout-bin-chunks = { path = "crates/bald-layout-bin-chunks", version = "1.0.0" }
