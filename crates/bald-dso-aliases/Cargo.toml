@@ -13,6 +13,7 @@ bald-dso-definitions.workspace = true
 bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

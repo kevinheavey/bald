@@ -16,7 +16,7 @@ impl<'a> super::CoffObject<'a> {
         }
         let (kept, set_aside) = std::mem::take(&mut self.directives).into_iter().partition(|d| d.gnu_supported());
         (self.directives, self.non_gnu_directives) = (kept, set_aside);
-        self.non_gnu = std::sync::OnceLock::from(false);
+        self.non_gnu = bald_par::Once::from(false);
         self.directive_start = 0;
         self.directive_options = super::DirectiveOption::mask_of(self.directives.iter().map(|d| d.name()));
     }

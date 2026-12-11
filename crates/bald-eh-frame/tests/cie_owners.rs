@@ -10,7 +10,7 @@ fn fragment_owners_follow_cie_keys_and_input_order() {
         {
             for shape in bald_test_support_eh_frame::Shape::ALL {
                 let fixture = Fixture::new(cies, fdes, shape);
-                pool.install(|| {
+                bald_test_support_par::install(&pool, |_| {
                     fixture.with_inputs(|diagnostics, files, resolution, placements| {
                         fixture.check(&collect(diagnostics, files, resolution, placements).unwrap());
                     })

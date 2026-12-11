@@ -325,7 +325,9 @@ pub fn run<'link>(
                         ),
                         &discarded,
                     );
-                    let (resolution, _) = rayon::join(|| finish(mid), || bald_gc_mark::gc_drain(&mut early, files));
+                    let (resolution, _) = bald_par::temp_root(|par| {
+                        par.join(|_| finish(mid), |_| bald_gc_mark::gc_drain(&mut early, files))
+                    });
                     Ok(ResolveArm::GcOverlapped { resolution: Box::new(resolution?), early })
                 }
                 GcWork::Ready(gc_pre) => Ok(ResolveArm::GcAfterResolve(mid, gc_pre)),

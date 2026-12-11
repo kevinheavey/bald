@@ -148,7 +148,7 @@ pub fn swap_records(bytes: &mut [u8], fields: Fields) {
         }
     };
     if bytes.len() >= PARALLEL_BYTES {
-        bytes.par_chunks_mut(size * (PARALLEL_BYTES / 16 / size).max(1)).for_each(records);
+        bald_par::temp_root(|par| par.chunks_mut(bytes, size * (PARALLEL_BYTES / 16 / size).max(1)).for_each(records));
     } else {
         records(bytes);
     }
@@ -183,7 +183,7 @@ pub fn swap_words(bytes: &mut [u8], width: usize) {
         _ => return,
     };
     if bytes.len() >= PARALLEL_BYTES {
-        bytes.par_chunks_mut(PARALLEL_BYTES / 16).for_each(run);
+        bald_par::temp_root(|par| par.chunks_mut(bytes, PARALLEL_BYTES / 16).for_each(run));
     } else {
         run(bytes);
     }

@@ -159,7 +159,10 @@ impl<'a> Archive<'a> {
             .expect("a serial walk reads linker members");
         let Walked { mut members, mut names, next, at_eof } = prefix;
         if !at_eof && next < data.len() {
-            let rest = match (CHUNKED && !thin).then(|| walk_in_chunks(data, next, long_names, &linker)).flatten() {
+            let rest = match (CHUNKED && !thin)
+                .then(|| bald_par::temp_root(|par| walk_in_chunks(par, data, next, long_names, &linker)))
+                .flatten()
+            {
                 Some(rest) => rest,
                 None => walk::<false>(data, next, data.len(), thin, &mut long_names, &mut linker)?
                     .expect("a serial walk reads linker members"),
@@ -299,6 +302,7 @@ const CHUNKED_WALK_BYTES: usize = 4 << 20;
 /// member, a misplaced index offset, an error) falls back to the serial walk,
 /// which reports any error as it would have.
 fn walk_in_chunks<'a>(
+    par: &bald_par::Par,
     data: &'a [u8],
     start: usize,
     long_names: &'a [u8],
@@ -332,8 +336,8 @@ fn walk_in_chunks<'a>(
     if starts.len() < 2 {
         return None;
     }
-    let walked: Vec<Option<Walked<'a>>> = (0..starts.len())
-        .into_par_iter()
+    let walked: Vec<Option<Walked<'a>>> = par
+        .into_iter(0..starts.len())
         .map(|i| {
             let stop = starts.get(i + 1).copied().unwrap_or(data.len());
             let walked =

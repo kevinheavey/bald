@@ -28,6 +28,7 @@ bald-version-script.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

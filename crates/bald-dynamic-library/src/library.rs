@@ -12,7 +12,7 @@ enum LoaderHost {
     Required(fn() -> Result<()>),
     Optional(fn() -> Result<()>),
 }
-static LOADER_HOST: std::sync::OnceLock<LoaderHost> = std::sync::OnceLock::new();
+static LOADER_HOST: bald_par::Once<LoaderHost> = bald_par::Once::new();
 
 /// Install a process handoff before any libraries or worker threads exist.
 /// The callback must replace this process or return an error.

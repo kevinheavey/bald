@@ -1353,6 +1353,7 @@ dependencies = [
 name = "bald-cache-placement"
 version = "1.0.0"
 dependencies = [
+ "bald-par",
  "bald-pool-topology",
  "libc",
  "windows-sys",
@@ -1366,6 +1367,7 @@ dependencies = [
  "bald-input-cache-format",
  "bald-input-name",
  "bald-input-probe-digests",
+ "bald-par",
  "bald-relink-lazy-layout",
 ]
 
@@ -1436,6 +1438,7 @@ dependencies = [
  "bald-binary-read",
  "bald-error",
  "bald-graph-components",
+ "bald-par",
  "bald-pdb-model",
  "bald-rayon",
  "memchr",
@@ -1456,6 +1459,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-input-origin",
+ "bald-par",
  "memchr",
 ]
 
@@ -1470,6 +1474,7 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-input-name",
+ "bald-par",
  "bald-rayon",
  "bald-test-support-codecs",
  "bstr",
@@ -1500,7 +1505,7 @@ dependencies = [
 name = "bald-coff-tail-merge"
 version = "1.0.0"
 dependencies = [
- "bald-rayon",
+ "bald-par",
  "bstr",
 ]
 
@@ -1523,6 +1528,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-placement",
+ "bald-par",
  "hashbrown 0.15.5",
  "rustc-hash",
  "tempfile",
@@ -1619,8 +1625,10 @@ dependencies = [
  "bald-env",
  "bald-input-cache-state",
  "bald-input-storage",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
+ "bald-test-support-par",
  "memchr",
  "miniz_oxide",
  "ruzstd",
@@ -1692,6 +1700,7 @@ dependencies = [
  "bald-input-name",
  "bald-output-io",
  "bald-output-stage",
+ "bald-par",
  "bald-rayon",
  "bald-reproduce",
  "bald-special-output",
@@ -1707,6 +1716,7 @@ dependencies = [
  "bald-dso-definitions",
  "bald-dynamic",
  "bald-elf-types",
+ "bald-par",
  "rustc-hash",
 ]
 
@@ -1760,6 +1770,7 @@ dependencies = [
  "bald-input-storage",
  "bald-input-types",
  "bald-layout-dyn-demand",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-name",
@@ -1796,7 +1807,9 @@ dependencies = [
  "bald-input-name",
  "bald-input-policy",
  "bald-input-storage",
+ "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "bytemuck",
  "memchr",
  "rustc-hash",
@@ -1809,6 +1822,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-execution",
+ "bald-par",
  "libc",
  "tempfile",
  "windows-sys",
@@ -1845,12 +1859,14 @@ dependencies = [
  "bald-input-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-par",
  "bald-parallel-write",
  "bald-performance-policy",
  "bald-rayon",
  "bald-reloc-records",
  "bald-resolve-types",
  "bald-test-support-eh-frame",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -2006,6 +2022,7 @@ dependencies = [
  "bald-input-patch-bytes",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-rustc-unit-name",
  "rustc-hash",
@@ -2035,6 +2052,7 @@ dependencies = [
  "bald-lto-extraction-history",
  "bald-output-io",
  "bald-output-prepopulate",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-extract",
  "bald-resolve-extract-onepass",
@@ -2052,6 +2070,7 @@ dependencies = [
  "bald-input-note",
  "bald-input-storage",
  "bald-input-types",
+ "bald-par",
  "bald-rayon",
  "bald-relink-reuse",
  "bald-resolve-extract-types",
@@ -2063,8 +2082,10 @@ name = "bald-elf-archive-units"
 version = "4.0.0"
 dependencies = [
  "bald-input-cache-format",
+ "bald-par",
  "bald-rayon",
  "bald-rustc-unit-name",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
@@ -2088,6 +2109,7 @@ version = "1.0.0"
 name = "bald-elf-byteorder"
 version = "2.0.0"
 dependencies = [
+ "bald-par",
  "bald-rayon",
 ]
 
@@ -2121,6 +2143,7 @@ dependencies = [
  "bald-layout-dyn-select",
  "bald-layout-options",
  "bald-lld-common-owners",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-name",
@@ -2233,6 +2256,7 @@ dependencies = [
  "bald-layout-script-types",
  "bald-layout-types",
  "bald-output-io",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-types",
  "bald-script-decls",
@@ -2284,6 +2308,7 @@ dependencies = [
  "bald-output-policy",
  "bald-output-prepopulate",
  "bald-output-retain",
+ "bald-par",
  "bald-performance-policy",
  "bald-pool",
  "bald-pool-policy",
@@ -2362,6 +2387,7 @@ dependencies = [
  "bald-elf-types",
  "bald-env",
  "bald-icf-relocations",
+ "bald-par",
  "bald-rayon",
  "bytemuck",
  "memmap2",
@@ -2481,6 +2507,7 @@ dependencies = [
  "bald-output-rel-compress",
  "bald-output-rel-metadata",
  "bald-output-unmap",
+ "bald-par",
  "bald-pool-topology",
  "bald-process-lifetime",
  "bald-rayon",
@@ -2536,6 +2563,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-lto-abi",
  "bald-output-io",
+ "bald-par",
  "bald-rayon",
  "bald-resolve-dso-types",
  "bald-resolve-run",
@@ -2820,6 +2848,7 @@ dependencies = [
  "bald-layout-control",
  "bald-layout-dyn-common",
  "bald-layout-options",
+ "bald-par",
  "bald-ppc64-calls",
  "bald-rayon",
  "bald-riscv-eflags",
@@ -2910,6 +2939,7 @@ dependencies = [
  "bald-output-policy",
  "bald-output-populate",
  "bald-output-prepopulate",
+ "bald-par",
  "bald-parallel-write",
  "bald-pool-policy",
  "bald-pool-topology",

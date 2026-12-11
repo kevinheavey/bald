@@ -2,9 +2,9 @@ use super::Cache;
 use bald_env::CacheMode;
 use bald_input_cache_state::{CacheHandles, open_for_output};
 use bald_input_storage::LinkStorage;
+use bald_par::Once;
 use bald_relink_reuse::Session;
 use std::path::Path;
-use std::sync::OnceLock;
 
 fn open(path: &Path) -> Cache<'static> {
     let storage = LinkStorage::new();
@@ -13,7 +13,7 @@ fn open(path: &Path) -> Cache<'static> {
     Cache {
         configuration: None,
         minimum: 0,
-        session: OnceLock::from(Session::open_proven(
+        session: Once::from(Session::open_proven(
             CacheHandles::new(Some(&session)).recorder().read(),
             bald_relink_reuse::ReuseStore::Scratch("compression-test"),
         )),

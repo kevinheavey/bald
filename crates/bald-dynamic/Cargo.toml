@@ -24,9 +24,11 @@ bald-input-storage.workspace = true
 bald-input-name.workspace = true
 bald-dso-gnu-hash.workspace = true
 bald-dso-definitions.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 bald-binary-read.workspace = true
+bald-test-support-par.workspace = true

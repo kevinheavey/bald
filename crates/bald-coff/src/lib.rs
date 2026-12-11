@@ -42,13 +42,13 @@ pub struct CoffObject<'a> {
     relocations: Vec<RelocationTable<'a>>,
     /// Each symbol's name ID in a link's name table, which `set_name_ids`
     /// names: `u32::MAX` where the table has none.
-    name_ids: std::sync::OnceLock<(u64, Box<[u32]>)>,
+    name_ids: bald_par::Once<(u64, Box<[u32]>)>,
     /// `marker_references`, once asked.
-    markers: std::sync::OnceLock<bool>,
+    markers: bald_par::Once<bool>,
     /// Directives `retain_gnu_directives` set aside, kept for GNU's warnings.
     non_gnu_directives: Vec<Directive<'a>>,
     /// `has_non_gnu_directives`, once asked.
-    non_gnu: std::sync::OnceLock<bool>,
+    non_gnu: bald_par::Once<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
 use raw_sections::RawSectionsCache;

@@ -26,6 +26,7 @@ bald-input-storage.workspace = true
 bald-output-io.workspace = true
 bald-pool-policy.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

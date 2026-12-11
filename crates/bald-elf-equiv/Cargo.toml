@@ -22,6 +22,7 @@ rustc-hash.workspace = true
 bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-icf-relocations.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

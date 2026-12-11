@@ -829,6 +829,16 @@ pub fn stream(records: Records, hash_stream: u16) -> Result<(Vec<u8>, Vec<u8>)> 
 /// kept records' hash values and offsets carry over, and only the appended
 /// ones are hashed.
 pub fn stream_after(records: Records, hash_stream: u16, kept: usize, old_hashes: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
+    bald_par::temp_root(|par| stream_after_in(par, records, hash_stream, kept, old_hashes))
+}
+
+fn stream_after_in(
+    par: &bald_par::Par,
+    records: Records,
+    hash_stream: u16,
+    kept: usize,
+    old_hashes: &[u8],
+) -> Result<(Vec<u8>, Vec<u8>)> {
     let old_offsets = old_hashes.get(kept * 4..).unwrap_or(&[]);
     let reusable = kept <= records.len()
         && old_hashes.len() >= kept * 4
@@ -839,8 +849,8 @@ pub fn stream_after(records: Records, hash_stream: u16, kept: usize, old_hashes:
     hashes[..kept * 4].copy_from_slice(&old_hashes[..kept * 4]);
     // Hash values are independent once indices have been remapped. Write each
     // result to its fixed slot, preserving wire order and the earliest error.
-    if let Some((_, error)) = hashes[kept * 4..]
-        .par_chunks_mut(4)
+    if let Some((_, error)) = par
+        .chunks_mut(&mut hashes[kept * 4..], 4)
         .enumerate()
         .map(|(i, destination)| (i + kept, destination))
         .filter_map(|(i, destination)| match type_hash(records.get(i).unwrap()) {
@@ -857,8 +867,8 @@ pub fn stream_after(records: Records, hash_stream: u16, kept: usize, old_hashes:
     let mut offsets = if kept == 0 { Vec::new() } else { old_offsets.to_vec() };
     // The records that start or cross an 8 KiB page, found in parallel
     // among millions (serially, 65 ms of Chromium's link).
-    let marks = (kept..records.len())
-        .into_par_iter()
+    let marks = par
+        .into_iter(kept..records.len())
         .filter_map(|i| {
             let offset = records.offsets[i] - 56;
             let end = offset as usize + records.get(i).unwrap().len();

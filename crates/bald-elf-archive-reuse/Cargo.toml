@@ -16,5 +16,6 @@ bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-resolve-extract-types.workspace = true
 bald-relink-reuse.workspace = true
+bald-par.workspace = true
 [lints]
 workspace = true

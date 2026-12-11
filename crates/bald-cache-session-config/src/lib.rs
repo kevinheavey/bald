@@ -67,7 +67,7 @@ pub struct Configuration<'a> {
     loaded: Option<Loaded<'a>>,
     recovery: Option<Box<Recovery>>,
     recovering: AtomicBool,
-    capture: std::sync::OnceLock<bald_relink_lazy_layout::Capture<'a>>,
+    capture: bald_par::Once<bald_relink_lazy_layout::Capture<'a>>,
     pub output_path: PathBuf,
     pub name_hash_keys: &'a NameHashKeys,
     pub incremental: bool,
@@ -94,7 +94,7 @@ impl<'a> Configuration<'a> {
             probe_digests: Default::default(),
             recovery: None,
             recovering: AtomicBool::new(false),
-            capture: std::sync::OnceLock::new(),
+            capture: bald_par::Once::new(),
         }
     }
     pub fn enable_capture(&self) {
