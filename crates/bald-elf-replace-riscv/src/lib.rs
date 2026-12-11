@@ -115,7 +115,10 @@ pub fn exports(
     for ((object, old), laid) in objects.iter().zip(&plan.objects) {
         let had = |section: &usize| old.present.as_ref().is_some_and(|present| present.contains_key(section));
         for section in (0..object.elf.sections.len()).filter(|section| laid.live[*section] || had(section)) {
-            for rela in object.relocations_of(section).iter().filter(|rela| machine.exports_loaded(rela.kind)) {
+            for rela in bald_par::temp_root(|par| object.relocations_of(par, section))
+                .iter()
+                .filter(|rela| machine.exports_loaded(rela.kind))
+            {
                 let index = rela.sym as usize;
                 let Some(symbol) = object.symbols.get(index).filter(|symbol| symbol.binding() != STB_LOCAL) else {
                     continue;

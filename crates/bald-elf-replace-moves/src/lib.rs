@@ -155,7 +155,7 @@ pub fn adopt<'a>(
         changed[at].old = whole(&changed[at].object)?;
         return Ok(());
     }
-    let object = Object::parse_in(data, copies)?;
+    let object = bald_par::temp_root(|par| Object::parse_in(par, data, copies))?;
     let old = whole(&object)?;
     let hash = bald_input_fingerprint::probe_hash(data);
     changed.push(Changed { key, rekey: None, hash, object, old });

@@ -33,7 +33,7 @@ pub fn identical(object: &Object<'_>, section: usize, symbol: &Symbol, other: &S
         && other.value.wrapping_sub(symbol.value).is_multiple_of(align)
         && mine.is_some()
         && mine == theirs
-        && object.relocations_of(section).is_empty()
+        && bald_par::temp_root(|par| object.relocations_of(par, section)).is_empty()
 }
 
 /// A new strong function collides with the image's default-visibility weak function.

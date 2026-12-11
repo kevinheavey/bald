@@ -185,8 +185,9 @@ fn rebuild(
         return Err("the moved .eh_frame is full".into());
     }
     let frames = parse(&records)?;
-    let header = header(&records, &frames, state.eh_frame.vaddr, state.eh_frame_hdr.vaddr)
-        .ok_or("the .eh_frame_hdr table cannot be built")?;
+    let header =
+        bald_par::temp_root(|par| header(par, &records, &frames, state.eh_frame.vaddr, state.eh_frame_hdr.vaddr))
+            .ok_or("the .eh_frame_hdr table cannot be built")?;
     if header.len() as u64 > state.eh_frame_hdr.capacity {
         return Err("the moved .eh_frame_hdr is full".into());
     }

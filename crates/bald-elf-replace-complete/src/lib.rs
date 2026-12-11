@@ -11,6 +11,7 @@ use bald_elf_replace_old::{from_cache, from_state, stable};
 use bald_elf_replace_plan::Old;
 use bald_elf_replace_state::State;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub mod gc;
@@ -23,8 +24,10 @@ fn lossy(name: &[u8]) -> String {
 }
 fn tls_runtime(object: &Object<'_>, index: usize) -> bool {
     matches!(object.symbol_name(index), b"__tls_get_addr" | b"_GLOBAL_OFFSET_TABLE_")
-        && !(0..object.elf.sections.len())
-            .any(|section| (object.applied_relocations_of(section).iter()).any(|r| r.sym as usize == index))
+        && !(0..object.elf.sections.len()).any(|section| {
+            (bald_par::temp_root(|par| object.applied_relocations_of(par, section)).iter())
+                .any(|r| r.sym as usize == index)
+        })
 }
 type Missing = (Vec<Vec<u8>>, Vec<(Vec<u8>, bool)>);
 fn missing<'a>(
@@ -151,7 +154,7 @@ impl<'a> Reach<'a> {
             }
             let roots = &self.roots;
             let walked: Vec<_> = (par.iter(&grown))
-                .map(|&at| {
+                .map_par(|par, &at| {
                     let c = &changed[at];
                     let object = &c.object;
                     let mut sorted = roots[at].clone();
@@ -159,7 +162,7 @@ impl<'a> Reach<'a> {
                     let live = bald_elf_replace_live::live(object, sorted, &|i| present(c, i), &|_| true);
                     let mut found = Vec::new();
                     for section in (0..live.len()).filter(|&i| live[i] && self.live[at].get(i) != Some(&true)) {
-                        for rela in object.applied_relocations_of(section) {
+                        for rela in object.applied_relocations_of(par, section) {
                             let index = rela.sym as usize;
                             let Some(symbol) = object.symbols.get(index) else {
                                 continue;
@@ -340,7 +343,7 @@ pub fn complete<'a>(
                 }
                 // Only what the image lacks is added: the rest stays where it is.
                 // A member the link did not select is laid out whole.
-                let object = Object::parse_in(held.data, &shelf.copies)?;
+                let object = Object::parse_in(par, held.data, &shelf.copies)?;
                 let old = match state.and_then(|s| from_state(s, &key)) {
                     Some(old) => old,
                     None if held.selected => from_cache(loaded, image, state, &held.key, Some(&object), held.data)?,

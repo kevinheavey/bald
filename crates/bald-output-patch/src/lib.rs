@@ -563,7 +563,9 @@ pub fn patch_output_beside(
         let old = map[range.as_range()].to_vec();
         map[range.as_range()].fill(0);
         let digest = match cache.filter(|_| bald_build_id_ledger::covers(range.len())) {
-            Some(cache) => bald_build_id_ledger::patched(cache, &map, (map.len(), &old), range.as_range(), &dirty),
+            Some(cache) => bald_par::temp_root(|par| {
+                bald_build_id_ledger::patched(par, cache, &map, (map.len(), &old), range.as_range(), &dirty)
+            }),
             None => build_id_bytes(&map, range.len()),
         };
         map[range.as_range()].copy_from_slice(&digest);

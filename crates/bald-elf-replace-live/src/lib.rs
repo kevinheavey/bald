@@ -32,7 +32,7 @@ pub fn live(
     let pending: Vec<_> = roots.into_iter().filter(|&root| mark(root)).collect();
     bald_gc_edges::walk::drain(pending, mark, |section, visit| {
         let siblings = object.group_of[section].filter(|&group| !std::mem::replace(&mut expanded_groups[group], true));
-        let relocations = object.relocations_of(section);
+        let relocations = bald_par::temp_root(|par| object.relocations_of(par, section));
         let targets = relocations.iter().filter(|rela| follows(rela.sym as usize)).filter_map(|rela| {
             object.symbols.get(rela.sym as usize).filter(|s| s.in_section()).map(|s| s.shndx as usize)
         });
@@ -91,5 +91,11 @@ pub fn select(
         let symbol = object.symbols.get(rela.sym as usize)?;
         symbol.in_section().then_some(symbol.shndx as usize)
     };
-    bald_elf_replace_eh::select(data, &object.relocations_of(eh_index), &section_of, live, pic)
+    bald_elf_replace_eh::select(
+        data,
+        &bald_par::temp_root(|par| object.relocations_of(par, eh_index)),
+        &section_of,
+        live,
+        pic,
+    )
 }

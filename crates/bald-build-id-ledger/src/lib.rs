@@ -131,18 +131,17 @@ pub fn covers(len: usize) -> bool {
 /// [`update`], or failing that the digest of the whole `image`, whose chunk
 /// digests then become the record. `old_id` is at most a digest long.
 pub fn patched(
+    par: &bald_par::Par,
     cache: &Path,
     image: &[u8],
     old: (usize, &[u8]),
     descriptor: Range<usize>,
     dirty: &[Range<usize>],
 ) -> Vec<u8> {
-    bald_par::temp_root(|par| {
-        update(par, cache, image, old, descriptor, dirty).unwrap_or_else(|| {
-            let partials = digest_partials(par, image, 0, image.len().div_ceil(DIGEST_CHUNK));
-            save(cache, image.len(), &partials);
-            digest_finish(&partials, image.len())[..old.1.len().min(DIGEST_LEN)].to_vec()
-        })
+    update(par, cache, image, old, descriptor, dirty).unwrap_or_else(|| {
+        let partials = digest_partials(par, image, 0, image.len().div_ceil(DIGEST_CHUNK));
+        save(cache, image.len(), &partials);
+        digest_finish(&partials, image.len())[..old.1.len().min(DIGEST_LEN)].to_vec()
     })
 }
 
@@ -215,7 +214,10 @@ mod tests {
         let old = image(2 * DIGEST_CHUNK + 9, 3);
         let id = par(|par| build_id_digest(par, &old));
         assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &id), 0..0, &[])), None);
-        assert_eq!(patched(&cache, &old, (old.len(), &id[..8]), 0..0, &[]), id[..8]);
+        assert_eq!(
+            bald_test_support_par::par(|par| patched(par, &cache, &old, (old.len(), &id[..8]), 0..0, &[])),
+            id[..8]
+        );
         assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &id), 0..0, &[])).unwrap(), id);
         assert_eq!(par(|par| update(par, &cache, &old, (old.len() - 1, &id), 0..0, &[])), None);
         assert_eq!(par(|par| update(par, &cache, &old, (old.len(), &[0; 20]), 0..0, &[])), None);

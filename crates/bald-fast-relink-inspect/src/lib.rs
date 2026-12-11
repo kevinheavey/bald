@@ -553,25 +553,28 @@ pub fn build_patch_file(
     new_content_hash: u64,
     verified_time: Option<NoteTime>,
 ) -> Option<PatchFile> {
-    bald_elf_archive_patch::build(
-        loaded,
-        output,
-        &bald_input_cache_patch::PatchCandidate {
-            cache_path: candidate.cache_path,
-            path: candidate.path,
-            renamed: candidate.renamed,
-            size: candidate.size,
-            mtime_ns: candidate.mtime_ns,
-            chash: candidate.chash,
-            size_field_off: candidate.size_field_off,
-            mtime_field_off: candidate.mtime_field_off,
-            chash_field_off: candidate.chash_field_off,
-            path_field_off: candidate.path_field_off,
-        },
-        data,
-        new_content_hash,
-        verified_time,
-    )
+    bald_par::temp_root(|par| {
+        bald_elf_archive_patch::build(
+            par,
+            loaded,
+            output,
+            &bald_input_cache_patch::PatchCandidate {
+                cache_path: candidate.cache_path,
+                path: candidate.path,
+                renamed: candidate.renamed,
+                size: candidate.size,
+                mtime_ns: candidate.mtime_ns,
+                chash: candidate.chash,
+                size_field_off: candidate.size_field_off,
+                mtime_field_off: candidate.mtime_field_off,
+                chash_field_off: candidate.chash_field_off,
+                path_field_off: candidate.path_field_off,
+            },
+            data,
+            new_content_hash,
+            verified_time,
+        )
+    })
 }
 
 #[cfg(test)]

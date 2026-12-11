@@ -510,7 +510,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             }
         });
     }
-    bald_elf_archive_patch::record_members(storage, cache, &mut files);
+    bald_elf_archive_patch::record_members(par, storage, cache, &mut files);
     if retained == 0 {
         extracted.resize(live.len(), 0u32);
         for (position, member) in order.into_iter().enumerate() {

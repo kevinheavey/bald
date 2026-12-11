@@ -8,8 +8,8 @@ use std::cell::OnceCell;
 #[derive(Default)]
 pub struct Proof(OnceCell<Result<FxHashSet<(usize, u64)>, String>>);
 impl Proof {
-    pub fn prove(&self, object: &Object<'_>, section: usize, value: u64) -> Result<(), String> {
-        let entries = self.0.get_or_init(|| scan(object));
+    pub fn prove(&self, par: &bald_par::Par, object: &Object<'_>, section: usize, value: u64) -> Result<(), String> {
+        let entries = self.0.get_or_init(|| scan(par, object));
         match entries {
             Err(reason) => Err(reason.clone()),
             Ok(entries) if entries.contains(&(section, value)) => {
@@ -47,11 +47,11 @@ fn riscv_distance(kind: u32) -> Option<bool> {
 /// Where x86-64 code takes the address of data by a section's own name:
 /// each (section, offset) a RIP-relative field of code names so. A jump
 /// table's base is among them.
-fn bases(object: &Object<'_>) -> FxHashSet<(usize, u64)> {
+fn bases(par: &bald_par::Par, object: &Object<'_>) -> FxHashSet<(usize, u64)> {
     let code = |&i: &usize| object.elf.sections[i].flags & SHF_EXECINSTR != 0 && !object.ignored_by_patch(i);
     let mut bases = FxHashSet::default();
     for source in (0..object.elf.sections.len()).filter(code) {
-        for r in object.applied_relocations_of(source).iter().filter(|r| r.kind == R_X86_64_PC32) {
+        for r in object.applied_relocations_of(par, source).iter().filter(|r| r.kind == R_X86_64_PC32) {
             if let Some(s) = object.symbols.get(r.sym as usize).filter(|s| s.in_section() && s.kind() == STT_SECTION) {
                 bases.insert((s.shndx as usize, s.value.wrapping_add_signed(r.addend).wrapping_add(4)));
             }
@@ -60,18 +60,18 @@ fn bases(object: &Object<'_>) -> FxHashSet<(usize, u64)> {
     bases
 }
 
-fn scan(object: &Object<'_>) -> Result<FxHashSet<(usize, u64)>, String> {
+fn scan(par: &bald_par::Par, object: &Object<'_>) -> Result<FxHashSet<(usize, u64)>, String> {
     let mut entries = FxHashSet::default();
     let compiled = compiled(object);
     let machine = object.elf.header.machine;
-    let tables = if machine == EM_X86_64 && compiled { bases(object) } else { FxHashSet::default() };
+    let tables = if machine == EM_X86_64 && compiled { bases(par, object) } else { FxHashSet::default() };
     for source in 0..object.elf.sections.len() {
         // Runtime consumers constrain preserved entry identity. Debug and
         // unwind descriptions are rebuilt by their own planners.
         if object.ignored_by_patch(source) {
             continue;
         }
-        let relocations = object.applied_relocations_of(source);
+        let relocations = object.applied_relocations_of(par, source);
         // A RISC-V low part names the instruction of its high part, to
         // read its value: no address is taken of it. Nor of two labels of
         // one section whose distance a field holds, one set or added and
@@ -120,7 +120,7 @@ fn scan(object: &Object<'_>) -> Result<FxHashSet<(usize, u64)>, String> {
             let bytes = object.elf.bytes(source).ok_or("unreadable code")?;
             // These are original bytes: TLS calls removed by relaxation
             // still have source relocations and cannot capture a local PC.
-            let source_relocations = object.relocations_of(source);
+            let source_relocations = object.relocations_of(par, source);
             // The section moves whole: what it computes of its own
             // addresses matters where it names an entry left behind.
             let sites = || bald_code_addresses::relocation_sites(source_relocations.iter().map(|r| r.offset as usize));

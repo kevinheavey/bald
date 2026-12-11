@@ -19,7 +19,8 @@ fn undefined<'a>(object: &'a bald_elf_replace_object::Object<'_>) -> impl Iterat
 fn unwinding<'a>(object: &'a bald_elf_replace_object::Object<'_>) -> impl Iterator<Item = &'a [u8]> {
     let records = (0..object.elf.sections.len()).filter(|&i| object.section_name(i) == b".eh_frame");
     let global = |i: usize| object.symbols.get(i).is_some_and(|symbol| symbol.binding() != STB_LOCAL);
-    let names = records.flat_map(|i| object.relocations_of(i)).map(|rela| rela.sym as usize);
+    let names =
+        records.flat_map(|i| bald_par::temp_root(|par| object.relocations_of(par, i))).map(|rela| rela.sym as usize);
     names.filter(move |&i| global(i)).map(|i| object.symbol_name(i))
 }
 

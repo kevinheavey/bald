@@ -11,6 +11,7 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHT_NOBITS, STT_FUNC, ST
 use bald_fast_relink_plan::{ChangedInput, ForeignChanges};
 use bald_input_cache_format::Loaded;
 use bald_input_cache_patch::PatchCandidate;
+use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -262,7 +263,7 @@ pub fn from_cache(
         let object = match unchanged {
             Some(object) => object,
             None => {
-                parsed = Object::parse(now)?;
+                parsed = bald_par::temp_root(|par| Object::parse(par, now))?;
                 &parsed
             }
         };
@@ -712,13 +713,16 @@ pub fn changed_objects<'a, 'l>(
             .collect();
         let all = keys.get();
         let proved: FxHashMap<(usize, usize), bool> = (par.iter(&told))
-            .filter_map(|&(input, name, member)| {
+            .filter_map_par(|par, &(input, name, member)| {
                 let now = format!("{}({name})", input.cache_path);
                 let key = stable(&now);
                 let recorded = all?.get(&now).filter(|_| !records.contains_key(key.as_str()))?;
                 let same = known(key.as_str()) == Some(hash(member));
                 (!same).then(|| {
-                    (extent(member), member_unchanged(loaded, image.elf.data, &candidate(input), &recorded, member))
+                    (
+                        extent(member),
+                        member_unchanged(par, loaded, image.elf.data, &candidate(input), &recorded, member),
+                    )
                 })
             })
             .collect();
@@ -816,7 +820,7 @@ pub fn changed_objects<'a, 'l>(
             // Which members changed, and where each was: a placed member by its
             // hash, a recorded one by the cache's proof.
             let verdicts: Vec<Verdict<'_>> = (par.iter(&members))
-                .map(|&(name, member)| {
+                .map_par(|par, &(name, member)| {
                     let now = format!("{}({name})", input.cache_path);
                     let key = stable(&now);
                     if let Some(record) = records.get(key.as_str()) {
@@ -835,7 +839,7 @@ pub fn changed_objects<'a, 'l>(
                     if known(key.as_str()) == Some(digest) {
                         return Verdict::Same;
                     }
-                    let proof = || member_unchanged(loaded, image.elf.data, &candidate, &recorded, member);
+                    let proof = || member_unchanged(par, loaded, image.elf.data, &candidate, &recorded, member);
                     if proved.get(&extent(member)).copied().unwrap_or_else(proof) {
                         return Verdict::Unchanged(key, digest);
                     }

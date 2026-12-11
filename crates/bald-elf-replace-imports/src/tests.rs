@@ -35,7 +35,7 @@ fn version_pinned_references_retain_their_exact_spelling_and_strength() {
         (b"new_fn@V2", STB_GLOBAL, 1, false),
     ] {
         let bytes = object(name, binding, section);
-        let object = Object::parse(&bytes).unwrap();
+        let object = bald_test_support_par::par(|par| Object::parse(par, &bytes)).unwrap();
         let strong: FxHashSet<&[u8]> = strong_names(&object).collect();
         assert_eq!(strong.contains(b"new_fn@V2".as_slice()), keeps);
         assert_eq!(
@@ -43,7 +43,11 @@ fn version_pinned_references_retain_their_exact_spelling_and_strength() {
             keeps || name == b"new_fn" && binding == STB_GLOBAL && section == 0
         );
     }
-    assert_eq!(strong_names(&Object::parse(bald_elf_replace_object::empty()).unwrap()).count(), 0);
+    assert_eq!(
+        strong_names(&bald_test_support_par::par(|par| Object::parse(par, bald_elf_replace_object::empty())).unwrap())
+            .count(),
+        0
+    );
 }
 
 #[test]

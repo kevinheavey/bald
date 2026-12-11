@@ -25,7 +25,7 @@ pub fn ordinary<const PROPERTIES: bool>(object: &Object<'_>) -> bool {
             && name == b".note.gnu.property"
             && section.kind == SHT_NOTE
             && section.flags == SHF_ALLOC
-            && object.relocations_of(index).is_empty()
+            && bald_par::temp_root(|par| object.relocations_of(par, index)).is_empty()
         {
             if std::mem::replace(&mut seen_property, true) {
                 return false;
@@ -38,7 +38,7 @@ pub fn ordinary<const PROPERTIES: bool>(object: &Object<'_>) -> bool {
             }
             let frames = object.elf.bytes(index).and_then(|bytes| bald_elf_replace_eh::parse(bytes).ok());
             let Some(frames) = frames else { return false };
-            let relocs = object.relocations_of(index);
+            let relocs = bald_par::temp_root(|par| object.relocations_of(par, index));
             if relocs.len() != frames.fdes.len()
                 || !frames.fdes.iter().zip(relocs).all(|(fde, rela)| {
                     fde.lsda.is_none()
@@ -192,12 +192,13 @@ pub fn check_new_definitions(
     // Debug data can carry relocations outside the allocated section graph.
     // Conservatively inspect those as well as every live contribution.
     for (section, _) in live.iter().enumerate().filter(|(i, reached)| **reached || !object.allocated(*i)) {
-        object
-            .visit_relocations(section, |row| {
+        bald_par::temp_root(|par| {
+            object.visit_relocations(par, section, |row| {
                 let index = row.sym as usize;
                 (!mentioned(index, object.symbols.get(index)?)).then_some(())
             })
-            .ok_or("a new definition may rebind an unchanged live relocation")?;
+        })
+        .ok_or("a new definition may rebind an unchanged live relocation")?;
     }
     Ok(())
 }

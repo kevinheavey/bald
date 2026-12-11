@@ -48,7 +48,7 @@ pub fn check(image: &Image<'_>, state: Option<&State>, changes: &ForeignChanges,
     for input in &changes.files {
         // Archive membership and pinning need the full proof. A loose object
         // with only local definitions cannot reuse a pinned section address.
-        let Ok(object) = Object::parse(input.data) else {
+        let Ok(object) = bald_par::temp_root(|par| Object::parse(par, input.data)) else {
             continue;
         };
         if object.symbols.iter().any(|s| s.binding() != STB_LOCAL && s.in_section()) {

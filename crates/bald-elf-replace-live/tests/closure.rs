@@ -3,7 +3,7 @@ use bald_elf_types::SHF_LINK_ORDER;
 
 #[test]
 fn closure_follows_groups_and_reverse_link_order_transitively() {
-    let mut object = Object::parse(empty()).unwrap();
+    let mut object = bald_test_support_par::par(|par| Object::parse(par, empty())).unwrap();
     object.elf.sections = vec![bald_elf_replace_elf::Section::default(); 6];
     object.elf.sections[3].flags = SHF_LINK_ORDER;
     object.elf.sections[3].link = 2;

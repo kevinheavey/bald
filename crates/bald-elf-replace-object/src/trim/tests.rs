@@ -82,7 +82,7 @@ fn padding_a_link_trims_goes_and_what_follows_it_moves_up() {
         Rela { offset: 0, sym: 4, kind: R_RISCV_64, addend: 14 },
     ];
     let data = object(EM_RISCV, (&code, 8), &relocations, &pointers, &symbols((14, 4), (0, 18)));
-    let copy = trimmed(&data).unwrap().expect("padding to trim");
+    let copy = bald_test_support_par::par(|par| trimmed(par, &data)).unwrap().expect("padding to trim");
     assert_eq!(copy.len(), data.len());
     let elf = Elf::parse(&copy).unwrap();
     let mut kept = code[..8].to_vec();
@@ -100,10 +100,13 @@ fn padding_a_link_trims_goes_and_what_follows_it_moves_up() {
     assert_eq!((symbols[4].value, symbols[4].size), (0, 12));
     // The object a patch lays out is the copy, known by the file's bytes.
     let copies = Copies::default();
-    let parsed = Object::parse_in(&data, &copies).unwrap();
+    let parsed = bald_test_support_par::par(|par| Object::parse_in(par, &data, &copies)).unwrap();
     assert_eq!(parsed.elf.sections[1].size, 12);
     assert_eq!(parsed.identity, data.as_ptr() as usize);
-    assert_eq!(Object::parse_in(&data, &copies).unwrap().elf.bytes(1).unwrap(), kept);
+    assert_eq!(
+        bald_test_support_par::par(|par| Object::parse_in(par, &data, &copies)).unwrap().elf.bytes(1).unwrap(),
+        kept
+    );
 }
 
 #[test]
@@ -112,7 +115,7 @@ fn the_part_of_a_padding_that_stays_is_written_as_whole_instructions() {
     // bytes that stay would end inside the `nop`.
     let code = [0x93, 0x05, 0x10, 0x00, 0x01, 0x00, 0x13, 0x00, 0x00, 0x00, 0x82, 0x80];
     let data = object(EM_RISCV, (&code, 8), &[padding(4, 6)], &[], &symbols((10, 2), (0, 4)));
-    let copy = trimmed(&data).unwrap().expect("padding to trim");
+    let copy = bald_test_support_par::par(|par| trimmed(par, &data)).unwrap().expect("padding to trim");
     let elf = Elf::parse(&copy).unwrap();
     assert_eq!(elf.bytes(1).unwrap(), [0x93, 0x05, 0x10, 0x00, 0x13, 0x00, 0x00, 0x00, 0x82, 0x80]);
     assert_eq!(bald_test_support_par::par(|par| elf.symbols(par, 5)).unwrap()[3].value, 8);
@@ -122,9 +125,9 @@ fn the_part_of_a_padding_that_stays_is_written_as_whole_instructions() {
 fn padding_that_all_stays_and_other_machines_need_no_copy() {
     let code = padded();
     let data = object(EM_RISCV, (&code[..8], 4), &[padding(2, 2)], &[], &symbols((4, 4), (0, 2)));
-    assert_eq!(trimmed(&data), Ok(None));
+    assert_eq!(bald_test_support_par::par(|par| trimmed(par, &data)), Ok(None));
     let data = object(EM_X86_64, (&code, 8), &[padding(8, 6)], &[], &symbols((14, 4), (0, 18)));
-    assert_eq!(trimmed(&data), Ok(None));
+    assert_eq!(bald_test_support_par::par(|par| trimmed(par, &data)), Ok(None));
 }
 
 #[test]
@@ -133,11 +136,11 @@ fn padding_no_assembler_writes_is_refused() {
     let symbols = symbols((14, 4), (0, 18));
     // A section placed on four bytes cannot say how eight are reached.
     let data = object(EM_RISCV, (&code, 4), &[padding(8, 6)], &[], &symbols);
-    assert!(trimmed(&data).unwrap_err().contains("less aligned"));
+    assert!(bald_test_support_par::par(|par| trimmed(par, &data)).unwrap_err().contains("less aligned"));
     // Padding past the section's end, and a relocation in what goes.
     let data = object(EM_RISCV, (&code, 8), &[padding(16, 6)], &[], &symbols);
-    assert!(trimmed(&data).unwrap_err().contains("malformed"));
+    assert!(bald_test_support_par::par(|par| trimmed(par, &data)).unwrap_err().contains("malformed"));
     let inside = Rela { offset: 10, sym: 4, kind: R_RISCV_BRANCH, addend: 0 };
     let data = object(EM_RISCV, (&code, 8), &[padding(8, 6), inside], &[], &symbols);
-    assert!(trimmed(&data).unwrap_err().contains("in alignment padding"));
+    assert!(bald_test_support_par::par(|par| trimmed(par, &data)).unwrap_err().contains("in alignment padding"));
 }

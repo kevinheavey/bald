@@ -137,7 +137,11 @@ pub fn prove<'s>(
     let mut referred: FxHashSet<&[u8]> = FxHashSet::default();
     for c in changed.iter().filter(|_| !bound.is_empty()) {
         for section in 0..c.object.elf.sections.len() {
-            referred.extend(c.object.relocations_of(section).iter().map(|r| c.object.symbol_name(r.sym as usize)));
+            referred.extend(
+                bald_par::temp_root(|par| c.object.relocations_of(par, section))
+                    .iter()
+                    .map(|r| c.object.symbol_name(r.sym as usize)),
+            );
         }
     }
     let possibly_lost: FxHashSet<Vec<u8>> = image

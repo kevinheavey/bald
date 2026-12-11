@@ -77,7 +77,7 @@ impl Tables<'_> {
     }
     /// The globals named by `hash`: each table, and the global.
     fn named(&self, hash: u64) -> impl Iterator<Item = (usize, Global)> + '_ {
-        self.lookup().named(hash)
+        bald_par::temp_root(|par| self.lookup().named(par, hash))
     }
     /// Selected, unchanged objects' references; the full index is reused if made.
     pub fn references(&self, names: &FxHashSet<Vec<u8>>, skip: &FxHashSet<usize>) -> Option<FxHashSet<Vec<u8>>> {

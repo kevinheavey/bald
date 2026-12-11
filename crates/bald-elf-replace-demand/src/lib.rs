@@ -63,7 +63,7 @@ pub fn preflight<'s>(
                 key: stable(&input.cache_path),
                 rekey: None,
                 hash: 0,
-                object: Object::parse(input.data)?,
+                object: bald_par::temp_root(|par| Object::parse(par, input.data))?,
                 old: Default::default(),
             })
         })
