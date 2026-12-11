@@ -1058,6 +1058,27 @@ reserve doubles). Looked into:
   only a digest of the old directives, so it cannot tell a library was
   dropped. Not taken on.
 
+### Large patches, the first patch's reserve, and version strings (2026-12-11)
+
+- A 26-object Godot patch spent 83-117 ms in the PDB's procedure
+  reference patching and module symbol streams, one module at a time.
+  `bald-pdb-incremental` now builds the changed modules' streams, reads
+  their old modules and finds procedure references in parallel, then
+  applies them in module order (`bald-pdb-globals`): about 20 ms. That
+  patch now takes 0.80-0.92 s inside Bald, against about 1.0 s before.
+  Layout (about 150 ms, serial) is what remains.
+- Blender's first patch after a fresh full link ran out of `.text` reserve
+  (moved contributions). The reserve is now a sixteenth of `.text`, not a
+  thirty-second.
+- Blender's version bump renames a version-string literal (`??_C@...`)
+  that another object still uses: the old copy stands for the changed
+  object's (`State::stand_ins`). A stand-in moves its copy's debug records
+  to another module, so with a PDB such a patch refused. String literals
+  have no CodeView records, so a patch whose stand-ins are all such
+  literals (`pull::provide::literals_only`) now keeps them, in a cold
+  object's freed gap (`keys::keeps_copy`). The bump `67807e18..d3cfa9fd`
+  patches in 0.49 s, and the patched Blender reports its new version.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of
