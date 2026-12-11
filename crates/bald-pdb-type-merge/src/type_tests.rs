@@ -180,8 +180,9 @@ mod tests {
         let mut records = Records::default();
         records.push(&pointer(0x74)).unwrap();
         records.push(&pointer(FIRST)).unwrap();
-        let (bytes, hashes) = stream(records, 7).unwrap();
-        let rebuilt = stream(Records::from_stream(bytes.clone()).unwrap(), 7).unwrap();
+        let (bytes, hashes) = bald_test_support_par::par(|par| stream(par, records, 7)).unwrap();
+        let rebuilt =
+            bald_test_support_par::par(|par| stream(par, Records::from_stream(bytes.clone()).unwrap(), 7)).unwrap();
         assert_eq!(rebuilt, (bytes.clone(), hashes));
         let mut bad = bytes.clone();
         Le::put_at::<u32>(&mut bad, 16, (bytes.len() - 55) as u32);
@@ -270,7 +271,7 @@ mod tests {
         assert_eq!(table.insert_hashed(&a, 0).unwrap(), FIRST);
         assert_eq!(table.records.len(), 2);
         assert!(table.records.get(2).is_none());
-        let (stream, _) = stream(table.records, 7).unwrap();
+        let (stream, _) = bald_test_support_par::par(|par| stream(par, table.records, 7)).unwrap();
         assert_eq!(&stream[56..], [a, b].concat());
         assert_eq!(u32_at(&stream, 12).unwrap(), FIRST + 2);
         assert_eq!(u32_at(&stream, 16).unwrap() as usize, stream.len() - 56);

@@ -14,41 +14,38 @@ fn digests_bind_the_length_and_every_chunk() {
 #[test]
 fn fresh_patched_and_resized_images_digest_their_bytes() {
     for workers in [1, 4] {
-        bald_test_support_par::install(
-            &rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(),
-            |_par| {
-                for len in [0usize, 1, 17, 239, 240, 241, 4095, 4096, 4097, 1048575, 1048576, 1048577, 3145805] {
-                    let bytes: Vec<_> = (0..len).map(|i| i.wrapping_mul(71) as u8).collect();
-                    let hashes = chunk_hashes(&bytes);
-                    assert_eq!(hashes.len(), len.div_ceil(1 << 20));
-                    assert_eq!(digest(&bytes), digest_of(len, &hashes));
-                    for change in 0..4 {
-                        let mut image = Image::new(&bytes);
-                        let mut model = bytes.clone();
-                        match change {
-                            1 if len != 0 => {
-                                image.write(len / 2, &[0xa5]).unwrap();
-                                model[len / 2] = 0xa5;
-                            }
-                            2 => {
-                                image.resize(len / 2);
-                                model.truncate(len / 2);
-                            }
-                            3 => {
-                                image.resize(len + 33);
-                                model.resize(len + 33, 0);
-                            }
-                            _ => {}
+        bald_test_support_par::install(&rayon::ThreadPoolBuilder::new().num_threads(workers).build().unwrap(), |par| {
+            for len in [0usize, 1, 17, 239, 240, 241, 4095, 4096, 4097, 1048575, 1048576, 1048577, 3145805] {
+                let bytes: Vec<_> = (0..len).map(|i| i.wrapping_mul(71) as u8).collect();
+                let hashes = chunk_hashes(par, &bytes);
+                assert_eq!(hashes.len(), len.div_ceil(1 << 20));
+                assert_eq!(digest(par, &bytes), digest_of(len, &hashes));
+                for change in 0..4 {
+                    let mut image = Image::new(&bytes);
+                    let mut model = bytes.clone();
+                    match change {
+                        1 if len != 0 => {
+                            image.write(len / 2, &[0xa5]).unwrap();
+                            model[len / 2] = 0xa5;
                         }
-                        assert_eq!(
-                            image.digest(&hashes),
-                            digest(&model),
-                            "workers={workers}, len={len}, change={change}"
-                        );
+                        2 => {
+                            image.resize(len / 2);
+                            model.truncate(len / 2);
+                        }
+                        3 => {
+                            image.resize(len + 33);
+                            model.resize(len + 33, 0);
+                        }
+                        _ => {}
                     }
+                    assert_eq!(
+                        image.digest(par, &hashes),
+                        digest(par, &model),
+                        "workers={workers}, len={len}, change={change}"
+                    );
                 }
-            },
-        );
+            }
+        });
     }
 }
 
@@ -61,7 +58,9 @@ fn chunk_hashes_read_in_pieces_match_those_of_the_bytes() {
             buffer.copy_from_slice(&bytes[at..at + buffer.len()]);
             true
         };
-        assert_eq!(chunk_hashes_reading(len, read), Some(chunk_hashes(&bytes)), "len={len}");
+        bald_test_support_par::par(|par| {
+            assert_eq!(chunk_hashes_reading(par, len, read), Some(chunk_hashes(par, &bytes)), "len={len}");
+        });
     }
-    assert_eq!(chunk_hashes_reading(10, |_, _| false), None);
+    bald_test_support_par::par(|par| assert_eq!(chunk_hashes_reading(par, 10, |_, _| false), None));
 }

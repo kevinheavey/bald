@@ -17,27 +17,29 @@ fn hash(bytes: &[u8]) -> u128 {
 }
 
 /// Each chunk's hash, for `digest_of` and `Image::digest`.
-pub fn chunk_hashes(bytes: &[u8]) -> Vec<u128> {
+pub fn chunk_hashes(par: &bald_par::Par, bytes: &[u8]) -> Vec<u128> {
     if bytes.len() <= CHUNK {
         bytes.chunks(CHUNK).map(hash).collect()
     } else {
-        bald_par::temp_root(|par| par.chunks(bytes, CHUNK).map(hash).collect())
+        par.chunks(bytes, CHUNK).map(hash).collect()
     }
 }
 
 /// [`chunk_hashes`] of a `len`-byte image that `read` reads, a chunk at a
 /// time, rather than of bytes in memory: hashing a mapped image faults its
 /// pages in one by one. `None` if a read fails.
-pub fn chunk_hashes_reading(len: usize, read: impl Fn(&mut [u8], u64) -> bool + Sync) -> Option<Vec<u128>> {
-    bald_par::temp_root(|par| {
-        par.into_iter(0..len.div_ceil(CHUNK))
-            .map_init(Vec::new, |buffer, k| {
-                let start = k * CHUNK;
-                buffer.resize(CHUNK.min(len - start), 0);
-                read(buffer, start as u64).then(|| hash(buffer))
-            })
-            .collect()
-    })
+pub fn chunk_hashes_reading(
+    par: &bald_par::Par,
+    len: usize,
+    read: impl Fn(&mut [u8], u64) -> bool + Sync,
+) -> Option<Vec<u128>> {
+    par.into_iter(0..len.div_ceil(CHUNK))
+        .map_init(Vec::new, |buffer, k| {
+            let start = k * CHUNK;
+            buffer.resize(CHUNK.min(len - start), 0);
+            read(buffer, start as u64).then(|| hash(buffer))
+        })
+        .collect()
 }
 
 /// An image's digest from its length and chunk hashes: what binds a
@@ -62,11 +64,11 @@ pub fn digest_of(len: usize, chunks: &[u128]) -> [u8; 16] {
 }
 
 /// `bytes`' digest (`digest_of`).
-pub fn digest(bytes: &[u8]) -> [u8; 16] {
+pub fn digest(par: &bald_par::Par, bytes: &[u8]) -> [u8; 16] {
     if bytes.len() <= CHUNK {
         return if bytes.is_empty() { digest_of(0, &[]) } else { digest_of(bytes.len(), &[hash(bytes)]) };
     }
-    digest_of(bytes.len(), &chunk_hashes(bytes))
+    digest_of(bytes.len(), &chunk_hashes(par, bytes))
 }
 
 pub struct Image<'a> {
@@ -240,7 +242,7 @@ impl<'a> Image<'a> {
 
     /// The patched image's digest (`digest_of`), given the unpatched
     /// file's chunk hashes: only chunks the patch changed are read.
-    pub fn digest(&self, base_chunks: &[u128]) -> [u8; 16] {
+    pub fn digest(&self, par: &bald_par::Par, base_chunks: &[u128]) -> [u8; 16] {
         let count = self.len.div_ceil(CHUNK);
         let chunk = |index: usize| {
             let start = index * CHUNK;
@@ -255,7 +257,7 @@ impl<'a> Image<'a> {
             1 => return digest_of(self.len, &[chunk(0)]),
             _ => {}
         }
-        let chunks: Vec<u128> = bald_par::temp_root(|par| par.into_iter(0..count).map(chunk).collect());
+        let chunks: Vec<u128> = par.into_iter(0..count).map(chunk).collect();
         digest_of(self.len, &chunks)
     }
 
@@ -323,58 +325,67 @@ mod tests {
 
     #[test]
     fn small_and_boundary_chunks_match_the_patched_file() {
-        for len in [0, 1, 17, 239, 240, 241, 4095, 4096, 4097, CHUNK - 1, CHUNK] {
-            let base: Vec<u8> = (0..len).map(|i| i.wrapping_mul(71) as u8).collect();
-            let hashes = chunk_hashes(&base);
-            assert_eq!(hashes, base.chunks(CHUNK).map(super::hash).collect::<Vec<_>>());
-            let mut image = Image::new(&base);
-            let mut expected = base.clone();
-            if len != 0 {
-                image.write(len / 2, &[17]).unwrap();
-                expected[len / 2] = 17;
+        bald_test_support_par::par(|par| {
+            for len in [0, 1, 17, 239, 240, 241, 4095, 4096, 4097, CHUNK - 1, CHUNK] {
+                let base: Vec<u8> = (0..len).map(|i| i.wrapping_mul(71) as u8).collect();
+                let hashes = chunk_hashes(par, &base);
+                assert_eq!(hashes, base.chunks(CHUNK).map(super::hash).collect::<Vec<_>>());
+                let mut image = Image::new(&base);
+                let mut expected = base.clone();
+                if len != 0 {
+                    image.write(len / 2, &[17]).unwrap();
+                    expected[len / 2] = 17;
+                }
+                assert_eq!(image.digest(par, &hashes), digest(par, &expected), "length {len}");
             }
-            assert_eq!(image.digest(&hashes), digest(&expected), "length {len}");
-        }
+        });
     }
 
     #[test]
     fn restored_pages_do_not_produce_writes() {
-        let base = vec![17; 20_000];
-        let mut image = Image::new(&base);
-        image.write(10, &[99; 3]).unwrap();
-        image.write(10, &base[10..13]).unwrap();
-        image.write(8192, &[22; 3]).unwrap();
-        image.discard_unchanged_pages();
-        let mut expected = base.clone();
-        expected[8192..8195].fill(22);
-        assert_eq!(image.digest(&chunk_hashes(&base)), digest(&expected));
-        let (writes, len) = image.into_writes();
-        assert_eq!(len, base.len());
-        assert_eq!(writes.len(), 1);
-        assert_eq!(writes[0].0, 8192);
+        bald_test_support_par::par(|par| {
+            let base = vec![17; 20_000];
+            let mut image = Image::new(&base);
+            image.write(10, &[99; 3]).unwrap();
+            image.write(10, &base[10..13]).unwrap();
+            image.write(8192, &[22; 3]).unwrap();
+            image.discard_unchanged_pages();
+            let mut expected = base.clone();
+            expected[8192..8195].fill(22);
+            assert_eq!(image.digest(par, &chunk_hashes(par, &base)), digest(par, &expected));
+            let (writes, len) = image.into_writes();
+            assert_eq!(len, base.len());
+            assert_eq!(writes.len(), 1);
+            assert_eq!(writes[0].0, 8192);
+        });
     }
 
     #[test]
     fn patched_digest_matches_the_written_file() {
-        let base: Vec<u8> = (0..3 * CHUNK as u32 + 77).map(|i| (i * 7) as u8).collect();
-        let chunks = chunk_hashes(&base);
-        assert_eq!(digest_of(base.len(), &chunks), digest(&base));
-        for (write, len) in
-            [(Some(CHUNK + 5), base.len()), (None, base.len() + 9000), (Some(10), 2 * CHUNK - 3), (None, base.len())]
-        {
-            let mut image = Image::new(&base);
-            image.resize(len);
-            if let Some(at) = write {
-                image.write(at, &[0xee; 300]).unwrap();
+        bald_test_support_par::par(|par| {
+            let base: Vec<u8> = (0..3 * CHUNK as u32 + 77).map(|i| (i * 7) as u8).collect();
+            let chunks = chunk_hashes(par, &base);
+            assert_eq!(digest_of(base.len(), &chunks), digest(par, &base));
+            for (write, len) in [
+                (Some(CHUNK + 5), base.len()),
+                (None, base.len() + 9000),
+                (Some(10), 2 * CHUNK - 3),
+                (None, base.len()),
+            ] {
+                let mut image = Image::new(&base);
+                image.resize(len);
+                if let Some(at) = write {
+                    image.write(at, &[0xee; 300]).unwrap();
+                }
+                let patched = image.digest(par, &chunks);
+                let (writes, len) = image.into_writes();
+                let mut out = base.clone();
+                out.resize(len, 0);
+                for (at, bytes) in writes {
+                    out[at..at + bytes.len()].copy_from_slice(&bytes);
+                }
+                assert_eq!(patched, digest(par, &out));
             }
-            let patched = image.digest(&chunks);
-            let (writes, len) = image.into_writes();
-            let mut out = base.clone();
-            out.resize(len, 0);
-            for (at, bytes) in writes {
-                out[at..at + bytes.len()].copy_from_slice(&bytes);
-            }
-            assert_eq!(patched, digest(&out));
-        }
+        });
     }
 }

@@ -96,8 +96,8 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         if data.starts_with(b"MZ") {
             return Err(format!("{path}, a DLL linked directly, changed").into());
         }
-        let archive =
-            bald_coff_archive::Archive::parse(data).map_err(|_| format!("{path} is no longer a readable archive"))?;
+        let archive = bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, data))
+            .map_err(|_| format!("{path} is no longer a readable archive"))?;
         if let Some((_, _, index)) = state.indexes.iter().find(|(recorded, ..)| recorded == path) {
             let thin = archive.members.iter().any(|(_, member)| matches!(member, bald_coff_archive::Member::Thin(_)));
             if bald_pe_incr_archive::selection::is_thin(index) != Some(thin) {
@@ -247,7 +247,9 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
         // Unchanged members the index moved inert names to or from.
         if selected.is_none() && !members.is_subset(&changed_members) {
             let unpatched: rustc_hash::FxHashSet<u64> = members.difference(&changed_members).copied().collect();
-            let archive = changed.get(path).and_then(|data| bald_coff_archive::Archive::parse(data.as_ref()).ok());
+            let archive = changed
+                .get(path)
+                .and_then(|data| bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, data.as_ref())).ok());
             let changes = changes.get_or_insert_with(|| moves::Changed::new(&found));
             let old = (bald_pe_incr_archive::selection::split(old)).map_or(&[][..], |(_, members)| members);
             let new = (bald_pe_incr_archive::selection::split(new)).map_or(&[][..], |(_, members)| members);
@@ -266,7 +268,7 @@ pub fn changed_objects<'d, D: AsRef<[u8]>>(
             // Name the members, as far as the new archive has them.
             let names: Vec<String> = changed
                 .get(path)
-                .and_then(|data| bald_coff_archive::Archive::parse(data.as_ref()).ok())
+                .and_then(|data| bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, data.as_ref())).ok())
                 .map(|archive| {
                     archive
                         .names
@@ -414,7 +416,10 @@ fn unlinked_changes_select_alike<D: AsRef<[u8]>>(
     members: &rustc_hash::FxHashSet<u64>,
     changed_members: &rustc_hash::FxHashSet<u64>,
 ) -> bool {
-    let Some(archive) = changed.get(path).and_then(|data| bald_coff_archive::Archive::parse(data.as_ref()).ok()) else {
+    let Some(archive) = changed
+        .get(path)
+        .and_then(|data| bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, data.as_ref())).ok())
+    else {
         return false;
     };
     // Where the archive's re-placed members lie: a name resolving there is

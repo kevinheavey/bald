@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-binary-read.workspace = true
+bald-par.workspace = true
 bald-pe-definition-types.workspace = true
 bstr.workspace = true
 bald-byte-search.workspace = true
@@ -20,6 +21,7 @@ bald-coff-archive.workspace = true
 bald-pe-implib-archive.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

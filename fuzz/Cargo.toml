@@ -23,6 +23,7 @@ bald-test-support-wasm-types = { path = "../crates/bald-test-support-wasm-types"
 bald-test-support-wasm-instructions = { path = "../crates/bald-test-support-wasm-instructions" }
 bald-test-support-wasm-value-types = { path = "../crates/bald-test-support-wasm-value-types" }
 bald-test-support-codecs = { path = "../crates/bald-test-support-codecs" }
+bald-test-support-par = { path = "../crates/bald-test-support-par" }
 bald-macho-dylib = { path = "../crates/bald-macho-dylib" }
 bald-llvm-yaml = { path = "../crates/bald-llvm-yaml" }
 bald-vfs-overlay = { path = "../crates/bald-vfs-overlay" }

@@ -5,7 +5,7 @@ mod coff_exercise;
 fuzz_target!(|data: &[u8]| {
     coff_exercise::object(data);
 
-    if let Ok(archive) = bald_coff_archive::Archive::parse(data) {
+    if let Ok(archive) = bald_test_support_par::par(|par| bald_coff_archive::Archive::parse(par, data)) {
         for (_, member) in archive.members {
             if let bald_coff_archive::Member::Coff(body) = member {
                 let _ = bald_coff::CoffObject::parse("fuzz-member.obj", body);

@@ -30,7 +30,7 @@ fn check(names: &[String], gnu: bool, metadata: usize, thin: bool) {
     for name in &stable {
         *counts.entry(name.as_ref()).or_insert(0usize) += 1;
     }
-    let archive = Archive::parse(&bytes).unwrap();
+    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
     assert!(archive.index.is_empty());
     assert!(!archive.sorted_index);
     assert_eq!(archive.names.len(), names.len() + metadata);
@@ -112,13 +112,13 @@ fn raw_regular_member_labels_do_not_reject_byte_named_import_libraries() {
         let mut bytes = b"!<arch>\n".to_vec();
         archive_member(&mut bytes, "//", &[name.as_slice(), terminator].concat());
         archive_member(&mut bytes, "/0", b"payload");
-        let archive = Archive::parse(&bytes).unwrap();
+        let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
         assert_eq!(bald_input_file_name::decode(&archive.names[1]).as_ref(), name);
         assert!(matches!(archive.members[1].1, Member::Coff(b"payload")));
     }
     let mut bytes = b"!<arch>\n".to_vec();
     archive_member(&mut bytes, &format!("#1/{}", name.len()), &[name.as_slice(), b"payload"].concat());
-    let archive = Archive::parse(&bytes).unwrap();
+    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
     assert_eq!(bald_input_file_name::decode(&archive.names[0]).as_ref(), name);
     assert!(matches!(archive.members[0].1, Member::Coff(b"payload")));
 }
@@ -133,7 +133,7 @@ fn thin_external_paths_preserve_raw_bytes_and_do_not_alias_unicode_labels() {
         let at = bytes.len();
         archive_member(&mut bytes, "/0", b"external");
         bytes.truncate(at + 60);
-        let archive = Archive::parse(&bytes).unwrap();
+        let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
         let Member::Thin(path) = &archive.members[1].1 else { panic!("not thin") };
         assert_eq!(path.as_os_str().as_bytes(), name);
         assert_eq!(bald_input_file_name::decode(&archive.names[1]).as_ref(), name);
@@ -152,7 +152,7 @@ fn short_thin_raw_paths_and_distinct_raw_labels_are_lossless() {
         bytes.truncate(at + 60);
         bytes[at + 1] = byte;
     }
-    let archive = Archive::parse(&bytes).unwrap();
+    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
     for (index, byte) in [0xff, 0xc3].into_iter().enumerate() {
         let Member::Thin(path) = &archive.members[index].1 else { panic!("not thin") };
         assert_eq!(path.as_os_str().as_bytes(), &[b'a', byte, b'o', b'b', b'j']);

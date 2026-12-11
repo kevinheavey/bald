@@ -53,7 +53,7 @@ fn gnu_extra_objects_keep_names_bodies_and_index_targets() {
             GnuExtras { objects: &objects, ..Default::default() },
         )
         .unwrap();
-        let archive = Archive::parse(&bytes).unwrap();
+        let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
         for (i, symbol) in symbols.iter().enumerate() {
             let (_, offset) = archive.index.iter().find(|(name, _)| *name == symbol).unwrap();
             let member_index = archive.members.iter().position(|(at, _)| at == offset).unwrap();

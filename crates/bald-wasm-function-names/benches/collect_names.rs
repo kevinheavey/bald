@@ -54,7 +54,7 @@ fn main() {
     let run = |names: &mut [_]| {
         names.fill(None);
         if parts[0] == "parallel" {
-            collect(names, 0, &objects, &ids, &functions, demangle, &pool)
+            bald_test_support_par::par(|par| collect(par, names, 0, &objects, &ids, &functions, demangle, &pool))
         } else {
             collect_serial(names, &objects, &ids, &functions, demangle)
         }

@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 /// The table `bytes` (a 4-byte size, then NUL-terminated names) with each
 /// name stored once and names that end another name sharing its tail, and
 /// each name's new offset in table order.
-pub fn merge_strings(bytes: &[u8]) -> (Vec<u8>, Vec<u32>) {
+pub fn merge_strings(par: &bald_par::Par, bytes: &[u8]) -> (Vec<u8>, Vec<u32>) {
     if bytes.len() == 4 {
         return (bytes.to_vec(), Vec::new());
     }
@@ -22,13 +22,11 @@ pub fn merge_strings(bytes: &[u8]) -> (Vec<u8>, Vec<u32>) {
         names.push((u64::from_le_bytes(suffix), at as u32, name.len() as u32, names.len() as u32));
         at += name.len() + 1;
     }
-    bald_par::temp_root(|par| {
-        par.sort_unstable_by(&mut names, |a, b| {
-            b.0.cmp(&a.0).then_with(|| {
-                let a = &bytes[a.1 as usize..a.1 as usize + (a.2 as usize).saturating_sub(8)];
-                let b = &bytes[b.1 as usize..b.1 as usize + (b.2 as usize).saturating_sub(8)];
-                reversed_cmp(b, a)
-            })
+    par.sort_unstable_by(&mut names, |a, b| {
+        b.0.cmp(&a.0).then_with(|| {
+            let a = &bytes[a.1 as usize..a.1 as usize + (a.2 as usize).saturating_sub(8)];
+            let b = &bytes[b.1 as usize..b.1 as usize + (b.2 as usize).saturating_sub(8)];
+            reversed_cmp(b, a)
         })
     });
     let mut strings = Vec::with_capacity(bytes.len());

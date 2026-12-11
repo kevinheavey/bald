@@ -48,8 +48,13 @@ impl Binding {
     }
 }
 
-fn filter_archive(name: &[u8], bytes: &[u8], keep: impl Fn(Binding) -> bool) -> Result<Option<Vec<u8>>> {
-    let archive = Archive::parse(bytes)?;
+fn filter_archive(
+    par: &bald_par::Par,
+    name: &[u8],
+    bytes: &[u8],
+    keep: impl Fn(Binding) -> bool,
+) -> Result<Option<Vec<u8>>> {
+    let archive = Archive::parse(par, bytes)?;
     let mut members = Vec::new();
     let mut positions = HashMap::new();
     let mut changed = false;
@@ -88,6 +93,17 @@ pub fn definitions<'a>(
     definitions: &[(PathBuf, Vec<DefImport>)],
     inputs: &[PathBuf],
     machine: u16,
+    retain: impl FnMut(Vec<u8>) -> &'a [u8],
+) -> Result<()> {
+    bald_par::temp_root(|par| definitions_in(par, dlls, definitions, inputs, machine, retain))
+}
+
+fn definitions_in<'a>(
+    par: &bald_par::Par,
+    dlls: &mut Vec<(BString, PathBuf, &'a [u8])>,
+    definitions: &[(PathBuf, Vec<DefImport>)],
+    inputs: &[PathBuf],
+    machine: u16,
     mut retain: impl FnMut(Vec<u8>) -> &'a [u8],
 ) -> Result<()> {
     let mut positions = HashMap::new();
@@ -109,7 +125,7 @@ pub fn definitions<'a>(
     let mut winners = HashMap::new();
     for (event, &(_, dll, index)) in events.iter().enumerate() {
         let bindings = if dll {
-            Archive::parse(dlls[index].2)?
+            Archive::parse(par, dlls[index].2)?
                 .members
                 .into_iter()
                 .filter_map(|(_, member)| match member {
@@ -133,7 +149,7 @@ pub fn definitions<'a>(
         };
         if dll {
             let (name, path, bytes) = &dlls[index];
-            let filtered = filter_archive(name, bytes, |binding| keep(&binding))?;
+            let filtered = filter_archive(par, name, bytes, |binding| keep(&binding))?;
             let bytes = filtered.map(&mut retain).unwrap_or(bytes);
             output.push((name.clone(), path.clone(), bytes));
         } else {

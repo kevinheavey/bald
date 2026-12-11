@@ -14,7 +14,7 @@ fn long_dll_names_go_through_the_long_name_table() {
     data.is_data = true;
     let name = "averylonglibraryname1.dll";
     let archive = import_library(IMAGE_FILE_MACHINE_AMD64, name.as_bytes(), &[symbol("run"), data]).unwrap();
-    let parsed = bald_coff_archive::Archive::parse(&archive).unwrap();
+    let parsed = bald_test_support_par::par(|par| bald_coff_archive::Archive::parse(par, &archive)).unwrap();
     assert_eq!(parsed.members.len(), 8);
     let header = |at: usize| &archive[at..at + 16];
     let mut at = 8;

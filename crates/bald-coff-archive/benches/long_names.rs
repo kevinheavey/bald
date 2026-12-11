@@ -32,7 +32,7 @@ fn main() {
     for &offset in &offsets {
         archive_member(&mut archive, &format!("/{offset}"), b"object");
     }
-    let parsed = Archive::parse(&archive).unwrap();
+    let parsed = bald_test_support_par::par(|par| Archive::parse(par, &archive)).unwrap();
     assert_eq!(parsed.members.len(), count + 1);
     assert_eq!(parsed.names.len(), count + 1);
     for (i, &offset) in offsets.iter().enumerate() {
@@ -48,7 +48,7 @@ fn main() {
     let start = Instant::now();
     for _ in 0..iterations {
         if fields[0] == "parse" {
-            black_box(Archive::parse(black_box(&archive)).unwrap());
+            black_box(bald_test_support_par::par(|par| Archive::parse(par, black_box(&archive))).unwrap());
         } else {
             let table = black_box(table.as_slice());
             let mut sum = 0usize;
