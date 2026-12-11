@@ -1162,6 +1162,12 @@ reserve doubles). Looked into:
   literals (`pull::provide::literals_only`) now keeps them, in a cold
   object's freed gap (`keys::keeps_copy`). The bump `67807e18..d3cfa9fd`
   patches in 0.49 s, and the patched Blender reports its new version.
+  A copy that comes to stand for another object's must also be that
+  object's copy, relocated where the image has it
+  (`pull::provide::same_copy`): a COMDAT's copies can differ (one inlined
+  what its own object defined, or names its own private data), and a full
+  link lays out the provider's. A literal passes at the cost of reading
+  its provider once.
 
 ### O3DE commit series (MultiplayerSample launcher, profile, 2026-12-11)
 

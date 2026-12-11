@@ -15409,6 +15409,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-state",
  "bald-pe-write-plan",
+ "bald-pe-write-reloc",
  "bald-rayon",
  "memmap2",
  "rustc-hash",

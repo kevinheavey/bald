@@ -3008,6 +3008,30 @@ fn comdat_stand_ins_follow_their_providers() {
     assert_exit(&t, 43);
 }
 
+/// A COMDAT's copies can differ: when the object whose copy the image has
+/// gives it up, a full link lays out the copy of the object that still
+/// provides it, so a patch may keep the old copy only when it is that one.
+#[test]
+fn a_given_up_comdat_keeps_its_old_copy_only_when_the_provider_s_is_the_same() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let a = |body: &str| t.cc("a.c", body);
+    let b = |body: &str| t.cc("b.c", body);
+    let objects = [
+        t.cc("entry.c", "extern int v;int fa(void);int fb(void);int entry(void){return v+fa()+fb();}"),
+        a("__declspec(selectany) int v=40;int fa(void){return 1;}"),
+        b("__declspec(selectany) int v=50;int fb(void){return 1;}"),
+    ];
+    let refs: Vec<&Path> = objects.iter().map(PathBuf::as_path).collect();
+    link_nopdb(&t, &refs);
+    assert_exit(&t, 42);
+    a("int fa(void){return 1;}");
+    assert_full(&link_nopdb(&t, &refs), "a's copy differing from b's");
+    assert_exit(&t, 52);
+}
+
 /// With function sections, an object's empty `.text` shares its address
 /// with the first function's COMDAT; one that never has duplicates moves
 /// like a plain definition when an archive member takes the name over.
