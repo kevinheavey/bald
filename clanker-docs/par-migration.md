@@ -184,3 +184,19 @@ private helper that returned a guard takes a closure instead.
 - Done when `cargo clippy -p <crate> --all-targets` reports nothing for the
   crate (no `disallowed_methods`/`disallowed_types`, no other lint) and its
   unit tests pass.
+
+## Phase A measurements (2026-12-11, merged with main 99478c9039)
+
+- Cross-arch fresh links match main byte for byte; all 18 relinks are
+  identical and run under qemu.
+- The workspace suite fails only four tests, which also fail on main.
+- Large links are unchanged (clang, chrome, firefox, libmergedlo, godot and
+  blender README links; zed-debug and w6 in the scorecard harness).
+- Tiny links (musl, archive-01, shared-dso) cost about 0.13 ms (4-5%) more.
+  The cause is about 50 more page faults on `.text`, about 912 against 861.
+  The converted code spreads the code a tiny link runs over more fault-around
+  windows. The extra code is more generic instantiations, `temp_root` bodies
+  and newly split `*_in` helpers. Turning off the rayon-core
+  blocking-section check changes nothing.
+- Re-measure with `perf stat -e page-faults` on the musl link after Phase B,
+  which rewrites the same call paths.
