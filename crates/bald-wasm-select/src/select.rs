@@ -88,8 +88,9 @@ fn definitions_fresh<'a>(
         pool.current_num_threads() > 1
             && !opts.relocatable()
             && objects.iter().map(|o| o.symbols.len()).sum::<usize>() >= 16 * 1024
-    }) && let Some(defs) = parallel_definitions(objects, active, opts, lto, pool)
-    {
+    }) && let Some(defs) = bald_par::temp_root(|par| {
+        parallel_definitions(par, objects, active, opts, (&lto.winning_bitcode, &lto.generated), pool)
+    }) {
         return Ok((defs, BTreeMap::new()));
     }
     // Ordinary definitions can be selected while proving that their function
@@ -197,16 +198,16 @@ pub fn record_definition<'a>(
 }
 
 fn parallel_definitions<'a>(
+    par: &bald_par::Par,
     objects: &[Object<'a>],
     active: &[bool],
     opts: &Options,
-    lto: &crate::lto::Lto,
+    bitcode: (&HashSet<String>, &[usize]),
     pool: &rayon::ThreadPool,
 ) -> Option<Definitions<'a>> {
     use rayon::prelude::*;
     use std::hash::BuildHasher;
     let hasher = hashbrown::DefaultHashBuilder::default();
-    let bitcode = (&lto.winning_bitcode, lto.generated.as_slice());
     let count = pool.current_num_threads().next_power_of_two().min(32) * 2;
     let jobs: Vec<_> = objects
         .iter()
@@ -233,9 +234,9 @@ fn parallel_definitions<'a>(
     if begin != jobs.len() {
         groups.push(&jobs[begin..]);
     }
-    pool.install(|| {
-        let pending: Vec<Vec<Vec<(u64, Ref)>>> = groups
-            .into_par_iter()
+    par.install_in(pool, |par| {
+        let pending: Vec<Vec<Vec<(u64, Ref)>>> = par
+            .into_iter(groups)
             .map(|group| {
                 let size: usize = group.iter().map(|(_, _, symbols)| symbols.len()).sum();
                 let mut buckets: Vec<_> = (0..count).map(|_| Vec::with_capacity(size.div_ceil(count) + 16)).collect();
@@ -251,8 +252,8 @@ fn parallel_definitions<'a>(
                 buckets
             })
             .collect();
-        let tables: Vec<_> = (0..count)
-            .into_par_iter()
+        let tables: Vec<_> = par
+            .into_iter(0..count)
             .map(|bucket| {
                 let capacity = pending.iter().map(|job| job[bucket].len()).sum();
                 let mut table = HashMap::with_capacity_and_hasher(capacity, hasher);
@@ -644,9 +645,12 @@ mod tests {
                 let defs = Definitions::Interned { names, slots };
                 assert_eq!(defs.iter().map(|(&k, &v)| (k, v)).collect::<BTreeMap<_, _>>(), expected.clone().unwrap(),);
             }
+            let bitcode = (&lto.winning_bitcode, lto.generated.as_slice());
             for threads in [1, 2, 8] {
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-                let parallel = parallel_definitions(&objects, &active, &opts, &lto, &pool);
+                let parallel = bald_test_support_par::par(|par| {
+                    parallel_definitions(par, &objects, &active, &opts, bitcode, &pool)
+                });
                 assert_eq!(
                     parallel.as_ref().map(|defs| defs.iter().map(|(&k, &v)| (k, v)).collect::<BTreeMap<_, _>>()),
                     expected,
@@ -761,7 +765,10 @@ mod tests {
                     assert!(matches!(pool, ArchivePool::Scoped(_)));
                     assert_eq!(pool.current_num_threads(), threads);
                     assert_eq!(rayon::current_thread_index(), None);
-                    assert_ne!(pool.install(|| std::thread::current().id()), std::thread::current().id());
+                    assert_ne!(
+                        bald_test_support_par::install(&pool, |_| std::thread::current().id()),
+                        std::thread::current().id()
+                    );
                 }
                 assert_eq!(rayon::current_thread_index(), None);
                 opts.lto_adapter.process_lifetime = true;
@@ -770,7 +777,7 @@ mod tests {
                 assert!(matches!(pool, ArchivePool::Process(_)));
                 assert_eq!(pool.current_num_threads(), threads);
                 assert_eq!(rayon::current_thread_index(), Some(0));
-                assert_eq!(pool.install(|| std::thread::current().id()), caller);
+                assert_eq!(bald_test_support_par::install(&pool, |_| std::thread::current().id()), caller);
                 // Nested callers must not try to register the same thread a
                 // second time, nor adopt the containing executor's lifetime.
                 let nested = ArchivePool::new(&opts, environment, bytes).unwrap();
@@ -797,7 +804,7 @@ mod tests {
                 let pool = ArchivePool::new(&opts, environment, bytes).unwrap();
                 assert!(matches!(pool, ArchivePool::Process(_)));
                 assert_eq!(pool.current_num_threads(), workers);
-                assert_eq!(pool.install(|| std::thread::current().id()), caller);
+                assert_eq!(bald_test_support_par::install(&pool, |_| std::thread::current().id()), caller);
             })
             .join()
             .unwrap();

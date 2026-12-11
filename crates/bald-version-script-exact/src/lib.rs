@@ -59,10 +59,9 @@ fn parallel(parts: usize, work: impl Fn(usize) + Sync) {
 /// `fill(part, slice)` over `out` split into up to 16 parts, in parallel.
 fn fill_parallel<T: Send>(out: &mut [T], fill: impl Fn(usize, &mut [T]) + Sync) {
     let chunk = out.len().div_ceil(SHARDS).max(1);
-    let cells: Vec<std::sync::Mutex<&mut [T]>> = out.chunks_mut(chunk).map(std::sync::Mutex::new).collect();
+    let cells: Vec<bald_par::Mutex<&mut [T]>> = out.chunks_mut(chunk).map(bald_par::Mutex::new).collect();
     parallel(cells.len(), |part| {
-        let mut cell = cells[part].lock().unwrap_or_else(|error| error.into_inner());
-        fill(part * chunk, &mut cell);
+        cells[part].with(|cell| fill(part * chunk, cell));
     });
 }
 
@@ -227,14 +226,14 @@ fn take_exact_run(toks: &mut [Tok]) -> Vec<Pattern> {
     }
     let mut out: Vec<Pattern> = (0..count).map(|_| Pattern::Any).collect();
     let chunk = count.div_ceil(SHARDS);
-    let cells: Vec<std::sync::Mutex<(&mut [Pattern], &mut [Tok])>> =
-        out.chunks_mut(chunk).zip(toks.chunks_mut(2 * chunk)).map(std::sync::Mutex::new).collect();
+    let cells: Vec<bald_par::Mutex<(&mut [Pattern], &mut [Tok])>> =
+        out.chunks_mut(chunk).zip(toks.chunks_mut(2 * chunk)).map(bald_par::Mutex::new).collect();
     parallel(cells.len(), |part| {
-        let mut cell = cells[part].lock().unwrap_or_else(|error| error.into_inner());
-        let (patterns, pairs) = &mut *cell;
-        for (slot, pair) in patterns.iter_mut().zip(pairs.chunks_mut(2)) {
-            *slot = take(pair);
-        }
+        cells[part].with(|(patterns, pairs)| {
+            for (slot, pair) in patterns.iter_mut().zip(pairs.chunks_mut(2)) {
+                *slot = take(pair);
+            }
+        });
     });
     out
 }

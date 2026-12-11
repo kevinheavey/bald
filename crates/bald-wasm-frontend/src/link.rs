@@ -58,8 +58,12 @@ pub fn link(
     } else {
         None
     };
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a root: a WebAssembly fast relink starts on the pool built for it just above"
+    )]
     let relinked = match few {
-        Some(pool) => pool.install(|| fast(&mut timer)),
+        Some(pool) => bald_par::Par::install(&pool, |_| fast(&mut timer)),
         None => fast(&mut timer),
     }?;
     if relinked {

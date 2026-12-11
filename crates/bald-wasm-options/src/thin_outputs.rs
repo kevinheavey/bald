@@ -4,15 +4,19 @@ use bald_cache_path_policy::CachePaths;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The public fields name the std lock; `bald-wasm-frontend` and
+/// `bald-wasm-reports` lock them, never across parallel work.
+#[expect(clippy::disallowed_types, reason = "Phase A: unconverted: public fields of ThinOutputs")]
+type StdMutex<T> = std::sync::Mutex<T>;
 
 #[derive(Debug, Default)]
 pub struct ThinOutputs {
-    pub inputs: Mutex<Vec<PathBuf>>,
-    pub destinations: Mutex<Vec<PathBuf>>,
+    pub inputs: StdMutex<Vec<PathBuf>>,
+    pub destinations: StdMutex<Vec<PathBuf>>,
     pub cache: Option<PathBuf>,
-    originals: Mutex<Vec<Original>>,
+    originals: bald_par::Mutex<Vec<Original>>,
     committed: AtomicBool,
 }
 
@@ -28,7 +32,10 @@ impl ThinOutputs {
     }
 
     fn protect(&self, paths: Vec<PathBuf>) -> Result<()> {
-        let mut originals = self.originals.lock().unwrap();
+        self.originals.with(|originals| Self::protect_into(originals, paths))
+    }
+
+    fn protect_into(originals: &mut Vec<Original>, paths: Vec<PathBuf>) -> Result<()> {
         for target in paths {
             let backup = match std::fs::symlink_metadata(&target) {
                 Ok(metadata) => {
@@ -51,7 +58,7 @@ impl ThinOutputs {
 impl Drop for ThinOutputs {
     fn drop(&mut self) {
         let committed = *self.committed.get_mut();
-        for Original { target, backup } in self.originals.get_mut().unwrap().drain(..).rev() {
+        for Original { target, backup } in self.originals.get_mut().drain(..).rev() {
             let installed = target.symlink_metadata().is_ok();
             if committed && installed {
                 continue;

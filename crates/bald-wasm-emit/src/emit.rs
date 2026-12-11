@@ -67,7 +67,8 @@ pub fn code_bodies(
     };
     if let Some(pool) = pool {
         // Keep errors in original function order, not worker completion order.
-        let results: Vec<_> = pool.install(|| spans.into_par_iter().map(fill).collect());
+        let results: Vec<_> =
+            bald_par::temp_root(|par| par.install_in(pool, |par| par.into_iter(spans).map(fill).collect()));
         for result in results {
             result?;
         }

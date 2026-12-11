@@ -176,6 +176,7 @@ fn compact_resolution_shape(rows: usize, longest: usize) -> bool {
     rows <= u32::MAX as usize && longest <= u32::MAX as usize
 }
 fn prefill_resolution<T: ResolutionValue>(
+    par: &bald_par::Par,
     entries: &mut RaggedTable<Cell<T>>,
     pool: &rayon::ThreadPool,
     compute: impl Fn(Ref) -> Ref + Sync,
@@ -191,8 +192,8 @@ fn prefill_resolution<T: ResolutionValue>(
                 .map(move |(chunk, entries)| (object, chunk * SYMBOLS_PER_JOB, entries))
         })
         .collect();
-    let aliases: Vec<Vec<Ref>> = pool.install(|| {
-        jobs.into_par_iter()
+    let aliases: Vec<Vec<Ref>> = par.install_in(pool, |par| {
+        par.into_iter(jobs)
             .map(|(object, start, entries)| {
                 let mut aliases = Vec::new();
                 for (offset, entry) in entries.iter_mut().enumerate() {
@@ -222,10 +223,10 @@ impl ResolutionCache {
     /// Resolve independent symbol ranges once before the serial graph walk.
     /// Mutable ranges are disjoint; readers retain the same memoized policy.
     pub fn prefill(&mut self, pool: &rayon::ThreadPool, compute: impl Fn(Ref) -> Ref + Sync) -> Vec<Ref> {
-        match self {
-            Self::Narrow(entries) => prefill_resolution(entries, pool, compute),
-            Self::Wide(entries) => prefill_resolution(entries, pool, compute),
-        }
+        bald_par::temp_root(|par| match self {
+            Self::Narrow(entries) => prefill_resolution(par, entries, pool, compute),
+            Self::Wide(entries) => prefill_resolution(par, entries, pool, compute),
+        })
     }
     pub fn set(&self, r: Ref, value: Ref) {
         match self {
