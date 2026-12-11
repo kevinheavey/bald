@@ -94,8 +94,7 @@ pub(super) fn count<'link>(
             pcs.push(pc);
             Ok(())
         })?;
-        use rayon::prelude::*;
-        pcs.par_sort_unstable();
+        bald_par::temp_root(|par| par.sort_unstable(&mut pcs));
         pcs.dedup();
         return Ok(Some(pcs.len()));
     }
@@ -105,7 +104,7 @@ pub(super) fn count<'link>(
         Ok(())
     })?;
     // GNU rejects overlapping FDEs: sort the ranges in parallel, as above.
-    rayon::slice::ParallelSliceMut::par_sort_unstable(&mut ranges[..]);
+    bald_par::temp_root(|par| par.sort_unstable(&mut ranges[..]));
     let mut end = None;
     for &(pc, size) in &ranges {
         if end.is_some_and(|end| pc < end) {

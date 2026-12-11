@@ -16,7 +16,7 @@ use bald_layout_merge_types::{
 };
 use bald_layout_placement::{MERGE_SEC, Placement};
 use bald_layout_script_types::{ScriptItem, ScriptMergeBlock, ScriptSecPlan};
-use rayon::prelude::{IntoParallelIterator, ParallelIterator, ParallelSliceMut};
+use rayon::prelude::ParallelIterator;
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
 
@@ -52,6 +52,23 @@ pub struct Policy<'a> {
     pub tails: bool,
 }
 pub fn plan<'link>(
+    storage: &'link LinkStorage,
+    files: &[FileRef<'link>],
+    outsecs: &mut [OutputSection],
+    plans: &mut Vec<ScriptSecPlan>,
+    placements: &mut [&mut [Placement]],
+    first_map: usize,
+    policy: Policy<'_>,
+) -> Result<Vec<PendingBlock<'link>>> {
+    if policy.script.is_none() {
+        return Ok(Vec::new());
+    }
+    bald_par::temp_root(|par| plan_in(par, storage, files, outsecs, plans, placements, first_map, policy))
+}
+
+#[expect(clippy::too_many_arguments, reason = "plan's arguments and the Par its merges run on")]
+fn plan_in<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],
     outsecs: &mut [OutputSection],
@@ -123,7 +140,7 @@ pub fn plan<'link>(
                 gone[other] = true;
                 compact = true;
             }
-            let (block, size) = merge(storage, plan.out_sec, &class, tails)?;
+            let (block, size) = merge(par, storage, plan.out_sec, &class, tails)?;
             for &(_, section, _) in &class.members {
                 let placement = placements
                     .get_mut(section.file().index())
@@ -258,6 +275,7 @@ struct Entry<'link> {
 }
 
 fn merge<'link>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     out_sec: OutputSectionId,
     class: &Class<'link>,
@@ -267,12 +285,12 @@ fn merge<'link>(
     // ld pads the block as the inputs were padded, if every one was.
     let padded = members.iter().all(|&(_, _, data)| (data.len() as u64).is_multiple_of(align));
     let inputs: Vec<&'link [u8]> = members.iter().map(|&(_, _, data)| data).collect();
-    let found = dedup::find(&inputs, entsize, align, strings);
+    let found = dedup::find(par, &inputs, entsize, align, strings);
     let firsts: Vec<usize> = found.entries.iter().map(|d| d.first).collect();
     let mut entries: Vec<Entry<'link>> =
         found.entries.into_iter().map(|d| Entry { bytes: d.bytes, align: d.align, offset: 0, tail_of: None }).collect();
     if strings && tails {
-        merge_tails(&mut entries, entsize);
+        merge_tails(par, &mut entries, entsize);
     }
     let mut size = 0;
     for (_, entry) in entries.iter_mut().enumerate().filter(|(_, e)| e.tail_of.is_none()) {
@@ -309,7 +327,7 @@ fn merge<'link>(
         rest[segment.input] = tail;
         pieces.push((segment, piece));
     }
-    pieces.into_par_iter().for_each(|(segment, piece)| {
+    par.into_iter(pieces).for_each(|(segment, piece)| {
         let copies = segment.copies.iter().zip(&segment.entries).enumerate();
         for ((i, (&(in_off, len), &entry)), frag) in copies.zip(piece.iter_mut()) {
             let entry = entry as usize;
@@ -335,7 +353,7 @@ fn merge<'link>(
 /// ld's `merge_strings`: sort the strings by their reversed text, and a
 /// string that ends the one after it, at an offset its alignment allows,
 /// becomes that one's tail.
-fn merge_tails<'link>(entries: &mut [Entry<'link>], entsize: u64) {
+fn merge_tails<'link>(par: &bald_par::Par, entries: &mut [Entry<'link>], entsize: u64) {
     if entries.is_empty() {
         return;
     }
@@ -344,7 +362,7 @@ fn merge_tails<'link>(entries: &mut [Entry<'link>], entsize: u64) {
     let by_tail_alignment = common && first > entsize;
     let text = |e: &Entry<'link>| -> &'link [u8] { &e.bytes[..e.bytes.len() - entsize as usize] };
     let mut order: Vec<usize> = (0..entries.len()).collect();
-    order.par_sort_by(|&a, &b| {
+    par.sort_by(&mut order, |&a, &b| {
         let (a, b) = (&entries[a], &entries[b]);
         let (ta, tb) = (text(a), text(b));
         let mask = a.align as usize - 1;

@@ -4,7 +4,7 @@
 //! ld's insertion order: the order their first copies occur in.
 
 use hashbrown::HashTable;
-use rayon::prelude::{IndexedParallelIterator, IntoParallelIterator, IntoParallelRefMutIterator, ParallelIterator};
+use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 use std::hash::Hasher as _;
 
 /// Bytes per segment: big enough that a segment's bookkeeping is noise.
@@ -41,7 +41,13 @@ pub struct Found<'link> {
     pub segments: Vec<Segment<'link>>,
 }
 
-pub fn find<'link>(inputs: &[&'link [u8]], entsize: u64, align: u64, strings: bool) -> Found<'link> {
+pub fn find<'link>(
+    par: &bald_par::Par,
+    inputs: &[&'link [u8]],
+    entsize: u64,
+    align: u64,
+    strings: bool,
+) -> Found<'link> {
     let mut segments = Vec::new();
     for (input, &data) in inputs.iter().enumerate() {
         let mut start = 0;
@@ -60,7 +66,7 @@ pub fn find<'link>(inputs: &[&'link [u8]], entsize: u64, align: u64, strings: bo
             start = end;
         }
     }
-    let by_shard: Vec<Vec<Vec<u32>>> = segments.par_iter_mut().map(|s| hash_segment(s, entsize, strings)).collect();
+    let by_shard: Vec<Vec<Vec<u32>>> = par.iter_mut(&mut segments).map(|s| hash_segment(s, entsize, strings)).collect();
     let mut total = 0;
     for segment in &mut segments {
         segment.base = total;
@@ -70,8 +76,8 @@ pub fn find<'link>(inputs: &[&'link [u8]], entsize: u64, align: u64, strings: bo
     // copy of each distinct entry; per segment, it numbers the copies in
     // its list.
     let (segments_ref, by_shard_ref) = (&segments, &by_shard);
-    let shards: Vec<(Vec<Distinct<'link>>, Vec<Vec<u32>>)> = (0..SHARDS)
-        .into_par_iter()
+    let shards: Vec<(Vec<Distinct<'link>>, Vec<Vec<u32>>)> = par
+        .into_iter(0..SHARDS)
         .map(|shard| {
             let mut table: HashTable<(u64, u32)> = HashTable::new();
             let mut distinct: Vec<Distinct<'link>> = Vec::new();
@@ -121,7 +127,7 @@ pub fn find<'link>(inputs: &[&'link [u8]], entsize: u64, align: u64, strings: bo
         renumber[shard as usize][local as usize] = global as u32;
     }
     let (renumber_ref, shards_ref) = (&renumber, &shards);
-    segments.par_iter_mut().zip(by_shard).enumerate().for_each(|(index, (segment, lists))| {
+    par.iter_mut(&mut segments).zip(by_shard).enumerate().for_each(|(index, (segment, lists))| {
         let mut entries = vec![0u32; segment.copies.len()];
         for (shard, list) in lists.iter().enumerate() {
             let locals = &shards_ref[shard].1[index];

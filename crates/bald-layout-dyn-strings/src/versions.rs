@@ -241,20 +241,20 @@ pub fn build_requirements<'link>(
     };
     // Each symbol's provider (a cold DSO table probe) or export version,
     // found once and in parallel.
-    let provided: Vec<Result<(DsoId, &'link [u8]), u16>> = inputs
-        .dynsyms
-        .par_iter()
-        .map(|&global_index| {
-            let metadata = dynamic_metadata(global_index, resolution, effective);
-            provider_version(global_index, metadata).ok_or_else(|| {
-                if inputs.lld && metadata.is_some_and(|metadata| metadata.source.dso().is_none()) {
-                    VER_NDX_LOCAL
-                } else {
-                    inputs.definitions.version(inputs.export_node, global_index)
-                }
+    let provided: Vec<Result<(DsoId, &'link [u8]), u16>> = bald_par::temp_root(|par| {
+        par.iter(inputs.dynsyms)
+            .map(|&global_index| {
+                let metadata = dynamic_metadata(global_index, resolution, effective);
+                provider_version(global_index, metadata).ok_or_else(|| {
+                    if inputs.lld && metadata.is_some_and(|metadata| metadata.source.dso().is_none()) {
+                        VER_NDX_LOCAL
+                    } else {
+                        inputs.definitions.version(inputs.export_node, global_index)
+                    }
+                })
             })
-        })
-        .collect();
+            .collect()
+    });
     let mut unique_requirements: FxHashSet<(DsoId, &'link [u8])> =
         provided.iter().filter_map(|provided| provided.ok()).collect();
     unique_requirements.extend(alias_versions.iter().flatten().copied());

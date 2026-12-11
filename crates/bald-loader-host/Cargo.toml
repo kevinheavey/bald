@@ -13,6 +13,7 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-dynamic-library.workspace = true
+bald-par.workspace = true
 bald-response.workspace = true
 bald-env.workspace = true
 bald-error.workspace = true

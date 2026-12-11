@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-join.workspace = true
 bald-merge-eligibility.workspace = true
 anyhow.workspace = true

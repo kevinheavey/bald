@@ -36,12 +36,13 @@ pub fn ranks<'a>(
     if !resolution.lld_symbol_ranks.is_empty() {
         return Some(Ranks::Full(&resolution.lld_symbol_ranks));
     }
-    Some(Ranks::Sparse(first_appearances(resolution, wanted)))
+    Some(Ranks::Sparse(bald_par::temp_root(|par| first_appearances(par, resolution, wanted))))
 }
 
 /// Each of `wanted`'s first position among all files' listed globals:
 /// one pass over the lists that looks up only a bitmap of the wanted ids.
 fn first_appearances(
+    par: &bald_par::Par,
     resolution: &Resolution<'_>,
     wanted: impl Iterator<Item = GlobalId>,
 ) -> rustc_hash::FxHashMap<GlobalId, usize> {
@@ -63,7 +64,7 @@ fn first_appearances(
         listed += globals.len();
     }
     let first: Vec<AtomicUsize> = (0..slots.len()).map(|_| AtomicUsize::new(usize::MAX)).collect();
-    resolution.file_globals.par_iter().enumerate().for_each(|(file, globals)| {
+    par.iter(&resolution.file_globals).enumerate().for_each(|(file, globals)| {
         for (position, id) in globals.iter().enumerate() {
             if bits[id.index() / 64] & (1 << (id.index() % 64)) != 0 {
                 first[slots[id]].fetch_min(bases[file] + position, Relaxed);
@@ -77,7 +78,7 @@ fn first_appearances(
 pub fn file_ranks(resolution: &Resolution<'_>) -> Vec<usize> {
     let listed: usize = resolution.file_globals.iter().map(|globals| globals.len()).sum();
     if listed >= PARALLEL_RANKS && resolution.file_globals.len() > 1 {
-        return file_ranks_parallel(resolution);
+        return bald_par::temp_root(|par| file_ranks_parallel(par, resolution));
     }
     file_ranks_serial(resolution)
 }
@@ -98,7 +99,7 @@ fn file_ranks_serial(resolution: &Resolution<'_>) -> Vec<usize> {
 const PARALLEL_RANKS: usize = 1 << 18;
 /// [`file_ranks`] on all workers: each global's first (file, position),
 /// then each file's first appearances ranked after every earlier file's.
-fn file_ranks_parallel(resolution: &Resolution<'_>) -> Vec<usize> {
+fn file_ranks_parallel(par: &bald_par::Par, resolution: &Resolution<'_>) -> Vec<usize> {
     use rayon::prelude::*;
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     // A global's first mention as its position among all files' listed
@@ -113,9 +114,8 @@ fn file_ranks_parallel(resolution: &Resolution<'_>) -> Vec<usize> {
         return file_ranks_serial(resolution);
     }
     let point = |file: usize, position: usize| (bases[file] + position) as u32;
-    let first: Vec<AtomicU32> =
-        (0..resolution.globals.len()).into_par_iter().map(|_| AtomicU32::new(u32::MAX)).collect();
-    resolution.file_globals.par_iter().enumerate().for_each(|(file, globals)| {
+    let first: Vec<AtomicU32> = par.into_iter(0..resolution.globals.len()).map(|_| AtomicU32::new(u32::MAX)).collect();
+    par.iter(&resolution.file_globals).enumerate().for_each(|(file, globals)| {
         for (position, id) in globals.iter().enumerate() {
             let here = point(file, position);
             let slot = &first[id.index()];
@@ -125,14 +125,13 @@ fn file_ranks_parallel(resolution: &Resolution<'_>) -> Vec<usize> {
         }
     });
     let owns = |file: usize, position: usize, id: &GlobalId| first[id.index()].load(Relaxed) == point(file, position);
-    let counts: Vec<usize> = (resolution.file_globals.par_iter().enumerate())
+    let counts: Vec<usize> = (par.iter(&resolution.file_globals).enumerate())
         .map(|(file, globals)| globals.iter().enumerate().filter(|&(position, id)| owns(file, position, id)).count())
         .collect();
     let starts: Vec<usize> =
         counts.iter().scan(0, |next, &count| Some(std::mem::replace(next, *next + count))).collect();
-    let ranks: Vec<AtomicU32> =
-        (0..resolution.globals.len()).into_par_iter().map(|_| AtomicU32::new(u32::MAX)).collect();
-    resolution.file_globals.par_iter().enumerate().for_each(|(file, globals)| {
+    let ranks: Vec<AtomicU32> = par.into_iter(0..resolution.globals.len()).map(|_| AtomicU32::new(u32::MAX)).collect();
+    par.iter(&resolution.file_globals).enumerate().for_each(|(file, globals)| {
         let mut next = starts[file];
         for (position, id) in globals.iter().enumerate() {
             if owns(file, position, id) {
@@ -141,8 +140,7 @@ fn file_ranks_parallel(resolution: &Resolution<'_>) -> Vec<usize> {
             }
         }
     });
-    ranks
-        .into_par_iter()
+    par.into_iter(ranks)
         .map(|rank| match rank.into_inner() {
             u32::MAX => usize::MAX,
             rank => rank as usize,
@@ -187,7 +185,8 @@ pub fn imported_ifuncs_last(
         return;
     }
     use rayon::prelude::*;
-    let deferred: Vec<bool> = import_order.par_iter().map(|&id| imported_ifunc(dsos, resolution, id)).collect();
+    let deferred: Vec<bool> =
+        bald_par::temp_root(|par| par.iter(&*import_order).map(|&id| imported_ifunc(dsos, resolution, id)).collect());
     if !deferred.contains(&true) {
         return;
     }

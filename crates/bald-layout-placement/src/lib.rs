@@ -325,18 +325,20 @@ pub fn apply_folds(placements: &mut [&mut [Placement]], folds: &[bald_input_type
     }
     let files: Vec<bald_parallel_write::SharedMut<'_, Placement>> =
         placements.iter_mut().map(|file| bald_parallel_write::SharedMut::new(file)).collect();
-    folds.par_iter().for_each(|fold| {
-        let (removed, representative) = (fold.removed(), fold.representative());
-        let (rep_file, rep_section) = (representative.file().index(), representative.section().index());
-        let (file, section) = (removed.file().index(), removed.section().index());
-        assert!(rep_section < files[rep_file].len() && section < files[file].len());
-        // SAFETY: in bounds (checked above). Each fold removes a distinct
-        // section and representatives are never themselves folded, so every
-        // write owns its slot and no read aliases a write.
-        unsafe {
-            let rep = files[rep_file].as_mut_ptr().add(rep_section).read();
-            files[file].write(section, rep);
-        }
+    bald_par::temp_root(|par| {
+        par.iter(folds).for_each(|fold| {
+            let (removed, representative) = (fold.removed(), fold.representative());
+            let (rep_file, rep_section) = (representative.file().index(), representative.section().index());
+            let (file, section) = (removed.file().index(), removed.section().index());
+            assert!(rep_section < files[rep_file].len() && section < files[file].len());
+            // SAFETY: in bounds (checked above). Each fold removes a distinct
+            // section and representatives are never themselves folded, so every
+            // write owns its slot and no read aliases a write.
+            unsafe {
+                let rep = files[rep_file].as_mut_ptr().add(rep_section).read();
+                files[file].write(section, rep);
+            }
+        })
     });
 }
 

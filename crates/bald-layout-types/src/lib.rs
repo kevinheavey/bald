@@ -716,6 +716,10 @@ pub struct SectionLayout<'link> {
     /// member, which debug references into them resolve against.
     /// Computed on first use: only links that tombstone a debug reference
     /// pay for the scan.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "Phase A: unconverted: a public field that bald-layout-assign-finish, bald-output-apply-types and bald-elf-replan name as std's OnceLock; its initializer (TwinIndex::new) is serial"
+    )]
     pub debug_twins: std::sync::OnceLock<bald_comdat_twins::index::TwinIndex<'link>>,
     /// --icf: sections folded into a representative. Their placements
     /// ALIAS the representative's (symbol values resolve there), so the
