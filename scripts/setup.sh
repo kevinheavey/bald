@@ -96,6 +96,42 @@ if command -v rustup >/dev/null 2>&1; then
     background rust rust_job
 fi
 
+# scripts/test-all.sh runs the suites with cargo nextest: install the release
+# CI pins, read with its SHA-256 from .github/actions/nextest/action.yml.
+nextest_job() {
+    local action="$ROOT/.github/actions/nextest/action.yml" target version sum
+    case "$(uname -m)" in
+        x86_64) target=x86_64-unknown-linux-gnu ;;
+        aarch64) target=aarch64-unknown-linux-gnu ;;
+        *) log "no pinned cargo-nextest for $(uname -m)"; return 0 ;;
+    esac
+    version=$(sed -n 's/^ *version=\([0-9.]*\)$/\1/p' "$action")
+    sum=$(sed -n "s/.* target=$target sum=\([0-9a-f]\{64\}\) .*/\1/p" "$action")
+    [ -n "$version" ] && [ -n "$sum" ] || {
+        echo "setup: cannot read the pinned cargo-nextest from $action" >&2
+        return 1
+    }
+    local bin="${CARGO_HOME:-$HOME/.cargo}/bin"
+    if [ "$("$bin/cargo-nextest" nextest --version 2>/dev/null | head -1 | awk '{print $2}')" = "$version" ]; then
+        log "cargo-nextest $version already installed"
+        return 0
+    fi
+    local archive
+    archive=$(mktemp)
+    curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "$archive" \
+        "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-$version/cargo-nextest-$version-$target.tar.gz"
+    if [ "$(sha256sum "$archive" | cut -d' ' -f1)" != "$sum" ]; then
+        echo "setup: cargo-nextest archive SHA-256 does not match $sum" >&2
+        rm -f "$archive"
+        return 1
+    fi
+    mkdir -p "$bin"
+    tar -xzf "$archive" -C "$bin"
+    rm -f "$archive"
+    "$bin/cargo-nextest" nextest --version | head -1
+}
+background nextest nextest_job
+
 # Everything the test suite and benchmarks need beyond the base image:
 #   hyperfine        benchmark driver (scripts/bench*.sh)
 #   lld              ld.lld/wasm-ld for benchmarks and LLVM builds (the tests'
