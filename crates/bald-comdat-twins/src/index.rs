@@ -1,7 +1,7 @@
 use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
+use bald_par::Once;
 use hashbrown::HashTable;
 use rustc_hash::FxHashMap;
-use bald_par::Once;
 
 type Map = FxHashMap<InputSectionId, InputSectionId>;
 // The outer index already identifies the source file.
