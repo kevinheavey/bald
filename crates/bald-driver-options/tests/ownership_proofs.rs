@@ -6,11 +6,7 @@ use bald_driver_options::{
 };
 
 #[cfg(kani)]
-mod bounds {
-    include!("../src/bounds.rs");
-}
-#[cfg(kani)]
-use bounds::{may_be_owned, value_range};
+use bald_driver_option_bounds::{may_be_owned, value_range};
 
 #[cfg(kani)]
 #[kani::proof]
@@ -178,15 +174,7 @@ fn selector_corpus_arities_match_the_production_lookup() {
 #[cfg(kani)]
 #[kani::proof]
 fn pe_emulation_switches_grammar_only_for_eligible_programs() {
-    let pe: bool = kani::any();
-    let origin = match kani::any::<u8>() % 6 {
-        0 => ProgramDriver::Native,
-        1 => ProgramDriver::Gnu,
-        2 => ProgramDriver::Ld,
-        3 => ProgramDriver::Elf,
-        4 => ProgramDriver::Macho,
-        _ => ProgramDriver::Coff,
-    };
+    let (pe, origin): (bool, ProgramDriver) = kani::any();
     let grammar = bald_driver_options::scan::selected_driver(origin, &[], pe);
     let expected = match origin {
         ProgramDriver::Elf => {
