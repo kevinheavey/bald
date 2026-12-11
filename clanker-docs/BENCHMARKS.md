@@ -871,6 +871,29 @@ changed inputs and the incremental full link's replanning records. Making
 Rust MinGW edits patchable needs a re-placing patch that proves the GNU GC
 live set.
 
+Third pass, Mach-O dev patches (2026-12-11, same host and harness, 24
+pinned CPUs, medians of 10 samples per step, ms; "before" is
+`573643526d`; release edits link in full and did not change):
+
+| Step (dev edits) | Bald default before | after |
+|---|---:|---:|
+| message | 23.4 | 16.3 |
+| same-size constant | 23.0 | 16.0 |
+| longer body | 23.3 | 17.9 |
+| added function | 30.9 | 25.0 |
+| revert | 30.7 | 23.8 |
+
+The link-edit rebuild read the current directory once per renamed
+object (rustc renames every codegen unit, so twice per unit); the
+patch overlay mapped the old image only on Darwin; the signer hashed
+from a fresh thread in Rayon's global pool, which it had to start; and
+replaced symbols were appended to the end of their part of the symbol
+table, moving every entry after the first change, so 217-311 more pages
+were hashed and written. Linux also hashed renamed unchanged inputs in
+pieces while Darwin mapped each: forcing the mapping route on Linux cost
+2.2-5 ms per patch, about the verdict an M4 spends before a patch. Hashing in pieces
+on Darwin too waits for a measurement on the Mac.
+
 Mach-O codegen-unit churn (2026-12-11, same harness, 10 interleaved
 single-round pairs, medians, ms; "before" is `3259c8e134`): an incremental
 link keeps its argument hashes' record (`bald_elf_replace_churn::exchange`),
