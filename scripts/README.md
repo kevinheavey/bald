@@ -85,7 +85,7 @@ Each script's `--help` (or docstring) has its options.
 | Check relinks against full links | `cargo test --locked -p bald-test-support-relink --test riscv_relaxation -- --ignored --nocapture`, `cargo test --locked -p bald-test-support-relink --test wasm_relink -- --ignored --nocapture` | Set `BALD_TEST_LINKER` to an absolute Bald path to override Cargo’s build. Set `BALD_RISCV_RELINK_FIRST_SEED`, `BALD_RISCV_RELINK_SEEDS`, and `BALD_RISCV_RELINK_CASES` to select cases. The WebAssembly test uses the corresponding `BALD_WASM_RELINK_*` variables and accepts `BALD_WASM_RELINK_DIRECTORY` to keep outputs. |
 | Check output determinism | `cargo test --release -p bald --test determinism -- --nocapture` | `BALD_DETERMINISM_LONG=1` for the long run, `BALD_DETERMINISM_KEEP=1` keeps case directories. |
 | Fuzz relinks | `BALD_RELINK_FUZZ_STEPS=40 cargo test --profile ci-test -p bald --test elf_relink_fuzz` (also `pe_`, `macho_`, `wasm_relink_fuzz`) | See [Relink fuzzing](#relink-fuzzing). |
-| Incremental fallback coverage | `scripts/test-incremental-fallbacks.py target/ci-test/bald --work /tmp/bald-fallbacks --rounds 2` | |
+| Incremental fallback coverage | `BALD_TEST_LINKER=target/ci-test/bald BALD_TEST_FALLBACK_WORK=/tmp/bald-fallbacks cargo test --locked -p bald-test-support-python --test incremental_fallbacks -- --ignored --nocapture` | See [Incremental fallback matrix](#incremental-fallback-matrix) for case selection and policy checks. |
 | Run a PE program without Windows | `uv run --managed-python --script scripts/pe-emulate.py IMAGE [--relocate]` | Unicorn with a stand-in kernel32/msvcrt. |
 | Fuzz PE `/incremental` by behaviour | `uv run --managed-python --script scripts/fuzz-pe-relink-behavior.py --arch x64\|arm64\|i386` | |
 
@@ -124,6 +124,22 @@ Set `BALD_TEST_VERSION_FAMILY` to `version`, `grammar`, `strings`, or
 selects a different LLD driver. The repair test stops after the first
 difference by default. With `BALD_TEST_VERSION_KEEP_GOING=1` it records the
 whole matrix and returns a failing status if any row differs.
+
+## Incremental fallback matrix
+
+The matrix compares cached relinks with scratch links and records the result of
+each edit, revert, repeat, and unchanged control. Use a new directory for
+`BALD_TEST_FALLBACK_WORK`. It receives `metadata.json`, `results.json`,
+`summary.txt`, and the case artifacts.
+
+Set `BALD_TEST_FALLBACK_TARGETS` and `BALD_TEST_FALLBACK_SCENARIOS` to
+comma-separated names to narrow the run. `BALD_TEST_FALLBACK_ROUNDS` repeats
+the selected matrix. Set `BALD_TEST_FALLBACK_POLICY_BOUNDARIES=1` to run the
+paired policy-limit cases, or `BALD_TEST_FALLBACK_REQUIRE_INCREMENTAL=1` to
+require unchanged-image reuse and fail on full-link fallbacks.
+
+The fixtures use Clang, LLVM ar and nm, Node, and Unicorn through managed
+Python. Override tool paths with `CLANG`, `LLVM_AR`, `LLVM_NM`, and `NODE`.
 
 ## Fixed parameter audit
 

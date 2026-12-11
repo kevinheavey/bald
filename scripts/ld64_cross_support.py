@@ -12,9 +12,8 @@ import shlex
 import struct
 import subprocess
 
-from script_support import load_script, sha256_file
-
-audit = load_script("test-incremental-fallbacks.py", "ld64_cross_emulation")
+from fallback_emulation import native_run
+from script_support import sha256_file
 
 
 def require(condition, message):
@@ -97,8 +96,7 @@ class Image:
         require(not undefined, f"emulation requires a self-contained image: {undefined}")
         require(sum(size for _, size, _, _ in self.segments) <= 64 * 1024 * 1024,
                 "image exceeds the 64 MiB fixture emulation limit")
-        target = audit.Target("ld64-cross", "macho", "", arch)
-        actual = audit.native_run(self.path, target, "llvm-nm", entry_symbol=entry, reject_os=True)
+        actual = native_run(self.path, "macho", arch, "llvm-nm", entry_symbol=entry, reject_os=True)
         require(actual == expected, f"{entry} returned {actual}, expected {expected}")
         return {"engine": "Unicorn", "entry": entry, "result": actual,
                 "load_slide": 0, "fixups": "classic", "instruction_budget": 1000000}

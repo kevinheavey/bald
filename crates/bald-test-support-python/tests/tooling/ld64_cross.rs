@@ -128,8 +128,8 @@ fn incremental_entry_default_executes() {
         cross(
             r#"
 from pathlib import Path
-from ld64_cross_support import audit
-result = audit.native_run(Path(data), audit.Target("test", "macho", "", "x86_64"), "llvm-nm")
+from fallback_emulation import native_run
+result = native_run(Path(data), "macho", "x86_64", "llvm-nm")
 "#,
             json!(path),
         ),

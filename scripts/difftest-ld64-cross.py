@@ -157,7 +157,7 @@ def main():
                 "emulator": f"Unicorn {unicorn.__version__}", "fixtures": fixtures,
                 "runner_sha256": {name: sha256_file(Path(__file__).with_name(name)) for name in (
                     "difftest-ld64-cross.py", "ld64_cross_support.py", "ld64_cross_cases.py",
-                    "test-incremental-fallbacks.py")},
+                    "fallback_emulation.py")},
                 "adaptations": ["freestanding compilation, -fcommon, no stack protector",
                                 "assembly preprocessed for upstream architecture conditionals",
                                 "direct SDK-free links with classic fixups and no page-zero mapping",
