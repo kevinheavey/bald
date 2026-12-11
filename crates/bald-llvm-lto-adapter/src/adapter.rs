@@ -364,6 +364,7 @@ fn compile_request<'a>(
         (opts.preserve_relocation_model, request_data::PRESERVE_RELOCATION_MODEL),
         (request.llvm_args.iter().any(|a| a == "-disable-llvm-verifier"), request_data::DISABLE_VERIFY),
         (request.llvm_args.iter().any(|a| a == "-no-pgo-warn-mismatch"), request_data::NO_PGO_WARN_MISMATCH),
+        (request.cache.is_some() && opts.profiles.is_some(), request_data::CACHE_PROFILE_NAMESPACE),
         (opts.debug_pass_manager, request_data::DEBUG_PASS_MANAGER),
         (opts.index_only, request_data::INDEX_ONLY),
         (opts.emit_indexes || opts.index_only, request_data::EMIT_INDEXES),

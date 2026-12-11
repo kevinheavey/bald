@@ -249,7 +249,6 @@ case!(
 );
 
 case!(
-    #[ignore = "FileCheck step 18: THINARCHIVE at fixture line 52"]
     test_thinlto_index_only_ll,
     "COFF/thinlto-index-only.ll",
     &["x86"],

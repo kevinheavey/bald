@@ -676,7 +676,7 @@ case!(test_pdb_inlinees_s, "COFF/pdb-inlinees.s", &["x86"], &[], |test| {
 });
 
 case!(
-    #[ignore = "Step 2: expected success, got exit status: 1; FileCheck WARNING at fixture line 10"]
+    #[ignore = "Step 3: FileCheck expects LLD procedure item warning"]
     test_pdb_invalid_func_type_2_yaml,
     "COFF/pdb-invalid-func-type-2.yaml",
     &[],
@@ -708,7 +708,7 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 2: expected success, got exit status: 1"]
+    #[ignore = "Step 4: FileCheck expects LLD PDB symbol record offsets"]
     test_pdb_invalid_func_type_yaml,
     "COFF/pdb-invalid-func-type.yaml",
     &[],
@@ -1437,7 +1437,7 @@ case!(
 );
 
 case!(
-    #[ignore = "Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 9"]
+    #[ignore = "Step 3: FileCheck expects LLD type-server signature diagnostic"]
     test_pdb_type_server_invalid_signature_yaml,
     "COFF/pdb-type-server-invalid-signature.yaml",
     &[],

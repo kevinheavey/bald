@@ -319,13 +319,13 @@ COFF/locally-imported-arm64x.s	ignored	Step 3: expected success, got exit status
 COFF/locally-imported-warn-multiple.s	pass	-
 COFF/locally-imported.test	ignored	Step 2: expected success, got exit status: 1; FileCheck WARN at fixture line 6
 COFF/locally-imported32.test	ignored	Step 2: expected success, got exit status: 1
-COFF/long-section-name.test	ignored	Step 11: expected success, got exit status: 1; FileCheck IGNORE-NOT at fixture line 15
+COFF/long-section-name.test	pass	-
 COFF/lto-arm.ll	ignored	Step 2: expected success, got exit status: 1
 COFF/lto-arm64ec.ll	ignored	Step 3: expected success, got exit status: 1
 COFF/lto-arm64x.ll	ignored	Step 6: expected success, got exit status: 1
 COFF/lto-cache-errors.ll	ignored	Step 6: expected crash, got exit status: 1; FileCheck CHECK at fixture line 12
 COFF/lto-cache-warnings.ll	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
-COFF/lto-cache.ll	ignored	Step 13: expected success, got exit status: 1
+COFF/lto-cache.ll	ignored	Step 8: upstream counts a flat cache directory
 COFF/lto-cgo.ll	ignored	Step 21: expected success, got exit status: 1; FileCheck ERROR-O4 at fixture line 19
 COFF/lto-chkstk.ll	pass	-
 COFF/lto-comdat-samesize.ll	pass	-
@@ -404,8 +404,8 @@ COFF/pdb-heapsite.yaml	pass	-
 COFF/pdb-import-gc.yaml	ignored	FileCheck step 4: CHECK-NEXT at fixture line 23
 COFF/pdb-inlinees-extrafiles.s	pass	-
 COFF/pdb-inlinees.s	pass	-
-COFF/pdb-invalid-func-type-2.yaml	ignored	Step 2: expected success, got exit status: 1; FileCheck WARNING at fixture line 10
-COFF/pdb-invalid-func-type.yaml	ignored	Step 2: expected success, got exit status: 1
+COFF/pdb-invalid-func-type-2.yaml	ignored	Step 3: FileCheck expects LLD procedure item warning
+COFF/pdb-invalid-func-type.yaml	ignored	Step 4: FileCheck expects LLD PDB symbol record offsets
 COFF/pdb-lib.s	ignored	FileCheck step 8: CHECK-NEXT at fixture line 16
 COFF/pdb-linker-module.test	ignored	FileCheck step 4: MODS-NEXT at fixture line 8
 COFF/pdb-local-constants.test	ignored	FileCheck step 4: CHECK at fixture line 16
@@ -429,7 +429,7 @@ COFF/pdb-tpi-hash-size.test	pass	-
 COFF/pdb-type-server-corrupted.test	ignored	Step 7: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
 COFF/pdb-type-server-guid-collision-invalid.test	pass	-
 COFF/pdb-type-server-guid-collision-valid.test	pass	-
-COFF/pdb-type-server-invalid-signature.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 9
+COFF/pdb-type-server-invalid-signature.yaml	ignored	Step 3: FileCheck expects LLD type-server signature diagnostic
 COFF/pdb-type-server-missing.yaml	ignored	Step 4: expected success, got exit status: 1; FileCheck WARN at fixture line 13
 COFF/pdb-type-server-native-errors.yaml	ignored	Step 3: expected success, got exit status: 1; FileCheck CHECK at fixture line 7
 COFF/pdb-type-server-simple.test	ignored	FileCheck pipeline differs at step 7 (expected success, got exit status: 2)
@@ -510,7 +510,7 @@ COFF/thinlto-archivecollision.ll	pass	-
 COFF/thinlto-archives.ll	ignored	FileCheck step 9: CHECK at fixture line 15
 COFF/thinlto-emit-imports.ll	pass	-
 COFF/thinlto-index-file-object-prefix-replace.ll	pass	-
-COFF/thinlto-index-only.ll	ignored	FileCheck step 18: THINARCHIVE at fixture line 52
+COFF/thinlto-index-only.ll	pass	-
 COFF/thinlto-mangled.ll	pass	-
 COFF/thinlto-module-order.ll	pass	-
 COFF/thinlto-object-suffix-replace.ll	ignored	FileCheck ERR1 expects the LLD diagnostic spelling after indexes match
@@ -540,7 +540,7 @@ COFF/used-lto.ll	pass	-
 COFF/version.test	pass	-
 COFF/vfsoverlay.test	ignored	Step 7: expected success, got exit status: 1; FileCheck CHECK at fixture line 10
 COFF/visitedlibs.test	ignored	FileCheck pipeline differs at step 6 (expected success, got exit status: 2)
-COFF/weak-antidep-chain.test	ignored	Step 10: expected failure, got exit status: 0
+COFF/weak-antidep-chain.test	ignored	Step 11: FileCheck expects LLD undefined symbol diagnostic
 COFF/weak-antidep.test	pass	-
 COFF/weak-external-cycle.test	ignored	Step 6: expected success, got exit status: 1; FileCheck ERR at fixture line 10
 COFF/weak-external.test	ignored	FileCheck step 5: CHECK-NEXT at fixture line 10
@@ -552,7 +552,7 @@ COFF/weak-preference.test	ignored	Step 5: expected success, got exit status: 1; 
 COFF/wholearchive-implib.s	ignored	FileCheck step 6: CHECK-NEXT at fixture line 15
 COFF/wholearchive.s	pass	-
 COFF/winsysroot.test	ignored	Step 14: expected success, got exit status: 1; FileCheck UNKNOWNLIB at fixture line 36
-COFF/wrap-dllimport.s	ignored	FileCheck step 7: CHECK-NEXT at fixture line 22
+COFF/wrap-dllimport.s	pass	-
 COFF/wrap-i386.s	ignored	FileCheck step 10: SYM3-NOT at fixture line 33
 COFF/wrap-import.ll	pass	-
 COFF/wrap-lto-1.ll	ignored	FileCheck step 4: RESOLS at fixture line 15

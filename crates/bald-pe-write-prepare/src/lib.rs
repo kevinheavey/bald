@@ -49,6 +49,7 @@ pub struct Prepared<'a> {
     pub directive_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub alternate_by_source: FxHashMap<&'a [u8], &'a [u8]>,
     pub weak_aliases: Vec<(&'a [u8], &'a [u8])>,
+    pub blocked_anti_aliases: Vec<(&'a [u8], &'a [u8])>,
     pub local_weak: Vec<bald_pe_weak::Alias<'a>>,
     pub coff_weak_by_source: FxHashMap<&'a [u8], &'a [u8]>,
     /// An lld-link-style link (`PrepareOptions`).
@@ -407,6 +408,7 @@ pub fn prepare_timed<'a>(
         directive_aliases,
         alternate_by_source,
         weak_aliases,
+        blocked_anti_aliases,
         local_weak,
         coff_weak_by_source,
         ctor_list_out,
@@ -467,6 +469,7 @@ pub fn prepare_timed<'a>(
         directive_aliases,
         alternate_by_source,
         weak_aliases,
+        blocked_anti_aliases,
         local_weak,
         coff_weak_by_source,
         one_hop_alternates: opts.one_hop_alternates,

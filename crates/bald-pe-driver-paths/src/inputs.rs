@@ -109,8 +109,8 @@ pub fn expand_whole_archives<'a>(
                     groups.insert(out_paths.len(), mode.group);
                 }
                 if bald_llvm_lto::is_bitcode(bytes) {
-                    let member = std::str::from_utf8(coff_archive::stored_member_name(data, *offset)?)?.to_owned();
-                    bitcode.insert((bytes.as_ptr() as usize, bytes.len()), (path.clone(), member, *offset));
+                    let member = coff_archive::BitcodeMember::from_archive(&path, data, *offset)?;
+                    bitcode.insert((bytes.as_ptr() as usize, bytes.len()), member);
                 }
                 origins.insert(member_path.clone(), u32::try_from(bald_input_file_name::of_path(&path).len())?);
                 out_paths.push(member_path);

@@ -36,7 +36,7 @@ Each script's `--help` (or docstring) has its options.
 | Compare native PE linkers | `scripts/bench-pe.ps1` | Candidate/baseline Bald, RAD, LLD and MSVC link. |
 | Build the release linker | `scripts/build-release.sh` | Plain release build; PGO is off (see [pgo/README.md](../pgo/README.md)). |
 | Build a separate LLVM LTO helper | `cargo run --locked -p bald-lto-build -- --install-dir target/release` | Only for packaging or another SDK. |
-| Check `cargo install`ed linkers | `scripts/test-installed-linkers.sh <bin-dir> [--lto\|--no-lto]` | Links with each installed linker from outside the checkout. |
+| Check linkers installed by Cargo | `BALD_TEST_INSTALLED_LINKERS=/path/to/bin cargo test --locked -p bald-test-support-drivers --test installed_linkers -- --ignored` | Links from a temporary directory. Set `BALD_TEST_INSTALLED_LTO=llvm` for LLVM LTO, or `disabled` for builds without LTO. The default runs GCC LTO. |
 | Check standalone format binaries | `uv run --managed-python --script scripts/test-format-binaries.py target/release` | Build all five binaries first. |
 | Survey CLI contracts across drivers | `uv run --script scripts/difftest-cli.py target/release --work /tmp/bald-cli-audit` | Collects all findings; the work directory must be new and outside the checkout. See [CLI audit](#cli-audit). |
 | Build a reference linker | `scripts/build-reference-linker.sh wild\|mold` | Plain release build, so neither side uses PGO. |
@@ -442,6 +442,8 @@ scripts/bench-build.py build --work-dir "$work/firedancer" \
   --cc "$(command -v clang)" --cxx "$(command -v clang++)"
 scripts/bench-build.py save --work-dir "$work/firedancer" \
   --output-dir /home/user/reference/bench/firedancer
+scripts/bench-build.py edits --source "$work/firedancer/source" \
+  --capture-dir "$work/firedancer/source"
 scripts/bench-build.py run --linker bald=target/release/bald \
   --linker mold=/home/user/reference/mold/target/release/mold --edits
 ```
@@ -449,6 +451,17 @@ scripts/bench-build.py run --linker bald=target/release/bald \
 The build needs the packages Firedancer's `./deps.sh check` names and Mold
 on PATH (its Makefile then selects `-fuse-ld=mold`; the shim keeps the
 recorded arguments). The saved corpus is 178 MiB.
+
+`edits` makes the edit loop real: for each of the three outputs it compiles
+five versions of one library source (a new log line, a reworded string, a
+same-size constant change, a new helper function, the original again) with
+the build's exact command into the corpus's `edits/`, and checks that the
+original compiles back to the corpus's object byte for byte. `--source` is a
+checkout of the pinned revision; `--capture-dir` is the directory the
+corpus's build ran in (its objects' debug paths name it), so a checkout
+elsewhere compiles with a `-ffile-prefix-map` to it. A published corpus has
+no `edits/`: its edit loop then flips one byte of the first own object's
+string data, which mostly changes merged sections real edits leave alone.
 
 ## Native Windows bootstrap
 

@@ -42,6 +42,9 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.19.0'
       - name: Install WebAssembly test tools
         run: |
           sudo apt-get update
@@ -95,29 +98,20 @@ jobs:
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git /tmp/bald-emsdk
           /tmp/bald-emsdk/emsdk install 4.0.14
           /tmp/bald-emsdk/emsdk activate 4.0.14
+          export BALD_TEST_EMSDK=/tmp/bald-emsdk
+          export BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald"
+          export NODE="$(command -v node)"
           uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk /tmp/bald-emsdk --linker target/ci-test/bald-wasm
           uv run --managed-python --script scripts/test-wasm-emscripten.py --sdk /tmp/bald-emsdk --linker target/ci-test/bald
           uv run --managed-python --script scripts/test-wasm-emscripten.py --partial --sdk /tmp/bald-emsdk --linker target/ci-test/bald-wasm
           uv run --managed-python --script scripts/test-wasm-emscripten.py --partial --sdk /tmp/bald-emsdk --linker target/ci-test/bald
-          uv run --managed-python --script scripts/test-wasm-dylink.py --sdk /tmp/bald-emsdk --linker target/ci-test/bald-wasm
-          uv run --managed-python --script scripts/test-wasm-dylink.py --sdk /tmp/bald-emsdk --linker target/ci-test/bald
-          uv run --managed-python --script scripts/test-wasm-dylink.py --partial --sdk /tmp/bald-emsdk --linker target/ci-test/bald-wasm
-          uv run --managed-python --script scripts/test-wasm-dylink.py --partial --sdk /tmp/bald-emsdk --linker target/ci-test/bald
-          uv run --managed-python --script scripts/test-wasm-dylink.py --main-linker --sdk /tmp/bald-emsdk --linker target/ci-test/bald-wasm
-          uv run --managed-python --script scripts/test-wasm-dylink.py --main-linker --sdk /tmp/bald-emsdk --linker target/ci-test/bald
-          uv run --managed-python --script scripts/test-wasm-dylink.py --main-linker --partial --sdk /tmp/bald-emsdk --linker target/ci-test/bald-wasm
-          uv run --managed-python --script scripts/test-wasm-dylink.py --main-linker --partial --sdk /tmp/bald-emsdk --linker target/ci-test/bald
+          cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_linking -- --ignored
       - name: Dynamic WebAssembly TLS and pthreads
+        env:
+          BALD_TEST_EMSDK: /tmp/bald-emsdk
         run: |
-          for linker in target/ci-test/bald-wasm target/ci-test/bald; do
-            for partial in '' '--partial'; do
-              for host in '' '--main-linker'; do
-                for scenario in '' '--symbolic' '--dependency'; do
-                  uv run --managed-python --script scripts/test-wasm-dylink-tls.py --sdk /tmp/bald-emsdk --linker "$linker" $partial $host $scenario
-                done
-              done
-            done
-          done
+          BALD_TEST_WASM_LINKERS="$PWD/target/ci-test/bald-wasm:$PWD/target/ci-test/bald" \
+            cargo test --locked -p bald-test-support-python --test wasm_acceptance dynamic_tls -- --ignored
 
   sdk-lto:
     runs-on: ubuntu-24.04

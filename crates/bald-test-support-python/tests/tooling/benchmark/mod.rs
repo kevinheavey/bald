@@ -2,6 +2,7 @@ mod article;
 use super::evaluate;
 
 mod build_capture;
+mod captured_apps;
 mod crossover;
 mod exec;
 mod host;

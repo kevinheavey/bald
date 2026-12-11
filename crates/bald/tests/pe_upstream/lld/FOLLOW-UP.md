@@ -2,7 +2,13 @@
 
 Eight fixtures reproduce six Bald issues. Three fixtures establish two compatibility gaps in auxiliary output and library discovery. Two fixtures reflect linker policy, and eleven differ in diagnostics, metadata, or layout with equivalent results in the targeted probes.
 
-The follow-up compares Bald with LLVM LLD 23.1.8 on Linux using the pinned LLVM 23.1.1 fixtures and matching LLVM 23.1.8 tools and LTO adapter. All 24 fixtures pass their strict FileCheck assertions with LLD and fail at least one assertion or expected command status with Bald. The findings below use produced artifacts and control inputs to check the behavior behind those failures. Native MSVC linker and debugger behavior was outside the probes. [Bald revision tested](https://github.com/kevinheavey/bald/commit/8b26d38f12)
+The six issues are repaired. The original long-section, wrapped DLL import, and distributed ThinLTO fixtures are enabled. Focused tests verify cache pruning, the recovered PDB records, and rejection of invalid weak chains. [Baseline](baseline.tsv) · [Follow-up regressions](follow_up_repairs.rs)
+
+The integrated PE harness reported 266 passed and zero failures with LLVM 23.1.8 on Linux, including the harness entries for ten host or SDK gates. [Integrated revision tested](https://github.com/kevinheavey/bald/commit/39fbf65ffe)
+
+The LLVM helper runs the cache sweep at the configured pruning interval. Rebuilding a separately installed helper picks up the sweep and gives its first link a new cache namespace under the existing helper fingerprinting rules.
+
+The audit compared Bald with LLVM LLD 23.1.8 on Linux using the pinned LLVM 23.1.1 fixtures and matching LLVM 23.1.8 tools and LTO adapter. At the audited revision, all 24 fixtures passed their strict FileCheck assertions with LLD and failed at least one assertion or expected command status with Bald. The findings below use produced artifacts and control inputs to check the behavior behind those failures. Native MSVC linker and debugger behavior was outside the probes. [Bald revision audited](https://github.com/kevinheavey/bald/commit/8b26d38f12)
 
 ## Confirmed issues
 
@@ -12,7 +18,7 @@ The follow-up compares Bald with LLVM LLD 23.1.8 on Linux using the pinned LLVM 
 | ThinLTO cache expiry across configurations | With `prune_interval=0s:prune_after=1h`, build once, backdate the two resulting native objects, and link again with `/mllvm:-max-devirt-iterations=1`. Bald removes a backdated sentinel from the active namespace and retains both expired objects from the first namespace. LLD removes the old objects on the second link. Bald reuses unchanged entries and invalidates the affected entry after an IR edit. | [lto-cache.ll](fixtures/lld/test/COFF/lto-cache.ll) |
 | CodeView procedure ID recovery | All three inputs link with `/DEBUG` absent. With it enabled, Bald aborts on an out-of-range ID or a type/item namespace mismatch. LLD emits the procedure symbol with type `0x0007 (<not translated>)`. For the type-server case, a sibling compiler PDB with the matching GUID and age 1 isolates the invalid procedure ID from path and age validation. Removing that PDB instead takes the recoverable LNK4099 path in both linkers. | [pdb-invalid-func-type.yaml](fixtures/lld/test/COFF/pdb-invalid-func-type.yaml), [pdb-invalid-func-type-2.yaml](fixtures/lld/test/COFF/pdb-invalid-func-type-2.yaml), [pdb-type-server-invalid-signature.yaml](fixtures/lld/test/COFF/pdb-type-server-invalid-signature.yaml) |
 | Distributed ThinLTO with a thin archive | Bald's index refers to a synthetic name such as `members.libbar.obj208` for an import whose bitcode lives in `bar.obj`. Clang reports a missing imported file and leaves a zero-byte backend output. LLD emits the real member path and the same backend invocation produces a valid COFF object. Both produce valid backend objects when given `bar.obj` directly. | [thinlto-index-only.ll](fixtures/lld/test/COFF/thinlto-index-only.ll) |
-| Ordinary weak alias to an anti-dependency | Add a relocation to `sym` in the `chain-bad2` input. Bald follows the ordinary weak alias through the anti-dependency and writes `03 00 00 00` into the image. LLD rejects the unresolved `sym`. Both reject the referenced anti-dependency-to-anti-dependency control and bind the strong-definition controls to `02 00 00 00`. | [weak-antidep-chain.test](fixtures/lld/test/COFF/weak-antidep-chain.test) |
+| Unresolved weak anti-dependency chains | Bald accepts both invalid chains when the object declares them without a relocation. LLD rejects the unresolved `sym` based on the declaration. With a separate object that relocates against `sym`, both linkers reject both chains. An earlier probe appended the relocation to the alias's own assembly, where the assembler redirected it to `sym2`. Both linkers accept the strong-definition controls. | [weak-antidep-chain.test](fixtures/lld/test/COFF/weak-antidep-chain.test) |
 | Wrapped i386 DLL import overrides an explicit weak alias | The input explicitly weak-aliases `__imp____wrap_bar` to absolute zero. Bald replaces that binding with a local pointer to `___wrap_bar`. LLD's jump operand is zero. Removing the weak declaration makes both linkers route the jump through a local pointer to `___wrap_bar`. | [wrap-dllimport.s](fixtures/lld/test/COFF/wrap-dllimport.s) |
 
 ## Compatibility gaps
@@ -61,14 +67,28 @@ llvm-nm backend.obj
 
 Inspect the backend object even if Clang exits successfully. The missing import path produces a diagnostic and may leave an empty file with exit status zero.
 
-For the anti-dependency failure, split the fixture and give the existing weak chain a live relocation. Linking `chain-good2.s` with `globals-good.s` and the same added relocation provides a strong-definition control.
+For the anti-dependency failure, split the fixture and link the object that declares the invalid chain. Linking `chain-good2.s` with `globals-good.s` provides a strong-definition control.
 
 ```sh
 split-file "$fixtures/weak-antidep-chain.test" parts
 cd parts
-printf '\n.section .refs,"r"\n.long sym\n' >> chain-bad2.s
 llvm-mc -triple=x86_64-windows-msvc -filetype=obj chain-bad2.s -o chain.obj
 llvm-mc -triple=x86_64-windows-msvc -filetype=obj globals-bad.s -o globals.obj
 "$linker" /dll /noentry /out:chain.dll chain.obj globals.obj
-llvm-objdump -s -j .refs chain.dll
 ```
+
+## Repair timings
+
+Linux cross-link timings use optimized `ci-test` binaries, LLVM 23.1.8, four workers, warm inputs, and `--no-fork`. Bald's relink cache and automatic incremental layout are disabled. The LLVM object cache is warm in the cached ThinLTO workload. The native workloads use one object or Clang-generated x64 COFF objects with chained calls and CodeView records. The ThinLTO workloads use a root module and 96 bitcode modules in a thin archive.
+
+Each row reports the median of randomized before/after pairs and a bootstrap 95% interval for wall time. Native workloads use 100 pairs, the first ThinLTO run uses 80 pairs, and the distributed-index repeat uses 320 pairs. Every wall-time interval includes zero. The measured repair build applies both repair patches to the runtime at `bf5224fe21`, which matches the before build. [Before revision](https://github.com/kevinheavey/bald/commit/c6be32964f) · [Repair build base](https://github.com/kevinheavey/bald/commit/bf5224fe21)
+
+| Workload | Before wall median | After wall median | Paired wall change (95% interval) | Paired CPU change |
+| --- | ---: | ---: | ---: | ---: |
+| One object | 4.618 ms | 4.460 ms | −2.81% (−6.07% to +0.08%) | −3.28% |
+| 1,501 objects | 19.765 ms | 19.386 ms | −2.37% (−4.80% to +1.20%) | −1.16% |
+| 1,500 selected archive members | 21.256 ms | 21.233 ms | −0.32% (−3.02% to +2.78%) | −0.26% |
+| 1,501 objects with PDB output | 36.492 ms | 36.148 ms | +0.55% (−2.35% to +2.59%) | −0.01% |
+| Cached ThinLTO | 233.565 ms | 232.426 ms | +0.21% (−2.73% to +3.22%) | +1.11% |
+| Distributed ThinLTO index | 34.417 ms | 34.908 ms | +3.22% (−2.41% to +6.15%) | +1.92% |
+| Distributed ThinLTO index, repeat | 37.884 ms | 38.813 ms | +1.15% (−1.82% to +4.80%) | +0.85% |
