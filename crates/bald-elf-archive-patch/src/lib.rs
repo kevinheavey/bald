@@ -557,9 +557,10 @@ impl<'a> ArchiveInputs<'a> {
         if let Some(&(_, end, note)) = before.checked_sub(1).and_then(|i| self.ranges.get(i))
             && start.checked_add(record.data.len()).is_some_and(|last| last <= end)
         {
-            return if std::fs::metadata(&note.path)
-                .is_ok_and(|md| md.len() == note.size && bald_input_name::note_time(&md) == note.time)
-            {
+            return if std::fs::metadata(&note.path).is_ok_and(|md| {
+                md.len() == note.size
+                    && bald_input_generation_note::path_note(std::path::Path::new(&note.path), &md) == note.time
+            }) {
                 record.data
             } else {
                 &[]
@@ -582,8 +583,10 @@ impl<'a> ArchiveInputs<'a> {
             matches.next().is_none().then_some(found)
         });
         if let Some(note) = note
-            && !std::fs::metadata(&note.path)
-                .is_ok_and(|md| md.len() == note.size && bald_input_name::note_time(&md) == note.time)
+            && !std::fs::metadata(&note.path).is_ok_and(|md| {
+                md.len() == note.size
+                    && bald_input_generation_note::path_note(std::path::Path::new(&note.path), &md) == note.time
+            })
         {
             return &[];
         }

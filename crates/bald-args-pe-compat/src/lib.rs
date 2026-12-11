@@ -439,9 +439,8 @@ pub fn empty_joined(key: &str, state: &mut ParseState<'_>) -> bool {
         "lldltocache" => state.pe.lto_cache = None,
         "dwodir" => state.pe.lto_tuning.dwo_dir = None,
         "manifestuac" => state.pe.set_manifest_uac("").expect("empty UAC resets defaults"),
-        "natvis" | "ignore" | "wholearchive" | "manifestdependency" | "discard-section"
-        | "exclude-symbols" | "includeoptional" | "includeglob" | "lto-obj-path" | "pdbstream" | "defarm64native"
-        | "wrap" => {}
+        "natvis" | "ignore" | "wholearchive" | "manifestdependency" | "discard-section" | "exclude-symbols"
+        | "includeoptional" | "includeglob" | "lto-obj-path" | "pdbstream" | "defarm64native" | "wrap" => {}
         _ => return false,
     }
     true

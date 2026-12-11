@@ -379,9 +379,10 @@ fn patch(
                 let path = current.get(name.as_ref()).copied().unwrap_or(note.path);
                 // An input whose attributes by path match its note is
                 // unchanged; only the others are opened and stat-ed.
-                let unchanged = bald_input_name::path_note_time(Path::new(path)).is_some_and(|(size, time)| {
-                    size == note.size && time.mtime_ns == note.mtime_ns && time.stamp == note.stamp
-                });
+                let unchanged =
+                    bald_input_generation_note::path_note_time(Path::new(path)).is_some_and(|(size, time)| {
+                        size == note.size && time.mtime_ns == note.mtime_ns && time.stamp == note.stamp
+                    });
                 let stat = (!unchanged).then(|| stat_path(Path::new(path)));
                 (name, Some((path, stat)))
             })
@@ -395,8 +396,9 @@ fn patch(
         .iter()
         .zip(&checks)
         .filter_map(|(note, (_, checked))| {
-            let (metadata, id) = checked.as_ref()?.1.as_ref()?.as_ref()?;
-            let time = bald_input_name::note_time(metadata);
+            let (path, stat) = checked.as_ref()?;
+            let (metadata, id) = stat.as_ref()?.as_ref()?;
+            let time = bald_input_generation_note::path_note(Path::new(path), metadata);
             (id.size != note.size || time.mtime_ns != note.mtime_ns || time.stamp != note.stamp).then_some(id.size)
         })
         .fold(0u64, u64::saturating_add);
@@ -421,7 +423,7 @@ fn patch(
             continue;
         };
         let (metadata, id) = stat.ok_or_else(|| format!("{path} is gone"))?;
-        let stat_time = bald_input_name::note_time(&metadata);
+        let stat_time = bald_input_generation_note::path_note(Path::new(path), &metadata);
         if id.size == note.size && stat_time.mtime_ns == note.mtime_ns && stat_time.stamp == note.stamp {
             continue;
         }
