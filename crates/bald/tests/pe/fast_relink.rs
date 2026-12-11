@@ -3630,6 +3630,44 @@ fn a_weak_alias_an_archive_member_already_overrides_still_patches() {
     }
 }
 
+/// A hard link made or removed beside the linker moves its ctime and none of
+/// its code: the stores a re-placing patch reads stay the linker's. Keyed by
+/// the binary's file, they went stale whenever a test beside this one linked
+/// it under another name, and those patches linked in full.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_hard_link_to_the_linker_keeps_its_patch_stores() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let entry = cv(&t, "entry.c", "int chosen(void);int other(void);int entry(void){return chosen()+other();}");
+    let member = cv(&t, "member.c", "int chosen(void){return 1;}");
+    let archive = t.llvm_ar("chosen.lib", &[&member]);
+    let helper = |other: u32| {
+        cv(
+            &t,
+            "helper.c",
+            &format!(
+                "int other(void){{return {other};}}int pad{other}(void){{return 0;}}\
+                 __attribute__((weak)) int chosen(void){{return 41;}}"
+            ),
+        )
+    };
+    let extra = [entry.to_str().unwrap(), archive.to_str().unwrap()];
+    let object = helper(1);
+    assert_full(&link_replacing(&t, &object, &extra), "first link");
+    let peer = t.path("bald-peer");
+    if fs::hard_link(bald_executable(), &peer).is_err() {
+        return;
+    }
+    helper(2);
+    assert_patched(&link_replacing(&t, &object, &extra), "after a hard link was made");
+    fs::remove_file(&peer).unwrap();
+    helper(3);
+    assert_patched(&link_replacing(&t, &object, &extra), "after a hard link was removed");
+}
+
 /// Skipped without FUSE.
 #[cfg(unix)]
 #[test]

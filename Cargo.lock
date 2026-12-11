@@ -16989,6 +16989,7 @@ dependencies = [
  "bald-input-name",
  "bald-rayon",
  "bald-relink-store",
+ "bald-running-build-id",
  "tempfile",
  "twox-hash",
 ]
