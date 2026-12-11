@@ -45,7 +45,6 @@ impl NameIndex {
 pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameIndex) -> Result<Cold, String> {
     let ordered: Vec<_> =
         state.ordered.as_ref().into_iter().flat_map(|g| &g.previous).filter(|r| r.owner as usize == oi).collect();
-    let ordered_key = |key: &[u8]| ordered.iter().any(|r| r.key == key);
     let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
     let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(object, &roles));
     let private_starts: FxHashMap<_, _> = state
@@ -137,7 +136,13 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
     }
     let section_private: Vec<Option<(u64, u32)>> =
         keys.iter().map(|key| private_starts.get(&bald_pe_incr_state::state::name_key(key)).copied()).collect();
-    let section_ordered: Vec<Option<_>> = keys.iter().map(|key| ordered.iter().find(|r| r.key == *key)).collect();
+    // A unity object has tens of thousands of sections and thousands of
+    // ordered rows (RTTI's `.rdata$r`): find each key's first row by hash.
+    let mut rows: FxHashMap<&[u8], _> = FxHashMap::default();
+    for row in &ordered {
+        rows.entry(row.key.as_slice()).or_insert(*row);
+    }
+    let section_ordered: Vec<Option<_>> = keys.iter().map(|key| rows.get(key.as_slice()).copied()).collect();
     use rayon::prelude::*;
     let claims: Vec<_> = (object.symbols.par_iter())
         .filter_map(|symbol| {
@@ -322,7 +327,7 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
                 bald_pe_incr_model::output_for(&state.outputs, &state.merges, name, object.sections[si].characteristics)
                     .is_none_or(|out| out == runs[run].0)
             }) && !fixed_position(name)
-                && !ordered_key(&keys[si])
+                && section_ordered[si].is_none()
         })
         .collect();
     let mut bounds: Vec<(u64, usize)> = anchored.iter().map(|&(si, start)| (start, si)).collect();
@@ -451,7 +456,9 @@ pub fn detail(state: &State, oi: usize, object: &CoffObject<'_>, names: &NameInd
                 });
             }
         };
-        for &(s, e) in covered.iter().filter(|c| c.0 >= start && c.0 < end) {
+        // Both are sorted: a unity object has tens of thousands of each.
+        let from = covered.partition_point(|c| c.0 < start);
+        for &(s, e) in covered[from..].iter().take_while(|c| c.0 < end) {
             gap(at, s, &mut sections);
             at = at.max(e);
         }

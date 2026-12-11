@@ -434,6 +434,9 @@ pub fn place(
             })?,
         };
         let size = if bss { u64::from(header.virtual_size).max(len) } else { len };
+        // Initialized contents must end within the file bytes: an old `.bss`
+        // slot or a freed gap past them does not hold them, the reserve does.
+        let in_file = |off: u64| bss || off + size <= state.outputs[out as usize].raw;
         // An output section no input filled in the full link is not in the
         // image: it has no address, so only empty sections may join it.
         if size != 0 && state.outputs[out as usize].rva == 0 {
@@ -443,13 +446,12 @@ pub fn place(
         // old address cannot share a slot with the code that replaced it.
         // Pinned addresses outside the slot are jumps an earlier patch left,
         // which follow the code wherever it goes.
-        let pins_hold = |p: &SectionState| {
-            let start = state.outputs[p.out as usize].rva + p.off;
+        let clear = |start: u64, capacity: u64| {
             section_pins.get(&si).is_none_or(|pins| {
-                pins.iter()
-                    .all(|&(value, rva)| rva == start + value || !(start..start + p.capacity.max(1)).contains(&rva))
+                pins.iter().all(|&(value, rva)| rva == start + value || !(start..start + capacity).contains(&rva))
             })
         };
+        let pins_hold = |p: &SectionState| clear(state.outputs[p.out as usize].rva + p.off, p.capacity.max(1));
         let code = header.characteristics & IMAGE_SCN_CNT_CODE != 0;
         // An entry of a table between markers keeps its place in the table.
         let fixed = bald_pe_incr_refs::policy::fixed_position(name)
@@ -466,10 +468,7 @@ pub fn place(
                 && (state.outputs[out as usize].rva + off).is_multiple_of(align);
             let capacity = slot_off + slot_capacity - off;
             let start = state.outputs[out as usize].rva + off;
-            let holds = section_pins[&si]
-                .iter()
-                .all(|&(value, rva)| rva == start + value || !(start..start + capacity).contains(&rva));
-            (!code && !fixed && fits && holds).then_some((off, capacity))
+            (!code && !fixed && fits && clear(start, capacity) && in_file(off)).then_some((off, capacity))
         });
         let projected = state
             .ordered
@@ -492,7 +491,8 @@ pub fn place(
                 if p.out == out
                     && size <= p.capacity
                     && (state.outputs[out as usize].rva + p.off).is_multiple_of(align)
-                    && pins_hold(p) =>
+                    && pins_hold(p)
+                    && in_file(p.off) =>
             {
                 reused.insert(keys[si].clone());
                 (p.off, p.capacity)
@@ -514,10 +514,7 @@ pub fn place(
                 && size != 0
                 && let Some((off, capacity, key)) =
                     gaps.take((out, state.outputs[out as usize].rva), align, size, |start, capacity| {
-                        section_pins.get(&si).is_none_or(|pins| {
-                            pins.iter()
-                                .all(|&(value, rva)| rva == start + value || !(start..start + capacity).contains(&rva))
-                        })
+                        in_file(start - state.outputs[out as usize].rva) && clear(start, capacity)
                     }) =>
             {
                 reused.insert(key);
