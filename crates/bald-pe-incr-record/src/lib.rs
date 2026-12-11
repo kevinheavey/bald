@@ -317,6 +317,13 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
             import_thunks: inputs.import_thunks,
             entry: inputs.entry,
             image: inputs.image,
+            rooted: &|name: &[u8]| {
+                name == inputs.entry.as_bytes()
+                    || p.forced_symbols.contains(&name)
+                    || p.export_requests.iter().any(|e| e.name == name || e.target == name)
+                    // A local import's pointer holds its address.
+                    || inputs.definitions.contains_key([b"__imp_".as_slice(), name].concat().as_slice())
+            },
         },
         &observed.into_inner().unwrap(),
     );

@@ -1836,6 +1836,53 @@ fn a_large_static_table_grows_in_place() {
     assert_exit(&t, 42);
 }
 
+/// A name in an empty section, which nothing refers to (the CRT's
+/// `memcpy_$fo$`), keeps no boundary: an object after it may grow.
+#[test]
+fn an_unreferenced_name_in_an_empty_section_keeps_no_boundary() {
+    if !tools() {
+        return;
+    }
+    let t = P::new();
+    let marker = t.cc("marker.s", ".section .bss,\"bw\"\n.globl marker\nmarker:\n");
+    let code = |value: u32, bss: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: movl ${value},%eax\nretq\n\
+                 .section .bss,\"bw\"\n.globl buffer\nbuffer: .zero {bss}\n"
+            ),
+        )
+    };
+    let o = code(1, 4);
+    let entry = o.to_str().unwrap().to_owned();
+    link_replacing(&t, &marker, &[&entry]);
+    code(42, 12);
+    assert_patched(&link_replacing(&t, &marker, &[&entry]), "a grown .bss after an unreferenced marker");
+    assert_exit(&t, 42);
+
+    // One something refers to is where a full link puts it, at the start of
+    // what follows it: the code returns 42 only if it is.
+    let t = P::new();
+    let marker = t.cc("marker.s", ".section .bss,\"bw\"\n.globl marker\nmarker:\n");
+    let code = |value: u32, bss: u32| {
+        t.cc(
+            "entry.s",
+            &format!(
+                ".text\n.globl entry\nentry: leaq buffer(%rip),%rax\nleaq marker(%rip),%rcx\nsubq %rcx,%rax\n\
+                 addl ${value},%eax\nretq\n.section .bss,\"bw\"\n.globl buffer\nbuffer: .zero {bss}\n"
+            ),
+        )
+    };
+    let o = code(1, 4);
+    let entry = o.to_str().unwrap().to_owned();
+    link_replacing(&t, &marker, &[&entry]);
+    assert_exit(&t, 1);
+    code(42, 12);
+    link_replacing(&t, &marker, &[&entry]);
+    assert_exit(&t, 42);
+}
+
 /// Re-placing refuses COMDATs selected by contents and a damaged state.
 #[test]
 fn re_placing_refuses_content_comdats_and_damaged_state() {
