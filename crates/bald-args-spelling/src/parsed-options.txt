@@ -235,6 +235,7 @@ long no-keep-memory
 long no-ld-generated-unwind-info
 long no-long-plt
 long no-lto-
+long no-lto-basic-block-address-map
 long no-lto-pgo-warn-mismatch
 long no-lto-unique-basic-block-section-names
 long no-lto-validate-all-vtables-have-type-infos

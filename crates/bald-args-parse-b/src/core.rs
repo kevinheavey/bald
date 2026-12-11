@@ -395,7 +395,8 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
     {
         link.target_options.retain(|&item| item != name);
         if !lld
-            || !matches!(value, "gcs=implicit" | "zicfilp=implicit" | "zicfiss=implicit") && !value.ends_with("=none")
+            || !matches!(value, "gcs=implicit" | "zicfilp=never" | "zicfilp=implicit" | "zicfiss=implicit")
+                && !value.ends_with("=none")
         {
             link.target_options.push(name);
         }

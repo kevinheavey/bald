@@ -55,6 +55,7 @@ pub fn operand_count(driver: Driver, arg: &str, next: Option<&str>) -> usize {
     if driver != Driver::Coff {
         match arg {
             "-L" | "-o" => return 1,
+            "--export" if driver == Driver::Gnu => return 0,
             "-m" => return usize::from(driver != Driver::Macho),
             joined if joined.starts_with("-L") => return 0,
             joined if driver == Driver::Gnu && joined_emulation(joined).is_some() => return 0,

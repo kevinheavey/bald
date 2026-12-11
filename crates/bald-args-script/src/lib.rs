@@ -903,26 +903,12 @@ fn set_address_overrides(
         segments,
     });
 }
-pub fn expand_sysroot_inputs(inputs: &mut [Input<'_>], sysroot: Option<&Path>, lld: bool) {
+pub fn expand_sysroot_inputs(inputs: &mut [Input<'_>], sysroot: Option<&Path>) {
     for input in inputs {
         if let InputKind::File(path) = &mut input.kind
             && (path.starts_with('=') || path.starts_with("$SYSROOT") || path.starts_with("${SYSROOT}"))
         {
-            let value = if lld && path.starts_with('=') {
-                let mut value = sysroot.unwrap_or(Path::new("")).as_os_str().to_os_string();
-                value.push("/");
-                value.push(path.strip_prefix('=').unwrap());
-                PathBuf::from(value)
-            } else if sysroot.is_some() {
-                bald_args_values::expand_sysroot_path(Path::new(path.as_ref()), sysroot)
-            } else {
-                std::path::PathBuf::from(
-                    path.strip_prefix('=')
-                        .or_else(|| path.strip_prefix("$SYSROOT"))
-                        .or_else(|| path.strip_prefix("${SYSROOT}"))
-                        .unwrap(),
-                )
-            };
+            let value = bald_args_values::expand_sysroot_path(Path::new(path.as_ref()), sysroot);
             *path = value.to_string_lossy().into_owned().into();
         }
     }
