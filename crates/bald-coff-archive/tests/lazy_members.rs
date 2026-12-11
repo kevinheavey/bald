@@ -31,7 +31,7 @@ fn archive() -> (Vec<u8>, [u64; 3]) {
 #[test]
 fn index_only_parsing_reads_each_member_with_its_own_name() {
     let (bytes, offsets) = archive();
-    let (index, sorted, members) = Archive::parse_index(&bytes).unwrap();
+    let (index, sorted, members) = bald_test_support_par::par(|par| Archive::parse_index(par, &bytes)).unwrap();
     assert_eq!(index, vec![(b"one".as_slice(), offsets[0]), (b"two".as_slice(), offsets[1])]);
     assert!(!sorted);
     assert!(members.all().is_none(), "members are read as asked for");
@@ -50,7 +50,7 @@ fn index_only_parsing_reads_each_member_with_its_own_name() {
 #[test]
 fn a_walked_archive_still_leaves_shared_names_empty() {
     let (bytes, offsets) = archive();
-    let archive = Archive::parse(&bytes).unwrap();
+    let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
     let names: Vec<&str> = archive.names.iter().map(|name| name.as_ref()).collect();
     assert_eq!(names, ["", "", "", "solo.o"]);
     assert_eq!(archive.members.iter().map(|(at, _)| *at).skip(1).collect::<Vec<_>>(), offsets);

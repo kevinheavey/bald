@@ -14,5 +14,8 @@ bald-par.workspace = true
 hashbrown.workspace = true
 bald-name-table.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

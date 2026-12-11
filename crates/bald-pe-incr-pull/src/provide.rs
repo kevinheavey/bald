@@ -178,7 +178,7 @@ fn find(state: &State, indexes: &[usize], test: impl Fn(&CoffObject<'_>) -> bool
     }
     members.into_iter().find_map(|(path, wanted)| {
         let data = map(path)?;
-        let archive = bald_coff_archive::Archive::parse(&data).ok()?;
+        let archive = bald_par::temp_root(|par| bald_coff_archive::Archive::parse(par, &data)).ok()?;
         archive.members.iter().zip(&archive.names).find_map(|((_, member), name)| match member {
             bald_coff_archive::Member::Coff(body) => wanted
                 .iter()

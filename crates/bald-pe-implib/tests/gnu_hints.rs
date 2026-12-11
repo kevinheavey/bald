@@ -20,7 +20,7 @@ fn gnu_hints_index_named_exports_including_private_but_excluding_noname() {
     let named = symbol("c", 40);
     for exports in [vec![named.clone(), ordinal.clone(), private.clone()], vec![private, ordinal, named]] {
         let bytes = gnu_import_library(IMAGE_FILE_MACHINE_AMD64, b"hints.dll", &exports, GnuExtras::default()).unwrap();
-        let archive = Archive::parse(&bytes).unwrap();
+        let archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
         let mut hints = BTreeMap::new();
         for (_, member) in &archive.members {
             let Member::Coff(object) = member else { continue };

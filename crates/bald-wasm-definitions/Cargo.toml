@@ -14,5 +14,8 @@ bald-wasm-names.workspace = true
 rayon.workspace = true
 hashbrown.workspace = true
 
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
 [lints]
 workspace = true

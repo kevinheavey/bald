@@ -54,8 +54,8 @@ fn seal(mut bytes: Vec<u8>) -> Vec<u8> {
 /// name, which survives a rebuild that moves members), its short-import
 /// records and its bitcode. Native members the link left out may change
 /// freely as long as this does not.
-fn archive_digest(data: &[u8]) -> Option<[u8; 16]> {
-    archive_digest_of(&bald_coff_archive::Archive::parse(data).ok()?)
+fn archive_digest(par: &bald_par::Par, data: &[u8]) -> Option<[u8; 16]> {
+    archive_digest_of(&bald_coff_archive::Archive::parse(par, data).ok()?)
 }
 
 /// `archive_digest` of an archive already parsed.
@@ -127,7 +127,9 @@ pub fn record(
     } else {
         out.extend_from_slice(&[0; 16]);
     }
-    out.extend_from_slice(&image_digest.unwrap_or_else(|| bald_pe_incr_image::image::digest(image)));
+    out.extend_from_slice(
+        &image_digest.unwrap_or_else(|| bald_par::temp_root(|par| bald_pe_incr_image::image::digest(par, image))),
+    );
     out.extend_from_slice(&options.incremental_generation);
     // A GUID `--build-id` fixed stays as it is across relinks, in the image
     // and the PDB.
@@ -403,11 +405,12 @@ fn prepare_impl<D: AsRef<[u8]>, const FIXED_GEOMETRY: bool>(
     digest: Option<&dyn Fn() -> [u8; 16]>,
 ) -> Result<Plan, Miss> {
     let mut touched = Vec::new();
-    prepare_recorded(encoded, changed, image, digest, FIXED_GEOMETRY, &mut touched)
+    bald_par::temp_root(|par| prepare_recorded(par, encoded, changed, image, digest, FIXED_GEOMETRY, &mut touched))
         .map_err(|decline| Miss { changed: touched, ..decline.into() })
 }
 
 fn prepare_recorded<D: AsRef<[u8]>>(
+    par: &bald_par::Par,
     encoded: &[u8],
     changed: &BTreeMap<String, D>,
     image: &[u8],
@@ -457,13 +460,13 @@ fn prepare_recorded<D: AsRef<[u8]>>(
             continue;
         };
         let data = data.as_ref();
-        if digest == [0; 16] || archive_digest(data) != Some(digest) {
+        if digest == [0; 16] || archive_digest(par, data) != Some(digest) {
             return Err(bald_relink_reason::Decline::because(
                 bald_relink_reason::Cause::ArchiveMayReselect,
                 format!("{path} may now select different members"),
             ));
         }
-        let archive = bald_coff_archive::Archive::parse(data).map_err(|_| CORRUPT)?;
+        let archive = bald_coff_archive::Archive::parse(par, data).map_err(|_| CORRUPT)?;
         for ((_, member), name) in archive.members.iter().zip(&archive.names) {
             if let bald_coff_archive::Member::Coff(body) = member
                 && !name.is_empty()
@@ -677,7 +680,7 @@ fn prepare_recorded<D: AsRef<[u8]>>(
     if let Some(path) = changed.keys().find(|path| !seen.contains(path.as_str()) && !rebuilt.contains(&path.as_str())) {
         return Err(format!("{path} is not an object or archive of the last link").into());
     }
-    if image_hash != image_digest.map_or_else(|| bald_pe_incr_image::image::digest(image), |digest| digest()) {
+    if image_hash != image_digest.map_or_else(|| bald_pe_incr_image::image::digest(par, image), |digest| digest()) {
         return Err("the output changed since the last link".into());
     }
     let count = cur.count(8).ok_or(CORRUPT)?;
@@ -721,7 +724,7 @@ fn sort_disjoint(writes: &mut [(usize, Vec<u8>)]) -> Option<()> {
 }
 
 pub fn finish_snapshot(snapshot: Vec<u8>, image: &[u8]) -> Vec<u8> {
-    finish_snapshot_digest(snapshot, bald_pe_incr_image::image::digest(image))
+    finish_snapshot_digest(snapshot, bald_par::temp_root(|par| bald_pe_incr_image::image::digest(par, image)))
 }
 /// Finish with the digest of a fully prepared page overlay.
 pub fn finish_snapshot_digest(mut snapshot: Vec<u8>, digest: [u8; 16]) -> Vec<u8> {

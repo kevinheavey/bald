@@ -77,7 +77,9 @@ pub fn collect_serial<'a>(
 }
 
 /// Parallel form of [`collect_serial`] for `names[imported..]`.
+#[expect(clippy::too_many_arguments, reason = "the name sources, the pool and the link's Par")]
 pub fn collect<'a>(
+    par: &bald_par::Par,
     names: &mut [Option<Cow<'a, str>>],
     imported: usize,
     objects: &[Object<'a>],
@@ -98,25 +100,15 @@ pub fn collect<'a>(
         jobs.push((output, base, group));
         base += group.len() as u32;
     }
-    bald_par::temp_root(|par| {
-        par.install_in(pool, |par| {
-            par.into_iter(jobs)
-                .flat_map_iter(|(output, base, group)| {
-                    let oi = group[0].0;
-                    let mut literal = Vec::new();
-                    collect_object(
-                        output,
-                        base,
-                        NameSource::new(&objects[oi]),
-                        &ids[oi],
-                        group,
-                        demangle,
-                        &mut literal,
-                    );
-                    literal
-                })
-                .collect()
-        })
+    par.install_in(pool, |par| {
+        par.into_iter(jobs)
+            .flat_map_iter(|(output, base, group)| {
+                let oi = group[0].0;
+                let mut literal = Vec::new();
+                collect_object(output, base, NameSource::new(&objects[oi]), &ids[oi], group, demangle, &mut literal);
+                literal
+            })
+            .collect()
     })
 }
 
@@ -203,7 +195,8 @@ mod tests {
         for threads in [1, 2, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
             let mut names = vec![Some("import".into()), None, None, None, Some("synthetic".into())];
-            let literal = collect(&mut names, 1, &objects, &ids, &functions, true, &pool);
+            let literal =
+                bald_test_support_par::par(|par| collect(par, &mut names, 1, &objects, &ids, &functions, true, &pool));
             assert_eq!(names, ["import", "a", "b", "debug", "synthetic"].map(|s| Some(s.into())));
             assert_eq!(literal, [3]);
             names[1..4].fill(None);

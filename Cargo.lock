@@ -1447,6 +1447,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-test-support-par",
  "memchr",
  "rustc-hash",
 ]
@@ -1466,6 +1467,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-origin",
  "bald-par",
+ "bald-test-support-par",
  "memchr",
 ]
 
@@ -1483,6 +1485,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-codecs",
+ "bald-test-support-par",
  "bstr",
  "memchr",
  "mold-mimalloc-sys",
@@ -14165,6 +14168,7 @@ dependencies = [
  "bald-pdb-type-parallel",
  "bald-pdb-type-server",
  "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
  "tempfile",
 ]
@@ -14439,10 +14443,12 @@ dependencies = [
  "bald-binary-read",
  "bald-byte-search",
  "bald-coff-archive",
+ "bald-par",
  "bald-pe-definition-types",
  "bald-pe-implib",
  "bald-pe-implib-archive",
  "bald-pe-write-types",
+ "bald-test-support-par",
  "bstr",
 ]
 
@@ -15259,6 +15265,7 @@ dependencies = [
  "bald-pe-implib-archive",
  "bald-pe-implib-names",
  "bald-pe-write-types",
+ "bald-test-support-par",
  "bstr",
  "mold-mimalloc-sys",
 ]
@@ -15272,6 +15279,7 @@ dependencies = [
  "bald-bumpalloc",
  "bald-coff-archive",
  "bald-error",
+ "bald-test-support-par",
  "mold-mimalloc-sys",
 ]
 
@@ -15652,6 +15660,7 @@ dependencies = [
  "bald-cache-generation",
  "bald-coff",
  "bald-coff-types",
+ "bald-par",
  "bald-pdb-uses",
  "bald-pe-comdat",
  "bald-pe-incr",
@@ -20661,6 +20670,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
+ "bald-par",
  "bald-wasm-archive",
  "bald-wasm-inputs",
  "bald-wasm-names",
@@ -20839,6 +20849,7 @@ name = "bald-wasm-definitions"
 version = "3.0.0"
 dependencies = [
  "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-names",
  "hashbrown 0.15.5",
@@ -20908,6 +20919,7 @@ name = "bald-wasm-finish"
 version = "1.0.0"
 dependencies = [
  "anyhow",
+ "bald-par",
  "bald-ragged-table",
  "bald-timing",
  "bald-wasm-function-names",
@@ -20998,6 +21010,7 @@ dependencies = [
  "bald-par",
  "bald-ragged-table",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "bald-wasm-object",
  "bald-wasm-parse",
@@ -21010,6 +21023,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-input-archive",
+ "bald-par",
  "bald-wasm-binary",
  "bald-wasm-features",
  "bald-wasm-gc-types",
@@ -21507,6 +21521,7 @@ dependencies = [
  "bald-name-table",
  "bald-par",
  "bald-rayon",
+ "bald-test-support-par",
  "hashbrown 0.15.5",
 ]
 
@@ -22033,6 +22048,7 @@ dependencies = [
  "bald-par",
  "bald-ragged-table",
  "bald-rayon",
+ "bald-test-support-par",
  "bald-wasm-binary",
  "hashbrown 0.15.5",
 ]

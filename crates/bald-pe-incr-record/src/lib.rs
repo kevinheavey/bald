@@ -364,7 +364,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         machine: inputs.options.machine,
         image_base: inputs.options.image_base,
         // A patch checks the output is this image: the state may outlive it.
-        image_hash: bald_pe_incr_image::image::digest(inputs.image),
+        image_hash: bald_pe_incr_image::image::digest(par, inputs.image),
         code: inputs.code.clone(),
         outputs,
         guard: inputs.guard.clone().map(|mut guard| {

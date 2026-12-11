@@ -29,23 +29,25 @@ fn main() {
         .collect();
     let len = count.saturating_mul(1 << 20).saturating_sub(17);
     let bytes: Vec<_> = (0..if full { count } else { 0 }).map(|i| i.wrapping_mul(71) as u8).collect();
-    let base_chunks = chunk_hashes(&bytes);
-    let mut image = Image::new(&bytes);
-    if shape == "patched" && !bytes.is_empty() {
-        image.write(bytes.len() / 2, &[0xa5]).unwrap();
-    }
-    let run = || match shape {
-        "fresh" => digest(black_box(&bytes)),
-        "cached" | "patched" => black_box(&image).digest(black_box(&base_chunks)),
-        _ => digest_of(black_box(len), black_box(&chunks)),
-    };
-    let fingerprint = u128::from_le_bytes(run());
-    let start = Instant::now();
-    for _ in 0..iterations {
-        black_box(run());
-    }
-    println!(
-        "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"fingerprint\":{fingerprint}}}",
-        start.elapsed().as_nanos()
-    );
+    bald_test_support_par::par(|par| {
+        let base_chunks = chunk_hashes(par, &bytes);
+        let mut image = Image::new(&bytes);
+        if shape == "patched" && !bytes.is_empty() {
+            image.write(bytes.len() / 2, &[0xa5]).unwrap();
+        }
+        let run = || match shape {
+            "fresh" => digest(par, black_box(&bytes)),
+            "cached" | "patched" => black_box(&image).digest(par, black_box(&base_chunks)),
+            _ => digest_of(black_box(len), black_box(&chunks)),
+        };
+        let fingerprint = u128::from_le_bytes(run());
+        let start = Instant::now();
+        for _ in 0..iterations {
+            black_box(run());
+        }
+        println!(
+            "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"fingerprint\":{fingerprint}}}",
+            start.elapsed().as_nanos()
+        );
+    });
 }

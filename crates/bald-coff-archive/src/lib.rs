@@ -133,18 +133,18 @@ pub struct Archive<'a> {
 }
 
 impl<'a> Archive<'a> {
-    pub fn parse(data: &'a [u8]) -> Result<Archive<'a>> {
-        Self::parse_walking::<true>(data)
+    pub fn parse(par: &bald_par::Par, data: &'a [u8]) -> Result<Archive<'a>> {
+        Self::parse_walking(Some(par), data)
     }
 
     /// [`Self::parse`] on this thread alone: for a link that has not forked
     /// yet, which must start no thread pool (its threads' locks, held at the
     /// fork, would stay held in the child).
     pub fn parse_serial(data: &'a [u8]) -> Result<Archive<'a>> {
-        Self::parse_walking::<false>(data)
+        Self::parse_walking(None, data)
     }
 
-    fn parse_walking<const CHUNKED: bool>(data: &'a [u8]) -> Result<Archive<'a>> {
+    fn parse_walking(par: Option<&bald_par::Par>, data: &'a [u8]) -> Result<Archive<'a>> {
         if !is_archive(data) {
             bail!("not an archive");
         }
@@ -159,9 +159,7 @@ impl<'a> Archive<'a> {
             .expect("a serial walk reads linker members");
         let Walked { mut members, mut names, next, at_eof } = prefix;
         if !at_eof && next < data.len() {
-            let rest = match (CHUNKED && !thin)
-                .then(|| bald_par::temp_root(|par| walk_in_chunks(par, data, next, long_names, &linker)))
-                .flatten()
+            let rest = match par.filter(|_| !thin).and_then(|par| walk_in_chunks(par, data, next, long_names, &linker))
             {
                 Some(rest) => rest,
                 None => walk::<false>(data, next, data.len(), thin, &mut long_names, &mut linker)?
@@ -257,7 +255,7 @@ impl<'a> Members<'a> {
 impl<'a> Archive<'a> {
     /// The symbol index and the members read lazily from it; a walk of every
     /// member (`Archive::parse`) for an archive without an index.
-    pub fn parse_index(data: &'a [u8]) -> Result<(SymbolIndex<'a>, bool, Members<'a>)> {
+    pub fn parse_index(par: &bald_par::Par, data: &'a [u8]) -> Result<(SymbolIndex<'a>, bool, Members<'a>)> {
         if !is_archive(data) {
             bail!("not an archive");
         }
@@ -267,7 +265,7 @@ impl<'a> Archive<'a> {
         let mut linker = Linker::Read { index: &mut index, seen: &mut seen, sorted: &mut sorted_index };
         walk::<true>(data, ARCHIVE_MAGIC.len(), data.len(), thin, &mut long_names, &mut linker)?;
         if index.is_empty() {
-            let archive = Archive::parse(data)?;
+            let archive = Archive::parse(par, data)?;
             return Ok((archive.index, archive.sorted_index, Members::walked(archive.members, archive.names)));
         }
         Ok((index, sorted_index, Members { data, long_names, thin, walked: None }))

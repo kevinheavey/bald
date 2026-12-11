@@ -36,7 +36,7 @@ mod tests {
         for record in records {
             packed.push(record).unwrap();
         }
-        bald_codeview_types::stream(packed, hash).unwrap().0
+        bald_test_support_par::par(|par| bald_codeview_types::stream(par, packed, hash)).unwrap().0
     }
 
     fn dependency(name: &str, age: u32) -> Vec<u8> {

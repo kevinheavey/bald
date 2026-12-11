@@ -66,14 +66,6 @@ impl<'input> Names<'input> {
     /// Build archive-provider names in independent permanent shards. Canonical
     /// IDs still follow the first input occurrence, exactly like serial intern.
     pub fn parallel_inputs(
-        inputs: impl IntoIterator<Item = &'input str>,
-        capacity: usize,
-        pool: &rayon::ThreadPool,
-    ) -> (Self, Vec<usize>) {
-        bald_par::temp_root(|par| Self::parallel_inputs_in(par, inputs, capacity, pool))
-    }
-
-    fn parallel_inputs_in(
         par: &bald_par::Par,
         inputs: impl IntoIterator<Item = &'input str>,
         capacity: usize,
@@ -217,7 +209,8 @@ mod tests {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
             let mut serial = Names::default();
             let expected: Vec<_> = refs.iter().map(|name| serial.intern_input(name)).collect();
-            let (mut parallel, actual) = Names::parallel_inputs(refs.iter().copied(), refs.len(), &pool);
+            let (mut parallel, actual) =
+                bald_test_support_par::par(|par| Names::parallel_inputs(par, refs.iter().copied(), refs.len(), &pool));
             assert_eq!(actual, expected);
             assert_eq!(parallel.symbol_count(), serial.symbol_count());
             parallel.reserve(5000);
@@ -240,7 +233,9 @@ mod tests {
         let input: Vec<_> = (0..70000).map(|i| format!("unique-{i}-λ")).collect();
         for threads in [2, 8] {
             let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-            let (mut names, ids) = Names::parallel_inputs(input.iter().map(String::as_str), input.len(), &pool);
+            let (mut names, ids) = bald_test_support_par::par(|par| {
+                Names::parallel_inputs(par, input.iter().map(String::as_str), input.len(), &pool)
+            });
             assert_eq!(ids, (0..input.len()).collect::<Vec<_>>());
             assert_eq!(names.symbol_count(), input.len());
             for (id, name) in input.iter().enumerate() {

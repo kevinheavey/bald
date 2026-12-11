@@ -27,7 +27,7 @@ fn main() {
         Le::put_at::<u32>(&mut record, 4, 0x74 + i as u32 % 7);
         built.push(&record).unwrap();
     }
-    let (bytes, mut hashes) = bald_codeview_types::stream(built, 9).unwrap();
+    let (bytes, mut hashes) = bald_test_support_par::par(|par| bald_codeview_types::stream(par, built, 9)).unwrap();
     if shape == "fallback" {
         hashes.clear();
     }

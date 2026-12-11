@@ -121,15 +121,18 @@ pub fn finish(input: Finish<'_, '_>) -> Result<Linked> {
                     && pool.current_num_threads() > 1
                     && functions.first().zip(functions.last()).is_some_and(|(a, b)| a.0 != b.0)
             }) {
-                crate::function_names::collect(
-                    &mut names,
-                    function_ids[functions[0].0][functions[0].1].expect("missing function index") as usize,
-                    objects,
-                    &function_ids,
-                    &functions,
-                    opts.demangle,
-                    pool,
-                )
+                bald_par::temp_root(|par| {
+                    crate::function_names::collect(
+                        par,
+                        &mut names,
+                        function_ids[functions[0].0][functions[0].1].expect("missing function index") as usize,
+                        objects,
+                        &function_ids,
+                        &functions,
+                        opts.demangle,
+                        pool,
+                    )
+                })
             } else {
                 crate::function_names::collect_serial(&mut names, objects, &function_ids, &functions, opts.demangle)
             };

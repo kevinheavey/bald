@@ -88,11 +88,13 @@ fn once<'d, D: AsRef<[u8]>>(
     // Hashed in parallel: outside the cell's initializer, which must not wait on parallel work.
     if source.chunks.get().is_none() {
         let read = source.file.map(bald_parallel_reads::ParallelReads::new);
-        let hashes = (read.as_ref())
-            .and_then(|reads| {
-                image::chunk_hashes_reading(output.len(), |buffer, at| reads.read_exact_at(buffer, at).is_ok())
-            })
-            .unwrap_or_else(|| image::chunk_hashes(output));
+        let hashes = bald_par::temp_root(|par| {
+            (read.as_ref())
+                .and_then(|reads| {
+                    image::chunk_hashes_reading(par, output.len(), |buffer, at| reads.read_exact_at(buffer, at).is_ok())
+                })
+                .unwrap_or_else(|| image::chunk_hashes(par, output))
+        });
         let _ = source.chunks.set(hashes);
     }
     let chunks = source.chunks.wait();
@@ -287,10 +289,12 @@ fn once<'d, D: AsRef<[u8]>>(
             .collect();
         // Debug libraries' indexes run to millions of names: parse them in
         // parallel, keeping their order.
+        use bald_par::ParIteratorExt as _;
         use rayon::prelude::*;
         let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = bald_par::temp_root(|par| {
-            let parse = |(path, data)| Some((path, bald_coff_archive::Archive::parse(data).ok()?));
-            par.into_iter(reads).filter_map(parse).collect()
+            par.into_iter(reads)
+                .filter_map_par(|par, (path, data)| Some((path, bald_coff_archive::Archive::parse(par, data).ok()?)))
+                .collect()
         });
         if let Some(reason) = pull::shadowed(&state, &archives, &new_references) {
             return Err(Miss::proof(reason, cold));
@@ -726,7 +730,7 @@ fn finish(
     }
     image.discard_unchanged_pages();
     let _ = image.refresh_pe_checksum()?;
-    state.image_hash = image.digest(tables.chunks);
+    state.image_hash = bald_par::temp_root(|par| image.digest(par, tables.chunks));
     let (writes, len) = image.into_writes();
     state.revision = bald_cache_generation::fresh();
     Ok(Patched {
