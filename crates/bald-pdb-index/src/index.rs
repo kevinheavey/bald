@@ -794,7 +794,8 @@ mod tests {
             Le::put_at(&mut record, 12, module);
             record
         };
-        let (old_a, new_a, old_b, new_b) = (module(b"a", false), module(b"a", true), module(b"b", false), module(b"b", true));
+        let (old_a, new_a, old_b, new_b) =
+            (module(b"a", false), module(b"a", true), module(b"b", false), module(b"b", true));
         let size = |s: &[u8]| s.len() as u32;
         let patches = [
             (0, procedure_patches(&old_a, size(&old_a), &new_a, size(&new_a)).unwrap()),
