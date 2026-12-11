@@ -39,6 +39,7 @@ bald-output-clone.workspace = true
 bald-output-io.workspace = true
 bald-output-retain.workspace = true
 bald-output-stat.workspace = true
+bald-par.workspace = true
 bald-performance-policy.workspace = true
 bald-relink-reason.workspace = true
 memmap2.workspace = true

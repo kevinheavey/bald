@@ -11,7 +11,7 @@ struct Order<'a> {
     combine: bool,
 }
 
-pub fn sort(bytes: &mut [u8], arch: Arch, symbols: &[Sym], lld: bool, combine: bool) {
+pub fn sort(par: &bald_par::Par, bytes: &mut [u8], arch: Arch, symbols: &[Sym], lld: bool, combine: bool) {
     let irelative = bald_elf_arch_dynamic::r_irelative(arch);
     let order = Order {
         relative: bald_elf_arch_dynamic::r_relative(arch),
@@ -24,13 +24,13 @@ pub fn sort(bytes: &mut [u8], arch: Arch, symbols: &[Sym], lld: bool, combine: b
     // Dynamic records are staged little-endian, even for a big-endian target;
     // their owner swaps the complete table after ordering. Constant widths let
     // LLVM use direct integer loads in the repeatedly evaluated key.
-    bald_par::temp_root(|par| match arch.reloc_entry_size() {
+    match arch.reloc_entry_size() {
         8 => records::<8, 4, false>(par, bytes, &order),
         12 => records::<12, 4, false>(par, bytes, &order),
         16 => records::<16, 8, false>(par, bytes, &order),
         24 => records::<24, 8, false>(par, bytes, &order),
         _ => unreachable!("ELF relocation record size"),
-    })
+    }
 }
 
 fn records<const N: usize, const WIDTH: usize, const BIG: bool>(

@@ -27,6 +27,10 @@ pub struct BuiltSymtab {
 }
 
 pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
+    bald_par::temp_root(|par| build_symtab_in(par, input))
+}
+
+fn build_symtab_in(par: &Par, input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
     let input = &View::new(input);
     let mut builder = SymtabBuilder::new();
     let header_name = input.header_symbol;
@@ -64,58 +68,56 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
     // one waits, so it gathers everything first; so does a link admitted to
     // one worker by its build's job slots, whose gated workers would wait
     // for the gate's stall check (50 ms) before gathering.
-    let (debug_map, later) = bald_par::temp_root(|par| -> Result<_> {
-        Ok(if !input.debug_map {
-            (Ok(()), gather_later(par))
-        } else if rayon::current_num_threads() < 2 || bald_execution::parallelism() < 2 {
-            let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
-            let events =
-                records::per_object(par, input, bald_macho_debug::OsoPathResolver::default, |paths, id, object| {
-                    records::debug_map(input, &common_owners, paths, id, object)
-                })?;
-            (builder.write_debug_map(input, events), gather_later(par))
-        } else {
-            let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
-            let slots: Vec<Once<Result<Vec<Event<'_>>>>> = input.objects.iter().map(|_| Once::new()).collect();
-            let later = Once::new();
-            let (ready, gathered) = std::sync::mpsc::channel();
-            let placed = par.in_place_scope(|_, scope| {
-                let (slots, later, common_owners) = (&slots, &later, &common_owners);
-                scope.spawn(move |par, _| {
-                    let gather_debug = move |par: &Par| {
-                        // Objects are taken in order, so they finish about in
-                        // the order they are placed.
-                        par.bridge(0..slots.len()).for_each_init(
-                            || (bald_macho_debug::OsoPathResolver::default(), ready.clone()),
-                            |(paths, ready), index| {
-                                let object = &input.objects[index];
-                                let id = ObjectId::from_usize_unchecked(index);
-                                let _ = slots[index].set(records::debug_map(input, common_owners, paths, id, object));
-                                let _ = ready.send(());
-                            },
-                        );
-                    };
-                    let _ = later.set(par.join(gather_debug, gather_later).1);
-                });
-                builder.write_debug_map_streamed(input, slots, &gathered)
+    let (debug_map, later) = if !input.debug_map {
+        (Ok(()), gather_later(par))
+    } else if rayon::current_num_threads() < 2 || bald_execution::parallelism() < 2 {
+        let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
+        let events =
+            records::per_object(par, input, bald_macho_debug::OsoPathResolver::default, |paths, id, object| {
+                records::debug_map(input, &common_owners, paths, id, object)
+            })?;
+        (builder.write_debug_map(par, input, events), gather_later(par))
+    } else {
+        let common_owners = input.common_syms.iter().map(|s| (s.name, s.object)).collect();
+        let slots: Vec<Once<Result<Vec<Event<'_>>>>> = input.objects.iter().map(|_| Once::new()).collect();
+        let later = Once::new();
+        let (ready, gathered) = std::sync::mpsc::channel();
+        let placed = par.in_place_scope(|par, scope| {
+            let (slots, later, common_owners) = (&slots, &later, &common_owners);
+            scope.spawn(move |par, _| {
+                let gather_debug = move |par: &Par| {
+                    // Objects are taken in order, so they finish about in
+                    // the order they are placed.
+                    par.bridge(0..slots.len()).for_each_init(
+                        || (bald_macho_debug::OsoPathResolver::default(), ready.clone()),
+                        |(paths, ready), index| {
+                            let object = &input.objects[index];
+                            let id = ObjectId::from_usize_unchecked(index);
+                            let _ = slots[index].set(records::debug_map(input, common_owners, paths, id, object));
+                            let _ = ready.send(());
+                        },
+                    );
+                };
+                let _ = later.set(par.join(gather_debug, gather_later).1);
             });
-            let placed = placed.and_then(|placed| {
-                placed.map_err(|failed| {
-                    slots
-                        .into_iter()
-                        .nth(failed)
-                        .and_then(|slot| slot.into_inner())
-                        .and_then(Result::err)
-                        .unwrap_or_else(|| anyhow::anyhow!("Mach-O debug-map gathering stopped before object {failed}"))
-                })
-            });
-            (placed, later.into_inner().context("Mach-O symbol gathering did not finish")?)
-        })
-    })?;
+            builder.write_debug_map_streamed(par, input, slots, &gathered)
+        });
+        let placed = placed.and_then(|placed| {
+            placed.map_err(|failed| {
+                slots
+                    .into_iter()
+                    .nth(failed)
+                    .and_then(|slot| slot.into_inner())
+                    .and_then(Result::err)
+                    .unwrap_or_else(|| anyhow::anyhow!("Mach-O debug-map gathering stopped before object {failed}"))
+            })
+        });
+        (placed, later.into_inner().context("Mach-O symbol gathering did not finish")?)
+    };
     debug_map?;
     let (local_events, defined_events) = later?;
     if let Some(events) = local_events {
-        builder.emit(input.names, events)?;
+        builder.emit(par, input.names, events)?;
     }
     // Selector stubs are linker-defined private symbols, independent of the
     // undefined selector names in the input objects.
@@ -147,7 +149,7 @@ pub fn build_symtab(input: &SymtabInputs<'_>) -> Result<BuiltSymtab> {
     let mut nlocal =
         u32::try_from(builder.nlists.len()).map_err(|e| int_context(e, "too many local Mach-O symbols"))?;
 
-    builder.emit(input.names, defined_events)?;
+    builder.emit(par, input.names, defined_events)?;
     builder.write_common_symbols::<false>(input)?;
     if !header_is_local {
         builder.write_header_symbol::<true>(header_name, text_section, input.base)?;
@@ -214,11 +216,11 @@ impl<'data> SymtabBuilder<'data> {
         Ok(offset)
     }
 
-    fn write_debug_map(&mut self, input: &View<'_, 'data>, events: Vec<Vec<Event<'data>>>) -> Result<()> {
+    fn write_debug_map(&mut self, par: &Par, input: &View<'_, 'data>, events: Vec<Vec<Event<'data>>>) -> Result<()> {
         for path in input.ast_paths {
             self.push_ast(path.as_bytes())?;
         }
-        self.emit(input.names, events)
+        self.emit(par, input.names, events)
     }
 
     /// `write_debug_map`, placing each object's events as soon as they and
@@ -227,6 +229,7 @@ impl<'data> SymtabBuilder<'data> {
     /// events are missing or failed to gather.
     fn write_debug_map_streamed<'s>(
         &mut self,
+        par: &Par,
         input: &View<'_, 'data>,
         slots: &'s [Once<Result<Vec<Event<'data>>>>],
         gathered: &std::sync::mpsc::Receiver<()>,
@@ -254,7 +257,7 @@ impl<'data> SymtabBuilder<'data> {
                 None => {}
             }
         }
-        commit_pending(&mut self.strtab, pending);
+        commit_pending(par, &mut self.strtab, pending);
         Ok(Ok(()))
     }
 
@@ -277,13 +280,13 @@ impl<'data> SymtabBuilder<'data> {
 
     /// Intern and append each object's events in object order. Names are
     /// placed in order but copied into the table afterwards, in parallel.
-    fn emit(&mut self, names: &NameTable, events: Vec<Vec<Event<'data>>>) -> Result<()> {
+    fn emit(&mut self, par: &Par, names: &NameTable, events: Vec<Vec<Event<'data>>>) -> Result<()> {
         self.reserve(names, events.iter().map(Vec::len).sum());
         let mut pending = Pending::new(self.strtab.len());
         for event in events.iter().flatten() {
             self.emit_event(names, event, &mut pending)?;
         }
-        commit_pending(&mut self.strtab, pending);
+        commit_pending(par, &mut self.strtab, pending);
         Ok(())
     }
 

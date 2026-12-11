@@ -508,7 +508,7 @@ fn write_tail_in(
                 units.iter().map(|unit| (unit.string_offset, unit.entries)).collect();
             // SAFETY: every symbol unit has joined; the table is this pass's.
             let strings = unsafe { view.1.range(0..strtab_len) };
-            let (chunks, hashed) = bald_output_strtab::write(&names, strings, strtab_off as usize, hash_id);
+            let (chunks, hashed) = bald_output_strtab::write(par, &names, strings, strtab_off as usize, hash_id);
             background = bald_output_strtab::in_background(tail, tail_off, (strtab_off, strtab_size), false)
                 .map(|(range, handle)| (range, Some((chunks, hashed)), handle));
         } else if !compare_reused {

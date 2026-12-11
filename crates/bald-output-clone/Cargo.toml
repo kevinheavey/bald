@@ -17,6 +17,7 @@ libc.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -402,8 +402,16 @@ fn emit_parts(
     bald_execution::threads::scope(|scope| -> Result<Parts> {
         let first = early_file.map(|file| {
             scope.spawn(move || -> Result<Vec<[u8; 32]>> {
-                bald_macho_linkedit::write_and_hash(file, &before_pieces, image_len..symtab_at, image_len..symtab_page)
-                    .context("cannot write the output's link-edit data")
+                bald_par::temp_root(|par| {
+                    bald_macho_linkedit::write_and_hash(
+                        par,
+                        file,
+                        &before_pieces,
+                        image_len..symtab_at,
+                        image_len..symtab_page,
+                    )
+                })
+                .context("cannot write the output's link-edit data")
             })
         });
         let symtab = build_symtab(&SymtabInputs {
@@ -530,7 +538,7 @@ fn emit_parts(
         let mut linkedit = Vec::new();
         let mut linkedit_start = image_len;
         if early_file.is_none() {
-            layout.append(&mut linkedit, image_len, &payload, file_end)?;
+            layout.append(par, &mut linkedit, image_len, &payload, file_end)?;
         }
         // The rest follows while the load commands are built, the tables moved
         // to the writer, with a copy of what precedes them on their first page.
@@ -562,12 +570,15 @@ fn emit_parts(
                     (indirect_at, bytemuck::cast_slice::<_, u8>(&indirect)),
                     (strtab_at, &strtab[..]),
                 ];
-                bald_macho_linkedit::write_and_hash(
-                    file,
-                    &pieces,
-                    symtab_at..code_signature,
-                    symtab_page..code_signature,
-                )
+                bald_par::temp_root(|par| {
+                    bald_macho_linkedit::write_and_hash(
+                        par,
+                        file,
+                        &pieces,
+                        symtab_at..code_signature,
+                        symtab_page..code_signature,
+                    )
+                })
                 .context("cannot write the output's link-edit data")
             })
         });
