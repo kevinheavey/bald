@@ -12,18 +12,20 @@ pub fn refer(state: &mut State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Resu
     if state.pseudo.is_some() {
         return refer_present(state, objects);
     }
+    use rayon::prelude::*;
     state.in_patch = objects.iter().map(|(index, _)| *index).collect();
-    let mut refs = Vec::new();
-    for (owner, object) in objects {
-        let owner = u32::try_from(*owner).map_err(|_| "pseudo owner exceeds u32")?;
-        for symbol in &object.symbols {
-            if (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
-                || bald_pe_incr_refs::policy::refers(object, symbol)
-            {
-                refs.push((name_key(object.symbol_name(symbol)), owner, symbol.section_number == 0));
-            }
-        }
-    }
+    u32::try_from(objects.iter().map(|o| o.0).max().unwrap_or(0)).map_err(|_| "pseudo owner exceeds u32")?;
+    // Each name hashed once, in parallel: Debug objects have tens of thousands.
+    let refs: Vec<_> = (objects.par_iter())
+        .flat_map(|(owner, object)| {
+            (object.symbols.par_iter())
+                .filter(|symbol| {
+                    (symbol.section_number == 0 && symbol.storage_class != IMAGE_SYM_CLASS_STATIC)
+                        || bald_pe_incr_refs::policy::refers(object, symbol)
+                })
+                .map(|symbol| (name_key(object.symbol_name(symbol)), *owner as u32, symbol.section_number == 0))
+        })
+        .collect();
     state.refer(refs);
     Ok(Vec::new())
 }

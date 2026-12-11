@@ -316,7 +316,7 @@ impl<'proof> State<'proof> {
             }
         }
         for list in [&mut self.referenced, &mut self.undefined] {
-            list.sort_unstable();
+            rayon::slice::ParallelSliceMut::par_sort_unstable(list.as_mut_slice());
             list.dedup();
         }
     }

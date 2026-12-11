@@ -950,7 +950,12 @@ parallel which records the tables hold already
 (`bald_codeview_incremental::known`) and merges only the rest in module
 order: 0.26 s to 0.13 s for a second patch of the same ten objects, again
 byte for byte. The patch takes 1.17-1.21 s against 1.46 s for the full
-link. To repeat it
+link. Timing layout's steps with `--stats` phases and timers in `place`
+then showed `scope::refer` (58 ms: every changed symbol's name hashed, the
+references sorted, on one thread), `drop::dropped` scanning the full
+link's whole referencer table, and the contents-selected COMDATs' digest,
+hashed twice per object; with those parallel or done once the patch takes
+1.12-1.18 s. To repeat it
 without recompiling, stash the five libraries commit 113 changes
 (clangSema, clangBasic and the three holding the revision string) at both
 commits and swap them around a full link; a copied output directory does
