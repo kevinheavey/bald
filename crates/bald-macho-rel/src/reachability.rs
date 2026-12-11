@@ -52,7 +52,11 @@ pub(super) fn plan(
         carved_records = carve_unwind_records(objects, arch, &dropped);
     }
     if !demoted.is_empty() && dropped.iter().any(|row| row.contains(&true)) {
-        bald_macho_eh_prune::prune_eh_frame(objects, |atom| !dropped[atom.object().index()][atom.section().index()]);
+        bald_par::temp_root(|par| {
+            bald_macho_eh_prune::prune_eh_frame(par, objects, |atom| {
+                !dropped[atom.object().index()][atom.section().index()]
+            })
+        });
     }
     drop_unreferenced_lsdas(objects, arch, &mut dropped, &carved_records);
     Reachability { debug_aliases, dropped, carved_records }

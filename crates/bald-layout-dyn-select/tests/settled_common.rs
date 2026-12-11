@@ -52,29 +52,32 @@ fn settled_ir_common_keeps_its_strong_provider_without_retaining_an_earlier_weak
     ];
     for settled_ir in [false, true] {
         resolution.globals[id.index()].undef_type = if settled_ir { IR_COMMON_PROVIDER } else { 0 };
-        let selected = select_needed(
-            &[],
-            &dsos,
-            &resolution,
-            SelectionOptions {
-                script_facts: None,
-                undefined_glob: &[],
-                undefined: &[],
-                gc_sections: false,
-                order: InputOrder { positional: true, file_positions: &[], dso_positions: &[1, 2] },
-                unresolved: UnresolvedPolicy {
-                    shared: true,
-                    no_undefined: false,
-                    unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                    undef_action: bald_args_elf::UndefAction::Fail,
-                    allow_shlib_undefined: true,
+        let selected = bald_test_support_par::par(|par| {
+            select_needed(
+                par,
+                &[],
+                &dsos,
+                &resolution,
+                SelectionOptions {
+                    script_facts: None,
+                    undefined_glob: &[],
+                    undefined: &[],
+                    gc_sections: false,
+                    order: InputOrder { positional: true, file_positions: &[], dso_positions: &[1, 2] },
+                    unresolved: UnresolvedPolicy {
+                        shared: true,
+                        no_undefined: false,
+                        unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                        undef_action: bald_args_elf::UndefAction::Fail,
+                        allow_shlib_undefined: true,
+                    },
+                    lld: false,
                 },
-                lld: false,
-            },
-            &ImportFlags::default(),
-            &[],
-            &[id],
-        )
+                &ImportFlags::default(),
+                &[],
+                &[id],
+            )
+        })
         .unwrap();
         assert_eq!(selected.used_dsos.contains(&DsoId::from_usize_unchecked(0)), !settled_ir);
         assert!(selected.used_dsos.contains(&DsoId::from_usize_unchecked(1)));
@@ -160,29 +163,32 @@ fn original_ir_common_provider_survives_undefined_codegen_and_both_selection_ord
         assert!(
             matches!(resolution.globals[id.index()].def, Definition::Dynamic { source, .. } if source.dso() == Some(DsoId::from_usize_unchecked(1)))
         );
-        let selected = select_needed(
-            &[],
-            &dsos,
-            &resolution,
-            SelectionOptions {
-                script_facts: None,
-                undefined_glob: &[],
-                undefined: &[],
-                gc_sections: false,
-                order: InputOrder { positional, file_positions: &[], dso_positions: &[1, 2] },
-                unresolved: UnresolvedPolicy {
-                    shared: true,
-                    no_undefined: false,
-                    unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                    undef_action: bald_args_elf::UndefAction::Fail,
-                    allow_shlib_undefined: true,
+        let selected = bald_test_support_par::par(|par| {
+            select_needed(
+                par,
+                &[],
+                &dsos,
+                &resolution,
+                SelectionOptions {
+                    script_facts: None,
+                    undefined_glob: &[],
+                    undefined: &[],
+                    gc_sections: false,
+                    order: InputOrder { positional, file_positions: &[], dso_positions: &[1, 2] },
+                    unresolved: UnresolvedPolicy {
+                        shared: true,
+                        no_undefined: false,
+                        unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                        undef_action: bald_args_elf::UndefAction::Fail,
+                        allow_shlib_undefined: true,
+                    },
+                    lld: false,
                 },
-                lld: false,
-            },
-            &ImportFlags::default(),
-            &[],
-            &resolution.strong_dynamic_references,
-        )
+                &ImportFlags::default(),
+                &[],
+                &resolution.strong_dynamic_references,
+            )
+        })
         .unwrap();
         assert!(!selected.used_dsos.contains(&DsoId::from_usize_unchecked(0)), "order.positional={positional}");
         assert!(selected.used_dsos.contains(&DsoId::from_usize_unchecked(1)));

@@ -47,31 +47,34 @@ pub fn has_needed_libraries<'link>(
         file_positions: options.dynamic.file_input_indices,
         dso_positions: options.dynamic.dso_input_indices,
     };
-    let used = bald_layout_dyn_select::selection::select_needed(
-        files,
-        dsos,
-        resolution,
-        SelectionOptions {
-            script_facts: options.script.early_defined.map(Vec::as_slice),
-            order,
-            gc_sections: true,
-            lld: false,
-            undefined_glob: &[],
-            undefined: options.dynamic.undefined,
-            // This probe decides presence, not diagnostics. The ordinary final
-            // selector retains its full unresolved/version checks after GC.
-            unresolved: UnresolvedPolicy {
-                undef_action: bald_args_elf::UndefAction::Fail,
-                shared: true,
-                no_undefined: false,
-                unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                allow_shlib_undefined: true,
+    let used = bald_par::temp_root(|par| {
+        bald_layout_dyn_select::selection::select_needed(
+            par,
+            files,
+            dsos,
+            resolution,
+            SelectionOptions {
+                script_facts: options.script.early_defined.map(Vec::as_slice),
+                order,
+                gc_sections: true,
+                lld: false,
+                undefined_glob: &[],
+                undefined: options.dynamic.undefined,
+                // This probe decides presence, not diagnostics. The ordinary final
+                // selector retains its full unresolved/version checks after GC.
+                unresolved: UnresolvedPolicy {
+                    undef_action: bald_args_elf::UndefAction::Fail,
+                    shared: true,
+                    no_undefined: false,
+                    unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                    allow_shlib_undefined: true,
+                },
             },
-        },
-        &ImportFlags::default(),
-        &[],
-        &[],
-    )?;
+            &ImportFlags::default(),
+            &[],
+            &[],
+        )
+    })?;
     Ok(!used.used_dsos.is_empty())
 }
 

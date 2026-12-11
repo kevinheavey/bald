@@ -591,8 +591,9 @@ pub fn bin_finish<'link>(inputs: BinInputs<'_, 'link>, core: BinCore<'link>) -> 
         osec.size = 16 + size;
         Some(MetadataSection::new(s, gnu_properties))
     };
-    let sframe =
-        bald_layout_bin_sframe::merge(diagnostics, files, &mut placements, &mut outsecs, opts.sframe_relocation)?;
+    let sframe = bald_par::temp_root(|par| {
+        bald_layout_bin_sframe::merge(par, diagnostics, files, &mut placements, &mut outsecs, opts.sframe_relocation)
+    })?;
     let discarded = |name: &[u8]| {
         opts.script.and_then(|sc| sc.claim_linker_made(name)) == Some(bald_script_sections::Place::Discard)
     };

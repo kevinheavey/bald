@@ -328,29 +328,36 @@ fn apply<'a>(
     // Selecting the retained libraries costs a full positional walk, so do it
     // only once an --as-needed provider actually reaches that question.
     let select = || {
-        bald_layout_dyn_select::select_dynamic_inputs(
-            files,
-            dsos,
-            resolution,
-            bald_layout_dyn_select::SelectionOptions {
-                script_facts: None,
-                undefined_glob: &[],
-                undefined: &[],
-                gc_sections: false,
-                order: bald_dso_selection_policy::order::InputOrder { positional: true, file_positions, dso_positions },
-                unresolved: bald_layout_dyn_select::UnresolvedPolicy {
-                    undef_action: bald_args_elf::UndefAction::Fail,
-                    shared: true,
-                    no_undefined: false,
-                    unresolved: bald_args_elf::Unresolved::IgnoreAll,
-                    allow_shlib_undefined: true,
+        bald_par::temp_root(|par| {
+            bald_layout_dyn_select::select_dynamic_inputs(
+                par,
+                files,
+                dsos,
+                resolution,
+                bald_layout_dyn_select::SelectionOptions {
+                    script_facts: None,
+                    undefined_glob: &[],
+                    undefined: &[],
+                    gc_sections: false,
+                    order: bald_dso_selection_policy::order::InputOrder {
+                        positional: true,
+                        file_positions,
+                        dso_positions,
+                    },
+                    unresolved: bald_layout_dyn_select::UnresolvedPolicy {
+                        undef_action: bald_args_elf::UndefAction::Fail,
+                        shared: true,
+                        no_undefined: false,
+                        unresolved: bald_args_elf::Unresolved::IgnoreAll,
+                        allow_shlib_undefined: true,
+                    },
+                    lld: false,
                 },
-                lld: false,
-            },
-            &bald_layout_dyn_select::ImportFlags::default(),
-            &[],
-            &resolution.strong_dynamic_references,
-        )
+                &bald_layout_dyn_select::ImportFlags::default(),
+                &[],
+                &resolution.strong_dynamic_references,
+            )
+        })
     };
     let mut selection = None;
     let mut by_global: FxHashMap<GlobalId, Vec<usize>> = FxHashMap::default();

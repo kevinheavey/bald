@@ -53,20 +53,23 @@ fn aliases_prefixes_hash_ties_and_parallel_tables_match_stable_reference() {
                 let shape = GnuHashShape::new(count as u32, 32);
                 let mut expected: Vec<_> = (0..count).collect();
                 expected.sort_by_key(|&i| reference_hashes[prefix + i] % shape.nbucket);
-                order(
-                    DynsymTables {
-                        dynstr: &strings,
-                        dynsyms: &mut ids,
-                        name_offsets: &mut names,
-                        hashes: &mut hashes,
-                        map: &mut map,
-                        aliases: &mut aliases,
-                        versym: &mut versions,
-                        symoffset: DynamicSymbolId::from_usize_unchecked(prefix + 1),
-                    },
-                    true,
-                    false,
-                );
+                bald_test_support_par::par(|par| {
+                    order(
+                        par,
+                        DynsymTables {
+                            dynstr: &strings,
+                            dynsyms: &mut ids,
+                            name_offsets: &mut names,
+                            hashes: &mut hashes,
+                            map: &mut map,
+                            aliases: &mut aliases,
+                            versym: &mut versions,
+                            symoffset: DynamicSymbolId::from_usize_unchecked(prefix + 1),
+                        },
+                        true,
+                        false,
+                    )
+                });
                 assert_eq!(&ids[..prefix], &[GlobalId::from_u32(0), GlobalId::from_u32(1), GlobalId::from_u32(2)]);
                 let expected_globals: Vec<_> = expected
                     .iter()

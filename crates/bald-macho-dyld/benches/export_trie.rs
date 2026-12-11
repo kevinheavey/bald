@@ -81,14 +81,14 @@ fn main() {
         .build()
         .unwrap();
     let (ns, fingerprint, bytes) = bald_test_support_par::install(&pool, |_| {
-        let output = encode_exports(make());
+        let output = bald_test_support_par::par(|par| encode_exports(par, make()));
         let fingerprint = output.iter().fold(0u64, |h, &b| h.wrapping_mul(0x100000001b3).wrapping_add(u64::from(b)));
         let bytes = output.len();
         let mut elapsed = Duration::ZERO;
         for _ in 0..iterations {
             let input = make();
             let start = Instant::now();
-            let output = encode_exports(black_box(input));
+            let output = bald_test_support_par::par(|par| encode_exports(par, black_box(input)));
             elapsed += start.elapsed();
             black_box(output);
         }

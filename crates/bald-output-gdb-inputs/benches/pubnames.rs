@@ -78,17 +78,21 @@ fn main() {
     let values = [&values[..]];
     let pool = rayon::ThreadPoolBuilder::new().num_threads(1).build().unwrap();
     bald_test_support_par::install(&pool, |_| {
-        let result = collect(&files, &[], &values, &[&[0]], Arch::X86_64).unwrap();
+        let result =
+            bald_test_support_par::par(|par| collect(par, &files, &[], &values, &[&[0]], Arch::X86_64)).unwrap();
         assert_eq!(result.names.len(), units);
         assert!(result.types.is_empty());
         for (i, unit) in result.names.iter().enumerate() {
             assert_eq!(unit.unit_offset, i as u64 * 128);
             assert_eq!(unit.bytes.len(), 18);
         }
-        black_box(collect(&files, &[], &values, &[&[0]], Arch::X86_64).unwrap());
+        black_box(bald_test_support_par::par(|par| collect(par, &files, &[], &values, &[&[0]], Arch::X86_64)).unwrap());
         let start = Instant::now();
         for _ in 0..iterations {
-            black_box(collect(black_box(&files), &[], &values, &[&[0]], Arch::X86_64).unwrap());
+            black_box(
+                bald_test_support_par::par(|par| collect(par, black_box(&files), &[], &values, &[&[0]], Arch::X86_64))
+                    .unwrap(),
+            );
         }
         println!(
             "{{\"case\":\"{case}\",\"iterations\":{iterations},\"ns\":{},\"units\":{units},\"last_offset\":{}}}",

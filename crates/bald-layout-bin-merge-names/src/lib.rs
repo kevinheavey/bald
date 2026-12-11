@@ -76,17 +76,6 @@ pub struct MergeNames<'link> {
 }
 
 pub fn merge_names<'link>(
-    storage: &'link LinkStorage,
-    files: &[FileRef<'link>],
-    merge_inputs: &[InputSectionId],
-    naming: OrphanNaming,
-    representatives: &[MergeInputId],
-    frags_of: &(dyn Fn(usize) -> usize + Sync),
-) -> Result<MergeNames<'link>> {
-    bald_par::temp_root(|par| merge_names_in(par, storage, files, merge_inputs, naming, representatives, frags_of))
-}
-
-fn merge_names_in<'link>(
     par: &bald_par::Par,
     storage: &'link LinkStorage,
     files: &[FileRef<'link>],

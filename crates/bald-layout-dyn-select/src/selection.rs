@@ -15,7 +15,9 @@ use bald_resolve_types::{Definition, PositionalHistory, Resolution, StrongRefere
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use std::cmp::Reverse;
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn select_needed<'link>(
+    par: &bald_par::Par,
     files: &[FileRef<'link>],
     dsos: &[SharedObject<'link>],
     resolution: &Resolution<'link>,
@@ -58,14 +60,12 @@ pub fn select_needed<'link>(
         demands,
     );
     if options.order.positional && (resolution.has_common || !resolution.positional_history.is_empty()) {
-        bald_par::temp_root(|par| collect_history_events(par, files, dsos, resolution, options.order, &mut schedule));
+        collect_history_events(par, files, dsos, resolution, options.order, &mut schedule);
         if resolution.has_common {
             state.strong_regular_defs = Some(FxHashSet::default());
         }
     } else if !options.lld && !options.order.positional && resolution.has_common {
-        bald_par::temp_root(|par| {
-            bald_dso_selection_policy::collect_nonpositional_common(par, dsos, resolution, &mut state)
-        });
+        bald_dso_selection_policy::collect_nonpositional_common(par, dsos, resolution, &mut state)
     }
     bald_dso_selection_policy::forced::archive_demands(dsos, resolution, options.order, &mut state);
     if !options.lld {
@@ -96,9 +96,7 @@ pub fn select_needed<'link>(
     }
     schedule.events.sort_unstable_by_key(|&(at, event)| (at, !matches!(event, RegularEvent::ScriptDefinition(_))));
     let walk = (options.order, options.lld);
-    bald_par::temp_root(|par| {
-        walk_occurrences(par, (files, dsos), resolution, walk, &identities, &mut state, &mut schedule)
-    });
+    walk_occurrences(par, (files, dsos), resolution, walk, &identities, &mut state, &mut schedule);
     finish_regular_events(dsos, resolution, &mut state, &mut schedule);
     state.forgive_dso_demands(naked_dynamic_imports.iter().map(|id| resolution.globals[id.index()].name()));
     check_unresolved(dsos, options.unresolved, &state)?;

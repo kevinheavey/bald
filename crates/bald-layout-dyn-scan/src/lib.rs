@@ -94,15 +94,18 @@ pub fn drop_unneeded_exports(
     explicit_ver: &mut FxHashMap<GlobalId, (Vec<u8>, bool)>,
     bindings: (&mut GlobalSet, &mut [u8], &mut Vec<GlobalId>),
 ) {
-    bald_layout_gnu_got_exports::drop_unneeded_exports(
-        (files, dsos),
-        resolution,
-        (opts.lld_exports, opts.shared, opts.needed, opts.script, opts.dynamic_undefined_weak == Some(true)),
-        used_dsos,
-        (exports, library_exports),
-        explicit_ver,
-        bindings,
-    );
+    bald_par::temp_root(|par| {
+        bald_layout_gnu_got_exports::drop_unneeded_exports(
+            par,
+            (files, dsos),
+            resolution,
+            (opts.lld_exports, opts.shared, opts.needed, opts.script, opts.dynamic_undefined_weak == Some(true)),
+            used_dsos,
+            (exports, library_exports),
+            explicit_ver,
+            bindings,
+        )
+    });
 }
 pub fn scan_prepare(
     files: &[FileRef],
@@ -280,11 +283,14 @@ fn scan_prepare_in(
                 }
                 Some(GlobalId::from_usize_unchecked(gidx))
             };
-            exports = bald_layout_gnu_got_exports::scan_exports(
-                &resolution.globals,
-                classify,
-                collect_ifuncs.then_some(&record_ifunc),
-            );
+            exports = bald_par::temp_root(|par| {
+                bald_layout_gnu_got_exports::scan_exports(
+                    par,
+                    &resolution.globals,
+                    classify,
+                    collect_ifuncs.then_some(&record_ifunc),
+                )
+            });
             if has_symver.load(Ordering::Relaxed) {
                 if lld_exports && !shared {
                     let defaults: FxHashSet<_> = exports
@@ -349,11 +355,14 @@ fn scan_prepare_in(
                     symver.map(|(version, default)| (version.to_vec(), default)),
                 ))
             };
-            let classified = bald_layout_gnu_got_exports::scan_exports(
-                &resolution.globals,
-                classify,
-                collect_ifuncs.then_some(&record_ifunc),
-            );
+            let classified = bald_par::temp_root(|par| {
+                bald_layout_gnu_got_exports::scan_exports(
+                    par,
+                    &resolution.globals,
+                    classify,
+                    collect_ifuncs.then_some(&record_ifunc),
+                )
+            });
             exports.reserve(classified.len());
             explicit_ver.reserve(classified.len().min(64));
             for (gidx, version, symver) in classified {

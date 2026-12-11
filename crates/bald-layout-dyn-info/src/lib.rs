@@ -259,20 +259,23 @@ pub fn build_dyn_info(request: DynInfoRequest<'_>) -> Result<DynamicMetadata> {
         },
     )?;
     let mut copy_aliases = aliases.records;
-    bald_layout_dyn_gnu_order::order(
-        bald_layout_dyn_gnu_order::DynsymTables {
-            dynstr: &symbols.dynstr,
-            dynsyms: &mut symbols.dynsyms,
-            name_offsets: &mut symbols.name_offsets,
-            hashes: &mut symbols.hashes,
-            map: &mut symbols.map,
-            aliases: &mut copy_aliases,
-            versym: &mut requirements.symbols,
-            symoffset: gnu_hash_symoffset,
-        },
-        options.hash_style != bald_args_elf::HashStyle::Sysv,
-        options.hash_style != bald_args_elf::HashStyle::Gnu,
-    );
+    bald_par::temp_root(|par| {
+        bald_layout_dyn_gnu_order::order(
+            par,
+            bald_layout_dyn_gnu_order::DynsymTables {
+                dynstr: &symbols.dynstr,
+                dynsyms: &mut symbols.dynsyms,
+                name_offsets: &mut symbols.name_offsets,
+                hashes: &mut symbols.hashes,
+                map: &mut symbols.map,
+                aliases: &mut copy_aliases,
+                versym: &mut requirements.symbols,
+                symoffset: gnu_hash_symoffset,
+            },
+            options.hash_style != bald_args_elf::HashStyle::Sysv,
+            options.hash_style != bald_args_elf::HashStyle::Gnu,
+        )
+    });
     bald_layout_dyn_copies::allocate(
         (&mut imports.copies, &mut copy_aliases),
         &displaced,

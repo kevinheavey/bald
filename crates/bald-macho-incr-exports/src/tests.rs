@@ -12,11 +12,12 @@ fn export(name: &[u8], addr: u64, weak: bool) -> Export<'_> {
 fn looks_up_and_decodes_what_the_encoder_writes() {
     assert_eq!(super::flags(&[], b"_missing"), Ok(None));
     assert!(super::flags(&[0], b"_missing").is_err());
-    let trie = bald_macho_dyld::encode_exports(vec![
-        export(b"_main", 0x4000, false),
-        export(b"_mainly", 0x4010, true),
-        export(b"_other", 0x4020, false),
-    ]);
+    let trie = bald_test_support_par::par(|par| {
+        bald_macho_dyld::encode_exports(
+            par,
+            vec![export(b"_main", 0x4000, false), export(b"_mainly", 0x4010, true), export(b"_other", 0x4020, false)],
+        )
+    });
     assert_eq!(lookup(&trie, b"_main"), Some(Some((0, 0x4000))));
     assert_eq!(lookup(&trie, b"_mainly"), Some(Some((4, 0x4010))));
     assert_eq!(lookup(&trie, b"_mai"), Some(None));
@@ -49,20 +50,23 @@ fn streaming_edges_preserve_valid_lookup_and_decode_order() {
                     }
                 })
                 .collect();
-            let trie = bald_macho_dyld::encode_exports(
-                names
-                    .iter()
-                    .enumerate()
-                    .map(|(i, name)| Export {
-                        name,
-                        addr: u64::MAX - i as u64,
-                        weak: i % 3 == 0,
-                        thread_local: i % 5 == 0,
-                        absolute: false,
-                        reexport: None,
-                    })
-                    .collect(),
-            );
+            let trie = bald_test_support_par::par(|par| {
+                bald_macho_dyld::encode_exports(
+                    par,
+                    names
+                        .iter()
+                        .enumerate()
+                        .map(|(i, name)| Export {
+                            name,
+                            addr: u64::MAX - i as u64,
+                            weak: i % 3 == 0,
+                            thread_local: i % 5 == 0,
+                            absolute: false,
+                            reexport: None,
+                        })
+                        .collect(),
+                )
+            });
             let expected: BTreeMap<_, _> = names
                 .iter()
                 .enumerate()
@@ -111,11 +115,12 @@ fn malformed_later_edges_and_empty_labels_read_without_panicking() {
     assert_eq!(decode(&[]), Some(Vec::new()));
     assert_eq!(decode(&[0, 0]), Some(Vec::new()));
     assert_eq!(lookup(&[0, 0], b"a"), Some(None));
-    let valid = bald_macho_dyld::encode_exports(vec![
-        export(b"_a", 1, false),
-        export(b"_ab", 2, true),
-        export(b"_other", 3, false),
-    ]);
+    let valid = bald_test_support_par::par(|par| {
+        bald_macho_dyld::encode_exports(
+            par,
+            vec![export(b"_a", 1, false), export(b"_ab", 2, true), export(b"_other", 3, false)],
+        )
+    });
     for end in 0..valid.len() {
         let bytes = &valid[..end];
         let _ = decode(bytes);
@@ -128,11 +133,12 @@ fn malformed_later_edges_and_empty_labels_read_without_panicking() {
 
 #[test]
 fn mutated_and_arbitrary_input_never_panics() {
-    let valid = bald_macho_dyld::encode_exports(vec![
-        export(b"_a", 1, false),
-        export(b"_ab", 2, true),
-        export(b"_other", 3, false),
-    ]);
+    let valid = bald_test_support_par::par(|par| {
+        bald_macho_dyld::encode_exports(
+            par,
+            vec![export(b"_a", 1, false), export(b"_ab", 2, true), export(b"_other", 3, false)],
+        )
+    });
     for at in 0..valid.len() {
         for byte in 0..=255 {
             let mut bytes = valid.clone();
@@ -215,9 +221,12 @@ fn decoded_leaf_and_prefix_names_keep_exact_capacity() {
         name.resize(name.len() + length, b'x');
         names.push(name);
     }
-    let trie = bald_macho_dyld::encode_exports(
-        names.iter().enumerate().map(|(i, name)| export(name, i as u64, i % 2 == 0)).collect(),
-    );
+    let trie = bald_test_support_par::par(|par| {
+        bald_macho_dyld::encode_exports(
+            par,
+            names.iter().enumerate().map(|(i, name)| export(name, i as u64, i % 2 == 0)).collect(),
+        )
+    });
     let mut actual = decode(&trie).unwrap();
     actual.sort();
     let mut expected: Vec<_> =
@@ -231,8 +240,10 @@ fn decoded_leaf_and_prefix_names_keep_exact_capacity() {
 
 #[test]
 fn strong_overrides_are_distinct_from_weak_exports() {
-    let strong = bald_macho_dyld::encode_exports(vec![export(b"_hook", 16, false), export(b"_other", 32, false)]);
-    let weak = bald_macho_dyld::encode_exports(vec![export(b"_hook", 16, true)]);
+    let strong = bald_test_support_par::par(|par| {
+        bald_macho_dyld::encode_exports(par, vec![export(b"_hook", 16, false), export(b"_other", 32, false)])
+    });
+    let weak = bald_test_support_par::par(|par| bald_macho_dyld::encode_exports(par, vec![export(b"_hook", 16, true)]));
     let names = [b"_hook".to_vec()].into_iter().collect();
     assert_eq!(super::strong_overrides(&strong, &names).unwrap(), [b"_hook".to_vec()]);
     assert!(!super::has_weak(&strong).unwrap());

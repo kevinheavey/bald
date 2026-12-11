@@ -344,12 +344,17 @@ pub fn assign_addresses<'link>(
             .any(|id| resolution.globals[id.index()].lost_copy != bald_resolve_types::LostCopy::None);
     let relocation_needed = if gc_undefined || all_relocation_needed {
         let candidates = (!all_relocation_needed && resolution.undefined_assigned.is_empty()).then(|| {
-            gc_relocation_candidates(
-                resolution,
-                layout.synthetic.dyn_info.as_ref().map(|info| &info.metadata.dynsym_map),
-            )
+            bald_par::temp_root(|par| {
+                gc_relocation_candidates(
+                    par,
+                    resolution,
+                    layout.synthetic.dyn_info.as_ref().map(|info| &info.metadata.dynsym_map),
+                )
+            })
         });
-        relocation_globals(files, &layout.sections.placements, resolution, &layout.synthetic.eh, candidates)?
+        bald_par::temp_root(|par| {
+            relocation_globals(par, files, &layout.sections.placements, resolution, &layout.synthetic.eh, candidates)
+        })?
     } else {
         Vec::new()
     };
@@ -427,42 +432,53 @@ pub fn assign_addresses<'link>(
     let globals = resolution.globals.len();
     let mut global_records = if prep.emit_symtab {
         if fast_regular_globals {
-            GlobalRecords::Fast(collect_global_records(
-                (&mut resolution.globals, resolution.values.all_mut(globals)),
-                &resolution.gc_dead_globals,
-                symbols_per_task,
-                |index, (global, value)| {
-                    let record = if relaxing {
-                        resolve_context.resolve_fast::<true>(index, (global, value))
-                    } else {
-                        resolve_context.resolve_fast::<false>(index, (global, value))
-                    }?;
-                    Ok(record.filter(|_| keep_record(index, global)).map(|record| unversioned(index, record, global)))
-                },
-                |global, stage| resolve_context.prefetch(global, stage),
-            )?)
+            GlobalRecords::Fast(bald_par::temp_root(|par| {
+                collect_global_records(
+                    par,
+                    (&mut resolution.globals, resolution.values.all_mut(globals)),
+                    &resolution.gc_dead_globals,
+                    symbols_per_task,
+                    |index, (global, value)| {
+                        let record = if relaxing {
+                            resolve_context.resolve_fast::<true>(index, (global, value))
+                        } else {
+                            resolve_context.resolve_fast::<false>(index, (global, value))
+                        }?;
+                        Ok(record
+                            .filter(|_| keep_record(index, global))
+                            .map(|record| unversioned(index, record, global)))
+                    },
+                    |global, stage| resolve_context.prefetch(global, stage),
+                )
+            })?)
         } else {
-            GlobalRecords::General(collect_global_records(
-                (&mut resolution.globals, resolution.values.all_mut(globals)),
-                &resolution.gc_dead_globals,
-                symbols_per_task,
-                |index, (global, value)| {
-                    let record = resolve_context.resolve_general(index, (global, value))?;
-                    Ok(record.filter(|_| keep_record(index, global)))
-                },
-                |global, stage| resolve_context.prefetch(global, stage),
-            )?)
+            GlobalRecords::General(bald_par::temp_root(|par| {
+                collect_global_records(
+                    par,
+                    (&mut resolution.globals, resolution.values.all_mut(globals)),
+                    &resolution.gc_dead_globals,
+                    symbols_per_task,
+                    |index, (global, value)| {
+                        let record = resolve_context.resolve_general(index, (global, value))?;
+                        Ok(record.filter(|_| keep_record(index, global)))
+                    },
+                    |global, stage| resolve_context.prefetch(global, stage),
+                )
+            })?)
         }
     } else {
         // No records, but the same staged prefetches: each global's defining
         // symbol and its placement are scattered, cold reads.
-        collect_global_records(
-            (&mut resolution.globals, resolution.values.all_mut(globals)),
-            &resolution.gc_dead_globals,
-            symbols_per_task,
-            |index, global| resolve_context.resolve_general(index, global).map(|_| None::<()>),
-            |global, stage| resolve_context.prefetch(global, stage),
-        )?;
+        bald_par::temp_root(|par| {
+            collect_global_records(
+                par,
+                (&mut resolution.globals, resolution.values.all_mut(globals)),
+                &resolution.gc_dead_globals,
+                symbols_per_task,
+                |index, global| resolve_context.resolve_general(index, global).map(|_| None::<()>),
+                |global, stage| resolve_context.prefetch(global, stage),
+            )
+        })?;
         GlobalRecords::General(Vec::new())
     };
     bald_layout_assign_records::finish_records(&mut global_records, resolution, &resolve_context);
@@ -691,36 +707,42 @@ pub fn assign_addresses<'link>(
                         };
                         let visibility = |symbol, local| symtab_visibility::<$lld>(symbol, local);
                         match &global_records {
-                            GlobalRecords::General(records) => compact_global_records(
-                                records,
-                                &global_order,
-                                prep.record_origins,
-                                |record| local_record(&record.symbol, record.name),
-                                |record, is_local| {
-                                    let symbol = symtab_record_unless(
-                                        visibility(record.symbol, is_local),
-                                        record.name,
-                                        is_local,
-                                        versions,
-                                        || {
-                                            resolution.lookup_idx(record.name).is_some_and(|id| {
-                                                matches!(
-                                                    resolution.globals[id.index()].def,
-                                                    Definition::Absolute { .. } | Definition::LinkerDefined
-                                                ) || resolution.is_defsym_alias(id)
-                                            })
-                                        },
-                                    );
-                                    (symbol, record.origin)
-                                },
-                            ),
-                            GlobalRecords::Fast(records) => compact_global_records(
-                                records,
-                                &global_order,
-                                false,
-                                |record| local_record(&record.symbol, record.name),
-                                |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
-                            ),
+                            GlobalRecords::General(records) => bald_par::temp_root(|par| {
+                                compact_global_records(
+                                    par,
+                                    records,
+                                    &global_order,
+                                    prep.record_origins,
+                                    |record| local_record(&record.symbol, record.name),
+                                    |record, is_local| {
+                                        let symbol = symtab_record_unless(
+                                            visibility(record.symbol, is_local),
+                                            record.name,
+                                            is_local,
+                                            versions,
+                                            || {
+                                                resolution.lookup_idx(record.name).is_some_and(|id| {
+                                                    matches!(
+                                                        resolution.globals[id.index()].def,
+                                                        Definition::Absolute { .. } | Definition::LinkerDefined
+                                                    ) || resolution.is_defsym_alias(id)
+                                                })
+                                            },
+                                        );
+                                        (symbol, record.origin)
+                                    },
+                                )
+                            }),
+                            GlobalRecords::Fast(records) => bald_par::temp_root(|par| {
+                                compact_global_records(
+                                    par,
+                                    records,
+                                    &global_order,
+                                    false,
+                                    |record| local_record(&record.symbol, record.name),
+                                    |r, local| (gnu_symtab_record(visibility(r.symbol, local), r.name, local), None),
+                                )
+                            }),
                         }
                     }};
                 }

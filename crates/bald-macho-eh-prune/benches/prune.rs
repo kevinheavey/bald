@@ -80,12 +80,14 @@ fn main() {
         for _ in 0..iterations {
             let mut objects = [object(bytes.clone(), relocs.clone())];
             let start = Instant::now();
-            prune_eh_frame(black_box(&mut objects), |atom| match shape {
-                "live" => true,
-                "dead" | "single" => false,
-                "sparse" => atom.section().index().is_multiple_of(16),
-                "mostly-live" => !atom.section().index().is_multiple_of(256),
-                _ => !atom.section().index().is_multiple_of(2),
+            bald_test_support_par::par(|par| {
+                prune_eh_frame(par, black_box(&mut objects), |atom| match shape {
+                    "live" => true,
+                    "dead" | "single" => false,
+                    "sparse" => atom.section().index().is_multiple_of(16),
+                    "mostly-live" => !atom.section().index().is_multiple_of(256),
+                    _ => !atom.section().index().is_multiple_of(2),
+                })
             });
             elapsed += start.elapsed();
             // Hash every output byte and relocation outside the timer.

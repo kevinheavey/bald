@@ -102,11 +102,12 @@ pub fn append(
 /// Classify in index order, parallel only above the measured threshold.
 #[inline]
 fn scan_globals<'g, T: Send>(
+    par: &bald_par::Par,
     globals: &'g [bald_resolve_types::Global],
     classify: impl Fn((usize, &'g bald_resolve_types::Global)) -> Option<T> + Sync + Send,
 ) -> Vec<T> {
     if bald_performance_policy::symbols::PRODUCTION.parallel_export_scan(globals.len()) {
-        bald_par::temp_root(|par| par.iter(globals).enumerate().filter_map(classify).collect())
+        par.iter(globals).enumerate().filter_map(classify).collect()
     } else {
         globals.iter().enumerate().filter_map(classify).collect()
     }
@@ -119,7 +120,9 @@ pub fn enabled(arch: bald_elf_types::Arch, blocked: bool, loader: bool) -> bool 
     !blocked && loader && arch == bald_elf_types::Arch::S390x
 }
 
+#[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn drop_unneeded_exports(
+    par: &bald_par::Par,
     (files, dsos): (&[FileRef], &[bald_dynamic::SharedObject]),
     resolution: &Resolution,
     (lld_exports, shared, needed, script, dynamic_weak): (
@@ -153,12 +156,12 @@ pub fn drop_unneeded_exports(
             let names: Vec<&[u8]> = (kept.libraries(dsos, needed).into_iter())
                 .flat_map(|dso| bald_dynamic::export_candidate_names(std::slice::from_ref(dso), &[]))
                 .collect();
-            let found: Vec<GlobalId> = bald_par::temp_root(|par| {
+            let found: Vec<GlobalId> = {
                 (par.iter(&names))
                     .filter_map(|name| resolution.lookup_idx(name))
                     .map(|gidx| exported_spelling(files, resolution, gidx))
                     .collect()
-            });
+            };
             found.into_iter().collect()
         };
         let mut index = 0;
@@ -238,14 +241,15 @@ fn executable_tls_backend(machine: u16, pie: bool) -> Option<bool> {
 /// Each choice keeps its own loop rather than testing `record` per global.
 #[inline]
 pub fn scan_exports<'g, T: Send>(
+    par: &bald_par::Par,
     globals: &'g [Global],
     classify: impl Fn((usize, &'g Global)) -> Option<T> + Sync + Send,
     record: Option<&(impl Fn(&Global) + Sync)>,
 ) -> Vec<T> {
     let Some(record) = record else {
-        return scan_globals(globals, classify);
+        return scan_globals(par, globals, classify);
     };
-    scan_globals(globals, |entry: (usize, &'g Global)| {
+    scan_globals(par, globals, |entry: (usize, &'g Global)| {
         let result = classify(entry);
         if result.is_some() {
             record(entry.1);

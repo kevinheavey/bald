@@ -16,20 +16,23 @@ fn main() {
             _ => panic!("unknown shape"),
         })
         .collect();
-    let trie = encode_exports(
-        names
-            .iter()
-            .enumerate()
-            .map(|(i, name)| Export {
-                name,
-                addr: 0x4000 + i as u64 * 16,
-                weak: i % 3 == 0,
-                thread_local: false,
-                absolute: false,
-                reexport: None,
-            })
-            .collect(),
-    );
+    let trie = bald_test_support_par::par(|par| {
+        encode_exports(
+            par,
+            names
+                .iter()
+                .enumerate()
+                .map(|(i, name)| Export {
+                    name,
+                    addr: 0x4000 + i as u64 * 16,
+                    weak: i % 3 == 0,
+                    thread_local: false,
+                    absolute: false,
+                    reexport: None,
+                })
+                .collect(),
+        )
+    });
     let queries: Vec<_> = if count == 0 {
         vec![b"_missing".to_vec()]
     } else {
