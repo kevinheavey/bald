@@ -128,7 +128,13 @@ pub fn set_version(pe: &mut bald_args_pe::PeArgs, option: &str, value: &str, lld
     if lld && matches!(option, "--major-image-version" | "--minor-image-version") {
         return Ok(());
     }
-    let value = version_component(value, option, lld)?;
+    // lld composes `major.minor` for lld-link, whose parseVersion reads an
+    // empty minor as 0.
+    let value = if lld && value.is_empty() && option.starts_with("--minor-") {
+        0
+    } else {
+        version_component(value, option, lld)?
+    };
     if lld && !pe.mingw_version_components {
         // The first numeric switch activates the component history, even if
         // it sets an OS field. Later forwarded COFF options can replace it.

@@ -535,7 +535,8 @@ pub fn names_ld_lld(program: &std::ffi::OsStr) -> bool {
 
 /// Whether `program` is GNU ld's own name, `ld.bfd` (or a `<target>-ld.bfd`).
 pub fn names_ld_bfd(program: &std::ffi::OsStr) -> bool {
-    program::name(Some(program)).is_some_and(|name| name == "ld.bfd" || name.ends_with("-ld.bfd"))
+    program::name(Some(program))
+        .is_some_and(|name| name.eq_ignore_ascii_case("ld.bfd") || program::ends_with_ignore_case(name, "-ld.bfd"))
 }
 
 /// All aliases for the COFF and Darwin LLVM drivers expose LLD's version.

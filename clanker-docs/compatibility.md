@@ -315,10 +315,14 @@ reference linkers and known limitations.
 - Every option in GNU ld's, gold's and lld's `--help` is implemented,
   accepted as a no-op, or refused by name with a reason (MRI scripts,
   `--split-by-reloc`, options for architectures bald does not target).
-- `bald`, `bald-elf` and `ld.lld` report Bald's version and LLD compatibility
-  for build-tool probes. The `ld` and `ld.bfd` names retain the GNU ld probe
+- `bald`, `bald-elf`, `ld` and `ld.lld` report Bald's version and LLD
+  compatibility for build-tool probes. `ld.bfd` retains the GNU ld probe
   banner. The Mach-O, MSVC and WebAssembly LLD drivers report LLD compatibility
   without the GNU linker marker. `-v` and `-V` continue linking.
+- LLD drivers validate only the last occurrence of a valued option LLVM
+  reads with `getLastArg` (`--image-base=zz --image-base=0x200000` links), as
+  lld does; GNU drivers check every occurrence, as GNU ld does.
+- GNU `--sysroot DIR` (separate value) is accepted alongside `--sysroot=DIR`.
 - One-dash spellings ld.lld and ld read differently
   (`-export-dynamic-symbol=x`, `-undefined-version`, `-library=b`, ...) are
   refused.
@@ -647,6 +651,10 @@ IR input that no plugin claims. Plugins are never ignored silently:
 ### Options
 
 - POSIX response-file quoting keeps an escaped LF (GNU ld removes it).
+- lld-link also honours `--rsp-quoting=` in the `LINK` and `_LINK_`
+  environment variables, so response files named on the command line are
+  read with the quoting those variables select (lld-link reads only
+  argv).
 - GNU PE links also accept `/EXPORT:` and `-EXPORT:` directives (LLVM
   grammar); lowercase `-export` uses GNU's DEF grammar.
 - GNU `--defsym` takes only `name=value` (32-bit) and `name=other`; other

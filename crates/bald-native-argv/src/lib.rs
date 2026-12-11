@@ -165,6 +165,17 @@ pub fn escape_response(text: &str) -> Option<String> {
     needs_escape(text).then(|| format!("{LITERAL}{text}"))
 }
 
+/// Whether `text` carries non-UTF-8 bytes that only a native-aware handler
+/// can decode.
+pub fn is_token(text: &str) -> bool {
+    text.starts_with(FILE) || is_option_word(text)
+}
+
+/// Whether `text` is a whole option word with non-UTF-8 bytes (`-L<bytes>`).
+pub fn is_option_word(text: &str) -> bool {
+    text.starts_with(OPTION_WORD)
+}
+
 /// Parser-local accounting proves each transported token reached a handler
 /// that accepts native bytes.
 #[derive(Default)]

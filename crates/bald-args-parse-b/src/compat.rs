@@ -18,6 +18,8 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         | "--no-ctf-variables" | "--ctf-variables"
         | "--no-print-map-locals"
         | "--no-print-map-discarded" => {}
+        // GNU declares both with an optional argument, which it ignores.
+        s if s.starts_with("--map-whole-files=") || s.starts_with("--no-map-whole-files=") => {}
         // lexsup.c's OPTION_IGNORE entries with a required argument: getopt
         // consumes a separate value, which is not an input.
         "-flto-partition" | "--flto-partition" | "--fuse-ld" => {

@@ -12,7 +12,9 @@ pub enum Syntax {
 }
 
 pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, syntax: Syntax) -> Result<bool> {
-    if matches!(arg, "--rsp-quoting=windows" | "--rsp-quoting=posix") {
+    // GNU ld has no --rsp-quoting; LLVM's drivers do.
+    if matches!(arg, "--rsp-quoting=windows" | "--rsp-quoting=posix") && (state.common.mode.lld() || state.pe.lld_link)
+    {
         return Ok(true);
     }
     if !arg.starts_with(['/', '-']) || arg.starts_with("--") {
@@ -89,13 +91,27 @@ pub fn handle(arg: &str, state: &mut ParseState<'_>, diagnostics: &Diagnostics, 
             state.pe.pdb = Some(value.ok_or_else(|| msg(format!("{arg} requires a value")))?.into());
         }
         // lld-link takes any value and acts only on `exports`.
-        "mapinfo" => state.pe.map_exports |= required()?.eq_ignore_ascii_case("exports"),
-        "lldmap" | "map" => {
-            let path = value.map_or_else(std::path::PathBuf::new, Into::into);
-            if key.eq_ignore_ascii_case("map") {
-                state.pe.map = Some(path);
+        // lld-link acts only on `exports`, and with a map refuses any other value.
+        "mapinfo" => {
+            let info = required()?;
+            if info.eq_ignore_ascii_case("exports") {
+                state.pe.map_exports = true;
             } else {
-                state.pe.lld_map = Some(path);
+                let error = msg(format!("unknown option: /mapinfo:{}", info.to_ascii_lowercase()));
+                state.last_wins.defer("mapinfo", error);
+            }
+        }
+        // A bare /map goes beside the output; an empty /map: writes none.
+        "lldmap" | "map" => {
+            let path = match value {
+                None => Some(std::path::PathBuf::new()),
+                Some("") => None,
+                Some(path) => Some(path.into()),
+            };
+            if key.eq_ignore_ascii_case("map") {
+                state.pe.map = path;
+            } else {
+                state.pe.lld_map = path;
             }
         }
         "pdbaltpath" => state.pe.pdb_alt_path = Some(required()?.into()),

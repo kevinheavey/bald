@@ -37,15 +37,19 @@ pub fn abbreviation_options(emulation: Option<Arch>) -> bald_args_spelling::Emul
 pub fn program_emulation(program: Option<&OsStr>) -> Option<String> {
     let triple = bald_args_spelling::program::target(program)?;
     let arch = triple.split('-').next()?;
+    // binutils' configure.tgt picks bare-metal emulations for `*-elf` and
+    // `*-eabi*` targets; `arm-none-linux-gnueabihf` is a Linux one.
+    let bare = !triple.contains("linux")
+        && triple.split('-').skip(1).any(|part| part == "none" || part.starts_with("elf") || part.starts_with("eabi"));
     let emulation = match arch {
         "x86_64" | "amd64" => "elf_x86_64",
         "i386" | "i486" | "i586" | "i686" => "elf_i386",
-        "aarch64" | "arm64" if triple.contains("-none-") => "aarch64elf",
-        "aarch64_be" if triple.contains("-none-") => "aarch64elfb",
+        "aarch64" | "arm64" if bare => "aarch64elf",
+        "aarch64_be" if bare => "aarch64elfb",
         "aarch64" | "arm64" => "aarch64linux",
         "aarch64_be" => "aarch64linuxb",
-        "arm" | "armv7" | "armv7a" | "thumbv7" if triple.contains("-none-") => "armelf",
-        "armeb" if triple.contains("-none-") => "armelfb",
+        "arm" | "armv7" | "armv7a" | "thumbv7" if bare => "armelf",
+        "armeb" if bare => "armelfb",
         "arm" | "armv7" | "armv7a" | "thumbv7" => "armelf_linux_eabi",
         "armeb" => "armelfb_linux_eabi",
         "riscv64" => "elf64lriscv",

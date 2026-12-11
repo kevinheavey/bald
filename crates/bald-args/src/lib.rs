@@ -287,6 +287,7 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
                 bald_env::check_incremental(state.elf_link.incremental_explicit)?;
             }
             state.pe_size_errors.finish()?;
+            state.last_wins.finish()?;
             let mut args = finish_parse(diagnostics, state, selected, incremental, rejected)?;
             args.common.version_banner = banner.take();
             if lld {
@@ -749,6 +750,7 @@ fn finish_parse<'arg>(
         mut optimization,
         input_stack: _,
         pe_size_errors: _,
+        last_wins: _,
         pe_entry: _,
         coff_limit_error: _,
     } = state;

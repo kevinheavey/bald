@@ -37,9 +37,32 @@ fn native_positional_files_preserve_modes_order_and_valid_decoys() {
 
 #[test]
 fn native_option_operands_reject_before_linking() {
-    for option in ["-L", "-e", "--library"] {
+    for option in ["-e", "--library"] {
         let argv = transport(vec![option.into(), OsString::from_vec(b"raw\xff".to_vec()), "entry.o".into()]).unwrap();
         assert!(bald_args::parse(argv.iter().map(String::as_str)).is_err(), "{option}");
+    }
+}
+
+/// GNU ld and ld.lld search a non-UTF-8 `-L` directory, joined or not.
+#[test]
+fn library_directories_preserve_native_filename_bytes() {
+    for argv in [
+        vec!["-L".into(), OsString::from_vec(b"raw\xff".to_vec())],
+        vec![OsString::from_vec(b"-Lraw\xff".to_vec())],
+    ] {
+        for program in ["ld.bfd", "ld.lld"] {
+            let mut argv = argv.clone();
+            argv.push("entry.o".into());
+            let argv = transport(argv).unwrap();
+            let parsed = bald_args::parse_with_diagnostics_and_program(
+                &bald_args_diagnostics::Diagnostics::default(),
+                argv.iter().map(String::as_str),
+                Some(std::ffi::OsStr::new(program)),
+            );
+            let Ok(ControlFlow::Continue(args)) = parsed else { panic!("{program}") };
+            let dirs: Vec<_> = args.common.lib_dirs.iter().map(|dir| dir.as_os_str().as_bytes()).collect();
+            assert!(dirs.contains(&b"raw\xff".as_slice()), "{program}: {dirs:?}");
+        }
     }
 }
 

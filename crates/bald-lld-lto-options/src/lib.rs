@@ -196,6 +196,12 @@ fn check_value(lld: &str, value: String) -> Result<Option<String>> {
             Some(jobs) => return Ok(Some(jobs.to_string())),
             None => bail!("{lld}: invalid job count: {value}"),
         },
+        // LLVM's parseHotnessThresholdOption: `auto` or a signed decimal.
+        "--opt-remarks-hotness-threshold"
+            if value != "auto" && (value.starts_with('+') || value.parse::<i64>().is_err()) =>
+        {
+            bail!("{lld}: invalid argument '{value}', only integer or 'auto' is supported")
+        }
         "--thinlto-cache-policy" => cache_policy::check(value.split(':').filter(|entry| !entry.is_empty()))
             .map_err(|why| anyhow::anyhow!("{lld}: invalid cache policy: {why}"))?,
         _ => {}

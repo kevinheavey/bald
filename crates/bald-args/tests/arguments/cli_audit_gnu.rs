@@ -113,3 +113,57 @@ fn unclosed_gnu_groups_warn_once_each() {
     parse(&diagnostics, "ld.bfd", &["--start-group", "a.o", "--end-group"]).unwrap();
     assert_eq!(diagnostics.warnings(), 0);
 }
+
+/// GNU ld drops a leading `gld` from an emulation name, PE ones included;
+/// ld.lld does not.
+#[test]
+fn gnu_emulations_may_carry_a_gld_prefix() {
+    for program in ["x86_64-w64-mingw32-ld", "ld.bfd"] {
+        assert!(parsed(program, &["-m", "gldi386pep", "a.obj", "-e", "f"]).is_ok(), "{program}");
+    }
+    assert!(parsed("ld.lld", &["-m", "gldi386pep", "a.obj"]).is_err());
+}
+
+/// GNU ld has no `--rsp-quoting`; LLD validates only its last occurrence.
+#[test]
+fn response_quoting_is_llvms_and_last_wins() {
+    for program in ["ld.bfd", "x86_64-w64-mingw32-ld"] {
+        assert!(parsed(program, &["--rsp-quoting=posix", "a.o"]).is_err(), "{program}");
+    }
+    assert!(parsed("ld.lld", &["--rsp-quoting=bogus", "--rsp-quoting=posix", "a.o"]).is_ok());
+    assert!(parsed("ld.lld", &["--rsp-quoting", "bogus", "--rsp-quoting", "posix", "a.o"]).is_ok());
+    assert!(parsed("ld.lld", &["--rsp-quoting=bogus", "a.o"]).is_err());
+}
+
+/// Windows file names ignore case, so `LD.BFD.EXE` is GNU ld.
+#[test]
+fn upper_case_gnu_program_names_select_gnu_ld() {
+    let args = parsed("LD.BFD.EXE", &["a.o", "-o", "-"]).unwrap();
+    assert_eq!(args.common.output, std::path::Path::new("./-"));
+}
+
+/// LLVM's getAsInteger takes no `+`; hotness thresholds are `auto` or an
+/// integer, read from the last occurrence.
+#[test]
+fn llvm_integers_take_no_plus_sign() {
+    assert!(parsed("ld.lld", &["--split-stack-adjust-size", "+5", "a.o"]).is_err());
+    assert!(parsed("ld.lld", &["--split-stack-adjust-size", "5", "a.o"]).is_ok());
+    for value in ["+2", "", "0x5"] {
+        let arg = format!("--opt-remarks-hotness-threshold={value}");
+        assert!(parsed("ld.lld", &[&arg, "a.o"]).is_err(), "{value}");
+    }
+    for value in ["auto", "-5", "7"] {
+        let arg = format!("--opt-remarks-hotness-threshold={value}");
+        assert!(parsed("ld.lld", &[&arg, "a.o"]).is_ok(), "{value}");
+    }
+    let argv = ["--opt-remarks-hotness-threshold=zz", "--opt-remarks-hotness-threshold=5", "a.o"];
+    assert!(parsed("ld.lld", &argv).is_ok());
+}
+
+/// GNU declares `--map-whole-files` with an optional, ignored argument.
+#[test]
+fn map_whole_files_takes_an_ignored_value() {
+    for arg in ["--map-whole-files=1", "--no-map-whole-files=x"] {
+        assert!(parsed("ld.bfd", &[arg, "a.o"]).is_ok(), "{arg}");
+    }
+}

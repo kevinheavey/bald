@@ -41,7 +41,12 @@ pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         "--split-stack-adjust-size" => {
             let value = bald_args_values::required_value(argv, arg)?;
-            value.parse::<u64>().map_err(|_| anyhow::anyhow!("invalid split-stack adjustment: {value}"))?;
+            // LLVM's getAsInteger takes no `+` sign; Rust's parse does.
+            value
+                .parse::<u64>()
+                .ok()
+                .filter(|_| !value.starts_with('+'))
+                .ok_or_else(|| anyhow::anyhow!("invalid split-stack adjustment: {value}"))?;
             return Ok(true);
         }
         "--enable-linker-version" | "--disable-linker-version" => {

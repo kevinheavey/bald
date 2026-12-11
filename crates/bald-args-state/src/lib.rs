@@ -42,6 +42,7 @@ pub struct ParseState<'arg> {
     pub pe: PeArgs,
     pub pe_entry: bald_args_pe::entry::Request,
     pub pe_size_errors: pe_sizes::SizeErrors,
+    pub last_wins: bald_args_last_wins::Deferred,
     pub coff_limit_error: Option<Box<str>>,
     pub optimization: OptimizationState,
     pub input_stack: Vec<SavedInputState>,

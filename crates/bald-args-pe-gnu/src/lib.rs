@@ -181,7 +181,10 @@ fn emulation(
         }
     };
     let default = if default_pe && !configured.is_pe() { Emulation::Pe } else { configured };
-    bald_driver_options::scan::selected_pe_override(origin, argv, default.is_pe()).map_or(default, Emulation::named)
+    bald_driver_options::scan::selected_pe_override(origin, argv, default.is_pe()).map_or(default, |name| {
+        let gnu = matches!(origin, ProgramDriver::Gnu | ProgramDriver::Ld);
+        Emulation::named(name.strip_prefix("gld").filter(|_| gnu).unwrap_or(name))
+    })
 }
 
 /// `--name[=value]` for a one-dash `-name[=value]` naming one of the PE
