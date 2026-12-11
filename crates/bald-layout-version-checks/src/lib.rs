@@ -356,11 +356,11 @@ pub fn check(
                     .is_none_or(|id| !defined(resolution.globals[id.index()].def) || explicit(id, name))
             });
         if needed && answers.get().is_none() {
-            Par::enter(|par| expected_definitions(pair, &expected, Some(par)));
+            bald_par::temp_root(|par| expected_definitions(pair, &expected, Some(par)));
             let _ = answers.set(());
         }
     }
-    let verdicts: Vec<Verdict> = Par::enter(|par| {
+    let verdicts: Vec<Verdict> = bald_par::temp_root(|par| {
         par.iter(&exact)
             .with_min_len(256)
             .map_par(|par, &(name, version, assigned)| {
@@ -563,7 +563,7 @@ pub fn check(
                 if let Some(global) = script.exact_global_node(name)
                     && node.name().is_some()
                     && script.exact_local_node(name) == Some(index)
-                    && Par::enter(|par| plain(par, name))
+                    && bald_par::temp_root(|par| plain(par, name))
                     && let Some(diagnostics) = diagnostics
                 {
                     let version = label(script.nodes[global].name());
@@ -578,7 +578,7 @@ pub fn check(
                         String::from_utf8_lossy(name)
                     ));
                 }
-                let has = |name: &[u8]| Par::enter(|par| has(par, name));
+                let has = |name: &[u8]| bald_par::temp_root(|par| has(par, name));
                 if strict && !has(name) && !versioned_local(script, node, name, &has) {
                     report_missing(name, Some(b"local".as_bstr()))?;
                 }
