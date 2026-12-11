@@ -14,7 +14,8 @@ use bald_codeview_types::{
 };
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
-use bald_parallel_write::SharedMut;
+use bald_par::{Par, ParIteratorExt};
+use bald_parallel_write::{SharedMut, UninitVec};
 use bald_pdb_model::TypeSource;
 use bald_pdb_type_server::type_server::{Dependency, Resolutions, ServerStreams as Server};
 use rayon::prelude::*;
@@ -377,6 +378,7 @@ struct Scratch<'a> {
 
 /// Parse and fingerprint one source, or `None` for precompiled types.
 fn parse_source<'a>(
+    par: &Par,
     source: &'a Source<'a>,
     scratch: &mut Scratch<'a>,
     split: bool,
@@ -384,7 +386,7 @@ fn parse_source<'a>(
     if split
         && let Input::Embedded(bytes) = source.input
         && bytes.len() >= giant::MIN_BYTES
-        && let Some((records, references)) = giant::parse(bytes)?
+        && let Some((records, references)) = giant::parse(par, bytes)?
     {
         return source_buffers(source, records, references).map(Some);
     }
@@ -431,7 +433,7 @@ struct Buffers<'a> {
 impl<'a> Buffers<'a> {
     /// Parse and fingerprint every source, or `None` if one is unusable.
     /// Errors take precedence over unusable inputs, in source order.
-    fn parse(sources: &'a [Source<'a>]) -> Result<Option<Self>> {
+    fn parse(par: &Par, sources: &'a [Source<'a>]) -> Result<Option<Self>> {
         let workers = rayon::current_num_threads();
         let split = workers > 1
             && sources
@@ -439,10 +441,17 @@ impl<'a> Buffers<'a> {
                 .filter(|source| matches!(source.input, Input::Embedded(bytes) if bytes.len() >= giant::MIN_BYTES))
                 .nth(workers - 1)
                 .is_none();
-        let outcomes: Vec<Result<Option<SourceBuffers<'a>>>> = sources
-            .par_iter()
-            .map_init(Scratch::default, |scratch, source| outcome(source, parse_source(source, scratch, split)))
-            .collect();
+        // `map_init`, written in place: parsing a giant stream starts
+        // parallel work of its own, so the closure needs a `Par`.
+        let mut slots = UninitVec::<Result<Option<SourceBuffers<'a>>>>::new(sources.len());
+        let writer = slots.writer();
+        par.iter(sources).enumerate().for_each_init_par(Scratch::default, |par, scratch, (at, source)| {
+            let parsed = outcome(source, parse_source(par, source, scratch, split));
+            // SAFETY: each index is written once, by the job that has it.
+            unsafe { writer.write(at, parsed) };
+        });
+        // SAFETY: `for_each_init_par` returned, so every slot was written.
+        let outcomes = unsafe { slots.assume_init() };
         let outcomes: Vec<Option<SourceBuffers<'a>>> = outcomes.into_iter().collect::<Result<_>>()?;
         let Some(sources) = outcomes.into_iter().collect::<Option<Vec<_>>>() else {
             return Ok(None);
@@ -501,6 +510,7 @@ fn matches_remapped(record: &Record<'_>, references: &[Reference], map: &Map, ex
 }
 
 fn grouped<const FORCE_COLLISION: bool>(
+    par: &Par,
     parsed: &[Parsed<'_, '_>],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Option<Merged>> {
@@ -528,8 +538,8 @@ fn grouped<const FORCE_COLLISION: bool>(
             (0..len).step_by(BATCH).map(move |at| (source, at..(at + BATCH).min(len)))
         })
         .collect();
-    let batches: Vec<Batch> = ranges
-        .par_iter()
+    let batches: Vec<Batch> = par
+        .iter(&ranges)
         .map(|(source, ranks)| {
             let (start, source) = (starts[*source], &parsed[*source]);
             let hash = |rank: usize| {
@@ -558,7 +568,7 @@ fn grouped<const FORCE_COLLISION: bool>(
     let table_hash = |hash: u64| hash.rotate_left(32);
     let mut representatives = vec![0u32; total];
     let writer = SharedMut::new(&mut representatives);
-    (0..SHARDS).into_par_iter().for_each(|shard| {
+    par.into_iter(0..SHARDS).for_each(|shard| {
         let mut table: hashbrown::HashTable<(u64, u32)> = hashbrown::HashTable::new();
         for batch in &batches {
             for &Entry { hash, rank } in &batch.entries[batch.bounds[shard] as usize..batch.bounds[shard + 1] as usize]
@@ -598,8 +608,8 @@ fn grouped<const FORCE_COLLISION: bool>(
         (representatives[start] as usize == start).then(|| &parsed[source].records[parsed[source].order[rank] as usize])
     };
     // Per chunk and namespace (types, then IDs): record count and bytes.
-    let sizes: Vec<[(usize, usize); 2]> = chunks
-        .par_iter()
+    let sizes: Vec<[(usize, usize); 2]> = par
+        .iter(&chunks)
         .map(|(source, ranks)| {
             let mut sizes = [(0, 0); 2];
             for record in ranks.clone().filter_map(|rank| canonical(*source, rank)) {
@@ -634,7 +644,7 @@ fn grouped<const FORCE_COLLISION: bool>(
     let mut indices = vec![0u32; total];
     {
         let indices = SharedMut::new(&mut indices);
-        chunks.par_iter().zip(&positions).for_each(|((source, ranks), &position)| {
+        par.iter(&chunks).zip(&positions).for_each(|((source, ranks), &position)| {
             let mut next = position.map(|(count, _)| count);
             for rank in ranks.clone() {
                 if let Some(record) = canonical(*source, rank) {
@@ -647,8 +657,8 @@ fn grouped<const FORCE_COLLISION: bool>(
             }
         });
     }
-    let maps: Vec<Map> = parsed
-        .par_iter()
+    let maps: Vec<Map> = par
+        .iter(parsed)
         .zip(&starts)
         .map(|(source, &start)| {
             let mut records = vec![Index { space: Space::Type, value: 0 }; source.records.len()];
@@ -672,8 +682,8 @@ fn grouped<const FORCE_COLLISION: bool>(
         let bytes = [SharedMut::new(types), SharedMut::new(ids)];
         let [types, ids] = &mut offsets;
         let offsets = [SharedMut::new(types), SharedMut::new(ids)];
-        let written: Vec<Result<()>> = chunks
-            .par_iter()
+        let written: Vec<Result<()>> = par
+            .iter(&chunks)
             .zip(&positions)
             .map(|((source, ranks), &position)| {
                 let mut position = position;
@@ -707,8 +717,8 @@ fn grouped<const FORCE_COLLISION: bool>(
     // Parsing checked every reference before any grouping occurred. Chunks
     // rather than sources balance the work: one compiler PDB can hold a
     // twentieth of a link's records.
-    let checks: Vec<Result<bool>> = chunks
-        .par_iter()
+    let checks: Vec<Result<bool>> = par
+        .iter(&chunks)
         .map(|(source, ranks)| {
             let (parsed, map, start) = (&parsed[*source], &maps[*source], starts[*source]);
             for rank in ranks.clone() {
@@ -744,6 +754,16 @@ pub fn merge_with_servers(
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Option<Merged>> {
+    bald_par::temp_root(|par| merge_with_servers_in(par, modules, output_dir, inputs, phase))
+}
+
+fn merge_with_servers_in(
+    par: &Par,
+    modules: &[crate::TypeSource<'_>],
+    output_dir: Option<&Path>,
+    inputs: &[([u8; 16], PathBuf)],
+    phase: &mut dyn FnMut(&str),
+) -> Result<Option<Merged>> {
     // Resolve every module's type server in module order, then read the
     // distinct servers at once: a /Zi link reads hundreds of compiler PDBs,
     // and reading them one by one dominated its type merge.
@@ -764,8 +784,8 @@ pub fn merge_with_servers(
     }
     // Errors are kept as messages: each module naming an unreadable server
     // reports it, as when each read it again.
-    let mut loaded: FxHashMap<PathBuf, std::result::Result<Server, String>> = paths
-        .into_par_iter()
+    let mut loaded: FxHashMap<PathBuf, std::result::Result<Server, String>> = par
+        .into_iter(paths)
         .map(|path| {
             let server = Server::load(&path).map_err(|error| format!("{error:#}"));
             (path, server)
@@ -827,12 +847,12 @@ pub fn merge_with_servers(
         module_sources.push(Some(source));
     }
     phase("pe-pdb-types-servers");
-    let Some(buffers) = Buffers::parse(&sources)? else {
+    let Some(buffers) = Buffers::parse(par, &sources)? else {
         return Ok(None);
     };
     let parsed = buffers.parsed(&sources);
     phase("pe-pdb-types-parse");
-    let Some(mut merged) = grouped::<false>(&parsed, phase)? else {
+    let Some(mut merged) = grouped::<false>(par, &parsed, phase)? else {
         return Ok(None);
     };
     if !facts.is_empty() {
@@ -848,7 +868,7 @@ pub fn merge_with_servers(
     // rather than at the end of the merge on one thread.
     drop(parsed);
     drop(buffers);
-    sources.into_par_iter().for_each(drop);
+    par.into_iter(sources).for_each(drop);
     phase("pe-pdb-types-free");
     Ok(Some(merged))
 }
@@ -901,10 +921,10 @@ mod tests {
             [&raw[..], &padded].into_iter().map(|bytes| [4u32.to_le_bytes().as_slice(), bytes].concat()).collect();
         let sources: Vec<_> =
             inputs.iter().map(|bytes| Source { name: "padding.obj", input: Input::Embedded(bytes) }).collect();
-        let buffers = Buffers::parse(&sources).unwrap().unwrap();
+        let buffers = bald_test_support_par::par(|par| Buffers::parse(par, &sources)).unwrap().unwrap();
         let parsed = buffers.parsed(&sources);
         assert_eq!(parsed[0].hashes, parsed[1].hashes);
-        let merged = grouped::<false>(&parsed, &mut |_| {}).unwrap().unwrap();
+        let merged = bald_test_support_par::par(|par| grouped::<false>(par, &parsed, &mut |_| {})).unwrap().unwrap();
         assert_eq!(merged.types.len(), 1);
     }
 
@@ -914,7 +934,11 @@ mod tests {
         bytes.extend_from_slice(&[10, 0, 2, 16, 0x74, 0, 0, 0, 12, 0, 1, 0]);
         bytes.extend_from_slice(&[10, 0, 2, 16, 0x75, 0, 0, 0, 12, 0, 1, 0]);
         let sources = [Source { name: "collision.obj", input: Input::Embedded(&bytes) }];
-        let buffers = Buffers::parse(&sources).unwrap().unwrap();
-        assert!(grouped::<true>(&buffers.parsed(&sources), &mut |_| {}).unwrap().is_none());
+        let buffers = bald_test_support_par::par(|par| Buffers::parse(par, &sources)).unwrap().unwrap();
+        assert!(
+            bald_test_support_par::par(|par| grouped::<true>(par, &buffers.parsed(&sources), &mut |_| {}))
+                .unwrap()
+                .is_none()
+        );
     }
 }

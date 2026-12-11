@@ -12,26 +12,29 @@ pub fn aliases_paired(names: &mut ArchiveNames<'_>, bare_of: &[usize]) -> Vec<(u
     // Intern bare spellings up front, including names first referenced by
     // a lazy member, so selecting members needs no additional symbol scans.
     // The lookups, one per import of every import library, run in parallel.
-    let looked: Vec<_> = (names.import_names().collect::<Vec<_>>().into_par_iter())
-        .map(|(slot, name)| {
-            let public = &name[6..];
-            if let Some(&bare) = bare_of.get(slot).filter(|&&bare| bare != usize::MAX) {
-                return (slot, name, 0, Some(bare)); // Paired: no hash needed.
-            }
-            let hash = ArchiveNames::hash(public);
-            (slot, name, hash, names.lookup_hashed(public, hash))
-        })
-        .map(|(slot, name, hash, found)| match found {
-            Some(public) => (slot, Ok(public)),
-            None => {
-                let public = match name {
-                    Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[6..]),
-                    Cow::Owned(bytes) => Cow::Owned(bytes[6..].to_vec()),
-                };
-                (slot, Err((public, hash)))
-            }
-        })
-        .collect();
+    let imports = names.import_names().collect::<Vec<_>>();
+    let looked: Vec<_> = bald_par::temp_root(|par| {
+        par.into_iter(imports)
+            .map(|(slot, name)| {
+                let public = &name[6..];
+                if let Some(&bare) = bare_of.get(slot).filter(|&&bare| bare != usize::MAX) {
+                    return (slot, name, 0, Some(bare)); // Paired: no hash needed.
+                }
+                let hash = ArchiveNames::hash(public);
+                (slot, name, hash, names.lookup_hashed(public, hash))
+            })
+            .map(|(slot, name, hash, found)| match found {
+                Some(public) => (slot, Ok(public)),
+                None => {
+                    let public = match name {
+                        Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[6..]),
+                        Cow::Owned(bytes) => Cow::Owned(bytes[6..].to_vec()),
+                    };
+                    (slot, Err((public, hash)))
+                }
+            })
+            .collect()
+    });
     let mut aliases = Vec::with_capacity(looked.len());
     let mut missing = Vec::new();
     for (slot, found) in looked {

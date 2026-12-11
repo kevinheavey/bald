@@ -4,7 +4,7 @@ use bald_icf_partition::partition;
 use bald_pe_comdat::Comdat;
 use bald_pe_icf_types::{Candidates, Node};
 use bald_pe_write_types::InputSectionRef;
-use rayon::iter::{IndexedParallelIterator as _, IntoParallelRefIterator as _, ParallelIterator as _};
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::FxHasher;
 use std::hash::{Hash, Hasher};
 mod retained;
@@ -28,13 +28,27 @@ pub fn build_reusing<'a>(
     phase: &mut dyn FnMut(&str),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Option<Candidates<'a>> {
+    bald_par::temp_root(|par| build_reusing_in(par, objects, roles, kept, unique, phase, reuse))
+}
+
+fn build_reusing_in<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    roles: &[Vec<Option<Comdat<'a>>>],
+    kept: &[Vec<bool>],
+    unique: Option<&[Vec<bool>]>,
+    phase: &mut dyn FnMut(&str),
+    reuse: Option<&bald_relink_reuse::Session>,
+) -> Option<Candidates<'a>> {
     let mut ids: Vec<Vec<u32>> = objects.iter().map(|o| vec![u32::MAX; o.sections.len()]).collect();
     let mut nodes = Vec::new();
     let mut target_count = 0usize;
     let mut alignment_and = u32::MAX;
     let mut alignment_or = 0;
     // Each object's candidates in parallel; ids and target ranges follow input order.
-    let candidates: Vec<Vec<usize>> = (objects.par_iter().enumerate())
+    let candidates: Vec<Vec<usize>> = par
+        .iter(objects)
+        .enumerate()
         .map(|(oi, object)| {
             (0..object.sections.len())
                 .filter(|&si| {
@@ -79,8 +93,8 @@ pub fn build_reusing<'a>(
         let input = nodes[i].input;
         objects[input.object().index()].relocs(input.section().index()).map(|r| (r.virtual_address, r.rtype))
     };
-    let seeds: Vec<u64> = nodes
-        .par_iter()
+    let seeds: Vec<u64> = par
+        .iter(&nodes)
         .map(|node| {
             let input = node.input;
             let object = &objects[input.object().index()];

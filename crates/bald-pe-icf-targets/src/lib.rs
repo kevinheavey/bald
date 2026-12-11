@@ -15,6 +15,22 @@ pub fn resolve<'a>(
     phase: &mut dyn FnMut(&str),
     command_absolute_values: &[u64],
 ) -> Vec<Target<'a>> {
+    bald_par::temp_root(|par| {
+        resolve_in(par, objects, roles, kept, shared_definitions, candidates, phase, command_absolute_values)
+    })
+}
+
+#[expect(clippy::too_many_arguments, reason = "resolve's arguments and the Par its work needs")]
+fn resolve_in<'a>(
+    par: &bald_par::Par,
+    objects: &'a [CoffObject<'a>],
+    roles: &[Vec<Option<Comdat<'a>>>],
+    kept: &[Vec<bool>],
+    shared_definitions: Option<gc::Definitions<'a>>,
+    candidates: &mut Candidates<'a>,
+    phase: &mut dyn FnMut(&str),
+    command_absolute_values: &[u64],
+) -> Vec<Target<'a>> {
     let Candidates { ids, nodes, classes, .. } = candidates;
     // Initial singleton classes can never fold or change representative.
     // Their outgoing relocations cannot influence another class, so resolve
@@ -44,8 +60,8 @@ pub fn resolve<'a>(
         phase("pe-icf-reused-definitions");
         definitions
     } else {
-        let definition_groups: Vec<Vec<_>> = objects
-            .par_iter()
+        let definition_groups: Vec<Vec<_>> = par
+            .iter(objects)
             .enumerate()
             .map(|(oi, object)| {
                 object
@@ -101,7 +117,7 @@ pub fn resolve<'a>(
     }
     let mut targets = UninitVec::new(target_count);
     let writer = targets.writer();
-    nodes.par_iter().with_min_len(256).filter(|node| !node.targets.is_empty()).for_each(|node| {
+    par.iter(&**nodes).with_min_len(256).filter(|node| !node.targets.is_empty()).for_each(|node| {
         let oi = node.input.object().index();
         let object = &objects[oi];
         let resolved = object.relocs(node.input.section().index()).map(|reloc| {
@@ -158,7 +174,9 @@ pub fn resolve<'a>(
     // over every section of every object (serially, most of this function's
     // 100 ms on Chromium's link thread); attached in input order.
     let classes = &*classes;
-    let children: Vec<(u32, Target<'a>)> = (roles.par_iter().enumerate())
+    let children: Vec<(u32, Target<'a>)> = par
+        .iter(roles)
+        .enumerate()
         .flat_map_iter(|(oi, object_roles)| {
             let (sizes, kept, ids, section_target) = (&sizes, &kept, &*ids, &section_target);
             object_roles.iter().enumerate().filter_map(move |(si, role)| {

@@ -85,14 +85,17 @@ fn once<'d, D: AsRef<[u8]>>(
     let known = state.objects.len();
     // The relink cache proves the output is the last link's; the state may
     // be older, if a link failed to replace it.
-    let chunks = source.chunks.get_or_init(|| {
+    // Hashed in parallel: outside the cell's initializer, which must not wait on parallel work.
+    if source.chunks.get().is_none() {
         let read = source.file.map(bald_parallel_reads::ParallelReads::new);
-        (read.as_ref())
+        let hashes = (read.as_ref())
             .and_then(|reads| {
                 image::chunk_hashes_reading(output.len(), |buffer, at| reads.read_exact_at(buffer, at).is_ok())
             })
-            .unwrap_or_else(|| image::chunk_hashes(output))
-    });
+            .unwrap_or_else(|| image::chunk_hashes(output));
+        let _ = source.chunks.set(hashes);
+    }
+    let chunks = source.chunks.wait();
     if image::digest_of(output.len(), chunks) != state.image_hash {
         return Err("the re-placing state does not describe the output".into());
     }
@@ -285,9 +288,10 @@ fn once<'d, D: AsRef<[u8]>>(
         // Debug libraries' indexes run to millions of names: parse them in
         // parallel, keeping their order.
         use rayon::prelude::*;
-        let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = (reads.into_par_iter())
-            .filter_map(|(path, data)| Some((path, bald_coff_archive::Archive::parse(data).ok()?)))
-            .collect();
+        let archives: Vec<(&str, bald_coff_archive::Archive<'_>)> = bald_par::temp_root(|par| {
+            let parse = |(path, data)| Some((path, bald_coff_archive::Archive::parse(data).ok()?));
+            par.into_iter(reads).filter_map(parse).collect()
+        });
         if let Some(reason) = pull::shadowed(&state, &archives, &new_references) {
             return Err(Miss::proof(reason, cold));
         }

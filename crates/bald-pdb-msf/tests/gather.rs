@@ -19,7 +19,7 @@ fn page_fields(bytes: &[u8], block: usize, size: usize) -> Vec<usize> {
 fn gathering_preserves_page_order_aliases_and_partial_tails() {
     for threads in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             for block in [512, 4096, 32768] {
                 for size in [0, block - 1, block, block + 1, (4 << 20) - 1, 4 << 20, (4 << 20) + 37] {
                     let data: Vec<_> = (0..size).map(|i| (i * 73 + i / 251 + i / block) as u8).collect();

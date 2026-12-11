@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-pe-warning.workspace = true
 bald-pe-resolve-target.workspace = true
@@ -32,6 +33,9 @@ bald-pe-write-plan.workspace = true
 bald-pe-write-types.workspace = true
 rayon.workspace = true
 bald-pe-write-prepare.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

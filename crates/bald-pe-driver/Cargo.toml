@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-par.workspace = true
 bald-coff.workspace = true
 bald-error-core.workspace = true
 bald-pe-driver-entry.workspace = true

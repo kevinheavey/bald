@@ -69,15 +69,17 @@ fn offsets(bytes: &[u8], hashes: &[u8]) -> Option<Vec<u32>> {
             (start, end, block)
         })
         .collect();
-    blocks.into_par_iter().try_for_each(|(start, end, offsets)| {
-        let mut at = start;
-        let mut written = 0;
-        for record in record_iter(payload.get(start..end)?) {
-            offsets.get_mut(written)?.write(u32::try_from(56 + at).ok()?);
-            at += record.ok()?.len();
-            written += 1;
-        }
-        (written == offsets.len() && at == end).then_some(())
+    bald_par::temp_root(|par| {
+        par.into_iter(blocks).try_for_each(|(start, end, offsets)| {
+            let mut at = start;
+            let mut written = 0;
+            for record in record_iter(payload.get(start..end)?) {
+                offsets.get_mut(written)?.write(u32::try_from(56 + at).ok()?);
+                at += record.ok()?.len();
+                written += 1;
+            }
+            (written == offsets.len() && at == end).then_some(())
+        })
     })?;
     // SAFETY: the monotonic pairs partition 0..count into disjoint slices.
     // Every worker filled its entire slice before returning Some(()), and
@@ -103,7 +105,7 @@ mod tests {
     #[test]
     fn parallel_offsets_match_a_serial_walk() {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-        pool.install(|| {
+        bald_test_support_par::install(&pool, |_| {
             let mut built = Records::default();
             for i in 0..20_000 {
                 built.push(&record(i)).unwrap();

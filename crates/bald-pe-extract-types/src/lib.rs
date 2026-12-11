@@ -107,6 +107,10 @@ pub struct ArchiveSymbols {
     pub weak_indices: Vec<usize>,
     /// IDs of the `weak_indices` names, interned when first needed so
     /// default-library restarts keep the original interning order.
+    #[expect(
+        clippy::disallowed_types,
+        reason = "Phase A: unconverted: a public field other crates read and set; its initializers are serial"
+    )]
     pub weak_ids: std::sync::OnceLock<Vec<usize>>,
     /// Whether the object has `/ALTERNATENAME` directives.
     pub alternate_names: bool,
@@ -320,13 +324,14 @@ pub fn cached_archive_symbols_all<'a>(
     cache: &mut SymbolCache<'a>,
     gnu: bool,
 ) -> Vec<Arc<ArchiveSymbols>> {
-    let plans: Vec<Option<SymbolPlan<'a>>> = objects
-        .par_iter()
-        .map(|&(object, key)| {
-            (!cache.summaries.contains_key(&key) && !cache.planned.contains_key(&key))
-                .then(|| SymbolPlan::new(object, gnu))
-        })
-        .collect();
+    let plans: Vec<Option<SymbolPlan<'a>>> = bald_par::temp_root(|par| {
+        par.iter(objects)
+            .map(|&(object, key)| {
+                (!cache.summaries.contains_key(&key) && !cache.planned.contains_key(&key))
+                    .then(|| SymbolPlan::new(object, gnu))
+            })
+            .collect()
+    });
     let batch = plans.iter().flatten().flat_map(|plan| plan.names.iter().cloned()).collect();
     let mut ids = names.intern_all(batch).into_iter();
     for (plan, &(object, key)) in plans.into_iter().zip(objects) {
