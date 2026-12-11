@@ -382,6 +382,16 @@ impl Table {
         let hash = hash.finish();
         self.insert_hashed(bytes, hash)
     }
+    /// `insert`'s index for a record the table holds, without inserting.
+    pub fn lookup(&self, bytes: &[u8]) -> Option<u32> {
+        let mut hash = FxHasher::default();
+        bytes.hash(&mut hash);
+        let mut current = *self.heads.get(&hash.finish())?;
+        while current != u32::MAX && self.records.get(current as usize)? != bytes {
+            current = self.next[current as usize];
+        }
+        (current != u32::MAX).then_some(FIRST + current)
+    }
     pub fn insert_hashed(&mut self, bytes: &[u8], hash: u64) -> Result<u32> {
         let entry = self.heads.entry(hash).or_insert(u32::MAX);
         let head = *entry;
@@ -642,7 +652,7 @@ fn merge_one(
 
 /// The record a reference leads to, if any, after checking the reference
 /// as the mergers require.
-fn target(
+pub fn target(
     records: &[Record<'_>],
     id_start: Option<usize>,
     record: &Record<'_>,
@@ -741,7 +751,7 @@ fn merge_cycle(
 
 /// CodeView types in a PDB must be four-byte aligned, even for producers
 /// that omit padding in the object stream.
-fn pad_record(bytes: &mut Vec<u8>) {
+pub fn pad_record(bytes: &mut Vec<u8>) {
     let padding = (4 - bytes.len() % 4) % 4;
     for n in (1..=padding).rev() {
         bytes.push(0xf0 + n as u8);

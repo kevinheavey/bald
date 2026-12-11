@@ -1,6 +1,7 @@
 //! Merging into type streams a link already wrote, for incremental links.
 //! Their deduplication tables must index the existing records as the full
 //! merge did: each cycle as a unit, every other record in the hash chains.
+pub mod known;
 
 use anyhow::{Context, Result, bail, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
@@ -191,6 +192,17 @@ pub fn embedded_map(raw: &[u8], tpi: &mut Table, ipi: &mut Table) -> Result<Map>
         record_iter(&raw[4..]).map(|r| parse_record(r?, &mut references)).collect::<Result<Vec<_>>>()?
     };
     Ok(Map::embedded(merge_records(&records, &references, None, tpi, ipi)?))
+}
+
+/// `embedded_map` of a graph `known::parse` parsed, whose records `known`
+/// found the tables holding already (`known::known`).
+pub fn embedded_map_known(
+    graph: &known::Parsed<'_>,
+    known: &[Option<Index>],
+    tpi: &mut Table,
+    ipi: &mut Table,
+) -> Result<Map> {
+    Ok(Map::embedded(merge_records_known(&graph.records, &graph.references, None, tpi, ipi, known)?))
 }
 
 /// Append an object's edited type graph to the type streams, reusing only
