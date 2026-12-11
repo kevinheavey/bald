@@ -1199,6 +1199,13 @@ declined by the policy (over 4 GiB of changed inputs).
 - In an image whose `.CRT` is not merged into `.rdata` (MSVC's CRT merges
   it), reflowing the table cannot grow `.CRT`: not taken on.
 
+Again with all of the above (main at 93cdbb7d36): the 15 linking steps
+after the base take 28.6 s against 41.1 s of full links, 7 patched
+(0.25-0.54 s, both mimalloc updates among them). The losers: three
+commits whose CRT tables change replay 713-750 objects and decline after
+3.7-4.4 s (the selection retry and the first attempt), and an AzFramework
+member a full link may select differently (3.9 s), against 2.7 s.
+
 ## Degraded machines (i9, 32 CPUs, 2026-12-09)
 
 Full links (`BALD_CACHE=0`, no jobserver) of Mold README captures, median of
