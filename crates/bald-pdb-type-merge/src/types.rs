@@ -22,34 +22,42 @@ use bald_codeview_types::{
 
 #[cfg(test)]
 pub(crate) fn merge(modules: &[Module<'_>], output_dir: Option<&Path>) -> Result<Merged> {
-    merge_timed(modules, output_dir, &mut |_| {})
+    bald_test_support_par::par(|par| merge_timed(par, modules, output_dir, &mut |_| {}))
 }
 
 #[cfg(test)]
-fn merge_timed(modules: &[Module<'_>], output_dir: Option<&Path>, phase: &mut dyn FnMut(&str)) -> Result<Merged> {
+fn merge_timed(
+    par: &bald_par::Par,
+    modules: &[Module<'_>],
+    output_dir: Option<&Path>,
+    phase: &mut dyn FnMut(&str),
+) -> Result<Merged> {
     let sources: Vec<_> =
         modules.iter().map(|module| bald_pdb_model::TypeSource { name: &module.name, types: module.types }).collect();
-    merge_sources_timed(&sources, output_dir, phase)
+    merge_sources_timed(par, &sources, output_dir, phase)
 }
 
 #[cfg(test)]
 fn merge_sources_timed(
+    par: &bald_par::Par,
     modules: &[bald_pdb_model::TypeSource<'_>],
     output_dir: Option<&Path>,
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
-    merge_sources_with_servers_timed(modules, output_dir, &[], phase)
+    merge_sources_with_servers_timed(par, modules, output_dir, &[], phase)
 }
 pub fn merge_sources_with_servers_timed(
+    par: &bald_par::Par,
     modules: &[bald_pdb_model::TypeSource<'_>],
     output_dir: Option<&Path>,
     inputs: &[([u8; 16], PathBuf)],
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
-    merge_sources_with_ifc_timed(modules, output_dir, inputs, None, phase)
+    merge_sources_with_ifc_timed(par, modules, output_dir, inputs, None, phase)
 }
 
 pub fn merge_sources_with_ifc_timed(
+    par: &bald_par::Par,
     modules: &[bald_pdb_model::TypeSource<'_>],
     output_dir: Option<&Path>,
     inputs: &[([u8; 16], PathBuf)],
@@ -57,7 +65,7 @@ pub fn merge_sources_with_ifc_timed(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Merged> {
     if let Some(ifcs) = ifcs {
-        return merge_sequential::<true>(modules, output_dir, inputs, Some(ifcs));
+        return merge_sequential::<true>(par, modules, output_dir, inputs, Some(ifcs));
     }
     // A /Zi object embeds only its type-server reference: the types it adds
     // are in the server PDB, so embedded bytes do not measure the work.
@@ -67,12 +75,11 @@ pub fn merge_sources_with_ifc_timed(
     };
     if !modules.iter().any(|m| precomp::uses(m.types))
         && (cfg!(test) || (rayon::current_num_threads() > 1 && large()))
-        && let Some(merged) =
-            bald_par::temp_root(|par| parallel::merge_with_servers(par, modules, output_dir, inputs, phase))?
+        && let Some(merged) = parallel::merge_with_servers(par, modules, output_dir, inputs, phase)?
     {
         #[cfg(test)]
         {
-            let scalar = merge_sequential::<false>(modules, output_dir, inputs, None)?;
+            let scalar = merge_sequential::<false>(par, modules, output_dir, inputs, None)?;
             assert_eq!(merged.types.bytes, scalar.types.bytes);
             assert_eq!(merged.ids.bytes, scalar.ids.bytes);
             for (parallel, scalar) in merged.maps.iter().zip(&scalar.maps) {
@@ -82,10 +89,11 @@ pub fn merge_sources_with_ifc_timed(
         }
         return Ok(merged);
     }
-    merge_sequential::<false>(modules, output_dir, inputs, None)
+    merge_sequential::<false>(par, modules, output_dir, inputs, None)
 }
 
 fn merge_sequential<const IFC: bool>(
+    par: &bald_par::Par,
     modules: &[bald_pdb_model::TypeSource<'_>],
     output_dir: Option<&Path>,
     inputs: &[([u8; 16], PathBuf)],
@@ -117,7 +125,7 @@ fn merge_sequential<const IFC: bool>(
                         facts[index] = Some(server.clone());
                         return Ok(map.clone());
                     }
-                    let server = bald_par::temp_root(|par| Server::load(par, &path))?;
+                    let server = Server::load(par, &path)?;
                     dependency.validate(server.guid, server.age)?;
                     let mut references = Vec::new();
                     let records = server.parse_records(&mut references)?;

@@ -46,7 +46,9 @@ pub fn prepare_types_with_servers<'a>(
     ifcs: Option<&'a bald_pdb_type_server::ifc::Inputs>,
 ) -> Result<PreparedTypes<'a>> {
     Ok(PreparedTypes {
-        merged: types::merge_sources_with_ifc_timed(sources, type_server_dir, inputs, ifcs, &mut |_| {})?,
+        merged: bald_par::temp_root(|par| {
+            types::merge_sources_with_ifc_timed(par, sources, type_server_dir, inputs, ifcs, &mut |_| {})
+        })?,
         ifcs,
         type_server_inputs: inputs.to_vec(),
         sources: sources.to_vec(),
@@ -218,6 +220,7 @@ fn write_pdb_in<'a>(
         let sources: Vec<_> =
             modules.iter().map(|module| TypeSource { name: &module.name, types: module.types }).collect();
         types::merge_sources_with_ifc_timed(
+            par,
             &sources,
             options.type_server_dir,
             options.type_server_inputs,

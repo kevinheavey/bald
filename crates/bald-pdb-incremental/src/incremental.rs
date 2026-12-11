@@ -221,7 +221,7 @@ fn prepare_checked(
         if let Some((tpi, ipi)) = tables.as_mut() {
             fresh_end = [tpi.records.len(), ipi.records.len()];
             let graphs: Vec<&[u8]> = embedded.iter().map(|&i| changes[i].input.types).collect();
-            if let Some(merged) = bald_pdb_incremental_fresh::merge(&graphs, tpi, ipi)? {
+            if let Some(merged) = bald_pdb_incremental_fresh::merge(par, &graphs, tpi, ipi)? {
                 for (&i, merged) in embedded.iter().zip(merged) {
                     fresh[i] = Some(merged);
                 }
