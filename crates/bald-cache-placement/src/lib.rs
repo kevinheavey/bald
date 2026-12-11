@@ -228,18 +228,24 @@ mod linux {
         // spans parts of two (8 CPUs over a 6-core and a 2-core domain),
         // confining one-at-a-time links measured 19% slower. Decide before
         // reading every core's siblings.
-        let per_core = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
-            .map_or(1, |siblings| siblings.len().max(1));
+        let siblings =
+            |cpu: usize| cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"));
+        let own = siblings(cpu);
+        let per_core = own.as_ref().map_or(1, |siblings| siblings.len().max(1));
         let whole = domain.len() / per_core;
         if allowed.len() / per_core < 2 * whole {
             return None;
         }
-        let mut local = BTreeSet::new();
-        for &cpu in domain.intersection(&allowed) {
-            let first = cpu_list(&format!("/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"))
-                .and_then(|siblings| siblings.intersection(&allowed).next().copied())
-                .unwrap_or(cpu);
-            local.insert(first);
+        // Every CPU of a core lists the same siblings, so one read per core
+        // (~10 us a sysfs file) gives each of them its first allowed one.
+        let (mut local, mut read) = (BTreeSet::new(), BTreeSet::new());
+        for &member in domain.intersection(&allowed) {
+            if read.contains(&member) {
+                continue;
+            }
+            let core = if member == cpu { own.clone() } else { siblings(member) };
+            local.insert(core.as_ref().and_then(|core| core.intersection(&allowed).next().copied()).unwrap_or(member));
+            read.extend(core.into_iter().flatten());
         }
         // First siblings only: with SMT siblings in the mask, 96 links at
         // once used 63% more CPU for the same wall time, and single links
