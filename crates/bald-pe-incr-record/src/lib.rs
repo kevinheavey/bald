@@ -376,7 +376,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 users.dedup();
             }
             if guard.active.cf() {
-                guard.untyped = untyped(inputs);
+                guard.untyped = untyped(par, inputs);
             }
             Box::new(guard)
         }),
@@ -415,7 +415,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         section_keys: Default::default(),
         selection_dependencies: Default::default(),
         kept_aliases: kept_aliases(par, inputs),
-        local_imports: local_imports(inputs),
+        local_imports: local_imports(par, inputs),
         weak_defaults,
         missing_entry: (!inputs.entry.is_empty() && !inputs.definitions.contains_key(inputs.entry.as_bytes()))
             .then(|| name_key(inputs.entry.as_bytes())),
@@ -497,7 +497,7 @@ fn referenced(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> (Vec<(u64, u32)>,
     // slot) holds X's address, which a patch does not rewrite: X stays put.
     par.extend(
         &mut keys,
-        (inputs.definitions.par_iter()).filter_map(|(name, def)| {
+        (inputs.definitions.par_iter(par)).filter_map(|(name, def)| {
             let target = name.strip_prefix(b"__imp_")?;
             (def.source().is_none()
                 && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
@@ -534,11 +534,11 @@ fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)
 /// `State::local_imports`: under lld-link, the objects referring to an
 /// `__imp_X` the link made a pointer to its own X for, and each such name
 /// (object `u32::MAX`).
-fn local_imports(inputs: &Inputs<'_, '_>) -> Vec<(u128, u32)> {
+fn local_imports(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u128, u32)> {
     if !inputs.prepared.one_hop_alternates {
         return Vec::new();
     }
-    let names: FxHashSet<&[u8]> = (inputs.definitions.par_iter())
+    let names: FxHashSet<&[u8]> = (inputs.definitions.par_iter(par))
         .filter(|(name, def)| {
             name.starts_with(b"__imp_")
                 && def.source().is_none()
@@ -814,8 +814,8 @@ pub fn add_pdb_states(state: &mut State, pdb_states: &[Vec<u8>]) {
 
 /// The name keys of the definitions in executable sections that are not an
 /// input's COFF function (`Guard::untyped`).
-fn untyped(inputs: &Inputs<'_, '_>) -> Vec<u128> {
-    let mut keys: Vec<u128> = (inputs.definitions.par_iter())
+fn untyped(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<u128> {
+    let mut keys: Vec<u128> = (inputs.definitions.par_iter(par))
         .filter(|(_, def)| {
             inputs.prepared.outsecs[def.out.index()].chars & IMAGE_SCN_MEM_EXECUTE != 0
                 && !def.source().is_some_and(|(object, symbol)| {
