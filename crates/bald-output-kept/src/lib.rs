@@ -125,7 +125,12 @@ pub fn record_placements(
     if !placed.is_empty() {
         bald_elf_replace_zeroed::write(cache, generation, &placed);
     }
-    let empty = bald_elf_replace_room::EmptyTables { kept: kept_empty, zeroed: placed.is_empty() };
+    let routes = &layout.relocations.branch_routes;
+    if !routes.is_empty() {
+        bald_elf_replace_routes::Routes::new(routes.iter().map(|(_, to)| to).collect()).write(cache, generation);
+    }
+    let empty =
+        bald_elf_replace_room::EmptyTables { kept: kept_empty, zeroed: placed.is_empty(), routes: routes.is_empty() };
     bald_elf_replace_room::write_with_tables(cache, generation, available_room(layout), empty);
 }
 

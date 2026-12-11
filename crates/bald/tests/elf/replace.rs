@@ -307,6 +307,55 @@ fn an_edit_of_a_jump_other_code_was_sent_through_links_in_full() {
     }
 }
 
+/// A call the link sent on through a function that only jumps goes to the
+/// jump's destination. An edit that moves that destination where no jump
+/// is left behind (a static function, which no name pins) links in full;
+/// so does one that sends the jump elsewhere through the same symbol slot.
+#[test]
+fn calls_sent_on_through_a_jump_follow_its_destination_after_an_edit() {
+    if !elf_x86_64_host() {
+        return;
+    }
+    let flags = ["-O2", "-fPIE", "-fcf-protection=none", "-ffunction-sections"];
+    let static_target = |body: &str| {
+        format!(
+            "static __attribute__((noinline)) int g(int x) {{ __asm__ volatile(\"\"); {body} }}\n\
+             int f(int x) {{ return g(x); }}\nint (*keep)(int) = g;\n"
+        )
+    };
+    let tail_call = |to: &str| format!("int g(int);\nint k(int);\nint f(int x) {{ return {to}(x); }}\n");
+    let cases = [
+        (
+            static_target("return x + 10;"),
+            static_target("int r = x; for (int i = 0; i < x + 40; i++) r = r * 3 + i; return r + 20;"),
+            "",
+        ),
+        (tail_call("g"), tail_call("k"), "int g(int x) { return x + 10; }\nint k(int x) { return x + 20; }\n"),
+    ];
+    for (before, after, others) in cases {
+        let mut t = TestDir::new();
+        let main = "#include <stdio.h>\nint f(int);\nint main(void) { printf(\"%d\\n\", f(1)); return 0; }\n";
+        let mut inputs = vec![t.obj("main.c", main, &flags), t.obj("a.c", &before, &flags)];
+        if !others.is_empty() {
+            inputs.push(t.obj("others.c", others, &flags));
+        }
+        let relink = |t: &TestDir, image: &str| {
+            let mut command = driver(t, "cc");
+            command.args(["-pie", "-Wl,--branch-to-branch", "-Wl,--incremental", "-Wl,--stats", "-Wl,--no-fork"]);
+            let cache = if image == "out" { t.path("cache") } else { "0".into() };
+            command.arg("-o").arg(t.path(image)).args(&inputs).env("BALD_CACHE", cache);
+            let out = command.output().unwrap();
+            assert_success(&out);
+            String::from_utf8_lossy(&out.stderr).into_owned()
+        };
+        relink(&t, "out");
+        t.obj("a.c", &after, &flags);
+        let log = relink(&t, "out");
+        relink(&t, "fresh");
+        assert_eq!(stdout(&t.path("out"), &[]), stdout(&t.path("fresh"), &[]), "{log}");
+    }
+}
+
 /// An object a patch laid out again is where that patch put it. An edit of
 /// it that only changes bytes of its code and data, with the sections, the
 /// symbols and the relocations it had, is written there between the fields

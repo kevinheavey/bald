@@ -222,6 +222,15 @@ pub fn patch(
     if plan.retemplate {
         return Err(Refused::Template);
     }
+    // A call the link sent on to code here goes to this address still: a
+    // function that moves leaves a jump to where it goes, or the link runs.
+    if let Some(routes) = image.routes.as_deref() {
+        let replaced = changed.iter().flat_map(|c| c.old.replaced());
+        let sent = replaced.flat_map(|&(start, size, _)| routes.within(start, size));
+        if sent.copied().any(|to| !plan.thunks.iter().any(|&(at, _)| at == to)) {
+            return Err("the edit moves code the link sent other branches on to, leaving no jump there".into());
+        }
+    }
     // Data that moves is the caller's to answer for before anything else
     // is asked of this layout: it lays out what names the data and plans
     // again, or finds that too much to patch. Resolving the names and

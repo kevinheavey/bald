@@ -82,22 +82,6 @@ fn script_table(
     })
 }
 
-/// Each `SHT_ARM_EXIDX` input placed in a table, as (file, section index,
-/// output section).
-fn inputs<'a>(
-    files: &'a [FileRef],
-    placements: &'a [&mut [Placement]],
-    outsecs: &'a [OutputSection],
-) -> impl Iterator<Item = (usize, usize, usize)> + 'a {
-    files.iter().zip(placements).enumerate().flat_map(move |(file, (obj, placements))| {
-        (obj.sections.iter().enumerate()).filter_map(move |(index, section)| {
-            let output = placements[index].out_sec.output_section()?.index();
-            (section.sh_type == SHT_ARM_EXIDX && outsecs[output].flags & SHF_ALLOC != 0)
-                .then_some((file, index, output))
-        })
-    })
-}
-
 /// Whether `.ARM.exidx` input `index` describes its code from the start.
 /// Code before the first entry would otherwise be read as the end of the
 /// previous section's last function, so GNU ld covers such a prefix with a
@@ -547,43 +531,63 @@ pub fn finish(
     else {
         return Ok(Vec::new());
     };
-    let mut originals = Vec::new();
     let mut written = Vec::new();
     // (function, unwind word, extab address, an input's own entry) per
     // table: an extab reference is kept absolute until its final position
     // is known.
     type Entry = (u64, u32, Option<u64>, bool);
+    type Original = (u64, u64, u32, Option<u64>);
+    type FileEntries = (Vec<(usize, Entry)>, Vec<Original>);
     let mut tables: Vec<Vec<Entry>> = vec![Vec::new(); outsecs.len()];
-    for (file, index, table) in inputs(files, placements, outsecs) {
-        let section = &outsecs[table];
-        let (obj, offset) = (&files[file], placements[file][index].offset);
-        let id = InputSectionId::from_usize_unchecked(file, index);
-        let removed = deleted.ranges(id);
-        let size =
-            (obj.sections[index].sh_size - removed.iter().map(|&(_, size)| u64::from(size)).sum::<u64>()) / 8 * 8;
-        let start = (section.offset + offset).get() as usize;
-        let entries = out
-            .get(start..start + size as usize)
-            .filter(|_| offset + size <= section.size)
-            .ok_or_else(|| bald_error::internal(".ARM.exidx input is outside its table"))?;
-        tables[table].extend(entries.as_chunks::<8>().0.iter().enumerate().map(|(i, entry)| {
-            let at = section.addr + offset + i as u64 * 8;
-            let function = prel31(word(&entry[..4]), at);
-            let unwind = word(&entry[4..]);
-            let inline = unwind == EXIDX_CANTUNWIND || unwind & 0x8000_0000 != 0;
-            let extab = (!inline).then(|| prel31(unwind, at + 4));
-            if track {
-                originals.push((at, function, unwind, extab));
+    let image: &[u8] = out;
+    // Each file's inputs are read in parallel; concatenating them in file
+    // order keeps the serial walk's entry order, which ties depend on.
+    let per_file = (files.par_iter().zip(placements).enumerate())
+        .map(|(file, (obj, placed))| -> Result<FileEntries> {
+            let (mut found, mut originals) = (Vec::new(), Vec::new());
+            for (index, input) in obj.sections.iter().enumerate() {
+                let Some(table) = placed[index].out_sec.output_section().map(|o| o.index()) else { continue };
+                if input.sh_type != SHT_ARM_EXIDX || outsecs[table].flags & SHF_ALLOC == 0 {
+                    continue;
+                }
+                let section = &outsecs[table];
+                let offset = placed[index].offset;
+                let removed = deleted.ranges(InputSectionId::from_usize_unchecked(file, index));
+                let size = (input.sh_size - removed.iter().map(|&(_, size)| u64::from(size)).sum::<u64>()) / 8 * 8;
+                let start = (section.offset + offset).get() as usize;
+                let entries = image
+                    .get(start..start + size as usize)
+                    .filter(|_| offset + size <= section.size)
+                    .ok_or_else(|| bald_error::internal(".ARM.exidx input is outside its table"))?;
+                found.extend(entries.as_chunks::<8>().0.iter().enumerate().map(|(i, entry)| {
+                    let at = section.addr + offset + i as u64 * 8;
+                    let function = prel31(word(&entry[..4]), at);
+                    let unwind = word(&entry[4..]);
+                    let inline = unwind == EXIDX_CANTUNWIND || unwind & 0x8000_0000 != 0;
+                    let extab = (!inline).then(|| prel31(unwind, at + 4));
+                    if track {
+                        originals.push((at, function, unwind, extab));
+                    }
+                    (table, (function, unwind, extab, true))
+                }));
+                // What layout deleted comes back from where its code went.
+                if !removed.is_empty() {
+                    let restored = (placed.get(input.sh_link as usize))
+                        .and_then(|code| Some(outsecs[code.out_sec.output_section()?.index()].addr + code.offset))
+                        .and_then(|code| bald_arm_exidx_elide::entries(obj, index, removed, code))
+                        .ok_or_else(|| bald_error::internal("deleted .ARM.exidx entry has no function"))?;
+                    found
+                        .extend(restored.into_iter().map(|(function, unwind)| (table, (function, unwind, None, true))));
+                }
             }
-            (function, unwind, extab, true)
-        }));
-        // What layout deleted comes back from where its code went.
-        if !removed.is_empty() {
-            let restored = (placements[file].get(obj.sections[index].sh_link as usize))
-                .and_then(|code| Some(outsecs[code.out_sec.output_section()?.index()].addr + code.offset))
-                .and_then(|code| bald_arm_exidx_elide::entries(obj, index, removed, code))
-                .ok_or_else(|| bald_error::internal("deleted .ARM.exidx entry has no function"))?;
-            tables[table].extend(restored.into_iter().map(|(function, unwind)| (function, unwind, None, true)));
+            Ok((found, originals))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut originals = Vec::new();
+    for (found, file_originals) in per_file {
+        originals.extend(file_originals);
+        for (table, entry) in found {
+            tables[table].push(entry);
         }
     }
     let table_address = lld.then_some(outsecs[exidx].addr);
@@ -601,7 +605,7 @@ pub fn finish(
         }
         // Stable, so an input's own entry precedes a gap entry at the same
         // place.
-        entries.sort_by_key(|&(function, ..)| function);
+        entries.par_sort_by_key(|&(function, ..)| function);
         if table == exidx
             && let Some(end) = text_end
         {
@@ -612,7 +616,7 @@ pub fn finish(
         // Keep reserved slots as identical zero-length coverage entries.
         let mut start = 0;
         while start < entries.len() {
-            let end = start + entries[start..].partition_point(|e| e.0 == entries[start].0);
+            let end = start + entries[start..].iter().take_while(|e| e.0 == entries[start].0).count();
             let winner = entries[start..end].iter().rfind(|e| e.3).copied().unwrap_or(entries[end - 1]);
             entries[start..end].fill(winner);
             start = end;

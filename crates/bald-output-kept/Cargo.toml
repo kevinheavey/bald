@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-elf-replace-kept.workspace = true
 bald-elf-replace-reach.workspace = true
 bald-elf-replace-room.workspace = true
+bald-elf-replace-routes.workspace = true
 bald-elf-replace-zeroed.workspace = true
 bald-layout-unloaded.workspace = true
 bald-layout-merge-types.workspace = true

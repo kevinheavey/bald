@@ -1079,6 +1079,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-background-drop"
+version = "1.0.0"
+dependencies = [
+ "bald-execution",
+]
+
+[[package]]
 name = "bald-balanced-order"
 version = "1.0.0"
 dependencies = [
@@ -3427,6 +3434,7 @@ dependencies = [
  "bald-elf-replace-folds",
  "bald-elf-replace-kept",
  "bald-elf-replace-notes",
+ "bald-elf-replace-routes",
  "bald-elf-types",
  "bald-rayon",
  "memchr",
@@ -3817,6 +3825,7 @@ dependencies = [
  "bald-elf-replace-replan",
  "bald-elf-replace-resolve",
  "bald-elf-replace-room",
+ "bald-elf-replace-routes",
  "bald-elf-replace-spaced",
  "bald-elf-replace-state",
  "bald-elf-replace-symtab",
@@ -3937,10 +3946,19 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-room"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-check",
+ "bald-input-cache-io",
+ "tempfile",
+]
+
+[[package]]
+name = "bald-elf-replace-routes"
+version = "1.0.0"
+dependencies = [
+ "bald-binary-read",
  "bald-input-cache-io",
  "tempfile",
 ]
@@ -12726,6 +12744,7 @@ dependencies = [
  "bald-elf-replace-kept",
  "bald-elf-replace-reach",
  "bald-elf-replace-room",
+ "bald-elf-replace-routes",
  "bald-elf-replace-zeroed",
  "bald-elf-types",
  "bald-input-types",
@@ -14211,12 +14230,12 @@ name = "bald-pe-driver-relink"
 version = "1.0.0"
 dependencies = [
  "bald-args-common",
+ "bald-background-drop",
  "bald-cache-generation",
  "bald-elf-replace-spaced",
  "bald-env",
  "bald-error",
  "bald-error-core",
- "bald-execution",
  "bald-fast-relink",
  "bald-fast-relink-plan",
  "bald-fast-relink-probe",
@@ -15006,6 +15025,7 @@ name = "bald-pe-incr-gaps"
 version = "1.0.0"
 dependencies = [
  "bald-pe-incr-model",
+ "rustc-hash",
 ]
 
 [[package]]

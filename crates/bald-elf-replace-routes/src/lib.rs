@@ -1,0 +1,103 @@
+//! Where a link that sends branches to branches on (`--branch-to-branch`)
+//! sent them, kept beside the cache for the re-placing patch.
+//!
+//! The link rewrites a call to a function that only jumps on into a call to
+//! where that jump goes, in objects a patch does not lay out again. Should
+//! an edit move or change that destination, those calls still go to its old
+//! address. So a full link records each destination, and a patch that
+//! moves code holding one leaves a jump there to where it goes, or links
+//! in full.
+
+use bald_binary_read::endian::{ByteOrder, Le};
+use std::path::{Path, PathBuf};
+
+const MAGIC: &[u8; 8] = b"BALDROUT";
+
+/// The addresses one full link's redirected branches go to, sorted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Routes {
+    destinations: Vec<u64>,
+}
+
+fn path(cache: &Path) -> PathBuf {
+    bald_input_cache_io::side_file(cache, ".elf-routes")
+}
+
+impl Routes {
+    pub fn new(mut destinations: Vec<u64>) -> Self {
+        destinations.sort_unstable();
+        destinations.dedup();
+        Self { destinations }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.destinations.is_empty()
+    }
+
+    /// The destinations in `start..start + size`.
+    pub fn within(&self, start: u64, size: u64) -> &[u64] {
+        let first = self.destinations.partition_point(|&at| at < start);
+        let end = self.destinations.partition_point(|&at| at < start.saturating_add(size));
+        &self.destinations[first..end.max(first)]
+    }
+
+    fn encode(&self, generation: [u8; 16]) -> Vec<u8> {
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend_from_slice(&generation);
+        for destination in &self.destinations {
+            bytes.extend_from_slice(&destination.to_le_bytes());
+        }
+        bytes
+    }
+
+    fn decode(bytes: &[u8], generation: &[u8; 16]) -> Option<Self> {
+        if bytes.get(..8)? != MAGIC || bytes.get(8..24)? != generation {
+            return None;
+        }
+        let words = bytes.get(24..)?;
+        if words.len() % 8 != 0 {
+            return None;
+        }
+        let destinations = (0..words.len() / 8).map(|i| Le::read::<u64>(words, i * 8)).collect::<Option<Vec<_>>>()?;
+        destinations.is_sorted().then_some(Self { destinations })
+    }
+
+    /// Leave beside `cache` the destinations of the full link that records
+    /// `generation`. A link with none leaves no record: the room record
+    /// says so (`bald_elf_replace_room::EmptyTables::routes`).
+    pub fn write(&self, cache: &Path, generation: [u8; 16]) {
+        bald_input_cache_io::write_side_record(&path(cache), self.encode(generation));
+    }
+
+    /// The destinations of the full link whose cache has `generation`:
+    /// none when the room record knows there were none, `None` when
+    /// they are unknown.
+    pub fn read_with_empty(cache: &Path, generation: &[u8; 16], known_empty: bool) -> Option<Self> {
+        if known_empty {
+            return Some(Self::default());
+        }
+        Self::decode(&std::fs::read(path(cache)).ok()?, generation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Routes;
+
+    #[test]
+    fn destinations_round_trip_and_answer_for_ranges() {
+        let routes = Routes::new(vec![0x2000, 0x1000, 0x2000, 0x3010]);
+        assert_eq!(routes.within(0x1000, 1), [0x1000]);
+        assert_eq!(routes.within(0x1000, 0x2011), [0x1000, 0x2000, 0x3010]);
+        assert_eq!(routes.within(0x1ff0, 0x20), [0x2000]);
+        assert!(routes.within(0x1001, 0xfff).is_empty() && routes.within(0x3000, 0x10).is_empty());
+        assert!(routes.within(0x1000, 0).is_empty() && routes.within(0x3011, 100).is_empty());
+        let directory = tempfile::tempdir().unwrap();
+        let cache = directory.path().join("out.bald-cache");
+        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], false), None);
+        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], true), Some(Routes::default()));
+        routes.write(&cache, [1; 16]);
+        assert_eq!(Routes::read_with_empty(&cache, &[1; 16], false), Some(routes));
+        assert_eq!(Routes::read_with_empty(&cache, &[2; 16], false), None);
+    }
+}

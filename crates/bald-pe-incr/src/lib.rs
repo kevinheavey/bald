@@ -33,7 +33,7 @@ impl From<String> for Miss {
 }
 impl From<expand::Refusal> for Miss {
     fn from(refusal: expand::Refusal) -> Self {
-        Miss { cause: refusal.cause, ..Miss::proof(refusal.reason, refusal.cold) }
+        Miss { kind: refusal.kind, cause: refusal.cause, ..Miss::proof(refusal.reason, refusal.cold) }
     }
 }
 impl Miss {
@@ -125,7 +125,7 @@ fn once<'d, D: AsRef<[u8]>>(
     let needs_guid_order = pdb.is_none() && state.guid_imports.is_some();
     bald_pe_incr_selection_order::begin(&mut state, source.cache, source.selected.as_ref(), needs_guid_order)?;
     let (mut found, archives, gone, selection_proven, moved) =
-        expand::changed_objects(&state, changed, source.selected.as_ref(), &source.proved)?;
+        expand::changed_objects(&state, changed, source.selected.as_ref(), (&source.proved, source.budget))?;
     inputs.complete(&state, &mut found, removed, &source.removed_paths)?;
     weak::selection(state.binding_root, selection_proven, !archives.is_empty(), source.selected.as_ref())?;
     if selection_proven {
@@ -188,8 +188,7 @@ fn once<'d, D: AsRef<[u8]>>(
                 .map_err(|_| Miss::from("a changed object no longer parses"))
         })
         .collect::<Result<_, _>>()?;
-    // Removed codegen units and archive members: objects that now define
-    // nothing.
+    // Removed codegen units and archive members: objects now defining nothing.
     let removed: Vec<usize> =
         removed.iter().filter_map(|name| state.objects.iter().position(|o| &o.name == name)).chain(gone).collect();
     for index in removed {
