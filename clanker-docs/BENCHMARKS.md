@@ -921,3 +921,38 @@ The relink fuzzers double as a latency screen:
 `BALD_RELINK_FUZZ_TIMING=FILE` records each step's cached and cache-disabled
 link, and `scripts/relink-fuzz-timing.py FILE` reports per-verdict ratios
 (see [scripts/README.md](../scripts/README.md#relink-fuzzing)).
+
+### Mach-O edit loops on macOS
+
+The same harness runs natively on a Mac
+(`scripts/bench-linux-cross-relink.py WORK --result R.json`, after
+`scripts/prepare-linux-cross.py WORK --only aarch64-apple-darwin --build`):
+ripgrep links against the real SDK, ld64's `-dependency_info` lists each
+link's inputs in place of strace, and Apple `ld` is a fifth arm.
+
+2026-12-11, Apple M4 (4P+6E), macOS 26.1, Bald `03c6b3468b`, Apple `ld`
+1230.1, `ld64.lld` 23.1.0, medians of 5 rounds, ms (publish job paused):
+
+| Workload, step | Bald default | `--incremental` | `--no-incremental` | `ld64.lld` | Apple `ld` |
+|---|---:|---:|---:|---:|---:|
+| release, clean link | 24.5 | 17.3 | 16.7 | 48.9 | 33.8 |
+| release, rebuild without changes | 5.2 | 5.0 | 5.0 | 48.3 | 33.1 |
+| release, edits (declined: placed-code share) | 19.1-19.5 | 19.1-19.5 | 16.8-17.2 | 48.4-48.6 | 33.1-33.9 |
+| dev, clean link | 30.8 | 30.7 | 29.5 | 84.8 | 54.2 |
+| dev, rebuild without changes | 10.7 | 10.8 | 10.0 | 85.2 | 54.6 |
+| dev, message (patched) | 20.2 | 20.3 | 29.7 | 85.0 | 56.2 |
+| dev, same-size constant (patched) | 18.0 | 17.7 | 9.6 | 84.4 | 53.3 |
+| dev, longer body (patched) | 21.3 | 21.2 | 29.6 | 84.7 | 55.9 |
+| dev, added function (patched) | 24.6 | 24.2 | 29.3 | 84.8 | 55.1 |
+| dev, revert (patched) | 21.7 | 21.6 | 28.5 | 84.1 | 57.1 |
+
+Every dev edit patches, 1.2-1.5x faster than a full link, including the
+added function and revert, whose codegen units change. Release edits
+replace 34-36% of the placed code, so the patch declines and the
+incremental full link is ~2.3 ms (14%) slower than `--no-incremental`, as
+on Linux. The same-size constant edit is the exception: `--no-incremental`
+relinks it with the relink cache's plain-byte patch in 9.6 ms, but the
+incremental default places it (18 ms), since the earlier placed patch
+cleared the plain coordinates. A dev patch spends 6-9 ms loading its state
+(`patch-load`) and 5.3 ms rewriting the link-edit tables on about one CPU
+(`patch-linkedit`); placing and relocating take under 1 ms.

@@ -15,6 +15,8 @@ links ld64.lld against generated libSystem/libiconv stubs that export exactly
 the symbols the program imports (no Apple SDK file is used); PE links
 x86_64-w64-mingw32's GNU ld and records its arguments for ld.lld's MinGW driver.
 The shim traces the files the link opens and mirrors them under `inputs/`.
+On macOS, ripgrep links against the real SDK, and ld64's -dependency_info
+lists the files in place of strace.
 Real macOS links (C, C++, Objective-C, Swift) cannot be built here without
 Apple's SDK; scripts/capture-macos-cross.py captures them on a Mac against
 SDK stubs, and they are fetched from the captures-macos-arm64 release.
@@ -40,6 +42,7 @@ import io
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shlex
 import shutil
@@ -165,8 +168,7 @@ def shim():
             return True
         macho_stubs.link_until_defined([real, *argv, '--error-limit=0'], add)
     trace = log.with_suffix(f'.{os.getpid()}.strace')
-    code, stderr, inputs = bench_manifest.trace_command_inputs(
-        [real, *argv], cwd=Path.cwd(), environment=dict(os.environ), trace=trace)
+    code, stderr, inputs = traced_inputs([real, *argv], Path.cwd(), dict(os.environ), trace)
     trace.unlink(missing_ok=True)
     sys.stderr.write(stderr)
     if code == 0:
@@ -182,6 +184,32 @@ def shim():
             stream.write(json.dumps({'cwd': os.getcwd(), 'argv': argv, 'snapshot': str(snapshot),
                                      'directories': directories}) + '\n')
     sys.exit(code)
+
+
+def traced_inputs(command: list[str], cwd: Path, environment: dict, trace: Path) -> tuple[int, str, list[Path]]:
+    """Run a Mach-O or PE link: its exit code, its stderr and the files it opened.
+
+    On macOS, which has no strace, a Mach-O link lists what it read with
+    ld64's -dependency_info."""
+    if shutil.which('strace') or platform.system() != 'Darwin':
+        return bench_manifest.trace_command_inputs(command, cwd=cwd, environment=environment, trace=trace)
+    completed = subprocess.run([*command, '-dependency_info', str(trace)], cwd=cwd, env=environment,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    inputs = []
+    if completed.returncode == 0:
+        # Records: an opcode byte, then a NUL-terminated path; 0x10 is an input file.
+        for record in trace.read_bytes().split(b'\0'):
+            if record[:1] == b'\x10':
+                path = Path(os.path.normpath(cwd / os.fsdecode(record[1:])))
+                if path.is_file():
+                    inputs.append(path)
+    trace.unlink(missing_ok=True)
+    # The list names a library once, by one path; -lc and -lm find
+    # libSystem's .tbd through symlinks beside it, which a replay needs too.
+    resolved = {path.resolve() for path in inputs}
+    for directory in {path.parent for path in inputs}:
+        inputs += [entry for entry in directory.iterdir() if entry.is_symlink() and entry.resolve() in resolved]
+    return completed.returncode, completed.stderr, sorted(set(inputs))
 
 
 # Packaging a recorded link into a workload.
@@ -239,8 +267,7 @@ def check_self_contained(directory: Path, linker: str, built: Path | None = None
     output = directory / record['output']
     command = [linker, *(a.replace('{output}', record['output']) for a in record['arguments'])]
     with tempfile.TemporaryDirectory() as tmp:
-        code, stderr, opened = bench_manifest.trace_command_inputs(
-            command, cwd=directory, environment={'PATH': os.environ['PATH']}, trace=Path(tmp) / 'trace')
+        code, stderr, opened = traced_inputs(command, directory, {'PATH': os.environ['PATH']}, Path(tmp) / 'trace')
     if code:
         raise SystemExit(f'{directory.name}: the reference replay failed:\n{stderr}')
     tools = (BENCH.llvm_tool('llvm-readobj'), BENCH.llvm_tool('llvm-nm'))
@@ -280,7 +307,8 @@ def ripgrep(work: Path, targets: list[str]):
                    SHIM_LOG=str(log), PYTHONPATH=str(ROOT / 'scripts'))
         if flavor == 'darwin':
             env['SHIM_REAL'] = reference_lld('ld64.lld')
-            env['SHIM_STUBS'] = str(work / 'shim' / 'macos-stubs')
+            if platform.system() == 'Linux':
+                env['SHIM_STUBS'] = str(work / 'shim' / 'macos-stubs')
             env['RUSTFLAGS'] = f'-C linker={wrapper} -C linker-flavor=ld64.lld'
         else:
             env['SHIM_REAL'] = shutil.which('x86_64-w64-mingw32-ld') or sys.exit('needs x86_64-w64-mingw32-ld')
