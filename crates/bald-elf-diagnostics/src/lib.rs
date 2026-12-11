@@ -520,29 +520,31 @@ fn report_link_warnings(
     };
     // `.gnu.warning.SYM`: report a warning only when some other input
     // references the symbol, not merely because its defining object exists.
-    for warning in warnings {
-        let symbol = warning.symbol;
-        let referenced = symbol == entry
-            || resolution
-                .lookup(symbol)
-                .is_some_and(|global| global.strong_reference() == Some(bald_resolve_types::StrongReference::Forced))
-            || files.par_iter().enumerate().any(|(file, object)| {
-                let first = object.first_global.min(object.symbols.len());
-                object.symbols[first..].iter().enumerate().any(|(index, candidate)| {
-                    let tail = object.sym_name_tail(candidate);
-                    candidate.is_undef()
-                        && candidate.binding() != bald_elf_types::STB_WEAK
-                        && tail.starts_with(symbol)
-                        && tail.get(symbol.len()) == Some(&0)
-                        && live.is_none_or(|placements| live_reference(object, placements[file], first + index))
+    bald_par::temp_root(|par| {
+        for warning in warnings {
+            let symbol = warning.symbol;
+            let referenced = symbol == entry
+                || resolution.lookup(symbol).is_some_and(|global| {
+                    global.strong_reference() == Some(bald_resolve_types::StrongReference::Forced)
                 })
-            });
-        if referenced {
-            let text = String::from_utf8_lossy(warning.text);
-            let text = text.trim_end_matches('\0');
-            diagnostics.warn(format_args!("{text}"));
+                || par.iter(files).enumerate().any(|(file, object)| {
+                    let first = object.first_global.min(object.symbols.len());
+                    object.symbols[first..].iter().enumerate().any(|(index, candidate)| {
+                        let tail = object.sym_name_tail(candidate);
+                        candidate.is_undef()
+                            && candidate.binding() != bald_elf_types::STB_WEAK
+                            && tail.starts_with(symbol)
+                            && tail.get(symbol.len()) == Some(&0)
+                            && live.is_none_or(|placements| live_reference(object, placements[file], first + index))
+                    })
+                });
+            if referenced {
+                let text = String::from_utf8_lossy(warning.text);
+                let text = text.trim_end_matches('\0');
+                diagnostics.warn(format_args!("{text}"));
+            }
         }
-    }
+    });
     Ok(())
 }
 

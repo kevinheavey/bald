@@ -17,6 +17,7 @@ memchr.workspace = true
 anyhow.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
+bald-par.workspace = true
 
 [dev-dependencies]
 

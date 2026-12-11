@@ -1,8 +1,9 @@
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_input_cache_state::CacheRead;
+use bald_par::{Once, Par};
 use bald_relink_reuse::{Key, Session};
 use rayon::prelude::*;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 enum Piece {
     Owned(Vec<u8>),
@@ -22,7 +23,7 @@ impl std::ops::Deref for Piece {
 
 pub struct Cache<'link> {
     configuration: Option<(CacheRead<'link>, bald_relink_reuse::ReuseStore)>,
-    session: OnceLock<Option<Arc<Session>>>,
+    session: Once<Option<Arc<Session>>>,
     minimum: usize,
     stats: bool,
 }
@@ -30,10 +31,10 @@ impl<'link> Cache<'link> {
     /// Enable by the caller's incremental option, independent of raw patch slots.
     /// Every key proves the complete transformed bytes and codec parameters.
     pub fn new(cache: CacheRead<'link>, stats: bool, kind: bald_relink_reuse::ReuseStore, enabled: bool) -> Self {
-        Self { configuration: enabled.then_some((cache, kind)), session: OnceLock::new(), minimum: 8192, stats }
+        Self { configuration: enabled.then_some((cache, kind)), session: Once::new(), minimum: 8192, stats }
     }
     pub fn disabled() -> Self {
-        Self { configuration: None, session: OnceLock::new(), minimum: 8192, stats: false }
+        Self { configuration: None, session: Once::new(), minimum: 8192, stats: false }
     }
     fn for_data(&self, data: &[u8]) -> Option<&Arc<Session>> {
         // At this size, recompression is cheaper than persistent cache I/O.
@@ -45,16 +46,18 @@ impl<'link> Cache<'link> {
             .as_ref()
     }
     pub fn zlib(&self, data: &[u8], level: u8) -> Vec<u8> {
-        let Some(session) = self.for_data(data) else {
-            return super::zlib(data, level);
-        };
-        Self::cached_zlib(data, level, session)
+        bald_par::temp_root(|par| {
+            let Some(session) = self.for_data(data) else {
+                return super::zlib_in(par, data, level);
+            };
+            Self::cached_zlib(par, data, level, session)
+        })
     }
     #[inline(never)]
-    fn cached_zlib(data: &[u8], level: u8, session: &Session) -> Vec<u8> {
+    fn cached_zlib(par: &Par, data: &[u8], level: u8, session: &Session) -> Vec<u8> {
         let shards = if data.is_empty() { vec![data] } else { data.chunks(super::SHARD).collect() };
-        let pieces: Vec<Piece> = shards
-            .par_iter()
+        let pieces: Vec<Piece> = par
+            .iter(&shards)
             .enumerate()
             .map(|(i, shard)| {
                 let finish = i + 1 == shards.len();
@@ -83,26 +86,28 @@ impl<'link> Cache<'link> {
         out
     }
     pub fn zstd(&self, data: &[u8]) -> Vec<u8> {
-        let Some(session) = self.for_data(data) else {
-            return super::zstd(data);
-        };
-        Self::cached_zstd(data, session)
+        bald_par::temp_root(|par| {
+            let Some(session) = self.for_data(data) else {
+                return super::zstd_in(par, data);
+            };
+            Self::cached_zstd(par, data, session)
+        })
     }
     #[inline(never)]
-    fn cached_zstd(data: &[u8], session: &Session) -> Vec<u8> {
+    fn cached_zstd(par: &Par, data: &[u8], session: &Session) -> Vec<u8> {
         let shards = if data.is_empty() { vec![data] } else { data.chunks(super::SHARD).collect() };
         if !session.warm {
             // Keep cold compression's allocation and instruction stream intact;
             // derive and publish cache records only after all frames are encoded.
-            let frames: Vec<Vec<u8>> = shards.par_iter().map(|shard| super::compress_frame(shard)).collect();
+            let frames: Vec<Vec<u8>> = par.iter(&shards).map(|shard| super::compress_frame(shard)).collect();
             let out = frames.concat();
-            frames.into_par_iter().zip(shards).for_each(|(frame, shard)| {
+            par.into_iter(frames).zip(shards).for_each(|(frame, shard)| {
                 Self::piece::<1>(session, Self::zstd_key(shard), shard, || frame);
             });
             return out;
         }
-        let frames: Vec<Piece> = shards
-            .par_iter()
+        let frames: Vec<Piece> = par
+            .iter(&shards)
             .map(|shard| Self::piece::<1>(session, Self::zstd_key(shard), shard, || super::compress_frame(shard)))
             .collect();
         let mut out = Vec::with_capacity(frames.iter().map(|f| f.len()).sum());

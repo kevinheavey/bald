@@ -20,6 +20,7 @@ bald-coff-directive-sources.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 memchr.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true

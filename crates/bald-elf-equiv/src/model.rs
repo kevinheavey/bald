@@ -217,7 +217,7 @@ fn symbol_key(elf: &Elf<'_>, table: &Symbols, i: usize) -> String {
     )
 }
 
-fn model(data: &[u8]) -> Result<Model> {
+fn model(par: &bald_par::Par, data: &[u8]) -> Result<Model> {
     let elf = Elf::parse(data)?;
     let mut m = Model::default();
     let mut seen: FxHashMap<&str, usize> = FxHashMap::default();
@@ -294,7 +294,7 @@ fn model(data: &[u8]) -> Result<Model> {
         }
         m.ordered.insert("DT_NEEDED", needed);
     }
-    let dynamic_fields = relocations(&elf, &places, dynsym.as_ref(), symtab.as_ref(), &mut m);
+    let dynamic_fields = relocations(par, &elf, &places, dynsym.as_ref(), symtab.as_ref(), &mut m);
     for (kind, label) in
         [(SHT_INIT_ARRAY, "init_array"), (SHT_FINI_ARRAY, "fini_array"), (SHT_PREINIT_ARRAY, "preinit_array")]
     {
@@ -319,6 +319,7 @@ fn model(data: &[u8]) -> Result<Model> {
 
 /// Returns the dynamic relocation target at each relocated place.
 fn relocations(
+    par: &bald_par::Par,
     elf: &Elf<'_>,
     places: &Places,
     dynsym: Option<&Symbols>,
@@ -395,7 +396,7 @@ fn relocations(
         }
     }
     m.ordered.insert("IRELATIVE", iplt);
-    contents(elf, symtab, &mut kept, m);
+    contents(par, elf, symtab, &mut kept, m);
     fields
 }
 
@@ -415,7 +416,13 @@ fn relocation_class(arch: Arch, kind: u32) -> u32 {
 
 /// Each named function's and object's bytes, relocated fields masked, plus
 /// its relocations' targets relative to its start.
-fn contents(elf: &Elf<'_>, symtab: Option<&Symbols>, kept: &mut [(u64, usize, u64, String)], m: &mut Model) {
+fn contents(
+    par: &bald_par::Par,
+    elf: &Elf<'_>,
+    symtab: Option<&Symbols>,
+    kept: &mut [(u64, usize, u64, String)],
+    m: &mut Model,
+) {
     let Some(table) = symtab else {
         m.notes.push("no .symtab: symbol contents not compared".to_owned());
         return;
@@ -423,10 +430,10 @@ fn contents(elf: &Elf<'_>, symtab: Option<&Symbols>, kept: &mut [(u64, usize, u6
     if kept.iter().all(|k| k.3.is_empty()) {
         m.notes.push("no --emit-relocs relocations: contents compared byte for byte".to_owned());
     }
-    kept.par_sort_unstable_by(|a, b| (a.0, &a.3).cmp(&(b.0, &b.3)));
+    par.sort_unstable_by(kept, |a, b| (a.0, &a.3).cmp(&(b.0, &b.3)));
     let kept = &*kept;
-    let keys: Vec<String> = (1..table.syms.len())
-        .into_par_iter()
+    let keys: Vec<String> = par
+        .into_iter(1..table.syms.len())
         .filter_map(|i| {
             let s = &table.syms[i];
             let kind = s.st_info & 0xf;
@@ -479,5 +486,5 @@ pub fn model_file(path: &std::path::Path) -> Result<Model> {
     if map.len() < 64 {
         bail!("{}: too small for ELF", path.display());
     }
-    model(&map).with_context(|| path.display().to_string())
+    bald_par::temp_root(|par| model(par, &map)).with_context(|| path.display().to_string())
 }

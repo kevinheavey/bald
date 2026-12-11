@@ -6,12 +6,12 @@ use rustc_hash::FxHashMap;
 pub struct RecordedKeys<'a, 'b> {
     loaded: &'b Loaded<'a>,
     archive: &'b str,
-    units: std::sync::OnceLock<FxHashMap<String, Option<String>>>,
+    units: bald_par::Once<FxHashMap<String, Option<String>>>,
 }
 
 impl<'a, 'b> RecordedKeys<'a, 'b> {
     pub fn new(loaded: &'b Loaded<'a>, archive: &'b str) -> Self {
-        Self { loaded, archive, units: std::sync::OnceLock::new() }
+        Self { loaded, archive, units: bald_par::Once::new() }
     }
 
     /// The cached key of member key `key` (`archive(member)`), if the cache
@@ -77,7 +77,7 @@ struct Groups<'b> {
 /// order, and once looked up, its units.
 struct Archive<'b> {
     keys: Vec<(usize, &'b [u8])>,
-    units: std::sync::OnceLock<FxHashMap<String, Option<String>>>,
+    units: bald_par::Once<FxHashMap<String, Option<String>>>,
 }
 
 impl Archive<'_> {
@@ -102,7 +102,7 @@ fn archive_of(key: &[u8]) -> Option<&[u8]> {
 }
 
 impl<'b> Groups<'b> {
-    fn new(keys: impl Iterator<Item = &'b [u8]>) -> Self {
+    fn new(par: &bald_par::Par, keys: impl Iterator<Item = &'b [u8]>) -> Self {
         type Part<'b> = (FxHashMap<&'b [u8], Vec<(usize, &'b [u8])>>, Vec<(usize, &'b [u8])>);
         const PIECE: usize = 4096;
         let keys: Vec<&'b [u8]> = keys.collect();
@@ -120,8 +120,8 @@ impl<'b> Groups<'b> {
             (archives, others)
         };
         let parts: Vec<Part<'b>> = if rayon::current_thread_index().is_some() && keys.len() > PIECE {
-            use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _, ParallelSlice as _};
-            keys.par_chunks(PIECE).enumerate().map(part).collect()
+            use rayon::prelude::{IndexedParallelIterator as _, ParallelIterator as _};
+            par.chunks(&keys, PIECE).enumerate().map(part).collect()
         } else {
             keys.chunks(PIECE).enumerate().map(part).collect()
         };
@@ -129,7 +129,7 @@ impl<'b> Groups<'b> {
         let mut others = Vec::new();
         for (grouped, other) in parts {
             for (archive, keys) in grouped {
-                let new = || Archive { keys: Vec::new(), units: std::sync::OnceLock::new() };
+                let new = || Archive { keys: Vec::new(), units: bald_par::Once::new() };
                 archives.entry(archive).or_insert_with(new).keys.extend(keys);
             }
             others.extend(other);
@@ -154,7 +154,7 @@ impl<'b> Groups<'b> {
 
 impl<'a, 'b> AllRecordedKeys<'a, 'b> {
     pub fn new(loaded: &'b Loaded<'a>) -> Self {
-        Self { loaded, groups: Groups::new(loaded.index.keys().copied()) }
+        Self { loaded, groups: bald_par::temp_root(|par| Groups::new(par, loaded.index.keys().copied())) }
     }
 
     /// All keys beginning with `archive(`, in their original cache order.
@@ -185,7 +185,7 @@ fn archive_prefix_queries_preserve_cache_order_and_literal_names() {
         "lib.a(a.o)",
         "lib.a",
     ];
-    let groups = Groups::new(original.iter().map(|key| key.as_bytes()));
+    let groups = bald_test_support_par::par(|par| Groups::new(par, original.iter().map(|key| key.as_bytes())));
     let in_archive = |archive| groups.in_archive(archive);
     assert_eq!(in_archive("lib.a"), vec![original[0], original[1], original[2], original[5], original[6]]);
     assert_eq!(in_archive("lib(a).a"), vec![original[4]]);
@@ -200,7 +200,7 @@ fn archive_prefix_queries_preserve_cache_order_and_literal_names() {
         "b.rlib(c-1.two.aaaaaaa.rcgu.o)",
         "b.rlib(c-1.two.bbbbbbb.rcgu.o)",
     ];
-    let groups = Groups::new(rustc.iter().map(|key| key.as_bytes()));
+    let groups = bald_test_support_par::par(|par| Groups::new(par, rustc.iter().map(|key| key.as_bytes())));
     let unit = |archive: &[u8], key: &str| groups.archives.get(archive)?.units().get(&*unit_key(key))?.clone();
     assert_eq!(unit(b"a.rlib", "a.rlib(c-1.unit.ccccccc.rcgu.o)").as_deref(), Some(rustc[0]));
     assert_eq!(unit(b"b.rlib", "b.rlib(c-1.unit.ccccccc.rcgu.o)").as_deref(), Some(rustc[1]));
@@ -225,7 +225,7 @@ fn a_member_key_is_split_at_its_last_open_parenthesis() {
 fn keys_grouped_on_several_cores_keep_their_order() {
     let keys: Vec<String> = (0..10_000).map(|i| format!("lib{}.a(m{i}.o)", i % 3)).collect();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
-    let groups = pool.install(|| Groups::new(keys.iter().map(|key| key.as_bytes())));
+    let groups = bald_test_support_par::install(&pool, |par| Groups::new(par, keys.iter().map(|key| key.as_bytes())));
     for archive in 0..3 {
         let expected: Vec<&str> = keys.iter().skip(archive).step_by(3).map(String::as_str).collect();
         assert_eq!(groups.in_archive(&format!("lib{archive}.a")), expected);

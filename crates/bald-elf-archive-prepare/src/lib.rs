@@ -18,7 +18,7 @@ use bald_resolve_extract as resolve;
 use bald_resolve_extract_types::input_ref::{InputRef, input_refs};
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract};
 use bald_timing::Timer;
-use rayon::iter::{IndexedParallelIterator, IntoParallelRefIterator, IntoParallelRefMutIterator, ParallelIterator};
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 
 #[derive(Clone, Copy)]
 pub struct PipelineOptions {
@@ -221,6 +221,7 @@ fn parse_pipelines<'link>(
 )]
 #[inline(always)]
 fn prepare_population<'link, P: ArchivePopulation<'link>>(
+    par: &bald_par::Par,
     storage: &'link LinkStorage,
     cache: CacheRecorder<'link>,
     output_transaction: &OutputTransaction,
@@ -349,13 +350,16 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             script_definitions: Vec::new(),
         }
     } else if let Some(pipeline) = gc_pipeline.as_ref() {
-        rayon::join(select, || {
-            population.units().par_iter().enumerate().for_each(|(idx, unit)| {
-                if let Some(object) = P::eager_object(unit) {
-                    pipeline.fill(storage, cache, idx, object);
-                }
-            })
-        })
+        par.join(
+            |_| select(),
+            |par| {
+                par.iter(population.units()).enumerate().for_each(|(idx, unit)| {
+                    if let Some(object) = P::eager_object(unit) {
+                        pipeline.fill(storage, cache, idx, object);
+                    }
+                })
+            },
+        )
         .0?
     } else {
         select()?
@@ -498,7 +502,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
     let MaterializedInputs { mut files, dsos, mut file_indices, dso_indices } =
         population.materialize(storage, &live, pre.as_ref())?;
     if !lazy.is_empty() {
-        files.par_iter().zip(&file_indices).for_each(|(&object, &input)| {
+        par.iter(&files).zip(&file_indices).for_each(|(&object, &input)| {
             if lazy[input] {
                 analyze(input, object);
             } else if let Some(pipeline) = gc_pipeline.as_ref() {
@@ -543,7 +547,7 @@ fn prepare_population<'link, P: ArchivePopulation<'link>>(
             };
         }
     };
-    files.par_iter_mut().zip(&file_indices).enumerate().with_min_len(64).for_each(reorder);
+    par.iter_mut(&mut files).zip(&file_indices).enumerate().with_min_len(64).for_each(reorder);
     let mut undefined = if options.roots.ld_lld {
         let mut forced = options.roots.undefined.to_vec();
         if !options.roots.undefined_glob.is_empty() {
@@ -617,17 +621,20 @@ pub fn prepare_raw<'link>(
     lto: Option<Plugins<'link>>,
     layout_prepopulate: Option<LayoutPrepopulate>,
 ) -> Result<PreparedLink<'link>> {
-    prepare_population(
-        storage,
-        cache,
-        output_transaction,
-        options,
-        timer,
-        RawArchivePopulation(raw),
-        lto,
-        Default::default(),
-        layout_prepopulate,
-    )
+    bald_par::temp_root(|par| {
+        prepare_population(
+            par,
+            storage,
+            cache,
+            output_transaction,
+            options,
+            timer,
+            RawArchivePopulation(raw),
+            lto,
+            Default::default(),
+            layout_prepopulate,
+        )
+    })
 }
 
 #[expect(
@@ -646,17 +653,20 @@ pub fn prepare_loaded<'link>(
     excluded_lto_symbols: ExcludedLtoSymbols,
     layout_prepopulate: Option<LayoutPrepopulate>,
 ) -> Result<PreparedLink<'link>> {
-    prepare_population(
-        storage,
-        cache,
-        output_transaction,
-        options,
-        timer,
-        LoadedArchivePopulation(loaded),
-        lto,
-        excluded_lto_symbols,
-        layout_prepopulate,
-    )
+    bald_par::temp_root(|par| {
+        prepare_population(
+            par,
+            storage,
+            cache,
+            output_transaction,
+            options,
+            timer,
+            LoadedArchivePopulation(loaded),
+            lto,
+            excluded_lto_symbols,
+            layout_prepopulate,
+        )
+    })
 }
 
 #[cfg(test)]

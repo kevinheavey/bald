@@ -81,7 +81,9 @@ pub fn apply(diagnostics: &Diagnostics, request: PostResolutionRequest<'_, '_>) 
     if let Some(path) = options.symbol_counts {
         timer.exclude(|| write_symbol_counts(path, output_transaction, files, dsos, resolution, archive_counts))?;
     }
-    let folds = compute_icf(diagnostics, options.icf, files, (dsos, needed), resolution, discarded, arch)?;
+    let folds = bald_par::temp_root(|par| {
+        compute_icf(par, diagnostics, options.icf, files, (dsos, needed), resolution, discarded, arch)
+    })?;
     if options.icf.mode != IcfArg::None && !options.icf.relocatable {
         timer.phase("icf");
     }
@@ -113,7 +115,9 @@ fn report_why_live(
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "ICF keeps its phase inputs explicit")]
 fn compute_icf(
+    par: &bald_par::Par,
     diagnostics: &Diagnostics,
     options: IcfOptions<'_>,
     files: &[FileRef<'_>],
@@ -136,8 +140,8 @@ fn compute_icf(
         && resolution.dso_name_globals.is_empty()
         && !dsos.is_empty()
     {
-        resolution.dso_name_globals = bald_dynamic::export_candidate_names(dsos, needed)
-            .par_iter()
+        resolution.dso_name_globals = par
+            .iter(&bald_dynamic::export_candidate_names(dsos, needed))
             .map(|name| resolution.lookup_idx(name))
             .collect();
     }
@@ -177,12 +181,13 @@ fn compute_icf(
             .get_or_insert_with(|| vec![false; files[removed.file().index()].sections.len()])
             [removed.section().index()] = true;
     }
-    discard_link_order_dependents(files, &folds, discarded, arch);
+    discard_link_order_dependents(par, files, &folds, discarded, arch);
     Ok(folds)
 }
 
 /// SHF_LINK_ORDER and `.ARM.exidx` dependents follow the representative of a folded section.
 fn discard_link_order_dependents(
+    par: &bald_par::Par,
     files: &[FileRef<'_>],
     folds: &[SectionFold],
     discarded: &mut [Option<Vec<bool>>],
@@ -197,7 +202,7 @@ fn discard_link_order_dependents(
     for chunk in removed.chunk_by(|a, b| a.file() == b.file()) {
         by_file[chunk[0].file().index()] = chunk;
     }
-    (discarded.par_iter_mut().zip(files).zip(by_file)).for_each(|((gone, file), chunk)| {
+    (par.iter_mut(discarded).zip(files).zip(by_file)).for_each(|((gone, file), chunk)| {
         if chunk.is_empty() {
             return;
         }
@@ -324,15 +329,16 @@ pub fn align_icf_members<'link>(files: &mut [FileRef<'link>], folds: &[SectionFo
     let stricter: Vec<_> = {
         use rayon::prelude::*;
         let files: &[FileRef<'link>] = files;
-        folds
-            .par_iter()
-            .filter_map(|fold| {
-                let (removed, kept) = (fold.removed(), fold.representative());
-                let align = files[removed.file().index()].sections[removed.section().index()].sh_addralign;
-                let section = &files[kept.file().index()].sections[kept.section().index()];
-                (align > section.sh_addralign).then_some((kept, align))
-            })
-            .collect()
+        bald_par::temp_root(|par| {
+            par.iter(folds)
+                .filter_map(|fold| {
+                    let (removed, kept) = (fold.removed(), fold.representative());
+                    let align = files[removed.file().index()].sections[removed.section().index()].sh_addralign;
+                    let section = &files[kept.file().index()].sections[kept.section().index()];
+                    (align > section.sh_addralign).then_some((kept, align))
+                })
+                .collect()
+        })
     };
     let merge = stricter.iter().any(|(kept, _)| {
         files[kept.file().index()].sections[kept.section().index()].sh_flags & bald_elf_types::SHF_MERGE != 0

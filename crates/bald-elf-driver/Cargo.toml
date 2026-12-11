@@ -47,6 +47,7 @@ bald-performance-policy.workspace = true
 bald-process-lifetime.workspace = true
 bald-timing.workspace = true
 rayon.workspace = true
+bald-par.workspace = true
 
 [lints]
 workspace = true
