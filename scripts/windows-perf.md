@@ -352,8 +352,12 @@ In an initialized Windows shell:
 cargo test -p bald-bumpalloc -p bald-pe-pdb
 cargo test -p bald --test pe --test pe_archives_comdat --test pe_imports --test pe_exports --test pe_options_debug --test pe_compat
 cargo build --locked -p bald --release
-.\scripts\test-pdb-windows.ps1 -GcSections -Icf -OutputDirectory C:\Users\Administrator\bald-results\pdb-validation
-.\scripts\test-pdb-windows.ps1 -TypeServer -GcSections -Icf -OutputDirectory C:\Users\Administrator\bald-results\type-server-validation
+. .\scripts\windows-env.ps1 -Quiet
+$env:BALD_TEST_PDB_DIRECTORY = 'C:\Users\Administrator\bald-results\pdb-validation'
+$env:BALD_TEST_PDB_VARIANT = 'gc-icf'
+cargo test --locked -p bald-test-support-drivers --test pdb_debugger windows_pdb_debugger_validation -- --ignored --nocapture
+$env:BALD_TEST_PDB_VARIANT = 'type-server-gc-icf'
+cargo test --locked -p bald-test-support-drivers --test pdb_debugger windows_pdb_debugger_validation -- --ignored --nocapture
 cargo test --locked -p bald-test-support-python --test tooling chromium_comparison -- --ignored
 cargo test --locked -p bald-test-support-python --test tooling windows_iterations::chromium -- --ignored
 cargo test --locked -p bald-test-support-python --test tooling windows_app_comparison -- --ignored
