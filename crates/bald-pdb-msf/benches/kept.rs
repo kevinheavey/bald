@@ -10,7 +10,8 @@ fn main() {
     let block: usize = parts[1].parse().unwrap();
     let iterations: usize = args.get(2).map(|s| s.parse().unwrap()).unwrap_or(10);
     let original: Vec<_> = (0..count * block).map(|i| (i * 37 + i / 251) as u8).collect();
-    let file = build_msf_with_block_size(std::slice::from_ref(&original), block).unwrap();
+    let file = bald_test_support_par::par(|par| build_msf_with_block_size(par, std::slice::from_ref(&original), block))
+        .unwrap();
     let reader = Reader::new(&file).unwrap();
     let mut ranges = match parts[2] {
         "none" => vec![],

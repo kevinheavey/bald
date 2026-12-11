@@ -5,7 +5,7 @@ use bald_pdb_model::PublicSymbol;
 
 #[test]
 fn appended_public_fields_terminator_and_padding_match_wire_bytes() {
-    let empty_hash = hash_stream(&[]).unwrap();
+    let empty_hash = bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap();
     let mut psi = vec![0; 28];
     Le::put_at(&mut psi, 0, empty_hash.len() as u32);
     psi.extend(empty_hash);
@@ -39,7 +39,7 @@ fn appended_local_and_global_procedure_refs_preserve_module_and_input_offsets() 
         new.extend(record);
         new.extend([2, 0, 6, 0]); // S_END
     }
-    let mut hash = GlobalsHash::parse(&hash_stream(&[]).unwrap()).unwrap();
+    let mut hash = GlobalsHash::parse(&bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap()).unwrap();
     let mut global = vec![0xa5; 7];
     replace_procedures(&old, 4, &new, new.len() as u32, 0x1233, &mut global, &mut hash).unwrap();
     assert_eq!(&global[..7], &[0xa5; 7]);
@@ -54,7 +54,7 @@ fn appended_local_and_global_procedure_refs_preserve_module_and_input_offsets() 
 
 #[test]
 fn malformed_saved_public_indices_leave_existing_records_untouched() {
-    let empty = hash_stream(&[]).unwrap();
+    let empty = bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap();
     let mut psi = vec![0; 28];
     Le::put_at(&mut psi, 0, empty.len() as u32);
     psi.extend(empty);

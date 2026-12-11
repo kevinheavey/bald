@@ -823,7 +823,7 @@ impl Change {
                     .map(|(rva, out)| (o.symbol_name(&o.symbols[i]), Def::synthetic(rva, out)))
             })
             .collect();
-        let defs = bald_pe_names::names::NameMap::from_groups(&[defs], |_, _| {});
+        let defs = bald_par::temp_root(|par| bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {}));
         let mut modules = bald_pe_write_debug::collect_pdb_modules_with_metadata(
             objects,
             &[c.sections.iter().map(|s| s.placement).collect()],

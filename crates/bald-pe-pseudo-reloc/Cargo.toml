@@ -30,6 +30,7 @@ rustc-hash.workspace = true
 workspace = true
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 bald-binary-read = { path = "../bald-binary-read" }
 bald-pe-directory-merge = { path = "../bald-pe-directory-merge" }
 bald-pe-names = { path = "../bald-pe-names" }

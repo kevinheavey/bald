@@ -97,7 +97,7 @@ fn put(out: &mut Vec<u8>, value: usize) -> Option<()> {
 
 /// The stream for the compiler PDBs of the modules `wanted` says a patch
 /// may change, or `None` if there are none.
-pub fn encode(merged: &Merged, wanted: impl Fn(usize) -> bool) -> Option<Vec<u8>> {
+pub fn encode(par: &bald_par::Par, merged: &Merged, wanted: impl Fn(usize) -> bool) -> Option<Vec<u8>> {
     use rayon::prelude::*;
     let mut seen = rustc_hash::FxHashSet::default();
     let servers: Vec<usize> = (merged.servers.iter().enumerate())
@@ -106,35 +106,33 @@ pub fn encode(merged: &Merged, wanted: impl Fn(usize) -> bool) -> Option<Vec<u8>
         .collect();
     // Each compiler PDB's chunks, encoded in parallel: a /Zi link's maps
     // hold tens of millions of indices.
-    let encoded: Vec<Option<(Entry, Vec<u8>)>> = bald_par::temp_root(|par| {
-        par.iter(&servers)
-            .map(|&mi| {
-                let facts = merged.servers[mi].as_ref()?;
-                let map = merged.maps.get(mi)?;
-                let [types, ids, strings] = facts.counts;
-                if map.id_start != Some(types) || map.records.len() != types + ids + strings {
-                    return None;
-                }
-                let mut bytes = Vec::new();
-                let mut chunks = Vec::new();
-                for (kind, (first, count)) in [(0, types), (types, ids), (types + ids, strings)].into_iter().enumerate()
-                {
-                    let space = if kind == 0 { Space::Type } else { Space::Id };
-                    let offset = bytes.len();
-                    write_chunk(&mut bytes, &map.records[first..first + count], space)?;
-                    chunks.push(Chunk { kind, first: 0, count, offset, len: bytes.len() - offset });
-                }
-                let entry = Entry {
-                    path: facts.path.clone(),
-                    guid: facts.guid,
-                    digest: facts.digest,
-                    counts: facts.counts,
-                    chunks,
-                };
-                Some((entry, bytes))
-            })
-            .collect()
-    });
+    let encoded: Vec<Option<(Entry, Vec<u8>)>> = par
+        .iter(&servers)
+        .map(|&mi| {
+            let facts = merged.servers[mi].as_ref()?;
+            let map = merged.maps.get(mi)?;
+            let [types, ids, strings] = facts.counts;
+            if map.id_start != Some(types) || map.records.len() != types + ids + strings {
+                return None;
+            }
+            let mut bytes = Vec::new();
+            let mut chunks = Vec::new();
+            for (kind, (first, count)) in [(0, types), (types, ids), (types + ids, strings)].into_iter().enumerate() {
+                let space = if kind == 0 { Space::Type } else { Space::Id };
+                let offset = bytes.len();
+                write_chunk(&mut bytes, &map.records[first..first + count], space)?;
+                chunks.push(Chunk { kind, first: 0, count, offset, len: bytes.len() - offset });
+            }
+            let entry = Entry {
+                path: facts.path.clone(),
+                guid: facts.guid,
+                digest: facts.digest,
+                counts: facts.counts,
+                chunks,
+            };
+            Some((entry, bytes))
+        })
+        .collect();
     let mut out = Vec::with_capacity(encoded.iter().flatten().map(|(_, bytes)| bytes.len()).sum::<usize>() + 4096);
     let mut directory = Directory::default();
     for (mut entry, bytes) in encoded.into_iter().flatten() {
@@ -342,12 +340,12 @@ mod tests {
             unusable: Vec::new(),
             servers: vec![facts("a.pdb", [3, 2, 1]), None, facts("a.pdb", [3, 2, 1]), facts("b.pdb", [1, 0, 0])],
         };
-        let stream = encode(&merged, |_| true).unwrap();
+        let stream = bald_test_support_par::par(|par| encode(par, &merged, |_| true)).unwrap();
         let mut directory = parse(&stream).unwrap();
         assert_eq!(directory.entries.len(), 2);
         assert_eq!(directory.entries[0].map(&stream).unwrap().records, merged.maps[0].records);
         assert_eq!(directory.entries[1].map(&stream).unwrap().records, merged.maps[3].records);
-        assert!(encode(&merged, |mi| mi == 1).is_none());
+        assert!(bald_test_support_par::par(|par| encode(par, &merged, |mi| mi == 1)).is_none());
 
         let grown = map(5, 2, 3);
         let chunk = append(&mut directory, 0, &grown, [5, 2, 3], [3; 16]).unwrap();

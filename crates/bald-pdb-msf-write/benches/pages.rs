@@ -29,7 +29,11 @@ fn main() {
     rayon::ThreadPoolBuilder::new().num_threads(1).build_global().unwrap();
     let run = || {
         if shape.ends_with("image") {
-            (build_msf_with_block_size(black_box(&streams), block_size).unwrap(), None)
+            (
+                bald_test_support_par::par(|par| build_msf_with_block_size(par, black_box(&streams), block_size))
+                    .unwrap(),
+                None,
+            )
         } else {
             let mut next = black_box(block_size as u32 - 3);
             let blocks = allocate_blocks(&mut next, black_box(count), black_box(block_size)).unwrap();

@@ -133,7 +133,7 @@ fn prepare_checked(
         hash_streams[0] = u16_at(&bytes, 20)?;
         let hashes = stream(usize::from(hash_streams[0]))?;
         phase("pe-patch-tpi-gather");
-        let records = bald_pdb_type_index::records(bytes, &hashes)?;
+        let records = bald_pdb_type_index::records(par, bytes, &hashes)?;
         old_hashes[0] = Some(hashes);
         records
     } else {
@@ -143,7 +143,7 @@ fn prepare_checked(
     let ipi = reader.stream_reserving(4, spare)?.context("missing PDB stream")?;
     hash_streams[1] = u16_at(&ipi, 20)?;
     let ipi_hashes = stream(usize::from(hash_streams[1]))?;
-    let mut types = [tpi, bald_pdb_type_index::records(ipi, &ipi_hashes)?];
+    let mut types = [tpi, bald_pdb_type_index::records(par, ipi, &ipi_hashes)?];
     old_hashes[1] = Some(ipi_hashes);
     let before = [types[0].len(), types[1].len()];
     let mut appended = false;
@@ -413,9 +413,12 @@ fn prepare_checked(
     let names = bald_pdb_incremental_edits::edits::name_ids(&name_stream)?;
     // Each changed module's stream, in parallel: a commit that changed a
     // header rebuilds dozens.
+    use bald_par::ParIteratorExt as _;
     use rayon::prelude::*;
     let mut updates = (par.iter(changes).zip(&states))
-        .map(|(change, state)| Ok((change, crate::build_module_stream(&change.input, &names, &state.map, &types[1])?)))
+        .map_par(|par, (change, state)| {
+            Ok((change, crate::build_module_stream(par, &change.input, &names, &state.map, &types[1])?))
+        })
         .collect::<Result<Vec<_>>>()?;
     let module_end = 64usize.checked_add(u32_at(&dbi, 24)? as usize).context("DBI overflow")?;
     let contribution_end = module_end.checked_add(u32_at(&dbi, 28)? as usize).context("DBI overflow")?;

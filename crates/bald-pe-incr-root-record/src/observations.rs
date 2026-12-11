@@ -74,7 +74,9 @@ mod tests {
                     .map(|(index, name)| (name.as_bytes(), Def::synthetic(index as u64 + 1, Default::default())))
                     .collect(),
             ];
-            let definitions = bald_pe_names::names::NameMap::from_groups(&groups, |_, _| panic!("duplicate test name"));
+            let definitions = bald_test_support_par::par(|par| {
+                bald_pe_names::names::NameMap::from_groups(par, &groups, |_, _| panic!("duplicate test name"))
+            });
             let mut prior = None;
             for threads in [1, 4] {
                 let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();

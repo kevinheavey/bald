@@ -147,7 +147,7 @@ pub fn update(
                 Some((object.symbol_name(s), Def::synthetic(layout.actual[i], OutputSectionId::from_u32(out))))
             })
             .collect();
-        let defs = bald_pe_names::names::NameMap::from_groups(&[defs], |_, _| {});
+        let defs = bald_par::temp_root(|par| bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {}));
         let mut input = bald_pe_write_debug::collect_pdb_modules_with_metadata(
             std::slice::from_ref(object),
             &[placements],

@@ -38,8 +38,12 @@ fn definition_and_direct_dll_events_keep_their_original_relative_order() {
         [(inputs[2].clone(), vec![entry("t", "a.dll", "t")]), (inputs[0].clone(), vec![entry("t", "b.dll", "t")])];
     let direct = definition_imports(0x8664, &[entry("other", "d.dll", "other")]).unwrap().remove(0).1;
     let mut providers = vec![("d.dll".into(), inputs[1].clone(), direct.as_slice())];
-    deferred::definitions(&mut providers, &definitions, &inputs, 0x8664, |bytes| Box::leak(bytes.into_boxed_slice()))
-        .unwrap();
+    bald_test_support_par::par(|par| {
+        deferred::definitions(par, &mut providers, &definitions, &inputs, 0x8664, |bytes| {
+            Box::leak(bytes.into_boxed_slice())
+        })
+    })
+    .unwrap();
     assert_eq!(providers.iter().map(|(name, _, _)| name.as_slice()).collect::<Vec<_>>(), [b"d.dll", b"a.dll"]);
     providers.reverse();
     assert_eq!(providers[0].0, "a.dll");
@@ -56,8 +60,12 @@ fn identical_bindings_do_not_move_after_a_later_distinct_provider() {
         [(inputs[0].clone(), vec![entry("t", "d.dll", "t")]), (inputs[1].clone(), vec![entry("t", "e.dll", "t")])];
     let direct = definition_imports(0x8664, &[entry("t", "d.dll", "t")]).unwrap().remove(0).1;
     let mut providers = vec![("d.dll".into(), inputs[2].clone(), direct.as_slice())];
-    deferred::definitions(&mut providers, &definitions, &inputs, 0x8664, |bytes| Box::leak(bytes.into_boxed_slice()))
-        .unwrap();
+    bald_test_support_par::par(|par| {
+        deferred::definitions(par, &mut providers, &definitions, &inputs, 0x8664, |bytes| {
+            Box::leak(bytes.into_boxed_slice())
+        })
+    })
+    .unwrap();
     let imports = providers
         .iter()
         .flat_map(|(_, _, bytes)| {

@@ -20,10 +20,10 @@ fn paired_aliases_match_looked_up_aliases() {
     };
     let (mut looked, _) = build();
     let (mut paired, ids) = build();
-    let expected = auto_import::aliases(&mut looked);
+    let expected = bald_test_support_par::par(|par| auto_import::aliases(par, &mut looked));
     let mut bare_of = vec![usize::MAX; paired.symbol_count()];
     (bare_of[ids[1]], bare_of[ids[5]]) = (ids[0], ids[6]);
-    let got = auto_import::aliases_paired(&mut paired, &bare_of);
+    let got = bald_test_support_par::par(|par| auto_import::aliases_paired(par, &mut paired, &bare_of));
     assert_eq!(got, expected);
     assert_eq!(paired.symbol_count(), looked.symbol_count());
     assert_eq!(paired.lookup(b"lonely"), looked.lookup(b"lonely"));

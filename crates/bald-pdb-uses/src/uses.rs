@@ -33,11 +33,7 @@ const GAP: usize = 64;
 pub type FileWrites = (Vec<(u64, Vec<u8>)>, u64);
 
 /// Each TPI record's count of type-map entries naming it, over `maps`.
-pub fn count_types(maps: &[Map], len: usize) -> Vec<u16> {
-    bald_par::temp_root(|par| count_types_in(par, maps, len))
-}
-
-fn count_types_in(par: &bald_par::Par, maps: &[Map], len: usize) -> Vec<u16> {
+pub fn count_types(par: &bald_par::Par, maps: &[Map], len: usize) -> Vec<u16> {
     let counts: Vec<AtomicU32> = par.into_iter(0..len).map(|_| AtomicU32::new(0)).collect();
     // Modules naming one compiler PDB share its map, of up to millions of
     // entries: count each map once, for all the modules that have it.
@@ -80,10 +76,16 @@ fn header_with_capacity(magic: &[u8; 8], guid: &[u8; 16], len: usize, capacity: 
 /// The full link's table files: `types` from `count_types`, and the
 /// modules' global-reference lists; `names_ascii` if every name in the
 /// globals and publics hashes is ASCII.
-pub fn encode(guid: [u8; 16], types: &[u16], references: &[Vec<u32>], names_ascii: bool) -> [Vec<u8>; 2] {
+pub fn encode(
+    par: &bald_par::Par,
+    guid: [u8; 16],
+    types: &[u16],
+    references: &[Vec<u32>],
+    names_ascii: bool,
+) -> [Vec<u8>; 2] {
     let mut offsets: Vec<u32> = references.iter().flatten().copied().collect();
     // Debug links reference millions of globals.
-    bald_par::temp_root(|par| par.sort_unstable(&mut offsets));
+    par.sort_unstable(&mut offsets);
     // Count distinct offsets for an exact allocation, even when many modules
     // share globals. Serialize runs without a second table of counted pairs.
     let globals = if offsets.first() == offsets.last() {
@@ -363,7 +365,7 @@ mod tests {
             Index { space: Space::Type, value: FIRST + 2 },
             Index { space: Space::Type, value: FIRST + 2 },
         ]);
-        let [types, globals] = encode([7; 16], &[2, u16::MAX], &[], false);
+        let [types, globals] = bald_test_support_par::par(|par| encode(par, [7; 16], &[2, u16::MAX], &[], false));
         let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
         assert!(uses.move_types(&old, &new, 3).unwrap().is_empty());
         assert_eq!((0..3).map(|i| uses.type_count(FIRST + i)).collect::<Vec<_>>(), [1, u16::MAX, 2]);
@@ -375,7 +377,8 @@ mod tests {
     #[test]
     fn the_globals_table_keeps_whether_every_name_is_ascii() {
         for names_ascii in [true, false] {
-            let [types, globals] = encode([7; 16], &[1], &[vec![8]], names_ascii);
+            let [types, globals] =
+                bald_test_support_par::par(|par| encode(par, [7; 16], &[1], &[vec![8]], names_ascii));
             let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
             assert_eq!(uses.names_ascii(), names_ascii);
             // A patch that adds a name that is not ASCII says so.
@@ -384,7 +387,7 @@ mod tests {
             assert_eq!(&type_writes[0].1[..8], MAGIC);
             assert_eq!(&global_writes[0].1[..8], MAGIC);
         }
-        let [types, globals] = encode([7; 16], &[1], &[vec![8]], true);
+        let [types, globals] = bald_test_support_par::par(|par| encode(par, [7; 16], &[1], &[vec![8]], true));
         let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
         let [_, (global_writes, _)] = uses.writes([9; 16]);
         assert_eq!(&global_writes[0].1[..8], ASCII_MAGIC);
@@ -393,9 +396,10 @@ mod tests {
     #[test]
     fn counts_move_between_graphs_and_write_back_what_changed() {
         let (a, b) = (map(&[FIRST, FIRST + 1]), map(&[FIRST + 1, FIRST + 2]));
-        let counts = count_types(&[a.clone(), b.clone()], 3);
+        let counts = bald_test_support_par::par(|par| count_types(par, &[a.clone(), b.clone()], 3));
         assert_eq!(counts, [1, 2, 1]);
-        let [types, globals] = encode([7; 16], &counts, &[vec![8, 40], vec![40]], false);
+        let [types, globals] =
+            bald_test_support_par::par(|par| encode(par, [7; 16], &counts, &[vec![8, 40], vec![40]], false));
         let mut uses = Uses::decode(&types, &globals, &[7; 16]).unwrap();
         // `a` now names records 1 and 3 (new): record 0 is no one's.
         let a2 = map(&[FIRST + 1, FIRST + 3]);
@@ -409,7 +413,8 @@ mod tests {
         let [type_writes, global_writes] = uses.writes([9; 16]);
         let types2 = apply(types.clone(), &type_writes);
         let globals2 = apply(globals.clone(), &global_writes);
-        let [expected, mut expected_globals] = encode([9; 16], &now, &[vec![40, 40, 96]], false);
+        let [expected, mut expected_globals] =
+            bald_test_support_par::par(|par| encode(par, [9; 16], &now, &[vec![40, 40, 96]], false));
         // Offset 8 keeps its entry, at count 0.
         expected_globals.splice(32..32, [8, 0, 0, 0, 0, 0, 0, 0]);
         expected_globals[24] = 3;

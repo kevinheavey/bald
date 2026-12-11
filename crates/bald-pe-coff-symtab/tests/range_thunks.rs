@@ -10,7 +10,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 fn public_symtab_preserves_distinct_thunk_addresses_and_symbol_policy() {
     let text = OutputSectionId::from_usize_unchecked(0);
     let data = OutputSectionId::from_usize_unchecked(1);
-    let definitions: NameMap<'_, Def> = NameMap::from_groups(&[], |_, _| {});
+    let definitions: NameMap<'_, Def> = bald_test_support_par::par(|par| NameMap::from_groups(par, &[], |_, _| {}));
     let outsecs: Vec<_> = [b".text".as_slice(), b".idata"]
         .iter()
         .enumerate()

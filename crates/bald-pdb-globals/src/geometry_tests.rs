@@ -4,8 +4,10 @@ use bald_pdb_index::index::{Entry, hash_stream};
 
 #[test]
 fn malformed_bucket_coordinates_are_rejected() {
-    let original =
-        hash_stream(&[Entry { name: b"one", offset: 0 }, Entry { name: b"two", offset: u32::MAX - 1 }]).unwrap();
+    let original = bald_test_support_par::par(|par| {
+        hash_stream(par, &[Entry { name: b"one", offset: 0 }, Entry { name: b"two", offset: u32::MAX - 1 }])
+    })
+    .unwrap();
     assert_eq!(GlobalsHash::parse(&original).unwrap().encode().unwrap(), original);
     let bitmap = 32;
     let starts = bitmap + 516;
@@ -32,8 +34,10 @@ fn malformed_bucket_coordinates_are_rejected() {
     let mut trailing = original.clone();
     trailing.push(0);
     assert!(GlobalsHash::parse(&trailing).is_err());
-    assert!(hash_stream(&[Entry { name: b"overflow", offset: u32::MAX }]).is_err());
-    let empty = hash_stream(&[]).unwrap();
+    assert!(
+        bald_test_support_par::par(|par| hash_stream(par, &[Entry { name: b"overflow", offset: u32::MAX }])).is_err()
+    );
+    let empty = bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap();
     assert_eq!(GlobalsHash::parse(&empty).unwrap().encode().unwrap(), empty);
 }
 
@@ -83,7 +87,7 @@ fn every_bucket_and_collision_remains_reachable_after_serialized_restart() {
             .filter(|(i, _)| !removed || i % 3 != 0)
             .map(|(i, n)| Entry { name: n, offset: (i * 4) as u32 })
             .collect();
-        let full = hash_stream(&entries).unwrap();
+        let full = bald_test_support_par::par(|par| hash_stream(par, &entries)).unwrap();
         let saved = GlobalsHash::parse(&full).unwrap().encode().unwrap();
         assert_eq!(saved, full);
         for entry in &entries {
@@ -95,7 +99,7 @@ fn every_bucket_and_collision_remains_reachable_after_serialized_restart() {
 #[test]
 fn partial_public_address_map_requires_safe_fallback() {
     use crate::globals::replace_publics;
-    let hash = hash_stream(&[]).unwrap();
+    let hash = bald_test_support_par::par(|par| hash_stream(par, &[])).unwrap();
     let mut psi = vec![0u8; 28];
     Le::put_at(&mut psi, 0, hash.len() as u32);
     Le::put_at(&mut psi, 4, 1u32);

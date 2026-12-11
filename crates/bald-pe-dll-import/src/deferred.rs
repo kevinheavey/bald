@@ -89,16 +89,6 @@ fn filter_archive(
 /// DLL wins. Ordinary archives precede all these deferred providers.
 /// The extra metadata work runs only when a DEF contains IMPORTS entries.
 pub fn definitions<'a>(
-    dlls: &mut Vec<(BString, PathBuf, &'a [u8])>,
-    definitions: &[(PathBuf, Vec<DefImport>)],
-    inputs: &[PathBuf],
-    machine: u16,
-    retain: impl FnMut(Vec<u8>) -> &'a [u8],
-) -> Result<()> {
-    bald_par::temp_root(|par| definitions_in(par, dlls, definitions, inputs, machine, retain))
-}
-
-fn definitions_in<'a>(
     par: &bald_par::Par,
     dlls: &mut Vec<(BString, PathBuf, &'a [u8])>,
     definitions: &[(PathBuf, Vec<DefImport>)],

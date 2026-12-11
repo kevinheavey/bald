@@ -789,7 +789,7 @@ mod tests {
             if matches!(case, 13 | 14 | 17) {
                 groups[0].push((source_slot.as_slice(), Def::from_input(0x1000, text, 0, 0)));
             }
-            let definitions = NameMap::from_groups(&groups, |_, _| {});
+            let definitions = bald_test_support_par::par(|par| NameMap::from_groups(par, &groups, |_, _| {}));
             let mut absolutes = FxHashMap::default();
             absolutes.insert(b"_absolute".as_slice(), 42);
             if case == 2 {
@@ -922,7 +922,9 @@ mod tests {
     fn a_large_symbol_table_does_not_overwrite_the_long_named_section_header() {
         let name = "x".repeat(10_000_000);
         let id = OutputSectionId::from_usize_unchecked(0);
-        let definitions = NameMap::from_groups(&[vec![(name.as_bytes(), Def::synthetic(0x1000, id))]], |_, _| {});
+        let definitions = bald_test_support_par::par(|par| {
+            NameMap::from_groups(par, &[vec![(name.as_bytes(), Def::synthetic(0x1000, id))]], |_, _| {})
+        });
         // LLD places section names before symbol names. Make the first
         // section name large too, so the second header needs base-64 digits.
         let outsecs = [name.as_bytes().to_vec(), b".longsection".to_vec()].map(|name| OutSec {

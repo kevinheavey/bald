@@ -43,7 +43,7 @@ fn main() {
         r[14..14 + name.len()].copy_from_slice(name);
         entries.push(Entry { name, offset });
     }
-    let hash = hash_stream(&entries).unwrap();
+    let hash = bald_test_support_par::par(|par| hash_stream(par, &entries)).unwrap();
     let mut psi = vec![0u8; 28];
     Le::put_at(&mut psi, 0, hash.len() as u32);
     Le::put_at(&mut psi, 4, (count * 4) as u32);

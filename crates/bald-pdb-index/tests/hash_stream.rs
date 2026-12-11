@@ -38,7 +38,7 @@ fn reference(entries: &[Entry<'_>]) -> Vec<u8> {
 fn bucket_partition_preserves_exact_gsi_bytes() {
     for threads in [1, 4] {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
-        bald_test_support_par::install(&pool, |_| {
+        bald_test_support_par::install(&pool, |par| {
             for count in [0, 1, 32, 16_383, 16_384, 16_385, 65_536] {
                 for shape in 0..4 {
                     let names: Vec<Vec<u8>> = (0..count)
@@ -63,7 +63,7 @@ fn bucket_partition_preserves_exact_gsi_bytes() {
                     let expected = reference(&entries);
                     for _ in 0..2 {
                         assert_eq!(
-                            hash_stream(&entries).unwrap(),
+                            hash_stream(par, &entries).unwrap(),
                             expected,
                             "threads={threads} count={count} shape={shape}"
                         );
@@ -71,7 +71,7 @@ fn bucket_partition_preserves_exact_gsi_bytes() {
                     }
                 }
             }
-            assert!(hash_stream(&[Entry { name: b"overflow", offset: u32::MAX }]).is_err());
+            assert!(hash_stream(par, &[Entry { name: b"overflow", offset: u32::MAX }]).is_err());
         });
     }
 }

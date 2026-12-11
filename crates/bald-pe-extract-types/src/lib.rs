@@ -315,21 +315,21 @@ fn record_name_ids(object: &coff::CoffObject<'_>, symbols: &[u32], ids: &[usize]
 /// `cached_archive_symbols` for each object in order, interning every
 /// uncached object's names in one parallel batch with the same IDs.
 pub fn cached_archive_symbols_all<'a>(
+    par: &bald_par::Par,
     objects: &[(&coff::CoffObject<'a>, (usize, u64))],
     names: &mut ArchiveNames<'a>,
     cache: &mut SymbolCache<'a>,
     gnu: bool,
 ) -> Vec<Arc<ArchiveSymbols>> {
-    let plans: Vec<Option<SymbolPlan<'a>>> = bald_par::temp_root(|par| {
-        par.iter(objects)
-            .map(|&(object, key)| {
-                (!cache.summaries.contains_key(&key) && !cache.planned.contains_key(&key))
-                    .then(|| SymbolPlan::new(object, gnu))
-            })
-            .collect()
-    });
+    let plans: Vec<Option<SymbolPlan<'a>>> = par
+        .iter(objects)
+        .map(|&(object, key)| {
+            (!cache.summaries.contains_key(&key) && !cache.planned.contains_key(&key))
+                .then(|| SymbolPlan::new(object, gnu))
+        })
+        .collect();
     let batch = plans.iter().flatten().flat_map(|plan| plan.names.iter().cloned()).collect();
-    let mut ids = names.intern_all(batch).into_iter();
+    let mut ids = names.intern_all(par, batch).into_iter();
     for (plan, &(object, key)) in plans.into_iter().zip(objects) {
         if let Some(plan) = plan {
             let ids: Vec<usize> = ids.by_ref().take(plan.names.len()).collect();

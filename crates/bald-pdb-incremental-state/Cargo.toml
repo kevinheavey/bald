@@ -24,6 +24,7 @@ workspace = true
 
 [dev-dependencies]
 bald-bumpalloc = { path = "../bald-bumpalloc" }
+bald-test-support-par.workspace = true
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dev-dependencies]
 mold-mimalloc-sys = { version = "=0.1.49", features = ["override", "v2", "extended"] }
