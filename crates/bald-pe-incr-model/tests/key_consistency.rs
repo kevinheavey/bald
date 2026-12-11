@@ -26,6 +26,7 @@ fn single_keys_match_complete_keys_for_arbitrary_forward_and_cyclic_associations
                         4 => Some(Comdat::Discarded),
                         5..=7 => Some(Comdat::Leader {
                             key: b"entry",
+                            autortfm: false,
                             selection: if seed & 1 == 0 {
                                 IMAGE_COMDAT_SELECT_ANY
                             } else {

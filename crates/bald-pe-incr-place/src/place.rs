@@ -155,7 +155,7 @@ fn discards_hold(
     };
     let added = |k: u128| state.added.binary_search_by_key(&k, |row| row.key).is_ok();
     roles.iter().enumerate().all(|(si, role)| {
-        let Some(Comdat::Leader { key, selection }) = role else { return true };
+        let Some(Comdat::Leader { key, selection, .. }) = role else { return true };
         if keep[si] != Some(false) {
             return true;
         }
@@ -202,6 +202,9 @@ pub fn place(
         return Err(format!("{} changes COFF machine", object.name).into());
     }
     let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
+    if roles.iter().any(|role| matches!(role, Some(Comdat::Leader { autortfm: true, .. }))) {
+        return Err(format!("{} has an AutoRTFM COMDAT that requires selection", object.name).into());
+    }
     let keys = state.section_keys.get(oi, object.data, || bald_pe_incr_model::keys::section_keys(object, &roles));
     let detail = state.objects[oi].detail.as_ref().ok_or_else(|| format!("{} has no patch record yet", object.name))?;
     // A patch leaves kept DWARF out (`CoffObject::keep_dwarf` is the full
@@ -379,7 +382,7 @@ pub fn place(
     // A COMDAT new to the image that this object keeps: objects placed
     // after it discard their copies, as a full link keeps the first.
     for (si, role) in roles.iter().enumerate() {
-        if let Some(Comdat::Leader { key, selection }) = role
+        if let Some(Comdat::Leader { key, selection, .. }) = role
             && keep[si] == Some(true)
         {
             let k = bald_pe_incr_state::state::name_key(key);

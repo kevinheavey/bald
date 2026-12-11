@@ -63,6 +63,7 @@ pub fn roles(depth: usize, mode: ProofMode) -> Vec<Option<Comdat<'static>>> {
         ProofMode::Plain => None,
         ProofMode::Cycle => Some(Comdat::Associative { parent: InputSectionId::from_u32(0) }),
         ProofMode::Code | ProofMode::Unshared | ProofMode::NoDup | ProofMode::Unwind => Some(Comdat::Leader {
+            autortfm: false,
             key: b"leader",
             selection: if mode == ProofMode::NoDup {
                 IMAGE_COMDAT_SELECT_NODUPLICATES

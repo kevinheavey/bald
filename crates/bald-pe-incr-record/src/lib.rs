@@ -80,7 +80,7 @@ fn record_inner(inputs: &Inputs<'_, '_>) -> State<'static> {
             symbol.section_number > 0
                 && matches!(
                     p.comdats.get(oi).and_then(|roles| roles.get(symbol.section_number as usize - 1)),
-                    Some(Some(bald_pe_comdat::Comdat::Leader { key, selection: bald_coff_types::IMAGE_COMDAT_SELECT_ANY }))
+                    Some(Some(bald_pe_comdat::Comdat::Leader { key, selection: bald_coff_types::IMAGE_COMDAT_SELECT_ANY, .. }))
                         if *key == name
                 )
         })
@@ -803,7 +803,7 @@ fn content_comdats(comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u
         .par_iter()
         .flat_map_iter(|roles| {
             roles.iter().filter_map(|role| match role {
-                Some(bald_pe_comdat::Comdat::Leader { key, selection })
+                Some(bald_pe_comdat::Comdat::Leader { key, selection, .. })
                     if !matches!(*selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES) =>
                 {
                     Some(name_key(key))

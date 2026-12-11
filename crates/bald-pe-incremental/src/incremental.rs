@@ -551,6 +551,9 @@ fn prepare_recorded<D: AsRef<[u8]>>(
                 (next != digest).then_some((object, next))
             });
         if let Some((object, next)) = object {
+            if bald_pe_comdat::has_autortfm_prefix(&object) {
+                return Err(format!("{name} has an AutoRTFM COMDAT that requires selection").into());
+            }
             if module == usize::MAX {
                 return Err(format!("{name} is one of the linker's own objects").into());
             }

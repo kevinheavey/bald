@@ -1,6 +1,7 @@
 use std::path::Path;
 
-pub const SOURCES: [(&str, &str); 6] = bald_llvm_lto_adapter_sources::SOURCES;
+pub const SOURCES: [(&str, &str); bald_llvm_lto_adapter_sources::SOURCES.len()] =
+    bald_llvm_lto_adapter_sources::SOURCES;
 
 /// Pair release helpers with the exact adapter sources of the running Bald.
 pub fn fingerprint() -> String {

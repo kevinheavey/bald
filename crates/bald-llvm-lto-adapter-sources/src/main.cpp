@@ -3,6 +3,10 @@
 #include "llvm/Config/llvm-config.h"
 #include "llvm/CodeGen/CommandFlags.h"
 #include "llvm/TargetParser/Triple.h"
+#include "llvm/ADT/StringSet.h"
+#include "llvm/Bitcode/BitcodeReader.h"
+#include "llvm/Bitcode/LLVMBitCodes.h"
+#include "llvm/Bitstream/BitstreamReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/IR/ModuleSummaryIndex.h"
 #include "llvm/IR/LegacyPassManager.h"
@@ -41,6 +45,7 @@ template <class T> static Error pruningError(T result) {
   if constexpr (std::is_same_v<T, bool>) return Error::success();
   else return result.takeError();
 }
+#include "coff_prefix.h"
 #include "native.h"
 #include "selection.h"
 #include "abi.h"
