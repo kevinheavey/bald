@@ -166,8 +166,12 @@ pub fn load<'a>(
             let mut import = coff_archive::parse_short_import(bytes)?;
             import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
             import.member = (loc.0, loc.1);
-            let public = caches.names.intern(import.name.as_slice());
             let indirect = caches.names.intern_owned([b"__imp_".as_slice(), import.name.as_slice()].concat());
+            let public = if gnu_mode && import.import_type == coff_archive::IMPORT_TYPE_DATA {
+                indirect
+            } else {
+                caches.names.intern(import.name.as_slice())
+            };
             walk.imports.push(import);
             walk.import_ids.push((public, indirect));
             let symbols = ArchiveSymbols { defined: vec![reason, public, indirect], ..Default::default() };

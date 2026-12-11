@@ -258,7 +258,8 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             if let Some(definer) = definers.get_mut(id)
                 && definer.is_none()
             {
-                *definer = g.resolve(id, ar_index);
+                *definer =
+                    g.resolve(id, ar_index).map(|(member, earlier)| earlier.map_or(member, |(import, _)| import));
             }
         }
         definers
@@ -347,7 +348,10 @@ pub fn extract<'a>(input: Input<'_, '_, 'a>) -> Result<(Vec<ParsedCoff<'a>>, Vec
             )
         });
         let definer = |id| {
-            let member = gnu.as_ref().map_or_else(|| ar_index.get(id).copied().flatten(), |g| g.resolve(id, ar_index));
+            let member = gnu.as_ref().map_or_else(
+                || ar_index.get(id).copied().flatten().map(|member| (member, None)),
+                |g| g.resolve(id, ar_index),
+            );
             if member.is_none() {
                 missing_definers.insert(id);
             }

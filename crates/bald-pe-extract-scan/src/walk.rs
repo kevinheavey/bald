@@ -1,13 +1,16 @@
 use crate::events::Reads;
 use anyhow::Result;
-use bald_archive_extract::{Frontier, IdState, SymbolIds, member_order::ScheduledMembers};
+use bald_archive_extract::{
+    Frontier, IdState, SymbolIds,
+    member_order::{ScheduledMembers, Selection},
+};
 use rustc_hash::FxHashSet;
 type Member = (usize, u64);
 
 pub fn extend<F, S>(
     mut state: IdState,
     mut reads: Reads,
-    mut definer: impl FnMut(usize) -> Option<Member>,
+    mut definer: impl FnMut(usize) -> Option<Selection>,
     mut load: F,
     mut schedule: impl FnMut(Member, usize) -> u64,
 ) -> Result<(FxHashSet<Member>, IdState)>

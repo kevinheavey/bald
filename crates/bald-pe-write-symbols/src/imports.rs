@@ -83,6 +83,19 @@ pub fn plan<'a>(
             select_import(name, &mut selection);
         }
     }
+    if gnu_ld && selection.needed_seen.len() < available.len() {
+        // A data import extracted before a native definition still supplies
+        // its IAT slot. GNU keeps the import even when all bare uses bind locally.
+        for import in imports {
+            let name = import.name.as_slice();
+            if import.import_type == bald_coff_archive::IMPORT_TYPE_DATA
+                && !selection.needed_seen.contains(name)
+                && defined.contains_key(name)
+            {
+                select_import(&[b"__imp_", name].concat(), &mut selection);
+            }
+        }
+    }
 
     // Import names and live uses are already indexed here. Visit the smaller
     // namespace when checking conflicts instead of constructing every __imp_

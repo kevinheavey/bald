@@ -71,7 +71,7 @@ fn disabled_auto_import_does_not_load_the_indirect_provider() {
     assert!(selected(3, false).is_empty());
 }
 
-fn archive_provider(import_slot: usize, direct_slot: usize, reference_slot: usize) -> (usize, u64) {
+fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usize) -> Vec<(usize, u64)> {
     let paths: Vec<PathBuf> = (0..4).map(|i| format!("input{i}").into()).collect();
     let mut names = ArchiveNames::default();
     let public = names.intern(b"value");
@@ -121,26 +121,25 @@ fn archive_provider(import_slot: usize, direct_slot: usize, reference_slot: usiz
         |member, id| providers.arrival(id, member.0),
     )
     .unwrap();
-    assert_eq!(selected.len(), 1);
-    selected[0]
+    selected
 }
 
 #[test]
-fn an_earlier_import_library_precedes_a_later_regular_archive() {
-    assert_eq!(archive_provider(1, 3, 0), (1, 10));
+fn an_earlier_import_does_not_prevent_a_later_archive_definition() {
+    assert_eq!(archive_providers(1, 3, 0), [(1, 10), (3, 20)]);
 }
 
 #[test]
 fn an_earlier_regular_archive_precedes_an_import_library() {
-    assert_eq!(archive_provider(3, 1, 0), (1, 20));
+    assert_eq!(archive_providers(3, 1, 0), [(1, 20)]);
 }
 
 #[test]
 fn a_direct_definition_in_the_same_archive_precedes_auto_import() {
-    assert_eq!(archive_provider(2, 2, 0), (2, 20));
+    assert_eq!(archive_providers(2, 2, 0), [(2, 20)]);
 }
 
 #[test]
 fn a_backward_regular_archive_does_not_hide_a_later_import() {
-    assert_eq!(archive_provider(3, 0, 1), (3, 10));
+    assert_eq!(archive_providers(3, 0, 1), [(3, 10)]);
 }

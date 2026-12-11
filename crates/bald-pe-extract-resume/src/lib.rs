@@ -232,10 +232,13 @@ fn plan(
         let before = providers.referenced(id);
         // The object is read with the command line, before any member.
         providers.reference_at(id, 0);
-        let Some(member) = providers.resolve(id, &cache.definers) else {
+        let Some((member, earlier)) = providers.resolve(id, &cache.definers) else {
             missing.push(id);
             continue;
         };
+        if earlier.is_some() {
+            return None;
+        }
         let key = (providers.arrival(id, member.0), 0, member.0, member.1, id);
         if before.is_some() || state.is_defined(id) {
             // The walk loaded this member at the same place: for this name or
@@ -273,8 +276,12 @@ fn plan(
         let mut import = coff_archive::parse_short_import(bytes).ok()?;
         import.library = bald_input_file_name::of_path(paths.get(member.0)?).into_owned();
         import.member = member;
-        let public = names.lookup(import.name.as_slice())?;
         let indirect = names.lookup(&[b"__imp_".as_slice(), import.name.as_slice()].concat())?;
+        let public = if import.import_type == coff_archive::IMPORT_TYPE_DATA {
+            indirect
+        } else {
+            names.lookup(import.name.as_slice())?
+        };
         // A name the walk defined would have changed it.
         if state.is_defined(public) || state.is_defined(indirect) {
             return None;
