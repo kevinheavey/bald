@@ -112,10 +112,10 @@ doctest_args() {
     if [ "$explicit" = 0 ]; then
         local package
         while IFS= read -r package; do
-            [[ " ${excluded[*]} " == *" $package "* ]] || args+=(-p "$package")
-        done < <(grep -rlE '^\s*(//[/!].*```|#!?\[.*doc *= *include_str)' crates/*/src | cut -d/ -f2 | sort -u)
+            [[ " ${excluded[*]-} " == *" $package "* ]] || args+=(-p "$package")
+        done < <(grep -rlE '^[[:space:]]*(//[/!].*```|#!?\[.*doc *= *include_str)' crates/*/src | cut -d/ -f2 | sort -u)
     fi
-    printf '%s\n' "${args[@]}"
+    printf '%s\n' ${args[@]+"${args[@]}"}
 }
 
 workspace_tests() {
@@ -133,9 +133,11 @@ workspace_tests() {
     if doc_args=$(doctest_args "$@"); then
         echo
         echo "== doctests =="
-        local -a args
-        mapfile -t args <<< "$doc_args"
-        cargo test --profile ci-test --locked --no-fail-fast --doc --quiet "${args[@]}" || suite_rc=$?
+        # macOS's bash 3.2 has no mapfile, and calls an empty array unbound.
+        local -a args=()
+        local line
+        while IFS= read -r line; do [ -z "$line" ] || args+=("$line"); done <<< "$doc_args"
+        cargo test --profile ci-test --locked --no-fail-fast --doc --quiet ${args[@]+"${args[@]}"} || suite_rc=$?
     fi
 
     echo
