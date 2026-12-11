@@ -40,12 +40,10 @@ pub fn dropped(
             }
         }
     }
-    let now: FxHashSet<u128> = objects
-        .iter()
+    use rayon::prelude::*;
+    let now: FxHashSet<u128> = (objects.par_iter())
         .flat_map(|(_, object)| {
-            object
-                .symbols
-                .iter()
+            (object.symbols.par_iter())
                 .filter(|s| {
                     (s.section_number == 0 && s.storage_class != bald_coff_types::IMAGE_SYM_CLASS_STATIC)
                         || refers(object, s)

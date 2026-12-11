@@ -1,3 +1,4 @@
+pub mod discards;
 use bald_coff::CoffObject;
 use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::SectionState;
@@ -31,10 +32,9 @@ pub fn selection(
     // A leader's name key, from `leader_keys` when the caller hashed them.
     let leader_key =
         |si: usize, key: &[u8]| leader_keys.and_then(|keys| keys.get(si).copied()).unwrap_or_else(|| name_key(key));
-    let mut keep = vec![None; n];
-    for si in 0..n {
+    let first = |si: usize| -> Result<Option<bool>, String> {
         if skipped(object, si) {
-            continue;
+            return Ok(None);
         }
         // Becoming a unique COMDAT changes duplicate policy. Revalidate even
         // if the definition's canonical entry is now a thunk to a moved body.
@@ -43,11 +43,10 @@ pub fn selection(
             && !old.contains_key(keys[si].as_slice())
             && own.contains(&leader_key(si, key))
         {
-            return Err(format!("{} changes a shared COMDAT's selection policy", object.name).into());
+            return Err(format!("{} changes a shared COMDAT's selection policy", object.name));
         }
-        keep[si] = match roles[si] {
-            Some(Comdat::Discarded) => None,
-            Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }) => continue,
+        Ok(match roles[si] {
+            Some(Comdat::Discarded | Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. }) => None,
             // A COMDAT stays its object's if it was before, under its own
             // name or as a plain definition rustc has since made one.
             Some(Comdat::Leader { key, .. }) => Some(
@@ -57,8 +56,16 @@ pub fn selection(
                 },
             ),
             _ => Some(true),
-        };
-    }
+        })
+    };
+    // Each section's choice is its own; a Debug object has tens of
+    // thousands of COMDATs to look up.
+    let mut keep: Vec<Option<bool>> = if n < 1024 {
+        (0..n).map(first).collect::<Result<_, _>>()?
+    } else {
+        use rayon::prelude::*;
+        (0..n).into_par_iter().map(first).collect::<Result<_, _>>()?
+    };
     for _ in 0..n {
         let mut progress = false;
         for si in 0..n {

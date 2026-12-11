@@ -106,96 +106,6 @@ fn chain_change(state: &State, oi: usize, object: &CoffObject<'_>) -> Option<Str
         .map(|_| "a name it no longer mentions".to_string())
 }
 
-/// Whether the full link kept the name as a COMDAT whose copies all select
-/// `IMAGE_COMDAT_SELECT_ANY`, so that the first copy in input order wins;
-/// `None` for a name the full link did not have.
-fn any_comdat(state: &State, key: u128) -> Option<bool> {
-    let at = state.names.search(key).ok()?;
-    Some(
-        state.any_comdats.get(at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1)
-            && state.content_comdats.binary_search(&key).is_err(),
-    )
-}
-
-/// Whether every COMDAT the object discards is one a full link would also
-/// discard, when its discarded copies are not the full link's (an edit
-/// that adds or renames an inline function or a string literal): each is
-/// selected as ANY, as is the copy kept, which an object before this one
-/// in input order holds, so the first copy wins either way; and the copy
-/// defines no other name that only it might provide.
-fn discards_hold(
-    state: &State,
-    oi: usize,
-    object: &CoffObject<'_>,
-    (roles, leader_keys): (&[Option<Comdat<'_>>], &[u128]),
-    keep: &[Option<bool>],
-    image: ImageBytes<'_>,
-    contents_hold: bool,
-) -> bool {
-    use bald_coff_types::{IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_NODUPLICATES};
-    // A section defining an external name besides its leader's, found in
-    // one pass: an object can discard tens of thousands of COMDATs.
-    // ...and each leader's offset in its section.
-    let mut others = vec![false; object.sections.len()];
-    let mut leader_values = vec![None; object.sections.len()];
-    for symbol in &object.symbols {
-        let Some(si) = usize::try_from(symbol.section_number).ok().and_then(|n| n.checked_sub(1)) else { continue };
-        if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            && let Some(Some(Comdat::Leader { key, .. })) = roles.get(si)
-        {
-            if object.symbol_name(symbol) != *key {
-                others[si] = true;
-            } else {
-                leader_values[si].get_or_insert(symbol.value);
-            }
-        }
-    }
-    // Where the full link put a name, nothing since moved it: its owner is
-    // the full link's unless this patch placed that object again, found by
-    // bisection.
-    let full_owner = |rva: u64| {
-        let owners = state.owners.get()?;
-        let last = owners.partition_point(|o| o.0 <= rva).checked_sub(1)?;
-        let first = owners[..last].partition_point(|o| o.0 < owners[last].0);
-        (owners[first..=last].iter()).filter(|o| rva < o.1 && !state.placed.contains(o.2)).map(|o| o.2 as usize).min()
-    };
-    let added = |k: u128| state.added.contains(k);
-    roles.iter().enumerate().all(|(si, role)| {
-        let Some(Comdat::Leader { selection, .. }) = role else { return true };
-        if keep[si] != Some(false) {
-            return true;
-        }
-        if contents_hold && !matches!(*selection, IMAGE_COMDAT_SELECT_ANY | IMAGE_COMDAT_SELECT_NODUPLICATES) {
-            return true;
-        }
-        if *selection != IMAGE_COMDAT_SELECT_ANY || others[si] {
-            return false;
-        }
-        let k = leader_keys[si];
-        let kept_any = match any_comdat(state, k) {
-            Some(any) => any,
-            // A name a patch added: kept as ANY by this patch or an earlier one.
-            None => {
-                state.patch_comdats.get(&k) == Some(&IMAGE_COMDAT_SELECT_ANY)
-                    || state.added.get(k).is_some_and(|binding| binding.is_any_comdat())
-            }
-        };
-        let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) = state.resolve_key(k) else { return false };
-        let owner = if added(k) { state.owner_of(rva) } else { full_owner(rva).or_else(|| state.owner_of(rva)) };
-        // A copy later in input order is the one a full link now drops for
-        // this one; keeping it is alike when it holds the same code and data
-        // and refers to the same places. Index is load order only among the
-        // full link's objects (`State::modules`), not members patches pulled.
-        kept_any
-            && owner.is_some_and(|owner| {
-                owner < oi && oi < state.modules
-                    || owner != oi
-                        && leader_values[si]
-                            .is_some_and(|value| bald_pe_incr_select::same_copy(state, object, si, (rva, value), image))
-            })
-    })
-}
-
 fn aligned_offset(base: u64, offset: u64, align: u64) -> u64 {
     (base + offset).next_multiple_of(align) - base
 }
@@ -414,7 +324,8 @@ pub fn place(
         if contents && !contents_hold {
             return Err(format!("{} has a COMDAT selected by its contents", object.name).into());
         }
-        if !discards_hold(state, oi, object, (&roles, &leader_keys), &keep, image, contents_hold) {
+        if !bald_pe_incr_select::discards::hold(state, oi, object, (&roles, &leader_keys), &keep, image, contents_hold)
+        {
             return Err(format!("{} changes discarded COMDAT definitions", object.name).into());
         }
     }

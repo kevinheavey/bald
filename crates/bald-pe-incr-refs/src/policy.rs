@@ -183,44 +183,50 @@ pub fn refers(object: &bald_coff::CoffObject<'_>, symbol: &bald_coff_types::Symb
 /// Selection facts for rejected COMDATs, without their bodies or geometry.
 /// A new collision can change the winner, archive closure, or diagnostics.
 /// Comparing only rejected definitions lets independent additions still patch.
-pub fn discarded_comdats_digest(
-    object: &CoffObject<'_>,
-    roles: &[Option<bald_pe_comdat::Comdat<'_>>],
-    dropped: impl Fn(usize) -> bool,
-    resolved: impl Fn(&[u8]) -> bool,
+pub fn discarded_comdats_digest<'o, 'r>(
+    object: &'o CoffObject<'_>,
+    roles: &[Option<bald_pe_comdat::Comdat<'r>>],
+    dropped: impl Fn(usize) -> bool + Sync,
+    resolved: impl Fn(&[u8]) -> bool + Sync,
 ) -> u64 {
-    let mut leaders: Vec<_> = roles
-        .iter()
-        .enumerate()
-        .filter_map(|(si, role)| match role {
-            Some(bald_pe_comdat::Comdat::Leader { key, selection, .. }) if dropped(si) && resolved(key) => {
-                Some((*key, *selection))
-            }
-            _ => None,
-        })
-        .collect();
+    use rayon::prelude::*;
+    // A Debug object discards tens of thousands of COMDATs, whose long
+    // names the sorts and searches compare: work on them in parallel.
+    let large = roles.len() >= 1024;
+    let leader = |(si, role): (usize, &Option<bald_pe_comdat::Comdat<'r>>)| match role {
+        Some(bald_pe_comdat::Comdat::Leader { key, selection, .. }) if dropped(si) && resolved(key) => {
+            Some((*key, *selection))
+        }
+        _ => None,
+    };
+    let mut leaders: Vec<_> = if large {
+        roles.par_iter().enumerate().filter_map(leader).collect()
+    } else {
+        roles.iter().enumerate().filter_map(leader).collect()
+    };
     if leaders.is_empty() {
         return 0;
     }
-    leaders.sort_unstable();
+    leaders.par_sort_unstable();
     let mut bytes = Vec::new();
     for &(key, selection) in &leaders {
         bytes.push(selection);
         write_blob(&mut bytes, key);
     }
-    let mut names: Vec<_> = object
-        .symbols
-        .iter()
-        .filter(|symbol| {
-            symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                && symbol.section_number > 0
-                && dropped(symbol.section_number as usize - 1)
-                && discarded_leader(roles, symbol.section_number as usize - 1)
-                    .is_some_and(|key| leaders.binary_search_by_key(&key, |&(name, _)| name).is_ok())
-        })
-        .map(|symbol| object.symbol_name(symbol))
-        .collect();
-    names.sort_unstable();
+    let named = |symbol: &'o bald_coff_types::Symbol| {
+        (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+            && symbol.section_number > 0
+            && dropped(symbol.section_number as usize - 1)
+            && discarded_leader(roles, symbol.section_number as usize - 1)
+                .is_some_and(|key| leaders.binary_search_by_key(&key, |&(name, _)| name).is_ok()))
+        .then(|| object.symbol_name(symbol))
+    };
+    let mut names: Vec<_> = if large {
+        object.symbols.par_iter().filter_map(named).collect()
+    } else {
+        object.symbols.iter().filter_map(named).collect()
+    };
+    names.par_sort_unstable();
     bytes.push(0);
     for name in names {
         write_blob(&mut bytes, name);
@@ -236,8 +242,8 @@ pub fn discarded_comdats_digest(
 pub fn comdat_selection_digest(
     object: &CoffObject<'_>,
     roles: &[Option<bald_pe_comdat::Comdat<'_>>],
-    dropped: impl Fn(usize) -> bool,
-    resolved: impl Fn(&[u8]) -> bool,
+    dropped: impl Fn(usize) -> bool + Sync,
+    resolved: impl Fn(&[u8]) -> bool + Sync,
 ) -> u64 {
     match contents_comdats_digest(object, roles) {
         0 => discarded_comdats_digest(object, roles, dropped, resolved),
@@ -254,7 +260,7 @@ pub fn comdat_selection_digest(
 pub fn comdat_digests(
     object: &CoffObject<'_>,
     roles: &[Option<bald_pe_comdat::Comdat<'_>>],
-    dropped: impl Fn(usize) -> bool,
+    dropped: impl Fn(usize) -> bool + Sync,
 ) -> (u64, u64) {
     (comdat_selection_digest(object, roles, dropped, |_| true), contents_comdats_digest(object, roles))
 }

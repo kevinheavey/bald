@@ -928,6 +928,17 @@ appending their types, 0.19 s rebuilding cold objects' details.
 With both, none of the first 14 commits retries selection (five did):
 their patches take 5.39 s against 7.32 s, the slowest 0.55 s against 0.95 s.
 
+Then the per-section and per-symbol passes over commit 113's ten objects
+went parallel: placement's COMDAT selection and discarded-copy checks
+(`bald-pe-incr-select`, its `discards`), the discarded-COMDAT digest (its
+sorts compare long mangled names), and `pull`'s passes over every symbol.
+Layout fell from 0.44 s to 0.31-0.35 s and the patch to 1.37-1.44 s,
+against 1.45 s for the full link from the same inputs. To repeat it
+without recompiling, stash the five libraries commit 113 changes
+(clangSema, clangBasic and the three holding the revision string) at both
+commits and swap them around a full link; a copied output directory does
+not serve, as the relink proof checks the outputs' file identities.
+
 ## PE commit series (Godot 4.4, Ryzen 7700X, 2026-12-11)
 
 Single edits say little about whether `/INCREMENTAL` pays: a developer's

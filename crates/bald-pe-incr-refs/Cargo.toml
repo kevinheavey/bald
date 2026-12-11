@@ -17,6 +17,7 @@ bald-pe-write-prepare.workspace = true
 bald-binary-read.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
+rayon.workspace = true
 twox-hash.workspace = true
 
 [lints]
