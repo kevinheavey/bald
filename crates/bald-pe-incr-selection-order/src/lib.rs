@@ -56,22 +56,18 @@ pub fn record(
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
     only_user: &(dyn Fn(&[u8], u32) -> bool + Sync),
-    inert: &(dyn Fn(&[u8]) -> bool + Sync),
 ) -> Option<Box<Order>> {
     if inputs.archives.is_empty() {
         return None;
     }
-    record_present(inputs, states, names, (only_user, inert))
+    record_present(inputs, states, names, only_user)
 }
-/// Whether a name is an object's alone (`only_user`), or selects nothing
-/// (`inert`): its definitions are then no selection dependency.
-type Privacy<'a> = (&'a (dyn Fn(&[u8], u32) -> bool + Sync), &'a (dyn Fn(&[u8]) -> bool + Sync));
 #[inline(never)]
 fn record_present(
     inputs: &Inputs<'_, '_>,
     states: &[ObjectState],
     names: &mut bald_pe_incr_names::Names<'static>,
-    (only_user, inert): Privacy<'_>,
+    only_user: &(dyn Fn(&[u8], u32) -> bool + Sync),
 ) -> Option<Box<Order>> {
     if inputs.options.gc_sections
         || inputs.options.icf.enabled()
@@ -117,13 +113,10 @@ fn record_present(
             // A definition only its object knows: it owns the name and is
             // its only user (a COMDAT's definers use it too).
             // Not with auto-import, whose ledger roots names as patches add them.
-            // Or one nothing refers to undefined nor roots (`inert`): its
-            // definitions, this object's copy among them, select nothing.
             let private = |name: &[u8]| {
                 !inputs.options.auto_import
-                    && (inert(name)
-                        || recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
-                            && only_user(name, oi as u32))
+                    && recorded.search(name_key(name)).is_ok_and(|at| recorded.owner(at) == Some(oi as u32))
+                    && only_user(name, oi as u32)
             };
             let member = |o: usize| inputs.objects.get(o).is_some_and(|o| o.name.ends_with(')'));
             let settled = |key: u128| {
@@ -492,12 +485,6 @@ fn work_out_skipping(
         let Ok(at) = state.names.search(key) else {
             return true;
         };
-        // One the full link found nothing refers to undefined nor roots
-        // (`State::any_comdats`' second plane), as recorded.
-        let words = state.names.len().div_ceil(64);
-        if state.any_comdats.get(words + at / 64).is_some_and(|word| word >> (at % 64) & 1 == 1) {
-            return true;
-        }
         if state.names.owner(at) != Some(oi as u32) {
             return false;
         }

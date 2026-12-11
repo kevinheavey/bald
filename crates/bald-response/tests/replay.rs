@@ -46,6 +46,14 @@ fn switches(pe: bool) -> Vec<&'static str> {
 }
 
 fn main() {
+    // cargo nextest lists a binary's tests (`--list`), then runs each by name:
+    // this harness is one test.
+    if std::env::args().any(|arg| arg == "--list") {
+        if !std::env::args().any(|arg| arg == "--ignored") {
+            println!("main: test");
+        }
+        return;
+    }
     if let Some(mode) = std::env::var_os("BALD_RESPONSE_REPLAY_CHILD") {
         let actual = Arguments::load().unwrap();
         let snapshot = actual.iter().flat_map(|arg| arg.bytes().chain([0])).collect();

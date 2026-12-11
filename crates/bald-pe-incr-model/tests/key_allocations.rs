@@ -58,6 +58,14 @@ fn counted<T>(make: impl FnOnce() -> T) -> (T, usize, usize, usize) {
     (value, ALLOCATIONS.load(Relaxed), REALLOCATIONS.load(Relaxed), REQUESTED.load(Relaxed))
 }
 fn main() {
+    // cargo nextest lists a binary's tests (`--list`), then runs each by name:
+    // this harness is one test.
+    if std::env::args().any(|arg| arg == "--list") {
+        if !std::env::args().any(|arg| arg == "--ignored") {
+            println!("main: test");
+        }
+        return;
+    }
     // Standalone harness: fixture setup, checks and destruction are outside
     // counting, and no test-runner threads affect the counters.
     // Large objects' keys are built on the thread pool: started uncounted.

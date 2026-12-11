@@ -56,7 +56,6 @@ esac
 # runnable; raise it for a real soak (FUZZ_SECS=300 scripts/test-all.sh --full).
 FUZZ_SECS=${FUZZ_SECS:-20}
 
-LOG=
 TEST_TMPDIR_BASE=
 release_section=
 release_section_start=0
@@ -81,38 +80,73 @@ start_release_section() {
 cleanup_test_all() {
     local status=$?
     report_release_section
-    [ -z "$LOG" ] || rm -f -- "$LOG"
     [ -z "$TEST_TMPDIR_BASE" ] || rm -rf -- "$TEST_TMPDIR_BASE"
     return "$status"
 }
 trap cleanup_test_all EXIT
 source scripts/test-tmpdir.sh
 select_test_tmpdir || exit 1
-LOG=$(mktemp) || exit 1
+
+# The cargo test arguments that run the doctests of the packages "$@" selects,
+# one per line; fails if "$@" selects targets other than doctests. A
+# workspace-wide run names only the packages whose sources have doc code
+# blocks: rustdoc on all 1,300 crates takes minutes for 30 doctests.
+doctest_args() {
+    local arg exclude_next=0 explicit=0
+    local -a args=() excluded=()
+    for arg in "$@"; do
+        if [ "$exclude_next" = 1 ]; then
+            excluded+=("$arg")
+            exclude_next=0
+            continue
+        fi
+        case $arg in
+            --lib|--bin|--bin=*|--bins|--test|--test=*|--tests) return 1 ;;
+            --workspace|--all) ;;
+            --exclude) exclude_next=1 ;;
+            --exclude=*) excluded+=("${arg#--exclude=}") ;;
+            -p|-p?*|--package|--package=*) explicit=1; args+=("$arg") ;;
+            *) args+=("$arg") ;;
+        esac
+    done
+    if [ "$explicit" = 0 ]; then
+        local package
+        while IFS= read -r package; do
+            [[ " ${excluded[*]-} " == *" $package "* ]] || args+=(-p "$package")
+        done < <(grep -rlE '^[[:space:]]*(//[/!].*```|#!?\[.*doc *= *include_str)' crates/*/src | cut -d/ -f2 | sort -u)
+    fi
+    printf '%s\n' ${args[@]+"${args[@]}"}
+}
 
 workspace_tests() {
     echo "== test suite =="
-    # Capture output per test so failures keep their diagnostics and successes feed the skip census.
-    cargo test --profile ci-test --locked --no-fail-fast "$@" -- --show-output 2>&1 | tee "$LOG" \
-        | grep --line-buffered -aE '^(test result|running [0-9]+ tests|error|test .* FAILED|thread .* panicked at|test .* has been running for)'
-    local suite_rc=${PIPESTATUS[0]}
+    # cargo nextest runs each test in its own process, all binaries in one pool;
+    # .config/nextest.toml sets test groups, retries and the CI profile
+    # (NEXTEST_PROFILE=ci). Its JUnit report keeps every test's output.
+    local started
+    started=$(date +%s)
+    cargo nextest run --cargo-profile ci-test --locked --no-fail-fast "$@"
+    local suite_rc=$?
+
+    # nextest does not run doctests. Cargo rejects --doc beside target selections.
+    local doc_args
+    if doc_args=$(doctest_args "$@"); then
+        echo
+        echo "== doctests =="
+        # macOS's bash 3.2 has no mapfile, and calls an empty array unbound.
+        local -a args=()
+        local line
+        while IFS= read -r line; do [ -z "$line" ] || args+=("$line"); done <<< "$doc_args"
+        cargo test --profile ci-test --locked --no-fail-fast --doc --quiet ${args[@]+"${args[@]}"} || suite_rc=$?
+    fi
 
     echo
     echo "== skip census =="
-    local skips
-    skips=$(grep -ac "skipping:" "$LOG" || true)
-    echo "test bodies that skip-passed: $skips"
-    grep -a "skipping:" "$LOG" | sed 's/.*skipping/skipping/' | sort | uniq -c | sort -rn | sed 's/^/  /'
+    uv run --managed-python --script scripts/test-skip-census.py --not-before "$started"
 
     if [ "$suite_rc" -ne 0 ]; then
         echo
         echo "SUITE FAILED (exit $suite_rc)"
-        awk '
-            /^failures:$/ { failed = 1; show = 0; next }
-            /^successes:$/ || /^test result:/ { failed = 0; show = 0 }
-            /^---- .* stdout ----$/ { show = failed }
-            show
-        ' "$LOG"
     fi
     return "$suite_rc"
 }

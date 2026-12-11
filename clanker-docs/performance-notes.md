@@ -896,6 +896,22 @@ but in 2.0 s, slower than a full link: 0.5 s placing them (selection,
 discarded-copy checks and name lookups, on one thread) and 0.2 s merging
 their CodeView types, one module after another.
 
+Leaving out of the selection dependencies the definitions of names
+nothing refers to undefined nor roots ("inert": no reference fetches a
+member for them, so their definitions select nothing) removed the retry
+from the first patch after a full link, but was reverted (715458e9f0):
+the full link left such a name out of an object's row, while a patch
+counted it in once an earlier patch had laid out another object holding a
+copy, as `State::referenced` does not tell a COMDAT copy from an
+undefined reference. Over the first 14 commits nine patches retried with
+it, five without. Recording that difference for patched objects would let
+it stand.
+
+Cold-object gaps (541edd2614) briefly cost four of these commits their
+patch: a new section took a gap holding a pinned definition's old address,
+where that definition's jump must go when it moves ("has no room for a
+jump"). Such gaps are no longer offered (311782d17a).
+
 The first patch after each full link still retries selection: llvm-lib's
 archive map names one member per symbol, the last that defines it, so an
 edit that instantiates an inline function another member holds moves that

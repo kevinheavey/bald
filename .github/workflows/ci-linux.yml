@@ -48,6 +48,7 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: ./.github/actions/nextest
       - name: Install cross and PE toolchains
         run: |
           sudo dpkg --add-architecture i386
@@ -95,8 +96,7 @@ jobs:
         run: cargo test --profile ci-test --locked -p bald-aarch64-encoding -p bald-output-apply-aarch64 -- --nocapture
       - name: Cross-architecture and PE integration tests
         run: |
-          set -o pipefail
-          cargo test --profile ci-test --locked -p bald \
+          cargo nextest run --cargo-profile ci-test --locked -p bald \
             --test aarch64 \
             --test aarch64_features \
             --test aarch64_runtime \
@@ -109,13 +109,9 @@ jobs:
             --test pe_arm64 \
             --test pe_imports \
             --test pe_rad \
-            --test pe_relink_fuzz \
-            -- --nocapture 2>&1 | tee cross-tests.log
-          if grep -q "skipping:" cross-tests.log; then
-            echo "A required cross-platform test skip-passed" >&2
-            grep "skipping:" cross-tests.log >&2
-            exit 1
-          fi
+            --test pe_relink_fuzz
+          # Every tool these tests need is installed above.
+          uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip
       - name: riscv64 relink differential checks
         run: cargo test --profile ci-test --locked -p bald-test-support-relink --test riscv_relaxation -- --ignored --nocapture
       - name: ARMv8 SHA-256 implementation
@@ -161,6 +157,7 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: ./.github/actions/nextest
       - name: Install the build SDK and the newest apt.llvm.org LLVM
         run: |
           sudo apt-get update
@@ -188,14 +185,9 @@ jobs:
           BALD_REQUIRE_NEWER_LLVM: "1"
           XDG_CACHE_HOME: ${{ runner.temp }}/xdg
         run: |
-          set -o pipefail
-          cargo test --profile ci-test --locked -p bald \
-            --test elf_shared --test native_lto_runtime \
-            -- newer_llvm --nocapture 2>&1 | tee newer-llvm.log
-          if grep -q "skipping:" newer-llvm.log; then
-            echo "A newer-LLVM test skip-passed" >&2
-            exit 1
-          fi
+          cargo nextest run --cargo-profile ci-test --locked -p bald \
+            --test elf_shared --test native_lto_runtime newer_llvm
+          uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip
       - name: Build helper-only release assets
         run: |
           for config in /usr/lib/llvm-18/bin/llvm-config "$BALD_TEST_NEWER_LLVM/bin/llvm-config"; do
@@ -238,6 +230,7 @@ jobs:
           enable-cache: false
       - name: Install uv-managed Python
         run: uv python install
+      - uses: ./.github/actions/nextest
       - name: Install compatibility toolchains
         run: |
           sudo apt-get update
@@ -255,14 +248,74 @@ jobs:
           /tmp/bald-ci-i386
       - name: musl and i386 integration tests
         run: |
-          set -o pipefail
-          cargo test --profile ci-test --locked -p bald \
+          cargo nextest run --cargo-profile ci-test --locked -p bald \
             --test i386 \
-            --test elf_static_runtime \
-            -- --nocapture 2>&1 | tee compat-tests.log
-          if grep -q "skipping:" compat-tests.log; then
-            echo "A required compatibility test skip-passed" >&2
-            grep "skipping:" compat-tests.log >&2
-            exit 1
-          fi
+            --test elf_static_runtime
+          uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip
+      - *stop_compiler_cache
+
+  linux-mingw-crt:
+    # The upstream mingw-w64 CRT tests, under Wine, with the LLVM-MinGW and
+    # mingw-w64 CRT they come from (scripts/build-mingw-crt.sh). Ubuntu's
+    # mingw-w64 lacks CRT functions they call, so elsewhere they skip.
+    env: *compat_test_profile
+    runs-on: ubuntu-24.04
+    # Pinned: see .github/actions/pinned-ubuntu.
+    container:
+      image: ubuntu:24.04@sha256:561618e2c15bf2397621dd04f96926663a3b5616c189cf7e38db7e82f5c538ea
+      # init reaps orphans (GitHub's PID 1 here is tail); privileged gives the
+      # job the root powers it has through sudo on the runner itself; /tmp is
+      # the runner's own filesystem, not the container's OverlayFS; no core files
+      # (see .github/actions/pinned-ubuntu).
+      options: --init --privileged -v /tmp:/tmp --ulimit core=0
+    # Container steps default to sh; the jobs' steps are written for bash.
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/pinned-ubuntu
+        with:
+          i386: 'true'
+          packages: sccache clang llvm llvm-dev wine wine32:i386 wine64
+      - name: Install uv
+        uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          resolution-strategy: lowest
+          enable-cache: false
+      - name: Install uv-managed Python
+        run: uv python install
+      - uses: ./.github/actions/nextest
+      - name: Rust MinGW targets
+        run: rustup target add x86_64-pc-windows-gnu i686-pc-windows-gnu
+      - name: Restore the pinned MinGW toolchain
+        id: mingw-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: /opt/bald-test/llvm-mingw-20261202-msvcrt-crt-6bbf64ca2c67
+          key: llvm-mingw-crt-v1-${{ runner.arch }}-${{ hashFiles('scripts/build-mingw-crt.sh') }}
+      - name: Build the pinned MinGW toolchain
+        if: steps.mingw-cache.outputs.cache-hit != 'true'
+        run: scripts/build-mingw-crt.sh
+      - name: Save the pinned MinGW toolchain
+        if: steps.mingw-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: /opt/bald-test/llvm-mingw-20261202-msvcrt-crt-6bbf64ca2c67
+          key: ${{ steps.mingw-cache.outputs.cache-primary-key }}
+      - *restore_compiler_cache
+      - *start_compiler_cache
+      - name: Toolchain preflight
+        run: |
+          wine --version
+          /opt/bald-test/llvm-mingw-20261202-msvcrt-crt-6bbf64ca2c67/bin/x86_64-w64-mingw32-clang --version
+          rustup target list --installed
+      - name: MinGW CRT tests under Wine
+        run: |
+          cargo nextest run --cargo-profile ci-test --locked -p bald --test pe_mingw_crt
+          # Any skip fails here, execution skips too, except the checks that
+          # need native Windows or a newer Wine than Ubuntu 24.04's 9.0.
+          uv run --managed-python --script scripts/test-skip-census.py --fail-on-skip --match skipping \
+            --allow 'requires native Windows|Wine 9\.0 lacks'
       - *stop_compiler_cache

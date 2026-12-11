@@ -98,8 +98,8 @@ pub struct State<'a> {
     /// Bit `i` set when `names[i]` is used other than by its definer: an
     /// object refers to it, or it is an entry point, export or alias.
     pub used: Vec<u64>,
-    /// Bit `i` set when `names[i]` is kept as an ANY COMDAT leader; then, a
-    /// plane as long, when nothing refers to it undefined nor roots it.
+    /// Bit `i` set when `names[i]`'s kept definition is a COMDAT leader
+    /// selected by `IMAGE_COMDAT_SELECT_ANY`.
     pub any_comdats: Vec<u64>,
     /// Sorted: the names each object patches laid out refers to now, and a
     /// `PATCHED` entry for each such object. What these objects refer to
