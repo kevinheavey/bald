@@ -4,10 +4,11 @@ use bald_cache_path_policy::opened::Inputs as OpenedInputs;
 use bald_elf_types::Arch;
 use bald_error::implementation::io_context_message as io_msg;
 use bald_input_cache_state as cache;
+use bald_input_generation_note::file_note_racy;
 #[cfg(windows)]
 use bald_input_io::chunks::{READ_CHUNK, read_in_chunks};
 use bald_input_io::read_full;
-use bald_input_name::{NoteTime, changed_recently, note_time};
+use bald_input_name::NoteTime;
 #[cfg(target_os = "linux")]
 use bald_input_snapshots::mapping;
 use bald_input_storage::LinkStorage;
@@ -586,14 +587,14 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
         paths.check(&context.resolve(path))?;
     }
     if let Some(name) = path.to_str()
-        && let Some(hit) = context
+        && let Some((hit, proven)) = context
             .opened
             .read_cold(&context.resolve(path), context.cache_paths.as_deref(), context.cache_recorder().is_enabled())
+            .map(|hit| (hit, context.opened.note(&context.resolve(path))))
             .or_else(|| {
-                context
-                    .cache_read()
-                    .input_snapshots()
-                    .and_then(|p| p.read_retained(name, &context.resolve(path), context.storage()))
+                let snapshots = context.cache_read().input_snapshots()?;
+                let hit = snapshots.read_retained(name, &context.resolve(path), context.storage())?;
+                Some((hit, snapshots.note(name).map(|note| (note, false))))
             })
     {
         if let Some(paths) = &context.cache_paths {
@@ -610,10 +611,10 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
         if context.verbose {
             eprintln!("bald: attempt to open {} succeeded", path.display());
         }
-        let capture = context.cache_recorder().captures_inputs();
-        let hit = hit.capture(context.storage(), capture);
-        let time = note_time(&hit.metadata);
-        let racy = hit.racy();
+        // A snapshot or handoff note may carry a write generation (see `Read::noted`).
+        let (time, recent) = hit.noted(proven);
+        let hit = hit.capture_noted(context.storage(), context.cache_recorder().captures_inputs(), recent);
+        let racy = hit.racy_noted(recent);
         let data = hit.data;
         cache::note_input_with_size(context.cache_recorder(), name, hit.source(), data.len() as u64, time, racy, None);
         return Ok((data, InputTime { time, racy }));
@@ -638,9 +639,7 @@ fn mmap_input_meta_impl<'link, const REMAP: bool>(
         return Err(bald_special_output::OutputFile::error(&path.to_string_lossy()));
     }
     let (time, racy) = match meta.as_ref() {
-        Some(metadata) if context.cache_recorder().captures_inputs() => {
-            (note_time(metadata), changed_recently(metadata))
-        }
+        Some(metadata) if context.cache_recorder().captures_inputs() => file_note_racy(&file, metadata),
         _ => (NoteTime { mtime_ns: 0, stamp: 0 }, false),
     };
     let known_len = meta.as_ref().filter(|m| m.is_file()).and_then(|m| usize::try_from(m.len()).ok());

@@ -31,7 +31,8 @@ pub(crate) fn recall(check: &FileCheck<'_>, before: MetadataIdentity) -> Option<
     if chash != check.chash || identity != before {
         return None;
     }
-    let (metadata, now) = bald_input_cache_io::stat_path(std::path::Path::new(check.disk_path.as_ref()))?;
-    let current = bald_input_name::note_time(&metadata);
-    (now == identity && current == time && !bald_input_name::changed_recently(&metadata)).then_some(time)
+    let path = std::path::Path::new(check.disk_path.as_ref());
+    let (metadata, now) = bald_input_cache_io::stat_path(path)?;
+    let (current, racy) = bald_input_generation_note::path_note_racy(path, &metadata);
+    (now == identity && current == time && !racy).then_some(time)
 }

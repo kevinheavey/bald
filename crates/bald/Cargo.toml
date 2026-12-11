@@ -33,6 +33,7 @@ bald-bumpalloc.workspace = true
 bald-memory-advice.workspace = true
 
 [dev-dependencies]
+bald-input-generation-note = { path = "../bald-input-generation-note" }
 bald-test-support-installed-lto = { path = "../bald-test-support-installed-lto" }
 # The tests set the hooks on the binary they run.
 bald-env = { workspace = true, features = ["test-hooks"] }

@@ -83,7 +83,7 @@ impl Store {
     ) -> Option<u64> {
         let generation = |path: &Path| {
             let metadata = std::fs::metadata(path).ok()?;
-            let current = metadata.len() == size && bald_input_name::note_time(&metadata) == time;
+            let current = metadata.len() == size && bald_input_generation_note::path_note(path, &metadata) == time;
             current.then(|| Generation::opened(&metadata)).flatten()
         };
         let before = generation(path)?;

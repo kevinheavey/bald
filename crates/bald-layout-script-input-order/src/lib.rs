@@ -344,7 +344,7 @@ pub fn merge_types(
     for plan in plans.iter().filter(|plan| !plan.noload()) {
         let output = &mut outsecs[plan.out_sec];
         if bald_layout_script_types::output_description(script, output)
-            .is_some_and(|description| description.sh_type.is_some() || description.nonalloc)
+            .is_some_and(|description| description.sh_type.is_some() || (!script.lld && description.nonalloc))
         {
             continue;
         }

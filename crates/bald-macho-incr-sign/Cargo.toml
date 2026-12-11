@@ -12,7 +12,6 @@ rust-version.workspace = true
 bald-binary-read.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
-bald-execution.workspace = true
 bald-macho-incr-linkedit.workspace = true
 bald-macho-incr-image.workspace = true
 bald-macho-sign.workspace = true

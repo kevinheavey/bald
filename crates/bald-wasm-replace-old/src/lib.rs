@@ -1,0 +1,87 @@
+//! Where the inputs a re-placing WebAssembly patch replaces had their
+//! functions and data, as the state and image record them.
+use bald_wasm_replace_image::Image;
+use bald_wasm_replace_state::State;
+use hashbrown::{HashMap, HashSet};
+
+/// Where the inputs a patch replaces had their functions and data, and the
+/// names the whole link defines.
+pub struct Old<'s> {
+    /// Global functions by name: the first live definition, for references.
+    /// Definitions of one name are one item (rustc's generics in a unit and
+    /// an upstream rlib alike), so any is the one a call means.
+    pub functions: HashMap<&'s str, Option<(u32, usize)>>,
+    pub data: HashMap<&'s str, Option<(u64, usize)>>,
+    /// The replaced inputs' own global definitions, which their successors'
+    /// take the places of.
+    pub owned: HashMap<&'s str, u32>,
+    pub owned_data: HashMap<&'s str, u64>,
+    /// Local functions of the replaced inputs, by name.
+    pub locals: HashMap<&'s str, Option<u32>>,
+    /// Local data of the replaced inputs, by name.
+    pub local_data: HashMap<&'s str, Option<u64>>,
+    /// Read-only constants of the replaced inputs, by their bytes.
+    pub constants: HashMap<&'s [u8], u64>,
+    /// The replaced inputs' named data, which successors may keep the places of.
+    pub room: bald_wasm_replace_image::DataRoom,
+    pub replaced: HashSet<usize>,
+}
+
+impl<'s> Old<'s> {
+    pub fn of(state: &'s State, replaced: &HashSet<&str>, image: &Image<'s>) -> Self {
+        let mut old = Old {
+            functions: HashMap::new(),
+            data: HashMap::new(),
+            owned: HashMap::new(),
+            owned_data: HashMap::new(),
+            locals: HashMap::new(),
+            local_data: HashMap::new(),
+            constants: HashMap::new(),
+            room: Default::default(),
+            replaced: HashSet::new(),
+        };
+        let mut room = Vec::new();
+        for (o, object) in state.objects.iter().enumerate() {
+            let replacing = replaced.contains(object.name.as_str());
+            if replacing {
+                old.replaced.insert(o);
+            }
+            for f in &object.functions {
+                if !f.local {
+                    bald_wasm_replace_image::keep_first(
+                        &mut old.functions,
+                        &old.replaced,
+                        f.name.as_str(),
+                        (f.body, o),
+                    );
+                    if replacing {
+                        old.owned.entry(f.name.as_str()).or_insert(f.body);
+                    }
+                } else if replacing {
+                    bald_wasm_replace_image::unique(&mut old.locals, f.name.as_str(), f.body);
+                }
+            }
+            for d in &object.data {
+                if replacing {
+                    room.push((d.address, d.size));
+                }
+                if !d.local {
+                    bald_wasm_replace_image::keep_first(&mut old.data, &old.replaced, d.name.as_str(), (d.address, o));
+                    if replacing {
+                        old.owned_data.entry(d.name.as_str()).or_insert(d.address);
+                    }
+                } else if replacing {
+                    bald_wasm_replace_image::unique(&mut old.local_data, d.name.as_str(), d.address);
+                }
+                if d.local && replacing && d.read_only {
+                    let len = usize::try_from(d.size).unwrap_or(usize::MAX);
+                    if let Some(bytes) = image.data(d.address, len).filter(|_| len > 0) {
+                        old.constants.entry(bytes).or_insert(d.address);
+                    }
+                }
+            }
+        }
+        old.room = bald_wasm_replace_image::DataRoom::new(room);
+        old
+    }
+}

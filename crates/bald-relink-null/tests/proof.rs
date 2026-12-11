@@ -4,7 +4,7 @@ use bald_fast_relink_plan::{FastRelinkMiss, FastVerdict};
 use bald_input_cache_state::{
     CacheHandles, finish_recording, note_input_with_size, note_miss, note_warning, open_for_output,
 };
-use bald_input_name::{changed_recently, note_time};
+use bald_input_generation_note::path_note;
 use bald_input_note::Bytes;
 use bald_input_storage::LinkStorage;
 use std::path::Path;
@@ -30,13 +30,16 @@ fn recording(change: impl FnOnce(&Path), probe: Option<String>, private: bool) -
         let bytes = storage.retain(format!("raw input {i:03}").into_bytes());
         std::fs::write(&path, bytes).unwrap();
         let metadata = std::fs::metadata(&path).unwrap();
+        // Just written, so racy where the note is a ctime. Record them racy on
+        // every filesystem, so that their digests can prove a rewrite.
+        let time = path_note(&path, &metadata);
         note_input_with_size(
             handles.recorder(),
             path.to_str().unwrap(),
             Bytes::new(bytes, private),
             metadata.len(),
-            note_time(&metadata),
-            !private || changed_recently(&metadata),
+            time,
+            true,
             None,
         );
     }

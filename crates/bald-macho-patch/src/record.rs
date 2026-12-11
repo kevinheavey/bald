@@ -38,7 +38,7 @@ pub fn record_after_link<'link>(
                 }
                 let path = context.resolve(Path::new(&note.path));
                 std::fs::metadata(&path).is_ok_and(|metadata| {
-                    metadata.len() == note.size && bald_input_name::note_time(&metadata) == note.time
+                    metadata.len() == note.size && bald_input_generation_note::path_note(&path, &metadata) == note.time
                 }) || bald_input_cache_io::vanished(&path)
             })
         };

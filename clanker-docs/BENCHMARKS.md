@@ -629,17 +629,20 @@ i9 (8P+16E cores, 32 threads), ext4, 2026-12-11. Bald `a7cae29b80`, Mold
 | SH-4 release | 24 ms | 2.02 [1.96, 2.07] | | 31 ms | 1.03 [0.98, 1.10] | |
 | SH-4 debug | 227 ms | 0.93 [0.87, 1.00] | | 336 ms | 1.02 [1.01, 1.04] | |
 
-LLD has no m68k or SH-4 emulation and rejects GCC's SPARC `-relax`. Two
-targets need Bald's GNU ld behaviour (`--flavor ld.bfd`):
+LLD has no m68k or SH-4 emulation and rejects GCC's SPARC `-relax`.
 
-- **ppc64 (ELFv1).** Bald's default LLD mode refuses ELFv1, as LLD does,
-  and Mold 3.0.0 fails ("bad relocation in .opd"). With `ld.bfd`, Bald
-  takes 53 ms (release) and 462 ms (debug) at all threads.
-- **LoongArch.** GCC 14's `.gcc_except_table` refers to labels in discarded
-  COMDAT sections, which LLD and Bald's LLD mode reject. With `ld.bfd`, Bald
-  takes 43 ms and 342 ms; Mold/Bald is 1.85 and 1.72. Wild, which accepts
-  them, is faster: Wild/Bald is 0.58 and 0.63 at all threads, 0.98 and 0.91
-  at four.
+- **ppc64 (ELFv1)** needs Bald's GNU ld behaviour (`--flavor ld.bfd`).
+  Bald's default LLD mode refuses ELFv1, as LLD does, and Mold 3.0.0 fails
+  ("bad relocation in .opd"). With `ld.bfd`, Bald takes 53 ms (release) and
+  462 ms (debug) at all threads.
+- **LoongArch.** GCC 14 puts some COMDAT functions' call-site tables in the
+  ungrouped `.gcc_except_table`, as label differences into the function, and
+  LLD rejects those records when another object's copy wins. Bald's LLD mode
+  did too until it wrote zero into the dead records, as GNU ld and Mold do
+  (2026-12-11). At that commit, 7 rounds at all threads: Bald 38 ms
+  (release) and 249 ms (debug), Mold/Bald 2.05 and 2.35; Wild is faster,
+  Wild/Bald 0.66 and 0.86. With `ld.bfd`, Bald earlier took 43 ms and
+  342 ms.
 
 GNU ld 2.44, measured once on the same inputs, took 8-20x Bald's time.
 Bald's `ld.bfd` behaviour costs 1.05-1.7x its default on the same links,
@@ -867,6 +870,29 @@ the fast-relink probe (~3.5 ms, which null relinks need), reading the
 changed inputs and the incremental full link's replanning records. Making
 Rust MinGW edits patchable needs a re-placing patch that proves the GNU GC
 live set.
+
+Third pass, Mach-O dev patches (2026-12-11, same host and harness, 24
+pinned CPUs, medians of 10 samples per step, ms; "before" is
+`573643526d`; release edits link in full and did not change):
+
+| Step (dev edits) | Bald default before | after |
+|---|---:|---:|
+| message | 23.4 | 16.3 |
+| same-size constant | 23.0 | 16.0 |
+| longer body | 23.3 | 17.9 |
+| added function | 30.9 | 25.0 |
+| revert | 30.7 | 23.8 |
+
+The link-edit rebuild read the current directory once per renamed
+object (rustc renames every codegen unit, so twice per unit); the
+patch overlay mapped the old image only on Darwin; the signer hashed
+from a fresh thread in Rayon's global pool, which it had to start; and
+replaced symbols were appended to the end of their part of the symbol
+table, moving every entry after the first change, so 217-311 more pages
+were hashed and written. Linux also hashed renamed unchanged inputs in
+pieces while Darwin mapped each: forcing the mapping route on Linux cost
+2.2-5 ms per patch, about the verdict an M4 spends before a patch. Hashing in pieces
+on Darwin too waits for a measurement on the Mac.
 
 Mach-O codegen-unit churn (2026-12-11, same harness, 10 interleaved
 single-round pairs, medians, ms; "before" is `3259c8e134`): an incremental

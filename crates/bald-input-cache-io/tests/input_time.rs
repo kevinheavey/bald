@@ -1,5 +1,5 @@
 use bald_input_cache_io::time_now;
-use bald_input_name::note_time;
+use bald_input_generation_note::path_note;
 
 #[test]
 fn rewritten_input_moves_its_times() {
@@ -9,7 +9,7 @@ fn rewritten_input_moves_its_times() {
         std::thread::current().id()
     ));
     std::fs::write(&path, b"AAAA").unwrap();
-    let time = note_time(&std::fs::metadata(&path).unwrap());
+    let time = path_note(&path, &std::fs::metadata(&path).unwrap());
     assert_eq!(time_now(&path, 4), Some(time));
     assert_eq!(time_now(&path, 5), None);
     std::thread::sleep(std::time::Duration::from_millis(10));

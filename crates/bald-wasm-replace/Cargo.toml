@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-wasm-replace-old.workspace = true
 bald-wasm-replace-check.workspace = true
 bald-wasm-replace-image.workspace = true
 bald-input-name.workspace = true

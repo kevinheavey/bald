@@ -13,6 +13,14 @@ fn racy_hash_budget_preserves_boundary_digests_and_untrusted_keys() {
         open_for_output(&storage, &CacheMode::Path(dir.path().join("cache")), &dir.path().join("out"), 1, 2, 0, true);
     let handles = CacheHandles::new(session.as_ref());
     let context = InputContext::new(&storage, handles.recorder(), false, false, None);
+    // A file whose writes carry a generation (APFS) is never racy.
+    let probe = dir.path().join("probe");
+    std::fs::write(&probe, b"probe").unwrap();
+    if cfg!(target_os = "macos")
+        && !bald_input_generation_note::path_note_racy(&probe, &std::fs::metadata(&probe).unwrap()).1
+    {
+        return;
+    }
     for limit in [None, Some(4096)] {
         if let Some(limit) = limit {
             context.set_racy_hash_limit(limit);

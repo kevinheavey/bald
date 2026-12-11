@@ -263,16 +263,11 @@ fn compute_retry<'link>(
         prepared: (long || rebin.is_some()).then(|| prepared.duplicate(plan.build_inputs.storage)),
         keep: errata.any(),
     };
-    let layout = finish(
-        diagnostics,
-        cache,
-        &plan.build_inputs,
-        assign_options(plan, long),
-        resolution,
-        prepared,
-        None,
-        Deletions::default(),
-    )?;
+    let mut options = assign_options(plan, long);
+    // LoongArch relaxation plans on this layout, valuing only what code reads.
+    options.lazy_local_values |= retry.loongarch.is_some();
+    let layout =
+        finish(diagnostics, cache, &plan.build_inputs, options, resolution, prepared, None, Deletions::default())?;
     if retry.arch == Arch::X86_64 && retry.optimize_bb_jumps {
         return relax_basic_blocks(diagnostics, cache, plan, resolution, layout, hints);
     }
@@ -582,17 +577,23 @@ fn relax_layout<'link>(
     plan: impl FnOnce(&Layout<'link>, &Resolution<'link>) -> Result<Deletions>,
 ) -> Result<Layout<'link>> {
     let dels = plan(&unrelaxed, resolution)?;
+    // A layout whose locals went unvalued (`compute_retry`) is only a plan.
+    // A draft whose locals went unvalued (`compute_retry`) is only a plan.
+    let complete = |layout: Layout<'link>, resolution: &mut Resolution<'link>| match layout.symbols.lazy_locals {
+        false => Ok(layout),
+        true => {
+            build(diagnostics, cache, inputs, options, resolution, layout.relocations.deletions, None, hints.clone())
+        }
+    };
     if bald_layout_relax_drift::align::needed(&unrelaxed) {
-        return bald_layout_relax_drift::align::settle(inputs.files, unrelaxed, dels, |dels| {
+        let settled = bald_layout_relax_drift::align::settle(inputs.files, unrelaxed, dels, |dels| {
             build(diagnostics, cache, inputs, options, resolution, dels, None, hints.clone())
-        });
-    }
-    if dels.is_empty() {
-        return Ok(unrelaxed);
+        })?;
+        return complete(settled, resolution);
     }
     if !dels.changes_size() {
         unrelaxed.relocations.deletions = dels;
-        return Ok(unrelaxed);
+        return complete(unrelaxed, resolution);
     }
     let prepared = match rebin {
         Some((first, rebin)) if first.shape.can_rebin(inputs.files, &dels, options.scan.arch.word_size())? => rebin

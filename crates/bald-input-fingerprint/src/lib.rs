@@ -1,6 +1,7 @@
 use bald_binary_read::endian::Endian;
 pub mod archive;
-mod branches;
+use bald_input_fingerprint_branches as branches;
+use bald_input_fingerprint_branches::mix_bytes;
 
 use bald_elf_types::{
     Arch, ET_REL, GRP_COMDAT, R_X86_64_SIZE32, R_X86_64_SIZE64, SHF_ALLOC, SHF_COMPRESSED, SHF_EXECINSTR, SHF_GROUP,
@@ -354,14 +355,6 @@ pub fn aggregate_hash(secs: &[SecFp], member: impl Fn(usize) -> bool) -> u64 {
         h = mix_bytes(h, bytemuck::cast_slice(&fields));
     }
     h
-}
-
-/// XXH3 keeps the ordered structural and relocation-window proofs
-/// sensitive to paired high-bit edits. Multiply/xor word mixing let those
-/// edits cancel exactly, even though the whole-file content hash differed.
-#[inline]
-fn mix_bytes(h: u64, bytes: &[u8]) -> u64 {
-    (h.rotate_left(27) ^ twox_hash::XxHash3_64::oneshot(bytes)).wrapping_mul(0x0000_0100_0000_01B3)
 }
 
 struct SectionView {

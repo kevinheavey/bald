@@ -1,0 +1,22 @@
+[package]
+name = "bald-pe-incr-permissions"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff.workspace = true
+bald-pe-incr-image.workspace = true
+bald-pe-incr-model.workspace = true
+bald-pe-incr-ordered.workspace = true
+bald-pe-incr-place.workspace = true
+bald-pe-incr-refs.workspace = true
+bald-pe-incr-state.workspace = true
+bald-pe-incr-tables.workspace = true
+
+[lints]
+workspace = true

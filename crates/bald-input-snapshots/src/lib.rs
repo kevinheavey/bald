@@ -1,7 +1,7 @@
 //! Bounded immutable raw inputs, proposed by a pool and proved by current notes.
 use bald_input_cache_notes::{CacheNoteView, DecodedCacheNotes};
 use bald_input_fingerprint::probe_hash;
-use bald_input_name::{changed_recently, note_time};
+use bald_input_generation_note::path_note_racy;
 use rustc_hash::FxHashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -51,12 +51,35 @@ impl<'source> Read<'source> {
         }
     }
     pub fn racy(&self) -> bool {
-        self.hash == 0 && (self.stable || bald_input_name::changed_recently(&self.metadata))
+        self.racy_noted(bald_input_name::changed_recently(&self.metadata))
+    }
+    /// The note `proven` for this read and whether it is racy, or else the
+    /// ctime note of its metadata. A snapshot hit proved the disk file's
+    /// time equal to its note, and a handoff read its note from the open
+    /// file; either may carry a write generation the metadata does not.
+    pub fn noted(&self, proven: Option<(bald_input_name::NoteTime, bool)>) -> (bald_input_name::NoteTime, bool) {
+        proven.unwrap_or_else(|| {
+            (bald_input_name::note_time(&self.metadata), bald_input_name::changed_recently(&self.metadata))
+        })
+    }
+    /// [`Self::racy`] where `recent` says whether the file's note is racy.
+    pub fn racy_noted(&self, recent: bool) -> bool {
+        self.hash == 0 && (self.stable || recent)
     }
     /// Freeze a racy routing view before the parser consumes it. A private
     /// generation can then be hashed after linking without trusting mmap writes.
     pub fn capture(self, storage: &'source bald_input_storage::LinkStorage, required: bool) -> Self {
-        if required && !self.stable && self.racy() { self.retain(storage) } else { self }
+        let recent = bald_input_name::changed_recently(&self.metadata);
+        self.capture_noted(storage, required, recent)
+    }
+    /// [`Self::capture`] where `recent` says whether the file's note is racy.
+    pub fn capture_noted(
+        self,
+        storage: &'source bald_input_storage::LinkStorage,
+        required: bool,
+        recent: bool,
+    ) -> Self {
+        if required && !self.stable && self.racy_noted(recent) { self.retain(storage) } else { self }
     }
     /// Preserve distinct source identities when a persistent pool shares bytes.
     pub fn retain<'a>(self, storage: &'a bald_input_storage::LinkStorage) -> Read<'a> {
@@ -115,6 +138,12 @@ impl<'a> Snapshots<'a> {
             hits: AtomicUsize::new(0),
         })
     }
+    /// The note a successful [`Self::read`] of `name` proved: the disk file's
+    /// time then equalled it, so it is the time to record for those bytes.
+    pub fn note(&self, name: &str) -> Option<bald_input_name::NoteTime> {
+        let note = self.notes.get(name)?;
+        Some(bald_input_name::NoteTime { mtime_ns: note.mtime_ns, stamp: note.stamp })
+    }
     pub fn read(&self, name: &str, disk: &Path) -> Option<Read<'_>> {
         let note = self.notes.get(name)?;
         if note.stamp == 0 {
@@ -122,10 +151,10 @@ impl<'a> Snapshots<'a> {
         }
         let data = self.bytes(note.size, note.content_hash)?;
         let metadata = std::fs::metadata(disk).ok()?;
-        let time = note_time(&metadata);
+        let (time, racy) = path_note_racy(disk, &metadata);
         if !metadata.is_file()
             || metadata.len() != note.size
-            || changed_recently(&metadata)
+            || racy
             || time.mtime_ns != note.mtime_ns
             || time.stamp != note.stamp
         {

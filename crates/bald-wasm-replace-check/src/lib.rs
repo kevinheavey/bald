@@ -14,8 +14,17 @@ fn hash(parts: &[&[u8]]) -> u64 {
     twox_hash::XxHash3_128::oneshot(&bytes) as u64
 }
 
-/// The object's constructors (priority and function) and the exports it
-/// names itself, hashed and sorted: a patch places neither.
+/// Whether the link bounds data segment `name` with `__start_` and
+/// `__stop_` symbols: a C identifier.
+pub fn bounded(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The object's constructors (priority and function), the exports it
+/// names itself and its data in [`bounded`] segments (by size and
+/// alignment), hashed and sorted: a patch places none of them anew.
 pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let name = |symbol: usize| object.symbols.get(symbol).map_or("", |s| s.name).as_bytes();
     let constructors =
@@ -25,7 +34,11 @@ pub fn interface(object: &Object<'_>) -> Vec<u64> {
     let exported = (object.symbols.iter())
         .filter(|s| !s.undefined() && s.flags & 0x20 != 0)
         .map(|s| hash(&[b"exported", s.name.as_bytes()]));
-    let mut items: Vec<u64> = constructors.chain(exports).chain(exported).collect();
+    let bounded =
+        (object.data.iter().zip(&object.data_names)).filter(|(_, name)| bounded(name)).map(|(chunk, name)| {
+            hash(&[b"bounded", name.as_bytes(), &(chunk.bytes.len() as u64).to_le_bytes(), &[chunk.alignment() as u8]])
+        });
+    let mut items: Vec<u64> = constructors.chain(exports).chain(exported).chain(bounded).collect();
     items.sort_unstable();
     items
 }
@@ -64,21 +77,26 @@ fn strengths(o: &bald_wasm_replace_state::Object) -> impl Iterator<Item = (&str,
 /// Whether `inputs` may take the place of the `replaced` objects of
 /// `state` with every other input left where it is, as a full link of
 /// them would leave it; else why not.
-/// `exports` are the command line's: (`--export-all`, names it exports).
+/// `exports` are the command line's: (`--export-all`, names it exports,
+/// and, with `--export-dynamic`, the names the image exports).
 pub fn bindings(
     state: &State,
     replaced: &HashSet<&str>,
     inputs: &[&Object<'_>],
-    (all, named): (bool, &[&str]),
+    (all, named, dynamic): (bool, &[&str], Option<&HashSet<&str>>),
 ) -> Result<(), String> {
     exported(all, named, state, replaced, inputs)?;
+    if let Some(exports) = dynamic {
+        exported_dynamic(exports, state, replaced, inputs)?;
+    }
+    imported(state, replaced, inputs)?;
     let (old, unchanged): (Vec<_>, Vec<_>) = state.objects.iter().partition(|o| replaced.contains(o.name.as_str()));
     let mut before: Vec<u64> = old.iter().flat_map(|o| o.interface.iter().copied()).collect();
     let mut after: Vec<u64> = inputs.iter().flat_map(|o| interface(o)).collect();
     before.sort_unstable();
     after.sort_unstable();
     if before != after {
-        return Err("the edit changes constructors or exports".into());
+        return Err("the edit changes constructors, exports or data a section's bounds hold".into());
     }
     // Whether each name the replaced inputs define has a strong
     // definition among them, before and after.
@@ -134,6 +152,55 @@ fn exported(
     let mut differ = before.symmetric_difference(&after).copied();
     match differ.find(|name| all || named.contains(name)) {
         Some(name) => Err(format!("the command line exports `{name}`, which the edit adds or removes")),
+        None => Ok(()),
+    }
+}
+
+/// With `--export-dynamic` the link exports every global definition not
+/// hidden: whether the names the `replaced` objects defined that the image
+/// `exports` are those `inputs` define and do not hide.
+fn exported_dynamic(
+    exports: &HashSet<&str>,
+    state: &State,
+    replaced: &HashSet<&str>,
+    inputs: &[&Object<'_>],
+) -> Result<(), String> {
+    let before: HashSet<&str> = (state.objects.iter())
+        .filter(|o| replaced.contains(o.name.as_str()))
+        .flat_map(|o| strengths(o).map(|(name, _)| name))
+        .filter(|name| exports.contains(name))
+        .collect();
+    // Not WASM_SYM_VISIBILITY_HIDDEN, or WASM_SYM_EXPORTED.
+    let after: HashSet<&str> = (inputs.iter().flat_map(|o| o.symbols.iter()))
+        .filter(|s| s.kind <= 1 && !s.undefined() && !s.local() && !s.name.is_empty())
+        .filter(|s| s.flags & 0x4 == 0 || s.flags & 0x20 != 0)
+        .map(|s| s.name)
+        .collect();
+    // Another input's definition of a name (a COMDAT's copy) exports it either way.
+    let others: HashSet<&str> = (state.objects.iter())
+        .filter(|o| !replaced.contains(o.name.as_str()))
+        .flat_map(|o| strengths(o).map(|(name, _)| name).chain(o.dead.iter().map(String::as_str)))
+        .collect();
+    match before.symmetric_difference(&after).find(|name| !others.contains(*name)) {
+        Some(name) => Err(format!("--export-dynamic exports `{name}`, which the edit adds or removes")),
+        None => Ok(()),
+    }
+}
+
+/// Whether the edit defines no name another input uses that the link left
+/// to an import or undefined: those uses would bind to the definition.
+fn imported(state: &State, replaced: &HashSet<&str>, inputs: &[&Object<'_>]) -> Result<(), String> {
+    let had: HashSet<&str> = (state.objects.iter())
+        .flat_map(|o| strengths(o).map(|(name, _)| name).chain(o.dead.iter().map(String::as_str)))
+        .collect();
+    let new: HashSet<&str> =
+        inputs.iter().flat_map(|o| defined(o)).map(|(name, _)| name).filter(|n| !had.contains(n)).collect();
+    if new.is_empty() {
+        return Ok(());
+    }
+    let unchanged = state.objects.iter().filter(|o| !replaced.contains(o.name.as_str()));
+    match unchanged.flat_map(|o| &o.uses).find(|name| new.contains(name.as_str())) {
+        Some(name) => Err(format!("the edit defines `{name}`, which another input imports or leaves undefined")),
         None => Ok(()),
     }
 }

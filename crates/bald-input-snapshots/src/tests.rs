@@ -1,7 +1,7 @@
 use super::{MAX_BYTES, Snapshots, path, store};
 use bald_input_cache_notes::{CacheNoteRecord, cache_notes_encoded_len, encode_cache_notes};
 use bald_input_fingerprint::probe_hash;
-use bald_input_name::note_time;
+use bald_input_generation_note::path_note;
 use bald_input_note::Note;
 
 fn object(value: u8) -> Vec<u8> {
@@ -52,7 +52,7 @@ fn owned_values_require_current_identity_and_digest_and_append_only_changes() {
         .map(|(i, p)| Note {
             path: p.to_str().unwrap().into(),
             size: original.len() as u64,
-            time: note_time(&std::fs::metadata(p).unwrap()),
+            time: path_note(p, &std::fs::metadata(p).unwrap()),
             racy: false,
             stable: i % 2 == 0,
             data: &original,
@@ -81,7 +81,7 @@ fn owned_values_require_current_identity_and_digest_and_append_only_changes() {
     assert!(pool.read(&notes[0].path, &inputs[0]).is_none());
     assert_eq!(read.data, original, "source writes cannot mutate the private generation");
     notes[0].data = &changed;
-    notes[0].time = note_time(&std::fs::metadata(&inputs[0]).unwrap());
+    notes[0].time = path_note(&inputs[0], &std::fs::metadata(&inputs[0]).unwrap());
     hashes[0] = probe_hash(&changed);
     store::publish(&cache, Some(&pool), &notes, &hashes).unwrap();
     assert!(std::fs::metadata(path(&cache)).unwrap().len() < before + 8192);
@@ -108,7 +108,7 @@ fn owned_values_require_current_identity_and_digest_and_append_only_changes() {
     std::fs::write(&inputs[0], &third).unwrap();
     notes[0].data = &third;
     hashes[0] = probe_hash(&third);
-    notes[0].time = note_time(&std::fs::metadata(&inputs[0]).unwrap());
+    notes[0].time = path_note(&inputs[0], &std::fs::metadata(&inputs[0]).unwrap());
     store::publish(&cache, Some(&torn), &notes, &hashes).unwrap();
     let manifest = encoded(&notes, &hashes);
     assert!(std::fs::metadata(path(&cache)).unwrap().len() <= MAX_BYTES as u64);
